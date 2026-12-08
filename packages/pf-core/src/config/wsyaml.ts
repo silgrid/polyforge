@@ -37,7 +37,7 @@
 
 import { readFileSync } from 'node:fs';
 import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '../yaml/index.ts';
-import { ParamName, ParamNameSrc, RetiredHarnessHint, UpgradeSection, paramValueProblem, type Lane, type LaneSet } from '../workflow/index.ts';
+import { ParamName, ParamNameSrc, RetiredHarnessHint, paramValueProblem, type Lane, type LaneSet } from '../workflow/index.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { DefaultKey } from './memorypolicy.ts';
 import { compareGo, encodeGoString, fsPath, goQuote } from '../gostd/text.ts';
@@ -65,8 +65,10 @@ export const ByHuman = 'human';
 export const AttrsRemovedHint = 'removed: step attrs are gone — delete the key (a step that should behave differently says so in its definition or a `vars` entry of its lane)';
 /** The refusal suffix of a YAML merge key. */
 export const MergeKeyReason = 'YAML merge keys (`<<`) are not supported — use anchors on lists (`models: &x [...]` / `{ models: *x }`)';
+/** The docs/upgrade.md section that explains the per-step keys (a stale key's warning names it). */
+export const StaleKeySection = 'v0.2.0, the first public release: workflow contract 1';
 /** The rewrite a stale key's warning carries. */
-export const StaleKeyHint = 'a per-step key is `default`, `task` or the id of a step of an installed lane — a sub-definition takes the models of the step that dispatches it (the verify-judge: `verification`\'s), see docs/upgrade.md, section "' + UpgradeSection + '"';
+export const StaleKeyHint = 'a per-step key is `default`, `task` or the id of a step of an installed lane — a sub-definition takes the models of the step that dispatches it (the verify-judge: `verification`\'s), see docs/upgrade.md, section "' + StaleKeySection + '"';
 
 /** Whether a per-step key belongs to no bundle step (the project default and the task lane). */
 export function bundlelessKey(key: string): boolean {

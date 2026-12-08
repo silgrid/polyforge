@@ -82,7 +82,8 @@ var (
 // in contract-pending.md; the release that follows bumps the version once
 // for every registered entry and empties the list (.polyforge/release.sh
 // refuses a release whose list is not empty while the version stayed).
-// No golden file of a later version exists.
+// No golden file of a later version exists, and every version of the
+// adapter window has its adapter and a vector (adapterWindowGaps).
 func TestRegistryGoldenPinsTheVersion(t *testing.T) {
 	path := filepath.Join("testdata", goldenName(workflow.ContractVersion))
 	dump := workflow.RegistryDump()
@@ -116,6 +117,9 @@ func TestRegistryGoldenPinsTheVersion(t *testing.T) {
 	}
 	if err := workflow.JudgeRegistry(dump, string(golden), string(base), pending); err != nil {
 		t.Fatal(err)
+	}
+	for _, gap := range adapterWindowGaps(t) {
+		t.Error(gap)
 	}
 	goldens, _ := filepath.Glob(filepath.Join("testdata", "contract.v*.golden"))
 	re := regexp.MustCompile(`contract\.v(\d+)\.golden$`)
@@ -199,19 +203,24 @@ func TestEveryCodeHasABadLane(t *testing.T) {
 
 // internalStages are the contract numbers pre-release builds carried
 // before the first public release started the numbering at 1 (docs/
-// upgrade.md, workflow.UpgradeSection): a lane or a snapshot of such a
-// build must meet WFC-101, never run.
+// upgrade.md): a lane or a snapshot of such a build that declares a number
+// above ContractVersion must meet WFC-101, never run.
 var internalStages = []int{2, 3, 4, 5}
 
-// TestOtherContractVersionsRefused (⑤): a lane rewritten to target
-// another contract version — the previous one, and each number an
-// internal build carried — is refused with exactly WFC-101, naming both
-// versions and the upgrade section.
+// TestOtherContractVersionsRefused (⑤): a lane rewritten to target a
+// contract version outside the adapter window — the one before
+// MinContractVersion (WFC-102), and each number an internal build carried
+// above ContractVersion (WFC-101) — is refused with exactly that code,
+// naming both versions and the upgrade section.
 func TestOtherContractVersionsRefused(t *testing.T) {
-	versions := append([]int{workflow.ContractVersion - 1}, internalStages...)
+	versions := append([]int{workflow.MinContractVersion - 1}, internalStages...)
 	for _, v := range versions {
-		if v == workflow.ContractVersion {
+		if v >= workflow.MinContractVersion && v <= workflow.ContractVersion {
 			continue
+		}
+		code := workflow.CodeContractVersion
+		if v < workflow.MinContractVersion {
+			code = workflow.CodeContractRetired
 		}
 		root := t.TempDir()
 		workflowtest.WriteLane(t, root, "micro", "steps:\n  - { id: fix }\n")
@@ -228,12 +237,12 @@ func TestOtherContractVersionsRefused(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, errs := workflow.Load(filepath.Join(root, "micro"))
-		if len(errs) != 1 || errs[0].Code != workflow.CodeContractVersion || errs[0].Line != 1 || errs[0].Path != "contract" {
-			t.Fatalf("contract %d: defects %v, want one %s at line 1, path contract", v, errs, workflow.CodeContractVersion)
+		if len(errs) != 1 || errs[0].Code != code || errs[0].Line != 1 || errs[0].Path != "contract" {
+			t.Fatalf("contract %d: defects %v, want one %s at line 1, path contract", v, errs, code)
 		}
 		for _, want := range []string{fmt.Sprintf("targets contract %d,", v), fmt.Sprintf("implements contract %d", workflow.ContractVersion), "docs/upgrade.md", workflow.UpgradeSection} {
 			if !strings.Contains(errs[0].Msg, want) {
-				t.Errorf("contract %d: WFC-101 message %q does not name %q", v, errs[0].Msg, want)
+				t.Errorf("contract %d: %s message %q does not name %q", v, code, errs[0].Msg, want)
 			}
 		}
 	}

@@ -1,4 +1,4 @@
-# Workflow contract — reference (contract 1)
+# Workflow contract — reference (contract 2)
 
 The normative contract between a workflow lane and the daemon that runs
 it — since dev.29 (polyforge#286) the execution engine inside the host's
@@ -10,12 +10,12 @@ deployed. The bundle-authoring chapter, [bundles.md](../bundles.md),
 teaches the format with a worked example; this page is the rule. The
 registry behind every table here is `internal/common/workflow`
 (`registry.go`, `contract.go`), pinned by
-`internal/common/workflow/testdata/contract.v1.golden`; the tables below
+`internal/common/workflow/testdata/contract.v2.golden`; the tables below
 are held equal to it by `internal/common/workflow/contract_doc_test.go`.
-The lane file's JSON Schema, `workflows/_schema/workflow-1.schema.json`,
+The lane file's JSON Schema, `workflows/_schema/workflow-2.schema.json`,
 is generated from the same registry ([The lane](#the-lane)).
 
-This is contract **1**. The daemon does four things: it claims a work
+This is contract **2**. The daemon does four things: it claims a work
 item, dispatches the lane's steps in order (holding their admission and
 locks), reacts to the status each dispatch hands off, and wraps the work
 item. It never judges a step's content and never reads the owner's words
@@ -34,7 +34,8 @@ What a step reads and verifies
 first, and what it hands off, its step definition and skill now say in
 prose; what the daemon and other programs read stays structured (the
 status, the evidence paths, the hub writes). A lane declares the version
-it targets (`contract: 1`); the daemon implements exactly one version
+it targets (`contract: 2`); the daemon implements exactly one version and
+reads the one before it through an adapter
 ([Versions and the drain](#versions-and-the-drain)).
 
 ## The lane
@@ -56,17 +57,17 @@ A lane that is still a `workflow.md` — the lane file of the earlier
 releases, its frontmatter the lane keys — is refused: alone it is `WFC-101` (the
 version it declares, this daemon's and the rewrite), beside a
 `workflow.yaml` it is `WFC-110`. The rewrite: the frontmatter (the YAML
-between the `---` fences) becomes `workflow.yaml` with `contract: 1`, the
+between the `---` fences) becomes `workflow.yaml` with `contract: 2`, the
 body becomes `README.md`, and `workflow.md` is deleted.
 
-**The schema.** `workflows/_schema/workflow-1.schema.json` (JSON Schema
+**The schema.** `workflows/_schema/workflow-2.schema.json` (JSON Schema
 draft-07) is generated from the registry (`go generate
 ./internal/common/workflow`; a test regenerates it and fails on any
 difference, and validates the shipped lanes against it). It states each
 key's own value; the rules across keys, the definitions, the skills and
 the placeholders are the loader's alone. A shipped lane points an editor
 at it with its first line, a YAML comment the loader ignores:
-`# yaml-language-server: $schema=../_schema/workflow-1.schema.json` (a
+`# yaml-language-server: $schema=../_schema/workflow-2.schema.json` (a
 user lane names the installed release's copy).
 
 **One loader.** Every reader of a lane — the driver, the claim check,
@@ -82,7 +83,7 @@ at once, each with its code, file, line and YAML path.
 
 | Key | Rule |
 |---|---|
-| `contract` | int, required; equal to the daemon's version (`WFC-100` missing, `WFC-101` another version, and a lane that is a `workflow.md`) |
+| `contract` | int, required; the daemon's version, or the one before it, read through an adapter ([Versions and the drain](#versions-and-the-drain)) (`WFC-100` missing, `WFC-101` a newer version and a lane that is a `workflow.md`, `WFC-102` an older one) |
 | `name` | string, required; `^[a-z][a-z0-9-]{0,39}$` and equal to the lane's directory name (`WFC-113` missing, `WFC-120` otherwise) |
 | `description` | string, required, non-empty (`WFC-121`) |
 | `max_rewinds` | int ≥ 0; the lane's one automatic rewind budget across every gate; required when any step declares `on_fail` (`WFC-113`), refused when none does (`WFC-112`); `0` = every gate FAIL parks the work item |
@@ -330,8 +331,10 @@ These were removed before contract 1; each is still `WFC-111` — a definition's
 | `definition.output` | (`WFC-191`) delete the schema: the definition's body says what the hand-off carries |
 
 Any other key of an earlier release is an unknown key (`WFC-111`, no
-rewrite): a lane still carrying one targets an earlier contract and is
-refused for its version (`WFC-101`).
+rewrite). Contract 2 removed the lane key `owner_asks` and the step key
+`protected_stop` (a step no longer asks the owner at run time): a contract
+2 lane carrying either is `WFC-111`, while a contract 1 lane has them
+dropped by its adapter ([Versions and the drain](#versions-and-the-drain)).
 
 
 ## Properties
@@ -1241,7 +1244,8 @@ analysis on the host page reads it; a step agent cannot.
 | Code | Meaning |
 |---|---|
 | `WFC-100` | `contract` missing |
-| `WFC-101` | `contract` is not the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases) |
+| `WFC-101` | `contract` is newer than the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases) |
+| `WFC-102` | `contract` is older than the oldest version this daemon still reads through an adapter (MinContractVersion) |
 | `WFC-110` | workflow.yaml missing, unparsable or not one mapping, a duplicate key, or a workflow.md beside it |
 | `WFC-111` | unknown or removed key (at any level) |
 | `WFC-112` | a value of the wrong type or outside its range |
@@ -1384,7 +1388,7 @@ A two-step lane a workspace keeps for its notes. `workflow.yaml`, at
 the execution order; a `README.md` beside it would be narrative):
 
 ```
-contract: 1
+contract: 2
 name: notes
 description: Draft a short note from the ticket, then check it - a workspace's own lane.
 steps:
@@ -1464,14 +1468,15 @@ same way.
 | `pf doctor` | the `workflow lanes` row: the built-in lanes load (fail), every mapped workspace's user lanes load (warn), a user lane shadowed by a public workflow its AIHub installs is listed (warn), work items in preparation whose lane is missing — in no source, the AIHub's installs included — are listed (warn, `WFC-123`) |
 | daemon start | a refused built-in lane is a release defect: the daemon does not start; a refused user lane only makes itself unavailable |
 | claim | the lane the work item's pin names (none: the one its lane set resolves) must be one this host carries and must load here — a public version under this host's engine and `_shared/`; otherwise nothing is claimed and the work item stays `ready`. The claim materializes the bytes it judged and writes `handoff.md`'s opening |
-| a start, restart or resume | a snapshot of another contract version parks the work item, kind `contract`, naming both versions and the docs/upgrade.md section; a resume parks it again — cancel it and file it anew |
+| a start, restart or resume | a snapshot of the previous contract version runs through its adapter; a snapshot of a version outside the window (newer, `WFC-101`, or retired, `WFC-102`) parks the work item, kind `contract`, naming both versions and the docs/upgrade.md section; a resume parks it again — cancel it and file it anew |
 | a start, restart or resume over a newer pf's snapshot | a snapshot whose only defects are keys this pf does not know (`WFC-111`: a newer release claimed the work item, then the host went back to this one) parks the work item, kind `contract`, naming the keys; a resume parks it again — upgrade pf, or cancel it and file it anew. A snapshot with any other defect is refused on its load as before |
 
 ## Versions and the drain
 
-This is contract 1, the first public one: v0.2.0, the first public
-release, starts the numbering at 1 (pre-release builds numbered their
-stages differently; none of those numbers was released). Only the current
+This is contract 2. v0.2.0, the first public release, started the
+numbering at 1 (pre-release builds numbered their stages differently; none
+of those numbers was released); v0.3.0 moved it to 2, removing
+`owner_asks` and `protected_stop`. Only the current
 version's golden file and schema are kept; a later version's predecessors
 stay in the git history. `ContractVersion` moves by one rule: only an incompatible change
 bumps it, at most once per release (owner ruling 2026-11-12). A change is
@@ -1499,13 +1504,43 @@ the dump's `[required]` and `[values]` sections) while the list has no
 entry. The release that
 follows a registration bumps the version once, in one change with the
 golden file, the baseline, the lane schema, this page, every shipped lane,
-a docs/upgrade.md section (the drain) and the emptied list; with the list
-empty a release neither bumps the version nor drains. Since a compatible
+a docs/upgrade.md section and the emptied list, and with the adapter that
+rewrites the previous version into the new one; with the list empty a
+release neither bumps the version nor drains.
+
+**Adapters and the window.** The daemon implements `ContractVersion` and
+loads the lanes of `[MinContractVersion, ContractVersion)` through
+adapters (`MinContractVersion` is `ContractVersion − 1`: the current
+version and the one before it). A lane declaring such a version has its
+`workflow.yaml` key tree rewritten, adapter by adapter, into the current
+contract before the loader judges it, so every other rule, the driver and
+the executor see only the current model; the lane records how it was read
+(`pf workflows show`'s `adapted: {from, notes}`, `pf workflows check`'s
+`WFL-101` warning, one per note). A capsule snapshot of the previous
+version runs the same way, so a work item the previous release claimed
+keeps running without a drain. An older version is retired (`WFC-102`,
+naming the upgrade section); a newer one is `WFC-101`. Each bump writes the
+adapter from the previous version — the mappings its contract-pending.md
+entries name — in `contract_adapt.go` and `contract-adapt.ts`, with at
+least one vector in `conformance/tables/contract-adapt-vectors.json` (an
+old lane and its current twin, which both loaders must load alike); the
+registry pin is red while a version of the window has no adapter or no
+vector. An adapter rewrites only the lane definition: text inside a step
+definition (a removed verb it still calls) is not rewritten, and a capsule
+or hand-off format the work items in flight rely on still drains.
+
+**The 1 → 2 adapter.** Drops the lane key `owner_asks` (a step that needs a
+person hands off `blocked` and the work item parks until someone answers)
+and every step's `protected_stop` (nothing replaces it: a gate is
+protected on its own). A step definition that still runs `pf step ask`
+fails at that call (unknown subcommand); the step header's blocked
+hand-off applies. Since a compatible
 change adds keys under the same version, a pf that meets a key it does not
 know refuses it with `WFC-111` naming the key and asking to upgrade pf (a
 newer release may define it); a capsule whose snapshot carries such keys —
 a work item the newer release claimed, after the host went back — parks
-kind `contract` ("When a lane is judged"). A version is deployed by draining:
+kind `contract` ("When a lane is judged"). A version whose adapter covers
+the previous one deploys without draining lanes; otherwise it is deployed by draining:
 stop claiming (`pf ops auto off`), let the work items in flight finish,
 deploy, then cancel and re-file whatever is left parked with kind
 `contract`, and re-bind every work item in preparation whose lane the new release

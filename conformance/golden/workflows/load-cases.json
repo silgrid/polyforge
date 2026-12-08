@@ -23,7 +23,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -183,7 +183,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n---\nmore: 1\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n---\nmore: 1\n"
     }
    },
    "ops": [
@@ -215,7 +215,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n---\n[unclosed\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n---\n[unclosed\n"
     }
    },
    "ops": [
@@ -247,7 +247,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n...\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n...\n"
     }
    },
    "ops": [
@@ -279,7 +279,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\n\tname: lane\n"
+     "text": "contract: 2\n\tname: lane\n"
     }
    },
    "ops": [
@@ -311,7 +311,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane: x\n"
+     "text": "contract: 2\nname: lane: x\n"
     }
    },
    "ops": [
@@ -343,7 +343,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: \"lane\n"
+     "text": "contract: 2\nname: \"lane\n"
     }
    },
    "ops": [
@@ -375,7 +375,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "- contract: 1\n"
+     "text": "- contract: 2\n"
     }
    },
    "ops": [
@@ -439,7 +439,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndescription: again\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndescription: again\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -471,7 +471,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nharness: pi\nfoo: 1\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nharness: pi\nfoo: 1\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -503,7 +503,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "﻿contract: 1\r\nname: lane\r\ndescription: a lane\r\nsteps:\r\n  - id: work\r\n"
+     "text": "﻿contract: 2\r\nname: lane\r\ndescription: a lane\r\nsteps:\r\n  - id: work\r\n"
     }
    },
    "ops": [
@@ -535,7 +535,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "{contract: 1, name: lane, description: \"a lane\", steps: [{id: work}]}\n"
+     "text": "{contract: 2, name: lane, description: \"a lane\", steps: [{id: work}]}\n"
     }
    },
    "ops": [
@@ -567,7 +567,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: &n lane\ndescription: *n\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: &n lane\ndescription: *n\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -599,7 +599,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: *nope\n"
+     "text": "contract: 2\nname: *nope\n"
     }
    },
    "ops": [
@@ -631,7 +631,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - &base\n    id: work\n  - <<: *base\n    id: check\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - &base\n    id: work\n  - <<: *base\n    id: check\n"
     }
    },
    "ops": [
@@ -663,7 +663,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: !!int \"1\"\nname: !!str lane\ndescription: !custom a lane\nsteps:\n  - id: !!str work\n"
+     "text": "contract: !!int \"2\"\nname: !!str lane\ndescription: !custom a lane\nsteps:\n  - id: !!str work\n"
     }
    },
    "ops": [
@@ -727,7 +727,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lÿne\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lÿne\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -759,7 +759,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "b64": "Y29udHJhY3Q6IDEKbmFtZTogbGFuZQpkZXNjcmlwdGlvbjogYSD//gpzdGVwczoKICAtIGlkOiB3b3JrCg=="
+     "b64": "Y29udHJhY3Q6IDIKbmFtZTogbGFuZQpkZXNjcmlwdGlvbjogYSD//gpzdGVwczoKICAtIGlkOiB3b3JrCg=="
     }
    },
    "ops": [
@@ -856,7 +856,7 @@
      "text": "a shared fragment\n"
     },
     "real.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/workflow.yaml": {
      "symlink": "../real.yaml"
@@ -1243,7 +1243,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/workflow.md": {
      "text": "---\ncontract: 1\n---\n"
@@ -1321,6 +1321,70 @@
    ]
   },
   {
+   "name": "lane/contract-zero",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 0\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "lane/contract-one",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
    "name": "lane/contract-two",
    "files": {
     "_shared/steps/work.md": {
@@ -1343,6 +1407,38 @@
     },
     "lane/workflow.yaml": {
      "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
+   "name": "lane/contract-three",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 3\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -1801,6 +1897,38 @@
    ]
   },
   {
+   "name": "lane/contract-one-adapted",
+   "files": {
+    "_shared/steps/work.md": {
+     "text": "---\nname: work\ndescription: the work step\n---\nDo the work.\n"
+    },
+    "_shared/steps/check.md": {
+     "text": "---\nname: check\ndescription: the check step\n---\nDo the work.\n"
+    },
+    "_shared/steps/fix.md": {
+     "text": "---\nname: fix\ndescription: the fix step\n---\nDo the work.\n"
+    },
+    "_shared/principles.md": {
+     "text": "\n  Be simple.  \n\n"
+    },
+    "_shared/skills/run.md": {
+     "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
+    },
+    "_shared/frag.md": {
+     "text": "a shared fragment\n"
+    },
+    "lane/workflow.yaml": {
+     "text": "contract: 1\nname: lane\ndescription: a lane\nowner_asks: true\nsteps:\n  - id: work\n    protected_stop: true\n"
+    }
+   },
+   "ops": [
+    {
+     "kind": "load",
+     "dir": "lane"
+    }
+   ]
+  },
+  {
    "name": "lane/name-missing",
    "files": {
     "_shared/steps/work.md": {
@@ -1822,7 +1950,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -1854,7 +1982,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: 123\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: 123\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -1886,7 +2014,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: Lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: Lane\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -1918,7 +2046,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: other\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: other\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -1950,7 +2078,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: \"\"\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: \"\"\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -1982,7 +2110,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2014,7 +2142,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: \"lane\"\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: \"lane\"\ndescription: a lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2046,7 +2174,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2078,7 +2206,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: \"  \"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: \"  \"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2110,7 +2238,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: [a]\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: [a]\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2142,7 +2270,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: 7\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: 7\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2174,7 +2302,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: |\n  multi\n  line\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: |\n  multi\n  line\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2206,7 +2334,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: \" \"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: \" \"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2238,7 +2366,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: \"\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: \"\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2270,7 +2398,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: \"﻿\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: \"﻿\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2302,7 +2430,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults: [a]\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults: [a]\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2334,7 +2462,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  model: x\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  model: x\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2366,7 +2494,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: pi:m\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: pi:m\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2398,7 +2526,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: [nocolon, \"x:m\", \"pi:\", \"pi:m:high:low\", \"claude:m:off\", 7, \" pi : m : high \", \"pi:m:hgih\"]\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: [nocolon, \"x:m\", \"pi:\", \"pi:m:high:low\", \"claude:m:off\", 7, \" pi : m : high \", \"pi:m:hgih\"]\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2430,7 +2558,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: [nocolon]\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: [nocolon]\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2462,7 +2590,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: []\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  model_candidates: []\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2494,7 +2622,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  tiers: [a]\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  tiers: [a]\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2526,7 +2654,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  tiers:\n    cheap: [pi:c]\n    Bad: [pi:b]\n    cheap: [pi:d]\n    empty: []\n    none: [nocolon]\n    notseq: pi:x\n    Bad: [pi:b2]\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  tiers:\n    cheap: [pi:c]\n    Bad: [pi:b]\n    cheap: [pi:d]\n    empty: []\n    none: [nocolon]\n    notseq: pi:x\n    Bad: [pi:b2]\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2558,7 +2686,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: -1\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: -1\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2590,7 +2718,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: x\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: x\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2622,7 +2750,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: 2\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 2\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2654,7 +2782,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
     }
    },
    "ops": [
@@ -2686,7 +2814,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: 1\nuncounted_rewinds:\n  reason_contains: moved\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 1\nuncounted_rewinds:\n  reason_contains: moved\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
     }
    },
    "ops": [
@@ -2718,7 +2846,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: 1\nuncounted_rewinds:\n  reason_contains: \"  \"\n  max: -1\n  extra: 1\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 1\nuncounted_rewinds:\n  reason_contains: \"  \"\n  max: -1\n  extra: 1\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
     }
    },
    "ops": [
@@ -2750,7 +2878,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: 1\nuncounted_rewinds:\n  max: x\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 1\nuncounted_rewinds:\n  max: x\nsteps:\n  - id: work\n  - id: check\n    gate: true\n    on_fail: {target: work}\n"
     }
    },
    "ops": [
@@ -2782,7 +2910,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nuncounted_rewinds: 3\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nuncounted_rewinds: 3\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2814,7 +2942,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nuncounted_rewinds: {reason_contains: x, max: 0}\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nuncounted_rewinds: {reason_contains: x, max: 0}\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2846,7 +2974,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nexclusive: yes\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nexclusive: yes\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2878,7 +3006,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nexclusive: True\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nexclusive: True\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2910,7 +3038,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nacceptance: none\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nacceptance: none\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2942,7 +3070,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nacceptance: required\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nacceptance: required\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -2974,7 +3102,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nacceptance: maybe\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nacceptance: maybe\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3006,7 +3134,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nacceptance: 1\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nacceptance: 1\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3038,7 +3166,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"epic/{seq}\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"epic/{seq}\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3070,7 +3198,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"{project}/e-{seq}\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"{project}/e-{seq}\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3102,7 +3230,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"epic\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"epic\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3134,7 +3262,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"epic/{nope}{seq}\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"epic/{nope}{seq}\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3166,7 +3294,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"epic {seq}\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"epic {seq}\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3198,7 +3326,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"e/{seq}.lock\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"e/{seq}.lock\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3230,7 +3358,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"e{}{seq}\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"e{}{seq}\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3262,7 +3390,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nchildren_branch: \"7\"\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nchildren_branch: \"7\"\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3294,7 +3422,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nepic: true\nchildren_branch: \"epic/{seq}\"\nresume_reset: work\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nepic: true\nchildren_branch: \"epic/{seq}\"\nresume_reset: work\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3326,7 +3454,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nepic: true\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nepic: true\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3358,7 +3486,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nepic: \"true\"\nresume_reset: work\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nepic: \"true\"\nresume_reset: work\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3390,7 +3518,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nresume_reset: work\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nresume_reset: work\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3422,7 +3550,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nepic: true\nchildren_branch: \"e/{seq}\"\nresume_reset: nope\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nepic: true\nchildren_branch: \"e/{seq}\"\nresume_reset: nope\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3454,7 +3582,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nresume_reset: 3\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nresume_reset: 3\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3486,7 +3614,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nlanding_lock: {enter: work, exit: check}\nsteps:\n  - id: work\n  - id: check\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nlanding_lock: {enter: work, exit: check}\nsteps:\n  - id: work\n  - id: check\n"
     }
    },
    "ops": [
@@ -3518,7 +3646,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nlanding_lock: {enter: check, exit: work}\nsteps:\n  - id: work\n  - id: check\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nlanding_lock: {enter: check, exit: work}\nsteps:\n  - id: work\n  - id: check\n"
     }
    },
    "ops": [
@@ -3550,7 +3678,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nlanding_lock: {enter: a, exit: b, extra: c}\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nlanding_lock: {enter: a, exit: b, extra: c}\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3582,7 +3710,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nlanding_lock: {}\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nlanding_lock: {}\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3614,7 +3742,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nlanding_lock: {enter: 1, exit: [x]}\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nlanding_lock: {enter: 1, exit: [x]}\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3646,7 +3774,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nlanding_lock: work\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nlanding_lock: work\nsteps:\n  - id: work\n"
     }
    },
    "ops": [
@@ -3678,7 +3806,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\n"
     }
    },
    "ops": [
@@ -3710,7 +3838,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps: work\n"
     }
    },
    "ops": [
@@ -3742,7 +3870,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps: []\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps: []\n"
     }
    },
    "ops": [
@@ -3774,7 +3902,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n"
     }
    },
    "ops": [
@@ -3806,7 +3934,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - work\n"
     }
    },
    "ops": [
@@ -3838,7 +3966,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - [id, work]\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - [id, work]\n"
     }
    },
    "ops": [
@@ -3870,7 +3998,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - gate: true\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - gate: true\n"
     }
    },
    "ops": [
@@ -3902,7 +4030,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: Work\n  - id: 7\n  - id: \"\"\n  - id: [x]\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: Work\n  - id: 7\n  - id: \"\"\n  - id: [x]\n"
     }
    },
    "ops": [
@@ -3934,7 +4062,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n  - id: work\n"
     }
    },
    "ops": [
@@ -3966,7 +4094,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: 1\nsteps:\n  - id: \"\"\n  - gate: true\n  - id: check\n    gate: true\n    on_fail: {target: \"\"}\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 1\nsteps:\n  - id: \"\"\n  - gate: true\n  - id: check\n    gate: true\n    on_fail: {target: \"\"}\n"
     }
    },
    "ops": [
@@ -3998,7 +4126,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    inputs: []\n    handoff: x\n    attrs: {}\n    effects: []\n    verdicts: []\n    outputs: []\n    verifies: []\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    inputs: []\n    handoff: x\n    attrs: {}\n    effects: []\n    verdicts: []\n    outputs: []\n    verifies: []\n"
     }
    },
    "ops": [
@@ -4030,7 +4158,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    harness: pi\n    <<: {gate: true}\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    harness: pi\n    <<: {gate: true}\n"
     }
    },
    "ops": [
@@ -4062,7 +4190,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    gate: true\n    gate: false\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    gate: true\n    gate: false\n"
     }
    },
    "ops": [
@@ -4094,7 +4222,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    gate: \"x\"\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    gate: \"x\"\n"
     }
    },
    "ops": [
@@ -4126,7 +4254,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: 2\nsteps:\n  - id: work\n    on_fail: {target: work}\n  - id: check\n    gate: true\n    on_fail: {target: later}\n  - id: fix\n    gate: true\n    on_fail: {target: fix}\n  - id: later\n    gate: true\n    on_fail: {}\n  - id: more\n    gate: true\n    on_fail: {target: 7, charge: x}\n  - id: last\n    gate: true\n    on_fail: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 2\nsteps:\n  - id: work\n    on_fail: {target: work}\n  - id: check\n    gate: true\n    on_fail: {target: later}\n  - id: fix\n    gate: true\n    on_fail: {target: fix}\n  - id: later\n    gate: true\n    on_fail: {}\n  - id: more\n    gate: true\n    on_fail: {target: 7, charge: x}\n  - id: last\n    gate: true\n    on_fail: work\n"
     }
    },
    "ops": [
@@ -4158,7 +4286,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nmax_rewinds: 1\nsteps:\n  - id: work\n  - id: fix\n    rewind_only: true\n  - id: check\n    gate: true\n    on_fail: {target: work}\n  - id: after\n    rewind_only: true\n  - id: bad\n    rewind_only: \"yes\"\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nmax_rewinds: 1\nsteps:\n  - id: work\n  - id: fix\n    rewind_only: true\n  - id: check\n    gate: true\n    on_fail: {target: work}\n  - id: after\n    rewind_only: true\n  - id: bad\n    rewind_only: \"yes\"\n"
     }
    },
    "ops": [
@@ -4190,7 +4318,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 30, tool_minutes: 20}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 30, tool_minutes: 20}\n    "
     }
    },
    "ops": [
@@ -4222,7 +4350,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 0, tool_minutes: 181, extra: 1}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 0, tool_minutes: 181, extra: 1}\n    "
     }
    },
    "ops": [
@@ -4254,7 +4382,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 10, tool_minutes: 20}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 10, tool_minutes: 20}\n    "
     }
    },
    "ops": [
@@ -4286,7 +4414,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: -5, tool_minutes: -1}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: -5, tool_minutes: -1}\n    "
     }
    },
    "ops": [
@@ -4318,7 +4446,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: x, tool_minutes: 1.5}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: x, tool_minutes: 1.5}\n    "
     }
    },
    "ops": [
@@ -4350,7 +4478,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: 30\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: 30\n    "
     }
    },
    "ops": [
@@ -4382,7 +4510,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 9223372036854775807, tool_minutes: 9223372036854775806}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    budget: {wall_minutes: 9223372036854775807, tool_minutes: 9223372036854775806}\n    "
     }
    },
    "ops": [
@@ -4414,7 +4542,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: true\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: true\n    "
     }
    },
    "ops": [
@@ -4446,7 +4574,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    gate: true\n    waivable: true\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    gate: true\n    waivable: true\n    "
     }
    },
    "ops": [
@@ -4478,7 +4606,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: false\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: false\n    "
     }
    },
    "ops": [
@@ -4510,7 +4638,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: 1\n    skippable: x\n    human_mergeable: []\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: 1\n    skippable: x\n    human_mergeable: []\n    "
     }
    },
    "ops": [
@@ -4542,7 +4670,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skippable: true\n    human_mergeable: true\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skippable: true\n    human_mergeable: true\n    "
     }
    },
    "ops": [
@@ -4574,7 +4702,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  tiers: {cheap: [pi:c]}\nsteps:\n  - id: work\n    model_candidates: [pi:m]\n    model_tier: cheap\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  tiers: {cheap: [pi:c]}\nsteps:\n  - id: work\n    model_candidates: [pi:m]\n    model_tier: cheap\n    "
     }
    },
    "ops": [
@@ -4606,7 +4734,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  tiers: {cheap: [pi:c], mid: [pi:m]}\nsteps:\n  - id: work\n    model_tier: cheap\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  tiers: {cheap: [pi:c], mid: [pi:m]}\nsteps:\n  - id: work\n    model_tier: cheap\n    "
     }
    },
    "ops": [
@@ -4638,7 +4766,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  tiers: {cheap: [pi:c], mid: [pi:m]}\nsteps:\n  - id: work\n    model_tier: big\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  tiers: {cheap: [pi:c], mid: [pi:m]}\nsteps:\n  - id: work\n    model_tier: big\n    "
     }
    },
    "ops": [
@@ -4670,7 +4798,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults: {model_candidates: [pi:x]}\nsteps:\n  - id: work\n    model_tier: big\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults: {model_candidates: [pi:x]}\nsteps:\n  - id: work\n    model_tier: big\n    "
     }
    },
    "ops": [
@@ -4702,7 +4830,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_tier: big\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_tier: big\n    "
     }
    },
    "ops": [
@@ -4734,7 +4862,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_tier: \" \"\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_tier: \" \"\n    "
     }
    },
    "ops": [
@@ -4766,7 +4894,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_tier: 3\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_tier: 3\n    "
     }
    },
    "ops": [
@@ -4798,7 +4926,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_candidates: [claude:m:minimal, pi:m:minimal, \"pi::\"]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    model_candidates: [claude:m:minimal, pi:m:minimal, \"pi::\"]\n    "
     }
    },
    "ops": [
@@ -4830,7 +4958,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: Bad\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: Bad\n    "
     }
    },
    "ops": [
@@ -4862,7 +4990,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: 7\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: 7\n    "
     }
    },
    "ops": [
@@ -4894,7 +5022,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: nope\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: nope\n    "
     }
    },
    "ops": [
@@ -4926,7 +5054,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n    "
     }
    },
    "ops": [
@@ -4958,7 +5086,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n    "
     },
     "lane/skills/run.md": {
      "text": "---\nname: run\ndescription: the run skill\ncommands: [own.py]\n---\nRun it.\n"
@@ -4993,7 +5121,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n    "
     },
     "lane/skills": {
      "text": "not a dir\n"
@@ -5028,7 +5156,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s1\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s1\n    "
     },
     "lane/skills/s1.md": {
      "text": "no front matter\n"
@@ -5063,7 +5191,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {files: read-only, network: open, deny: [push, \"cmd:  docker \\t push   *  \", destructive]}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {files: read-only, network: open, deny: [push, \"cmd:  docker \\t push   *  \", destructive]}\n    "
     }
    },
    "ops": [
@@ -5095,7 +5223,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: {}\nsteps:\n  - id: work\n    access: {}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  access: {}\nsteps:\n  - id: work\n    access: {}\n    "
     }
    },
    "ops": [
@@ -5127,7 +5255,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: {enforce: soft}\nsteps:\n  - id: work\n    access: {autonomy: ask, confirm: [push], enforce: hard, files: workspace}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  access: {enforce: soft}\nsteps:\n  - id: work\n    access: {autonomy: ask, confirm: [push], enforce: hard, files: workspace}\n    "
     }
    },
    "ops": [
@@ -5159,7 +5287,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access:\n      paths: [repos]\n      files: any\n      files: workspace\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access:\n      paths: [repos]\n      files: any\n      files: workspace\n    "
     }
    },
    "ops": [
@@ -5191,7 +5319,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {files: everywhere, network: true, deny: [rm, \"cmd:\", \"cmd:  \", \"cmd:a\\u0001b\", push, push, \"cmd:git push\", \"cmd:git  push\", 7]}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {files: everywhere, network: true, deny: [rm, \"cmd:\", \"cmd:  \", \"cmd:a\\u0001b\", push, push, \"cmd:git push\", \"cmd:git  push\", 7]}\n    "
     }
    },
    "ops": [
@@ -5223,7 +5351,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: off\nsteps:\n  - id: work\n    access: [files]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  access: off\nsteps:\n  - id: work\n    access: [files]\n    "
     }
    },
    "ops": [
@@ -5255,7 +5383,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {deny: push, network: closed}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    access: {deny: push, network: closed}\n    "
     }
    },
    "ops": [
@@ -5287,7 +5415,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\ndefaults:\n  access: {network: open, deny: [install]}\nsteps:\n  - id: work\n  - id: check\n    access: {deny: [\"cmd:docker push *\"]}\n  - id: fix\n    access: {deny: [], network: off, files: workspace}\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\ndefaults:\n  access: {network: open, deny: [install]}\nsteps:\n  - id: work\n  - id: check\n    access: {deny: [\"cmd:docker push *\"]}\n  - id: fix\n    access: {deny: [], network: off, files: workspace}\n"
     }
    },
    "ops": [
@@ -5319,7 +5447,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: [\n---\nbody\n"
@@ -5354,7 +5482,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\n- a\n---\nbody\n"
@@ -5389,7 +5517,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\n---\nbody\n"
@@ -5424,7 +5552,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\nname: s\nextra: 1\ndescription: d\ncommands: []\n---\nbody\n"
@@ -5459,7 +5587,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: other\ndescription: d\ncommands: []\n---\nbody\n"
@@ -5494,7 +5622,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: 5\ndescription: d\ncommands: []\n---\nbody\n"
@@ -5529,7 +5657,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\ndescription: d\ncommands: []\n---\nbody\n"
@@ -5564,7 +5692,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: \"  \"\ncommands: []\n---\nbody\n"
@@ -5599,7 +5727,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: [d]\ncommands: []\n---\nbody\n"
@@ -5634,7 +5762,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: 12\ncommands: []\n---\nbody\n"
@@ -5669,7 +5797,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: d\n---\nbody\n"
@@ -5704,7 +5832,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: d\ncommands: run.py\n---\nbody\n"
@@ -5739,7 +5867,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: d\ncommands: [ok.py, \"a b\", x/y, \"a\\\\b\", \"\", 7, [n], \" \"]\n---\nbody\n"
@@ -5774,7 +5902,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: d\ncommands: []\n---\n  \n\t\n"
@@ -5809,7 +5937,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\nname: s\ndescription: d\ncommands: []\n---"
@@ -5844,7 +5972,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "text": "---\r\nname: s\r\ndescription: d\r\ncommands: []\r\n---\r\nbody\r\n"
@@ -5879,7 +6007,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "b64": "LS0tCm5hbWU6IHMKZGVzY3JpcHRpb246IGT/CmNvbW1hbmRzOiBbXQotLS0KYm9keQo="
@@ -5914,7 +6042,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skill: s\n    "
     },
     "lane/skills/s.md": {
      "b64": "LS0tCm5hbWU6IHMKZGVzY3JpcHRpb246IGQKY29tbWFuZHM6IFtdCi0tLQpib/8K"
@@ -5949,7 +6077,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {admission: heavy, locks: [merge]}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {admission: heavy, locks: [merge]}\n    "
     }
    },
    "ops": [
@@ -5981,7 +6109,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {admission: light, locks: [bar, merge, merge, other, 7], extra: 1}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {admission: light, locks: [bar, merge, merge, other, 7], extra: 1}\n    "
     }
    },
    "ops": [
@@ -6013,7 +6141,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {admission: none, locks: merge}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {admission: none, locks: merge}\n    "
     }
    },
    "ops": [
@@ -6045,7 +6173,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: heavy\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: heavy\n    "
     }
    },
    "ops": [
@@ -6077,7 +6205,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    resources: {}\n    "
     }
    },
    "ops": [
@@ -6109,7 +6237,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: [get, list], attrs: [spec]}\n    wrap_attrs: [integration]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: [get, list], attrs: [spec]}\n    wrap_attrs: [integration]\n    "
     }
    },
    "ops": [
@@ -6141,7 +6269,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    wrap_attrs: [integration]\n    hub: {verbs: [wrap-attrs]}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    wrap_attrs: [integration]\n    hub: {verbs: [wrap-attrs]}\n    "
     }
    },
    "ops": [
@@ -6173,7 +6301,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: [get, get, attrs, 7], attrs: [Bad, ok, ok], other: 1}\n    wrap_attrs: [x, x, Bad]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: [get, get, attrs, 7], attrs: [Bad, ok, ok], other: 1}\n    wrap_attrs: [x, x, Bad]\n    "
     }
    },
    "ops": [
@@ -6205,7 +6333,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: get, attrs: spec}\n    wrap_attrs: x\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: get, attrs: spec}\n    wrap_attrs: x\n    "
     }
    },
    "ops": [
@@ -6237,7 +6365,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: [], attrs: []}\n    wrap_attrs: []\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: {verbs: [], attrs: []}\n    wrap_attrs: []\n    "
     }
    },
    "ops": [
@@ -6269,7 +6397,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: [get]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    hub: [get]\n    "
     }
    },
    "ops": [
@@ -6301,7 +6429,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {result: \"artifacts/{repo}.json\", command: \"run {repo}\"}\n    facts_proof: {result: \"f/{repo}\", command: \"facts {repo}\"}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {result: \"artifacts/{repo}.json\", command: \"run {repo}\"}\n    facts_proof: {result: \"f/{repo}\", command: \"facts {repo}\"}\n    "
     }
    },
    "ops": [
@@ -6333,7 +6461,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {}\n    facts_proof: {extra: 1}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {}\n    facts_proof: {extra: 1}\n    "
     }
    },
    "ops": [
@@ -6365,7 +6493,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {result: \"/abs/{repo}\", command: \"a\\nb {repo}\"}\n    facts_proof: {result: \"a/../{repo}\", command: \"  \"}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {result: \"/abs/{repo}\", command: \"a\\nb {repo}\"}\n    facts_proof: {result: \"a/../{repo}\", command: \"  \"}\n    "
     }
    },
    "ops": [
@@ -6397,7 +6525,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {result: \"x.json\", command: \"run\"}\n    facts_proof: {result: \" \", command: 3}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: {result: \"x.json\", command: \"run\"}\n    facts_proof: {result: \" \", command: 3}\n    "
     }
    },
    "ops": [
@@ -6429,7 +6557,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: x\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    fast_check_proof: x\n    "
     }
    },
    "ops": [
@@ -6461,7 +6589,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {who: \"the owner\\n\\n\"}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {who: \"the owner\\n\\n\"}\n    "
     }
    },
    "ops": [
@@ -6493,7 +6621,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {a: 1, a: x, b: [y]}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {a: 1, a: x, b: [y]}\n    "
     }
    },
    "ops": [
@@ -6525,7 +6653,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: [a]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: [a]\n    "
     }
    },
    "ops": [
@@ -6557,7 +6685,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: [a, b]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: [a, b]\n    "
     }
    },
    "ops": [
@@ -6589,7 +6717,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {unused: x}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {unused: x}\n    "
     }
    },
    "ops": [
@@ -6621,7 +6749,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {frag: x, principles: y}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {frag: x, principles: y}\n    "
     }
    },
    "ops": [
@@ -6653,7 +6781,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {long: fragments/long.md}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {long: fragments/long.md}\n    "
     },
     "lane/fragments/long.md": {
      "text": "long text\nsecond line\n\n"
@@ -6688,7 +6816,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {a: \"\", b: /abs, c: \"a\\\\b\", d: \".\", e: \"..\", f: \"../x\", g: \"x/../../y\", h: missing.md, i: fragments, j: link.md, k: via/x.md, l: 7, a: dup}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {a: \"\", b: /abs, c: \"a\\\\b\", d: \".\", e: \"..\", f: \"../x\", g: \"x/../../y\", h: missing.md, i: fragments, j: link.md, k: via/x.md, l: 7, a: dup}\n    "
     },
     "lane/fragments/x.md": {
      "text": "x\n"
@@ -6729,7 +6857,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {a: x}\n    vars_files: {a: fragments/a.md}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {a: x}\n    vars_files: {a: fragments/a.md}\n    "
     },
     "lane/fragments/a.md": {
      "text": "a\n"
@@ -6764,7 +6892,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {raw: fragments/raw.md}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {raw: fragments/raw.md}\n    "
     },
     "lane/fragments/raw.md": {
      "b64": "Yf/+Cgo="
@@ -6799,7 +6927,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {raw: fragments/raw.md}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {raw: fragments/raw.md}\n    "
     },
     "lane/fragments/raw.md": {
      "b64": "Yf8="
@@ -6834,7 +6962,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: x\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: x\n    "
     }
    },
    "ops": [
@@ -6866,7 +6994,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {a: ./fragments//a.md}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars_files: {a: ./fragments//a.md}\n    "
     },
     "lane/fragments/a.md": {
      "text": "a\n"
@@ -6901,7 +7029,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: {mode: fast, unused: \"x y\"}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: {mode: fast, unused: \"x y\"}\n    "
     }
    },
    "ops": [
@@ -6933,7 +7061,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: {Bad: x, a: [1], b: \"x\\ny\", c: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", d: 7, a: dup}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: {Bad: x, a: [1], b: \"x\\ny\", c: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\", d: 7, a: dup}\n    "
     }
    },
    "ops": [
@@ -6965,7 +7093,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {v: x}\n    vars_files: {f: fragments/f.md}\n    params: {v: a, f: b, frag: c, principles: d}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    vars: {v: x}\n    vars_files: {f: fragments/f.md}\n    params: {v: a, f: b, frag: c, principles: d}\n    "
     },
     "lane/fragments/f.md": {
      "text": "f\n"
@@ -7000,7 +7128,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: [a]\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: [a]\n    "
     }
    },
    "ops": [
@@ -7032,7 +7160,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: {p: \"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\", q: \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}\n    "
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    params: {p: \"éééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\", q: \"ééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééééé\"}\n    "
     }
    },
    "ops": [
@@ -7064,7 +7192,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "just a body\n"
@@ -7099,7 +7227,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: \"work\n---\nbody\n"
@@ -7134,7 +7262,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\n[a, b]\n---\nbody\n"
@@ -7169,7 +7297,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\n~\n---\nbody\n"
@@ -7204,7 +7332,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\nname: work\noutput: {}\nextra: 1\ndescription: d\n---\nbody\n"
@@ -7239,7 +7367,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\ndescription: d\n---\nbody\n"
@@ -7274,7 +7402,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: other\ndescription: d\n---\nbody\n"
@@ -7309,7 +7437,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: [work]\ndescription: d\n---\nbody\n"
@@ -7344,7 +7472,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\n---\nbody\n"
@@ -7379,7 +7507,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: \"\"\n---\nbody\n"
@@ -7414,7 +7542,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: {a: 1}\n---\nbody\n"
@@ -7449,7 +7577,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: 42\n---\nbody\n"
@@ -7484,7 +7612,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: d\n---\n\n   \n"
@@ -7519,7 +7647,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: d\n---\nbody\n----\nmore\n---\nend\n"
@@ -7554,7 +7682,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: d\nbody\n"
@@ -7589,7 +7717,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---  \nname: work\ndescription: d\n--- \t\nbody\n"
@@ -7624,7 +7752,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: d\n--- x\nbody\n"
@@ -7659,7 +7787,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: d {{frag}}\n---\n{{nope}} {{principles}} {{Upper}} {{a-b}} {{ frag }} {{frag}}{{{frag}}}\nline {{nope}}\n"
@@ -7694,7 +7822,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "b64": "LS0tCm5hbWU6IHdvcmsKZGVzY3JpcHRpb246IGQKLS0tCmJvZHkgwygK"
@@ -7729,7 +7857,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "b64": "LS0tCm5hbWU6IHdvcmsKZGVzY3JpcHRpb246IOKCCi0tLQpib2R5Cg=="
@@ -7764,7 +7892,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "b64": "//4tAC0ALQAKAA=="
@@ -7799,7 +7927,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\n\tdescription: d\n---\nbody\n"
@@ -7834,7 +7962,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: &n work\ndescription: *n\n---\nbody\n"
@@ -7869,7 +7997,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: d\n...\n---\nbody\n"
@@ -7904,7 +8032,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: nodef\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: nodef\n"
     }
    },
    "ops": [
@@ -7936,7 +8064,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "text": "---\nname: work\ndescription: the work step\n---\nown\n"
@@ -7971,7 +8099,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps": {
      "text": "x\n"
@@ -8006,7 +8134,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "dir": true
@@ -8041,7 +8169,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "symlink": "../../_shared/steps/check.md"
@@ -8076,7 +8204,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "lane/steps/work.md": {
      "symlink": "nowhere.md"
@@ -8111,7 +8239,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "_shared/fdir.md": {
      "dir": true
@@ -8146,7 +8274,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "_shared/fbad.md": {
      "b64": "IOOAgGH/44CACg=="
@@ -8181,7 +8309,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "_shared/fsp.md": {
      "text": "　 x  ﻿\n"
@@ -8207,28 +8335,28 @@
      "text": "---\nname: run\ndescription: the run skill\ncommands: [run.py]\n---\nRun it.\n"
     },
     "builtin/lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "builtin/other/workflow.md": {
      "text": "---\ncontract: 1\n---\n"
     },
     "builtin/_hidden/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "builtin/afile": {
      "text": "x\n"
     },
     "ws/.polyforge/workflows/lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\n\nname: again\ndescription: d\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\n\nname: again\ndescription: d\nsteps:\n  - id: work\n"
     },
     "ws/.polyforge/workflows/mine/workflow.yaml": {
-     "text": "contract: 1\nname: mine\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n  - id: nodef\n    skill: noskill\n"
+     "text": "contract: 2\nname: mine\ndescription: a lane\nsteps:\n  - id: work\n    skill: run\n  - id: nodef\n    skill: noskill\n"
     },
     "ws/.polyforge/workflows/other/workflow.yaml": {
-     "text": "contract: 1\nname: other\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: other\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "ws/.polyforge/workflows/_x/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
+     "text": "contract: 2\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n"
     },
     "ws/.polyforge/workflows/empty": {
      "dir": true

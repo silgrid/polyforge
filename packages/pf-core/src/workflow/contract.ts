@@ -10,14 +10,22 @@ import { go, type GoType } from '../contract/gotype.ts';
 import { base } from '../gostd/filepath.ts';
 import { compareGo } from '../gostd/text.ts';
 
-/** ContractVersion: the one workflow contract version this build implements. */
-export const ContractVersion = 1;
+/** ContractVersion: the workflow contract version this build implements; the executor knows this model alone. */
+export const ContractVersion = 2;
 
-/** UpgradeSection: the docs/upgrade.md section the WFC-101 refusal names. */
-export const UpgradeSection = 'v0.2.0, the first public release: workflow contract 1';
+/**
+ * MinContractVersion: the oldest contract a lane may declare. A lane of [MinContractVersion, ContractVersion) loads
+ * through the adapters of contract-adapt.ts; an older one is retired (WFC-102). The window keeps the current version
+ * and the one before it, so each adapter lives for one release after its bump.
+ */
+export const MinContractVersion = ContractVersion - 1;
+
+/** UpgradeSection: the docs/upgrade.md section the WFC-101/WFC-102 refusals name. */
+export const UpgradeSection = 'v0.3.0, workflow contract 2: a contract 1 lane runs through an adapter (polyforge#437, rc.3)';
 
 export const CodeContractMissing = 'WFC-100';
 export const CodeContractVersion = 'WFC-101';
+export const CodeContractRetired = 'WFC-102';
 export const CodeLaneFile = 'WFC-110';
 export const CodeUnknownKey = 'WFC-111';
 export const CodeInvalidValue = 'WFC-112';
@@ -40,7 +48,8 @@ export const SessionStepID = 'session';
 /** Codes: the meaning of every code in force (the registry's error-code table). */
 export const Codes: ReadonlyMap<string, string> = new Map([
   [CodeContractMissing, '`contract` missing'],
-  [CodeContractVersion, '`contract` is not the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases)'],
+  [CodeContractVersion, '`contract` is newer than the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases)'],
+  [CodeContractRetired, '`contract` is older than the oldest version this daemon still reads through an adapter (MinContractVersion)'],
   [CodeLaneFile, 'workflow.yaml missing, unparsable or not one mapping, a duplicate key, or a workflow.md beside it'],
   [CodeUnknownKey, 'unknown or removed key (at any level)'],
   [CodeInvalidValue, 'a value of the wrong type or outside its range'],

@@ -7,6 +7,7 @@
 // conformance/go/lanedump pins what TS must answer.
 
 export * from './contract.ts';
+export * from './contract-adapt.ts';
 export * from './registry.ts';
 export * from './workflow.ts';
 export * from './load.ts';

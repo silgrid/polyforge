@@ -50,8 +50,11 @@ type Lane struct {
 	// Shared is the shared tree its definitions and fragments fall back
 	// on: the `_shared` beside the lane, or for a user lane the built-in
 	// one (LoadUser).
-	Shared      string
-	Contract    int
+	Shared   string
+	Contract int
+	// Adapted is how a lane of an earlier contract was rewritten into the
+	// current one (nil for a current lane).
+	Adapted     *Adapted `json:",omitempty"`
 	Name        string
 	Description string
 	// MaxRewinds is the lane-wide automatic rewind budget (0 when the
@@ -433,6 +436,9 @@ func (l *loader) load() *Lane {
 	}
 	const off = 0 // the YAML's line 1 is the file's
 	lane := &Lane{Dir: l.dir, Shared: l.shared}
+	if v, ok := declaredContract(root); ok {
+		lane.Adapted = adaptLane(root, v)
+	}
 	keys := l.mapping(file, off, root, "", laneKeys, removedKeys["lane"])
 	lane.nodes = keys
 
@@ -440,8 +446,10 @@ func (l *loader) load() *Lane {
 		l.at(CodeContractMissing, file, off, root, "contract", "the lane declares no contract version (add `contract: %d`)", ContractVersion)
 	} else if v, ok := l.intValue(file, off, n, "contract"); ok {
 		lane.Contract = v
-		if v != ContractVersion {
-			l.at(CodeContractVersion, file, off, n, "contract", "the lane targets contract %d, this daemon implements contract %d (see docs/upgrade.md, section %q)", v, ContractVersion, UpgradeSection)
+		if v > ContractVersion {
+			l.at(CodeContractVersion, file, off, n, "contract", "the lane targets contract %d, this daemon implements contract %d (contracts %d–%d load; see docs/upgrade.md, section %q)", v, ContractVersion, MinContractVersion, ContractVersion, UpgradeSection)
+		} else if v < MinContractVersion {
+			l.at(CodeContractRetired, file, off, n, "contract", "the lane targets contract %d, which this daemon no longer reads: it implements contract %d and reads contract %d through an adapter — migrate the lane (see docs/upgrade.md, section %q)", v, ContractVersion, MinContractVersion, UpgradeSection)
 		}
 	}
 	dirName := filepath.Base(filepath.Clean(l.dir))
