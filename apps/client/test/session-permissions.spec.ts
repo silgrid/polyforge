@@ -148,9 +148,9 @@ test('running split pane locks permission writes and preserves its native approv
   await expect(followUp).toBeVisible();
   await pi.getByRole('textbox', { name: '消息' }).fill('下一轮处理');
   await followUp.click();
-  // Taken in: the conversation shows it, and the send queue holds nothing.
-  await expect(pi.getByRole('article').filter({ hasText: '下一轮处理' })).toHaveCount(1);
-  await expect(pi.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
+  // The page holds it for the turn's end, in the send queue.
+  await expect(pi.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '下一轮处理' }))
+    .toHaveAttribute('data-state', 'held');
   await page.screenshot({ path: info.outputPath('permission-running-split-1440x980.png'), animations: 'disabled' });
   const dialog = { id: 'pi-permission-confirm', method: 'confirm', title: '确认操作？', message: '测试原生确认' };
   expect((await request.post('/__fixture/dialog', { data: { id: 'seed-pi', dialog } })).ok()).toBe(true);
@@ -161,6 +161,11 @@ test('running split pane locks permission writes and preserves its native approv
   await pi.getByRole('button', { name: '拒绝', exact: true }).click();
   await expect.poll(async () => (await answers()).length).toBe(1);
   expect((await answers())[0].answer).toEqual({ type: 'extension_ui_response', id: dialog.id, confirmed: false });
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  // The turn ended: the held message goes as the next one, and that turn runs too.
+  await expect(pi.getByRole('article').filter({ hasText: '下一轮处理' })).toHaveCount(1);
+  await expect(pi.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
+  await expect(piChip).toBeDisabled();
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(piChip).toBeEnabled();
   expect(writes).toBe(0);
