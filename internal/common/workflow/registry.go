@@ -31,7 +31,7 @@ type keySpec struct {
 
 // laneKeys is the closed key set of a workflow.yaml.
 var laneKeys = map[string]keySpec{
-	"contract":          {Type: "int, required, == ContractVersion", Required: true, Schema: jsonSchema{"const": ContractVersion}},
+	"contract":          {Type: "int, required, MinContractVersion..ContractVersion (an earlier one is read through an adapter)", Required: true, Schema: jsonSchema{"const": ContractVersion}},
 	"name":              {Type: "string, required, ^[a-z][a-z0-9-]{0,39}$, == directory name", Required: true, Schema: pattern(idPattern.String())},
 	"description":       {Type: "string, required, non-empty", Required: true, Schema: pattern(`\S`)},
 	"max_rewinds":       {Type: "int >= 0; required when any step declares on_fail, refused otherwise", Schema: jsonSchema{"type": "integer", "minimum": 0}},

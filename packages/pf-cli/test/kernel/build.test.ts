@@ -60,7 +60,7 @@ test('build: the version and commit are stamped (TestW136VersionJSONCommitField)
   const rel = join(dir, 'b3', 'pf');
   build(pkg, rel, '--version', 'v0.2.4');
   for (const argv of [['--json', 'version'], ['--json', '--version']]) {
-    assert.equal(pf(rel, argv).stdout, '{"version":"v0.2.4","capabilities":["cells-v1","config-host-cell-v1"]}\n');
+    assert.equal(pf(rel, argv).stdout, '{"version":"v0.2.4","capabilities":["cells-v1","config-host-cell-v1"],"contract":{"min":1,"max":2}}\n');
   }
   // NoConfigLoad: version answers under a malformed --config
   writeFileSync(join(dir, 'broken.toml'), 'not valid toml at all');

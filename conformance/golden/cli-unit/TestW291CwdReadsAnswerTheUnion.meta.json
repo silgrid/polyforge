@@ -1,0 +1,7 @@
+{
+  "commit": "021ff0758d52543eb6b6d68b20c36434d6f02ed5",
+  "describe": "v0.3.0-rc.2-131-g021ff0758",
+  "pf_under_test": "pf built from lane/rc3/CONTRACT (scripts/build.mjs)",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>'",
+  "recorded_at": "2026-12-08T08:36:53.405Z"
+}

@@ -97,9 +97,9 @@ test('G1: `pf --json workflows show` of the five shipped lanes (5/5)', { timeout
   for (const lane of lanes) check(`show/${lane}.json`, runConformance(['--json', 'workflows', 'show', 'workflows/' + lane]));
 });
 
-test('G1: `pf --json workflows validate` of every wfc-* defect fixture (29/29)', { timeout: 120_000 }, () => {
+test('G1: `pf --json workflows validate` of every wfc-* defect fixture (30/30)', { timeout: 120_000 }, () => {
   const bad = join('internal', 'common', 'workflow', 'testdata', 'bad');
   const names = readdirSync(join(repo, bad), { withFileTypes: true }).filter((e) => e.isDirectory() && e.name.startsWith('wfc-')).map((e) => e.name).sort();
-  assert.equal(names.length, 29);
+  assert.equal(names.length, 30);
   for (const name of names) check(`validate/${name}.json`, runConformance(['--json', 'workflows', 'validate', join(bad, name)]));
 });

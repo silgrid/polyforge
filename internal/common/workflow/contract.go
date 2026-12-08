@@ -43,21 +43,31 @@ import (
 // golden file, the baseline, the lane schema, the reference document,
 // every built-in lane, a new docs/upgrade.md section (the drain) and the
 // emptied list.
+// A bump comes with the adapter that rewrites the previous version into
+// this one (contract_adapt.go), so the lanes and the claimed work items of
+// the previous release keep loading.
 // (Pre-release builds numbered their contract stages up to 5; none of those
 // numbers was released, and the first public release, v0.2.0, starts the
 // numbering at 1.)
-const ContractVersion = 1
+const ContractVersion = 2
+
+// MinContractVersion is the oldest contract a lane may declare: a lane of
+// [MinContractVersion, ContractVersion) loads through the adapters, an
+// older one is retired (WFC-102). The window keeps the current version and
+// the one before it, so each adapter lives for one release after its bump.
+const MinContractVersion = ContractVersion - 1
 
 // UpgradeSection is the docs/upgrade.md section a deployment moving onto
-// this contract version follows (the drain): the WFC-101 refusal and the
+// this contract version follows: the WFC-101 and WFC-102 refusals and the
 // blocked `contract` reason name it.
-const UpgradeSection = "v0.2.0, the first public release: workflow contract 1"
+const UpgradeSection = "v0.3.0, workflow contract 2: a contract 1 lane runs through an adapter (polyforge#437, rc.3)"
 
 // The WFC-* codes in force under ContractVersion (docs/reference/workflow-contract.md,
 // "Error codes").
 const (
 	CodeContractMissing   = "WFC-100"
 	CodeContractVersion   = "WFC-101"
+	CodeContractRetired   = "WFC-102"
 	CodeLaneFile          = "WFC-110"
 	CodeUnknownKey        = "WFC-111"
 	CodeInvalidValue      = "WFC-112"
@@ -79,7 +89,8 @@ const (
 // registry's error-code table (RegistryDump, the reference document).
 var Codes = map[string]string{
 	CodeContractMissing:   "`contract` missing",
-	CodeContractVersion:   "`contract` is not the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases)",
+	CodeContractVersion:   "`contract` is newer than the version this daemon implements, or the lane is a workflow.md (the lane file of the earlier releases)",
+	CodeContractRetired:   "`contract` is older than the oldest version this daemon still reads through an adapter (MinContractVersion)",
 	CodeLaneFile:          "workflow.yaml missing, unparsable or not one mapping, a duplicate key, or a workflow.md beside it",
 	CodeUnknownKey:        "unknown or removed key (at any level)",
 	CodeInvalidValue:      "a value of the wrong type or outside its range",

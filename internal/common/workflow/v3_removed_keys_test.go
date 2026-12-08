@@ -18,10 +18,10 @@ import (
 )
 
 // TestV3PreviousContractLaneIsRefusedOnEveryCount (design §6.2/§6.3, the
-// drain): a user lane of contract 2 in the v1 shape — a build_step, daemon
-// steps with their actions and with, a check, a sweep, notarized evidence,
-// a facts input — is refused in one load naming its version (WFC-101, the
-// upgrade section) and every removed key with its rewrite, so the owner
+// drain): a user lane of a retired contract in the v1 shape — a build_step,
+// daemon steps with their actions and with, a check, a sweep, notarized
+// evidence, a facts input — is refused in one load naming its version
+// (WFC-102, the upgrade section) and every removed key with its rewrite, so the owner
 // sees the whole rewrite at once; moving the number alone does not load it.
 func TestV3PreviousContractLaneIsRefusedOnEveryCount(t *testing.T) {
 	root := t.TempDir()
@@ -41,7 +41,7 @@ steps:
     sweep: { target: build }
     inputs: [ { facts: build-facts } ]
   - { id: verification, executor: daemon, action: verify, gate: true, on_fail: { target: build }, with: { tier: light } }
-`, workflow.ContractVersion-1))
+`, workflow.MinContractVersion-1))
 	write(t, filepath.Join(dir, "steps", "build.md"), workflowtest.Definition("build"))
 	write(t, filepath.Join(dir, "steps", "review.md"), workflowtest.Definition("review"))
 	write(t, filepath.Join(dir, "steps", "verification.md"), workflowtest.Definition("verification"))
@@ -51,7 +51,7 @@ steps:
 		got[e.Path] = e.Code
 	}
 	want := map[string]string{
-		"contract":                        workflow.CodeContractVersion,
+		"contract":                        workflow.CodeContractRetired,
 		"build_step":                      workflow.CodeUnknownKey,
 		"steps[0](build).checks":          workflow.CodeUnknownKey,
 		"steps[0](build).evidence":        workflow.CodeUnknownKey,
@@ -70,8 +70,8 @@ steps:
 		}
 	}
 	for _, e := range errs {
-		if e.Code == workflow.CodeContractVersion && (!strings.Contains(e.Msg, fmt.Sprintf("targets contract %d,", workflow.ContractVersion-1)) || !strings.Contains(e.Msg, workflow.UpgradeSection)) {
-			t.Errorf("WFC-101 names neither the version nor the upgrade section: %s", e.Msg)
+		if e.Code == workflow.CodeContractRetired && (!strings.Contains(e.Msg, fmt.Sprintf("targets contract %d,", workflow.MinContractVersion-1)) || !strings.Contains(e.Msg, workflow.UpgradeSection)) {
+			t.Errorf("WFC-102 names neither the version nor the upgrade section: %s", e.Msg)
 		}
 	}
 }

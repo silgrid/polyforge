@@ -11,6 +11,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { marshal } from '@polyforge/pf-core/contract';
 import { ExecutionJSON } from '@polyforge/pf-core/capsule';
+import { ContractVersion } from '@polyforge/pf-core/workflow';
 import {
   AdoptChainNotEmpty, AdoptInfo, AdoptLaneMismatch, AdoptLaneUnfit, AdoptNotInPreparation, adoptSeams, stageAdopt,
   sweepAdoptResidue,
@@ -59,11 +60,11 @@ test('TestStageAdoptRefusesAnotherContractSnapshot', { timeout: 120_000 }, async
   const bundle = derived(g, (wt) => {
     const p = path.join(wt, 'workflows', g.ex.lane, 'workflow.yaml');
     fs.chmodSync(p, 0o644);
-    fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace('contract: 1', 'contract: 2'));
+    fs.writeFileSync(p, fs.readFileSync(p, 'utf8').replace(/^contract: \d+$/m, `contract: ${ContractVersion + 1}`));
   });
   const [got, extra] = await refusal(stageAdopt(g.r, g.host, null, newItem(g.ex), bundle));
   assert.equal(got, 'DAEMON-409 ' + AdoptLaneUnfit);
-  assert.equal(extra.contract, 2);
+  assert.equal(extra.contract, ContractVersion + 1);
 });
 
 test('TestClaimAdoptsTheStagedChain', { timeout: 120_000 }, async (t) => {
