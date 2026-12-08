@@ -218,7 +218,7 @@ What each group's verbs cover:
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file` (`note list` — the run notes, below), `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it; `alerts`, `alerts config` — its alert records and settings, below), `feedback` (`preview`, `issue` — a report to the harness maintainers as a GitHub issue the user submits, not the Cell's AIHub, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
 | Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source (there is no capability tier, polyforge#316), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts model chains too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a work item in preparation has its params included, riding the reserved `step_params` attrs key until its claim, and its model chain riding this daemon's local pending override record; polyforge#270: a models overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a work item in preparation has its per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer, or the holding machine's operator), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes; `note`, a run note of its own work item — below; outside a step only `note --wi`, a session claim's note — `pf submit --session`) |
-| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the workflow face and, with `publish`/`clone`/`install`/`uninstall`/`delete`/`market`, the AIHub workflow registry — below) |
+| Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the workflow face: the host's installed lanes and a workspace's user lanes, read only — below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a done work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (done, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` a row may carry `items`, its parts one by one (`[{subject?, name, status, detail?, hint?}]`; the `host prerequisites` row one per probed declaration, the `daemon command path` row one per tool), absent when it has none, and the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout — `scratch/` with its categories, `www/` (static pages the host serves at `/files/<workspace>/<folder>/`) and the notes file's layout section, each reported in the text and in `--json` (`scratch`, `www`: `created` or `exists`; `notes_file`); without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
 | Process | `aihub` (run the aihub server, and its local store subcommands — `pf aihub init` the initialization entry, `pf aihub migrate` the embedded schema migrations, `pf aihub snapshot` and `pf aihub restore`, `pf aihub check` the quick integrity check, below; `pf aihub …` is handed whole to the Go AIHub binary beside `pf` in the Bundle, `station/aihub/aihub`, before any CLI dispatch — this verb serves `pf help aihub` only) |
 
@@ -1168,7 +1168,7 @@ copy one off the server to keep it longer.
 `pf projects delete <id-or-name> [--yes]` (`DELETE /api/v1/projects/{id}`,
 admin only) hard-deletes a project and everything it owns — work items, events,
 comments, dependency edges, memories, memberships, the install rows an earlier AIHub kept for its schedules
-(the workflows themselves and the AIHub's lane installs stay),
+(the workflow tables an earlier AIHub kept stay, unread),
 revoked project-scoped api keys and the per-WI bare git repos on the server —
 in one transaction. It is refused
 (CORE-409) while any work item is not terminal (done|failed|canceled) or any
@@ -2939,11 +2939,15 @@ action is refused before anything is read or sent:
 
 ## `pf workflows` — the installed lanes, read-only; `validate`
 
-`pf workflows [--cwd <dir>] [--installs] [--public]` prints one JSON document (with or without
+`pf workflows [--cwd <dir>]` prints one JSON document (with or without
 `--json`) read fresh from the installed bundle files on every call: the
 station-reported `workflows_dir`, `daemon_reachable`, `reason`, and per
 bundle (sorted; `_shared` is no bundle) its `source` (`installed`, the host's installed lanes; with
-`--cwd`, the workspace's own user lanes are listed too, `workspace`), its
+`--cwd`, the workspace's own user lanes are listed too, `workspace`), an
+installed lane's `state` on a host whose release installs its lanes
+(`factory` as shipped, `modified` edited, `update` edited with a newer
+factory version waiting, `user` the owner's own, `retired` no longer
+shipped; absent for a development checkout's lanes and a user lane), its
 `description`, `max_rewinds` (the lane's rewind budget) and `resume_reset`
 (an epic lane's reset step; each absent when the lane declares none), its
 `defaults.model_candidates`
@@ -2983,17 +2987,10 @@ field and the verb exits 0: an unreachable station answers
 `.polyforge.yaml` keeps the bundles and puts the loader's refusal in
 `reason`. Without `--profile` over a directory several Cells map,
 `projects` is the union of every such Cell's projects there and
-`project_cells` maps each project to its Cell. With `--public` it adds
-`catalog` — the AIHub's workflows by name, each with its `latest`
-version, `publisher_user_id`, `derived_from` and `status` — and with
-`--installs` it adds `installed` (the AIHub's lane installs: each
-install's `name`, `kind`, `version`, `content_hash`, `status` and the
-workflow's `latest_version`; a `latest_version` above `version` is a
-newer version, a `status` of `deleted` an author-deleted workflow).
-Only these two flags
-make the listing read AIHub; without them it is unchanged. A registry
-read that fails (an AIHub without the registry, an unreachable station)
-is the `registry_reason` field and the verb still exits 0. The step-key grammar is the [config page](config.md)'s. It is a
+`project_cells` maps each project to its Cell. The listing never reads
+AIHub, which keeps no lane: a host's installed lanes are saved, restored
+and removed on the host page (工作流), never by a `pf` verb
+([Installed lanes](workflow-contract.md#installed-lanes)). The step-key grammar is the [config page](config.md)'s. It is a
 management verb: a step agent is refused, and it adds no station route.
 
 ### `pf workflows validate` — judge lanes against the workflow contract
@@ -3048,15 +3045,7 @@ errors` when every lane is clean).
 
 `pf workflows show <lane> [--cwd <dir>]` prints one JSON document (with or
 without `--json`): the lane as the one lane loader read it, so a reader
-never parses a `workflow.yaml` itself. `pf workflows show <name>@v<N>`
-reads a public version instead (a deleted workflow's too): fetched from
-AIHub by its content hash, judged by this host's loader the way a claiming
-host reads it (a user lane over the built-in shared tree), `source:
-public`, `dir` empty and every path lane-relative, plus `public` — the
-registry's facts (`name`, `version`, `content_hash`, `status`, `scope`,
-`project`, `latest_version`, `publisher_user_id`, `publisher_name`, `derived_from`,
-`published_at`, `built_against`, `policy_summary`); `--cwd` is refused
-with it. `<lane>` is a lane name — resolved
+never parses a `workflow.yaml` itself. `<lane>` is a lane name — resolved
 in the lane set of the `--cwd` workspace (the built-in lanes first, then
 that workspace's user lanes; the built-in lanes alone without `--cwd`) —
 or a lane directory (an argument holding a `/` or opening with a `.`),
@@ -3174,74 +3163,6 @@ document printed. The scenario format is the [bundle-authoring
 chapter](../bundles.md#checking-and-simulating-a-custom-lane)'s. It adds
 no daemon or aihub route; a step agent is refused it like every management
 verb.
-
-### `pf workflows publish|clone|install|uninstall|delete|market` — the AIHub workflow registry
-
-AIHub keeps the workflows users publish: a name unique across the AIHub
-(the lane name rule, `^[a-z][a-z0-9-]{0,39}$`) that every key of the
-AIHub sees, versions that never change once published, and one install
-per lane for the whole AIHub — every project of it may choose an
-installed lane. A host Bundle ships its release's lanes, installed under
-the host's data dir at every engine start. The name, its versions and the install live in AIHub, the
-pin lives on the work item (`lane_pin`, written when it binds its lane,
-frozen at its first claim) and the run happens on the claiming host,
-which fetches the pinned version by its content hash
-([concepts](../concepts.md), [bundles](../bundles.md#publishing-and-installing-a-workflow)).
-Each subcommand reads the Host's `cli.toml` and goes through the routed
-Cell's AIHub (the station's `/aihub` proxy); `--json`, before the verb,
-prints the document named below.
-
-| Subcommand | Flags | What it does |
-|---|---|---|
-| `publish <lane-dir>` | a new workflow: `--install`, `--derived-from <record>`; a new version: `--base v<N>`; `--dry-run` | Judges the directory the way a claiming host will — the one lane loader over this host's built-in shared tree, then `pf workflows check` — holds its files to the registry's layout (`workflow.yaml`, `README.md`, `steps/`, `skills/`, `fragments/<file>.md`, `tests/<file>.yaml`, `scripts/<file>.py`, no symlink) and limits (≤ 200 files, ≤ 256 KiB each, ≤ 1 MiB together), encodes the version archive (its sha256 is the lane's content hash) and uploads it with the per-step access summary (`policy_summary`, AIHub stores it and never parses it) and `built_against` (the station's version). The name is the lane's name. A new workflow takes no `--base`; with `--install` AIHub installs its v1 for every project in the same transaction (the lane install's right: an admin or a project maintainer; without it `AUTH-403` and nothing is written). A new version names the newest version it was reviewed against (`--base v<N>`, the optimistic lock; `--install` with it is refused). It prints the review — the whole diff against the newest version (every file for a new workflow), check's review list (every script, every high-risk key), the looser access keys — and refuses (exit 1, nothing sent) a lane that does not load, an error-level check finding, a built-in lane's name on this host, a name already published without `--base`, a stale base, a deleted workflow, content equal to an existing version, a malformed `--derived-from` or one with `--base`. `--dry-run` prints the review and sends nothing. `--json`: `{plan, published}` — the plan's `name`, `base`, `version`, `exists`, `status`, `publisher`, `latest`, `install`, `content_hash`, `files`, `derived_from`, `policy_summary`, `validate`, `check`, `diff` (`path`, `status`, `patch`, `added`, `removed`) and `blockers`; `published` the version AIHub answered (null when nothing was sent). |
-| `clone <name>[@v<N>]` | `--as <new-name>`, `--out <dir>` (both required), `--yes` | Writes a built-in lane of this host (`<name>` naming one, no version) or a public version (`<name>@v<N>`, else the newest; a deleted workflow's versions too) as `<dir>/<new-name>/`, workflow.yaml's `name` changed — a new workflow of the cloner's; nothing is written to AIHub. It prints the next command: the `publish` carrying the derivation record (`builtin:<name>@<release>#sha256:<hex>` or `<name>@v<N>`; a copy from another AIHub's market records `market:<origin>/<name>@v<N>#sha256:<hex>`). Refused before anything lands: a bad `--as`, a built-in lane's name, a name AIHub already has (a deleted one's too), an existing target, a version that does not exist, an archive whose hash is not its content hash, a lane this host's loader cannot read (its access cannot be judged here), and access looser than the default without `--yes`. A public version's looser keys confirmed with `--yes` are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub), as an install's are. The lane is staged under `<dir>/_pf-clone-<random>/` and renamed into place. `--json`: `{name, dir, source, derived_from, files, looser, publish}`. |
-| `install <name>[@v<N>]` | `--no-repin`, `--yes`, `--dry-run` | Makes a lane's version (the newest when none is named) choosable by every project's new work items; the same command upgrades or moves the install. The version is fetched and judged here first (this host's loader; its access summary recomputed, never trusted from AIHub); the install names the judged version, so one published meanwhile is never installed unjudged. By default the work items pinned to another version of it and never claimed are re-pinned in the same AIHub transaction (`--no-repin` keeps them) — in every project for an admin, in the projects a maintainer maintains otherwise; a claimed one keeps its pin. Refused (exit 1, nothing written): a deleted workflow, a version this host cannot load, access looser than the default without `--yes` — unless the version's content hash is in this host Bundle's official set (`workflows/_official.json`), which needs no `--yes` and prints `official: released with <release>; nothing to confirm`. Looser keys confirmed with `--yes` (or official) are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub): a work item pinned to that version then runs here instead of stopping parked. It prints the change (`install`, `upgrade` or `move`, with the files an upgrade changes) and the re-pinned work items. `--json`: `{plan, result}` — the plan's `from` (the install it replaces), `looser`, `official` (`{name, release}`, only when official), `review`, `diff`, `repin_unclaimed`, `blockers`; `result` `{install, repinned}`. No automatic upgrade exists. |
-| `uninstall <name>` | — | Removes the lane's install: a new work item can no longer choose it; its pinned work items keep running it. `--json`: the removed install. |
-| `delete <name>` | `--yes` (required) | Tombstones the workflow (its publisher or an admin, with an unscoped key): out of the catalog, no new install, no new pin, its name never reused; every version stays readable and pinned work items still run. `--json`: the workflow. |
-| `market` | `--open` or `--close` (an admin); neither reads | This AIHub's workflow market switch (`GET`/`PUT /api/v1/market`). Open, anyone who reaches the AIHub reads its active lanes without a key (`GET /api/v1/market/workflows[/{name}[/versions/{n}]]`, `/api/v1/market/archives/{hash}`; a tombstone or a workflow of a retired kind is never listed); closed (the default) those reads answer `CORE-404` with `extra.reason` `MARKET_CLOSED`. The host page's 工作流市场 lists another AIHub's open market and copies a lane of it into this AIHub after its review, and shows each mapped AIHub's switch (an admin's, the same `PUT`). `--json`: `{open}`. |
-| `market --init` | `[--url <market>]` (default the public AIHub); excludes `--open`/`--close` | A host's first lanes: every official lane its Bundle's `workflows/_official.json` names and its workflows dir does not ship is copied from that market at the version the set names into this AIHub (the publish path, installed for every project; the official hash needs no item-by-item confirmation) — a lane this AIHub already installs is left as it is (`present`), one it carries uninstalled at that version is installed (`installed`), another lane of that name is reported (`conflict`), one the market lacks or a closed market `unavailable`, any other refusal `failed`. One line per lane, `<name> <state> [v<N>] [— <reason>]`; `--json`: `{lanes: [{name, state, version, reason?}]}`. Exit 1 when any lane is `conflict`, `unavailable` or `failed`; `--url` without `--init` is refused. The host page's 初始化车道 runs the same. |
-
-Who may: reading (the catalog, a workflow, a version, an archive, the
-lane installs) needs any key; publishing needs a human user's key not
-scoped to a project, and a new version its original publisher (an admin
-cannot publish for another); deleting the publisher or a global admin;
-installing and uninstalling a lane an admin or the maintainer of any
-project, with a key not scoped to one project (a writer gets
-`AUTH-403`: what every member's host runs is a maintainer's choice). Errors keep AIHub's code
-with the next move added: `CORE-404` (no such workflow, version or
-install), `CORE-409` with `extra.reason` `WORKFLOW_BASE_STALE`,
-`WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED` or `WORKFLOW_SAME_CONTENT`,
-`CORE-400` (`WORKFLOW_HASH_MISMATCH`, a bad name, a body naming a field
-the registry does not take — a `scope` or `project` among them), `CORE-413` (over a limit), `AUTH-403`, `CORE-403
-PROJECT_DEACTIVATED`, `CORE-409 WORKFLOW_KIND_MISMATCH` (a workflow an
-earlier AIHub kept as a schedule: it takes no new version, install or
-pin; a publish or a catalog read naming a kind other than `lane` is
-`CORE-400`). An AIHub without the registry (an older one, or one
-whose store lacks the v0.3.1 schema) answers each registry route the
-router's plain-text 404, and pf then probes `GET /api/v1/fleet/live`
-(registered whatever the store, shipped with the registry) once per
-invocation to say which: every subcommand is refused `HTTP-404` with the
-probe's `extra.reason` — `REGISTRY_ABSENT` (the probe is the router's
-plain-text 404 too: `this
-AIHub's program predates public workflows (its administrator upgrades
-it); local lanes and drafts still work in this workspace`),
-`REGISTRY_NOT_MIGRATED` (the probe answers: `this AIHub has not enabled
-public workflows yet (its database awaits the registry upgrade); local
-lanes and drafts still work in this workspace`) or `REGISTRY_UNCONFIRMED`
-(any other failure of the probe — a typed `CORE-404`, a refused key
-`AUTH-401`/`AUTH-403`, an unreachable AIHub: `this AIHub has no public workflows (its
-program predates them, or its database awaits the registry upgrade);
-local lanes and drafts still work in this workspace`). The probe goes with
-the store's v0.3.1 check, in the release after both shared AIHubs carry
-v0.3.1. Exit codes: 0 done (a dry run
-included), 1 a local refusal, a blocker or a 4xx answer, 2 a 5xx answer
-or a flag parse error.
-
-They are management verbs: a step or task agent is refused them
-(`DAEMON-403`) before anything is sent — a step process holds no AIHub
-key, the station's `/aihub` proxy refuses a step or task token, and
-`pf step hub`'s route whitelist carries no registry route. They add no
-station route.
 
 ## `pf aihub init` — the local initialization entry
 
