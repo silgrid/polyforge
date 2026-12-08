@@ -27,7 +27,7 @@ interface ConfigKeyDef {
 
 const d = (name: string, kind: ConfigKeyKind, cls: ConfigClass): ConfigKeyDef => ({ name, kind, class: cls });
 
-/** The one ordered key model: flat keys, [daemon] keys in the docs' order, [model]. */
+/** The one ordered key model: flat keys, [daemon] keys in the docs' order. */
 export const configKeyDefs: readonly ConfigKeyDef[] = Object.freeze([
   d('server', 'flat', ConfigRestartOnly),
   d('api_key', 'flat', ConfigRestartOnly),
@@ -53,7 +53,6 @@ export const configKeyDefs: readonly ConfigKeyDef[] = Object.freeze([
   d('model_error_patterns', 'daemon', ConfigLive),
   d('slow_model_median_latency', 'daemon', ConfigLive),
   d('slow_model_p90_latency', 'daemon', ConfigLive),
-  d('model.source', 'model', ConfigRestartOnly),
 ].map((x) => Object.freeze(x)));
 
 /** The whole [memory_policy] family's reload class, and its label in outcomes. */
@@ -61,6 +60,12 @@ export const MemoryPolicyClass: ConfigClass = ConfigNextClaim;
 export const MemoryPolicyLabel = '[memory_policy]';
 /** A whole [workspace."<path>"] section's class. */
 export const ConfigSectionClass: ConfigClass = ConfigNextClaim;
+/** The retired [model] source key: `pf config unset` removes it, `pf config set` refuses it. */
+export const RetiredModelSourceKey = 'model.source';
+/** Why the retired [model] source is refused and what replaces it. */
+export const RetiredModelSourceReason =
+  '[model] source is retired and never read: every Cell uses the models and credentials set in Settings › Harness';
+
 /** The [step_tiers] catalog's label and class. */
 export const StepTiersLabel = '[step_tiers]';
 export const StepTiersClass: ConfigClass = ConfigLive;
@@ -130,6 +135,8 @@ export function parseConfigKey(arg: string): ConfigKey {
     }
     return { kind: 'step_tiers', name: tier, list: '', raw, cls: StepTiersClass };
   }
+  // the retired credential source stays addressable so `unset` can delete an old row and `set` can say why it refuses
+  if (a === RetiredModelSourceKey) return { kind: 'model', name: a, list: '', raw, cls: ConfigLive };
   const def = lookupConfigKey(a);
   if (def !== null) return { kind: def.kind, name: a, list: '', raw, cls: def.class };
   throw unknownConfigKey(a);
@@ -191,8 +198,6 @@ export function configSchema(name: string): Record<string, unknown> | null {
     case 'slow_model_median_latency':
     case 'slow_model_p90_latency':
       return { kind: 'duration', min_exclusive: 0 };
-    case 'model.source':
-      return { kind: 'model-source' };
   }
   return null;
 }
