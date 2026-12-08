@@ -191,24 +191,24 @@ func TestPF357WrapStepKill9AfterItsHandOff(t *testing.T) {
 	wrapStepChecks(t, inst, wi)
 }
 
-// pf357TakeoverOpts answers the options of the host that takes over: it
-// runs on a project writer's key (another operator than the first host's)
-// with auto on.
-func pf357TakeoverOpts(t *testing.T, inst *v1Install) []daemonOpt {
-	t.Helper()
-	return []daemonOpt{optMachineID("m-b"), optAuto(), optAPIKey(memberKey(t, inst, "pf357-takeover-writer"))}
+// pf357TakeoverOpts answers the options of the host that takes over: the
+// same operator's second host, with auto on (a work item runs on its
+// executor's primary host, so the takeover moves that to it).
+func pf357TakeoverOpts() []daemonOpt {
+	return []daemonOpt{optMachineID("m-b"), optAuto()}
 }
 
 // TestPF357WrapStepFinishedOnAnotherHost: host A is killed -9 in the wrap
 // step, after it wrote the ledger, the run note marks and the summary and
 // before the close; an admin's pf ops end-session returns the work item,
-// wrapping on a silent host, to ready, B claims it, runs
+// wrapping on a silent host, to ready, the operator names B its primary
+// host, B claims it, runs
 // the wrap step again from the chain and closes it done — one ledger item,
 // one summary, the notes marked once.
 func TestPF357WrapStepFinishedOnAnotherHost(t *testing.T) {
 	inst := newV1Install(t)
 	inst.keepWrap = true
-	optsB := pf357TakeoverOpts(t, inst)
+	optsB := pf357TakeoverOpts()
 	commandPath := inst.binDir + string(os.PathListSeparator) + os.Getenv("PATH")
 	hostKeys := optDaemonKeys("command_path = " + strconv.Quote(commandPath))
 	dA := armed(newV1Daemon(t, inst, hostKeys, optHostChain(), optMachineID("m-a")), "driver.collected:wrap")
@@ -231,6 +231,7 @@ func TestPF357WrapStepFinishedOnAnotherHost(t *testing.T) {
 	inst.setPlanFull(t, wi, append(plan, plan[2]), nil)
 	dB := newV1Daemon(t, inst, append(optsB, hostKeys, optHostChain())...)
 	dB.start()
+	pf468Primary(t, inst, "m-b")
 	runNotesDump(t, dB, wi)
 	inst.waitWIStatus(t, wi, "done", 150*time.Second)
 	wrapStepChecks(t, inst, wi)
