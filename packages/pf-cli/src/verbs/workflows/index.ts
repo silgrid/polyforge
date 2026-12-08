@@ -48,7 +48,7 @@ export {
   REGISTRY_UNCONFIRMED, registryAbsentTexts, type VersionRef, type PublicVersion, type HostLanes,
 } from './registry.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
-export { marketClient, marketEncrypted, marketListing, marketChoice, hostOfficial, readable, contractRange, readMarketVersion, marketCopyPlan, marketCopy, workflowsMarket, type MarketChoice, type MarketListing, type MarketVersion, type MarketCopyInput, type MarketCopyPlan } from './market.ts';
+export { marketClient, marketEncrypted, marketListing, marketChoice, hostOfficial, readable, contractRange, readMarketVersion, marketCopyPlan, marketCopy, marketInit, workflowsMarket, type MarketInitRow, type MarketChoice, type MarketListing, type MarketVersion, type MarketCopyInput, type MarketCopyPlan } from './market.ts';
 
 /** workflowsSimulateFor's document with its encoding; the simulate engine loads only when it runs (D2e). */
 export async function workflowsSimulateDoc(cli: CliContext, laneDir: string, opts: { scenario?: string; auto: boolean }): Promise<GoTyped> {
@@ -68,7 +68,7 @@ const usage =
   'pf [--json] workflows install <name>[@vN] [--project <p>] [--no-repin] [--yes] [--dry-run]\n' +
   'pf [--json] workflows uninstall <name> [--project <p>]\n' +
   'pf [--json] workflows delete <name> --yes\n' +
-  'pf [--json] workflows market [--open | --close]\n\n' +
+  'pf [--json] workflows market [--open | --close | --init [--url <market>]]\n\n' +
   'The listing: every installed lane\'s steps, candidates and each mapped project\'s\n' +
   'effective chain (with --cwd, the workspace\'s user lanes too); --public adds\n' +
   'AIHub\'s workflows, --installs its lane installs (each with its newest version\n' +
@@ -91,8 +91,8 @@ const usage =
   'capsule — no daemon, no aihub, no repository, no lane script run — and prints\n' +
   'each run\'s timeline; a scenario whose expect: does not hold exits 1.\n' +
   'The AIHub workflow registry (a name unique across the AIHub that every key sees,\n' +
-  'immutable versions, one install of a lane for every project; the built-in lanes\n' +
-  'stay in the host Bundle):\n' +
+  'immutable versions, one install of a lane for every project; a host Bundle\n' +
+  'ships no lane, only the official set naming the versions its release made):\n' +
   'publish: judges a lane directory as a claiming host will (validate + check over\n' +
   'this host\'s built-in shared tree), prints the whole diff against the newest\n' +
   'version and the review list, and uploads it as the next version — a new name\n' +
@@ -109,7 +109,11 @@ const usage =
   'uninstall: removes a lane\'s install. delete: tombstones a workflow (its\n' +
   'publisher or an admin); versions stay readable, pinned work items still run.\n' +
   'market: reads this AIHub\'s market switch; --open (an admin) lets anyone who\n' +
-  'reaches the AIHub read its active lanes without a key, --close stops it.\n' +
+  'reaches the AIHub read its active lanes without a key, --close stops it;\n' +
+  '--init copies every official lane this host\'s release names from the market\n' +
+  '(--url, else the public AIHub) into this AIHub at the version it names and\n' +
+  'installs it for every project — a lane already there is left as it is; a lane\n' +
+  'it cannot copy exits 1.\n' +
   'Schedules: a directory holding a schedule.yaml (schedule contract 1) takes the\n' +
   'same validate, publish, clone and install — validate judges it with SCH-* codes\n' +
   '(with no directory: the built-in schedules and the workspace\'s own,\n' +
@@ -139,6 +143,8 @@ export const workflowsVerb: Verb = {
     fs.bool('no-repin', false, 'install: keep the unclaimed work items on the version they are pinned to');
     fs.bool('open', false, 'market: open this AIHub\'s workflow market (an admin)');
     fs.bool('close', false, 'market: close this AIHub\'s workflow market (an admin)');
+    fs.bool('init', false, 'market: copy and install the official lanes this host\'s release names (its first lanes)');
+    fs.string('url', '', 'market --init: the market copied from (default the public AIHub)');
   },
   async run(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
     if (args.length > 0) {
