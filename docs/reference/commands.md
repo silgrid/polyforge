@@ -762,6 +762,27 @@ JSON and an older pf benefits unchanged. The inbox long-poll, a handler
 that flushes, a body that is neither JSON nor text, the git mount and the
 web console are never compressed.
 
+## `pf file edit --assignee` / `pf machines primary` — whose host runs a work item
+
+A work item runs on its **executor's primary host** only. The executor is
+its `assignee`; with none, the user its `attrs.claim_for` names; with
+neither, its reporter. A user's primary host is the first machine they
+registered, until they name another. Any other host's claim — its
+auto-pull or `pf submit` — is refused `CORE-409 CLAIM_HELD` ("waits for
+the primary host <m> of its executor <name> (<usr>)"), and while the
+primary host is offline the work item waits. A user who registered no
+machine holds nothing: their work items go to any host.
+
+- `pf file edit <id> --assignee <usr_id>` makes that user the executor;
+  `--assignee ""` clears it (back to the reporter). AIHub takes it only on
+  a work item in preparation (`draft`, `needs_owner`, `ready`) and refuses
+  an unknown user `CORE-400`; a claim sets the assignee to the claimant.
+- `pf machines primary` prints your primary host; `pf machines primary
+  <machine>` names a machine you operate (`PUT
+  /api/v1/machines/{id}/primary`; another operator's machine is
+  `AUTH-403`, an unknown one `CORE-404`). `--json` is the `pf whoami`
+  body.
+
 ## `pf file note` — run notes, read and concluded
 
 ```
@@ -1207,6 +1228,8 @@ exit 1, nothing written — while `send --to`, `list` (with
 `--conversation` too), `ack` and `show` work as before. pf has no
 fallback for it: groups need the AIHub upgraded.
 
+`pf machines primary [<machine>]` shows or names your primary host (any
+key; see `pf file edit --assignee` / `pf machines primary` above).
 `pf machines rekey <machine> [--public-key <base64>|--key-file <path>]`
 (admin only) rebinds a machine's Ed25519 public key; without a source it
 reads the local `<data-dir>/machine-key` seed (`pf machines list` shows ROLE
@@ -1343,9 +1366,10 @@ users never match. One page of 20; its `--json` is
 counting every match (refine the text when it exceeds the page).
 
 `pf whoami` (`GET /api/v1/me`, any key) prints the calling key's user.
-Its `--json` is `{"id","display_name","user_type","role","project_scope"}`:
-`role` is the global role (`admin` or `writer`) and `project_scope` the
-key's one project id, absent for an unscoped key. Against an AIHub older
+Its `--json` is `{"id","display_name","user_type","role","project_scope","primary_machine_id"}`:
+`role` is the global role (`admin` or `writer`), `project_scope` the
+key's one project id, absent for an unscoped key, and `primary_machine_id`
+the user's primary host, absent while they have registered no machine. Against an AIHub older
 than polyforge#286, `pf whoami` fails `HTTP-404`, `pf users search` is
 `AUTH-403` for a non-admin (an admin's reads as the unknown user
 `CORE-404`), and a non-admin's `projects create` stays `AUTH-403`; `pf`

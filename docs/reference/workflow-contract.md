@@ -244,7 +244,8 @@ start; AIHub copies each mark into its `attrs_written` event, so the
 events replay the step history, the last step's end being the session's;
 AIHub clears it when the session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
 (`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
-for), is a step's only when its `hub.attrs` lists it, as any key; AIHub
+for: its executor while it has no assignee, so only that user's primary
+host claims it), is a step's only when its `hub.attrs` lists it, as any key; AIHub
 checks its shape, takes it only on a work item in preparation and clears
 it at the claim. Two more, `components` (`["<repo>:<component>", …]`,
 deduplicated and sorted, at most 32) and `foundational` (a boolean), are
@@ -270,8 +271,11 @@ paused work item, while it is not foundational and a ready or in-flight
 foundational work item shares a component with it (unless that one waits
 on it, directly or through others), and while the project's running and
 wrapping work items reach its `max_running` (a project field, default
-8). A held claim is refused `CORE-409 CLAIM_HELD`; the items view says
-why on the row as `held_by`, and the auto-pull skips such a row. A work item a step files (`pf step hub file`) is stamped
+8). Before these, only the executor's primary host claims a work item
+(the executor: its assignee, else its `claim_for` user, else its
+reporter). A held claim is refused `CORE-409 CLAIM_HELD`; the items view
+asked for a machine says why on the row as `held_by`, and the auto-pull
+skips such a row. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
 starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:

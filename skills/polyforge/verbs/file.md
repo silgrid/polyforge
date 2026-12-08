@@ -261,7 +261,10 @@ item's workflow bundle; an empty string unbinds it — the release bundle is
 bound only by `file release confirm`),
 `--parent ""` (detaches the work item from its parent — see Parents and
 children; only the empty value is accepted: re-parenting is not supported,
-and a non-empty value is refused locally before any call).
+and a non-empty value is refused locally before any call), `--assignee
+<usr_id>` (the executor: only that user's primary host claims the work
+item — `""` clears it, back to the reporter; in preparation only; change it
+only when the owner says who should run it).
 aihub accepts a bundle change only while the work item is in preparation
 (`draft`, `needs_owner` or `ready`) and has never been claimed — once a daemon has claimed it, the bundle is fixed;
 the bundle of a bound parent is also fixed once any of its children was
