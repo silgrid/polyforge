@@ -503,6 +503,15 @@ repository's rehearsal procedure is `.polyforge/rehearse.sh`, declared by
 throwaway worktree, after assembling the upgrade-note fragments there as a
 release does, and reports the commit and every check (exit 0 green, 1 red,
 2 error).
+Its `release_paths` are the release tooling and the product surface the
+release smokes run (the installer and compose files, the host service and
+`test-host.mjs`, the Kiri launcher, the migration, the client's main,
+preload and local page interface, the Android app): a landing on one fires
+a rehearsal at once, other landings once a day. A version ticket's gate
+passes only once the latest finished rehearsal of its branch is green and
+covers the commit the release batch pins — it ran at that commit, or at a
+first-parent descendant with no release path changed in between
+([workflow contract](workflow-contract.md#release-rehearsal)).
 
 The Bundle channel carries the shared AIHub too, from rc.1
 (polyforge#302): the bundle and full runs build its image per
