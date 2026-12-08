@@ -68,11 +68,9 @@ for (const [name, files, expected] of [
 test('the real station builds: station.mjs and hub-key.mjs load under node with nothing but node: modules', { timeout: 120_000 }, async t => {
   const out = await mkdtemp(join(tmpdir(), 'pf-station-build-real-'));
   t.after(() => rm(out, { recursive: true, force: true }));
-  const sizes = await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123', feedbackEndpoint: 'https://feedback.example.test' });
+  const sizes = await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123' });
   assert.deepEqual(Object.keys(sizes).sort(), Object.keys(STATION_ENTRIES).sort());
   execFileSync(process.execPath, ['--check', join(out, 'station.mjs')]);
-  // the page's pf feedback carries the same default intake as bin/pf
-  assert.ok(readFileSync(join(out, 'station.mjs'), 'utf8').includes('"https://feedback.example.test"'), 'station.mjs carries the build\'s feedback intake');
   // the bundled npm yaml's license notice (ISC: in all copies) opens each file, its LICENSE verbatim
   const yamlDir = dirname(createRequire(import.meta.url).resolve('yaml/package.json'));
   const { version } = JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8'));

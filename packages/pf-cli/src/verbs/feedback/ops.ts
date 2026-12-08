@@ -1,15 +1,13 @@
-// verbs/feedback ops — gather a draft, send a reviewed one, list what this install sent. The workstation service may
-// call these in process, as it does the other verbs' ops.
+// verbs/feedback ops — gather a draft, turn a reviewed one into a prefilled GitHub issue link. The workstation service
+// may call these in process, as it does the other verbs' ops.
 //
 // Reach: `pf feedback` is refused inside a workflow step and a task agent (its help group is data, which the kernel's
-// step and task guards refuse before any work); the station's data dir holding the install key is not in a capsule
-// either. A step agent therefore cannot send a report.
+// step and task guards refuse before any work). Nothing here sends anything: the user opens the link and submits.
 
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
-import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
-import { decode, ERROR_CODES, protocol, type api } from '@polyforge/pf-core/contract';
+import { decode, ERROR_CODES, protocol } from '@polyforge/pf-core/contract';
 import { PfError } from '@polyforge/pf-core/errors';
 import * as fb from '@polyforge/pf-core/feedback';
 import { version } from '../../kernel/version.ts';
@@ -17,27 +15,9 @@ import type { OpContext } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';
 import { renderTranscript, watchOnce, watchTranscript } from '../watch/index.ts';
 
-declare const __PF_FEEDBACK_ENDPOINT__: string | undefined;
-
-/** The endpoint a release build carries ("" from source or a build without one). */
-export const builtinEndpoint: string = typeof __PF_FEEDBACK_ENDPOINT__ === 'string' ? __PF_FEEDBACK_ENDPOINT__ : '';
-
-export const EndpointEnv = 'PF_FEEDBACK_ENDPOINT';
 export const IncludeValues = ['chat', 'code'] as const;
 
 type Env = Readonly<Record<string, string | undefined>>;
-
-/** The endpoint: the flag, else PF_FEEDBACK_ENDPOINT, else the build's ("" = none configured). */
-export function resolveEndpoint(flag: string, env: Env): string {
-  const e = flag.trim() || (env[EndpointEnv] ?? '').trim() || builtinEndpoint;
-  if (e !== '') fb.intakeURL(e);
-  return e;
-}
-
-/** <data-dir>/feedback of this Host. */
-export function feedbackDir(env: Env): string {
-  return fb.feedbackRoot(dataDir(userHomeDir(env), env));
-}
 
 // ---- preview -----------------------------------------------------------------------------------------------------
 
@@ -167,99 +147,30 @@ export async function preview(ctx: OpContext | null, cfgEngine: string, input: P
   return d;
 }
 
-// ---- send --------------------------------------------------------------------------------------------------------
+// ---- issue -------------------------------------------------------------------------------------------------------
 
-export interface SendResult {
-  id: string;
-  /** sent | queued | rejected */
-  state: string;
-  endpoint: string;
-  work_item_slug?: string;
-  merged?: boolean;
-  error?: string;
+export interface IssueResult {
+  title: string;
+  /** the prefilled new-issue link */
+  url: string;
+  /** the body's part the link could not carry ("" when none): the user pastes it into the issue */
+  rest: string;
 }
 
 /**
- * Checks the reviewed draft (shape, then the secret scan: a hit refuses CORE-422 and nothing is stored), puts the
- * report into the outbox and tries it once. A failed try leaves it queued for the station's resend.
+ * Checks the reviewed draft (shape, then the secret scan: a hit refuses CORE-422 naming the item) and answers the
+ * prefilled new-issue link. Nothing is stored or sent.
  */
-export async function send(root: string, draft: fb.Draft, opts: { endpoint: string; screenshot: Uint8Array | null; fetch: fb.Fetch; now: () => Date }): Promise<SendResult> {
-  let report: api.FeedbackSubmit;
+export function issue(draft: fb.Draft): IssueResult {
+  let is: fb.Issue;
   try {
-    report = fb.reportOf(draft, fb.newReportID(), opts.screenshot ? fb.screenshotOf(opts.screenshot) : undefined);
+    is = fb.issueOf(draft);
   } catch (err) {
     throw new PfError(ERROR_CODES.ErrCoreBadInput, (err as Error).message);
   }
-  const hit = fb.scanReport(report);
+  const hit = fb.scanDraft(draft);
   if (hit) {
-    throw new PfError(ERROR_CODES.ErrCoreSecret, `${hit.where} holds something shaped like a secret (${hit.pattern}): remove or edit that item and send again — nothing was stored`);
+    throw new PfError(ERROR_CODES.ErrCoreSecret, `${hit.where} holds something shaped like a secret (${hit.pattern}): remove or edit that item and try again`);
   }
-  fb.enqueue(root, opts.endpoint, report, opts.now());
-  const [r] = await fb.flush(root, { fetch: opts.fetch, now: opts.now, only: report.id, force: true });
-  const base = { id: report.id, endpoint: opts.endpoint };
-  if (!r) return { ...base, state: 'queued' };
-  switch (r.outcome.kind) {
-    case 'sent':
-      return { ...base, state: 'sent', work_item_slug: r.outcome.accepted.work_item_slug, merged: r.outcome.accepted.merged };
-    case 'rejected':
-      return { ...base, state: 'rejected', error: r.outcome.error };
-    default:
-      return { ...base, state: 'queued', error: r.outcome.error };
-  }
-}
-
-// ---- list --------------------------------------------------------------------------------------------------------
-
-export interface ListRow {
-  id: string;
-  created_at: string;
-  summary: string;
-  /** queued | rejected | sent | received | fixing | fixed | wontfix */
-  state: string;
-  work_item_slug?: string;
-  fixed_in?: string;
-  reason?: string;
-  error?: string;
-  next_at?: string;
-}
-
-export interface ListResult {
-  reports: ListRow[];
-  /** the intakes that could not be asked, with why */
-  unreachable: string[];
-}
-
-/** Every report of this install, the sent ones with the state the intake reports for them now. */
-export async function list(root: string, opts: { fetch: fb.Fetch }): Promise<ListResult> {
-  const rows: ListRow[] = [];
-  for (const e of fb.readBox(root, fb.OutboxDir)) {
-    rows.push({ id: e.id, created_at: e.created_at, summary: e.report.summary, state: 'queued', ...(e.last_error ? { error: e.last_error } : {}), ...(e.next_at ? { next_at: e.next_at } : {}) });
-  }
-  for (const e of fb.readBox(root, fb.RejectedDir)) {
-    rows.push({ id: e.id, created_at: e.created_at, summary: e.report.summary, state: 'rejected', error: e.last_error ?? '' });
-  }
-  const sent = fb.readBox(root, fb.SentDir);
-  const unreachable: string[] = [];
-  const status = new Map<string, api.FeedbackStatus>();
-  const endpoints = [...new Set(sent.map((e) => e.endpoint))];
-  if (endpoints.length > 0) {
-    const k = fb.installKey(root);
-    for (const ep of endpoints) {
-      try {
-        for (const s of await fb.queryStatus(opts.fetch, ep, k)) status.set(s.client_id, s);
-      } catch (err) {
-        unreachable.push(`${ep}: ${(err as Error).message}`);
-      }
-    }
-  }
-  for (const e of sent) {
-    const s = status.get(e.id);
-    const row: ListRow = { id: e.id, created_at: e.created_at, summary: e.report.summary, state: s?.state ?? 'sent' };
-    if (e.accepted?.work_item_slug) row.work_item_slug = e.accepted.work_item_slug;
-    if (s?.fixed_in) row.fixed_in = s.fixed_in;
-    if (s?.reason) row.reason = s.reason;
-    rows.push(row);
-  }
-  rows.sort((a, b) => b.created_at.localeCompare(a.created_at));
-  return { reports: rows, unreachable };
+  return { title: is.title, ...fb.issueURL(is) };
 }
