@@ -165,7 +165,7 @@ export const tailnet = {
   args: [`--host-resolver-rules=MAP ${tsHost} 127.0.0.1`, `--unsafely-treat-insecure-origin-as-secure=http://${tsHost}:${port}`],
 };
 
-/** The composer's buttons (owner 12-06, polyforge#330 UI-TWEAKS): 引导, 排队 and 停止/发送 as tall as the textarea's one
+/** The composer's buttons: 引导, 排队 and 停止/发送 as tall as the textarea's one
  * row, 30 px on a desktop and 44 on a phone in 12px text, up from 12-03's one size smaller (COMPOSER: 26 and 37, 11px);
  * the box keeps the height it had (`box`, lanes/D26-dist/COMPOSER/measure/before.txt) and the buttons sit at its right,
  * as far from its right edge as from its top and bottom. */
