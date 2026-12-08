@@ -5,7 +5,6 @@ import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'nod
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { ModelSourceShared } from '@polyforge/pf-core/config';
 import { lookPathSync } from '@polyforge/pf-core/exec';
 import type { cli } from '@polyforge/pf-core/contract';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -368,12 +367,10 @@ async function saveRegistry(state: string, url: string): Promise<void> {
 /**
  * One Cell's current harness settings, read anew by every `statuses` call (a reloaded claude_bin is what the next
  * call reports and probes): `piBin` / `claudeBin` the configured commands ('' = `pi` / `claude` on PATH);
- * `harnessRoot` the Cell's harness root (step-agent, step-agent-sessions); `operatorAgentDir` the Cell's
- * model-credential source directory (the default Cell's: the operator agent dir); `profile` '' for the default Cell;
- * `modelSource` the Cell's `[model] source` declaration: '', 'shared-default' or an absolute directory.
+ * `harnessRoot` the Cell's harness root (step-agent, step-agent-sessions); `profile` '' for the default Cell.
  */
 export type HarnessCell = {
-  piBin: string; claudeBin: string; harnessRoot: string; operatorAgentDir: string; profile: string; modelSource: string;
+  piBin: string; claudeBin: string; harnessRoot: string; profile: string;
 };
 
 /** Go: settingsEnvKeys — the settings.json env block keys reported as set/unset (never a value). */
@@ -427,18 +424,6 @@ function dirFact(path: string): cli.HarnessDir {
   let exists = false;
   try { exists = path !== '' && statSync(path).isDirectory(); } catch { /* missing */ }
   return path ? { path, exists } : { exists };
-}
-
-/**
- * Go: modelSourceFacts — the Cell's model-credential source directory and its kind: the default Cell's is the
- * operator agent dir ("operator"); a named Cell's follows its [model] source — "shared-default", an absolute
- * directory ("directory"), or none declared ("none": the execution plane is closed).
- */
-function modelSourceFacts(cell: HarnessCell): [string, string] {
-  const source = cell.operatorAgentDir;
-  if (cell.profile === '') return [source, 'operator'];
-  if (cell.modelSource === '') return [source, 'none'];
-  return [source, cell.modelSource === ModelSourceShared ? 'shared-default' : 'directory'];
 }
 
 /** A JSON object's field as Go's json.Unmarshal into a struct finds it: case-insensitively, the last match winning. */
@@ -859,7 +844,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
   /**
    * Go: harnessStatuses — the harness facts `/status?harnesses=1` answers for one Cell (cli.HarnessStatus, the Go
    * wire shape; an empty optional field is left unset, as Go's omitempty drops it). pi: its binary on PATH, its
-   * config root, its step-agent auth.json as set/unset (stat'ed, never read) and the Cell's model source. claude:
+   * config root and its step-agent auth.json as set/unset (stat'ed, never read). claude:
    * the credential variables of this process as set/unset, the harness dirs, the operator's ~/.claude facts — every
    * Cell's claude steps run on it, its OAuth login (.credentials.json) stat'ed, never read — and, when its binary
    * resolves, its version against minimumHarnessVersions.claude.
@@ -870,7 +855,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     if (piPath !== null) Object.assign(pi, { found: true, path: piPath });
     pi.config_root = join(cell.harnessRoot, 'step-agent');
     pi.credential = filePresence(join(cell.harnessRoot, 'step-agent', 'auth.json')) === 'present' ? 'set' : 'unset';
-    [pi.source, pi.source_kind] = modelSourceFacts(cell);
     const cl: cli.HarnessStatus = {
       bin: cell.claudeBin || 'claude', found: false,
       auth_token_env: setOrUnset(process.env.ANTHROPIC_AUTH_TOKEN),
@@ -882,8 +866,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     await claudeConfigFacts(cell.harnessRoot, ccDir, cl);
     cl.config_root = ccDir;
     cl.credentials_file = ccDir === '' ? 'absent' : filePresence(join(ccDir, '.credentials.json')); // never a cwd-relative stat
-    cl.source = ccDir;
-    cl.source_kind = 'operator';
     const claudePath = lookPathSync(cl.bin, process.env.PATH ?? '');
     if (claudePath !== null) {
       const { version, error } = await claudeVersion(claudePath);

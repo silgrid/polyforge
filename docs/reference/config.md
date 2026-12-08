@@ -102,7 +102,7 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `machine_id` | `[daemon]` | Cell | restart-only | seeds `cells/<profile>/daemon-id`; the file wins once written |
 | `heartbeat_every` | `[daemon]` | Cell | live | that Cell's heartbeat cadence (Go duration) |
 | `agent_language` | `[daemon]` | Cell | live | the language of that Cell's step agents; when unset in a named Cell, it follows the default Cell's value |
-| `source` | `[model]` | Cell | restart-only | pi model-credential declaration of a named Cell: `shared-default` or an absolute directory. Each named Cell has its own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`) with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`. `shared-default` syncs the pi minimal set (`auth.json`, `models.json`) from the default Cell's source; a directory must be absolute and carry a readable `auth.json`. Claude has no per-Cell credential: every Cell's claude steps run on the operator's default Claude config, `~/.claude` of the daemon's user (polyforge#292). No declaration, or an unusable one, keeps the Cell's execution plane disabled with the reason on `GET /status`/`GET /profiles` (its data plane still serves). The default Cell keeps syncing from the Host `operator_agent_dir`. |
+| `source` | `[model]` | — | retired | an older release's per-Cell pi credential declaration (`shared-default` or a directory). Every Cell, named or not, now runs on the models and credentials set in Settings › Harness: the pi minimal set (`auth.json`, `models.json`) is synced from the Host `operator_agent_dir` into each Cell's own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`, with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`), and every Cell's claude steps run on the operator's `~/.claude`. A `[model]` table left in any file still parses and is never read, whatever it declares, and never keeps a Cell from executing — `pf config set model.source` and `pf config get model.source` refuse it, `pf config unset model.source` removes the row, `pf doctor`'s config row names it as a warn. |
 | `[workspace."<path>"]` | table | Cell | next-claim | the Cell's repo mapping |
 | `[memory_policy."<path>"."<entry>"]` | table family | Cell | next-claim | wrap-summary policy |
 | `step_tiers.default` | `[step_tiers]` | Host-only | live | the host default chain (polyforge#316): its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain, below the step's own lists and the workspace yaml's ([the precedence](#steps--model-candidates-per-project-and-step)); the host page's Settings › Harness › 默认值 edits it, each write naming the list it read and refused when the stored list changed since; direct edits go through `pf config set step_tiers.default … --host`. Any other `[step_tiers]` row (an older release's capability tier) still parses and is never read — `pf config set` refuses to write one, `pf doctor` names it. [Section](#step_tiers--the-host-default-chain) |
@@ -281,6 +281,13 @@ confirmations of a public version's looser access keys
 ([workflow contract](workflow-contract.md#pinned-lanes-and-public-workflows)).
 `pf` reads the cache under the data dir its own environment names (the
 station's, on one host). dev.30 never reads either.
+The Host root's `envs/` belongs to `pf ops envs`: `cache/<project>/<repo>.git`
+(the bare copies a deploy reads declarations from), `state/<project>.<env>.json`
+(the last deploy's record; one still `running` at a start was cut by a
+station stop: it becomes `interrupted`, the process group it names is
+killed when its environment carries the run's `PF_ENV_RUN`, and nothing
+is run again), `logs/<project>.<env>/` (each run's redacted output, `0600`)
+and `run/` (a run's temporary worktree).
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
@@ -1747,3 +1754,36 @@ An example (a project with nothing to deploy declares none):
   "credentials": [{"name": "DEPLOY_TOKEN", "purpose": "the deploy API token"}]
 }
 ```
+
+### This host's values — `envs/<project>.<env>.vars` and `.credentials`
+
+*Where* and the *keys* of a declared environment live beside `cli.toml`,
+in its directory's `envs/` (`~/.config/polyforge/envs/` by default), one
+pair of files per project and environment: `<project>.<env>.vars` (the
+values of the declared `vars`) and `<project>.<env>.credentials` (the
+values of the declared `credentials`). Each is a JSON object of
+`NAME → value`, mode `0600`, owned by the user the station runs as;
+a file another user could read (any group or other bit) or another
+user's is refused, never read, and a deploy needing it does not run. They
+are written only by `pf ops envs set <env> NAME=VALUE` and `pf ops envs
+credential set <env> NAME` (the value from stdin, a no-echo prompt on a
+terminal) — not by hand, not by `pf config` — and never leave the host: not
+committed, not sent to the AIHub, not in a migration package (the next
+host sets them again). A value is at most 16384 bytes.
+
+`pf ops envs deploy <env>` runs a `personal` environment on this host (a
+`shared` one is deployed by the integrate lane's batch, a `production`
+one through the release lane): the station reads the declaration at the
+commit (default: the default branch's head) from its bare copy of the
+project's repositories, refuses it naming every missing variable and
+credential, checks the commit out in a temporary worktree and runs
+`deploy`, then `health` when declared, each under `/bin/sh` in its own
+process group, killed at its `timeout_minutes`. The processes get the
+scheduler's allowlist (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`,
+`USER`, `TZ`), the declared variables and credentials, and `PF_ENV`,
+`PF_ENV_KIND`, `PF_ENV_PROJECT`, `PF_ENV_COMMIT` and `PF_ENV_RUN` —
+never a step or task token or an AIHub key. Their output is redacted
+(every credential value, then every secret shape) before it is kept or
+answered. With `--wi`, the outcome is appended to the work item's attrs
+`env_deploy` (the newest 20: `env`, `kind`, `commit`, `result`, `at`,
+`machine` — no value, address or log path).

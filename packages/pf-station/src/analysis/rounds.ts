@@ -25,8 +25,11 @@ export const analysisRoundsJournalFile = 'analysis-leases.json';
 /** How often a held round is renewed: a fifth of the server's 300 s, so a slow or failed renewal or two is survived. */
 export const analysisRoundRenewEveryMs = 60_000;
 
-/** The client face the rounds need (pf-core AihubClient satisfies it; tests bind a fake). */
-export type RoundHub = Pick<AihubClient, 'acquireLease' | 'renewLease' | 'releaseLease'>;
+/**
+ * The client face the rounds need, and the round's facts write: AIHub takes that write only from the lease's holder,
+ * so it goes out on the same machine-signed client (pf-core AihubClient satisfies it; tests bind a fake).
+ */
+export type RoundHub = Pick<AihubClient, 'acquireLease' | 'renewLease' | 'releaseLease' | 'writeAnalysisFacts'>;
 
 /** The PATCH lease_fence of one round. */
 export interface RoundFence {

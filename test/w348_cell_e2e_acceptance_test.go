@@ -1431,7 +1431,7 @@ func TestW348NoWorkspaceCellServesDataPlaneWithExecutionDisabled(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("execution started on a no-workspace Cell: %q", out)
 	}
-	if low := strings.ToLower(out); !strings.Contains(low, "workspace") && !strings.Contains(low, "execution") && !strings.Contains(low, "model-credential") {
+	if low := strings.ToLower(out); !strings.Contains(low, "workspace") && !strings.Contains(low, "execution") {
 		t.Fatalf("the no-workspace execution refusal must name the reason: %q", out)
 	}
 }
@@ -1747,21 +1747,18 @@ func TestW348Kill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
 	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
 }
 
-// w348WriteCellWithModel writes a named Cell with the explicit model source
-// that opens its execution plane (the no-workspace/lifecycle scenarios use a
-// plain writeCell instead).
+// w348WriteCellWithModel writes a named Cell as an upgraded file: it keeps an
+// older release's [model] source, which still loads and is never read, so
+// every scenario using it also runs a Cell through the retired table.
 func w348WriteCellWithModel(t *testing.T, h *w348Host, profile, server, apiKey string, cellMax int, ws []w348WS) string {
 	t.Helper()
 	return w348WriteFile(t, h.cellConfigPath(profile),
 		w348ConfigText(server, apiKey, "", "usr_root", 0, cellMax, ws, "[model]\nsource = \"shared-default\""))
 }
 
-// w348WriteHostWithModel writes the Host file with a model source so the
-// default Cell's execution plane is open.
+// w348WriteHostWithModel writes the Host file (no [model] table).
 func w348WriteHostWithModel(t *testing.T, h *w348Host, server, apiKey string, maxJobs int, ws []w348WS) string {
 	t.Helper()
-	// The default Cell's model credentials come from [daemon] operator_agent_dir,
-	// so its file carries no [model] table (a named Cell's does).
 	return h.writeHost(server, apiKey, maxJobs, ws)
 }
 
