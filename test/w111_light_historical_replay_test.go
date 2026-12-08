@@ -177,7 +177,8 @@ func w111lrReplayMods(t *testing.T, wt, base, root string, paths []string, mods 
 
 // TestLightHistoricalReplay is the corpus's entry: every case selects its
 // full-gate-red target inside its caps, the unrelated counterexample adds
-// nothing (alone or appended to any case), and a change to the selector,
+// nothing appended to any case and alone selects only the every-path
+// scoped commands, and a change to the selector,
 // the conf, a carries declaration or the corpus itself selects this very
 // test — the corpus cannot miss its own selection.
 func TestLightHistoricalReplay(t *testing.T) {
@@ -251,8 +252,19 @@ func TestLightHistoricalReplay(t *testing.T) {
 		if r.Mode != "scoped" {
 			t.Fatalf("the counterexample must stay scoped, got %q (diagnostics %v)", r.Mode, r.Diagnostics)
 		}
-		if k := w111lrMeasure(t, r); len(k.cmds) != 0 {
-			t.Fatalf("the unrelated path %s must select nothing:\n%s", doc.Counterexample, strings.Join(k.cmds, "\n"))
+		// A scoped_command= declared for every path (glob `*`) is the one
+		// selection an unrelated path may carry: its tool, not the glob,
+		// decides what runs. Anything else selected is a regression.
+		_, _, scoped, _ := w111Conf(t, wt)
+		var everyPath []string
+		for _, sc := range scoped {
+			if sc.glob == "*" {
+				everyPath = append(everyPath, sc.cmd)
+			}
+		}
+		if k := w111lrMeasure(t, r); strings.Join(k.cmds, "\n") != strings.Join(everyPath, "\n") {
+			t.Fatalf("the unrelated path %s must select only the every-path scoped commands:\n%s\n--- selected ---\n%s",
+				doc.Counterexample, strings.Join(everyPath, "\n"), strings.Join(k.cmds, "\n"))
 		}
 	})
 
