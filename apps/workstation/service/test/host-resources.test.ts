@@ -198,7 +198,7 @@ test('only the host login reads it, with GET and no query, from its own origin',
     assert.equal((await get(`/api/workstation/resources${query}`, cookie)).status, query === '?' ? 200 : 400, query);
   }
   // A window adds the sampler's history (from the service's start); without one the answer has none.
-  assert.equal('history' in await (await get('/api/workstation/resources', cookie)).json(), false);
+  assert.equal('history' in (await (await get('/api/workstation/resources', cookie)).json() as HostResources), false);
   for (const window of ['5m', '10m', '15m', '1h', '6h', '24h']) {
     const answer = await get(`/api/workstation/resources?window=${window}`, cookie);
     assert.equal(answer.status, 200, window);
