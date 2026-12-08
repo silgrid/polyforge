@@ -20,6 +20,7 @@ import {
   TriggerLaneConflict,
   type Lane,
   type PrepReport,
+  analysisFactsOf,
   analysisWaived,
   confirmAnalysisSection,
   confirmPlanAsked,
@@ -260,6 +261,35 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
 }
 
 /**
+ * Writes what the report states about the ticket — its components and whether it is foundational — under the round
+ * this station holds. A report that does not state both, or a refused write, is logged and leaves the facts as they
+ * were; the decision goes on either way.
+ */
+export async function writeReportedFacts(face: AnalysisFace, wi: string): Promise<void> {
+  const log = face.ports.log;
+  const hub = face.ports.roundHub;
+  if (hub === null) return;
+  let content: string;
+  try {
+    content = (await readPrepTicket(face, wi)).content;
+  } catch (err) {
+    log(`daemon: analysis facts of ${wi}: the ticket read failed: ${errorText(err)} — not written`);
+    return;
+  }
+  if (analysisWaived(content)) return;
+  const r = analysisFactsOf(content);
+  if (!r.ok) {
+    log(`daemon: analysis facts of ${wi}: not written — ${r.why}`);
+    return;
+  }
+  try {
+    await hub.writeAnalysisFacts(wi, r.facts);
+  } catch (err) {
+    log(`daemon: analysis facts of ${wi}: the write failed: ${errorText(err)}`);
+  }
+}
+
+/**
  * OnAnalysisCompleted: the decision after a completed analysis task (any mode). A plan review or another analysis
  * round is spawned under the same round, or queued when the task lane is full.
  */
@@ -270,6 +300,8 @@ export async function onAnalysisCompleted(face: AnalysisFace, task: Task): Promi
     face.ports.log(`daemon: prep decision of ${wi}: this station no longer holds its analysis round — no decision`);
     return { kind: 'skipped', why: 'no round' };
   }
+  // before the decision: a ticket made ready is claimable at once, and the claim reads the facts
+  if (mode !== ModePlanReview) await writeReportedFacts(face, wi);
   const decide = mode === ModePlanReview
     ? async (t: PrepTicket): Promise<PrepOutcome> => {
       const after = afterReview(t);
