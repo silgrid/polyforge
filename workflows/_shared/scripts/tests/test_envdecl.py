@@ -5,6 +5,7 @@ both must answer every vector the same."""
 import json
 import os
 import unittest
+from typing import Any, Dict
 
 from pfstep import envdecl
 
@@ -12,12 +13,13 @@ TABLE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..
                      "conformance", "tables", "env-decl-vectors.json")
 
 
-def _load() -> dict:
+def _load() -> Dict[str, Any]:
     with open(TABLE, encoding="utf-8") as f:
-        return json.load(f)
+        table: Dict[str, Any] = json.load(f)
+    return table
 
 
-def _input(table: dict, v: dict) -> str:
+def _input(table: Dict[str, Any], v: Dict[str, Any]) -> str:
     t = v["text"] if "text" in v else json.dumps(v["doc"], ensure_ascii=False, separators=(",", ":"))
     for k, f in table["fill"].items():
         t = t.replace("⟦%s⟧" % k, f["prefix"] + f["repeat"] * f["times"])

@@ -12,7 +12,7 @@ address-shaped literal only warns. No message repeats the literal.
 
 import json
 import re
-from typing import Any, Dict, List, NamedTuple, Optional, Pattern, Set, Tuple
+from typing import Any, Dict, List, NamedTuple, NoReturn, Optional, Pattern, Set, Tuple
 
 from . import secretpat
 
@@ -80,7 +80,7 @@ class _Refusal(Exception):
     pass
 
 
-def _refuse(field: str, why: str) -> None:
+def _refuse(field: str, why: str) -> NoReturn:
     raise _Refusal("%s: %s" % (field, why))
 
 
