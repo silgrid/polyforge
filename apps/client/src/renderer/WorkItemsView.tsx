@@ -126,7 +126,7 @@ const request = (path: string, { body, signal }: { body?: unknown; signal?: Abor
 /** The Cell a work item runs in, and the workspace whose scope the workstation checks it against. */
 const cellQuery = (wi: string, profile: string, workspace: string | undefined) => ({ wi, profile, ...(workspace ? { workspace } : {}) });
 
-function dispatchClient(wi: string, profile: string, workspace: string | undefined): DispatchClient {
+export function dispatchClient(wi: string, profile: string, workspace: string | undefined): DispatchClient {
   const query = cellQuery(wi, profile, workspace);
   return {
     key: JSON.stringify([wi, profile, workspace]),
@@ -144,7 +144,7 @@ function dispatchClient(wi: string, profile: string, workspace: string | undefin
 }
 
 /** The step agents' conversation of one work item (polyforge#287), read page by page. */
-function transcriptSource(wi: string, profile: string, workspace: string | undefined): TranscriptSource {
+export function transcriptSource(wi: string, profile: string, workspace: string | undefined): TranscriptSource {
   return {
     key: JSON.stringify([wi, profile, workspace]),
     async read({ step, round, spawn, after }, signal) {

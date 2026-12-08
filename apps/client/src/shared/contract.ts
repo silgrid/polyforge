@@ -292,6 +292,11 @@ type Operations = {
    * answer, so the session's actions (history, watch, send…) reach it.
    */
   authorSession: [{ key: string; draftId: string }, Session];
+  /**
+   * A project's butler session as GET /api/butler names it: also left out of the session list, kept by the connection
+   * the same way.
+   */
+  butlerSession: [{ key: string; cell: string; project: string }, Session];
   /** Deletes a session nobody used (no message, nothing running); the workstation refuses any other. */
   deleteSession: [{ key: string; id: string }, void];
   /** Renames a session; '' drops the name, so it is named by its first message again. Answers the name it lists. */
