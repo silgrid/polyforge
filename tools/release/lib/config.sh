@@ -13,8 +13,10 @@
 RELEASE_CONFIG_REQUIRED=(PF_RELEASE_SIGNING_KEY PF_RELEASE_PUBLIC_KEY
   PF_RELEASE_DATA_DIR PF_RELEASE_MIRROR PF_RELEASE_STATE_DIR PF_RELEASE_SCRATCH
   PF_RELEASE_DL_ORIGIN PF_RELEASE_SITE_ORIGIN PF_RELEASE_VM_HOST PF_RELEASE_VM_PUB_USER PF_RELEASE_VM_PUB_KEY)
-# Only some commands need these (vm/provision.sh; android-smoke): they check their own.
-RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM PF_RELEASE_ANDROID_ENV)
+# Only some commands need these (vm/provision.sh; android-smoke; the lanes step and its preflight check): they check
+# their own.
+RELEASE_CONFIG_OPTIONAL=(PF_RELEASE_VM_ROOT_KEY PF_RELEASE_VM_HOSTKEY PF_RELEASE_VM_SSH_ALLOW_FROM PF_RELEASE_ANDROID_ENV
+  PF_RELEASE_AIHUB_ORIGIN PF_RELEASE_AIHUB_ADMIN_KEY)
 # Accepted and skipped: no variable, no check. PF_RELEASE_LEGACY_ORIGIN named the retired old /bundle/dev* server
 # (polyforge#337); dev.31's kit still requires it in the same file. Transition for the rollback to dev.31: drop this
 # list once the dev.31 rollback window closes.

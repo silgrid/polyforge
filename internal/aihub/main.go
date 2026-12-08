@@ -220,6 +220,13 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
+	// A misspelt switch must not leave the registry open to every account.
+	publishAdminOnly, err := registryPublishPolicy(os.Getenv(RegistryPublishEnv))
+	if err != nil {
+		fmt.Fprintf(stderr, "pf aihub: %v\n", err)
+		return 2
+	}
+
 	// Single-active guard: exclusive lock on the data dir (CORE-508).
 	release, err := lockDataDir(fl.dataDir)
 	if err != nil {
@@ -264,6 +271,10 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	srv := server.New(db, fl.dataDir, gitMgr)
 	srv.StaleAfter = fl.staleAfter
+	srv.PublishAdminOnly = publishAdminOnly
+	if publishAdminOnly {
+		log.Printf("aihub: %s=admin: only an admin publishes workflows", RegistryPublishEnv)
+	}
 	srv.Admin.BackupKeep = fl.backupKeep
 	if fl.feedbackProject != "" {
 		if err := srv.EnableFeedback(fl.feedbackProject); err != nil {
