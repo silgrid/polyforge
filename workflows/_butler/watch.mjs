@@ -102,7 +102,8 @@ function run(argv, timeoutMs = 60_000) {
 }
 
 async function pfJson(args) {
-  const result = await run([pfBin, ...args, '--json']);
+  // --json is pf's global flag: it goes before the verb.
+  const result = await run([pfBin, '--json', ...args]);
   if (result.code !== 0) throw new Error(`pf ${args.join(' ')}: exit ${result.code}: ${result.err.trim().split('\n').at(-1) ?? ''}`);
   return JSON.parse(result.out);
 }
