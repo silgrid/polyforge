@@ -3,9 +3,9 @@ import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeleteP
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
-import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobAnswerResult, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, NoteDecision, NoteResolveResult, Output, Session, SessionList } from './contract.ts';
+import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, NoteDecision, NoteResolveResult, Output, Session, SessionList } from './contract.ts';
 import { trackedFetch } from './page-debug.ts';
-import { jobAck, jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
+import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { noteList, noteResolveBody, noteResolved } from './notes-wire.ts';
 import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
@@ -497,21 +497,6 @@ export class PiWeb {
   async jobDetail(wi: string, profile: string): Promise<JobDetail | null> {
     const params = new URLSearchParams({ wi, profile });
     return jobDetail(await this.json(`/api/polyforge/watch?${params}`), wi, profile);
-  }
-
-  async jobAnswer(wi: string, profile: string, text: string): Promise<JobAnswerResult> {
-    try {
-      // The host gives pf answer 120 s. Time out the client slightly later.
-      const ack = jobAck(await this.json('/api/polyforge/answer', 'POST', { wi, profile, text }, 125_000));
-      if (ack) return ack;
-    } catch (error) {
-      if (expired(error)) throw error;
-      if (error instanceof HttpError) {
-        const message = jobRefusal(error.payload);
-        if (message) return { kind: 'refused', message };
-      }
-    }
-    return { kind: 'unknown', message: '无法确认答复是否已记录，请刷新核对，勿重复提交。' };
   }
 
   async jobDispatch(wi: string, profile: string): Promise<JobDispatchView> {

@@ -19,13 +19,13 @@ import {
   isInvalidOwnerMessage,
   isParked,
   newRelayState,
-  noteMessageResume,
   ownerMessage,
   relayTake,
   takeMessageResume,
   undeliveredMessages,
 } from '../../src/driver/interact/index.ts';
-import { askEnv, asks, needs, seedAskCapsule, tempDir, waitUntil } from './helpers.ts';
+import { append } from '../../src/stepcall/index.ts';
+import { asks, needs, relayEnv, seedStepCapsule, tempDir, waitUntil } from './helpers.ts';
 
 /** A step run with the RelayRun face: records the messages it took; a watch whose proofs the test sets. */
 class FakeRelayRun {
@@ -57,25 +57,24 @@ class FakeRelayRun {
 }
 
 /** The loop's relay arm (supervision.go's `case req := <-d.relay`), once. */
-async function takeOne(d: DriverCore, rl: RelayState, awaiting = false): Promise<boolean> {
+async function takeOne(d: DriverCore, rl: RelayState): Promise<boolean> {
   const signal = AbortSignal.timeout(10_000);
   let req: RelayRequest | undefined;
   while ((req = d.relay.pop()) === undefined) {
     if (!(await d.relay.notified(signal))) throw new Error('no relay request');
   }
-  return relayTake(d, signal, rl, req, awaiting, () => {});
+  return relayTake(d, signal, rl, req);
 }
 
-async function parkedEnv(t: Parameters<typeof tempDir>[0]) {
+async function stepEnv(t: Parameters<typeof tempDir>[0]) {
   const dir = await tempDir(t);
-  const ask = await seedAskCapsule(dir, 'fix', 1, '2026-11-23T00:00:00Z');
-  const e = await askEnv(t, dir, 1000);
-  return { ...e, ask };
+  await seedStepCapsule(dir, 'fix', 1);
+  return relayEnv(t, dir);
 }
 
 test('TestOwnerMessageRefusalsWriteNothing', { timeout: 20_000 }, async (t) => {
   const dir = await tempDir(t);
-  const { d } = await askEnv(t, dir, 1000);
+  const { d } = await relayEnv(t, dir);
   const signal = AbortSignal.timeout(10_000);
   for (const text of ['', '   ', 'x'.repeat(capsule.MaxOwnerMessageBytes + 1), 'hello']) {
     const err = await ownerMessage(d, signal, text, 'usr_root').then(
@@ -109,22 +108,21 @@ test('TestOwnerMessageRefusalsWriteNothing', { timeout: 20_000 }, async (t) => {
   assert.deepEqual(await asks(dir), []);
 });
 
-test('an owner message with no live process is recorded, announced and wakes the plan (disposition resume)', { timeout: 20_000 }, async (t) => {
-  const { d, log, dir, ask } = await parkedEnv(t);
+test('an owner message with no live process is recorded and announced; the next dispatch carries it (disposition resume)', { timeout: 20_000 }, async (t) => {
+  const { d, log, dir } = await stepEnv(t);
   const ack = await ownerMessage(d, AbortSignal.timeout(10_000), 'take A', 'alice');
   assert.deepEqual(
-    [ack.status, ack.kind, ack.ask_at, ack.step, ack.spawn_n, ack.disposition, ack.delivered],
-    ['accepted', capsule.AskKindReply, ask.at, 'fix', 1, dispositionResume, false],
+    [ack.status, ack.kind, ack.step, ack.spawn_n, ack.disposition, ack.delivered],
+    ['accepted', capsule.AskKindMessage, 'fix', 1, dispositionResume, false],
   );
   const lines = await asks(dir);
   assert.deepEqual(
-    lines.slice(-1).map((l) => [l.at, l.kind, l.ask_at, l.by, l.text]),
-    [[ack.at, capsule.AskKindReply, ask.at, 'alice', 'take A']],
+    lines.slice(-1).map((l) => [l.at, l.kind, l.by, l.text]),
+    [[ack.at, capsule.AskKindMessage, 'alice', 'take A']],
   );
   const ev = log.of(EvOwnerMessage);
   assert.equal(ev.length, 1);
-  assert.deepEqual(ev[0]!.body, { at: ack.at, step: 'fix', spawn_n: 1, kind: 'reply', by: 'alice', text: 'take A', ask_at: ask.at });
-  assert.equal(await d.wake.wait(AbortSignal.timeout(1000)), true, 'the plan pass was woken');
+  assert.deepEqual(ev[0]!.body, { at: ack.at, step: 'fix', spawn_n: 1, kind: 'message', by: 'alice', text: 'take A' });
   assert.deepEqual(
     (await undeliveredMessages(d, 'fix'))?.map((l) => l.at),
     [ack.at],
@@ -133,7 +131,7 @@ test('an owner message with no live process is recorded, announced and wakes the
 });
 
 test('a live dispatch takes the message: delivered once its marker is seen', { timeout: 20_000, skip: needs('D2b') }, async (t) => {
-  const { d, log, dir } = await parkedEnv(t);
+  const { d, log, dir } = await stepEnv(t);
   const run = new FakeRelayRun();
   const rl = newRelayState(d, run as unknown as driver.StepRun, 'fix', 1);
   assert.deepEqual([d.liveStep, d.liveSpawn], ['fix', 1]);
@@ -156,7 +154,7 @@ test('a live dispatch takes the message: delivered once its marker is seen', { t
     msg_at: at,
     step: 'fix',
     spawn_n: 1,
-    kind: 'reply',
+    kind: 'message',
     disposition: 'started',
     confirmed_by: 'user_message',
     command_id: 'cmd-1',
@@ -164,7 +162,7 @@ test('a live dispatch takes the message: delivered once its marker is seen', { t
 });
 
 test('a request the sender gave up on before the loop took it is dropped without an answer (Go: the send never happened)', { timeout: 20_000 }, async (t) => {
-  const { d, dir } = await parkedEnv(t);
+  const { d, dir } = await stepEnv(t);
   const run = new FakeRelayRun();
   const rl = newRelayState(d, run as unknown as driver.StepRun, 'fix', 1);
   const ac = new AbortController();
@@ -188,7 +186,7 @@ test('a request the sender gave up on before the loop took it is dropped without
 });
 
 test('relayTake drops a request the dispatch already carries, or that a delivered line names', { timeout: 20_000 }, async (t) => {
-  const { d, dir } = await parkedEnv(t);
+  const { d, dir } = await stepEnv(t);
   const run = new FakeRelayRun();
   const rl = newRelayState(d, run as unknown as driver.StepRun, 'fix', 1);
   const pending = ownerMessage(d, AbortSignal.timeout(10_000), 'take A', 'alice');
@@ -202,7 +200,7 @@ test('relayTake drops a request the dispatch already carries, or that a delivere
 });
 
 test('a live dispatch without a message channel: recorded, refused, the next dispatch carries it', { timeout: 20_000 }, async (t) => {
-  const { d, dir } = await parkedEnv(t);
+  const { d, dir } = await stepEnv(t);
   const plain = { wait: () => new Promise<never>(() => {}), terminate: async () => {} };
   const rl = newRelayState(d, plain, 'fix', 1);
   assert.equal(rl.notify(), null);
@@ -211,7 +209,7 @@ test('a live dispatch without a message channel: recorded, refused, the next dis
     (e: unknown) => e,
   );
   await waitUntil('the record line', async () => (await asks(dir)).some((l) => l.by === 'alice'));
-  assert.equal(await takeOne(d, rl), false, 'not taken: an awaiting dispatch ends its warm window');
+  assert.equal(await takeOne(d, rl), false, 'not taken: the process has no message channel');
   const err = await pending;
   assert.ok(err instanceof OwnerMessageError);
   assert.match(err.message, /^driver: the step process did not take the message \(it is recorded; the next dispatch carries it\): the step process takes no later message$/);
@@ -219,18 +217,17 @@ test('a live dispatch without a message channel: recorded, refused, the next dis
   assert.notEqual(err.ack.at, '');
 });
 
-test('takeMessageResume: the note, else the records (a blocked hand-off or an undelivered reply to the newest dispatch\'s ask)', { timeout: 20_000 }, async (t) => {
-  const { d, dir, ask } = await parkedEnv(t);
-  noteMessageResume(d, 'fix');
-  assert.equal(await takeMessageResume(d, 'fix'), true, 'the note');
-  assert.equal(await takeMessageResume(d, 'fix'), false, 'cleared; no journal: no derived fact');
-  await capsule.appendAsk(dir, { at: '2026-11-23T00:05:00Z', step: 'fix', spawn: 1, kind: capsule.AskKindReply, ask_at: ask.at, text: 'A', by: 'alice' });
-  // the spawn journal names dispatch 1 of fix: its conversation ended on the ask whose reply is undelivered
+test('takeMessageResume: the newest dispatch handed off blocked and an owner message is undelivered', { timeout: 20_000 }, async (t) => {
+  const { d, dir } = await stepEnv(t);
+  assert.equal(await takeMessageResume(d, 'fix'), false, 'no journal: no derived fact');
+  await capsule.appendAsk(dir, { at: '2026-11-23T00:05:00Z', step: 'fix', spawn: 1, kind: capsule.AskKindMessage, text: 'A', by: 'alice' });
   const { appendFile, mkdir } = await import('node:fs/promises');
   const { join, dirname } = await import('node:path');
   const journal = join(dir, 'runtime-state', capsule.SpawnJournalFile);
   await mkdir(dirname(journal), { recursive: true });
   await appendFile(journal, JSON.stringify({ at: '2026-11-23T00:00:00Z', work_item: 'wi_run', step_id: 'fix', spawn_n: 1 }) + '\n');
-  assert.equal(await takeMessageResume(d, 'fix'), true, 'derived from the records after a restart');
+  assert.equal(await takeMessageResume(d, 'fix'), false, 'dispatch 1 handed off nothing');
+  await append(dir, { kind: 'result', step: 'fix', round: 1, spawn: 1, call: 1, verb: 'handoff', outcome: 'ok', handoff: { status: 'blocked' } });
+  assert.equal(await takeMessageResume(d, 'fix'), true, 'derived from the records');
   assert.equal(await takeMessageResume(d, 'review'), false);
 });

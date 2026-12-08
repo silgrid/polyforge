@@ -152,7 +152,7 @@
   overflow-wrap: anywhere;
 }
 .work-callout > strong { display: block; font-weight: var(--pf-ui-medium, 500); }
-.work-callout > strong + p, .work-callout > .work-question-text { margin-top: 5px; }
+.work-callout > strong + p { margin-top: 5px; }
 .work-callout > strong + p { white-space: pre-wrap; }
 .work-note { display: grid; justify-items: center; gap: 8px; padding: 22px 12px; color: var(--muted); text-align: center; font-size: calc(13px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
 .work-note .desktop-error { color: var(--red); }
@@ -163,22 +163,6 @@
 .work-execution-actions:empty { display: none; }
 .work-execution-actions .work-link { min-height: 28px; padding-block: 2px; }
 .work-execution > header h2 { font-size: calc(13px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 500); }
-.work-job-answer {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  max-height: 48dvh;
-  overflow: auto;
-  overscroll-behavior-y: contain;
-  padding: 6px;
-  border: 1px solid var(--line);
-  border-radius: 5px;
-  background: var(--surface);
-}
-.work-job-answer:empty { display: none; }
-.work-job-answer .jobs-question { max-height: none; overflow: visible; padding: 0; border: 0; }
-.work-job-answer .jobs-earlier + .jobs-question { margin-top: 8px; }
-.work-job-answer .work-callout small { display: block; margin-top: 6px; color: var(--muted); }
 .work-execution-body { display: grid; gap: 16px; padding: 16px; }
 /* Comments: a thread under the steps, each comment's head (author, time), the comment a reply answers, then its text. */
 .work-comments > header { display: flex; align-items: baseline; gap: 8px; min-height: 42px; padding: 9px 11px; border-bottom: 1px solid var(--line);
@@ -279,7 +263,6 @@
   .work-execution > header h2 { font-size: calc(15px * var(--pf-ui-scale, 1)); }
   .work-execution-actions .work-link { padding-inline: 3px; font-size: calc(12px * var(--pf-ui-scale, 1)); }
   .work-execution-body { gap: 8px; padding: 0; }
-  .work-job-answer { padding-block-end: max(6px, var(--pf-safe-bottom)); }
 }
 /* A phone (polyforge#318): 建工单 is the title row's 「＋」; a detail hides the page's head, its own title row
    「← #10 标题」 heading it (W-B1, W-B2). */

@@ -190,7 +190,7 @@ test('B6: 只看我的 is the AIHub\'s own filter (mine=any) on every status, qu
 
   const overview = (await f.get('/api/dashboard?profile=public&lens=mine')).body;
   assert.equal(overview.lens, 'mine');
-  assert.deepEqual(overview.counts, { running: 3, paused: 1, parked: 1, ready: 1, awaitingLocal: 0, awaitingElsewhere: 0, throttled: 0, capped: [] });
+  assert.deepEqual(overview.counts, { running: 3, paused: 1, parked: 1, ready: 1, throttled: 0, capped: [] });
   assert.equal('queueWait' in overview, false);
   assert.deepEqual(overview.byProject, { polyforge: { running: 3, paused: 1, parked: 1, ready: 1 } });
   assert.deepEqual(overview.attention.map((row: AttentionRow) => [row.slug, row.reasons]),
@@ -214,7 +214,7 @@ test('B6: 只看我的 is the AIHub\'s own filter (mine=any) on every status, qu
   }
 
   const ops = (await f.get('/api/dashboard?profile=public&lens=ops')).body;
-  assert.deepEqual(ops.counts, { running: 4, paused: 2, parked: 2, ready: 3, awaitingLocal: 0, awaitingElsewhere: 0, throttled: 0, capped: [] });
+  assert.deepEqual(ops.counts, { running: 4, paused: 2, parked: 2, ready: 3, throttled: 0, capped: [] });
   assert.equal(ops.attention.length, 4);
   assert.equal(f.hubCalls().some(call => 'mine' in call.query), false);
 });
@@ -244,7 +244,7 @@ test('B6: an AIHub before dev.31 does not echo mine: 只看我的 says it is too
   assert.equal(overview.issue.error, '此 AIHub 版本过旧，不支持「只看我的」，请切换到运维视角，或联系 AIHub 管理员升级。');
   assert.match(overview.issue.detail, /queue --mine: this AIHub does not filter the list by owner/);
   assert.match(overview.issue.detail, /AIHub 版本过旧，不支持按我筛选，请升级 AIHub/);
-  assert.deepEqual(overview.counts, { running: null, paused: null, parked: null, ready: null, awaitingLocal: 0, awaitingElsewhere: null,
+  assert.deepEqual(overview.counts, { running: null, paused: null, parked: null, ready: null,
     throttled: null, capped: [] });
   assert.equal(overview.attention.length, 0);
   const page = (await f.get('/api/dashboard/active?profile=public&lens=mine&status=running')).body;
@@ -253,7 +253,7 @@ test('B6: an AIHub before dev.31 does not echo mine: 只看我的 says it is too
   const ops = (await f.get('/api/dashboard?profile=public&lens=ops')).body;
   assert.equal(ops.issue, undefined);
   // 运维视角 still reads; the live view's numbers are absent and say why (the AIHub has none)
-  assert.deepEqual(ops.counts, { running: 2, paused: 0, parked: 0, ready: 1, awaitingLocal: 0, awaitingElsewhere: null, throttled: null, capped: [] });
+  assert.deepEqual(ops.counts, { running: 2, paused: 0, parked: 0, ready: 1, throttled: null, capped: [] });
   assert.equal(ops.live, 'unsupported');
   for (const word of ['工作站', '客户端', '宿主机', 'Cell']) assert.equal(JSON.stringify([overview.issue.error, page.issue.error]).includes(word), false, word);
 });
@@ -299,29 +299,29 @@ test('B7: a count read stops at 200 work items and names its status capped (the 
     '/api/v1/work-items/summary?limit=200&status=ready', '/api/v1/work-items/summary?limit=200&status=running']);
 });
 
-test('attention: one row per work item, every reason, 本机待答 > 持有机器失联 > 搁置 > 暂停; 8 shown, all counted', async t => {
-  const awaiting = wi('running', { updated_at: ago(10) });
+test('attention: one row per work item, every reason, 持有机器失联 > 搁置 > 暂停; 8 shown, all counted', async t => {
+  const local = wi('running', { updated_at: ago(10) });
   const onStale = wi('running', { updated_at: ago(20) });
   const blocked = Array.from({ length: 7 }, (_, index) => wi('parked', { updated_at: ago(1000 - index) }));
   const paused = wi('paused', { updated_at: ago(5000) });
   const f = await fixture(t, {
-    me: admin, projects: projects(), items: [awaiting, onStale, ...blocked, paused],
-    machines: [{ id: 'm-gone', live_wi_ids: [awaiting.id, onStale.id], last_heartbeat_at: ago(900), heartbeat_age_seconds: 900, stale: true },
+    me: admin, projects: projects(), items: [local, onStale, ...blocked, paused],
+    machines: [{ id: 'm-gone', live_wi_ids: [local.id, onStale.id], last_heartbeat_at: ago(900), heartbeat_age_seconds: 900, stale: true },
       { id: 'm-ok', live_wi_ids: [], last_heartbeat_at: ago(5), heartbeat_age_seconds: 5, stale: false }],
-    jobs: [{ work_item_id: awaiting.id, slug: awaiting.slug, status: 'needs_input', needs_input: true, question_id: ago(10) }],
+    jobs: [{ work_item_id: local.id, slug: local.slug, status: 'running' }],
   });
   const body = (await f.get('/api/dashboard?profile=public')).body;
   assert.equal(body.attentionTotal, 10);
   assert.deepEqual(body.attention.map((row: AttentionRow) => [row.slug, row.reasons]), [
-    [awaiting.slug, ['awaiting', 'stale']], [onStale.slug, ['stale']],
+    [onStale.slug, ['stale']], [local.slug, ['stale']],
     ...blocked.slice(0, 6).map(row => [row.slug, ['parked']])]);
-  assert.deepEqual(body.attention[0].local, { awaiting: true }, 'this host\'s job waits for the owner (its status row says so; no watch per job)');
-  assert.equal(body.counts.awaitingLocal, 1);
-  assert.deepEqual(body.stale, { machines: ['m-gone'], items: [awaiting.id, onStale.id] });
+  assert.deepEqual(body.attention[1].local, {}, 'this host\'s job (its status row says so; no watch per job)');
+  assert.equal('local' in body.attention[0], false);
+  assert.deepEqual(body.stale, { machines: ['m-gone'], items: [local.id, onStale.id] });
   assert.deepEqual(body.me, { id: 'usr_lin', displayName: '林', kind: 'human', admin: true });
 
   // a member's key reads no machine list: no stale, no request for it
-  const member = await fixture(t, { me, projects: projects(), items: [awaiting], machines: [] });
+  const member = await fixture(t, { me, projects: projects(), items: [local], machines: [] });
   const answer = (await member.get('/api/dashboard?profile=public')).body;
   assert.equal('stale' in answer, false);
   assert.equal(member.hubCalls().some(call => call.path === '/api/v1/machines'), false);
@@ -429,7 +429,7 @@ test('a failed read leaves its count null and says why; a refused key or an old 
   const answer = (await rejected.get('/api/dashboard?profile=public')).body;
   assert.equal(answer.issue.reason, 'keyRejected');
   assert.equal(answer.issue.code, 'AUTH-401');
-  assert.deepEqual(answer.counts, { running: null, paused: null, parked: null, ready: null, awaitingLocal: 0, awaitingElsewhere: null, throttled: null,
+  assert.deepEqual(answer.counts, { running: null, paused: null, parked: null, ready: null, throttled: null,
     capped: [] });
 
   const old = refuse('CORE-404', 'no route');
@@ -518,38 +518,36 @@ test('dev.31 live: one fleet read every 10 s at most, shared by every route and 
   assert.deepEqual(fleetCalls(), [{ path: '/api/v1/fleet/live', query: { project: 'polyforge', mine: 'any', machine: 'm-a' } }]);
 });
 
-test('dev.31 live: 运行态势 counts other machines\' questions and rate-limited jobs, an admin the slots; 需要关注 lists them', async t => {
-  const asking = wi('running', { session_machine: 'm-b', updated_at: ago(30) });
+test('dev.31 live: 运行态势 counts rate-limited jobs, an admin the slots; 需要关注 lists them', async t => {
+  const busy = wi('running', { session_machine: 'm-b', updated_at: ago(30) });
   const throttled = wi('running', { session_machine: 'm-b', updated_at: ago(40) });
   const local = wi('running', { session_machine: 'm-here', updated_at: ago(50) });
   const onStale = wi('running', { session_machine: 'm-gone', updated_at: ago(60) });
   const paused = wi('paused', { updated_at: ago(70) });
   const f = await fixture(t, {
-    me: admin, projects: projects(), items: [asking, throttled, local, onStale, paused],
-    jobs: [{ work_item_id: local.id, slug: local.slug, status: 'needs_input', needs_input: true }],
+    me: admin, projects: projects(), items: [busy, throttled, local, onStale, paused],
+    jobs: [{ work_item_id: local.id, slug: local.slug, status: 'running' }],
     fleet: [
       { machine_id: 'm-b', slots: { max: 6, busy: 2, pending: 1, tasks_max: 2, tasks_busy: 0 },
-        jobs: [liveJob(asking, { state: 'needs_input', question: { id: 'q1', since: ago(30), summary: '用哪个分支？' } }), liveJob(throttled, { throttled: true })] },
+        jobs: [liveJob(busy), liveJob(throttled, { throttled: true })] },
       { machine_id: 'm-here', slots: { max: 4, busy: 0, pending: 0, tasks_max: 2, tasks_busy: 0 },
-        jobs: [liveJob(local, { state: 'needs_input', question: { id: 'q2', since: ago(50), summary: '继续吗？' } })] },
+        jobs: [liveJob(local)] },
       { machine_id: 'm-gone', stale: true, age_seconds: 200, slots: { max: 8, busy: 8, pending: 0, tasks_max: 2, tasks_busy: 0 }, jobs: [liveJob(onStale)] },
     ],
   });
   const body = (await f.get('/api/dashboard?profile=public')).body;
-  assert.equal(body.counts.awaitingLocal, 1);
-  assert.equal(body.counts.awaitingElsewhere, 1, 'the local job\'s question is 本机待答, not counted twice');
   assert.equal(body.counts.throttled, 1);
   assert.deepEqual(body.slots, { busy: 2, max: 10, staleJobs: 1 }, 'fresh machines\' slots; the stale one only by what it holds');
   assert.equal('live' in body, false);
   assert.deepEqual(body.attention.map((row: AttentionRow) => [row.slug, row.reasons]), [
-    [local.slug, ['awaiting']], [throttled.slug, ['throttled']], [asking.slug, ['awaitingElsewhere']], [paused.slug, ['paused']]]);
-  assert.equal(body.attention[2].live.question, '用哪个分支？');
+    [throttled.slug, ['throttled']], [paused.slug, ['paused']]]);
+  assert.equal(body.attention[0].live.step, 'build');
   // a member: the same counts of what it may read, no slots
-  const member = await fixture(t, { me, projects: projects(), items: [asking, throttled],
+  const member = await fixture(t, { me, projects: projects(), items: [busy, throttled],
     fleet: [{ machine_id: 'm-b', slots: { max: 6, busy: 2, pending: 1, tasks_max: 2, tasks_busy: 0 },
-      jobs: [liveJob(asking, { state: 'needs_input', question: { id: 'q1', since: ago(30), summary: 'q' } }), liveJob(throttled, { throttled: true })] }] });
+      jobs: [liveJob(busy), liveJob(throttled, { throttled: true })] }] });
   const seen = (await member.get('/api/dashboard?profile=public')).body;
-  assert.deepEqual([seen.counts.awaitingElsewhere, seen.counts.throttled, 'slots' in seen], [1, 1, false]);
+  assert.deepEqual([seen.counts.throttled, 'slots' in seen], [1, false]);
 });
 
 test('dev.31 执行 at running: every running work item at once with its live summary; no watch per job; a silent machine\'s version', async t => {
@@ -582,7 +580,7 @@ test('dev.31 an AIHub before the live view: the live parts say unsupported and s
   assert.deepEqual([live.machines, live.jobs, 'issue' in live], [[], [], false]);
   const overview = (await f.get('/api/dashboard?profile=public')).body;
   assert.equal(overview.live, 'unsupported');
-  assert.deepEqual([overview.counts.awaitingElsewhere, overview.counts.throttled, 'slots' in overview, 'unavailable' in overview], [null, null, false, false]);
+  assert.deepEqual([overview.counts.throttled, 'slots' in overview, 'unavailable' in overview], [null, false, false]);
   const page = (await f.get('/api/dashboard/active?profile=public&status=running')).body;
   assert.equal(page.live, 'unsupported');
   assert.deepEqual([page.items[0].slug, 'live' in page.items[0], 'unreported' in page.items[0]], [run.slug, false, false]);

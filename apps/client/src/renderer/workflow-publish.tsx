@@ -136,7 +136,7 @@ export function PublishReview({ draft, onClose, onPublished, installByDefault = 
         <h3>模拟运行 {scenarios.length ? <small className="wf-badge" data-tone={failedScenarios.length ? 'amber' : 'green'}>
           {scenarios.length - failedScenarios.length}/{scenarios.length} 通过</small> : null}</h3>
         {scenarios.length ? <ul className="wf-scenario-summary">{scenarios.map(run => <li key={run.name} data-ok={run.ok || undefined}>
-          <span>{scenarioLabel(run)}</span><small>{finalLabel(run.final)} · 回退 {run.rewinds} · 人工点 {run.asks}{run.ok ? '' : ' · 不符'}</small>
+          <span>{scenarioLabel(run)}</span><small>{finalLabel(run.final)} · 回退 {run.rewinds}{run.ok ? '' : ' · 不符'}</small>
         </li>)}</ul> : <p className="wf-muted">rev {preview.rev} 尚未运行模拟。可以先在「测试案例」里运行。</p>}
       </section>
       {preview.looser.length > 0 && <section aria-label="放宽项" className="wf-publish-section">

@@ -122,7 +122,6 @@ export function jobFromRecord(rec: jobRecord): JobCore {
     agent: null,
     agentPID: int(rec.agent_pid),
     agentStartedAt: rec.agent_started_at ?? '',
-    ownerWait: false,
     spawnN: int(rec.spawn_n),
     recoverFails: int(rec.recover_fails),
     acceptedAtRelaunch: int(rec.accepted_at_relaunch),

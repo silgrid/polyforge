@@ -16,22 +16,23 @@ export function rewindEdges(steps: readonly { id: string; gate: boolean; on_fail
 // `pf workflows simulate` (WFG interface §3.2).
 export type SimEvent = {
   seq: number;
-  kind: 'step_start' | 'handoff' | 'rewind' | 'ask' | 'protected_stop' | 'landing_lock' | 'skipped' | 'wrap' | 'stop';
+  kind: 'step_start' | 'handoff' | 'rewind' | 'landing_lock' | 'skipped' | 'wrap' | 'stop';
   step: string;
   round?: number; resume?: boolean; status?: string; summary?: string; per_owner?: boolean;
   /** `landing`: the landing lock re-entered at its `enter` step (step "", count unchanged; WFG handoff §4 D1). */
   target?: string; count?: number; max?: number; class?: 'charged' | 'owner' | 'uncounted' | 'landing';
-  who?: 'owner' | 'person'; why?: string; answer?: string; action?: 'enter' | 'exit'; reason?: string;
+  /** A blocked hand-off's park: `human-gate` when the step's work goes to a person (`by: human`). */
+  park?: string; action?: 'enter' | 'exit'; reason?: string;
 };
-export type SimFinal = 'completed' | 'failed_gate' | 'cancelled' | 'blocked' | 'awaiting_owner' | 'limit' | '';
+export type SimFinal = 'completed' | 'failed_gate' | 'cancelled' | 'blocked' | 'limit' | '';
 export type SimRun = {
-  name: string; file: string; auto: string; ok: boolean; error: string; final: SimFinal; steps: string[]; asks: number;
+  name: string; file: string; auto: string; ok: boolean; error: string; final: SimFinal; steps: string[];
   rewinds: number; timeline: SimEvent[];
-  expect: { steps?: string[]; final?: string; asks?: number; rewinds?: number } | null; mismatches: string[];
+  expect: { steps?: string[]; final?: string; rewinds?: number } | null; mismatches: string[];
 };
 
-/** What happened at a dispatch besides its hand-off: a rewind it caused, a question, a stop, a skip, the landing lock. */
-export type TimelineMark = Pick<SimEvent, 'seq' | 'kind' | 'target' | 'count' | 'max' | 'class' | 'who' | 'why' | 'answer' | 'action' | 'reason' | 'status'>;
+/** What happened at a dispatch besides its hand-off: a rewind it caused, a hand-off to a person, a stop, a skip, the landing lock. */
+export type TimelineMark = Pick<SimEvent, 'seq' | 'kind' | 'target' | 'count' | 'max' | 'class' | 'park' | 'action' | 'reason' | 'status'>;
 /** One dispatch (a `step_start`), or a skipped step, on its step's lane. */
 export type TimelineColumn = {
   seq: number; step: string; round?: number; resume?: boolean;
@@ -48,8 +49,8 @@ export function timeline(run: SimRun, order: readonly string[]): Timeline {
   const columns: TimelineColumn[] = [];
   let current: TimelineColumn | undefined;
   const mark = (event: SimEvent): TimelineMark => {
-    const { seq, kind, target, count, max, who, why, answer, action, reason, status } = event;
-    return Object.fromEntries(Object.entries({ seq, kind, target, count, max, class: event.class, who, why, answer, action, reason, status })
+    const { seq, kind, target, count, max, park, action, reason, status } = event;
+    return Object.fromEntries(Object.entries({ seq, kind, target, count, max, class: event.class, park, action, reason, status })
       .filter(([, value]) => value !== undefined)) as TimelineMark;
   };
   for (const event of run.timeline) {
@@ -59,6 +60,7 @@ export function timeline(run: SimRun, order: readonly string[]): Timeline {
     } else if (event.kind === 'handoff' && current && event.step === current.step) {
       current.status = event.status;
       if (event.summary) current.summary = event.summary;
+      if (event.park) current.marks.push(mark(event));
     } else if (event.kind === 'skipped') {
       columns.push({ seq: event.seq, step: event.step, marks: [mark(event)] });
     } else if (event.kind !== 'wrap' && event.kind !== 'handoff') {
@@ -71,22 +73,22 @@ export function timeline(run: SimRun, order: readonly string[]): Timeline {
   return { lanes, columns, final: run.final };
 }
 
-/** For the DAG: the steps a run dispatched, where it asked a person or stopped for one, its rewinds and skipped steps. */
+/** For the DAG: the steps a run dispatched, the steps it handed to a person, its rewinds and skipped steps. */
 export function simulationTrace(run: SimRun) {
   const visited = new Set<string>();
-  const asks = new Set<string>();
+  const humans = new Set<string>();
   const skipped = new Set<string>();
   const rewinds: { from: string; to: string }[] = [];
   for (const event of run.timeline) {
     if (event.kind === 'step_start') visited.add(event.step);
-    else if ((event.kind === 'ask' || event.kind === 'protected_stop') && event.step) asks.add(event.step);
+    else if (event.kind === 'handoff' && event.park === 'human-gate' && event.step) humans.add(event.step);
     else if (event.kind === 'skipped') skipped.add(event.step);
     // A landing-lock re-entry is no gate's rewind: the DAG draws only those.
     else if (event.kind === 'rewind' && event.class !== 'landing' && event.target && !rewinds.some(edge => edge.from === event.step && edge.to === event.target)) {
       rewinds.push({ from: event.step, to: event.target });
     }
   }
-  return { visited, asks, skipped, rewinds };
+  return { visited, humans, skipped, rewinds };
 }
 
 // `pf workflows check`'s review list (WFG interface §2.1): what a person reads before publishing.
@@ -180,7 +182,7 @@ export type RevContent = { show: Lane | null; files: readonly FileText[] };
 // A step's keys as the page names them (StepInspector); paths are left out: each rev lies in a directory of its own.
 const stepFields: [string, (step: LaneStep) => unknown][] = [
   ['门禁', step => step.gate], ['失败回退至', step => step.on_fail], ['可豁免', step => step.waivable], ['可跳过', step => step.skippable],
-  ['仅回退', step => step.rewind_only], ['人工确认点', step => step.protected_stop], ['可人工合并', step => step.human_mergeable],
+  ['仅回退', step => step.rewind_only], ['可人工合并', step => step.human_mergeable],
   ['候选模型', step => step.model_candidates], ['预算', step => step.budget],
   ['资源', step => step.resources], ['AIHub 授权', step => step.hub.verbs], ['工具权限', step => step.access ?? null], ['收尾属性', step => step.wrap_attrs],
   ['Skill', step => step.skill && [step.skill.name, step.skill.from, step.skill.commands]], ['定义', step => step.definition.from],

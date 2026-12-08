@@ -325,21 +325,6 @@ test('TestDriverStalledBetweenStepsEscalatesToRecovery', T, async (t) => {
   await expectNoOB(ob, 150, 'one escalation per gap');
 });
 
-test('TestNoTimersWhileWaitingForHuman', T, async (t) => {
-  // #99: a parked question has no step process — no dispatch timer and no stall clock may run, however long the
-  // human takes.
-  const h = new FakeHandle('att_1');
-  const { m, ob } = await newTestMonitor(t, h, (c) => {
-    c.driverStallMs = 60;
-  });
-  const tr = startDispatch(m, 1, 'grill', { silenceMs: 60, toolMs: 60, stepTimeoutMs: 60 });
-  tr.alive();
-  m.link.fact({ kind: 'step_ended', step: 'grill', spawnN: 1, outcome: OutcomeResult, exitCode: 0 });
-  m.link.fact({ kind: 'step_waiting_human', step: 'grill', spawnN: 1, questionId: 'q1' });
-  await expectNoVerdict(m, 400, 'waiting on a human');
-  await expectNoOB(ob, 10, 'no stall while a human is asked');
-});
-
 // ---------------------------------------------------------------------------
 // select non-blocking proofs (mutation-honest: a blocking implementation turns these red through the soon()
 // timeout)

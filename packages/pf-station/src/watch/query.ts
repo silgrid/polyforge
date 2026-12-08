@@ -125,7 +125,7 @@ export async function answerQuery(ctx: WatchCtx, q: api.MachineQuery): Promise<a
 
 /**
  * Go progressSnapshot: exactly the local snapshot the holder's own `pf watch` route serves. It answers the current
- * state immediately: a blocked/needs_input/paused held WI is queryable and never waits for some other state.
+ * state immediately: a blocked/paused held WI is queryable and never waits for some other state.
  */
 export async function progressSnapshot(ctx: WatchCtx, wi: string): Promise<protocol.WatchSnapshot> {
   let [canonical, item] = await ctx.fns.resolveWI(ctx.cell, wi);

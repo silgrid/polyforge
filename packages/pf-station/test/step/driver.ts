@@ -36,10 +36,9 @@ export function ownerMessagesOfRound(lines: readonly capsule.AskLine[], step: st
   const since = roundStart(st);
   return lines.filter(
     (l) =>
-      (l.kind === capsule.AskKindReply || l.kind === capsule.AskKindMessage) &&
+      l.kind === capsule.AskKindMessage &&
       (l.step ?? '') !== '' &&
       l.step === step &&
-      l.by !== capsule.AutoAnswerBy &&
       (since === '' || stampAfter(l.at ?? '', since)),
   );
 }

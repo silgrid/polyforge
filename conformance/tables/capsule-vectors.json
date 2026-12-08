@@ -1,13 +1,9 @@
 {
  "comment": "internal/common/capsule formats and readers; byte fields are base64; PF_WRITE_B3_VECTORS=1 go test ./conformance/go/capsulevec (from the repository root)",
  "constants": {
-  "AskKindAsk": "ask",
-  "AskKindAwaiting": "awaiting",
   "AskKindDelivered": "delivered",
   "AskKindMessage": "message",
-  "AskKindReply": "reply",
   "AsksJSONL": "runtime-state/asks.jsonl",
-  "AutoAnswerBy": "daemon:auto-recommendation",
   "CapsuleJSON": "capsule.json",
   "ChildrenJSON": "runtime-state/children.json",
   "DefaultLanguage": "en",
@@ -25,7 +21,6 @@
   "HandoffMD": "artifacts/handoff.md",
   "LangEN": "en",
   "LangZhCN": "zh-CN",
-  "MaxAskBytes": 8192,
   "MaxBlobBytes": 16777216,
   "MaxGitRequestBodyBytes": "1073741824",
   "MaxOwnerMessageBytes": 65536,
@@ -215,17 +210,17 @@
   },
   {
    "type": "AskLine",
-   "in": "{\"at\":\"2026-12-01T00:00:00.5Z\",\"step\":\"build\",\"spawn\":3,\"kind\":\"ask\",\"text\":\"why \u003cx\u003e \u0026 y?\",\"ask_at\":\"\",\"msg_at\":\"\",\"by\":\"\"}",
+   "in": "{\"at\":\"2026-12-01T00:00:00.5Z\",\"step\":\"build\",\"spawn\":3,\"kind\":\"message\",\"text\":\"why \u003cx\u003e \u0026 y?\",\"ask_at\":\"\",\"msg_at\":\"\",\"by\":\"\"}",
    "err": false,
-   "compact": "{\"at\":\"2026-12-01T00:00:00.5Z\",\"step\":\"build\",\"spawn\":3,\"kind\":\"ask\",\"text\":\"why \\u003cx\\u003e \\u0026 y?\"}",
-   "indent": "{\n  \"at\": \"2026-12-01T00:00:00.5Z\",\n  \"step\": \"build\",\n  \"spawn\": 3,\n  \"kind\": \"ask\",\n  \"text\": \"why \\u003cx\\u003e \\u0026 y?\"\n}"
+   "compact": "{\"at\":\"2026-12-01T00:00:00.5Z\",\"step\":\"build\",\"spawn\":3,\"kind\":\"message\",\"text\":\"why \\u003cx\\u003e \\u0026 y?\"}",
+   "indent": "{\n  \"at\": \"2026-12-01T00:00:00.5Z\",\n  \"step\": \"build\",\n  \"spawn\": 3,\n  \"kind\": \"message\",\n  \"text\": \"why \\u003cx\\u003e \\u0026 y?\"\n}"
   },
   {
    "type": "AskLine",
    "in": "{\"at\":\"a\",\"kind\":\"reply\",\"ask_at\":\"b\",\"by\":\"usr_1\",\"text\":\"yes\"}",
    "err": false,
-   "compact": "{\"at\":\"a\",\"kind\":\"reply\",\"text\":\"yes\",\"ask_at\":\"b\",\"by\":\"usr_1\"}",
-   "indent": "{\n  \"at\": \"a\",\n  \"kind\": \"reply\",\n  \"text\": \"yes\",\n  \"ask_at\": \"b\",\n  \"by\": \"usr_1\"\n}"
+   "compact": "{\"at\":\"a\",\"kind\":\"reply\",\"text\":\"yes\",\"by\":\"usr_1\"}",
+   "indent": "{\n  \"at\": \"a\",\n  \"kind\": \"reply\",\n  \"text\": \"yes\",\n  \"by\": \"usr_1\"\n}"
   },
   {
    "type": "AskLine",
@@ -236,7 +231,7 @@
   },
   {
    "type": "AskLine",
-   "in": "{\"at\":\"a\",\"kind\":\"ask\",\"spawn\":\"1\"}",
+   "in": "{\"at\":\"a\",\"kind\":\"message\",\"spawn\":\"1\"}",
    "err": true
   },
   {
@@ -341,9 +336,9 @@
    "name": "absent",
    "initial_b64": null,
    "lines": [
-    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"which \u003cdb\u003e?\"}",
-    "{\"at\":\"2026-12-01T00:00:05Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"pg \u0026 redis\",\"ask_at\":\"2026-12-01T00:00:00Z\",\"by\":\"usr_1\"}",
-    "{\"at\":\"\",\"kind\":\"ask\"}",
+    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"message\",\"text\":\"pg \u0026 \u003credis\u003e\",\"by\":\"usr_1\"}",
+    "{\"at\":\"2026-12-01T00:00:05Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"2026-12-01T00:00:00Z\"}",
+    "{\"at\":\"\",\"kind\":\"message\"}",
     "{\"at\":\"x\"}",
     "{\"at\":\"2026-12-01T00:00:06Z\",\"kind\":\"delivered\",\"msg_at\":\"2026-12-01T00:00:05Z\",\"spawn\":2,\"step\":\"build\"}"
    ],
@@ -354,50 +349,50 @@
     true,
     false
    ],
-   "final_b64": "eyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJhc2siLCJ0ZXh0Ijoid2hpY2ggXHUwMDNjZGJcdTAwM2U/In0KeyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDVaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJyZXBseSIsInRleHQiOiJwZyBcdTAwMjYgcmVkaXMiLCJhc2tfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImJ5IjoidXNyXzEifQp7ImF0IjoiMjAyNi0xMi0wMVQwMDowMDowNloiLCJzdGVwIjoiYnVpbGQiLCJzcGF3biI6Miwia2luZCI6ImRlbGl2ZXJlZCIsIm1zZ19hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDVaIn0K"
+   "final_b64": "eyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJtZXNzYWdlIiwidGV4dCI6InBnIFx1MDAyNiBcdTAwM2NyZWRpc1x1MDAzZSIsImJ5IjoidXNyXzEifQp7ImF0IjoiMjAyNi0xMi0wMVQwMDowMDowNVoiLCJzdGVwIjoiYnVpbGQiLCJzcGF3biI6MSwia2luZCI6ImRlbGl2ZXJlZCIsIm1zZ19hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIn0KeyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDZaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjIsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjA1WiJ9Cg=="
   },
   {
    "name": "empty file",
    "initial_b64": "",
    "lines": [
-    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"which \u003cdb\u003e?\"}",
-    "{\"at\":\"2026-12-01T00:00:05Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"pg \u0026 redis\",\"ask_at\":\"2026-12-01T00:00:00Z\",\"by\":\"usr_1\"}"
+    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"message\",\"text\":\"pg \u0026 \u003credis\u003e\",\"by\":\"usr_1\"}",
+    "{\"at\":\"2026-12-01T00:00:05Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"2026-12-01T00:00:00Z\"}"
    ],
    "errs": [
     false,
     false
    ],
-   "final_b64": "eyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJhc2siLCJ0ZXh0Ijoid2hpY2ggXHUwMDNjZGJcdTAwM2U/In0KeyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDVaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJyZXBseSIsInRleHQiOiJwZyBcdTAwMjYgcmVkaXMiLCJhc2tfYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsImJ5IjoidXNyXzEifQo="
+   "final_b64": "eyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJtZXNzYWdlIiwidGV4dCI6InBnIFx1MDAyNiBcdTAwM2NyZWRpc1x1MDAzZSIsImJ5IjoidXNyXzEifQp7ImF0IjoiMjAyNi0xMi0wMVQwMDowMDowNVoiLCJzdGVwIjoiYnVpbGQiLCJzcGF3biI6MSwia2luZCI6ImRlbGl2ZXJlZCIsIm1zZ19hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIn0K"
   },
   {
    "name": "ends with newline",
-   "initial_b64": "eyJhdCI6ImEiLCJraW5kIjoiYXNrIn0K",
+   "initial_b64": "eyJhdCI6ImEiLCJraW5kIjoibWVzc2FnZSJ9Cg==",
    "lines": [
-    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"which \u003cdb\u003e?\"}"
+    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"message\",\"text\":\"pg \u0026 \u003credis\u003e\",\"by\":\"usr_1\"}"
    ],
    "errs": [
     false
    ],
-   "final_b64": "eyJhdCI6ImEiLCJraW5kIjoiYXNrIn0KeyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJhc2siLCJ0ZXh0Ijoid2hpY2ggXHUwMDNjZGJcdTAwM2U/In0K"
+   "final_b64": "eyJhdCI6ImEiLCJraW5kIjoibWVzc2FnZSJ9CnsiYXQiOiIyMDI2LTEyLTAxVDAwOjAwOjAwWiIsInN0ZXAiOiJidWlsZCIsInNwYXduIjoxLCJraW5kIjoibWVzc2FnZSIsInRleHQiOiJwZyBcdTAwMjYgXHUwMDNjcmVkaXNcdTAwM2UiLCJieSI6InVzcl8xIn0K"
   },
   {
    "name": "torn trailing line",
-   "initial_b64": "eyJhdCI6ImEiLCJraW5kIjoiYXNrIn0KeyJhdCI6ImIiLCJraQ==",
+   "initial_b64": "eyJhdCI6ImEiLCJraW5kIjoibWVzc2FnZSJ9CnsiYXQiOiJiIiwia2k=",
    "lines": [
-    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"which \u003cdb\u003e?\"}",
-    "{\"at\":\"2026-12-01T00:00:05Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"pg \u0026 redis\",\"ask_at\":\"2026-12-01T00:00:00Z\",\"by\":\"usr_1\"}"
+    "{\"at\":\"2026-12-01T00:00:00Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"message\",\"text\":\"pg \u0026 \u003credis\u003e\",\"by\":\"usr_1\"}",
+    "{\"at\":\"2026-12-01T00:00:05Z\",\"step\":\"build\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"2026-12-01T00:00:00Z\"}"
    ],
    "errs": [
     false,
     false
    ],
-   "final_b64": "eyJhdCI6ImEiLCJraW5kIjoiYXNrIn0KeyJhdCI6ImIiLCJraQp7ImF0IjoiMjAyNi0xMi0wMVQwMDowMDowMFoiLCJzdGVwIjoiYnVpbGQiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJ3aGljaCBcdTAwM2NkYlx1MDAzZT8ifQp7ImF0IjoiMjAyNi0xMi0wMVQwMDowMDowNVoiLCJzdGVwIjoiYnVpbGQiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwidGV4dCI6InBnIFx1MDAyNiByZWRpcyIsImFza19hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwiYnkiOiJ1c3JfMSJ9Cg=="
+   "final_b64": "eyJhdCI6ImEiLCJraW5kIjoibWVzc2FnZSJ9CnsiYXQiOiJiIiwia2kKeyJhdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIiwic3RlcCI6ImJ1aWxkIiwic3Bhd24iOjEsImtpbmQiOiJtZXNzYWdlIiwidGV4dCI6InBnIFx1MDAyNiBcdTAwM2NyZWRpc1x1MDAzZSIsImJ5IjoidXNyXzEifQp7ImF0IjoiMjAyNi0xMi0wMVQwMDowMDowNVoiLCJzdGVwIjoiYnVpbGQiLCJzcGF3biI6MSwia2luZCI6ImRlbGl2ZXJlZCIsIm1zZ19hdCI6IjIwMjYtMTItMDFUMDA6MDA6MDBaIn0K"
   },
   {
    "name": "only invalid",
    "initial_b64": null,
    "lines": [
-    "{\"at\":\"\",\"kind\":\"ask\"}",
+    "{\"at\":\"\",\"kind\":\"message\"}",
     "{\"at\":\"x\"}"
    ],
    "errs": [
@@ -422,297 +417,103 @@
   },
   {
    "name": "two lines",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwiYXNrX2F0IjoiYTEiLCJ0ZXh0IjoiciIsImJ5IjoidSJ9Cg==",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiJhMSJ9Cg==",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "no trailing newline",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwiYXNrX2F0IjoiYTEiLCJ0ZXh0IjoiciIsImJ5IjoidSJ9",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiJhMSJ9",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "blank and padded lines",
-   "content_b64": "CiAgeyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0gIAoKCXsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJyZXBseSIsImFza19hdCI6ImExIiwidGV4dCI6InIiLCJieSI6InUifQkKIAo=",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "CiAgeyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9ICAKCgl7ImF0IjoiYTIiLCJzdGVwIjoicyIsInNwYXduIjoxLCJraW5kIjoiZGVsaXZlcmVkIiwibXNnX2F0IjoiYTEifQkKIAo=",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "crlf",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0NCnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJyZXBseSIsImFza19hdCI6ImExIiwidGV4dCI6InIiLCJieSI6InUifQ0K",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9DQp7ImF0IjoiYTIiLCJzdGVwIjoicyIsInNwYXduIjoxLCJraW5kIjoiZGVsaXZlcmVkIiwibXNnX2F0IjoiYTEifQ0K",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "torn middle and tail",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6InQiLCJraW4KeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwiYXNrX2F0IjoiYTEiLCJ0ZXh0IjoiciIsImJ5IjoidSJ9CnsiYXQiOiJ6Ig==",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJ0Iiwia2luCnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiJhMSJ9CnsiYXQiOiJ6Ig==",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "foreign and incomplete",
-   "content_b64": "eyJhdCI6IngifQp7ImtpbmQiOiJhc2sifQpbMV0KInMiCm51bGwKeyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0K",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"}]",
+   "content_b64": "eyJhdCI6IngifQp7ImtpbmQiOiJtZXNzYWdlIn0KWzFdCiJzIgpudWxsCnsiYXQiOiJhMSIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJtZXNzYWdlIiwidGV4dCI6InEifQo=",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"}]",
    "err": false
   },
   {
    "name": "type error skipped",
-   "content_b64": "eyJhdCI6IngiLCJraW5kIjoiYXNrIiwic3Bhd24iOiIxIn0KeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwiYXNrX2F0IjoiYTEiLCJ0ZXh0IjoiciIsImJ5IjoidSJ9Cg==",
-   "lines": "[{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "eyJhdCI6IngiLCJraW5kIjoibWVzc2FnZSIsInNwYXduIjoiMSJ9CnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiJhMSJ9Cg==",
+   "lines": "[{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "bom first line",
-   "content_b64": "77u/eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwiYXNrX2F0IjoiYTEiLCJ0ZXh0IjoiciIsImJ5IjoidSJ9Cg==",
-   "lines": "[{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "77u/eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiJhMSJ9Cg==",
+   "lines": "[{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "nel and nbsp padding",
-   "content_b64": "woV7ImF0IjoiYTEiLCJzdGVwIjoicyIsInNwYXduIjoxLCJraW5kIjoiYXNrIiwidGV4dCI6InEifcKgCsKgeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwiYXNrX2F0IjoiYTEiLCJ0ZXh0IjoiciIsImJ5IjoidSJ944CACg==",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "woV7ImF0IjoiYTEiLCJzdGVwIjoicyIsInNwYXduIjoxLCJraW5kIjoibWVzc2FnZSIsInRleHQiOiJxIn3CoArCoHsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiJhMSJ944CACg==",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "vertical tab padding",
-   "content_b64": "C3siYXQiOiJhMSIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJhc2siLCJ0ZXh0IjoicSJ9DAo=",
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"}]",
+   "content_b64": "C3siYXQiOiJhMSIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJtZXNzYWdlIiwidGV4dCI6InEifQwK",
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"}]",
    "err": false
   },
   {
    "name": "two values on a line",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0geyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6InJlcGx5IiwiYXNrX2F0IjoiYTEiLCJ0ZXh0IjoiciIsImJ5IjoidSJ9Cg==",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9IHsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJkZWxpdmVyZWQiLCJtc2dfYXQiOiJhMSJ9Cg==",
    "lines": "null",
    "err": false
   },
   {
    "name": "invalid utf-8 in text",
-   "content_b64": "eyJhdCI6InUiLCJraW5kIjoiYXNrIiwidGV4dCI6ImHigmL/In0K",
-   "lines": "[{\"at\":\"u\",\"kind\":\"ask\",\"text\":\"a��b�\"}]",
+   "content_b64": "eyJhdCI6InUiLCJraW5kIjoibWVzc2FnZSIsInRleHQiOiJh4oJi/yJ9Cg==",
+   "lines": "[{\"at\":\"u\",\"kind\":\"message\",\"text\":\"a��b�\"}]",
    "err": false
   },
   {
    "name": "line at the bound",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6IkwiLCJraW5kIjoiYXNrIiwidGV4dCI6IkBMT05HQCJ9CnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJyZXBseSIsImFza19hdCI6ImExIiwidGV4dCI6InIiLCJieSI6InUifQo=",
-   "long": 1048542,
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"L\",\"kind\":\"ask\",\"text\":\"@LONG@\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJMIiwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoiQExPTkdAIn0KeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImRlbGl2ZXJlZCIsIm1zZ19hdCI6ImExIn0K",
+   "long": 1048538,
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"L\",\"kind\":\"message\",\"text\":\"@LONG@\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"delivered\",\"msg_at\":\"a1\"}]",
    "err": false
   },
   {
    "name": "line over the bound",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6IkwiLCJraW5kIjoiYXNrIiwidGV4dCI6IkBMT05HQCJ9CnsiYXQiOiJhMiIsInN0ZXAiOiJzIiwic3Bhd24iOjEsImtpbmQiOiJyZXBseSIsImFza19hdCI6ImExIiwidGV4dCI6InIiLCJieSI6InUifQo=",
-   "long": 1048543,
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJMIiwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoiQExPTkdAIn0KeyJhdCI6ImEyIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImRlbGl2ZXJlZCIsIm1zZ19hdCI6ImExIn0K",
+   "long": 1048539,
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"}]",
    "err": true
   },
   {
    "name": "last line at the bound, no newline",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6IkwiLCJraW5kIjoiYXNrIiwidGV4dCI6IkBMT05HQCJ9",
-   "long": 1048542,
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"},{\"at\":\"L\",\"kind\":\"ask\",\"text\":\"@LONG@\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJMIiwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoiQExPTkdAIn0=",
+   "long": 1048538,
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"},{\"at\":\"L\",\"kind\":\"message\",\"text\":\"@LONG@\"}]",
    "err": false
   },
   {
    "name": "last line over the bound, no newline",
-   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6ImFzayIsInRleHQiOiJxIn0KeyJhdCI6IkwiLCJraW5kIjoiYXNrIiwidGV4dCI6IkBMT05HQCJ9",
-   "long": 1048543,
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q\"}]",
+   "content_b64": "eyJhdCI6ImExIiwic3RlcCI6InMiLCJzcGF3biI6MSwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoicSJ9CnsiYXQiOiJMIiwia2luZCI6Im1lc3NhZ2UiLCJ0ZXh0IjoiQExPTkdAIn0=",
+   "long": 1048539,
+   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"message\",\"text\":\"q\"}]",
    "err": true
-  }
- ],
- "open_ask": [
-  {
-   "lines": "null",
-   "step": "s",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "null",
-   "step": "s",
-   "spawn": 2,
-   "want": "null"
-  },
-  {
-   "lines": "null",
-   "step": "t",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "null",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "want": "{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}]",
-   "step": "s",
-   "spawn": 2,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}]",
-   "step": "t",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}]",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 2,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "t",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 1,
-   "want": "{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"}"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 2,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "t",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 2,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]",
-   "step": "t",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"},{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}]",
-   "step": "s",
-   "spawn": 1,
-   "want": "{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"},{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}]",
-   "step": "s",
-   "spawn": 2,
-   "want": "{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"}"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"},{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}]",
-   "step": "t",
-   "spawn": 1,
-   "want": "{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"},{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}]",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
-   "step": "s",
-   "spawn": 1,
-   "want": "{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"}"
-  },
-  {
-   "lines": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
-   "step": "s",
-   "spawn": 2,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
-   "step": "t",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"r1\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"r1\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
-   "step": "s",
-   "spawn": 2,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"r1\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
-   "step": "t",
-   "spawn": 1,
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"r1\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
-   "step": "",
-   "spawn": 0,
-   "want": "null"
   }
  ],
  "undelivered": [
@@ -732,701 +533,79 @@
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "s",
-   "want": "null"
+   "want": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "t",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"}]",
    "step": "s",
-   "want": "[{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]"
+   "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"}]",
    "step": "t",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"}]",
    "step": "",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"o1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"x\",\"by\":\"u\"},{\"at\":\"o2\",\"step\":\"s\",\"kind\":\"ask\",\"text\":\"x\",\"by\":\"u\"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "s",
-   "want": "[{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]"
+   "want": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"o1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"x\",\"by\":\"u\"},{\"at\":\"o2\",\"step\":\"s\",\"kind\":\"ask\",\"text\":\"x\",\"by\":\"u\"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "t",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"o1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"x\",\"by\":\"u\"},{\"at\":\"o2\",\"step\":\"s\",\"kind\":\"ask\",\"text\":\"x\",\"by\":\"u\"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"m0\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
    "step": "s",
-   "want": "[{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]",
-   "step": "t",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"r2\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a2\",\"by\":\"u\"}]",
-   "step": "",
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"},{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}]",
-   "step": "s",
-   "want": "[{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"}]"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"},{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}]",
-   "step": "t",
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"a1\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a1\"},{\"at\":\"a2\",\"step\":\"s\",\"spawn\":2,\"kind\":\"ask\",\"text\":\"q a2\"},{\"at\":\"rx\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"zz\",\"by\":\"u\"},{\"at\":\"a3\",\"step\":\"t\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q a3\"}]",
-   "step": "",
-   "want": "null"
-  },
-  {
-   "lines": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
-   "step": "s",
-   "want": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"}]"
-  },
-  {
-   "lines": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
+   "lines": "[{\"at\":\"m0\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
    "step": "t",
    "want": "[{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]"
   },
   {
-   "lines": "[{\"at\":\"r0\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"by\":\"u\"},{\"at\":\"\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"text\":\"q \"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"r3\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a9\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
+   "lines": "[{\"at\":\"m0\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"t\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m1\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\"}]",
    "step": "",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"r1\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "s",
    "want": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]"
   },
   {
-   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"r1\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "t",
    "want": "null"
   },
   {
-   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"r1\",\"step\":\"s\",\"kind\":\"reply\",\"text\":\"r\",\"ask_at\":\"a1\",\"by\":\"u\"},{\"at\":\"d2\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"r1\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
+   "lines": "[{\"at\":\"m1\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"m2\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"},{\"at\":\"d1\",\"spawn\":9,\"kind\":\"delivered\",\"msg_at\":\"m2\"},{\"at\":\"m3\",\"step\":\"s\",\"kind\":\"message\",\"text\":\"m\",\"by\":\"u\"}]",
    "step": "",
    "want": "null"
-  }
- ],
- "current_dispatch": [
-  {
-   "execution": "null",
-   "step": "",
-   "spawn": 0,
-   "ok": false
-  },
-  {
-   "execution": "{\"workflow_status\":\"running\",\"current_step\":\"build\",\"steps\":{\"build\":{\"status\":\"in_progress\",\"dispatch\":3}}}",
-   "step": "build",
-   "spawn": 3,
-   "ok": true
-  },
-  {
-   "execution": "{\"workflow_status\":\"running\",\"current_step\":\"build\",\"steps\":{\"build\":{\"status\":\"in_progress\"}}}",
-   "step": "",
-   "spawn": 0,
-   "ok": false
-  },
-  {
-   "execution": "{\"workflow_status\":\"running\",\"current_step\":\"build\",\"steps\":{\"build\":{\"status\":\"done\",\"dispatch\":3}}}",
-   "step": "",
-   "spawn": 0,
-   "ok": false
-  },
-  {
-   "execution": "{\"workflow_status\":\"blocked\",\"current_step\":\"build\",\"steps\":{\"build\":{\"status\":\"in_progress\",\"dispatch\":3}}}",
-   "step": "",
-   "spawn": 0,
-   "ok": false
-  },
-  {
-   "execution": "{\"workflow_status\":\"running\",\"current_step\":\"\",\"steps\":{\"\":{\"status\":\"in_progress\",\"dispatch\":3}}}",
-   "step": "",
-   "spawn": 0,
-   "ok": false
-  },
-  {
-   "execution": "{\"workflow_status\":\"running\",\"current_step\":\"build\",\"steps\":{\"build\":null}}",
-   "step": "",
-   "spawn": 0,
-   "ok": false
-  },
-  {
-   "execution": "{\"workflow_status\":\"running\",\"current_step\":\"build\",\"steps\":{}}",
-   "step": "",
-   "spawn": 0,
-   "ok": false
-  }
- ],
- "awaiting_since": [
-  {
-   "lines": "null",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00.123456789Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T10:59:59.999999999Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T09:00:00Z\",\"step\":\"s\",\"spawn\":2,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T08:00:00Z\",\"step\":\"t\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T07:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a2\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T10:59:59.999999999Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T12:00:00.000000501Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T12:00:00.0000005Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T12:00:00.0000005Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T13:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"not a time\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:30:00+01:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T10:30:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:30:00-01:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:30:00+24:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-11-30T11:30:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T5:30:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:00:00,5Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T05:30:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-02-30T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T24:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:60:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00.1234567891234Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01t11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:00:00z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:00:00.123456789Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+0100\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:00:00 \",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"0000-01-01T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "0000-01-01T00:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2024-02-29T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:00:00.Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"+2026-12-01T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2024-02-29T00:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T10:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"ask\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"0001-01-01T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"0001-01-01T01:00:00+01:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"},{\"at\":\"2026-12-01T11:30:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:30:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"0001-01-01T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"0001-01-01T00:00:00.000000001Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "0001-01-01T00:00:00.000000001Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+0100\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00 \",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"0000-01-01T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "0000-01-01T00:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01t11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00.Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"+2026-12-01T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T5:30:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T05:30:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T05:3:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00,5Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:00:00.5Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+24:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-11-30T11:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+23:60\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-11-30T11:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+25:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+01:61\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00-00:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+1:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+01:0\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+01:00:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00Z \",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\" 2026-12-01T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-1-01T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-1T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"26-12-01T11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01 11:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00.000000000000000001Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00.9999999999Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:00:00.999999999Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-02-29T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2024-02-29T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2024-02-29T00:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2100-02-29T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2000-02-29T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2000-02-29T00:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-00-01T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-13-01T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-00T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-32T00:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T23:59:59.999999999Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:59:60Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"9999-12-31T23:59:59Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00+00:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T11:00:00Z"
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00 Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T١١:00:00Z\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": false,
-   "at": ""
-  },
-  {
-   "lines": "[{\"at\":\"2026-12-01T11:00:00.5+01:00\",\"step\":\"s\",\"spawn\":1,\"kind\":\"awaiting\",\"ask_at\":\"a1\"}]",
-   "step": "s",
-   "spawn": 1,
-   "ask_at": "a1",
-   "now_ns": "1796126400000000500",
-   "ok": true,
-   "at": "2026-12-01T10:00:00.5Z"
   }
  ],
  "overrides_read": [

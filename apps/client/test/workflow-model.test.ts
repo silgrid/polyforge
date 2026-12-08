@@ -8,7 +8,7 @@ import { accessSummary, accessText, patchOutcome, patchSummary, patchSummaryText
 import type { SimEvent, SimRun } from '../src/renderer/workflow-model.ts';
 
 const run = (timeline: SimEvent[], extra: Partial<SimRun> = {}): SimRun => ({
-  name: 'case', file: '', auto: '', ok: true, error: '', final: 'completed', steps: [], asks: 0, rewinds: 0, timeline,
+  name: 'case', file: '', auto: '', ok: true, error: '', final: 'completed', steps: [], rewinds: 0, timeline,
   expect: null, mismatches: [], ...extra,
 });
 
@@ -30,7 +30,7 @@ const gateFails: SimEvent[] = [
   { seq: 6, kind: 'step_start', step: 'draft', round: 2, resume: true },
   { seq: 7, kind: 'handoff', step: 'draft', status: 'done' },
   { seq: 8, kind: 'step_start', step: 'check', round: 2, resume: false },
-  { seq: 9, kind: 'ask', step: 'check', who: 'owner', why: 'Which layout?', answer: 'compact' },
+  { seq: 9, kind: 'handoff', step: 'check', status: 'blocked', park: 'human-gate' },
   { seq: 10, kind: 'step_start', step: 'check', round: 3, resume: true },
   { seq: 11, kind: 'handoff', step: 'check', status: 'done' },
   { seq: 12, kind: 'skipped', step: 'publish', reason: 'skip' },
@@ -44,7 +44,7 @@ test('a timeline gives each dispatch a column on its step\'s lane, with what hap
     ['draft', 1, false, 'done', []],
     ['check', 1, false, 'fail', ['rewind']],
     ['draft', 2, true, 'done', []],
-    ['check', 2, false, undefined, ['ask']],
+    ['check', 2, false, 'blocked', ['handoff']],
     ['check', 3, true, 'done', []],
     ['publish', undefined, undefined, undefined, ['skipped']],
   ]);
@@ -53,12 +53,12 @@ test('a timeline gives each dispatch a column on its step\'s lane, with what hap
   assert.deepEqual(timeline(run([{ seq: 1, kind: 'step_start', step: 'gone', round: 1 }]), ['draft']).lanes, ['draft', 'gone']);
 });
 
-test('a simulation trace names the steps it ran, where a person was asked, and the rewinds it took', () => {
-  const trace = simulationTrace(run([...gateFails, { seq: 14, kind: 'protected_stop', step: 'publish', who: 'owner', why: 'confirm' },
+test('a simulation trace names the steps it ran, the steps it handed to a person, and the rewinds it took', () => {
+  const trace = simulationTrace(run([...gateFails, { seq: 14, kind: 'handoff', step: 'publish', status: 'blocked', park: 'human-gate' },
     // A landing-lock re-entry (WFG handoff §4 D1) is no gate rewind.
     { seq: 15, kind: 'rewind', step: '', target: 'draft', count: 1, max: 2, class: 'landing', reason: 'lease lost' }]));
   assert.deepEqual([...trace.visited], ['draft', 'check']);
-  assert.deepEqual([...trace.asks], ['check', 'publish']);
+  assert.deepEqual([...trace.humans], ['check', 'publish']);
   assert.deepEqual(trace.rewinds, [{ from: 'check', to: 'draft' }]);
   assert.deepEqual([...trace.skipped], ['publish']);
 });
@@ -103,7 +103,7 @@ test('a patch card is for a wf_* patch the host answered: accepted moves rev N t
 });
 
 const laneStep = (id: string, extra: Partial<LaneStep> = {}): LaneStep => ({
-  id, index: 0, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
+  id, index: 0, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, human_mergeable: false,
   model_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
   hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], definition: { file: `/d/rev/1/steps/${id}.md`, from: 'lane' }, skill: null,
   host_effective: { models: [], from: '' }, ...extra,

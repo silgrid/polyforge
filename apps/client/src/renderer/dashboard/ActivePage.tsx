@@ -2,7 +2,7 @@
 // one status at a time and a work item's read-only detail beside the list (on a phone, instead of it). Paused, blocked
 // and ready: 25 work items a page from the host (its cursor passed back as is), filtered by project (the top bar) and
 // workflow at the AIHub, grouped within the page. Running: every running work item at once with its host's live
-// summary — step, harness and model, a waiting question, a rate-limit backoff — filtered by step, harness, model and
+// summary — step, harness and model, a rate-limit backoff — filtered by step, harness, model and
 // machine and grouped over all of them here, 25 a page shown. 已运行 turns amber with 「本步已超过 60 分钟」 once the
 // current step — when its live summary names its start — has run longer than stepOverdueMinutes. A row without a live
 // summary says why: its machine's version sends none, or the AIHub predates the view.
@@ -98,7 +98,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
   const filterChoices = (key: keyof LiveFilter) => [...new Set([...rows.flatMap(row => groupValue(row, key, stepLabel) ?? []),
     ...(view.filter[key] ? [view.filter[key]!] : [])])].sort((a, b) => a.localeCompare(b));
   const tagText = view.tag?.kind === 'stale' ? '持有机器已失联' : view.tag?.kind === 'machine' ? `机器：${view.tag.machine}`
-    : view.tag?.kind === 'throttled' ? '限流中' : view.tag ? '等待答复' : '';
+    : view.tag?.kind === 'throttled' ? '限流中' : '';
   const scope = running ? '' : '（本页）';
   const whyNoLive = (row: Row) => unreportedText(row) ?? (unsupported && row.status === 'running' ? '此 AIHub 版本不提供实时数据' : undefined);
   const body = !answer ? read.error ? <ReadError error={read.error} retry={read.refresh} what="无法读取执行列表" /> : <Loading what="执行列表" />
@@ -113,8 +113,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
               <button type="button" onClick={() => onSelect(row)}>
                 <span className="dash-phone-card-head"><span className="dash-row-name"><ItemName row={row} /></span>
                   <span className="dash-row-tags">
-                    {row.local?.awaiting && <Tag tone="amber">本机待答</Tag>}
-                    {!row.local?.awaiting && row.live?.question !== undefined && <Tag tone="amber">他机待答</Tag>}
                     {row.live?.throttled && <Tag tone="red">限流中</Tag>}
                     {staleRow(row) && <Tag tone="red">失联</Tag>}
                     {!queued && stepOverdue(row, now) && <span title={overdueText}><Tag tone="amber">超 {stepOverdueMinutes} 分钟</Tag></span>}
@@ -146,8 +144,6 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
                     : <>—{whyNoLive(row) && <small>{whyNoLive(row)}</small>}</>}</td>
                   <td data-label="harness · 模型">{modelText(row.live) ?? '—'}</td>
                   <td data-label="标记"><span className="dash-row-tags">
-                    {row.local?.awaiting && <Tag tone="amber">本机待答</Tag>}
-                    {!row.local?.awaiting && row.live?.question !== undefined && <span title={row.live.question}><Tag tone="amber">他机待答</Tag></span>}
                     {row.live?.throttled && <Tag tone="red">限流中</Tag>}
                     {staleRow(row) && <Tag tone="red">失联</Tag>}
                   </span></td>

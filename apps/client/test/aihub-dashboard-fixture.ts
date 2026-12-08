@@ -17,21 +17,21 @@ const bundles = ['develop', 'micro', 'release'];
 const machines = ['ci-1', 'ci-2', 'mac-test', 'gcp-a'];
 const titles = ['设置页回归清单', '模型清单重构', '安装脚本修复超时', '发布清单修复超时', '连接状态条补测试', '周报导出回归', '价格表修复超时'];
 
-/** This host's own job, waiting for the owner's answer: the one 本机待答 of the fixture. */
+/** This host's own job: the one 本机 job of the fixture. */
 export const localRow: Row = {
   id: 'wi_286', slug: 'polyforge#286', project: 'polyforge', goal: '新 App 首期架构与最小闭环', status: 'running', bundle: 'develop', priority: 'P1',
   createdAt: minutesAgo(600), updatedAt: minutesAgo(2), reporter: 'usr_lin', assignee: 'usr_lin', machine: 'dev-1', startedAt: minutesAgo(9),
-  local: { awaiting: true },
-  live: { state: 'needs_input', step: 'review', round: 1, harness: 'claude', model: 'claude-opus-5-5', effort: 'high', stepStartedAt: minutesAgo(4),
-    throttled: false, question: '确认首期支持平台？' },
+  local: {},
+  live: { state: 'running', step: 'review', round: 1, harness: 'claude', model: 'claude-opus-5-5', effort: 'high', stepStartedAt: minutesAgo(4),
+    throttled: false },
 };
 
-/** The live summary a reporting machine sends of running row `index`: steps, harnesses and models in turn; some rate-limited, one asking. */
+/** The live summary a reporting machine sends of running row `index`: steps, harnesses and models in turn; some rate-limited. */
 function liveOf(index: number): RowLive {
   const claude = index % 2 === 0;
-  return { state: index === 5 ? 'needs_input' : 'running', step: ['build', 'verify', 'review'][index % 3]!, round: index % 5 === 0 ? 2 : 1,
+  return { state: 'running', step: ['build', 'verify', 'review'][index % 3]!, round: index % 5 === 0 ? 2 : 1,
     harness: claude ? 'claude' : 'pi', model: claude ? 'claude-opus-5-5' : 'glm-5.3', stepStartedAt: minutesAgo(3 + index % 40),
-    throttled: index % 13 === 0, ...(index === 5 ? { question: '这个接口要不要兼容旧客户端？' } : {}) };
+    throttled: index % 13 === 0 };
 }
 
 function running(): Row[] {
@@ -113,8 +113,8 @@ function overview(state: DashState, url: URL): DashboardOverview {
   const project = url.searchParams.get('project');
   const readAt = new Date().toISOString();
   const answerMe = { ...me, admin: state.admin, ...(state.projectScope ? { projectScope: state.projectScope } : {}) };
-  if (state.issue) return { profile, lens, readAt, issue: state.issue, counts: { running: null, paused: null, parked: null, ready: null, awaitingLocal: null,
-    awaitingElsewhere: null, throttled: null, capped: [] }, byProject: {}, attention: [], attentionTotal: 0 };
+  if (state.issue) return { profile, lens, readAt, issue: state.issue, counts: { running: null, paused: null, parked: null, ready: null,
+    throttled: null, capped: [] }, byProject: {}, attention: [], attentionTotal: 0 };
   const keep = (row: Row) => (!project || row.project === project) && (!state.projectScope || row.project === state.projectScope)
     && (lens === 'ops' || mine(row));
   const of = (status: DashboardStatus) => state.rows[status].filter(keep);
@@ -126,11 +126,10 @@ function overview(state: DashState, url: URL): DashboardOverview {
   const rows = state.rows.running;
   const live = state.oldHub ? [] : of('running').filter(row => row.live);
   const attention = ([
-    { ...localRow, reasons: ['awaiting'] },
     { ...rows[2], goal: '团队指标周报导出', reasons: ['stale'] },
     { ...state.rows.paused[0], machine: 'mac-test', reasons: ['stale', 'paused'] },
     { ...state.rows.parked[0], reasons: ['parked'] },
-    ...state.oldHub || rows.length < 14 ? [] : [{ ...rows[13]!, reasons: ['throttled'] }, { ...rows[5]!, reasons: ['awaitingElsewhere'] }] satisfies AttentionRow[],
+    ...state.oldHub || rows.length < 14 ? [] : [{ ...rows[13]!, reasons: ['throttled'] }] satisfies AttentionRow[],
     { ...state.rows.paused[1], reasons: ['paused'] },
   ] satisfies AttentionRow[]).filter(keep).map((row): AttentionRow => state.oldHub ? { ...row, live: undefined } : row);
   const stale = state.admin && !state.projectScope ? { machines: staleMachines,
@@ -138,7 +137,6 @@ function overview(state: DashState, url: URL): DashboardOverview {
   return {
     profile, lens, readAt, me: answerMe, projects: projectRows(state),
     counts: { running: of('running').length, paused: of('paused').length, parked: of('parked').length, ready: of('ready').length,
-      awaitingLocal: 1, awaitingElsewhere: state.oldHub ? null : live.filter(row => row.live?.question && !row.local).length,
       throttled: state.oldHub ? null : live.filter(row => row.live?.throttled).length, capped: [] },
     ...(state.oldHub ? { live: 'unsupported' as const } : state.admin && !state.projectScope ? { slots: { busy: 98, max: 126, staleJobs: 28 } } : {}),
     ...(lens === 'ops' && of('ready').length ? { queueWait: { p50: 39 * 60, p95: 2 * 3600 + 34 * 60 } } : {}),
@@ -197,8 +195,7 @@ function liveOfState(state: DashState, url: URL): DashboardLive {
 
 const steps = (wi: string, slug: string, local: boolean) => ({ status: { wi, slug, profile: 'default', workflowStatus: 'running', currentStep: local ? 'review' : 'verify',
   declared_steps: [{ id: 'build' }, { id: local ? 'review' : 'verify' }, { id: 'merge' }],
-  steps: [{ name: 'build', status: 'done' }, { name: local ? 'review' : 'verify', status: local ? 'needs_input' : 'running' }],
-  ...(local ? { pendingQuestion: { id: 'q_1', step: 'review', question: '确认首期支持平台？', askedAt: minutesAgo(3) } } : {}) } });
+  steps: [{ name: 'build', status: 'done' }, { name: local ? 'review' : 'verify', status: 'running' }] } });
 
 export type DashRequest = { method: string; path: string; params: Record<string, string> };
 

@@ -4510,7 +4510,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: 1\n    skippable: x\n    human_mergeable: []\n    protected_stop: \"no\"\n    "
+     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    waivable: 1\n    skippable: x\n    human_mergeable: []\n    "
     }
    },
    "ops": [
@@ -4542,7 +4542,7 @@
      "text": "a shared fragment\n"
     },
     "lane/workflow.yaml": {
-     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skippable: true\n    human_mergeable: true\n    protected_stop: true\n    "
+     "text": "contract: 1\nname: lane\ndescription: a lane\nsteps:\n  - id: work\n    skippable: true\n    human_mergeable: true\n    "
     }
    },
    "ops": [

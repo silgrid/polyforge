@@ -3,8 +3,8 @@
 // (polyforge#286 dev.29 D2c). The death-cause table and the step_failed write are D2a's (driver/state); ExitedError
 // and the final-look face are D2b's (driver/prompt).
 //
-// Go's select over the wait goroutine, the relay channel, the delivery watch, the ask ticker, the warm timer and the
-// verdict notify is one loop here: each pass handles one ready event (the result first), and when none is ready
+// Go's select over the wait goroutine, the relay channel, the delivery watch, the relay ticker and the verdict
+// notify is one loop here: each pass handles one ready event (the result first), and when none is ready
 // waits for any of them. Every wake-up a pass's waiters received is kept as a flag, so a waiter that lost the race
 // never swallows its event (WakeUp wakes every waiter at once).
 
@@ -48,19 +48,7 @@ import {
   type DriverCore,
   type StepFailure,
 } from '../state/index.ts';
-import {
-  askPollMs,
-  askWarmWindowMs,
-  AwaitingOwnerEnd,
-  inLeaseInterval,
-  markAwaitingOwner,
-  newRelayState,
-  openAsk,
-  relayConfirm,
-  relayTake,
-  setLive,
-  stepDeclaresResources,
-} from '../interact/index.ts';
+import { newRelayState, relayConfirm, relayPollMs, relayTake, setLive } from '../interact/index.ts';
 
 /**
  * Go: ErrDriverStalled — run()'s rejection when the supervisor's driver_stalled verdict reached the loop: the
@@ -426,8 +414,7 @@ export function declaredPause(d: DriverCore, n: number, announced: Date | null):
 
 /**
  * Go: announceEnd — sends step_ended; then the dispatch's local dispatch_ended event (dispatchEnded). Every dispatch
- * end passes here once: a result, an ask the owner holds, a failure (cause = its death cause), a cancellation, a lost
- * landing lease.
+ * end passes here once: a result, a failure (cause = its death cause), a cancellation, a lost landing lease.
  */
 export async function announceEnd(
   d: DriverCore,
@@ -511,11 +498,9 @@ async function timer(ms: number, signal: AbortSignal): Promise<boolean> {
 }
 
 /**
- * Go: awaitDispatch — waits for the dispatch's outcome while consuming the supervisor's verdicts behind the fence and
- * watching the capsule's ask record (D2d ask.go): [result, wait error, the verdict that ended the dispatch]. A
- * result that raced a verdict wins. A dispatch whose agent asked the owner is marked awaiting at once and its
- * process kept for the warm window; when that runs out (or the idle process exits by itself) the wait error is an
- * AwaitingOwnerEnd. The loop is also the dispatch's owner-message relay (D2d relay.go).
+ * Go: awaitDispatch — waits for the dispatch's outcome while consuming the supervisor's verdicts behind the fence:
+ * [result, wait error, the verdict that ended the dispatch]. A result that raced a verdict wins. The loop is also the
+ * dispatch's owner-message relay (D2d relay.go).
  */
 export async function awaitDispatch(
   d: DriverCore,
@@ -537,17 +522,11 @@ export async function awaitDispatch(
     waited = r;
   });
   const link = d.cfg.link ?? null;
-  const pollMs = askPollMs(d);
+  const pollMs = relayPollMs(d);
   let nextTick = Date.now() + pollMs;
-  let awaiting: AwaitingOwnerEnd | null = null;
-  let warmAt: number | null = null;
   const rl = newRelayState(d, run, stepID, n);
   try {
     const watch = rl.notify();
-    const leaveAwaiting = (): void => {
-      warmAt = null;
-      awaiting = null;
-    };
     await relayConfirm(d, rl); // a prompt-carried message whose turn started already
     // cut ends the wait and tears the process down — unless a hand-off landed first: a delivery wins any race (one
     // last look at the ledger: the window between the wait's last collect and the cut must not swallow it)
@@ -567,19 +546,13 @@ export async function awaitDispatch(
       await run.terminate(teardownBoundMs).catch(() => undefined);
       return [null, err];
     };
-    const endWarm = async (): Promise<[driver.StepResult | null, unknown, StepDead | null]> => {
-      const [res] = await cut();
-      if (res !== null) return [res, null, null];
-      return [null, awaiting, null];
-    };
     // the wake-ups a pass received; the relay and the verdicts are re-checked first (Go: their notify was pending)
     let relayReady = true;
     let verdictReady = link !== null;
     let watchReady = false;
     let tickReady = false;
-    let warmReady = false;
     for (;;) {
-      if (waited === null && !relayReady && !verdictReady && !watchReady && !tickReady && !warmReady) {
+      if (waited === null && !relayReady && !verdictReady && !watchReady && !tickReady) {
         const it = new AbortController();
         const wakers: Promise<void>[] = [
           d.relay.notified(it.signal).then((ok) => void (ok && (relayReady = true))),
@@ -587,7 +560,6 @@ export async function awaitDispatch(
         ];
         if (watch !== null) wakers.push(watch.wait(it.signal).then((ok) => void (ok && (watchReady = true))));
         if (link !== null) wakers.push(link.verdicts.notified(it.signal).then((ok) => void (ok && (verdictReady = true))));
-        if (warmAt !== null) wakers.push(timer(warmAt - Date.now(), it.signal).then((ok) => void (ok && (warmReady = true))));
         await Promise.race([waitP, ...wakers]);
         it.abort();
         await Promise.all(wakers);
@@ -597,10 +569,6 @@ export async function awaitDispatch(
         // a delivery proof that landed in the same poll window as the result is marked now, or the line would be
         // replayed into the step's next dispatch as a duplicate
         await relayConfirm(d, rl);
-        if (awaiting !== null && r.res === null && !signal.aborted) {
-          // the process ended by itself while the owner is asked: the question stands, nothing died
-          return [null, awaiting, null];
-        }
         return [r.res, r.err, null];
       }
       if (relayReady) {
@@ -609,11 +577,7 @@ export async function awaitDispatch(
           relayReady = false;
           continue;
         }
-        if (!(await relayTake(d, signal, rl, req, awaiting !== null, leaveAwaiting)) && awaiting !== null) {
-          // the reply is recorded but the idle process did not take it: the warm window ends now, so the resume
-          // delivers it at once
-          return await endWarm();
-        }
+        await relayTake(d, signal, rl, req);
         continue;
       }
       if (watchReady) {
@@ -625,23 +589,7 @@ export async function awaitDispatch(
         tickReady = false;
         nextTick = Date.now() + pollMs;
         await relayConfirm(d, rl);
-        if (awaiting !== null) continue;
-        const ask = await openAsk(d, stepID, n);
-        if (ask === null) continue;
-        awaiting = new AwaitingOwnerEnd(ask, now(d));
-        await markAwaitingOwner(d, stepID, n, ask);
-        // contract 2 (Q9 ③): a dispatch holding declared resources keeps no warm window; nor does one holding the
-        // landing lock (a step inside the lane's interval): the plan pass that parks on the question gives the lock
-        // back while a person decides (releaseLeaseForAsk), and a resident process would keep every other work item of
-        // the repositories off it for the whole window (polyforge#286 dev.31)
-        if (stepDeclaresResources(d, stepID) || (d.leaseHold !== null && inLeaseInterval(d, stepID))) return await endWarm();
-        warmAt = Date.now() + askWarmWindowMs(d);
         continue;
-      }
-      if (warmReady) {
-        warmReady = false;
-        if (warmAt === null) continue; // the window was left (a message the idle process took)
-        return await endWarm();
       }
       if (verdictReady) {
         verdictReady = false;
@@ -651,16 +599,6 @@ export async function awaitDispatch(
           if (dead.spawnN !== n || dead.step !== stepID) {
             await emit(d, 'verdict_stale', { step: dead.step, spawn_n: dead.spawnN, current_spawn_n: n, cause: dead.cause });
             continue; // the fence: only the current dispatch's verdict counts
-          }
-          if (awaiting !== null) {
-            await emit(d, 'verdict_stale', {
-              step: dead.step,
-              spawn_n: dead.spawnN,
-              current_spawn_n: n,
-              cause: dead.cause,
-              note: 'awaiting owner',
-            });
-            continue; // nothing is judged while the owner is asked
           }
           const [res, werr] = await cut();
           if (res !== null) return [res, null, null];

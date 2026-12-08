@@ -4,7 +4,7 @@
 // the loop.
 //
 // Input sources the loop takes in turn:
-//   - the driver's FACTS (supervise Link.facts: step_started, step_waiting_human/answered, step_ended,
+//   - the driver's FACTS (supervise Link.facts: step_started, step_ended, step_heavy_wait,
 //     exec_committed, step_retry_wait) — an unbounded in-process queue, never dropped;
 //   - the confirmed driver-exit signal (Handle.exit) → recovery;
 //   - RT messages (RTRecovered rides rtQ; RTFinished is requestStop);
@@ -13,8 +13,8 @@
 //
 // JUDGING: per dispatch the supervisor holds the harness Tracker the translator folds the step process's records
 // into and applies the supervise rules each tick; the first rule that fires becomes ONE step_dead verdict on the
-// link, after which the supervisor stays silent for that spawn until step_ended. Between steps (and not waiting on
-// a human) it also times the DRIVER: a driver_stalled verdict plus a recovery request.
+// link, after which the supervisor stays silent for that spawn until step_ended. Between steps it also times the
+// DRIVER: a driver_stalled verdict plus a recovery request.
 //
 // QUIET: after WINeedsRecovery is sent (driver exit / stall) the monitor neither judges nor raises recovery until
 // RTRecovered adopts a new derivation; after a station-initiated close (markClosing) it stays so. Pushes go on.
@@ -41,7 +41,6 @@ import {
 import type { observe } from '../seams/index.ts';
 import { copyReadonly } from '../sessionjsonl/index.ts';
 import {
-  CauseEndedWithoutResult,
   fillDefaults,
   judge as judgeSnapshot,
   Queue,
@@ -113,7 +112,7 @@ export interface MonitorCfg {
   pollIntervalMs: number;
   /** rule 1's grace after an error-ended turn */
   modelErrorGraceMs: number;
-  /** N: the driver between steps (not waiting on a human) for longer than this is stalled; <= 0 disables */
+  /** N: the driver between steps for longer than this is stalled; <= 0 disables */
   driverStallMs: number;
   /** answers the CURRENT supervision defaults at every tick (a live reload's T and N) */
   liveLimits: (() => Defaults) | null;
@@ -137,7 +136,6 @@ export interface MonitorCfg {
 /** driver phases the supervisor tracks. */
 export const phaseBetween = 'between_steps';
 export const phaseInStep = 'in_step';
-export const phaseWaiting = 'waiting_human';
 /** a station-run verification waits in the heavy-run admission queue: no process, no stall clock */
 export const phaseQueued = 'verify_queued';
 
@@ -164,9 +162,9 @@ export interface DispatchState {
   harness: string;
   tracker: Tracker;
   verdicted: boolean;
-  /** the dispatch asked the owner and waits with its process resident: no rule judges it */
-  awaiting: boolean;
-  awaitingSince: Date | undefined;
+  /** the dispatch waits for a heavy-run slot with its process resident: no rule judges it */
+  held: boolean;
+  heldSince: Date | undefined;
   /** the step's wait-call total over the earlier dispatches this monitor watched (fixed at creation) */
   waitsBefore: WaitTotal;
   /** reads the dispatch's step-session context usage (fixed at creation) */
@@ -500,13 +498,8 @@ export class Monitor {
         case 'step_ended':
           this.onStepEnded(f);
           break;
-        case 'step_waiting_human':
-          this.setPhase(phaseWaiting);
-          await this.refreshExec(0);
-          break;
-        case 'step_owner_wait':
         case 'step_heavy_wait':
-          if (this.cur !== null && this.cur.spawnN === f.spawnN) this.ownerWait(f.waiting);
+          if (this.cur !== null && this.cur.spawnN === f.spawnN) this.holdJudging(f.waiting);
           break;
         case 'step_queued':
           this.setPhase(phaseQueued);
@@ -546,8 +539,8 @@ export class Monitor {
       harness: harness.of(f.harness),
       tracker: tr,
       verdicted: false,
-      awaiting: false,
-      awaitingSince: undefined,
+      held: false,
+      heldSince: undefined,
       waitsBefore: this.stepWaits.get(f.step) ?? { calls: 0, secs: 0 },
       ctx: new ContextSource(this.wi.capsuleDir, f, this.cfg.locateLive),
     };
@@ -616,33 +609,21 @@ export class Monitor {
   }
 
   /**
-   * Go: ownerWait — moves the current dispatch in or out of the awaiting-owner state. Leaving declares the whole
+   * holdJudging — moves the current dispatch in or out of a resident wait (a heavy-run slot). Leaving declares the whole
    * wait an observation gap of the dispatch's tracker anchored at the wait's START (a stamp the resumed turn wrote
    * after the wait began stays where it is).
    */
-  ownerWait(waiting: boolean): void {
+  holdJudging(waiting: boolean): void {
     const d = this.cur!;
-    if (waiting && !d.awaiting) {
-      d.awaiting = true;
-      d.awaitingSince = this.now();
-    } else if (!waiting && d.awaiting) {
-      const gap = this.now().getTime() - (d.awaitingSince?.getTime() ?? 0);
-      if (gap > 0) d.tracker.observeTick(d.awaitingSince, gap);
-      d.awaiting = false;
-      d.awaitingSince = undefined;
+    if (waiting && !d.held) {
+      d.held = true;
+      d.heldSince = this.now();
+    } else if (!waiting && d.held) {
+      const gap = this.now().getTime() - (d.heldSince?.getTime() ?? 0);
+      if (gap > 0) d.tracker.observeTick(d.heldSince, gap);
+      d.held = false;
+      d.heldSince = undefined;
     }
-  }
-
-  /** Go: openAsk — the capsule's asks.jsonl holds an open ask of the dispatch (read only before a rule-1b verdict). */
-  async openAsk(d: DispatchState): Promise<boolean> {
-    if (this.wi.capsuleDir === '') return false;
-    let lines: capsule.AskLine[];
-    try {
-      lines = await capsule.readAsks(this.wi.capsuleDir);
-    } catch {
-      return false;
-    }
-    return capsule.openAsk(lines, d.step, d.spawnN) !== null;
   }
 
   // -------------------------------------------------------------------------
@@ -655,7 +636,7 @@ export class Monitor {
     const live = this.cfg.liveLimits !== null ? this.cfg.liveLimits() : null;
     if (this.cur !== null) {
       const d = this.cur;
-      if (d.verdicted || d.awaiting) return; // nothing is judged while the owner is asked
+      if (d.verdicted || d.held) return; // nothing is judged while the dispatch waits for its slot
       const snap = d.tracker.snapshot(now);
       if (live !== null) {
         // a live step_timeout reaches an in-flight dispatch: T = max(the live global, the step's own floor)
@@ -671,12 +652,6 @@ export class Monitor {
       }
       const v = judgeSnapshot(snap, now, this.cfg.modelErrorGraceMs);
       if (v === null) return;
-      if (v.cause === CauseEndedWithoutResult && (await this.openAsk(d))) {
-        // the turn-end re-check (workflow contract v2 §2.2): a turn that ended with an OPEN ask is the step
-        // waiting for the owner, never rule 1b
-        this.ownerWait(true);
-        return;
-      }
       d.verdicted = true;
       this.link.verdict(v); // the driver records it: step_dead + step_failed
       return;

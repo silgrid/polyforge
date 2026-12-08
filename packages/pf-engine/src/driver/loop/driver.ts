@@ -11,17 +11,16 @@ import { join } from 'node:path';
 import { capsule, gostd } from '@polyforge/pf-core';
 import { decode } from '@polyforge/pf-core/contract';
 import * as crashpoint from '@polyforge/pf-core/crashpoint';
-import { asError, WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
-import { OutcomeAwaitingOwner, OutcomeExitedWithoutResult, OutcomeResult } from '../../supervise/index.ts';
+import { OutcomeExitedWithoutResult, OutcomeResult } from '../../supervise/index.ts';
 import { ledgerHandoff } from '../prompt/index.ts';
 import {
   candidatePointer,
   cleanupParkFailedDispatch,
   cleanupParkKeptHandoff,
   cleanupParkNone,
-  cleanupParkOpenAsk,
   cloneExec,
   effectiveCandidates,
   effectiveSkips,
@@ -67,9 +66,6 @@ import {
 } from '../state/index.ts';
 import {
   acquireStepResources,
-  announceParkedAsk,
-  awaitParkedAsk,
-  AwaitingOwnerEnd,
   blockOnResources,
   cleanupFailedBlocked,
   cleanupParkFlavorOf,
@@ -79,13 +75,8 @@ import {
   enterWrapping,
   markLeaseReentry,
   markParkReentry,
-  noteMessageResume,
-  ownerWait,
   parkCleanupFailed,
-  parkedAsk,
-  refreshParkedAsk,
   releaseLease,
-  releaseLeaseForAsk,
   repoHeads,
   settleHandoff,
   stepEndedSweep,
@@ -227,13 +218,10 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
   // failing — re-park with the resumed park's own flavor and dispatch nothing (the kept hand-off flavor settles
   // through the collected branch below, which re-runs the sweep itself)
   const flavor = consumeResumeCleanupPark(d);
-  if ((flavor === cleanupParkFailedDispatch || flavor === cleanupParkOpenAsk) && collected === null) {
+  if (flavor === cleanupParkFailedDispatch && collected === null) {
     const serr = await sweep(d, signal);
     if (serr !== null) return parkAndStop(d, d.exec.current_step ?? '', serr, flavor);
   }
-  // a dispatch that asked the owner is settled by its ask: read it before the interruption archive and the claim
-  // re-entry decide what the dispatch they found needs
-  await refreshParkedAsk(d);
   try {
     if (collected === null && !d.cfg.interrupted && hasUnsettledDispatch(d)) {
       // a claim over a dispatch that never settled: that time is never booked
@@ -386,7 +374,6 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         candidate: spawn.candidate ?? '',
         startedAt: dispatchedAt,
       };
-      ownerWait(d, false); // the slot is this dispatch's again
       let stepRun: driver.StepRun;
       try {
         stepRun = await d.cfg.spawner.spawnStep(signal, spawn);
@@ -425,16 +412,6 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
       const endedAt = now(d);
       // R4: the wall booked into T starts after the observation gaps the supervisor declared during this dispatch
       const bookedFrom = new Date(dispatchedAt.getTime() + declaredPause(d, n, announced));
-      const awaiting = asError(werr, AwaitingOwnerEnd);
-      if (awaiting !== null) {
-        // the dispatch asked the owner and its process is gone with the ask still open: no death, no result
-        addUnbookedUntil(d, stepID, bookedFrom, awaiting.since);
-        const serr = await sweep(d, signal);
-        await announceEnd(d, stepID, n, OutcomeAwaitingOwner, 0, '');
-        noteMessageResume(d, stepID); // the owner's message resumes this conversation
-        if (serr !== null) return await parkAndStop(d, stepID, serr, cleanupParkOpenAsk);
-        continue;
-      }
       const sweepErr = await sweep(d, signal);
       if (verdict !== null) {
         // the supervisor judged the dispatch dead: this is the dispatch's one failure record
@@ -475,7 +452,6 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
   } finally {
     // the landing-lock interval never outlives this run; the slot accounting ends with it
     await releaseLease(d, 'driver run ended');
-    ownerWait(d, false);
   }
 }
 
@@ -585,9 +561,8 @@ function sameList(a: readonly string[] | null, b: readonly string[] | null): boo
 }
 
 /**
- * Go: plan — one selection pass: a terminal or blocked workflow stops the loop ([true, ""]); a current dispatch with
- * an open `pf ask` parks the loop until the owner's reply; otherwise the earliest step neither done nor skipped is
- * dispatched — unless the workflow skips it or it is a rewind_only step no rewind has covered yet (recorded skipped,
+ * Go: plan — one selection pass: a terminal or blocked workflow stops the loop ([true, ""]); otherwise the earliest
+ * step neither done nor skipped is dispatched — unless the workflow skips it or it is a rewind_only step no rewind has covered yet (recorded skipped,
  * then the pass selects again) — and an empty selection writes completed and stops.
  */
 export async function plan(d: DriverCore, signal: AbortSignal): Promise<[stop: boolean, stepID: string]> {
@@ -614,7 +589,7 @@ export async function plan(d: DriverCore, signal: AbortSignal): Promise<[stop: b
       }
       continue; // re-plan: the reset moved the position
     }
-    // a persisted landing-lock re-entry lands now that no ask is open
+    // a persisted landing-lock re-entry lands first
     let handled: boolean;
     try {
       handled = await consumeLeaseReentry(d);
@@ -647,15 +622,6 @@ export async function plan(d: DriverCore, signal: AbortSignal): Promise<[stop: b
     }
     const seed = d.spawnN;
     if (stop) return [true, ''];
-    const ask = await parkedAsk(d);
-    if (ask !== null) {
-      // the current dispatch asked the owner and the ask is open: no dispatch, no stall clock, the slot released,
-      // the landing lock released while a person decides
-      await releaseLeaseForAsk(d, ask.step ?? '');
-      await announceParkedAsk(d, ask);
-      await awaitParkedAsk(d, signal, ask);
-      continue; // re-plan: the ask closed (or the state moved on)
-    }
     if (skip) {
       try {
         await transition(d, { kind: TransStepSkipped, stepID: next, spawnN: seed });

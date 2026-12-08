@@ -27,10 +27,9 @@ pf fleet live [--project P] [--mine any|reported|assigned|ran] [--machine M] [--
 
 One read of AIHub's live view: every job running on a host that sends a
 live summary with its heartbeat — the work item, its project, the machine,
-the state (`claiming`, `running`, `needs_input`, `recovering`, `sealing`,
-`paused`), the step and round, harness and model, how long the step's
-dispatch has run, `throttled` (waiting out a rate-limit backoff) and, for
-`needs_input`, the waiting question's summary. A host reports within about
+the state (`claiming`, `running`, `recovering`, `sealing`, `paused`), the
+step and round, harness and model, how long the step's dispatch has run and
+`throttled` (waiting out a rate-limit backoff). A host reports within about
 10 s of a change and at least every 60 s; a summary older than 120 s is
 marked stale, one older than 5 minutes is gone.
 
