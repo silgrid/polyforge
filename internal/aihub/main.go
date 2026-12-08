@@ -134,9 +134,6 @@ type Flags struct {
 	// (internal/version.Version, the git tag at build; "dev" un-injected)
 	// and exit 0 — before any data-dir lock or server start.
 	showVersion bool
-	// feedbackProject opens the feedback intake (server/feedback.go) and
-	// names the project its reports are filed in; empty keeps it closed.
-	feedbackProject string
 }
 
 // DefineFlags registers the `pf aihub` command-line flags on fs (Main
@@ -158,7 +155,6 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 	fs.IntVar(&f.backupKeep, "backup-keep", f.backupKeep, "how many aihub-<time>.db database snapshots backups/ keeps after each new one (at least 1: below 1 the server exits 2)")
 	fs.DurationVar(&f.staleAfter, "machines-stale-after", f.staleAfter, "machines liveness threshold for the stale projection (default 5m = 5× heartbeat default)")
 	fs.BoolVar(&f.showVersion, "version", false, "print version and exit")
-	fs.StringVar(&f.feedbackProject, "feedback-project", "", "open the feedback intake and file its reports as draft work items in this project (empty: closed, its routes answer 404)")
 	return f
 }
 
@@ -276,12 +272,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Printf("aihub: %s=admin: only an admin publishes workflows", RegistryPublishEnv)
 	}
 	srv.Admin.BackupKeep = fl.backupKeep
-	if fl.feedbackProject != "" {
-		if err := srv.EnableFeedback(fl.feedbackProject); err != nil {
-			log.Fatalf("aihub: --feedback-project: %v", err)
-		}
-		log.Printf("aihub: feedback intake open, filing into project %s", fl.feedbackProject)
-	}
 	httpSrv := server.NewHTTPServer(fl.listen, srv)
 
 	// Bind first, then migrate, then serve: a client connecting during the
