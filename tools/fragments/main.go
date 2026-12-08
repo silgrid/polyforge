@@ -7,8 +7,18 @@
 //	go run ./tools/fragments [-C dir] check            fragment shapes; no direct append beside waiting fragments
 //	go run ./tools/fragments [-C dir] assemble         write each file's assembly, delete its fragments (release prep)
 //	go run ./tools/fragments [-C dir] adopt [-tag T]   move sections appended past the latest tag (or T) into fragments
+//	go run ./tools/fragments [-C dir] composed [-with P]... <command>
+//	                                                  run the bash command in a throwaway clone of HEAD whose fragments are assembled
 //
-// Exit 0 on success, 1 on a refusal, 2 on a usage error.
+// composed is the release's view before the release: the clone (its tags
+// included) gets assemble's result committed, -with copies each named
+// untracked path (a build output a test needs) from the checkout into it,
+// and the command runs at its root. Uncommitted changes are not in it. The
+// clone is removed afterwards; a killed run leaves only its directory
+// under $TMPDIR (fragments-composed-*).
+//
+// Exit 0 on success, 1 on a refusal or a failed composed command, 2 on a
+// usage error.
 package main
 
 import (
@@ -35,7 +45,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 	}
 	rest := fs.Args()
 	if len(rest) == 0 {
-		fmt.Fprintln(stderr, "usage: fragments [-C dir] compose <file> | check | assemble | adopt [-tag T]")
+		fmt.Fprintln(stderr, "usage: fragments [-C dir] compose <file> | check | assemble | adopt [-tag T] | composed [-with P]... <command>")
 		return 2
 	}
 	root, err := toplevel(*dir)
@@ -48,7 +58,7 @@ func run(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintln(stderr, "fragments:", err)
 		return 1
 	}
-	if len(c.Docs) == 0 && rest[0] != "compose" {
+	if len(c.Docs) == 0 && rest[0] != "compose" && rest[0] != "composed" {
 		fmt.Fprintf(stdout, "fragments: %s declares no fragmented file; nothing to do\n", docfrag.ConfPath)
 		return 0
 	}
@@ -128,11 +138,117 @@ func run(args []string, stdout, stderr io.Writer) int {
 			}
 			fmt.Fprintf(stdout, "%s: cut back to %s; its sections moved into %s — commit them\n", d.Path, t, strings.Join(moved, ", "))
 		}
+	case "composed":
+		cfs := flag.NewFlagSet("composed", flag.ContinueOnError)
+		cfs.SetOutput(stderr)
+		var with multi
+		cfs.Var(&with, "with", "an untracked path of the checkout to copy into the composed tree (repeatable)")
+		if err := cfs.Parse(rest[1:]); err != nil || cfs.NArg() == 0 {
+			fmt.Fprintln(stderr, "usage: fragments composed [-with P]... <command>")
+			return 2
+		}
+		if err := composed(root, with, strings.Join(cfs.Args(), " "), stdout, stderr); err != nil {
+			return fail(err)
+		}
 	default:
 		fmt.Fprintf(stderr, "fragments: unknown command %q\n", rest[0])
 		return 2
 	}
 	return 0
+}
+
+type multi []string
+
+func (m *multi) String() string     { return strings.Join(*m, ",") }
+func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
+
+func composed(root string, with []string, command string, stdout, stderr io.Writer) error {
+	head, err := gitOut(root, "rev-parse", "HEAD")
+	if err != nil {
+		return err
+	}
+	if dirty, err := gitOut(root, "status", "--porcelain", "--untracked-files=no"); err == nil && len(bytes.TrimSpace(dirty)) > 0 {
+		fmt.Fprintln(stderr, "fragments: composed: the checkout has uncommitted changes; the composed tree is HEAD without them")
+	}
+	tmp, err := os.MkdirTemp("", "fragments-composed-")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	tree := filepath.Join(tmp, "tree")
+	// --shared borrows the checkout's objects instead of copying them; the
+	// clone lives only as long as this run.
+	if _, err := gitOut(root, "clone", "-q", "--shared", "--no-checkout", root, tree); err != nil {
+		return err
+	}
+	if _, err := gitOut(tree, "checkout", "-q", "--detach", strings.TrimSpace(string(head))); err != nil {
+		return err
+	}
+	c, err := docfrag.LoadConf(tree)
+	if err != nil {
+		return err
+	}
+	done, err := docfrag.Assemble(tree, c)
+	if err != nil {
+		return err
+	}
+	if len(done) > 0 {
+		// The release commits its assembly before it tags; tests that list
+		// tracked files must see the fragments gone, as they will be. The
+		// throwaway commit is never pushed, so no hook judges it.
+		if _, err := gitOut(tree, "-c", "user.name=fragments", "-c", "user.email=fragments@example.invalid", "-c", "commit.gpgsign=false",
+			"commit", "-q", "--no-verify", "-a", "-m", "assemble the fragments"); err != nil {
+			return err
+		}
+	}
+	for _, p := range with {
+		src := filepath.Join(root, filepath.FromSlash(p))
+		if _, err := os.Stat(src); err != nil {
+			return fmt.Errorf("composed: -with %s: %v", p, err)
+		}
+		if err := copyTree(src, filepath.Join(tree, filepath.FromSlash(p))); err != nil {
+			return fmt.Errorf("composed: -with %s: %v", p, err)
+		}
+	}
+	fmt.Fprintf(stdout, "fragments: composed tree of %s (%d file(s) assembled): %s\n", strings.TrimSpace(string(head))[:12], len(done), command)
+	cmd := exec.Command("bash", "-c", command)
+	cmd.Dir, cmd.Stdout, cmd.Stderr = tree, stdout, stderr
+	if err := cmd.Run(); err != nil {
+		return fmt.Errorf("composed: the command failed in the composed tree: %v", err)
+	}
+	return nil
+}
+
+func copyTree(src, dst string) error {
+	return filepath.WalkDir(src, func(p string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(src, p)
+		to := filepath.Join(dst, rel)
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		switch {
+		case d.IsDir():
+			return os.MkdirAll(to, 0o755)
+		case info.Mode()&os.ModeSymlink != 0:
+			link, err := os.Readlink(p)
+			if err != nil {
+				return err
+			}
+			return os.Symlink(link, to)
+		}
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(to, b, info.Mode().Perm())
+	})
 }
 
 func toplevel(dir string) (string, error) {

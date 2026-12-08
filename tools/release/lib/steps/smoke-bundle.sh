@@ -5,7 +5,10 @@
 # of the channel's public key (DIST_PUBKEY: dev's, a rehearsal's throwaway one) naming it (mounted over its own),
 # lib/smoke/msmoke.py channel-upgrade:
 #  m         the M image (common.sh M_*, dev.26: stage 0 version 1 and its seed): first boot runs the seed, `check` sees
-#            this release, `upgrade` commits it (previous = the seed), the page reports it, data kept;
+#            this release, `upgrade` commits it (previous = the seed), the page reports it, data kept. A rehearsal's
+#            channel is test with a throwaway key, which the seed (dev key, dev channel) cannot verify against: there
+#            msmoke.py --resign-seed runs it on a derived image whose seed is re-signed with the run's key (DIST_KEY on
+#            stdin); a release never does;
 #  seedless  the last image release's amd64 image (FULL_* when its stage0 ≥ 2; in image/full runs this run's own):
 #            the first boot of an empty volume downloads, verifies and runs this release directly.
 # Logs L/smoke-bundle-<case>.log; names start with PFXsb- (removed by msmoke.py; docker-restore otherwise).
@@ -28,13 +31,17 @@ run mkdir -p "$W/smoke-bundle"
 failed=0
 for c in "${cases[@]}"; do
   read -r name image seed <<< "$c"
-  extra=()
+  extra=() label=$name
   [[ $seed == - ]] || extra=(--seed-version "$seed")
-  if run_to "$L/smoke-bundle-$name.log" flock "$HEAVY_LOCK" python3 -I "$LIB/smoke/msmoke.py" channel-upgrade \
+  cmd=(flock "$HEAVY_LOCK" python3 -I "$LIB/smoke/msmoke.py" channel-upgrade \
       --work "$W/smoke-bundle/$name" --prefix "${PFX}sb-$name" --platform linux/amd64 --image "$image" \
       --release "$W/bundle/amd64" --public-key "$DIST_PUBKEY" --key-id "$key_id" --channel "$DIST_CHANNEL" \
-      --version "$VERSION" "${extra[@]}"; then rc=0; else rc=$?; fi
-  dry || printf '%-9s %s %s %s\n' "$name" "$image" "$rc" "$(grep -E '^RESULT ' "$L/smoke-bundle-$name.log" || echo '（无 RESULT 行）')"
+      --version "$VERSION" "${extra[@]}")
+  if [[ $seed != - && $REHEARSAL == 1 ]]; then
+    label='m（演练：种子已用一次性钥重签）'
+    if run_from "$DIST_KEY" "$L/smoke-bundle-$name.log" "${cmd[@]}" --resign-seed --source "$P"; then rc=0; else rc=$?; fi
+  elif run_to "$L/smoke-bundle-$name.log" "${cmd[@]}"; then rc=0; else rc=$?; fi
+  dry || printf '%-9s %s %s %s\n' "$label" "$image" "$rc" "$(grep -E '^RESULT ' "$L/smoke-bundle-$name.log" || echo '（无 RESULT 行）')"
   (( rc == 0 )) || failed=1
 done
 (( failed == 0 )) || die 'smoke-bundle 有失败项'
