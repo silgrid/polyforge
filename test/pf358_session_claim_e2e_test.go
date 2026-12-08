@@ -79,7 +79,7 @@ func TestPF358SessionClaimToWrap(t *testing.T) {
 		t.Fatalf("after pause: %s", st)
 	}
 	inst.pfExit(t, 1, d.sock, "wrap", wi)
-	if out := d.pf(t, "resume", wi); !strings.Contains(out, "session claim holds it running again") {
+	if out := d.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "session claim holds it running again") {
 		t.Fatalf("resume answer: %q", out)
 	}
 	if out := d.pf(t, "wrap", wi); !strings.Contains(out, "wrapped") {
@@ -89,8 +89,8 @@ func TestPF358SessionClaimToWrap(t *testing.T) {
 		t.Fatalf("after wrap: %s, want done", st)
 	}
 	notes := runNotesOf(t, inst, wi)
-	if len(notes) != 1 || notes[0].Step != "session" || notes[0].MachineID != d.machineID || notes[0].State != "pending" {
-		t.Fatalf("the session's note = %+v, want one, step session, marked pending by the wrap", notes)
+	if len(notes) != 1 || notes[0].Step != "session" || notes[0].MachineID != d.machineID || notes[0].State != "handled" {
+		t.Fatalf("the session's note = %+v, want one, step session, marked handled by the wrap", notes)
 	}
 }
 

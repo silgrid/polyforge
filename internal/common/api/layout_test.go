@@ -35,7 +35,7 @@ var layoutChecked = []any{
 	MarketState{}, MarketWorkflow{}, MarketCatalog{},
 	WorkItemSummary{}, ResumeParkedRequest{}, TransitionRequest{}, WrapRequest{},
 	Alert{}, AlertsList{}, AlertOpen{}, AlertClear{}, AlertChange{}, AlertSettings{},
-	RunNote{}, RunNoteTicket{}, RunNotesList{}, RunNoteAdd{}, RunNoteMark{}, RunNoteResolve{}, RunNoteDisagree{},
+	RunNote{}, RunNoteTicket{}, RunNotesList{}, RunNoteAdd{}, RunNoteMark{},
 	Followup{}, FollowupSource{}, FollowupAdd{}, FollowupAddResult{}, FollowupsList{}, FollowupClaim{}, FollowupDismiss{},
 	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},

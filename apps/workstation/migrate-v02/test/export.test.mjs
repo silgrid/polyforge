@@ -729,6 +729,25 @@ describe('v0.3 host (station sessions, built-in AIHub)', () => {
     assert.match(d.json.package, new RegExp(`^${f.ws}/scratch/raw/\\d{8}T\\d{6}Z-v02-export-[0-9a-f]{8}/pf-v02-export-`));
   });
 
+  it('a store whose run notes take no person\'s conclusion exports those fields empty', () => {
+    const g = makeV03Host(tempRoot('v03-notes'));
+    const db = new DatabaseSync(join(g.aihub, 'aihub.db'));
+    db.exec(`CREATE TABLE wi_notes_new (id TEXT PRIMARY KEY, work_item_id TEXT NOT NULL, kind TEXT NOT NULL, title TEXT NOT NULL,
+        body TEXT NOT NULL DEFAULT '', evidence TEXT NOT NULL DEFAULT '', step TEXT NOT NULL DEFAULT '', round INTEGER NOT NULL DEFAULT 0,
+        spawn INTEGER NOT NULL DEFAULT 0, machine_id TEXT NOT NULL, dedup TEXT NOT NULL, noted_at TEXT NOT NULL, created_at TEXT NOT NULL,
+        state TEXT NOT NULL DEFAULT 'open', mark_reason TEXT, marked_at TEXT);
+      INSERT INTO wi_notes_new SELECT id, work_item_id, kind, title, body, evidence, step, round, spawn, machine_id, dedup, noted_at, created_at,
+        'handled', mark_reason, marked_at FROM wi_notes;
+      DROP TABLE wi_notes; ALTER TABLE wi_notes_new RENAME TO wi_notes;`);
+    db.close();
+    const env = { PF_STATION_STATE: g.state };
+    const d = runExport(g, ['build', '--expect-sha', OWN_SHA, '--categories', ALL_LOCAL, '--harness', 'none', '--scratch', 'none', '--out', join(g.root, 'out'), ...hostFlags(g)], { env, cwd: g.ws });
+    assert.equal(d.status, 0, d.stdout + d.stderr);
+    const notes = jsonl(memberMap(readPackage(d.json.package)).get('records/notes.jsonl'));
+    assert.deepEqual(notes.map(n => [n.id, n.state, n.resolution_reason, n.resolved_by, n.followup_wi_id, n.defer_milestone]),
+      [['win_v3a', 'handled', null, null, null, null], ['win_v3b', 'handled', null, null, null, null]]);
+  });
+
   it('refuses an unknown platform: neither a first-boot record nor station state', () => {
     const bare = runExport(f, ['probe', ...hostFlags(f), '--data-dir', join(f.root, 'nothing')], { cwd: f.ws });
     assert.equal(bare.status, 3);

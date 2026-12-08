@@ -571,7 +571,7 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
     // A wake or a compaction re-keys it too (#328: the reply shown of the round before is not counted in `messages`).
     const rounds = `${turn.woken ? `:${turn.woken}` : ''}${turn.compacted ? `:c${turn.compacted}` : ''}`;
     const id = `${foldKey}:${turn.anchor?.key ?? 'head'}:${turn.answered ? `answered:${turn.messages}${rounds}` : 'open'}`;
-    const { final, shown, current } = turn;
+    const { final, shown, current, after } = turn;
     // The answer's thinking ends the fold, its text alone shows under it.
     const thought = final?.thinking && final.message
       ? renderMessage(answerView(final.message.value).thought, final.message.index, { switched: false, final: false }) : null;
@@ -584,11 +584,12 @@ export function SessionTools({ runs, history, live, arrivals, renderMessage, ren
         // The head comes after the fold line and the open process, right over the answer, as pi-web's model label sits
         // over its reply (owner 2026-12-03).
         // Folded, the last reply of each earlier round shows after the head (#328), then the round in progress or the
-        // answer; each shows its model when that is not the one shown before it.
+        // answer, and the calls after it of a turn that stopped on one; each shows its model when that is not the one
+        // shown before it.
         after={open => [head,
           ...(open ? [] : renderRows(shown, { switched: turn.switchedFolded })),
           ...renderRows(current, { switched: open ? turn.switched : turn.switchedFolded }),
-          ...(final ? renderRows([final], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
+          ...(final ? renderRows([final, ...after], { final, switched: open ? turn.switched : turn.switchedFolded }) : [])]}>
         {renderRows(turn.process, turn)}
         {thought}
       </ProcessFold>,

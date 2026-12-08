@@ -27,7 +27,7 @@ The record the step writes::
    "conclusion": "<what the run came to, with its evidence>",
    "evidence": ["<a capsule path or a command and its exit code>", ...],
    "marks": [{"note": "<run note id>",
-              "as": "handled|pending|follow-up|dropped", "reason": "..."}],
+              "as": "handled|follow-up|dropped", "reason": "..."}],
    "followups": [{"title": "<one line>", "body": "...", "area": "...",
                   "severity": "...", "note": "<run note id>",
                   "recurs": "<ledger item id>"}],
@@ -77,8 +77,8 @@ RESULT_SCHEMA = "pf-wrap-result/1"
 DEFAULT_WRAP = "artifacts/wrap/wrap.json"
 DEFAULT_OUT = "artifacts/wrap/result.json"
 REPORT = "artifacts/wrap/report.json"
-MARKS = ("handled", "pending", "follow-up", "dropped")
-NOTE_STATE = {"handled": "handled", "pending": "pending", "follow-up": "follow_up", "dropped": "dropped"}
+MARKS = ("handled", "follow-up", "dropped")
+NOTE_STATE = {"handled": "handled", "follow-up": "follow_up", "dropped": "dropped"}
 SUMMARY_MAX = 2048
 TIMEOUT = 600.0
 DIGEST_SCHEMA = "pf-wrap-digest/1"

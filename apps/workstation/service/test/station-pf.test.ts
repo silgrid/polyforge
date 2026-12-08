@@ -125,9 +125,9 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
   const typed = await refusal(s.pf.cell('projects get', at, ctx => ctx.hub.getProject('missing')));
   assert.deepEqual([typed.code, typed.detail, typed.declined, typed.timedOut, typed.reason()],
     ['CORE-404', 'project "missing" not found', true, false, 'CORE-404: project "missing" not found']);
-  s.route('POST', '/jobs/{wi}/answer', refuse('DAEMON-409', 'the answer was recorded; the step agent could not start', { reason: 'WAKE_CANNOT_START' }));
+  s.route('POST', '/jobs/{wi}/answer', refuse('DAEMON-409', 'wi_busy is paused now, not parked: nothing was recorded', { reason: 'WAKE_PARK_CHANGED' }));
   const busy = await refusal(s.pf.cell('answer', at, ctx => answer(ctx, { wi: 'wi_busy', text: 'ok' })));
-  assert.deepEqual([busy.code, busy.extra], ['DAEMON-409', { reason: 'WAKE_CANNOT_START' }]);
+  assert.deepEqual([busy.code, busy.extra], ['DAEMON-409', { reason: 'WAKE_PARK_CHANGED' }]);
   const local = await refusal(s.pf.cell('override write', at, ctx => override(ctx, { wi: 'wi_1', step: 'build', models: 'nope:x', clearModels: false,
     skip: false, unskip: false, param: '', clearParam: '', by: '' })));
   assert.deepEqual([local.code, local.declined], ['', true]);

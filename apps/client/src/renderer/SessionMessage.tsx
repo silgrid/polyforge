@@ -269,20 +269,19 @@ export function thinkingPreview(text: string): string {
 }
 
 /**
- * A reply's thinking summary above its text (pi-web ThinkingBlock): open while the model thinks and no text has come
- * (`live`), then one line, the summary's first line and how long it thought (rounded, none under half a second); a press
- * opens or closes it, which it keeps while the row lasts.
+ * A reply's thinking summary above its text (pi-web ThinkingBlock): one line, the summary's first line and how long it
+ * thought (rounded, none under half a second), folded while the model thinks too (`live`, its line pulsing), as pi-web's
+ * default; a press opens or closes it, which it keeps while the row lasts.
  */
 function ThinkingFold({ text, durationMs, live }: { text: string; durationMs?: number; live: boolean }) {
-  const [chosen, setChosen] = useState<boolean>();
-  const open = chosen ?? live;
+  const [open, setOpen] = useState(false);
   const bodyId = useId();
   const pieces = useMemo(() => open ? thinkingPieces(text) : [], [open, text]);
   const seconds = !live && durationMs ? Math.round(durationMs / 1000) : 0;
   const preview = open ? '' : thinkingPreview(text);
   return <div className="session-thinking" data-open={open || undefined} data-live={live || undefined}>
     <button type="button" className="session-thinking-toggle" aria-expanded={open} aria-controls={open ? bodyId : undefined}
-      title="思考过程" onClick={() => setChosen(!open)}>
+      title="思考过程" onClick={() => setOpen(!open)}>
       <svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"
         aria-hidden="true"><polyline points="4 2.5 7.5 6 4 9.5" /></svg>
       {preview ? <span className="session-thinking-preview"><span className="session-sr-only">思考过程：</span>{preview}</span>

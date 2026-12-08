@@ -1,5 +1,9 @@
 # answer — speak to the current step's agent
 
+The one way to talk to a running work item: a message to its current step,
+which also continues a parked or paused one. The butler uses it; a person
+asks the butler (anyone may still run it — nothing refuses them).
+
 Execution-plane verb: routed to the local daemon (the answer route). The
 daemon hands the words to the work item's in-process Go driver; it never
 rewrites them. `pf answer <id> --text "..."` goes to the current step's
@@ -22,21 +26,43 @@ failed hub writes, and after a `cleanup_failed` park the step-end
 process sweep re-runs first and the lane continues the way the park's
 reason says (a kept hand-off settles without re-running the step, a
 failed dispatch retries with the words). The command opens the work item's door with your own
-key first (the one `pf resume` opens), then the daemon records the words
-and claims the work item. Only a park no agent can start (no usable model,
-a snapshot of another contract or with keys this pf does not know) is
-refused — then `pf resume` after the fix, or `pf cancel`.
+key first (aihub's resume-parked door; a paused one's `clean_pause`
+cleared), then the daemon records the words and claims the work item. A
+work item this machine holds no scene of — parked on another machine,
+paused with no session here, paused before its workflow started — is
+continued by a claim first (the same door, then this machine's claim, or
+the holder's in-place resume), and the words then go to its running step;
+the command says on stderr how it continued, and when the step does not run
+yet it says the words were not recorded (send them again). A park whose
+agent could not start (no usable model, a snapshot of another contract or
+with keys this pf does not know) is continued the same way after you fix
+the cause: the claim composes the step again and parks again when it still
+cannot run; or `pf cancel`.
+
+There is no replan move: to change direction tell the step to go back
+(`rewind`), or `pf cancel` it and file it again.
+
+**Sealed-head safety.** A parked work item never continues without the
+capsule head the sealing daemon recorded at block time; another machine is
+refused `DAEMON-518` unless aihub holds that head. When the sealed work is
+gone for good and the user explicitly accepts losing it, `pf answer <id>
+--text "..." --accept-lost-work` clears the seal in the door's own aihub
+transaction (a `parked_seal_abandoned` event records who, when, the head
+and the machine) and this machine continues from aihub's chain. Parked
+work items only — any other status is refused before anything changes.
 
 ## Triggers
 
 - EN: answer the question / reply to the step / here's my answer / tell
-  it X / respond to what it's asking
-- 中文: 回答问题 / 它在问我 / 答一下 / 回复它 / 告诉它……
+  it X / respond to what it's asking / resume it / continue the paused or
+  parked one
+- 中文: 回答问题 / 它在问我 / 答一下 / 回复它 / 告诉它…… / 恢复执行 / 继续 /
+  搁置了继续跑
 
 ## Command
 
 ```
-pf answer <id> --text "..." [--by user]
+pf answer <id> --text "..." [--by user] [--accept-lost-work]
 ```
 
 `--text` is your words — required, verbatim (an owner's `/foo` reaches the
@@ -70,7 +96,9 @@ work item is woken — <how it continues>`.
 |---|---|---|
 | `DAEMON-409` (no driver handle) | The work item has no live driver handle (the workflow is between derivations) | Retry shortly, after the daemon re-derives the workflow. |
 | `DAEMON-409` (no step agent) | No step agent can be talked to: the workflow is terminal, or no step is in progress under a dispatch | Nothing is running to talk to — check `pf watch <id> --once`. |
-| `DAEMON-409` `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract or with keys this pf does not know); nothing was recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then `pf resume <id>` (`resume.md`), or `pf cancel <id>`. |
+| (parks again) `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract or with keys this pf does not know); the answer's claim parked it again and the words were not recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then answer again, or `pf cancel <id>`. |
+| `DAEMON-518` | The aihub capsule head is not the sealed head, and this machine is not the sealing one | Continue on the machine that sealed it, or `pf cancel <id>`; if the sealed work is gone and the user accepts losing it, `--accept-lost-work`. |
+| `AUTH-403` (from the door) | The caller is not the work item's reporter, a project maintainer, an admin or the holding machine's current operator | Ask one of them to continue it. |
 | (door refused) `answer: <id> is parked …; opening its door was refused` | aihub refused the resume door with your key (you are not the reporter, a maintainer, an admin or the machine's operator) | Nothing was recorded; ask someone who may resume it. |
 | `DAEMON-409` (disabled Cell) | The Cell's execution plane is closed (the error names why) | Nothing was recorded; fix the Cell's cause first. |
 | `DAEMON-400` (empty or oversize message) | The `--text` words are blank or over 64 KiB; nothing was recorded | Say it in words, at most 64 KiB (split a longer message). |
@@ -84,5 +112,4 @@ work item is woken — <how it continues>`.
 
 A step asks no question while it runs: a decision only a
 person can take parks the work item, its question in the park's reason, and
-your message wakes it (above); the daemon itself asks nothing. `pf resume` is
-for the park no agent can start.
+your message wakes it (above); the daemon itself asks nothing.

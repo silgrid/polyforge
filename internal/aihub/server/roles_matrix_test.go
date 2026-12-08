@@ -167,7 +167,7 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 	}
 
 	// Every fixture first, so the ex-reporter still files its own tickets.
-	type cellFix struct{ wi, workflow, note string }
+	type cellFix struct{ wi, workflow string }
 	fix := map[string]cellFix{}
 	for i, d := range tab.Doors {
 		if _, gate := rolesGateDoors[d.Door]; gate {
@@ -209,9 +209,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 					map[string]any{"session_id": strings.Repeat("d4", 16), "machine_id": ""}, nil); code != 200 {
 					t.Fatalf("claim %s: %d %s", name, code, raw)
 				}
-			case "note_resolve":
-				f.wi = create(creatorOf(c), name, true)
-				f.note = rolesPendingNote(t, e.srvEnv, f.wi)
 			case "lane_install", "lane_uninstall":
 				f.workflow = fmt.Sprintf("roles-%d-%s", i, strings.ReplaceAll(c, "_", "-"))
 				if code, raw, _ := e.publish(t, e.alice, f.workflow, regPublishBody(regLane(f.workflow), 0)); code != 201 {
@@ -273,8 +270,6 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/resume-parked", map[string]any{"to": api.StatusReady}
 			case "force_end":
 				method, path, body = "POST", "/api/v1/work-items/"+f.wi+"/force-end-session", map[string]any{"reason": "roles matrix"}
-			case "note_resolve":
-				method, path, body = "POST", "/api/v1/notes/"+f.note+"/resolve", map[string]any{"decision": "agree"}
 			case "lane_install":
 				method, path, body = "PUT", "/api/v1/lane-installs/"+f.workflow, api.WorkflowInstallRequest{}
 			case "lane_uninstall":
@@ -309,26 +304,6 @@ func TestTransitionGateRecordsTheBasis(t *testing.T) {
 			t.Errorf("%s from %s approve=%v: basis %q err %v, want %q", c.caller, c.from, c.approve, basis, err, c.basis)
 		}
 	}
-}
-
-// rolesPendingNote gives wi one run note waiting for a person: written by
-// the session's machine, marked pending, the work item then stopped.
-func rolesPendingNote(t *testing.T, e *srvEnv, wi string) string {
-	t.Helper()
-	if _, err := e.db.Exec(`UPDATE work_items SET status='running', session_machine='m_roles' WHERE id=?1`, wi); err != nil {
-		t.Fatal(err)
-	}
-	n, _, err := e.srv.WIs.AddNote(wi, "m_roles", api.RunNoteAdd{Kind: api.NoteKindDecision, Title: "roles", NotedAt: "2026-12-07T09:00:00Z", Dedup: "roles"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.srv.WIs.MarkNote(wi, n.ID, "m_roles", api.RunNoteMark{State: api.NotePending}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := e.db.Exec(`UPDATE work_items SET status=?1, session_machine=NULL WHERE id=?2`, api.StatusDone, wi); err != nil {
-		t.Fatal(err)
-	}
-	return n.ID
 }
 
 // TestTransitionRecordsTheApprovalAndItsBasis: the status_changed event of a

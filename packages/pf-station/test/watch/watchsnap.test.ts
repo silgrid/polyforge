@@ -314,7 +314,7 @@ test('TestWatchBlockedNamesAWriteFailedPark', T, () => {
     current_step: 'close',
     blocked_reason: 'write failed: step close handed off done and the daemon could not make its pending hub writes — aihub unreachable',
   });
-  assert.ok(b && b.kind === 'write_failed' && b.step === 'close' && (b.required_action ?? '').includes('pf resume'), `watchBlocked = ${JSON.stringify(b)}`);
+  assert.ok(b && b.kind === 'write_failed' && b.step === 'close' && (b.required_action ?? '').includes('pf answer'), `watchBlocked = ${JSON.stringify(b)}`);
 });
 
 // ---------------------------------------------------------------------------

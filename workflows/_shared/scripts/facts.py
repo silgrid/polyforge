@@ -3275,7 +3275,7 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     # per-unit push; D17: the repository's declared hand-off checks;
     # D18: the environment declarations; D19: the commits' signature line.
     today = datetime.datetime.now(datetime.timezone.utc).date()
-    approvals = handoffgate.Approvals(len(decided_items(content)), lambda: handoffgate.run_notes(environ))
+    approvals = handoffgate.Approvals(len(decided_items(content)))
     relaxations: List[Dict[str, Any]] = []
     conf_problems: List[str] = []
     env_notices: List[Dict[str, Any]] = []

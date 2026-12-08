@@ -60,7 +60,7 @@ daemon wrap the CLI says on stderr that it was not recorded.
 
 No other outcome exists on this verb: there is no failed verdict for a
 person to give (`failed` is a run's own verdict). A parked work item is
-continued with `pf resume <id>` (or `--replan`) or abandoned with
+continued with `pf answer <id> --text "<words>"` or abandoned with
 `pf cancel <id>`; a daemon wrap of one is refused (`DAEMON-409`).
 
 **Wrap while the work item is still being claimed** (`pf ops status` shows
@@ -94,7 +94,7 @@ list is empty).
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-404` | No local job and the work item is not parked or terminal on the server | It is not running here — check `pf watch <id> --once`; if it runs elsewhere, wrap it there. |
-| `DAEMON-409` `the work item is parked …` | A close of a work item parked on an incomplete result (polyforge#116) or by a pause during its claim: a parked workflow never completed, so there is nothing to seal — a `wrap` or a `pause` of a parked workflow is refused | Use `pf resume <id>` to continue it (`--replan` for a new direction), or `pf cancel <id>` to abandon it — the exits of a parked workflow. |
+| `DAEMON-409` `the work item is parked …` | A close of a work item parked on an incomplete result (polyforge#116) or by a pause during its claim: a parked workflow never completed, so there is nothing to seal — a `wrap` or a `pause` of a parked workflow is refused | Use `pf answer <id> --text "<words>"` to continue it, or `pf cancel <id>` to abandon it — the exits of a parked workflow. |
 | `DAEMON-409` `the close is parked …` / `the release of this work item is parked …` | The work item's previous driver Run did not stop within its bounded teardown and may still be writing the capsule, so the close (or pause) — or the daemon's release of a session that is no longer its own — waits: nothing is pushed, saved, sealed or quarantined next to it | Nothing to redo: the close finishes by itself once that Run exits (`pf watch <id> --once` shows `close_parked`, then the close's own events); a daemon restart also finishes it. Do not repeat the verb meanwhile — it gets the same answer. |
 | `DAEMON-409` | The job's close is already in progress: it is retried with backoff up to the chain's bound (24 hours from the first retry), or the record is parked after a typed 4xx refusal or `retry_exhausted` — an exhausted chain's answer says `retry chain is exhausted` | Wait only while it is still retrying. If the answer says the retry chain is exhausted, or `pf watch <id> --once` shows `close_refused`, `session_verify_outage` or `retry_exhausted`, the close will not settle by itself: fix the credential or hub state and restart the station (the workstation launcher runs it), which reconciles the record afresh. `pf cancel <id>` frees only the hub side. |
 | `CORE-*` passthrough (e.g. `CORE-403`, `CORE-409`) | The server-side session end was refused | The typed Core verdict arrives verbatim — typically the session is no longer this daemon's to end; act per its detail. |

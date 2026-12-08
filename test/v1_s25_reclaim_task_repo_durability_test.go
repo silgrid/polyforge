@@ -87,9 +87,9 @@ func TestV1S25ReclaimTaskRepoNotDurable(t *testing.T) {
 	// The human's half of the contract: continue the bounded-fail verdict
 	// (`pf resume` = the blocked door plus the synchronous re-claim;
 	// v2-converge §7).
-	out := d.pf(t, "resume", wi)
-	if !strings.Contains(out, "resumed") {
-		t.Fatalf("resume answer: %q", out)
+	out := d.pf(t, "answer", wi, "--text", "continue")
+	if !strings.Contains(out, "message") {
+		t.Fatalf("answer: %q", out)
 	}
 
 	// The re-claim quarantined the dead session's capsule and

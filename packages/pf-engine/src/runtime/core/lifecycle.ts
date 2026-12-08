@@ -78,7 +78,7 @@ export interface Lifecycle {
   fence(j: JobCore): Promise<void>;
   /** Runtime.parkRefused (restart.go:428): the durable event and stderr line of a step the hub refused (typed 4xx). */
   parkRefused(j: JobCore, kind: string, state: JobState, cause: Error): void;
-  /** Runtime.ResumePaused (restart.go:861): the live-holder half of `pf resume` (RuntimeFacade.resumePaused). */
+  /** Runtime.ResumePaused (restart.go:861): the live-holder half of `pf answer` (RuntimeFacade.resumePaused). */
   resumePaused(signal: AbortSignal, wi: string): Promise<string>;
   /**
    * Runtime.repeatPause (dev.30 S3): a repeat operator pause of j's PAUSED record (Stop's turn) — settles a pause

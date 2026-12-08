@@ -82,9 +82,9 @@ test('pf watch --once ends with the work item\'s run notes from its AIHub: none 
     assert.deepEqual(await runPf(['watch', 'wi_1', '--once'], env), { code: 0, stdout: head, stderr: '' });
     const note = (id: string, kind: string, state: string, title: string) =>
       ({ id, work_item_id: 'wi_1', slug: 'p#1', kind, title, body: '', evidence: '', step: 'build', round: 1, spawn: 1, machine_id: 'm', noted_at: 't', created_at: 't', state });
-    notes = { body: JSON.stringify({ notes: [note('win_a', 'decision', 'pending', '选了保守做法'), note('win_b', 'risk', 'agreed', 'a\u0007b')], tickets: [] }) };
+    notes = { body: JSON.stringify({ notes: [note('win_a', 'decision', 'handled', '选了保守做法'), note('win_b', 'risk', 'follow_up', 'a\u0007b')], tickets: [] }) };
     assert.deepEqual(await runPf(['watch', 'wi_1', '--once'], env), {
-      code: 0, stdout: `${head}notes:      2 (1 pending)\n  win_a decision pending: 选了保守做法\n  win_b risk agreed: ab\n`, stderr: '' });
+      code: 0, stdout: `${head}notes:      2\n  win_a decision handled: 选了保守做法\n  win_b risk follow_up: ab\n`, stderr: '' });
     notes = { status: 404, body: '{"code":"HTTP-404","detail":"404 page not found"}' };
     const failed = await runPf(['watch', 'wi_1', '--once'], env);
     assert.equal(failed.code, 0);

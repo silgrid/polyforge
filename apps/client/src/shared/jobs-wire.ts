@@ -189,12 +189,12 @@ export type WorkRow = {
   notesError?: string;
 };
 /**
- * One run note of a work item: what a step recorded (`kind`, `title`, `body`, `evidence`, where), the wrap's mark and a
- * person's conclusion in `state`, with their reasons and where a follow-up or deferral went.
+ * One run note of a work item: what a step recorded (`kind`, `title`, `body`, `evidence`, where) and the wrap's mark in
+ * `state`, with its reason.
  */
 export type WorkNote = {
   id: string; kind: NoteKind; state: string; title: string; notedAt: string; body?: string; evidence?: string; step?: string; round?: number;
-  markReason?: string; resolutionReason?: string; followupWi?: string; deferMilestone?: string; deferWi?: string;
+  markReason?: string;
 };
 /** One comment of a work item; `replyTo` names the comment it answers. */
 export type WorkComment = { id: string; author: string; body: string; createdAt: string; replyTo?: string };
@@ -214,7 +214,7 @@ function workComments(value: unknown): WorkComment[] | undefined {
 const optionalText = (value: unknown) => typeof value === 'string' && value.trim() ? value : undefined;
 
 const workNoteKinds: readonly string[] = ['decision', 'question', 'notice', 'out_of_scope', 'risk'];
-const workNoteText = ['body', 'evidence', 'step', 'markReason', 'resolutionReason', 'followupWi', 'deferMilestone', 'deferWi'] as const;
+const workNoteText = ['body', 'evidence', 'step', 'markReason'] as const;
 
 /** The host's run notes of a detail; one that does not name itself, its kind, state, title and time is left out. */
 function workNotes(value: unknown): WorkNote[] | undefined {

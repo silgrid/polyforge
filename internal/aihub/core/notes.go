@@ -2,9 +2,8 @@ package core
 
 // notes.go: a work item's run notes (api/notes.go). AIHub judges nothing
 // about a note's content: the host holding the work item's session writes
-// and marks notes, a person concludes them. Every write is one
-// transaction that reads the note's work item and the note it changes,
-// so a mark racing a person's conclusion leaves exactly one of them.
+// and marks notes. Every write is one transaction that reads the note's
+// work item and the note it changes.
 
 import (
 	"database/sql"
@@ -24,20 +23,12 @@ import (
 // wrap's marking runs in it.
 var noteSessionStatuses = []string{api.StatusRunning, api.StatusPaused, api.StatusWrapping}
 
-// noteSettledStatuses are the statuses whose open notes count as
-// unresolved: the work item stopped where no wrap will mark them. A work
-// item that will run again (in preparation, or one a session holds) is
-// not in it.
-var noteSettledStatuses = []string{api.StatusParked, api.StatusDone, api.StatusFailed, api.StatusCanceled}
-
 // noteListMax bounds one list answer (a page; next_cursor names the next).
 var noteListMax = 500
 
 const noteColumns = `n.id, n.work_item_id, p.name || '#' || w.seq, n.kind, n.title, n.body, n.evidence,
 	n.step, n.round, n.spawn, n.machine_id, n.noted_at, n.created_at, n.state,
-	COALESCE(n.mark_reason,''), COALESCE(n.marked_at,''), COALESCE(n.resolution_reason,''),
-	COALESCE(n.resolved_by,''), COALESCE(n.resolved_at,''), COALESCE(n.resolved_basis,''), COALESCE(n.followup_wi_id,''),
-	COALESCE(n.defer_milestone,''), COALESCE(n.defer_wi_id,'')`
+	COALESCE(n.mark_reason,''), COALESCE(n.marked_at,'')`
 
 const noteFrom = ` FROM wi_notes n JOIN work_items w ON w.id = n.work_item_id JOIN projects p ON p.id = w.project_id`
 
@@ -45,8 +36,7 @@ func scanNote(row interface{ Scan(...any) error }) (api.RunNote, error) {
 	var n api.RunNote
 	err := row.Scan(&n.ID, &n.WorkItemID, &n.Slug, &n.Kind, &n.Title, &n.Body, &n.Evidence,
 		&n.Step, &n.Round, &n.Spawn, &n.MachineID, &n.NotedAt, &n.CreatedAt, &n.State,
-		&n.MarkReason, &n.MarkedAt, &n.ResolutionReason, &n.ResolvedBy, &n.ResolvedAt, &n.ResolvedBasis, &n.FollowupWI,
-		&n.DeferMilestone, &n.DeferWI)
+		&n.MarkReason, &n.MarkedAt)
 	return n, err
 }
 
@@ -171,9 +161,8 @@ func (m *WIManager) AddNote(wiID, machine string, req api.RunNoteAdd) (*api.RunN
 	return &n, true, nil
 }
 
-// MarkNote sets the wrap's mark on a note of the work item. A note a
-// person concluded keeps its conclusion (CORE-409); with OnlyOpen a note
-// that already carries a mark is answered as it is.
+// MarkNote sets the wrap's mark on a note of the work item; with OnlyOpen
+// a note that already carries a mark is answered as it is.
 func (m *WIManager) MarkNote(wiID, noteID, machine string, req api.RunNoteMark) (*api.RunNote, error) {
 	if !slices.Contains(api.NoteMarks, req.State) {
 		return nil, Fail(api.ErrCoreBadInput, "", "state %q is not one of %s", req.State, strings.Join(api.NoteMarks, ", "))
@@ -196,9 +185,6 @@ func (m *WIManager) MarkNote(wiID, noteID, machine string, req api.RunNoteMark) 
 	if n.WorkItemID != wiID {
 		return nil, Fail(api.ErrCoreNotFound, "", "run note %s", noteID)
 	}
-	if !slices.Contains(api.NoteMarks, n.State) && n.State != api.NoteOpen {
-		return nil, Fail(api.ErrCoreConflict, "NOTE_RESOLVED", "run note %s is %s: a person concluded it", noteID, n.State)
-	}
 	if req.OnlyOpen && n.State != api.NoteOpen {
 		return &n, nil
 	}
@@ -216,7 +202,7 @@ func (m *WIManager) MarkNote(wiID, noteID, machine string, req api.RunNoteMark) 
 }
 
 // NoteWorkItem answers the work item a note belongs to (CORE-404 for no
-// such note): the server authorizes a conclusion against it.
+// such note): the server authorizes a read against it.
 func (m *WIManager) NoteWorkItem(noteID string) (string, error) {
 	return noteWorkItemTx(m.db, noteID)
 }
@@ -239,144 +225,6 @@ func noteWorkItemTx(q queryRower, noteID string) (string, error) {
 	return wi, err
 }
 
-// noteConcludable refuses a conclusion the note cannot take now: a note
-// still open on a work item that will run (its wrap marks it), or one a
-// person already agreed or disagreed with.
-func noteConcludable(tx *sql.Tx, n api.RunNote) error {
-	switch n.State {
-	case api.NotePending, api.NoteDeferred:
-		return nil
-	case api.NoteOpen:
-		var status string
-		if err := tx.QueryRow(`SELECT status FROM work_items WHERE id=?1`, n.WorkItemID).Scan(&status); err != nil {
-			return err
-		}
-		if slices.Contains(noteSettledStatuses, status) {
-			return nil
-		}
-		return Fail(api.ErrCoreConflict, "NOTE_NOT_READY", "run note %s is still open on %s, which is %s: its wrap marks it first", n.ID, n.Slug, status)
-	case api.NoteAgreed, api.NoteDisagreed:
-		return Fail(api.ErrCoreConflict, "NOTE_RESOLVED", "run note %s is already %s", n.ID, n.State)
-	}
-	return Fail(api.ErrCoreConflict, "NOTE_NOT_PENDING", "run note %s is %s: only a pending note waits for a person", n.ID, n.State)
-}
-
-// noteBasis refuses a resolution basis that is not one of the three.
-func noteBasis(basis string) error {
-	switch basis {
-	case api.BasisReporter, api.BasisMaintainer, api.BasisAdmin:
-		return nil
-	}
-	return Fail(api.ErrCoreInternal, "", "run note resolution basis %q", basis)
-}
-
-// ResolveNote records a person's agreement with, or deferral of, a note,
-// and the role (basis) the caller was authorized in against the note's
-// work item. Repeating the conclusion the note carries answers it
-// unchanged.
-func (m *WIManager) ResolveNote(noteID, actor, basis string, req api.RunNoteResolve) (*api.RunNote, error) {
-	if err := noteBasis(basis); err != nil {
-		return nil, err
-	}
-	if err := noteText("reason", req.Reason, api.NoteReasonMaxBytes); err != nil {
-		return nil, err
-	}
-	switch req.Decision {
-	case api.NoteDecisionAgree:
-		if req.DeferMilestone != "" || req.DeferWI != "" {
-			return nil, Fail(api.ErrCoreBadInput, "", "an agreement names no deferral target")
-		}
-	case api.NoteDecisionDefer:
-		req.DeferMilestone = strings.TrimSpace(req.DeferMilestone)
-		req.DeferWI = strings.TrimSpace(req.DeferWI)
-		if (req.DeferMilestone == "") == (req.DeferWI == "") {
-			return nil, Fail(api.ErrCoreBadInput, "", "a deferral names exactly one of defer_milestone and defer_wi: where the note is handled later")
-		}
-		if err := noteText("defer_milestone", req.DeferMilestone, 200); err != nil {
-			return nil, err
-		}
-	default:
-		return nil, Fail(api.ErrCoreBadInput, "", "decision %q is not agree or defer (a disagreement files its follow-up work item with resolves_note)", req.Decision)
-	}
-	tx, err := m.db.Begin()
-	if err != nil {
-		return nil, err
-	}
-	defer tx.Rollback()
-	n, err := noteByID(tx, noteID)
-	if err != nil {
-		return nil, err
-	}
-	deferWI := ""
-	if req.DeferWI != "" {
-		if deferWI, err = resolveWith(tx, req.DeferWI); err != nil {
-			return nil, err
-		}
-		var same int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM work_items a JOIN work_items b ON a.project_id=b.project_id
-			WHERE a.id=?1 AND b.id=?2`, deferWI, n.WorkItemID).Scan(&same); err != nil {
-			return nil, err
-		}
-		if same == 0 {
-			return nil, Fail(api.ErrCoreNotFound, "", "work item %s in the note's project", req.DeferWI)
-		}
-	}
-	state := api.NoteAgreed
-	if req.Decision == api.NoteDecisionDefer {
-		state = api.NoteDeferred
-	}
-	if n.State == state && state == api.NoteAgreed ||
-		n.State == state && n.DeferMilestone == req.DeferMilestone && n.DeferWI == deferWI {
-		return &n, nil
-	}
-	if err := noteConcludable(tx, n); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(`UPDATE wi_notes SET state=?2, resolution_reason=?3, resolved_by=?4, resolved_at=?5,
-		defer_milestone=?6, defer_wi_id=?7, followup_wi_id=NULL, resolved_basis=?8 WHERE id=?1`,
-		noteID, state, nullableText(req.Reason), actor, Now(), nullableText(req.DeferMilestone), nullableText(deferWI), basis); err != nil {
-		return nil, err
-	}
-	if n, err = noteByID(tx, noteID); err != nil {
-		return nil, err
-	}
-	if err := tx.Commit(); err != nil {
-		return nil, err
-	}
-	return &n, nil
-}
-
-// disagreeNote records, inside a work item create's transaction, a
-// person's disagreement with a note: followup is the work item being
-// created. A note already disagreed with answers CORE-409 naming its
-// follow-up, so a retried create files nothing twice.
-func disagreeNote(tx *sql.Tx, req api.RunNoteDisagree, followup, actor, basis string) error {
-	if err := noteBasis(basis); err != nil {
-		return err
-	}
-	req.Reason = strings.TrimSpace(req.Reason)
-	if req.Reason == "" {
-		return Fail(api.ErrCoreBadInput, "", "a disagreement says why in one sentence (resolves_note.reason)")
-	}
-	if err := noteText("resolves_note.reason", req.Reason, api.NoteReasonMaxBytes); err != nil {
-		return err
-	}
-	n, err := noteByID(tx, req.ID)
-	if err != nil {
-		return err
-	}
-	if n.State == api.NoteDisagreed {
-		return FailExtra(api.ErrCoreConflict, "NOTE_RESOLVED", map[string]string{"followup_wi": n.FollowupWI},
-			"run note %s is already disagreed with; its follow-up is %s", n.ID, n.FollowupWI)
-	}
-	if err := noteConcludable(tx, n); err != nil {
-		return err
-	}
-	_, err = tx.Exec(`UPDATE wi_notes SET state='disagreed', resolution_reason=?2, resolved_by=?3, resolved_at=?4,
-		followup_wi_id=?5, defer_milestone=NULL, defer_wi_id=NULL, resolved_basis=?6 WHERE id=?1`, n.ID, req.Reason, actor, Now(), followup, basis)
-	return err
-}
-
 // WorkItemNotes reads one work item's notes, oldest first.
 func (m *WIManager) WorkItemNotes(wiID string) (*api.RunNotesList, error) {
 	return m.listNotes(` WHERE n.work_item_id=?1`, []any{wiID})
@@ -389,21 +237,14 @@ type NoteFilter struct {
 	ReadableProjects []string
 	Project          string // project id
 	Milestone        string
-	// State: "" = every note, api.NoteUnresolved, or one state.
+	// State: "" = every note, or one state.
 	State string
-	// Related keeps the notes the caller may conclude: reporter,
-	// project maintainer, admin.
-	Related bool
-	Admin   bool
-	Me      string
 	// After is the previous page's next_cursor: the id of its last note.
 	After string
 }
 
 // ListNotes reads the notes a filter selects, oldest first, at most
-// noteListMax. Unresolved is a pending note, or an open one whose work item
-// settled where no wrap marks it; with a milestone it also takes the notes
-// deferred to that milestone, wherever their work item is.
+// noteListMax.
 func (m *WIManager) ListNotes(f NoteFilter) (*api.RunNotesList, error) {
 	var where []string
 	var args []any
@@ -427,25 +268,14 @@ func (m *WIManager) ListNotes(f NoteFilter) (*api.RunNotesList, error) {
 	if f.Project != "" {
 		where = append(where, "w.project_id = "+arg(f.Project))
 	}
-	unresolved := "(n.state = 'pending' OR (n.state = 'open' AND w.status IN " + in(noteSettledStatuses) + "))"
-	switch {
-	case f.State == api.NoteUnresolved && f.Milestone != "":
-		ms := arg(f.Milestone)
-		where = append(where, "((w.milestone = "+ms+" AND "+unresolved+") OR (n.state = 'deferred' AND n.defer_milestone = "+ms+"))")
-	case f.State == api.NoteUnresolved:
-		where = append(where, unresolved)
-	case f.State != "":
+	if f.State != "" {
 		if !slices.Contains(api.NoteStates, f.State) {
-			return nil, Fail(api.ErrCoreBadInput, "", "state %q is not %s or one of %s", f.State, api.NoteUnresolved, strings.Join(api.NoteStates, ", "))
+			return nil, Fail(api.ErrCoreBadInput, "", "state %q is not one of %s", f.State, strings.Join(api.NoteStates, ", "))
 		}
 		where = append(where, "n.state = "+arg(f.State))
 	}
-	if f.Milestone != "" && f.State != api.NoteUnresolved {
+	if f.Milestone != "" {
 		where = append(where, "w.milestone = "+arg(f.Milestone))
-	}
-	if f.Related && !f.Admin {
-		me := arg(f.Me)
-		where = append(where, "(w.reporter = "+me+" OR w.project_id IN (SELECT project_id FROM project_members WHERE user_id = "+me+" AND role = 'maintainer'))")
 	}
 	if f.After != "" {
 		where = append(where, "(n.created_at, n.id) > (SELECT created_at, id FROM wi_notes WHERE id = "+arg(f.After)+")")

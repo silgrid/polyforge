@@ -23,8 +23,8 @@ test('a wrapped close marks the open notes by kind, in wrapping before done', { 
     await start(rig.r, null, wi, {});
     await stop(rig.r, null, wi, FinishWrapped);
     const tail = hub.log.filter((l) => l.startsWith('mark ') || l.startsWith('end '));
-    assert.deepEqual(tail, [`end ${wi} wrapping`, `mark ${wi} a pending`, `mark ${wi} b follow_up`, `mark ${wi} c pending`, `mark ${wi} e follow_up`, `end ${wi} done`]);
-    assert.deepEqual(hub.notes.get(wi)!.map((n) => n.state), ['pending', 'follow_up', 'pending', 'handled', 'follow_up']);
+    assert.deepEqual(tail, [`end ${wi} wrapping`, `mark ${wi} a handled`, `mark ${wi} b follow_up`, `mark ${wi} c follow_up`, `mark ${wi} e follow_up`, `end ${wi} done`]);
+    assert.deepEqual(hub.notes.get(wi)!.map((n) => n.state), ['handled', 'follow_up', 'follow_up', 'handled', 'follow_up']);
   } finally {
     await rig.cleanup();
   }

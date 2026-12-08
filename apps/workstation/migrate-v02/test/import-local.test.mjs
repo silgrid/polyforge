@@ -390,7 +390,7 @@ test('run notes travel as one comment on each imported work item and as a sectio
   assert.equal(carried.length, 1);
   const body = carried[0].body;
   assert.match(body, /^> v0.2 导入 \[v02-notes:wi_childtwo0+\]：原工单 workstation#2 的运行记录 2 条/);
-  assert.ok(body.includes('「待确认」页签里看不到它们'), body);
+  assert.ok(body.includes('导入的运行记录不会写进这台主机 AIHub 的运行记录；要处理的请在这里按评论处理。'), body);
   assert.ok(body.includes('### 待确认：keep the old name?（待确认）') && body.includes('### 范围外：the old script too（已不同意）'), body);
   assert.ok(body.includes(`asked about ${P.id}`), 'old ids in the text are mapped');
   assert.ok(body.includes('````text\ngo test ./...\n```\nok\n````'), 'the evidence fence outlasts its backticks');
@@ -400,7 +400,7 @@ test('run notes travel as one comment on each imported work item and as a sectio
   assert.ok(!s.calls().some(c => c.argv.includes('note')), 'no pf ... note call');
   // the reference material keeps every work item's notes, the closed one's too
   const closed = readFileSync(join(s.out, 'work-items/workstation-4.md'), 'utf8');
-  assert.match(closed, /## 运行记录\n\n> 导入的运行记录不会写进这台主机 AIHub 的运行记录，「待确认」页签里看不到它们/);
+  assert.match(closed, /## 运行记录\n\n> 导入的运行记录不会写进这台主机 AIHub 的运行记录；要处理的请在这里按评论处理/);
   assert.ok(closed.includes('### 风险：a race（已延后）') && closed.includes('延后到里程碑 rc.3'), closed);
   assert.ok(readFileSync(join(s.out, 'work-items/workstation-2.md'), 'utf8').includes('### 待确认：keep the old name?（待确认）'));
   // a retry finds the comment it already wrote and writes no second

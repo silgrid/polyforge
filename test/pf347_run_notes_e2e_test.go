@@ -7,10 +7,10 @@ package test
 // with `pf step note` (fakepi runs them as scripted commands). The notes
 // land on the step's own work item, stamped by the station with the
 // dispatch and the session's machine; the wrapped seal marks the open ones
-// by kind (the decision waits pending, the notice becomes a follow-up);
-// `pf file note list --unresolved` shows the pending one, the owner agrees
-// and AIHub records the role. A kill -9 between the marks and the
-// session-end converges on the same marks, made once.
+// by kind (the decision handled, the notice a follow-up); `pf file note
+// list --state` reads them back, and nothing concludes a note. A kill -9
+// between the marks and the session-end converges on the same marks, made
+// once.
 
 import (
 	"encoding/json"
@@ -26,19 +26,17 @@ import (
 )
 
 type runNoteRow struct {
-	ID            string `json:"id"`
-	WorkItemID    string `json:"work_item_id"`
-	Kind          string `json:"kind"`
-	Title         string `json:"title"`
-	Body          string `json:"body"`
-	Evidence      string `json:"evidence"`
-	Step          string `json:"step"`
-	MachineID     string `json:"machine_id"`
-	NotedAt       string `json:"noted_at"`
-	State         string `json:"state"`
-	MarkedAt      string `json:"marked_at"`
-	ResolvedBasis string `json:"resolved_basis"`
-	FollowupWI    string `json:"followup_wi"`
+	ID         string `json:"id"`
+	WorkItemID string `json:"work_item_id"`
+	Kind       string `json:"kind"`
+	Title      string `json:"title"`
+	Body       string `json:"body"`
+	Evidence   string `json:"evidence"`
+	Step       string `json:"step"`
+	MachineID  string `json:"machine_id"`
+	NotedAt    string `json:"noted_at"`
+	State      string `json:"state"`
+	MarkedAt   string `json:"marked_at"`
 }
 
 // runNotesWI files a micro-lane work item whose fix step records the two
@@ -111,8 +109,8 @@ func assertMarked(t *testing.T, notes []runNoteRow, wi, machine string) {
 			t.Fatalf("a note without its work item, dispatch, machine or stamps: %+v", x)
 		}
 	}
-	if d.State != "pending" || n.State != "follow_up" {
-		t.Fatalf("the seal's marks: decision %s, notice %s; want pending and follow_up", d.State, n.State)
+	if d.State != "handled" || n.State != "follow_up" {
+		t.Fatalf("the seal's marks: decision %s, notice %s; want handled and follow_up", d.State, n.State)
 	}
 }
 
@@ -133,50 +131,25 @@ func TestPF347RunNotesEndToEnd(t *testing.T) {
 	if err := os.WriteFile(cliCfg, []byte("[workspace.\""+d.workspace+"\"]\nprojects = [\""+v1Project+"\"]\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	pfHuman := func(args ...string) string {
+	pfHuman := func(args ...string) (string, error) {
 		t.Helper()
 		cmd := exec.Command(inst.pfPath, append([]string{"--config", cliCfg}, args...)...)
 		cmd.Env = append(os.Environ(), "PF_USER_ID=usr_root", "PF_DAEMON_SOCKET="+d.sock)
 		v1BusinessCmd(t, cmd)
 		var stdout, stderr strings.Builder
 		cmd.Stdout, cmd.Stderr = &stdout, &stderr
-		if err := cmd.Run(); err != nil {
-			t.Fatalf("pf %v: %v (stdout %q stderr %q)", args, err, stdout.String(), stderr.String())
-		}
-		return stdout.String()
+		err := cmd.Run()
+		return stdout.String() + stderr.String(), err
 	}
-	out := pfHuman("file", "note", "list", "--project", v1Project, "--unresolved", "--related")
-	if !strings.Contains(out, notes[0].ID) || strings.Contains(out, notes[1].ID) {
-		t.Fatalf("unresolved list = %q, want the decision %s only", out, notes[0].ID)
+	out, err := pfHuman("file", "note", "list", "--project", v1Project, "--state", "follow_up")
+	if err != nil || !strings.Contains(out, notes[1].ID) || strings.Contains(out, notes[0].ID) {
+		t.Fatalf("follow-up list = %q %v, want the notice %s only", out, err, notes[1].ID)
 	}
-	out = pfHuman("file", "note", "resolve", notes[0].ID, "--disagree", "the new cache is fine")
-	prefix := notes[0].ID + " disagreed (as admin): follow-up "
-	if !strings.HasPrefix(out, prefix) {
-		t.Fatalf("resolve answer = %q", out)
+	if out, err := pfHuman("file", "note", "resolve", notes[0].ID, "--agree"); err == nil {
+		t.Fatalf("pf file note resolve answered %q: nothing concludes a note", out)
 	}
-	followup := strings.TrimSpace(strings.TrimPrefix(out, prefix))
-	if out := pfHuman("file", "note", "list", "--project", v1Project, "--unresolved"); out != "no notes\n" {
-		t.Fatalf("unresolved list after the disagreement = %q", out)
-	}
-	if got := runNotesOf(t, inst, wi)[0]; got.State != "disagreed" || got.ResolvedBasis != "admin" || got.FollowupWI != followup {
-		t.Fatalf("the disagreed note = %+v, want its follow-up %s", got, followup)
-	}
-	var f struct {
-		Status string `json:"status"`
-		Goal   string `json:"goal"`
-	}
-	if err := inst.client.Do("GET", "/api/v1/work-items/"+followup, nil, &f); err != nil || f.Status != "draft" || !strings.Contains(f.Goal, "kept the old cache") {
-		t.Fatalf("the follow-up: %+v %v", f, err)
-	}
-	var deps struct {
-		BlockedBy []struct {
-			WI   string `json:"wi_id"`
-			Kind string `json:"kind"`
-		} `json:"blocked_by"`
-	}
-	if err := inst.client.Do("GET", "/api/v1/work-items/"+followup+"/dependencies", nil, &deps); err != nil ||
-		len(deps.BlockedBy) != 1 || deps.BlockedBy[0].WI != wi || deps.BlockedBy[0].Kind != "follows_up" {
-		t.Fatalf("the follow-up's relation: %+v %v", deps, err)
+	if got := runNotesOf(t, inst, wi)[0]; got.State != "handled" {
+		t.Fatalf("the decision note = %+v, want it as the seal marked it", got)
 	}
 }
 

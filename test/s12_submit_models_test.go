@@ -176,7 +176,7 @@ func TestS12ManualModelsSurviveReclaim(t *testing.T) {
 	d2 := restartSameDaemon(t, d, "daemon2.log")
 	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
 
-	d2.pf(t, "resume", wi)
+	d2.pf(t, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	capDir := d2.capsuleDir(wi)
 	for _, step := range []string{"review"} {

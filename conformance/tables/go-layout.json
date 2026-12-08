@@ -2389,48 +2389,6 @@
           "go": "MarkedAt",
           "type": "string",
           "omitempty": true
-        },
-        {
-          "name": "resolution_reason",
-          "go": "ResolutionReason",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "resolved_by",
-          "go": "ResolvedBy",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "resolved_at",
-          "go": "ResolvedAt",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "resolved_basis",
-          "go": "ResolvedBasis",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "followup_wi",
-          "go": "FollowupWI",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "defer_milestone",
-          "go": "DeferMilestone",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "defer_wi",
-          "go": "DeferWI",
-          "type": "string",
-          "omitempty": true
         }
       ]
     },
@@ -2489,21 +2447,6 @@
         }
       ]
     },
-    "api/RunNoteDisagree.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteDisagree",
-      "fields": [
-        {
-          "name": "id",
-          "go": "ID",
-          "type": "string"
-        },
-        {
-          "name": "reason",
-          "go": "Reason",
-          "type": "string"
-        }
-      ]
-    },
     "api/RunNoteMark.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteMark",
       "fields": [
@@ -2522,34 +2465,6 @@
           "name": "only_open",
           "go": "OnlyOpen",
           "type": "bool",
-          "omitempty": true
-        }
-      ]
-    },
-    "api/RunNoteResolve.schema.json": {
-      "title": "github.com/silgrid/polyforge/internal/common/api.RunNoteResolve",
-      "fields": [
-        {
-          "name": "decision",
-          "go": "Decision",
-          "type": "string"
-        },
-        {
-          "name": "reason",
-          "go": "Reason",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "defer_milestone",
-          "go": "DeferMilestone",
-          "type": "string",
-          "omitempty": true
-        },
-        {
-          "name": "defer_wi",
-          "go": "DeferWI",
-          "type": "string",
           "omitempty": true
         }
       ]

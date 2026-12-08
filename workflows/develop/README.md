@@ -309,7 +309,7 @@ checks the message exists and never reads it.
    `ruling`.
 2. **A machine that cannot run a step's command** — `facts.py`, `sync.py`, `fast_checks.py`, `verify.py` or
    `merge.py` exiting 2 after the skill's retries: the step hands off `blocked`; fix the
-   machine, then write to the work item (or `pf resume`).
+   machine, then write to the work item (`pf answer`).
 3. **A sync that is not the agent's to resolve**, or a HEAD that is neither the reviewed
    tree nor the sync's own earlier head.
 4. **A red bar nobody can place** — verification parks; the same park replaces a re-run
@@ -338,7 +338,7 @@ unattended" list carries `confirm_plan: true`.
 `steps.<project>.merge.skip`; any other develop step is refused naming `skippable`). The set
 of skipped steps is fixed when the work item is claimed (`runtime-state/skipped-steps.json`):
 switching it later changes the next work item, never one already claimed, and a re-claim or
-`pf resume` keeps it. For such a work item the lane runs build → review → sync →
+`pf answer` keeps it. For such a work item the lane runs build → review → sync →
 verification → publish and ends:
 
 - `merge` is never dispatched — its execution record says `skipped` and the event log
@@ -366,7 +366,7 @@ yaml's `steps.<project>.merge.by`, the one mode this release knows; a `by` on an
 step is refused naming `human_mergeable`, and a step entry declares `by` or `skip`, never
 both). The mode is fixed when the work item is claimed
 (`runtime-state/step-modes.json`), exactly as the skipped-step set is: changing it later
-governs the next work item, never one already claimed, and a re-claim or `pf resume`
+governs the next work item, never one already claimed, and a re-claim or `pf answer`
 keeps it. A claim of a lane that carries the step without declaring it `human_mergeable`
 — micro's — is refused naming it, so the mode never reaches a lane that does not declare
 it; a `by` on a step the lane does not carry governs nothing (a skip's rule), so the
