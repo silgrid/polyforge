@@ -1662,7 +1662,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
         <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
           title={keyed(followUps ? '在 Agent 完成后排队此消息' : '这一轮结束后发送', followUpKeys)}
-          disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>后续消息</button>
+          disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}
       {needsConfirmation && !session.archived
         ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
@@ -1687,7 +1687,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
     canCreate: Boolean(onNewSession), phone, run: runCommand });
-  // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
+  // The box holds only the textarea and 发送/停止 (with 引导 / 排队 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
   const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
     const text = event.target.value;
@@ -1710,7 +1710,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     if (event.repeat) return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
   }} placeholder={status.running && !status.awaiting
-    // Short enough for one line beside 引导, 后续消息 and 停止 on a 360 px phone (owner 2026-12-03).
+    // Short enough for one line beside 引导, 排队 and 停止 on a 360 px phone (owner 2026-12-03).
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle. A phone's box (360–412 px) shows
     // them whole only in their short form.

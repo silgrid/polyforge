@@ -2010,7 +2010,7 @@
   border-color: currentColor;
 }
 
-/* The composer's buttons — 引导, 后续消息, 停止/发送 (and 恢复) — take the action buttons' size above, 30 px with 12px text
+/* The composer's buttons — 引导, 排队, 停止/发送 (and 恢复) — take the action buttons' size above, 30 px with 12px text
    (owner 12-06, polyforge#330; 12-03's one size smaller, 26 px and 11px, is gone): as tall as the textarea's one row, so
    the box keeps its height and the last button sits as far from its right edge as from its top and bottom. A 普通屏's
    larger 界面字号 makes the row taller (30px × the scale): the buttons rise by half the difference to stay on its middle. */
@@ -2225,7 +2225,7 @@
     padding: 5px 5px 5px 9px;
   }
 
-  /* A 120 px start (160 px on a desktop) keeps 引导, 后续消息 and 停止 beside the text down to a 360 px phone. */
+  /* A 120 px start (160 px on a desktop) keeps 引导, 排队 and 停止 beside the text down to a 360 px phone. */
   .session-input-row > textarea {
     flex-basis: 120px;
     min-height: 44px;

@@ -104,7 +104,7 @@ test('a steer waits in the list as 「已收到，等待处理」 until Claude e
   expect(sends.map(item => [item.text, item.as])).toEqual([['跑一轮', 'prompt'], ['顺便看一下日志', 'steer']]);
 });
 
-test('Pi: a follow-up waits as 「后续消息 · 等本轮结束」 until Pi takes it in', async ({ page, request }) => {
+test('Pi: a follow-up waits as 「排队 · 等本轮结束」 until Pi takes it in', async ({ page, request }) => {
   await open(page, /^Pi 历史/, 'Pi 历史回答');
   const sends = watchSends(page, 'seed-pi');
   await composer(page).fill('跑一轮');
@@ -113,8 +113,8 @@ test('Pi: a follow-up waits as 「后续消息 · 等本轮结束」 until Pi ta
   await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.streamingBehavior
     ? route.fulfill({ json: { success: true, data: null } }) : route.fallback());
   await composer(page).fill('完了再总结');
-  await page.getByRole('button', { name: '后续消息', exact: true }).click();
-  await expect(row(page, '完了再总结').getByRole('status')).toHaveText('后续消息 · 等本轮结束');
+  await page.getByRole('button', { name: '排队', exact: true }).click();
+  await expect(row(page, '完了再总结').getByRole('status')).toHaveText('排队 · 等本轮结束');
   const followUp = sends.find(item => item.text === '完了再总结')!;
   expect(followUp.as).toBe('followUp');
   const echo = { role: 'user', content: [{ type: 'text', text: '完了再总结' }], requestId: followUp.requestId };
@@ -133,7 +133,7 @@ test('in Claude\'s own turn a steer and a follow-up both wait for its end, then 
   await expect(row(page, '第一条引导').getByRole('status')).toHaveText('本轮结束后发送');
   // Claude has no follow-up queue of its own: the page keeps it for the turn's end.
   await composer(page).fill('第二条后续');
-  await page.getByRole('button', { name: '后续消息', exact: true }).click();
+  await page.getByRole('button', { name: '排队', exact: true }).click();
   await expect(row(page, '第二条后续').getByRole('status')).toHaveText('等前一条发出');
   await expect(page.getByRole('alert')).toHaveCount(0);
 

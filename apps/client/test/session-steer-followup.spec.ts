@@ -1,12 +1,12 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/pending-send.ts
-// 「引导」 and 「后续消息」 (owner 2026-12-03, pi-web ChatInput's steer / follow-up): in the composer box next to 停止, only
+// 「引导」 and 「排队」 (owner 2026-12-03, pi-web ChatInput's steer / follow-up): in the composer box next to 停止, only
 // while a turn runs, for both Harnesses. Pi queues a follow-up itself (adapters/pi.ts deliver); Claude has no queue for
 // one (adapters/claude.ts deliver), so the page holds it and sends it once the turn ends.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 const steer = (page: Page) => page.locator('.session-composer-box').getByRole('button', { name: '引导', exact: true });
-const followUp = (page: Page) => page.locator('.session-composer-box').getByRole('button', { name: '后续消息', exact: true });
+const followUp = (page: Page) => page.locator('.session-composer-box').getByRole('button', { name: '排队', exact: true });
 const message = (page: Page) => page.getByRole('textbox', { name: '消息', exact: true });
 
 async function open(page: Page, title: RegExp) {
@@ -25,7 +25,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('a running Pi turn offers 引导 and 后续消息 beside 停止; an idle session shows neither', async ({ page, request }) => {
+test('a running Pi turn offers 引导 and 排队 beside 停止; an idle session shows neither', async ({ page, request }) => {
   await open(page, /^Pi 历史/);
   await expect(message(page)).toBeVisible();
   await expect(steer(page)).toHaveCount(0);
@@ -61,7 +61,7 @@ test('a running Pi turn offers 引导 and 后续消息 beside 停止; an idle se
   await expect(followUp(page)).toHaveCount(0);
 });
 
-test('a running Claude turn takes 引导 into the turn, and 后续消息 once the turn ends', async ({ page, request }) => {
+test('a running Claude turn takes 引导 into the turn, and 排队 once the turn ends', async ({ page, request }) => {
   await open(page, /^Claude 历史/);
   await message(page).fill('开始');
   await page.getByRole('button', { name: '发送', exact: true }).click();

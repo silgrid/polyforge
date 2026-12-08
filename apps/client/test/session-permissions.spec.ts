@@ -144,7 +144,7 @@ test('running split pane locks permission writes and preserves its native approv
   await expect(piChip).toBeDisabled();
   await expect(piChip).toHaveAccessibleName(/当前生效 项目内隔离/);
   await expect(pi.getByRole('button', { name: '引导', exact: true })).toBeVisible();
-  const followUp = pi.getByRole('button', { name: '后续消息', exact: true });
+  const followUp = pi.getByRole('button', { name: '排队', exact: true });
   await expect(followUp).toBeVisible();
   await pi.getByRole('textbox', { name: '消息' }).fill('下一轮处理');
   await followUp.click();

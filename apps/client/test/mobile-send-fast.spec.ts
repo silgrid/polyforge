@@ -141,7 +141,7 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   }
   // Claude has no follow-up queue: the page keeps this one for the turn's end.
   await composer.fill('结束后再说');
-  await page.getByRole('button', { name: '后续消息', exact: true }).click();
+  await page.getByRole('button', { name: '排队', exact: true }).click();
   const queue = page.getByRole('region', { name: '待发送', exact: true });
   const rows = queue.getByRole('listitem');
   await expect(rows).toHaveCount(7);
@@ -154,7 +154,7 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   // Only the rows scroll: the composer and its buttons stay on the screen.
   expect(box.height).toBeLessThanOrEqual(page.viewportSize()!.height * 0.25 + 60);
   await expect(composer).toBeInViewport();
-  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeInViewport();
+  await expect(page.getByRole('button', { name: '排队', exact: true })).toBeInViewport();
   await rows.last().scrollIntoViewIfNeeded();
   await expect(rows.last().getByRole('button', { name: '撤回', exact: true })).toBeInViewport();
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);

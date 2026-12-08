@@ -62,7 +62,7 @@ test('each row says where its message stands', { timeout: 5_000 }, () => {
   const now: QueueContext = { ...running, offline: false };
   const line = (entries: QueuedMessage[], index: number, context: QueueContext = now) => queueLine(entries, index, context).text;
   assert.equal(line([queued('a', 'delivered')], 0), '已收到，等待处理');
-  assert.equal(line([queued('a', 'delivered', { kind: 'followUp' })], 0), '后续消息 · 等本轮结束');
+  assert.equal(line([queued('a', 'delivered', { kind: 'followUp' })], 0), '排队 · 等本轮结束');
   assert.equal(line([queued('a', 'held', { afterTurn: true })], 0), '本轮结束后发送');
   assert.equal(line([queued('a', 'held', { kind: 'followUp' })], 0, { ...now, followUps: false }), '本轮结束后发送');
   assert.equal(line([queued('a', 'held', { afterTurn: true }), queued('b', 'held')], 1), '等前一条发出');
@@ -72,7 +72,7 @@ test('each row says where its message stands', { timeout: 5_000 }, () => {
   assert.equal(line([queued('a', 'held')], 0, { ...now, offline: true }), '离线 · 恢复后发送');
   assert.equal(line([queued('a', 'held', { went: 'steer' })], 0, { ...now, offline: true }), '网络中断，发送结果未知；恢复后自动重发，不会重复。');
   assert.equal(queueLine([queued('a', 'unknown')], 0, now).alert, true);
-  assert.equal(kindLabel('followUp'), '后续消息');
+  assert.equal(kindLabel('followUp'), '排队');
 });
 
 test('改后重发 puts the message back before what was written since, its staged edit and reference with it', { timeout: 5_000 }, () => {

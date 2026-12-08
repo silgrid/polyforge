@@ -877,11 +877,11 @@ async function run() {
     await page.getByRole('button', { name: new RegExp(`^${exchanges[0].prompt} `) }).click();
     await send(page, piId, 'browser-queue');
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('请在本轮结束后执行');
-    const queued = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '后续消息', exact: true }).click());
+    const queued = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '排队', exact: true }).click());
     assert.equal(queued.status(), 200);
     assert.equal(queued.request().postDataJSON().streamingBehavior, 'followUp');
     const queue = page.getByRole('region', { name: '待发送', exact: true });
-    await check(queue.getByRole('listitem').filter({ hasText: '请在本轮结束后执行' }).getByRole('status')).toHaveText('后续消息 · 等本轮结束');
+    await check(queue.getByRole('listitem').filter({ hasText: '请在本轮结束后执行' }).getByRole('status')).toHaveText('排队 · 等本轮结束');
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('先完成当前工具步骤');
     const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '引导', exact: true }).click());
     assert.equal(guided.status(), 200);
@@ -1224,7 +1224,7 @@ async function run() {
     await send(page, claudeId, 'browser-steer');
     const steerButton = page.getByRole('button', { name: '引导', exact: true });
     await check(steerButton).toBeVisible();
-    await check(page.getByRole('button', { name: '后续消息', exact: true })).toBeDisabled();
+    await check(page.getByRole('button', { name: '排队', exact: true })).toBeDisabled();
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('先确认目录');
     await check(page.getByRole('button', { name: '停止', exact: true })).toBeEnabled();
     const steered = await postResponse(page, `/api/agent/${claudeId}`, 'prompt', () => steerButton.click());
