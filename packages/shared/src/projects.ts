@@ -2,6 +2,11 @@
 // changes them (settings/projects-client.ts), with the input rules for a repo both check: the page before sending, the
 // host before pf runs.
 
+/** A Cell (pf profile) name as the host's data routes take it; the page checks rows it gets with the same rule. */
+export const cellNamePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
+/** A project name as the host's data routes take it; the page checks rows it gets with the same rule. */
+export const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+
 export type ProjectRole = 'viewer' | 'writer' | 'maintainer';
 /** The calling key's user on one AIHub (`pf whoami`); `projectScope` is the project id a scoped key is limited to. */
 export type ProjectsMe = { id: string; displayName: string; kind: 'human' | 'machine'; admin: boolean; projectScope?: string };

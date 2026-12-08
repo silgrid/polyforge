@@ -79,3 +79,9 @@ test('the button counts each pending question and each butler that is not runnin
   assert.equal(rows[0].pending.length, 1);
   assert.equal(butlerAttention(rows), 2);
 });
+
+test('a butler row takes the cell and project names the host takes, and drops the others', { timeout: 5000 }, () => {
+  const row = (cell: string, project: string) => ({ cell, project, state: 'running', generation: 1, pending: [] });
+  const view = butlerView({ rows: [row('default', 'Shop_v2.web'), row('Default', 'x'), row('default', '.hidden'), row('default', 'a b')] });
+  assert.deepEqual(view.rows.map(item => `${item.cell}/${item.project}`), ['default/Shop_v2.web']);
+});

@@ -64,3 +64,10 @@ test('a failed read says why', async ({ page }) => {
   const section = await open(page, { refuse: '管家服务未启动。' });
   await expect(section.getByRole('alert')).toHaveText('无法读取管家：管家服务未启动。');
 });
+
+test('a project whose name has capitals, dots or underscores keeps its row, as the host allows such names', async ({ page }) => {
+  const section = await open(page, { rows: [{ cell: 'default', project: 'Shop_v2.web', state: 'running', generation: 1, pending: [] }] });
+  const row = section.locator('.pf-settings-row').filter({ has: page.locator('.pf-butler-line') });
+  await expect(row).toHaveCount(1);
+  await expect(row).toContainText('Shop_v2.web');
+});

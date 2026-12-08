@@ -1,4 +1,5 @@
 import { isAbsolute } from 'node:path';
+import { cellNamePattern, projectNamePattern } from '@polyforge/shared';
 import { HttpError } from './http.ts';
 import type { Pair, WorkspaceScope } from './workspace-index.ts';
 
@@ -7,8 +8,7 @@ import type { Pair, WorkspaceScope } from './workspace-index.ts';
 // explicit --profile and runs in a workspace directory of that Cell.
 
 const controls = /[\x00-\x1f\x7f-\x9f]/;
-export const profileName = /^[a-z0-9][a-z0-9-]{0,31}$/;
-export const projectName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
+export { cellNamePattern as profileName, projectNamePattern as projectName } from '@polyforge/shared';
 export const scopeUnavailable = '无法读取工作空间的 AIHub 配置。';
 export const noPairs = '工作空间未配置 AIHub · 项目。';
 export const cellOutOfScope = '该 AIHub 不属于此工作空间。';
@@ -18,11 +18,11 @@ export const pairOutOfScope = '该 AIHub · 项目不属于此工作空间。';
 export type Cell = Readonly<{ profile: string; cwd: string; projects: readonly string[] }>;
 
 export function isProfile(value: unknown): value is string {
-  return typeof value === 'string' && profileName.test(value);
+  return typeof value === 'string' && cellNamePattern.test(value);
 }
 
 export function isProject(value: unknown): value is string {
-  return typeof value === 'string' && projectName.test(value);
+  return typeof value === 'string' && projectNamePattern.test(value);
 }
 
 function isPath(value: unknown): value is string {
