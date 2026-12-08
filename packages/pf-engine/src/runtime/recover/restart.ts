@@ -28,7 +28,7 @@ import {
   EventCloseRefused, FinishBlocked, FinishPaused, RTFinished, call, claim, claimRefused, closeParked, closePending,
   closeRetryNote, dropJob, errAbandoned, errStopped, hubUnavailable, isStaleSession, newJob, parkKindRelease,
   parkedError, pauseNetwork, post, pushFailedBody, refusedPushNote, release, retry, retryOutstanding, send,
-  sessionFingerprint, stopOp, supersede, tap, type Runtime,
+  sessionFingerprint, stopOp, supersede, tap, tapDurable, type Runtime,
 } from '../core/index.ts';
 import { dirExists, sealReadOnly } from '../scene/index.ts';
 import {
@@ -304,17 +304,18 @@ export async function finishSealLocally(r: Runtime, j: JobCore, reason: string, 
   }
   const terr = tryTransition(j, StateDone);
   if (terr !== null) logf(`runtime: ${j.wi}: sealing job could not reach DONE: ${terr.message}`);
-  dropJob(r, j);
-  if (reason !== FinishBlocked) await clearManualModels(r, j.wi); // as the ordinary terminal close does
-  await persistLog(r, j.wi);
   logf(`runtime: ${j.wi}: seal finished locally — the hub no longer holds this session: ${cause.message}`);
-  tap(r, j.wi, 'seal_finished_locally', {
+  // the event lands before the record goes (a crash between them repeats it at the next start, never loses it)
+  await tapDurable(r, j.wi, 'seal_finished_locally', {
     reason,
     note:
       'the hub no longer holds this session (an earlier close landed with its answer lost, or an admin ended it): the work item\'s hub state is whatever was set there, not necessarily ' +
       reason,
     error: cause.message,
   });
+  dropJob(r, j);
+  if (reason !== FinishBlocked) await clearManualModels(r, j.wi); // as the ordinary terminal close does
+  await persistLog(r, j.wi);
   if (hubStatus !== '') {
     send(r, { kind: RTFinished, spawn_n: 0, work_item: j.wi, reason: wistatus.verdictOf(hubStatus) });
     return;

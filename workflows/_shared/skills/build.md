@@ -51,7 +51,9 @@ skill says how.
    a line the red run also prints, never one a filter matching no test prints (`ok  ` alone is not a
    marker), never one the empty string matches. A unit may self-report `timeout` (a Go duration,
    default 10m). Never amend or otherwise rewrite a commit — no rebase, no reset past it: every commit
-   is backed up and pushed, so a fix is a new commit. Both commit ids are the full output of `git -C repos/<repo> rev-parse <ref>`, taken right after each commit is made — never hand-copied from a transcript or a log (a `pre_existing_red` unit reports only `impl_commit`, taken the same way).
+   is backed up and pushed, so a fix is a new commit. The one exception: a commit the push line
+   refused for its missing signature line (the step header's Your commits) is not pushed yet — amend
+   its message alone and take its new id. Both commit ids are the full output of `git -C repos/<repo> rev-parse <ref>`, taken right after each commit is made — never hand-copied from a transcript or a log (a `pre_existing_red` unit reports only `impl_commit`, taken the same way).
    A unit whose reproduction test already exists and is red before the change — an integration fix ticket: the test came with the batch, only the fix is this change — is not rewritten: it declares `"pre_existing_red": true` and reports no `test_commit`. Run its targeted command yourself at the head: green — its red evidence is the facts engine's replay on the tree of the change's base, and no manual worktree replay is made. The facts engine replays its run on the tree of that base and takes its red evidence from there; green there means the test was not already red — fix the record or the fix.
    A unit is not recorded until the written check has passed it:
    `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/fast_checks.py" --check-units artifacts/build/units.json --unit <id> --json --out artifacts/build/units-check.json`

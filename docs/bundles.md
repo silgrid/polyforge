@@ -127,7 +127,8 @@ every lane is an agent step (the daemon runs no step
 itself); develop's verification runs `verify.py --tier auto --unit-runs artifacts/build/units.json --analysis artifacts/build/change-analysis.json` through its skill (the build's recorded unit runs ride along; every ticket runs the light tier, an integration batch's fix ticket too). The change analysis's listed tests run beside the plan, add-only, under its supplement cap. The line's `--reuse artifacts/build/scoped-close` reuses a command the build close ran green over the same head and working tree in an equal environment (`scripts/env-fingerprint`), and a check the repository registers with `release_check=` runs on the host when the change touches its paths — red, never skipped, where its prerequisite is missing. develop's `build` and `review`
 follow skills too: build records each unit's red-then-green run in
 `artifacts/build/units.json` and pushes its branch after each verified unit
-(its close running the `build` replay, `plan-conformance` and `carries` facts
+(every commit signed with the model's line, `PF_COMMIT_TRAILER` — the push
+refuses an unsigned one; its close running the `build` replay, `plan-conformance` and `carries` facts
 first, in the hand-off gate's one `facts.py handoff` line, the scoped selection
 `fast_checks.py --close-scoped` before them — in the repository's declared verification image when its
 HEAD carries `.polyforge/Dockerfile.verify`, the host close otherwise,

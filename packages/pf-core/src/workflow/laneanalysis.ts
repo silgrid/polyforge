@@ -33,6 +33,8 @@ export interface RunSummary {
   };
   verification: { rounds: { round: number; status: string; ran: number | null; reused: number | null }[]; first_red: boolean | null };
   notes: { total: number; by_kind: Record<string, number>; by_state: Record<string, number> } | null;
+  /** optional: the stored summaries of earlier hosts carry none, and nothing here reads it */
+  events?: Record<'rewind' | 'cancel' | 'waive', { step: string; round: number; dispatch: number; usage: Usage | null }[]>;
   usage: { known_dispatches: number; unknown_dispatches: number; total: Usage; by_step: Record<string, Usage>; by_model: Record<string, Usage> };
 }
 

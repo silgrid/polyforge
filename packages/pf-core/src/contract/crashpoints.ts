@@ -41,7 +41,8 @@ export type CrashpointFamily =
   | "seal.summary-written"
   | "seal.wrapping"
   | "lanes.cache.staged"
-  | "schedule.filed";
+  | "schedule.filed"
+  | "supersede.between";
 
 export interface CrashpointInfo {
   /** the armed name; <x> marks a computed suffix */
@@ -94,4 +95,6 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "seal.summary-written", family: "seal.summary-written", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
   // a schedule's file action answered by the AIHub, before the run is recorded: the next run files nothing new
   { point: "schedule.filed", family: "schedule.filed", package: "packages/pf-station/src/schedules", file: "packages/pf-station/src/schedules/runner.ts", ts: true },
+  // a release (supersede) between its two durable writes, the event and the dropped record: the next start must still show the event
+  { point: "supersede.between", family: "supersede.between", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
 ];
