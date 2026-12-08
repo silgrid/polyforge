@@ -187,7 +187,7 @@ func TestPF357ParentWrapClosesAFinishedParent(t *testing.T) {
 	if err := db.QueryRow(`SELECT COALESCE(json_extract(payload,'$.note'),'') FROM wi_events WHERE work_item_id=?1 AND event_type='work_item_closed'`, parent.ID).Scan(&note); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"由内置定时任务 parent-wrap 收尾：2 张子票都已结束", a.Slug + " pf357: the first half（done）", b.Slug + " pf357: the second half（canceled）"} {
+	for _, want := range []string{"子票全部结束，自动收尾：2 张子票都已结束", a.Slug + " pf357: the first half（done）", b.Slug + " pf357: the second half（canceled）"} {
 		if !strings.Contains(note, want) {
 			t.Fatalf("the close's note lacks %q:\n%s", want, note)
 		}
