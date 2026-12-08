@@ -231,6 +231,23 @@ test('the state above the composer is a button: its popover lists the running su
   // The state counts them, in its colour; their list is not laid out above the composer.
   await expect(toggle).toHaveText('运行中 · 2');
   await expect(toggle).toHaveAttribute('data-tone', 'running');
+  // The colours it had as a word, hovered too.
+  const look = () => toggle.evaluate(node => {
+    const word = document.createElement('span');
+    word.className = 'session-state';
+    word.dataset.tone = 'running';
+    node.closest('.session-meta')!.append(word);
+    const [own, as] = [getComputedStyle(node), getComputedStyle(word)];
+    const pair = { own: [own.backgroundColor, own.color], word: [as.backgroundColor, as.color] };
+    word.remove();
+    return pair;
+  });
+  const idle = await look();
+  expect(idle.own).toEqual(idle.word);
+  await toggle.hover();
+  const hovered = await look();
+  expect(hovered.own).toEqual(hovered.word);
+  await page.mouse.move(1, 1);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
   await expect(page.locator('.session-notices .session-running')).toHaveCount(0);
