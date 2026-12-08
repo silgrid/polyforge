@@ -8,6 +8,7 @@ from .conf import CONF_REL, Conf, go_clean, parse_conf
 from .ctx import GoError
 from .git import Git, paths
 from ..gotext import quote
+from . import regen
 from .resolve import Scope, resolve
 
 
@@ -132,6 +133,10 @@ def sync(g: Git, cwd: str, base: str, main: str, conf: Optional[Conf], msg: str)
         pass
     try:
         s.resolved, s.conflicts, s.notes = resolve(g, cwd, conf, files, Scope(main=main, sides=sides))
+        if s.conflicts and conf is not None:
+            done, s.conflicts, why = regen.settle(g, cwd, conf, s.conflicts, 3)
+            s.resolved += done
+            s.notes += why
     except Exception:
         try:
             abort(g, cwd)

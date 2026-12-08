@@ -156,7 +156,7 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pfstep  # noqa: E402
-from pfstep import container, duration, gateid, git, gotext, jsonout, knownred, layout, proc, result, runner, stepenv  # noqa: E402
+from pfstep import container, duration, gateid, git, gotext, heavy, jsonout, knownred, layout, proc, result, runner, stepenv  # noqa: E402
 from pfstep import integration as rules  # noqa: E402
 from pfstep import progress as step_progress  # noqa: E402
 from pfstep.audit import AUDIT_OFF_NOTE, AUDIT_INVALID_MARK, AuditParamError, read_audit  # noqa: E402
@@ -1134,12 +1134,13 @@ class Gate:
         timeout = self.timeout_of(c)
         spec = runner.ExecSpec(argv=runner.bash_argv(c.cmd), dir=o.directory, cwd=".",
                                timeout=timeout / duration.SECOND, private_tmp=True)
-        # polyforge#244: a grouped command's log name is its plan index's,
-        # reserved by the scheduler; the serial path keeps the plain counter.
-        if log_path:
-            er = r.exec_to(spec, log_path, box)
-        else:
-            er = r.exec(o.log_dir, spec, box)
+        with heavy.hold(c.heavy, "integrate", self.cmd_env, self.until, self.say):
+            # A grouped command's log name is its plan index's,
+            # reserved by the scheduler; the serial path keeps the plain counter.
+            if log_path:
+                er = r.exec_to(spec, log_path, box)
+            else:
+                er = r.exec(o.log_dir, spec, box)
         gc.exit, gc.timed_out, gc.log = er.exit, er.timed_out, er.log_path
         gc.duration_ns = er.evidence.duration_ms * duration.MILLISECOND if er.evidence is not None else 0
         nj = not_judged(box, "while %s ran" % c.name)

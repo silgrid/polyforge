@@ -1340,6 +1340,7 @@ may declare them before the release ships the engine.
 | `audit_prod_level` | `moderate` or `low` | The one key that reaches the engine-appended dependency-audit gate, and it only tightens (polyforge#113): the npm production threshold drops from the default high to the declared level — the audit command gains `--npm-prod-level <level>` after its surfaces, and every npm surface runs a second, production-only audit whose findings at the level or above are findings, while dev dependencies stay at high. An empty value or one that does not tighten (`high`, `critical`, anything else) is diagnosed and ignored, and the first valid declaration wins (a second one is diagnosed and ignored); an engine that predates the key diagnoses it as unknown — the command is then byte-identical and the older gate judges at high. Not echoed in the JSON report; hashed into the gate id, because it moves the full plan's audit command. |
 | `report` | `<name>\|junit\|<path>` | The named command writes a JUnit XML report at `<path>`, a repository-relative path or glob (never absolute, blank or `..`-escaping); the first one per name wins. Echoed on the command's JSON entry as `report: {format, path}` (`null` without one). After a failing run the verification bar reads the report files the command created or changed (stamped before it started, so a file another command sharing the glob wrote is not its report) and adds each failed testcase the output's units do not already cover as a located failure unit (named `<classname>::<name>`, its file from the XML); a report that is missing, unchanged, unparseable or names no failure leaves the output parsing as it is, noted. `junit` is the only format. |
 | `rerun` | `<name>\|<template>` | The named command's unit re-run template: a `bash -c` command run from the repository root, containing `{unit}`, which the verification bar replaces with a failing unit's name (an aggregate runner's suite: `e2e/<suite>`), shell-quoted, to re-run that unit alone — the flaky re-run at HEAD and the pre-existing run on the base. It must run the unit exactly as the command does. The first one per name wins; one without `{unit}` or naming no declared command is diagnosed and dropped. Echoed on the command's JSON entry as `rerun` (`null` without one). |
+| `heavy` | `<name>` | Repeatable: marks one declared command (a `check` or `release_check` name, or `fast-<i>`/`full-<i>`) as heavy. Its JSON entry carries `heavy: true` (an unmarked command, and every command of a repository that declares none, carries no key), and the command then runs holding one of the machine's heavy-test slots (`workflows/_shared/scripts/pfstep/heavy.py`): the develop lane's verification takes a lane slot, the integrate lane's full gate the slot kept for integration, so a merge gate never queues behind lane checks. A slot is a `flock` on a file under `/tmp/pf-heavy-<uid>/` (`PF_HEAVY_DIR`), released when its holder exits or is killed; the slot count is `CPUs / 8 + 1` (at least 2; `PF_HEAVY_SLOTS`) and a holder starts once the 1-minute load is below `CPUs × 1.25` (`PF_HEAVY_MAX_LOAD`). The three variables are not on the station's step allow-list, so a lane's step always uses the defaults and a session that shares its slots keeps them unset. A slot directory that cannot be used runs the command without a slot. Waiting is never a failure: a command still waiting at the run's deadline is not started, as at any deadline. A name no command carries, or a second line for one name, is diagnosed and ignored. The mark moves neither the gate id nor the gate's plan digest. The same slots serve a person or a session from the command line: `python3 -I workflows/_shared/scripts/pfstep/heavy.py [--class lane\|integrate] -- <command…>` runs the command in a slot and exits with its status, `… heavy.py status` lists the slots and their holders. |
 | `host_requires` | `<name>\|<probe>\|<hint>` | Repeatable: a host prerequisite of the repository's commands — a declaration only, bound to no command, changing no tier, `--run` or `--micro` (a command missing it still fails). Split at the first two `\|`: `<name>` has the `check` name shape, `<probe>` is a bash command that exits 0 when the host has the prerequisite (it cannot contain `\|`), `<hint>` is the rest of the line, kept verbatim — the install instruction. Fewer fields, a bad name, a blank probe or hint, or a probe beginning with `$(` or a backtick is diagnosed and dropped; the first one per name wins. Echoed as `host_requires: [{name, probe, hint}]` (file order), only when one is accepted. |
 | `forced_full` | glob | Repeatable: a changed path matching it forces the full tier — except on the light tier (`--light`, the develop lane's verification), where it forces nothing. |
 | `module_root` | path | Repeatable: the Go spanning roots (a diff spanning two forces the full tier, except on the light tier). |
@@ -1414,6 +1415,19 @@ before the release ships the engine. Glob values (`forced_full`, `exclude`,
 `/`. The workflow's readiness check
 (`workflows/_shared/scripts/scope_ready.py`) reads this file (never
 executes it).
+
+For example, this repository's own conf runs a tool that picks what a
+change reaches as a scoped command, widens a release check to every file
+its smoke runs, and repeats the pinned-text tests on the tree a release
+will tag as a named full-phase check
+([contributing](../contributing.md#verification-tiers), "This repository's
+post-merge checks"):
+
+```
+scoped_command=*|GOWORK=off go run ./tools/affected-specs -run
+release_check=test-local|apps/workstation/kiri/start.mjs,apps/workstation/service/*,apps/client/src/preload/*,apps/client/src/*/local-*.ts|bash tools/release/lib/run-check.sh test-local
+check=fragments-composed|full|GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && …"
+```
 
 The two micro keys are the `micro` lane's declaration and its own glob
 grammar: a `micro_path` pattern is case-sensitive and slash-separated, `*`
@@ -1492,6 +1506,8 @@ absent file declares nothing.
 append_only=docs/upgrade.md
 pin=<pinned path> <holder path> [projected <list path>]
 list=<holder path> <comment prefix> <begin marker> <end marker>
+regen=<glob>|<command>
+regen_region=<glob>|<begin line>|<end line>
 ```
 
 - `append_only=<path>` — a file every change only appends to. When both
@@ -1509,9 +1525,28 @@ list=<holder path> <comment prefix> <begin marker> <end marker>
   keeps a list between the line `<comment prefix> <begin marker>` and the
   line `<comment prefix> <end marker>`, one whole `<comment prefix> ` line
   per entry, and each change appends one line at the end of it. The
-  convention is the repository's. This repository declares only
-  `append_only=docs/upgrade.md`: the file's test pins its frozen prefix,
-  which an append never moves, so it needs no pin and no list.
+  convention is the repository's. This repository declares no pin and no
+  list: `docs/upgrade.md`'s test pins its frozen prefix, which an append
+  never moves.
+- `regen=<glob>|<command>` — the files matching the glob (the shell-case
+  glob: `*` crosses `/`) are written by the command. A conflict in one is
+  settled by taking the integration side (the default branch's, at `sync`)
+  and running the command — `bash -c`, from the clone's root, the rest of
+  the line, `|` included — on the merged tree, once no other conflict is
+  left (with one left, the generated files stay conflicted and the sync
+  record names the command). The command may change only files some
+  `regen=` glob names, none may keep a conflict marker, and a failed
+  command leaves them real conflicts. Several conflicted files of one
+  command run it once. This repository declares its workflow goldens
+  (`conformance/golden/workflows/show/*.json`, recorded with
+  `PF_RECORD_GOLDEN=1`, the lane-set dump and each lane's own dump, which
+  conflicts together with its show golden) and the two documents whose
+  lists `tools/doclists` writes.
+- `regen_region=<glob>|<begin line>|<end line>` — a `regen=` file only
+  partly generated: only a conflicting hunk between a line starting with
+  `<begin line>` and the line `<end line>` takes the integration side; any
+  other hunk leaves the file a real conflict. Changes outside the regions
+  merge as git merges them.
 
 A pin or list holder's conflict is settled hunk by hunk, by two rules
 only: a hunk whose sides differ only in the declared pins' hashes takes the
@@ -1522,6 +1557,16 @@ lines, then the branch's. Nothing is ever spliced inside a line, and no line
 is taken for a comment by its look: a hunk where a side changed a line, or
 inserted one outside a declared region or without its prefix, is a real
 conflict.
+
+A `regen=` command is the one line that runs a command during a merge. It
+comes from the integration side's file, like every line here, but it runs
+over the merged tree — the branch's code included — with the sync step's
+trust, the same as the branch's own verification. A merge made by hand
+(the integration branch checked out, a branch merged into it) settles the
+same files with `cd workflows/_shared/scripts && python3 -m
+pfstep.gitmerge.regen --side ours --repo <clone>` once its other conflicts
+are resolved (exit 0: settled and staged, 1: a file left conflicted, the
+reason on stderr).
 
 A pin's inputs are untrusted: the pinned file and the list are the merge's
 own versions, the branch's bytes included. No pin runs a command: the hash

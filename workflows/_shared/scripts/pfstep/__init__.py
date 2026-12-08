@@ -42,6 +42,8 @@ every script needs the same way:
   resolved, the landing rules, and
   the projection a projected pin is computed under (with ``posixre``, POSIX
   leftmost-longest regexes).
+- ``heavy``: the machine-wide slots a heavy test command runs in (a
+  flock per slot, one kept for the integration class), also a command line;
 - ``invoke``: one run of a script that writes a result file — its parse,
   the result written and printed;
 - ``gotext``, ``goglob``, ``godecode``: what a script that took over a Go
