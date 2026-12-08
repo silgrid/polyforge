@@ -1391,6 +1391,7 @@ test('confirming a version ticket is the release confirmation: the gate judged a
     'list/v2': { json: { items: [version, ...milestone], next_cursor: '' } },
     'list/integration_batch.branch:main': { json: { items: [batch], next_cursor: '' } },
     'list/known_red.branch:main': { json: { items: [], next_cursor: '' } },
+    'list/rehearsal.branch:main': { json: { items: [], next_cursor: '' } },
     notes: { json: { notes: [], tickets: [] } },
     door: { json: { ...version, status: 'ready', bundle_name: 'release' } },
   });

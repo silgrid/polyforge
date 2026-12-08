@@ -150,6 +150,80 @@ test('a Claude reply shows the same', async ({ page }) => {
   await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
 });
 
+/** Opens Pi's session in a turn, with a reply that has written nothing yet; returns the clock's time. */
+async function startReply(page: Page, request: APIRequestContext) {
+  const id = 'seed-pi';
+  await emit(request, id, { type: 'agent_start' });
+  const at = await open(page, 'Pi 历史 Pi');
+  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain(id);
+  await emit(request, id, { type: 'message_start', message: { role: 'assistant', content: [], timestamp: at, provider: 'fixture', model: 'fixture-model' } });
+  return at;
+}
+const update = (request: APIRequestContext, id: string, assistantMessageEvent: object) =>
+  emit(request, id, { type: 'message_update', assistantMessageEvent });
+
+// pi-web getTokenEstimateText: the reply's text, its thinking and the arguments of the calls it writes all count, and the
+// measurement goes on across them, one reply, one start.
+test('thinking, then text, then a call\'s arguments: each counts, the rate shows from the thinking on and never starts over', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  await startReply(page, request);
+  // Thinking alone: 400 characters, a hundred tokens, on the head with no text written.
+  await update(request, 'seed-pi', { type: 'thinking_start', contentIndex: 0 });
+  await update(request, 'seed-pi', { type: 'thinking_delta', contentIndex: 0, delta: 'x'.repeat(400) });
+  await expect(rate(page)).toHaveText('估算输出 Token 100');
+  await page.clock.runFor(300);
+  await update(request, 'seed-pi', { type: 'thinking_delta', contentIndex: 0, delta: 'x'.repeat(400) });
+  await expect(rate(page)).toContainText('200');
+  await page.clock.runFor(600);
+  await expect(tps(page)).toHaveText(shown(100, 0.6));
+  // Then text: added to the thinking, the same start.
+  await update(request, 'seed-pi', { type: 'thinking_end', contentIndex: 0 });
+  await update(request, 'seed-pi', { type: 'text_delta', contentIndex: 1, delta: '流式' });
+  await expect(rate(page)).toContainText('202');
+  await page.clock.runFor(300);
+  await expect(tps(page)).toHaveText(shown(102, 0.9));
+  // Then a call's arguments as they are written, 800 bytes: about 200 tokens more; still counted once written.
+  await update(request, 'seed-pi', { type: 'toolcall_start', contentIndex: 2, id: 'call-write', toolName: 'Write' });
+  await update(request, 'seed-pi', { type: 'toolcall_delta', contentIndex: 2, id: 'call-write', toolName: 'Write', bytes: 800 });
+  await expect(rate(page)).toContainText('402');
+  await page.clock.runFor(300);
+  await expect(tps(page)).toHaveText(shown(302, 1.2));
+  await update(request, 'seed-pi', { type: 'toolcall_end', contentIndex: 2 });
+  await page.clock.runFor(300);
+  await expect(rate(page)).toContainText('402');
+  await release(page.request, 'seed-pi');
+  await expect(thread(page).locator('.session-stream-rate')).toHaveCount(0);
+});
+
+test('a call\'s arguments alone, with no text or thinking, show their tokens and rate on the head', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  await startReply(page, request);
+  await update(request, 'seed-pi', { type: 'toolcall_start', contentIndex: 0, id: 'call-bash', toolName: 'Bash' });
+  await update(request, 'seed-pi', { type: 'toolcall_delta', contentIndex: 0, id: 'call-bash', toolName: 'Bash', bytes: 400 });
+  await expect(rate(page)).toHaveText('估算输出 Token 100');
+  await page.clock.runFor(300);
+  await update(request, 'seed-pi', { type: 'toolcall_delta', contentIndex: 0, id: 'call-bash', toolName: 'Bash', bytes: 1200 });
+  await page.clock.runFor(600);
+  await expect(tps(page)).toHaveText(shown(200, 0.6));
+  await release(page.request, 'seed-pi');
+});
+
+test('with 显示思考过程 off the thinking shows not, yet counts: the head has its tokens and rate', async ({ page, request }) => {
+  test.setTimeout(60_000);
+  expect((await request.post('/__fixture/reset', { data: { clientState: { chatShowThinking: false } } })).ok()).toBe(true);
+  await startReply(page, request);
+  await update(request, 'seed-pi', { type: 'thinking_start', contentIndex: 0 });
+  await update(request, 'seed-pi', { type: 'thinking_delta', contentIndex: 0, delta: 'x'.repeat(400) });
+  await expect(rate(page)).toHaveText('估算输出 Token 100');
+  await expect(thread(page).locator('.session-thinking')).toHaveCount(0);
+  await page.clock.runFor(300);
+  await update(request, 'seed-pi', { type: 'thinking_delta', contentIndex: 0, delta: 'x'.repeat(400) });
+  await page.clock.runFor(600);
+  await expect(tps(page)).toHaveText(shown(100, 0.6));
+  await release(page.request, 'seed-pi');
+});
+
 /** Each rate colour of the page's theme, as the badge draws it: its text and its fill, `[r, g, b]`. */
 const tierColours = (page: Page) => page.evaluate(() => {
   const box = document.createElement('div');

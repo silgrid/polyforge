@@ -2,7 +2,8 @@
 // Shared by session-jump-latest.spec.ts (desktop) and mobile-session-jump-latest.spec.ts (phones): read more than a
 // quarter of a screen back from the newest message and a round 「↓」 shows over the thread's foot, centred, above the
 // composer; it scrolls to the newest message and goes once there. A reply streaming in meanwhile marks it with a dot,
-// said as 「有新消息」.
+// said as 「有新消息」. As pi-web's: 32 px and faint, clear under the pointer or the keyboard's focus; a finger presses it
+// anywhere within 44 px.
 import { expect } from '@playwright/test';
 import type { APIRequestContext, Page, TestInfo } from '@playwright/test';
 import { longThread } from './turn-rail.ts';
@@ -42,17 +43,39 @@ export async function checkJumpLatest(page: Page, request: APIRequestContext, in
   // Read back: the button, centred over the thread's foot, above the composer.
   await readBack(page);
   await expect(jump(page)).not.toHaveAccessibleDescription('有新消息');
+  // Faded in: measured once its rise is over.
+  await expect(jump(page)).toHaveCSS('opacity', '0.28');
+  await expect(jump(page)).toHaveCSS('transform', /^matrix\(1, 0, 0, 1, -16, 0\)$/);
   const button = (await jump(page).boundingBox())!;
   const frame = (await thread(page).boundingBox())!;
   const composer = (await page.locator('.session-dock').boundingBox())!;
   expect(button.y + button.height).toBeLessThanOrEqual(composer.y);
   expect(Math.abs(button.x + button.width / 2 - (frame.x + frame.width / 2))).toBeLessThanOrEqual(12);
-  expect(Math.round(button.width)).toBe(phone ? 44 : 36);
+  expect(Math.round(button.width)).toBe(32);
+  expect(Math.round(button.height)).toBe(32);
+  if (phone) {
+    // Its press area: 44 px across, the circle in its middle.
+    const hit = await jump(page).evaluate(node => {
+      const box = node.getBoundingClientRect();
+      const x = box.left + box.width / 2;
+      const y = box.top + box.height / 2;
+      return [[x - 21, y], [x + 21, y], [x, y - 21], [x, y + 21]].map(([px, py]) => document.elementFromPoint(px, py) === node);
+    });
+    expect(hit).toEqual([true, true, true, true]);
+  } else {
+    await jump(page).hover();
+    await expect(jump(page)).toHaveCSS('opacity', '1');
+    await page.mouse.move(1, 1);
+    await expect(jump(page)).toHaveCSS('opacity', '0.28');
+  }
   await page.screenshot({ path: info.outputPath(`jump-latest-${phone ? 'phone' : 'desktop'}-${width}.png`) });
   // A tap (a click, or Enter on a desktop's keyboard) goes to the newest message, and the button goes.
   if (phone) await jump(page).tap();
   else {
+    await page.keyboard.press('Shift');
     await jump(page).focus();
+    // Reached by the keyboard it reads clearly too.
+    await expect(jump(page)).toHaveCSS('opacity', '1');
     await page.keyboard.press('Enter');
   }
   await expect.poll(() => fromEnd(page)).toBeLessThan(2);

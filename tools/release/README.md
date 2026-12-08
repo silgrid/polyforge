@@ -287,6 +287,8 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 
 仓库自己的演练程序是 `.polyforge/rehearse.sh`（由 `.polyforge/rehearsal.json` 声明）：在本 clone 的一次性 worktree 里检出要演练的主线提交，像发布那样先拼接升级说明片段（在 worktree 里本地提交，不推送），版本默认取上次发布的下一个号（`rehearsal_version`），等发布锁最多 `PF_REHEARSAL_LOCK_WAIT` 秒（默认 7200），然后跑上面的命令（带 `--keep-going`）。结果 JSON（`--out`，也打到标准输出）记下主线提交、拼接后的提交、版本，以及每一步和 verify 每个子项的 pass、fail、not-run。退出码：0 绿，1 红，2 出错（preflight、baseline、docker-restore 失败，等不到锁，提交不存在等）。`--rerun a,b` 只重跑这几项（步骤名，或 `verify:<子项>`），跑到其中最靠后的那一步为止。运行目录只留 `steps.tsv`、`release.env`、`source-commit.txt` 和 `gates/`，日志留着；演练目录超过 14 天就删。
 
+`.polyforge/rehearsal.json` 的 `release_paths` 除了发布工具，还盯着这些冒烟会碰到的产品路径：安装器与 compose、主机服务（`apps/workstation/service/**`）与 `test-host.mjs`、Kiri 启动、迁移、client 的 main/preload 与本机页接口、安卓。落地碰到其中任何一个，开了 l3-rehearsal 的主机马上演练，其余落地每天演练一次。版本票的发版门禁要求：本分支最近一次结束的演练是绿的，并且覆盖发版批次钉住的提交（演练记录里该仓库的 `covers` 列出了它：演练提交本身，或沿主线往前、到最近一次改发布路径的提交为止）。分支上从来没有演练记录时不要求。
+
 ## 失败了怎么续跑
 
 1. 终端会打印失败的步骤、日志尾部，以及续跑命令。`W/handoff.md` 会标出「未完成」。

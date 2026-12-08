@@ -53,9 +53,11 @@ A re-run is a rehearsal up to that check, so the command keeps every answer
 (`artifacts/rehearse/reruns.json`) and goes on over several tool windows (exit 3).
 
 **close** records the rehearsal as the wrap attr `rehearsal`: {result, branch, trigger,
-repos: {repo: {commit, assembled_commit, version, from, result, reason, env_fingerprint,
-checks}}, flaky, culprits, fix_tickets, known_red, closed_at}. The next rehearsal starts
-its range at the newest green one, and the trigger compares its commit and its
-environment fingerprint.
+repos: {repo: {commit, assembled_commit, version, from, covers, result, reason,
+env_fingerprint, checks}}, flaky, culprits, fix_tickets, known_red, closed_at}. The next
+rehearsal starts its range at the newest green one, and the trigger compares its commit and
+its environment fingerprint. `covers` lists the commits the rehearsal vouches for: its head
+and the first-parent commits before it back to the newest one that changed a release path;
+a version ticket's release gate releases only a commit the latest green rehearsal lists.
 
 Nothing in this lane asks anyone, and a red rehearsal never stops a landing.

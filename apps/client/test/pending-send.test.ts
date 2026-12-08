@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/pending-send.ts, apps/client/src/renderer/send-queue.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft } from '../src/renderer/pending-send.ts';
+import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft, takeBack } from '../src/renderer/pending-send.ts';
 import type { QueueContext } from '../src/renderer/pending-send.ts';
 import type { QueuedMessage } from '../src/renderer/send-queue.ts';
 import type { PendingDraft, PendingSend } from '../src/renderer/pending-send.ts';
@@ -30,16 +30,16 @@ test('a queued message going as the next prompt keeps its edit; its pictures com
   assert.deepEqual(draftOf(entry), back.restore);
 });
 
-const idle = { running: false, awaiting: false, followUps: true };
-const running = { running: true, awaiting: false, followUps: true };
+const idle = { running: false, awaiting: false };
+const running = { running: true, awaiting: false };
 
-test('a queued message goes as the session takes it now: a prompt when idle, a steer or Pi follow-up into a running turn', { timeout: 5_000 }, () => {
+test('a queued message goes as the session takes it now: a prompt when idle, a steer into a running turn', { timeout: 5_000 }, () => {
   assert.equal(deliveryFor({ kind: 'steer' }, idle), 'prompt');
   assert.equal(deliveryFor({ kind: 'prompt' }, running), 'wait');
   assert.equal(deliveryFor({ kind: 'steer' }, running), 'steer');
-  assert.equal(deliveryFor({ kind: 'followUp' }, running), 'followUp');
-  // Claude has no follow-up queue: the page holds it until the turn ends.
-  assert.equal(deliveryFor({ kind: 'followUp' }, { ...running, followUps: false }), 'wait');
+  // 排队, Pi's as Claude's: the page holds it until the turn ends, then it goes as the next prompt.
+  assert.equal(deliveryFor({ kind: 'followUp' }, running), 'wait');
+  assert.equal(deliveryFor({ kind: 'followUp' }, idle), 'prompt');
   assert.equal(deliveryFor({ kind: 'steer', afterTurn: true }, running), 'wait');
   assert.equal(deliveryFor({ kind: 'prompt', editOf: 'u1' }, running), 'wait');
   assert.equal(deliveryFor({ kind: 'steer' }, { ...running, awaiting: true }), 'wait');
@@ -61,10 +61,10 @@ test('the next message to send is the first not sent, once every one before it r
 test('each row says where its message stands', { timeout: 5_000 }, () => {
   const now: QueueContext = { ...running, offline: false };
   const line = (entries: QueuedMessage[], index: number, context: QueueContext = now) => queueLine(entries, index, context).text;
-  assert.equal(line([queued('a', 'delivered')], 0), '已收到，等待处理');
-  assert.equal(line([queued('a', 'delivered', { kind: 'followUp' })], 0), '后续消息 · 等本轮结束');
-  assert.equal(line([queued('a', 'held', { afterTurn: true })], 0), '本轮结束后发送');
-  assert.equal(line([queued('a', 'held', { kind: 'followUp' })], 0, { ...now, followUps: false }), '本轮结束后发送');
+  // A steer the turn took, and a message waiting for the turn's end as it should: no words.
+  assert.equal(line([queued('a', 'delivered')], 0), '');
+  assert.equal(line([queued('a', 'held', { afterTurn: true })], 0), '');
+  assert.equal(line([queued('a', 'held', { kind: 'followUp' })], 0), '');
   assert.equal(line([queued('a', 'held', { afterTurn: true }), queued('b', 'held')], 1), '等前一条发出');
   assert.equal(line([queued('a', 'failed', { error: '拒绝' }), queued('b', 'held')], 0), '未送达：拒绝');
   assert.equal(line([queued('a', 'failed'), queued('b', 'held')], 1), '等前一条处理');
@@ -72,7 +72,18 @@ test('each row says where its message stands', { timeout: 5_000 }, () => {
   assert.equal(line([queued('a', 'held')], 0, { ...now, offline: true }), '离线 · 恢复后发送');
   assert.equal(line([queued('a', 'held', { went: 'steer' })], 0, { ...now, offline: true }), '网络中断，发送结果未知；恢复后自动重发，不会重复。');
   assert.equal(queueLine([queued('a', 'unknown')], 0, now).alert, true);
-  assert.equal(kindLabel('followUp'), '后续消息');
+  assert.equal(kindLabel('followUp'), '排队');
+});
+
+test('撤销 and 编辑 take back the message as the queue holds it at the press, not as its row was drawn', { timeout: 5_000 }, () => {
+  const held = queued('a', 'held');
+  assert.equal(takeBack([held], 'a'), held);
+  assert.equal(takeBack([queued('a', 'failed')], 'a')?.state, 'failed');
+  assert.equal(takeBack([queued('a', 'unknown')], 'a')?.state, 'unknown');
+  // The send started (or the host took it) since the row was drawn: nothing to take back.
+  assert.equal(takeBack([queued('a', 'sending')], 'a'), undefined);
+  assert.equal(takeBack([queued('a', 'delivered')], 'a'), undefined);
+  assert.equal(takeBack([], 'a'), undefined);
 });
 
 test('改后重发 puts the message back before what was written since, its staged edit and reference with it', { timeout: 5_000 }, () => {

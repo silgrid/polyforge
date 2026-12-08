@@ -17,7 +17,8 @@ type Props = {
 
 /**
  * The session's send queue above the composer, as pi-web's queued rows: one row a message, in the order sent — its kind,
- * its first line, its state, and what can still be done about it. One the host holds already can no longer be taken back.
+ * its first line, its state where it needs saying, and what can still be done about it: 编辑 (back into the composer)
+ * and 撤销 (not sent). One on its way shows them unavailable; a steer the turn took shows neither — the turn reads it.
  */
 export const SendQueueList = forwardRef<HTMLElement, Props>(function SendQueueList(
   { entries, context, elsewhere, canRefresh, onCancel, onRecall, onRetry, onCheck }, ref) {
@@ -26,16 +27,19 @@ export const SendQueueList = forwardRef<HTMLElement, Props>(function SendQueueLi
     <strong>待发送 {entries.length + elsewhere} 条</strong>
     {entries.length > 0 && <ol aria-label="待发送的消息">{entries.map((entry, index) => {
       const line = queueLine(entries, index, context);
-      const open = entry.state !== 'sending' && entry.state !== 'delivered';
+      const going = entry.state === 'sending';
+      const why = going ? '已开始发送，不能撤销' : undefined;
       return <li key={entry.requestId} data-state={entry.state} data-kind={entry.kind}>
         <span className="session-send-kind">{kindLabel(entry.kind)}</span>
         <span className="session-send-text" title={entry.text}>{entry.text.split('\n')[0] || (entry.images.length ? '[图片]' : '')}</span>
-        <span className="session-send-state" role={line.alert ? 'alert' : 'status'}>{line.text}</span>
-        {open && <span className="session-send-actions">
+        {line.text && <span className="session-send-state" role={line.alert ? 'alert' : 'status'}>{line.text}</span>}
+        {entry.state !== 'delivered' && <span className="session-send-actions">
           {entry.state === 'unknown' && <button type="button" className="session-link" disabled={!canRefresh} onClick={onCheck}>刷新核对</button>}
           {entry.state === 'failed' && <button type="button" className="session-link" onClick={() => onRetry(entry)}>重试</button>}
-          <button type="button" className="session-link" onClick={() => onRecall(entry)}>撤回</button>
-          <button type="button" className="session-link" onClick={() => onCancel(entry)}>取消</button>
+          <button type="button" className="session-link" disabled={going} title={why ?? '放回输入框，改完可以重新发送'}
+            onClick={() => onRecall(entry)}>编辑</button>
+          <button type="button" className="session-link" disabled={going} title={why ?? '从待发送里拿掉，不再发送'}
+            onClick={() => onCancel(entry)}>撤销</button>
         </span>}
       </li>;
     })}</ol>}

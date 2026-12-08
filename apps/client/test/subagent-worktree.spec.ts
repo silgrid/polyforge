@@ -1,12 +1,12 @@
 // carries: apps/client/src/renderer/SubagentWorktree.tsx, apps/client/src/renderer/subagent-worktree.css, apps/client/src/renderer/SessionRunningDetail.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
+import { runningButton, runningCount, runningList } from './running-popover.ts';
 
 // SA4: a Pi sub-agent started with `isolation: "worktree"` — its worktree (branch, path, state, what it holds) in the
 // detail drawer and on its card, and 「移除 worktree」 once it ended and kept one. The fixture plays the host's
 // `…/background/<agentId>/worktree` (fixture.mjs).
 const key = (n: number) => `00000000-0000-4000-8000-${String(700 + n).padStart(12, '0')}`;
-const runningList = (page: Page) => page.getByRole('list', { name: '运行中的子 Agent 和任务' });
 const agentDrawer = (page: Page) => page.getByRole('dialog', { name: '子 Agent 详情' });
 const emit = (request: APIRequestContext, event: object) => request.post('/__fixture/emit', { data: { id: 'seed-pi', event } });
 
@@ -46,7 +46,7 @@ test('the drawer of an isolated sub-agent shows its worktree; once it ended and 
     steerable: true, worktree: { path, branch, state: 'active' } };
   await seed(request, { task, transcript: { messages: [] }, worktree: { agentId, path, branch, base, state: 'active', changes: { commits: 0, dirty: 0, untracked: 0, files: 0, insertions: 0, deletions: 0, stat: '' } } });
 
-  await runningList(page).getByRole('button').click();
+  await (await runningList(page)).getByRole('button').click();
   const drawer = agentDrawer(page);
   const panel = drawer.getByRole('region', { name: '隔离 worktree' });
   await expect(panel.locator('dd')).toHaveText([branch, path, '子 Agent 正在其中工作', '无改动']);
