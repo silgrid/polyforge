@@ -30,6 +30,22 @@ files whose merge conflicts the lane resolves mechanically.
                                        the default branch's lines then the
                                        branch's
 
+    regen=<glob>|<command>             a file the command writes: a conflict
+                                       is settled by taking the integration
+                                       side and running the command (bash,
+                                       from the clone's root) on the merged
+                                       tree once nothing else conflicts; it
+                                       may change only files a regen= glob
+                                       names. The glob is the shell-case one
+                                       (``*`` crosses ``/``); the command runs
+                                       to the end of the line, ``|`` included
+    regen_region=<glob>|<begin line>|<end line>
+                                       a regen= file only partly generated:
+                                       only a hunk between a line starting
+                                       with <begin line> and the line <end
+                                       line> takes the integration side;
+                                       every other hunk is a real conflict
+
 A pin or list holder's conflict is settled hunk by hunk and only by those
 two rules (resolve.py); every other hunk is a real conflict. ``#`` lines,
 blank lines and HTML comment lines (``<!-- … -->``) are ignored. A missing
@@ -43,7 +59,7 @@ are bytes, compared with a file's lines.
 from dataclasses import dataclass, field
 from typing import List
 
-from .. import gotext
+from .. import goglob, gotext
 from .ctx import GoError
 
 CONF_REL = ".polyforge/integrate.conf"
@@ -87,11 +103,44 @@ class Pin:
     list: str = ""
 
 
+@dataclass(frozen=True)
+class Regen:
+    """One regen= line."""
+
+    glob: str
+    command: str
+
+
+@dataclass(frozen=True)
+class RegenRegion:
+    """One regen_region= line: the generated regions of a partly generated
+    file, a begin line's prefix and the end line, compared trimmed."""
+
+    glob: str
+    begin: bytes
+    end: bytes
+
+    def marker(self, line: bytes, m: bytes) -> bool:
+        t = gotext.trim_space(line)
+        return t.startswith(self.begin) if m == self.begin else t == self.end
+
+    def markers(self, lines: List[bytes]) -> bool:
+        return any(self.marker(x, self.begin) or self.marker(x, self.end) for x in lines)
+
+
 @dataclass
 class Conf:
     append_only: List[str] = field(default_factory=list)
     pins: List[Pin] = field(default_factory=list)
     lists: List[ListDecl] = field(default_factory=list)
+    regens: List[Regen] = field(default_factory=list)
+    regions: List[RegenRegion] = field(default_factory=list)
+
+    def regen_of(self, p: str) -> List[Regen]:
+        return [r for r in self.regens if goglob.case_match(r.glob, p)]
+
+    def regions_of(self, p: str) -> List[RegenRegion]:
+        return [r for r in self.regions if goglob.case_match(r.glob, p)]
 
     def is_append_only(self, p: str) -> bool:
         return p in self.append_only
@@ -189,6 +238,18 @@ def parse_conf(raw: bytes) -> Conf:
             except GoError as err:
                 raise err.wrap("%s:%d" % (CONF_REL, n)) from None
             c.lists.append(ListDecl(holder=holder, prefix=f[1], begin=f[2], end=f[3]))
+        elif k == b"regen":
+            glob, bar, cmd = val.partition(b"|")
+            glob, cmd = gotext.trim_space(glob), gotext.trim_space(cmd)
+            if not bar or glob == b"" or cmd == b"":
+                raise GoError("%s:%d: regen= wants <glob>|<command>" % (CONF_REL, n))
+            c.regens.append(Regen(glob=_text(glob), command=_text(cmd)))
+        elif k == b"regen_region":
+            f = [gotext.trim_space(x) for x in val.split(b"|")]
+            if len(f) != 3 or b"" in f or f[1] == f[2]:
+                raise GoError("%s:%d: regen_region= wants <glob>|<begin line>|<end line> (two different lines)"
+                              % (CONF_REL, n))
+            c.regions.append(RegenRegion(glob=_text(f[0]), begin=f[1], end=f[2]))
         else:
             raise GoError("%s:%d: unknown key %s" % (CONF_REL, n, gotext.quote(key)))
     return c
