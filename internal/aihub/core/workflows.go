@@ -728,11 +728,11 @@ func repinUnclaimedTx(tx *sql.Tx, projects []string, to api.LanePin, actor, now 
 }
 
 // checkLanePinTx validates a work item's lane pin against its bundle name:
-// the shape per source, the name equal to bundle, and a public pin naming
-// an active workflow's version — with its hash — that is the AIHub's
-// current install of the lane (an unknown workflow: CORE-409
-// WORKFLOW_NOT_INSTALLED, a tombstone WORKFLOW_DELETED).
-func checkLanePinTx(q queryRower, bundle any, pin *api.LanePin) error {
+// the name equal to bundle and the shape per source — an installed or a
+// workspace lane by its content hash (sha256:<hex>), no version. The
+// sources of earlier releases' pins (builtin, public) are refused: stored
+// ones are read as they are, none is written any more.
+func checkLanePinTx(_ queryRower, bundle any, pin *api.LanePin) error {
 	name, _ := bundle.(string)
 	if name == "" {
 		return Fail(api.ErrCoreBadInput, "", "lane_pin needs a bundle_name: it pins the work item's lane")
@@ -741,57 +741,12 @@ func checkLanePinTx(q queryRower, bundle any, pin *api.LanePin) error {
 		return Fail(api.ErrCoreBadInput, "", "lane_pin names %q, the work item's bundle_name is %q", pin.Name, name)
 	}
 	switch pin.Source {
-	case api.LaneSourceBuiltin:
-		if pin.Version != 0 || pin.Hash != "" {
-			return Fail(api.ErrCoreBadInput, "", "a builtin lane_pin carries no version and no hash (the claiming host's Bundle decides)")
-		}
-		return nil
-	case api.LaneSourceWorkspace:
-		if pin.Version != 0 || !api.WorkflowHashRe.MatchString(pin.Hash) {
-			return Fail(api.ErrCoreBadInput, "", "a workspace lane_pin carries a content hash (sha256:<hex>) and no version")
-		}
-		return nil
-	case api.LaneSourcePublic:
+	case api.LaneSourceInstalled, api.LaneSourceWorkspace:
 	default:
-		return Fail(api.ErrCoreBadInput, "", "lane_pin source %q: want builtin, workspace or public", pin.Source)
+		return Fail(api.ErrCoreBadInput, "", "lane_pin source %q: want installed or workspace", pin.Source)
 	}
-	if pin.Version <= 0 || !api.WorkflowHashRe.MatchString(pin.Hash) {
-		return Fail(api.ErrCoreBadInput, "", "a public lane_pin carries a version (≥ 1) and its content hash (sha256:<hex>)")
-	}
-	w, err := loadWorkflow(q, pin.Name)
-	if isNotFound(err) {
-		// an unknown workflow is never installed: the same 409 as an
-		// uninstalled one, so a claim carrying such a pin is never mistaken
-		// for the claim route's missing-work-item CORE-404
-		return Fail(api.ErrCoreConflict, api.ReasonWorkflowNotInstalled,
-			"lane_pin names workflow %q, which does not exist: install a published workflow first (pf workflows install)", pin.Name)
-	}
-	if err != nil {
-		return err
-	}
-	if w.Kind != api.WorkflowKindLane {
-		return Fail(api.ErrCoreConflict, api.ReasonWorkflowKindMismatch,
-			"lane_pin names workflow %q, a %s: a work item runs a lane", pin.Name, w.Kind)
-	}
-	if w.Status == api.WorkflowDeleted {
-		return Fail(api.ErrCoreConflict, api.ReasonWorkflowDeleted, "workflow %q is deleted: a new work item cannot choose it", pin.Name)
-	}
-	var hash string
-	var installed sql.NullInt64
-	err = q.QueryRow(`SELECT v.content_hash, (SELECT i.version FROM lane_installs i WHERE i.name=?1)
-		FROM workflow_versions v WHERE v.name=?1 AND v.version=?2`, pin.Name, pin.Version).Scan(&hash, &installed)
-	if errors.Is(err, sql.ErrNoRows) {
-		return Fail(api.ErrCoreConflict, "", "lane_pin names %s@v%d, a version that does not exist", pin.Name, pin.Version)
-	}
-	if err != nil {
-		return err
-	}
-	if hash != pin.Hash {
-		return Fail(api.ErrCoreConflict, "", "lane_pin's hash is not %s@v%d's content hash (%s)", pin.Name, pin.Version, hash)
-	}
-	if !installed.Valid || installed.Int64 != pin.Version {
-		return Fail(api.ErrCoreConflict, api.ReasonWorkflowNotInstalled,
-			"%s@v%d is not this AIHub's install of %q: install it first (pf workflows install)", pin.Name, pin.Version, pin.Name)
+	if pin.Version != 0 || !api.WorkflowHashRe.MatchString(pin.Hash) {
+		return Fail(api.ErrCoreBadInput, "", "an %s lane_pin carries a content hash (sha256:<hex>) and no version", pin.Source)
 	}
 	return nil
 }

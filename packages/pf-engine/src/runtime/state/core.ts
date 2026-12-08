@@ -28,7 +28,6 @@ import type { LiveState, Plan } from '@polyforge/pf-core/config';
 import { Queue } from '@polyforge/pf-engine/supervise';
 import type { Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
-import type { PublicLanes } from '../scene/publiclanes.ts';
 import type { StepEnv } from '@polyforge/pf-engine/runtime/proc';
 
 type AgentHandle = seams.AgentHandle;
@@ -76,17 +75,13 @@ export interface laneStage {
   /** slash path under a workflows dir → the file's bytes */
   files: Map<string, Uint8Array>;
   /**
-   * the pin the lane was staged for (dev.31 REG-HOST): the work item's, or — when it carries none — the one the
-   * project's lane set resolves now, which the first claim writes (backfill); null when nothing resolves a pin
+   * the pin the lane was staged for: the work item's, or — when it carries none — the one the project's lane set
+   * resolves now, which the first claim writes (backfill); null when nothing resolves a pin
    */
   pin?: api.LanePin | null;
   /** the pin is the backfill the claim request carries (the work item had none) */
   backfill?: boolean;
-  /** the looser access keys of a public version this host has not confirmed (the claim ends blocked naming them) */
-  unconfirmed?: string[];
-  /** why the pinned public version cannot be read here (AIHub's 404 to this Cell's credential): the claim ends blocked with it */
-  unreadable?: string;
-  /** a workspace pin's bound content hash when the lane differs from it now (recorded as a lane_changed event) */
+  /** what the work item is pinned to when the lane here differs from it (recorded as a lane_changed event) */
   boundHash?: string;
 }
 
@@ -164,8 +159,6 @@ export interface Config {
   envSecrets?: string[] | null;
   recallTopK?: number;
   memoryRecall?: ((query: string, project: string, topK: number) => Promise<RecalledMemory[]>) | null;
-  /** the Cell's view of the AIHub workflow registry (dev.31 REG-HOST): installs and pinned versions; null = none */
-  publicLanes?: PublicLanes | null;
   /**
    * the station's mark of a key rotation the AIHub forced that is still being checked (dev.31 ROTDRAIN): while it
    * reads true, a reconciliation meeting the typed missing-work-item answer (CORE-404) releases the record

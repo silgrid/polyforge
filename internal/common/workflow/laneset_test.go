@@ -57,7 +57,7 @@ func TestUserLaneResolvesAndFallsBackOnTheBuiltinSharedTree(t *testing.T) {
 	if !ok || gotDir != dir || source != workflow.SourceWorkspace {
 		t.Fatalf("Resolve(notes) = %s %s %t", gotDir, source, ok)
 	}
-	if d, src, ok := set.Resolve("builtin-lane"); !ok || src != workflow.SourceBuiltin || d != filepath.Join(set.Builtin, "builtin-lane") {
+	if d, src, ok := set.Resolve("builtin-lane"); !ok || src != workflow.SourceInstalled || d != filepath.Join(set.Builtin, "builtin-lane") {
 		t.Fatalf("Resolve(builtin-lane) = %s %s %t", d, src, ok)
 	}
 	for _, name := range []string{"nowhere", workflow.SharedDir, ""} {
@@ -125,7 +125,7 @@ func TestUserLaneNamedLikeABuiltinIsRefused(t *testing.T) {
 	set, _ := userSet(t)
 	dir := writeUserLane(t, set, "builtin-lane", "steps:\n  - id: other\n", map[string]string{"steps/other.md": workflowtest.Definition("other")})
 	writeUserLane(t, set, "notes", "steps:\n  - id: draft\n", map[string]string{"steps/draft.md": workflowtest.Definition("draft")})
-	if d, src, ok := set.Resolve("builtin-lane"); !ok || src != workflow.SourceBuiltin || d == dir {
+	if d, src, ok := set.Resolve("builtin-lane"); !ok || src != workflow.SourceInstalled || d == dir {
 		t.Fatalf("the built-in lane must win: %s %s %t", d, src, ok)
 	}
 	lanes, err := set.Lanes()

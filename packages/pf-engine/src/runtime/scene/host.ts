@@ -31,14 +31,10 @@ export interface SceneHost {
   /** Runtime.bundleNotInstalled (runtime.go:1277): the WFC-123 refusal of bundle (of the pin); null when no workflows dir. */
   bundleNotInstalled(project: string, bundle: string, pin?: api.LanePin | null): Error | null;
   /**
-   * runtime.ts resolveLane (dev.31 REG-HOST): the directory and source the work item's lane is read from — its pin's
-   * (a public version from the lane cache or AIHub), or the lane set's; null when not carried.
+   * runtime.ts resolveLane: the directory and source the work item's lane is read from — its pin's, or the lane
+   * set's; null when not carried.
    */
   resolveLane(project: string, bundle: string, pin: api.LanePin | null): Promise<ResolvedLane | null>;
-  /** The AIHub's lane installs read now (best effort), before a claim with no pin resolves its lane. */
-  refreshInstalls(): Promise<void>;
-  /** The looser access keys of a public version (hash) this host has not confirmed (OD-AM15). */
-  unconfirmed(lane: Lane, hash: string): Promise<string[]>;
   /** A claim's lane differs from `why` (the capsule's snapshot, or the bound content): log, event, hand-off section. Never rejects. */
   laneChanged(j: JobCore, source: string, before: string, after: string, why: string): Promise<void>;
   /** claimRefused (runtime.go:946): the hub's own typed refusal (a 4xx envelope). */

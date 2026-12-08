@@ -96,8 +96,6 @@ export interface RunSummaryEnd {
   /** the parked or failed reason (ignored for done; a parked end falls back to execution.json blocked_reason) */
   reason: string;
   machine: string;
-  /** the public lane's registry version (lane_pin.version); null for a built-in or workspace lane */
-  laneVersion: number | null;
   notes: NotesCount | null;
   endedAt: string;
   writtenAt: string;
@@ -232,7 +230,8 @@ export async function buildRunSummary(e: RunSummaryEnd): Promise<RunSummary> {
   } catch {
     maxRewinds = 0;
   }
-  const source = ['builtin', 'workspace', 'public'].includes(str(marker['source'])) ? str(marker['source']) : 'builtin';
+  // a capsule an earlier release materialized names its lane builtin or public: it ran the host's lane all the same
+  const source = str(marker['source']) === 'workspace' ? 'workspace' : 'installed';
 
   const sections = stampedSections(handoff);
   const steps: RunSummaryStep[] = [];
@@ -340,7 +339,7 @@ export async function buildRunSummary(e: RunSummaryEnd): Promise<RunSummary> {
     lane: {
       source,
       name: str(marker['bundle_name']) || e.bundle,
-      version: source === 'public' ? e.laneVersion : null,
+      version: null,
       hash: str(marker['content_hash']),
       max_rewinds: maxRewinds,
     },

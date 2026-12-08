@@ -73,8 +73,8 @@ type CreateRequest struct {
 	// work machine's daemon knows the lane set (its proxy sets it).
 	Exclusive bool `json:"exclusive"`
 	// LanePin (polyforge#286 dev.31, the workflow registry) pins the
-	// work item's lane at create: it names bundle_name, and a public pin
-	// is the AIHub's current install (checkLanePinTx). Ignored on a
+	// work item's lane at create: it names bundle_name and has the shape
+	// checkLanePinTx accepts. Ignored on a
 	// store without the registry's schema (RegistryPresent), as an older
 	// AIHub ignores the unknown key.
 	LanePin *api.LanePin `json:"lane_pin"`

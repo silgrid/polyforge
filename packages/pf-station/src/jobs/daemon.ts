@@ -52,13 +52,12 @@ export function mapCloseErr(err: unknown): { graceful: boolean; ae: PfError | nu
 }
 
 /**
- * Go laneOf: the lane of project's work item on bundle — by its pin when it has one (dev.31 REG-HOST review S2: a work
- * item keeps the version it was bound to; a public version from the host's lane cache, fetched in the background when
- * absent, so the lane reads as unknown until then), else project's lane set (the built-in lanes, the AIHub's
- * installed public workflows as last read and the user lanes of the workspace the project maps to); null when there
- * is no workflows dir or the lane does not load.
+ * Go laneOf: the lane of project's work item on bundle — by its pin when it has one (pinnedLane: a workspace pin the
+ * workspace's lane, any other the installed lane of its name), else project's lane set (the host's installed lanes
+ * and the user lanes of the workspace the project maps to); null when there is no workflows dir or the lane does not
+ * load.
  */
-export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installedLanes' | 'publicLaneDir'>, project: string, bundle: string, pin: api.LanePin | null = null): workflow.Lane | null {
+export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: string, bundle: string, pin: api.LanePin | null = null): workflow.Lane | null {
   if (cell.workflowsDir === '') return null;
   let ws = '';
   try {
@@ -66,18 +65,17 @@ export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installed
   } catch {
     ws = '';
   }
-  // the installs answer a built-in pin's stand-in only (builtinStandIn); a public pin reads its own version
-  if (pin !== null) return pinnedLane(LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.() ?? []), bundle, pin, (name, hash) => cell.publicLaneDir?.(name, hash) ?? null);
-  const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.() ?? []).load(bundle);
+  if (pin !== null) return pinnedLane(LaneSet.forWorkspace(cell.workflowsDir, ws), bundle, pin);
+  const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws).load(bundle);
   if (error !== null) return null;
   return lane;
 }
 
 /**
- * lanesOf: the lanes a work item of project may be bound to — the built-in lanes, the AIHub's installed ones and the
- * user lanes of the workspace the project maps to, each that loads and is not shadowed ([] without a workflows dir).
+ * lanesOf: the lanes a work item of project may be bound to — the host's installed lanes and the user lanes of the
+ * workspace the project maps to, each that loads and is not shadowed ([] without a workflows dir).
  */
-export function lanesOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installedLanes'>, project: string): workflow.Lane[] {
+export function lanesOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: string): workflow.Lane[] {
   if (cell.workflowsDir === '') return [];
   let ws = '';
   try {
@@ -85,7 +83,7 @@ export function lanesOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installe
   } catch {
     ws = '';
   }
-  return LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.() ?? []).runnable().lanes;
+  return LaneSet.forWorkspace(cell.workflowsDir, ws).runnable().lanes;
 }
 
 /** Go tapRuntimeEvent: one event into the observe lane's durable log (a failed append is dropped, as Go's `_ =`). */
