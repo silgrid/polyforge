@@ -361,7 +361,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const mobileNavButton = useRef<HTMLButtonElement>(null);
   const [viewport, setViewport] = useState(() => window.innerWidth);
   const [workItemFocus, setWorkItemFocus] = useState<WorkItemFocus>();
-  // The work item the jobs panel shows next (a page's 「去答复 ›」, 工单's running job), until it did.
+  // The work item the jobs panel shows next (工单's running job), until it did.
   const [runningJobFocus, setRunningJobFocus] = useState<{ wi: string }>();
   // A phone app's side panel, for this visit only: the desktop's saved choices stay as they are (plan-android §4).
   const [phonePanel, setPhonePanel] = useState<Drawer>('closed');
@@ -1841,7 +1841,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         {aihubOpen && <div className="shell-center-page">
           <DashboardView key={connection?.key} blocked={dataBlocked} connectionAction={dataConnectionAction}
             cells={workspaceIndex?.cells} cellsError={workspaceIndex ? undefined : workspaceState?.error} openSettings={openSettings}
-            onAnswer={wi => { setRunningJobFocus({ wi }); setPanel('jobs', 'aihub'); }} onOpenWorkItem={openWorkItem}
+            onOpenWorkItem={openWorkItem}
             saved={clientState} save={patch => clientStore.update(patch)} />
         </div>}
       </div>

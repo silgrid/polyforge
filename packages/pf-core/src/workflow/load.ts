@@ -155,7 +155,6 @@ export class Step {
   /** `fixup_only`: runs only when the gate right before it hands off fixup */
   fixupOnly = false;
   humanMergeable = false;
-  protectedStop = false;
   /** `wrap`: the lane's wrap step, run while the work item wraps up */
   wrap = false;
   /** budget.tool_minutes (0 = none declared) */
@@ -249,8 +248,6 @@ export class Lane {
   childrenBranch = '';
   epic = false;
   resumeReset = '';
-  /** `owner_asks`: a step of the lane may ask the owner at run time (default false) */
-  ownerAsks = false;
   /** `fits`: the machine-checkable part of what the lane fits (null when undeclared) */
   fits: LaneFits | null = null;
   leaseInterval: LeaseInterval | null = null;
@@ -457,8 +454,6 @@ export class Loader {
         if (msg !== '') this.at(CodeInvalidValue, file, off, cb, 'children_branch', msg);
       }
     }
-    const oa = keys.get('owner_asks');
-    if (oa !== undefined) lane.ownerAsks = this.boolValue(file, off, oa, 'owner_asks') ?? false;
     const fn = keys.get('fits');
     if (fn !== undefined) lane.fits = this.fits(file, off, fn);
     const ep = keys.get('epic');
@@ -933,8 +928,6 @@ export class Loader {
     if (v !== undefined) s.fixupOnly = this.boolValue(file, off, v, yjoin(path, 'fixup_only')) ?? false;
     v = keys.get('human_mergeable');
     if (v !== undefined) s.humanMergeable = this.boolValue(file, off, v, yjoin(path, 'human_mergeable')) ?? false;
-    v = keys.get('protected_stop');
-    if (v !== undefined) s.protectedStop = this.boolValue(file, off, v, yjoin(path, 'protected_stop')) ?? false;
     v = keys.get('wrap');
     if (v !== undefined) s.wrap = this.boolValue(file, off, v, yjoin(path, 'wrap')) ?? false;
     v = keys.get('model_candidates');

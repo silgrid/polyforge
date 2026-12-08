@@ -1168,7 +1168,7 @@ func w348WaitJobStatus(t *testing.T, h *w348Host, profile, wi, want string, boun
 			}
 			st, _ := j["status"].(string)
 			last = st
-			if st == want || (want == "parked" && st == "needs_input") {
+			if st == want {
 				return j
 			}
 		}
@@ -1431,7 +1431,7 @@ func TestW348NoWorkspaceCellServesDataPlaneWithExecutionDisabled(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("execution started on a no-workspace Cell: %q", out)
 	}
-	if low := strings.ToLower(out); !strings.Contains(low, "workspace") && !strings.Contains(low, "execution") && !strings.Contains(low, "model-credential") {
+	if low := strings.ToLower(out); !strings.Contains(low, "workspace") && !strings.Contains(low, "execution") {
 		t.Fatalf("the no-workspace execution refusal must name the reason: %q", out)
 	}
 }
@@ -1560,13 +1560,10 @@ func w348Kill9(t *testing.T, h *w348Host) {
 	h.cmd = nil
 }
 
-// w348ParkedPlan scripts one ask of the owner (`pf ask`) the fix step's
-// resident process completes on the reply, and then review.
-func w348ParkedPlan(question string) []map[string]any {
-	return []map[string]any{
-		askAction("fix", question, map[string]any{"do": "envelope", "id": "fix", "outcome": "completed"}),
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}
+// w348HeldPlan scripts a fix step that holds its job running until the test
+// releases dir (holdAction), and then review.
+func w348HeldPlan(dir string) []map[string]any {
+	return []map[string]any{holdAction("fix", dir), {"do": "envelope", "id": "review", "outcome": "completed"}}
 }
 
 // w348RotatedKey mints a fresh same-user key on inst's Hub.
@@ -1588,16 +1585,15 @@ func w348RotatedKey(t *testing.T, inst *v1Install, name string) string {
 // TestW348FollowUpUsesPFProfileNotTheCwd — AC4, after (the
 // chat subscription that once named the WorkRef's Cell is retired): an
 // answer from a default-mapped cwd lands on alpha when PF_PROFILE names
-// it — the cwd / PF_PROFILE rules every Cell-scoped command follows. The
-// pending question is alpha's (its watch snapshot carries it) and the
-// answer resolves it (polyforge#286 dev.29: the Host decision feed that
-// also listed it is cut, D1).
+// it — the cwd / PF_PROFILE rules every Cell-scoped command follows: the
+// running job is alpha's and the message is recorded for its step.
 func TestW348FollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w348 follow-up on WorkRef.profile", w348ParkedPlan("continue on alpha?"), nil)
+	hold := t.TempDir()
+	wi := alpha.newWI(t, "w348 follow-up on WorkRef.profile", w348HeldPlan(hold), nil)
 	wsDefault, wsAlpha := t.TempDir(), t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 2, []w348WS{{path: wsDefault, projects: []string{"e2e"}}})
@@ -1607,55 +1603,16 @@ func TestW348FollowUpUsesPFProfileNotTheCwd(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
-	// The parked question is alpha's open question: its watch snapshot
-	// (through alpha) carries it. dev.29 drops the Host decision feed this
-	// once also read (cut-list D1); `pf ops
-	// status` + `pf watch <wi> --once` is its replacement.
-	waitUntil(t, 10*time.Second, "alpha's watch snapshot never carried the parked question", func() bool {
-		out, code := h.pf("", "--profile", "alpha", "--json", "watch", wi, "--once")
-		if code != 0 {
-			return false
-		}
-		var snap struct {
-			Execution *struct {
-				PendingQuestion *struct {
-					ID string `json:"id"`
-				} `json:"pending_question"`
-			} `json:"execution"`
-		}
-		return json.Unmarshal([]byte(out), &snap) == nil && snap.Execution != nil && snap.Execution.PendingQuestion != nil
-	})
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
+	waitHeld(t, hold, 30*time.Second)
 	// The cwd points at default; PF_PROFILE routes this answer to alpha.
 	out, code := h.pfEnv([]string{"PF_PROFILE=alpha"}, wsDefault,
 		"answer", wi, "--text", "continue", "--by", "usr_root")
-	if code != 0 {
+	if code != 0 || !strings.Contains(out, "message recorded for step fix") {
 		t.Fatalf("follow-up on the alpha WorkRef failed: exit %d (%q)", code, out)
 	}
-	deadline := time.Now().Add(30 * time.Second)
-	leftNeedsInput := false
-	for time.Now().Before(deadline) {
-		doc := w348StatusDoc(t, h)
-		for _, j := range w348Jobs(doc) {
-			if p, _ := j["profile"].(string); p != "alpha" {
-				continue
-			}
-			if id, _ := j["work_item_id"].(string); id != wi {
-				continue
-			}
-			if ni, _ := j["needs_input"].(bool); !ni {
-				leftNeedsInput = true
-			}
-		}
-		if leftNeedsInput {
-			break
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	if !leftNeedsInput {
-		t.Fatalf("the alpha job stayed parked: the answer did not land on alpha (log tail: %s)", h.logTail())
-	}
-	// the answered question resolved: the work item ran to its end on alpha
+	releaseHold(t, hold)
+	// the work item ran to its end on alpha
 	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
 }
 
@@ -1729,13 +1686,9 @@ func TestW348Kill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	// the crash ends the asking process: the reply resumes fix as the
-	// plan's second dispatch
-	wi := alpha.newWI(t, "w348 kill9 drain", []map[string]any{
-		askAction("fix", "hold through the crash", nil),
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	}, nil)
+	// the crash ends the holding process: fix's second dispatch holds again
+	before, after := t.TempDir(), t.TempDir()
+	wi := alpha.newWI(t, "w348 kill9 drain", w348HoldPlan(before, after), nil)
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
@@ -1744,7 +1697,8 @@ func TestW348Kill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
+	waitHeld(t, before, 30*time.Second)
 
 	rotated := w348RotatedKey(t, alpha, "w348-kill9-rotation")
 	w348WriteCellWithModel(t, h, "alpha", alpha.url, rotated, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
@@ -1763,10 +1717,8 @@ func TestW348Kill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
 
 	// The held job is restored and the effective (old) connection still
 	// serves; the newer on-disk key stays pending, never applied early.
-	job := w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
-	if ni, _ := job["needs_input"].(bool); !ni {
-		t.Fatalf("the restored job lost its held question: %v", job)
-	}
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
+	waitHeld(t, after, 30*time.Second)
 	rows := w348ProfilesRows(t, func() string {
 		status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
 		if status != 200 {
@@ -1786,29 +1738,27 @@ func TestW348Kill9DuringDrainRestoresEffectiveAndPending(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "--json", "projects", "list"); code != 0 {
 		t.Fatalf("the restored effective connection does not serve: exit %d (%q)", code, out)
 	}
-	// Held work is still answerable while the change waits (A1).
+	// Held work still takes a message while the change waits (A1).
 	out, code := h.pf("", "--profile", "alpha", "answer", wi, "--text", "continue", "--by", "usr_root")
 	if code != 0 {
-		t.Fatalf("the restored held work is not answerable: exit %d (%q)", code, out)
+		t.Fatalf("the restored held work takes no message: exit %d (%q)", code, out)
 	}
+	releaseHold(t, after)
 	w348WaitTerminal(t, h, alpha, wi, 60*time.Second)
 }
 
-// w348WriteCellWithModel writes a named Cell with the explicit model source
-// that opens its execution plane (the no-workspace/lifecycle scenarios use a
-// plain writeCell instead).
+// w348WriteCellWithModel writes a named Cell as an upgraded file: it keeps an
+// older release's [model] source, which still loads and is never read, so
+// every scenario using it also runs a Cell through the retired table.
 func w348WriteCellWithModel(t *testing.T, h *w348Host, profile, server, apiKey string, cellMax int, ws []w348WS) string {
 	t.Helper()
 	return w348WriteFile(t, h.cellConfigPath(profile),
 		w348ConfigText(server, apiKey, "", "usr_root", 0, cellMax, ws, "[model]\nsource = \"shared-default\""))
 }
 
-// w348WriteHostWithModel writes the Host file with a model source so the
-// default Cell's execution plane is open.
+// w348WriteHostWithModel writes the Host file (no [model] table).
 func w348WriteHostWithModel(t *testing.T, h *w348Host, server, apiKey string, maxJobs int, ws []w348WS) string {
 	t.Helper()
-	// The default Cell's model credentials come from [daemon] operator_agent_dir,
-	// so its file carries no [model] table (a named Cell's does).
 	return h.writeHost(server, apiKey, maxJobs, ws)
 }
 
@@ -2319,13 +2269,12 @@ func w348WantCapsule(t *testing.T, inst *v1Install, ws, wi, project string) {
 	}
 }
 
-// w348HoldPlan parks the fix step on an ask whose process does not answer
-// the reply itself: the reply resumes fix as the plan's next dispatch (the
-// shape a crash between the ask and the reply leaves).
-func w348HoldPlan(question string) []map[string]any {
+// w348HoldPlan holds the fix step (before) across a crash: the crash ends
+// the holding process, and fix's next dispatch holds again (after).
+func w348HoldPlan(before, after string) []map[string]any {
 	return []map[string]any{
-		askAction("fix", question, nil),
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		holdAction("fix", before),
+		holdAction("fix", after),
 		{"do": "envelope", "id": "review", "outcome": "completed"},
 	}
 }
@@ -2344,7 +2293,8 @@ func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
 	wiDef := def.newWI(t, "w291 shared dir default", envelopeMicro(), nil)
-	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 shared dir alpha", w348ParkedPlan("continue on alpha?"))
+	hold := t.TempDir()
+	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 shared dir alpha", w348HeldPlan(hold))
 	shared := t.TempDir()
 	h := w348NewHost(t)
 	w348WriteHostWithModel(t, h, def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
@@ -2395,7 +2345,8 @@ func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	if out, code := h.pf(shared, "submit", slugAlpha); code != 0 {
 		t.Fatalf("submit %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wiAlpha, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wiAlpha, "running", 30*time.Second)
+	waitHeld(t, hold, 30*time.Second)
 	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
 	if st := def.wiStatus(t, wiDef); st != "done" {
 		t.Fatalf("the default Cell's work item did not wrap: %s (log tail: %s)", st, h.logTail())
@@ -2407,6 +2358,7 @@ func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("answer %s from the shared directory: exit %d (%q)", slugAlpha, code, out)
 	}
+	releaseHold(t, hold)
 	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
 	if st := alpha.wiStatus(t, wiAlpha); st != "done" {
 		t.Fatalf("alpha's work item did not wrap after the answer: %s (log tail: %s)", st, h.logTail())
@@ -2418,18 +2370,20 @@ func TestW348SharedDirectoryDisjointProjectsServeBothCells(t *testing.T) {
 
 // TestW348SharedDirectoryKill9RestoresBothCells — polyforge#291 under the
 // crash-equals-shutdown rule: with one directory mapped by two Cells
-// (disjoint projects), each Cell's work item parks mid-step on an ask, the
-// Host is killed -9 and relaunched; both jobs are restored parked in their
-// own Cells, neither Cell sets the other's capsule aside, and each answer by
-// its <project>#<seq> from the shared directory runs its item to the end.
+// (disjoint projects), each Cell's work item holds mid-step, the Host is
+// killed -9 and relaunched; both jobs are restored running in their own
+// Cells, neither Cell sets the other's capsule aside, and each answer by its
+// <project>#<seq> from the shared directory reaches its item, which runs to
+// the end.
 func TestW348SharedDirectoryKill9RestoresBothCells(t *testing.T) {
 	def := newV1Install(t)
 	alpha := newV1Install(t)
 	w113EnsureProject(t, alpha, "alpha-only")
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wiDef := def.newWI(t, "w291 kill9 shared default", w348HoldPlan("hold default through the crash"), nil)
-	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 kill9 shared alpha", w348HoldPlan("hold alpha through the crash"))
+	defBefore, defAfter, alphaBefore, alphaAfter := t.TempDir(), t.TempDir(), t.TempDir(), t.TempDir()
+	wiDef := def.newWI(t, "w291 kill9 shared default", w348HoldPlan(defBefore, defAfter), nil)
+	wiAlpha := w113NewWI(t, alpha, "alpha-only", "w291 kill9 shared alpha", w348HoldPlan(alphaBefore, alphaAfter))
 	shared := t.TempDir()
 	h := w348NewHost(t)
 	w348WriteHostWithModel(t, h, def.url, def.adminKey, 2, []w348WS{{path: shared, projects: []string{"e2e"}}})
@@ -2442,8 +2396,10 @@ func TestW348SharedDirectoryKill9RestoresBothCells(t *testing.T) {
 			t.Fatalf("submit %s from the shared directory: exit %d (%q)", slug, code, out)
 		}
 	}
-	w348WaitJobStatus(t, h, "default", wiDef, "parked", 30*time.Second)
-	w348WaitJobStatus(t, h, "alpha", wiAlpha, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "default", wiDef, "running", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wiAlpha, "running", 30*time.Second)
+	waitHeld(t, defBefore, 30*time.Second)
+	waitHeld(t, alphaBefore, 30*time.Second)
 	w348WantCapsule(t, def, shared, wiDef, "e2e")
 	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
 
@@ -2454,11 +2410,10 @@ func TestW348SharedDirectoryKill9RestoresBothCells(t *testing.T) {
 	for _, job := range []struct {
 		profile, wi string
 	}{{"default", wiDef}, {"alpha", wiAlpha}} {
-		j := w348WaitJobStatus(t, h, job.profile, job.wi, "parked", 30*time.Second)
-		if ni, _ := j["needs_input"].(bool); !ni {
-			t.Fatalf("the restored %s job lost its held question: %v", job.profile, j)
-		}
+		w348WaitJobStatus(t, h, job.profile, job.wi, "running", 30*time.Second)
 	}
+	waitHeld(t, defAfter, 30*time.Second)
+	waitHeld(t, alphaAfter, 30*time.Second)
 	w348WantCapsule(t, def, shared, wiDef, "e2e")
 	w348WantCapsule(t, alpha, shared, wiAlpha, "alpha-only")
 	if aside := w348SetAside(t, shared); len(aside) != 0 {
@@ -2470,6 +2425,8 @@ func TestW348SharedDirectoryKill9RestoresBothCells(t *testing.T) {
 			t.Fatalf("answer %s from the shared directory after the crash: exit %d (%q)", slug, code, out)
 		}
 	}
+	releaseHold(t, defAfter)
+	releaseHold(t, alphaAfter)
 	w348WaitTerminal(t, h, def, wiDef, 60*time.Second)
 	w348WaitTerminal(t, h, alpha, wiAlpha, 60*time.Second)
 	if st := def.wiStatus(t, wiDef); st != "done" {

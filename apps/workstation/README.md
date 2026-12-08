@@ -433,7 +433,6 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 
 已知限制：
 
-- dev.28 之前在「设置 → AIHub」新增的团队 AIHub 没有声明模型凭据来源，工单不能执行（`pf submit` 报 `DAEMON-409 … no model-credential source declared`）：照提示 `pf --profile <名字> config set model.source shared-default` 后重启主机。dev.28 起新增的自动声明 `shared-default`。
 - 续跑的工单需要主机有 git 身份（`git config --global user.name/user.email`），和普通工单一样。
 
 端到端验证（真实的 v0.2.4 工作站镜像、Pi Web、Pi、Claude、pf 与 AIHub，v0.3 由本树打包的 Bundle 经 stage 1 启动，「数据迁移」经 SSH 从运行中的 v0.2.4 容器取包；模型是本机替身，步骤 agent 是 G 的 fake harness，不连外网）：

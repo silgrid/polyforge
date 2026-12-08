@@ -304,7 +304,6 @@ export function newJob(init: Partial<JobCore> & { wi: string }): JobCore {
     agent: null,
     agentPID: 0,
     agentStartedAt: '',
-    ownerWait: false,
     spawnN: 0,
     recoverFails: 0,
     acceptedAtRelaunch: 0,
@@ -1125,7 +1124,7 @@ export function isClaimDeferred(err: unknown): boolean {
  * parked 409). note is the event's note (dev.31 ROTDRAIN: a work item the AIHub no longer has says so).
  */
 export async function supersede(
-  r: Runtime, j: JobCore, kind: string, detail: string, currentFP: string, note = 'answers may be lost; question re-opened',
+  r: Runtime, j: JobCore, kind: string, detail: string, currentFP: string, note = 'undelivered owner messages may be lost',
 ): Promise<void> {
   try {
     await r.lc.killAgentTree(j);

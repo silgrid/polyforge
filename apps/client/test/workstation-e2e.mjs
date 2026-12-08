@@ -1,6 +1,6 @@
 // carries: apps/client/src/renderer/*, apps/client/src/shared/*, apps/workstation/service/*
 import assert from 'node:assert/strict';
-import { execFileSync, spawn } from 'node:child_process';
+import { execFile, execFileSync, spawn } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -9,6 +9,7 @@ import { createServer as httpsServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import { expectBooted } from './boot-marker.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
@@ -1414,7 +1415,7 @@ async function run() {
     await check(metric('排队深度')).toHaveText('2');
     await check(metric('排队已等待')).toHaveText(/^p50 1\d 分钟$/);
     await check(dash.getByRole('region', { name: '排队已等待', exact: true })).toContainText(/p95 4\d 分钟/);
-    await check(metric('等待答复')).toHaveText('0');
+    await check(metric('等待答复')).toHaveCount(0);
     await check(metric('机器失联')).toHaveText('1');
     const attention = dash.getByRole('region', { name: /^需要关注/ });
     await check(attention.getByRole('heading')).toHaveText('需要关注（3）');
@@ -1503,7 +1504,7 @@ async function run() {
     await check(lens.getByRole('button', { name: '只看我的', exact: true })).toHaveAccessibleDescription('我提的、指派给我的、在我的机器上跑的。');
     await check(metric('我的运行中')).toHaveText('2');
     await check(metric('我的就绪')).toHaveText('1');
-    await check(metric('待我答复')).toHaveText('0');
+    await check(metric('待我答复')).toHaveCount(0);
     await expectReadOnly();
     await lens.getByRole('button', { name: '运维视角', exact: true }).click();
     await check(metric('运行中')).toHaveText('27');
@@ -1528,13 +1529,17 @@ async function run() {
     assert.deepEqual(hubWrites(), []);
     console.log('PASS the AIHub page reads this station\'s AIHub: 运行态势, 执行 with the live view, 执行池, 项目, both lenses and 去设置, GET only');
 
-    // The owner's word wakes the parked work item: what an answer sends (pf answer) goes to this station's engine, which
-    // records it, opens the parked door and claims the work item again — the AIHub sees those and the current step's mark,
-    // nothing else — and the step's woken dispatch runs.
+    // The owner's word wakes the parked work item: pf answer (the pages have no answer write) goes to this station's
+    // engine, which records it, opens the parked door and claims the work item again — the AIHub sees those and the
+    // current step's mark, nothing else — and the step's woken dispatch runs. Async: the AIHub fixture runs in this process.
     const writesBefore = hubWrites().length;
-    const replied = await page.request.post(`${origin}/api/polyforge/answer`, { data: { wi: localItem.id, profile: 'default', text: '继续修复。' } });
-    assert.equal(replied.status(), 200, await replied.text());
-    const { ack } = await replied.json();
+    const [pfNode, ...pfArgv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning',
+      '--input-type=module', '-e', `import { main } from ${JSON.stringify(join(repoDir, 'packages/pf-cli/src/main.ts'))}; await main(process.argv.slice(1));`,
+      '--', '--json', '--profile', 'default', 'answer', localItem.id, '--text=继续修复。'], root);
+    const replied = await promisify(execFile)(pfNode, pfArgv, { cwd: project, timeout: 60_000, env: {
+      PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data,
+      PF_DAEMON_SOCKET: socket } });
+    const ack = JSON.parse(replied.stdout);
     assert.deepEqual([ack.disposition, ack.kind, ack.step], ['wake', 'message', 'fix'], JSON.stringify(ack));
     await expect.poll(engineJobs, { timeout: 60_000 }).toEqual([[localItem.id, 'running']]);
     assert.equal(localItem.status, 'running');

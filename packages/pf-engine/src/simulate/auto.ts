@@ -1,7 +1,7 @@
 // Go: internal/polyforge/simulate/auto.go — the generated scenarios of a lane (`pf workflows simulate --auto`,
 // polyforge#286 dev.29 D2e): all green; each gate failing once; each gate with on_fail failing until its rewind
-// budget is spent (the owner is asked and does not answer); each skippable step skipped; each human-mergeable step
-// done by a person. They carry no expect: a run is ok when it reaches a stop with no engine error and within its
+// budget is spent (the work item parks); each skippable step skipped; each human-mergeable step parked for the
+// person who does it. They carry no expect: a run is ok when it reaches a stop with no engine error and within its
 // bounds.
 
 import type { Lane } from '@polyforge/pf-core/workflow';
@@ -22,7 +22,7 @@ function generated(name: string, kind: string, part: Partial<Scenario>): Scenari
 }
 
 function fail(text: string): Outcome {
-  return { kind: OutcomeFail, text, answer: '', hasAnswer: false };
+  return { kind: OutcomeFail, text };
 }
 
 /** Go: Auto — the lane's generated scenarios, in the order above and each kind in step order. */

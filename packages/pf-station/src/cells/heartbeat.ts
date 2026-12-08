@@ -87,10 +87,10 @@ async function liveChanged(core: CellCore): Promise<boolean> {
   }
 }
 
-/** The live summary's change key: each job's (wi, state, step, question id), sorted. */
+/** The live summary's change key: each job's (wi, state, step), sorted. */
 export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
   return jobs
-    .map((j) => [j.wi, j.state, j.step ?? '', j.question?.id ?? ''].join('\t'))
+    .map((j) => [j.wi, j.state, j.step ?? ''].join('\t'))
     .sort(gostd.compareGo)
     .join('\n');
 }

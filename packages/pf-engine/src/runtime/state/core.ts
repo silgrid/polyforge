@@ -252,8 +252,6 @@ export interface JobCore {
   agent: AgentHandle | null;
   agentPID: number;
   agentStartedAt: string;
-  /** the live driver's step waits on the owner (`pf ask`) */
-  ownerWait: boolean;
 
   spawnN: number;
   /** consecutive recovery failures; reset on an accepted step result (C7) */

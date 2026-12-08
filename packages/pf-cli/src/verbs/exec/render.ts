@@ -45,7 +45,7 @@ export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
     const pid = n(j.agent_pid) > 0 ? String(n(j.agent_pid)) : '-';
     const spawn = n(j.spawn_n) > 0 ? '#' + String(n(j.spawn_n)) : '-';
     const row = [
-      displayName(j.slug, j.work_item_id ?? ''), j.status ?? '', j.session_fingerprint || '-', spawn, pid, j.question_id || '-',
+      displayName(j.slug, j.work_item_id ?? ''), j.status ?? '', j.session_fingerprint || '-', spawn, pid,
       has(j.step_age_sec) ? mmssAgo(n(j.step_age_sec)) : '-', has(j.last_work_ago_sec) ? mmssAgo(n(j.last_work_ago_sec)) : '-',
     ];
     if (showCandidate) row.push(orDash(j.candidate ?? ''));
@@ -54,7 +54,7 @@ export function renderStatus(w: Writer, s: Partial<cli.StatusResponse>): void {
     if (showOrigin) row.push(has(j.origin) ? (j.origin.kind ?? '') : '-');
     return row;
   });
-  const cols = ['WORK ITEM', 'STATUS', 'SESSION', 'SPAWN', 'AGENT PID', 'QUESTION', 'STEP-AGE', 'LAST-WORK'];
+  const cols = ['WORK ITEM', 'STATUS', 'SESSION', 'SPAWN', 'AGENT PID', 'STEP-AGE', 'LAST-WORK'];
   if (showCandidate) cols.push('CANDIDATE');
   if (showRetry) cols.push('RETRY');
   if (showVerify) cols.push('VERIFY');

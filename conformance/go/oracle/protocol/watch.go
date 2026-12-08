@@ -88,7 +88,6 @@ type WatchVerifyQueue struct {
 // WatchJob is the daemon-side job bookkeeping of a WI.
 type WatchJob struct {
 	Status             string  `json:"status"`
-	QuestionID         string  `json:"question_id,omitempty"`
 	LastProgressAgoSec *int64  `json:"last_progress_ago_sec,omitempty"`
 	Origin             *Origin `json:"origin,omitempty"`
 }
@@ -102,14 +101,13 @@ type Origin struct {
 }
 
 // WatchExecution is the subset of execution.json the watcher reads:
-// workflow status, current step, per-step status/start, pending question,
+// workflow status, current step, per-step status/start,
 // plus the declared step structure of the WI's workflow.
 type WatchExecution struct {
-	WorkflowStatus  string                `json:"workflow_status"`
-	CurrentStep     string                `json:"current_step"`
-	UpdatedAt       string                `json:"updated_at,omitempty"`
-	Steps           map[string]WatchStep  `json:"steps,omitempty"`
-	PendingQuestion *WatchPendingQuestion `json:"pending_question,omitempty"`
+	WorkflowStatus string               `json:"workflow_status"`
+	CurrentStep    string               `json:"current_step"`
+	UpdatedAt      string               `json:"updated_at,omitempty"`
+	Steps          map[string]WatchStep `json:"steps,omitempty"`
 	// Blocked is present only while the workflow is blocked
 	// (workflow_status blocked): why, and what releases it.
 	// A blocked work item asks nothing — it is resumed (`pf resume`) once
@@ -177,19 +175,6 @@ type WatchDeclaredStep struct {
 type WatchStep struct {
 	Status    string `json:"status"`
 	StartedAt string `json:"started_at,omitempty"`
-}
-
-// WatchPendingQuestion is the open question of a step — the current
-// dispatch's open `pf step ask` (workflow contract v2 §5.2): ID and AskedAt
-// are the ask's own stamp. Question is agent-written free text and is
-// shown only by `pf watch <wi> --once`; the owner replies with
-// `pf answer <wi> --text`. (The v1 question's option set left with
-// workflow contract v2 change 19.)
-type WatchPendingQuestion struct {
-	ID       string `json:"id"`
-	Step     string `json:"step"`
-	Question string `json:"question"`
-	AskedAt  string `json:"asked_at,omitempty"`
 }
 
 // WatchBlocked is a blocked workflow's cause. Kind is one of:

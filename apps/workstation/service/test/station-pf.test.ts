@@ -160,7 +160,7 @@ test('the Cell lifecycle through the Host face: list, add, rotate-key and remove
   assert.deepEqual(listed.profiles.map(row => row.profile), ['default', 'lab']);
   s.reset();
   const add = () => s.pf.local('cell add', host, cli => cellAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
-    apiKey: 'k-new', modelSource: 'shared-default' }), { secret: 'k-new' });
+    apiKey: 'k-new' }), { secret: 'k-new' });
   const added = await add();
   assert.deepEqual(jsonOf(added.applied), { outcomes: [{ key: 'cell second', class: '', status: 'applied' }] });
   assert.match(readFileSync(join(s.configDir, 'cli-second.toml'), 'utf8'), /api_key = "k-new"/);
@@ -193,7 +193,7 @@ test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with
   }
   // cell add keeps its meaning: no engine answers, so the Cell is saved and applied at the next start
   const added = await s.pf.local('cell add', { cwd: s.root }, cli => cellAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
-    apiKey: 'k-new', modelSource: 'shared-default' }));
+    apiKey: 'k-new' }));
   assert.equal(added.applied, null);
   assert.ok(existsSync(join(s.configDir, 'cli-second.toml')));
   // a configuration write (what Settings fixes a refused start with) stands, and applies at the next start

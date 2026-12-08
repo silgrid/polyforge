@@ -10,7 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/silgrid/polyforge/internal/common/capsule"
 )
@@ -55,36 +54,10 @@ type readVec struct {
 	Err   bool   `json:"err"`
 }
 
-type openAskVec struct {
-	Lines string `json:"lines"`
-	Step  string `json:"step"`
-	Spawn int64  `json:"spawn"`
-	Want  string `json:"want"`
-}
-
 type undeliveredVec struct {
 	Lines string `json:"lines"`
 	Step  string `json:"step"`
 	Want  string `json:"want"`
-}
-
-type dispatchVec struct {
-	Execution string `json:"execution"`
-	Step      string `json:"step"`
-	Spawn     int64  `json:"spawn"`
-	OK        bool   `json:"ok"`
-}
-
-type awaitingVec struct {
-	Lines string `json:"lines"`
-	Step  string `json:"step"`
-	Spawn int64  `json:"spawn"`
-	AskAt string `json:"ask_at"`
-	NowNs string `json:"now_ns"`
-	OK    bool   `json:"ok"`
-	// At is the answered T0 as RFC3339Nano in UTC (UnixNano overflows
-	// for the year-0 stamp).
-	At string `json:"at"`
 }
 
 type overridesReadVec struct {
@@ -126,19 +99,16 @@ type subagentVec struct {
 }
 
 type file struct {
-	Comment         string              `json:"comment"`
-	Constants       map[string]any      `json:"constants"`
-	Codec           []codecVec          `json:"codec"`
-	AsksAppend      []appendVec         `json:"asks_append"`
-	AsksRead        []readVec           `json:"asks_read"`
-	OpenAsk         []openAskVec        `json:"open_ask"`
-	Undelivered     []undeliveredVec    `json:"undelivered"`
-	CurrentDispatch []dispatchVec       `json:"current_dispatch"`
-	AwaitingSince   []awaitingVec       `json:"awaiting_since"`
-	OverridesRead   []overridesReadVec  `json:"overrides_read"`
-	OverridesWrite  []overridesWriteVec `json:"overrides_write"`
-	SpawnJournal    []journalVec        `json:"spawn_journal"`
-	SubagentDir     []subagentVec       `json:"subagent_dir"`
+	Comment        string              `json:"comment"`
+	Constants      map[string]any      `json:"constants"`
+	Codec          []codecVec          `json:"codec"`
+	AsksAppend     []appendVec         `json:"asks_append"`
+	AsksRead       []readVec           `json:"asks_read"`
+	Undelivered    []undeliveredVec    `json:"undelivered"`
+	OverridesRead  []overridesReadVec  `json:"overrides_read"`
+	OverridesWrite []overridesWriteVec `json:"overrides_write"`
+	SpawnJournal   []journalVec        `json:"spawn_journal"`
+	SubagentDir    []subagentVec       `json:"subagent_dir"`
 }
 
 // codec decodes in into a fresh T and records what Go writes back.
@@ -219,10 +189,10 @@ func codecVectors(t *testing.T) []codecVec {
 		out = append(out, codec[capsule.WorkItemDoc](t, "WorkItemDoc", in))
 	}
 	for _, in := range []string{
-		`{"at":"2026-12-01T00:00:00.5Z","step":"build","spawn":3,"kind":"ask","text":"why <x> & y?","ask_at":"","msg_at":"","by":""}`,
+		`{"at":"2026-12-01T00:00:00.5Z","step":"build","spawn":3,"kind":"message","text":"why <x> & y?","ask_at":"","msg_at":"","by":""}`,
 		`{"at":"a","kind":"reply","ask_at":"b","by":"usr_1","text":"yes"}`,
 		`{"at":"a","kind":"delivered","msg_at":"m","spawn":0}`,
-		`{"at":"a","kind":"ask","spawn":"1"}`,
+		`{"at":"a","kind":"message","spawn":"1"}`,
 		`{}`,
 	} {
 		out = append(out, codec[capsule.AskLine](t, "AskLine", in))
@@ -259,9 +229,9 @@ func codecVectors(t *testing.T) []codecVec {
 func appendVectors(t *testing.T) []appendVec {
 	str := func(s string) *string { v := b64([]byte(s)); return &v }
 	lines := []string{
-		`{"at":"2026-12-01T00:00:00Z","step":"build","spawn":1,"kind":"ask","text":"which <db>?"}`,
-		`{"at":"2026-12-01T00:00:05Z","step":"build","spawn":1,"kind":"reply","text":"pg & redis","ask_at":"2026-12-01T00:00:00Z","by":"usr_1"}`,
-		`{"at":"","kind":"ask"}`,
+		`{"at":"2026-12-01T00:00:00Z","step":"build","spawn":1,"kind":"message","text":"pg & <redis>","by":"usr_1"}`,
+		`{"at":"2026-12-01T00:00:05Z","step":"build","spawn":1,"kind":"delivered","msg_at":"2026-12-01T00:00:00Z"}`,
+		`{"at":"","kind":"message"}`,
 		`{"at":"x"}`,
 		`{"at":"2026-12-01T00:00:06Z","kind":"delivered","msg_at":"2026-12-01T00:00:05Z","spawn":2,"step":"build"}`,
 	}
@@ -273,8 +243,8 @@ func appendVectors(t *testing.T) []appendVec {
 	}{
 		{"absent", nil, lines},
 		{"empty file", str(""), lines[:2]},
-		{"ends with newline", str("{\"at\":\"a\",\"kind\":\"ask\"}\n"), lines[:1]},
-		{"torn trailing line", str("{\"at\":\"a\",\"kind\":\"ask\"}\n{\"at\":\"b\",\"ki"), lines[:2]},
+		{"ends with newline", str("{\"at\":\"a\",\"kind\":\"message\"}\n"), lines[:1]},
+		{"torn trailing line", str("{\"at\":\"a\",\"kind\":\"message\"}\n{\"at\":\"b\",\"ki"), lines[:2]},
 		{"only invalid", nil, lines[2:4]},
 	} {
 		dir := t.TempDir()
@@ -308,9 +278,9 @@ func appendVectors(t *testing.T) []appendVec {
 
 func readVectors(t *testing.T) []readVec {
 	str := func(s string) *string { v := b64([]byte(s)); return &v }
-	const ok1 = `{"at":"a1","step":"s","spawn":1,"kind":"ask","text":"q"}`
-	const ok2 = `{"at":"a2","step":"s","spawn":1,"kind":"reply","ask_at":"a1","text":"r","by":"u"}`
-	const long = `{"at":"L","kind":"ask","text":"@LONG@"}`
+	const ok1 = `{"at":"a1","step":"s","spawn":1,"kind":"message","text":"q"}`
+	const ok2 = `{"at":"a2","step":"s","spawn":1,"kind":"delivered","msg_at":"a1"}`
+	const long = `{"at":"L","kind":"message","text":"@LONG@"}`
 	longOverhead := len(long) - len("@LONG@")
 	var out []readVec
 	for _, c := range []struct {
@@ -325,13 +295,13 @@ func readVectors(t *testing.T) []readVec {
 		{"blank and padded lines", str("\n  " + ok1 + "  \n\n\t" + ok2 + "\t\n \n"), 0},
 		{"crlf", str(ok1 + "\r\n" + ok2 + "\r\n"), 0},
 		{"torn middle and tail", str(ok1 + "\n{\"at\":\"t\",\"kin\n" + ok2 + "\n{\"at\":\"z\""), 0},
-		{"foreign and incomplete", str(`{"at":"x"}` + "\n" + `{"kind":"ask"}` + "\n" + `[1]` + "\n" + `"s"` + "\n" + `null` + "\n" + ok1 + "\n"), 0},
-		{"type error skipped", str(`{"at":"x","kind":"ask","spawn":"1"}` + "\n" + ok2 + "\n"), 0},
+		{"foreign and incomplete", str(`{"at":"x"}` + "\n" + `{"kind":"message"}` + "\n" + `[1]` + "\n" + `"s"` + "\n" + `null` + "\n" + ok1 + "\n"), 0},
+		{"type error skipped", str(`{"at":"x","kind":"message","spawn":"1"}` + "\n" + ok2 + "\n"), 0},
 		{"bom first line", str("\ufeff" + ok1 + "\n" + ok2 + "\n"), 0},
 		{"nel and nbsp padding", str("\u0085" + ok1 + "\u00a0\n\u00a0" + ok2 + "\u3000\n"), 0},
 		{"vertical tab padding", str("\v" + ok1 + "\f\n"), 0},
 		{"two values on a line", str(ok1 + " " + ok2 + "\n"), 0},
-		{"invalid utf-8 in text", str(`{"at":"u","kind":"ask","text":"a` + "\xe2\x82" + `b` + "\xff" + `"}` + "\n"), 0},
+		{"invalid utf-8 in text", str(`{"at":"u","kind":"message","text":"a` + "\xe2\x82" + `b` + "\xff" + `"}` + "\n"), 0},
 		{"line at the bound", str(ok1 + "\n" + long + "\n" + ok2 + "\n"), (1 << 20) - 1 - longOverhead},
 		{"line over the bound", str(ok1 + "\n" + long + "\n" + ok2 + "\n"), (1 << 20) - longOverhead},
 		{"last line at the bound, no newline", str(ok1 + "\n" + long), (1 << 20) - 1 - longOverhead},
@@ -365,106 +335,29 @@ func readVectors(t *testing.T) []readVec {
 }
 
 func askQueries(t *testing.T, f *file) {
-	ask := func(at, step string, spawn int64) capsule.AskLine {
-		return capsule.AskLine{At: at, Step: step, Spawn: spawn, Kind: capsule.AskKindAsk, Text: "q " + at}
-	}
-	reply := func(at, askAt, step string) capsule.AskLine {
-		return capsule.AskLine{At: at, Step: step, Kind: capsule.AskKindReply, AskAt: askAt, Text: "r", By: "u"}
-	}
 	msg := func(at, step string) capsule.AskLine {
 		return capsule.AskLine{At: at, Step: step, Kind: capsule.AskKindMessage, Text: "m", By: "u"}
 	}
 	delivered := func(at, msgAt string) capsule.AskLine {
 		return capsule.AskLine{At: at, Kind: capsule.AskKindDelivered, MsgAt: msgAt, Spawn: 9}
 	}
-	awaiting := func(at, step string, spawn int64, askAt string) capsule.AskLine {
-		return capsule.AskLine{At: at, Step: step, Spawn: spawn, Kind: capsule.AskKindAwaiting, AskAt: askAt}
+	// a kind this record no longer writes (an older record's line) is never a message
+	foreign := func(at, kind, step string) capsule.AskLine {
+		return capsule.AskLine{At: at, Step: step, Kind: kind, Text: "x", By: "u"}
 	}
 	sets := [][]capsule.AskLine{
 		nil,
-		{ask("a1", "s", 1)},
-		{ask("a1", "s", 1), reply("r1", "a1", "s")},
-		{ask("a1", "s", 1), ask("a2", "s", 1), reply("r1", "a1", "s")},
-		{ask("a1", "s", 1), ask("a2", "s", 1), reply("r2", "a2", "s")},
-		{ask("a1", "s", 1), ask("a2", "s", 2), reply("rx", "zz", "s"), ask("a3", "t", 1)},
-		{reply("r0", "", "s"), ask("", "s", 1), msg("m1", "s"), msg("m2", "t"), msg("m3", ""), reply("r3", "a9", "s"), delivered("d1", "m1"), delivered("d2", "")},
-		{msg("m1", "s"), msg("m2", "s"), delivered("d1", "m2"), reply("r1", "a1", "s"), delivered("d2", "r1"), msg("m3", "s")},
+		{msg("m1", "s")},
+		{msg("m1", "s"), delivered("d1", "m1")},
+		{foreign("o1", "reply", "s"), foreign("o2", "ask", "s"), msg("m1", "s")},
+		{msg("m0", ""), msg("m1", "s"), msg("m2", "t"), msg("m3", ""), delivered("d1", "m1"), delivered("d2", "")},
+		{msg("m1", "s"), msg("m2", "s"), delivered("d1", "m2"), msg("m3", "s")},
 	}
 	for _, lines := range sets {
 		js := mustJSON(t, lines)
-		for _, q := range []struct {
-			step  string
-			spawn int64
-		}{{"s", 1}, {"s", 2}, {"t", 1}, {"", 0}} {
-			f.OpenAsk = append(f.OpenAsk, openAskVec{Lines: js, Step: q.step, Spawn: q.spawn, Want: mustJSON(t, capsule.OpenAsk(lines, q.step, q.spawn))})
-		}
 		for _, step := range []string{"s", "t", ""} {
 			f.Undelivered = append(f.Undelivered, undeliveredVec{Lines: js, Step: step, Want: mustJSON(t, capsule.Undelivered(lines, step))})
 		}
-	}
-
-	for _, ex := range []string{
-		`null`,
-		`{"workflow_status":"running","current_step":"build","steps":{"build":{"status":"in_progress","dispatch":3}}}`,
-		`{"workflow_status":"running","current_step":"build","steps":{"build":{"status":"in_progress"}}}`,
-		`{"workflow_status":"running","current_step":"build","steps":{"build":{"status":"done","dispatch":3}}}`,
-		`{"workflow_status":"blocked","current_step":"build","steps":{"build":{"status":"in_progress","dispatch":3}}}`,
-		`{"workflow_status":"running","current_step":"","steps":{"":{"status":"in_progress","dispatch":3}}}`,
-		`{"workflow_status":"running","current_step":"build","steps":{"build":null}}`,
-		`{"workflow_status":"running","current_step":"build","steps":{}}`,
-	} {
-		var e *capsule.Execution
-		if err := json.Unmarshal([]byte(ex), &e); err != nil {
-			t.Fatal(err)
-		}
-		step, spawn, ok := capsule.CurrentDispatch(e)
-		f.CurrentDispatch = append(f.CurrentDispatch, dispatchVec{Execution: ex, Step: step, Spawn: spawn, OK: ok})
-	}
-
-	now := time.Date(2026, 12, 1, 12, 0, 0, 500, time.UTC)
-	awaitSets := [][]capsule.AskLine{
-		nil,
-		{awaiting("2026-12-01T11:00:00Z", "s", 1, "a1")},
-		{awaiting("2026-12-01T11:00:00.123456789Z", "s", 1, "a1"), awaiting("2026-12-01T10:59:59.999999999Z", "s", 1, "a1"), awaiting("2026-12-01T09:00:00Z", "s", 2, "a1"), awaiting("2026-12-01T08:00:00Z", "t", 1, "a1"), awaiting("2026-12-01T07:00:00Z", "s", 1, "a2")},
-		{awaiting("2026-12-01T12:00:00.000000501Z", "s", 1, "a1"), awaiting("2026-12-01T12:00:00.0000005Z", "s", 1, "a1")},
-		{awaiting("2026-12-01T13:00:00Z", "s", 1, "a1")},
-		{awaiting("not a time", "s", 1, "a1"), awaiting("2026-12-01T11:30:00+01:00", "s", 1, "a1")},
-		{awaiting("2026-12-01T11:30:00-01:00", "s", 1, "a1"), awaiting("2026-12-01T11:30:00+24:00", "s", 1, "a1")},
-		{awaiting("2026-12-01T5:30:00Z", "s", 1, "a1"), awaiting("2026-12-01T11:00:00,5Z", "s", 1, "a1")},
-		{awaiting("2026-02-30T11:00:00Z", "s", 1, "a1"), awaiting("2026-12-01T24:00:00Z", "s", 1, "a1"), awaiting("2026-12-01T11:60:00Z", "s", 1, "a1")},
-		{awaiting("2026-12-01T11:00:00.1234567891234Z", "s", 1, "a1"), awaiting("2026-12-01t11:00:00Z", "s", 1, "a1"), awaiting("2026-12-01T11:00:00z", "s", 1, "a1")},
-		{awaiting("2026-12-01T11:00:00+0100", "s", 1, "a1"), awaiting("2026-12-01T11:00:00 ", "s", 1, "a1"), awaiting("0000-01-01T00:00:00Z", "s", 1, "a1")},
-		{awaiting("2024-02-29T00:00:00Z", "s", 1, "a1"), awaiting("2026-12-01T11:00:00.Z", "s", 1, "a1"), awaiting("+2026-12-01T11:00:00Z", "s", 1, "a1")},
-		{{At: "2026-12-01T10:00:00Z", Step: "s", Spawn: 1, Kind: capsule.AskKindAsk, AskAt: "a1"}},
-		// time.Time's zero instant reads as "none yet" in AwaitingSince
-		{awaiting("2026-12-01T11:00:00Z", "s", 1, "a1"), awaiting("0001-01-01T00:00:00Z", "s", 1, "a1")},
-		{awaiting("0001-01-01T01:00:00+01:00", "s", 1, "a1"), awaiting("2026-12-01T11:30:00Z", "s", 1, "a1")},
-		{awaiting("0001-01-01T00:00:00Z", "s", 1, "a1")},
-		{awaiting("0001-01-01T00:00:00.000000001Z", "s", 1, "a1")},
-	}
-	// one candidate each: which stamps time.Parse(RFC3339Nano) takes
-	for _, at := range []string{
-		"2026-12-01T11:00:00+0100", "2026-12-01T11:00:00 ", "0000-01-01T00:00:00Z", "2026-12-01t11:00:00Z",
-		"2026-12-01T11:00:00z", "2026-12-01T11:00:00.Z", "+2026-12-01T11:00:00Z", "2026-12-01T5:30:00Z",
-		"2026-12-01T05:3:00Z", "2026-12-01T11:00:00,5Z", "2026-12-01T11:00:00+24:00", "2026-12-01T11:00:00+23:60",
-		"2026-12-01T11:00:00+25:00", "2026-12-01T11:00:00+01:61", "2026-12-01T11:00:00-00:00", "2026-12-01T11:00:00+1:00",
-		"2026-12-01T11:00:00+01:0", "2026-12-01T11:00:00+01:00:00", "2026-12-01T11:00:00Z ", " 2026-12-01T11:00:00Z",
-		"2026-1-01T11:00:00Z", "2026-12-1T11:00:00Z", "26-12-01T11:00:00Z", "2026-12-01 11:00:00Z", "2026-12-01T11:00:00",
-		"2026-12-01T11:00Z", "2026-12-01T11:00:00.000000000000000001Z", "2026-12-01T11:00:00.9999999999Z",
-		"2026-02-29T00:00:00Z", "2024-02-29T00:00:00Z", "2100-02-29T00:00:00Z", "2000-02-29T00:00:00Z",
-		"2026-00-01T00:00:00Z", "2026-13-01T00:00:00Z", "2026-12-00T00:00:00Z", "2026-12-32T00:00:00Z",
-		"2026-12-01T23:59:59.999999999Z", "2026-12-01T11:59:60Z", "9999-12-31T23:59:59Z", "2026-12-01T11:00:00+00:00",
-		"2026-12-01T11:00:00 Z", "2026-12-01T١١:00:00Z", "2026-12-01T11:00:00.5+01:00",
-	} {
-		awaitSets = append(awaitSets, []capsule.AskLine{awaiting(at, "s", 1, "a1")})
-	}
-	for _, lines := range awaitSets {
-		at, ok := capsule.AwaitingSince(lines, "s", 1, "a1", now)
-		v := awaitingVec{Lines: mustJSON(t, lines), Step: "s", Spawn: 1, AskAt: "a1", NowNs: strconv.FormatInt(now.UnixNano(), 10), OK: ok}
-		if ok {
-			v.At = at.UTC().Format(time.RFC3339Nano)
-		}
-		f.AwaitingSince = append(f.AwaitingSince, v)
 	}
 }
 
@@ -597,10 +490,8 @@ func TestCapsuleVectorsAreCurrent(t *testing.T) {
 			"RewindUncounted": capsule.RewindUncounted, "RewindLockCycle": capsule.RewindLockCycle,
 			"MaxBlobBytes": capsule.MaxBlobBytes, "MaxTaskBlobBytes": capsule.MaxTaskBlobBytes,
 			"MaxGitRequestBodyBytes": strconv.FormatInt(capsule.MaxGitRequestBodyBytes, 10),
-			"AsksJSONL":              capsule.AsksJSONL, "AskKindAsk": capsule.AskKindAsk, "AskKindReply": capsule.AskKindReply,
-			"AskKindMessage": capsule.AskKindMessage, "AskKindAwaiting": capsule.AskKindAwaiting,
-			"AskKindDelivered": capsule.AskKindDelivered, "AutoAnswerBy": capsule.AutoAnswerBy,
-			"MaxAskBytes": capsule.MaxAskBytes, "MaxOwnerMessageBytes": capsule.MaxOwnerMessageBytes,
+			"AsksJSONL":              capsule.AsksJSONL, "AskKindMessage": capsule.AskKindMessage,
+			"AskKindDelivered": capsule.AskKindDelivered, "MaxOwnerMessageBytes": capsule.MaxOwnerMessageBytes,
 			"ChildrenJSON": capsule.ChildrenJSON, "EpicResumeJSON": capsule.EpicResumeJSON,
 			"StepOverridesJSON": capsule.StepOverridesJSON, "SpawnJournalFile": capsule.SpawnJournalFile,
 			"LangEN": capsule.LangEN, "LangZhCN": capsule.LangZhCN, "DefaultLanguage": capsule.DefaultLanguage,

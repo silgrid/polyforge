@@ -6,7 +6,6 @@
 //	pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file
 //	                [--evidence <path>]… [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park <kind>]
 //	                [--accepts <result file>]…
-//	pf step ask "<question>"
 //	pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>
 //	pf step memory show <id>
 //	pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
@@ -43,14 +42,6 @@ import { memoryShowWith, recallTypeFilter } from '../../shared/memory.ts';
 import { callEngine } from '../../transport/index.ts';
 import * as d from '../exec/daemon.ts';
 
-/**
- * capsule.MaxAskBytes (internal/common/capsule/asks.go): the bound of one
- * question. Kept here instead of importing @polyforge/pf-core/capsule so
- * the step path loads none of the capsule module; test/verbs-step pins it
- * equal to the capsule's.
- */
-export const MaxAskBytes = 8 * 1024;
-
 /** The /step/call op: one call to the station (Go: ctx.stepCall), the answer's body as is. */
 export async function stepCall(engine: EngineTransport, verb: string, args: unknown): Promise<RawJSON> {
   return callEngine(engine, 'POST', '/step/call', { body: { verb, args } });
@@ -63,7 +54,6 @@ async function call(cli: CliContext, verb: string, args: unknown): Promise<RawJS
 export const step: Verb = {
   usage:
     'pf step handoff --status <done|fixup|fail|blocked|cancel|waive|rewind> --body @file [--evidence <path>]... [--to <step>] [--per-owner <at>] [--reason "<one line>"] [--park question|human-gate|approval|env] [--accepts <result file>]...\n' +
-    '       pf step ask "<question>" | pf step ask - (stdin)\n' +
     '       pf step recall [--type T] [--tags a,b] [--limit N] [--any] <query>\n' +
     '       pf step memory show <id> [--max-bytes N]\n' +
     '       pf step remember --type experience.wrap --title S [--tags a,b] <content | - (stdin) | @file>\n' +
@@ -87,13 +77,11 @@ export const step: Verb = {
     if (cli.step === '') {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, ask, recall, memory, remember, lock-check, heavy, hub, note or followup (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, recall, memory, remember, lock-check, heavy, hub, note or followup (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'handoff':
         return stepHandoff(cli, rest);
-      case 'ask':
-        return stepAsk(cli, rest);
       case 'recall':
         return stepRecall(cli, rest);
       case 'memory':
@@ -275,60 +263,6 @@ async function stepLockCheck(cli: CliContext, args: string[]): Promise<void> {
   if (gostd.trimSpace(repo.value) === '') throw new Error('step lock-check: --repo <claim repo name> is required');
   const raw = await call(cli, 'lock-check', { repo: repo.value });
   finishAs(cli, raw, LockCheckAnswer, (l) => cli.stdout.write(`lock-check ${l.repo ?? ''}: ${l.status ?? ''}\n`));
-}
-
-// ---- ask -------------------------------------------------------------------
-
-const AskAnswer: GoType<{ at?: string; step?: string; spawn?: number | bigint }> = go.struct('cli.askAnswer', () => [go.field('at', go.string), go.field('step', go.string), go.field('spawn', go.int)]);
-
-/** What `pf step ask -h` / `--help` prints (polyforge#68): the literal "--help" never travels to the owner. */
-export const stepAskUsage = `usage: pf step ask "<question>" | pf step ask - (stdin)
-
-The dispatch's question to the owner: the daemon shows it to the owner and
-the reply comes back as this step's next turn. The question is the
-positional words joined, or "-" to read it from stdin. ask takes no flags:
--h and --help print this usage (exit 0, nothing is sent); any other
-question whose first word starts with "-" (the lone "-" excepted) is
-refused before any call — quote the "-" word inside the question, or
-read the question from stdin.`;
-
-async function stepAsk(cli: CliContext, args: string[]): Promise<void> {
-  if (args.length > 0 && (args[0] === '-h' || args[0] === '--help')) {
-    cli.stdout.write(stepAskUsage + '\n');
-    return;
-  }
-  const text = askText(cli, args);
-  const raw = await call(cli, 'ask', { text });
-  finishAs(cli, raw, AskAnswer, (l) => {
-    cli.stdout.write(`asked (step ${l.step ?? ''}, spawn ${l.spawn ?? 0}, ${l.at ?? ''}): now end your turn — the daemon shows the question to the owner and brings the reply back into this session\n`);
-  });
-}
-
-/**
- * The question: the positional words joined, or stdin for "-"; non-empty
- * after trimming, valid UTF-8, at most MaxAskBytes bytes. (A Go string:
- * an invalid stdin byte stays visible as a lone surrogate; argv reaches
- * node already decoded.)
- */
-export function askText(cli: Pick<CliContext, 'stdin'>, args: readonly string[]): string {
-  let text: string;
-  if (args.length === 1 && args[0] === '-') {
-    text = gostd.decodeGoString(cli.stdin.readAll().subarray(0, MaxAskBytes + 1));
-  } else if (args.length >= 1) {
-    const w = args[0]!;
-    if (w.startsWith('-') && w !== '-') {
-      throw new Error(`ask: the first word ${gostd.goQuote(w)} starts with "-" and was not sent: ask takes no flags (for its usage: pf step ask --help) — put the "-" word in quotes inside the question (pf step ask "about ${w} …"), or read the whole question from stdin: pf step ask -`);
-    }
-    text = args.join(' ');
-  } else {
-    throw new Error('ask: the question is required (`pf step ask "<question>"`, or `pf step ask -` with the question on stdin)');
-  }
-  text = gostd.trimSpace(text);
-  if (text === '') throw new Error('ask: the question is empty');
-  const n = gostd.goLen(text);
-  if (n > MaxAskBytes) throw new Error(`ask: the question is ${n} bytes, over the ${MaxAskBytes}-byte bound: ask the one thing you need and put the detail in an artifact`);
-  if (!text.isWellFormed()) throw new Error('ask: the question is not valid UTF-8');
-  return text;
 }
 
 // ---- recall ----------------------------------------------------------------

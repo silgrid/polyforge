@@ -97,12 +97,12 @@ to the right `pf` verb: file a ticket for X, how is polyforge#140 going, pause
 that one. Ask for what you want in plain words; the skill routes, runs the verb,
 relays the result, and asks rather than guesses when the intent is ambiguous.
 
-Human decisions: the host page's Work items panel (the top bar's work
-items button) and its Work items view show each work item waiting on you
-with its question and an answer box. In a terminal, `pf ops status` lists
-every work item the host runs with its status and the question it waits
-on, and `pf watch <id> --once` shows one work item with its pending
-question. The daemon's decision feed that once listed them was removed in
+Human decisions: a step that needs yours parks its work item with the
+question, its recommendation and evidence in the park; the host page's Work
+items panel (the top bar's work items button) and its Work items view show
+each one's status and steps. In a terminal, `pf ops status`
+lists every work item the host runs with its status, and `pf watch <id>
+--once` shows one work item with its park's reason; `pf answer` wakes it. The daemon's decision feed that once listed them was removed in
 dev.29. No harness session is woken
 and nothing needs wiring. A
 decision is for the human, not the agent: the agent relays the question and
@@ -445,14 +445,13 @@ migrated on dev.28 first, before the host's Bundle moves to dev.29
 ### A Cell whose execution is disabled
 
 `pf ops status` shows `execution_disabled` with the
-reason when a named Cell has no usable model-credential source: set
-`[model] source` in its `cli-<profile>.toml` to `shared-default` (reuse the
-default Cell's pi credentials — only the credential files are copied) or
-to an absolute directory carrying `auth.json` (claude steps need neither:
-every Cell's run on the operator's `~/.claude`), through the host page's
-settings or `pf config set`; it is a restart-only key, which the
-station's next start applies (a Cell disabled for having no workspace
-opens once a `[workspace]` mapping is added). Business commands
+reason when a Cell maps no workspace; it opens once a `[workspace]`
+mapping is added, with no restart. Model credentials never close a Cell:
+every Cell runs on the models and credentials set in Settings › Harness
+(pi's credential files are copied into each Cell's harness root; claude
+steps run on the operator's `~/.claude`). A `[model] source` row an older
+release wrote is never read; `pf doctor` names it and
+`pf config unset model.source` removes it. Business commands
 on that Cell keep working meanwhile. While it is disabled the Cell starts
 nothing: a submit, `pf resume` and every `pf answer` are
 refused naming the reason (a refused `pf resume`

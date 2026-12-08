@@ -1,6 +1,6 @@
-// @polyforge/pf-engine/driver/interact — Go: internal/polyforge/driver/{handoff,ask,relay,ownermsg,wake,
+// @polyforge/pf-engine/driver/interact — Go: internal/polyforge/driver/{handoff,relay,ownermsg,wake,
 // landing,resources}.go (polyforge#286 dev.29 D2d): the driver's in-step interaction — the hand-off's settle and the
-// hand-off document, the owner's asks and answers, the owner-message relay, the
+// hand-off document, the owner-message relay, the
 // wake of a parked work item, the landing-lock interval and the step's declared resources. One TS file per Go file;
 // other lanes import from this entry only (D2d/interface.md lists every name).
 //
@@ -9,7 +9,6 @@
 // inside function bodies, never at module evaluation.
 
 export * from './handoff.ts';
-export * from './ask.ts';
 export * from './relay.ts';
 export * from './ownermsg.ts';
 export * from './wake.ts';

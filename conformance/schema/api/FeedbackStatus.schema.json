@@ -1,0 +1,32 @@
+{
+  "$id": "https://polyforge.invalid/conformance/schema/api/FeedbackStatus.schema.json",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "client_id": {
+      "type": "string"
+    },
+    "created_at": {
+      "type": "string"
+    },
+    "feedback_id": {
+      "type": "string"
+    },
+    "fixed_in": {
+      "type": "string"
+    },
+    "reason": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "client_id",
+    "created_at",
+    "feedback_id",
+    "state"
+  ],
+  "title": "github.com/silgrid/polyforge/internal/common/api.FeedbackStatus",
+  "type": "object"
+}

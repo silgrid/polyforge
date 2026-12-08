@@ -51,6 +51,9 @@ type Server struct {
 	Followups *core.FollowupManager
 	// RunSummaries keeps the run summaries (runsummaries.go).
 	RunSummaries *core.RunSummaryManager
+	// Feedback files the intake's reports; its routes exist only after
+	// EnableFeedback (feedback.go).
+	Feedback *core.FeedbackManager
 
 	// StaleAfter is the machines liveness threshold used by the machines
 	// read face: a machine whose last_heartbeat_at is older than this is
@@ -70,6 +73,8 @@ type Server struct {
 	// live is the fleet's live table (fleet.go): each machine's last
 	// heartbeat live summary, in memory only.
 	live *liveTable
+	// fbLimit is the feedback intake's rate limits, in memory only.
+	fbLimit *fbLimiter
 
 	// webDist is the embedded console tree (webui/dist), resolved once at
 	// construction: the serving paths read it without a lazy write, so
@@ -100,8 +105,10 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 		relay:        newRelayBudget(relayHolderQuota, relayMemberQuota, relayWindow),
 		replay:       machinesign.NewReplayCache(),
 		live:         newLiveTable(),
+		fbLimit:      newFBLimiter(),
 	}
 	s.WIs.SetLeases(s.Leases)
+	s.Feedback = core.NewFeedbackManager(db, s.WIs)
 	// The embedded console tree resolves once, here: an unbuilt dist (a
 	// clean checkout before webui-build) leaves it nil and the /web/
 	// routes answer the static 404, as before.

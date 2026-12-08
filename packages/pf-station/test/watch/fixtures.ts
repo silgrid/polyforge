@@ -63,7 +63,6 @@ export function jobInfo(over: Partial<runtime.JobInfo> & { workItem: string }): 
     agentPID: 0,
     agentStartedAt: '',
     origin: null,
-    awaitingOwner: false,
     pauseSettled: false,
     ...over,
   };

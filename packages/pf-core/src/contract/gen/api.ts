@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 111 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 111;
+/** The 116 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 116;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -304,6 +304,88 @@ export const Error: GoType<Error> = go.struct("api.Error", () => [
   go.field("extra", go.raw, 'omitempty'),
 ]);
 
+/** api.FeedbackAccepted (conformance/schema/api/FeedbackAccepted.schema.json) */
+export interface FeedbackAccepted {
+  feedback_id: string; // FeedbackID string
+  work_item_slug: string; // WorkItemSlug string
+  merged: boolean; // Merged bool
+}
+export const FeedbackAccepted: GoType<FeedbackAccepted> = go.struct("api.FeedbackAccepted", () => [
+  go.field("feedback_id", go.string),
+  go.field("work_item_slug", go.string),
+  go.field("merged", go.bool),
+]);
+
+/** api.FeedbackItem (conformance/schema/api/FeedbackItem.schema.json) */
+export interface FeedbackItem {
+  id: string; // ID string
+  label: string; // Label string
+  content: string; // Content string
+}
+export const FeedbackItem: GoType<FeedbackItem> = go.struct("api.FeedbackItem", () => [
+  go.field("id", go.string),
+  go.field("label", go.string),
+  go.field("content", go.string),
+]);
+
+/** api.FeedbackScreenshot (conformance/schema/api/FeedbackScreenshot.schema.json) */
+export interface FeedbackScreenshot {
+  type: string; // Type string
+  data: string; // Data string
+}
+export const FeedbackScreenshot: GoType<FeedbackScreenshot> = go.struct("api.FeedbackScreenshot", () => [
+  go.field("type", go.string),
+  go.field("data", go.string),
+]);
+
+/** api.FeedbackStatus (conformance/schema/api/FeedbackStatus.schema.json) */
+export interface FeedbackStatus {
+  feedback_id: string; // FeedbackID string
+  client_id: string; // ClientID string
+  created_at: string; // CreatedAt string
+  state: string; // State string
+  fixed_in?: string; // FixedIn string
+  reason?: string; // Reason string
+}
+export const FeedbackStatus: GoType<FeedbackStatus> = go.struct("api.FeedbackStatus", () => [
+  go.field("feedback_id", go.string),
+  go.field("client_id", go.string),
+  go.field("created_at", go.string),
+  go.field("state", go.string),
+  go.field("fixed_in", go.string, 'omitempty'),
+  go.field("reason", go.string, 'omitempty'),
+]);
+
+/** api.FeedbackStatusList (conformance/schema/api/FeedbackStatusList.schema.json) */
+export interface FeedbackStatusList {
+  reports: FeedbackStatus[] | null; // Reports []api.FeedbackStatus
+}
+export const FeedbackStatusList: GoType<FeedbackStatusList> = go.struct("api.FeedbackStatusList", () => [
+  go.field("reports", go.slice(FeedbackStatus)),
+]);
+
+/** api.FeedbackSubmit (conformance/schema/api/FeedbackSubmit.schema.json) */
+export interface FeedbackSubmit {
+  id: string; // ID string
+  kind?: string; // Kind string
+  summary: string; // Summary string
+  expected?: string; // Expected string
+  error_code?: string; // ErrorCode string
+  versions?: Record<string, string> | null; // Versions map[string]string
+  context?: FeedbackItem[] | null; // Context []api.FeedbackItem
+  screenshot?: FeedbackScreenshot | null; // Screenshot *api.FeedbackScreenshot
+}
+export const FeedbackSubmit: GoType<FeedbackSubmit> = go.struct("api.FeedbackSubmit", () => [
+  go.field("id", go.string),
+  go.field("kind", go.string, 'omitempty'),
+  go.field("summary", go.string),
+  go.field("expected", go.string, 'omitempty'),
+  go.field("error_code", go.string, 'omitempty'),
+  go.field("versions", go.map(go.string), 'omitempty'),
+  go.field("context", go.slice(FeedbackItem), 'omitempty'),
+  go.field("screenshot", go.ptr(FeedbackScreenshot), 'omitempty'),
+]);
+
 /** api.FleetLive (conformance/schema/api/FleetLive.schema.json) */
 export interface FleetLive {
   as_of: string; // AsOf string
@@ -335,7 +417,6 @@ export interface FleetLiveJob {
   step_started_at?: string; // MachineLiveJob.StepStartedAt string
   throttled: boolean; // MachineLiveJob.Throttled bool
   context_pct?: number | null; // MachineLiveJob.ContextPct *float64
-  question?: MachineLiveQuestion | null; // MachineLiveJob.Question *api.MachineLiveQuestion
   project: string; // Project string
   slug: string; // Slug string
 }
@@ -351,7 +432,6 @@ export const FleetLiveJob: GoType<FleetLiveJob> = go.struct("api.FleetLiveJob", 
   go.field("step_started_at", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
-  go.field("question", go.ptr(MachineLiveQuestion), 'omitempty'),
   go.field("project", go.string),
   go.field("slug", go.string),
 ]);
@@ -777,7 +857,6 @@ export interface MachineLiveJob {
   step_started_at?: string; // StepStartedAt string
   throttled: boolean; // Throttled bool
   context_pct?: number | null; // ContextPct *float64
-  question?: MachineLiveQuestion | null; // Question *api.MachineLiveQuestion
 }
 export const MachineLiveJob: GoType<MachineLiveJob> = go.struct("api.MachineLiveJob", () => [
   go.field("wi", go.string),
@@ -791,19 +870,6 @@ export const MachineLiveJob: GoType<MachineLiveJob> = go.struct("api.MachineLive
   go.field("step_started_at", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
-  go.field("question", go.ptr(MachineLiveQuestion), 'omitempty'),
-]);
-
-/** api.MachineLiveQuestion (conformance/schema/api/MachineLiveQuestion.schema.json) */
-export interface MachineLiveQuestion {
-  id: string; // ID string
-  since: string; // Since string
-  summary: string; // Summary string
-}
-export const MachineLiveQuestion: GoType<MachineLiveQuestion> = go.struct("api.MachineLiveQuestion", () => [
-  go.field("id", go.string),
-  go.field("since", go.string),
-  go.field("summary", go.string),
 ]);
 
 /** api.MachineLiveSlots (conformance/schema/api/MachineLiveSlots.schema.json) */

@@ -157,8 +157,6 @@ export type Availability = 'available' | 'unavailable' | 'unknown';
 export type Connection = { key: string; address: string; claude: Availability; list: SessionList };
 export type JobRow = {
   wi: string; slug: string; profile: string; status: string; project?: string; goal?: string; currentStep?: string;
-  /** The first line of the open question. */
-  question?: string;
   /** The in-flight dispatch's `<harness>:<model>[:<effort>]`. */
   model?: string;
   /** The running step session's context use: counts and a model id only. */
@@ -187,9 +185,7 @@ export type NoteDecision = { decision: 'agree'; reason?: string } | { decision: 
 /** `refused`: nothing was recorded; `unknown`: whether it was cannot be told (read the list again before retrying). */
 export type NoteResolveResult = { kind: 'done'; state: string; followupWi?: string } | { kind: 'refused'; message: string }
   | { kind: 'unknown'; message: string };
-export type JobQuestion = { id: string; question: string; step?: string; askedAt?: string };
 type JobEvent = { at: string; kind: string; step?: string };
-export type JobReplyReceipt = { step: string; askedAt: string; recordedAt: string; deliveredAt?: string };
 export type JobDetail = {
   wi: string;
   slug: string;
@@ -197,11 +193,9 @@ export type JobDetail = {
   currentStep?: string;
   /** Steps with an execution record. */
   steps: { name: string; status: string }[];
-  question?: JobQuestion;
   /** The lane's step sequence, recorded or not. */
   declaredSteps?: { id: string; skippable: boolean }[];
   events?: JobEvent[];
-  replyReceipts?: JobReplyReceipt[];
   /** The running step session's context use: counts and a model id only. */
   context?: ContextUsage;
   updatedAt?: string;
@@ -215,11 +209,6 @@ export type JobDispatchStep = {
 export type JobDispatchView = { wi: string; posture: string; steps: JobDispatchStep[] };
 export type JobDispatchChange = { action: 'skip' | 'unskip' | 'clear-models' } | { action: 'models'; models: JobCandidate[] };
 export type JobDispatchResult = { changed: boolean; posture: string; published: boolean; note?: string; step: JobDispatchStep };
-export type JobAnswerResult =
-  | { kind: 'ack'; ack: { kind: 'reply' | 'message'; at?: string; delivered?: boolean; disposition?: string; askAt?: string; step?: string } }
-  | { kind: 'changed'; message: string }
-  | { kind: 'refused'; message: string }
-  | { kind: 'unknown'; message: string };
 type ToolIdentity = { toolCallId: string; toolName: string; toolKey?: string };
 export type ToolEvent = { type: 'tool' } & ToolIdentity & (
   | { phase: 'start'; args?: ToolArgs; startedAt?: number }
@@ -292,7 +281,6 @@ type Operations = {
   /** Every task of the workspaces the host has registered; null with a reason when none could be read. */
   tasks: [{ key: string }, { tasks: TaskRow[] | null; reason?: string; failure?: ListFailure; unconfigured?: true }];
   jobDetail: [{ key: string; wi: string; profile: string }, JobDetail | null];
-  jobAnswer: [{ key: string; wi: string; profile: string; expected: JobQuestion; text: string }, JobAnswerResult];
   jobDispatch: [{ key: string; wi: string; profile: string }, JobDispatchView];
   jobOverride: [{ key: string; wi: string; profile: string; step: string; change: JobDispatchChange }, JobDispatchResult];
   /** `tail`: how many rows the page holds (the host's default without it). */

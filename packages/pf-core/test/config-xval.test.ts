@@ -146,9 +146,9 @@ function dumpConfig(c: Config): Record<string, unknown> {
     [q(ws), Object.fromEntries([...es].map(([n, e]) => [q(n), { record: qs(e.record), skip: qs(e.skip) }]))]));
   return {
     server: q(c.server), api_key: q(c.apiKey), daemon_socket: q(c.daemonSocket), user_id: q(c.userID), claude_bin: q(c.claudeBin),
-    model_source: q(c.modelSource), mapping: dumpPlan(c.mapping),
+    mapping: dumpPlan(c.mapping),
     daemon: {
-      step_timeout: String(d.stepTimeout), stall_window: String(d.stallWindow), ask_warm_window: String(d.askWarmWindow),
+      step_timeout: String(d.stepTimeout), stall_window: String(d.stallWindow),
       harness_root: q(d.harnessRoot), operator_agent_dir: q(d.operatorAgentDir), python: q(d.python),
       max_concurrent_jobs: String(d.maxConcurrentJobs), max_concurrent_tasks: String(d.maxConcurrentTasks),
       max_concurrent_bars: String(d.maxConcurrentBars), bar_load_threshold: bits(d.barLoadThreshold),
@@ -182,8 +182,8 @@ function tsAnswer(fn: () => Answer): Answer {
   }
 }
 
-/** Members of Go's config dumps the TS config no longer carries: [summarize] and the removed automatic-reply keys. */
-const goneMembers = new Set(['summarize', 'ask_auto_reply_enabled', 'ask_auto_reply_timeout']);
+/** Members of Go's config dumps the TS config no longer carries: [summarize], the removed automatic-reply and warm-window keys and the retired [model] source. */
+const goneMembers = new Set(['summarize', 'ask_auto_reply_enabled', 'ask_auto_reply_timeout', 'ask_warm_window', 'model_source']);
 
 /** A Go answer without its config dumps' members the TS config no longer carries. */
 function noSummarize<V>(v: V): V {
@@ -292,13 +292,14 @@ test('write: `pf cell add` and `pf init`\'s memory_policy block are the TS rende
   mkdirSync(cfgDir);
   sub('b2-cellws-x');
   for (const c of table.cells.cases) {
+    // Go's runs with a model credential source: pf cell add takes none now (the [model] source is retired)
+    if (c.model !== '') continue;
     const ws = expand(c.ws);
     const args = ['cell', 'add', c.profile, '--server', c.server];
-    if (c.model !== '') args.push('--model-source', c.model);
     if (ws !== '') args.push('--workspace', ws, '--projects', c.projects);
     assert.deepEqual(norm(args), c.argv, `cell add ${c.profile}: the table's run`);
     const path = join(cfgDir, `cli-${c.profile}.toml`);
-    const want = renderCellFile({ server: c.server, apiKey: c.key.replace(/[\r\n]+$/, ''), modelSource: c.model, workspace: ws, projects: c.projects });
+    const want = renderCellFile({ server: c.server, apiKey: c.key.replace(/[\r\n]+$/, ''), workspace: ws, projects: c.projects });
     let refusal = '';
     try {
       parseConfigText(path, want);

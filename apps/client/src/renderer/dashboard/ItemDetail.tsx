@@ -1,7 +1,7 @@
 // A work item's read-only detail (design v1 §5.3, v2 §5): its AIHub row, its current step on any machine (dev.31: its
-// host's live summary — step, harness and model, another machine's waiting question), and its steps — this host's own job read every
+// host's live summary — step, harness and model), and its steps — this host's own job read every
 // 30 s, another machine's read once when the owner asks (the AIHub relays it, with a quota). The only ways out are
-// jumps: 「去答复 ›」, 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
+// jumps: 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
 import { useEffect, useRef, useState } from 'react';
 import type { JobDetail } from '../../shared/contract.ts';
 import type { DashboardItem, DashboardProject, Row } from '@polyforge/shared';
@@ -49,19 +49,18 @@ function Steps({ progress }: { progress: Progress }) {
       aria-current={step.name === progress.currentStep ? 'step' : undefined}>
       <span className="dash-step-index">{index + 1}</span><span className="dash-step-name">{stepLabel(step.name)}</span>
       <Tag tone={step.status === 'running' ? 'blue' : step.status === 'done' || step.status === 'completed' ? 'green'
-        : step.status === 'needs_input' ? 'amber' : 'neutral'}>{statusLabel(step.status)}</Tag>
+        : 'neutral'}>{statusLabel(step.status)}</Tag>
     </li>)}</ol>
-    {progress.question && <p className="dash-question"><strong>等待答复：</strong>{progress.question.question}</p>}
   </>;
 }
 
 const at = (value: string | undefined) => (value && dateMinute(value)) || '—';
 
-export function ItemDetail({ phone = false, profile, row, now, project, onBack, onAnswer, onOpenWorkItem }: {
+export function ItemDetail({ phone = false, profile, row, now, project, onBack, onOpenWorkItem }: {
   /** A phone: 「← #317 标题」 is the detail's one title row, the page's head hidden (polyforge#318 H-B4). */
   phone?: boolean;
   profile: string; row: Row; now: number; project?: DashboardProject;
-  onBack: () => void; onAnswer: (wi: string) => void; onOpenWorkItem?: (wi: string) => void;
+  onBack: () => void; onOpenWorkItem?: (wi: string) => void;
 }) {
   const read = usePolledRead(dashboardPaths.item(profile, row.id), readItem);
   const item = read.value?.item;
@@ -108,8 +107,6 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
     {read.error && <ReadError error={read.error} retry={read.refresh} what="无法读取工单详情" />}
     {!item && !read.error && <Loading what="工单详情" />}
     <dl className="dash-fields">{fields.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
-    {/* another machine's waiting question; this host's own job shows its question with its steps, below */}
-    {!local && shown.live?.question !== undefined && <p className="dash-question"><strong>等待答复：</strong>{shown.live.question}</p>}
     {shown.content?.trim() && <><h4>正文</h4><p className="dash-prose">{shown.content}</p></>}
     <h4>步骤</h4>
     {local ? progress.value ? <Steps progress={progress.value} /> : progress.error
@@ -121,7 +118,6 @@ export function ItemDetail({ phone = false, profile, row, now, project, onBack, 
         {once?.error && <ReadError error={once.error} />}
       </div> : <p className="dash-empty">{shown.status === 'ready' ? '还没有机器认领，没有步骤可读。' : '此工单当前不在执行，没有可读的步骤。'}</p>}
     <div className="dash-detail-jumps">
-      {shown.local?.awaiting && <button type="button" className="dash-link" onClick={() => onAnswer(shown.id)}>去答复 ›</button>}
       {bound && onOpenWorkItem && <button type="button" className="dash-link" onClick={() => onOpenWorkItem(shown.id)}>在「工单」中打开 ›</button>}
       {project && !bound && project.status === 'active' && <span className="dash-bind"><span className="dash-warn">本机未绑定此项目</span>
         <SettingsJump jump={{ to: 'workspaces' }} /></span>}

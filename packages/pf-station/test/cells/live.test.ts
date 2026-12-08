@@ -38,10 +38,9 @@ function liveCell(t: Parameters<typeof tempDir>[0], every: number, debounceMs: n
   return { ...tc, at, box, start };
 }
 
-const job = (wi: string, state: string, step = '', question?: api.MachineLiveQuestion): api.MachineLiveJob => {
+const job = (wi: string, state: string, step = ''): api.MachineLiveJob => {
   const j: api.MachineLiveJob = { wi, state, throttled: false };
   if (step !== '') j.step = step;
-  if (question) j.question = question;
   return j;
 };
 
@@ -76,7 +75,7 @@ test('negotiated: the first beat carries no live, the receipt\'s telemetry_versi
   assert.equal(c.hub.beats.length, 2, 'an unchanged summary sends no early beat');
 });
 
-test('a job\'s state, step or question change sends one early beat carrying it; a field outside the key does not', T, async (t) => {
+test('a job\'s state or step change sends one early beat carrying it; a field outside the key does not', T, async (t) => {
   const c = liveCell(t, 60_000, 30, 5);
   c.rt.liveJobs = [job('wi_a', 'claiming')];
   c.start();
@@ -84,12 +83,8 @@ test('a job\'s state, step or question change sends one early beat carrying it; 
   const steps: [string, () => void, (l: api.MachineLive) => boolean][] = [
     ['running', () => (c.rt.liveJobs = [job('wi_a', 'running')]), (l) => l.jobs![0]!.state === 'running'],
     ['step', () => (c.rt.liveJobs = [job('wi_a', 'running', 'build')]), (l) => l.jobs![0]!.step === 'build'],
-    [
-      'asks',
-      () => (c.rt.liveJobs = [job('wi_a', 'needs_input', 'build', { id: 'q1', since: '2026-12-05T10:00:00Z', summary: 'which branch?' })]),
-      (l) => l.jobs![0]!.question?.id === 'q1',
-    ],
-    ['answered', () => (c.rt.liveJobs = [job('wi_a', 'running', 'build')]), (l) => l.jobs![0]!.state === 'running' && l.jobs![0]!.question === undefined],
+    ['paused', () => (c.rt.liveJobs = [job('wi_a', 'paused', 'build')]), (l) => l.jobs![0]!.state === 'paused'],
+    ['resumed', () => (c.rt.liveJobs = [job('wi_a', 'running', 'build')]), (l) => l.jobs![0]!.state === 'running'],
     ['ended', () => (c.rt.liveJobs = []), (l) => (l.jobs ?? []).length === 0],
   ];
   for (const [what, change, carried] of steps) {
@@ -119,7 +114,7 @@ test('10 jobs switching all the time: beats stay at least the debounce apart —
   let flip = 0;
   const churn = setInterval(() => {
     flip++;
-    c.rt.liveJobs = Array.from({ length: 10 }, (_, i) => job(`wi_${i}`, (flip + i) % 2 === 0 ? 'running' : 'needs_input', `s${flip % 3}`));
+    c.rt.liveJobs = Array.from({ length: 10 }, (_, i) => job(`wi_${i}`, (flip + i) % 2 === 0 ? 'running' : 'recovering', `s${flip % 3}`));
   }, 1);
   t.after(() => clearInterval(churn));
   c.start();
@@ -180,11 +175,11 @@ test('no early beat cuts a failure backoff short', T, async (t) => {
   for (let i = 1; i < fails.length; i++) assert.ok(fails[i]! - fails[i - 1]! >= 70, `gap ${fails[i]! - fails[i - 1]!} ms`);
 });
 
-test('liveKey keys each job by (wi, state, step, question id) in a stable order; liveDrain names the Cell\'s drain', T, () => {
-  const a = [job('wi_b', 'running', 'x'), job('wi_a', 'needs_input', 'y', { id: 'q', since: 's', summary: 'one' })];
-  const b = [{ ...job('wi_a', 'needs_input', 'y', { id: 'q', since: 's2', summary: 'other' }), model: 'm', throttled: true }, job('wi_b', 'running', 'x')];
-  assert.equal(liveKey(a), liveKey(b), 'order, the question text and fields outside the key do not move it');
-  assert.notEqual(liveKey(a), liveKey([job('wi_b', 'running', 'x'), job('wi_a', 'needs_input', 'y', { id: 'q2', since: 's', summary: 'one' })]));
+test('liveKey keys each job by (wi, state, step) in a stable order; liveDrain names the Cell\'s drain', T, () => {
+  const a = [job('wi_b', 'running', 'x'), job('wi_a', 'paused', 'y')];
+  const b = [{ ...job('wi_a', 'paused', 'y'), model: 'm', throttled: true }, job('wi_b', 'running', 'x')];
+  assert.equal(liveKey(a), liveKey(b), 'order and fields outside the key do not move it');
+  assert.notEqual(liveKey(a), liveKey([job('wi_b', 'running', 'x'), job('wi_a', 'paused', 'z')]));
   assert.equal(liveKey([]), '');
 
   const tc = testCell({ dataDir: '/nonexistent-live-drain' });

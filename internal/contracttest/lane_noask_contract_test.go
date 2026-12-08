@@ -14,8 +14,8 @@ import (
 
 // TestLanesAskNoOneAtRunTime: no text a develop, micro or epic step reads
 // tells it to ask the owner (`pf step ask`) — a choice or a doubt is a run
-// note, a decision only a person can take parks the work item — and no
-// shipped lane declares owner_asks, so the daemon refuses the call too.
+// note, a decision only a person can take parks the work item — and every
+// shipped lane loads (the retired ask keys are unknown to the loader).
 func TestLanesAskNoOneAtRunTime(t *testing.T) {
 	root := v1Root(t)
 	var files []string
@@ -57,9 +57,6 @@ func TestLanesAskNoOneAtRunTime(t *testing.T) {
 		lane, errs := workflow.Load(d)
 		if len(errs) > 0 || lane == nil {
 			t.Fatalf("lane %s: %v", d, errs)
-		}
-		if lane.OwnerAsks {
-			t.Errorf("the shipped lane %s declares owner_asks: a step asks no one at run time", lane.Name)
 		}
 	}
 }

@@ -174,14 +174,13 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 
 	t.Run("pause", func(t *testing.T) {
 		inst := newV1Install(t)
-		wi := inst.newWI(t, "v5 chaos: pause", []map[string]any{
-			askAction("fix", "v5: park here", nil),
-		}, nil)
+		hold := t.TempDir()
+		wi := inst.newWI(t, "v5 chaos: pause", []map[string]any{holdAction("fix", hold)}, nil)
 		t.Cleanup(func() { killOrphans(wi) })
 		d := armed(newV1Daemon(t, inst), "pause.persisted")
 		d.start()
 		d.pf(t, "submit", wi)
-		waitAsk(t, d, wi, 30*time.Second)
+		waitHeld(t, hold, 30*time.Second)
 		d.pfAnyExit("pause", wi)
 		d.waitCrashed(60 * time.Second)
 

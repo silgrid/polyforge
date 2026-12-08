@@ -119,8 +119,6 @@ export interface HarnessStatus {
   background_tasks?: string; // BackgroundTasks string
   config_root?: string; // ConfigRoot string
   credential?: string; // Credential string
-  source?: string; // Source string
-  source_kind?: string; // SourceKind string
   credentials_file?: string; // CredentialsFile string
 }
 export const HarnessStatus: GoType<HarnessStatus> = go.struct("cli.HarnessStatus", () => [
@@ -141,8 +139,6 @@ export const HarnessStatus: GoType<HarnessStatus> = go.struct("cli.HarnessStatus
   go.field("background_tasks", go.string, 'omitempty'),
   go.field("config_root", go.string, 'omitempty'),
   go.field("credential", go.string, 'omitempty'),
-  go.field("source", go.string, 'omitempty'),
-  go.field("source_kind", go.string, 'omitempty'),
   go.field("credentials_file", go.string, 'omitempty'),
 ]);
 
@@ -263,8 +259,6 @@ export interface StatusJob {
   spawn_n?: number; // SpawnN int
   session_fingerprint?: string; // SessionFingerprint string
   agent_pid?: number; // AgentPID int
-  needs_input?: boolean; // NeedsInput bool
-  question_id?: string; // QuestionID string
   step_age_sec?: number | null; // StepAgeSec *int64
   last_work_ago_sec?: number | null; // LastWorkAgoSec *int64
   candidate?: string; // Candidate string
@@ -285,8 +279,6 @@ export const StatusJob: GoType<StatusJob> = go.struct("cli.StatusJob", () => [
   go.field("spawn_n", go.int, 'omitempty'),
   go.field("session_fingerprint", go.string, 'omitempty'),
   go.field("agent_pid", go.int, 'omitempty'),
-  go.field("needs_input", go.bool, 'omitempty'),
-  go.field("question_id", go.string, 'omitempty'),
   go.field("step_age_sec", go.ptr(go.int), 'omitempty'),
   go.field("last_work_ago_sec", go.ptr(go.int), 'omitempty'),
   go.field("candidate", go.string, 'omitempty'),

@@ -126,7 +126,6 @@ export async function laneWorkflow(bundleDir: string): Promise<Workflow> {
       waivable: s.waivable,
       skippable: s.skippable,
       rewindOnly: s.rewindOnly,
-      protectedStop: s.protectedStop,
       skill: s.skill,
       vars: s.vars,
       params: s.params,

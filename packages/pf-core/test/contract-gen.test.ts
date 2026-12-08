@@ -41,7 +41,7 @@ test('one api interface and descriptor per schema file, fields in go-layout.json
       `api/${f}`,
     );
   }
-  assert.equal(files.length, 111);
+  assert.equal(files.length, 116);
 });
 
 test('the hand-maintained cli and protocol: every exported interface has its struct descriptor of the same Go name', () => {
@@ -57,7 +57,7 @@ test('the hand-maintained cli and protocol: every exported interface has its str
       n++;
     }
   }
-  assert.equal(n, 64, 'cli 30 + protocol 34');
+  assert.equal(n, 63, 'cli 30 + protocol 33');
 });
 
 // a validator for the schema subset R7 writes (type, required, properties,

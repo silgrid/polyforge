@@ -771,7 +771,7 @@ export function createFixture({ tls, assets } = {}) {
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
   let migrations; // 数据迁移 (createMigrations)
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
-  let job, jobQuestion, jobMode, notes, notesMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
+  let job, jobMode, notes, notesMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
   // 调试 (GET /api/workstation/debug): `reset({ debug })` takes `{ absent: true }` (404, a host before it),
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
@@ -881,9 +881,8 @@ export function createFixture({ tls, assets } = {}) {
     lagEcho = options.lagEcho ?? false;
     jobMode = options.jobMode;
     job = jobMode && {
-      wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'needs_input',
+      wi: 'wi_fixture1', slug: 'polyforge#999', profile: 'public', status: 'running',
     };
-    jobQuestion = { id: 'ask-1', step: 'build', question: '请确认下一步。', askedAt: '2026-11-29T12:00:00Z' };
     // The run notes waiting for the owner (GET /api/polyforge/notes, the 「待确认」 tab), rows as the host answers them;
     // `notesMode: 'refuse'` refuses every conclusion as the AIHub would a note already concluded.
     notes = structuredClone(options.notes ?? []);
@@ -1295,10 +1294,6 @@ export function createFixture({ tls, assets } = {}) {
         row.version = input.error ? undefined : '0.1.0-fixture';
         return json(response, { ok: true });
       }
-      if (pathname === '/__fixture/job-question' && method === 'POST') {
-        jobQuestion = { ...jobQuestion, id: 'ask-2', question: '请回答更新后的问题。' };
-        return json(response, { ok: true });
-      }
       if (pathname === '/__fixture/release' && method === 'POST') {
         const row = rows.get(input?.id);
         if (!row?.running) return json(response, { error: 'Fixture turn is idle' }, 409);
@@ -1448,7 +1443,7 @@ export function createFixture({ tls, assets } = {}) {
           ...(pathname === '/api/host/aihub' && input?.names !== undefined ? { names: input.names } : {}),
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, channel: input?.channel } : {}),
-          ...(input?.type === 'extension_ui_response' || pathname === '/api/polyforge/answer' ? { answer: input } : {}) });
+          ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
         if (offline) return json(response, { error: 'Fixture workstation unavailable' }, 503);
         // The workstation's browser login (service/station.ts, auth.ts): only the session cookie authenticates.
         const auth = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
@@ -1548,24 +1543,13 @@ export function createFixture({ tls, assets } = {}) {
           return json(response, { ok: true, note: { id: row.id, state, resolvedBasis: 'admin' } });
         }
         if (pathname === '/api/polyforge/running' && method === 'GET') {
-          return json(response, { running: job && ['running', 'needs_input'].includes(job.status) ? 1 : 0 });
+          return json(response, { running: job?.status === 'running' ? 1 : 0 });
         }
         if (pathname === '/api/polyforge/watch' && method === 'GET') {
           if (searchParams.get('wi') !== job?.wi || searchParams.get('profile') !== job?.profile) return json(response, { status: null });
           return json(response, { status: {
             wi: job.wi, slug: job.slug, workflowStatus: 'running', currentStep: 'build',
-            steps: [{ name: 'build', status: job.status }, { name: 'review', status: 'queued' }],
-            ...(jobQuestion ? { pendingQuestion: jobQuestion } : {}),
-          } });
-        }
-        if (pathname === '/api/polyforge/answer' && method === 'POST') {
-          if (!jobQuestion || input?.wi !== job?.wi || input?.profile !== job?.profile) return json(response, { ok: false, error: 'Wrong test target' }, 400);
-          if (jobMode === 'lost') return loseResponse(response);
-          const askAt = jobQuestion.askedAt;
-          jobQuestion = undefined;
-          job.status = 'running';
-          return json(response, { ok: true, ack: {
-            kind: 'reply', askAt, at: '2026-11-29T12:01:00Z', delivered: true, step: 'build',
+            steps: [{ name: 'build', status: 'in_progress' }, { name: 'review', status: 'queued' }],
           } });
         }
         if (pathname === '/api/migrations' || pathname.startsWith('/api/migrations/')) {

@@ -34,7 +34,7 @@ test.after(() => {
 
 /**
  * notesLane is the custom lane the tests run: draft → check (a gate rewinding to draft under max_rewinds 2) →
- * publish (skippable, human-mergeable, a protected stop holding the merge lock), the landing lock over check..publish.
+ * publish (skippable, human-mergeable, holding the merge lock), the landing lock over check..publish.
  */
 const notesLane = `max_rewinds: 2
 landing_lock: { enter: check, exit: publish }
@@ -47,7 +47,6 @@ steps:
     budget: { wall_minutes: 10 }
   - id: publish
     budget: { wall_minutes: 10 }
-    protected_stop: true
     human_mergeable: true
     skippable: true
     resources: { locks: [merge] }
@@ -111,7 +110,7 @@ test('TestSimulateAllGreen', { timeout: 30_000 }, async () => {
     'landing_lock:publish:exit', 'wrap::completed',
   ]);
   const first = res.timeline[0]!;
-  assert.ok(res.ok && res.asks === 0 && res.rewinds === 0 && first.seq === 1 && first.round === 1 && first.resume === false, `result facts: ${show(res)}`);
+  assert.ok(res.ok && res.rewinds === 0 && first.seq === 1 && first.round === 1 && first.resume === false, `result facts: ${show(res)}`);
 });
 
 test('TestSimulateGateFailRewindsWithinTheBudget', { timeout: 30_000 }, async () => {
@@ -129,42 +128,16 @@ test('a FAIL on a spent budget rewinds once more and parks the work item; nobody
   const lane = loadNotes();
   const res = await runScenario(lane, 'script:\n  check: [{fail: red}, {fail: red}, {fail: red}]\n');
   wantRun(res, simulate.FinalBlocked, ['draft', 'check', 'draft', 'check', 'draft', 'check']);
-  assert.ok(res.rewinds === 3 && res.asks === 0, kinds(res).join('\n'));
+  assert.ok(res.rewinds === 3, kinds(res).join('\n'));
   const last = res.timeline.at(-1)!;
   assert.ok(last.kind === simulate.KindStop && last.status === simulate.FinalBlocked && (last.reason ?? '').startsWith('rework exhausted: '), `the park: ${JSON.stringify(last)}`);
   // the scripted owner's word on a spent budget is no key any more
   assert.throws(() => scenario('script:\n  check: [{fail: red, owner: rewind}]\n'), /owner is no key of a fail outcome/);
 });
 
-test('TestSimulateAskAndAnswer', { timeout: 60_000 }, async () => {
-  const lane = loadNotes();
-  let res = await runScenario(lane, "script:\n  draft:\n    - {ask: 'Which layout?', answer: the compact one}\n");
-  wantRun(res, simulate.FinalCompleted, ['draft', 'draft', 'check', 'publish']);
-  const a = res.timeline[1]!;
-  assert.ok(a.kind === simulate.KindAsk && a.why === 'Which layout?' && a.answer === 'the compact one' && a.who === 'owner', `the ask: ${JSON.stringify(a)}`);
-  const r = res.timeline[2]!;
-  assert.ok(r.kind === simulate.KindStepStart && r.step === 'draft' && r.resume === true && r.round === 1, `the answer resumes the step's conversation in its round: ${show(r)}`);
-  // unanswered: the run stops awaiting the owner
-  res = await runScenario(lane, 'script:\n  draft:\n    - ask: Which layout?\n');
-  wantRun(res, simulate.FinalAwaitingOwner, ['draft']);
-  // a protected stop's question is the owner's alone
-  res = await runScenario(lane, "script:\n  publish:\n    - {ask: 'Ship it?', answer: 'yes'}\n");
-  assert.ok(res.final === simulate.FinalCompleted && res.asks === 1, `a protected stop: ${res.final} ${res.asks}\n${kinds(res).join('\n')}`);
-  assert.ok(res.timeline.some((e) => e.kind === simulate.KindProtectedStop && e.step === 'publish' && e.answer === 'yes'), `the protected stop event is missing:\n${kinds(res).join('\n')}`);
-  // a person answers after the step went idle: the ask released the landing lock, and a non-gate step re-enters the
-  // interval at its enter step (charged to no budget) while a gate resumes in place
-  wantRun(res, simulate.FinalCompleted, ['draft', 'check', 'publish', 'check', 'publish']);
-  assert.ok(
-    res.timeline.some((e) => e.kind === simulate.KindRewind && e.target === 'check' && e.class === 'landing' && e.count === 0),
-    `the landing-lock re-entry is missing:\n${kinds(res).join('\n')}`,
-  );
-  res = await runScenario(lane, "script:\n  check:\n    - {ask: 'Waive?', answer: 'no'}\n");
-  wantRun(res, simulate.FinalCompleted, ['draft', 'check', 'check', 'publish']);
-  assert.equal(
-    kinds(res).slice(0, 8).join(','),
-    'step_start:draft,handoff:draft:done,landing_lock:check:enter,step_start:check,ask:check,landing_lock:check:exit,landing_lock:check:enter,step_start:check',
-    "a gate's ask resumes in place",
-  );
+test('a scenario cannot script a question: a step asks no one', { timeout: 10_000 }, () => {
+  assert.throws(() => scenario("script:\n  draft:\n    - {ask: 'Which layout?', answer: the compact one}\n"), /an outcome names exactly one of done, fixup, fail, blocked/);
+  assert.throws(() => scenario('expect:\n  asks: 1\n'), /asks/);
 });
 
 test('TestSimulateSkipHumanAndBlocked', { timeout: 60_000 }, async () => {
@@ -172,12 +145,11 @@ test('TestSimulateSkipHumanAndBlocked', { timeout: 60_000 }, async () => {
   let res = await runScenario(lane, 'project:\n  steps:\n    publish: { skip: true }\n');
   wantRun(res, simulate.FinalCompleted, ['draft', 'check']);
   assert.ok(res.timeline.some((e) => e.kind === simulate.KindSkipped && e.step === 'publish' && e.reason === 'skip'), `the skipped step is missing:\n${kinds(res).join('\n')}`);
+  // a step a person does parks the work item for that person (human-gate); a person's word wakes it
   res = await runScenario(lane, 'project:\n  steps:\n    publish: { by: human }\n');
-  assert.ok(res.final === simulate.FinalCompleted && res.asks === 1, `a step a person does: ${res.final} ${res.asks}\n${kinds(res).join('\n')}`);
-  assert.ok(
-    res.timeline.some((e) => (e.kind === simulate.KindAsk || e.kind === simulate.KindProtectedStop) && e.who === 'person' && e.step === 'publish'),
-    `the person's ask is missing:\n${kinds(res).join('\n')}`,
-  );
+  wantRun(res, simulate.FinalBlocked, ['draft', 'check', 'publish']);
+  const parked = res.timeline.find((e) => e.kind === simulate.KindHandoff && e.step === 'publish');
+  assert.ok(parked?.status === 'blocked' && parked.park === 'human-gate', `the person's park is missing:\n${kinds(res).join('\n')}`);
   res = await runScenario(lane, 'script:\n  draft:\n    - blocked: dependency unavailable\n');
   wantRun(res, simulate.FinalBlocked, ['draft']);
   const last = res.timeline.at(-1)!;
@@ -186,8 +158,8 @@ test('TestSimulateSkipHumanAndBlocked', { timeout: 60_000 }, async () => {
 
 test('TestSimulateExpectAndInvalidScenarios', { timeout: 60_000 }, async () => {
   const lane = loadNotes();
-  const res = await runScenario(lane, 'expect:\n  steps: [draft, publish]\n  final: blocked\n  asks: 2\n  rewinds: 1\n');
-  assert.ok(!res.ok && res.mismatches.length === 4 && res.mismatches.join('\n').includes('final: want blocked, got completed'), `an expect that does not hold fails the scenario: ${res.mismatches}`);
+  const res = await runScenario(lane, 'expect:\n  steps: [draft, publish]\n  final: blocked\n  rewinds: 1\n');
+  assert.ok(!res.ok && res.mismatches.length === 3 && res.mismatches.join('\n').includes('final: want blocked, got completed'), `an expect that does not hold fails the scenario: ${res.mismatches}`);
   for (const bad of [
     { yaml: 'script:\n  draft: [{fail: x}]\n', want: 'draft is no gate' },
     { yaml: 'script:\n  nowhere: [done]\n', want: 'nowhere is no step of lane notes' },
@@ -254,7 +226,7 @@ test('TestSimulateIsDeterministicAndLeavesTheLane', { timeout: 60_000 }, async (
   const lane = loadNotes();
   const root = join(lane.dir, '..');
   const before = treeSums(root);
-  const yaml = "script:\n  check: [{fail: red}]\n  draft: [done, {ask: 'why?', answer: because}]\n";
+  const yaml = "script:\n  check: [{fail: red}]\n  draft: [done, {blocked: 'why?'}]\n";
   const a = await runScenario(lane, yaml);
   const b = await runScenario(lane, yaml);
   const ja = JSON.stringify(a.timeline);

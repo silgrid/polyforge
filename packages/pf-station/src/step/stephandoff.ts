@@ -101,7 +101,7 @@ export async function handoffVerb(sc: StepCall, raw: GoRawJSON | undefined): Pro
               ' — hand off blocked --park approval naming the reds and ask again',
           );
         }
-        perOwner = asks.find(m => (m.kind === capsule.AskKindMessage || m.kind === capsule.AskKindReply) && (m.at ?? '') === perOwnerAt) ?? null;
+        perOwner = asks.find(m => m.kind === capsule.AskKindMessage && (m.at ?? '') === perOwnerAt) ?? null;
         acceptedFrom = earlier.step;
       }
     }

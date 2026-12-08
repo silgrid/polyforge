@@ -97,13 +97,12 @@ one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
 | `claude_bin` | flat | Cell | live | execution configuration |
 | `step_timeout` | `[daemon]` | Cell | live | execution configuration |
 | `stall_window` | `[daemon]` | Cell | live | execution configuration |
-| `ask_warm_window` | `[daemon]` | Cell | restart-only | how long a step process that asked the owner (`pf step ask`) stays resident for the reply |
 | `command_path` | `[daemon]` | Cell | live | the PATH of the commands the daemon runs in-process, and of every step process behind the daemon's `pf` directory and the harness binary's |
 | `cell_max_concurrent_jobs` | `[daemon]` | Cell | live | optional per-Cell ceiling; absent = no extra limit. A reload applies it to the Cell's admission at once, clamped to the Host ceiling (`max_concurrent_jobs`); unset (or `0`) falls back to the Host's current ceiling. A raise admits queued work up to the new value, a lower value only stops new starts (nothing is killed); other Cells are untouched. `GET /profiles` reports the applied value and the effective `max_concurrent` |
 | `machine_id` | `[daemon]` | Cell | restart-only | seeds `cells/<profile>/daemon-id`; the file wins once written |
 | `heartbeat_every` | `[daemon]` | Cell | live | that Cell's heartbeat cadence (Go duration) |
 | `agent_language` | `[daemon]` | Cell | live | the language of that Cell's step agents; when unset in a named Cell, it follows the default Cell's value |
-| `source` | `[model]` | Cell | restart-only | pi model-credential declaration of a named Cell: `shared-default` or an absolute directory. Each named Cell has its own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`) with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`. `shared-default` syncs the pi minimal set (`auth.json`, `models.json`) from the default Cell's source; a directory must be absolute and carry a readable `auth.json`. Claude has no per-Cell credential: every Cell's claude steps run on the operator's default Claude config, `~/.claude` of the daemon's user (polyforge#292). No declaration, or an unusable one, keeps the Cell's execution plane disabled with the reason on `GET /status`/`GET /profiles` (its data plane still serves). The default Cell keeps syncing from the Host `operator_agent_dir`. |
+| `source` | `[model]` | — | retired | an older release's per-Cell pi credential declaration (`shared-default` or a directory). Every Cell, named or not, now runs on the models and credentials set in Settings › Harness: the pi minimal set (`auth.json`, `models.json`) is synced from the Host `operator_agent_dir` into each Cell's own harness root (`cells/<profile>`, or `<harness_root>/cells/<profile>`, with its own `step-agent`, `step-agent-sessions` and `summarize-cwd`), and every Cell's claude steps run on the operator's `~/.claude`. A `[model]` table left in any file still parses and is never read, whatever it declares, and never keeps a Cell from executing — `pf config set model.source` and `pf config get model.source` refuse it, `pf config unset model.source` removes the row, `pf doctor`'s config row names it as a warn. |
 | `[workspace."<path>"]` | table | Cell | next-claim | the Cell's repo mapping |
 | `[memory_policy."<path>"."<entry>"]` | table family | Cell | next-claim | wrap-summary policy |
 | `step_tiers.default` | `[step_tiers]` | Host-only | live | the host default chain (polyforge#316): its ordered `<harness>:<model>[:<effort>]` candidates — a level of every step's model chain, below the step's own lists and the workspace yaml's ([the precedence](#steps--model-candidates-per-project-and-step)); the host page's Settings › Harness › 默认值 edits it, each write naming the list it read and refused when the stored list changed since; direct edits go through `pf config set step_tiers.default … --host`. Any other `[step_tiers]` row (an older release's capability tier) still parses and is never read — `pf config set` refuses to write one, `pf doctor` names it. [Section](#step_tiers--the-host-default-chain) |
@@ -282,6 +281,13 @@ confirmations of a public version's looser access keys
 ([workflow contract](workflow-contract.md#pinned-lanes-and-public-workflows)).
 `pf` reads the cache under the data dir its own environment names (the
 station's, on one host). dev.30 never reads either.
+The Host root's `envs/` belongs to `pf ops envs`: `cache/<project>/<repo>.git`
+(the bare copies a deploy reads declarations from), `state/<project>.<env>.json`
+(the last deploy's record; one still `running` at a start was cut by a
+station stop: it becomes `interrupted`, the process group it names is
+killed when its environment carries the run's `PF_ENV_RUN`, and nothing
+is run again), `logs/<project>.<env>/` (each run's redacted output, `0600`)
+and `run/` (a run's temporary worktree).
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
@@ -305,7 +311,6 @@ built-in default. At most one table per file.
 [daemon]
 step_timeout = "45m"                 # --step-timeout: Go duration, > 0
 stall_window = "10m"                 # --stall-window: Go duration, non-zero; negative disables
-ask_warm_window = "15m"              # --ask-warm-window: Go duration, > 0
 harness_root = "/srv/polyforge/h"    # --harness-root: absolute path
 operator_agent_dir = "/home/u/.pi/agent"  # --operator-agent-dir: absolute path
 python = "/usr/bin/python3"         # no flag: absolute path, Python >= 3.9
@@ -321,14 +326,15 @@ command_path = "/usr/local/go/bin:/usr/local/bin:/usr/bin:/bin"  # no flag: abso
 agent_language = "zh-CN"            # no flag: quoted "en" or "zh-CN"
 ```
 
-Every key is optional (absent = the daemon default). The keys and their
-defaults:
+Every key is optional (absent = the daemon default). `ask_warm_window` is
+refused by name, naming the line to delete: a step no longer asks the owner
+and waits for the reply, so no process is kept resident for one. The keys
+and their defaults:
 
 | Key | Flag | Default | Controls |
 | --- | --- | --- | --- |
 | `step_timeout` | `--step-timeout` | `90m` | T: the cumulative step runtime bound across a step's dispatches. |
 | `stall_window` | `--stall-window` | `10m` | N: the driver between steps (not waiting on a human) for longer than this is judged stalled; a negative value disables it. |
-| `ask_warm_window` | `--ask-warm-window` | `15m` | How long a step process that asked the owner (`pf step ask`, docs/reference/commands.md) is kept resident for the reply before the daemon ends it (stdin closed, then the signal); the step stays awaiting the owner either way and the reply resumes the session. While it waits the job holds no running slot and nothing of the dispatch is judged. A dispatch that holds declared resources or the landing lock (a step inside the lane's `landing_lock` interval) keeps no warm window: it is ended at once and the lock released while the owner decides. Restart-only. |
 | `harness_root` | `--harness-root` | `<data-dir>` | Parent root of the step harness dirs: `<root>/step-agent` (the dedicated step agent dir), `/step-agent-sessions` (pi sessions) and `/summarize-cwd` (the working directory of the summarize lane's one-shot dispatches, never the daemon's `$HOME` cwd). Claude has no dir here: claude steps run on the operator's `~/.claude` ([`claude_bin`](#claude_bin)). Host-only: every Cell, the default one included, keeps its own harness dirs under `<harness_root>/cells/<profile>/` (the `[model] source` row), so the doctor's `cells` object answers each Cell's own config roots (85a2, polyforge#142). Replaces the former `--harness-sessions-root`, which is refused. |
 | `operator_agent_dir` | `--operator-agent-dir` | `~/.pi/agent` | `auth.json` and `models.json` are copied from this source; embedded worker agents/extensions are not copied from it; a configured source without readable `auth.json` refuses startup. |
 | `python` | — | `python3` on the daemon's `PATH` | The interpreter a workflow's step scripts run under — every step process gets it as `PF_PYTHON`, and a skill runs a script as `"$PF_PYTHON" "$PF_SHARED_DIR/scripts/<name>.py"` (docs/reference/workflow-contract.md, "Scripts"). The daemon resolves it once at its start — this key, else `python3` on the station's own `PATH` (the launcher's, not an interactive shell's) — and asks the interpreter for its version: a missing interpreter, one that does not answer, or one older than 3.9 refuses the start naming the source, the path, the version and this key; a set value is never replaced by the `PATH`'s. A quoted absolute path. `pf doctor`'s `python3` row judges the same rule from the shell it runs in. Host-only, restart-only. |
@@ -439,10 +445,7 @@ the step runs (`<capsule>/workflows/<lane>`) and the shared tree beside it
 verdict routed the rewind, by that verdict); a resume, a crash
 re-dispatch and an owner's answer stay in the round. `PF_STEP` and
 `PF_SPAWN` name the dispatch itself — the step id and the spawn ordinal
-(the spawn journal's `spawn_n`) — the identity `pf step ask` records its
-question under in the capsule's `runtime-state/asks.jsonl`, so the daemon
-knows which dispatch asked (a question belongs to one dispatch: a later
-dispatch of the step never inherits it). Every step also carries its work
+(the spawn journal's `spawn_n`). Every step also carries its work
 item's Cell facts: `PF_CELL` is the Cell's name (`default` for the Host's
 own, else the named Cell's profile), `PF_CELL_SERVER` is that Cell's
 server as configured, and `PF_DEPLOY_ENV` is the deploy configuration
@@ -1751,3 +1754,36 @@ An example (a project with nothing to deploy declares none):
   "credentials": [{"name": "DEPLOY_TOKEN", "purpose": "the deploy API token"}]
 }
 ```
+
+### This host's values — `envs/<project>.<env>.vars` and `.credentials`
+
+*Where* and the *keys* of a declared environment live beside `cli.toml`,
+in its directory's `envs/` (`~/.config/polyforge/envs/` by default), one
+pair of files per project and environment: `<project>.<env>.vars` (the
+values of the declared `vars`) and `<project>.<env>.credentials` (the
+values of the declared `credentials`). Each is a JSON object of
+`NAME → value`, mode `0600`, owned by the user the station runs as;
+a file another user could read (any group or other bit) or another
+user's is refused, never read, and a deploy needing it does not run. They
+are written only by `pf ops envs set <env> NAME=VALUE` and `pf ops envs
+credential set <env> NAME` (the value from stdin, a no-echo prompt on a
+terminal) — not by hand, not by `pf config` — and never leave the host: not
+committed, not sent to the AIHub, not in a migration package (the next
+host sets them again). A value is at most 16384 bytes.
+
+`pf ops envs deploy <env>` runs a `personal` environment on this host (a
+`shared` one is deployed by the integrate lane's batch, a `production`
+one through the release lane): the station reads the declaration at the
+commit (default: the default branch's head) from its bare copy of the
+project's repositories, refuses it naming every missing variable and
+credential, checks the commit out in a temporary worktree and runs
+`deploy`, then `health` when declared, each under `/bin/sh` in its own
+process group, killed at its `timeout_minutes`. The processes get the
+scheduler's allowlist (`PATH`, `HOME`, `LANG`, `LC_ALL`, `TMPDIR`,
+`USER`, `TZ`), the declared variables and credentials, and `PF_ENV`,
+`PF_ENV_KIND`, `PF_ENV_PROJECT`, `PF_ENV_COMMIT` and `PF_ENV_RUN` —
+never a step or task token or an AIHub key. Their output is redacted
+(every credential value, then every secret shape) before it is kept or
+answered. With `--wi`, the outcome is appended to the work item's attrs
+`env_deploy` (the newest 20: `env`, `kind`, `commit`, `result`, `at`,
+`machine` — no value, address or log path).

@@ -256,8 +256,8 @@ export class StepSpawnAdapter implements driver.StepSpawner {
     }
     // the first ended_without_result retry that really resumes the same session sends only the short reminder
     parts.shortEwrResume = resume && (sp.priorEndedWithoutResult ?? false) && (sp.retryTriggered ?? false);
-    // the owner messages this dispatch carries: alone on a resume of the conversation that ended awaiting the
-    // owner, as a section of the full prompt otherwise
+    // the owner messages this dispatch carries: alone on a resume of the conversation that ended handed off
+    // blocked, as a section of the full prompt otherwise
     parts.ownerMessages = sp.ownerMessages ?? null;
     if ((sp.transientSwitchFrom ?? '') !== '') parts.transientSwitch = { from: sp.transientSwitchFrom!, to: sp.candidate ?? '' };
     parts.shortMessageResume = resume && (sp.messageResume ?? false) && (sp.ownerMessages?.length ?? 0) > 0;
@@ -782,7 +782,7 @@ export interface PromptParts {
   shortEwrResume?: boolean;
   /** the undelivered owner messages this dispatch's first message carries */
   ownerMessages?: readonly capsule.AskLine[] | null;
-  /** send the owner messages alone (a resume of the conversation that ended awaiting the owner) */
+  /** send the owner messages alone (a resume of the conversation that ended handed off blocked) */
   shortMessageResume?: boolean;
   /** the previous attempt's transcript path (read-only reference); "" = none */
   reference?: string;

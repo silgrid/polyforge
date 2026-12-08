@@ -41,16 +41,15 @@ const baseline: Record<string, unknown> = {
   'file note list': { notes: [], tickets: [] },
   'task list': { tasks: [{ ...fixtureTask, prompt_summary: '验证任务', report_tail: '任务结论' }] },
   'task show': { ...fixtureTask, spec: { project, prompt: '验证任务\n原始提示' }, report: '# 任务报告\n任务结论' },
-  'ops status': { queue: { running: 1, max_concurrent: 2 }, jobs: [{ work_item_id: wi, slug: row.slug, status: 'needs_input' }] },
+  'ops status': { queue: { running: 1, max_concurrent: 2 }, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] },
   watch: { known: true, work_item: wi, slug: row.slug,
-    execution: { workflow_status: 'running', current_step: 'build', steps: { build: { status: 'needs_input', started_at: asked } },
-      pending_question: { id: 'q_fixture', step: 'build', question: '从这里继续吗？', asked_at: asked } }, events: [] },
+    execution: { workflow_status: 'running', current_step: 'build', steps: { build: { status: 'in_progress', started_at: asked } } },
+    events: [] },
   transcript: { work_item: wi, slug: row.slug,
     dispatches: [{ spawn: 1, step: 'build', round: 1, harness: 'pi', started_at: asked, running: true }],
     selection: { step: 'build', round: 1, spawns: [1] },
     entries: [{ seq: 1, spawn: 1, at, role: 'assistant', kind: 'text', text: '开始构建' }],
     total: 1, after: 0, next_after: 1, more: false },
-  answer: { status: 'accepted', kind: 'reply', at, ask_at: asked, step: 'build', spawn_n: 1, delivered: true },
   override: { work_item: wi, posture: 'running', steps: [
     { id: 'build', status: 'in_progress', skippable: false, can_override_models: true, models: ['claude:claude-opus-5-5:high'], models_by: 'owner',
       effective: ['claude:claude-opus-5-5:high'], source: 'step override', model_effect_scope: 'next_dispatch' },
@@ -138,6 +137,8 @@ const projectedWork = { ...rowFields, createdAt: rowCreated, profile: 'fixture-c
 const listed = ({ created_at, ...fields }: Record<string, unknown>, profile = 'fixture-cell') => ({ ...fields, createdAt: created_at, profile });
 const baseTask = { id: taskId, project: 'polyforge', profile: 'fixture-cell', status: 'completed', goal: '验证任务' };
 const post = (text = '确认', profile = 'fixture-cell') => ({ method: 'POST', body: { wi, profile, text } });
+/** One override write: skip the merge step of `wi`. */
+const skipMerge = (body: Record<string, unknown> = {}) => ({ method: 'POST', body: { wi, profile: 'fixture-cell', step: 'merge', action: 'skip', ...body } });
 const unordered = (calls: unknown[]) => calls.map(call => JSON.stringify(call)).sort();
 const onExit = (code: string, detail: string, reason?: string, context = '') => ({
   exit: 1, stderr: `${context ? `${context}\n` : ''}${JSON.stringify({ code, detail, extra: { reason } })}\n`,
@@ -196,7 +197,7 @@ test('lists merge every scoped pair through its own Cell and workspace, rows car
   const all = await f.raw(`${prefix}/work-items`);
   // One merged page, the latest by creation first; the job waiting for an answer is marked.
   assert.deepEqual(all.body, { pairs: f.pairs, items: [
-    { ...projectedWork, currentStep: 'build', awaiting: true }, listed(webRow),
+    { ...projectedWork, currentStep: 'build' }, listed(webRow),
     { ...listed(docsRow, 'other-cell'), currentStep: 'review' },
   ] });
   assert.deepEqual(unordered(await f.fullCalls()), unordered([
@@ -276,8 +277,8 @@ test('cards and running read one ops status per Cell and keep its jobs in scope'
   await f.replies(multiReplies);
   const cards = await f.raw(`${prefix}/cards`);
   assert.deepEqual(cards.body, { pfPresent: true, pairs: f.pairs, cards: [
-    { job: { wi, slug: row.slug, status: 'needs_input', profile: 'fixture-cell', project: 'polyforge' }, goal: row.goal,
-      currentStep: 'build', question: '从这里继续吗？' },
+    { job: { wi, slug: row.slug, status: 'running', profile: 'fixture-cell', project: 'polyforge' }, goal: row.goal,
+      currentStep: 'build' },
     { job: { wi: 'wi_docs1', slug: 'docs#9', status: 'running', profile: 'other-cell', project: 'docs' }, goal: row.goal,
       currentStep: 'review' },
   ] });
@@ -309,7 +310,7 @@ test('the queue names the current step of each item this Cell runs', async t => 
   // The status lists merge newest first, as one pf queue lists them; the job waiting for an answer is marked.
   assert.deepEqual((await f.raw(`${prefix}/work-items`)).body.items, [
     { ...projectedWork, id: 'wi_queued', slug: 'polyforge#287', status: 'ready', createdAt: '2026-11-29T16:05:00Z' },
-    { ...projectedWork, currentStep: 'build', awaiting: true },
+    { ...projectedWork, currentStep: 'build' },
   ]);
   assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'],
     ['watch', wi, '--once']]));
@@ -331,26 +332,17 @@ test('scope and command validation reject foreign and malformed input before run
     assert.equal((await f.raw(prefix + path)).status, 400, path);
   }
   assert.equal((await f.raw(`${prefix}/tasks`, post())).status, 405);
-  assert.equal((await f.raw(`${prefix}/answer`)).status, 405);
-  assert.equal((await f.raw(`${prefix}/answer`, post('确认', 'other'))).status, 403);
-  assert.equal((await f.raw(`${prefix}/answer`, { method: 'POST', body: { wi, text: '确认' } })).status, 400);
-  assert.equal((await f.raw(`${prefix}/answer`, post('答'.repeat(16_001)))).status, 400);
-  assert.equal((await f.raw(`${prefix}/answer`, { ...post(), body: { ...post().body, argv: ['ops', 'shutdown'] } })).status, 400);
-  assert.equal((await f.raw(`${prefix}/answer?profile=fixture-cell`, post())).status, 400);
-  assert.equal((await f.raw(`${prefix}/answer`, { ...post(), body: { ...post().body, workspace: 'relative' } })).status, 400);
-  assert.deepEqual(await f.raw(`${prefix}/answer`, { ...post(), body: { ...post().body, workspace: '/elsewhere' } }),
-    { status: 404, body: { error: unregistered, ok: false, outcome: 'refused' } });
   assert.deepEqual(await f.calls(), []);
 });
 
-test('cards and watch expose only the scoped job, its steps and pending question', async t => {
+test('cards and watch expose only the scoped job and its steps', async t => {
   const f = await fixture(t);
-  const job = { work_item_id: wi, slug: row.slug, status: 'needs_input' };
+  const job = { work_item_id: wi, slug: row.slug, status: 'running' };
   await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, profile: 'other' },
     { ...job, work_item_id: 'wi_foreign', slug: 'polyforge-other#286' }], env_names: ['SECRET'] } } });
   assert.deepEqual((await f.raw(`${prefix}/cards`)).body, { pfPresent: true, pairs: f.pairs, cards: [{
-    job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'needs_input' }, goal: row.goal,
-    currentStep: 'build', question: '从这里继续吗？',
+    job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'running' }, goal: row.goal,
+    currentStep: 'build',
   }] });
   assert.deepEqual(unordered(await f.calls()), unordered([['ops', 'status'], ...goalQueue('polyforge'),
     ['watch', wi, '--once']]));
@@ -359,8 +351,8 @@ test('cards and watch expose only the scoped job, its steps and pending question
   assert.equal(status.profile, 'fixture-cell');
   assert.equal(status.workflowStatus, 'running');
   assert.equal(status.currentStep, 'build');
-  assert.deepEqual(status.steps, [{ name: 'build', status: 'needs_input', startedAt: '2026-11-29T16:27:40Z' }]);
-  assert.deepEqual(status.pendingQuestion, { id: 'q_fixture', step: 'build', question: '从这里继续吗？', askedAt: '2026-11-29T16:27:40Z' });
+  assert.deepEqual(status.steps, [{ name: 'build', status: 'in_progress', startedAt: '2026-11-29T16:27:40Z' }]);
+  assert.equal('pendingQuestion' in status, false);
   assert.deepEqual((await f.calls()).slice(9), [['file', 'show', wi], ['watch', wi, '--once']]);
   await f.replies({ watch: { json: { known: true, work_item: 'wi_foreign', slug: row.slug, execution: { workflow_status: 'running', steps: {} } } } });
   assert.equal((await f.raw(prefix + watch)).body.status, null);
@@ -376,14 +368,14 @@ test('single items refuse a project outside the scope before emitting bodies', a
     assert.equal(res.status, 403, path);
     assert.doesNotMatch(JSON.stringify(res.body), /private/);
   }
-  const answered = await f.raw(`${prefix}/answer`, post());
-  assert.equal(answered.status, 403);
-  assert.equal(answered.body.outcome, 'refused');
+  const written = await f.raw(`${prefix}/override`, skipMerge());
+  assert.equal(written.status, 403);
+  assert.equal(written.body.outcome, 'refused');
   assert.deepEqual(await f.calls(), [['file', 'show', wi], ['task', 'show', taskId], ['file', 'show', wi], ['file', 'show', wi],
     ['file', 'show', wi]]);
   await f.replies({ 'file show': onExit('CORE-404', 'work item not found') });
   assert.equal((await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 404);
-  assert.equal((await f.raw(`${prefix}/answer`, post())).status, 404);
+  assert.equal((await f.raw(`${prefix}/override`, skipMerge())).status, 404);
   await f.replies({ 'file show': { json: { ...row, content: `${'x'.repeat(262_143)}🛠` } } });
   const result = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
   assert.equal(result.body.item.content, 'x'.repeat(262_143));
@@ -467,51 +459,21 @@ test('a detail carries the run notes its steps recorded, after its scope is chec
   assert.deepEqual((await f.calls()).at(-1), ['file', 'show', wi]);
 });
 
-test('answer preserves literal text and distinguishes accepted, refused and unknown writes', async t => {
+test('the pages have no answer write: POST /api/polyforge/answer is no route, and pf is never asked', { timeout: 10_000 }, async t => {
   const f = await fixture(t);
-  const text = '  --by=someone; $(ignored)\n@file\t确认  ';
-  const accepted = await f.raw(`${prefix}/answer`, post(text));
-  assert.equal(accepted.status, 200);
-  assert.deepEqual(accepted.body, { ok: true, ack: { kind: 'reply', at: '2026-11-29T16:27:41Z', askAt: '2026-11-29T16:27:40Z', step: 'build', spawnN: 1, delivered: true } });
-  assert.deepEqual(await f.calls(), [['file', 'show', wi], ['answer', wi, `--text=${text}`]]);
-
-  await f.replies({ answer: onExit('DAEMON-409', 'secret model error', 'WAKE_CANNOT_START') });
-  const refused = await f.raw(`${prefix}/answer`, post());
-  assert.equal(refused.status, 409);
-  assert.equal(refused.body.outcome, 'refused');
-  assert.equal(refused.body.reason, 'WAKE_CANNOT_START');
-  assert.doesNotMatch(refused.body.error, /secret/);
-
-  // a paused work item: the door opens, the wake that follows fails — the answer is recorded, its delivery unknown
-  const paused = { json: { status: 'parked', park: 'paused', kind: 'reply', at: '2026-11-29T16:27:41Z' } };
-  await f.replies({ answer: paused, door: { json: {} }, 'answer wake': onExit('DAEMON-409', 'the message is recorded, but the paused session did not resume') });
-  const unknown = await f.raw(`${prefix}/answer`, post());
-  assert.equal(unknown.status, 502);
-  assert.equal(unknown.body.outcome, 'unknown');
-  await f.replies({ answer: onExit('DAEMON-404', 'work item is not running on this daemon') });
-  assert.deepEqual((await f.raw(`${prefix}/answer`, post())).body,
-    { error: 'DAEMON-404: work item is not running on this daemon', code: 'DAEMON-404', ok: false, outcome: 'refused' });
-  const parked = `answer: ${wi} is parked; opening its door was refused, so nothing was recorded:`;
-  // a parked work item whose door AIHub will not open for this key: nothing was recorded
-  await f.replies({ answer: { json: { ...paused.json, park: 'parked' } }, door: onExit('CORE-403', 'forbidden') });
-  assert.deepEqual((await f.raw(`${prefix}/answer`, post())).body,
-    { error: `${parked}\nCORE-403: 当前身份无权恢复工单。`, code: 'CORE-403', ok: false, outcome: 'refused' });
-  await f.replies({ answer: paused, door: { json: {} }, 'answer wake': onExit('DAEMON-404', 'work item is not running on this daemon') });
-  assert.equal((await f.raw(`${prefix}/answer`, post())).body.outcome, 'unknown');
-  await f.replies({ answer: { exit: 1, stderr: 'pf: answer: --text is required\n' } });
-  assert.equal((await f.raw(`${prefix}/answer`, post())).body.outcome, 'unknown');
-  await f.replies({ answer: { json: { status: 'accepted', kind: 'reply', at: 'missing', note: 'private note' } } });
-  assert.equal((await f.raw(`${prefix}/answer`, post())).body.outcome, 'unknown');
-  await f.replies({ answer: { json: { status: 'accepted', kind: 'message', at: '2026-11-29T16:27:41Z', delivered: false, disposition: 'wake', note: 'private note' } } });
-  assert.deepEqual((await f.raw(`${prefix}/answer`, post())).body, { ok: true, ack: { kind: 'message', at: '2026-11-29T16:27:41Z', delivered: false, disposition: 'wake' } });
+  for (const method of ['POST', 'GET']) {
+    assert.deepEqual(await f.raw(`${prefix}/answer`, { method, ...(method === 'POST' ? { body: post().body } : {}) }),
+      { status: 404, body: { error: 'Not found.' } }, method);
+  }
+  assert.deepEqual(await f.calls(), []);
 });
 
 test('a write runs in the named workspace of its Cell', async t => {
   const f = await fixture(t, { pairs: multi });
-  const answered = await f.raw(`${prefix}/answer`, { method: 'POST', body: { ...post().body, workspace: f.b } });
-  assert.equal(answered.status, 200);
+  const written = await f.raw(`${prefix}/override`, skipMerge({ workspace: f.b }));
+  assert.equal(written.status, 200);
   assert.deepEqual(await f.fullCalls(), [{ profile: 'fixture-cell', argv: ['file', 'show', wi] },
-    { profile: 'fixture-cell', argv: ['answer', wi, '--text=确认'] }]);
+    { profile: 'fixture-cell', argv: ['override', wi, '--step=merge', '--skip'] }]);
   const foreign = await f.raw(`${prefix}/override`, { method: 'POST',
     body: { wi, profile: 'other-cell', workspace: f.a, step: 'merge', action: 'skip' } });
   assert.equal(foreign.status, 403);
@@ -519,14 +481,14 @@ test('a write runs in the named workspace of its Cell', async t => {
   assert.equal((await f.fullCalls()).length, 2);
 });
 
-test('an in-progress answer excludes concurrent sends and auth is rechecked after the preflight', async t => {
+test('an override in progress excludes a second one and auth is rechecked after the preflight', async t => {
   const f = await fixture(t);
   await f.replies({ 'file show': { delay: 650, json: row } });
-  const first = f.raw(`${prefix}/answer`, post());
+  const first = f.raw(`${prefix}/override`, skipMerge());
   const deadline = Date.now() + 4000;
   while ((await f.calls()).length === 0 && Date.now() < deadline) await delay(15);
   assert.deepEqual(await f.calls(), [['file', 'show', wi]]);
-  const second = await f.raw(`${prefix}/answer`, post());
+  const second = await f.raw(`${prefix}/override`, skipMerge());
   assert.equal(second.status, 409);
   assert.equal(second.body.outcome, 'refused');
   f.logout();
@@ -537,11 +499,11 @@ test('an in-progress answer excludes concurrent sends and auth is rechecked afte
 
 test('a login that ends while pf runs the write leaves its outcome unknown', async t => {
   const f = await fixture(t);
-  await f.replies({ answer: { delay: 650, json: { status: 'accepted', kind: 'reply', at: '2026-11-29T16:27:41Z' } } });
-  const pending = f.raw(`${prefix}/answer`, post());
+  await f.replies({ 'override write': { delay: 650, json: baseline['override write'] } });
+  const pending = f.raw(`${prefix}/override`, skipMerge());
   const deadline = Date.now() + 4000;
   while ((await f.calls()).length < 2 && Date.now() < deadline) await delay(15);
-  assert.deepEqual(await f.calls(), [['file', 'show', wi], ['answer', wi, '--text=确认']]);
+  assert.deepEqual(await f.calls(), [['file', 'show', wi], ['override', wi, '--step=merge', '--skip']]);
   f.logout();
   assert.deepEqual(await pending, { status: 401,
     body: { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'unknown' } });
@@ -550,28 +512,27 @@ test('a login that ends while pf runs the write leaves its outcome unknown', asy
 test('every write the station turns down answers ok false and outcome refused, an unregistered workspace included', async t => {
   const f = await fixture(t, { pairs: multi });
   const refusal = (status: number, error: string) => ({ status, body: { error, ok: false, outcome: 'refused' } });
-  const answer = (body: Record<string, unknown> = {}) => f.raw(`${prefix}/answer`, { method: 'POST', body: { ...post().body, ...body } });
   const override = (body: Record<string, unknown> = {}) => f.raw(`${prefix}/override`,
     { method: 'POST', body: { wi, profile: 'fixture-cell', step: 'merge', action: 'skip', ...body } });
   const create = (body: Record<string, unknown> = {}) => f.raw(`${prefix}/work-items`,
     { method: 'POST', body: { goal: 'g', content: 'c', profile: 'fixture-cell', project: 'polyforge', workspace: f.a, ...body } });
   // The scope: an unregistered workspace (the scope's own 404), a Cell or pair outside it.
-  for (const write of [answer, override, create]) assert.deepEqual(await write({ workspace: '/elsewhere' }), refusal(404, unregistered));
-  for (const write of [answer, override]) assert.deepEqual(await write({ profile: 'nobody' }), refusal(403, cellOutOfScope));
+  for (const write of [override, create]) assert.deepEqual(await write({ workspace: '/elsewhere' }), refusal(404, unregistered));
+  assert.deepEqual(await override({ profile: 'nobody' }), refusal(403, cellOutOfScope));
   assert.deepEqual(await create({ profile: 'other-cell', project: 'docs' }), refusal(403, pairOutOfScope));
   // The request itself: a query string, a body that is not JSON.
-  assert.deepEqual(await f.raw(`${prefix}/answer?profile=fixture-cell`, post()), refusal(400, '查询参数无效。'));
+  assert.deepEqual(await f.raw(`${prefix}/override?profile=fixture-cell`, skipMerge()), refusal(400, '查询参数无效。'));
   assert.deepEqual(await f.raw(`${prefix}/work-items`, { method: 'POST' }), refusal(415, 'Expected application/json.'));
   assert.deepEqual(await f.calls(), []);
-  // The preflight of answer and override: a work item of a project outside the scope, or none.
+  // The override's preflight: a work item of a project outside the scope, or none.
   await f.replies({ 'file show': { json: { ...row, project: 'other', slug: 'other#286' } } });
-  for (const write of [answer, override]) assert.deepEqual(await write(), refusal(403, workOutOfScope));
+  assert.deepEqual(await override(), refusal(403, workOutOfScope));
   await f.replies({ 'file show': onExit('CORE-404', 'work item not found') });
-  for (const write of [answer, override]) assert.deepEqual(await write(), refusal(404, workMissing));
-  assert.deepEqual(await f.calls(), Array(4).fill(['file', 'show', wi]));
+  assert.deepEqual(await override(), refusal(404, workMissing));
+  assert.deepEqual(await f.calls(), Array(2).fill(['file', 'show', wi]));
   // A scope pf cannot read.
   const unreadable = await fixture(t, { unreadable: true });
-  for (const [path, body] of [['answer', post().body], ['override', { wi, profile: 'fixture-cell', step: 'merge', action: 'skip' }],
+  for (const [path, body] of [['override', { wi, profile: 'fixture-cell', step: 'merge', action: 'skip' }],
     ['work-items', { goal: 'g', content: 'c', profile: 'fixture-cell', project: 'polyforge', workspace: unreadable.a }]] as const) {
     assert.deepEqual(await unreadable.raw(`${prefix}/${path}`, { method: 'POST', body }), refusal(503, scopeUnavailable), path);
   }
@@ -618,13 +579,13 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
   }
   // No AIHub · 项目 linked is an empty state the page words as such (`unconfigured`); an unreadable scope is not.
   assert.deepEqual((await empty.raw(`${prefix}/cards`)).body, { pfPresent: null, cards: null, pairs: [], unavailable: noPairs, unconfigured: true });
-  assert.equal((await empty.raw(`${prefix}/answer`, post())).status, 403);
+  assert.equal((await empty.raw(`${prefix}/override`, skipMerge())).status, 403);
   assert.equal((await empty.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`)).status, 403);
   assert.deepEqual(await empty.fullCalls(), []);
   const unreadable = await fixture(t, { unreadable: true });
   assert.deepEqual((await unreadable.raw(`${prefix}/work-items`)).body, { items: [], pairs: [], unavailable: scopeUnavailable });
   assert.equal((await unreadable.raw(prefix + watch)).status, 503);
-  assert.equal((await unreadable.raw(`${prefix}/answer`, post())).status, 503);
+  assert.equal((await unreadable.raw(`${prefix}/override`, skipMerge())).status, 503);
   assert.deepEqual(await unreadable.fullCalls(), []);
   // No engine running: every Cell's jobs and tasks fail to read, with the station's reason.
   const missing = await fixture(t, { missing: true });
@@ -930,10 +891,10 @@ test('a request that shares a Cell\'s ops status read gets its answer when the r
   assert.deepEqual(await f.calls(), [['ops', 'status']]);
 });
 
-test('the running count reads ops status alone and counts the jobs that run or wait for an answer', async t => {
+test('the running count reads ops status alone and counts the jobs that run', async t => {
   const f = await fixture(t);
-  const job = { work_item_id: wi, slug: row.slug, status: 'needs_input' };
-  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_running', status: 'running' },
+  const job = { work_item_id: wi, slug: row.slug, status: 'running' };
+  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_running', status: 'in_progress' },
     { ...job, work_item_id: 'wi_paused', status: 'paused' }, { ...job, work_item_id: 'wi_other', profile: 'other' },
     { ...job, work_item_id: 'wi_foreign', slug: 'polyforge-other#286' }] } } });
   assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
@@ -1223,9 +1184,9 @@ test('a cursor is the station\'s own for the same view and scope: anything else 
     forged({ v: 1, view: 'all', lists: [['fixture-cell', 'polyforge', '', '', 'yesterday', wi]] })]) {
     assert.equal((await f.raw(`${prefix}/work-items?status=all&cursor=${encodeURIComponent(cursor)}`)).status, 400, cursor);
   }
-  // Another view, a scope without its pair, the awaiting view (not paged).
+  // Another view, a scope without its pair.
   for (const path of [`/work-items?status=done&cursor=${nextCursor}`, `/work-items?status=all&project=web&cursor=${nextCursor}`,
-    `/work-items?status=awaiting&cursor=${nextCursor}`, `/work-items?status=all&cursor=${nextCursor}&cursor=${nextCursor}`]) {
+    `/work-items?status=all&cursor=${nextCursor}&cursor=${nextCursor}`]) {
     const res = await f.raw(prefix + path);
     assert.equal(res.status, 400, path);
     assert.equal(res.body.error ?? '', path.includes('&cursor=') && path.split('cursor=').length > 2 ? '查询参数无效。' : '翻页位置无效，请刷新列表。', path);
@@ -1297,33 +1258,6 @@ test('a later page that fails for one pair lists the others and drops it; one th
   const failed = (await f.raw(`${prefix}/work-items?status=running&cursor=${first.nextCursor}`)).body;
   assert.deepEqual([failed.items, failed.nextCursor, failed.unavailable], [[], undefined, '无法读取工单。']);
   assert.ok(logged.mock.callCount() >= 2);
-});
-
-test('the awaiting view lists the jobs waiting for an answer from their pairs\' summary lists, not paged', async t => {
-  const f = await fixture(t, { pairs: multi });
-  const waiting = { ...docsRow, id: 'wi_docs2', slug: 'docs#10', status: 'parked', created_at: '2026-11-29T15:30:00Z' };
-  await f.replies({ ...multiReplies, 'other-cell/queue/docs': { json: { items: [waiting, docsRow] } },
-    'other-cell/ops status': { json: { queue: {}, jobs: [{ work_item_id: 'wi_docs1', slug: 'docs#9', status: 'running' },
-      { work_item_id: 'wi_docs2', slug: 'docs#10', status: 'needs_input' }] } },
-    'other-cell/watch/wi_docs2': { json: { known: true, work_item: 'wi_docs2', slug: 'docs#10', events: [],
-      execution: { workflow_status: 'running', current_step: 'review', steps: {}, pending_question: { id: 'q2', question: '继续吗？' } } } } });
-  const body = (await f.raw(`${prefix}/work-items?status=awaiting`)).body;
-  assert.deepEqual(body.items, [
-    { ...projectedWork, currentStep: 'build', awaiting: true },
-    { ...listed(waiting, 'other-cell'), currentStep: 'review', awaiting: true },
-  ]);
-  assert.equal(body.nextCursor, undefined);
-  // Only the pairs with a waiting job are read: their running, paused and blocked lists, one wide page each.
-  const queues = (await f.fullCalls()).filter(call => call.argv[0] === 'queue').map(call => [call.profile, ...call.argv]);
-  assert.deepEqual(unordered(queues), unordered(['fixture-cell·polyforge', 'other-cell·docs'].flatMap(name => {
-    const [profile, project] = name.split('·');
-    return ['running', 'paused', 'parked'].map(status => [profile, 'queue', '--project', project, '--summary', '--status', status, '--limit', '200']);
-  })));
-  // No daemon read at all: the view cannot be known.
-  await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
-  t.mock.method(console, 'error', () => {});
-  const unknown = (await f.raw(`${prefix}/work-items?status=awaiting`)).body;
-  assert.deepEqual([unknown.items, unknown.unavailable], [[], '无法读取运行工单。']);
 });
 
 test('a single work item is read by its wi_ ID or by its slug, within the scope', async t => {
@@ -1418,6 +1352,7 @@ test('confirming a version ticket is the release confirmation: the gate judged a
     'list/v2': { json: { items: [version, ...milestone], next_cursor: '' } },
     'list/integration_batch.branch:main': { json: { items: [batch], next_cursor: '' } },
     'list/known_red.branch:main': { json: { items: [], next_cursor: '' } },
+    'list/rehearsal.branch:main': { json: { items: [], next_cursor: '' } },
     notes: { json: { notes: [], tickets: [] } },
     door: { json: { ...version, status: 'ready', bundle_name: 'release' } },
   });

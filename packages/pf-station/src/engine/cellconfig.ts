@@ -1,18 +1,16 @@
 // cellconfig.ts — one Cell's assembled configuration (Go daemon.Config) and its assembly from the launch and the
-// Cell's file (Go daemon/main.go: the base Config of Main, cellConfig, unusableModelSource, hostMachineID).
+// Cell's file (Go daemon/main.go: the base Config of Main, cellConfig, hostMachineID).
 // The identity half of cellConfig (daemon id, identity domain, effective connection) is E5's assembleCellIdentity.
 // (polyforge#286 dev.29 E6)
 
-import { open } from 'node:fs/promises';
 import { hostname } from 'node:os';
-import { isAbsolute, join } from 'node:path';
-import { defaultMaxConcurrentJobs, DefaultProfile, ModelSourceShared, type Config, type Plan } from '@polyforge/pf-core/config';
+import { join } from 'node:path';
+import { defaultMaxConcurrentJobs, DefaultProfile, type Config, type Plan } from '@polyforge/pf-core/config';
 import { cellDir, CellsDirName } from '@polyforge/pf-core/layout';
 import { assembleCellIdentity } from '../cells/index.ts';
 
-/** The execution-disabled reasons a Cell reports (Go cells.go:51-52). */
+/** The execution-disabled reason a Cell reports when it maps no workspace. */
 export const execDisabledNoWorkspace = 'no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload';
-export const execDisabledNoModelSource = 'no model-credential source declared — set [model] source ("shared-default" or an absolute directory) in this Cell\'s file and restart the Host';
 
 /** Go SupervisionConfig: the launch's supervision bounds (0 = the documented default). */
 export interface SupervisionConfig {
@@ -21,7 +19,6 @@ export interface SupervisionConfig {
   stepTimeoutMs: number;
   stallWindowMs: number;
   modelErrorGraceMs: number;
-  askWarmWindowMs: number;
   revalidateEveryMs: number;
 }
 
@@ -94,17 +91,6 @@ export function hostMachineID(): string {
   return 'm-' + host.toLowerCase().replace(/[^a-z0-9-]/g, '-');
 }
 
-/** Go unusableModelSource: why a declared model-credential source directory cannot serve a Cell ("" = usable). */
-export async function unusableModelSource(dir: string): Promise<string> {
-  if (!isAbsolute(dir)) return `the declared model-credential source ${JSON.stringify(dir)} is not an absolute directory — fix [model] source in this Cell's file`;
-  try {
-    await (await open(join(dir, 'auth.json'), 'r')).close();
-  } catch (err) {
-    return `the declared model-credential source ${dir} is unusable (no readable auth.json: ${(err as Error).message}) — fix [model] source in this Cell's file`;
-  }
-  return '';
-}
-
 /** Go flagPinned: the [daemon]/live keys an explicit launch flag fixed. */
 export function flagPinned(set: ReadonlySet<string>): Set<string> {
   const map: Record<string, string> = {
@@ -125,9 +111,9 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
   const c = inp.file;
   const named = inp.profile !== DefaultProfile;
   const supervision = { ...base.supervision };
-  let operatorAgentDir = base.operatorAgentDir;
-  let operatorAgentDirExplicit = base.operatorAgentDirExplicit;
-  let executionDisabled = '';
+  // every Cell, named or not, runs on the default Cell's model credentials (the Settings › Harness ones)
+  const operatorAgentDir = base.operatorAgentDir;
+  const operatorAgentDirExplicit = base.operatorAgentDirExplicit;
   let auto = base.auto;
   let envWarnings = base.envWarnings;
   let server = c.server;
@@ -138,24 +124,8 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     // a named Cell's knobs come from its own file only
     supervision.stepTimeoutMs = Number(c.daemon.stepTimeout / 1_000_000n);
     supervision.stallWindowMs = Number(c.daemon.stallWindow / 1_000_000n);
-    supervision.askWarmWindowMs = Number(c.daemon.askWarmWindow / 1_000_000n);
     auto = null;
     envWarnings = [];
-    if (c.modelSource === '') {
-      executionDisabled = execDisabledNoModelSource;
-      operatorAgentDir = join(dataDir, 'no-model-source');
-      operatorAgentDirExplicit = false;
-    } else if (c.modelSource !== ModelSourceShared) {
-      const why = await unusableModelSource(c.modelSource);
-      if (why !== '') {
-        executionDisabled = why;
-        operatorAgentDir = join(dataDir, 'no-model-source');
-        operatorAgentDirExplicit = false;
-      } else {
-        operatorAgentDir = c.modelSource;
-        operatorAgentDirExplicit = true;
-      }
-    }
   } else {
     if (inp.flagServer !== '') server = inp.flagServer;
     if (inp.flagAPIKey !== '') apiKey = inp.flagAPIKey;
@@ -200,7 +170,7 @@ export async function cellConfig(base: CellBase, inp: CellBuildInput): Promise<C
     supervision,
     operatorAgentDir,
     operatorAgentDirExplicit,
-    executionDisabled,
+    executionDisabled: '',
     auto,
     envWarnings,
     heartbeatEveryMs,

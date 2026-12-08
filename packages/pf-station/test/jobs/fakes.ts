@@ -53,7 +53,6 @@ export function jobInfo(init: Partial<runtime.JobInfo> & { workItem: string }): 
     agentPID: 0,
     agentStartedAt: '',
     origin: null,
-    awaitingOwner: false,
     pauseSettled: false,
     ...init,
   };
@@ -303,9 +302,7 @@ export function fakeEngine(over: Partial<JobsEngine> = {}): JobsEngine & { wakes
     },
     cannotStartRefusal: (wi, w) => `${wi} cannot start: ${w.why} — pf resume ${wi} or pf cancel ${wi}`,
     contractBlocked: (reason) => reason.startsWith('contract: '),
-    async ownerMessageLine(_dir, step, n, text, by, at) {
-      return { at, kind: 'message', step, spawn: n, text, by: by || 'owner' } as unknown as capsule.AskLine;
-    },
+    ownerMessageLine: (step, n, text, by, at) => ({ at, kind: 'message', step, spawn: n, text, by: by || 'owner' }) as unknown as capsule.AskLine,
     ownerMessageEvent: (line) => ({ at: line.at, kind: line.kind, step: line.step, text: (line as unknown as { text: string }).text }),
     isClaimDeferred: (err) => asPfError(err)?.code === 'DAEMON-410',
     pathName,

@@ -136,7 +136,7 @@ export interface JobsEngine {
   /** Go driver.ContractBlocked */
   contractBlocked(reason: string): boolean;
   /** Go driver.OwnerMessageLine (nothing written) */
-  ownerMessageLine(capsuleDir: string, step: string, n: number, text: string, by: string, at: string): Promise<capsule.AskLine>;
+  ownerMessageLine(step: string, n: number, text: string, by: string, at: string): capsule.AskLine;
   /** Go driver.OwnerMessageEvent */
   ownerMessageEvent(line: capsule.AskLine): Record<string, unknown>;
   /** Go runtime.IsClaimDeferred */

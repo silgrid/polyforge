@@ -10,7 +10,7 @@ export {
 export type { LineInit, AppendOptions } from './ledger.ts';
 export { endedWith, lastHandoff, writesUnfinished } from './ended.ts';
 export {
-  VerbHandoff, VerbAsk, VerbRecall, VerbMemoryShow, VerbRemember, VerbLockCheck, VerbHubPrefix, VerbHeavyPrefix, VerbNoteAdd, VerbNoteList,
+  VerbHandoff, VerbRecall, VerbMemoryShow, VerbRemember, VerbLockCheck, VerbHubPrefix, VerbHeavyPrefix, VerbNoteAdd, VerbNoteList,
   VerbNoteMark, VerbFollowupAdd, VerbFollowupList, StatusDone, StatusFixup, isPass, StatusFail, StatusBlocked, StatusCancel, StatusWaive, StatusRewind, Statuses, isStatus, needsOwner,
   HandoffArgs, MaxBodyChars, checkBody, renderSection, handoffPath, appendHandoff,
 } from './handoff.ts';

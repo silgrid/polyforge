@@ -28,6 +28,7 @@ import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
 import * as d from './daemon.ts';
 import { opsSchedules, schedulesUsage } from './schedules.ts';
+import { envsUsage, opsEnvs } from './envs.ts';
 import { onOff, renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
@@ -459,12 +460,11 @@ async function openParkDoor(hub: AihubClient, wi: string, park: string): Promise
 
 /** Go ownerMessageLine: what was recorded, for which step and dispatch, and how far the delivery got. */
 export function ownerMessageLine(a: Partial<protocol.OwnerMessageAck>): string {
-  const what = a.kind === 'reply' ? 'reply to ask ' + (a.ask_at ?? '') : 'message';
-  const head = `${what} recorded for step ${a.step ?? ''} (dispatch ${String(a.spawn_n ?? 0)}, at ${a.at ?? ''}): `;
+  const head = `message recorded for step ${a.step ?? ''} (dispatch ${String(a.spawn_n ?? 0)}, at ${a.at ?? ''}): `;
   if (a.disposition === 'wake') return head + 'the parked work item is woken — ' + wakeLine(a.wake ?? '');
   if (a.delivered) return head + "delivered to the step's agent";
   if (a.disposition === 'resume' && a.note) return head + 'the step process did not take it (' + a.note + "); the step's next dispatch carries it";
-  if (a.disposition === 'resume') return head + 'no step process is alive; the daemon resumes the session to deliver it';
+  if (a.disposition === 'resume') return head + "no step process is alive; the step's next dispatch carries it";
   if (a.disposition === 'queued') return head + "queued by the step process (a turn is running); delivered at the turn's next boundary";
   return head + 'accepted by the step process; delivery confirmation pending';
 }
@@ -477,7 +477,7 @@ function wakeLine(wake: string): string {
     case 'write_failed':
       return 'its failed hub writes are replayed, then it continues';
     case 'cleanup_failed':
-      return "the step-end process sweep re-runs and, once it proves clean, the lane continues the way the park's reason says (a kept hand-off settles without re-running the step; a failed dispatch retries; an open ask re-enters with your message)";
+      return "the step-end process sweep re-runs and, once it proves clean, the lane continues the way the park's reason says (a kept hand-off settles without re-running the step; a failed dispatch retries)";
     case 'paused':
       return 'the paused step continues in place with your message';
     default:
@@ -626,7 +626,7 @@ export const resumeVerb: Verb = {
           `(see \`pf watch ${id} --once\` for the close)\n`);
       } else {
         cli.stdout.write(`resumed ${name}: clean_pause cleared; the holder daemon re-attached the paused session and continues the current step in place\n` +
-          `(a pending question is re-posed and waits for your answer; watch it with \`pf watch ${id} --once\`)\n`);
+          `(watch it with \`pf watch ${id} --once\`)\n`);
       }
     });
   },
@@ -808,10 +808,11 @@ export const opsVerb: Verb = {
     'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
     'pf ops drain --upgrade [--force]  # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and task spawns are refused (DAEMON-409) while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until --force (in-flight sessions are interrupted and resume after the restart); the refusal ends with the daemon restart — Host-level, takes no --profile\n' +
     'pf ops end-session <wi> --reason <text>  # admin/maintainer: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
-    schedulesUsage,
+    schedulesUsage + '\n' +
+    envsUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected status|auto|max|drain|end-session|schedules');
+    if (args.length === 0) throw new Error('ops: expected status|auto|max|drain|end-session|schedules|envs');
     if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
     // Host-scoped: status/max/auto/drain address the Host aggregate unless --profile names a Cell
     if (args[0] === 'drain' && cli.flagProfile !== '') {
@@ -836,6 +837,8 @@ export const opsVerb: Verb = {
         return opsDrain(cli, ctx.engine, args.slice(1));
       case 'schedules':
         return opsSchedules(cli, ctx.engine, args.slice(1));
+      case 'envs':
+        return opsEnvs(cli, ctx.engine, args.slice(1));
       default:
         throw new Error(`ops: unknown action ${goQuote(args[0]!)}`);
     }

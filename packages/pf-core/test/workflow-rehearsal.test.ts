@@ -87,6 +87,23 @@ test('the trigger: its rules in precedence order', { timeout: 10_000 }, () => {
   assert.equal(decideRehearsal(input({})).key, `h2:${'e'.repeat(16)}`, 'one rehearsal per commit and environment');
 });
 
+test('this repository\'s release paths take the product surface its release smokes run', { timeout: 10_000 }, () => {
+  const own = loadRehearsal(readFileSync(join(repo, RehearsalRel), 'utf8')).rehearsal!;
+  for (const f of [
+    'apps/workstation/service/work-items.ts', 'apps/workstation/service/adapters/x.ts', 'apps/workstation/test-host.mjs',
+    'apps/workstation/kiri/start.mjs', 'apps/workstation/migrate-v02/x.mjs', 'apps/android/app/build.gradle',
+    'apps/client/src/launcher/bridge.ts', 'apps/client/src/shared/local-workstation-bridge.ts',
+    'apps/client/src/renderer/browser-transport.ts', 'apps/client/src/renderer/local-update-status.ts',
+  ]) {
+    assert.equal(releasePathHit([{ sha: 'a', files: [f] }], own.releasePaths), f, f);
+    const d = decideRehearsal(input({ now: new Date('2026-12-07T09:00:00Z'), rehearsal: own, landings: [{ sha: 'h2', files: ['docs/x.md', f] }] }));
+    assert.deepEqual([d.fire, d.trigger], [true, 'release_paths'], f);
+  }
+  for (const f of ['apps/client/src/renderer/App.tsx', 'docs/concepts.md', 'packages/pf-core/src/x.ts']) {
+    assert.equal(releasePathHit([{ sha: 'a', files: [f] }], own.releasePaths), '', f);
+  }
+});
+
 test('releasePathHit names the first file a release glob covers', { timeout: 10_000 }, () => {
   assert.equal(releasePathHit([{ sha: 'a', files: ['docs/x.md', 'Makefile'] }], ['tools/**', 'Makefile']), 'Makefile');
   assert.equal(releasePathHit([{ sha: 'a', files: ['tools-other/x'] }], ['tools/**']), '');

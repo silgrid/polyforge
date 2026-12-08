@@ -2,8 +2,8 @@ import { hostBackgroundLost } from './background-store.ts';
 import { connectionLink } from './connection-status.ts';
 import type { ConnectionLink } from './connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability, TurnRefused, WriteRefused } from './contract.ts';
-import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobAnswerResult, JobDetail, Session, TerminalCommand } from './contract.ts';
-import { jobDispatchChange, jobQuestion, validOwnerText, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
+import type { Answer, Config, Dialog, Event, EventPacket, Harness, HarnessInstallation, HarnessInstallations, ImageAttachment, JobDetail, Session, TerminalCommand } from './contract.ts';
+import { jobDispatchChange, validProfile, validStep, validWorkItem } from './jobs-wire.ts';
 import { noteDecision, validNote } from './notes-wire.ts';
 import { noteWorkstation } from './page-debug.ts';
 import type { WorkstationDebug } from './page-debug.ts';
@@ -13,7 +13,6 @@ import { PiWeb, refusedAtLogin, TimedOut, validId } from './pi-web.ts';
 import { agentEvent, epochMs, randomUuid, record, validRequestId } from './wire.ts';
 import { validFolderName, validProjectName, validWorkspacePath } from './workspace-wire.ts';
 
-const jobConnectionChanged = (): JobAnswerResult => ({ kind: 'refused', message: '主机连接已切换，请刷新工单。' });
 
 const maxWatches = 4;
 /** The longest steer for a Pi sub-agent, in UTF-8 bytes (the host's limit, pi-steer.ts). */
@@ -95,8 +94,6 @@ export class Workstation {
   // A lost HTTP response is not permission to submit the same dialog again.
   private readonly attemptedAnswers = new Set<string>();
   private readonly forking = new Set<string>();
-  // Keep this across reconnects while a request to the same origin/Cell/WI is in flight.
-  private readonly answeringJobs = new Set<string>();
 
   private answerKey(state: Active, watch: Watch, id: string) {
     return JSON.stringify([state.api.origin, watch.id, id]);
@@ -195,10 +192,8 @@ export class Workstation {
     if (action === 'connect') return this.connect(input);
     const state = this.active;
     if (!state || input.key !== state.key) {
-      if (action === 'jobAnswer') return jobConnectionChanged();
       throw new Error('主机连接已切换。');
     }
-    if (action === 'jobAnswer') return this.answerJob(state, input);
     if (action === 'notes' || action === 'pendingNotes') {
       const result = action === 'notes' ? await state.api.notes() : await state.api.pendingNotes();
       if (this.active !== state) throw new Error('主机连接已切换。');
@@ -553,52 +548,6 @@ export class Workstation {
         return api.bindWorkspace({ path: path(), profile: profile(), projects, expectHash, ...(release ? { release } : {}) });
       }
       default: return undefined;
-    }
-  }
-
-  private async answerJob(state: Active, input: Record<string, unknown>): Promise<JobAnswerResult> {
-    const { wi, profile, text } = input;
-    const expected = jobQuestion(input.expected);
-    if (!validWorkItem(wi) || !validProfile(profile) || !expected || !validOwnerText(text)) {
-      return { kind: 'refused', message: '工单、AIHub、问句标识或答复内容无效。' };
-    }
-    const key = `${state.api.origin}/${profile}/${wi}`;
-    if (this.answeringJobs.has(key) || this.answeringJobs.size >= 16) {
-      return { kind: 'refused', message: '已有工单答复正在处理，请等待并刷新工单。' };
-    }
-    this.answeringJobs.add(key);
-    const changed: JobAnswerResult = { kind: 'changed', message: '工单状态、步骤或待答问题已变化，请刷新核对。' };
-    try {
-      const { jobs, reason } = await state.api.jobs();
-      if (this.active !== state) return jobConnectionChanged();
-      const row = jobs?.find(job => job.wi === wi && job.profile === profile);
-      if (!row) return reason ? { kind: 'refused', message: reason } : changed;
-      if (row.status !== 'needs_input' && row.status !== 'running') return changed;
-
-      let detail: JobDetail | null;
-      try { detail = await state.api.jobDetail(wi, profile); } catch { detail = null; }
-      if (this.active !== state) return jobConnectionChanged();
-      if (!detail || detail.slug !== row.slug) {
-        return { kind: 'refused', message: '无法核对当前 AIHub 的工单详情，请刷新后再检查。' };
-      }
-      const { question, currentStep } = detail;
-      if (detail.status !== 'running' || !question || !currentStep ||
-          !detail.steps.some(step => step.name === currentStep) ||
-          (question.step !== undefined && question.step !== currentStep) ||
-          (row.currentStep !== undefined && row.currentStep !== currentStep) ||
-          question.id !== expected.id || question.question !== expected.question ||
-          question.step !== expected.step || question.askedAt !== expected.askedAt) return changed;
-
-      // The read is a preflight only. The endpoint sends an owner message to
-      // the current step and provides no compare-and-answer operation.
-      return await state.api.jobAnswer(wi, profile, text);
-    } catch (error) {
-      // A login that could not be renewed (pi-web.ts request) where the host refused at its login check: it recorded
-      // nothing, so the answer is refused with the reason, its text kept to send again.
-      if (refusedAtLogin(error)) return { kind: 'refused', message: error.message };
-      throw error;
-    } finally {
-      this.answeringJobs.delete(key);
     }
   }
 
