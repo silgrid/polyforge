@@ -19,7 +19,7 @@ export interface ResolvedLane {
 }
 
 export interface SceneHost {
-  /** Runtime.laneSet (runtime.go:1266): the built-in lanes, project's installed public workflows and its workspace's user lanes. */
+  /** Runtime.laneSet: the host's installed lanes and the project's workspace's user lanes. */
   laneSet(project: string): LaneSet;
   /**
    * Runtime.readLane (runtime.go:1314): the lane bundle of project's lane set through the one loader; null when the
