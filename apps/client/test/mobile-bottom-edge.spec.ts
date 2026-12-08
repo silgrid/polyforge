@@ -40,9 +40,9 @@ test('in the Android app the page lies over the navigation bar: the strip under 
   expect(await page.locator('.session-dock').evaluate(element => getComputedStyle(element.closest('.conversation-pane')!).backgroundColor)).toBe(surface);
   await page.screenshot({ path: test.info().outputPath(`android-session-${page.viewportSize()!.width}.png`) });
   // A side panel over the page ends on its surface too; a data page on the canvas.
-  await tool(page, '工单').click();
+  await tool(page, '运行态').click();
   expect((await strip(page)).background).toBe(surface);
-  await tool(page, '工单').click();
+  await tool(page, '运行态').click();
   await fromDrawer(page, '工单入口');
   expect((await strip(page)).background).toBe(await colour(page, '--canvas'));
   // The drawer keeps its last row above the bar.

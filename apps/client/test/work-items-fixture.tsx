@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { PiWeb } from '../src/shared/pi-web.ts';
-import { JobsPane } from '../src/renderer/JobsPane.tsx';
+import { RunPane, useButlers } from '../src/renderer/RunPane.tsx';
 import { MemoryView } from '../src/renderer/MemoryView.tsx';
 import { WorkItemsView } from '../src/renderer/WorkItemsView.tsx';
 import type { WorkItemFocus } from '../src/renderer/WorkItemsView.tsx';
@@ -29,20 +29,22 @@ function Icon({ name }: { name: keyof typeof paths }) {
 const scoped = new URLSearchParams(location.search).get('scope') ?? '/workspace/polyforge';
 const scope = { workspace: scoped === 'none' ? undefined : scoped };
 
-// The running-jobs pane on its own, connected through the browser transport, with the work page's focus wired the way App does.
+// The 运行态 pane on its own, connected through the browser transport, with the work page's focus wired the way App does.
 function PaneFixture({ transport, connectionKey }: { transport: ReturnType<typeof workstationTransport>; connectionKey: string }) {
   const [focus, setFocus] = useState<WorkItemFocus>();
   const [open, setOpen] = useState(true);
+  const butlers = useButlers(true, open);
   return <div className="app-shell" data-theme="light" style={{ '--shell-rail-width': '224px', '--shell-panel-width': '400px' } as React.CSSProperties}>
     <div className="shell-rail"><div className="shell-brand">Polyforge</div></div>
     <header className="shell-topbar"><span>本机</span>
-      {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开工单栏</button>}</header>
+      {!open && <button type="button" className="shell-button" onClick={() => setOpen(true)}>打开运行态</button>}</header>
     <div className="shell-main">
       <div className="shell-center"><WorkItemsView scope={scope} focusRequest={focus} onFocusDone={() => setFocus(undefined)} /></div>
       <div className="shell-panel-slot">
-        <JobsPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)} modelScope="fixture"
+        <RunPane transport={transport} connectionKey={connectionKey} open={open} onClose={() => setOpen(false)} modelScope="fixture"
+          butlers={butlers} renderButler={session => <p>{session.title}</p>}
           onOpenWorkItem={wi => setFocus({ wi })} onOpenTask={task => setFocus({ task: task.id, profile: task.profile })}
-          icon={<Icon name="jobs" />} closeIcon={<Icon name="back" />} />
+          closeIcon={<Icon name="back" />} />
       </div>
     </div>
   </div>;

@@ -204,12 +204,12 @@ test.describe('composer facts', () => {
 test('connected empty workstation keeps the desktop shell and starts a general conversation without a current session', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { empty: true } })).ok()).toBe(true);
   await connect(page);
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
-  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '工单', exact: true }).click();
-  await expect(jobs.getByText('暂无活动工单', { exact: true })).toBeVisible();
-  await jobs.getByRole('button', { name: '关闭工单栏' }).click();
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '运行态', exact: true }).click();
+  await expect(jobs.getByText('暂无运行中的工单', { exact: true })).toBeVisible();
+  await jobs.getByRole('button', { name: '关闭运行态' }).click();
   await expect(jobs).toHaveCount(0);
-  await page.getByRole('button', { name: '工单', exact: true }).click();
+  await page.getByRole('button', { name: '运行态', exact: true }).click();
   await expect(jobs).toBeVisible();
   const created = page.waitForRequest(request => new URL(request.url()).pathname === '/api/agent/new');
   await page.getByRole('main').getByRole('button', { name: '新建会话', exact: true }).click();
@@ -218,14 +218,14 @@ test('connected empty workstation keeps the desktop shell and starts a general c
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
 });
 
-test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty state that leads to Settings → AIHub', async ({ page }) => {
+test('without an AIHub · 项目 linked, the 运行态 panel shows a neutral empty state that leads to Settings → AIHub', async ({ page }) => {
   // The host's answer when no workspace links an AIHub · 项目 (work-items.ts).
   const none = { pairs: [], unavailable: '工作空间未配置 AIHub · 项目。', unconfigured: true };
   await page.route(/\/api\/polyforge\/cards$/, route => route.fulfill({ json: { pfPresent: null, cards: null, ...none } }));
   await page.route(/\/api\/polyforge\/tasks$/, route => route.fulfill({ json: { tasks: [], ...none } }));
   await connect(page);
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
-  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '工单', exact: true }).click();
+  const jobs = page.getByRole('complementary', { name: '运行态', exact: true });
+  if (!(await jobs.isVisible())) await page.getByRole('button', { name: '运行态', exact: true }).click();
   const note = jobs.locator('.jobs-note');
   await expect(note).toContainText('尚未关联 AIHub · 项目');
   await expect(note).toContainText('在 设置 → AIHub 添加 AIHub，并给工作空间关联项目后，这里会列出进行中的工单。');
@@ -242,9 +242,6 @@ test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty 
     return { own: getComputedStyle(node.querySelector('p')!).color, muted };
   });
   expect(colours.own).toBe(colours.muted);
-  await jobs.getByRole('tab', { name: /^任务/ }).click();
-  await expect(note).toContainText('这里会列出进行中的任务。');
-  await expect(jobs.getByRole('alert')).toHaveCount(0);
   // The button opens Settings on its AIHub page.
   await note.getByRole('button', { name: '打开 设置 → AIHub', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });

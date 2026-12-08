@@ -126,7 +126,7 @@ const request = (path: string, { body, signal }: { body?: unknown; signal?: Abor
 /** The Cell a work item runs in, and the workspace whose scope the workstation checks it against. */
 const cellQuery = (wi: string, profile: string, workspace: string | undefined) => ({ wi, profile, ...(workspace ? { workspace } : {}) });
 
-function dispatchClient(wi: string, profile: string, workspace: string | undefined): DispatchClient {
+export function dispatchClient(wi: string, profile: string, workspace: string | undefined): DispatchClient {
   const query = cellQuery(wi, profile, workspace);
   return {
     key: JSON.stringify([wi, profile, workspace]),
@@ -144,7 +144,7 @@ function dispatchClient(wi: string, profile: string, workspace: string | undefin
 }
 
 /** The step agents' conversation of one work item (polyforge#287), read page by page. */
-function transcriptSource(wi: string, profile: string, workspace: string | undefined): TranscriptSource {
+export function transcriptSource(wi: string, profile: string, workspace: string | undefined): TranscriptSource {
   return {
     key: JSON.stringify([wi, profile, workspace]),
     async read({ step, round, spawn, after }, signal) {
@@ -427,7 +427,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: 
       {!task && item.status === 'needs_owner' && item.version && watchable && read?.value &&
         <ReleaseDecision wi={item.id} profile={profile} workspace={workspace} version={item.version} onDecided={retry} />}
       {!task && item.status === 'needs_owner' && !item.version && (item.bundle || item.suggestLane) && watchable && read?.value &&
-        <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.source === 'ai' || item.source === 'butler'} onDecided={retry}
+        <PrepDecision wi={item.id} profile={profile} workspace={workspace} aiStarted={item.approval === true} onDecided={retry}
           suggested={item.bundle ? undefined : item.suggestedLane ?? ''} asks={item.prepAsks} />}
       {!task && item.blockerParked && <p className="work-callout work-blocker-parked">
         <strong>前置被搁置</strong>前置工单 {item.blockerParked.join('、')} 停下来在等人处理；它恢复并完成之前，这张工单不会开始执行。</p>}
@@ -508,7 +508,7 @@ function LaneConfirm({ wi, profile, workspace, onResumed }: { wi: string; profil
  * (`suggested`: the lane its analysis named, '' none) is confirmed with a lane, the suggested one unless the person picks
  * another; the lane is bound in the same write.
  */
-function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested, asks }: {
+export function PrepDecision({ wi, profile, workspace, aiStarted, onDecided, suggested, asks }: {
   wi: string; profile: string; workspace?: string; aiStarted: boolean; onDecided: () => void; suggested?: string;
   asks?: readonly { trigger: string; text: string }[];
 }) {
