@@ -28,6 +28,9 @@ For each blocking finding `F<n>`, in order:
    finding states. A test run goes through `pf step heavy --`.
 2. **Fix.** Change only files of the finding's `fix_scope` (and the test you wrote); commit
    (`F<n>: fix`). Run the test again: green.
+   Each commit message ends with the line `$PF_COMMIT_TRAILER` holds (`git commit -m "<subject>"
+   -m "$PF_COMMIT_TRAILER"`); the facts line below refuses a commit without it — amend that
+   commit's message alone and take its new id.
 3. **Record** the pair in `artifacts/fixup/units.json` — `[{"id": "F<n>", "test_commit",
    "impl_commit", "run": {"repo", "cwd", "argv"}, "marker"}]`, units.json's shape — and add the
    test to `artifacts/build/change-analysis.json`'s `tests` (`{"id", "repo", "file", "argv",

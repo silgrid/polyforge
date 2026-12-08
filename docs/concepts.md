@@ -1291,8 +1291,8 @@ setting:
   daemon checks only that the file parses), and the steps after it verify
   it. Its close runs the same facts first, in one line — `facts.py handoff` judges
   `plan-conformance`, `build` with the replay (each unit's run red at its test commit)
-  and `carries` in-process, beside the gate's own items (among them every commit ending
-  with the signature line naming the model, `PF_COMMIT_TRAILER`) — and hands off only on green. Before them its close runs the scoped selection
+  and `carries` in-process, beside the gate's own items — and hands off only on green. Among
+  those items (D19), every commit ends with the signature line naming the model, `PF_COMMIT_TRAILER`. Before them its close runs the scoped selection
   verification plans — `fast_checks.py --close-scoped`, one shared
   implementation (every work item's verification runs the light tier),
   in the repository's declared verification image when its HEAD
