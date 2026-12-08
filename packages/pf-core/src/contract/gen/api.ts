@@ -1030,6 +1030,7 @@ export interface Project {
   members: ProjectMember[] | null; // Members []api.ProjectMember
   created_at: string; // CreatedAt string
   updated_at: string; // UpdatedAt string
+  max_running?: number; // MaxRunning int
 }
 export const Project: GoType<Project> = go.struct("api.Project", () => [
   go.field("id", go.string),
@@ -1040,6 +1041,7 @@ export const Project: GoType<Project> = go.struct("api.Project", () => [
   go.field("members", go.slice(ProjectMember)),
   go.field("created_at", go.string),
   go.field("updated_at", go.string),
+  go.field("max_running", go.int, 'omitempty'),
 ]);
 
 /** api.ProjectCreateRequest (conformance/schema/api/ProjectCreateRequest.schema.json) */
@@ -1106,12 +1108,14 @@ export interface ProjectPatchRequest {
   members?: ProjectMember[] | null | null; // Members *[]api.ProjectMember
   remove_members?: string[] | null | null; // RemoveMembers *[]string
   repos?: ProjectRepo[] | null | null; // Repos *[]api.ProjectRepo
+  max_running?: number | null; // MaxRunning *int
 }
 export const ProjectPatchRequest: GoType<ProjectPatchRequest> = go.struct("api.ProjectPatchRequest", () => [
   go.field("description", go.ptr(go.string), 'omitempty'),
   go.field("members", go.ptr(go.slice(ProjectMember)), 'omitempty'),
   go.field("remove_members", go.ptr(go.slice(go.string)), 'omitempty'),
   go.field("repos", go.ptr(go.slice(ProjectRepo)), 'omitempty'),
+  go.field("max_running", go.ptr(go.int), 'omitempty'),
 ]);
 
 /** api.ProjectRepo (conformance/schema/api/ProjectRepo.schema.json) */

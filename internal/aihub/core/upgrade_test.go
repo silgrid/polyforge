@@ -312,6 +312,7 @@ func upgradeStatements(block string) []string {
 // sqlVer035 adds schedules' kind rows and the idempotent create's keys.
 // sqlVer036 adds the follow-up ledger.
 // sqlVer0311 adds the AIHub-wide lane installs and the market's switch.
+// sqlVer0313 adds the project's max_running.
 const (
 	sqlVer     = "v2.4.0"
 	sqlVer250  = "v2.5.0"
@@ -331,11 +332,12 @@ const (
 	sqlVer035  = "v0.3.5"
 	sqlVer036  = "v0.3.6"
 	sqlVer0311 = "v0.3.11"
+	sqlVer0313 = "v0.3.13"
 )
 
 // sqlVers lists every deploy/sql version in ascending order: a pre-#149
 // database needs all of them before the current code runs on it.
-var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311}
+var sqlVers = []string{sqlVer, sqlVer250, sqlVer2140, sqlVer2170, sqlVer2206, sqlVer2207, sqlVer2208, sqlVer021, sqlVer023, sqlVer024, sqlVer030, sqlVer031, sqlVer032, sqlVer033, sqlVer034, sqlVer035, sqlVer036, sqlVer0311, sqlVer0313}
 
 // loadSQLFile reads one file of deploy/sql/v2.4.0/.
 func loadSQLFile(t *testing.T, name string) string { return loadSQLFileOf(t, sqlVer, name) }
@@ -385,13 +387,29 @@ func applyUpgradesAfter(t *testing.T, db *sql.DB, afterVer string) {
 	}
 }
 
+// sqlProbe answers version v's probe on db (0: applied).
+func sqlProbe(t *testing.T, db *sql.DB, v string) int64 {
+	t.Helper()
+	stmts := upgradeStatements(loadSQLFileOf(t, v, "probe.sql"))
+	var n int64
+	if err := db.QueryRow(stmts[len(stmts)-1]).Scan(&n); err != nil {
+		t.Fatalf("probe of %s: %v", v, err)
+	}
+	return n
+}
+
 // rollbackThrough rolls back every deploy/sql version from the newest
 // down to AND INCLUDING throughVer, descending — deploy.sh's
 // auto-rollback order — so a fixture that applied the chain above
-// throughVer returns to that version's pre-upgrade shape.
+// throughVer returns to that version's pre-upgrade shape. A version
+// whose probe says it never ran is skipped, as deploy.sh rolls back only
+// what its run applied (a dropped column has no IF EXISTS).
 func rollbackThrough(t *testing.T, db *sql.DB, throughVer string) {
 	t.Helper()
 	for i := len(sqlVers) - 1; i >= 0; i-- {
+		if sqlVers[i] != throughVer && sqlProbe(t, db, sqlVers[i]) != 0 {
+			continue
+		}
 		applySQLText(t, db, loadSQLFileOf(t, sqlVers[i], "rollback.sql"))
 		if sqlVers[i] == throughVer {
 			return

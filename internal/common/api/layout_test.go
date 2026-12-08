@@ -28,7 +28,7 @@ type layoutField struct {
 // layoutChecked names the api structs this test holds to the layout (a
 // type the layout adds later joins the list with its own change).
 var layoutChecked = []any{
-	WorkItem{}, SessionClaimRequest{},
+	WorkItem{}, SessionClaimRequest{}, Project{}, ProjectPatchRequest{},
 	LanePin{}, WorkflowFile{}, WorkflowVersion{}, Workflow{}, WorkflowCatalog{},
 	WorkflowPublishRequest{}, WorkflowInstall{}, WorkflowInstallsList{},
 	WorkflowInstallRequest{}, WorkflowInstallResult{}, LaneRepinRequest{},

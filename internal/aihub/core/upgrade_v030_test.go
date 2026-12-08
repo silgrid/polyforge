@@ -185,6 +185,7 @@ func TestUpgradeV025GroupConversations(t *testing.T) {
 		}
 	}
 	v030FKClean(t, raw)
+	applyUpgradesAfter(t, raw, sqlVer030)
 	if err := raw.Close(); err != nil {
 		t.Fatal(err)
 	}
