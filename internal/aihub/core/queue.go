@@ -58,6 +58,10 @@ type ReadyRow struct {
 	// must declare to claim it, and the user whose host claims it first.
 	RequiredCapabilities []string `json:"required_capabilities"`
 	ClaimFor             string   `json:"claim_for,omitempty"`
+	// Components and Foundational carry the analysis facts
+	// (analysisfacts.go): components null when never written.
+	Components   []string `json:"components"`
+	Foundational bool     `json:"foundational"`
 }
 
 // RequiredCapabilitiesKey is the attrs key listing the capabilities a
@@ -106,6 +110,7 @@ func SlimReadyItems(q *ReadyQueue) *ReadyItems {
 		}
 		row := ReadyRow{WIView: v, ContentFacts: workflow.ContentFactsOf(content), WaitedBy: q.waited[v.ID],
 			RequiredCapabilities: capabilitiesOf(v.Attrs), ClaimFor: claimForOf(v.Attrs)}
+		row.Components, row.Foundational = analysisFactsOf(v.Attrs)
 		row.Content = nil
 		row.Attrs = nil
 		out.Items = append(out.Items, row)
