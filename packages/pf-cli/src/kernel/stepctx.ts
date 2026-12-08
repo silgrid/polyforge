@@ -3,8 +3,8 @@
 // Step mode = PF_WI_ID and PF_DAEMON_ID both set; task mode = PF_TASK_ID
 // and PF_DAEMON_ID (a process carrying both families is a step). A step
 // runs `pf step` and the non-data, non-management verbs only (doctor and
-// profile refused too); a task runs recall, memory, watch, version and
-// `pf task analysis-write` only; neither may name a Cell (--profile). The
+// profile refused too); a task runs recall, memory, watch, version,
+// `pf task queue` and `pf task analysis-write` only; neither may name a Cell (--profile). The
 // station enforces the same on its side by the step/task token; these
 // refusals are the accident guard before any wire call.
 
@@ -51,11 +51,11 @@ export function stepRefusal(cmd: Command, env: Env): PfError | null {
 /** Go taskAllowed: the read verbs a task agent may run. */
 const taskAllowed = new Set(['recall', 'memory', 'watch', 'version']);
 
-/** Go taskRefusal: DAEMON-403 for every verb but the task's reads and `task analysis-write`; null = allowed. args = the verb and its tail. */
+/** Go taskRefusal: DAEMON-403 for every verb but the task's reads, `task queue` and `task analysis-write`; null = allowed. args = the verb and its tail. */
 export function taskRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
   if (taskAllowed.has(cmd.name)) return null;
-  if (cmd.name === 'task' && args.length > 1 && args[1] === 'analysis-write') return null;
-  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`), watch snapshots (\`pf watch <wi> --once\`) and, for a running analysis task, writes its own draft (\`pf task analysis-write\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
+  if (cmd.name === 'task' && args.length > 1 && (args[1] === 'analysis-write' || args[1] === 'queue')) return null;
+  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`), watch snapshots (\`pf watch <wi> --once\`), its project's work items (\`pf task queue\`) and, for a running analysis task, writes its own draft (\`pf task analysis-write\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
 }
 
 /** cli.go:373-378: --profile refused inside a step or task (DAEMON-403). */
