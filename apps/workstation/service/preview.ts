@@ -500,7 +500,7 @@ p,li{color:var(--muted)}h2{font-size:.95rem;margin:1.25rem 0 .25rem}a{color:inhe
 .actions{display:flex;gap:.5rem;margin-top:1.5rem}.actions a{border:1px solid var(--line);background:var(--button);border-radius:6px;padding:.3rem .9rem;text-decoration:none}`;
 
 /** A small page in the host's words: the title, its lines, the usual causes, links and buttons; marked as the host's. */
-function page(res: ServerResponse, status: number, title: string, lines: string[], parts: PageParts = {}): void {
+export function page(res: ServerResponse, status: number, title: string, lines: string[], parts: PageParts = {}): void {
   const { reasons = [], list, actions = [], refresh } = parts;
   const links = (items: Link[]) => `<ul>${items.map(link => `<li><a href="${escape(link.href)}">${escape(link.text)}</a></li>`).join('')}</ul>`;
   const body = `<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
