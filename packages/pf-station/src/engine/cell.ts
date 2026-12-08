@@ -12,9 +12,10 @@
 import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, normalizeServer, type Config as FileConfig } from '@polyforge/pf-core/config';
-import { protocol, wistatus, type api, type cli } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, protocol, wistatus, type api, type cli } from '@polyforge/pf-core/contract';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError } from '@polyforge/pf-core/errors';
+import type { PullResult } from './pull.ts';
 import { workflow } from '@polyforge/pf-core';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
 import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
@@ -76,10 +77,8 @@ import {
   jobsQueueOf,
   leaseHubOf,
   leaseJournalFile,
-  loadDaemonState,
   newLeaseManagerIf,
   newModeCtl,
-  persistModeQuietly,
   persistQueue,
   replaySubmitQueue,
   type LeaseManager,
@@ -100,7 +99,7 @@ export const wipLimitMs = 30_000;
 /** Go obsDrainLimit: the shutdown's wait for the observe lane. */
 export const obsDrainLimitMs = 10_000;
 
-/** Go Config.fill: the dispatcher tick, the auto-pull wave period, the observe poll. */
+/** Go Config.fill: the dispatcher tick, the analysis sweep's period, the observe poll. */
 export const dispatchTickMs = 200;
 export const drainIntervalMs = 5_000;
 export const observePollMs = 500;
@@ -208,7 +207,7 @@ export class CellEngine implements Cell {
     live.setMemoryPolicy(f.memoryPolicy);
     live.setStepTiers(f.stepTiers);
     this.live = live;
-    this.modes = newModeCtl();
+    this.modes = newModeCtl(() => host.now().getTime());
     this.q = new JobQueue(cfg.maxConcurrent, () => this.occupiedSlots(), { now: () => host.now() });
     this.q.persist = (entries) => persistQueue(cfg.dataDir, entries);
     this.leases = newLeaseManagerIf(leaseHubOf(this.hub), join(cfg.dataDir, leaseJournalFile));
@@ -379,9 +378,6 @@ export class CellEngine implements Cell {
         if (reason === wistatus.StatusDraft) void d.analysis.replan(wi).catch((err: unknown) => host.log(`daemon: replan analysis of ${wi}: ${(err as Error).message}`));
       },
     });
-    // the persisted auto switch; an explicit --auto overrides it (Run persists the override under the lock)
-    await loadDaemonState({ dataDir: cfg.dataDir, modes: d.modes });
-    if (cfg.auto !== null && cfg.auto !== d.modes.auto()) d.modes.setAuto(cfg.auto);
     return d;
   }
 
@@ -671,7 +667,6 @@ export class CellEngine implements Cell {
     await sweepAskpass(gitRoot).catch((err) => log(`daemon: askpass sweep: ${(err as Error).message}`));
     await sweepCarrierTemps(gitRoot).catch((err) => log(`daemon: carrier temp sweep: ${(err as Error).message}`));
     await sweepAdoptResidue(this.cfg.dataDir).catch((err) => log(`daemon: adopt residue sweep: ${(err as Error).message}`));
-    if (this.cfg.auto !== null) await persistModeQuietly({ dataDir: this.cfg.dataDir, modes: this.modes, log });
     const signal = this.runCtl.signal;
     this.#rtDone = this.facade.run(signal).catch((err) => log(`daemon: runtime loop: ${(err as Error).message}`));
     this.#obsDone = this.obs.run(signal).catch((err) => log(`daemon: observe lane: ${(err as Error).message}`));
@@ -694,8 +689,6 @@ export class CellEngine implements Cell {
     this.#ready = true;
     this.#timers.push(setInterval(() => this.#tick(), dispatchTickMs));
     void heartbeatLoop(this.core, signal).catch((err) => log(`daemon: heartbeat loop: ${(err as Error).message}`));
-    // Transitional: the auto-pull runs on its own timer until the butler drives POST /ops/pull; then this goes.
-    this.#timers.push(setInterval(() => void this.#wave(), drainIntervalMs));
   }
 
   /** The Cell reached its serving point. */
@@ -704,7 +697,7 @@ export class CellEngine implements Cell {
   }
 
   #modesCell(): ModesCell {
-    return { dataDir: this.cfg.dataDir, modes: this.modes, q: this.q, rt: this.facade, obs: this.obs, log: this.host.log };
+    return { dataDir: this.cfg.dataDir, q: this.q, rt: this.facade, obs: this.obs, log: this.host.log };
   }
 
   /** The dispatch tick (Go Run's dispatch.C case): the connection switch, the dispatch, the admission, the analysis. */
@@ -727,20 +720,20 @@ export class CellEngine implements Cell {
     })();
   }
 
-  /** One auto-pull wave now (POST /ops/pull); resolves to whether auto is on. A wave already under way is not doubled. */
-  async pullOnce(): Promise<boolean> {
-    await this.#wave();
-    return this.modes.admitAutoPull();
-  }
-
-  /** The auto-pull tick (Go Run's drain.C case). */
-  async #wave(): Promise<void> {
-    if (this.#waving || this.modes.shuttingDown()) return;
+  /**
+   * One pull now (POST /ops/pull): what it enqueued and what it left to another host. Nothing else pulls — no timer
+   * here; the butler's script asks every few seconds. A pull already under way is not doubled (this one answers
+   * empty); project '' pulls every project the Cell maps.
+   */
+  async pullOnce(project = ''): Promise<PullResult> {
+    if (project !== '' && !this.plan().projects().includes(project)) {
+      throw new PfError(ERROR_CODES.ErrDaemonBadInput, `ops pull: this Cell maps no project ${JSON.stringify(project)} (pf doctor shows the mapping)`);
+    }
+    this.modes.notePull();
+    if (this.#waving || this.modes.shuttingDown()) return { enqueued: [], held: [] };
     this.#waving = true;
     try {
-      await this.fetchAutoWave();
-    } catch (err) {
-      this.host.log(`daemon: auto-pull wave: ${(err as Error).message}`);
+      return await this.fetchAutoWave(project);
     } finally {
       this.#waving = false;
     }
@@ -818,42 +811,44 @@ export class CellEngine implements Cell {
   }
 
   /**
-   * Go fetchAutoWave: pulls the ready queue and enqueues what is claimable — only with auto on, never once shutting
-   * down, never beyond the free slots, never while the Cell is degraded; the switch is re-checked before each enqueue.
+   * Go fetchAutoWave: pulls the ready queue and enqueues what is claimable — never once shutting down, never beyond
+   * the free slots, never while the Cell is degraded; the shutdown latch is re-checked before each enqueue.
    */
-  async fetchAutoWave(): Promise<void> {
-    if (!this.modes.admitAutoPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '') return;
+  async fetchAutoWave(project = ''): Promise<PullResult> {
+    const out: PullResult = { enqueued: [], held: [] };
+    if (!this.modes.admitPull() || this.executionDisabled() !== '' || pendingChange(this.core) !== '') return out;
     // A Cell degraded only by a failed AIHub round trip still reads the queue, claiming nothing: a refused credential
     // must surface as the denial event, and the heartbeat or a relayed call usually meets the 401 before a wave does.
     const degraded = degradedReason(this.core);
-    if (degraded !== '' && degraded !== this.core.hb.degraded) return;
+    if (degraded !== '' && degraded !== this.core.hb.degraded) return out;
     let budget = this.q.freeSlots() - this.q.lenPending();
-    if (degraded === '' && budget <= 0) return;
+    if (degraded === '' && budget <= 0) return out;
     const items: ReadyItem[] = [];
     let denied = false;
     const log = this.host.log;
-    for (const project of this.plan().projects()) {
+    for (const p of this.plan().projects()) {
+      if (project !== '' && p !== project) continue;
       try {
-        await this.facade.loadWorkspace(project);
+        await this.facade.loadWorkspace(p);
       } catch (lerr) {
         const msg = (lerr as Error).message;
-        if (this.#yamlRefused.get(project) !== msg) {
-          this.#yamlRefused.set(project, msg);
-          log(`daemon: drain skips project ${JSON.stringify(project)} (nothing claimed): ${msg}`);
+        if (this.#yamlRefused.get(p) !== msg) {
+          this.#yamlRefused.set(p, msg);
+          log(`daemon: drain skips project ${JSON.stringify(p)} (nothing claimed): ${msg}`);
         }
         continue;
       }
-      this.#yamlRefused.delete(project);
+      this.#yamlRefused.delete(p);
       let pis: ReadyItem[];
       try {
-        pis = await this.hub.readyItems(project, this.cfg.machineID);
+        pis = await this.hub.readyItems(p, this.cfg.machineID);
       } catch (err) {
         if (authDenied(err)) {
           denied = true;
-          log(`daemon: auto-pull fetch denied: ready queue of project ${JSON.stringify(project)} refused authorization (${(err as Error).message})`);
+          log(`daemon: auto-pull fetch denied: ready queue of project ${JSON.stringify(p)} refused authorization (${(err as Error).message})`);
           if (!this.#queueFetchDenied) {
             this.#queueFetchDenied = true;
-            await this.#append('', EvQueueFetchDenied, { project, class: 'authorization', error: (err as Error).message });
+            await this.#append('', EvQueueFetchDenied, { project: p, class: 'authorization', error: (err as Error).message });
           }
         }
         continue;
@@ -861,7 +856,7 @@ export class CellEngine implements Cell {
       items.push(...pis);
     }
     if (!denied) this.#queueFetchDenied = false;
-    if (degraded !== '') return;
+    if (degraded !== '') return out;
     let badBundles = new Map<string, Error>();
     if (items.length > 0) {
       const pairs: [string, string, api.LanePin | null][] = [];
@@ -882,7 +877,8 @@ export class CellEngine implements Cell {
       const caps = this.capabilities.facts(ws);
       const j = workflow.claimJudgement({ heldBy: claim.heldBy, required: claim.capabilities, declared: caps.declared, have: caps.have });
       if (!j.claim) {
-        // said once per work item and reason: the wave runs every few seconds
+        out.held.push({ work_item: it.slug || it.id, reason: j.reason });
+        // said once per work item and reason: the butler pulls every few seconds
         if (this.#claimHeld.get(it.id) !== j.reason) {
           this.#claimHeld.set(it.id, j.reason);
           log(`daemon: auto-pull leaves ${it.slug || it.id} to another host: ${j.reason}`);
@@ -906,21 +902,23 @@ export class CellEngine implements Cell {
       if (this.q.isRunning(it.id) || this.q.isPending(it.id) || this.sessions.taking(it.id)) continue;
       // the drain check, the redo guard and the reservation are one synchronous step (Go: under drainGate); the plane
       // is re-read here too: an unbind may have closed it while the wave awaited the hub (polyforge#305 B8)
-      if (drainRefusal(this.core) !== null || this.executionDisabled() !== '') return;
+      if (drainRefusal(this.core) !== null || this.executionDisabled() !== '') return out;
       if (this.analysis.redoBlocks(it.id, it.updated_at)) continue;
       const release = beginAdmit(this.core);
       let ok: boolean;
       try {
-        ok = await this.q.enqueueIf({ workItemID: it.id, priority: it.priority, origin: { kind: OriginAuto } as protocol.Origin }, () => this.modes.admitAutoPull());
+        ok = await this.q.enqueueIf({ workItemID: it.id, priority: it.priority, origin: { kind: OriginAuto } as protocol.Origin }, () => this.modes.admitPull());
       } catch (err) {
         log(`daemon: drain enqueue ${it.id}: queue persist failed: ${(err as Error).message}`);
         continue;
       } finally {
         release();
       }
-      if (!ok) return; // auto is off: nothing more may be enqueued
+      if (!ok) return out; // shutting down: nothing more may be enqueued
+      out.enqueued.push(it.slug || it.id);
       budget--;
     }
+    return out;
   }
 
   /**

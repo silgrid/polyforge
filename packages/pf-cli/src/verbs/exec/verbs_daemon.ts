@@ -28,7 +28,7 @@ import { stepModeNote } from '../../kernel/stepctx.ts';
 import { finish, finishAs, finishLine, finishOrRaw, printJSON } from '../../render/index.ts';
 import * as d from './daemon.ts';
 import { envsUsage, opsEnvs } from './envs.ts';
-import { onOff, renderStatus } from './render.ts';
+import { renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
 import { closeName, decodeLoose, goV, objectOf, stringField, text } from './shared.ts';
@@ -795,7 +795,7 @@ async function hubWrapNoBundle(cli: CliContext, id: string, note: string): Promi
 }
 
 // ---------------------------------------------------------------------------
-// ops — the station ops face: status / auto / max / drain; end-session.
+// ops — the station ops face: status / pull / max / drain; end-session.
 // ---------------------------------------------------------------------------
 
 /** The opsStatus op: GET /status on ctx.engine (the CLI routes it to the Host aggregate, or --profile's Cell). */
@@ -803,16 +803,16 @@ export const opsStatus: Op<void, RawJSON> = async (ctx) => d.status(ctx.engine);
 
 export const opsVerb: Verb = {
   usage: 'pf ops status\n' +
-    'pf ops auto [on|off]    # off = only explicit pf submit; on = the daemon also pulls the ready queue itself (bare = show)\n' +
+    'pf ops pull [--project P]  # pull the ready queue onto this host once now (the butler runs it every few seconds; nothing else pulls): what was enqueued and what waits for another host\n' +
     'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
     'pf ops drain --upgrade [--force]  # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and task spawns are refused (DAEMON-409) while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until --force (in-flight sessions are interrupted and resume after the restart); the refusal ends with the daemon restart — Host-level, takes no --profile\n' +
     'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
     envsUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected status|auto|max|drain|end-session|envs');
+    if (args.length === 0) throw new Error('ops: expected status|pull|max|drain|end-session|envs');
     if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
-    // Host-scoped: status/max/auto/drain address the Host aggregate unless --profile names a Cell
+    // Host-scoped: status/max/drain address the Host aggregate unless --profile names a Cell; pull is the Cell's
     if (args[0] === 'drain' && cli.flagProfile !== '') {
       throw new Error(`ops drain: the upgrade drain is Host-level — it stops every Cell of this Host from taking new work and takes no --profile (got ${goQuote(cli.flagProfile)}); run \`pf ops drain --upgrade\` alone`);
     }
@@ -827,8 +827,8 @@ export const opsVerb: Verb = {
         });
         return;
       }
-      case 'auto':
-        return opsAuto(cli, ctx.engine, args.slice(1));
+      case 'pull':
+        return opsPull(cli, ctx.engine, args.slice(1));
       case 'max':
         return opsMax(cli, ctx.engine, args.slice(1));
       case 'drain':
@@ -841,7 +841,7 @@ export const opsVerb: Verb = {
   },
 };
 
-/** Go opsShow: a bare `pf ops auto|max` from GET /status. */
+/** Go opsShow: a bare `pf ops max` from GET /status. */
 async function opsShow(cli: CliContext, engine: EngineTransport, render: (s: cliT.StatusResponse) => string): Promise<void> {
   const raw = await d.status(engine);
   finishOrRaw(cli, raw, cliT.StatusResponse, (s) => {
@@ -856,11 +856,29 @@ async function opsApply(cli: CliContext, engine: EngineTransport, req: d.OpsConf
   finish(cli, raw, () => printJSON(cli.stdout, raw));
 }
 
-/** Go opsAuto: `pf ops auto [on|off]`. */
-async function opsAuto(cli: CliContext, engine: EngineTransport, args: string[]): Promise<void> {
-  if (args.length === 0) return opsShow(cli, engine, (s) => 'auto: ' + onOff(s.auto));
-  if (args.length === 1 && (args[0] === 'on' || args[0] === 'off')) return opsApply(cli, engine, { auto: args[0] === 'on' });
-  throw new Error('ops auto: expected on|off');
+/** POST /ops/pull's answer. */
+const PullAnswer: GoType<{ enqueued: string[] | null; held: { work_item: string; reason: string }[] | null }> = go.struct('cli.PullAnswer', () => [
+  go.field('enqueued', go.slice(go.string)),
+  go.field('held', go.slice(go.struct<{ work_item: string; reason: string }>('cli.PullHeld', () => [go.field('work_item', go.string), go.field('reason', go.string)]))),
+]);
+
+/** `pf ops pull [--project P]`: one pull now; one line per work item enqueued or left to another host. */
+async function opsPull(cli: CliContext, engine: EngineTransport, args: string[]): Promise<void> {
+  let project = '';
+  for (let i = 0; i < args.length; i++) {
+    const m = /^--?project(?:=(.*))?$/.exec(args[i]!);
+    if (m === null) throw new Error(`ops pull: unexpected argument ${goQuote(args[i]!)} (expected [--project P])`);
+    project = m[1] ?? args[++i] ?? '';
+    if (project === '') throw new Error('ops pull: --project needs a value');
+  }
+  const raw = await d.pull(engine, project);
+  finishAs(cli, raw, PullAnswer, (a) => {
+    const enq = a.enqueued ?? [];
+    const held = a.held ?? [];
+    for (const wi of enq) cli.stdout.write(`enqueued ${wi}\n`);
+    for (const h of held) cli.stdout.write(`held ${h.work_item}: ${h.reason}\n`);
+    if (enq.length === 0 && held.length === 0) cli.stdout.write('nothing to pull\n');
+  });
 }
 
 /** Go opsMax: `pf ops max [N]`. */

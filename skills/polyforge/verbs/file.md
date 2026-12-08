@@ -58,8 +58,15 @@ analysis: `ready`, or `needs_owner` (waiting on a person) until
 `pf file analysis confirm` (or `answer`) moves it on. Filed with
 `--suggest-lane`, it waits on a person once analyzed: the analysis names a
 lane in its item 9 and `pf file analysis confirm <id>` binds it
-(`--bundle <lane>` binds another) in the same write that makes it `ready`. A work item filed here is stamped `source: human`; one a workflow
-step files is `ai` (`pf queue --source`).
+(`--bundle <lane>` binds another) in the same write that makes it `ready`. A work item filed here is stamped `source: ai` (the page's own creates
+are `human`), or `butler` when pf runs as the butler (`PF_ACTOR=butler`);
+one a workflow step files is `ai` (`pf queue --source`). Only the butler
+files a work item `ready` straight away: `--ready --idem <key> --bundle
+<lane>`, on a lane the project's `.polyforge/butler.conf` lists
+(`ready_lanes=`, default `integrate,rehearse`), from the user's primary
+host; `--ready` and `--idem` are refused to anyone else. A person approves
+the butler's other work items as an AI's (`pf file analysis confirm
+--approve`), save a fix a step filed for what it found.
 
 `--repo NAME` declares the repos this work item works in: a name of one
 of the project's repos (`pf projects get <project>` lists them). The

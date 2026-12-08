@@ -2,12 +2,12 @@
 // Go: internal/polyforge/cli/daemon_flags.go DefineDaemonFlags, internal/polyforge/daemon/main.go flag handling.
 //
 // The flag vocabulary is R0's (test/engine_host_test.go:30-37): --socket, --server, --api-key, --machine-id,
-// --data-dir, --workflows-dir, --pi-bin, --claude-bin, --config, --git-remote-base, --auto and the supervision bounds
+// --data-dir, --workflows-dir, --pi-bin, --claude-bin, --config, --git-remote-base and the supervision bounds
 // (--silence-window, --tool-window, --step-timeout, --stall-window, --model-error-grace), plus the rest of Go's
 // DefineDaemonFlags set (test/dev knobs and the [daemon]-table overrides). Go flag syntax: `-name` or `--name`,
-// `--name=value` or `--name value`, a bool takes only `--name` / `--name=false`; durations are Go duration strings.
+// `--name=value` or `--name value`; durations are Go duration strings.
 
-import { parseBool, parseDuration, parseInt } from '@polyforge/pf-core/gostd';
+import { parseDuration, parseInt } from '@polyforge/pf-core/gostd';
 
 /** The parsed launch: every Go DefineDaemonFlags flag, durations in ms (0 = the documented default). */
 export interface EngineLaunch {
@@ -43,8 +43,6 @@ export interface EngineLaunch {
   maxConcurrentJobs: number;
   /** --recall-topk (test/dev; 0 = default 10) */
   recallTopK: number;
-  /** --auto (null = not given: the persisted switch wins) */
-  auto: boolean | null;
   /** --silence-window, --tool-window, --step-timeout, --stall-window, --model-error-grace, --revalidate-every */
   silenceWindowMs: number;
   toolWindowMs: number;
@@ -68,7 +66,7 @@ export function defaultLaunch(): EngineLaunch {
   return {
     config: '', socket: '', server: '', apiKey: '', machineId: '', displayName: '', dataDir: '', workflowsDir: '', piBin: '',
     claudeBin: '', harnessRoot: '', operatorAgentDir: '', gitRemoteBase: '', launcher: '',
-    maxConcurrentJobs: 0, recallTopK: 0, auto: null,
+    maxConcurrentJobs: 0, recallTopK: 0,
     silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0,
     revalidateEveryMs: 0, heartbeatEveryMs: 60_000,
     set: new Set(),
@@ -76,12 +74,12 @@ export function defaultLaunch(): EngineLaunch {
 }
 
 type Mutable<T> = { -readonly [K in keyof T]: T[K] };
-type Kind = 'string' | 'int' | 'bool' | 'duration';
+type Kind = 'string' | 'int' | 'duration';
 type StrKey = { [K in keyof EngineLaunch]: EngineLaunch[K] extends string ? K : never }[keyof EngineLaunch];
 type NumKey = { [K in keyof EngineLaunch]: EngineLaunch[K] extends number ? K : never }[keyof EngineLaunch];
 
 /** Go DefineDaemonFlags: flag name → (kind, launch field). */
-const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey | 'auto' }> = new Map([
+const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey }> = new Map([
   ['config', { kind: 'string', key: 'config' }],
   ['socket', { kind: 'string', key: 'socket' }],
   ['server', { kind: 'string', key: 'server' }],
@@ -98,7 +96,6 @@ const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey | 'auto' }> 
   ['launcher', { kind: 'string', key: 'launcher' }],
   ['max-concurrent-jobs', { kind: 'int', key: 'maxConcurrentJobs' }],
   ['recall-topk', { kind: 'int', key: 'recallTopK' }],
-  ['auto', { kind: 'bool', key: 'auto' }],
   ['silence-window', { kind: 'duration', key: 'silenceWindowMs' }],
   ['tool-window', { kind: 'duration', key: 'toolWindowMs' }],
   ['step-timeout', { kind: 'duration', key: 'stepTimeoutMs' }],
@@ -148,21 +145,15 @@ export function parseEngineArgs(argv: readonly string[]): EngineLaunch {
     }
     const def = FLAGS.get(name);
     if (!def) throw new EngineUsageError(`flag provided but not defined: -${name}`);
-    if (def.kind === 'bool') {
-      const b = value === null ? true : parseBool(value);
-      if (b === null) throw new EngineUsageError(`invalid boolean value ${JSON.stringify(value)} for -${name}: parse error`);
-      out.auto = b;
-    } else {
-      if (value === null) {
-        if (args.length === 0) throw new EngineUsageError(`flag needs an argument: -${name}`);
-        value = args.shift()!;
-      }
-      if (def.kind === 'string') out[def.key as StrKey] = value;
-      else {
-        const n = def.kind === 'int' ? parseInt0(value) : parseDurationMs(value);
-        if (n === null) throw new EngineUsageError(`invalid value ${JSON.stringify(value)} for flag -${name}: parse error`);
-        out[def.key as NumKey] = n;
-      }
+    if (value === null) {
+      if (args.length === 0) throw new EngineUsageError(`flag needs an argument: -${name}`);
+      value = args.shift()!;
+    }
+    if (def.kind === 'string') out[def.key as StrKey] = value;
+    else {
+      const n = def.kind === 'int' ? parseInt0(value) : parseDurationMs(value);
+      if (n === null) throw new EngineUsageError(`invalid value ${JSON.stringify(value)} for flag -${name}: parse error`);
+      out[def.key as NumKey] = n;
     }
     set.add(name);
   }

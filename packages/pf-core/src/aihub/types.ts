@@ -25,7 +25,7 @@ export interface CreateWorkItemRequest {
   exclusive?: boolean;
   /** the pinned lane (polyforge#286 dev.31): its name is bundle_name; a public pin must be the project's current install */
   lane_pin?: api.LanePin | null;
-  /** the status filed: absent (draft) or ready, which AIHub takes only from a schedule's create */
+  /** the status filed: absent (draft) or ready, which AIHub takes only from the butler's create */
   status?: string;
   /** the station's stamp (human, ai, butler); AIHub reads it only off a create the station's machine key signed */
   source?: string;

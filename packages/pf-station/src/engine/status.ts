@@ -1,5 +1,5 @@
 // status.ts — the engine's own routes (ENGINE_ROUTES, three Host rows): GET /status (the Host aggregate, or one Cell's
-// snapshot), POST /ops/config (the Host's switch and ceiling over every Cell, or one Cell's) and POST /ops/drain (the
+// snapshot), POST /ops/config (the Host's ceiling over every Cell, or one Cell's) and POST /ops/drain (the
 // Host-wide upgrade drain). The launcher's idle check and drain read these; the keys are dev.28's
 // (cli.StatusResponse, protocol schema). Go: internal/polyforge/daemon/{routes.go statusJobs/statusSnapshot/
 // opsConfigRoute/applyOpsConfig/supervisionStatus, cells.go statusRoute/opsConfigRoute, upgradedrain.go}.
@@ -22,14 +22,14 @@ import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';
 import { faceStatus, reloadStatusSnapshot, type CellRegistry } from '../cells/index.ts';
 import { decodeBody } from '../jobs/body.ts';
-import { ErrShuttingDown, autoOffPurge, persistModeQuietly } from '../resources/index.ts';
+import { ErrShuttingDown } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
 import { commandPathNow, stepPathNow } from '../step/index.ts';
 import type { CellEngine } from './cell.ts';
 import type { HarnessCell } from './host.ts';
 import type { cli as cliTypes } from '@polyforge/pf-core/contract';
 
-/** POST /ops/config's body (Go: struct { Auto *bool; Max *int }). */
+/** POST /ops/config's body: max only; auto is read to refuse it (Go: struct { Auto *bool; Max *int }). */
 interface OpsConfigRequest {
   auto?: boolean | null;
   max?: number | bigint | null;
@@ -39,7 +39,7 @@ const OpsConfigRequest: GoType<OpsConfigRequest> = go.struct('daemon.opsConfigRe
   go.field('max', go.ptr(go.int)),
 ]);
 
-/** Go opsConfigResponse {Auto, Max}. */
+/** Go opsConfigResponse {Auto, Max}: auto says whether pulls keep arriving. */
 interface OpsConfigResponse {
   auto: boolean;
   max: number;
@@ -96,7 +96,7 @@ export async function statusSnapshot(c: CellEngine, withHarnesses: boolean, harn
     machine_id: c.cfg.machineID,
     version,
     display_name: c.cfg.displayName,
-    auto: c.modes.auto(),
+    auto: c.modes.pulling(),
     workspaces: c.plan().workspaces(),
     workflows_dir: c.cfg.workflowsDir,
     shutting_down: c.modes.shuttingDown(),
@@ -117,25 +117,21 @@ export async function statusSnapshot(c: CellEngine, withHarnesses: boolean, harn
   return s;
 }
 
+/** The refusal of an auto switch: the station pulls only when asked. */
+export const autoSwitchGone = 'ops config: there is no auto switch — work is pulled onto this host only when asked (`pf ops pull`, which the butler runs); without pulls only an explicit pf submit runs';
+
 /** Go applyOpsConfig: one POST /ops/config body applied to this Cell. */
 export async function applyOpsConfig(c: CellEngine, req: OpsConfigRequest): Promise<OpsConfigResponse> {
-  const auto = req.auto ?? null;
   const max = req.max === null || req.max === undefined ? null : Number(req.max);
-  if (auto === null && max === null) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires auto and/or max');
-  if (max !== null && max < 1) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');
-  if (auto !== null) {
-    c.modes.setAuto(auto); // throws ErrShuttingDown once the latch is set
-    if (!auto) await autoOffPurge({ q: c.q, obs: c.obs, log: c.host.log });
-    await persistModeQuietly({ dataDir: c.cfg.dataDir, modes: c.modes, log: c.host.log });
+  if ((req.auto ?? null) !== null) throw new PfError(ERROR_CODES.ErrDaemonBadInput, autoSwitchGone);
+  if (max === null) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires max');
+  if (max < 1) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');
+  try {
+    c.q.setMaxConcurrent(max);
+  } catch (err) {
+    throw new PfError(ERROR_CODES.ErrDaemonBadInput, (err as Error).message);
   }
-  if (max !== null) {
-    try {
-      c.q.setMaxConcurrent(max);
-    } catch (err) {
-      throw new PfError(ERROR_CODES.ErrDaemonBadInput, (err as Error).message);
-    }
-  }
-  return { auto: c.modes.auto(), max: c.q.maxConcurrent() };
+  return { auto: c.modes.pulling(), max: c.q.maxConcurrent() };
 }
 
 /** Go writeAdmissionErr for ErrShuttingDown: DAEMON-410 with its text; anything else as writeErrOf. */
@@ -208,8 +204,8 @@ async function cellOpsConfig(c: CellEngine, raw: Uint8Array) {
 }
 
 /**
- * POST /ops/config: a user request naming a profile is that Cell's own switch and ceiling (DAEMON-404 for an unknown
- * profile or a Cell with no live runtime); otherwise every serving Cell's switch and the Host ceiling (Go cells.go
+ * POST /ops/config: a user request naming a profile is that Cell's own ceiling (DAEMON-404 for an unknown
+ * profile or a Cell with no live runtime); otherwise every serving Cell's and the Host ceiling (Go cells.go
  * opsConfigRoute).
  */
 export function opsConfigRoute(h: HostView): RouteHandler {
@@ -217,16 +213,17 @@ export function opsConfigRoute(h: HostView): RouteHandler {
     if (req.identity.kind === 'user' && req.identity.profile !== '') return cellOpsConfig(h.cellOf(h.registry.resolve(req.identity.profile)), req.body);
     const body: OpsConfigRequest = decodeBody(OpsConfigRequest, req.body);
     const max = body.max === null || body.max === undefined ? null : Number(body.max);
-    if ((body.auto ?? null) === null && max === null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires auto and/or max');
-    if (max !== null && max < 1) return answerError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');
-    if (max !== null) h.hostSlots.setMax(max);
+    if ((body.auto ?? null) !== null) return answerError(ERROR_CODES.ErrDaemonBadInput, autoSwitchGone);
+    if (max === null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires max');
+    if (max < 1) return answerError(ERROR_CODES.ErrDaemonBadInput, 'max must be >= 1 (DAEMON-400)');
+    h.hostSlots.setMax(max);
     let last: OpsConfigResponse = { auto: false, max: 0 };
     for (const e of h.registry.sorted()) {
       if (e.cell === null) continue;
       const c = h.cellOf(e.cell);
-      const cellReq: OpsConfigRequest = { auto: body.auto ?? null, max };
+      const cellReq: OpsConfigRequest = { max };
       const cm = c.core.cellMaxConcurrentJobs;
-      if (max !== null && cm > 0 && cm < max) cellReq.max = cm; // a Cell's own ceiling stays below the Host's
+      if (cm > 0 && cm < max) cellReq.max = cm; // a Cell's own ceiling stays below the Host's
       let resp: OpsConfigResponse;
       try {
         resp = await applyOpsConfig(c, cellReq);
@@ -235,7 +232,7 @@ export function opsConfigRoute(h: HostView): RouteHandler {
       }
       if (e.profile === 'default') last = resp;
     }
-    if (max !== null) last.max = max; // the Host ceiling
+    last.max = max; // the Host ceiling
     return answerJSON(200, marshal(OpsConfigResponse, last));
   };
 }

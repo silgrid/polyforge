@@ -338,8 +338,8 @@ func TestPlacementFinalEventKindsWaitsForJobFinished(t *testing.T) {
 	}
 }
 
-// TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent: with `pf ops auto`
-// on, an auto-pulled claim whose mapped workspace lacks the clones logs
+// TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent: with `pf ops pull`
+// asked, a pulled claim whose mapped workspace lacks the clones logs
 // exactly one warning naming each missing repo, is not blocked (the run
 // wraps) and emits no event kind a clones-present claim does not.
 func TestSubmitPlacementAutoPullMissingClonesOneWarningNoNewEvent(t *testing.T) {

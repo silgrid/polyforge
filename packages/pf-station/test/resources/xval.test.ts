@@ -1,10 +1,12 @@
-// xval.test.ts — gate G4 for the submit queue and the daemon-state file (polyforge#286 dev.29 E4): the TS port against
+// xval.test.ts — gate G4 for the submit queue (polyforge#286 dev.29 E4): the TS port against
 // the dev.28 Go daemon's own queue code, frozen. conformance/tables/e4-queue-xval-vectors.json holds what the Go side
 // (conformance/go/e4xval: the daemon's jobQueue, persistQueue, loadPersistedQueue, replaySubmitQueue and state-file
 // code behind an export overlay, TZ=Asia/Shanghai, so +08:00 stamps with nanoseconds) wrote and answered at the
 // table's frozen_from commit; the tool is deleted with the Go pf (polyforge#286 dev.29 GS). Go-written files are read
 // and rewritten by TS to Go's bytes; for the TS-written direction the table keeps the bytes TS wrote at freeze time
 // and Go's reading of them: TS must still write those bytes (its own clock stamps aside) and read them as Go did.
+// The station has no auto switch and replays a pulled entry like any other: Go with auto on is its counterpart; the
+// table's auto-off replay, purge and state-file vectors have none.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,13 +16,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
   JobQueue,
-  ModeCtl,
   OriginAuto,
-  daemonStateFile,
-  loadDaemonState,
   loadPersistedQueue,
   originIdentity,
-  persistDaemonState,
   persistQueue,
   queuePath,
   replaySubmitQueue,
@@ -73,12 +71,10 @@ function withQueue(bytes: string): string {
   return d;
 }
 
-function cell(dir: string, auto: boolean): ModesCell {
+function cell(dir: string): ModesCell {
   const q = new JobQueue(64, () => new Set());
   q.persist = (es) => persistQueue(dir, es);
-  const modes = new ModeCtl();
-  modes.setAuto(auto);
-  return { dataDir: dir, modes, q, rt: { info: () => null }, obs: null, log: () => {} };
+  return { dataDir: dir, q, rt: { info: () => null }, obs: null, log: () => {} };
 }
 
 function takeAll(q: JobQueue): string[] {
@@ -89,7 +85,7 @@ function takeAll(q: JobQueue): string[] {
 
 const takes = (rs: GoResult[]) => rs.filter((r) => r.op === 'take' && r.entry).map((r) => r.entry!.work_item_id);
 
-test('G4 Go writes → TS reads: entries, take order, and the replay rewrite byte for byte (auto on and off)', T, async () => {
+test('G4 Go writes → TS reads: entries, take order, and the replay rewrite byte for byte (Go with auto on)', T, async () => {
   const ans = V.go_writes.answers;
   assert.equal(ans[5]!.entry!.work_item_id, 'wi_auto2');
   const goView = ans[6]!.entries!;
@@ -98,9 +94,9 @@ test('G4 Go writes → TS reads: entries, take order, and the replay rewrite byt
   const tsView = await loadPersistedQueue({ dataDir: goDir });
   assert.deepEqual(tsView.map(goShape), goView);
   assert.deepEqual(V.go_writes.replays.map((r) => r.auto), [true, false]);
-  for (const r of V.go_writes.replays) {
+  for (const r of V.go_writes.replays.filter((x) => x.auto)) {
     const goReplay = r.answers.at(-1)!.entries ?? [];
-    const c = cell(withQueue(V.go_writes.file), r.auto);
+    const c = cell(withQueue(V.go_writes.file));
     await replaySubmitQueue(c);
     assert.equal(readFileSync(queuePath(c.dataDir), 'utf8'), r.file, `replay rewrite (auto ${r.auto})`);
     const order = takeAll(c.q);
@@ -115,7 +111,7 @@ const tsStamps = (s: string) => s.replace(/"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\
 
 test('G4 TS writes → Go reads: TS still writes the bytes Go read; Go\'s view, replay rewrite and take order hold', T, async () => {
   const dir = dataDir();
-  const c = cell(dir, true);
+  const c = cell(dir);
   await c.q.enqueue({ workItemID: 'wi_t1', priority: 'low', origin: { kind: 'chat' } });
   await c.q.enqueue({ workItemID: 'wi_t2', models: ['x/y'], origin: { kind: 'chat', owner: 'usr_9' } });
   await c.q.enqueue({ workItemID: 'wi_t3', priority: 'urgent', origin: { kind: OriginAuto } });
@@ -132,58 +128,19 @@ test('G4 TS writes → Go reads: TS still writes the bytes Go read; Go\'s view, 
   assert.deepEqual(goView.map((e) => e.work_item_id), ['wi_t1', 'wi_t2', 'wi_t4']);
   assert.equal(goView[2]!.enqueued_at, '2026-12-04T19:00:00.123456789+08:00');
   // Go's replay rewrote the TS file to the bytes TS's replay writes
-  const tc = cell(withQueue(V.ts_writes.file), true);
+  const tc = cell(withQueue(V.ts_writes.file));
   await replaySubmitQueue(tc);
   assert.equal(readFileSync(queuePath(tc.dataDir), 'utf8'), V.ts_writes.replay_file);
   assert.deepEqual(takeAll(tc.q), takes(V.ts_writes.replay_answers));
 });
 
-test('G4 the auto-off purge writes the bytes Go writes', T, async () => {
-  const goPurged = V.purge.purge_answers[2]!.entries!.map((e) => e.work_item_id);
-  const c = cell(withQueue(V.purge.file), true);
-  await replaySubmitQueue(c);
-  const dropped = await c.q.purgeOrigin(OriginAuto);
-  assert.deepEqual(dropped.map((e) => e.workItemID), goPurged);
-  assert.equal(readFileSync(queuePath(c.dataDir), 'utf8'), V.purge.purge_file);
-});
-
 test('G4 an unparsable queue file: both set it aside as .corrupt and rewrite the same empty queue', T, async () => {
   const b = withQueue(V.corrupt.file);
-  await replaySubmitQueue(cell(b, false));
+  await replaySubmitQueue(cell(b));
   assert.equal(V.corrupt.corrupt_kept, V.corrupt.file, 'Go set the unparsable file aside as .corrupt');
   assert.equal(readFileSync(queuePath(b) + '.corrupt', 'utf8'), V.corrupt.file);
   assert.ok(existsSync(queuePath(b) + '.corrupt'));
   assert.equal(readFileSync(queuePath(b), 'utf8'), V.corrupt.rewritten);
-});
-
-test('G4 daemon-state.json: the same bytes both ways, and each reads the other', T, async () => {
-  const b = dataDir();
-  const m = new ModeCtl();
-  m.setAuto(true);
-  await persistDaemonState({ dataDir: b, modes: m });
-  const written = readFileSync(join(b, daemonStateFile), 'utf8');
-  assert.equal(written, V.state.file, 'TS writes the bytes Go writes');
-  assert.equal(written, V.state.ts_file, 'TS writes the bytes Go read back');
-  const back = new ModeCtl();
-  const a = dataDir();
-  writeFileSync(join(a, daemonStateFile), V.state.file);
-  await loadDaemonState({ dataDir: a, modes: back });
-  assert.equal(back.auto(), true);
-  const [ts, cap, broken] = V.state.loads;
-  assert.equal(ts!.file, V.state.ts_file);
-  assert.equal(ts!.answers[0]!.auto, true);
-  // a file with a key the state never had (the cap) loads in both; a broken one refuses in both
-  assert.equal(cap!.file, '{"version":1,"auto":true,"max_concurrent_jobs":3}');
-  assert.deepEqual(cap!.answers[0], { op: 'load_state', auto: true });
-  const capped = new ModeCtl();
-  const c = dataDir();
-  writeFileSync(join(c, daemonStateFile), cap!.file);
-  await loadDaemonState({ dataDir: c, modes: capped });
-  assert.equal(capped.auto(), true);
-  assert.equal(broken!.file, '{"auto":"yes"}');
-  assert.match(broken!.answers[0]!.err ?? '', /^daemon: daemon-state\.json unparsable: /);
-  writeFileSync(join(b, daemonStateFile), broken!.file);
-  await assert.rejects(loadDaemonState({ dataDir: b, modes: new ModeCtl() }), /^WrappedError: daemon: daemon-state\.json unparsable: /);
 });
 
 test('G4 originIdentity answers what Go\'s answers', T, () => {

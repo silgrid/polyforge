@@ -133,7 +133,7 @@ the reference's project (`<project>#<seq>`; a `wi_…` id there is refused
 followed by `pf watch <wi> --once` on the one at hand; dev.29 removed the
 Host-wide decision feed (cut-list D1).
 
-**Host-scope commands.** `pf ops status`, `pf ops max` and `pf ops auto`
+**Host-scope commands.** `pf ops status` and `pf ops max`
 address the Host aggregate (the Host ceiling, every Cell's jobs and one
 block per Cell; the aggregate's `tasks` counts — running, completed and the
 terminal states — sum every Cell with a running engine, so the Tasks badge
@@ -146,13 +146,22 @@ on its `pf ops status --json` row) does not keep the Host busy
 (polyforge#286); a pause whose `session-end(paused)` failed settles when
 `pf pause` is run again or at the next station restart, else drain with `--force`.
 
-**The auto-pull.** With `pf ops auto on` the routed Cell looks at the ready
-queue every 5 seconds and claims what it has room for. One look now is the
-station's `POST /ops/pull` (the user face only, no verb; [routes](uds-routes.md)).
-The station runs nothing else on a timer: a work item a silent host holds
-is returned with `pf ops end-session`, and a merged ticket's branch, a
-parent whose children finished and a release's gate are a person's (or the
-butler's) to act on.
+**The pull.** The station pulls nothing by itself: no switch, no timer.
+`pf ops pull [--project P]` looks at the routed Cell's ready queue once
+(every project the Cell maps, or the one named) and enqueues what it has
+room for — the butler runs it every few seconds; without it only an
+explicit `pf submit` starts work. It prints one `enqueued <wi>` line per
+work item it took and one `held <wi>: <reason>` line per work item it left
+to another host (`nothing to pull` when neither); `--json` is the
+station's answer `{"enqueued":[…],"held":[{"work_item","reason"}]}`. A
+project the Cell does not map is refused `DAEMON-400`; a step or task
+agent is refused `DAEMON-403` ([routes](uds-routes.md)). `pf ops status`
+says `auto: on` while pulls keep arriving (one in the last minute), and
+the machines heartbeat carries the same `auto`/`manual`. `pf ops auto` and
+`pf daemon --auto` are gone; `POST /ops/config` with `auto` is refused
+`DAEMON-400`. A work item a silent host holds is returned with `pf ops
+end-session`, and a merged ticket's branch, a parent whose children
+finished and a release's gate are a person's (or the butler's) to act on.
 
 **`pf ops envs`.** The environments the routed Cell's project declares
 (`.polyforge/envs/<name>.json`, [config.md](config.md)) and this host's
@@ -677,15 +686,30 @@ a status is named (`pf queue --status`, the list filter).
   `fixes`, `follows_up`, `supersedes` or `related`; a bad entry creates
   nothing); `pf file dep add|rm <a> <b> --kind KIND` (default `blocks`)
   names the same kinds. Only `blocks` holds the second side back.
-- `pf queue --source human|ai|schedule|schedule:<name>` filters by who
-  filed the work item (`?source=`; list mode only, refused with
-  `--ready`). The station stamps `source`: a create the page makes is
+- `pf queue --source human|ai|butler|schedule|schedule:<name>` filters by
+  who filed the work item (`?source=`; list mode only, refused with
+  `--ready`; `schedule` names the rows schedules filed before the
+  butler). The station stamps `source`: a create the page makes is
   `human`; a create through the station's `/aihub` proxy is `ai` (a
   `pf file create` too, run by a person in a terminal, a session agent
-  or a script); a workflow step's `ai`, a step whose `hub.attrs` lists
-  `claim_for` keeps its scheduled work item's `schedule:<name>`; AIHub
-  trusts a body's `source` only on a machine-signed create, and only a
-  `schedule:<name>` create with a lane may be filed `ready`.
+  or a script), or `butler` when pf runs as the butler (`PF_ACTOR=butler`);
+  a workflow step's `ai`, a step whose `hub.attrs` lists `claim_for`
+  keeps its work item's `butler`. AIHub trusts a body's `source` only on
+  a machine-signed create, refuses a new `schedule:<name>`, and files
+  `ready` only a `butler` create with a lane (else `CORE-400
+  READY_NEEDS_BUTLER`). A person approves an `ai` work item before it
+  runs, and a `butler` one too unless it carries `claim_for` (a fix a
+  step filed for what it found).
+- **The butler's creates.** Under `PF_ACTOR=butler`, `pf file create
+  --ready --idem <key> --bundle <lane>` files the work item `ready`, once
+  per key (a later create with the key answers the same work item). It is
+  refused before any request unless the lane is one the project's
+  repositories list in `.polyforge/butler.conf` (`ready_lanes=a,b`;
+  default `integrate,rehearse`), the key is given and this host is the
+  user's primary host (`pf machines primary`). `--ready` and `--idem` are
+  refused to anyone else. The butler is also refused `pf aihub`, `pf
+  config set|unset`, `pf ops drain`, `pf file release`, `pf api-keys` and
+  `pf users` (`DAEMON-403`): a guard against its slips, not a boundary.
 - A run's end moves to `wrapping` (the session kept) and then `done`;
   `pf ops end-session` takes a `running`, `paused` or `wrapping` work item
   back to `ready`.
