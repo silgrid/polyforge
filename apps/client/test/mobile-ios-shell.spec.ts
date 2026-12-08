@@ -193,7 +193,7 @@ for (const { width, height } of [{ width: 390, height: 844 }, { width: 430, heig
 
       // 工单 page → a work item's detail: 返回列表, then back to the conversations.
       await page.route(/\/api\/polyforge\/work-items(\/[^?]+)?\?/, route => {
-        const item = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'needs_input',
+        const item = { id: 'wi_fixture1', slug: 'polyforge#999', project: 'polyforge', profile: 'public', status: 'running',
           goal: '验证 iPhone 上的工单详情', createdAt: '2026-11-29T11:00:00Z' };
         return route.fulfill({ json: new URL(route.request().url()).pathname.endsWith('/work-items') ? { pairs: [], items: [item] }
           : { item: { ...item, content: '在 390–430 px 宽度下打开这张工单。' } } });

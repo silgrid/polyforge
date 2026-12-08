@@ -7,11 +7,11 @@ package test
 // pf355_lane_noask_e2e_test.go: the shipped lanes ask no one at run time,
 // end to end through a real aihub, the real station and fakepi.
 //
-//   - TestPF355FourCasesOnTheShippedMicroLane: on the shipped micro lane
-//     (no `owner_asks`), fix records the first three of the step header's
-//     four cases as run notes — a choice (decision), a doubt taken the safe
-//     way (question), a finding (notice, out of scope) — and its
-//     `pf step ask` is refused naming the way out; the lane lands, and the
+//   - TestPF355FourCasesOnTheShippedMicroLane: on the shipped micro lane,
+//     fix records the first three of the step header's four cases as run
+//     notes — a choice (decision), a doubt taken the safe way (question), a
+//     finding (notice, out of scope) — and `pf step ask` is no subcommand
+//     at all; the lane lands, and the
 //     wrap marks what a person should look at pending and the rest a
 //     follow-up. The fourth case, a park, is every converted lane test's
 //     (w374, v2_micro, v2_12, w36).
@@ -35,9 +35,8 @@ import (
 	"github.com/silgrid/polyforge/conformance/go/oracle/stepcall"
 )
 
-// pf355AskRefusal is the station's refusal of `pf step ask` on a lane
-// that does not declare owner_asks.
-const pf355AskRefusal = "this lane takes no questions at run time"
+// pf355AskRefusal is the CLI's refusal of `pf step ask`: the subcommand is gone.
+const pf355AskRefusal = `step: unknown subcommand "ask"`
 
 func TestPF355FourCasesOnTheShippedMicroLane(t *testing.T) {
 	x, wi, branch := newV2MicroWorld(t)
@@ -57,8 +56,7 @@ func TestPF355FourCasesOnTheShippedMicroLane(t *testing.T) {
 	x.inst.waitWIStatus(t, wi, "done", 60*time.Second)
 	capDir := d.capsuleDir(wi)
 
-	// the ask: refused, naming the note and the park; nothing on the ask
-	// record
+	// the ask: no subcommand, nothing on the ask record
 	var askOut string
 	for _, e := range fakeJournal(t, capDir) {
 		if e["type"] == "run" && strings.HasPrefix(fmt.Sprint(e["cmd"]), "pf step ask") {
@@ -68,15 +66,15 @@ func TestPF355FourCasesOnTheShippedMicroLane(t *testing.T) {
 			askOut = fmt.Sprint(e["output"])
 		}
 	}
-	if !strings.Contains(askOut, pf355AskRefusal) || !strings.Contains(askOut, "pf step note") || !strings.Contains(askOut, "--status blocked") {
-		t.Fatalf("SYMPTOM: the refusal must name the note and the park: %q", askOut)
+	if !strings.Contains(askOut, pf355AskRefusal) {
+		t.Fatalf("SYMPTOM: pf step ask must be an unknown subcommand: %q", askOut)
 	}
 	for _, l := range v26dAsks(t, capDir) {
 		if l.Kind == "ask" {
 			t.Fatalf("SYMPTOM: an ask reached the record: %+v", l)
 		}
 	}
-	fmt.Println("PASS F1 pf step ask is refused on the shipped micro lane, naming the note and the park")
+	fmt.Println("PASS F1 pf step ask is no subcommand on the shipped micro lane")
 
 	// the notes: the wrap marks a choice and a doubt pending, a finding a
 	// follow-up

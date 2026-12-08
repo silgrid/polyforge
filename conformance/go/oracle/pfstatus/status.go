@@ -165,13 +165,6 @@ type StatusJob struct {
 	SpawnN             int    `json:"spawn_n,omitempty"`
 	SessionFingerprint string `json:"session_fingerprint,omitempty"`
 	AgentPID           int    `json:"agent_pid,omitempty"`
-	// NeedsInput/QuestionID carry the D6 owner face: the monitor's
-	// pending-question projection merged over the runtime state machine
-	// (a job the runtime calls running but the monitor holds a pending
-	// question for is presented as needs_input — an agent blocked on a
-	// human must never read as merely busy).
-	NeedsInput bool   `json:"needs_input,omitempty"`
-	QuestionID string `json:"question_id,omitempty"`
 	// StepAgeSec / LastWorkAgoSec are the owner liveness face: whole
 	// seconds since the current dispatch began and since its harness last
 	// did REAL work (nil = none — rendered "-" in the STEP-AGE and

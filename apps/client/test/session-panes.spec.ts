@@ -11,6 +11,14 @@ const sidebar = (page: Page) => page.getByRole('complementary', { name: '会话�
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
 const open = (page: Page, name: string) => sidebar(page).getByRole('button', { name }).click();
 
+const overflows = (viewport: Locator) => viewport.evaluate(node => node.scrollWidth > node.clientWidth + 1);
+
+async function expectNoPaneNav(page: Page) {
+  for (const name of ['向左滚动窗格', '向右滚动窗格']) await expect(page.getByRole('button', { name, exact: true })).toHaveCount(0);
+  await expect(page.getByRole('combobox', { name: '跳到会话窗格' })).toHaveCount(0);
+  await expect(page.locator('.pane-workspace > :not(.pane-viewport)')).toHaveCount(0);
+}
+
 async function split(pane: Locator, axis: '左右分屏' | '上下分屏') {
   await pane.locator('summary[aria-label="窗格布局"]').click();
   await pane.getByRole('button', { name: axis, exact: true }).click();
@@ -80,10 +88,20 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   const viewport = page.getByRole('region', { name: '会话分屏区域' });
   expect(await viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
   await page.screenshot({ path: testInfo.outputPath('session-splits-1440x980.png') });
-  await page.getByRole('button', { name: '向左滚动窗格', exact: true }).click();
+  // Overflowing panes have no row of their own under them: the area is all there is, scrolled by wheel or keyboard.
+  await expectNoPaneNav(page);
+  await viewport.hover();
+  await page.keyboard.down('Shift');
+  await page.mouse.wheel(0, -2000);
+  await page.keyboard.up('Shift');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBe(0);
-  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
-  await jump.selectOption({ label: '新会话' });
+  await viewport.focus();
+  await page.keyboard.press('ArrowRight');
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
+  await page.keyboard.press('ArrowLeft');
+  await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBe(0);
+  // Picking a session that sits in a pane off to the side scrolls that pane into view.
+  await sidebar(page).getByRole('button', { name: '新会话' }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
 
@@ -103,7 +121,6 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect(page.getByRole('tab', { name: 'Pi 历史' })).toHaveCount(1);
   await expect(page.locator('[data-session="seed-pi"]')).toHaveCount(1);
   await expect(message(left)).toHaveValue('左侧 Pi 的草稿');
-  await jump.selectOption({ label: '新会话' });
   await lower.getByRole('button', { name: '关闭窗格', exact: true }).click();
   await expect(panes(page)).toHaveCount(2);
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-claude');
@@ -227,15 +244,16 @@ test('the pane minimum width preference decides when desktop splits scroll', asy
   // The browser login resumes on reload.
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
-  const jump = page.getByRole('combobox', { name: '跳到会话窗格' });
+  const viewport = page.getByRole('region', { name: '会话分屏区域' });
   await open(page, 'Pi 历史');
   await split(panes(page).first(), '左右分屏');
   await expect(panes(page)).toHaveCount(2);
-  await expect(jump).toHaveCount(0);
+  await expect.poll(() => overflows(viewport)).toBe(false);
   const widths = () => panes(page).evaluateAll(nodes => nodes.map(node => Math.round(node.getBoundingClientRect().width)));
   for (const width of await widths()) expect(width).toBeGreaterThan(600);
   await split(selected(page), '左右分屏');
-  await expect(jump).toBeVisible();
+  await expect.poll(() => overflows(viewport)).toBe(true);
+  await expectNoPaneNav(page);
   expect(await widths()).toEqual([600, 600, 600]);
 });
 
@@ -295,7 +313,8 @@ for (const width of [1280, 1440]) {
     await split(panes(page).first(), '左右分屏');
     await split(selected(page), '左右分屏');
     await expect(panes(page)).toHaveCount(3);
-    await expect(page.getByRole('combobox', { name: '跳到会话窗格' })).toBeVisible();
+    await expect.poll(() => overflows(page.getByRole('region', { name: '会话分屏区域' }))).toBe(true);
+    await expectNoPaneNav(page);
     expect(await widths()).toEqual([700, 700, 700]);
     await page.reload();
     await expect(panes(page)).toHaveCount(3);

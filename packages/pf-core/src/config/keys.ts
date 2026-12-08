@@ -36,7 +36,6 @@ export const configKeyDefs: readonly ConfigKeyDef[] = Object.freeze([
   d('claude_bin', 'flat', ConfigLive),
   d('step_timeout', 'daemon', ConfigLive),
   d('stall_window', 'daemon', ConfigLive),
-  d('ask_warm_window', 'daemon', ConfigRestartOnly),
   d('harness_root', 'daemon', ConfigRestartOnly),
   d('operator_agent_dir', 'daemon', ConfigRestartOnly),
   d('python', 'daemon', ConfigRestartOnly),
@@ -176,7 +175,6 @@ export function configSchema(name: string): Record<string, unknown> | null {
     case 'container_engine':
       return { kind: 'enum', values: ['docker', 'podman'] };
     case 'step_timeout':
-    case 'ask_warm_window':
       return { kind: 'duration', min_exclusive: 0 };
     case 'stall_window':
       return { kind: 'duration', nonzero: true, allow_negative: true };

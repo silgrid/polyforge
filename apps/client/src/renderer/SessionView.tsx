@@ -29,7 +29,7 @@ import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
 import { HistoryImageSession } from './HistoryImages.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import type { ToolRun } from './tool-runs.ts';
-import { SessionRunningList } from './SessionRunningList.tsx';
+import { SessionStatus } from './SessionRunningList.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
@@ -50,7 +50,7 @@ import { quietTimes } from './session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import { SendQueueList } from './SendQueueList.tsx';
 import type { QueuedMessage } from './send-queue.ts';
-import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft } from './pending-send.ts';
+import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from './transport.ts';
 import { toast } from './ui/index.ts';
@@ -78,12 +78,15 @@ export const forkUnknownText = '新会话结果未知，请刷新会话列表核
 export type ForkAttempt = { phase: 'submitting' | 'unknown'; entryId: string };
 
 /**
- * The live messages a history read does not hold. The host names the row it recorded each one under (host.ts stamp), so
- * a read that ran ahead of the stream drops exactly those, wherever they stand.
+ * The live messages a history read leaves to show, as pi-web keepStreamedMessages: the read is the truth for what came
+ * before it started (`arrived` at or before `seen`) — one it leaves out lies before its tail, as on a refreshed page, and
+ * kept it would show after the whole history. Of those that came since, it drops the ones it holds: the host names the
+ * row it recorded each under (host.ts stamp), where pi-web compares the messages.
  */
-function remainingMessages(history: Pick<History, 'entryIds'>, live: Message[]) {
+function remainingMessages(history: Pick<History, 'entryIds'>, live: Message[], arrived: WeakMap<Message, number>, seen: number) {
   const held = new Set(history.entryIds);
-  const left = live.filter(message => message.entryId === undefined || !held.has(message.entryId));
+  const left = live.filter(message => (arrived.get(message) ?? Number.MAX_SAFE_INTEGER) > seen
+    && (message.entryId === undefined || !held.has(message.entryId)));
   return left.length === live.length ? live : left;
 }
 
@@ -143,7 +146,7 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
  * queue is: a send outlives its view (a tab switch).
  */
 const echoed = new Set<string>();
-/** What the composer held for a queued message (request ID → draft), for 撤回: its attachments and memory reference. */
+/** What the composer held for a queued message (request ID → draft), for 编辑: its attachments and memory reference. */
 const drafts = new Map<string, PendingDraft>();
 /** The session's state changed between the read a send was based on and the send. */
 class StateChanged extends Error {}
@@ -299,6 +302,18 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     reply.showThinking = showThinking;
     setStreaming(reply.shows);
   }, [reply, showThinking]);
+  // The model writes the reply, whatever of it shows (hidden thinking, a call's arguments): its head has its rate.
+  const [replying, setReplying] = useState(false);
+  useLayoutEffect(() => {
+    const read = () => setReplying(reply.writes || activity.calls.length > 0);
+    read();
+    const unsubscribe = reply.subscribe(read);
+    const unwatch = activity.subscribe(read);
+    return () => {
+      unsubscribe();
+      unwatch();
+    };
+  }, [reply, activity]);
   const [tools, dispatchTools] = useReducer(reduceToolRuns, emptyToolRuns);
   const [status, setStatus] = useState<Lease>({ running: connection.list.running.includes(id), awaiting: connection.list.awaiting.includes(id) });
   const [leaseKnown, setLeaseKnown] = useState(false);
@@ -507,7 +522,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     // first left the thread without the reply until the read came back.
     let staleStream = false;
     const outbox = sendQueue();
-    const piFollowUps = session.harness === 'pi';
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) =>
@@ -583,6 +597,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
 
     async function readHistory(recovering = false) {
       const revision = ++historyRead;
+      const seen = arrival.current;
       try {
         const value = await call(transport, 'history', historyShown ? address : { ...address, tail: firstPage });
         if (closed || historyRead !== revision) return false;
@@ -600,9 +615,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           setBlocks({});
         }
         // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
-        dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)) });
+        dispatchTools({ type: 'history', keys: new Set(historyView.tools.map(tool => tool.key)), before: seen });
         // After a gap the durable snapshot can contain messages that never appeared in SSE.
-        setLive(messages => recovering ? [] : remainingMessages(value, messages));
+        setLive(messages => recovering ? [] : remainingMessages(historyView, messages, arrivals.current, seen));
         heard(value);
         void flush();
         return true;
@@ -1035,7 +1050,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         outbox.remove(id, requestId);
         return void flush();
       }
-      const mode = deliveryFor(entry, { running: current.running, awaiting: current.awaiting, followUps: piFollowUps });
+      const mode = deliveryFor(entry, { running: current.running, awaiting: current.awaiting });
       if (mode === 'wait') return;
       const delivery = mode === 'prompt' ? undefined : mode;
       flushing = true;
@@ -1422,9 +1437,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     void api.current?.flush();
   }
 
-  /** 「取消」 a queued message not sent yet; 「撤回」 puts it back into the composer as well. */
-  function dropQueued(entry: QueuedMessage, recall: boolean) {
-    if (entry.state === 'sending' || entry.state === 'delivered') return;
+  /** 「撤销」 a queued message not sent yet; 「编辑」 puts it back into the composer as well. */
+  function dropQueued(shown: QueuedMessage, recall: boolean) {
+    const entry = takeBack(outbox.list(id), shown.requestId);
+    if (!entry) {
+      setError('这条已开始发送，不能撤销。');
+      return;
+    }
     outbox.remove(id, entry.requestId);
     if (recall) {
       updateComposer(current => restoreDraft(current, drafts.get(entry.requestId) ?? draftOf(entry), entry.state === 'unknown' || Boolean(entry.went)));
@@ -1629,8 +1648,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
   const keyed = (title: string, key?: string) => key ? `${title}（${key}）` : title;
-  // Pi queues a follow-up itself (adapters/pi.ts deliver); Claude has no native one, so the page holds it until the turn ends.
-  const followUps = session.harness === 'pi';
   const followUpKeys = !phone ? 'Alt+Enter' : undefined;
   // A tailnet host by its first label; the full name and the working directory in the title (owner 2026-12-03).
   const place = sessionPlace(location, session.cwd, harness);
@@ -1645,8 +1662,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
         <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
-          title={keyed(followUps ? '在 Agent 完成后排队此消息' : '这一轮结束后发送', followUpKeys)}
-          disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>后续消息</button>
+          title={keyed('这一轮结束后发送', followUpKeys)}
+          disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}
       {needsConfirmation && !session.archived
         ? <button type="button" className="primary session-command session-send" aria-label="发送" disabled><SessionIcon name="send" /></button>
@@ -1671,7 +1688,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const composerForm = useRef<HTMLFormElement>(null);
   const menus = useComposerMenus({ transport, connectionKey: key, sessionId: id, draft, input, enabled: composerOpen && !session.archived,
     canCreate: Boolean(onNewSession), phone, run: runCommand });
-  // The box holds only the textarea and 发送/停止 (with 引导 / 后续消息 while a turn runs); 添加附件, the pickers and the
+  // The box holds only the textarea and 发送/停止 (with 引导 / 排队 while a turn runs); 添加附件, the pickers and the
   // context use sit in the row under it, the place and the state above it.
   const textarea = <textarea ref={inputRef} aria-label="消息" rows={1} value={draft} onChange={event => {
     const text = event.target.value;
@@ -1694,7 +1711,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     if (event.repeat) return;
     void submit(status.running ? (followUp ? 'followUp' : 'steer') : undefined);
   }} placeholder={status.running && !status.awaiting
-    // Short enough for one line beside 引导, 后续消息 and 停止 on a 360 px phone (owner 2026-12-03).
+    // Short enough for one line beside 引导, 排队 and 停止 on a 360 px phone (owner 2026-12-03).
     ? session.harness === 'pi' ? '引导或排队消息…' : '输入以引导…'
     // pi-web's words (owner 2026-12-05): both menus are there whenever the box is idle. A phone's box (360–412 px) shows
     // them whole only in their short form.
@@ -1749,7 +1766,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     const shown = model && modelDisplay(catalogModels, model);
     return <div className="session-turn-head">
       <h2>{harness}{shown && <span className="session-model-name" title={shown.title}>/{shown.name}</span>}</h2>
-      {streaming && <StreamRate reply={reply} />}
+      {streaming && <StreamRate reply={reply} activity={activity} />}
     </div>;
   }
 
@@ -1824,11 +1841,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <FileLinkProvider value={fileLinks.open}>
           <HistoryImageSession.Provider value={id}>
           <SessionTools runs={tools} history={history} live={live} arrivals={arrivals.current} renderMessage={renderMessage} renderHead={renderHead}
+            replying={replying}
             streamed={streamed ? <StreamingMessage key="streamed" reply={reply} sessionId={id} onError={setError} onGrow={followReply} />
               : undefined}
             // A prompt the Harness has not echoed yet stands after the transcript: the at-work line goes under it.
             runtimeModel={runtimeModel} working={working && !pending} activity={pending ? undefined : activity} waitingSince={waitingSince}
-            running={status.running || Boolean(streamed)} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
+            running={status.running || Boolean(streamed) || replying} interrupted={paused || turnFailed} foldKey={positionKey} reveal={reveal?.key}
             background={backgroundAgents} onLocate={key => setReveal({ key })} />
           {pending && <MessageRow key={`pending-${pending.requestId}`} value={pendingMessage} sessionId={id} onError={setError}
             pending={{ phase: pending.phase, images: pending.images, status: pendingLine(pending) }} />}
@@ -1840,9 +1858,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           </AgentDetailContext.Provider>
         </div>
       </section>
-      {distant && <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息"
-        aria-description={unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
-        <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>}
+      <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined}
+        tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
+        <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
       {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || undefined}
         style={{ '--pull': refreshing ? 1 : historyPullUp.pull } as CSSProperties}>
         <small>{refreshing ? '正在刷新…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
@@ -1874,10 +1892,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     </div>
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">
-        <SessionRunningList items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
-          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
         <SendQueueList ref={queuePanel} entries={queuedMessages} elsewhere={elsewhere} canRefresh={canRefresh}
-          context={{ running: status.running, awaiting: status.awaiting, followUps, offline,
+          context={{ running: status.running, awaiting: status.awaiting, offline,
             blocked: pending?.phase === 'sending' ? 'sending' : pending && pending.phase !== 'sent' ? 'needs-user' : undefined }}
           onCancel={entry => dropQueued(entry, false)} onRecall={entry => dropQueued(entry, true)} onRetry={retryQueued}
           onCheck={refreshHistory} />
@@ -1906,7 +1922,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <span title={place.title}>{place.text}</span>
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
-        <span className="session-state" data-tone={tone} role="status">{unavailable ? '只读' : needsConfirmation ? '待你确认' : state}</span>
+        <SessionStatus word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone}
+          items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
+          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
         {needsConfirmation && showStop && !session.archived && stopButton}
         <button className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
@@ -2002,7 +2020,7 @@ function SessionSummary({ id, open, messages, history, cwd, location }: {
       {latestPrompt && latestPrompt !== firstPrompt && <><dt>最新请求</dt><dd>{excerpt(sentAttachments(latestPrompt.text).text, 140)}</dd></>}
       {latestReply && <><dt>最近回复</dt><dd>{excerpt(latestReply.text, 180)}</dd></>}
       {recentTools.length > 0 && <><dt>最近回复中的工具</dt><dd>{recentTools.join('、')}</dd></>}
-      {location && <><dt>项目范围</dt><dd>{location.project || '普通对话'}</dd></>}
+      {location && <><dt>项目范围</dt><dd>{location.project || '对话'}</dd></>}
       <dt>工作目录</dt><dd>{cwd || '未报告'}</dd>
     </dl>
   </section>;

@@ -141,7 +141,8 @@ A **work item** is one ticket in an AIHub project: a title, a goal and,
 for work the system runs, a lane — `develop`, say — whose steps (build,
 review, verification, publish, merge) run one by one as harness sessions
 on the host, in the workspace the project is bound to. Its page shows its
-status, the current step and any question a step asks you.
+status, the current step and, when a step parks it on a decision that is
+yours, the question and its recommendation.
 
 Work items are created in the app: **Work items** in the top bar, then
 **New work item**, with the workspace's AIHub · project pair, a title and

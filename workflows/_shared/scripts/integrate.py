@@ -59,8 +59,13 @@ close assembles the batch's record (--record-out, the wrap attr
 integration_batch): {result, new_red (red only), branch, from, main, tags,
 landings: [{repo, sha, ticket, tickets, how, at}], landing_count, items,
 fixes, fix_tickets, culprits, known_red: {failing, fixed, not_fixed},
-flaky, refused, empty, closed_at}. ``main`` is the
-batch's end per repo (land's pins), the next batch's start. The decision
+flaky, refused, empty, closed_at, gates: {repo: {commit, passed, run,
+incomplete, commands: [{name, phase, exit, timed_out, unmet, not_run,
+log}]}}}. ``main`` is the batch's end per repo (land's pins), the next
+batch's start. ``gates`` is the deciding gate run (``run``: gate, or the
+triage's regate); a ``log`` is ``<machine>:<path in the capsule>`` — the
+gate's machine label (else the closing step's ``PF_DAEMON_ID``, else
+none) — and a log outside the capsule is left out. The decision
 must agree with the gate files: exit 2 when it does not.
 
 count is the trigger's: the landings on --branch after --from (a JSON
@@ -626,6 +631,11 @@ class Outcome:
         self.not_judged: List[str] = []
         self.units: List[Dict[str, Any]] = []
         self.triaged = False
+        # the gate run that decided: its repos' details, which run it was
+        # (gate or regate) and the machine it ran on ("" = not recorded)
+        self.repos: Dict[str, Any] = {}
+        self.run = "gate"
+        self.machine = ""
 
 
 def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
@@ -638,6 +648,7 @@ def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
         gate_run = hashlib.sha256(fh.read()).hexdigest()
     repos = raw if isinstance(raw := gdet.get("repos"), dict) else {}
     out = Outcome()
+    out.machine = str(gdet.get("machine") or "")
     if triage_path and os.path.exists(triage_path):
         tenv, tdet = read_step_result(triage_path, GATE)
         if tdet.get("gate_run") == gate_run and tenv.get("round") == genv.get("round"):
@@ -646,6 +657,9 @@ def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
             regate = tdet.get("regate")
             if isinstance(regate, dict) and isinstance(regate.get("repos"), dict) and regate["repos"]:
                 repos = regate["repos"]
+                out.run = "regate"
+                out.machine = str(regate.get("machine") or out.machine)
+    out.repos = repos
     for repo in sorted(repos):
         rd = repos[repo] if isinstance(repos[repo], dict) else {}
         res = rd.get("result") if isinstance(rd.get("result"), dict) else None
@@ -660,6 +674,51 @@ def gate_outcome(gate_path: str, triage_path: str) -> Optional[Outcome]:
             elif not out.untagged:
                 out.untagged = "%s passed the gate at %s but carries no green tag" % (repo, short(str(res.get("commit") or "")))
     return out
+
+
+def log_location(log: str, capsule: str, machine: str) -> str:
+    """A gate log as the record keeps it: the machine label and the path
+    inside the capsule ("" for a log outside it). The record lives on the
+    hub, where a host path means nothing and should not leak."""
+    if not log:
+        return ""
+    root = os.path.realpath(capsule)
+    rel = os.path.relpath(os.path.realpath(log), root)
+    if rel == os.curdir or rel == os.pardir or rel.startswith(os.pardir + os.sep) or os.path.isabs(rel):
+        return ""
+    rel = rel.replace(os.sep, "/")
+    return "%s:%s" % (machine, rel) if machine else rel
+
+
+def gate_record(out: Outcome, capsule: str, machine: str) -> Dict[str, Any]:
+    """Per gated repo the deciding gate run's commands: the exit code, the
+    marks a non-zero exit alone does not tell, and where the log is."""
+    rec: Dict[str, Any] = {}
+    for repo in sorted(out.repos):
+        rd = out.repos[repo] if isinstance(out.repos[repo], dict) else {}
+        res = rd.get("result") if isinstance(rd.get("result"), dict) else None
+        if res is None:
+            continue
+        cmds: List[Dict[str, Any]] = []
+        for c in res.get("commands") or []:
+            if not isinstance(c, dict):
+                continue
+            e: Dict[str, Any] = {"name": str(c.get("name") or ""), "phase": str(c.get("phase") or ""), "exit": int(c.get("exit") or 0)}
+            for k in ("timed_out", "not_run"):
+                if c.get(k):
+                    e[k] = True
+            if c.get("unmet"):
+                e["unmet"] = str(c["unmet"])
+            at = log_location(str(c.get("log") or ""), capsule, machine)
+            if at:
+                e["log"] = at
+            cmds.append(e)
+        entry: Dict[str, Any] = {"commit": str(res.get("commit") or ""), "passed": bool(res.get("passed")), "run": out.run}
+        if res.get("incomplete"):
+            entry["incomplete"] = str(res["incomplete"])
+        entry["commands"] = cmds
+        rec[repo] = entry
+    return rec
 
 
 # ---------------------------------------------------------------------------
@@ -870,6 +929,10 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], run: Hub
                               "main": sorted_dict(main)}
     if recorded == rules.GREEN and out is not None:
         record["tags"] = sorted_dict(out.tags)
+    if out is not None:
+        gates = gate_record(out, ns.capsule, out.machine or environ.get(stepenv.ENV_DAEMON_ID, ""))
+        if gates:
+            record["gates"] = gates
     if recorded == rules.RED:
         record["new_red"] = bool(hd.get("new_red", True))
     lns = [ln for ln in bd.get("landings") or [] if isinstance(ln, dict)]

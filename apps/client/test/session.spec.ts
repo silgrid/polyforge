@@ -252,54 +252,6 @@ test('without an AIHub · 项目 linked, the 工单 panel shows a neutral empty 
   await expectSettingsPage(page, '连接');
 });
 
-async function openWaitingJob(page: Page, request: APIRequestContext, jobMode: 'ack' | 'lost') {
-  expect((await request.post('/__fixture/reset', { data: { jobMode } })).ok()).toBe(true);
-  await connect(page);
-  const jobs = page.getByRole('complementary', { name: '工单', exact: true });
-  await jobs.getByRole('button', { name: /polyforge#999/ }).click();
-  await expect(jobs.getByText('请确认下一步。', { exact: true })).toBeVisible();
-  return jobs;
-}
-
-async function jobAnswerPosts(request: APIRequestContext) {
-  const trace: { method: string; pathname: string; answer?: unknown }[] = await (await request.get('/__fixture/trace')).json();
-  return trace.filter(entry => entry.method === 'POST' && entry.pathname === '/api/polyforge/answer').map(entry => entry.answer);
-}
-
-test('job pane sends the owner text verbatim through the selected Cell and shows the receipt', async ({ page, request }) => {
-  const jobs = await openWaitingJob(page, request, 'ack');
-  await expect(jobs.getByText('审查', { exact: true })).toBeVisible();
-  const text = '  按现有计划继续。\n保留原文。 ';
-  await jobs.getByRole('textbox').fill(text);
-  await jobs.getByRole('button', { name: /提交答复/ }).click();
-  await expect(jobs.getByText(/已记录/)).toBeVisible();
-  await expect.poll(() => jobAnswerPosts(request)).toEqual([{ wi: 'wi_fixture1', profile: 'public', text }]);
-});
-
-test('job pane refreshes a changed question without submitting the stale reply', async ({ page, request }) => {
-  const jobs = await openWaitingJob(page, request, 'ack');
-  await jobs.getByRole('textbox').fill('答复原问题');
-  await request.post('/__fixture/job-question');
-  await jobs.getByRole('button', { name: /提交答复/ }).click();
-  await expect(jobs.getByText('请回答更新后的问题。', { exact: true })).toBeVisible();
-  await jobs.getByText('先前问题的草稿与提交记录', { exact: true }).click();
-  await expect(jobs.getByText('待答问题已变化，原文已保留，请刷新核对。', { exact: true })).toBeVisible();
-  await expect(jobs.getByText('答复原问题', { exact: true })).toBeVisible();
-  expect(await jobAnswerPosts(request)).toEqual([]);
-});
-
-test('job pane keeps an unconfirmed reply and does not post it again on refresh', async ({ page, request }) => {
-  const jobs = await openWaitingJob(page, request, 'lost');
-  const reply = jobs.getByRole('textbox');
-  await reply.fill('只发一遍');
-  await jobs.getByRole('button', { name: /提交答复/ }).click();
-  await expect(jobs.getByText(/结果未知/)).toBeVisible();
-  await expect(reply).toHaveValue('只发一遍');
-  await jobs.getByRole('button', { name: /刷新.*工单/ }).click();
-  await expect(jobs.getByRole('button', { name: /提交答复/ })).toBeDisabled();
-  expect(await jobAnswerPosts(request)).toEqual([{ wi: 'wi_fixture1', profile: 'public', text: '只发一遍' }]);
-});
-
 test('desktop session tabs open and close without starting idle runtimes', async ({ page, request }) => {
   await connect(page);
   const tabs = page.getByRole('tablist');

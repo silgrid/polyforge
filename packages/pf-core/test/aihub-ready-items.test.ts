@@ -8,6 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { generateKeyPairSync } from 'node:crypto';
 import { AihubClient, AihubError, type HubExchange, type HubTransport } from '../src/aihub/index.ts';
 
 function recorder(status: number, body: string): { transport: HubTransport; got: HubExchange[] } {
@@ -76,4 +77,32 @@ test('readyItems: a refusal is the typed error queue() raises', { timeout: 10_00
     const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(status, JSON.stringify({ code, detail: 'no' })).transport });
     await assert.rejects(c.readyItems('alpha'), (e: unknown) => e instanceof AihubError && e.code === code);
   }
+});
+
+test('readyItems: the analysis facts ride the row; a row without them has none', { timeout: 10_000 }, async () => {
+  const facts = { acceptance: true, analysis: true, analysis_unconfirmed: false };
+  const body = JSON.stringify({
+    project: 'alpha', view: 'items',
+    items: [
+      row('wi_1', { content: null, attrs: null, content_facts: facts, components: ['app:core', 'app:ui'], foundational: true }),
+      row('wi_2', { content: null, attrs: null, content_facts: facts, components: null, foundational: false }),
+    ],
+  });
+  const c = new AihubClient('http://hub.invalid', 'k', { transport: recorder(200, body).transport });
+  const got = await c.readyItems('alpha');
+  assert.deepEqual(got.map((x) => x.analysis), [{ components: ['app:core', 'app:ui'], foundational: true }, undefined]);
+});
+
+test('writeAnalysisFacts: a signed PUT of both facts under the work item', { timeout: 10_000 }, async () => {
+  const r = recorder(200, JSON.stringify(row('wi_1', { content: null, attrs: { components: ['app:core'], foundational: false } })));
+  const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
+  c.setMachineIdentity('m1', generateKeyPairSync('ed25519').privateKey);
+  const wi = await c.writeAnalysisFacts('alpha#1', { components: ['app:core'], foundational: false });
+  assert.equal(wi.id, 'wi_1');
+  assert.equal(r.got[0]!.method, 'PUT');
+  assert.equal(r.got[0]!.requestURI, '/api/v1/work-items/alpha%231/analysis-facts');
+  const sent = JSON.parse(r.got[0]!.body!.toString());
+  assert.deepEqual([sent.components, sent.foundational, typeof sent.nonce], [['app:core'], false, 'string']);
+  const h = r.got[0]!.headers;
+  assert.ok(h.some((v, i) => i % 2 === 0 && v.toLowerCase() === 'x-pf-machine-id' && h[i + 1] === 'm1'), 'signed by the machine');
 });

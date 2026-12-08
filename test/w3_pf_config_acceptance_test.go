@@ -752,18 +752,10 @@ func TestW3ConfigReloadRemovalInFlightRefused(t *testing.T) {
 	d, cfg := w3NewDaemon(t, inst, []w113WS{{key: ws, projects: []string{"e2e"}}})
 	d.start()
 
-	wi := w113NewWI(t, inst, "e2e", "w3 r12 held job", []map[string]any{
-		askAction("fix", "hold this job open", nil),
-	})
+	hold := t.TempDir()
+	wi := w113NewWI(t, inst, "e2e", "w3 r12 held job", []map[string]any{holdAction("fix", hold)})
 	d.pfWant(inst, -1, "submit", wi)
-	waitUntil(t, 90*time.Second, "the r12 job never became held (awaiting the owner)", func() bool {
-		for _, j := range w3Status(t, d.sock).Jobs {
-			if j.WorkItemID == wi && j.NeedsInput {
-				return true
-			}
-		}
-		return false
-	})
+	waitHeld(t, hold, 90*time.Second)
 
 	// A pure addition is always accepted.
 	if out, code := w3PF(t, inst, w113Env{config: cfg, socket: d.sock}, "",

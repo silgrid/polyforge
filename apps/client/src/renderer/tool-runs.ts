@@ -41,7 +41,8 @@ export const emptyToolRuns: ToolRuns = { turn: 0, finished: false, live: false, 
 
 /** `seenAt`: when the page received the event, for a call's start; `seq`: its place in the page's arrival order. */
 export type ToolAction = (ToolEvent & { seenAt?: number; seq?: number }) | { type: 'turn-start' | 'turn-end' | 'stream-gap' | 'stream-running' }
-  | { type: 'history'; keys: ReadonlySet<string> };
+  /** `before`: the arrival count when the read started; a live call that came before it and the read does not hold lies before its tail. */
+  | { type: 'history'; keys: ReadonlySet<string>; before?: number };
 
 function markUnknown(run: ToolRun): ToolRun {
   return run.status === 'running' ? { ...run, status: 'unknown' } : run;
@@ -65,9 +66,12 @@ export function reduceToolRuns(state: ToolRuns, action: ToolAction): ToolRuns {
     const kept = (run: ToolRun) => action.keys.has(run.key) || run.status === 'running' || run.agent?.status === 'running';
     const previous = state.previous.filter(kept);
     const ended = state.finished && !state.live;
-    const current = ended ? [...state.current].filter(([, run]) => kept(run)) : undefined;
-    if (previous.length === state.previous.length && (!current || current.length === state.current.size)) return state;
-    return { ...state, previous, ...(current ? { current: new Map(current) } : {}) };
+    // While the turn runs, the calls that came after the read started may not be in it yet (pi-web keepStreamedMessages),
+    // and one a gap left unknown may still run.
+    const since = (run: ToolRun) => action.before === undefined || run.seq === undefined || run.seq > action.before;
+    const current = [...state.current].filter(([, run]) => kept(run) || (!ended && (since(run) || run.status === 'unknown')));
+    if (previous.length === state.previous.length && current.length === state.current.size) return state;
+    return { ...state, previous, current: new Map(current) };
   }
   if (action.type === 'turn-end' || action.type === 'stream-gap') {
     const finished = state.finished || action.type === 'turn-end';

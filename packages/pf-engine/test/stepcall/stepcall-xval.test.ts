@@ -213,6 +213,7 @@ test('stepcall xval: readUsage equals the oracle on generated transcripts', { ti
 
 test('stepcall xval: waivers, the hand-off document and the labels equal the oracle', { timeout: 600_000 }, async () => {
   const root = mkdtempSync(join(tmpdir(), 'd3a-waivers-'));
+  const retiredReply = new Set<string>();
   try {
     const g = new Gen(5);
     const dirs: string[] = [];
@@ -221,6 +222,7 @@ test('stepcall xval: waivers, the hand-off document and the labels equal the ora
       dirs.push(dir);
       mkdirSync(join(dir, 'runtime-state'), { recursive: true });
       const ats = ['2026-11-11T10:00:00Z', '2026-11-11T10:05:00Z', 't3'];
+      // the kinds as the frozen answers were generated: reply and ask are an older record's lines now
       const asks = Array.from({ length: g.int(4) }, () =>
         JSON.stringify({ at: g.pick(ats), step: 'gate', kind: g.pick(['reply', 'message', 'ask', 'delivered']), text: g.pick(STRINGS.filter((s) => !s.includes('@@'))), by: g.pick(['owner', '']) }),
       );
@@ -233,10 +235,15 @@ test('stepcall xval: waivers, the hand-off document and the labels equal the ora
         }),
       );
       writeFileSync(join(dir, 'runtime-state', 'step-calls.jsonl'), lines.join('\n') + '\n');
+      const kindsAt = (at: string): string[] => asks.map((l) => JSON.parse(l)).filter((a) => a.at === at).map((a) => a.kind);
+      const cited = lines.map((l) => JSON.parse(l)).filter((l) => l.handoff.status === 'waive').map((l) => l.handoff.per_owner as string);
+      if (cited.some((at) => kindsAt(at).includes('reply'))) retiredReply.add(dir);
     }
     const ans = runGo(dirs.map((dir) => ({ op: 'waivers', dir })));
     let some = 0;
     for (const [i, dir] of dirs.entries()) {
+      // Go's answer may rest on a reply line, which no reader takes as the owner's word any more
+      if (retiredReply.has(dir)) continue;
       try {
         const ws = waivers(await read(dir), await readAsks(dir));
         assert.equal(ans[i]!.err, '', `${dir}: Go refused (${ans[i]!.err})`);

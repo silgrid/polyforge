@@ -124,7 +124,6 @@ export const Keys: readonly Key[] = Object.freeze([
   k('claude_bin', '', ScopeCell, ClassLive),
   k('step_timeout', 'daemon', ScopeCell, ClassLive),
   k('stall_window', 'daemon', ScopeCell, ClassLive),
-  k('ask_warm_window', 'daemon', ScopeCell, ClassRestartOnly),
   k('command_path', 'daemon', ScopeCell, ClassLive),
   k('cell_max_concurrent_jobs', 'daemon', ScopeCell, ClassLive),
   k('machine_id', 'daemon', ScopeCell, ClassRestartOnly),

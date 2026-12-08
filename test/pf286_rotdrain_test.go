@@ -57,7 +57,7 @@ func rotdrainKey(t *testing.T, inst *v1Install, name string) (string, string) {
 	return issued.Token.ID, issued.Plain
 }
 
-// rotdrainRig is one Host whose Cell alpha holds one job parked on the owner, on a minted key of alpha's AIHub.
+// rotdrainRig is one Host whose Cell alpha holds one running job, on a minted key of alpha's AIHub.
 type rotdrainRig struct {
 	h       *w348Host
 	alpha   *v1Install
@@ -81,7 +81,7 @@ func newRotdrainRig(t *testing.T, plan []map[string]any) *rotdrainRig {
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "rotdrain parked job", plan, nil)
+	wi := alpha.newWI(t, "rotdrain held job", plan, nil)
 	k1ID, k1 := rotdrainKey(t, alpha, "rotdrain-k1")
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
@@ -91,7 +91,7 @@ func newRotdrainRig(t *testing.T, plan []map[string]any) *rotdrainRig {
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	return &rotdrainRig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, wi: wi, k1ID: k1ID}
 }
 
@@ -196,7 +196,8 @@ func (r *rotdrainRig) waitReleased(t *testing.T, bound time.Duration) {
 }
 
 func TestPF286RotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
-	r := newRotdrainRig(t, w348ParkedPlan("hold through the rotation"))
+	hold := t.TempDir()
+	r := newRotdrainRig(t, w348HeldPlan(hold))
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	// a 401 reissue: the old key dies first, then the new one is bound
 	if _, err := r.alpha.client.RevokeApiKey(r.k1ID); err != nil {
@@ -204,13 +205,11 @@ func TestPF286RotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 	}
 	r.bind(t, k2)
 	r.waitSwitched(t, k2, 30*time.Second)
-	job := w348WaitJobStatus(t, r.h, "alpha", r.wi, "parked", 10*time.Second)
-	if ni, _ := job["needs_input"].(bool); !ni {
-		t.Fatalf("the parked job lost its question across the switch: %v", job)
-	}
+	w348WaitJobStatus(t, r.h, "alpha", r.wi, "running", 10*time.Second)
 	if out, code := r.h.pf("", "--profile", "alpha", "answer", r.wi, "--text", "continue", "--by", "usr_root"); code != 0 {
-		t.Fatalf("the parked job is not answerable after the switch: exit %d (%q)", code, out)
+		t.Fatalf("the held job takes no message after the switch: exit %d (%q)", code, out)
 	}
+	releaseHold(t, hold)
 	w348WaitTerminal(t, r.h, r.alpha, r.wi, 60*time.Second)
 	if raw, _ := os.ReadFile(r.h.logPath); !strings.Contains(string(raw), "switched to its rotated api_key at once") {
 		t.Fatalf("the station log does not name the forced switch (log tail: %s)", r.h.logTail())
@@ -218,12 +217,9 @@ func TestPF286RotDrainParkedJobSwitchesOnRejectedKey(t *testing.T) {
 }
 
 func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
-	// the crash ends the asking process: the reply resumes fix as the plan's second dispatch
-	r := newRotdrainRig(t, []map[string]any{
-		askAction("fix", "hold through the crash", nil),
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	})
+	// the crash ends the holding process: fix's second dispatch holds again
+	before, after := t.TempDir(), t.TempDir()
+	r := newRotdrainRig(t, w348HoldPlan(before, after))
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2) // both keys good: the rotation drains
 	w348WaitProfiles(t, r.h, "alpha draining", func(rows map[string]map[string]any) bool {
@@ -236,18 +232,17 @@ func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 	}
 	w348LaunchWithPlans(t, r.h, r.plans, r.alpha.workflowsPath(), 30*time.Second)
 	r.waitSwitched(t, k2, 30*time.Second)
-	job := w348WaitJobStatus(t, r.h, "alpha", r.wi, "parked", 30*time.Second)
-	if ni, _ := job["needs_input"].(bool); !ni {
-		t.Fatalf("the restored job lost its held question: %v", job)
-	}
+	w348WaitJobStatus(t, r.h, "alpha", r.wi, "running", 30*time.Second)
+	waitHeld(t, after, 30*time.Second)
 	if out, code := r.h.pf("", "--profile", "alpha", "answer", r.wi, "--text", "continue", "--by", "usr_root"); code != 0 {
-		t.Fatalf("the restored job is not answerable: exit %d (%q)", code, out)
+		t.Fatalf("the restored job takes no message: exit %d (%q)", code, out)
 	}
+	releaseHold(t, after)
 	w348WaitTerminal(t, r.h, r.alpha, r.wi, 60*time.Second)
 }
 
 func TestPF286RotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
-	r := newRotdrainRig(t, w348ParkedPlan("hold through the store replacement"))
+	r := newRotdrainRig(t, w348HeldPlan(t.TempDir()))
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2)
@@ -256,11 +251,7 @@ func TestPF286RotDrainReplacedStoreReleasesTheParkedJob(t *testing.T) {
 }
 
 func TestPF286RotDrainKill9ReplacedStoreConverges(t *testing.T) {
-	r := newRotdrainRig(t, []map[string]any{
-		askAction("fix", "hold through the crash", nil),
-		{"do": "envelope", "id": "fix", "outcome": "completed"},
-		{"do": "envelope", "id": "review", "outcome": "completed"},
-	})
+	r := newRotdrainRig(t, w348HoldPlan(t.TempDir(), t.TempDir()))
 	r.replaceStore(t)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2)

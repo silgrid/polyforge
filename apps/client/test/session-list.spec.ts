@@ -279,7 +279,7 @@ test('every group lists the latest message first, the 已归档 list too; a new 
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(titles('.shell-workspace .shell-directory-rows')).toHaveText(['Pi 历史', '未知会话', 'Claude 历史'], { timeout: 12_000 });
   // A new session (no message yet: its creation time) is the newest.
-  await rail(page).getByRole('button', { name: '新建普通对话', exact: true }).click();
+  await rail(page).getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(titles('.shell-general-rows')).toHaveText(['新对话', '闲聊乙', '闲聊甲']);
   await rail(page).getByRole('button', { name: '已归档 2', exact: true }).click();
   await expect(titles('.shell-archive')).toHaveText(['旧会话乙', '旧会话甲']);

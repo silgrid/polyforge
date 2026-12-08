@@ -18,7 +18,6 @@ import type { UsageSummary } from './usage.ts';
 
 // The verbs of `pf step` (a call line's verb).
 export const VerbHandoff = 'handoff';
-export const VerbAsk = 'ask';
 export const VerbRecall = 'recall';
 export const VerbMemoryShow = 'memory.show';
 export const VerbRemember = 'remember';

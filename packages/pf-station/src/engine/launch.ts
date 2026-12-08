@@ -45,13 +45,12 @@ export interface EngineLaunch {
   recallTopK: number;
   /** --auto (null = not given: the persisted switch wins) */
   auto: boolean | null;
-  /** --silence-window, --tool-window, --step-timeout, --stall-window, --model-error-grace, --ask-warm-window, --revalidate-every */
+  /** --silence-window, --tool-window, --step-timeout, --stall-window, --model-error-grace, --revalidate-every */
   silenceWindowMs: number;
   toolWindowMs: number;
   stepTimeoutMs: number;
   stallWindowMs: number;
   modelErrorGraceMs: number;
-  askWarmWindowMs: number;
   revalidateEveryMs: number;
   /** --heartbeat-every (default 60 s; 0 disables) */
   heartbeatEveryMs: number;
@@ -70,7 +69,7 @@ export function defaultLaunch(): EngineLaunch {
     config: '', socket: '', server: '', apiKey: '', machineId: '', displayName: '', dataDir: '', workflowsDir: '', piBin: '',
     claudeBin: '', harnessRoot: '', operatorAgentDir: '', gitRemoteBase: '', launcher: '',
     maxConcurrentJobs: 0, recallTopK: 0, auto: null,
-    silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, askWarmWindowMs: 0,
+    silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0,
     revalidateEveryMs: 0, heartbeatEveryMs: 60_000,
     set: new Set(),
   };
@@ -105,7 +104,6 @@ const FLAGS: ReadonlyMap<string, { kind: Kind; key: StrKey | NumKey | 'auto' }> 
   ['step-timeout', { kind: 'duration', key: 'stepTimeoutMs' }],
   ['stall-window', { kind: 'duration', key: 'stallWindowMs' }],
   ['model-error-grace', { kind: 'duration', key: 'modelErrorGraceMs' }],
-  ['ask-warm-window', { kind: 'duration', key: 'askWarmWindowMs' }],
   ['revalidate-every', { kind: 'duration', key: 'revalidateEveryMs' }],
   ['heartbeat-every', { kind: 'duration', key: 'heartbeatEveryMs' }],
 ]);

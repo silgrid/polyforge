@@ -156,10 +156,10 @@ export async function lastDispatchOf(capsuleDir: string, step: string): Promise<
 }
 
 /**
- * Go: endedAwaitingOwner — whether the step's newest conversation ended with its agent waiting for the owner and
- * the owner's answer not yet in it: it handed off `blocked`, or the reply to its ask is among undelivered.
+ * Go: endedBlockedBeforeMessage — whether the step's newest conversation ended with its agent handing off blocked
+ * and the owner's message not yet in it (undelivered holds one).
  */
-export async function endedAwaitingOwner(
+export async function endedBlockedBeforeMessage(
   capsuleDir: string,
   step: string,
   undelivered: readonly capsule.AskLine[] | null,
@@ -167,22 +167,8 @@ export async function endedAwaitingOwner(
   const n = await lastDispatchOf(capsuleDir, step);
   if (n === 0 || !undelivered || undelivered.length === 0) return false;
   try {
-    const lines = await readLedger(capsuleDir);
-    if (endedWith(lines, step, n) === HandoffBlocked) return true;
-  } catch {
-    // an unreadable ledger: the record of asks still answers
-  }
-  let asks: capsule.AskLine[];
-  try {
-    asks = await capsule.readAsks(capsuleDir);
+    return endedWith(await readLedger(capsuleDir), step, n) === HandoffBlocked;
   } catch {
     return false;
   }
-  for (const a of asks) {
-    if (a.kind !== capsule.AskKindAsk || a.step !== step || Number(a.spawn ?? 0) !== n) continue;
-    for (const m of undelivered) {
-      if (m.kind === capsule.AskKindReply && m.ask_at === a.at) return true;
-    }
-  }
-  return false;
 }

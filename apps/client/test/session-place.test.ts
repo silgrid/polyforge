@@ -18,11 +18,11 @@ test('an IP address, a name outside ts.net and a plain label are shown as they a
     assert.equal(shortHostName(name), name, name);
 });
 
-test('the place line: the project (or 普通对话) and the short host; its title the full host and the working directory', () => {
+test('the place line: the project (or 对话) and the short host; its title the full host and the working directory', () => {
   assert.deepEqual(sessionPlace({ project: 'polyforge', workstation: 'polyforge-gcp-dev.tail0000.ts.net' }, '/data/work', 'pi'),
     { text: 'polyforge · polyforge-gcp-dev', title: 'polyforge · polyforge-gcp-dev.tail0000.ts.net\n/data/work' });
   assert.deepEqual(sessionPlace({ workstation: '100.101.102.103:8443' }, '', 'pi'),
-    { text: '普通对话 · 100.101.102.103:8443', title: '普通对话 · 100.101.102.103:8443' });
+    { text: '对话 · 100.101.102.103:8443', title: '对话 · 100.101.102.103:8443' });
   // Without a location (an embedded panel's own session): the working directory, else the harness.
   assert.deepEqual(sessionPlace(undefined, '/data/work', 'pi'), { text: '/data/work', title: '/data/work' });
   assert.deepEqual(sessionPlace(undefined, '', 'Claude Code'), { text: 'Claude Code', title: 'Claude Code' });

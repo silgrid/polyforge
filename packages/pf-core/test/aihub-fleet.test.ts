@@ -36,8 +36,9 @@ const LIVE = JSON.stringify({
       stale: false,
       jobs: [
         {
-          wi: 'wi_1', state: 'needs_input', step: 'implement', round: 2, spawn_n: 7, harness: 'claude', model: 'm', effort: 'high',
+          wi: 'wi_1', state: 'running', step: 'implement', round: 2, spawn_n: 7, harness: 'claude', model: 'm', effort: 'high',
           step_started_at: '2026-12-05T09:50:00Z', throttled: false, context_pct: 41.2,
+          // an older AIHub's live row still carries a question: the client reads past it
           question: { id: 'q_1', since: '2026-12-05T09:58:00Z', summary: 'which?' }, project: 'alpha', slug: 'alpha#3',
         },
       ],
@@ -54,7 +55,8 @@ test('fleetLive: GET /api/v1/fleet/live with the set query parameters, decoded a
   assert.equal(v.mine, 'any');
   assert.equal(v.admin_view, false);
   const job = v.machines![0]!.jobs![0]!;
-  assert.deepEqual([job.slug, job.state, job.round, job.context_pct, job.question?.id], ['alpha#3', 'needs_input', 2, 41.2, 'q_1']);
+  assert.deepEqual([job.slug, job.state, job.round, job.context_pct], ['alpha#3', 'running', 2, 41.2]);
+  assert.ok(!('question' in job), 'the retired question is not decoded');
 
   await c.fleetLive({});
   assert.equal(r.got[1]!.requestURI, '/api/v1/fleet/live', 'no parameter, no query');

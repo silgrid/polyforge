@@ -21,7 +21,7 @@ import {
   WakeWriteFailed,
   cannotStartRefusal,
   compositionFailedMarker,
-  endedAwaitingOwner,
+  endedBlockedBeforeMessage,
   lastDispatchOf,
   parkedDispatch,
   wakeOf,
@@ -189,7 +189,7 @@ test('a park whose snapshot carries an unknown key cannot start', { timeout: 20_
   assert.ok(refusal.includes('pf cancel wi_newer') && !refusal.includes('pf resume'), refusal);
 });
 
-test('parkedDispatch and lastDispatchOf: the awaited dispatch, else the journal\'s newest; endedAwaitingOwner from the records', { timeout: 20_000 }, async (t) => {
+test('parkedDispatch and lastDispatchOf: the awaited dispatch, else the journal\'s newest; endedBlockedBeforeMessage from the records', { timeout: 20_000 }, async (t) => {
   const dir = await tempDir(t);
   assert.equal(await lastDispatchOf(dir, 's'), 0, 'no journal');
   assert.equal(await parkedDispatch(dir, null), 0);
@@ -201,12 +201,9 @@ test('parkedDispatch and lastDispatchOf: the awaited dispatch, else the journal\
   assert.equal(await parkedDispatch(dir, { current_step: 's', steps: { s: { status: 'in_progress' } } }), 4);
   assert.equal(await lastDispatchOf('', 's'), 0);
 
-  const reply: capsule.AskLine = { at: '2026-11-23T00:02:00Z', step: 's', spawn: 4, kind: capsule.AskKindReply, ask_at: '2026-11-23T00:01:00Z' };
-  assert.equal(await endedAwaitingOwner(dir, 's', [reply]), false, 'no ask of dispatch 4 on the record');
-  await capsule.appendAsk(dir, { at: '2026-11-23T00:01:00Z', step: 's', spawn: 4, kind: capsule.AskKindAsk, text: 'q' });
-  assert.equal(await endedAwaitingOwner(dir, 's', [reply]), true, 'the reply to the newest dispatch\'s ask is undelivered');
-  assert.equal(await endedAwaitingOwner(dir, 's', []), false, 'nothing undelivered');
-  assert.equal(await endedAwaitingOwner(dir, 's', [{ ...reply, kind: capsule.AskKindMessage }]), false, 'a message answers no ask');
+  const msg: capsule.AskLine = { at: '2026-11-23T00:02:00Z', step: 's', spawn: 4, kind: capsule.AskKindMessage, text: 'go on' };
+  assert.equal(await endedBlockedBeforeMessage(dir, 's', [msg]), false, 'dispatch 4 handed off nothing');
   await handoff(dir, 's', 4, 'blocked', null, false);
-  assert.equal(await endedAwaitingOwner(dir, 's', [{ at: 'm', step: 's', kind: capsule.AskKindMessage }]), true, 'a blocked hand-off waits for the owner');
+  assert.equal(await endedBlockedBeforeMessage(dir, 's', []), false, 'nothing undelivered');
+  assert.equal(await endedBlockedBeforeMessage(dir, 's', [msg]), true, 'a blocked hand-off waits for the owner');
 });

@@ -48,8 +48,8 @@ type MachineLiveSlots struct {
 type MachineLiveJob struct {
 	// WI is the work item's id (wi_…).
 	WI string `json:"wi"`
-	// State: "claiming", "running", "needs_input", "recovering",
-	// "sealing" or "paused" (a value AIHub passes through unread).
+	// State: "claiming", "running", "recovering", "sealing" or "paused"
+	// (a value AIHub passes through unread).
 	State string `json:"state"`
 	// The current dispatch: its step, round and spawn count, harness,
 	// model and effort, and when the step started (RFC 3339).
@@ -64,17 +64,6 @@ type MachineLiveJob struct {
 	Throttled bool `json:"throttled"`
 	// ContextPct is the dispatch's context use in percent, when known.
 	ContextPct *float64 `json:"context_pct,omitempty"`
-	// Question is the open question of a needs_input job.
-	Question *MachineLiveQuestion `json:"question,omitempty"`
-}
-
-// MachineLiveQuestion is a job's open question: its id, since when it is
-// open (RFC 3339), and a summary of at most 200 characters (the station
-// cuts it).
-type MachineLiveQuestion struct {
-	ID      string `json:"id"`
-	Since   string `json:"since"`
-	Summary string `json:"summary"`
 }
 
 // The ?mine= values of GET /api/v1/work-items, /work-items/summary and

@@ -257,7 +257,6 @@ export interface OwnerMessageAck {
   status: string; // Status string
   at: string; // At string
   kind: string; // Kind string
-  ask_at?: string; // AskAt string
   step: string; // Step string
   spawn_n: number; // SpawnN int64
   delivered: boolean; // Delivered bool
@@ -270,7 +269,6 @@ export const OwnerMessageAck: GoType<OwnerMessageAck> = go.struct("protocol.Owne
   go.field("status", go.string),
   go.field("at", go.string),
   go.field("kind", go.string),
-  go.field("ask_at", go.string, 'omitempty'),
   go.field("step", go.string),
   go.field("spawn_n", go.int),
   go.field("delivered", go.bool),
@@ -462,7 +460,6 @@ export interface WatchExecution {
   current_step: string; // CurrentStep string
   updated_at?: string; // UpdatedAt string
   steps?: Record<string, WatchStep> | null; // Steps map[string]protocol.WatchStep
-  pending_question?: WatchPendingQuestion | null; // PendingQuestion *protocol.WatchPendingQuestion
   blocked?: WatchBlocked | null; // Blocked *protocol.WatchBlocked
   declared_steps?: WatchDeclaredStep[] | null; // DeclaredSteps []protocol.WatchDeclaredStep
   overrides?: Record<string, WatchOverride> | null; // Overrides map[string]protocol.WatchOverride
@@ -473,7 +470,6 @@ export const WatchExecution: GoType<WatchExecution> = go.struct("protocol.WatchE
   go.field("current_step", go.string),
   go.field("updated_at", go.string, 'omitempty'),
   go.field("steps", go.map(WatchStep), 'omitempty'),
-  go.field("pending_question", go.ptr(WatchPendingQuestion), 'omitempty'),
   go.field("blocked", go.ptr(WatchBlocked), 'omitempty'),
   go.field("declared_steps", go.slice(WatchDeclaredStep), 'omitempty'),
   go.field("overrides", go.map(WatchOverride), 'omitempty'),
@@ -483,13 +479,11 @@ export const WatchExecution: GoType<WatchExecution> = go.struct("protocol.WatchE
 /** protocol.WatchJob */
 export interface WatchJob {
   status: string; // Status string
-  question_id?: string; // QuestionID string
   last_progress_ago_sec?: number | null; // LastProgressAgoSec *int64
   origin?: Origin | null; // Origin *protocol.Origin
 }
 export const WatchJob: GoType<WatchJob> = go.struct("protocol.WatchJob", () => [
   go.field("status", go.string),
-  go.field("question_id", go.string, 'omitempty'),
   go.field("last_progress_ago_sec", go.ptr(go.int), 'omitempty'),
   go.field("origin", go.ptr(Origin), 'omitempty'),
 ]);
@@ -504,20 +498,6 @@ export const WatchOverride: GoType<WatchOverride> = go.struct("protocol.WatchOve
   go.field("models", go.slice(go.string), 'omitempty'),
   go.field("skip", go.ptr(go.bool), 'omitempty'),
   go.field("pending", go.bool, 'omitempty'),
-]);
-
-/** protocol.WatchPendingQuestion */
-export interface WatchPendingQuestion {
-  id: string; // ID string
-  step: string; // Step string
-  question: string; // Question string
-  asked_at?: string; // AskedAt string
-}
-export const WatchPendingQuestion: GoType<WatchPendingQuestion> = go.struct("protocol.WatchPendingQuestion", () => [
-  go.field("id", go.string),
-  go.field("step", go.string),
-  go.field("question", go.string),
-  go.field("asked_at", go.string, 'omitempty'),
 ]);
 
 /** protocol.WatchProgress */

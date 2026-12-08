@@ -23,11 +23,6 @@ export function stamp(d: DriverCore): string {
   return gostd.formatRFC3339NanoUTC(BigInt(now(d).getTime()) * 1_000_000n);
 }
 
-/** Go: wakeLoopLocked — nudges a parked Run loop; coalescing by design. */
-export function wakeLoopLocked(d: DriverCore): void {
-  d.wake.notify();
-}
-
 /**
  * Go: rewindTargetCause — an attempt is a rewind archive's target record (the step a gate FAIL reset), as opposed
  * to the collateral superseded_by_rewind records or an infra_failure.

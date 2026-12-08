@@ -39,7 +39,7 @@ async function signIn(page: Page) {
   await page.getByLabel('主机密码').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   // The host keeps the page's tabs: an earlier test's may open again.
-  await expect(page.getByText('普通对话', { exact: true })).toBeVisible();
+  await expect(page.getByText('对话', { exact: true })).toBeVisible();
 }
 
 async function open(page: Page, name: string) {
@@ -94,7 +94,7 @@ test('offline, messages wait in the send queue, survive a reload, can be recalle
   await composer().fill('撤回的消息');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(rows().filter({ hasText: '撤回的消息' })).toHaveCount(1);
-  await rows().filter({ hasText: '撤回的消息' }).getByRole('button', { name: '撤回', exact: true }).click();
+  await rows().filter({ hasText: '撤回的消息' }).getByRole('button', { name: '编辑', exact: true }).click();
   await expect(pane.getByRole('region', { name: '待发送', exact: true })).toHaveCount(0);
   await expect(composer()).toHaveValue('撤回的消息');
   await control(page, 'network', { offline: false });

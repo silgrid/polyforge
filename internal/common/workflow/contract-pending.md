@@ -32,3 +32,14 @@ drain into a new `docs/upgrade.md` section, regenerating the golden file,
 the baseline and the lane schema, moving every built-in lane's `contract:`
 — and empties this list, keeping this text. With no entry the release
 neither bumps the version nor drains.
+
+## The lane key `owner_asks` and the step key `protected_stop` are removed
+
+A step no longer asks the owner at run time (`pf step ask` is gone), so
+neither key means anything: a lane that still declares one is refused
+WFC-111 (unknown key). User lanes: delete the `owner_asks:` line and every
+`protected_stop:` line. Work items in flight: a develop, micro or epic work
+item claimed before the upgrade carries `protected_stop: true` in its lane
+snapshot and would park `contract` on the new build — let it finish or
+cancel it before upgrading. Deployment: the release bumps the contract
+version to 2 and drains as above.

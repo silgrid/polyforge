@@ -162,7 +162,6 @@ export interface StartConfig {
   /** the hub's wrapping mark before the wrap step (driver.Config.enterWrapping) */
   enterWrapping?: (() => Promise<void>) | null;
   hubWrites?: driver.PendingWritesSink | null;
-  ownerWait?: ((waiting: boolean) => void) | null;
   /** The live agent language (`[daemon] agent_language`), read at every dispatch and handoff.md section. */
   language?: (() => string) | null;
 }
@@ -238,7 +237,6 @@ export async function start(signal: AbortSignal, cfg: StartConfig): Promise<Hand
       forge: cfg.forge ?? null,
       intervalLeases: cfg.intervalLeases ?? null,
       enterWrapping: cfg.enterWrapping ?? null,
-      ownerWait: cfg.ownerWait ?? null,
       hubWrites: cfg.hubWrites ?? null,
       language: cfg.language ?? null,
     });

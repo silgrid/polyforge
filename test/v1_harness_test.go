@@ -39,7 +39,6 @@ import (
 	"time"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
-	"github.com/silgrid/polyforge/conformance/go/oracle/capsule"
 	"github.com/silgrid/polyforge/conformance/go/oracle/harness"
 	"github.com/silgrid/polyforge/conformance/go/oracle/naming"
 	"github.com/silgrid/polyforge/conformance/go/oracle/pfstatus"
@@ -261,11 +260,7 @@ type v1Install struct {
 	keepDeliver bool
 	// keepWrap keeps the lanes' wrap step in the daemons' workflows copy
 	// (stripped by default: see workflowsPath).
-	keepWrap bool
-	// ownerAsks names the lanes whose workflows copy declares
-	// `owner_asks: true`: the shipped lanes take no question at run time,
-	// so a scenario about `pf step ask` itself opts its lane back in.
-	ownerAsks  []string
+	keepWrap   bool
 	strippedWF string
 	// withoutLane makes the next workflows copy the shipped tree with this
 	// one lane left out (the scenario: a daemon whose release
@@ -1883,12 +1878,11 @@ type execStepView struct {
 	Status string `json:"status"`
 	// Candidate is the `<harness>:<model>[:effort]` the step last ran
 	// (or will next run) on — the one model fact of a step record.
-	Candidate       string           `json:"candidate"`
-	StepStartedAt   string           `json:"step_started_at"`
-	Attempts        []map[string]any `json:"attempts"`
-	Answers         []map[string]any `json:"answers"`
-	PendingQuestion *map[string]any  `json:"pending_question"`
-	BudgetConsumed  map[string]any   `json:"budget_consumed"`
+	Candidate      string           `json:"candidate"`
+	StepStartedAt  string           `json:"step_started_at"`
+	Attempts       []map[string]any `json:"attempts"`
+	Answers        []map[string]any `json:"answers"`
+	BudgetConsumed map[string]any   `json:"budget_consumed"`
 	// Supervision is the driver-owned failure ledger and relaxed bounds
 	// (v2-converge 2.3/2.4).
 	Supervision map[string]any `json:"supervision"`
@@ -2004,20 +1998,6 @@ func waitStepStatus(t *testing.T, d *v1Daemon, wi, step, want string, bound time
 		})
 }
 
-// questionIDOf reads the pending question id of one work item off the
-// daemon status face (the QUESTION column's source; "" when none).
-func questionIDOf(st *pfstatus.StatusResponse, wi string) string {
-	if st == nil {
-		return ""
-	}
-	for _, j := range st.Jobs {
-		if j.WorkItemID == wi {
-			return j.QuestionID
-		}
-	}
-	return ""
-}
-
 // statusQuiet polls the daemon status face without failing (nil on any
 // transport hiccup — the caller's waitUntil retries).
 func statusQuiet(d *v1Daemon) *pfstatus.StatusResponse {
@@ -2031,71 +2011,31 @@ func statusQuiet(d *v1Daemon) *pfstatus.StatusResponse {
 	return st
 }
 
-// waitQuestion polls the daemon status face until the work item's
-// QUESTION column shows qid (the D6 owner face of a parked question).
-func waitQuestion(t *testing.T, d *v1Daemon, wi, qid string, bound time.Duration) {
+// holdAction is a plan action whose step holds its dispatch open — one
+// running tool call, the tool window governing it — until the test
+// releases it (releaseHold on the same directory), then hands off done.
+func holdAction(step, dir string) map[string]any {
+	held, rel := shellQuote(filepath.Join(dir, "held")), shellQuote(filepath.Join(dir, "release"))
+	return map[string]any{"do": "envelope", "id": step, "outcome": "completed", "run": []string{
+		"touch " + held + "; while [ ! -e " + rel + " ]; do sleep 0.1; done"}}
+}
+
+// waitHeld waits until the dispatch scripted with holdAction(_, dir) holds
+// its tool call open.
+func waitHeld(t *testing.T, dir string, bound time.Duration) {
 	t.Helper()
-	waitDeadline(t, bound, func() string {
-		// the work item's events name what happened instead (a verdict, a
-		// recovery, a workflow that went past the question)
-		return fmt.Sprintf("QUESTION column never showed %s (events: %v)", qid, d.eventKinds(t, wi))
-	}, func() bool {
-		return questionIDOf(statusQuiet(d), wi) == qid
+	waitUntil(t, bound, "the step to hold "+dir, func() bool {
+		_, err := os.Stat(filepath.Join(dir, "held"))
+		return err == nil
 	})
 }
 
-// askAction is a plan action whose step asks the owner (`pf step ask`, workflow
-// contract v2 §5.2) and ends its turn; onMessage (nil = none) is the turn
-// the still-resident process answers the owner's reply with — a reply to a
-// process that is gone resumes the session as the plan's next dispatch.
-func askAction(step, question string, onMessage map[string]any) map[string]any {
-	a := map[string]any{"do": "envelope", "id": step, "end_turn": true, "run": []string{"pf step ask " + shellQuote(question)}}
-	if onMessage != nil {
-		a["on_message"] = onMessage
-	}
-	return a
-}
-
-// waitAsk polls the daemon status face until the work item's QUESTION
-// column shows an open ask and answers its id (the ask's own stamp).
-func waitAsk(t *testing.T, d *v1Daemon, wi string, bound time.Duration) string {
+// releaseHold lets the dispatch held by holdAction(_, dir) go on.
+func releaseHold(t *testing.T, dir string) {
 	t.Helper()
-	var at string
-	waitDeadline(t, bound, func() string {
-		return fmt.Sprintf("QUESTION column never showed an open ask (events: %v)", d.eventKinds(t, wi))
-	}, func() bool {
-		at = questionIDOf(statusQuiet(d), wi)
-		return at != ""
-	})
-	return at
-}
-
-// waitNewAsk is waitAsk for an ask other than prev (a later dispatch's).
-func waitNewAsk(t *testing.T, d *v1Daemon, wi, prev string, bound time.Duration) string {
-	t.Helper()
-	var at string
-	waitDeadline(t, bound, func() string {
-		return fmt.Sprintf("QUESTION column never showed an ask other than %q (events: %v)", prev, d.eventKinds(t, wi))
-	}, func() bool {
-		at = questionIDOf(statusQuiet(d), wi)
-		return at != "" && at != prev
-	})
-	return at
-}
-
-// openAskOn answers the open ask of (step, spawn) in the capsule's
-// asks.jsonl — the durable record behind the QUESTION column waitAsk read.
-func openAskOn(t *testing.T, capDir, step string, spawn int64) capsule.AskLine {
-	t.Helper()
-	lines, err := capsule.ReadAsks(capDir)
-	if err != nil {
-		t.Fatalf("asks.jsonl: %v", err)
+	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o644); err != nil {
+		t.Fatal(err)
 	}
-	open := capsule.OpenAsk(lines, step, spawn)
-	if open == nil {
-		t.Fatalf("no open ask of %s/%d in asks.jsonl: %+v", step, spawn, lines)
-	}
-	return *open
 }
 
 // replyOwner relays the owner's words to the step's agent through the

@@ -26,7 +26,7 @@ function HostChain({ chain }: { chain: Chain }) {
 }
 
 const flags = (step: LaneStep) => [step.waivable && '可豁免', step.skippable && '可跳过', step.rewind_only && '仅回退',
-  step.protected_stop && '人工确认点', step.human_mergeable && '可人工合并'].filter((flag): flag is string => Boolean(flag));
+  step.human_mergeable && '可人工合并'].filter((flag): flag is string => Boolean(flag));
 
 /** A step's definition and skill, and whether they fall back to the built-in `_shared` tree. */
 function source(from: 'lane' | 'shared' | 'missing') {
@@ -128,7 +128,7 @@ export function DiffView({ files, empty = '没有改动。', label = '文件改�
 
 // A run that ends blocked parks its work item: the page calls it 搁置, as the work item's status.
 const finalLabels: Record<string, string> = {
-  completed: '完成', failed_gate: '门禁失败结束', cancelled: '取消', blocked: '搁置', awaiting_owner: '等待负责人', limit: '超出上限', '': '未运行',
+  completed: '完成', failed_gate: '门禁失败结束', cancelled: '取消', blocked: '搁置', limit: '超出上限', '': '未运行',
 };
 export const finalLabel = (final: string) => finalLabels[final] ?? final;
 const statusLabels: Record<string, string> = { done: '完成', fail: '未通过', blocked: '阻塞', waive: '豁免', rewind: '负责人回退', cancel: '取消' };
@@ -147,7 +147,7 @@ export function TimelineView({ run, order }: { run: SimRun; order: readonly stri
   const view: Timeline = timeline(run, order);
   return <section className="wf-timeline" aria-label={`模拟时间线 ${scenarioLabel(run)}`}>
     <p className="wf-timeline-summary">结果：<strong>{finalLabel(run.final)}</strong> · {view.columns.filter(column => column.round).length} 次派发
-      · 回退 {run.rewinds} 次 · 人工点 {run.asks} 个{run.ok ? '' : ' · 与预期不符'}</p>
+      · 回退 {run.rewinds} 次{run.ok ? '' : ' · 与预期不符'}</p>
     {run.error && <p className="wf-error" role="alert">{run.error}</p>}
     {run.mismatches.length > 0 && <ul className="wf-findings" aria-label="与预期不符">{run.mismatches.map(item => <li key={item} data-severity="error"><span>{item}</span></li>)}</ul>}
     <div className="wf-lanes" role="img" aria-label="泳道时间线" style={{ gridTemplateColumns: `max-content repeat(${Math.max(1, view.columns.length)}, minmax(34px, max-content))` }}>
@@ -157,7 +157,7 @@ export function TimelineView({ run, order }: { run: SimRun; order: readonly stri
           style={{ gridColumn: index + 2, gridRow: row + 1 }} data-status={column.status ?? (column.round ? 'open' : 'skipped')}
           data-resume={column.resume || undefined} title={[column.round && `第 ${column.round} 轮${column.resume ? '（续接）' : ''}`, column.summary].filter(Boolean).join(' · ')}>
           {column.round ?? '跳'}
-          {column.marks.some(mark => mark.kind === 'ask' || mark.kind === 'protected_stop') && <i data-mark="ask">问</i>}
+          {column.marks.some(mark => mark.park === 'human-gate') && <i data-mark="human">人</i>}
           {column.marks.some(mark => mark.kind === 'rewind') && <i data-mark="rewind">退</i>}
           {column.marks.some(mark => mark.kind === 'stop') && <i data-mark="stop">停</i>}
         </span>)}
@@ -175,12 +175,11 @@ function eventText(event: SimRun['timeline'][number]): ReactNode {
   const step = event.step ? <code>{event.step}</code> : null;
   switch (event.kind) {
     case 'step_start': return <>{step} 第 {event.round} 轮开始{event.resume ? '（续接）' : ''}</>;
-    case 'handoff': return <>{step} 交接：{statusLabels[event.status ?? ''] ?? event.status}{event.summary ? ` · ${event.summary}` : ''}</>;
+    case 'handoff': return <>{step} 交接：{statusLabels[event.status ?? ''] ?? event.status}{event.summary ? ` · ${event.summary}` : ''}
+      {event.park === 'human-gate' ? ' · 交给人处理' : event.park ? ` · 搁置（${event.park}）` : ''}</>;
     case 'rewind': return event.class === 'landing' ? <>落地锁重入：回到 <code>{event.target}</code>{event.reason ? `（${event.reason}）` : ''}</>
       : <>{step} 回退至 <code>{event.target}</code>（{event.class === 'owner' ? '负责人回退' : event.class === 'uncounted' ? '不计次'
         : `第 ${event.count}/${event.max} 次`}）</>;
-    case 'ask': return <>{step} 询问{event.who === 'person' ? '执行人' : '负责人'}：{event.why}{event.answer ? ` → ${event.answer}` : '（等待答复）'}</>;
-    case 'protected_stop': return <>{step} 人工确认点：{event.why}{event.answer ? ` → ${event.answer}` : '（等待确认）'}</>;
     case 'landing_lock': return <>{step} {event.action === 'enter' ? '进入' : '离开'}落地锁</>;
     case 'skipped': return <>{step} 跳过（{event.reason === 'rewind_only' ? '仅回退步骤' : '项目设置跳过'}）</>;
     case 'wrap': return <>工单结束：{finalLabel(event.status ?? '')}</>;

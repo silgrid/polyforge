@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 111 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 111;
+/** The 110 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 110;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -335,7 +335,6 @@ export interface FleetLiveJob {
   step_started_at?: string; // MachineLiveJob.StepStartedAt string
   throttled: boolean; // MachineLiveJob.Throttled bool
   context_pct?: number | null; // MachineLiveJob.ContextPct *float64
-  question?: MachineLiveQuestion | null; // MachineLiveJob.Question *api.MachineLiveQuestion
   project: string; // Project string
   slug: string; // Slug string
 }
@@ -351,7 +350,6 @@ export const FleetLiveJob: GoType<FleetLiveJob> = go.struct("api.FleetLiveJob", 
   go.field("step_started_at", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
-  go.field("question", go.ptr(MachineLiveQuestion), 'omitempty'),
   go.field("project", go.string),
   go.field("slug", go.string),
 ]);
@@ -777,7 +775,6 @@ export interface MachineLiveJob {
   step_started_at?: string; // StepStartedAt string
   throttled: boolean; // Throttled bool
   context_pct?: number | null; // ContextPct *float64
-  question?: MachineLiveQuestion | null; // Question *api.MachineLiveQuestion
 }
 export const MachineLiveJob: GoType<MachineLiveJob> = go.struct("api.MachineLiveJob", () => [
   go.field("wi", go.string),
@@ -791,19 +788,6 @@ export const MachineLiveJob: GoType<MachineLiveJob> = go.struct("api.MachineLive
   go.field("step_started_at", go.string, 'omitempty'),
   go.field("throttled", go.bool),
   go.field("context_pct", go.ptr(go.float64), 'omitempty'),
-  go.field("question", go.ptr(MachineLiveQuestion), 'omitempty'),
-]);
-
-/** api.MachineLiveQuestion (conformance/schema/api/MachineLiveQuestion.schema.json) */
-export interface MachineLiveQuestion {
-  id: string; // ID string
-  since: string; // Since string
-  summary: string; // Summary string
-}
-export const MachineLiveQuestion: GoType<MachineLiveQuestion> = go.struct("api.MachineLiveQuestion", () => [
-  go.field("id", go.string),
-  go.field("since", go.string),
-  go.field("summary", go.string),
 ]);
 
 /** api.MachineLiveSlots (conformance/schema/api/MachineLiveSlots.schema.json) */

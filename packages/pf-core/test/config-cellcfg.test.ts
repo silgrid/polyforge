@@ -52,7 +52,7 @@ test('TestContainerEngineIsHostOnlyRestartOnly', () => {
 });
 
 test('the removed automatic-reply keys are no Cell keys', () => {
-  for (const name of ['ask_auto_reply_enabled', 'ask_auto_reply_timeout']) assert.equal(lookup('daemon', name), null, name);
+  for (const name of ['ask_auto_reply_enabled', 'ask_auto_reply_timeout', 'ask_warm_window']) assert.equal(lookup('daemon', name), null, name);
 });
 
 test('TestW51ErrorPatternKeysHostOnlyLive', () => {

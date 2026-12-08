@@ -51,7 +51,7 @@ func newGoneRig(t *testing.T) *goneRig {
 	}
 	alpha.restartAihub()
 	dropIdleHubConns()
-	wi := alpha.newWI(t, "pf305 parked job", w348ParkedPlan("hold through the restore"), nil)
+	wi := alpha.newWI(t, "pf305 held job", w348HeldPlan(t.TempDir()), nil)
 	wsAlpha := t.TempDir()
 	h := w348NewHost(t)
 	h.writeHost(def.url, def.adminKey, 3, []w348WS{{path: t.TempDir(), projects: []string{"e2e"}}})
@@ -60,7 +60,7 @@ func newGoneRig(t *testing.T) *goneRig {
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit alpha job: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "parked", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	return &goneRig{rotdrainRig: rotdrainRig{h: h, alpha: alpha, plans: plans, wsAlpha: wsAlpha, wi: wi}, snapshot: snapshot}
 }
 
@@ -84,27 +84,36 @@ func (r *goneRig) restore(t *testing.T) {
 	}
 }
 
-// watchShowsGone checks `pf watch <wi> --once --json` answers the release's work_item_gone event.
+// watchShowsGone checks `pf watch <wi> --once --json` answers the release's work_item_gone event within 10 s. The
+// release drops the job before its event is written (and the station appends events asynchronously), so the event may
+// trail what waitReleased saw; the product promises the event, not its order against the job list.
 func (r *goneRig) watchShowsGone(t *testing.T) {
 	t.Helper()
-	out, code := r.h.pf("", "--profile", "alpha", "--json", "watch", r.wi, "--once")
-	if code != 0 {
-		t.Fatalf("pf watch of the released work item: exit %d (%q)", code, out)
-	}
-	var snap struct {
-		Events []struct {
-			Kind string `json:"kind"`
-		} `json:"events"`
-	}
-	if err := json.Unmarshal([]byte(out), &snap); err != nil {
-		t.Fatalf("pf watch answer: %v (%q)", err, out)
-	}
-	for _, e := range snap.Events {
-		if e.Kind == "work_item_gone" {
-			return
+	var out string
+	for deadline := time.Now().Add(10 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		var code int
+		out, code = r.h.pf("", "--profile", "alpha", "--json", "watch", r.wi, "--once")
+		if code != 0 {
+			t.Fatalf("pf watch of the released work item: exit %d (%q)", code, out)
+		}
+		var snap struct {
+			Events []struct {
+				Kind string `json:"kind"`
+			} `json:"events"`
+		}
+		if err := json.Unmarshal([]byte(out), &snap); err != nil {
+			t.Fatalf("pf watch answer: %v (%q)", err, out)
+		}
+		for _, e := range snap.Events {
+			if e.Kind == "work_item_gone" {
+				return
+			}
+		}
+		if time.Now().After(deadline) {
+			break
 		}
 	}
-	t.Fatalf("pf watch shows no work_item_gone event: %q", out)
+	t.Fatalf("pf watch shows no work_item_gone event within 10 s: %q", out)
 }
 
 // slotFrees files a second work item on the restored store and checks the Cell's one slot takes it to its end.

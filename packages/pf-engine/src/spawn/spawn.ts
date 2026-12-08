@@ -33,13 +33,13 @@ export interface Params {
   harnessSession?: string;
   /**
    * The step round this derivation belongs to (EnvRound): the step's fresh entries count, so a resume, a crash
-   * re-derivation and an owner's answer stay in the round and a rewind's re-entry opens the next. 0 = not stated
+   * re-derivation and an owner's message stay in the round and a rewind's re-entry opens the next. 0 = not stated
    * (no variable).
    */
   round?: number;
   /**
    * The workflow step this derivation runs (EnvStep; "" = not stated, no variable). With spawnN (EnvSpawn) it is
-   * the identity `pf ask` records its question under.
+   * the identity the step's `pf step` calls are recorded under.
    */
   stepID?: string;
   /**
@@ -156,7 +156,7 @@ export const EnvToolWindow = 'PF_TOOL_WINDOW_MS';
 export const EnvRound = 'PF_ROUND';
 /**
  * EnvStep and EnvSpawn name the dispatch a step process is (the step id and the spawn ordinal): the identity
- * `pf ask` writes its question under (capsule asks.jsonl), so the station knows which dispatch asked.
+ * the step's `pf step` calls are recorded under, so the station knows which dispatch called.
  */
 export const EnvStep = 'PF_STEP';
 export const EnvSpawn = 'PF_SPAWN';

@@ -51,7 +51,6 @@ import {
   cleanupParkFailedDispatch,
   cleanupParkKeptHandoff,
   cleanupParkNone,
-  cleanupParkOpenAsk,
   emit,
   isTerminalStatus,
   stepBlockedEvidence,
@@ -118,7 +117,6 @@ export function cleanupFailedBlocked(reason: string): boolean {
  * continuation sentence); cleanupParkNone when none matches.
  */
 export function cleanupParkFlavorOf(reason: string): CleanupParkFlavor {
-  if (reason.includes('open ask to the owner stands')) return cleanupParkOpenAsk;
   if (reason.includes('failure was recorded')) return cleanupParkFailedDispatch;
   if (reason.includes('accepted hand-off stays')) return cleanupParkKeptHandoff;
   return cleanupParkNone;
@@ -134,9 +132,6 @@ export function cleanupFailedReason(step: string, err: unknown, flavor: CleanupP
       break;
     case cleanupParkFailedDispatch:
       what = "the dispatch's failure was recorded and its retry ladder stands; no retry ran; the resume retries the step";
-      break;
-    case cleanupParkOpenAsk:
-      what = "the dispatch's open ask to the owner stands; the resume re-enters it with the owner's answer";
       break;
   }
   return (
@@ -221,7 +216,7 @@ async function releasedMessageAt(d: DriverCore, at: string): Promise<capsule.Ask
   const releases = await readAcceptedReds(d.wi.capsuleDir);
   if (!releases.some(r => r.per_owner === at)) return null;
   const line = (await capsule.readAsks(d.wi.capsuleDir)).find(l =>
-    (l.kind === capsule.AskKindMessage || l.kind === capsule.AskKindReply) && l.at === at);
+    l.kind === capsule.AskKindMessage && l.at === at);
   return line ? { ...line } : null;
 }
 

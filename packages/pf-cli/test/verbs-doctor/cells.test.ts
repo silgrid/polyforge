@@ -229,7 +229,7 @@ test('TestW20DoctorDefaultOnly', T, async () => {
   // the row order of the default-only report: Go's ladder less the cut rows
   assert.deepEqual(r.doc.checks.map((c) => c.name), [
     'config', 'workspace mapping', 'workspace dirs', 'workspace layout', 'workspace scratch', 'capsule retention', 'rebuildable artifacts', 'disk watermark',
-    'workspace repo clones', 'light verification fallbacks', 'workspace memory policy', 'pf build', 'python3', 'null device', 'audit tools', 'host prerequisites', 'git identity',
+    'workspace repo clones', 'light verification fallbacks', 'workspace memory policy', 'pf build', 'python3', 'null device', 'audit tools', 'host prerequisites', 'environment declarations', 'git identity',
     'server reach', 'daemon socket', 'config reload', 'daemon command path', 'workspace yaml', 'workflow lanes', 'aihub projects', 'auth',
   ]);
   const host = new Set(['pf build', 'python3', 'null device', 'audit tools', 'git identity', 'daemon socket']);

@@ -1,8 +1,8 @@
 // Go: internal/polyforge/driver/landing.go — the lane-declared landing-lock interval (polyforge#245;
 // polyforge#286 dev.29 D2d). A lane declaring `landing_lock: {enter, exit}` runs the closed step range under one
 // server landing lease of its task repositories: taken before the enter step dispatches, held across the
-// interval's dispatches, released when the interval ends or the workflow leaves it; a lost lease, an ask of a
-// non-gate step or a blocked workflow re-enters at the enter step (charged to no rewind budget). The manager is
+// interval's dispatches, released when the interval ends or the workflow leaves it; a lost lease or a blocked
+// workflow re-enters at the enter step (charged to no rewind budget). The manager is
 // cfg.intervalLeases (K0 driver.IntervalLeases, implemented by E4); tokens never reach a step, an event or a log.
 // leaseInterval is D2a's (driver/state).
 
@@ -10,7 +10,6 @@ import { gostd } from '@polyforge/pf-core';
 import type { driver } from '../../seams/index.ts';
 import { currentSpawnN, fact, snapshot } from '../loop/index.ts';
 import { TransLeaseMark, TransLeaseReentry, emit, leaseInterval, now, stepBlockedPrefix, transition, type DriverCore } from '../state/index.ts';
-import { parkedAsk } from './ask.ts';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import { sleepFor } from './internal.ts';
 
@@ -95,25 +94,6 @@ export function leaseRequeues(d: DriverCore): number {
 }
 
 /**
- * Go: releaseLeaseForAsk — releases the interval's lease before the driver parks on the owner's question; a
- * non-gate step's ask persists the re-entry at the enter step.
- */
-export async function releaseLeaseForAsk(d: DriverCore, stepID: string): Promise<void> {
-  if (!inLeaseInterval(d, stepID)) return;
-  if (d.leaseHold !== null) {
-    // Owner ruling 2026-11-24 (1A): a gate's ask (verification's waiver, the human merge's person) resumes that
-    // gate in place; an ask of a non-gate step re-enters at the declared enter step after the reply, and that intent
-    // is persisted so a restart lands it too.
-    const spec = d.workflow.step(stepID);
-    if (spec === null || !spec.gate) {
-      await markLeaseReentry(d);
-      d.leaseReentry = true;
-    }
-    await releaseLease(d, 'ask');
-  }
-}
-
-/**
  * Whether the park keeps its gate in place inside the interval: the gate handed off blocked itself (a person's
  * merge or review, a red only a person can settle), so its resume must not re-run sync over work a person may
  * already have landed.
@@ -148,12 +128,11 @@ export async function markLeaseReentry(d: DriverCore): Promise<void> {
 }
 
 /**
- * Go: consumeLeaseReentry — lands a persisted re-entry once no ask is open. Resolves true when it wrote something
+ * Go: consumeLeaseReentry — lands a persisted re-entry. Resolves true when it wrote something
  * (the caller plans again); rejects when the lease_reentry transition failed.
  */
 export async function consumeLeaseReentry(d: DriverCore): Promise<boolean> {
   if ((snapshot(d).lease_reentry ?? '') === '') return false;
-  if ((await parkedAsk(d)) !== null) return false;
   const iv = leaseInterval(d);
   const cur = snapshot(d).current_step ?? '';
   const i = d.workflow.indexOf(cur);
@@ -188,7 +167,7 @@ export async function watchLease(d: DriverCore, run: driver.StepRun, hold: drive
 
 /**
  * Go: ensureLease — takes the interval's lease before a dispatch inside it, releases it when the planned step is
- * outside, and lands a lock-loss or ask re-entry as a rewind to the enter step. Resolves true when it wrote that
+ * outside, and lands a lock-loss or park re-entry as a rewind to the enter step. Resolves true when it wrote that
  * rewind (the caller plans again); rejects when the re-entry transition or the hold failed.
  */
 export async function ensureLease(d: DriverCore, signal: AbortSignal, stepID: string): Promise<boolean> {
@@ -217,7 +196,7 @@ export async function ensureLease(d: DriverCore, signal: AbortSignal, stepID: st
         await transition(d, {
           kind: TransLeaseReentry,
           stepID,
-          reason: 'the landing lock was released (an ask, a lost lease or a step failure): the interval re-enters at ' + target,
+          reason: 'the landing lock was released (a park, a lost lease or a step failure): the interval re-enters at ' + target,
           spawnN: currentSpawnN(d),
         });
       } catch (err) {

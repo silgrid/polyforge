@@ -13,7 +13,8 @@ Usage (from the capsule root, or with --capsule):
 
 A repository declares its rehearsal in ``.polyforge/rehearsal.json`` on its
 default branch (the rehearsal contract: docs/reference/workflow-contract.md,
-"Release rehearsal"). Only ``run`` and ``rerun`` are read here:
+"Release rehearsal"). Only ``run``, ``rerun`` and ``release_paths`` are read
+here:
 
   run.command          argv, run from the repository's clone with
                        PF_REHEARSAL_COMMIT (the commit to rehearse) and
@@ -22,6 +23,9 @@ default branch (the rehearsal contract: docs/reference/workflow-contract.md,
   run.timeout_minutes  the bound (default 170, at most 180: one tool window)
   rerun.command        argv; the comma-joined check names are appended as
                        its last argument; the same environment and exits
+  release_paths        globs from the repository root (``**`` any whole
+                       segments, any other segment a path.Match pattern):
+                       they bound the commits a rehearsal covers
 
 The result a command writes: {"schema": "pf-rehearsal-result/1", "commit",
 "assembled_commit"?, "version"?, "status": "green|red|error", "checks":
@@ -37,11 +41,17 @@ range start to the head. The work item's attrs ``rehearsal_start`` (what
 the rehearsal trigger filed it with: {trigger, env_fingerprint, repo,
 head}) give the trigger and the environment fingerprint the trigger
 computed on this host, recorded as they are (a rehearsal filed by hand has
-none: trigger manual, no fingerprint). Exit 0: judged (green, red, error or
+none: trigger manual, no fingerprint). Each repository's ``covers`` lists
+the commits the rehearsal vouches for: the head and the first-parent
+commits before it, newest first, back to and including the newest one that
+changed a release path (at most 500): between a listed commit and the head
+nothing on a release path changed, so a release of that commit runs the
+release machinery the rehearsal ran. Exit 0: judged (green, red, error or
 none are facts of the details); 2: the hub, a fetch or the capsule
 unreadable. Details: {wi, branch, trigger, repos: {repo: {head, from,
-result, assembled_commit, version, checks, reason, log, env_fingerprint}},
-landings, items, known_reds, flaky_seen, previous, none?, taken_at}.
+covers, result, assembled_commit, version, checks, reason, log,
+env_fingerprint}}, landings, items, known_reds, flaky_seen, previous,
+none?, taken_at}.
 
 handoff settles the run like an integration batch's red: a failing check
 that is an active known red is left out; a new one is re-run once alone at
@@ -59,8 +69,8 @@ is kept (artifacts/rehearse/reruns.json) and the same line goes on; 2: an
 input unreadable.
 
 close assembles the wrap attr ``rehearsal``: {result, branch, trigger,
-repos: {repo: {commit, assembled_commit, version, from, result, reason,
-env_fingerprint, checks: [{name, status}]}}, flaky, culprits, fix_tickets,
+repos: {repo: {commit, assembled_commit, version, from, covers, result,
+reason, env_fingerprint, checks: [{name, status}]}}, flaky, culprits, fix_tickets,
 known_red: {fixed, not_fixed, failing}, closed_at}; the trigger is run's.
 
 Nothing here writes to aihub: the skills register the files (`pf step hub
@@ -80,7 +90,7 @@ from typing import Any, Callable, Dict, List, Mapping, Optional, Sequence, Tuple
 
 import integrate  # noqa: E402
 from integrate import Hub, InputError, attrs_of, capsule_identity, file_hub, loads, now_stamp, read_json, read_text  # noqa: E402
-from pfstep import atomic, git, jsonout, knownred, landings, layout, proc, stepenv  # noqa: E402
+from pfstep import atomic, git, goglob, jsonout, knownred, landings, layout, proc, stepenv  # noqa: E402
 from pfstep.gotext import short  # noqa: E402
 from pfstep.hub import HubError  # noqa: E402
 from pfstep.hub import Runner as HubRunner  # noqa: E402
@@ -107,6 +117,8 @@ DEFAULT_TIMEOUT_MINUTES = 170
 # a run must fit one step tool window (the workflow contract bounds tool_minutes at 180)
 MAX_TIMEOUT_MINUTES = 180
 REHEARSALS_LIMIT = 200
+# bounds the record's covers list (the release gate reads it from the work item's attrs)
+COVERS_LIMIT = 500
 TRIGGERS = ("daily", "release_paths", "environment", "fix_landed")
 # the attrs the rehearsal trigger files a rehearsal with: equal to its schedule's attr param
 START_KEY = "rehearsal_start"
@@ -149,8 +161,11 @@ def contract_of(text: str) -> Dict[str, Any]:
     t = run.get("timeout_minutes", DEFAULT_TIMEOUT_MINUTES)
     if not isinstance(t, int) or isinstance(t, bool) or not 1 <= t <= MAX_TIMEOUT_MINUTES:
         raise ContractError("%s: run.timeout_minutes is not 1..%d" % (CONTRACT_REL, MAX_TIMEOUT_MINUTES))
+    paths = doc.get("release_paths", [])
+    if not isinstance(paths, list) or not all(isinstance(g, str) and g for g in paths):
+        raise ContractError("%s: release_paths is not a list of globs" % CONTRACT_REL)
     return {"run": _argv(run.get("command"), "run.command"), "timeout_minutes": t,
-            "rerun": _argv(rerun.get("command"), "rerun.command")}
+            "rerun": _argv(rerun.get("command"), "rerun.command"), "release_paths": list(paths)}
 
 
 def result_of(text: str, code: int) -> Dict[str, Any]:
@@ -179,6 +194,21 @@ def result_of(text: str, code: int) -> Dict[str, Any]:
     elif want == RED and not any(c["status"] == FAIL for c in checks):
         out["status"] = ERROR
         out["reason"] = "red with no failing check"
+    return out
+
+
+def covered_commits(dr: str, head: str, globs: Sequence[str]) -> List[str]:
+    """The commits a rehearsal at head covers (the module doc: run)."""
+    text = git.git(dr, "-c", "core.quotePath=false", "log", "--first-parent", "--diff-merges=first-parent", "--name-only",
+                   "--format=@@%H", "-n", str(COVERS_LIMIT), head, timeout=integrate.GIT_TIMEOUT)
+    out: List[str] = []
+    for block in text.split("@@"):
+        lines = [ln.strip() for ln in block.split("\n") if ln.strip()]
+        if not lines:
+            continue
+        out.append(lines[0])
+        if any(goglob.micro_glob_match(g, f) for f in lines[1:] for g in globs):
+            break
     return out
 
 
@@ -343,6 +373,11 @@ def run(inv: Invocation, args: List[str], environ: Mapping[str, str], hubrun: Hu
         if git.run(dr, "checkout", "--quiet", "--detach", head, timeout=integrate.GIT_TIMEOUT).exit_code != 0:
             entry.update({"result": ERROR, "reason": "the clone cannot check out %s" % head})
             continue
+        try:
+            entry["covers"] = covered_commits(dr, head, contract["release_paths"])
+        except git.GitError as err:
+            inv.summary = "%s: reading the commits the rehearsal covers: %s" % (repo, err)
+            return 2
         fp = start.get("env_fingerprint") if start.get("repo") == repo else ""
         entry["env_fingerprint"] = fp if isinstance(fp, str) else ""
         out_path = os.path.join(art, repo + "-result.json")
@@ -699,7 +734,8 @@ def close(inv: Invocation, args: List[str], environ: Mapping[str, str], _hub: Hu
         if not isinstance(e, dict):
             continue
         repos[repo] = {"commit": e.get("head", ""), "assembled_commit": e.get("assembled_commit", ""),
-                       "version": e.get("version", ""), "from": e.get("from", ""), "result": e.get("result", ERROR),
+                       "version": e.get("version", ""), "from": e.get("from", ""),
+                       "covers": [c for c in e.get("covers") or [] if isinstance(c, str)], "result": e.get("result", ERROR),
                        "reason": e.get("reason", ""), "env_fingerprint": e.get("env_fingerprint", ""),
                        "checks": [{"name": c.get("name"), "status": c.get("status")} for c in e.get("checks") or []
                                   if isinstance(c, dict)]}

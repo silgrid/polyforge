@@ -23,12 +23,12 @@ for (const width of [1280, 1440]) {
     await expect(page.getByRole('listbox', { name: '选择模型' })).toBeFocused();
     await page.keyboard.press('Escape');
     await expect(page.getByRole('button', { name: '选择模型', exact: true })).toBeFocused();
-    // A running turn: 引导 and 后续消息 join 停止 in the box.
+    // A running turn: 引导 and 排队 join 停止 in the box.
     await page.getByRole('button', { name: '发送', exact: true }).click();
     await expect(page.locator('[data-streaming]')).toBeVisible();
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('再看一下表格');
     const inBox = page.locator('.session-composer-box');
-    for (const name of ['引导', '后续消息', '停止']) await expect(inBox.getByRole('button', { name, exact: true })).toBeVisible();
+    for (const name of ['引导', '排队', '停止']) await expect(inBox.getByRole('button', { name, exact: true })).toBeVisible();
     await composerShots(page, info, 'mui-running');
     expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   });

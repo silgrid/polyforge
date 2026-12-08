@@ -172,7 +172,9 @@ test-quality lines; an added fixed wait, non-hermetic test line or swallowed
 error; a relaxed gate whose `pf-relax:` exception cites no sign-off (a decided
 ruling, or a run note a maintainer agreed to — without one the build hands off
 `blocked` and the work item parks); the branch not pushed at HEAD after each
-verified unit; a failing `handoff_check=`; or a sub-item it cannot judge — and
+verified unit; a failing `handoff_check=`; a secret-shaped literal under
+`.polyforge/envs/` or an environment declaration it refuses (an
+address-shaped literal there is only a notice); or a sub-item it cannot judge — and
 the refusal returns each hit. A red the change did not cause the check
 itself triages first: every unit still red after its one re-run is replayed
 on the change's baseline (the same judgment verification runs), and one
@@ -191,16 +193,12 @@ person must take — against a ruling, unasked behaviour, data loss, outside
 writes, credentials, an interface or a stored format, an unclear acceptance,
 with no safe default — parks the work item (`pf step handoff --status blocked
 --park question`, the question in the body). The owner's words — `pf answer
-<wi> --text "<words>"` or the job card, at any time — are recorded in the
+<wi> --text "<words>"`, at any time — are recorded in the
 capsule and relayed verbatim into that agent's conversation, never read by
 the daemon. An owner message to a parked work item wakes the step concerned. What the owner wants beyond the
 step's own work (cancel the work item, waive a FAIL, send the work back)
 the agent hands off with that status and `--per-owner`, citing the
 message.
-
-The daemon never answers a question for the owner: a lane that still
-declares `owner_asks: true` waits for the owner's own reply (no shipped
-lane does).
 
 What a step chose, doubted or noticed without needing the owner it records
 as a **run note** of its own work item (`pf step note`): a revocable choice,
@@ -620,6 +618,12 @@ dependency audit after it serially in the repository's container; the
 commands, the checks and the summary stay in plan order, and a repository
 that declares no group — one group, `full_parallel=1` or a host run
 included — keeps the serial bar byte for byte.
+
+A command the conf marks `heavy=` runs holding one of the machine's
+heavy-test slots ([config.md](reference/config.md), `heavy`): a lane's
+verification takes a lane slot, the integration lane's full gate the slot
+kept for it, and a command waits for its slot — never a failure — until the
+run's deadline.
 
 A repository whose tree carries `.polyforge/Dockerfile.verify` runs
 that bar in a container of its own; one without it runs on
@@ -1105,8 +1109,10 @@ with its own credentials (a step agent holds none) once the step hands off
   `integration_batch` (`result`, `new_red`, `branch`, `from`, `main` — the
   batch's end per repo, the next batch's start — `tags`, `landings` (each
   `{repo, sha, ticket, tickets, how, at}`, `at` its commit time), `landing_count`,
-  `items`, `fixes`, `fix_tickets`, `culprits`, `known_red`, `flaky`), which
-  the wrap merges into the work item's attrs.
+  `items`, `fixes`, `fix_tickets`, `culprits`, `known_red`, `flaky`, and
+  `gates` — per gated repo each gate command's exit code and its log as
+  `<machine>:<path in the capsule>`), which the wrap merges into the work
+  item's attrs.
 
 A fix ticket's develop verification runs the light tier like any ticket's:
 the red tests it fixes ride its change analysis, and the full bar is the
@@ -1141,7 +1147,10 @@ the `rehearse` lane on the newest default-branch commit, stopped before
 anything is published, on the one host holding the release environment —
 once a day when something landed, at once when a landing touched a release
 path or a fix for a rehearsal red landed, and whatever landed when that
-host's environment changed. The rehearsal records the commit it ran. A red
+host's environment changed. The rehearsal records the commit it ran and the
+commits it covers (back to the newest release-path change); once a branch
+rehearses, a version ticket's release gate passes only when the latest
+rehearsal is green and covers the commit being released. A red
 one is handed over like a red integration batch: known reds of source `l3`
 on urgent fix tickets for the culprit landing's reporter (found by
 bisecting the landings with the declared re-run), one re-run alone at the

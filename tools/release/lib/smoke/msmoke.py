@@ -24,6 +24,9 @@ manifest.json, atomically), so the first boot installs V and a later `check` see
       distribution channel (DIR/srv/real/channels/CH), an IMAGE of the dev key pointed at it by a mounted channel.json.
       With --seed-version (the M image, stage 0 version 1 with its seed S): the first boot runs S, then `upgrade V` →
       upgraded, previous S, data kept. Without (a seedless image): the first boot downloads and runs V itself.
+      --resign-seed (a rehearsal: CH is test, KEY-ID a throwaway key whose private PEM is on stdin) runs it on a derived
+      image PREFIX-resigned whose seed .release.json is the same payload with channel CH, signed with that key (stage 0
+      verifies the seed with the channel.json key and channel); needs --source (envelope.mjs). Never for dev.
   msmoke.py local-channel --work DIR --prefix P --subnet CIDR
       smoke-local's installer modes and ssh-e2e (INTEG2, dev.27): stations the installer starts cannot mount a
       channel.json, so the channel goes into an image. DIR/srv/local = the good tree (hard links) serving V; a network P-net
@@ -53,6 +56,7 @@ manifest.json, atomically), so the first boot installs V and a later `check` see
   check, `RESULT PASS|FAIL` last; exit 0 only when every check passed.
 """
 import argparse
+import base64
 import hashlib
 import ipaddress
 import json
@@ -136,6 +140,38 @@ def serve(root, arch, version, channel='test'):
     os.chmod(temp, 0o644)
     os.replace(temp, f'{base}/manifest.json')
     log(f'INFO {root.rsplit("/", 1)[-1]} channel serves {version}')
+
+
+def resign_seed_file(source, src, out, channel, key_id, key_stdin):
+    """Writes OUT: the seed .release.json SRC with its payload's channel set to CHANNEL, signed by the private key read
+    from KEY_STDIN (bytes) under KEY_ID's name. A rehearsal's throwaway key only: dev is refused, and so is a key whose
+    id is not KEY_ID (nothing is written then)."""
+    if channel == 'dev':
+        raise RuntimeError('resign_seed_file: the dev channel is never re-signed')
+    name = key_id.split('-', 1)[0]
+    with open(src, 'rb') as handle:
+        doc = json.loads(handle.read().decode('utf-8'))
+    payload = json.loads(base64.b64decode(doc['envelope']['payload'], validate=True).decode('utf-8'))
+    payload['channel'] = channel
+    tmp = f'{out}.d'
+    os.makedirs(tmp)
+    try:
+        with open(f'{tmp}/payload', 'wb') as handle:
+            handle.write(json.dumps(payload, separators=(',', ':'), ensure_ascii=False).encode('utf-8'))
+        proc = subprocess.run(['node', f'{source}/workstation/channel/envelope.mjs', 'sign', '--name', name, f'{tmp}/payload',
+                               f'{tmp}/envelope'], input=key_stdin.read(), capture_output=True, timeout=60)
+        if proc.returncode != 0:
+            raise RuntimeError(f'envelope.mjs sign exit {proc.returncode}: {proc.stderr.decode(errors="replace")[-400:]}')
+        with open(f'{tmp}/envelope') as handle:
+            envelope = json.load(handle)
+        if envelope['key'] != key_id:
+            raise RuntimeError(f'resign_seed_file: the key on stdin is {envelope["key"]}, not {key_id}')
+        with open(out, 'x') as handle:
+            json.dump({'schema': 1, 'envelope': envelope}, handle, separators=(',', ':'))
+        os.chmod(out, 0o644)
+    finally:
+        shutil.rmtree(tmp)
+    return out
 
 
 def build_image(context, dockerfile, tag, arch):
@@ -271,7 +307,7 @@ class Smoke:
         self.prefix = a.prefix
         self.net = f'{a.prefix}-net'
         self.stage = f'{a.prefix}-stage'
-        self.names, self.volumes = [], []
+        self.names, self.volumes, self.images = [], [], []
         self.work = os.path.abspath(a.work)
         if a.mode == 'channel-upgrade':
             self.info = {'srv': f'{self.work}/srv'}
@@ -321,6 +357,8 @@ class Smoke:
         for vol in self.volumes:
             docker('volume', 'rm', vol, check=False)
         docker('network', 'rm', self.net, check=False)
+        for image in self.images:
+            docker('image', 'rm', image, check=False)
 
     # -------------------------------------------------------------- helpers on a station
     @staticmethod
@@ -575,10 +613,29 @@ for dirpath, dirs, files in sorted(os.walk(root)):
         check('revert (offline): data kept', self.marker(back) == f'{mark}\n{mark}', self.marker(back))
 
 
+    def resigned_image(self, image, arch):
+        """IMAGE plus one layer: its seed .release.json re-signed for this run's channel and key (--resign-seed)."""
+        a = self.a
+        ctx = f'{self.work}/resigned'
+        os.makedirs(ctx)
+        name = f'{self.prefix}-seedread'
+        self.names.append(name)
+        docker('create', '--platform', a.platform, '--name', name, image)
+        docker('cp', f'{name}:{BOOT}/seed/.release.json', f'{ctx}/original.json')
+        docker('rm', '-fv', name)
+        resign_seed_file(a.source, f'{ctx}/original.json', f'{ctx}/release.json', a.channel, a.key_id, sys.stdin.buffer)
+        tag = f'{self.prefix}-resigned:local'
+        self.images.append(tag)
+        image_id = build_image(ctx, f'FROM {image}\nCOPY --chmod=0444 release.json {BOOT}/seed/.release.json\n', tag, arch)
+        log(f'PASS channel-upgrade: {image}\'s seed re-signed for channel {a.channel} with {a.key_id} ({tag} {image_id})')
+        return tag
+
     def mode_channel_upgrade(self):
-        """smoke-bundle: this release's real dev-key envelope on an image of the dev key, from a local channel copy."""
+        """smoke-bundle: this release's real dev-key envelope on an image of the dev key, from a local channel copy.
+        A rehearsal (--resign-seed) runs the same on the image with its seed re-signed by the run's throwaway key."""
         a = self.a
         arch = a.platform.split('/')[1]
+        image = self.resigned_image(a.image, arch) if a.resign_seed else a.image
         self.info['arch'] = arch
         os.makedirs(self.info['srv'], exist_ok=True)
         channel_tree(f'{self.info["srv"]}/real', arch, a.release, a.version, channel=a.channel)
@@ -592,7 +649,7 @@ for dirpath, dirs, files in sorted(os.walk(root)):
         os.chmod(cj, 0o644)
         state, ws = self.volume_pair('cu')
         # the M image (its seed) is a dev.26 host as its app started it; a seedless image starts as dev.31's apps do
-        st = self.station('cu', a.image, state, ws, cj, legacy=bool(a.seed_version))
+        st = self.station('cu', image, state, ws, cj, legacy=bool(a.seed_version))
         s = self.running(st)
         first = a.seed_version or a.version
         check(f'channel-upgrade: {a.image} first boot runs {first}' + (' (its seed)' if a.seed_version else ' (downloaded from the channel copy)'),
@@ -601,7 +658,7 @@ for dirpath, dirs, files in sorted(os.walk(root)):
         mark = self.marker(st, f'cu-{os.getpid()}')
         if a.seed_version:
             code, chk, err = self.cli(st, 'check', timeout=120)
-            check(f'channel-upgrade: check sees {a.version} (real envelope, dev key)', code == 0 and chk['latest'] == a.version and chk['upgradable'] is True,
+            check(f'channel-upgrade: check sees {a.version} (real envelope, key {a.key_id})', code == 0 and chk['latest'] == a.version and chk['upgradable'] is True,
                   f'{code} {chk} {err}')
             code, out, err = self.cli(st, 'upgrade', a.version)
             check(f'channel-upgrade: upgrade → upgraded {a.version}', code == 0 and out.get('status') == 'upgraded' and out.get('version') == a.version, f'{code} {out} {err}')
@@ -624,6 +681,7 @@ def main():
                  'old-image', 'old-version', 'release', 'public-key', 'key-id', 'channel', 'seed-version', 'subnet'):
         parser.add_argument(f'--{name}')
     parser.add_argument('--no-reject', action='store_true')
+    parser.add_argument('--resign-seed', action='store_true')
     parser.add_argument('--keep', action='store_true')
     a = parser.parse_args()
     try:

@@ -1,6 +1,6 @@
 ---
 name: output-format
-description: "Apply to every owner-facing reply in a polyforge session. Owner-facing output discipline for a polyforge session's three surfaces: the session face (what the agent says back to the owner), the envelope face (a `pf step ask` question card), and the panel face (the session agent restating a work item's status). Every rule is derived from five cognitive facts about attention and action; each surface carries a Bad/Good pair, and the skill ends with a pre-send first/last-line check and a whole-session persistence clause. It is independent of the polyforge routing skill and never touches it."
+description: "Apply to every owner-facing reply in a polyforge session. Owner-facing output discipline for a polyforge session's three surfaces: the session face (what the agent says back to the owner), the envelope face (the question card of a decision only the owner can take), and the panel face (the session agent restating a work item's status). Every rule is derived from five cognitive facts about attention and action; each surface carries a Bad/Good pair, and the skill ends with a pre-send first/last-line check and a whole-session persistence clause. It is independent of the polyforge routing skill and never touches it."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude]
@@ -65,7 +65,7 @@ Every rule below is derived from one of these. They describe the reader, not the
   no re-narration of the attempt.
 - **Prose never opens a conditional menu** ("要不要我…" / "if you want, I could…"). Kill it
   and state the next action: "下一步: 跑 X". The one exception is a genuine question to the
-  owner — a `pf step ask` question card, the envelope face below.
+  owner — a question card, the envelope face below.
 - **Don't dump large files.** Give paths; a path is navigation, a pasted file is noise.
 - **Name a local file by its workspace-relative path in inline code.** A file of the local workspace is
   written as inline code holding its path relative to the workspace, optionally with `:line` —
@@ -138,11 +138,11 @@ The interactive conversation: every reply, including status answers and error re
 
 Two kinds of incoming signal reach the session, and they carry different attention.
 
-- A **decision line** is the highest-attention signal: a human decision — an answered
-  `pf step ask` question, a gate to pass, or a failed / blocked / completed workflow.
-  Surface it immediately and **verbatim** — never soften, summarize or defer it. A step's
-  open question reaches the owner as a `pf step ask` question card, the envelope face
-  below.
+- A **decision line** is the highest-attention signal: a human decision — a step's
+  park on a question (`pf step handoff --status blocked --park question`), a gate to pass,
+  or a failed / blocked / completed workflow. Surface it immediately and **verbatim** —
+  never soften, summarize or defer it. A step's question reaches the owner as the question
+  card in its park, the envelope face below.
 - A **message line** is lower attention: a user-to-user message shown to the owner. Present
   it, then wait for the owner — it is **not** a wake, **not** a decision, and it opens **no**
   conditional menu. An unanchored message (no work-item anchor) degrades: it sits lower in
@@ -151,18 +151,18 @@ Two kinds of incoming signal reach the session, and they carry different attenti
 The mechanics of a message — drafting, sending, the receiving discipline — belong to the
 routing skill's message fragment; this skill owns only the attention grade above.
 
-## Envelope face (a `pf step ask` question card)
+## Envelope face (a question card)
 
-When a step genuinely needs the owner's decision, the decision must be on the table. This
-face invents no new shape: it is the four-column table a `pf step ask` question card
-already requires.
+When a step or the session genuinely needs the owner's decision, the decision must be on
+the table — in a step's `--park question` hand-off body, or the session's own question.
+This face invents no new shape: it is the four-column table a question card already
+requires.
 
 - Header exactly `| 问题 | 推荐选项 | 理由 | 重点关注程度 |`, one row per focused
   question, numbered in the 问题 cell, no fifth column. 重点关注程度 is last and
   every row marks it (`每行必标`) on the `★~★★★★★` scale: ★ = 例行确认,
-  ★★★★★ = 方向性裁定 / 大影响 / 与既有裁定冲突, ★★–★★★★ scale with impact. The
-  stars are read mechanically: an all-★/★★ card may be auto-answered after the
-  Cell's timeout, so grade truthfully; cancelling or abandoning the work is ≥ ★★★.
+  ★★★★★ = 方向性裁定 / 大影响 / 与既有裁定冲突, ★★–★★★★ scale with impact. Grade
+  truthfully; cancelling or abandoning the work is ≥ ★★★.
 - After the table always add 预期效果 (what happens once answered) and then 注意事项
   (dependencies, prior rulings, rubber-stamp rows); one line each is enough.
 - Question first, options concrete, reason one sentence.
@@ -192,8 +192,8 @@ already requires.
 注意事项：第 1 行依赖第 2 行的结论；第 2 行是例行确认，可直接批量通过。
 ```
 
-A genuine `pf step ask` question stays a question — that is the only place a conditional
-may live, and it lives as a table row, not as prose.
+A genuine question card stays a question — that is the only place a conditional may
+live, and it lives as a table row, not as prose.
 
 ## Panel face (session agent restating a WI's status)
 

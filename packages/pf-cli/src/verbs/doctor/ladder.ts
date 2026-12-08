@@ -5,7 +5,7 @@
 //
 // Every health dimension is one rung: the config and the workspace mapping
 // (dirs, layout, scratch, the capsules, disk, the .repo clones, memory
-// policy, the .polyforge.yaml a claim would load), the Host probes (build,
+// policy, the environment declarations, the .polyforge.yaml a claim would load), the Host probes (build,
 // python3, null device, audit tools), the station HOME's git identity, connectivity (server reach, daemon
 // socket, auth, aihub projects) and the station's own facts (config reload,
 // command path, host prerequisites, workflow lanes). A rung whose
@@ -35,6 +35,7 @@ import { callEngine, proxyBase, udsHubTransport, udsTransport } from '../../tran
 import { capsuleRetentionCheck } from './gitdirs.ts';
 import { commandPathCheck } from './commandpath.ts';
 import { diskCheck } from './disk.ts';
+import { envDeclsCheck } from './envs.ts';
 import { gitIdentityCheck } from './gitident.ts';
 import { auditToolsCheck, buildCheck, devNullCheck, pythonCheck } from './host.ts';
 import { hostRequiresCheck } from './hostrequires.ts';
@@ -43,7 +44,7 @@ import { lightFallbacksCheck } from './lightfallbacks.ts';
 import { rebuildablesCheck } from './rebuildables.ts';
 import { repoClonesCheck } from './repos.ts';
 import {
-  docChAuditTools, docChAuth, docChBuild, docChCapsuleRetention, docChCommandPath, docChConfig, docChDevNull, docChDirs, docChDisk, docChGitIdentity, docChHostRequires,
+  docChAuditTools, docChAuth, docChBuild, docChCapsuleRetention, docChCommandPath, docChConfig, docChDevNull, docChDirs, docChDisk, docChEnvs, docChGitIdentity, docChHostRequires,
   docChLanes, docChLayout, docChLightFallbacks, docChMapping, docChMemPolicy, docChProjects, docChPython, docChRebuildables, docChReload,
   docChRepoClones, docChScratch, docChServer, docChSocket, docChYaml, passOrFail, row, startStation,
   type DoctorCellHarnesses, type DoctorCheck, type DoctorSection, type Row,
@@ -199,6 +200,7 @@ export const doctorChecks: readonly CheckSpec[] = [
   { name: docChDevNull, scope: 'host', need: needConfig, run: () => row(devNullCheck(seams.devNull)) },
   { name: docChAuditTools, scope: 'host', need: needConfig, run: (r) => row(auditToolsCheck(seams.lookPath(r.env))) },
   { name: docChHostRequires, scope: 'cell', need: needMapping, run: onceRow(hostRequiresCheck) },
+  { name: docChEnvs, scope: 'cell', need: needMapping, run: onceRow(envDeclsCheck) },
   { name: docChGitIdentity, scope: 'host', need: needConfig, run: gitIdentityCheck },
   {
     name: docChServer,

@@ -24,11 +24,11 @@ export async function backgroundWorkLocksEdit(page: Page, request: APIRequestCon
   await open(page, request);
   await page.getByRole('textbox', { name: '消息', exact: true }).fill('起一个后台任务');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(page.locator('.session-state')).toHaveText('运行中');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('运行中');
   const task = { taskId: 'bg-1', kind: 'bash', label: 'npm run build', status: 'running', startedAt: Date.now() };
   expect((await request.post('/__fixture/background', { data: { id: 'seed-pi', task } })).ok()).toBe(true);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  await expect(page.locator('.session-state')).toHaveText('空闲');
+  await expect(page.locator('.session-state [role=status]')).toHaveText('空闲');
   await expect(editButton(page)).toBeDisabled();
   await expect(editButton(page)).toHaveAttribute('title', '后台任务还在运行，从此处编辑会结束它们；等它们结束后再编辑。');
   const done = { ...task, status: 'completed' };

@@ -1,6 +1,6 @@
 // carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkstationMenu.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/WorkStepPreview.tsx, apps/client/src/renderer/JobsPane.tsx, apps/client/src/renderer/dashboard/*, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/settings/SettingsPolyforge.tsx, apps/client/src/renderer/settings/SettingsGitHub.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/WorkflowsView.tsx, apps/client/src/renderer/settings/SettingsHealth.tsx, apps/client/test/phone-fixture.ts
 // The phone keeps the main things (polyforge#318, the UI audit's scope table, owner 12-06): a desktop-only entry is not
-// on a phone at all — the drawer's workspace management, the top bar's theme menu, 「下次派发设置」, AIHub's ops view and
+// on a phone at all — the drawer's workspace management, 「下次派发设置」, AIHub's ops view and
 // its management, and 设置's desktop pages and rows. Sessions open as tabs in one pane (no split), the top bar names
 // none, and a message's time shows only ten minutes or more after the last time shown (session-time.ts quietTimes).
 import { expect, test } from '@playwright/test';
@@ -16,11 +16,11 @@ test.beforeEach(async ({ page }, info) => {
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const settingsNav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
 
-test('the top bar: the host, four tools, no session name, no theme menu; tabs open, switch and close; the drawer manages no workspace', async ({ page }) => {
+test('the top bar: the host, four tools and the theme menu, no session name; tabs open, switch and close; the drawer manages no workspace', async ({ page }) => {
   const tools = page.getByRole('group', { name: '工作区工具' }).getByRole('button');
-  expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label')))).toEqual(['工单', '团队消息', '文件', '终端']);
-  await expect(page.getByRole('button', { name: /^主题/ })).toHaveCount(0);
-  // The host button is its icon and its state's dot (owner Q26 ①): the page connected, green.
+  expect(await tools.evaluateAll(buttons => buttons.map(button => button.getAttribute('aria-label'))))
+    .toEqual(['工单', '团队消息', '文件', '终端', '主题：跟随系统']);
+  // The host button carries its state's dot: the page connected, green.
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toBeVisible();
   await expect(page.locator('.shell-station-menu summary .shell-station-dot')).toHaveAttribute('data-state', 'on');
 
@@ -61,10 +61,10 @@ test('the top bar: the host, four tools, no session name, no theme menu; tabs op
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
-test('回答提问 has no 「下次派发设置」', async ({ page }) => {
+test('a running work item\'s detail on a phone has no 「下次派发设置」', async ({ page }) => {
   await tool(page, '工单').click();
   await page.locator('#workstation-panels').getByText('#999', { exact: false }).first().click();
-  await expect(page.locator('#workstation-panels .jobs-question')).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('#workstation-panels .jobs-detail-meta')).toBeVisible({ timeout: 10_000 });
   await expect(page.getByRole('group', { name: '下次派发设置' })).toHaveCount(0);
   // The status and the steps one row (UI audit J-B1): no 「进度」 row of its own under it.
   await expect(page.locator('#workstation-panels .jobs-detail-meta')).toContainText(/已完成 \d+\/\d+ 步/);
@@ -75,10 +75,10 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await fromDrawer(page, 'AIHub');
   const dash = page.getByRole('main', { name: 'AIHub', exact: true });
   await expect(dash.getByRole('navigation', { name: 'AIHub 子页' }).getByRole('button')).toHaveText(['运行态势', '我的工单']);
-  // 运行态势's cards (UI audit H-B5): running, ready, awaiting an answer, lost and throttled.
-  await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(5);
+  // 运行态势's cards (UI audit H-B5): running, ready, lost and throttled.
+  await expect(dash.locator('.dash-overview > .dash-metrics > .dash-metric')).toHaveCount(4);
   expect(await dash.locator('.dash-overview > .dash-metrics > .dash-metric').evaluateAll(cards => cards.map(card => card.getAttribute('aria-label'))))
-    .toEqual(['我的运行中', '我的就绪', '待我答复', '失联', '限流中']);
+    .toEqual(['我的运行中', '我的就绪', '失联', '限流中']);
   await expect(dash.getByRole('group', { name: '视角' })).toHaveCount(0);
   await expect(dash.getByRole('combobox', { name: '项目' })).toHaveCount(0);
   await expect(dash.getByRole('button', { name: /去设置/ })).toHaveCount(0);

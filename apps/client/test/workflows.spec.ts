@@ -12,7 +12,7 @@ type StepIn = { id: string } & Json;
 
 function step(input: StepIn, index: number) {
   return {
-    index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, protected_stop: false, human_mergeable: false,
+    index, gate: false, on_fail: '', waivable: false, skippable: false, rewind_only: false, human_mergeable: false,
     model_candidates: [], budget: { wall_minutes: 0, tool_minutes: 0 }, resources: { admission: '', locks: [] },
     hub: { verbs: [], attrs: [], allowed: [] }, wrap_attrs: [], fast_check_proof: null, facts_proof: null, params: {}, vars: {},
     definition: { file: `/release/workflows/_shared/steps/${input.id}.md`, from: 'shared' }, skill: null,
@@ -38,7 +38,7 @@ const developSteps: StepIn[] = [
   { id: 'review', gate: true, on_fail: 'build', host_effective: { models: ['pi:example-gateway/model-a'], from: 'bundle' } },
   { id: 'sync' },
   { id: 'verification', gate: true, on_fail: 'sync' },
-  { id: 'publish', protected_stop: true },
+  { id: 'publish' },
   { id: 'merge', human_mergeable: true, resources: { admission: '', locks: ['merge'] } },
 ];
 const lanes: Record<string, ReturnType<typeof show>> = {
@@ -48,7 +48,7 @@ const lanes: Record<string, ReturnType<typeof show>> = {
   integrate: show('integrate', 'builtin', [{ id: 'collect' }, { id: 'repair', rewind_only: true }, { id: 'review', rewind_only: true },
     { id: 'full-gate', gate: true, on_fail: 'repair' }, { id: 'close' }], { description: '集成', max_rewinds: 2 }),
   micro: show('micro', 'builtin', [{ id: 'fix' }, { id: 'evidence', gate: true, on_fail: 'fix' }], { description: '微改' }),
-  release: show('release', 'builtin', [{ id: 'cut' }, { id: 'ship', protected_stop: true }], { description: '发布' }),
+  release: show('release', 'builtin', [{ id: 'cut' }, { id: 'ship' }], { description: '发布' }),
   notes: show('notes', 'workspace', [{ id: 'draft', budget: { wall_minutes: 20, tool_minutes: 0 }, definition: { file: '/x/notes/steps/draft.md', from: 'lane' } },
     { id: 'check', gate: true, on_fail: 'draft', budget: { wall_minutes: 10, tool_minutes: 0 }, definition: { file: '/x/notes/steps/check.md', from: 'lane' } }],
   { description: '起草并核对一篇笔记', max_rewinds: 2 }),
@@ -84,14 +84,14 @@ type Rev = { rev: number; author: string; note: string; files: Record<string, st
 const revOk = (rev: Rev) => !rev.findings.some(item => item.severity === 'error');
 
 const simulation = (name: string) => ({ ok: false, contract: 1, lane: name, dir: '/d', source: 'workspace', scenarios: [
-  { name: 'auto:all-green', file: '', auto: 'all-green', ok: true, error: '', final: 'completed', steps: ['build', 'review', 'docs-check'], asks: 0, rewinds: 0,
+  { name: 'auto:all-green', file: '', auto: 'all-green', ok: true, error: '', final: 'completed', steps: ['build', 'review', 'docs-check'], rewinds: 0,
     expect: null, mismatches: [], timeline: [
       { seq: 1, kind: 'step_start', step: 'build', round: 1, resume: false }, { seq: 2, kind: 'handoff', step: 'build', status: 'done' },
       { seq: 3, kind: 'step_start', step: 'review', round: 1, resume: false }, { seq: 4, kind: 'handoff', step: 'review', status: 'done' },
       { seq: 5, kind: 'step_start', step: 'docs-check', round: 1, resume: false }, { seq: 6, kind: 'handoff', step: 'docs-check', status: 'done' },
       { seq: 7, kind: 'wrap', step: '', status: 'completed' }] },
   { name: 'auto:gate-fail:review', file: '', auto: 'gate-fail', ok: true, error: '', final: 'completed', steps: ['build', 'review', 'build', 'review', 'docs-check'],
-    asks: 0, rewinds: 1, expect: null, mismatches: [], timeline: [
+    rewinds: 1, expect: null, mismatches: [], timeline: [
       { seq: 1, kind: 'step_start', step: 'build', round: 1, resume: false }, { seq: 2, kind: 'handoff', step: 'build', status: 'done' },
       { seq: 3, kind: 'step_start', step: 'review', round: 1, resume: false }, { seq: 4, kind: 'handoff', step: 'review', status: 'fail', summary: 'tests red' },
       { seq: 5, kind: 'rewind', step: 'review', target: 'build', count: 1, max: 3, class: 'charged' },
@@ -99,13 +99,15 @@ const simulation = (name: string) => ({ ok: false, contract: 1, lane: name, dir:
       { seq: 8, kind: 'step_start', step: 'review', round: 2, resume: false }, { seq: 9, kind: 'handoff', step: 'review', status: 'done' },
       { seq: 10, kind: 'step_start', step: 'docs-check', round: 1, resume: false }, { seq: 11, kind: 'handoff', step: 'docs-check', status: 'done' },
       { seq: 12, kind: 'wrap', step: '', status: 'completed' }] },
-  { name: 'happy', file: '/d/tests/happy.yaml', auto: '', ok: false, error: '', final: 'awaiting_owner', steps: ['build', 'review'], asks: 1, rewinds: 0,
-    expect: { final: 'completed' }, mismatches: ['final: want completed, got awaiting_owner'], timeline: [
+  // review is a person's step (by: human): its hand-off parks the work item for that person.
+  { name: 'happy', file: '/d/tests/happy.yaml', auto: '', ok: false, error: '', final: 'blocked', steps: ['build', 'review'], rewinds: 0,
+    expect: { final: 'completed' }, mismatches: ['final: want completed, got blocked'], timeline: [
       { seq: 1, kind: 'step_start', step: 'build', round: 1, resume: false }, { seq: 2, kind: 'handoff', step: 'build', status: 'done' },
       { seq: 3, kind: 'step_start', step: 'review', round: 1, resume: false },
-      { seq: 4, kind: 'ask', step: 'review', who: 'owner', why: '用哪种版式？' }, { seq: 5, kind: 'stop', step: 'review', status: 'awaiting_owner' }] },
+      { seq: 4, kind: 'handoff', step: 'review', status: 'blocked', park: 'human-gate' },
+      { seq: 5, kind: 'stop', step: 'review', status: 'blocked', reason: "this step's work is done by a person (by: human)" }] },
   // A run the engine ends blocked: the AIHub parks the work item, so the page says 搁置.
-  { name: 'stuck', file: '/d/tests/stuck.yaml', auto: '', ok: true, error: '', final: 'blocked', steps: ['build'], asks: 0, rewinds: 0,
+  { name: 'stuck', file: '/d/tests/stuck.yaml', auto: '', ok: true, error: '', final: 'blocked', steps: ['build'], rewinds: 0,
     expect: { final: 'blocked' }, mismatches: [], timeline: [
       { seq: 1, kind: 'step_start', step: 'build', round: 1, resume: false }, { seq: 2, kind: 'handoff', step: 'build', status: 'blocked' },
       { seq: 3, kind: 'wrap', step: '', status: 'blocked' }] },
@@ -648,9 +650,9 @@ test('a built-in workflow is read-only: its DAG, step table, documents and check
   await expect(graph.locator('.wf-dag-rewind')).toHaveCount(2);
   await expect(graph.locator('.wf-dag-rewind[data-from="verification"][data-to="sync"]')).toHaveCSS('grid-column-start', '3');
   await expect(graph.locator('.wf-dag-rewind[data-from="review"][data-to="build"]')).toHaveCSS('grid-column-end', '3');
-  // The landing lock's steps share a band; a person stops or merges at the marked steps.
+  // The landing lock's steps share a band; a person may merge at the marked step.
   await expect(graph.locator('[data-landing]')).toHaveCount(4);
-  await expect(graph.locator('[data-step="publish"]')).toContainText('人工确认点');
+  await expect(graph.locator('[data-human]')).toHaveCount(1);
   await expect(graph.locator('[data-step="merge"]')).toContainText('可人工合并');
   // The step table: a skill from the built-in tree, the gate and its target, this host's model chain and where it comes from.
   const table = detail(page).getByRole('region', { name: '步骤表' });
@@ -762,18 +764,21 @@ test('the editor: AI patches move the draft rev by rev, the DAG, diff and checks
   await expect(editor(page).getByText('rev 3 尚未运行模拟。')).toBeVisible();
   await editor(page).getByRole('button', { name: '运行模拟' }).click();
   const scenarios = editor(page).getByRole('list', { name: '场景' }).getByRole('button');
-  await expect(scenarios).toHaveText([/自动：全部通过.*完成/, /自动：门禁 review 失败一次.*完成/, /happy.*等待负责人/, /stuck.*搁置/]);
+  await expect(scenarios).toHaveText([/自动：全部通过.*完成/, /自动：门禁 review 失败一次.*完成/, /happy.*搁置/, /stuck.*搁置/]);
   await scenarios.nth(1).click();
   const timeline = editor(page).getByRole('region', { name: '模拟时间线 自动：门禁 review 失败一次' });
-  await expect(timeline.locator('.wf-timeline-summary')).toHaveText('结果：完成 · 5 次派发 · 回退 1 次 · 人工点 0 个');
+  await expect(timeline.locator('.wf-timeline-summary')).toHaveText('结果：完成 · 5 次派发 · 回退 1 次');
   await expect(timeline.locator('.wf-lane-name')).toHaveText(['build', 'review', 'docs-check']);
   await expect(timeline.locator('.wf-lane-cell[data-status="fail"]')).toHaveCount(1);
   await expect(timeline.getByRole('list', { name: '模拟事件' })).toContainText('review 回退至 build（第 1/3 次）');
   await expect(graph.locator('[data-visited]')).toHaveCount(3);
   await expect(graph.locator('.wf-dag-rewind[data-taken]')).toHaveCount(1);
   await scenarios.nth(2).click();
-  await expect(editor(page).getByRole('list', { name: '与预期不符' })).toContainText('final: want completed, got awaiting_owner');
-  await expect(graph.locator('[data-asked]')).toHaveCount(1);
+  await expect(editor(page).getByRole('list', { name: '与预期不符' })).toContainText('final: want completed, got blocked');
+  await expect(graph.locator('[data-step="review"]')).toContainText('交人');
+  const handed = editor(page).getByRole('region', { name: '模拟时间线 happy' });
+  await expect(handed.getByRole('list', { name: '模拟事件' })).toContainText('review 交接：阻塞 · 交给人处理');
+  await expect(handed.locator('.wf-lane-cell [data-mark="human"]')).toHaveText('人');
   await scenarios.nth(3).click();
   await expect(editor(page).getByRole('region', { name: '模拟时间线 stuck' }).locator('.wf-timeline-summary')).toContainText('结果：搁置');
   await scenarios.nth(1).click();

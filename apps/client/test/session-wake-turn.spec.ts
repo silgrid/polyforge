@@ -311,19 +311,20 @@ test('Claude: a turn Claude starts by itself after background work continues the
   await expect.poll(() => order(page, '用后台任务跑')).toEqual(['user:用后台任务跑', 'fold', head,
     'say:后台任务已经启动', 'notice:后台任务：', 'say:再读一下输出', 'tool:读取 /tmp/b7x2k9.output', 'working']);
   await expect(heads(page)).toHaveCount(2);
-  // A steer into a turn Claude started by itself is refused, not 「结果未知」: it waits in the send queue with
-  // 「本轮结束后发送」 (session-send-queue.spec.ts) and 撤回 puts it back in the composer; 后续消息 is there too: the page
-  // holds it for the turn's end, as Claude has no queue of its own.
+  // A steer into a turn Claude started by itself is refused, not 「结果未知」: it waits in the send queue, its row saying
+  // nothing (session-send-queue.spec.ts), and 编辑 puts it back in the composer; 排队 is there too: the page holds it for
+  // the turn's end.
   const composer = page.getByLabel('消息', { exact: true });
   await composer.fill('顺便看下日志');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const steer = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '顺便看下日志' });
-  await expect(steer.getByRole('status')).toHaveText('本轮结束后发送');
-  await steer.getByRole('button', { name: '撤回', exact: true }).click();
+  await expect(steer).toHaveAttribute('data-state', 'held');
+  await expect(steer.getByRole('status')).toHaveCount(0);
+  await steer.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(steer).toHaveCount(0);
   await expect(composer).toHaveValue('顺便看下日志');
-  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toBeEnabled();
-  await expect(page.getByRole('button', { name: '后续消息', exact: true })).toHaveAttribute('title', /^这一轮结束后发送/);
+  await expect(page.getByRole('button', { name: '排队', exact: true })).toBeEnabled();
+  await expect(page.getByRole('button', { name: '排队', exact: true })).toHaveAttribute('title', /^这一轮结束后发送/);
   await expect(page.locator('.session-state')).toHaveText('运行中');
   const done = opus(doneText, 36);
   rows = [...rows, ['c6', look], ['c7', call(12, 'Read', { file_path: '/tmp/b7x2k9.output' })], ['c8', done]];

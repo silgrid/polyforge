@@ -47,7 +47,6 @@ export function info(j: JobCore): JobInfo {
     agentPID: j.agentPID,
     agentStartedAt: j.agentStartedAt,
     origin: j.origin,
-    awaitingOwner: j.ownerWait && j.agent !== null,
     pauseSettled: j.state === StatePaused && j.pauseSettled && j.cleanPause && !isTerminalStopReason(j.stopReason) && j.closePark === null,
   };
 }

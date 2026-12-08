@@ -5,6 +5,9 @@
 // bin/pf built from this tree the way test/conformance_workflows_test.go
 // runs the pf under test: from the repository root, a hermetic --config,
 // the root written <repo>; exit, stdout and stderr byte for byte.
+// PF_RECORD_GOLDEN=1 rewrites show/<lane>.json from this tree's pf instead,
+// in Go's encoding/json form (the Go suite reads the same files), so a merge
+// can write them again on the merged tree.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -49,7 +52,34 @@ function runConformance(args: string[]): Golden {
   return { argv: args, exit: r.status ?? -1, stdout: norm(r.stdout), stderr: norm(r.stderr) };
 }
 
+const RECORD = process.env.PF_RECORD_GOLDEN === '1';
+
+/** Go's json.Encoder string form with SetEscapeHTML(false). */
+function goQuote(s: string): string {
+  let out = '"';
+  for (const ch of s) {
+    const c = ch.codePointAt(0)!;
+    if (ch === '"') out += '\\"';
+    else if (ch === '\\') out += '\\\\';
+    else if (ch === '\n') out += '\\n';
+    else if (ch === '\r') out += '\\r';
+    else if (ch === '\t') out += '\\t';
+    else if (c < 0x20 || c === 0x2028 || c === 0x2029) out += '\\u' + c.toString(16).padStart(4, '0');
+    else out += ch;
+  }
+  return out + '"';
+}
+
+function goldenText(g: Golden): string {
+  const argv = g.argv.map((a) => '    ' + goQuote(a)).join(',\n');
+  return `{\n  "argv": [\n${argv}\n  ],\n  "exit": ${g.exit},\n  "stdout": ${goQuote(g.stdout)},\n  "stderr": ${goQuote(g.stderr)}\n}\n`;
+}
+
 function check(rel: string, got: Golden): void {
+  if (RECORD) {
+    writeFileSync(join(golden, rel), goldenText(got));
+    return;
+  }
   const want = JSON.parse(readFileSync(join(golden, rel), 'utf8')) as Golden;
   assert.deepEqual(got.argv, want.argv, rel);
   assert.equal(got.stderr, want.stderr, `${rel}: stderr`);

@@ -135,7 +135,7 @@ conversation you belong to).
 
 - A **message line** shown to the owner does **not** trigger an agent turn.
   It is not a `pf watch` decision line: the session presents it and waits
-  for the owner. Never treat an incoming message as a `needs_input` the
+  for the owner. Never treat an incoming message as a parked decision the
   agent may answer.
 - An **unanchored message** (no `--about-wi`) **degrades**: it is shown
   lower in the presentation, without a work-item context to act on. Never

@@ -21,7 +21,7 @@ import {
   AliasNode, Decoder, decodeNode, MappingNode, nodeShortTag, ScalarNode, y, YAMLError, YAMLTypeError, type Node,
 } from '@polyforge/pf-core/yaml';
 
-const { compareGo, goQuote, trimSpace } = gostd;
+const { compareGo, goQuote } = gostd;
 
 // The outcomes a scripted dispatch hands off.
 export const OutcomeDone = 'done';
@@ -29,29 +29,24 @@ export const OutcomeFail = 'fail';
 /** a gate's pass with a targeted fix owed (the lane's fixup_only step after it runs) */
 export const OutcomeFixup = 'fixup';
 export const OutcomeBlocked = 'blocked';
-export const OutcomeAsk = 'ask';
 
 // The final states of a run (Result.final).
 export const FinalCompleted = 'completed';
 export const FinalFailedGate = 'failed_gate';
 export const FinalCancelled = 'cancelled';
 export const FinalBlocked = 'blocked';
-export const FinalAwaitingOwner = 'awaiting_owner';
 export const FinalLimit = 'limit';
 
 /** expectFinals: the final states an expect may name. */
-export const expectFinals: readonly string[] = [FinalCompleted, FinalFailedGate, FinalCancelled, FinalBlocked, FinalAwaitingOwner];
+export const expectFinals: readonly string[] = [FinalCompleted, FinalFailedGate, FinalCancelled, FinalBlocked];
 
 /**
- * Outcome is one scripted dispatch: done (text = the hand-off summary), fail (text = the reason; a fail on a spent
- * rewind budget parks the work item), blocked (text = the reason) or ask (text = the question; answer = the owner's
- * reply when hasAnswer).
+ * Outcome is one scripted dispatch: done (text = the hand-off summary), fixup, fail (text = the reason; a fail on a
+ * spent rewind budget parks the work item) or blocked (text = the reason).
  */
 export interface Outcome {
   kind: string;
   text: string;
-  answer: string;
-  hasAnswer: boolean;
 }
 
 /** ProjectStep is one step's switches. */
@@ -77,7 +72,6 @@ export interface WorkItem {
 export interface Expect {
   steps: string[] | null;
   final: string;
-  asks: bigint | null;
   rewinds: bigint | null;
 }
 
@@ -103,7 +97,7 @@ const ScenarioT = y.struct('simulate.Scenario', () => [
   y.field('project', y.node),
   y.field('script', y.map(y.slice(y.node, '[]simulate.Outcome'), 'map[string][]simulate.Outcome')),
   y.field('expect', y.ptr(y.struct('simulate.Expect', () => [
-    y.field('steps', y.slice(y.string)), y.field('final', y.string), y.field('asks', y.ptr(y.int)), y.field('rewinds', y.ptr(y.int)),
+    y.field('steps', y.slice(y.string)), y.field('final', y.string), y.field('rewinds', y.ptr(y.int)),
   ]))),
 ]);
 
@@ -113,7 +107,7 @@ interface Decoded {
   work_item: { goal: string; body: string; attrs: Map<string, unknown> | null };
   project: Node;
   script: Map<string, Node[] | null> | null;
-  expect: { steps: string[] | null; final: string; asks: bigint | null; rewinds: bigint | null } | null;
+  expect: { steps: string[] | null; final: string; rewinds: bigint | null } | null;
 }
 
 /** sortedKeys: a map's keys in Go string order. */
@@ -175,12 +169,12 @@ function unmarshalProject(n: Node): Map<string, ProjectStep> | null {
   return out;
 }
 
-/** Go: (*Outcome).UnmarshalYAML — `done`, or a one-outcome mapping ({done|fixup|fail|blocked|ask: <text>}, ask's answer). */
+/** Go: (*Outcome).UnmarshalYAML — `done`, or a one-outcome mapping ({done|fixup|fail|blocked: <text>}). */
 function unmarshalOutcome(n: Node): Outcome {
-  const o: Outcome = { kind: '', text: '', answer: '', hasAnswer: false };
+  const o: Outcome = { kind: '', text: '' };
   if (n.kind === ScalarNode) {
     if (n.value !== OutcomeDone) {
-      throw new Error(`line ${n.line}: ${goQuote(n.value)} is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>}, {ask: <question>})`);
+      throw new Error(`line ${n.line}: ${goQuote(n.value)} is no outcome (a bare outcome is done; the others are mappings: {fixup: <reason>}, {fail: <reason>}, {blocked: <reason>})`);
     }
     o.kind = OutcomeDone;
     return o;
@@ -194,17 +188,11 @@ function unmarshalOutcome(n: Node): Outcome {
     if (keys.has(k.value)) throw new Error(`line ${k.line}: duplicate key ${k.value}`);
     keys.set(k.value, v.value);
   }
-  const kinds = [OutcomeDone, OutcomeFixup, OutcomeFail, OutcomeBlocked, OutcomeAsk].filter((k) => keys.has(k));
-  if (kinds.length !== 1) throw new Error(`line ${n.line}: an outcome names exactly one of done, fixup, fail, blocked, ask (got ${sortedKeys(keys).join(', ')})`);
+  const kinds = [OutcomeDone, OutcomeFixup, OutcomeFail, OutcomeBlocked].filter((k) => keys.has(k));
+  if (kinds.length !== 1) throw new Error(`line ${n.line}: an outcome names exactly one of done, fixup, fail, blocked (got ${sortedKeys(keys).join(', ')})`);
   o.kind = kinds[0]!;
   o.text = keys.get(o.kind)!;
-  const allowed = new Set([o.kind]);
-  if (o.kind === OutcomeAsk) {
-    allowed.add('answer');
-    o.hasAnswer = keys.has('answer');
-    o.answer = keys.get('answer') ?? '';
-  }
-  for (const k of keys.keys()) if (!allowed.has(k)) throw new Error(`line ${n.line}: ${k} is no key of a ${o.kind} outcome`);
+  for (const k of keys.keys()) if (k !== o.kind) throw new Error(`line ${n.line}: ${k} is no key of a ${o.kind} outcome`);
   return o;
 }
 
@@ -304,10 +292,8 @@ export function validate(sc: Scenario, lane: Lane): string[] {
     }
     (sc.script!.get(id) ?? []).forEach((o, i) => {
       const where = `script.${id}[${i}]`;
-      if (o.kind === OutcomeFail) {
-        if (!s.gate) bad(`${where}: fail is a gate's verdict and ${id} is no gate (a step that cannot go on hands off blocked)`);
-      } else if (o.kind === OutcomeAsk) {
-        if (trimSpace(o.text) === '') bad(`${where}: the ask has no question`);
+      if (o.kind === OutcomeFail && !s.gate) {
+        bad(`${where}: fail is a gate's verdict and ${id} is no gate (a step that cannot go on hands off blocked)`);
       }
     });
   }

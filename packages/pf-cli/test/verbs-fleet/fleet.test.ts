@@ -27,8 +27,7 @@ const adminAnswer = JSON.stringify({
       slots: { max: 6, busy: 4, pending: 2, tasks_max: 2, tasks_busy: 1 }, drain: '',
       jobs: [
         job({ step: 'implement', round: 2, spawn_n: 7, harness: 'claude', model: 'claude-opus-5-5', effort: 'high', step_started_at: ago(725), throttled: true }),
-        job({ wi: 'wi_2', slug: 'alpha#4', state: 'needs_input', step: 'review', harness: 'pi', model: 'glm-5.3', step_started_at: ago(30),
-          question: { id: 'q1', since: ago(20), summary: 'which branch\nshould I use?' } }),
+        job({ wi: 'wi_2', slug: 'alpha#4', state: 'paused', step: 'review', harness: 'pi', model: 'glm-5.3', step_started_at: ago(30) }),
       ],
     },
     { machine_id: 'm-b', operator_id: 'usr_wu', received_at: ago(150), as_of: ago(150), age_seconds: 150, stale: true,
@@ -72,7 +71,7 @@ test('fleet live: the admin view — the machine table (slots, pending, tasks, d
     assert.match(lines[5]!, /^m-b +usr_wu +0\/4 +0 +0\/2 +upgrade +2m \(stale\)$/);
     assert.match(lines[7]!, /^WORK ITEM +PROJECT +MACHINE +STATE +STEP +MODEL +STEP AGE +NOTE$/);
     assert.match(lines[9]!, /^alpha#3 +alpha +m-a +running +implement \(round 2\) +claude:claude-opus-5-5:high +12m +throttled$/);
-    assert.match(lines[10]!, /^alpha#4 +alpha +m-a +needs_input +review +pi:glm-5.3 +30s +asks: which branch should I use\?$/);
+    assert.match(lines[10]!, /^alpha#4 +alpha +m-a +paused +review +pi:glm-5.3 +30s$/);
   } finally {
     await st.close();
     sc.cleanup();

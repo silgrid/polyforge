@@ -537,7 +537,7 @@ func v2mOwnerAt(t *testing.T, capDir, step string) string {
 	}
 	at := ""
 	for _, a := range asks {
-		if (a.Kind == capsule.AskKindReply || a.Kind == capsule.AskKindMessage) && a.Step == step {
+		if a.Kind == capsule.AskKindMessage && a.Step == step {
 			at = a.At
 		}
 	}

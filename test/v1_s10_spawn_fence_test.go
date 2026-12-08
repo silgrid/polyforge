@@ -28,38 +28,25 @@ import (
 // that goes through the real daemon and driver). The scenario forges an
 // accepted `done` hand-off of the SAME step under ANOTHER ordinal
 // (spawn 999 — no dispatch of this work item ever holds it) directly
-// into the call ledger while the step awaits the owner on its open
-// `pf step ask`, and pins: the forged hand-off is fenced out (the open
-// ask and the durable state are undisturbed while the live dispatch
-// keeps waiting for its own), and the hand-off finally accepted for
-// fix's dispatch 1 is the dispatch's own — never the forged line.
+// into the call ledger while the step holds its dispatch open (one long
+// tool call), and pins: the forged hand-off is fenced out (the durable
+// state is undisturbed while the live dispatch keeps working toward its
+// own), and the hand-off finally accepted for fix's dispatch 1 is the
+// dispatch's own — never the forged line.
 func TestV1S10LedgerSpawnFence(t *testing.T) {
 	inst := newV1Install(t)
+	hold := t.TempDir()
 	wi := inst.newWI(t, "s10: the ledger spawn fence",
-		[]map[string]any{
-			askAction("fix", "s10: parked while the fence is probed.", map[string]any{"do": "envelope", "id": "fix", "outcome": "completed"}),
-			{"do": "envelope", "id": "review", "outcome": "completed"},
-		}, nil)
+		[]map[string]any{holdAction("fix", hold), {"do": "envelope", "id": "review", "outcome": "completed"}}, nil)
 	d := newV1Daemon(t, inst)
 	d.start()
 	d.pf(t, "submit", wi)
-	askAt := waitAsk(t, d, wi, 30*time.Second)
+	// While the step holds, it makes no step call: the ledger is quiet, so
+	// the forged lines below (appended from THIS test process, which holds
+	// no step-call lock) and the daemon's next append cannot pick the same
+	// seq.
+	waitHeld(t, hold, 30*time.Second)
 	capDir := d.capsuleDir(wi)
-
-	// Wait for the ledger to settle the ask itself (its call and result
-	// pair): the daemon writes both under the step-call lock, while the
-	// forged lines below are appended from THIS test process, which holds
-	// no such lock. After the ask's pair the ledger is quiet — the next
-	// daemon append is the owner's reply or the step's own hand-off — so
-	// the two processes cannot pick the same seq.
-	waitUntil(t, 30*time.Second, "the open ask never reached the call ledger", func() bool {
-		for _, l := range ledgerLines(t, capDir) {
-			if l.Kind == stepcall.KindResult && l.Verb == stepcall.VerbAsk && l.Step == "fix" && l.Spawn == 1 && l.Call != 0 {
-				return true
-			}
-		}
-		return false
-	})
 
 	// The fence target: an accepted hand-off of the SAME step under
 	// ANOTHER ordinal, staged the way the daemon records one — a call
@@ -69,23 +56,19 @@ func TestV1S10LedgerSpawnFence(t *testing.T) {
 
 	// The forged hand-off is fenced out: HandoffOf keys by (step, spawn),
 	// so the line under spawn 999 never settles fix's live dispatch, and
-	// the driver keeps waiting for the dispatch's own hand-off — the open
-	// ask and the durable state are undisturbed (the window below is the
-	// driver's own poll interval plus margin: a driver that DID settle the
-	// forged line would have disturbed both long before the checks).
+	// the driver keeps waiting for the dispatch's own hand-off — the
+	// durable state is undisturbed (the window below is the driver's own
+	// poll interval plus margin: a driver that DID settle the forged line
+	// would have disturbed it long before the check).
 	time.Sleep(1500 * time.Millisecond)
-	if questionIDOf(statusQuiet(d), wi) != askAt {
-		t.Fatal("the forged ledger hand-off disturbed the open ask")
-	}
 	x := readExecution(t, capDir)
 	if x.WorkflowStatus != "running" || x.Steps["fix"].Status != "in_progress" {
 		t.Fatalf("the forged ledger hand-off disturbed the durable state: %+v", x)
 	}
 
-	// The fence held while the live dispatch answered for itself: the
-	// owner's reply reaches the resident process, whose own hand-off is
-	// the one the dispatch settles on.
-	replyOwner(t, d, wi, "The fence held.")
+	// The fence held while the live dispatch answered for itself: once
+	// released, its own hand-off is the one the dispatch settles on.
+	releaseHold(t, hold)
 	waitWorkflowStatus(t, d, wi, "completed", 120*time.Second)
 	inst.waitWIStatus(t, wi, "done", 60*time.Second)
 
@@ -103,10 +86,7 @@ func TestV1S10LedgerSpawnFence(t *testing.T) {
 	} else if h.Call == forgedSeq {
 		t.Fatal("the forged ledger hand-off was accepted — the spawn fence is broken")
 	}
-	// One awaiting_owner for the open ask, one clean terminal close.
-	if n := countOf(d.eventKinds(t, wi), "awaiting_owner"); n != 1 {
-		t.Fatalf("awaiting_owner fired %d times, want 1: %v", n, d.eventKinds(t, wi))
-	}
+	// One clean terminal close.
 	if sess := inst.sessionOf(t, wi); sess.Fingerprint != "" {
 		t.Fatalf("wrapped work item still names session %q", sess.Fingerprint)
 	}

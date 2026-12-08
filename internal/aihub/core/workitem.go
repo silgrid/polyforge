@@ -175,8 +175,12 @@ func validPriority(p string) bool {
 // checked there), cleared by the hub.
 var reservedAttrs = []string{parkedSealKey, api.CurrentStepKey, api.ClaimForKey}
 
-// checkAttrs refuses a reserved key (reservedAttrs).
+// checkAttrs refuses a reserved key (reservedAttrs) and the analysis
+// facts (checkAnalysisFacts).
 func checkAttrs(attrs map[string]any) error {
+	if err := checkAnalysisFacts(attrs); err != nil {
+		return err
+	}
 	for _, k := range reservedAttrs {
 		if _, ok := attrs[k]; ok {
 			return Fail(api.ErrCoreBadInput, "EXECUTION_STATE_REJECTED",

@@ -374,7 +374,7 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	alpha := newV1Install(t)
 	plans := t.TempDir()
 	def.planDir, alpha.planDir = plans, plans
-	wi := alpha.newWI(t, "w350 disabled answer", w348ParkedPlan("go on in a disabled Cell?"), nil)
+	wi := alpha.newWI(t, "w350 disabled answer", w348HeldPlan(t.TempDir()), nil)
 	wsAlpha := t.TempDir()
 	w348WorkspaceYAML(t, wsAlpha, "e2e")
 	h := w348NewHost(t)
@@ -384,7 +384,7 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	if out, code := h.pf("", "--profile", "alpha", "submit", wi); code != 0 {
 		t.Fatalf("submit: exit %d (%q)", code, out)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "needs_input", 30*time.Second)
+	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	h.stop()
 	// Drop the Cell's workspace across a restart (as in S10).
 	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, nil)
@@ -414,23 +414,10 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(strings.ToLower(out), "no workspace configured") {
 		t.Fatalf("the answer refusal must be DAEMON-409 naming the execution-disabled reason: %q", out)
 	}
-	// Nothing started: no run of the work item on the Cell, the Hub's status unchanged.
-	deadline := time.Now().Add(3 * time.Second)
-	for time.Now().Before(deadline) {
-		for _, j := range w348Jobs(w348StatusDoc(t, h)) {
-			if p, _ := j["profile"].(string); p != "alpha" {
-				continue
-			}
-			if id, _ := j["work_item_id"].(string); id == wi {
-				if st, _ := j["status"].(string); st == "running" {
-					t.Fatalf("the refused answer started a run of %s", wi)
-				}
-			}
-		}
-		if st := alpha.wiStatus(t, wi); st != hubBefore {
-			t.Fatalf("the refused answer moved the Hub work item from %q to %q", hubBefore, st)
-		}
-		time.Sleep(200 * time.Millisecond)
+	// Nothing continued: the refused message reached no step and the work item did not end.
+	time.Sleep(3 * time.Second)
+	if st := alpha.wiStatus(t, wi); st == "done" {
+		t.Fatalf("the refused answer let the work item end: %s", st)
 	}
 	fmt.Println("PASS S14")
 }

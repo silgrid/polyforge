@@ -28,10 +28,9 @@ import (
 // The repository files the polyforge#272 fixtures copy their declarations
 // from. They are spelled as repository-relative paths on purpose: the
 // engine's literal-reference rule then selects this file's tests whenever
-// one of them changes, so a change to the 6c/6d headers or to the conf is
+// one of them changes, so a change to the 6d header or to the conf is
 // re-judged here.
 const (
-	w111SixCFile = "test/v2_6c_ask_awaiting_owner_test.go"
 	w111SixDFile = "test/v2_6d_owner_relay_test.go"
 	w111ConfFile = ".polyforge/verify-scope.conf"
 	w111Harness  = "test/e2e-parallel.sh"
@@ -163,23 +162,20 @@ func w111ChangeOne(t *testing.T, files map[string]string, rel string, light bool
 }
 
 // w111AskFiles is the asks-record fixture: the asks record and its readers
-// and writers as placeholders, and the 6c/6d harness files with their real
-// opening blocks. dropSixD names a 6d header line fragment the negative
+// and writers as placeholders, and the 6d harness file with its real
+// opening block. dropSixD names a 6d header line fragment the negative
 // control removes.
-func w111AskFiles(t *testing.T, sixC, sixD []string, dropSixD string) map[string]string {
+func w111AskFiles(t *testing.T, sixD []string, dropSixD string) map[string]string {
 	t.Helper()
 	files := map[string]string{
 		"go.mod":     "module fixture.test/w111ask\n\ngo 1.21\n",
 		"docs/x.md":  "# x\n",
 		w111Harness:  "#!/bin/sh\nexit 0\n",
 		w111ConfFile: w111RealConf(t),
-		w111SixCFile: w111FixtureSuite(w111RealHead(t, w111SixCFile), sixC),
 	}
 	for _, rel := range []string{
 		"internal/common/capsule/asks.go",
-		"internal/polyforge/driver/ask.go",
 		"internal/polyforge/driver/relay.go",
-		"internal/polyforge/driver/autoanswer.go",
 		"internal/polyforge/driver/ownermsg.go",
 		"internal/polyforge/daemon/stepcall.go",
 		"internal/polyforge/daemon/answer.go",
@@ -203,31 +199,24 @@ func w111AskFiles(t *testing.T, sixC, sixD []string, dropSixD string) map[string
 
 // TestW111GoHarnessAskPathsSelectConsumers (polyforge#272 AC1): a change
 // confined to the asks record's format or to a path that reads or writes it
-// selects both asks harness suites — v2_6c (the ask and the awaiting wait)
-// and v2_6d (the owner's reply and its delivery) — on the light tier and on
-// the default tier alike (the paths are the suites' carries declarations;
-// the fixture plants them). The
-// expected names are parsed from the real suites; the real 6c/6d opening
-// blocks and the real conf are the declarations under test.
+// selects the asks harness suite — v2_6d (the owner's message and its
+// delivery) — on the light tier and on the default tier alike (the paths
+// are the suite's carries declarations; the fixture plants them). The
+// expected names are parsed from the real suite; the real 6d opening block
+// and the real conf are the declarations under test.
 func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
-	sixC := w111RealTestNames(t, w111SixCFile)
 	sixD := w111RealTestNames(t, w111SixDFile)
-	nC, nD := 0, 0
-	for _, n := range sixC {
-		if strings.HasPrefix(n, "TestV26c") {
-			nC++
-		}
-	}
+	nD := 0
 	for _, n := range sixD {
 		if strings.HasPrefix(n, "TestV26d") {
 			nD++
 		}
 	}
-	if len(sixC)+len(sixD) != 8 || nC != 2 || nD != 6 {
-		t.Fatalf("the asks harness is 8 tests — 2 TestV26c in %s, 6 TestV26d in %s (polyforge#272 analysis §2); parsed %v and %v", w111SixCFile, w111SixDFile, sixC, sixD)
+	if len(sixD) != 3 || nD != 3 {
+		t.Fatalf("the asks harness is 3 TestV26d tests in %s; parsed %v", w111SixDFile, sixD)
 	}
-	want := append(append([]string{}, sixC...), sixD...)
-	files := w111AskFiles(t, sixC, sixD, "")
+	want := sixD
+	files := w111AskFiles(t, sixD, "")
 
 	mustSelect := func(r w403Report, label string, names []string) {
 		t.Helper()
@@ -252,29 +241,25 @@ func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
 	}
 
 	// Light tier: the record, every reader and writer, and a new file of the
-	// same family each select all 8.
+	// same family each select all of them.
 	for _, rel := range []string{
 		"internal/common/capsule/asks.go",
-		"internal/polyforge/driver/ask.go",
 		"internal/polyforge/driver/relay.go",
-		"internal/polyforge/driver/autoanswer.go",
 		"internal/polyforge/daemon/stepcall.go",
 		"internal/polyforge/daemon/answer.go",
 		"internal/polyforge/driver/ownermsg.go",
 		"internal/common/capsule/asks_more.go",
-		"internal/polyforge/driver/autoanswer_more.go",
+		"internal/polyforge/driver/relay_more.go",
 	} {
 		mustSelect(w111ChangeOne(t, files, rel, true), "light "+rel, want)
 	}
 
 	// Default tier: the record and its readers and writers stay scoped with
-	// all 8 — the conf forces no driver or daemon path to the full tier any
+	// all of them — the conf forces no driver or daemon path to the full tier any
 	// more (those were the Go engine's, deleted in polyforge#286 dev.29).
 	for _, rel := range []string{
 		"internal/common/capsule/asks.go",
-		"internal/polyforge/driver/ask.go",
 		"internal/polyforge/driver/relay.go",
-		"internal/polyforge/driver/autoanswer.go",
 		"internal/polyforge/driver/ownermsg.go",
 		"internal/polyforge/daemon/stepcall.go",
 		"internal/polyforge/daemon/answer.go",
@@ -282,13 +267,13 @@ func TestW111GoHarnessAskPathsSelectConsumers(t *testing.T) {
 		mustSelect(w111ChangeOne(t, files, rel, false), "default "+rel, want)
 	}
 
-	// Negative cases: an unrelated doc selects none of the 8; runtime.go
+	// Negative cases: an unrelated doc selects none of them; runtime.go
 	// (the owner's 2B ruling: not declared) selects no 6d test; and without
 	// 6d's asks declaration the record no longer reaches 6d — the positive
 	// cases rest on the declaration itself.
 	mustNotSelect(w111ChangeOne(t, files, "docs/x.md", true), "light docs/x.md", want)
 	mustNotSelect(w111ChangeOne(t, files, "internal/polyforge/runtime/runtime.go", true), "light internal/polyforge/runtime/runtime.go", sixD)
-	dropped := w111AskFiles(t, sixC, sixD, "internal/common/capsule/asks")
+	dropped := w111AskFiles(t, sixD, "internal/common/capsule/asks")
 	mustNotSelect(w111ChangeOne(t, dropped, "internal/common/capsule/asks.go", true), "light internal/common/capsule/asks.go without 6d's asks declaration", sixD)
 }
 

@@ -438,8 +438,10 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 端到端验证（真实的 v0.2.4 工作站镜像、Pi Web、Pi、Claude、pf 与 AIHub，v0.3 由本树打包的 Bundle 经 stage 1 启动，「数据迁移」经 SSH 从运行中的 v0.2.4 容器取包；模型是本机替身，步骤 agent 是 G 的 fake harness，不连外网）：
 
 ```bash
-sudo workstation/migrate-v02/e2e/run.sh --g-repo <polyforge 检出> [--only kit,local,external,v03] [--work <目录>]
+sudo workstation/migrate-v02/e2e/run.sh --g-repo <polyforge 检出> --team-hub-image <团队 AIHub 镜像> [--only kit,local,external,v03] [--work <目录>]
 ```
+
+`--team-hub-image` 是外部模式里 v0.2.4 先连的团队 AIHub 镜像，只从本机取、不拉取；选了 external 阶段就必须给（不给退出 2）。它要是 v0.2.4 还能用的最后一版 AIHub，不是上一版（之后的库新票先进 draft，v0.2.4 不认）；发版工具传的是 `tools/release/lib/common.sh` 钉住的 `MIGE_TEAM_HUB_IMAGE`。
 
 内置、外部两种模式各走一遍验收 ①–④（导出 → Pi Web 下载核对 → 「数据迁移」取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导），再走一遍 v0.3 → v0.3。v0.3 主机跑在网络/挂载/pid 命名空间里，旧机器是命名空间里起的本机 sshd（root 登录，家目录换成一次性目录，不碰真实的 `~/.ssh`）；Bundle 的 `bin/pf` 的 shebang 指向镜像里的 `/opt/polyforge/node/bin/node`，本机没有时命名空间里的 `/opt` 换成临时 tmpfs（本机 `/opt` 的内容原样绑回，再放一个指向本机 node 的 `polyforge/node/bin/node`），不写本机的 `/opt`。需要 root、Docker（含 compose）、Node 24、Go、`unshare`、`sshd`（openssh-server），以及本机的 `pi` 与 `claude`（`docker`、`pi`、`claude` 先从 `PATH` 找，找不到再看 `$HOME/.local/bin`；docker 不在 sshd 的 `PATH` 里时，一次性家目录的 `.local/bin/docker` 链到它，和 v0.3 主机上容器引擎的放法一样）；导入阶段命名空间里的 `/srv` 换成 v0.2.4 容器里的 `/srv`（仓库推送到的远端），像团队的 git 服务器一样从新主机可达；`--work` 要放在 Docker 守护进程看得到的同一路径下（v0.2.4 容器挂载它）。Docker 资源都以 `MIGE_PREFIX`（默认 `pf-migrate-e2e-`）开头，结束时删除（`--keep` 保留）。报告在 `<work>/report.txt`，`KNOWN` 行是迁移之外、按产品提示绕过的缺陷。
 

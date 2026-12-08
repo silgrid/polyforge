@@ -28,7 +28,6 @@ export interface StepSpec {
   /** budget.tool_minutes (0 = the station's global window) */
   toolMinutes?: number;
   waivable?: boolean;
-  protectedStop?: boolean;
   /** the lane's wrap step: the work item wraps up from its dispatch on */
   wrap?: boolean;
   skippable?: boolean;
@@ -63,7 +62,6 @@ export interface WorkflowInit {
   maxRewinds?: number;
   uncountedRewinds?: workflow.UncountedRewinds | null;
   lockInterval?: workflow.LeaseInterval | null;
-  ownerAsks?: boolean;
 }
 
 /**
@@ -80,8 +78,6 @@ export class Workflow {
   uncountedRewinds: workflow.UncountedRewinds | null;
   /** `landing_lock`: the lane's landing interval (null = none) */
   lockInterval: workflow.LeaseInterval | null;
-  /** `owner_asks`: a step of the lane may ask the owner at run time */
-  ownerAsks: boolean;
 
   constructor(init: WorkflowInit = {}) {
     this.name = init.name ?? '';
@@ -89,7 +85,6 @@ export class Workflow {
     this.maxRewinds = init.maxRewinds ?? 0;
     this.uncountedRewinds = init.uncountedRewinds ?? null;
     this.lockInterval = init.lockInterval ?? null;
-    this.ownerAsks = init.ownerAsks ?? false;
   }
 
   /**
@@ -118,11 +113,6 @@ export class Workflow {
   /** Whether step id is the lane's wrap step. */
   isWrap(id: string): boolean {
     return this.step(id)?.wrap === true;
-  }
-
-  /** Go: ProtectedStop — whether step id declares `protected_stop: true` (polyforge#239). */
-  protectedStop(id: string): boolean {
-    return this.step(id)?.protectedStop === true;
   }
 
   /** Go: Waivable — a gate declaring `waivable: true` (contract 2). */
@@ -194,7 +184,6 @@ export class Workflow {
         maxRewinds: this.maxRewinds,
         uncountedRewinds: this.uncountedRewinds,
         lockInterval: this.lockInterval,
-        ownerAsks: this.ownerAsks,
       });
       out.steps[i]!.skipped = true;
     }
@@ -347,7 +336,6 @@ export function workflowOf(lane: workflow.Lane): Workflow {
     maxRewinds: Number(lane.maxRewinds),
     uncountedRewinds: lane.uncountedRewinds,
     lockInterval: lane.leaseInterval,
-    ownerAsks: lane.ownerAsks,
     steps: lane.steps.map((s): StepSpec => {
       const step: StepSpec = {
         id: s.id,
@@ -355,7 +343,6 @@ export function workflowOf(lane: workflow.Lane): Workflow {
         wallMinutes: Number(s.wallMinutes),
         toolMinutes: Number(s.toolMinutes),
         waivable: s.waivable,
-        protectedStop: s.protectedStop,
         wrap: s.wrap,
         skippable: s.skippable,
         rewindOnly: s.rewindOnly,

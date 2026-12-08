@@ -5,6 +5,8 @@
 //
 //	go run ./tools/commentlint <base> <head>   judge the comment lines head adds or edits since base
 //	go run ./tools/commentlint -all <rev>      count every comment line of rev's tree per rule (a backlog; exit 0)
+//	go run ./tools/commentlint -ticket-ref <rev> <title>
+//	                                           require a work item number in a pull request title
 //
 // It reads the commits' trees, never the working tree. The rules are the
 // repository's, .polyforge/comment-lint.conf in the judged tree:
@@ -19,6 +21,14 @@
 // marker without a reason fails. Under GitHub Actions the findings are
 // annotations. Exit 0 when nothing fails, 1 when a rule fails, 2 when the
 // revisions or the rules cannot be read.
+//
+// -ticket-ref turns the rules named "ticket" around: the title passes when
+// one of them matches it (after the allow= patterns are taken out), so a
+// pull request title and a comment agree on what a work item number is.
+// pf CI's ticket-ref job runs it with the base branch's conf, which the
+// pull request itself cannot loosen. Exit 0 on a match, 1 without one, 2
+// when rev, its conf or a ticket rule is missing: a required check that
+// passes everything would protect nothing.
 package main
 
 import (
@@ -36,6 +46,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 const confPath = ".polyforge/comment-lint.conf"
@@ -62,12 +73,20 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("commentlint", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	all := fs.Bool("all", false, "count every comment line of one revision's tree")
+	ticketRef := fs.Bool("ticket-ref", false, "require a work item number in a pull request title")
 	if err := fs.Parse(args); err != nil {
 		return 2
 	}
 	revs := fs.Args()
+	if *ticketRef {
+		if *all || len(revs) != 2 {
+			fmt.Fprintln(stderr, "usage: commentlint -ticket-ref <rev> <title>")
+			return 2
+		}
+		return titleRef(revs[0], revs[1], stdout, stderr)
+	}
 	if (*all && len(revs) != 1) || (!*all && len(revs) != 2) {
-		fmt.Fprintln(stderr, "usage: commentlint <base> <head> | commentlint -all <rev>")
+		fmt.Fprintln(stderr, "usage: commentlint <base> <head> | commentlint -all <rev> | commentlint -ticket-ref <rev> <title>")
 		return 2
 	}
 	tree := revs[len(revs)-1]
@@ -84,6 +103,42 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return countAll(c, tree, stdout, stderr)
 	}
 	return judge(c, revs[0], revs[1], stdout, stderr)
+}
+
+func titleRef(rev, title string, stdout, stderr io.Writer) int {
+	c, ok, err := loadConf(rev)
+	if err != nil {
+		fmt.Fprintln(stderr, "commentlint:", err)
+		return 2
+	}
+	var tickets []*regexp.Regexp
+	for _, r := range c.rules {
+		if r.name == "ticket" {
+			tickets = append(tickets, r.re)
+		}
+	}
+	if !ok || len(tickets) == 0 {
+		fmt.Fprintf(stderr, "commentlint: %s in %s declares no ticket rule; a title cannot be judged\n", confPath, rev)
+		return 2
+	}
+	text := title
+	for _, re := range c.allow {
+		text = re.ReplaceAllString(text, " ")
+	}
+	for _, re := range tickets {
+		if m := re.FindString(text); m != "" {
+			m = strings.TrimLeftFunc(m, func(r rune) bool { return r != '#' && !unicode.IsLetter(r) && !unicode.IsDigit(r) })
+			fmt.Fprintf(stdout, "ticket-ref: the title names %q\n", m)
+			return 0
+		}
+	}
+	msg := fmt.Sprintf("ticket-ref: the pull request title names no work item (a ticket rule of %s in %s); add one, e.g. polyforge#<n>: <summary>", confPath, rev)
+	if os.Getenv("GITHUB_ACTIONS") == "true" {
+		fmt.Fprintf(stdout, "::error::%s\n", msg)
+	} else {
+		fmt.Fprintln(stdout, msg)
+	}
+	return 1
 }
 
 func loadConf(rev string) (conf, bool, error) {

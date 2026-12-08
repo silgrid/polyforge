@@ -23,7 +23,6 @@ import {
   cleanupParkFailedDispatch,
   cleanupParkKeptHandoff,
   cleanupParkNone,
-  cleanupParkOpenAsk,
   transition,
   type DriverCore,
   type StepResult,
@@ -85,7 +84,7 @@ test('handoffShape routes each status to the result the transitions take', { tim
 });
 
 test('the cleanup park: each flavor reads back out of its own reason; the blocked-reason predicates', { timeout: 10_000 }, () => {
-  for (const f of [cleanupParkKeptHandoff, cleanupParkFailedDispatch, cleanupParkOpenAsk]) {
+  for (const f of [cleanupParkKeptHandoff, cleanupParkFailedDispatch]) {
     const reason = cleanupFailedReason('build', new Error('pid 7 survived'), f);
     assert.ok(cleanupFailedBlocked(reason));
     assert.equal(cleanupParkFlavorOf(reason), f);
@@ -381,9 +380,9 @@ test('TestHandoffDocumentOpensAtTheClaim — opening level', { timeout: 20_000, 
 test('parkCleanupFailed parks cleanup_failed with the flavor of its path', { timeout: 20_000, skip: needs('D2c') }, async (t) => {
   const { d, log } = await handoffEnv(t, 4, spec('collect'), spec('close'));
   await dispatch(d, 'collect', 1);
-  assert.equal(await parkCleanupFailed(d, 'collect', new Error('pid 4 survived'), cleanupParkOpenAsk), true);
+  assert.equal(await parkCleanupFailed(d, 'collect', new Error('pid 4 survived'), cleanupParkFailedDispatch), true);
   const x = await readExec(d.execPath);
   assert.equal(x.workflow_status, 'blocked');
-  assert.equal(cleanupParkFlavorOf(x.blocked_reason ?? ''), cleanupParkOpenAsk);
+  assert.equal(cleanupParkFlavorOf(x.blocked_reason ?? ''), cleanupParkFailedDispatch);
   assert.deepEqual(log.of('blocked').slice(-1)[0]!.body, { step: 'collect', reason: x.blocked_reason, kind: 'cleanup_failed', report: false });
 });
