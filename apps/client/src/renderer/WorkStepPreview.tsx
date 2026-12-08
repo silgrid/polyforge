@@ -6,6 +6,8 @@ import type { ContextUsage } from '@polyforge/shared';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
 import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
 import { dateMinute } from './format.ts';
+import { candidateName, candidateText, connectionName } from './model-label.ts';
+import type { SettingsHarnessCatalogs } from './settings/types.ts';
 import { writeRefused } from './host-login.ts';
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import { StepTranscript } from './StepTranscript.tsx';
@@ -57,13 +59,8 @@ export const clockTime = new Intl.DateTimeFormat('zh-CN', { hour: '2-digit', min
 const relative = new Intl.RelativeTimeFormat('zh-CN', { numeric: 'auto' });
 const day = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' });
 
-/** `claude:claude-opus-5-5:high` → `Claude Code · claude-opus-5-5 · 高`. */
-export function candidateLabel(value: string): string {
-  const candidate = parseCandidate(value);
-  if (!candidate) return value;
-  return [harnessLabels[candidate.harness], candidate.model, candidate.effort && effortLabel(candidate.effort)]
-    .filter(Boolean).join(' · ');
-}
+/** `claude:claude-opus-5-5:high` → `claude-opus-5-5 · Claude Code · 思考 高`; with the host's catalogs, the model's name too. */
+export const candidateLabel = (value: string, catalogs?: SettingsHarnessCatalogs) => candidateText(candidateName(value, catalogs));
 
 export function contextLabel({ usedTokens: used, contextWindow: window }: ContextUsage): string | undefined {
   if (used === undefined && window === undefined) return;
@@ -100,6 +97,8 @@ type DispatchModel = { model: string; label: string; efforts: readonly string[] 
 export type DispatchModels = {
   /** The catalog per harness, once read. */
   models?: Partial<Record<JobCandidate['harness'], readonly DispatchModel[]>>;
+  /** The host's catalogs as read, which name a candidate's model (candidateLabel). */
+  catalogs?: SettingsHarnessCatalogs;
   loading: boolean;
   error?: string;
   /** The first editor that can change models asks for the catalog. */
@@ -118,13 +117,13 @@ export function useDispatchModels(scope: string | undefined): DispatchModels | u
     [harness, (catalogs[harness] ?? []).flatMap(row => {
       // pf hands a Pi candidate to `pi --model <provider>/<id>` and a Claude one to `claude --model <id>`.
       const model = harness === 'pi' && row.provider ? `${row.provider}/${row.id}` : row.id;
-      return validCandidate({ harness, model }) ? [{ model, label: harness === 'pi' && row.provider ? `${row.name} · ${row.providerName ?? row.provider}` : row.name,
+      return validCandidate({ harness, model }) ? [{ model, label: harness === 'pi' && row.provider ? `${row.name} · ${connectionName(row.provider, row.providerName)}` : row.name,
         efforts: (row.efforts ?? []).filter(level => harnessEfforts[harness].includes(level)) }] : [];
     })])), [catalogs]);
   const request = useCallback(() => setWanted(true), []);
   const loading = !wanted || settings.settingsLoading;
   const error = settings.settingsError;
-  return useMemo(() => scope ? { models, loading, error, request } : undefined, [scope, models, loading, error, request]);
+  return useMemo(() => scope ? { models, catalogs, loading, error, request } : undefined, [scope, models, catalogs, loading, error, request]);
 }
 
 function useDispatchView(client: DispatchClient | undefined, refresh: number) {
@@ -207,7 +206,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
     if (!model && row.models) changes.push({ action: 'clear-models' });
     else if (model && (row.models?.length !== 1 || !sameCandidate(row.models[0], candidate))) changes.push({ action: 'models', models: [candidate] });
   }
-  const effective = row.effective?.length ? row.effective.map(candidateLabel).join(' → ') : 'Harness 默认模型';
+  const effective = row.effective?.length ? row.effective.map(value => candidateLabel(value, models?.catalogs)).join(' → ') : 'Harness 默认模型';
   const hint = canSkip ? '关闭后跳过此步骤' : '仅未开始且允许跳过的步骤可修改';
   const note = canModels ? catalogNote(models, harness) : undefined;
 
@@ -262,7 +261,7 @@ function DispatchEditor({ row, posture, models, reading, save, onSaved }: {
       <Button size="small" className="step-dispatch-save" title="保存下次派发设置" disabled={!changes.length || reading || Boolean(state.saving)}
         onClick={() => void submit()}>{state.saving ? '保存中…' : '保存'}</Button>
     </div>
-    <p id={`${id}-next`} className="step-dispatch-next">
+    <p id={`${id}-next`} className="step-dispatch-next" title={row.effective?.join(' → ')}>
       下次派发：{effective}{row.source ? `（${row.source}）` : ''}
       {row.models && row.models.length > 1 && `。现有 ${row.models.length} 个候选，保存后替换为所选模型。`}
     </p>

@@ -26,7 +26,7 @@ const tasks = [
   { id: 'task_0000000000002d81', project: 'polyforge', goal: '分析会话工作台的导航', status: 'running', profile: 'public' },
   { id: 'task_000000000000782b', project: 'polyforge', goal: '核对 #286 的实施范围', status: 'completed', profile: 'public', summary: '正在核对实施范围。' },
   { id: 'task_0000000000009e13', project: 'sandbox', goal: '收集首次启动的验收日志', status: 'completed', profile: 'lab', summary: '已整理首次启动的检查结果。',
-    model: 'claude:claude-sonnet-4-5:high', wallMs: 69_000 },
+    model: 'pi:polyforge-4d6e27dc-0b1c-4a7e-9a55-2f1d0c9e8b7a/glm-5.3:high', wallMs: 69_000 },
 ];
 const report = '已核对 Client App 与 AIHub 的边界，实施范围已整理回 #286 的分析。';
 const question = '确认首期支持平台';
@@ -983,7 +983,9 @@ test('任务行与详情显示模型和用时', async ({ page }) => {
   await expect(row).toContainText('sandbox · lab · 1 分 9 秒');
   await row.click();
   const fields = detail(page, '任务').locator('.work-fields');
-  await expect(fields).toContainText('模型Claude Code · claude-sonnet-4-5 · 高');
+  // A model connection's internal key never shows: the model by its own ID (the catalog not read).
+  await expect(fields).toContainText('模型glm-5.3 · 思考 高');
+  await expect(fields).not.toContainText('polyforge-');
   await expect(fields).toContainText('用时1 分 9 秒');
 });
 
@@ -995,7 +997,7 @@ test('下次派发设置：可跳过的未开始步骤可关闭，模型从主�
   const settings = detail(page).getByRole('group', { name: '下次派发设置' });
   const model = settings.getByRole('combobox', { name: '模型' });
   const effort = settings.getByRole('combobox', { name: 'Effort' });
-  await expect(settings).toContainText('下次派发：Claude Code · claude-opus-5-5 · 高（pf submit --models）');
+  await expect(settings).toContainText('下次派发：claude-opus-5-5 · Claude Code · 思考 高（pf submit --models）');
   await expect(settings.getByRole('checkbox', { name: '启用', exact: true })).toBeDisabled();
   await expect(settings.getByRole('button', { name: '保存' })).toBeDisabled();
   await expect(settings.getByRole('combobox', { name: 'Harness' })).toHaveValue('claude');
@@ -1016,7 +1018,7 @@ test('下次派发设置：可跳过的未开始步骤可关闭，模型从主�
   await page.screenshot({ path: testInfo.outputPath('client-work-dispatch-1440x980.png') });
   await settings.getByRole('button', { name: '保存' }).click();
   await expect(settings.getByRole('status')).toHaveText('已保存');
-  await expect(settings).toContainText('下次派发：Claude Code · claude-sonnet-5 · 最高');
+  await expect(settings).toContainText('下次派发：Claude Sonnet 5 · Claude Code · 思考 最高');
   await expect(model).toHaveValue('claude-sonnet-5');
   await expect(effort).toHaveValue('max');
   await expect(settings.getByRole('button', { name: '保存' })).toBeDisabled();
@@ -1056,11 +1058,11 @@ test('下次派发设置回到窗口时重新读取别处的改动，保存后�
   await list(page).getByRole('button', { name: /#286/ }).click();
   const settings = detail(page).getByRole('group', { name: '下次派发设置' });
   const save = settings.getByRole('button', { name: '保存' });
-  await expect(settings).toContainText('下次派发：Claude Code · claude-opus-5-5 · 高');
+  await expect(settings).toContainText('下次派发：claude-opus-5-5 · Claude Code · 思考 高');
   // Another window sets the overlay; coming back to this one reads it before anything is saved over it.
   setOverlay('review', ['pi:gateway/gpt-6.1-sol:high']);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
-  await expect(settings).toContainText('下次派发：Pi · gateway/gpt-6.1-sol · 高');
+  await expect(settings).toContainText('下次派发：GPT 6.1 Sol · gateway · 思考 高');
   await expect(settings.getByRole('combobox', { name: 'Harness' })).toHaveValue('pi');
   await expect(settings.getByRole('combobox', { name: '模型' })).toHaveValue('gateway/gpt-6.1-sol');
   await expect(settings.getByRole('combobox', { name: 'Effort' })).toHaveValue('high');
@@ -1072,7 +1074,7 @@ test('下次派发设置回到窗口时重新读取别处的改动，保存后�
   // The read after the save is still out: the same change cannot go out twice.
   await expect(save).toBeDisabled();
   release();
-  await expect(settings).toContainText('下次派发：Pi · gateway/gpt-6.1-sol · 低');
+  await expect(settings).toContainText('下次派发：GPT 6.1 Sol · gateway · 思考 低');
   await expect(save).toBeDisabled();
   expect(overrides).toEqual([{ wi: 'wi_286', profile: 'public', workspace: home, step: 'review', action: 'models',
     models: [{ harness: 'pi', model: 'gateway/gpt-6.1-sol', effort: 'low' }] }]);

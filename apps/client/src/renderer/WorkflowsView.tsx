@@ -17,7 +17,8 @@ import { openingOf } from './lane-analysis-client.ts';
 import type { AnalysisPlace, Suggestion } from './lane-analysis-client.ts';
 import { WorkflowMarket } from './workflow-market.tsx';
 import { reviewChecklist } from './workflow-model.ts';
-import { DiffView } from './workflow-parts.tsx';
+import { DiffView, HostCatalogs } from './workflow-parts.tsx';
+import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
 import './list-filters.css';
 import './work-items-view.css';
 import './workflow-view.css';
@@ -87,6 +88,8 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   renderChat?: RenderChat;
 }) {
   const [clientState, clientStore] = useClientState();
+  // This page reads its own host: its Harness catalogs name the step tables' models.
+  const catalogs = useWorkstationSettings(blocked ? undefined : 'page', !blocked).harnessCatalogs;
   const [picked, setPicked] = useState<string>();
   const known = (path?: string) => path && workspaces?.some(row => row.path === path) ? path : undefined;
   const workspace = known(picked) ?? known(initialWorkspace) ?? known(clientState.dataWorkspace) ?? workspaces?.[0]?.path;
@@ -199,8 +202,8 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   // A phone reads only (owner 12-04 Q4) and shows what there is (polyforge#318 F-B1): no page description, no section
   // without a workflow, no drafts.
   const installedShown = installedCount > 0;
-  return <main ref={page} className="work-workspace wf-page" aria-labelledby={label} tabIndex={-1} data-editing={editing || undefined}
-    data-phone={phone || undefined}>
+  return <HostCatalogs.Provider value={catalogs}><main ref={page} className="work-workspace wf-page" aria-labelledby={label} tabIndex={-1}
+    data-editing={editing || undefined} data-phone={phone || undefined}>
     <div className="work-content wf-content">
       <span className="shell-visually-hidden" id={label}>工作流</span>
       {blocked ? <EmptyState actions={connectionAction && <Button onClick={connectionAction.run}>{connectionAction.label}</Button>}>{blocked}</EmptyState>
@@ -322,7 +325,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
     {migrating && workspace && list && <MigrateLane workspace={workspace} lane={migrating}
       hubs={hubs.filter(hub => hub.registry === 'ok' && !list.migration.find(row => row.lane === migrating)?.published.includes(hub.profile))}
       onClose={() => setMigrating(undefined)} onDone={() => { setMigrating(undefined); refresh(); }} />}
-  </main>;
+  </main></HostCatalogs.Provider>;
 }
 
 type Origin = string;

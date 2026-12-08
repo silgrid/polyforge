@@ -424,7 +424,7 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
         {!task && !item.bundle && item.suggestLane && <><dt>工作流</dt><dd>{item.suggestedLane ? `分析建议 ${item.suggestedLane}，待确认` : '待分析建议'}</dd></>}
         {!task && progress?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(progress.currentStep)}</dd></>}
         {!task && progress?.context?.stats?.model && <><dt>当前模型</dt><dd>{progress.context.stats.model}</dd></>}
-        {task && item.model && <><dt>模型</dt><dd>{candidateLabel(item.model)}</dd></>}
+        {task && item.model && <><dt>模型</dt><dd title={item.model}>{candidateLabel(item.model, models?.catalogs)}</dd></>}
         {task && elapsed !== undefined && <><dt>用时</dt><dd>{formatDuration(elapsed)}{runningTask(item.status) && '（运行中）'}</dd></>}
         {!task && updatedAt && <><dt>最近更新</dt><dd>
           <time dateTime={updatedAt} title={dateMinute(updatedAt)}>{relativeTime(updatedAt)}</time>
