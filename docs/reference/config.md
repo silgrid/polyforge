@@ -1787,3 +1787,25 @@ never a step or task token or an AIHub key. Their output is redacted
 answered. With `--wi`, the outcome is appended to the work item's attrs
 `env_deploy` (the newest 20: `env`, `kind`, `commit`, `result`, `at`,
 `machine` — no value, address or log path).
+
+### In the lanes — a step's deploy
+
+A step deploys through the station with `pf step env deploy <env>`
+([commands.md](commands.md#pf-step--a-steps-one-entry-to-the-daemon)): the
+same runner, the same values of the host the work item is claimed on,
+the calling work item's commits, the outcome recorded on that work item.
+A host without the environment's values skips it (`skipped`, the missing
+names said, nothing run): the deploy is evidence, never a gate of the
+develop lane. A `shared` environment runs `deploy`, `health`, then `e2e`
+under the project's AIHub lease of kind `env` (300 s, renewed while the
+run lasts, one holder across every host; a second batch finds it held and
+waits), then `teardown` whatever came of the run. A `production`
+environment is refused there too.
+
+Two lane parameters switch it on, both empty by default (nothing deploys):
+develop's `steps.<project>.build.params.env_smoke` names the personal
+environment the build deploys once at its close (the build's evidence,
+never its gate), and integrate's `steps.<project>.full-gate.params.e2e_env`
+the shared environment the full gate deploys the batch's pins to after
+every repository passed and before any green tag — an e2e that fails makes
+the batch red ([workflow contract](workflow-contract.md)).

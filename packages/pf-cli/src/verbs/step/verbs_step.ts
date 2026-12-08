@@ -11,6 +11,7 @@
 //	pf step remember --type experience.wrap --title S [--tags a,b] <content | - | @file>
 //	pf step lock-check --repo <claim repo name>
 //	pf step heavy [--] <command> [args]…
+//	pf step env deploy <env>
 //	pf step hub get|list|file|attrs|wrap-attrs|batch …
 //	pf step note --kind K --title T [--evidence E]... [<reason> | - | @file]
 //	pf step note list | pf step note mark <id> --as <mark> [--reason R]
@@ -59,6 +60,7 @@ export const step: Verb = {
     '       pf step remember --type experience.wrap --title S [--tags a,b] <content | - (stdin) | @file>\n' +
     '       pf step lock-check --repo <claim repo name>\n' +
     '       pf step heavy [--] <command> [args]...\n' +
+    '       pf step env deploy <env>\n' +
     '       pf step hub get <wi>\n' +
     '       pf step hub list [--status S] [--bundle L] [--attr <path>=<value>]... [--limit N]\n' +
     '       pf step hub file --key K --lane L --goal G --content <text | @file> [--priority P] [--label X]...\n' +
@@ -77,7 +79,7 @@ export const step: Verb = {
     if (cli.step === '') {
       throw new Error(`step: runs inside a workflow step only (${stepMarkerEnv} and ${stepDaemonIDEnv} are not set): it is a step's entry point into the daemon that started it`);
     }
-    if (args.length === 0) throw new Error('step: expected handoff, recall, memory, remember, lock-check, heavy, hub, note or followup (see `pf help step`)');
+    if (args.length === 0) throw new Error('step: expected handoff, recall, memory, remember, lock-check, heavy, env, hub, note or followup (see `pf help step`)');
     const [sub, ...rest] = args as [string, ...string[]];
     switch (sub) {
       case 'handoff':
@@ -95,6 +97,8 @@ export const step: Verb = {
         return stepHub(cli, rest);
       case 'heavy':
         return stepHeavy(cli, rest);
+      case 'env':
+        return stepEnv(cli, rest);
       case 'note':
         return stepNote(cli, rest);
       case 'followup':
@@ -220,6 +224,61 @@ async function stepHeavy(cli: CliContext, args: string[]): Promise<void> {
     if (lease !== '') await call(cli, 'heavy.release', { lease }).catch(() => {});
   }
   if (code !== 0) throw new ExitStatus(code);
+}
+
+// ---- env -------------------------------------------------------------------
+
+/** How often a held shared environment is asked again, and the exit status of a wait handed back (as heavy's). */
+const EnvBusyRetryMs = 10_000;
+const envMaxCallMs = 60 * 60_000;
+
+const EnvDeployAnswer: GoType<{ env?: string; kind?: string; commit?: string; result?: string; detail?: string; log_tail?: string; evidence?: string }> =
+  go.struct('cli.stepEnvDeploy', () => [
+    go.field('env', go.string),
+    go.field('kind', go.string),
+    go.field('commit', go.string),
+    go.field('result', go.string),
+    go.field('detail', go.string),
+    go.field('log_tail', go.string),
+    go.field('evidence', go.string),
+  ]);
+
+/**
+ * `pf step env deploy <env>`: the station deploys the declared environment at this work item's commits and records
+ * the outcome on it; the step gets the outcome and the redacted tail only. ok and skipped (this host lacks the
+ * values) exit 0, a failed run 1; a shared environment another run holds is asked again until half the call bound,
+ * then exit 75. The call itself waits as long as the step's call bound allows: a deploy is answered when it ended.
+ */
+async function stepEnv(cli: CliContext, args: string[]): Promise<void> {
+  if (args.length !== 2 || args[0] !== 'deploy' || args[1] === '') throw new Error('step env: expected pf step env deploy <env>');
+  const env = args[1]!;
+  const started = Date.now();
+  const bound = callBoundMs(cli.env);
+  const maxWait = bound > 0 ? Math.min(heavyMaxWaitMs, Math.floor(bound / 2)) : heavyMaxWaitMs;
+  const engine = await cli.engine();
+  for (;;) {
+    const left = bound > 0 ? bound - (Date.now() - started) : envMaxCallMs;
+    const raw = await callEngine(engine, 'POST', '/step/call', { body: { verb: 'env.deploy', args: { env } }, timeoutMs: Math.max(left, 1000) });
+    const a = decode(EnvDeployAnswer, gostd.decodeGoString(raw)) ?? {};
+    if (a.result === 'busy') {
+      cli.stderr.write(`pf step env deploy: ${a.detail ?? ''}\n`);
+      const wait = maxWait - (Date.now() - started);
+      if (wait <= 0) {
+        cli.stderr.write(`pf step env deploy: still held after ${Math.round(maxWait / 1000)} s — run the same line again\n`);
+        throw new ExitStatus(HeavyStillQueuedExit);
+      }
+      await new Promise((r) => setTimeout(r, Math.min(EnvBusyRetryMs, wait)));
+      continue;
+    }
+    finishAs(cli, raw, EnvDeployAnswer, (v) => {
+      let b = `env ${v.env ?? env} (${v.kind ?? ''}) at ${(v.commit ?? '').slice(0, 12)}: ${v.result ?? ''}${v.detail ? ': ' + v.detail : ''}\n`;
+      if (v.evidence) b += `evidence ${v.evidence}\n`;
+      if (v.log_tail) b += `--- output (tail, redacted)\n${v.log_tail}${v.log_tail.endsWith('\n') ? '' : '\n'}`;
+      cli.stdout.write(b);
+    });
+    if (a.result !== 'ok' && a.result !== 'skipped') throw new ExitStatus(1);
+    return;
+  }
 }
 
 /** Runs the command with its output relayed to the verb's own streams; answers its exit status (128+n on a signal). */
