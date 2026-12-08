@@ -289,16 +289,16 @@
 .shell-archive-head { display: flex; align-items: center; gap: 4px; padding-bottom: 3px; border-bottom: 1px solid var(--line); }
 .shell-archive-head .shell-section-heading { margin-inline-start: auto; }
 .shell-archive-group { margin-top: 6px; }
-/* 设置 and 端口 side by side at the rail's foot (owner 12-06, polyforge#313; 端口 was 预览 among the page links). */
-.shell-rail-footer { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding-top: 6px; border-top: 1px solid var(--line); }
-/* A desktop's foot: three icons that never wrap, the fold button at the end; the ports' count sits on the icon's top
-   right corner, ringed in the rail's colour so it stays apart from the icon's lines. */
-.shell-rail-footer[data-icons] { display: flex; flex-wrap: nowrap; align-items: center; gap: 2px; }
-.shell-rail-footer[data-icons] .shell-preview-nav { position: relative; }
-.shell-rail-footer[data-icons] .shell-preview-count { position: absolute; inset-block-start: 1px; inset-inline-start: calc(50% + 1px);
+/* The rail's foot: 设置, 端口 and (a desktop's) 收起侧栏 as icons that never wrap, together at the right end; the ports'
+   count sits on the icon's top right corner, ringed in the rail's colour so it stays apart from the icon's lines. */
+.shell-rail-footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px;
+  padding-top: 6px; border-top: 1px solid var(--line); }
+.shell-rail-footer .shell-preview-nav { position: relative; }
+.shell-rail-footer .shell-preview-count { position: absolute; inset-block-start: 1px; inset-inline-start: calc(50% + 1px);
   min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: 8px; box-shadow: 0 0 0 1.5px var(--sub);
   font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 15px; }
-.shell-rail-fold { margin-inline-start: auto; }
+/* A phone's foot icons are a finger's square targets whatever its pointer. */
+.app-shell[data-phone] .shell-rail-footer .shell-icon-button { width: 44px; min-height: 44px; }
 @media (max-width: 760px) { .shell-rail-fold { display: none; } }
 /* The folded rail (App.tsx railFolded, a desktop's only): a strip of the brand's icon, the four pages' icons and the foot's,
    the workspaces and sessions out of it. A page's name stays its button's accessible name, out of sight. */
@@ -309,7 +309,6 @@
 .app-shell[data-rail-folded] .shell-rail-links .shell-button { justify-content: center; padding-inline: 0; }
 .app-shell[data-rail-folded] .shell-rail-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .app-shell[data-rail-folded] .shell-rail-footer { flex-direction: column; margin-top: auto; }
-.app-shell[data-rail-folded] .shell-rail-fold { margin-inline-start: 0; }
 /* The Mac app's traffic lights keep the window's top left over the narrow strip: the icon goes under their row, and the
    toolbar's first control starts where they end. */
 :root[data-titlebar='inset'] .app-shell[data-rail-folded] .shell-brand {

@@ -106,7 +106,7 @@ test('the work page\'s 工单/任务 tabs are 15% shorter', async ({ page }) => 
 });
 
 // The drawer's rows at a finger's size (owner 2026-12-06, polyforge#313, overturning 12-05's tighter drawer): a session
-// row 48 px with no gap between rows, a workspace row and the foot's 设置 and 端口 44 px; the page links at the top 36 px,
+// row 48 px with no gap between rows, a workspace row and the foot's 设置 and 端口 icons 44 px; the page links at the top 36 px,
 // a fifth less, below the touch floor; the workspace's name 14 px bold, a session's title 13 px in the regular weight; the
 // brand block stays 52 px. Every row stays clickable across its whole width and an icon button in it is 44 px wide.
 const drawerTarget = 44;
@@ -132,10 +132,21 @@ test('the drawer\'s rows: sessions 48 px, workspaces and the foot 44 px, the pag
   expect(await iconWidth(links[0])).toBe(await iconWidth(drawer.locator('.shell-rail-footer').getByRole('button', { name: '设置', exact: true })));
   const heading = drawer.getByRole('button', { name: '工作空间', exact: true });
   expect(await top(heading) - (await box(links.at(-1)!)).bottom).toBe(5);
-  // 设置 and 端口 side by side at the drawer's foot, each a 44 px target.
-  const foot = ['设置', '端口'].map(name => drawer.locator('.shell-rail-footer').getByRole('button', { name, exact: true }));
-  for (const button of foot) expect(Math.round((await box(button)).height)).toBe(drawerTarget);
+  // 设置 and 端口 as icons side by side at the drawer's foot's right end, each a 44 px square target, named and titled.
+  const footer = drawer.locator('.shell-rail-footer');
+  const foot = ['设置', '端口'].map(name => footer.getByRole('button', { name, exact: true }));
+  await expect(footer.getByRole('button')).toHaveText(['', '']);
+  const rect = (locator: Locator) => locator.evaluate(element => element.getBoundingClientRect().toJSON() as DOMRect);
+  for (const [at, button] of foot.entries()) {
+    const { width, height } = await rect(button);
+    expect([Math.round(width), Math.round(height)], `${at}`).toEqual([drawerTarget, drawerTarget]);
+    await expect(button).toHaveAttribute('title', ['设置', '端口'][at]);
+  }
   expect(await top(foot[1])).toBe(await top(foot[0]));
+  const end = await footer.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
+  const [settings, ports] = [await rect(foot[0]), await rect(foot[1])];
+  expect(Math.abs(ports.right - end)).toBeLessThanOrEqual(1);
+  expect(ports.left - settings.right).toBeLessThanOrEqual(4);
   const workspace = drawer.locator('.shell-workspace .shell-directory-toggle').first();
   expect(Math.round((await box(workspace)).height)).toBe(drawerTarget);
   const sessions = drawer.locator('.shell-session-row');

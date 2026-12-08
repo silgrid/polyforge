@@ -345,9 +345,10 @@ test('the theme follows the system until Settings picks light or dark, and follo
   expect(await themeSources(page)).toEqual(['system', 'dark', 'system']);
 });
 
-// The rail's foot on a desktop is three icons on one line at any width — 设置, 端口 with its count on the icon's top right,
-// and 收起侧栏 at the end —, each named and titled; the brand's icon is 34.5 px beside the name at its old size.
-test('the rail\'s foot is 设置, 端口 and 收起侧栏 as icons on one line at the narrowest rail, the port count on the icon', async ({ page, request }) => {
+// The rail's foot on a desktop is three icons on one line at any width, together at its right end — 设置, 端口 with its
+// count on the icon's top right, and 收起侧栏 last —, each named and titled; the brand's icon is 34.5 px beside the name
+// at its old size.
+test('the rail\'s foot is 设置, 端口 and 收起侧栏 as icons together at its right end, one line at the narrowest rail, the port count on the icon', async ({ page, request }) => {
   test.setTimeout(60_000);
   expect((await request.post('/__fixture/reset', { data: { previewPorts: [
     { port: 5173, process: 'node vite', cwd: 'work/app', owner: { kind: 'terminal' } },
@@ -359,12 +360,22 @@ test('the rail\'s foot is 设置, 端口 and 收起侧栏 as icons on one line a
   // The name stays at its 16 on the design's 12 for a session title (the 界面字号 scales both alike).
   const size = (selector: string) => rail(page).locator(selector).first().evaluate(element => parseFloat(getComputedStyle(element).fontSize));
   expect(await size('.shell-brand-text')).toBeCloseTo(16 * await size('.shell-session-title') / 12, 2);
+  const foot = rail(page).locator('.shell-rail-footer');
+  const buttons = foot.getByRole('button');
+  // Side by side at the foot's right end, 收起侧栏 last: at the rail's default width and at its narrowest.
+  const atEnd = async (width: string) => {
+    const end = await foot.evaluate(element => element.getBoundingClientRect().right - parseFloat(getComputedStyle(element).paddingRight));
+    const boxes = await buttons.evaluateAll(items => items.map(item => item.getBoundingClientRect().toJSON() as DOMRect));
+    expect(boxes, width).toHaveLength(3);
+    expect(Math.abs(boxes[2].right - end), width).toBeLessThanOrEqual(1);
+    for (const at of [1, 2]) expect(boxes[at].left - boxes[at - 1].right, `${width} ${at}`).toBeLessThanOrEqual(4);
+  };
+  await atEnd('default');
   await page.getByRole('separator', { name: '调整会话导航宽度' }).focus();
   await page.keyboard.press('Home');
   await expect.poll(async () => Math.round((await rail(page).boundingBox())!.width)).toBe(176);
-  const foot = rail(page).locator('.shell-rail-footer');
-  const buttons = foot.getByRole('button');
   await expect(buttons).toHaveCount(3);
+  await atEnd('176');
   for (const [i, name] of ['设置', '端口', '收起侧栏'].entries()) {
     await expect(buttons.nth(i)).toHaveAccessibleName(name);
     await expect(buttons.nth(i)).toHaveAttribute('title', name);
