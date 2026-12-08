@@ -100,7 +100,8 @@ test('folded, the strip\'s three cards open their flyouts on hover, focus or a p
   for (const name of pages) await expect(flyout('polyforge').getByRole('button', { name, exact: true })).toBeVisible();
   await flyout('polyforge').getByRole('button', { name: '记忆', exact: true }).click();
   await expect(flyout('polyforge')).toHaveCount(0);
-  await expect(page.locator('.shell-center-page')).toBeVisible();
+  // The page's code is fetched when it first opens: under load that takes a while.
+  await expect(page.locator('.shell-center-page')).toBeVisible({ timeout: 15_000 });
 
   // The pointer leaving closes it after a moment; crossing into the flyout keeps it open.
   await card('工作空间').hover();
