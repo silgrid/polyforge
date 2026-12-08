@@ -156,7 +156,7 @@ async function prepare(cli: CliContext, input: WorkflowsPublishInput): Promise<P
     name, dir, base: requested, version: latest + 1, exists: workflow !== null, status: workflow?.status ?? '',
     publisher: workflow ? workflow.publisher_name || workflow.publisher_user_id : '', latest,
     install: input.install === true,
-    content_hash: contentHash, contract: ContractVersion, built_against: release,
+    content_hash: contentHash, contract: judged.lane !== null && judged.lane.contract > 0 ? Number(judged.lane.contract) : ContractVersion, built_against: release,
     size: files.reduce((n, f) => n + f.bytes.length, 0),
     files: entries.map((f) => ({ path: f.path, size: f.size, sha256: f.sha256 })),
     derived_from: derived, policy_summary: judged.summary, validate, check,

@@ -57,7 +57,7 @@ test('the hand-maintained cli and protocol: every exported interface has its str
       n++;
     }
   }
-  assert.equal(n, 63, 'cli 30 + protocol 33');
+  assert.equal(n, 64, 'cli 31 + protocol 33');
 });
 
 // a validator for the schema subset R7 writes (type, required, properties,

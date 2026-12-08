@@ -97,6 +97,24 @@ test('a snapshot whose only defects are unknown keys parks kind contract', { tim
   assert.deepEqual([...new Set(errors.map((e) => e.code))].sort(), [workflow.CodeUnknownKey, workflow.CodeInvalidValue].sort());
 });
 
+// A work item the previous release claimed keeps its lane snapshot of the previous contract, with the keys that
+// contract still had: the adapter reads it, so the start runs it instead of parking it.
+test('a snapshot of the previous contract runs through its adapter', { timeout: 20_000 }, async (t) => {
+  const prev = workflow.ContractVersion - 1;
+  assert.equal(prev, workflow.MinContractVersion);
+  const dir = await editedSnapshotCapsule(t, (y) => y
+    .replace(`contract: ${workflow.ContractVersion}\n`, `contract: ${prev}\nowner_asks: true\n`)
+    .replace(/^( {2}- id: [a-z-]+\n)/gm, '$1    protected_stop: true\n'));
+  assert.equal(await snapshotContractMismatch(dir), '');
+  const { lane, errors } = workflow.load(dir);
+  assert.deepEqual(errors, []);
+  assert.equal(lane!.adapted?.from, prev);
+  // one older than the window is retired and parks, naming the upgrade section
+  const old = await editedSnapshotCapsule(t, (y) => y.replace(`contract: ${workflow.ContractVersion}\n`, `contract: ${workflow.MinContractVersion - 1}\n`));
+  const reason = await snapshotContractMismatch(old);
+  assert.ok(contractBlocked(reason) && reason.includes(workflow.CodeContractRetired) && reason.includes(workflow.UpgradeSection), reason);
+});
+
 test('contract block texts are Go\'s', { timeout: 5_000 }, () => {
   assert.equal(BlockerKindContract, 'contract');
   assert.equal(contractReasonPrefix, 'contract: ');

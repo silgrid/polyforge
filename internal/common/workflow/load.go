@@ -41,7 +41,7 @@ const WorkflowFile = "workflow.yaml"
 const Contract4File = "workflow.md"
 
 // Contract4Hint is the rewrite of a lane that carries a workflow.md.
-const Contract4Hint = "workflow contract 1 reads workflow.yaml: move workflow.md's frontmatter (the YAML between its --- fences) into workflow.yaml with `contract: 1`, its Markdown body into README.md, and delete workflow.md"
+const Contract4Hint = "workflow contract 1 reads workflow.yaml: move workflow.md's frontmatter (the YAML between its --- fences) into workflow.yaml with `contract: 2`, its Markdown body into README.md, and delete workflow.md"
 
 // Lane is one loaded lane.
 type Lane struct {

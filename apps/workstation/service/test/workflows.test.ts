@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { presets } from '@polyforge/harness/access';
+import { ContractVersion } from '@polyforge/pf-core/workflow';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import type { Data } from '../http.ts';
 import { authorBridge, authorTools, createWorkflows } from '../workflows.ts';
@@ -27,9 +28,9 @@ async function lane(dir: string, files: Record<string, string>) {
 }
 
 const yaml = (name: string, extra = '') =>
-  `contract: 1\nname: ${name}\ndescription: ${name} lane\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n${extra}`;
+  `contract: ${ContractVersion}\nname: ${name}\ndescription: ${name} lane\nsteps:\n  - id: work\n    budget: { wall_minutes: 30 }\n${extra}`;
 /** A lane pf refuses to load: it targets a contract this pf does not implement (WFC-101 at line 1). */
-const broken = (name: string) => yaml(name).replace('contract: 1', 'contract: 2');
+const broken = (name: string) => yaml(name).replace(`contract: ${ContractVersion}`, `contract: ${ContractVersion + 1}`);
 /** A step definition pf takes (its front matter names it and says what it does). */
 const definition = (name: string, body: string) => `---\nname: ${name}\ndescription: ${name} step\n---\n${body}\n`;
 /** A test scenario pf runs: a work item whose acceptance criterion the `work` step carries, and the expected end. */
@@ -224,7 +225,7 @@ test('a patch is judged on a copy: only a passing one advances the rev; a stale 
   assert.deepEqual(same.body.findings.map((finding: Data) => finding.code), ['WFS-EMPTY']);
 
   // The loader refuses: its WFC errors come back with lane-relative files, and the rev stays.
-  const refused = await patch({ baseRev: 2, note: 'oops', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: 'contract: 1', newText: 'contract: 2' }] }] });
+  const refused = await patch({ baseRev: 2, note: 'oops', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: `contract: ${ContractVersion}`, newText: `contract: ${ContractVersion + 1}` }] }] });
   assert.equal(refused.status, 422);
   assert.deepEqual(refused.body.findings.map((finding: Data) => [finding.code, finding.file, finding.line, finding.severity, finding.rule]),
     [['WFC-101', 'workflow.yaml', 1, 'error', 'load']]);
@@ -752,7 +753,7 @@ test('the wf_* bridge reads the draft and the built-in tree, patches through the
   assert.match((await call('wf_list', { path: '_shared/steps' })).text, /plan\.md/);
   assert.equal((await call('wf_read', { path: '_shared/steps/plan.md' })).text, '---\nname: plan\ndescription: shared plan\n---\nShared plan.\n');
   assert.equal((await call('wf_read', { path: 'builtin/develop/README.md' })).text, '# develop\n');
-  assert.match((await call('wf_read', { path: 'workflow.yaml' })).text, /^contract: 1/);
+  assert.match((await call('wf_read', { path: 'workflow.yaml' })).text, new RegExp(`^contract: ${ContractVersion}\n`));
   for (const path of ['builtin/../../../etc/passwd', '_shared/../../../etc/passwd', '../draft.json', '/etc/passwd', 'builtin/develop/../../_authoring/../../../x']) {
     const refused = await call('wf_read', { path });
     assert.equal(refused.ok, false, path);
@@ -771,8 +772,8 @@ test('the wf_* bridge reads the draft and the built-in tree, patches through the
   assert.deepEqual(ok.details, { kind: 'workflow-patch', draftId: id, accepted: true, rev: 3, findings: [{ code: 'WFL-164', file: 'workflow.yaml',
     message: 'the lane requires acceptance and has no test scenario (tests/<name>.yaml): no criterion\'s carrier was judged', severity: 'warning', rule: 'S6' }] });
   assert.deepEqual(f.frames.at(-1), { type: 'workflow-draft', draftId: id, workspace: f.ws, lane: 'notes', change: 'rev', head: 3, author: 'ai' });
-  const rejected = await call('wf_apply_patch', { base_rev: 3, note: 'x', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: 'contract: 1', newText: 'contract: 2' }] }] });
-  assert.match(rejected.text, /^被拒（rev 仍为 3）：1 个错误\nWFC-101 workflow\.yaml:1 contract — the lane targets contract 2/);
+  const rejected = await call('wf_apply_patch', { base_rev: 3, note: 'x', files: [{ path: 'workflow.yaml', op: 'edit', edits: [{ oldText: `contract: ${ContractVersion}`, newText: `contract: ${ContractVersion + 1}` }] }] });
+  assert.match(rejected.text, /^被拒（rev 仍为 3）：1 个错误\nWFC-101 workflow\.yaml:1 contract — the lane targets contract 3/);
   assert.equal(rejected.details.accepted, false);
   assert.match((await call('wf_apply_patch', { base_rev: 1, files: [{ path: 'README.md', op: 'replace', text: 'z' }] })).text, /^冲突：草稿已是 rev 3/);
   const test1 = await call('wf_test_upsert', { base_rev: 3, name: 'green', yaml: scenario('green') });

@@ -212,7 +212,7 @@ function pristineBundle(t: TestContext): string {
   write(path.join(dir, 'demo-bundle', 'README.md'), '# demo-bundle\n');
   write(path.join(dir, 'demo-bundle', 'fragments', 'note.md'), 'a long note\n');
   write(path.join(dir, 'demo-bundle', 'workflow.yaml'),
-    'contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n');
+    `contract: ${ContractVersion}\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: step, vars_files: { note: fragments/note.md } }\n`);
   write(path.join(dir, 'demo-bundle', 'steps', 'step.md'), definition('step', 'note').replaceAll('\n', '\r\n'));
   return dir;
 }
@@ -285,7 +285,7 @@ test('TestMaterializeSetAdoptsPreG4Capsule', { timeout: 60_000 }, async (t) => {
 test('TestMaterializeBundleWithoutStepsStillCopiesWorkflowTree', { timeout: 60_000 }, async (t) => {
   const dir = tempDir(t);
   write(path.join(dir, '_shared', 'steps', 'close.md'), definition('close'));
-  write(path.join(dir, 'demo-bundle', 'workflow.yaml'), 'contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: close }\n');
+  write(path.join(dir, 'demo-bundle', 'workflow.yaml'), `contract: ${ContractVersion}\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: close }\n`);
   const { j, r } = await claimWith(t, dir, 'wi_f7nos');
   assert.ok(fs.existsSync(path.join(j.capsuleDir, 'workflows', 'demo-bundle', 'workflow.yaml')));
   assert.deepEqual(marker(j.capsuleDir).targets, ['workflows/_rendered/close.md', 'workflows/_shared/steps/close.md', 'workflows/demo-bundle/workflow.yaml']);
@@ -478,7 +478,7 @@ function w433Rig(t: TestContext) {
   const host = testHost(r, wss);
   const userLane = (ws: string, id: string, cand: string): string => {
     const d = path.join(ws, '.polyforge', 'workflows', 'demo-bundle');
-    write(path.join(d, 'workflow.yaml'), `contract: 1\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: ${id}, model_candidates: [${cand}] }\n`);
+    write(path.join(d, 'workflow.yaml'), `contract: ${ContractVersion}\nname: demo-bundle\ndescription: test lane demo-bundle\nsteps:\n  - { id: ${id}, model_candidates: [${cand}] }\n`);
     write(path.join(d, 'steps', id + '.md'), definition(id) + '{{principles}}\n');
     return d;
   };

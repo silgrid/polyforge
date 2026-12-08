@@ -3018,7 +3018,9 @@ lints one lane directory with the authoring rules (`profile: authoring`):
 rules stricter than the workflow contract for a lane written for a
 workspace, which only lint — no lane's load or claim changes. Its codes
 (`WFL-*`) are outside the contract. A lane the loader refuses is one
-`WFL-100` and no other rule runs. The rules: the rewind bound
+`WFL-100` and no other rule runs; a lane of the previous contract, which
+loads through its adapter, is one `WFL-101` warning per adapter note. The
+rules: the rewind bound
 `max_rewinds` puts on the longest rewind range (`WFL-140`), overlapping
 rewind ranges (`WFL-141`), a gate without `on_fail` (`WFL-142`), `on_fail`
 under `max_rewinds: 0` (`WFL-143`); a lane whose every step may be skipped

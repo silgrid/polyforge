@@ -53,7 +53,7 @@ export function goInt(b: bigint): GoInt {
 }
 
 /** Contract4Hint: the rewrite of a lane that carries a workflow.md. */
-export const Contract4Hint = 'workflow contract 1 reads workflow.yaml: move workflow.md\'s frontmatter (the YAML between its --- fences) into workflow.yaml with `contract: 1`, its Markdown body into README.md, and delete workflow.md';
+export const Contract4Hint = 'workflow contract 1 reads workflow.yaml: move workflow.md\'s frontmatter (the YAML between its --- fences) into workflow.yaml with `contract: 2`, its Markdown body into README.md, and delete workflow.md';
 
 /** MaxParamValueBytes bounds one parameter's value. */
 export const MaxParamValueBytes = 256;

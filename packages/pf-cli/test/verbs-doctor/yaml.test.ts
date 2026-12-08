@@ -12,6 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Plan } from '@polyforge/pf-core/config';
+import { ContractVersion } from '@polyforge/pf-core/workflow';
 import { workspaceYamlCheck } from '../../src/verbs/doctor/yaml.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';
 import { doctorJSON, fakeStation, find, machine, readyQueueHub, Temps, writeLane } from './helpers.ts';
@@ -198,7 +199,7 @@ test('TestDoctorWorkflowLanesRow', T, async () => {
   const env = machine(t, (await lanesStation(root)).socket, ['polyforge']).env;
   row = find((await doctorJSON(env)).doc, 'workflow lanes');
   assert.equal(row.status, 'warn', row.detail);
-  assert.ok(row.detail.includes(`1 lane(s) in ${root} load under workflow contract 1`) && row.detail.includes('WFC-123') && row.detail.includes('polyforge#7 (lane feature-full)'), row.detail);
+  assert.ok(row.detail.includes(`1 lane(s) in ${root} load under workflow contract ${ContractVersion}`) && row.detail.includes('WFC-123') && row.detail.includes('polyforge#7 (lane feature-full)'), row.detail);
   writeLane(root, 'feature-full', 'steps:\n  - { id: fix }\n');
   row = find((await doctorJSON(env)).doc, 'workflow lanes');
   assert.equal(row.status, 'pass', row.detail);
