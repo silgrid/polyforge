@@ -431,7 +431,7 @@ test('Pi add forms, discard by Esc or leaving, preset key, picking a saved conne
     const nav = dialog.getByRole('navigation', { name: '设置分类' });
     await goToSettings(page, '使用偏好');
     const steps = dialog.getByRole('region', { name: '入门', exact: true });
-    await expect(steps.locator('.pf-settings-row-label')).toHaveText(['1. 连接主机 已完成', '2. 连接账号或 API', '3. 打开第一个会话', /^4\. 初始化车道/]);
+    await expect(steps.locator('.pf-settings-row-label')).toHaveText(['1. 连接主机 已完成', '2. 连接账号或 API', '3. 打开第一个会话']);
     await expect(steps.getByRole('button', { name: '新建会话' })).toBeDisabled();
     await steps.getByRole('button', { name: '管理连接' }).click();
     await expect(page.getByRole('dialog', { name: '首次使用' })).toHaveCount(0);

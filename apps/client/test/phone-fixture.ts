@@ -77,7 +77,7 @@ async function routeWorkflows(page: Page) {
     if (request.method() !== 'GET') return route.fulfill({ status: 405, json: { error: 'read only' } });
     if (url.pathname === '/api/workflows') {
       return route.fulfill({ json: { workspace, workflowsDir: '/release/workflows', builtin: [row('develop'), row('micro')], local: [row('notes')],
-        drafts: [], hubs: [], migration: [] } });
+        drafts: [], places: [], writable: false } });
     }
     const [, name, history] = /^\/api\/workflows\/([a-z-]+)(\/history)?$/.exec(url.pathname) ?? [];
     const lane = lanes[name];

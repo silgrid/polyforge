@@ -35,6 +35,8 @@ export type Config = {
   skill?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
   workflowAuthorExtension?: string;
+  /** The Bundle's workflows dir the engine installs its lanes from (src.ts: the launch's --workflows-dir; workflows.ts restores from it). */
+  factoryLanes?: string;
   /** oci-fixup.mjs (adapters/; src.ts sets it), which linkCli copies beside Kiri's docker CLI (container-engine-install.ts). */
   ociFixup?: string;
   /**

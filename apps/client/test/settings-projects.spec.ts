@@ -472,12 +472,12 @@ test('fits at 390 wide with the repos and the add-repo group open', async ({ pag
   await page.screenshot({ path: info.outputPath('repos-390-add.png') });
 });
 
-// Lanes are installed for every project of an AIHub, on the 工作流 page: a project shows no installs of its own.
-test('a project has no 工作流 section: lanes are installed for every project, on the 工作流 page', async ({ page }) => {
+// Lanes are installed on each host, on the 工作流 page: a project shows no lanes of its own.
+test('a project has no 工作流 section: lanes are installed on each host, on the 工作流 page', async ({ page }) => {
   await openProject(page);
   await expect(detail(page).getByRole('region', { name: /^工作流/ })).toHaveCount(0);
   const trace: Trace = await (await page.request.get('/__fixture/trace')).json();
-  expect(trace.filter(call => call.pathname.startsWith('/api/workflow-installs'))).toEqual([]);
+  expect(trace.filter(call => call.pathname.startsWith('/api/workflow'))).toEqual([]);
 });
 
 // S13: an AIHub that refused the host's key offers 「更换密钥 ›」, straight to that AIHub's key field on 连接.

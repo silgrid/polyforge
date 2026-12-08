@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
@@ -65,6 +66,7 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
+  if (launch) config.factoryLanes = resolve(process.cwd(), launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows');
   // The precondition reads the environment the image started the station with, before the deletions below. Both are
   // transition code for older apps and images: delete at the v0.3.0 release (station-preflight.ts).
   const stationIssue = stationPreflight(config.state);

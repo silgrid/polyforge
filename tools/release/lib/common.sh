@@ -119,10 +119,6 @@ PUB_USER=$PF_RELEASE_VM_PUB_USER                 # the publishing account: force
 PUB_SSH_KEY=${PUB_SSH_KEY:-$PF_RELEASE_VM_PUB_KEY}
 MIRROR=${MIRROR:-$PF_RELEASE_MIRROR}             # root/ (pf-channel root = VM /srv/polyforge), snapshots/
 MIRROR_ROOT=$MIRROR/root                         # the mirror's pf-channel root (the VM's /srv/polyforge)
-# The lanes step: the public AIHub it publishes the official lanes to, and the file holding the admin api key it
-# publishes with (lib/lanes.mjs reads it; never printed, never on a command line).
-LANES_HUB=${PF_RELEASE_AIHUB_ORIGIN:-}
-LANES_KEY_FILE=${PF_RELEASE_AIHUB_ADMIN_KEY:-}
 PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the VM, the mirror and the rehearsal
 STAGE_MJS=$VM_KIT/lib/stage.mjs
 # The channel steps publish DIST_CHANNEL (no default: dev-release.sh --channel or the caller names it), signed with
@@ -155,14 +151,11 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 #   image   rare (level bump, stage 0 fix, security): B, both host images, Caddy, the installer, the Mac app with the new
 #           image; every image smoke. The Bundle is packaged as the smokes' input (signed, never staged).
 #   full    image + bundle + app at once (dev.27, the first seedless release).
-# lanes (bundle, full) publishes the Bundle's official lanes to the public AIHub: after rehearse, because the public
-# AIHub is upgraded to this release in between (server before client: --until rehearse, deploy, --resume lanes), and
-# before publish-vm, so no host gets a Bundle whose official versions the market lacks.
 plan_for() {   # plan_for MODE: the steps in order
   case $1 in
     site) echo stage rehearse publish-vm ;;
     bundle) echo preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage \
-                 gates rehearse lanes publish-vm prune-vm docker-restore secret-scan handoff ;;
+                 gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     app) echo preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm \
               docker-restore secret-scan handoff ;;
     image) echo preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer \
@@ -170,7 +163,7 @@ plan_for() {   # plan_for MODE: the steps in order
                 docker-restore secret-scan handoff ;;
     full) echo preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy \
                installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage \
-               gates rehearse lanes publish-vm prune-vm docker-restore secret-scan handoff ;;
+               gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
 }
@@ -269,7 +262,6 @@ step_title() {   # step_title STEP [MODE]
     stage) echo '分发频道：items.json → 签信封（私钥只走 stdin）→ 用签好的 mac 信封 build 主页 → 一次上传（PROMOTE.json + 文件）' ;;
     gates) echo "安全门（上传的字节）：密钥扫描（签名私钥只走 stdin、嵌套压缩包、按 sha256 缓存）、信任链与信封、knob-audit、APK、vm-check（只读）、无种子镜像（stage0 $STAGE0）" ;;
     rehearse) echo '分发频道：在镜像目录的一次性副本上用同一个 pf-channel 完整 promote、验签、修剪 dry-run、回退演练' ;;
-    lanes) echo '官方车道进公开 AIHub：Bundle 的 workflows/_official.json 点名的车道与定时任务，注册表最新版本哈希相同就跳过、名字没有就发 v1、不同就带 --base 发下一版（admin 密钥，可重跑；市场没开、密钥不是 admin 等先停，什么都不写；前提：公开 AIHub 已升到本版本）' ;;
     publish-vm) echo '分发频道：VM 快照 → rsync 到 incoming → promote → 公网 HTTPS 后检查（含 latest 别名 302，失败即 revert，exit 10）→ 镜像目录同步' ;;
     prune-vm) echo '分发频道：VM 与镜像目录 dry-run 删除清单一致、与独立算出的保留集合不相交，再按清单 sha256 确认修剪' ;;
     android-smoke) echo '安卓冷启动冒烟（有 APK 时）：同一源码重建核对发布 APK，x86_64 构建装进全新 Redroid，冷启动、主机列表、手动填写进主机页、撤销清凭据、logcat 无崩溃（≤10 分钟）' ;;
@@ -286,14 +278,6 @@ step_title() {   # step_title STEP [MODE]
 # every failed check listed at once.
 keep_going_step() {
   case $1 in migrate-e2e|smoke-local|ssh-e2e|drill|smoke-bundle|android-smoke) return 0 ;; *) return 1 ;; esac
-}
-# lanes_config_ok: the lanes step's settings: the public AIHub's origin and a regular admin key file only its owner may
-# read (its mode only: the key is read by lib/lanes.mjs, never here).
-lanes_config_ok() {
-  [[ -n $LANES_HUB ]] || { echo "发布配置缺 PF_RELEASE_AIHUB_ORIGIN（公开 AIHub 的地址）"; return 1; }
-  [[ -n $LANES_KEY_FILE ]] || { echo "发布配置缺 PF_RELEASE_AIHUB_ADMIN_KEY（admin api key 所在文件的路径）"; return 1; }
-  [[ -f $LANES_KEY_FILE && ! -L $LANES_KEY_FILE && $(stat -c %a "$LANES_KEY_FILE") == [46]00 ]] ||
-    { echo "$LANES_KEY_FILE 必须是 0600 或 0400 的普通文件"; return 1; }
 }
 # live_official ROOT CHANNEL ARCH OUT: the official lane set (workflows/_official.json) of the channel's live Bundle for
 # ARCH, written to OUT; nothing written when the channel has no live Bundle or its Bundle carries no set (an earlier
@@ -317,7 +301,6 @@ step_limits() {
     base|images|smoke-local|migrate-e2e) echo 3600 900 ;;
     gates) echo 3600 300 ;;
     publish-vm) echo 3600 600 ;;
-    lanes) echo 900 300 ;;
     drill|mac|aihub) echo 2400 900 ;;
     deps|verify-installer|pf|ssh-e2e) echo 1800 600 ;;
     smoke-bundle|android-smoke|secret-scan) echo 1200 600 ;;

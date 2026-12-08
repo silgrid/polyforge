@@ -8,7 +8,8 @@ import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  buildOfficialSet, InstalledFile, installedState, isFactorySource, keepMine, laneDirHash, OfficialFile, readInstalled, restoreFactory, syncInstalled,
+  buildOfficialSet, InstalledFile, installedState, isFactorySource, keepMine, laneDirHash, OfficialFile, readInstalled, removeInstalled, restoreFactory,
+  saveInstalled, syncInstalled,
   type OfficialSet,
 } from '../src/workflow/index.ts';
 
@@ -183,4 +184,41 @@ test('the butler\'s handbook syncs as a lane does: an edit stays and is flagged,
   syncInstalled(src, local);
   assert.ok(fs.existsSync(handbook(local)));
   assert.equal(installedState(local).find((r) => r.name === '_butler')!.state, 'retired');
+});
+
+test('a page save puts a lane in place: a new name is the owner\'s own, a factory lane saved over stays factory and reads modified', T, () => {
+  const d = tmp();
+  const src = join(d, 'bundle');
+  const local = join(d, 'workflows');
+  factory(src, '0.3.0-a', { micro: 'name: micro\n' });
+  syncInstalled(src, local);
+  const draft = join(d, 'draft');
+  write(join(draft, 'micro', 'workflow.yaml'), 'name: micro\n# edited\n');
+  write(join(draft, 'notes', 'workflow.yaml'), 'name: notes\n');
+  saveInstalled(join(draft, 'micro'), local, 'micro');
+  saveInstalled(join(draft, 'notes'), local, 'notes');
+  assert.equal(fs.readFileSync(join(local, 'micro', 'workflow.yaml'), 'utf8'), 'name: micro\n# edited\n');
+  assert.equal(fs.existsSync(join(local, 'micro', 'scripts')), false, 'the saved lane is the draft\'s files only');
+  assert.deepEqual(installedState(local).map((r) => [r.name, r.origin, r.state]), [['micro', 'factory', 'modified'], ['notes', 'user', 'user']]);
+  assert.deepEqual(fs.readdirSync(local).filter((n) => n.startsWith('.tmp-')), []);
+});
+
+test('only the owner\'s own lanes and retired factory lanes are removed; a shipped factory lane is restored instead', T, () => {
+  const d = tmp();
+  const src = join(d, 'bundle');
+  const local = join(d, 'workflows');
+  const v1 = factory(src, '0.3.0-a', { micro: 'name: micro\n', old: 'name: old\n' });
+  syncInstalled(src, local);
+  write(join(d, 'draft', 'notes', 'workflow.yaml'), 'name: notes\n');
+  saveInstalled(join(d, 'draft', 'notes'), local, 'notes');
+  assert.throws(() => removeInstalled(local, 'micro'), /micro is a factory lane: restore it instead/);
+  removeInstalled(local, 'notes');
+  assert.equal(fs.existsSync(join(local, 'notes')), false);
+  assert.equal(readInstalled(local).lanes['notes'], undefined);
+  assert.throws(() => removeInstalled(local, 'notes'), /no installed lane notes/);
+  factory(src, '0.3.0-b', { micro: 'name: micro\n' }, v1);
+  syncInstalled(src, local);
+  assert.equal(installedState(local).find((r) => r.name === 'old')!.state, 'retired');
+  removeInstalled(local, 'old');
+  assert.deepEqual(installedState(local).map((r) => r.name), ['micro']);
 });

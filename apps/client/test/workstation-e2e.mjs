@@ -1049,7 +1049,7 @@ async function run() {
     // The lanes left the settings for the rail's 工作流 page (dev.28 WF design §8): the workspace's lane set, as pf judges it.
     assert.equal(Object.hasOwn(settingsState, 'workflows'), false);
     await sidebar.getByRole('button', { name: '工作流', exact: true }).click();
-    await check(page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '内置工作流', exact: true })
+    await check(page.getByRole('navigation', { name: '工作流列表', exact: true }).getByRole('region', { name: '已安装', exact: true })
       .locator('.wf-row strong')).toHaveText(['fixture-lane']);
     const lanes = await page.request.get(`${origin}/api/workflows?${new URLSearchParams({ workspace: project })}`);
     assert.equal(lanes.status(), 200);

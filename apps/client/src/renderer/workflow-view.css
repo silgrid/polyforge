@@ -24,10 +24,6 @@
 /* 已删除: folded at the list's foot (WorkflowsView). */
 .wf-list .wf-group > h3 { padding: 2px 10px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: normal; }
 .wf-list .wf-group + .wf-group { border-top: 1px dashed var(--line); }
-.wf-installed { display: flex; flex-wrap: wrap; gap: 6px 14px; margin: 0 0 8px; padding: 0; list-style: none; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.wf-installed li { display: flex; gap: 6px; align-items: baseline; }
-.wf-migration ul { display: grid; gap: 4px; margin: 4px 0 0; padding: 0; list-style: none; }
-.wf-migration li { display: flex; gap: 8px; align-items: center; }
 .wf-deleted > summary { padding-inline-start: 10px; color: var(--muted); cursor: pointer; }
 .wf-deleted > summary h2 { display: inline-block; padding-inline-start: 4px; }
 .wf-row { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 6px 10px; border: 0; background: transparent;
@@ -168,14 +164,6 @@
 .wf-file-editor textarea { width: 100%; resize: vertical; }
 .wf-file-editor > .desktop-button { justify-self: start; }
 
-/* A custom lane's history (workflow-history.tsx): one row per version, the one being read unfolded under it. */
-.wf-history, .wf-history-view { display: grid; gap: 8px; min-width: 0; }
-.wf-history-list { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
-.wf-history-list > li { display: grid; gap: 8px; min-width: 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 6px; }
-.wf-history-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; }
-.wf-history-name { display: inline-flex; align-items: center; gap: 6px; font-family: var(--pf-font-mono); }
-.wf-history-row .wf-actions { margin-inline-start: auto; }
-.wf-history-error { display: grid; gap: 6px; justify-items: start; }
 
 /* The simulated run: one row per step, one column per dispatch. */
 .wf-timeline { display: grid; gap: 8px; min-width: 0; }
@@ -244,29 +232,11 @@
   .wf-table-wrap { overflow: visible; }
 }
 
-/* The page head's actions (工作流市场, 新建工作流) and the market dialog: one tab per source, a row per lane. */
+/* The page head's actions (新建工作流). */
 .work-page-head > .wf-head-actions { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px; }
-/* A phone keeps 工作流市场 on the title's row: at 360 px the title block's 240 px basis would push it onto a row of its own. */
+/* A phone keeps the head's actions on the title's row: at 360 px the title block's 240 px basis would push them onto a row of their own. */
 .wf-page[data-phone] .work-page-head { flex-wrap: nowrap; align-items: center; }
 .wf-page[data-phone] .work-page-head > div:first-child { flex-basis: auto; }
-.wf-market-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
-.wf-market-tab { padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; cursor: pointer; }
-.wf-market-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
-/* A mapped AIHub's own market switch: the settings page's pill switch (settings-view.css), which this page does not load. */
-.wf-market-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
-.wf-market-switch input[role="switch"] {
-  appearance: none; flex: none; display: grid; align-items: center; justify-items: start; width: 33px; height: 19px; margin: 0; padding: 2px;
-  border: 1px solid var(--muted); border-radius: 12px; background: var(--hover); color: var(--muted); cursor: pointer;
-}
-.wf-market-switch input[role="switch"]::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
-.wf-market-switch input[role="switch"]:checked { justify-items: end; border-color: var(--blue); background: var(--blue); color: var(--surface); }
-.wf-market-switch input[role="switch"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
-.wf-market-switch input[role="switch"]:disabled { opacity: .6; cursor: default; }
-@media (forced-colors: active) { .wf-market-switch input[role="switch"] { appearance: auto; width: 19px; } }
-.wf-market-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.wf-market-rows > li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
-.wf-market-rows .wf-row-text { flex: 1 1 auto; min-width: 0; display: grid; }
-.wf-market-rows .wf-row-meta { display: flex; flex-wrap: wrap; gap: 4px; }
 
 /* 分析: the controls in one wrapping row, the findings and suggestions as plain lists. */
 .wf-analysis-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 8px 12px; }
