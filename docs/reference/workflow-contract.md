@@ -813,7 +813,9 @@ are wrong exits non-zero at once, naming why. The command's flags are
   set; the close's reconcile file, pinned tests and test-quality lines; an
   added fixed wait, non-hermetic test line or swallowed error; a relaxed gate
   without the sign-off its `pf-relax:` line cites; the branch not pushed at
-  HEAD after each unit; a failing `handoff_check=`; a sub-item not judged —
+  HEAD after each unit; a failing `handoff_check=`; a secret-shaped literal
+  under `.polyforge/envs/` or an environment declaration `pf-env/1` refuses
+  (an address-shaped literal only a notice); a sub-item not judged —
   `docs/reference/commands.md`, facts.py) refuse the hand-off and are returned
   one line each; the same exemptions as `fast_check_proof` apply, and
   `--per-owner` releases a red the change did not cause;

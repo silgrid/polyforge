@@ -172,7 +172,9 @@ test-quality lines; an added fixed wait, non-hermetic test line or swallowed
 error; a relaxed gate whose `pf-relax:` exception cites no sign-off (a decided
 ruling, or a run note a maintainer agreed to — without one the build hands off
 `blocked` and the work item parks); the branch not pushed at HEAD after each
-verified unit; a failing `handoff_check=`; or a sub-item it cannot judge — and
+verified unit; a failing `handoff_check=`; a secret-shaped literal under
+`.polyforge/envs/` or an environment declaration it refuses (an
+address-shaped literal there is only a notice); or a sub-item it cannot judge — and
 the refusal returns each hit. A red the change did not cause the check
 itself triages first: every unit still red after its one re-run is replayed
 on the change's baseline (the same judgment verification runs), and one

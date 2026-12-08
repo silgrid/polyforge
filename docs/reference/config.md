@@ -5,7 +5,8 @@ The one authority for Polyforge's two configuration files: `cli.toml`
 per-step settings) — plus the per-repository verification bar,
 `.polyforge/verify-scope.conf`, its dependency-audit exemption ledger,
 `.polyforge/audit-exemptions.conf`, its environment declaration,
-`.polyforge/environment.json`, its landing-subject patterns,
+`.polyforge/environment.json`, its deployable environments,
+`.polyforge/envs/<name>.json`, its landing-subject patterns,
 `.polyforge/landings.conf`, and its ticket-branch sweep,
 `.polyforge/branch-sweep.conf`. Every key that exists is documented here; a
 key not on this page does not exist. The load behavior (precedence, validation,
@@ -1690,3 +1691,63 @@ mise tool, `systemPackages` — Debian name to version, `images` — `ref`,
 `id`, `repoDigests`, `harnesses` — version by harness). 重建环境 shows its
 versions beside each entry for comparison; another format reads as no
 snapshot.
+
+## `.polyforge/envs/<name>.json` — environment declarations
+
+A repository says here how each environment it can be deployed to is
+deployed, checked and torn down — and nothing else. The declaration is
+one of three layers: the repository holds only *how*; *where* (a host, a
+path, a person's own values) is configuration local to the host and never
+committed; the *keys* stay in the host's own credential store. An address
+counts as sensitive even in a public repository, so a declaration names
+the variable that will carry it, never the value.
+
+The file name is the environment's name (`^[a-z][a-z0-9-]{0,39}$`, the
+capability id rule) followed by `.json`; the file is JSON,
+`"format": "pf-env/1"`:
+
+| Key | Value |
+|---|---|
+| `format` | required, `"pf-env/1"` |
+| `kind` | required: `personal` (one per developer), `shared` (one per project, one batch at a time) or `production` (declared and checked only; never deployed through a declaration) |
+| `deploy` | required, `{run, timeout_minutes}`: the command (1–4000 characters) and its bound (a whole number of minutes, 1–1440) |
+| `health` | optional, `{run, timeout_minutes}`: the check after a deploy |
+| `teardown` | optional, `{run}` |
+| `e2e` | optional, `{run, timeout_minutes}`, only in a `shared` environment |
+| `vars` | required list (at most 100) of `{name, purpose}`: the values the host supplies (a target, a path) |
+| `credentials` | required list (at most 100) of `{name, purpose}`: the keys the host supplies; never a value |
+| `requires` | optional list of capability ids (`.polyforge/capabilities.json`) the deploying host must hold |
+
+A `name` is `^[A-Z][A-Z0-9_]{1,63}$`, and `vars` and `credentials`
+share one name space (a name declared twice refuses the file); a
+`purpose` is one line of 1–200 characters. A key or a value pf-env/1 does
+not know refuses the whole file, naming the field (fail closed). Every
+string in the file — keys included — is scanned for a secret-shaped
+literal (the same shapes a step's kept output is masked for; a
+`sha256:<digest>` names content, not a key, and is skipped): one refuses
+the file. An address-shaped literal — an IPv4 or IPv6 address, a URL's
+host, a `user@host`, a `/home/…` or `/Users/…` path — only warns,
+since a command may need one; loopback (`localhost`, `127.*`, `[::1]`,
+`0.0.0.0`) never counts. Neither message repeats the literal it found.
+
+Two readers apply the same rule (`packages/pf-core/src/workflow/envdecl.ts`
+and the step scripts' `pfstep/envdecl.py`, pinned to agree by
+`conformance/tables/env-decl-vectors.json`): `pf doctor`'s
+`environment declarations` row (a refused file fails the row, a warning
+warns), and the build hand-off gate (`facts.py handoff`, item D18), which
+reads every file a change leaves under `.polyforge/envs/` — a
+secret-shaped literal anywhere there, or a declaration the rule refuses,
+is a hit; an address-shaped literal is a notice in `env_notices`.
+
+An example (a project with nothing to deploy declares none):
+
+```json
+{
+  "format": "pf-env/1",
+  "kind": "personal",
+  "deploy": {"run": "./deploy/personal.sh \"$TARGET_HOST\"", "timeout_minutes": 10},
+  "health": {"run": "curl -fsS \"https://$TARGET_HOST/healthz\"", "timeout_minutes": 2},
+  "vars": [{"name": "TARGET_HOST", "purpose": "the developer's own test host"}],
+  "credentials": [{"name": "DEPLOY_TOKEN", "purpose": "the deploy API token"}]
+}
+```

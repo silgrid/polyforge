@@ -112,7 +112,9 @@ The complete variable table is in [the workflow contract's Scripts environment s
   ticket, or a run note a maintainer agreed to (with none the build records the
   question and hands off `blocked`, which parks the work item); the branch not
   pushed at HEAD, or a unit no recorded push holds; a `handoff_check=` the
-  repository declares that fails — and a sub-item it cannot judge, so review reads
+  repository declares that fails; a secret-shaped literal under
+  `.polyforge/envs/` or an environment declaration `pf-env/1` refuses (an
+  address-shaped literal there is only a notice) — and a sub-item it cannot judge, so review reads
   a tree whose mechanical facts are already green. The rules are the gate's defaults
   plus the repository's own conf keys, read at the change's base
   (`docs/reference/config.md`). Per-unit
