@@ -86,22 +86,22 @@ function walk(steps: [number, boolean, number][]) {
   });
 }
 
-test('the bar: a drop that recovers within 3 s shows nothing', () => {
-  assert.equal(showAfterMs, 3_000);
+test('the bar: a drop that recovers within 2 s shows nothing', () => {
+  assert.equal(showAfterMs, 2_000);
   assert.deepEqual(walk([[1_000, true, 1_000], [2_900, true, 1_000], [3_500, false, 0], [9_000, false, 0]]),
-    [['hidden', 4_000], ['hidden', 4_000], ['hidden', undefined], ['hidden', undefined]]);
+    [['hidden', 3_000], ['hidden', 3_000], ['hidden', undefined], ['hidden', undefined]]);
 });
 
-test('the bar: a long drop shows 「网络断开」 at 3 s, then 「已重新连接」 for a moment once it is back', () => {
+test('the bar: a long drop shows 「网络断开」 at 2 s, then 「已重新连接」 for a moment once it is back', () => {
   assert.equal(restoredMs, 2_000);
-  assert.deepEqual(walk([[1_000, true, 1_000], [4_000, true, 1_000], [10_000, true, 1_000], [12_000, false, 0], [13_000, false, 0],
+  assert.deepEqual(walk([[1_000, true, 1_000], [3_000, true, 1_000], [10_000, true, 1_000], [12_000, false, 0], [13_000, false, 0],
     [14_000, false, 0]]),
-  [['hidden', 4_000], ['down', undefined], ['down', undefined], ['restored', 14_000], ['restored', 14_000], ['hidden', undefined]]);
+  [['hidden', 3_000], ['down', undefined], ['down', undefined], ['restored', 14_000], ['restored', 14_000], ['hidden', undefined]]);
 });
 
-test('the bar: a new drop while 「已重新连接」 shows hides it and waits its own 3 s', () => {
-  assert.deepEqual(walk([[0, true, 0], [3_000, true, 0], [5_000, false, 0], [5_500, true, 5_500], [8_500, true, 5_500]]),
-    [['hidden', 3_000], ['down', undefined], ['restored', 7_000], ['hidden', 8_500], ['down', undefined]]);
+test('the bar: a new drop while 「已重新连接」 shows hides it and waits its own 2 s', () => {
+  assert.deepEqual(walk([[0, true, 0], [2_000, true, 0], [5_000, false, 0], [5_500, true, 5_500], [7_500, true, 5_500]]),
+    [['hidden', 2_000], ['down', undefined], ['restored', 7_000], ['hidden', 7_500], ['down', undefined]]);
 });
 
 test('the bar copy: one sentence, the retry and the messages waiting to go', () => {

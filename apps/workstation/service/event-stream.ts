@@ -25,7 +25,7 @@ const maxShellBacklog = 256 * 1024;
  * The page counts a stream silent for 3 heartbeats as dropped (client/src/shared/page-stream.ts idleTimeoutMs). Short, so a
  * stream a mobile network let die silently is noticed in seconds and a carrier NAT's idle mapping stays warm.
  */
-export const heartbeatMs = 5_000;
+export const heartbeatMs = 2_000;
 const epochPattern = /^[a-f0-9-]{36}$/;
 
 type Channel = { session: string; unsubscribe: () => void } | { terminal: string; sink: ShellSink };

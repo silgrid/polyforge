@@ -282,8 +282,8 @@ test('a refusal the host answered is still shown in place, and the connection ba
 });
 
 // A mobile link stalls for a few seconds and comes back: the short requests that waited go on late, the event stream
-// carries on, and the bar stays away while only short requests were down for less than 10 s.
-test('a 12 s stall that only short requests meet shows no connection bar, and the pane opened meanwhile loads once it passes', async ({ page }) => {
+// carries on, and the bar stays away while only short requests were down for less than 5 s.
+test('a 10 s stall that only short requests meet shows no connection bar, and the pane opened meanwhile loads once it passes', async ({ page }) => {
   test.setTimeout(90_000);
   await control(page, 'session', { name: '短暂停顿甲' });
   await control(page, 'session', { name: '短暂停顿乙' });
@@ -297,8 +297,8 @@ test('a 12 s stall that only short requests meet shows no connection bar, and th
   await open(page, '短暂停顿甲');
   await control(page, 'stall', { on: true });
   const pane = await open(page, '短暂停顿乙');
-  // The permissions read gives up after 8 s; the stall ends at 12 s.
-  await page.waitForTimeout(12_000);
+  // The permissions read gives up after 8 s, the first short request down; the stall ends at 10 s.
+  await page.waitForTimeout(10_000);
   await control(page, 'stall', { on: false });
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('停顿之后');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
