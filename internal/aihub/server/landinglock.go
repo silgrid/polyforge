@@ -10,7 +10,7 @@ package server
 //	GET  /api/v1/leases/requests/{rid}   look a grant up (no token; release by request id)
 //
 // Every route requires write access to the ticket's project and the
-// ticket to be live (not deactivated) — a project-keyed kind (schedule)
+// ticket to be live (not deactivated) — a project-keyed kind (schedule, env)
 // names the project itself and needs write access to it; a kind that requires it (landing)
 // also needs the signing machine to hold the ticket's current session,
 // while the analysis kind serves an unclaimed ticket and is keyed by the
