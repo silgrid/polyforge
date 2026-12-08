@@ -78,6 +78,12 @@ RUN set -e; arch="$(dpkg --print-architecture)"; \
 ENV PLAYWRIGHT_BROWSERS_PATH=/opt/playwright-browsers
 RUN npx --yes --package=playwright@1.64.1 playwright install --with-deps chromium \
  && rm -rf /root/.npm /var/lib/apt/lists/*
+# The desktop page's specs (tools/affected-specs, a scoped command) run
+# apps/client's own pin, the root package-lock.json's @playwright/test
+# 1.61.1, whose chromium build differs; the system libraries above serve
+# both. Bump it with that lock file.
+RUN npx --yes --package=playwright@1.61.1 playwright install chromium \
+ && rm -rf /root/.npm
 
 # The repository is bind-mounted at its host path and owned by the host's
 # user: git must not refuse it as a dubious owner.
