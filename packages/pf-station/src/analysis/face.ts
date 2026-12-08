@@ -34,6 +34,8 @@ export class AnalysisFace {
   readonly redoStale = new Map<string, string>();
   /** Go d.analysisRedoPreparing: a ticket → the redo request a route is preparing (memory only) */
   readonly redoPreparingMap = new Map<string, string>();
+  /** the rounds (`<wi> <request id>`) whose analysis already ended once without a report (memory only) */
+  readonly emptyRetried = new Set<string>();
   #tasks: AnalysisTasks | null = null;
   /** Go d.tasksHeld */
   #held = 0;
