@@ -1,0 +1,7 @@
+{
+  "commit": "e93fb9c42c0a481ee68089899532424952a820ae",
+  "describe": "v0.3.0-rc.2-186-ge93fb9c42",
+  "pf_under_test": "lane FBCLI build.mjs",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
+  "recorded_at": "2026-12-08T09:22:27.042Z"
+}
