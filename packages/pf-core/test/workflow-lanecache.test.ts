@@ -186,4 +186,3 @@ test('installedLanes: a malformed hash is skipped', T, () => {
   assert.deepEqual(installedLanes(rows, '/c') as InstalledLane[], []);
   assert.deepEqual(installedLanes(null, '/c'), []);
 });
-
