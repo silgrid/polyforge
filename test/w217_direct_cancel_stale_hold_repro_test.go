@@ -98,7 +98,7 @@ func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
 		// touch answers here. Their outputs feed the failure message;
 		// the doors' own exit shapes are NOT asserted (a fix may change
 		// what they answer — only the hold's release is the contract).
-		resumeExit, resumeOut, resumeErr := w217CLI(d, "resume", wi)
+		resumeExit, resumeOut, resumeErr := w217CLI(d, "answer", wi, "--text", "continue")
 		endExit, endOut, endErr := w217CLI(d, "ops", "end-session", wi,
 			"--reason", "w217: release the stale terminal-held record")
 		deadline = time.Now().Add(30 * time.Second)
@@ -106,7 +106,7 @@ func TestW217DirectCancelStaleDaemonHold(t *testing.T) {
 			time.Sleep(250 * time.Millisecond)
 		}
 		if h := w217Hold(t, d, wi); h != nil {
-			t.Fatalf("w217: pf cancel (direct to aihub) canceled %s, but the daemon job table still holds it %q — ops shows paused while the hub says canceled; no operator path released the stale hold without a daemon restart"+w217Door("pf resume", resumeExit, resumeOut, resumeErr)+w217Door("pf ops end-session", endExit, endOut, endErr),
+			t.Fatalf("w217: pf cancel (direct to aihub) canceled %s, but the daemon job table still holds it %q — ops shows paused while the hub says canceled; no operator path released the stale hold without a daemon restart"+w217Door("pf answer", resumeExit, resumeOut, resumeErr)+w217Door("pf ops end-session", endExit, endOut, endErr),
 				wiSlug(t, inst, wi), h.Status)
 		}
 	}

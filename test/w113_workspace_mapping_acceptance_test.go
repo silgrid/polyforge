@@ -1263,7 +1263,7 @@ func TestW113UnmappedMidflightWIBlocksThenResumes(t *testing.T) {
 		w113DOptConfig(fullCfgPath), w113DOptSock(sock), w113DOptDataDir(dataDir))
 	d3.start()
 	defer d3.stop()
-	d3.pfWant(inst, 0, "resume", wi)
+	d3.pfWant(inst, 0, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	if _, err := os.Stat(w113Capsule(t, inst, wsA, wi)); err == nil {
 		t.Fatalf("the resumed work item was placed under %s", w113Capsule(t, inst, wsA, wi))

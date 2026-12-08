@@ -131,7 +131,7 @@ a person resumes it, sends it back to planning, or cancels it.
 3. **A red the change cannot have caused** — `evidence` runs it once more, then parks.
 4. **A machine that cannot run a step's command** — `facts.py`, `sync.py`, `fast_checks.py`, `run.py` or
    `merge.py` exiting 2 after the skill's retries: the step hands off `blocked`; fix the
-   machine, then write to the work item (or `pf resume`).
+   machine, then write to the work item (`pf answer`).
 5. **The rewind budget** — below.
 6. **Publish's owner-review** — an `owner-review:` line in fix's hand-off parks the
    publication for the owner's 「过目通过」.

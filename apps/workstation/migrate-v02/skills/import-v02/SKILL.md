@@ -103,7 +103,7 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
 | `adopt-chain-not-empty` | 这张票在 AIHub 上的链已有别的历史，脚本绝不覆盖：点名告诉用户，它已进 blocked，只能 `pf cancel` |
 | `adopt-damaged` | capsule 损坏：保持登记工单，参考 `work-items/` 下的记录重新做 |
 | `adopt-lane-mismatch` | 这张票被手动绑了别的 lane：告诉用户，不要再试 |
-| `adopt-failed` | 领取被接受了，但接链失败，工单已进 blocked：把 `detail` 里的原因（例如主机没有 git 身份）告诉用户；修好后按提示运行 `pf resume <新工单>`，再运行一次本命令核对 |
+| `adopt-failed` | 领取被接受了，但接链失败，工单已进 blocked：把 `detail` 里的原因（例如主机没有 git 身份）告诉用户；修好后按提示运行 `pf answer <新工单> --text "继续"`，再运行一次本命令核对 |
 | `adopt-pending` | 已提交，在本机排队，接链要等领取时才发生：告诉用户还没开始续跑，稍后再运行一次本命令核对（不会重复提交） |
 | `adopt-unconfirmed` | 等了上限时间仍核对不到它在本机接链运行（或被别的机器领走）：把 `detail` 告诉用户，等一会儿再运行一次本命令，或用 `pf watch <新工单> --once` 看状态 |
 | `not-resumable` / `unknown-work-item` / `external-resume` | 照 `detail` 说明：不能续跑的原因、清单里没有这张票，或外部模式要照 `RESUME.md` 执行 pf 命令 |

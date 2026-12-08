@@ -91,7 +91,7 @@ export function writeFailedBlocked(reason: string): boolean {
 
 /** WriteFailedRequiredAction is what releases a write_failed park. */
 export const WriteFailedRequiredAction =
-  "fix the cause (aihub's refusal, or its reachability), then resume the work item (`pf resume <wi>`): the daemon makes the writes not made yet before the next step, or cancel it";
+  "fix the cause (aihub's refusal, or its reachability), then resume the work item (`pf answer <wi>`): the daemon makes the writes not made yet before the next step, or cancel it";
 
 /**
  * BlockerKindCleanupFailed is the blocked kind of a step-end process cleanup that could not prove the step's
@@ -105,7 +105,7 @@ export const cleanupFailedPrefix = 'cleanup failed: ';
 
 /** CleanupFailedRequiredAction is what releases a cleanup_failed park — shared by its flavors. */
 export const CleanupFailedRequiredAction =
-  "clear the leftover processes the reason lists (they carry this work item's PF_WI_ID), then resume the work item (`pf resume <wi>`): the daemon re-runs the step-end sweep first and continues the way the reason says — or cancel it";
+  "clear the leftover processes the reason lists (they carry this work item's PF_WI_ID), then resume the work item (`pf answer <wi>`): the daemon re-runs the step-end sweep first and continues the way the reason says — or cancel it";
 
 /** Go: CleanupFailedBlocked — whether a blocked reason is a cleanup_failed park. */
 export function cleanupFailedBlocked(reason: string): boolean {

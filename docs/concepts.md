@@ -371,7 +371,7 @@ plane**: everything the local daemon owns — the claim, the capsule, the
 driver spawning step processes, the watch surface — reached over its
 unix-domain socket. The routing skill's verb table follows the split:
 `file`, `queue`, `cancel`, `recall`, `remember`, `memory` are data-plane
-verbs; `submit`, `watch`, `answer`, `pause`, `resume`, `wrap`, `ops` are
+verbs; `submit`, `watch`, `answer`, `pause`, `wrap`, `ops` are
 execution-plane. One verb stands outside both: `feedback` turns a problem
 report into a prefilled GitHub issue link that the user opens and submits
 with their own account — public, and nothing sent by pf
@@ -385,7 +385,7 @@ workflow parks with a durable cancel intent, the session ends
 `canceled` — no running→canceled transition, no memory
 wrap. The holder basis widens only the parked doors:
 once a work item is parked, the current operator of the machine that
-last held it may also `pf resume` or `pf cancel` it as a project writer
+last held it may also `pf answer` or `pf cancel` it as a project writer
 or maintainer; the probe of a running work item stays outside that
 widened set.
 
@@ -914,7 +914,7 @@ rewind — and reads no content, and no agent merges by hand:
   default-branch-moved FAIL is the lane's declared uncounted class, the
   others count in `max_rewinds`; the merged ones stay landed and the re-run takes them by
   the landing rules. gh or git unreachable is `blocked`: fix it, then
-  tell the step (or `pf resume`). The integration lane's land step takes the same lock.
+  tell the step (`pf answer`). The integration lane's land step takes the same lock.
 
 A project may also declare the develop merge done by a person,
 `steps.<project>.merge.by: human` (fixed at the claim into the capsule's
@@ -1086,7 +1086,7 @@ with its own credentials (a step agent holds none) once the step hands off
   blamed for (category `env_or_flaky`, or `pre_existing`), each carrying its
   reds as `known_red`, and the known reds the batch settles. A gate that
   cannot be judged three times in a row hands off `blocked`: fix the
-  machine, then `pf resume`.
+  machine, then `pf answer`.
 - `close` (`integrate.py close`) — checks the gate step's decision against
   the gate files and records the batch's record as the wrap attr
   `integration_batch` (`result`, `new_red`, `branch`, `from`, `main` — the
@@ -1227,7 +1227,7 @@ setting:
   (`max_rewinds: 2`) are spent, the next gate FAIL parks the work item (the
   declared uncounted class has its own cap: a FAIL whose reason falls in
   it spends that, not `max_rewinds`); sync blocks on
-  the environment (not a question; `pf resume` once fixed) when it cannot
+  the environment (not a question; `pf answer` once fixed) when it cannot
   merge the default branch three times in a row; publish parks for the owner's look when an `owner-review:` artifact
   is declared; and merge blocks on the forge (not a question) for a PR it cannot take. Its review
   blocks, from its first round, only on five classes — `bug` (correctness, data,

@@ -105,7 +105,7 @@ func TestV1S03PauseResume(t *testing.T) {
 	// (wi_seWTgHeKtaa8, v2-converge §7): the PATCH clears clean_pause
 	// AND the CLI tells the holder daemon, which re-attaches the kept
 	// session and continues in place.
-	d.pf(t, "resume", wi)
+	d.pf(t, "answer", wi, "--text", "continue")
 	sess = inst.sessionOf(t, wi)
 	if sess.CleanPause {
 		t.Fatalf("resume did not clear clean_pause: %+v", sess)

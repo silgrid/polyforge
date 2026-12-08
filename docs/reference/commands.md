@@ -51,7 +51,7 @@ directory, else the one candidate mapping it in any workspace. The
 project comes from `--project` (`file create`, `recall`, `remember`,
 `queue`), from a work-item reference
 `<project>#<seq>` or `<project>-<seq>` (`submit`, `answer`, `pause`,
-`resume`, `wrap`, `cancel`, `file show|edit|comment|dep|analysis`,
+`wrap`, `cancel`, `file show|edit|comment|dep|analysis`,
 `watch <wi> --once` and `--transcript`, `override`, `params`), from
 `file create`'s inferred project, and for `config get|set|unset` from a
 `steps.<project>.…` or `memory_policy.<project>.…` key; a bare `wi_…` id
@@ -196,7 +196,7 @@ when it is stale):
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet`, `feedback`, `msg` |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
 | Management face (M1–M5) | `whoami`, `users`, `api-keys`, `machines`, `projects`, `backup`, `cell`, `config`, `workflows` |
 | Diagnostics | `doctor`, `version`, `init` |
 | Process | `aihub` |
@@ -452,7 +452,7 @@ removed by `pf doctor --prune-capsules` once the work item is terminal past the
 retention (the `capsule retention` row). A hub chain that already holds other history is refused
 `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` and the ticket ends parked (never
 overwritten; cancel it and adopt into a new registration ticket); a failed
-publish or carrier push leaves it parked too, and `pf resume <id>` retries.
+publish or carrier push leaves it parked too, and `pf answer <id>` retries.
 The adoption is recorded as the `capsule_adopted` event.
 
 The human output adds one line before the submit answer, exactly
@@ -492,7 +492,7 @@ While the session holds it:
   [config.md](config.md)); a landing that names none is counted all the
   same, as unticketed, under its author.
 - `pf pause <id>` pauses it with the session kept (`clean_pause`); `pf
-  resume <id>` attaches it again.
+  answer <id> --text "<words>"` attaches it again.
 - `pf wrap <id>` closes it: `wrapping`, the open run notes marked by kind,
   then `done`; it answers `wrapped <slug>: the session claim closed …`. A
   paused one is refused until resumed (`DAEMON-409`); there is no `--fail`
@@ -691,14 +691,11 @@ a status is named (`pf queue --status`, the list filter).
 - A run's end moves to `wrapping` (the session kept) and then `done`;
   `pf ops end-session` takes a `running`, `paused` or `wrapping` work item
   back to `ready`.
-- `pf resume <id>` on a `parked` work item opens `POST
-  /api/v1/work-items/{id}/resume-parked` `{to: ready}` and claims it;
-  `pf resume <id> --replan` sends `{to: draft}` instead (the parked seal
-  cleared, the branch kept, nothing claimed; not with
-  `--accept-lost-work`), then asks this machine's station for a replan
-  analysis round (`POST /analysis/redo` with `"mode":"replan"`; a refusal
-  is a stderr notice); the next claim runs the lane from its first step.
-  `CORE-409 NOT_PARKED` when it is no longer parked.
+- `pf answer <id>` on a `parked` work item opens `POST
+  /api/v1/work-items/{id}/resume-parked` `{to: ready}` and claims it.
+  `CORE-409 NOT_PARKED` when it is no longer parked. No pf verb sends it
+  back to draft (`{to: draft}`): to change direction, tell the step, or
+  cancel it and file it again.
 - A running work item whose goal or acceptance section changes (`pf file
   edit`, which says so on stderr) goes back to draft at its next step
   boundary: the driver compares them with the claim's copy before every
@@ -1271,8 +1268,9 @@ has no fallback. Like every management verb, these are refused inside a
 workflow step and the daemon's proxy refuses a step or task agent.
 
 
-Human moves: continue = `pf resume <id>` (a paused or parked
-work item; `--replan` sends a parked one back to draft), abandon = `pf cancel <id>`
+Human moves: continue = `pf answer <id> --text "<words>"` (a paused or
+parked work item: the one way to talk to a running work item, the
+butler's), abandon = `pf cancel <id>`
 (draft, needs_owner, ready, paused or parked); to send
 the work back to an earlier step or waive a gate's FAIL, tell the step's
 agent (`pf answer`, below), which hands off `rewind` or `waive` citing your
@@ -1282,38 +1280,21 @@ no owner's failed verdict — `failed` is a run's own), done for a work item
 with no bundle (design, decision, tracking) = `pf wrap <id> [--note …]`
 (aihub records it; no daemon needed). These run with the human's own api key: aihub's
 door checks the work item's reporter, a project maintainer or an admin;
-on a **parked** work item, `pf resume` and `pf cancel` also admit the
+on a **parked** work item, `pf answer`'s door and `pf cancel` also admit the
 current operator of the machine that last held it, as a project writer or
-maintainer (paused resume and `wrap` are not widened). "Resume is a human verb" is a code
-convention — only `pf resume` and the wake of `pf answer` (below) call
-the parked door, both with the caller's own key; the daemon never does —
-with no hub-side check. On a Cell whose execution is disabled,
-`pf resume` of a paused work item and every `pf answer` are refused
-`DAEMON-409` with the Cell's reason (held work cannot
-bypass the disabled state); the refused resume changes nothing — `pf resume`
-reads the Cell's `execution_disabled` from `GET /status` before the hub's
+maintainer (a paused work item and `wrap` are not widened). Only `pf answer`
+calls the parked door, with the caller's own key; the daemon never does —
+with no hub-side check. On a Cell whose execution is disabled, every
+`pf answer` is refused `DAEMON-409` with the Cell's reason (held work cannot
+bypass the disabled state); a refused answer changes nothing — it reads the
+Cell's `execution_disabled` from `GET /status` before the hub's
 `clean_pause` is touched, so the work item stays paused. A `clean_pause`
-cleared without the Cell's admission (`pf resume` while the Host was down,
+cleared without the Cell's admission (an answer while the Host was down,
 or from another machine) does not start it either: the disabled Cell's
 restart keeps the operator-paused record paused (no attach, no run) until
-`pf resume` is run again once the Cell admits it. Reads, `pf cancel`,
+`pf answer` is run again once the Cell admits it. Reads, `pf cancel`,
 `pf pause` and work already running (or recovering from a crash mid-run)
 are unaffected.
-`pf resume <id> --lane-version vN` (polyforge#286 dev.31) first moves a
-**parked** work item's public-workflow lane pin to version `vN` of that
-workflow — AIHub's `POST /api/v1/work-items/<id>/repin` with the caller's
-own key, the same people as the parked door; it records a
-`lane_repinned` event (old version → new) — and then resumes it as above,
-so the re-claim runs `vN`. Refused before anything is sent for a work item
-that is not parked (its pin unchanged); AIHub refuses a pin that is not
-public (`CORE-409`), a version that does not exist (`CORE-404`) or equals
-the current one (`CORE-409`); an AIHub without the workflow registry is
-refused with the registry verbs' sentence for it (its program predates
-public workflows, or its database awaits the registry upgrade — see
-`pf workflows`). It is the one way to move a claimed work item's pin (the
-first claim freezes it); a step agent cannot reach it — the repin goes
-through the station's `/aihub` proxy, which refuses a step or task token
-(`DAEMON-403`).
 The shapes are the verbs' own fragments.
 
 ## `pf task` — one-shot task agents (the re-established #40)
@@ -2085,11 +2066,13 @@ session, the workstation, a task agent — can.
 ## `pf answer` — speak to the current step's agent
 
 ```
-pf answer <wi> --text "<your words>" [--by <user>]
+pf answer <wi> --text "<your words>" [--by <user>] [--accept-lost-work]
 ```
 
-At any time while a step's agent is running, or while the work item is
-parked, the words go to that agent
+The one way to talk to a running work item — the butler uses it; a
+person asks the butler (nothing refuses a person who runs it). At any
+time while a step's agent is running, or while the work item is parked
+or paused, the words go to that agent
 (the owner-message relay; it also wakes a parked
 work item, below). The daemon reads none
 of them (P0): no option, no reserved word (`cancel` here is just a word;
@@ -2152,17 +2135,32 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   the current step. The daemon never reads the words to decide. The
   wake is the owner's door: the command first asks the daemon, which names
   the park (`{status: parked, park, wake}`) and records nothing; then it
-  opens, with your own key, the door `pf resume` opens (a parked work
+  opens, with your own key, the parked door (a parked work
   item's resume-parked route at aihub, with `to: ready`; a paused one's `clean_pause`
   cleared) — a refused door is printed verbatim and nothing is recorded;
   then the daemon records the message like any other and claims the work
-  item, and the step's next dispatch carries it. It prints `… recorded
+  item, and the step's next dispatch carries it. `--accept-lost-work`
+  (parked only, refused on any other status before anything changes)
+  gives up the work a sealing machine never pushed: the door clears the
+  parked seal (`parked_seal_abandoned` event) so this machine continues
+  from aihub's chain.
+- **Continued by a claim.** A work item this daemon holds no scene of to
+  wake — parked on another machine, paused with no session here, paused
+  before its workflow started — is refused `DAEMON-409` reason
+  `WAKE_BY_CLAIM`, nothing recorded; the command then continues it the
+  way a claim does (the parked door and this machine's claim, or a paused
+  one's `clean_pause` cleared and the holder's in-place resume —
+  `POST /jobs/{wi}/resume-paused`), says on stderr how, and sends the
+  words to the running step (retrying for about ten seconds while the step
+  starts). When the step does not run here yet it prints `the message was
+  not recorded (<why>): send it again with pf answer once the step runs`
+  (`--json`: `{status: "continued", continued, recorded: false, reason}`). It prints `… recorded
   for step <s> (dispatch <n>, at <at>): the parked work item is woken —
   <how it continues>`. A work item no agent can start (no usable model, a
   candidate composition that failed, a snapshot of another contract or
   with keys this pf does not know)
   stays parked: `DAEMON-409` with reason `WAKE_CANNOT_START`, nothing
-  recorded, naming why and the `pf resume` / `pf cancel` lines to run.
+  recorded, naming why and the `pf answer` / `pf cancel` lines to run.
 - **Refused, nothing written.** No step agent to talk to — the workflow
   is terminal, or the daemon does not hold the work item — `DAEMON-409`;
   empty words, or over 64 KiB

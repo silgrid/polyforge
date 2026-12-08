@@ -464,7 +464,7 @@ func confirmOnHost(t *testing.T, d *v1Daemon, v api.WorkflowVersion, keys ...str
 func assertBlockedOnLooser(t *testing.T, inst *v1Install, d *v1Daemon, wi string) {
 	t.Helper()
 	inst.waitWIStatus(t, wi, "parked", 120*time.Second)
-	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "fix.network=open") || !strings.Contains(raw, "pf resume") {
+	if raw := wiRawWithEvents(t, inst, wi); !strings.Contains(raw, "fix.network=open") || !strings.Contains(raw, "pf answer") {
 		t.Fatalf("the blocked work item does not name the looser key and the resume: %s", raw)
 	}
 	if _, err := os.Stat(d.capsuleDir(wi)); !os.IsNotExist(err) {
@@ -487,7 +487,7 @@ func TestPF286RegHostLooserAccessBlocksUntilConfirmed(t *testing.T) {
 	assertBlockedOnLooser(t, inst, d, wi)
 
 	confirmOnHost(t, d, v1, "fix.network=open")
-	d.pf(t, "resume", wi)
+	d.pf(t, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := dirLaneHash(t, filepath.Join(d.capsuleDir(wi), "workflows", pubLane)); got != v1.ContentHash {
 		t.Fatalf("the confirmed claim ran %s, want the pinned %s", got, v1.ContentHash)
@@ -518,8 +518,8 @@ func TestPF286RegHostKill9LooserAccessBlockConverges(t *testing.T) {
 	confirmOnHost(t, d2, v1, "fix.network=open")
 	// the resume opens the door; the claim is the resume's own or the replayed submit queue's (the killed station
 	// had accepted the submit) — whichever comes first, the other answers "already active"
-	if code, stderr := pfRun(t, d2, "resume", wi); code != 0 && !strings.Contains(stderr, "already active") {
-		t.Fatalf("pf resume exited %d: %s", code, stderr)
+	if code, stderr := pfRun(t, d2, "answer", wi, "--text", "continue"); code != 0 && !strings.Contains(stderr, "already active") {
+		t.Fatalf("pf answer exited %d: %s", code, stderr)
 	}
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := spawnJournal(t, d2.capsuleDir(wi)); len(got) != 2 {

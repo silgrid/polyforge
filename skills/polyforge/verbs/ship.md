@@ -16,7 +16,7 @@ lanes, `develop` and `micro` (`workflows/<lane>/README.md`):
    item — on both lanes through the merge agent step's `merge.py` (a PR it
    cannot take — closed, moved, refused, a moved default branch that
    conflicts — FAILs back to `sync`; gh unreachable is `incomplete`,
-   `pf resume` once fixed). It asks nobody.
+   `pf answer` once fixed). It asks nobody.
 
 The merge goes ahead only where the project did not declare its develop
 merges done by a person (`steps.<project>.merge.by: human`): declared,

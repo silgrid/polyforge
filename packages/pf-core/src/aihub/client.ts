@@ -1013,7 +1013,7 @@ export class AihubClient {
   async sessionEnd(workItem: string, req: api.SessionEndRequest): Promise<void> {
     await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/session-end', new GoTypedBody(api.SessionEndRequest, req));
   }
-  /** A parked work item's exit (`pf resume`): to ready (another round) or to draft (a new direction). */
+  /** A parked work item's exit (`pf answer`'s wake): to ready (another round) or to draft (a new direction). */
   resumeParkedWorkItem(idOrSlug: string, req: api.ResumeParkedRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
   }
@@ -1258,7 +1258,7 @@ export class AihubClient {
   uninstallLane(name: string): Promise<api.WorkflowInstall> {
     return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/lane-installs/' + p(name));
   }
-  /** Re-pins a BLOCKED work item's public lane to another version of its workflow (`pf resume --lane-version`). */
+  /** Re-pins a BLOCKED work item's public lane to another version of its workflow (no pf verb calls it). */
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
   }

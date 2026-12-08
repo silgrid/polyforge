@@ -60,8 +60,8 @@ export class MissingCapsuleError extends Error {
   constructor(wi: string, dir: string) {
     super(
       dir === ''
-        ? `work item ${wi}: its state record names no capsule directory (written before records carried capsule_dir) — the daemon derives none; \`pf resume ${wi}\` re-claims it from the capsule chain, or give up with \`pf cancel ${wi}\``
-        : `work item ${wi}: mid-flight capsule missing at ${dir} — it is NOT recoverable from the remote (unpublished local state would be lost); restore the capsule to that path manually, then \`pf resume ${wi}\` (or restart the daemon); or give up with \`pf cancel ${wi}\``,
+        ? `work item ${wi}: its state record names no capsule directory (written before records carried capsule_dir) — the daemon derives none; \`pf answer ${wi}\` re-claims it from the capsule chain, or give up with \`pf cancel ${wi}\``
+        : `work item ${wi}: mid-flight capsule missing at ${dir} — it is NOT recoverable from the remote (unpublished local state would be lost); restore the capsule to that path manually, then \`pf answer ${wi}\` (or restart the daemon); or give up with \`pf cancel ${wi}\``,
     );
     this.name = 'MissingCapsuleError';
     this.wi = wi;
@@ -75,7 +75,7 @@ export class UnmappedMidflightError extends Error {
   readonly project: string;
   constructor(wi: string, project: string) {
     super(
-      `work item ${wi}: mid-flight project ${gostd.goQuote(project)} is not in the [workspace] mapping — the capsule is NOT relocated and the work item is not recoverable until its workspace is re-added to the mapping in the config, then \`pf resume ${wi}\` (or restart the daemon) (\`pf doctor\` checks the mapping)`,
+      `work item ${wi}: mid-flight project ${gostd.goQuote(project)} is not in the [workspace] mapping — the capsule is NOT relocated and the work item is not recoverable until its workspace is re-added to the mapping in the config, then \`pf answer ${wi}\` (or restart the daemon) (\`pf doctor\` checks the mapping)`,
     );
     this.name = 'UnmappedMidflightError';
     this.wi = wi;
@@ -89,7 +89,7 @@ export class SessionVerifyOutageError extends Error {
   readonly err: Error;
   constructor(wi: string, err: Error) {
     super(
-      `work item ${wi}: aihub refused the restart's session verify (${err.message}); the work item is parked blocked and \`pf resume ${wi}\` re-claims it from its capsule chain`,
+      `work item ${wi}: aihub refused the restart's session verify (${err.message}); the work item is parked blocked and \`pf answer ${wi}\` re-claims it from its capsule chain`,
     );
     this.name = 'SessionVerifyOutageError';
     this.wi = wi;
@@ -740,7 +740,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
   if (v.status === StatusPaused) {
     const why = executionDisabled(r);
     if (why !== '' && rec.state === StatePaused) {
-      throw conflict(`${wi}: execution is disabled on this Cell: ${why} — the paused session stays paused (nothing was attached or started); run pf resume again once this Cell admits it`);
+      throw conflict(`${wi}: execution is disabled on this Cell: ${why} — the paused session stays paused (nothing was attached or started); run pf answer again once this Cell admits it`);
     }
     const merr = await requireMidflightCapsule(r, wi, rec.project, rec.capsule_dir);
     if (merr !== null) {
@@ -748,7 +748,7 @@ export async function reconcileRecord(r: Runtime, j: JobCore, attachCause: strin
       throw conflict(merr.message);
     }
     await attach(r, j);
-    return resumeRecord(r, j, attachCause, "session attach after the operator's pf resume");
+    return resumeRecord(r, j, attachCause, "session attach after the operator's pf answer");
   }
   if (wistatus.isTerminal(v.status)) {
     await notOurs(r, j, v);
@@ -787,7 +787,7 @@ export async function attach(r: Runtime, j: JobCore): Promise<void> {
 }
 
 /**
- * Runtime.ResumePaused (restart.go:861): the LIVE-holder half of the operator's `pf resume`, as a turn of the work
+ * Runtime.ResumePaused (restart.go:861): the LIVE-holder half of the operator's `pf answer`, as a turn of the work
  * item's actor: ResumeAttached / ResumeAlreadyLive / ResumeClosed / ResumeParked, or DAEMON-404 (no record here),
  * DAEMON-409 (not a paused record, a pending close, clean_pause still set, not ours), DAEMON-503 (hub unreachable)
  * or DAEMON-410 (the shutdown — refused at the door, W72).
@@ -936,13 +936,13 @@ export async function blockUnrecoverable(r: Runtime, j: JobCore, cause: Error): 
   if (cause instanceof UnmappedMidflightError) {
     kind = EventProjectUnmapped;
     body['project'] = cause.project;
-    detail = `project ${gostd.goQuote(cause.project)} is not in the daemon's [workspace] mapping — re-add it to the config, then \`pf resume ${j.wi}\``;
+    detail = `project ${gostd.goQuote(cause.project)} is not in the daemon's [workspace] mapping — re-add it to the config, then \`pf answer ${j.wi}\``;
   } else if (cause instanceof SessionVerifyOutageError) {
     kind = EventSessionVerifyOutage;
     detail = cause.message;
   } else if (cause instanceof MissingCapsuleError) {
     body['path'] = cause.dir;
-    detail = `capsule missing at ${cause.dir} — it is never rebuilt from the remote; \`pf resume ${j.wi}\` re-claims the work item from its capsule chain`;
+    detail = `capsule missing at ${cause.dir} — it is never rebuilt from the remote; \`pf answer ${j.wi}\` re-claims the work item from its capsule chain`;
   } else {
     detail = cause.message;
   }

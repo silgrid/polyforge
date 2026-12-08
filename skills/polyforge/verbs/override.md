@@ -114,7 +114,7 @@ accepted on a step that already ran (done) or is running right now
   publishes the chain.
 - A **parked** ticket (this machine's capsule; posture `parked`): the change lands in the
   daemon's local pending record and enters the fresh capsule of the next
-  `pf resume` here, published at once — the sealed scene is never written.
+  `pf answer` here, published at once — the sealed scene is never written.
 - A parked change holds on **this machine only** (`published: false` in
   the answer and the event); a resume elsewhere does not see it.
 - A **terminal** ticket (done, canceled, failed): refused `DAEMON-409`.

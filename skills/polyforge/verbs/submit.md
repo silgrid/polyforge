@@ -24,7 +24,7 @@ AIHub claims only a `ready` work item. A ticket still in preparation
 (`draft` or `needs_owner`) that passes the checks below is moved to `ready`
 first (the preparation door, compare-and-set; a status that moved
 meanwhile refuses with `CORE-409 STATUS_CHANGED` and nothing is claimed),
-then claimed. A `parked` one is continued with `pf resume`, never here.
+then claimed. A `parked` one is continued with `pf answer`, never here.
 
 `--adopt-capsule` continues an exported capsule chain as this registration
 ticket — the section "Adopting an exported capsule chain" below; without it
@@ -35,7 +35,7 @@ list for this work item: it is the candidate chain of every step below the
 per-step overlay (a `pf override --models` chain set later outranks it;
 advancing on model-class failures like any
 list), kept by this daemon only (across its
-restarts and `pf resume`); a re-claim on another machine uses that machine's
+restarts and `pf answer`); a re-claim on another machine uses that machine's
 settings. Non-empty, comma-separated, no empty
 or duplicate candidates, else a local bad-input refusal. Every candidate is
 `<harness>:<model>[:<effort>]` (e.g. `--models
@@ -289,7 +289,7 @@ came back on the spot or at a later claim.
 | `DAEMON-403` (`--adopt-capsule`) | Run inside a workflow step or a task | Adopting a chain is the owner's move: run it from the owner's session. |
 | `DAEMON-409` `ADOPT_NOT_IN_PREPARATION` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not an unclaimed registration ticket in preparation; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed). `ADOPT_LANE_MISMATCH` at the claim instead: re-bound since the staging — the ticket ends parked, nothing published | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
 | `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` (`--adopt-capsule`) | At the claim: the ticket's AIHub chain holds other history (the ticket ends parked; nothing overwritten) | Tell the owner; `pf cancel <id>` and adopt into a new registration ticket. |
-| `DAEMON-516` | (surfaces as a `submit_rejected` event) re-claim clone refusal: the capsule clone failed for a work item with published progress, so a local init that would restart at step 1 is refused | Fix aihub reachability / credentials, then `pf resume <id>`. |
+| `DAEMON-516` | (surfaces as a `submit_rejected` event) re-claim clone refusal: the capsule clone failed for a work item with published progress, so a local init that would restart at step 1 is refused | Fix aihub reachability / credentials, then `pf answer <id>`. |
 | `dial unix …` | The station is not answering on this machine | Nothing was submitted — tell the owner to start the station (the workstation launcher runs it) (or check `--socket` / `PF_DAEMON_SOCKET`). |
 
 ## Adopting an exported capsule chain (`--adopt-capsule`)
@@ -365,7 +365,7 @@ its current step reads `session`, and no lane runs it (no capsule). Then:
 - name the ticket as `<project>#<seq>` in the landing commit's message, so
   the landing counts as this ticket's and not as an unticketed one;
 - close it with `pf wrap <id>` (`verbs/wrap.md`): wrapping, the notes marked,
-  done. `pf pause <id>` / `pf resume <id>` keep the claim; there is no `--fail`
+  done. `pf pause <id>` / `pf answer <id>` keep the claim; there is no `--fail`
   — to abandon it, `pf pause` then `pf cancel`.
 
 Refusals: `DAEMON-409` when this station already runs or queued the ticket

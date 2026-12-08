@@ -79,7 +79,7 @@ func TestPF358SessionClaimToWrap(t *testing.T) {
 		t.Fatalf("after pause: %s", st)
 	}
 	inst.pfExit(t, 1, d.sock, "wrap", wi)
-	if out := d.pf(t, "resume", wi); !strings.Contains(out, "session claim holds it running again") {
+	if out := d.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "session claim holds it running again") {
 		t.Fatalf("resume answer: %q", out)
 	}
 	if out := d.pf(t, "wrap", wi); !strings.Contains(out, "wrapped") {

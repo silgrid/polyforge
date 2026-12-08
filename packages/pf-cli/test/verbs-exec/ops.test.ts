@@ -138,6 +138,48 @@ test('resume op: a parked work item — the hub\'s resume-parked door with the c
   assert.equal(idle.seen.length, 0);
 });
 
+test('answer op: WAKE_BY_CLAIM — a parked work item held elsewhere is claimed here, then the words go to its running step', { timeout: 10_000 }, async () => {
+  const byClaim = { status: 409, body: '{"code":"DAEMON-409","detail":"no scene here","extra":{"reason":"WAKE_BY_CLAIM"}}' };
+  const wi = ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status: 'parked' });
+  const e = fakeEngine({
+    'POST /jobs/wi_abc/answer': [byClaim, { status: 409, body: '{"code":"DAEMON-409","detail":"no live driver for work item wi_abc: retry in a moment"}' },
+      ok({ status: 'accepted', kind: 'message', step: 'fix', spawn_n: 1, delivered: true })],
+    'POST /jobs/wi_abc/claim': [ok({ claimed: true })],
+  });
+  const { hub, seen } = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi, wi], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc' })] });
+  const res = await answer(ctxOf(e, hub, 'usr_1'), { wi: 'wi_abc', text: 'go on' });
+  assert.equal(res.continued, 'app#7 continues: claimed here over its parked capsule');
+  assert.equal(res.ack.delivered, true);
+  assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-parked']);
+  assert.deepEqual(e.seen.map(x => `${x.method} ${x.path}`), ['POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/claim', 'POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/answer']);
+
+  // a paused one this machine holds no session of: clean_pause cleared, the holder is elsewhere, the words unrecorded
+  const p = ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status: 'paused' });
+  const e2 = fakeEngine({ 'POST /jobs/wi_abc/answer': [byClaim], 'GET /status': [ok({})], 'POST /jobs/wi_abc/resume-paused': [{ status: 404, body: '{"code":"DAEMON-404","detail":"no paused session"}' }] });
+  const h2 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [p, p], 'PATCH /api/v1/work-items/wi_abc': [ok({})] });
+  const r2 = await answer(ctxOf(e2, h2.hub, 'usr_1'), { wi: 'wi_abc', text: 'go on' });
+  assert.equal(r2.raw, null);
+  assert.match(r2.continued ?? '', /does not hold the paused session/);
+  assert.equal(h2.seen.at(-1)!.body, '{"clean_pause":false}');
+});
+
+test('answer op: --accept-lost-work is a parked work item\'s, refused on any other before anything is sent; it rides the door', { timeout: 10_000 }, async () => {
+  const ready = ok({ id: 'wi_abc', slug: 'app#7', status: 'ready' });
+  const e = fakeEngine({});
+  await assert.rejects(answer(ctxOf(e, fakeHub({ 'GET /api/v1/work-items/wi_abc': [ready] }).hub, 'u'), { wi: 'wi_abc', text: 'x', acceptLostWork: true }),
+    /^Error: answer: --accept-lost-work applies only to a parked work item; app#7 is ready$/);
+  assert.equal(e.seen.length, 0);
+  const parked = ok({ id: 'wi_abc', slug: 'app#7', status: 'parked' });
+  const e2 = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park: 'parked' }), ok({ status: 'accepted', disposition: 'wake', wake: 'step' })] });
+  const h2 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [parked], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc', attrs: {} })] });
+  await answer(ctxOf(e2, h2.hub, 'u'), { wi: 'wi_abc', text: 'x', acceptLostWork: true });
+  assert.equal(h2.seen[1]!.body, '{"to":"ready","accept_lost_work":true}');
+  const h3 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [parked], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc', attrs: { parked_seal: { head: 'h' } } })] });
+  const e3 = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park: 'parked' })] });
+  const err = await answer(ctxOf(e3, h3.hub, 'u'), { wi: 'wi_abc', text: 'x', acceptLostWork: true }).then(() => null, (x: unknown) => x);
+  assert.ok(err instanceof ParkError && /did not clear the parked seal/.test((err.cause as Error).message));
+});
+
 test('answer op: a refused door records nothing (ParkError door, the refusal its cause); a failed wake is ParkError wake', { timeout: 10_000 }, async () => {
   const e1 = fakeEngine({ 'POST /jobs/wi_abc/answer': [ok({ status: 'parked', park: 'parked' })] });
   const h1 = fakeHub({ 'POST /api/v1/work-items/wi_abc/resume-parked': [{ status: 403, body: '{"code":"AUTH-403","detail":"not yours"}' }] });

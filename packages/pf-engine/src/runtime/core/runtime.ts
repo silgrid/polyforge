@@ -601,7 +601,7 @@ export async function claimPlaceholder(
     return abandonClaim(r, j, new PfError(ERROR_CODES.ErrDaemonConflict, note), note);
   }
   // OD-AM15: a public version loosening access keys this host has not confirmed never runs silently — the claim
-  // ends blocked naming them, before any capsule exists; once confirmed here, pf resume claims it again
+  // ends blocked naming them, before any capsule exists; once confirmed here, pf answer claims it again
   const unconfirmed = j.lane?.unconfirmed ?? [];
   if (unconfirmed.length > 0) {
     const note = relaxationNote(j.wi, j.project, j.lane!.pin ?? null, unconfirmed);
@@ -911,7 +911,7 @@ export function relaxationNote(wi: string, project: string, pin: api.LanePin | n
   const v = pin === null ? 'its lane' : `the public workflow ${pinText(pin)}`;
   const install = pin === null ? '' : ` (pf workflows install ${pin.name}@v${pin.version ?? 0} --project ${project})`;
   return `${v} loosens access keys this host has not confirmed: ${keys.join(', ')} — nothing ran and the work item is blocked; ` +
-    `confirm them on this host (the work item page's confirm and continue, or install or clone that version on this host${install}), then pf resume ${wi}`;
+    `confirm them on this host (the work item page's confirm and continue, or install or clone that version on this host${install}), then pf answer ${wi}`;
 }
 
 /** EvLaneChanged: the station event of a claim whose lane differs from what the work item ran or was bound to. */
@@ -1003,13 +1003,13 @@ export async function verifySealedHead(r: Runtime, signal: AbortSignal, j: JobCo
     }
     throw new PfError(
       ERROR_CODES.ErrDaemonSealedHeadMismatch,
-      `continue refused: the work item was sealed blocked by this machine (${gostd.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gostd.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+      `continue refused: the work item was sealed blocked by this machine (${gostd.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gostd.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf answer ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
     );
   }
   if (atHead) return;
   throw new PfError(
     ERROR_CODES.ErrDaemonSealedHeadMismatch,
-    `continue refused: the work item was sealed blocked by machine ${gostd.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gostd.goQuote(at_)} (${herr === null ? '<nil>' : errorText(herr)}) — the sealing daemon's last push did not land; continue it on ${gostd.goQuote(sealedMachine)}, accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+    `continue refused: the work item was sealed blocked by machine ${gostd.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gostd.goQuote(at_)} (${herr === null ? '<nil>' : errorText(herr)}) — the sealing daemon's last push did not land; continue it on ${gostd.goQuote(sealedMachine)}, accept losing that work with pf answer ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
   );
 }
 
@@ -1068,7 +1068,7 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
   let note = 'closed by the operator while the claim was materializing (the agent never started)';
   if (reason === FinishPaused) {
     status = FinishBlocked;
-    note = 'paused by the operator while the claim was materializing (the agent never started); pf resume re-claims it';
+    note = 'paused by the operator while the claim was materializing (the agent never started); pf answer re-claims it';
     tap(r, j.wi, EvClaimPausedEndedBlocked, { session_fingerprint: j.sessionFingerprint, note });
   }
   // the (partly) materialized scene never ran an agent and belongs to a session that ends here: move it aside

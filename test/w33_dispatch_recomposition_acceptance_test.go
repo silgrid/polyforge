@@ -385,7 +385,7 @@ func TestW33InvalidYamlBlocksAndResumeContinues(t *testing.T) {
 	// the hub's blocked close lands shortly after execution.json shows
 	// blocked; `pf resume` reads the hub status first
 	inst.waitWIStatus(t, wi, "parked", 60*time.Second)
-	d.pfWant(inst, -1, "resume", wi)
+	d.pfWant(inst, -1, "answer", wi, "--text", "continue")
 	w113WaitCompleted(t, capDir, 180*time.Second)
 	inst.waitWIStatus(t, wi, "done", 90*time.Second)
 	w33WantModels(t, capDir, []string{"w33-a", "w33-a"})

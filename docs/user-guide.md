@@ -398,8 +398,10 @@ The human moves, when a run is not simply going:
 
 - **Pause**: `pf pause <id>`, the daemon seals the capsule and stops the agent
   run. The work item stays paused across restarts; nothing auto-resumes it.
-- **Resume**: `pf resume <id>`, continue a paused (or parked) one. The holder
-  daemon re-attaches and the run picks up where it paused.
+- **Continue**: `pf answer <id> --text "<words>"`, continue a paused (or
+  parked) one with your words — the one way to talk to a running work item
+  (the butler's). The holder daemon re-attaches and the run picks up where
+  it paused.
 - **Cancel**: `pf cancel <id>`, abandon one in preparation, paused or parked
   for good.
 - **Parked**: a work item is parked in more than one way: most often its
@@ -407,11 +409,10 @@ The human moves, when a run is not simply going:
   or exits twice without a hand-off, a pause can land during the claim, or
   its capsule or workspace mapping can go missing across a restart (the
   reason note names the cause). Tell it what to do -- `pf answer <id> --text
-  "<words>"` or the job card wakes the step concerned with your words -- or
-  use the owner commands: `pf resume <id>` (after fixing the cause,
-  where there is one to fix; the only way on when no agent can start),
-  `pf resume <id> --replan` (back to draft when the direction changed) or
-  `pf cancel <id>`.
+  "<words>"` wakes the step concerned with your words (after fixing the
+  cause, where there is one to fix) -- or abandon it with `pf cancel <id>`.
+  To change direction, tell the step to go back, or cancel and file it
+  again.
 - **A dead machine**: a work item whose holder daemon is dead or stuck is
   recovered by an admin or a project maintainer: end the stuck session, then
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
@@ -427,7 +428,7 @@ The human moves, when a run is not simply going:
   an explicit flag (`--prune-scratch`, `--prune-capsules`, `--prune-rebuildables`).
 
 [pause](../skills/polyforge/verbs/pause.md),
-[resume](../skills/polyforge/verbs/resume.md),
+[answer](../skills/polyforge/verbs/answer.md),
 [cancel](../skills/polyforge/verbs/cancel.md),
 [fleet](../skills/polyforge/verbs/fleet.md) and
 [doctor](../skills/polyforge/verbs/doctor.md) own the shapes and their failure
@@ -451,11 +452,11 @@ steps run on the operator's `~/.claude`). A `[model] source` row an older
 release wrote is never read; `pf doctor` names it and
 `pf config unset model.source` removes it. Business commands
 on that Cell keep working meanwhile. While it is disabled the Cell starts
-nothing: a submit, `pf resume` and every `pf answer` are
-refused naming the reason (a refused `pf resume`
+nothing: a submit and every `pf answer` are
+refused naming the reason (a refused `pf answer`
 leaves the work item paused, its `clean_pause` still set, and a paused work
 item whose `clean_pause` was cleared elsewhere stays paused across a restart
-of the disabled Cell — run `pf resume` again once it admits it); reads, `pf cancel`,
+of the disabled Cell — run `pf answer` again once it admits it); reads, `pf cancel`,
 `pf pause` and a job already running are unaffected.
 
 ## Deactivating a project

@@ -124,9 +124,9 @@ func TestV2RestartCapsuleMissingBlocksThenResumeFromCheckpoint(t *testing.T) {
 
 	// the human resumes: re-claim (a fresh capsule from the chain), the
 	// task repo restored from the carrier, the workflow continues
-	out := d2.pf(t, "resume", wi)
-	if !strings.Contains(out, "resumed") {
-		t.Fatalf("resume answer: %q", out)
+	out := d2.pf(t, "answer", wi, "--text", "continue")
+	if !strings.Contains(out, "message") {
+		t.Fatalf("answer: %q", out)
 	}
 	waitUntil(t, 90*time.Second, "the re-claimed capsule never restored the task repo", func() bool {
 		st, err := os.Stat(filepath.Join(d2.capsuleDir(wi), "repos", "demo-src", ".git"))
@@ -201,8 +201,8 @@ func TestV2RestartSnapshotMissingBlocksThenResumeRematerializes(t *testing.T) {
 		t.Fatalf("the blocked reason does not name the missing snapshot: %s", raw)
 	}
 
-	if out := d2.pf(t, "resume", wi); !strings.Contains(out, "resumed") {
-		t.Fatalf("resume answer: %q", out)
+	if out := d2.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
+		t.Fatalf("answer: %q", out)
 	}
 	inst.waitWIStatus(t, wi, "done", 180*time.Second)
 	if _, err := os.Stat(marker); err != nil {

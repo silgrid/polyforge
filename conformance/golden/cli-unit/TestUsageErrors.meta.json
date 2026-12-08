@@ -1,7 +1,7 @@
 {
-  "commit": "8d533a2ad3cf0d8e4b4e84399e94a9ec5f9275e8",
-  "describe": "v0.3.0-rc.2-339-g8d533a2ad",
-  "pf_under_test": "lane build",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
-  "recorded_at": "2026-12-08T12:48:06.545Z"
+  "commit": "11cf3d3252921e7204b967bb52fa0844169e894a",
+  "describe": "v0.3.0-rc.2-368-g11cf3d325",
+  "pf_under_test": "this tree's pf",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestDaemonClientPauseWrapResumeEndToEnd,TestW291SharedCwdRoutesByProject,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
+  "recorded_at": "2026-12-08T14:08:05.947Z"
 }

@@ -175,21 +175,6 @@
   "TestVerbQueueChildWaitingFor",
   "TestVerbQueueMarksChildFailed"
  ],
- "resume_accept_lost_work": [
-  "TestResumeAcceptLostWorkRefusedWhenNotBlocked",
-  "TestResumeAcceptLostWorkRidesTheDoor",
-  "TestResumeAcceptLostWorkSealSurvivesIsAnError",
-  "TestResumeLaneVersionRefusedWhenNotBlocked",
-  "TestResumeLaneVersionRepinsBeforeTheDoor",
-  "TestResumeLaneVersionRerunKeepsThePin",
-  "TestResumeWithoutAcceptLostWorkSendsThePlainDoor"
- ],
- "resume_paused_guidance": [
-  "TestResumePausedBlockedRefusalSurfaces",
-  "TestResumePausedDaemonUnreachableGuidance",
-  "TestResumePausedHolderElsewhereGuidance",
-  "TestResumePausedParkedOutcomeGuidance"
- ],
  "stepctx": [
   "TestRemovedStepVerbsAreUnknownCommands",
   "TestStepModeNeedsBothMarkersAndRefusesDoctor",
@@ -321,10 +306,6 @@
   "TestOpsEndSessionRefusals",
   "TestPauseNeedsNoHub",
   "TestPauseRefusalWritesNothing",
-  "TestResumeBlockedDoorWiring",
-  "TestResumeDispatchByWIState",
-  "TestResumeFlagClearSemantics",
-  "TestResumeWireErrorClasses",
   "TestWrapFailOnBlockedPrintsResumeOrCancelHint"
  ],
  "verbs_step": [
@@ -473,9 +454,6 @@
   "TestW350EffectiveIndexIsTheOnlyCwdSource",
   "TestW350ExplicitRouteReplacesTheRefusal",
   "TestW350UnreadableIndexFailsBusinessClosed"
- ],
- "w350_resume_refusal": [
-  "TestW350ResumeRefusedInADisabledCellChangesNothing"
  ],
  "w36_by_key": [
   "TestW36ConfigWritesTheByLeaf"

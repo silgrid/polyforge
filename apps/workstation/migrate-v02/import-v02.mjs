@@ -1489,7 +1489,7 @@ function resumeMd(ctx, rows, deps, profile, fix, report = null) {
       out.push(`- 工单仍在团队 AIHub 上（id 不变），lane \`${row.lane ?? '未知'}\`。先确认它是 v0.2 工作站上暂停的那张。`, '- 续跑：', '', '```',
         `${pfp} ops end-session ${row.id} --reason "v0.2→v0.3 迁移"`, `${pfp} submit ${row.id}`, '```', '',
         '- `pf ops end-session` 需要 AIHub 管理员或项目维护者；没有权限时请维护者执行这一步。',
-        `- v0.2 停机前没有 pause 的，领取可能报 DAEMON-518：只能 \`pf resume ${row.id} --accept-lost-work\`（丢掉最后一次推送后的进度）或 \`pf cancel ${row.id}\`。`,
+        `- v0.2 停机前没有 pause 的，领取可能报 DAEMON-518：只能 \`pf answer ${row.id} --text "迁移后继续" --accept-lost-work\`（丢掉最后一次推送后的进度）或 \`pf cancel ${row.id}\`。`,
         '- 团队 AIHub 上先和团队确认没有别的机器会领走它。', '');
     }
   }
@@ -2243,7 +2243,7 @@ export async function resume(ctx, ref) {
     const c = await settleAdoption(ctx, row, target);
     if (c.state === 'confirmed') return { placement: c.placement, confirmed: true, evidence: c.evidence, adopt: adopt ?? null };
     if (c.state === 'failed') {
-      throw new Refusal('adopt-failed', `${name} 接链失败，工单已进 blocked：${c.reason}。修好原因（例如主机的 git 身份）后运行 pf resume ${name}，再运行一次本命令核对`);
+      throw new Refusal('adopt-failed', `${name} 接链失败，工单已进 blocked：${c.reason}。修好原因（例如主机的 git 身份）后运行 pf answer ${name} --text "继续"，再运行一次本命令核对`);
     }
     if (c.state === 'pending') throw new Refusal('adopt-pending', `${name} 已提交，正在本机排队：接链在领取时才发生，稍后再运行一次本命令核对`);
     throw new Refusal('adopt-unconfirmed', `${name}：${pfSaid ? `pf 答 ${pfSaid}，而` : ''}核对不到它已在本机接链运行（${c.reason}）`);
@@ -2264,7 +2264,7 @@ export async function resume(ctx, ref) {
     if (run.reason === 'ADOPT_CHAIN_NOT_EMPTY') stop('chain-not-empty', 'adopt-chain-not-empty', `${name} 在 AIHub 上的链已有别的历史，绝不覆盖：它已进 blocked，只能 pf cancel ${name}`);
     if (run.code === 'DAEMON-400') stop('damaged', 'adopt-damaged', `${name} 的 capsule 损坏（${run.detail}），只能参考 work-items/ 下的记录重新做`);
     if (run.reason === 'ADOPT_LANE_MISMATCH') throw new Refusal('adopt-lane-mismatch', `${name} 已绑定了别的 lane（${run.detail}）：导入的登记工单不要手动绑 lane`, extra);
-    if (run.code === 'DAEMON-507') throw new Refusal('repos-missing', `${name} 领取时缺仓库（${run.detail}），已进 blocked：补好仓库后 pf resume ${name}`, extra);
+    if (run.code === 'DAEMON-507') throw new Refusal('repos-missing', `${name} 领取时缺仓库（${run.detail}），已进 blocked：补好仓库后 pf answer ${name} --text "继续"`, extra);
     // the claim lost to this machine's auto-pull, or W' started already (ADOPT_NOT_IN_PREPARATION): the same settling rule
     if (run.code === 'DAEMON-409') return settled(run.detail);
     throw new Refusal('pf-failed', `pf submit --adopt-capsule (${name}): ${run.code ? `${run.code}: ` : ''}${run.detail}`, { pfCode: run.code ?? null, exit: run.exit });

@@ -300,7 +300,7 @@ export function fakeEngine(over: Partial<JobsEngine> = {}): JobsEngine & { wakes
     async parkedDispatch() {
       return 2;
     },
-    cannotStartRefusal: (wi, w) => `${wi} cannot start: ${w.why} — pf resume ${wi} or pf cancel ${wi}`,
+    cannotStartRefusal: (wi, w) => `${wi} cannot start: ${w.why} — pf answer ${wi} or pf cancel ${wi}`,
     contractBlocked: (reason) => reason.startsWith('contract: '),
     ownerMessageLine: (step, n, text, by, at) => ({ at, kind: 'message', step, spawn: n, text, by: by || 'owner' }) as unknown as capsule.AskLine,
     ownerMessageEvent: (line) => ({ at: line.at, kind: line.kind, step: line.step, text: (line as unknown as { text: string }).text }),
@@ -482,7 +482,7 @@ export function tickingClock(start = '2026-12-01T00:00:00Z'): () => Date {
 }
 
 const pausedNote = "recorded in the kept scene, not published: it governs this machine's resume, whose own publishes carry it into the capsule chain";
-const blockedNote = 'recorded locally; it lands with the next claim of the work item here (pf resume), which carries it into the fresh capsule';
+const blockedNote = 'recorded locally; it lands with the next claim of the work item here (pf answer), which carries it into the fresh capsule';
 
 /**
  * The runtime's overlay turn as the routes see it (D1a stepoverrides.ts applyStepOverrideTurn, without its git push,

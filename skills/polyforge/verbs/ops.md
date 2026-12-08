@@ -174,7 +174,7 @@ end), `CORE-410` (terminal).
   (`capsule_missing`) or whose project is no longer mapped
   (`project_unmapped`) is not listed here: the daemon sets it `parked` at
   the hub (reason note names the cause; the event shows in `pf watch`).
-  The owner's moves: fix the cause if any and `pf resume <id>`, or give up
+  The owner's moves: fix the cause if any and `pf answer <id>`, or give up
   with `pf cancel <id>` (`pf wrap` is refused on a parked WI).
 - `auto` / `max` bare: `auto: on|off` / `max: N`; a change answers with
   the effective `{"auto":..,"max":..}`.

@@ -35,11 +35,12 @@ async function records(): Promise<Rec[]> {
   return out;
 }
 
-const ROWS = ['POST answer', 'POST claim', 'POST adopt', 'POST resume-paused', 'POST pause', 'POST wrap', 'GET overrides', 'POST overrides'];
+// resume-paused has no golden since pf resume went; routes.test.ts covers it
+const ROWS = ['POST answer', 'POST claim', 'POST adopt', 'POST pause', 'POST wrap', 'GET overrides', 'POST overrides'];
 
 test('every golden request to a job row decodes in the TS station', T, async () => {
   const recs = await records();
-  assert.ok(recs.length >= 100, `golden requests found: ${recs.length}`);
+  assert.ok(recs.length >= 90, `golden requests found: ${recs.length}`);
   const b = bench(benchCell());
   const seen = new Map<string, number>();
   for (const r of recs) {

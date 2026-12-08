@@ -193,7 +193,7 @@ test('TestAttachClearsCleanPauseBeforeTheHubFlips', { timeout: 20_000 }, async (
   try {
     const wi = 'wi_cr11_attach';
     const rec = matrixRecord(rig, wi, { state: StatePaused, stop_reason: FinishPaused, clean_pause: true });
-    hub.hold(wi, rec.session_id, 'paused'); // the operator's pf resume cleared clean_pause
+    hub.hold(wi, rec.session_id, 'paused'); // the operator's pf answer cleared clean_pause
     await mkdir(rec.capsule_dir, { recursive: true });
     await writeStateFile(rig, [rec]);
     const gate = hub.hangCall('attach', wi);

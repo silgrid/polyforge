@@ -101,7 +101,7 @@ export function cannotStartRefusal(wi: string, w: Wake): string {
   if (contractBlocked(w.why)) {
     return `${wi} is parked and its agent cannot start, so a message cannot wake it: ${w.why} — \`pf cancel ${wi}\` and file it again on an installed lane: a resume parks it again (nothing was recorded)`;
   }
-  return `${wi} is parked and its agent cannot start, so a message cannot wake it: ${w.why} — fix the cause, then \`pf resume ${wi}\` to continue, or \`pf cancel ${wi}\` to abandon it (nothing was recorded)`;
+  return `${wi} is parked and its agent cannot start, so a message cannot wake it: ${w.why} — fix the cause, then \`pf answer ${wi}\` to continue, or \`pf cancel ${wi}\` to abandon it (nothing was recorded)`;
 }
 
 /**

@@ -227,7 +227,7 @@ test('TestAnswerParkedNamesItsParkAndWritesNothing: no wake → parked / blocked
   assert.equal(cell.rt.called('start').length, 0);
 });
 
-test('TestAnswerCannotStartStaysParked: a cannot-start park and a hub-only block refuse WAKE_CANNOT_START, nothing recorded', T, async (t) => {
+test('TestAnswerCannotStartStaysParked: a cannot-start park refuses WAKE_CANNOT_START, a hub-only block WAKE_BY_CLAIM, nothing recorded', T, async (t) => {
   const { cell, dir } = await seedBlocked(t, 'wi_wake_nomodel', 'no usable model: step s …');
   const engine = fakeEngine();
   engine.wakes.set(dir, { kind: 'cannot_start', step: 's', spawn: 2, why: 'no usable model' });
@@ -237,18 +237,18 @@ test('TestAnswerCannotStartStaysParked: a cannot-start park and a hub-only block
     assert.equal(r.status, 409);
     assert.deepEqual(json(r), {
       code: 'DAEMON-409',
-      detail: 'wi_wake_nomodel cannot start: no usable model — pf resume wi_wake_nomodel or pf cancel wi_wake_nomodel',
+      detail: 'wi_wake_nomodel cannot start: no usable model — pf answer wi_wake_nomodel or pf cancel wi_wake_nomodel',
       extra: { reason: 'WAKE_CANNOT_START' },
     });
   }
   assert.deepEqual(await asks(dir), []);
-  // blocked at aihub with no capsule here: its agent never started
+  // parked at aihub with no capsule here: the caller continues it by a claim, then sends the words
   cell.hub.put({ id: 'wi_wake_hubonly', project: 'proj', status: 'parked' });
   const hub = await b.call('POST', '/jobs/wi_wake_hubonly/answer', { answer_text: 'go', answered_by: 'alice' });
-  assert.equal(json(hub).extra.reason, 'WAKE_CANNOT_START');
+  assert.equal(json(hub).extra.reason, 'WAKE_BY_CLAIM');
   assert.equal(
     json(hub).detail,
-    'wi_wake_hubonly cannot start: it was parked before its workflow ran here (this daemon holds no execution record of it) — pf resume wi_wake_hubonly or pf cancel wi_wake_hubonly',
+    'wi_wake_hubonly was parked before its workflow ran here (this daemon holds no execution record of it): nothing was recorded',
   );
   // a contract park's refusal is typed WAKE_CANNOT_START_CONTRACT (driver.ContractBlocked)
   engine.wakes.set(dir, { kind: 'cannot_start', step: 's', spawn: 2, why: 'contract: the snapshot targets contract 0' });
@@ -256,7 +256,7 @@ test('TestAnswerCannotStartStaysParked: a cannot-start park and a hub-only block
   assert.equal(json(contract).extra.reason, 'WAKE_CANNOT_START_CONTRACT');
 });
 
-test('TestAnswerPausedWithoutASessionIsRefusedPlainly: paused at aihub, no session here → 409 naming pf resume', T, async (t) => {
+test('TestAnswerPausedWithoutASessionIsRefusedPlainly: paused at aihub, no session here → 409 WAKE_BY_CLAIM', T, async (t) => {
   const { cell, dir } = await seedBlocked(t, 'wi_wake_paused', 'x');
   cell.hub.put({ id: 'wi_wake_paused', project: 'proj', status: 'paused' });
   const b = bench(cell);
@@ -264,8 +264,9 @@ test('TestAnswerPausedWithoutASessionIsRefusedPlainly: paused at aihub, no sessi
   assert.equal(r.status, 409);
   assert.equal(
     json(r).detail,
-    'wi_wake_paused is paused, and this daemon holds no paused session of it (a daemon restart dropped it, or another machine paused it), so a message cannot wake it in place: nothing was recorded — `pf resume wi_wake_paused` continues it, then send the message',
+    'wi_wake_paused is paused, and this daemon holds no paused session of it (a daemon restart dropped it, or another machine paused it), so a message cannot wake it in place: nothing was recorded',
   );
+  assert.equal(json(r).extra.reason, 'WAKE_BY_CLAIM');
   assert.doesNotMatch(json(r).detail, /retry/);
   assert.deepEqual(await asks(dir), []);
 });
@@ -314,7 +315,7 @@ test('a wake whose claim does not start is refused 409, nothing recorded; a chan
   assert.deepEqual(json(r), {
     code: 'DAEMON-409',
     detail:
-      'the claim that wakes wi_wake_fail did not start (DAEMON-503: aihub unreachable), so the message is not recorded; its door is open — `pf answer` again, or `pf resume wi_wake_fail`',
+      'the claim that wakes wi_wake_fail did not start (DAEMON-503: aihub unreachable), so the message is not recorded; its door is open — `pf answer wi_wake_fail` again',
   });
   const changed = await b.call('POST', '/jobs/wi_wake_fail/answer', { answer_text: 'go', wake: 'paused' });
   assert.deepEqual(json(changed), {
@@ -350,7 +351,7 @@ test('TestPfAnswerWakesAPausedWorkItem (station half): wake=paused records in th
   const again = await b.call('POST', '/jobs/wi_b6/answer', { answer_text: 'more', wake: 'paused' });
   assert.deepEqual(json(again), {
     code: 'DAEMON-409',
-    detail: "the message is recorded, but the paused session's resume answered parked: `pf resume wi_b6` continues it with the message",
+    detail: "the message is recorded, but the paused session's resume answered parked: `pf answer wi_b6` again continues it with the message",
   });
   assert.equal((await asks(dir)).length, 2);
 });
@@ -362,7 +363,7 @@ test('a paused job whose workflow never started has no step to talk to (409); th
   cell.rt.jobs.set('wi_p0', jobInfo({ workItem: 'wi_p0', state: 'paused', capsuleDir: dir }));
   const b = bench(cell);
   const r = await b.call('POST', '/jobs/wi_p0/answer', { answer_text: 'go' });
-  assert.deepEqual(json(r), { code: 'DAEMON-409', detail: 'wi_p0 is paused before its workflow started: there is no step to talk to — `pf resume wi_p0` continues it' });
+  assert.deepEqual(json(r), { code: 'DAEMON-409', detail: 'wi_p0 is paused before its workflow started: there is no step to talk to yet', extra: { reason: 'WAKE_BY_CLAIM' } });
   await writeCapsule(dir, { exec: { current_step: 's', workflow_status: 'running' } });
   cell.state.shuttingDown = true;
   const gone = await b.call('POST', '/jobs/wi_p0/answer', { answer_text: 'go' });

@@ -380,7 +380,7 @@ test('a close without a local job: parked 409, terminal at the hub already_termi
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_blk/wrap', {})), {
     code: 'DAEMON-409',
     detail:
-      "the work item is parked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner's moves are `pf resume <id>` for another round, `pf resume <id> --replan` for a new direction or `pf cancel <id>` to abandon; there is no completed run to wrap",
+      "the work item is parked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner's moves are `pf answer <id>` for another round, `pf answer <id> --replan` for a new direction or `pf cancel <id>` to abandon; there is no completed run to wrap",
   });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_done/pause')), { work_item_id: 'wi_done', outcome: 'already_terminal', status: 'canceled' });
   assert.deepEqual(json(await b.call('POST', '/jobs/wi_else/wrap', {})), { code: 'DAEMON-404', detail: 'no local job for wi_else on this daemon' });
