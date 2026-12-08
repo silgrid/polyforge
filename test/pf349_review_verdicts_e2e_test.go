@@ -168,6 +168,92 @@ func TestPF349ReviewVerdictsEndToEnd(t *testing.T) {
 		t.Fatalf("SYMPTOM: sync's check must start from the fixup's heads, got %v", checks)
 	}
 	fmt.Println("PASS P3 two rewinds; sync started from the fixup's heads; the lane landed")
+
+	hub, local := pf349HubSteps(t, inst, wi), pf349LocalSteps(t, d, wi)
+	if hub != local || !strings.Contains(hub, "review:rewind") || !strings.Contains(hub, "review:fixup") || !strings.Contains(hub, "fixup:rewind") {
+		t.Fatalf("SYMPTOM: the AIHub's step marks must replay the driver's events:\n hub   %s\n local %s", hub, local)
+	}
+	fmt.Println("PASS P4 the AIHub's attrs_written step marks replay the driver's steps and outcomes:", hub)
+}
+
+// pf349HubSteps replays the step history from the AIHub's events alone: each
+// current_step mark's last ending, then the step it starts.
+func pf349HubSteps(t *testing.T, inst *v1Install, wi string) string {
+	t.Helper()
+	db := w11DB(t, inst)
+	defer db.Close()
+	rows, err := db.Query(`SELECT COALESCE(json_extract(payload,'$.value'),'null') FROM wi_events
+		WHERE work_item_id=?1 AND event_type='attrs_written' AND json_extract(payload,'$.key')='current_step' ORDER BY id`, wi)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	var out []string
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			t.Fatal(err)
+		}
+		var v struct {
+			Step string `json:"step"`
+			Last *struct {
+				Step    string `json:"step"`
+				Outcome string `json:"outcome"`
+				EndedAt string `json:"ended_at"`
+			} `json:"last"`
+		}
+		if err := json.Unmarshal([]byte(raw), &v); err != nil || v.Step == "" {
+			t.Fatalf("a step mark event without its value: %q (%v)", raw, err)
+		}
+		if v.Last != nil {
+			out = append(out, v.Last.Step+":"+v.Last.Outcome)
+		}
+		out = append(out, ">"+v.Step)
+	}
+	return strings.Join(out, " ")
+}
+
+// pf349LocalSteps is the same history read from the driver's own events, up
+// to the last step's start (no later mark carries how that one ended).
+func pf349LocalSteps(t *testing.T, d *v1Daemon, wi string) string {
+	t.Helper()
+	var out []string
+	pending := ""
+	for _, e := range d.eventsOf(t, wi) {
+		var b map[string]any
+		_ = json.Unmarshal(e.Body, &b)
+		str := func(k string) string { s, _ := b[k].(string); return s }
+		ended := ""
+		switch e.Kind {
+		case "step_started":
+			if pending != "" {
+				out = append(out, pending)
+				pending = ""
+			}
+			out = append(out, ">"+str("step"))
+		case "step_done":
+			ended = str("step") + ":done"
+			if str("status") == "fixup" {
+				ended = str("step") + ":fixup"
+			}
+		case "owner_waived":
+			ended = str("gate") + ":done"
+		case "step_failed":
+			ended = str("step") + ":fail"
+		case "terminal":
+			if str("gate") != "" {
+				ended = str("gate") + ":fail"
+			}
+		case "rewind":
+			ended = str("gate") + ":rewind"
+		case "owner_rewind":
+			ended = str("from") + ":rewind"
+		}
+		if ended != "" {
+			pending = ended
+		}
+	}
+	return strings.Join(out, " ")
 }
 
 // TestPF349Kill9AfterFixupVerdictRunsTheFixup: the station is SIGKILLed

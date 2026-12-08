@@ -236,8 +236,12 @@ For example, the integrate lane's full-gate step: `hub: { verbs: [get, list, bat
 
 Two attrs keys are reserved and refused to every step whatever its
 `hub.attrs` says (`DAEMON-403`): `current_step` (the holding daemon writes
-`{step, since, machine}` as each step starts; AIHub clears it when the
-session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
+`{step, since, machine, last?}` as each step starts, `last`
+`{step, outcome, ended_at}` being how the step before it ended — `done`,
+`fixup`, `fail` or `rewind`, absent for a driver's first step since its
+start; AIHub copies each mark into its `attrs_written` event, so the
+events replay the step history, the last step's end being the session's;
+AIHub clears it when the session ends) and `parked_seal` (AIHub's own). A third, `claim_for`
 (`{user, reason: "fixes:<id>"}`, the user a fix ticket is to be claimed
 for), is a step's only when its `hub.attrs` lists it, as any key; AIHub
 checks its shape, takes it only on a work item in preparation and clears
