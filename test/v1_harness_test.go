@@ -894,6 +894,7 @@ type v1Daemon struct {
 	projects   []string // the projects its workspace maps (optProjects); none = v1Project alone
 	pulls      bool     // `pf ops pull` every second while it runs (optAuto)
 	pullStop   chan struct{}
+	entry      engineHost // the station this daemon runs instead of the run's underTest (optEntry)
 }
 
 type daemonOpt func(*v1Daemon)
@@ -1006,6 +1007,21 @@ func (d *v1Daemon) stopPulls() {
 		close(d.pullStop)
 		d.pullStop = nil
 	}
+}
+
+// optEntry runs this daemon on the given station instead of the run's
+// engine under test: a scenario that needs the release entry's pages
+// (the workstation service) whatever ENGINE_UNDER_TEST says.
+func optEntry(h engineHost) daemonOpt {
+	return func(d *v1Daemon) { d.entry = h }
+}
+
+// host answers the station this daemon runs: optEntry's, else the run's.
+func (d *v1Daemon) host() engineHost {
+	if d.entry != nil {
+		return d.entry
+	}
+	return underTest
 }
 
 // optServerURL points the daemon's aihub API face (--server) at url
@@ -1147,7 +1163,7 @@ func (d *v1Daemon) launch() {
 		args = append(args, "--git-remote-base", gitRemoteBase)
 	}
 	args = append(args, d.extraArgs...)
-	cmd := underTest.command(d.inst.pfPath, args)
+	cmd := d.host().command(d.inst.pfPath, args)
 	cmd.Env = append(os.Environ(),
 		"FAKEPI_PLANS="+d.inst.planDir,
 		"GIT_AUTHOR_NAME=pf-e2e",
@@ -1165,7 +1181,7 @@ func (d *v1Daemon) launch() {
 	cmd.Stdout, cmd.Stderr = logf, logf
 	ownGroup(cmd)
 	d.launchedAt = time.Now()
-	underTest.prepare(cmd)
+	d.host().prepare(cmd)
 	if err := cmd.Start(); err != nil {
 		d.t.Fatal(err)
 	}

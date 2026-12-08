@@ -1,0 +1,585 @@
+package test
+
+// carries: apps/workstation/service/butler.ts, apps/workstation/service/station.ts, apps/workstation/service/adapters/pi.ts, workflows/_butler/*, packages/pf-cli/src/verbs/file/butler.ts, packages/pf-cli/src/verbs/file/create.ts, packages/pf-cli/src/verbs/file/ops.ts, packages/pf-station/src/engine/pull.ts, test/fixtures/butler/*
+
+// pf479_butler_e2e_test.go — the butler end to end: a real AIHub, the station
+// started from the release entry (the workstation service: its pages, its
+// sessions and the engine in one process, as the launcher starts it), the
+// butler's session run on a scripted Pi (fixtures/butler/fake-pi.mjs: the Pi
+// RPC the host's adapter reads, and a fixed rule set for a model), the step
+// agents played by fakepi. Nothing calls a model.
+//
+//   - TestPF479ButlerMainLine: the host starts one butler session for its
+//     mapped project; its watcher (workflows/_butler/watch.mjs) pulls the
+//     ready ticket with `pf ops pull` — nobody submits it — and the model
+//     sleeps meanwhile; the step parks on a question; the watcher wakes the
+//     session, which puts a 「待你确认」 on its list (the count the page's
+//     badges show); the answer through the host's route reaches the session,
+//     which sends it to the step with `pf answer`, and the ticket runs to
+//     done; past the handover threshold the session writes its handover and
+//     the next generation opens from it; a killed session process comes back
+//     after the backoff, the same generation.
+//   - TestPF479ButlerNoModelStartsNoSession: a project whose chain names no
+//     model this host runs gets no session, and its row says why.
+//   - TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes: what the butler
+//     files is stamped butler; only the declared batch and rehearsal lanes
+//     are filed ready (once per key), and a fix a step files for a culprit
+//     runs without approval; any other ticket of the butler's waits for a
+//     person's approval like an agent's.
+//
+// The butler runs only in the release entry: whatever ENGINE_UNDER_TEST says,
+// these scenarios start src.ts (optEntry).
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/cookiejar"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
+	"testing"
+	"time"
+)
+
+// butlerHost is a station started from the release entry, its sessions' Pi the scripted butler, and a client logged in
+// to its pages.
+type butlerHost struct {
+	d       *v1Daemon
+	origin  string
+	state   string
+	control string
+	http    *http.Client
+}
+
+const butlerCell = "default"
+
+// butlerYaml gives the project a chain whose one candidate the scripted Pi lists.
+const butlerYaml = "steps:\n  e2e:\n    default: { models: [pi:fixture/butler-model] }\n"
+
+func freeLoopbackPort(t *testing.T) int {
+	t.Helper()
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	return l.Addr().(*net.TCPAddr).Port
+}
+
+// newButlerHost starts the station; files are written under its state directory (PF_STATION_STATE) before it starts.
+func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]string, opts ...daemonOpt) *butlerHost {
+	t.Helper()
+	root := v1Root(t)
+	node, err := exec.LookPath("node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := os.ReadFile(filepath.Join(root, "test", "fixtures", "butler", "fake-pi.mjs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := filepath.Join(t.TempDir(), "pi")
+	if err := os.WriteFile(fake, raw, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	h := &butlerHost{state: t.TempDir(), control: t.TempDir()}
+	port := freeLoopbackPort(t)
+	h.origin = fmt.Sprintf("http://127.0.0.1:%d", port)
+	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(root, "apps", "workstation", "service", "src.ts")}}
+	h.d = newV1Daemon(t, inst, append([]daemonOpt{optEntry(entry)}, opts...)...)
+	if yaml != "" {
+		w079Yaml(t, h.d.workspace, yaml)
+	}
+	registry, _ := json.Marshal(map[string]any{"version": 1, "workspaces": []map[string]any{
+		{"path": h.d.workspace, "name": "e2e", "addedAt": time.Now().UTC().Format(time.RFC3339)}}})
+	files = mergeFiles(files, map[string]string{"workspaces.json": string(registry)})
+	for rel, body := range files {
+		path := filepath.Join(h.state, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The pages read the default Cell and its mapping from the Host file, as the launcher's station does; the engine
+	// reads its own --config.
+	xdg := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(xdg, "polyforge"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	projects := h.d.projects
+	if len(projects) == 0 {
+		projects = []string{v1Project}
+	}
+	quoted := make([]string, len(projects))
+	for i, p := range projects {
+		quoted[i] = strconv.Quote(p)
+	}
+	hostFile := fmt.Sprintf("server = %q\napi_key = %q\nuser_id = \"usr_root\"\n\n[workspace.%q]\nprojects = [%s]\n", inst.url, inst.adminKey, h.d.workspace, strings.Join(quoted, ", "))
+	if err := os.WriteFile(filepath.Join(xdg, "polyforge", "cli.toml"), []byte(hostFile), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	h.d.extraEnv = append(h.d.extraEnv,
+		"XDG_CONFIG_HOME="+xdg,
+		"PF_STATION_PASSWORD=butler-e2e",
+		fmt.Sprintf("PF_STATION_PORT=%d", port),
+		"PF_STATION_ORIGIN="+h.origin,
+		"PF_STATION_STATE="+h.state,
+		"PF_STATION_WORKSPACE="+h.d.workspace,
+		"PF_STATION_PI="+fake,
+		// never the machine's own claude
+		"PF_STATION_CLAUDE=/nonexistent/claude-test-guard",
+		// the butler's pf (its watcher, its answers) reaches this station
+		"PF_DAEMON_SOCKET="+h.d.sock,
+		"FAKE_BUTLER_CONTROL="+h.control,
+	)
+	h.d.start()
+	jar, _ := cookiejar.New(nil)
+	h.http = &http.Client{Jar: jar, Timeout: 30 * time.Second}
+	waitUntil(t, 60*time.Second, "the station's pages to take the login", func() bool {
+		code, _ := h.call(t, "POST", "/api/web-auth", map[string]any{"password": "butler-e2e"})
+		return code == 200
+	})
+	t.Cleanup(func() {
+		if t.Failed() {
+			raw, _ := os.ReadFile(filepath.Join(h.control, "turns.jsonl"))
+			t.Logf("butler turns:\n%s", raw)
+			log, _ := os.ReadFile(filepath.Join(h.dir(), "watch.log"))
+			t.Logf("watch.log:\n%s", log)
+			faults, _ := os.ReadFile(filepath.Join(h.control, "errors.log"))
+			t.Logf("scripted butler faults:\n%s", faults)
+		}
+	})
+	return h
+}
+
+func mergeFiles(a, b map[string]string) map[string]string {
+	out := map[string]string{}
+	for k, v := range a {
+		out[k] = v
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
+}
+
+// dir is the project's butler state directory.
+func (h *butlerHost) dir() string { return filepath.Join(h.state, "butler", butlerCell, v1Project) }
+
+func (h *butlerHost) call(t *testing.T, method, path string, body any) (int, map[string]any) {
+	t.Helper()
+	var r io.Reader
+	if body != nil {
+		raw, _ := json.Marshal(body)
+		r = strings.NewReader(string(raw))
+	}
+	req, err := http.NewRequest(method, h.origin+path, r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Origin", h.origin)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := h.http.Do(req)
+	if err != nil {
+		return 0, nil
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(resp.Body)
+	var out map[string]any
+	_ = json.Unmarshal(raw, &out)
+	if out == nil {
+		out = map[string]any{"raw": string(raw)}
+	}
+	return resp.StatusCode, out
+}
+
+// butlerRow is one row of GET /api/butler (the 设置 › AIHub panel and the 运行态 tabs read it).
+type butlerRow struct {
+	Cell       string `json:"cell"`
+	Project    string `json:"project"`
+	State      string `json:"state"`
+	Reason     string `json:"reason"`
+	SessionID  string `json:"sessionId"`
+	Harness    string `json:"harness"`
+	Model      string `json:"model"`
+	Generation int    `json:"generation"`
+	Context    *struct {
+		Used      int `json:"used"`
+		Threshold int `json:"threshold"`
+	} `json:"context"`
+	LastHandoverAt string `json:"lastHandoverAt"`
+	Pending        []struct {
+		ID      string `json:"id"`
+		Title   string `json:"title"`
+		Slug    string `json:"slug"`
+		Options []struct {
+			ID string `json:"id"`
+		} `json:"options"`
+	} `json:"pending"`
+}
+
+func (h *butlerHost) rows(t *testing.T) []butlerRow {
+	t.Helper()
+	code, body := h.call(t, "GET", "/api/butler", nil)
+	if code != 200 {
+		t.Fatalf("GET /api/butler: %d %v", code, body)
+	}
+	raw, _ := json.Marshal(body["rows"])
+	var rows []butlerRow
+	if err := json.Unmarshal(raw, &rows); err != nil {
+		t.Fatalf("GET /api/butler rows: %v (%s)", err, raw)
+	}
+	return rows
+}
+
+func (h *butlerHost) row(t *testing.T) butlerRow {
+	t.Helper()
+	rows := h.rows(t)
+	if len(rows) != 1 {
+		t.Fatalf("butler rows %+v, want the one mapped project's", rows)
+	}
+	return rows[0]
+}
+
+// butlerTurn is one line the scripted butler writes per turn of its own.
+type butlerTurn struct {
+	Session    string   `json:"session"`
+	Kind       string   `json:"kind"`
+	PID        int      `json:"pid"`
+	Generation int      `json:"generation"`
+	Inherited  string   `json:"inherited"`
+	Actor      string   `json:"actor"`
+	Events     []string `json:"events"`
+	Added      []string `json:"added"`
+	Handbook   bool     `json:"handbook"`
+	ID         string   `json:"id"`
+	Slug       string   `json:"slug"`
+	Code       int      `json:"code"`
+	Out        string   `json:"out"`
+	Err        string   `json:"err"`
+	At         string   `json:"at"`
+}
+
+func (h *butlerHost) turns(t *testing.T) []butlerTurn {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(h.control, "turns.jsonl"))
+	if err != nil {
+		return nil
+	}
+	var out []butlerTurn
+	for _, line := range strings.Split(strings.TrimSpace(string(raw)), "\n") {
+		var turn butlerTurn
+		if json.Unmarshal([]byte(line), &turn) == nil {
+			out = append(out, turn)
+		}
+	}
+	return out
+}
+
+func turnsOf(turns []butlerTurn, kind string) []butlerTurn {
+	var out []butlerTurn
+	for _, turn := range turns {
+		if turn.Kind == kind {
+			out = append(out, turn)
+		}
+	}
+	return out
+}
+
+func (h *butlerHost) waitTurn(t *testing.T, kind string, n int, bound time.Duration) []butlerTurn {
+	t.Helper()
+	var got []butlerTurn
+	waitUntil(t, bound, fmt.Sprintf("the butler's turn %q #%d", kind, n), func() bool {
+		got = turnsOf(h.turns(t), kind)
+		return len(got) >= n
+	})
+	return got
+}
+
+// butlerWatch is the watcher's settings for a test: the same checks, seconds apart instead of minutes.
+const butlerWatch = `{"pullSeconds":1,"statusSeconds":1,"settleSeconds":1,"heartbeatSeconds":2}`
+
+func TestPF479ButlerMainLine(t *testing.T) {
+	inst := newV1Install(t)
+	question := "fix needs the owner: keep the old wording or take the new one?"
+	wi := inst.newWI(t, "pf479: a ticket the butler pulls, whose step asks", []map[string]any{
+		{"do": "envelope", "id": "fix", "outcome": "incomplete", "blocker": map[string]any{"reason": question, "park": "question"}},
+		{"do": "envelope", "id": "fix", "outcome": "completed"},
+		{"do": "envelope", "id": "review", "outcome": "completed"},
+	}, nil)
+	t.Cleanup(func() { killOrphans(wi) })
+	// the context it reports is past the threshold from the start, and below the overrun at which the host would
+	// compose the handover itself: the session is asked at the end of its next turn
+	h := newButlerHost(t, inst, butlerYaml, map[string]string{
+		filepath.Join("butler", butlerCell, v1Project, "watch.json"): butlerWatch,
+		filepath.Join("butler", "settings.json"):                     `{"handoverThreshold":50000}`,
+	})
+	if err := os.WriteFile(filepath.Join(h.control, "tokens"), []byte("52000\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	// 1. one session for the one mapped project, its opening from the handbook, its watcher running
+	opening := h.waitTurn(t, "opening", 1, 60*time.Second)[0]
+	if opening.Generation != 1 || opening.Inherited != "" || opening.Actor != "butler" {
+		t.Fatalf("the first opening: %+v, want generation 1, nothing inherited, PF_ACTOR=butler", opening)
+	}
+	first := h.row(t)
+	if first.Cell != butlerCell || first.Project != v1Project || first.SessionID != opening.Session || first.Harness != "pi" ||
+		first.Model != "fixture/butler-model" || first.Generation != 1 {
+		t.Fatalf("the butler row: %+v", first)
+	}
+	waitUntil(t, 30*time.Second, "the watcher's heartbeat", func() bool {
+		_, err := os.Stat(filepath.Join(h.dir(), "heartbeat.json"))
+		return err == nil
+	})
+	fmt.Println("PASS B1 one butler session for the mapped project, its watcher started from the opening")
+
+	// 2. the watcher pulls the ready ticket — nobody submits it — and the step parks on its question
+	inst.waitWIStatus(t, wi, "parked", 180*time.Second)
+	slug := wiSlug(t, inst, wi)
+	if raw, _ := os.ReadFile(filepath.Join(h.dir(), "watch.log")); !strings.Contains(string(raw), "pulled "+slug) {
+		t.Fatalf("the watcher's log names no pull of %s:\n%s", slug, raw)
+	}
+	if x := readExecution(t, h.d.capsuleDir(wi)); x.CurrentStep != "fix" || !strings.Contains(x.BlockedReason, question) {
+		t.Fatalf("the park is fix's, on its question: %+v", x)
+	}
+	fmt.Println("PASS B2 the watcher's pf ops pull claimed the ready ticket; its step parked on a question")
+
+	// 3. the watcher wakes the session; the question becomes a 「待你确认」, which the host reports
+	wake := h.waitTurn(t, "wake", 1, 60*time.Second)[0]
+	if len(wake.Added) != 1 || !wake.Handbook || !strings.Contains(strings.Join(wake.Events, "\n"), "处于 parked") {
+		t.Fatalf("the wake: %+v, want the parked ticket among its events, the handbook printed, one item added", wake)
+	}
+	for _, turn := range h.turns(t) {
+		if turn.Kind != "opening" && turn.Kind != "wake" {
+			t.Fatalf("the model was woken before the park: %+v", turn)
+		}
+	}
+	var row butlerRow
+	waitUntil(t, 10*time.Second, "the 「待你确认」 on the host's row", func() bool {
+		row = h.row(t)
+		return len(row.Pending) == 1
+	})
+	q := row.Pending[0]
+	if q.ID != wake.Added[0] || q.Slug != slug || len(q.Options) != 2 || !strings.Contains(q.Title, slug) {
+		t.Fatalf("the pending item: %+v, want %s on %s with two options", q, wake.Added[0], slug)
+	}
+	fmt.Println("PASS B3 the park woke the butler; its 「待你确认」 is on the host's row (the badges' count)")
+
+	// 4. the answer through the host reaches the session, which sends it to the step with pf answer; the ticket runs on
+	if code, body := h.call(t, "POST", "/api/butler/"+butlerCell+"/"+v1Project+"/answer", map[string]any{"id": q.ID, "option": "go"}); code != 200 {
+		t.Fatalf("POST answer: %d %v", code, body)
+	}
+	answer := h.waitTurn(t, "answer", 1, 30*time.Second)[0]
+	if answer.Code != 0 || answer.Slug != slug || answer.ID != q.ID {
+		t.Fatalf("the butler's pf answer: %+v", answer)
+	}
+	inst.waitWIStatus(t, wi, "done", 180*time.Second)
+	if kinds := h.d.eventKinds(t, wi); !contains(kinds, "owner_message") {
+		t.Fatalf("the relayed answer is on the event record: %v", kinds)
+	}
+	if got := len(h.rows(t)[0].Pending); got != 0 {
+		t.Fatalf("the answered item is still listed (%d)", got)
+	}
+	fmt.Println("PASS B4 the answer went through the butler's pf answer; the ticket ran to done")
+
+	// 5. past the threshold: the session writes its handover, and generation 2 opens from it
+	h.waitTurn(t, "handover", 1, 60*time.Second)
+	second := h.waitTurn(t, "opening", 2, 60*time.Second)[1]
+	if second.Generation != 2 || second.Session == opening.Session || !strings.Contains(second.Inherited, q.ID+"：用户选「照步骤的建议继续」") ||
+		!strings.Contains(second.Inherited, slug) {
+		t.Fatalf("generation 2's opening: %+v, want the handover's decision on %s", second, q.ID)
+	}
+	if _, err := os.Stat(filepath.Join(h.dir(), "handover", "1.md")); err != nil {
+		t.Fatalf("generation 1's handover: %v", err)
+	}
+	if r := h.row(t); r.Generation != 2 || r.SessionID != second.Session || r.LastHandoverAt == "" {
+		t.Fatalf("the row after the handover: %+v", r)
+	}
+	fmt.Println("PASS B5 past the threshold the butler handed over; generation 2 opened with its decisions")
+
+	// 6. the session's process killed: the host starts it again after its backoff, the same generation
+	raw, err := os.ReadFile(filepath.Join(h.control, "pids", second.Session))
+	if err != nil {
+		t.Fatal(err)
+	}
+	pid, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if pid != second.PID {
+		t.Fatalf("generation 2's process %d, its opening's %d", pid, second.PID)
+	}
+	killed := time.Now()
+	if err := syscall.Kill(pid, syscall.SIGKILL); err != nil {
+		t.Fatal(err)
+	}
+	waitUntil(t, 5*time.Second, "the row to say restarting", func() bool { return h.row(t).State == "restarting" })
+	restart := h.waitTurn(t, "restart", 1, 30*time.Second)[0]
+	at, _ := time.Parse(time.RFC3339Nano, restart.At)
+	if restart.Session != second.Session || restart.PID == pid || at.Sub(killed) < 4*time.Second {
+		t.Fatalf("the restart: %+v (%s after the kill), want the same session in a new process after the 5 s backoff", restart, at.Sub(killed))
+	}
+	waitUntil(t, 30*time.Second, "the row to run again", func() bool {
+		r := h.row(t)
+		return r.State == "running" && r.Generation == 2 && r.SessionID == second.Session
+	})
+	waitUntil(t, 30*time.Second, "the watcher restarted by the new process", func() bool {
+		raw, _ := os.ReadFile(filepath.Join(h.dir(), "watch.pid"))
+		p, _ := strconv.Atoi(strings.TrimSpace(string(raw)))
+		return p > 0 && syscall.Kill(p, 0) == nil
+	})
+	fmt.Println("PASS B6 a killed session process came back after the backoff, the same generation, its watcher started again")
+}
+
+func TestPF479ButlerNoModelStartsNoSession(t *testing.T) {
+	inst := newV1Install(t)
+	h := newButlerHost(t, inst, "steps:\n  e2e:\n    default: { models: [pi:fixture/not-listed, claude:claude-opus-5-5] }\n", nil)
+	var row butlerRow
+	waitUntil(t, 60*time.Second, "the butler row to say no model", func() bool {
+		rows := h.rows(t)
+		if len(rows) == 1 {
+			row = rows[0]
+		}
+		return row.State == "no-model"
+	})
+	if row.Reason != "项目的模型链里没有本机可用的模型" || row.SessionID != "" {
+		t.Fatalf("the row: %+v, want the reason and no session", row)
+	}
+	time.Sleep(3 * time.Second)
+	if turns := h.turns(t); len(turns) != 0 {
+		t.Fatalf("a session ran without a model: %+v", turns)
+	}
+	if entries, _ := os.ReadDir(filepath.Join(h.control, "pids")); len(entries) != 0 {
+		t.Fatalf("a session process started: %v", entries)
+	}
+	fmt.Println("PASS N1 no runnable model: no session, and the row says why")
+}
+
+// pfAs runs the pf under test at d, with d's workspace mapping and extra environment entries; it answers the exit code
+// and both outputs.
+func pfAs(t *testing.T, d *v1Daemon, env []string, args ...string) (int, string, string) {
+	t.Helper()
+	cmd := exec.Command(d.inst.pfPath, append([]string{"--config", mappingConfigPath(t, d.workspace, []string{v1Project})}, args...)...)
+	// through the station, which stamps the source of a create, as the butler's pf runs
+	cmd.Env = append(append(os.Environ(), "PF_USER_ID=usr_root"), underTest.cliEnv(d.sock)...)
+	cmd.Env = append(cmd.Env, env...)
+	cmd.Dir = d.workspace
+	v1BusinessCmd(t, cmd)
+	var stdout, stderr strings.Builder
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	code := 0
+	if err := cmd.Run(); err != nil {
+		ee, ok := err.(*exec.ExitError)
+		if !ok {
+			t.Fatalf("pf %v: %v", args, err)
+		}
+		code = ee.ExitCode()
+	}
+	return code, stdout.String(), stderr.String()
+}
+
+func TestPF479ButlerSourceSparesOnlyBatchRehearsalAndFixes(t *testing.T) {
+	inst := newV1Install(t)
+	d := newV1Daemon(t, inst)
+	conf := filepath.Join(d.workspace, ".repo", "app", ".polyforge")
+	if err := os.MkdirAll(conf, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(conf, "butler.conf"), []byte("ready_lanes=integrate,rehearse\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	d.start()
+	butler := []string{"PF_ACTOR=butler"}
+	created := func(args ...string) map[string]any {
+		t.Helper()
+		code, out, errText := pfAs(t, d, butler, append([]string{"--json", "file", "create", "--project", v1Project}, args...)...)
+		if code != 0 {
+			t.Fatalf("pf file create %v as the butler: exit %d: %s %s", args, code, out, errText)
+		}
+		var item map[string]any
+		if err := json.Unmarshal([]byte(out), &item); err != nil {
+			t.Fatalf("pf file create answer: %v (%s)", err, out)
+		}
+		inst.trackWI(fmt.Sprint(item["id"]))
+		return item
+	}
+	read := func(wi string) map[string]any {
+		t.Helper()
+		var item map[string]any
+		if err := inst.client.Do("GET", "/api/v1/work-items/"+wi, nil, &item); err != nil {
+			t.Fatalf("get %s: %v", wi, err)
+		}
+		return item
+	}
+
+	// the batch and the rehearsal: filed ready, stamped butler, once per key
+	batch := created("--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
+	again := created("--bundle", "integrate", "--goal", "pf479: a batch", "--ready", "--idem", "butler:integrate:b1")
+	rehearsal := created("--bundle", "rehearse", "--goal", "pf479: a rehearsal", "--ready", "--idem", "butler:rehearse:r1")
+	if again["id"] != batch["id"] {
+		t.Fatalf("the same key filed a second batch: %v, %v", batch["id"], again["id"])
+	}
+	for _, item := range []map[string]any{batch, rehearsal} {
+		got := read(fmt.Sprint(item["id"]))
+		if got["status"] != "ready" || got["source"] != "butler" {
+			t.Fatalf("the butler's %v: status %v source %v, want ready, butler", got["bundle_name"], got["status"], got["source"])
+		}
+	}
+	fmt.Println("PASS S1 the batch and the rehearsal are filed ready, stamped butler, once per key")
+
+	// any other lane: not ready, and its draft waits for a person's approval as an agent's does
+	code, _, errText := pfAs(t, d, butler, "file", "create", "--project", v1Project, "--bundle", "develop", "--goal", "pf479: a change", "--ready", "--idem", "butler:develop:x")
+	if code == 0 || !strings.Contains(errText, "files ready only on integrate, rehearse") {
+		t.Fatalf("a ready develop ticket from the butler: exit %d %s", code, errText)
+	}
+	change := created("--bundle", "develop", "--goal", "pf479: a change the butler proposes", "--content", v1AcceptanceContent)
+	changeID := fmt.Sprint(change["id"])
+	// its analysis hands it to a person
+	waitOwner := func(wi string) {
+		t.Helper()
+		waitUntil(t, 60*time.Second, wi+" to wait on a person", func() bool { return read(wi)["status"] == "needs_owner" })
+		if got := read(wi); got["source"] != "butler" {
+			t.Fatalf("%s: source %v, want butler", wi, got["source"])
+		}
+	}
+	waitOwner(changeID)
+	code, _, errText = pfAs(t, d, nil, "file", "analysis", "confirm", changeID)
+	if code == 0 || !strings.Contains(errText, "needs a maintainer's approval") || !strings.Contains(errText, "source butler") {
+		t.Fatalf("confirming the butler's develop ticket without approval: exit %d %s", code, errText)
+	}
+	if code, out, errText := pfAs(t, d, nil, "file", "analysis", "confirm", changeID, "--approve"); code != 0 {
+		t.Fatalf("confirming it with the approval: exit %d %s %s", code, out, errText)
+	}
+	if got := read(changeID); got["status"] != "ready" {
+		t.Fatalf("the approved ticket: %v, want ready", got["status"])
+	}
+	fmt.Println("PASS S2 any other lane: refused ready; its draft needs a person's approval, as an agent's")
+
+	// a fix filed for what a step found (it names whose host claims it): the butler's, and no approval asked
+	fix := created("--bundle", "develop", "--goal", "pf479: fix the red the batch found", "--content", v1AcceptanceContent)
+	fixID := fmt.Sprint(fix["id"])
+	waitOwner(fixID)
+	// claim_for is the holding daemon's write for the fix a step files (a butler-filed work item's fixes are stamped
+	// butler, stephub's stepFileSource): written here as that daemon writes it
+	db := w11DB(t, inst)
+	if _, err := db.Exec(`UPDATE work_items SET attrs=json_set(COALESCE(attrs,'{}'),'$.claim_for',json(?1)) WHERE id=?2`,
+		`{"user":"usr_root","reason":"fixes:culprit"}`, fixID); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if code, out, errText := pfAs(t, d, nil, "file", "analysis", "confirm", fixID); code != 0 {
+		t.Fatalf("confirming the butler's fix without approval: exit %d %s %s", code, out, errText)
+	}
+	if got := read(fixID); got["status"] != "ready" || got["source"] != "butler" {
+		t.Fatalf("the butler's fix: %v / %v, want ready, butler", got["status"], got["source"])
+	}
+	fmt.Println("PASS S3 the butler's fix for a culprit needs no approval")
+}
