@@ -5,7 +5,7 @@ import { validId } from './pi-web.ts';
 
 /**
  * Every session's background work still running, as the host's frames outside any channel report it
- * (workstation/service/event-stream.ts): `backgrounds` when a page stream opens, then `background` per report. `live`
+ * (workstation/service/event-stream.ts): the `backgrounds` of a page stream's first frame, then `background` per report. `live`
  * from that snapshot until the stream ends (Workstation's stream hook calls lost()); a host that sends no snapshot
  * never makes it live, and the views keep what their own watches report.
  */
@@ -32,15 +32,16 @@ function withTask(sessions: ReadonlyMap<string, readonly BackgroundTask[]>, sess
 
 /** One host-wide frame; frames of other types are not this store's. */
 export function hostBackgroundFrame(frame: Record<string, unknown>) {
-  if (frame.type === 'backgrounds' && Array.isArray(frame.tasks)) {
+  if (frame.type === 'stream' && Array.isArray(frame.backgrounds)) {
     let sessions: ReadonlyMap<string, readonly BackgroundTask[]> = new Map();
-    for (const item of frame.tasks) {
+    for (const item of frame.backgrounds) {
       const { session, task } = item && typeof item === 'object' ? item as Record<string, unknown> : {};
       const parsed = backgroundTask(task);
       if (validId(session) && parsed) sessions = withTask(sessions, session, parsed);
     }
     publish({ live: true, sessions });
-  } else if (frame.type === 'background' && state.live && validId(frame.session)) {
+  } else if (frame.type === 'stream') hostBackgroundLost();
+  else if (frame.type === 'background' && state.live && validId(frame.session)) {
     const task = backgroundTask(frame.task);
     if (task) publish({ live: true, sessions: withTask(state.sessions, frame.session, task) });
   }

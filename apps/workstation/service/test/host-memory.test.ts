@@ -112,7 +112,6 @@ test('a grown count reaches every open stream of an active login as one frame wi
     const response = await fetch(`http://127.0.0.1:${address.port}/`, { headers: { authorization: token } });
     const frames = sse(response.body!);
     assert.equal(((await frames.next()).value as { type?: string }).type, 'stream');
-    assert.deepEqual((await frames.next()).value, { type: 'backgrounds', tasks: [] });
     return frames;
   };
   const [first, second, ended] = await Promise.all([open('alive'), open('alive'), open('ended')]);

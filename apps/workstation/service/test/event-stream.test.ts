@@ -14,7 +14,7 @@ import { journalBytes, journalEvents } from '../host.ts';
 import { createStation } from '../station.ts';
 
 type Frame = { type?: string; id?: string; mine?: number; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true;
-  session?: string; task?: Record<string, unknown>; tasks?: unknown[] };
+  session?: string; task?: Record<string, unknown>; backgrounds?: unknown[] };
 const password = 'event-stream-fixture';
 
 // The turns held by `hold`, by session: the test speaks for their runtime.
@@ -114,8 +114,6 @@ async function fixture(t: TestContext) {
     assert.equal(first?.type, 'stream');
     assert.match(first.id!, /^[a-f0-9-]{36}$/);
     const id = first.id!;
-    const backgrounds = await next();
-    assert.equal(backgrounds?.type, 'backgrounds');
     const request = (action: string, body: unknown, as = cookie) => post(`/api/stream/${id}/${action}`, body, as);
     /** The frames up to and including the first `until` accepts. */
     async function read(until: (frame: Frame) => boolean) {
@@ -126,7 +124,7 @@ async function fixture(t: TestContext) {
       }
       assert.fail(`The stream ended after ${JSON.stringify(seen)}`);
     }
-    return { id, mine: first.mine, backgrounds: backgrounds.tasks, next, read, request, abort: () => controller.abort() };
+    return { id, mine: first.mine, backgrounds: first.backgrounds, next, read, request, abort: () => controller.abort() };
   }
   /** The login's streams as the 调试 snapshot counts them. */
   const streamsOf = async (cookie: string) => {

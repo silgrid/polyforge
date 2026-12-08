@@ -63,7 +63,7 @@ test('the host\'s frames: a snapshot makes the store live, each report changes o
   // Reports before a snapshot are not trusted: the store may have missed what came before.
   hostBackgroundFrame({ type: 'background', session: 's1', task });
   assert.equal(hostBackground().live, false);
-  hostBackgroundFrame({ type: 'backgrounds', tasks: [{ session: 's1', task }, { session: 'bad id!', task }, { session: 's2', task: { taskId: 'x' } }] });
+  hostBackgroundFrame({ type: 'stream', id: 'page-1', backgrounds: [{ session: 's1', task }, { session: 'bad id!', task }, { session: 's2', task: { taskId: 'x' } }] });
   assert.deepEqual([...hostBackground().sessions], [['s1', [task]]]);
   assert.equal(hostBackground().live, true);
   hostBackgroundFrame({ type: 'background', session: 's2', task: { ...task, taskId: 'bg-2' } });
@@ -72,6 +72,8 @@ test('the host\'s frames: a snapshot makes the store live, each report changes o
   hostBackgroundFrame({ type: 'host-memory', oomKills: 1 });
   hostBackgroundLost();
   assert.deepEqual(hostBackground().live, false);
-  hostBackgroundFrame({ type: 'backgrounds', tasks: [] });
+  hostBackgroundFrame({ type: 'stream', id: 'page-2', mine: 1 });
+  assert.equal(hostBackground().live, false, 'a host that sends no snapshot');
+  hostBackgroundFrame({ type: 'stream', id: 'page-3', backgrounds: [] });
   assert.deepEqual(hostBackground(), { live: true, sessions: new Map() });
 });

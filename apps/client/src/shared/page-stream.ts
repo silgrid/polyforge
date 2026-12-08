@@ -94,8 +94,8 @@ type HostNoticeListener = (frame: Record<string, unknown>) => void;
 const hostNotices = new Set<HostNoticeListener>();
 
 /**
- * Listens to the host-wide frames of every page stream: those without a channel other than `stream` and the heartbeat,
- * such as `{type:'host-memory'}`. Returns the unsubscribe.
+ * Listens to the host-wide frames of every page stream: those without a channel other than the heartbeat, such as
+ * `{type:'host-memory'}`, and each stream's first frame, `{type:'stream'}`. Returns the unsubscribe.
  */
 export function onHostNotice(listener: HostNoticeListener): () => void {
   hostNotices.add(listener);
@@ -230,6 +230,7 @@ export class PageStream {
           countLoginStreams(Number.isSafeInteger(frame.mine) && (frame.mine as number) >= 1 ? { stream: this, mine: frame.mine as number } : undefined);
           this.id.resolve(frame.id);
           this.hooks.opened();
+          for (const listener of hostNotices) try { listener(frame); } catch { /* the notice is lost */ }
           continue;
         }
         if (frame.channel === undefined && frame.type !== 'heartbeat') {

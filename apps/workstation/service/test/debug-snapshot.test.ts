@@ -130,7 +130,6 @@ async function fixture(t: TestContext) {
     };
     const first = await next();
     assert.equal(first?.type, 'stream');
-    assert.equal((await next())?.type, 'backgrounds');
     const id = first.id!;
     async function watch(session: string) {
       assert.equal((await post(`/api/stream/${id}/watch`, { channel: crypto.randomUUID(), session }, cookie)).status, 200);
