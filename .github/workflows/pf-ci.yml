@@ -251,6 +251,13 @@ jobs:
       # own playwright.
       - name: Playwright Chromium for the console browser suite
         run: cd webui && npx playwright install --with-deps chromium
+      # The conf's check=fragments-composed, first in the full tier's order:
+      # the internal packages and the upgrade notes' pins on HEAD with its
+      # fragments assembled (the full clone above carries the tags it needs,
+      # the step above the webui/dist tree it copies in).
+      - name: Internal packages and upgrade-note pins on the assembled tree
+        run: |
+          GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestPF123.*|TestPF49.*|TestW254Upgrade.*|TestW36DocsTeachTheThreeMergeRoutes)$'"
       - name: Go unit packages
         run: |
           # The package list is split into arguments on purpose.

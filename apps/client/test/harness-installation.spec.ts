@@ -82,7 +82,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   expect(connected.findIndex(call => call.pathname === '/api/harnesses')).toBeGreaterThan(connected.findIndex(call => call.pathname === '/api/sessions'));
 
   // With no Harness that can run, 「+」 opens no tab: it says why and opens the Harness settings.
-  await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
+  await page.getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(page.getByText('没有可用的 Harness，请先在设置中安装', { exact: true })).toBeVisible();
   const pi = installation(page, 'pi');
   const claude = installation(page, 'claude');
@@ -178,7 +178,7 @@ test('discovers both harnesses after login and refreshes new-session availabilit
   await expect(pi.getByRole('status')).toHaveText('已安装 · 0.1.0-fixture');
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
 
-  await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
+  await page.getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-2"]')).toBeVisible();
   await expect(harnessChip(page)).toHaveText('pi');
   expect((await trace(page)).filter(call => call.pathname === '/api/agent/new').map(call => call.harness)).toEqual(['claude', 'pi']);
@@ -382,7 +382,7 @@ test('keeps session creation available when an update fails and the old version 
   await expect(pi.getByRole('button', { name: '重试安装 Pi' })).toHaveCount(0);
   await expect(update).toBeEnabled();
   await page.getByRole('button', { name: '关闭设置', exact: true }).click();
-  await page.getByRole('button', { name: '新建普通对话', exact: true }).click();
+  await page.getByRole('button', { name: '新建对话', exact: true }).click();
   await expect(page.locator('.conversation-pane[data-session="fixture-1"]')).toBeVisible();
 });
 
