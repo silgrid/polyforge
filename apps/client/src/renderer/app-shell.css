@@ -294,7 +294,7 @@
 .shell-rail-footer { display: flex; flex-wrap: nowrap; align-items: center; justify-content: flex-end; gap: 2px;
   padding-top: 6px; border-top: 1px solid var(--line); }
 .shell-rail-footer .shell-preview-nav { position: relative; }
-.shell-rail-footer .shell-preview-count { position: absolute; inset-block-start: 1px; inset-inline-start: calc(50% + 1px);
+.shell-rail-footer .shell-preview-count { position: absolute; inset-block-start: calc(50% - 13px); inset-inline-start: calc(50% + 1px);
   min-width: 15px; height: 15px; margin: 0; padding: 0 3px; border-radius: 8px; box-shadow: 0 0 0 1.5px var(--sub);
   font-size: max(var(--pf-ui-min-font, 0px), calc(10px * var(--pf-ui-scale, 1))); line-height: 15px; }
 /* A phone's foot icons are a finger's square targets whatever its pointer. */

@@ -93,7 +93,16 @@ async function openPhonePorts(page: Page, count?: number) {
   await page.getByRole('button', { name: '会话导航', exact: true }).click();
   const foot = rail(page).locator('.shell-rail-footer');
   await expect(foot.getByRole('button')).toHaveText(['', count ? `${count}` : '']);
-  if (count) await expect(foot.getByRole('button', { name: '端口', exact: true })).toHaveAccessibleDescription(`${count} 个在监听`);
+  if (count) {
+    const ports = foot.getByRole('button', { name: '端口', exact: true });
+    await expect(ports).toHaveAccessibleDescription(`${count} 个在监听`);
+    // On the icon's top right corner, not floating above it in the taller button.
+    const icon = (await ports.locator('.shell-icon').boundingBox())!;
+    const badge = (await ports.locator('.shell-preview-count').boundingBox())!;
+    expect(badge.x + badge.width / 2).toBeGreaterThan(icon.x + icon.width / 2);
+    expect(badge.y + badge.height / 2).toBeLessThan(icon.y + icon.height / 2);
+    expect(badge.y + badge.height / 2).toBeGreaterThanOrEqual(icon.y - 2);
+  }
   await foot.getByRole('button', { name: '端口', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: '端口' });
   await expect(dialog).toBeVisible();
