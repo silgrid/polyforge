@@ -1592,6 +1592,11 @@ export interface ForeignSnapshot {
   contract: GoInt;
   /** WFC-111: the YAML path of every unknown key, in file order */
   keys: string[];
+  /**
+   * whether an earlier pf wrote it (no contract, a retired one, a workflow.md, or keys an older contract had that its
+   * adapter does not drop) rather than a newer one: the park tells the owner to re-file, not to upgrade
+   */
+  older: boolean;
 }
 
 /**
@@ -1601,9 +1606,12 @@ export interface ForeignSnapshot {
 export function foreignSnapshot({ lane, errors }: LoadResult): ForeignSnapshot | null {
   const contract = lane !== null ? lane.contract : 0;
   const other = errors.find((e) => e.code === CodeContractMissing || e.code === CodeContractVersion || e.code === CodeContractRetired);
-  if (other !== undefined) return { code: other.code, contract, keys: [] };
+  if (other !== undefined) {
+    const older = other.code !== CodeContractVersion || base(other.file) === Contract4File || contract < ContractVersion;
+    return { code: other.code, contract, keys: [], older };
+  }
   if (lane === null || errors.length === 0 || errors.some((e) => e.code !== CodeUnknownKey)) return null;
-  return { code: CodeUnknownKey, contract, keys: errors.map((e) => e.path) };
+  return { code: CodeUnknownKey, contract, keys: errors.map((e) => e.path), older: contract < ContractVersion };
 }
 
 /** LoadStrict: load, the defects thrown as one LoadError. */
