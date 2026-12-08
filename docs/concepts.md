@@ -448,6 +448,10 @@ makes new work items use it, and 回到上一版 installs the version before.
 
 The registry keeps lanes only; a host runs no timed jobs of its own and
 pulls ready work only when asked (`pf ops pull`, which the butler runs).
+The butler is one host session per mapped project: the host service only
+keeps it going (restarts, a new generation from its handover), while the
+session's background watcher (`workflows/_butler/watch.mjs`) pulls and
+watches without the model and wakes it only for what needs judging.
 
 polyforge#228 adds no new concept (`none`): the pi build's worker reuses the
 daemon-owned step agent directory (`agents/worker.md` plus the embedded

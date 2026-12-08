@@ -269,7 +269,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const cwd = restricted?.cwd ?? input.cwd;
   // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start. A restricted
   // Claude has no tools that start processes and keeps its own environment.
-  const env = restricted?.env ?? { ...childEnv(), [sessionMarker]: input.id };
+  const env = restricted?.env ?? { ...childEnv(), ...input.env, [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
   // prompt, say) still uses --session-id.
   const resume = restricted ? restricted.transcript : (await claudeTranscript(input.id))?.size ? input.id : undefined;

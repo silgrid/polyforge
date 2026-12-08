@@ -1,0 +1,139 @@
+// carries: workflows/_butler/watch.mjs workflows/_butler/pending.mjs
+// The butler's shipped scripts against a fake pf: the watcher pulls without waking anyone, wakes once for a stopped
+// run (not again after a restart), leaves at its run limit with exit 75, files a ruled ticket only on the primary host;
+// pending.mjs keeps the list the host shows.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { TestContext } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const scripts = fileURLToPath(new URL('../../../../workflows/_butler/', import.meta.url));
+
+const fakePf = `#!/usr/bin/env node
+import { appendFileSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+const dir = process.env.FAKE_PF_DIR;
+const args = process.argv.slice(2).filter(arg => arg !== '--json');
+appendFileSync(join(dir, 'calls.log'), JSON.stringify({ args, actor: process.env.PF_ACTOR ?? null }) + '\\n');
+const name = args[0] === 'ops' ? 'ops-' + args[1] : args[0] === 'file' ? 'file-' + args[1] : args[0];
+try { process.stdout.write(readFileSync(join(dir, name + '.json'), 'utf8')); }
+catch { process.stderr.write('pf: no answer for ' + name + '\\n'); process.exit(1); }
+`;
+
+function fixture(t: TestContext, answers: Record<string, unknown>, watch: Record<string, unknown> = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'butler-scripts-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const pf = join(root, 'pf');
+  writeFileSync(pf, fakePf);
+  chmodSync(pf, 0o755);
+  for (const [name, value] of Object.entries(answers)) writeFileSync(join(root, `${name}.json`), JSON.stringify(value));
+  const dir = join(root, 'state');
+  const handbook = join(root, 'handbook.md');
+  writeFileSync(handbook, '# 通用手册\n手册正文\n');
+  const env = { PATH: process.env.PATH ?? '', HOME: root, PF_BIN: pf, FAKE_PF_DIR: root, PF_ACTOR: 'butler' };
+  const write = (name: string, value: unknown) => writeFileSync(join(root, `${name}.json`), JSON.stringify(value));
+  const node = (script: string, args: string[], timeoutMs = 30_000) => new Promise<{ code: number | null; out: string; err: string }>(resolve => {
+    const child = spawn(process.execPath, [join(scripts, script), ...args], { env, stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    child.stdout.on('data', chunk => { out += chunk; });
+    child.stderr.on('data', chunk => { err += chunk; });
+    const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
+    child.on('close', code => { clearTimeout(timer); resolve({ code, out, err }); });
+  });
+  const watchArgs = ['--dir', dir, '--project', 'alpha', '--handbook', handbook];
+  if (Object.keys(watch).length) {
+    const { mkdirSync } = process.getBuiltinModule('node:fs') as typeof import('node:fs');
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, 'watch.json'), JSON.stringify(watch));
+  }
+  const calls = () => readFileSync(join(root, 'calls.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as { args: string[]; actor: string });
+  return { root, dir, write, node, watchArgs, calls };
+}
+
+const quick = { pullSeconds: 0, statusSeconds: 0, settleSeconds: 0, heartbeatSeconds: 0 };
+const running = { machine_id: 'm1', jobs: [{ work_item_id: 'wi_1', slug: 'alpha#1', status: 'running', last_work_ago_sec: 10 },
+  { work_item_id: 'wi_9', slug: 'other#9', status: 'parked' }] };
+
+test('the watcher pulls and reads quietly, and leaves at its run limit with exit 75 and nothing to judge', { timeout: 30_000 }, async t => {
+  const f = fixture(t, { 'ops-pull': { enqueued: ['wi_1'], held: [] }, 'ops-status': running, queue: { items: [] } }, quick);
+  const result = await f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.05']);
+  assert.equal(result.code, 75, result.err);
+  assert.match(result.out, /到时续起/);
+  const calls = f.calls();
+  assert.ok(calls.some(call => call.args.join(' ') === 'ops pull --project alpha'));
+  assert.ok(calls.some(call => call.args.join(' ') === 'queue --project alpha'));
+  assert.ok(calls.every(call => call.actor === 'butler'));
+  assert.ok(existsSync(join(f.dir, 'heartbeat.json')));
+  assert.match(readFileSync(join(f.dir, 'watch.log'), 'utf8'), /pulled wi_1/);
+  assert.equal(existsSync(join(f.dir, 'watch.pid')), false);
+});
+
+test('a stopped run of the project wakes the butler once, with the handbooks and the event; a restart does not wake for it again', { timeout: 30_000 }, async t => {
+  const parked = { machine_id: 'm1', jobs: [{ work_item_id: 'wi_1', slug: 'alpha#1', status: 'parked', spawn_n: 3 },
+    { work_item_id: 'wi_9', slug: 'other#9', status: 'parked' }] };
+  const f = fixture(t, { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': parked, queue: { items: [] } }, quick);
+  const { mkdirSync } = process.getBuiltinModule('node:fs') as typeof import('node:fs');
+  mkdirSync(f.dir, { recursive: true });
+  writeFileSync(join(f.dir, 'project-handbook.md'), '项目规矩正文\n');
+  const woke = await f.node('watch.mjs', f.watchArgs);
+  assert.equal(woke.code, 0, woke.err);
+  for (const part of ['# 通用手册', '手册正文', '项目规矩正文', '# 本次事件', 'alpha#1 停了：parked', '# 现状快照', '处理完按手册重起本脚本']) {
+    assert.ok(woke.out.includes(part), `the summary carries ${part}`);
+  }
+  assert.ok(!woke.out.includes('other#9 停了'), 'another project is not this butler\'s');
+  const again = await f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.05']);
+  assert.equal(again.code, 75, 'the same event wakes no one again');
+});
+
+test('a ready ticket held too long, and a check that fails, wake the butler', { timeout: 30_000 }, async t => {
+  const f = fixture(t, { 'ops-pull': { enqueued: [], held: [{ work_item: 'wi_2', reason: 'waiting for the executor\'s primary host' }] },
+    'ops-status': running, queue: { items: [] } }, { ...quick, heldMinutes: 0, checks: [{ name: 'release', run: [process.execPath, '-e', 'process.exit(3)'], everyMinutes: 0 }] });
+  const woke = await f.node('watch.mjs', f.watchArgs);
+  assert.equal(woke.code, 0, woke.err);
+  assert.match(woke.out, /就绪票 wi_2 被挡住/);
+  assert.match(woke.out, /检查 release 没过（exit 3）/);
+});
+
+test('a filing rule files its ticket ready with its idempotency key, only on the user\'s primary host', { timeout: 30_000 }, async t => {
+  const rule = { lane: 'batch', goal: '一批落地', count: [process.execPath, '-e', 'console.log(JSON.stringify({count: 4, key: "abc"}))'], min: 3, everyMinutes: 0 };
+  const f = fixture(t, { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] }, whoami: { primary_machine_id: 'm2' },
+    'file-create': { id: 'wi_new' } }, { ...quick, file: [rule] });
+  await f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.05']);
+  assert.ok(!f.calls().some(call => call.args[0] === 'file'), 'another host is the primary: nothing filed');
+  f.write('whoami', { primary_machine_id: 'm1' });
+  await f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.05']);
+  const filed = f.calls().filter(call => call.args[0] === 'file');
+  assert.deepEqual(filed[0]?.args, ['file', 'create', '--project', 'alpha', '--bundle', 'batch', '--goal', '一批落地', '--ready', '--idem', 'butler:batch:abc']);
+});
+
+test('a second watcher of the same project leaves at once', { timeout: 30_000 }, async t => {
+  const f = fixture(t, { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] } }, quick);
+  const first = f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.1']);
+  for (let i = 0; i < 100 && !existsSync(join(f.dir, 'watch.pid')); i++) await new Promise(resolve => setTimeout(resolve, 50));
+  const second = await f.node('watch.mjs', f.watchArgs);
+  assert.equal(second.code, 0);
+  assert.match(second.out, /已有一个盯事件脚本在跑/);
+  assert.equal((await first).code, 75);
+});
+
+test('pending.mjs adds, lists and strikes out the questions the host shows', { timeout: 30_000 }, async t => {
+  const f = fixture(t, {});
+  const added = await f.node('pending.mjs', ['add', '--dir', f.dir, '--title', '要不要取消 alpha#3', '--body', '背景', '--slug', 'alpha#3',
+    '--option', 'yes*=取消', '--option', 'no=留着']);
+  assert.equal(added.code, 0, added.err);
+  assert.equal(added.out.trim(), 'q1');
+  assert.equal((await f.node('pending.mjs', ['add', '--dir', f.dir, '--title', '第二件'])).out.trim(), 'q2');
+  const doc = JSON.parse(readFileSync(join(f.dir, 'pending.json'), 'utf8'));
+  assert.deepEqual(doc.items[0].options, [{ id: 'yes', label: '取消', recommended: true }, { id: 'no', label: '留着' }]);
+  assert.equal(doc.items[0].slug, 'alpha#3');
+  assert.match((await f.node('pending.mjs', ['list', '--dir', f.dir])).out, /q1 {2}要不要取消 alpha#3\nq2 {2}第二件/);
+  assert.match((await f.node('pending.mjs', ['done', '--dir', f.dir, 'q1'])).out, /q1 done/);
+  assert.equal((await f.node('pending.mjs', ['add', '--dir', f.dir, '--title', '第三件'])).out.trim(), 'q3', 'numbers are not reused');
+  assert.deepEqual(JSON.parse((await f.node('pending.mjs', ['list', '--dir', f.dir, '--json'])).out).map((item: { id: string }) => item.id), ['q2', 'q3']);
+  assert.equal((await f.node('pending.mjs', ['add', '--dir', f.dir])).code, 2);
+});
