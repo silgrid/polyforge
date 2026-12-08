@@ -292,7 +292,16 @@ trimmed, starts with `# ` or `## ` — a code-block comment included) is
 refused `DAEMON-400` and the ticket is unchanged: items use `###` headings. A task carries its idle and tool windows like
 a step: a silent or stuck candidate is killed and the next candidate model
 starts from the ticket as it stands; a stopped analysis leaves a comment
-naming the cause and the last item written. A finished analysis task is
+naming the cause and the last item written. A finished analysis task that
+left the draft ticket with no report item runs once more under the same
+round; a second such run sends the ticket to needs_owner, its comment
+naming the two empty runs and the last run's final words. Before the
+decision the daemon writes the facts the report states — item 1's
+`组件：` names (`<repo>:<component>`) and its `底层：是|否` line — into the
+ticket's reserved attrs `components` and `foundational`
+(`PUT /work-items/{id}/analysis-facts`, on the round's machine-signed
+client); a report without both lines writes neither, and the daemon
+logs why. A finished analysis task is
 decided by the daemon, mechanically from the report (items 1, 2, 7, 8 and 9):
 questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
 凭据或权限、验收写不清), an acceptance criterion with no command and observable
