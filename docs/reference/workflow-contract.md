@@ -253,7 +253,9 @@ writes them when an analysis task finishes, from the report's item 1:
 its `组件：N 个（<repo>:<component>、…）` line and its `底层：是|否（<reason>）`
 line (foundational: the change alters a shared interface, a state name,
 a wire protocol or a storage schema others build on); a report without
-both writes neither. The route is
+both writes neither. Item 4's `依赖：after #N[, after #M]` line becomes
+the edges "#N blocks this ticket" when the ticket is made ready, written
+before the ready move. The route is
 not step-reachable: a step holds no AIHub key and no machine key. The
 ready queue's items view carries both on each row. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work

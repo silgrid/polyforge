@@ -12,7 +12,7 @@
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';
+import { afterDependenciesOf, appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';
 import { milestoneAfterCutoff } from '@polyforge/pf-core/release';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
@@ -279,6 +279,16 @@ export const fileAnalysisConfirm: Op<{ ref: string; approve?: boolean; bundle?: 
   if (wi.bundle === '' && wi.suggest && lane === '') throw new Error(`file analysis confirm ${displayName(wi.slug, wi.id)}: the ticket has no lane and its analysis suggests none — name one with --bundle`);
   if (lane !== '' && lane !== wi.bundle) body['bundle_name'] = lane;
   if (wi.status === wistatus.StatusNeedsOwner) body['transition'] = { from: wistatus.StatusNeedsOwner, to: wistatus.StatusReady, ...(approve === true ? { approve: true } : {}) };
+  // the edges before the ready move: a ready ticket is claimable at once, and only its blocks edges hold the claim back
+  for (const blocking of afterDependenciesOf(wi.content, wi.project)) {
+    try {
+      await ctx.hub.addDependency(blocking, wi.id, 'blocks');
+    } catch (err) {
+      const why = `file analysis confirm ${displayName(wi.slug, wi.id)}: the analysis's 依赖 line names ${blocking}, and the edge ${blocking} blocks this ticket was refused — the ticket was not confirmed; correct the line (pf file edit) and confirm again: `;
+      const ae = asPfError(err);
+      throw ae !== null ? new PfError(ae.code, why + ae.detail, ae.extra) : new WrappedError(why, err);
+    }
+  }
   try {
     return raw(await ctx.hub.patchWorkItem(wi.id, body));
   } catch (err) {

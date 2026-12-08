@@ -20,6 +20,7 @@ interface ReportParts {
   asks?: string;
   plan?: string;
   drop8?: boolean;
+  item4?: string;
 }
 
 function report(p: ReportParts = {}): string {
@@ -27,7 +28,7 @@ function report(p: ReportParts = {}): string {
     '### 1. 改动范围', '', '- src/a.ts', '', p.est ?? '估算：app 新增 1 个文件、修改 2 个文件、单元 2 个', p.comp ?? '组件：1 个（core）',
     ...(p.found === undefined ? [] : [p.found]), p.paths ?? '涉及路径：app:src/a.ts', '',
     '### 2. 验收', '', p.ac ?? '- AC1 运行 (proof: `go test ./x`, run in app; expect: PASS) [能失败]', '',
-    '### 3. 断言旧行为的已有测试与文档', '', '无', '', '### 4. 与其他未完成票的依赖或冲突', '', '无', '', '### 5. 相关记忆', '', '无', '',
+    '### 3. 断言旧行为的已有测试与文档', '', '无', '', '### 4. 与其他未完成票的依赖或冲突', '', p.item4 ?? '无', '', '### 5. 相关记忆', '', '无', '',
     '### 6. 风险', '', '无', '', '### 7. 已定（原型验证）', '', '无', '',
     ...(p.drop8 ? [] : ['### 8. 问人清单', '', p.asks ?? '无', '']),
     '### 9. 建议车道', '', p.lane ?? '建议车道：develop', '', '改的是代码', '',
@@ -92,6 +93,46 @@ test('the report states its components and 底层: the facts are written under t
     assert.deepEqual(t.attrs, { components: ['app:core', 'app:web'], foundational: true });
     const order = w.hub.calls.map((c) => c.method + ' ' + c.path).filter((c) => c.endsWith('/analysis-facts') || c.startsWith('PATCH'));
     assert.deepEqual(order.slice(-2), ['PUT /api/v1/work-items/wi_p/analysis-facts', 'PATCH /api/v1/work-items/wi_p'], 'the facts land before the ticket is made ready');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('item 4 names after #N: the blocks edges are written before the ticket is made ready; a refused one is logged', T, async () => {
+  const w = await world();
+  try {
+    w.hub.refuseBlockers.add('proj#9');
+    w.runner.custom = writingRunner(w, () => report({ item4: '- proj#3 改同一组件\n\n依赖：after #3, after #9' }));
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.deepEqual(w.hub.deps, [{ blocking: 'proj#3', blocked: 'wi_p', kind: 'blocks' }]);
+    const order = w.hub.calls.map((c) => c.method + ' ' + c.path).filter((c) => c.endsWith('/dependencies') || c.startsWith('PATCH'));
+    assert.deepEqual(order.slice(-3), ['POST /api/v1/work-items/wi_p/dependencies', 'POST /api/v1/work-items/wi_p/dependencies', 'PATCH /api/v1/work-items/wi_p'], 'the edges land before the ready move');
+    assert.ok(w.logs.some((l) => l.includes('proj#9 blocks wi_p was refused')), w.logs.join('\n'));
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('依赖：无, or a ticket sent to a person: no edge is written', T, async () => {
+  const w = await world();
+  try {
+    w.hub.ticket('wi_q', body, { status: 'draft' });
+    w.runner.custom = async (_s, spec) => {
+      const tk = await w.tasks.show(spec.taskID);
+      const asks = tk.spec.analysis_of === 'wi_q' ? '- [改变产品行为] 要不要改？；选项：A 改／B 不改；推荐：A' : '无';
+      const res = await w.probeWrite(spec.taskID, report({ item4: tk.spec.analysis_of === 'wi_q' ? '依赖：after #3' : '依赖：无', asks }));
+      assert.equal(res.code, 200, res.body);
+      return { result: { report: 'done', tokens: 5, tokenCapped: false }, err: null };
+    };
+    assert.equal((await w.enqueue('wi_p')).state, 'scheduled');
+    await settled(w);
+    assert.equal((await w.enqueue('wi_q')).state, 'scheduled');
+    await settled(w, 'wi_q');
+    assert.equal(w.hub.tickets.get('wi_p')!.status, 'ready');
+    assert.equal(w.hub.tickets.get('wi_q')!.status, 'needs_owner');
+    assert.deepEqual(w.hub.deps, []);
   } finally {
     await w.dispose();
   }

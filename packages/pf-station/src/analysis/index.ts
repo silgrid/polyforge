@@ -12,6 +12,7 @@
 //     `## 方案审查` section instead of its `## 分析`, nothing else;
 //   - GET /task/list, GET /task/show/{id}: any caller (reads);
 //   - GET /task/memories/search, GET /task/memories/{id}: a task token only, scoped to its running task's project;
+//   - GET /task/work-items: a task token only, read only, scoped to its running task's project (workitems_route.ts);
 //   - POST /lane-analysis, GET /lane-analysis, GET /lane-analysis/{id}: the user face only — the guard refuses agents
 //     the POST; the GETs refuse them themselves (an analysis reads other work items' runs).
 // No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client — the analysis
@@ -25,6 +26,7 @@ import { taskAnalysisWriteRoute } from './analysis_write.ts';
 import type { AnalysisDeps } from './deps.ts';
 import type { AnalysisFace } from './face.ts';
 import { taskCancelRoute, taskListRoute, taskMemoryRoute, taskSearchRoute, taskShowRoute } from './tasks.ts';
+import { taskWorkItemsRoute } from './workitems_route.ts';
 import { laneAnalysisListRoute, laneAnalysisShowRoute, laneAnalysisStartRoute } from './lane_analysis.ts';
 
 export type { AnalysisDeps, AnalysisHub, AnalysisPorts, AnalysisTasks, TaskHooks, TaskManagerBase } from './deps.ts';
@@ -71,6 +73,7 @@ export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
   faceRoute('POST', '/task/cancel/{id}', taskCancelRoute),
   faceRoute('GET', '/task/memories/search', taskSearchRoute),
   faceRoute('GET', '/task/memories/{id}', taskMemoryRoute),
+  faceRoute('GET', '/task/work-items', taskWorkItemsRoute),
   // the two routes that write the queue run through the face's shutdown gate (W72)
   faceRoute('POST', '/analysis/enqueue', (face, req) => face.serve('/analysis/enqueue', () => analysisEnqueueRoute(face, req))),
   faceRoute('POST', '/analysis/redo', (face, req) => face.serve('/analysis/redo', () => analysisRedoRoute(face, req))),
