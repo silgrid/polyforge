@@ -19,6 +19,11 @@ export interface RuntimeInput {
   /** Pi only: the session's whole tool set is one extension's, its calls answered by the host (workflows.ts). */
   hosted?: HostToolsLaunch;
   /**
+   * Variables the host sets for this session's runtime over its own (a butler session's PF_ACTOR and PF_PROFILE,
+   * butler.ts); a restricted runtime keeps its minimal environment.
+   */
+  env?: Readonly<Record<string, string>>;
+  /**
    * Keeps an image of a user message or a tool result (base64 `data` and its `mimeType`) with the session's history
    * (history-images.ts) and answers what the event carries in its place: its reference, or why it was left out. A runtime
    * puts no image's bytes in an event; without this it reports the bare marker `{type: 'image'}`.

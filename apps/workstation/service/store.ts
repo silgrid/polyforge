@@ -5,6 +5,7 @@ import { isAbsolute, join } from 'node:path';
 import { contextUsage, readPicks, usageStats } from '@polyforge/shared';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/shared';
 import { HttpError, record } from './http.ts';
+import { isProfile, isProject } from './data-scope.ts';
 import type { Data } from './http.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
@@ -44,14 +45,24 @@ export type Session = {
   seenAt?: number;
   /**
    * A workflow-author session (workflows.ts) edits the workflow draft `draftId` with only the wf_* tools; it is left out of
-   * the session list and lives on the workflow editor's page. A session without `kind` is an ordinary one.
+   * the session list and lives on the workflow editor's page. A butler session (butler.ts) is one project's 管家 in
+   * one generation; it is left out of the list too and lives on the 运行态 panel. A session without `kind` is an
+   * ordinary one.
    */
-  kind?: 'workflow-author';
+  kind?: 'workflow-author' | 'butler';
   draftId?: string;
+  butler?: ButlerSessionKey;
 };
-/** A session's kind and draft, set once at creation (store.create). */
-export type SessionKind = { kind: 'workflow-author'; draftId: string };
+/** The project a butler session looks after (its Cell and project) and its generation: a handover starts the next. */
+export type ButlerSessionKey = { cell: string; project: string; generation: number };
+/** A session's kind and draft or project, set once at creation (store.create). */
+export type SessionKind = { kind: 'workflow-author'; draftId: string } | { kind: 'butler'; butler: ButlerSessionKey };
 const draftIdPattern = /^[0-9a-f]{16}$/;
+/** A butler session's key as meta.json keeps it: exactly the three fields. */
+export const validButlerKey = (value: unknown): value is ButlerSessionKey => {
+  const key = record(value);
+  return key !== undefined && Object.keys(key).length === 3 && isProfile(key.cell) && isProject(key.project) && Number.isSafeInteger(key.generation) && (key.generation as number) >= 1;
+};
 
 /** A point as a session keeps it: 全部放行 is no point. */
 const keptAccess = (access: Access | undefined) => access === undefined || sameAccess(access, allowAll) ? undefined : access;
@@ -260,8 +271,10 @@ export class SessionStore {
           (value.permissionProfile !== undefined && !isPermissionProfile(value.permissionProfile)) || access === null ||
           (value.contextUsage !== undefined && (JSON.stringify(contextUsage(value.contextUsage)) !== JSON.stringify(value.contextUsage) ||
             record(value.contextUsage)?.stats !== undefined)) ||
-          (value.kind === undefined ? value.draftId !== undefined
-            : value.kind !== 'workflow-author' || value.harness !== 'pi' || typeof value.draftId !== 'string' || !draftIdPattern.test(value.draftId))) {
+          (value.kind === undefined ? value.draftId !== undefined || value.butler !== undefined
+            : value.kind === 'butler' ? value.draftId !== undefined || !validButlerKey(value.butler)
+            : value.kind !== 'workflow-author' || value.harness !== 'pi' || typeof value.draftId !== 'string' || !draftIdPattern.test(value.draftId) ||
+              value.butler !== undefined)) {
         skipped.push(entry.name);
         continue;
       }
@@ -297,7 +310,8 @@ export class SessionStore {
 
   stage(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
-    if (kind) Object.assign(session, { kind: kind.kind, draftId: kind.draftId });
+    if (kind?.kind === 'workflow-author') Object.assign(session, { kind: kind.kind, draftId: kind.draftId });
+    if (kind?.kind === 'butler') Object.assign(session, { kind: kind.kind, butler: { ...kind.butler } });
     const { requested } = options ?? {};
     const access = keptAccess(options?.access);
     if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
