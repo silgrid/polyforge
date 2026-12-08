@@ -12,7 +12,7 @@ import { WorkflowDag } from './workflow-dag.tsx';
 import { simulationTrace } from './workflow-model.ts';
 import { DiffView, finalLabel, Findings, LaneDocs, scenarioLabel, StepInspector, TimelineView } from './workflow-parts.tsx';
 import { patchCards } from './workflow-patch.tsx';
-import { PublishReview } from './workflow-publish.tsx';
+import { SaveReview } from './workflow-save.tsx';
 import { useAfterOutage, useReadAgain } from './after-outage.ts';
 
 /**
@@ -30,15 +30,15 @@ const authors = { import: '导入', owner: '手动', ai: 'AI' };
  * host checks before it becomes the next rev; the page reads the draft again when the host says it changed. The
  * conversation shows each patch as a card (workflow-patch.tsx) whose steps open on the DAG. Narrower than 900 px the
  * editor is one column, the conversation above the preview and foldable. `readOnly` (a phone, owner 12-04 Q4) shows the
- * draft without the conversation, editing or publishing.
+ * draft without the conversation, editing or saving.
  */
-export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderChat, readOnly, publishBlocked, opening }: {
-  draftId: string; onBack: () => void; onGone: () => void; onPublished: (lane: string, profile: string, version: number) => void;
+export function WorkflowEditor({ draftId, onBack, onGone, onSaved, renderChat, readOnly, saveBlocked, opening }: {
+  draftId: string; onBack: () => void; onGone: () => void; onSaved: (lane: string) => void;
   renderChat?: RenderChat; readOnly: boolean;
-  /** What the conversation starts with (the suggestions an analysis chose): it opens at once, the text in its composer, and a new lane's first publish installs it by default. */
+  /** What the conversation starts with (the suggestions an analysis chose): it opens at once, the text in its composer. */
   opening?: string;
-  /** Why nothing can be published from this workspace (no AIHub mapped, or none supports public workflows); publishing is greyed out. */
-  publishBlocked?: string;
+  /** Why nothing can be saved on this host (its lanes come from a development checkout); saving is greyed out. */
+  saveBlocked?: string;
 }) {
   const [draft, setDraft] = useState<Draft>();
   const [error, setError] = useState<string>();
@@ -48,7 +48,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
   const [chatOpen, setChatOpen] = useState(Boolean(opening));
   // One column (narrower than 900 px): the conversation folds away so the preview has the page.
   const [chatFolded, setChatFolded] = useState(false);
-  const [publishing, setPublishing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [discarding, setDiscarding] = useState<{ busy?: true; error?: string }>();
   // Whether the discard confirmation is still on screen: closing it never waits for the delete (owner 12-03).
   const discardShown = useRef(discarding);
@@ -90,7 +90,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     reload();
     return () => reading.current?.abort();
   }, [reload]);
-  // The host says when a draft changed (WFS §4): a rev, a refused patch, a simulation, publishing, deleting.
+  // The host says when a draft changed (WFS §4): a rev, a refused patch, a simulation, saving, deleting.
   useEffect(() => onHostNotice(frame => {
     if (frame.type === 'workflow-draft' && frame.draftId === draftId) {
       if (frame.change === 'deleted') onGone();
@@ -131,22 +131,22 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
     <header className="wf-editor-head">
       <button type="button" className="shell-button wf-link" data-back-action onClick={onBack}>返回列表</button>
       <h2 tabIndex={-1}>{draft.lane}<small className="wf-badge">草稿 rev {draft.head}</small>
-        {draft.editing && draft.base.source === 'public' && <small className="wf-badge">编辑公共工作流（来自 v{draft.base.version}）</small>}
-        {draft.derivedFrom && <small className="wf-badge" data-tone="blue">克隆自 {draft.derivedFrom.replace(/#.*$/, '')}</small>}
-        {draft.published && <small className="wf-badge" data-tone="green">已发布 v{draft.published.version}</small>}</h2>
+        {draft.editing && <small className="wf-badge">编辑已安装的工作流</small>}
+        {!draft.editing && draft.base.source === 'builtin' && draft.base.lane && <small className="wf-badge" data-tone="blue">复制自 {draft.base.lane}</small>}
+        {draft.saved && <small className="wf-badge" data-tone="green">已保存 rev {draft.saved.rev}</small>}</h2>
       <p className="wf-editor-status" role="status">
         {draft.rejected ? <span className="wf-error">✗ 最后一次{draft.rejected.author === 'ai' ? ' AI ' : '手动'}修改被拒（rev 仍为 {draft.head}）</span>
           : rev.ok ? <span className="wf-ok">✓ rev {rev.rev} 已校验</span>
             : <span className="wf-error">rev {rev.rev} 有 {errors} 个错误{rev.author === 'import' ? '（导入的内容，修改后须通过校验）' : ''}</span>}
       </p>
       {!readOnly && <div className="wf-actions">
-        <Button kind="primary" disabled={!rev.ok || Boolean(publishBlocked)} title={publishBlocked ?? (rev.ok ? undefined : '校验通过后才能发布')}
-          onClick={() => setPublishing(true)}>发布到 AIHub…</Button>
+        <Button kind="primary" disabled={!rev.ok || Boolean(saveBlocked)} title={saveBlocked ?? (rev.ok ? undefined : '校验通过后才能保存')}
+          onClick={() => setSaving(true)}>保存到已安装…</Button>
         <Button kind="danger" onClick={() => setDiscarding({})}>放弃草稿</Button>
       </div>}
     </header>
     {readOnly && <p className="wf-notice" role="note">手机上只能查看草稿：编辑工作流请在电脑或平板上打开。</p>}
-    {!readOnly && publishBlocked && <p className="wf-notice" role="note">{publishBlocked}</p>}
+    {!readOnly && saveBlocked && <p className="wf-notice" role="note">{saveBlocked}</p>}
     <div className="wf-editor-body">
       {!readOnly && <div className="wf-chat" data-folded={chatFolded || undefined}>
         <button type="button" className="shell-button wf-link wf-chat-toggle" aria-expanded={!chatFolded} onClick={() => setChatFolded(value => !value)}>
@@ -157,7 +157,7 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
             {renderChat({ draftId: draft.id, workspace: draft.workspace, lane: draft.lane, onChange: reload, ...opening ? { opening } : {} })}</ToolCardContext.Provider>
             : <div className="wf-chat-start">
               <h3>与 AI 一起编辑</h3>
-              <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或发布到 AIHub。</p>
+              <p className="wf-muted">AI 只能用专用工具读写这份草稿：每次修改都先经过校验，通过才成为新版本，不能运行命令、联网或保存到已安装。</p>
               <Button kind="primary" disabled={!renderChat} onClick={() => setChatOpen(true)}>开始对话</Button>
             </div>}
         </div>
@@ -197,30 +197,30 @@ export function WorkflowEditor({ draftId, onBack, onGone, onPublished, renderCha
         </details>
       </div>
     </div>
-    {publishing && <PublishReview draft={draft} installByDefault={Boolean(opening)} onClose={() => setPublishing(false)} onPublished={(name, version, profile, installed) => {
-      setPublishing(false);
-      toast(`已发布 ${name} v${version}${installed}`);
-      onPublished(name, profile, version);
+    {saving && <SaveReview draft={draft} onClose={() => setSaving(false)} onSaved={name => {
+      setSaving(false);
+      toast(`已保存 ${name}，新领的工单按它运行`);
+      onSaved(name);
     }} />}
     {discarding && <ConfirmDialog title="放弃草稿？" danger confirmLabel="放弃" busy={discarding.busy}
       onCancel={() => setDiscarding(undefined)} onConfirm={() => void discard()}
       message={<>
-        <p>放弃草稿「{draft.lane}」？它的全部版本和 AI 对话记录都会删除，无法恢复。{draft.editing || draft.published ? 'AIHub 上已发布的版本不受影响。' : ''}</p>
+        <p>放弃草稿「{draft.lane}」？它的全部版本和 AI 对话记录都会删除，无法恢复。{draft.saved ? '已保存到这台主机的工作流不受影响。' : ''}</p>
         {discarding.error && <p className="wf-error" role="alert">{discarding.error}</p>}
       </>} />}
   </section>;
 }
 
-/** The head against the rev this draft published last (or blank) or the rev before it. */
+/** The head against the rev this draft saved last (or blank) or the rev before it. */
 function DraftDiff({ draft }: { draft: Draft }) {
-  const [from, setFrom] = useState<'published' | 'previous'>('published');
+  const [from, setFrom] = useState<'saved' | 'previous'>('saved');
   const [read, setRead] = useState<{ key: string; files?: FileDiff[]; error?: string }>();
   const key = JSON.stringify([draft.id, draft.head, from]);
   // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
   const outage = useAfterOutage();
   useEffect(() => {
     let live = true;
-    draftDiff(draft.id, from === 'previous' ? Math.max(1, draft.head - 1) : 'published').then(
+    draftDiff(draft.id, from === 'previous' ? Math.max(1, draft.head - 1) : 'saved').then(
       files => { if (live) setRead({ key, files }); }, error => {
         if (!live) return;
         if (connectionLost(error)) outage.lost();
@@ -231,7 +231,7 @@ function DraftDiff({ draft }: { draft: Draft }) {
   const current = read?.key === key ? read : undefined;
   return <section className="wf-diff-tab" aria-label="改动">
     <div className="work-segments" role="group" aria-label="对比对象">
-      <button type="button" aria-pressed={from === 'published'} onClick={() => setFrom('published')}>{draft.published ? `对比已发布的 v${draft.published.version}` : '对比空白'}</button>
+      <button type="button" aria-pressed={from === 'saved'} onClick={() => setFrom('saved')}>{draft.saved ? `对比已保存的 rev ${draft.saved.rev}` : '对比空白'}</button>
       <button type="button" aria-pressed={from === 'previous'} disabled={draft.head < 2} onClick={() => setFrom('previous')}>对比上一版本</button>
     </div>
     {current?.error ? <ErrorDetail>{`无法读取改动：${current.error}`}</ErrorDetail>

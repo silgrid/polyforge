@@ -1,0 +1,7 @@
+{
+  "commit": "2bacc261a6732ad8f09e91223287452bbef9507a",
+  "describe": "v0.3.0-rc.2-444-g2bacc261a",
+  "pf_under_test": "this tree's pf",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestFileCreateAcceptanceCarrierAdvisory,TestStepsWriteRefusesAStaleKey,TestW286ListingRefusalNamesTheSubcommands,TestW433ConfigSetJudgesTheWorkspaceLaneSet,TestW36ConfigWritesTheByLeaf,TestW521ConfigSetSkip,TestWorkflowsUsageGlobalJSONBeforeVerb,TestW78ConfigSetStepParam",
+  "recorded_at": "2026-12-08T15:51:04.696Z"
+}

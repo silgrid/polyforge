@@ -1,4 +1,5 @@
 import { homedir } from 'node:os';
+import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
@@ -58,7 +59,9 @@ async function main(): Promise<void> {
     // run from source there is none and nothing is linked.
     config = { ...readConfig(), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
       workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)),
-      ociFixup: fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url)), ...(launch ? { factoryWorkflows: launch.workflowsDir } : {}) };
+      ociFixup: fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url)),
+      // resolved as the engine resolves it (createEngine's cwd, the same default)
+      ...(launch ? { factoryWorkflows: resolve(process.cwd(), launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows') } : {}) };
   }
   catch (error) {
     process.stderr.write(`${error instanceof Error ? error.message : 'Invalid workstation configuration.'}\n`);

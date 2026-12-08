@@ -40,7 +40,6 @@ export type CrashpointFamily =
   | "seal.pushed"
   | "seal.summary-written"
   | "seal.wrapping"
-  | "lanes.cache.staged"
   | "installed.lane-swapping"
   | "supersede.between";
 
@@ -87,8 +86,6 @@ export const CRASHPOINTS: readonly CrashpointInfo[] = [
   { point: "quarantine.between", family: "quarantine.between", package: "internal/polyforge/runtime", file: "internal/polyforge/runtime/scene.go", ts: true },
   // rc.2 (TS only): a done close between its wrapping and its done session-end
   { point: "seal.wrapping", family: "seal.wrapping", package: "packages/pf-engine/src/runtime", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
-  // dev.31 REG-HOST (TS only): a public workflow download checked in its temporary directory, before the rename
-  { point: "lanes.cache.staged", family: "lanes.cache.staged", package: "packages/pf-core/src/workflow", file: "packages/pf-core/src/workflow/lanecache.ts", ts: true },
   // TS only: the seal of a wrapped run gave the run notes left open their default mark, before the session ends
   { point: "seal.notes-marked", family: "seal.notes-marked", package: "packages/pf-engine/src/runtime/core", file: "packages/pf-engine/src/runtime/core/runtime.ts", ts: true },
   // TS only: the run summary of the end being sent was written, before that end

@@ -52,16 +52,6 @@
       "door": "transition_prep",
       "what": "the prep moves a host makes (analysis written, cascade): from draft or ready",
       "expect": {"admin": "allow", "maintainer": "allow", "reporter": "allow", "writer": "allow", "viewer": "deny", "nonmember": "hidden", "ex_reporter": "hidden"}
-    },
-    {
-      "door": "lane_install",
-      "what": "install or upgrade a lane for every project of the hub: an admin or the maintainer of any project (an upgrade's re-pin moves unclaimed work items only in the projects a maintainer maintains)",
-      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
-    },
-    {
-      "door": "lane_uninstall",
-      "what": "uninstall a lane from the hub: an admin or the maintainer of any project",
-      "expect": {"admin": "allow", "maintainer": "allow", "reporter": "deny", "writer": "deny", "viewer": "deny", "nonmember": "deny", "ex_reporter": "deny"}
     }
   ]
 }

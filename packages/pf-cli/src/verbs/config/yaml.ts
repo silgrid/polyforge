@@ -23,8 +23,7 @@ import { put, sha256Hex } from './common.ts';
 import { configDaemon, type ConfigScope } from './scope.ts';
 import { loadConfigView } from './view.ts';
 import { dirProjects } from '../../shared/mapping.ts';
-import { hostLaneCache, installsReader, readDaemonFacts, stepsWritable } from '../../shared/lanes.ts';
-import { newProxyClient } from '../../transport/index.ts';
+import { readDaemonFacts, stepsWritable } from '../../shared/lanes.ts';
 
 /** The refusal of a yaml created without the caller saying it is absent. */
 const absentYAML = 'the workspace yaml is absent; creating it needs --expect-hash absent';
@@ -43,17 +42,7 @@ export async function runWorkspaceWrite(cli: CliContext, sc: ConfigScope, set: b
   if (!gate.ok) throw new PfError(ERROR_CODES.ErrCoreUnsupported, `config ${set ? 'set' : 'unset'} ${key}: ${gate.reason}`);
   const workflowsDir = facts.workflowsDir;
   if (set && workflowsDir !== '' && !bundlelessKey(sk.step)) {
-    const base = LaneSet.forWorkspace(workflowsDir, ws);
-    try {
-      checkStepGoverns(key, sk, base);
-    } catch (err) {
-      // a step only a public workflow the project installed declares (the lane set's third source, review R4): the
-      // installs are read — through the station's /aihub proxy, each version from this host's lane cache — only now
-      const hub = async () => newProxyClient(cli.hostSocket(), sc.host ? '' : sc.profile); // the Cell configDaemon addresses
-      const installed = await installsReader(hub, hostLaneCache(cli.env), { fetch: true })(sk.project);
-      if (installed.length === 0) throw err;
-      checkStepGoverns(key, sk, new LaneSet(base.builtin, base.user, installed));
-    }
+    checkStepGoverns(key, sk, LaneSet.forWorkspace(workflowsDir, ws));
   }
   const value = set ? stepLeafValue(key, sk.leaf, pos[1]!) : '';
   const edit = (text: string) => editStepsYAML(text, sk, value, set);

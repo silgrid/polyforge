@@ -4,17 +4,13 @@
 // lanes load through the one lane loader (fail naming every defect), every
 // mapped workspace's user lanes load (warn naming every defect), and no
 // queued work item of a mapped project is bound to a lane its workspace's
-// lane set does not carry (warn listing each, WFC-123; a lane neither
-// built-in nor the workspace's is looked up among the project's installed
-// public workflows, dev.31 REG-HOST), and no user lane is shadowed by a
-// public workflow a project of its workspace installs (warn naming each:
-// the install runs, the user lane never does). Skip while the station does
-// not answer. missingLanes, missingLanesText and projectLaneSets are
-// src/shared/lanes.ts.
+// lane set does not carry (warn listing each, WFC-123). Skip while the
+// station does not answer. missingLanes, missingLanesText and
+// projectLaneSets are src/shared/lanes.ts.
 
 import { cli, decode, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
-import { ContractVersion, contractErrorText, LaneSet, SourcePublic, type SetLane } from '@polyforge/pf-core/workflow';
-import { hostLaneCache, installsReader, missingLanes, missingLanesText, projectLaneSets, type InstallsOf } from '../../shared/lanes.ts';
+import { ContractVersion, contractErrorText, LaneSet } from '@polyforge/pf-core/workflow';
+import { missingLanes, missingLanesText, projectLaneSets } from '../../shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
 import { errorText } from '@polyforge/pf-core/errors';
@@ -72,13 +68,6 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
     return ['pass', ok + '; the queued work items were not read: ' + r.reachMsg];
   }
   const client = proxyClient(r);
-  const installs = installsReader(async () => client, hostLaneCache(r.env));
-  const shadowed = await shadowedUserLanes(r, root, installs);
-  if (shadowed.length > 0) {
-    warns.push(
-      `${shadowed.length} user lane(s) shadowed by a public workflow their AIHub installs: ${shadowed.join('; ')} — the installed version runs and the user lane never does; rename the user lane (its directory and name) or uninstall the public workflow (pf workflows uninstall <name>)`,
-    );
-  }
   const items: cli.WIView[] = [];
   const unread: string[] = [];
   for (const p of r.cfg.mapping.projects()) {
@@ -92,7 +81,7 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
       unread.push(`${p} (${errorText(err)})`);
     }
   }
-  const rows = await missingLanes(projectLaneSets(root, r.cfg.mapping), items, installs);
+  const rows = missingLanes(projectLaneSets(root, r.cfg.mapping), items);
   if (rows !== null) warns.push(missingLanesText(rows));
   if (warns.length > 0) return ['warn', ok + '; ' + warns.join('; ')];
   if (unread.length > 0) return ['pass', ok + '; no work item in preparation on a missing lane among the projects read — not read: ' + unread.join(', ')];
@@ -100,52 +89,14 @@ export async function workflowLanesCheck(r: DoctorRun): Promise<Row> {
 }
 
 /**
- * shadowedUserLanes: each mapped workspace's user lane whose name a public workflow its projects' AIHub installs
- * carries (and no built-in lane does): "<dir> (its AIHub installs <name>@v<N>)", once per lane. The installs are read
- * only for a workspace that has user lanes.
+ * lanesAvailableCheck: the `lanes available` row — every mapped project has a lane to run work items on: one of the
+ * host's installed lanes or a user lane of its workspace (warn naming the projects without). Skip while the station
+ * does not answer.
  */
-async function shadowedUserLanes(r: DoctorRun, root: string, installs: InstallsOf): Promise<string[]> {
-  const out: string[] = [];
-  for (const ws of r.cfg.mapping.workspaces()) {
-    let names: SetLane[];
-    try {
-      names = LaneSet.forWorkspace(root, ws).userLanes().filter((l) => !l.shadowed);
-    } catch {
-      continue;
-    }
-    if (names.length === 0) continue;
-    for (const p of r.cfg.mapping.projects()) {
-      let pws = '';
-      try {
-        pws = r.cfg.mapping.workspaceFor(p);
-      } catch {
-        continue;
-      }
-      if (pws !== ws) continue;
-      const inst = await installs(p);
-      if (inst.length === 0) continue;
-      for (const l of LaneSet.forWorkspace(root, ws, inst).userLanes()) {
-        if (l.shadowedBy !== SourcePublic) continue;
-        const i = inst.find((x) => x.name === l.name)!;
-        const line = `${l.dir} (its AIHub installs ${i.name}@v${i.version})`;
-        if (!out.includes(line)) out.push(line);
-      }
-    }
-  }
-  return out;
-}
-
-/**
- * lanesAvailableCheck: the `lanes available` row — every mapped project has a lane to run work items on: a lane the
- * station's workflows dir ships, one its AIHub installs, or a user lane of its workspace. A host whose release ships
- * no lanes has none until the official ones are installed (warn naming the projects and that step). Skip while the
- * station does not answer; with the AIHub unreachable only a project with a shipped or user lane passes.
- */
-export async function lanesAvailableCheck(r: DoctorRun): Promise<Row> {
+export function lanesAvailableCheck(r: DoctorRun): Row {
   if (!r.sockOK) return ['skip', 'not run: the daemon does not answer, so its lane set is unknown'];
   const root = r.status.workflows_dir;
   if (root === '') return ['skip', 'not run: the daemon reports no workflows dir'];
-  const installs = r.reachOK ? installsReader(async () => proxyClient(r), hostLaneCache(r.env)) : null;
   const sets = projectLaneSets(root, r.cfg.mapping);
   const none: string[] = [];
   const counts: number[] = [];
@@ -158,13 +109,11 @@ export async function lanesAvailableCheck(r: DoctorRun): Promise<Row> {
     } catch (err) {
       return ['fail', `the lane set ${root} is unreadable: ${errorText(err)}`];
     }
-    if (installs !== null) n += (await installs(p)).length;
     counts.push(n);
     if (n === 0) none.push(p);
   }
   if (none.length > 0) {
-    const unread = installs === null ? ` (its AIHub was not read: ${r.reachMsg})` : '';
-    return ['warn', `no lane to run work items on in ${none.length} mapped project(s): ${none.join(', ')}${unread} — this host's release ships no lanes; install the official ones: \`pf workflows market --init\` (the host page: 工作流 › 初始化车道)`];
+    return ['warn', `no lane to run work items on in ${none.length} mapped project(s): ${none.join(', ')} — add one in the workspace (.polyforge/workflows/) or on the host page (工作流)`];
   }
   return ['pass', `every mapped project has a lane to run work items on (${Math.min(...counts)}–${Math.max(...counts)} lane(s) each)`];
 }

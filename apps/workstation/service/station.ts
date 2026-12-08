@@ -272,11 +272,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const events = createEventStreams({ active: token => auth.active(token), session: id => store.sessions.get(id),
     host: session => hostFor(session), shells: workspaceShell,
     backgrounds: () => [...hosts].flatMap(([session, host]) => host.backgroundTasks().map(task => ({ session, task }))) });
-  // 主机页「工作流」(workflows.ts): lanes, drafts, publish; a draft's workflow-author session is a Pi session with only
+  // 主机页「工作流」(workflows.ts): lanes, drafts, saving to the installed lanes; a draft's workflow-author session is a Pi session with only
   // the wf_* tools, created by POST /api/sessions and left out of the session list.
   const authorSessions = (draftId: string) => [...store.sessions.values()].filter(session => session.kind === 'workflow-author' && session.draftId === draftId);
-  const workflows = createWorkflows({ state, pf, extension: config.workflowAuthorExtension,
-    registered: () => workspaces.registered(), scope: workspaces.scope, builtin: aihub.defaultCell,
+  const workflows = createWorkflows({ state, pf, extension: config.workflowAuthorExtension, factory: config.factoryWorkflows,
+    registered: () => workspaces.registered(), scope: workspaces.scope,
     broadcast: frame => events.broadcast(frame), sessions: {
       of: draftId => authorSessions(draftId).map(session => session.id),
       draftOf: id => store.sessions.get(id)?.draftId,

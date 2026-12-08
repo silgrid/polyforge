@@ -96,6 +96,19 @@ func (s *Server) leaseHolder(idn *identity, m machineAuth, cfg core.LeaseConfig,
 	return "project:" + projectID, projectID + "/" + key, nil, nil
 }
 
+// projectWriteGate is the project write gate: a project writer (the
+// work-item create gate) on an active project.
+func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
+	projectID, err := s.projectIDOf(ref)
+	if err != nil {
+		return "", err
+	}
+	if err := s.mustWrite(idn, projectID); err != nil {
+		return "", err
+	}
+	return projectID, s.refuseDeactivated(projectID)
+}
+
 // leaseKind answers one route's kind and its envelope (CORE-400 for a
 // kind the server does not serve).
 func (s *Server) leaseKind(r *http.Request) (string, core.LeaseConfig, error) {

@@ -22,7 +22,6 @@ import {
 } from './common.ts';
 import { bareStep, EffectiveChainT, fillEffective, StepParamT, type EffectiveChain, type StepParam, type WorkflowBundle } from './list.ts';
 import { errorText } from '@polyforge/pf-core/errors';
-import { hostLanes, hubFor, parseRef, readPublicVersion, registryCli, withStaged, type VersionRef } from './registry.ts';
 
 export interface ShowProof {
   result: string;
@@ -104,23 +103,6 @@ export interface ShowDoc {
   defaults: { model_candidates: string[]; effective: Map<string, EffectiveChain>; access?: ShowAccess };
   steps: ShowStep[];
   files: LaneFile[];
-  /** a public version's registry facts (`show <name>@v<N>`); absent for a local lane */
-  public?: ShowPublic | null;
-}
-
-/** The registry facts of a public version a show reads (its files are listed lane-relative; dir is empty). */
-export interface ShowPublic {
-  name: string;
-  version: number;
-  content_hash: string;
-  status: string;
-  latest_version: number;
-  publisher_user_id: string;
-  publisher_name: string;
-  derived_from: string | null;
-  published_at: string;
-  built_against: string;
-  policy_summary: unknown;
 }
 
 const ProofT = go.struct('cli.showProof', () => [go.field('result', S), go.field('command', S)]);
@@ -157,12 +139,6 @@ export const ShowDocT: GoType<ShowDoc> = go.struct<ShowDoc>('cli.showDoc', () =>
   ])),
   go.field('steps', go.slice(ShowStepT)),
   go.field('files', go.slice(LaneFileT)),
-  go.field('public', go.ptr(go.struct('cli.showPublic', () => [
-    go.field('name', S), go.field('version', go.int), go.field('content_hash', S), go.field('status', S),
-    go.field('latest_version', go.int),
-    go.field('publisher_user_id', S), go.field('publisher_name', S), go.field('derived_from', go.ptr(S)), go.field('published_at', S),
-    go.field('built_against', S), go.field('policy_summary', go.raw),
-  ])), 'omitempty'),
 ]);
 
 /** The lane roots a show resolves through (the CLI: the routed station; the station: its own workflows dir). */
@@ -333,58 +309,8 @@ export async function runWorkflowsShow(cli: CliContext, fs: FlagSet, args: strin
   onlyFlags(fs, 'workflows show', 'cwd');
   const cwdFlag = stringFlag(fs, 'cwd');
   if (pos.length !== 1) throw new Error(`workflows show: name one lane (a lane name or a lane directory), got ${pos.length} argument(s)`);
-  const arg = pos[0]!;
-  if (!laneArgIsDir(arg) && arg.includes('@')) {
-    if (cwdFlag !== '') throw new Error('workflows show: a public version (<name>@v<N>) is read alone: --cwd belongs to a local lane');
-    const ref = parseRef(arg, 'workflows show');
-    if (ref.version === null) throw new Error(`workflows show: ${JSON.stringify(arg)} names no version (write <name>@v<N>)`);
-    emitJSON(cli, ShowDocT, await workflowsShowPublic(registryCli(cli), ref));
-    return;
-  }
-  emitJSON(cli, ShowDocT, await workflowsShowFor(cli, arg, cwdFlag));
+  emitJSON(cli, ShowDocT, await workflowsShowFor(cli, pos[0]!, cwdFlag));
 }
-
-/**
- * `pf workflows show <name>@v<N>` without argv (the host service's): a public version as the one lane loader reads it
- * on this host — the claiming host's reading, a user lane over the built-in shared tree — with its registry facts.
- * The version is fetched by its content hash into a temporary lane directory, removed after; the document's paths
- * are lane-relative (dir is empty).
- */
-export async function workflowsShowPublic(cli: CliContext, ref: VersionRef): Promise<ShowDoc> {
-  const { root } = await hostLanes(cli, 'workflows show');
-  const pv = await readPublicVersion(await hubFor(cli), ref);
-  return withStaged(ref.name, pv.files, async (dir) => {
-    const doc = await workflowsShow({
-      lane: dir, workspace: null, projects: [], cwd: cli.cwd, hostConfigPath: cli.configPath,
-      roots: {
-        builtinRoot: async () => root,
-        loadLaneDir: async (abs) => {
-          const { lane, errors } = loadUser(abs, join(root, SharedDir));
-          return { name: ref.name, dir: abs, source: SourcePublic, lane, errors, shadowed: false };
-        },
-      },
-    });
-    const rel = (p: string): string => (p === dir ? '' : p.startsWith(dir + '/') ? p.slice(dir.length + 1) : p);
-    doc.dir = '';
-    doc.workflows_dir = root;
-    doc.shared = join(root, SharedDir);
-    for (const e of doc.errors) e.file = rel(e.file);
-    for (const st of doc.steps) {
-      st.definition.file = rel(st.definition.file);
-      if (st.skill !== null) st.skill.file = rel(st.skill.file);
-    }
-    const v = pv.version;
-    doc.public = {
-      name: ref.name, version: v.version, content_hash: v.content_hash, status: pv.workflow.status, latest_version: pv.workflow.latest_version,
-      publisher_user_id: pv.workflow.publisher_user_id, publisher_name: pv.workflow.publisher_name ?? '', derived_from: pv.workflow.derived_from ?? null,
-      published_at: v.published_at, built_against: v.built_against ?? '', policy_summary: v.policy_summary ?? null,
-    };
-    return doc;
-  });
-}
-
-/** The source a public version shows under. */
-export const SourcePublic = 'public';
 
 /** `pf workflows show <lane> [--cwd <dir>]` without argv (the station's, F1): the show document; cwdFlag "" = none. */
 export async function workflowsShowFor(cli: CliContext, lane: string, cwdFlag: string): Promise<ShowDoc> {

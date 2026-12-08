@@ -1,121 +1,52 @@
-# workflow — publish, clone, install, upgrade, uninstall or delete a published workflow; the market's switch
+# workflow — which lanes this host has and their state; editing, saving and restoring them is the host page's
 
-Data-plane verb: the AIHub workflow registry. AIHub keeps the workflows
-users publish — a name unique across the AIHub that every key of it
-sees, versions that never change once published — and **one install per
-lane for the whole AIHub**: an installed lane is choosable by every
-project's new work items. The built-in lanes are not in it (they ship
-with the host Bundle). In one line: **the name, its versions and the
-install live in AIHub, the pin lives on the work item, and the run
-happens on whichever host claims it.** Every call goes through the
-running station's /aihub proxy to the routed Cell's AIHub; an AIHub
-without the registry is refused with one of three sentences — its
-program predates public workflows (`extra.reason` `REGISTRY_ABSENT`), its
-database awaits the registry upgrade (`REGISTRY_NOT_MIGRATED`), or neither
-could be confirmed (`REGISTRY_UNCONFIRMED`) — report it as said and stop;
-only the first asks for an AIHub upgrade.
+Lanes live on each host. A host's **installed lanes** are one lane tree
+under its data directory, filled from its release at every station
+start: a factory lane the owner never touched follows the release, an
+edited one stays as edited, and the owner's own lanes stay. A workspace
+may also carry **local lanes** (`<workspace>/.polyforge/workflows/<lane>/`),
+kept by hand in its repository; an installed lane of the same name wins.
+AIHub keeps no lane: a work item records the lane it ran (name and content
+hash) when a host first claims it, and runs that host's lane of its name.
 
-**Write discipline.** Publish, clone, install, upgrade, uninstall,
-delete and the market switch change shared state (a published version, the AIHub's installs, a
-work item's pin) or write files: run one only when the owner explicitly
-asks for that act on that workflow — the same discipline as `file` and
-`remember`. Never publish, install or delete on your own initiative,
-never confirm looser access (`--yes`) or an install with the first
-publish (`--install`) for the owner, and never answer a refusal by
-retrying with a different name or base the owner did not choose. Writing
-or editing a lane is not this verb: the host page's workflow editor
-(`SKILL.md`, "write a workflow"). Copying a lane from another AIHub's
-market is the host page's 工作流市场, not this verb.
+**Write discipline.** There is no `pf` verb that writes a lane. Editing a
+lane, saving it to the installed lanes, restoring an edited factory lane
+to its factory version, keeping an edit when a newer factory version
+waits, and removing one of the owner's own lanes are the host page's
+工作流 view, done by the owner (a save asks them to tick every script and
+high-risk key, such as access looser than the default). Never edit the
+installed lane tree's files directly; point the owner at that page.
 
 ## Triggers
 
-- EN: publish this workflow / publish a new version / clone that workflow /
-  make my own copy of the develop lane / install it / upgrade the installed
-  workflow / uninstall it / delete my workflow / what workflows are there /
-  what's installed
-- 中文: 发布这个工作流 / 发个新版本 / 克隆那个工作流 / 基于 develop 做一个自己的 /
-  安装工作流 / 升级工作流 / 卸载工作流 / 删掉我发布的工作流 / 有哪些工作流 /
-  装了哪些工作流
+- EN: what workflows are there / what's installed / which lanes did I
+  change / is there a new factory version / restore the factory lane /
+  keep my version / delete my workflow / publish this workflow / install a
+  workflow
+- 中文: 有哪些工作流 / 装了哪些工作流 / 我改过哪些车道 / 出厂版本有没有更新 /
+  换成出厂版本 / 保留我的 / 删掉我的工作流 / 发布工作流 / 安装工作流
 
 ## Commands
 
 ```
-pf workflows --public                                  # the AIHub's workflows
-pf workflows --installs                                # its lane installs (newest version, author deleted)
-pf workflows show <name>@v<N>                          # one public version, read by this host's loader
-pf [--json] workflows publish <lane-dir> [--install] [--derived-from <record>] [--dry-run]
-pf [--json] workflows publish <lane-dir> --base v<N> [--dry-run]
-pf [--json] workflows clone <name>[@v<N>] --as <new-name> --out <dir> [--yes]
-pf [--json] workflows install <name>[@v<N>] [--no-repin] [--yes] [--dry-run]
-pf [--json] workflows uninstall <name>
-pf [--json] workflows delete <name> --yes
-pf [--json] workflows market [--open | --close | --init [--url <market>]]
+pf workflows [--cwd <dir>]            # every installed lane (state), with --cwd the workspace's local lanes too
+pf workflows show <lane> [--cwd <dir>]
 ```
 
-- **publish** judges the lane directory the way a claiming host will
-  (validate and check over this host's built-in shared tree), refuses a
-  built-in lane's name, and prints the whole diff against the newest
-  version and the review list (every script, every high-risk key). The
-  name is the lane's name. A new workflow takes no `--base`; with
-  `--install` its v1 is installed for every project at once (an admin or
-  a project maintainer only — ask the owner when they did not say). A
-  new version names the newest version it was reviewed against
-  (`--base v<N>`): a stale one is refused — show the owner the new diff
-  (`--dry-run --base v<newest>`) before publishing again. Only the
-  original publisher adds versions; anyone else clones.
-- **clone** writes a built-in lane of this host (`<name>`) or a public
-  version (`<name>@v<N>`, the newest when none is named; a deleted
-  workflow's versions too) as `<dir>/<new-name>/`, a new workflow of the
-  cloner's; nothing is written to AIHub. It prints the publish that
-  creates the name with its derivation record (`--derived-from`). Relay
-  that line to the owner.
-- **install** makes one version of a lane choosable by every project's
-  new work items; the same command upgrades or moves it. It takes an
-  admin or a project maintainer, with a key not scoped to one project.
-  By default the work items pinned to another version of it and never
-  claimed are re-pinned in the same step (`--no-repin` keeps them) — in
-  every project for an admin, in the projects a maintainer maintains
-  otherwise; a claimed work item keeps its pin. There is no automatic
-  upgrade.
-- clone and install judge the version on this host: access looser than
-  the default is written only with `--yes` — show the owner the looser
-  keys the refusal names and let them decide. A confirmed public
-  version's keys are recorded on this host, so its pinned work items run
-  here instead of stopping blocked. An install of a version this host's
-  release names as official (the plan says `official: released with
-  <release>`) needs no `--yes`.
-- **uninstall** removes the lane's install: a new work item can no
-  longer choose it; its pinned work items keep running it.
-- **delete** (the publisher or an admin) takes the workflow out of the
-  catalog for good: no new install, no new pin, its name never reused;
-  its versions stay readable and pinned work items still run. Show the
-  owner what it removes before running it with `--yes`.
-- **market** reads this AIHub's market switch; `--open` (an admin) lets
-  anyone who reaches the AIHub read its active lanes without a key,
-  `--close` stops it. Only when the owner asks; opening exposes every
-  published lane of the AIHub — say so before running it.
-  `--init` gives a host its first lanes: every official lane its release
-  names is copied from the market (`--url`, else
-  the public AIHub) into this AIHub at that version and installed for
-  every project; a lane already there is left as it is, and any lane it
-  cannot take exits 1 naming why. It writes the AIHub: run it when the
-  owner asks, or when `pf doctor`'s `lanes available` row warns and the
-  owner agrees.
-
-## Errors
-
-Refusals keep AIHub's code (`CORE-404` a workflow, version or install
-that does not exist; `CORE-409` with a reason — `WORKFLOW_BASE_STALE`,
-`WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED`, `WORKFLOW_SAME_CONTENT`,
-`WORKFLOW_KIND_MISMATCH` (a workflow an earlier AIHub kept as a schedule:
-it takes no version, install or pin); `AUTH-403` not the publisher, a
-machine user or a project-scoped key — or, on a lane's install and
-uninstall, neither an admin nor a project maintainer; `CORE-403` a deactivated project) and add the
-next move. Relay the refusal verbatim. Exit 1 on any refusal, 2 on a
-server-class failure.
+- The listing's `state` of an installed lane (on a host whose release
+  installs its lanes): `factory` (as shipped), `modified` (edited),
+  `update` (edited, and a newer factory version waits), `user` (the
+  owner's own), `retired` (a factory lane the release no longer ships).
+  A development checkout's lanes carry none.
+- Restoring, keeping, saving or removing: tell the owner it is done on the
+  host page (工作流 › the lane › 换成出厂版本 / 保留我的 / 删除, or a draft's
+  保存到已安装). A factory lane the release ships is never removed, only
+  restored.
+- "Publish" or "install" a workflow, or a workflow market: there is none;
+  a lane meant for a team goes into the project repository as a local
+  lane (`.polyforge/workflows/<lane>/`), which every host mapping that
+  workspace runs.
 
 ## Reach
 
-A management verb: a step or task agent is refused it (`DAEMON-403`) —
-a step holds no AIHub key, the station's /aihub proxy refuses its token,
-and `pf step hub` carries no registry route.
+A management verb: a step or task agent is refused it (`DAEMON-403`).

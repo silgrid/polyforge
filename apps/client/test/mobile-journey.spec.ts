@@ -137,7 +137,7 @@ async function routeWorkflows(page: Page) {
       return route.fulfill({ status: 405, json: { error: 'read only' } });
     }
     if (url.pathname === '/api/workflows') {
-      return route.fulfill({ json: { workspace, workflowsDir: '/release/workflows', builtin: [row('develop')], local: [row('notes')], drafts: [], hubs: [], migration: [] } });
+      return route.fulfill({ json: { workspace, workflowsDir: '/release/workflows', builtin: [row('develop')], local: [row('notes')], drafts: [], places: [], writable: false } });
     }
     const [, name, history] = /^\/api\/workflows\/([a-z-]+)(\/history)?$/.exec(url.pathname) ?? [];
     const lane = lanes[name];
@@ -335,20 +335,20 @@ async function journey(page: Page, shell: Shell) {
   await fitsWidth(page, 'the session after its menus');
 
   // ── 工作流 reads only on a phone: the list (a local lane marked 本地), a lane's steps, nothing to create,
-  // copy, clone, install or delete.
+  // copy, edit, restore or delete.
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: '工作流', exact: true }).tap();
   await expect(drawer(page)).toBeHidden();
   const lanes = workflows(page).getByRole('navigation', { name: '工作流列表' });
-  await expect(lanes.getByRole('region', { name: '全部工作流', exact: true }).getByRole('button', { name: /^develop/ })).toBeVisible();
+  await expect(lanes.getByRole('region', { name: '已安装', exact: true }).getByRole('button', { name: /^develop/ })).toBeVisible();
   await expect(workflows(page).getByRole('button', { name: '新建工作流' })).toHaveCount(0);
   await fitsWidth(page, '工作流');
-  const local = lanes.getByRole('region', { name: '全部工作流', exact: true }).getByRole('button', { name: /^notes/ });
+  const local = lanes.getByRole('region', { name: '已安装', exact: true }).getByRole('button', { name: /^notes/ });
   await expect(local).toContainText('本地');
   await local.tap();
   await expect(workflows(page).getByRole('region', { name: 'notes 步骤图' })).toBeVisible();
   await expect(lanes).toBeHidden();
-  await expect(workflows(page).getByRole('button', { name: /^(复制为草稿|克隆|编辑|编辑新版本|删除…?|安装…|升级…|换成这个版本…|从此版本克隆…)$/ })).toHaveCount(0);
+  await expect(workflows(page).getByRole('button', { name: /^(复制为草稿|复制|编辑|删除…?|换成出厂版本…|保留我的)$/ })).toHaveCount(0);
   await fitsWidth(page, 'a workflow');
   // The app's back leaves the lane for the list, as 返回列表 does.
   expect(await back(page), 'back from a workflow').toBe(true);

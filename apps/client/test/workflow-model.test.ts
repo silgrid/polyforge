@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { onPhone } from '../src/renderer/mobile-shell.ts';
-import { createDraft, installWorkflow, lane, listWorkflows, publishDraft, readPublicVersion } from '../src/renderer/workflow-client.ts';
+import { changeInstalled, createDraft, lane, listWorkflows, saveDraft } from '../src/renderer/workflow-client.ts';
 import type { Lane, LaneStep } from '../src/renderer/workflow-client.ts';
 import { accessSummary, accessText, patchOutcome, patchSummary, patchSummaryText, reviewChecklist, rewindEdges, simulationTrace, timeline } from '../src/renderer/workflow-model.ts';
 import type { SimEvent, SimRun } from '../src/renderer/workflow-model.ts';
@@ -184,54 +184,45 @@ test('the editor is read-only on a phone only (WorkflowsView: onPhone): a narrow
   assert.equal(onPhone(screen(700, 'coarse')), true);
 });
 
-// ---- AIHub: public workflows, versions, installs ----
+// ---- The installed lanes: states, save, restore ----
 
-test('the list carries each AIHub with its public workflows, tombstones and lane installs, and the lanes to migrate', async t => {
-  let reply = Response.json({});
+test('the list carries each installed lane\'s state, whether the host writes them and where lanes are analyzed', async t => {
   const original = globalThis.fetch;
-  globalThis.fetch = (async () => reply) as typeof fetch;
+  globalThis.fetch = (async () => Response.json({ workspace: '/w', writable: true, drafts: [], local: [],
+    builtin: [{ name: 'develop', origin: 'factory', state: 'update' }, { name: 'notes', origin: 'user', state: 'user' }, { name: 'odd', state: 'weird' }],
+    places: [{ profile: 'team', project: 'app' }, { profile: '', project: 'x' }], hubs: [{ profile: 'team' }] })) as typeof fetch;
   t.after(() => { globalThis.fetch = original; });
-  const row = { name: 'notes', status: 'active', latest: 3, publisher: 'Owner', publisherId: 'usr_owner', derivedFrom: null, publishedAt: 't',
-    deletedAt: null, mine: true, canDelete: true, drafts: ['d1'] };
-  reply = Response.json({ workspace: '/w', builtin: [], local: [], drafts: [], migration: [{ lane: 'old', published: [] }, { lane: '' }],
-    hubs: [{ profile: 'team', builtin: false, registry: 'ok', me: { id: 'usr_owner', admin: false }, catalog: [row], deleted: [{ ...row, name: 'gone', status: 'deleted' }],
-      projects: ['app'], canInstall: true, installs: [{ name: 'notes', version: 1, latest: 3, status: 'active', contentHash: 'h', installedBy: 'u', installedAt: 't' }] },
-    { profile: 'default', builtin: true, registry: 'absent', issue: '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。', me: null, catalog: [], deleted: [], installs: [] }] });
   const list = await listWorkflows('/w');
-  assert.deepEqual(list.migration, [{ lane: 'old', published: [] }]);
-  assert.deepEqual(list.hubs.map(hub => [hub.profile, hub.builtin, hub.registry, hub.catalog.map(item => item.name), hub.deleted.map(item => item.status)]),
-    [['team', false, 'ok', ['notes'], ['deleted']], ['default', true, 'absent', [], []]]);
-  assert.deepEqual(list.hubs[0].installs.map(item => [item.name, item.version, item.latest]), [['notes', 1, 3]]);
-  assert.deepEqual([list.hubs[0].canInstall, list.hubs[0].projects, list.hubs[1].canInstall], [true, ['app'], false]);
-  assert.equal(list.hubs[1].issue, '这个 AIHub 还没开通公共工作流（要等 v0.3.1 的数据库升级）；草稿仍可在本工作空间使用。');
+  assert.equal(list.writable, true);
+  assert.deepEqual(list.builtin.map(row => [row.name, row.origin, row.state]), [['develop', 'factory', 'update'], ['notes', 'user', 'user'], ['odd', undefined, undefined]]);
+  assert.deepEqual(list.places, [{ profile: 'team', project: 'app' }]);
+  assert.equal('hubs' in list, false);
 });
 
-test('a public version, an install and a publish say exactly what was reviewed', async t => {
+test('a save sends exactly what was reviewed; restore, keep and remove each hit their route', async t => {
   const calls: { url: string; init: RequestInit }[] = [];
   let reply = Response.json({});
   const original = globalThis.fetch;
   globalThis.fetch = (async (url: string, init: RequestInit) => { calls.push({ url, init }); return reply; }) as typeof fetch;
   t.after(() => { globalThis.fetch = original; });
-  reply = Response.json({ version: { version: 1, contentHash: 'h1', publishedAt: 't' }, latest: 2, status: 'deleted', files: { 'workflow.yaml': 'name: x\n' },
-    diff: [{ path: 'README.md', status: 'added', patch: '', added: 1, removed: 0 }] });
-  const view = await readPublicVersion('team', 'x', 1);
-  assert.equal(calls[0].url, '/api/public-workflows/x/versions/1?profile=team');
-  assert.deepEqual([view.version.version, view.latest, view.status, view.files], [1, 2, 'deleted', [{ path: 'workflow.yaml', text: 'name: x\n' }]]);
+  reply = Response.json({ ok: true, lane: 'x', rev: 4, state: 'modified' });
+  const saved = await saveDraft('d'.repeat(16), { rev: 4, contentHash: 'sha256:a', reviewHash: 'r' } as Parameters<typeof saveDraft>[1]);
+  assert.equal(calls[0].url, `/api/workflow-drafts/${'d'.repeat(16)}/save`);
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), { rev: 4, contentHash: 'sha256:a', reviewHash: 'r' });
+  assert.deepEqual(saved, { lane: 'x', rev: 4, state: 'modified' });
+  reply = Response.json({ ok: true, lane: 'x', state: 'factory' });
+  assert.equal(await changeInstalled('x', '/w', 'factory'), 'factory');
+  assert.deepEqual([calls[1].url, calls[1].init.method], ['/api/workflows/x/factory?workspace=%2Fw', 'POST']);
+  reply = Response.json({ ok: true, lane: 'x', state: 'modified' });
+  await changeInstalled('x', '/w', 'keep');
+  assert.deepEqual([calls[2].url, calls[2].init.method], ['/api/workflows/x/keep?workspace=%2Fw', 'POST']);
+  reply = Response.json({ ok: true, lane: 'x', state: null });
+  assert.equal(await changeInstalled('x', '/w', 'remove'), null);
+  assert.deepEqual([calls[3].url, calls[3].init.method], ['/api/workflows/x?workspace=%2Fw', 'DELETE']);
 
-  reply = Response.json({ install: { name: 'x', version: 2, latest: 2, status: 'active' }, repinned: ['wi_1'] });
-  const done = await installWorkflow({ profile: 'team', name: 'x', version: 2, repinUnclaimed: true, confirmRelaxations: false });
-  assert.deepEqual([calls[1].url, calls[1].init.method, JSON.parse(String(calls[1].init.body))], ['/api/workflow-installs', 'PUT',
-    { profile: 'team', name: 'x', version: 2, repinUnclaimed: true, confirmRelaxations: false }]);
-  assert.deepEqual([done.install.version, done.repinned], [2, ['wi_1']]);
-
-  reply = Response.json({ ok: true, lane: 'x', profile: 'team', version: 3 });
-  const published = await publishDraft('d'.repeat(16), { rev: 4, profile: 'team', base: 2, contentHash: 'sha256:a', reviewHash: 'r' } as Parameters<typeof publishDraft>[1]);
-  assert.deepEqual(JSON.parse(String(calls[2].init.body)), { rev: 4, profile: 'team', base: 2, contentHash: 'sha256:a', reviewHash: 'r' });
-  assert.deepEqual(published, { lane: 'x', profile: 'team', version: 3 });
-
-  reply = Response.json({ draft: { id: 'f'.repeat(16), lane: 'x', workspace: '/w', head: 1, editing: true, derivedFrom: null,
-    base: { source: 'public', profile: 'team', name: 'x', version: 2 } }, rev: { rev: 1, author: 'import', files: [], findings: [] }, revs: [] }, { status: 201 });
-  const draft = await createDraft({ workspace: '/w', name: 'x', from: { source: 'public', profile: 'team', name: 'x' } });
-  assert.deepEqual(JSON.parse(String(calls[3].init.body)), { workspace: '/w', name: 'x', from: { source: 'public', profile: 'team', name: 'x' } });
-  assert.deepEqual([draft.editing, draft.base, draft.derivedFrom], [true, { source: 'public', profile: 'team', name: 'x', version: 2 }, null]);
+  reply = Response.json({ draft: { id: 'f'.repeat(16), lane: 'develop', workspace: '/w', head: 1, editing: true,
+    base: { source: 'builtin', lane: 'develop' } }, rev: { rev: 1, author: 'import', files: [], findings: [] }, revs: [], saved: { rev: 1 } }, { status: 201 });
+  const draft = await createDraft({ workspace: '/w', name: 'develop', from: { source: 'builtin', lane: 'develop' } });
+  assert.deepEqual(JSON.parse(String(calls[4].init.body)), { workspace: '/w', name: 'develop', from: { source: 'builtin', lane: 'develop' } });
+  assert.deepEqual([draft.editing, draft.base, draft.saved], [true, { source: 'builtin', lane: 'develop' }, { rev: 1 }]);
 });

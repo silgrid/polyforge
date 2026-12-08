@@ -161,8 +161,8 @@ func TestV035BinaryOpeningTheStoreFirstLeavesTheWindowNothing(t *testing.T) {
 	if got := v035Probe(t, db.DB); got != 0 {
 		t.Fatalf("probe after Open = %d, want 0 (the DDL created both tables)", got)
 	}
-	cat, err := NewRegistryManager(db).Catalog("lane", false)
-	if err != nil || cat.Kind != "lane" {
-		t.Fatalf("the catalog on the opened store: %+v %v", cat, err)
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM workflows`).Scan(&n); err != nil {
+		t.Fatalf("the workflows table on the opened store: %v", err)
 	}
 }
