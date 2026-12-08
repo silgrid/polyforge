@@ -3,7 +3,7 @@
 // started it. On a desktop the rail's 「端口 N」 at its foot, beside 「设置」 (polyforge#313), opens a small popover above
 // it: a row opens the port in a 网页 tab of the selected pane (WebTab.tsx), 新窗口 in a page of its own, 复制地址 copies
 // the address — the host's preview origin's when it names one; without one a row opens a page of its own.
-// On a phone (the drawer's 「端口」) the same list is a dialog and a row opens a page of its own, as before.
+// On a phone (the drawer's 「端口」, the same icon and count) the same list is a dialog and a row opens a page of its own.
 // The list is read again every 5 s while it is open; the button's count every 30 s while the page is shown.
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
@@ -106,6 +106,19 @@ export function PreviewDialog({ onClose, sessionTitle }: { onClose: () => void; 
   </Dialog>;
 }
 
+/** The listening ports' count on the 端口 icon's corner (none while it is not known or zero). */
+function Count({ count }: { count?: number }) {
+  return count ? <span className="shell-preview-count" aria-hidden="true">{count}</span> : null;
+}
+
+/** The phone drawer's 端口: the desktop's icon and count; it opens the dialog through `onClick`. */
+export function PortsButton({ disabled, onClick, icon }: { disabled: boolean; onClick: () => void; icon: ReactNode }) {
+  const count = usePorts(idleMs, disabled).ports?.length;
+  return <button type="button" className="shell-button shell-icon-button shell-preview-nav" disabled={disabled} aria-haspopup="dialog"
+    aria-label="端口" title="端口" aria-description={count === undefined ? undefined : `${count} 个在监听`} onClick={onClick}>
+    {icon}<Count count={count} /></button>;
+}
+
 /**
  * The desktop rail's 端口 icon, the listening ports' count on its corner, and its popover above it. `onOpen` opens a row
  * in a 网页 tab; without it (a host that names no preview origin) a row opens a page of its own (the Mac app's preview
@@ -169,7 +182,7 @@ export function PortsPopover({ disabled, sessionTitle, onOpen, onOrigin, icon }:
     <button ref={trigger} type="button" className="shell-button shell-preview-nav" disabled={disabled} popoverTarget={id}
       aria-haspopup="dialog" aria-expanded={open} aria-controls={id} aria-label="端口" title="端口"
       aria-description={count === undefined ? undefined : `${count} 个在监听`}>
-      {icon}{count ? <span className="shell-preview-count" aria-hidden="true">{count}</span> : null}</button>
+      {icon}<Count count={count} /></button>
     <div ref={popup} id={id} className="ports-popover" popover="auto" role="dialog" aria-labelledby={`${id}-title`} tabIndex={-1}
       onBeforeToggle={event => {
         if (event.newState !== 'open') return;
