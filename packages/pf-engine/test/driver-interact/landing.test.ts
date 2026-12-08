@@ -524,4 +524,3 @@ test('TestLandingLockEventContract', { timeout: 30_000, skip: gate }, async (t) 
   const raw = marshal(go.any, log.events);
   assert.ok(!raw.includes('TOKEN_SENTINEL') && !raw.includes('error') && !raw.includes('token'), `an event leaked the raw error or a token: ${raw}`);
 });
-

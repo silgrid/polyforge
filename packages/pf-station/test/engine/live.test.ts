@@ -89,4 +89,3 @@ test('between dispatches (a backoff): the harness and model are the step\'s cand
   assert.equal(liveJob(row({}, face({ candidate: 'pi:glm-5.3' }), act())).model, 'claude-opus-5-5');
   assert.equal(liveJob(row({}, face({ candidate: 'pi:glm-5.3' }), null)).harness, undefined);
 });
-

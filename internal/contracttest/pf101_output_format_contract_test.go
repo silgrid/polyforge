@@ -54,9 +54,9 @@ func TestPF101OutputFormatSkillContract(t *testing.T) {
 		"the short output-discipline rule",                                         // what the step/task prompts and context files carry
 		"Surface it immediately",                                                   // the decision line's demand, without the wake claim
 		"what the harness context file carries, not a reload of this skill",        // what persists across sessions and compaction
-		"`--park question`", // the envelope face's subject
-		"The host page's work-item views show a work item's status on their own", // the panel face: page displays are not this skill's
-		"the host page draws the fence as a picture",                             // where a ```svg fence renders
+		"`--park question`",                                                        // the envelope face's subject
+		"The host page's work-item views show a work item's status on their own",   // the panel face: page displays are not this skill's
+		"the host page draws the fence as a picture",                               // where a ```svg fence renders
 	} {
 		if !strings.Contains(flat, want) {
 			t.Errorf("the skill must carry %q", want)
