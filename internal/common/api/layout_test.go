@@ -40,6 +40,7 @@ var layoutChecked = []any{
 	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},
 	ForceEndSessionRequest{}, HolderOffline{},
+	FeedbackItem{}, FeedbackScreenshot{}, FeedbackSubmit{}, FeedbackAccepted{}, FeedbackStatus{}, FeedbackStatusList{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

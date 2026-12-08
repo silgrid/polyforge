@@ -1,4 +1,4 @@
-# ops — daemon operations: status, auto-pull, max jobs, the upgrade drain, schedules; end-session recovery
+# ops — daemon operations: status, auto-pull, max jobs, the upgrade drain, schedules, environments; end-session recovery
 
 Execution-plane verb: routed to the local daemon (status / ops-config /
 drain routes) — the station's engine, which the workstation launcher keeps
@@ -37,6 +37,9 @@ action: the workstation launcher runs it.
 - EN (schedules): which schedules run here / enable this schedule / run the
   schedule now / why did the schedule not fire
 - 中文 (定时任务): 本机有哪些定时任务 / 启用这个定时任务 / 现在跑一次定时任务 / 定时任务为什么没触发
+- EN (environments): which environments can I deploy / deploy my dev
+  environment / set the deploy target / set the deploy token
+- 中文 (环境): 有哪些环境 / 部署我的个人环境 / 设置部署地址 / 设置部署凭据
 
 ## Command
 
@@ -49,7 +52,20 @@ pf ops end-session <wi> --reason <text>              # force-end a stuck holder'
 pf ops schedules [list]                              # this host's schedules: built-in, the workspace's own, the projects' installed ones; state and last run
 pf ops schedules enable|disable <name>               # confirm a schedule's exact content on this host (only then it runs) / take it back
 pf ops schedules run <name> [--project <p>]          # run an active schedule now; prints fired / skipped / lock_busy / limit_reached / check_error
+pf ops envs [list] [--project <p>]                   # the environments the project's repositories declare; each variable and credential set or MISSING on this host
+pf ops envs show <env>                               # one environment: its commands, its values (set or missing, never shown), the last deploy here
+pf ops envs set <env> NAME=VALUE                     # this host's value of a variable (NAME= removes it)
+pf ops envs credential set <env> NAME                # this host's value of a credential, from stdin only
+pf ops envs deploy <env> [--commit <c>] [--wi <wi>]  # deploy a personal environment on this host now; prints ok / failed / timeout and the redacted output tail; exit 1 unless ok
 ```
+
+A credential's value is the owner's to type: never put one on a command
+line, in a file you write, or in the conversation — tell the owner to run
+`pf ops envs credential set <env> <NAME>` themselves (it prompts without
+echo). A deploy refused for missing values names them; ask the owner for
+those values (variables) or to set them (credentials). Only a `personal`
+environment deploys by hand: a `shared` one is the integrate lane's, a
+`production` one the release lane's.
 
 A schedule that is not built in runs its check command on this host:
 enable one only when the owner asked for it, after showing them what it
