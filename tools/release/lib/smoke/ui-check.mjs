@@ -1,6 +1,6 @@
 // Web UI part of the release kit's online-upgrade smoke (lib/smoke/ui-check.mjs; from dev.22's ui-check22.mjs), on a host
 // just upgraded online: sign in with the saved dark theme; the brand's version and its popover; the brand row 48px beside
-// the 42px toolbar; the sidebar's 工作空间/普通对话 level and fold; the seeded session and 复制; a file as a tab; terminals
+// the 42px toolbar; the sidebar's 工作空间/对话 level and fold; the seeded session and 复制; a file as a tab; terminals
 // and the confirmation before an update (the Mac app's bridge); a page without that bridge updating its host through the
 // host's route (POST /api/host/update, to a version the channel does not serve: the host keeps its version and the
 // popover says why); the add-workspace dialog; one event stream; without an AIHub · 项目 linked the 工单 panel's neutral
@@ -118,10 +118,10 @@ try {
     console.log(`PASS brand shows ${bundleVersion}; its popover checked the channel: 已是最新版本; brand row 48px, toolbar 42px`);
   });
 
-  await section('侧栏 工作空间 / 普通对话', async () => {
-    // 工作空间 and 普通对话: one level, 12px/700 in one colour, aligned; 工作空间 folds every workspace group.
+  await section('侧栏 工作空间 / 对话', async () => {
+    // 工作空间 and 对话: one level, 12px/700 in one colour, aligned; 工作空间 folds every workspace group.
     const spaces = rail.getByRole('button', { name: '工作空间', exact: true });
-    const general = rail.getByRole('button', { name: '普通对话', exact: true });
+    const general = rail.getByRole('button', { name: '对话', exact: true });
     const look = locator => locator.evaluate(node => {
       const style = getComputedStyle(node);
       return { size: style.fontSize, weight: style.fontWeight, color: style.color, x: node.querySelector('svg').getBoundingClientRect().left };
@@ -136,7 +136,7 @@ try {
     await page.screenshot({ path: join(shots, 'sidebar-folded.png') });
     await spaces.click();
     await rail.getByRole('region', { name: '工作空间', exact: true }).waitFor();
-    console.log(`PASS sidebar: 工作空间 and 普通对话 both ${spacesLook.size}/${spacesLook.weight}, one colour and column; 工作空间 folds and unfolds`);
+    console.log(`PASS sidebar: 工作空间 and 对话 both ${spacesLook.size}/${spacesLook.weight}, one colour and column; 工作空间 folds and unfolds`);
   });
 
   await section('种子会话与 复制', async () => {

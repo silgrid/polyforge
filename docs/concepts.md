@@ -172,7 +172,9 @@ test-quality lines; an added fixed wait, non-hermetic test line or swallowed
 error; a relaxed gate whose `pf-relax:` exception cites no sign-off (a decided
 ruling, or a run note a maintainer agreed to — without one the build hands off
 `blocked` and the work item parks); the branch not pushed at HEAD after each
-verified unit; a failing `handoff_check=`; or a sub-item it cannot judge — and
+verified unit; a failing `handoff_check=`; a secret-shaped literal under
+`.polyforge/envs/` or an environment declaration it refuses (an
+address-shaped literal there is only a notice); or a sub-item it cannot judge — and
 the refusal returns each hit. A red the change did not cause the check
 itself triages first: every unit still red after its one re-run is replayed
 on the change's baseline (the same judgment verification runs), and one
@@ -1112,8 +1114,10 @@ with its own credentials (a step agent holds none) once the step hands off
   `integration_batch` (`result`, `new_red`, `branch`, `from`, `main` — the
   batch's end per repo, the next batch's start — `tags`, `landings` (each
   `{repo, sha, ticket, tickets, how, at}`, `at` its commit time), `landing_count`,
-  `items`, `fixes`, `fix_tickets`, `culprits`, `known_red`, `flaky`), which
-  the wrap merges into the work item's attrs.
+  `items`, `fixes`, `fix_tickets`, `culprits`, `known_red`, `flaky`, and
+  `gates` — per gated repo each gate command's exit code and its log as
+  `<machine>:<path in the capsule>`), which the wrap merges into the work
+  item's attrs.
 
 A fix ticket's develop verification runs the light tier like any ticket's:
 the red tests it fixes ride its change analysis, and the full bar is the

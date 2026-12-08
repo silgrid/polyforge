@@ -176,7 +176,7 @@ def run_main(argv: List[str], cwd: str, env: Optional[Mapping[str, str]] = None,
              runtime: Optional[container.ContainerRuntime] = None) -> Main:
     """gate.py's main in-process from cwd, under the process environment plus env."""
     environ = dict(os.environ)
-    for k in ("PF_WI_ID", "PF_TOOL_WINDOW_MS", "BASH_MAX_TIMEOUT_MS", "PF_ROUND"):
+    for k in ("PF_WI_ID", "PF_DAEMON_ID", "PF_TOOL_WINDOW_MS", "BASH_MAX_TIMEOUT_MS", "PF_ROUND"):
         environ.pop(k, None)
     environ.update(IDENT)
     environ.update(env or {})

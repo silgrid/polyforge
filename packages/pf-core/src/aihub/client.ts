@@ -402,13 +402,18 @@ const WorkItems = go.struct<{ items?: api.WorkItem[] | null }>('aihubclient.item
  * content; `view` echoes the view applied (absent from an AIHub that does
  * not know the parameter — it answers the three-segment queue, full rows).
  */
-type ReadyRowWire = api.WorkItem & { content_facts?: api.ContentFacts; waited_by?: number; required_capabilities?: string[] | null; claim_for?: string };
+type ReadyRowWire = api.WorkItem & {
+  content_facts?: api.ContentFacts; waited_by?: number; required_capabilities?: string[] | null; claim_for?: string;
+  components?: string[] | null; foundational?: boolean;
+};
 const ReadyRow = go.struct<ReadyRowWire>('aihubclient.readyRow', () => [
   ...api.WorkItem.fields!(),
   go.field('content_facts', api.ContentFacts),
   go.field('waited_by', go.int),
   go.field('required_capabilities', go.slice(go.string)),
   go.field('claim_for', go.string, 'omitempty'),
+  go.field('components', go.slice(go.string)),
+  go.field('foundational', go.bool),
 ]);
 const ReadyRows = go.struct<{ view?: string; items?: ReadyRowWire[] | null }>('aihubclient.readyRows', () => [
   go.field('view', go.string),
@@ -421,7 +426,20 @@ export interface ReadyItem {
   facts: api.ContentFacts;
   /** the claim facts: how many wait on it, the capabilities a claiming host must declare, whose host claims first ('' = its reporter's) */
   claim: { waitedBy: number; capabilities: string[]; claimFor: string };
+  /** the analysis facts its analysis round wrote; absent when none were written */
+  analysis?: AnalysisFacts;
 }
+
+/** What a ticket's analysis round found: its components ("<repo>:<component>") and whether it is foundational. */
+export interface AnalysisFacts {
+  components: string[];
+  foundational: boolean;
+}
+const AnalysisFactsWrite = go.struct<AnalysisFacts & { nonce?: string }>('aihubclient.analysisFactsWrite', () => [
+  go.field('components', go.slice(go.string)),
+  go.field('foundational', go.bool),
+  go.field('nonce', go.string, 'omitempty'),
+]);
 
 const Events = go.struct<{ attrs?: { events?: WorkItemEvent[] | null } }>('aihubclient.events', () => [
   go.field('attrs', go.struct('aihubclient.eventsAttrs', () => [go.field('events', go.slice(WorkItemEvent))])),
@@ -715,10 +733,11 @@ export class AihubClient {
   async readyItems(project: string): Promise<ReadyItem[]> {
     const a = await this.#typed(ReadyRows, 'GET', '/api/v1/projects/' + p(project) + '/ready-queue?view=items');
     const slim = a.view === 'items';
-    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for, ...item }) => ({
+    return (a.items ?? []).map(({ content_facts, waited_by, required_capabilities, claim_for, components, foundational, ...item }) => ({
       item,
       facts: slim ? (content_facts ?? { acceptance: false, analysis: false, analysis_unconfirmed: false }) : contentFactsOf(item.content ?? ''),
       claim: { waitedBy: Number(waited_by ?? 0), capabilities: required_capabilities ?? [], claimFor: claim_for ?? '' },
+      ...(components ? { analysis: { components, foundational: foundational === true } } : {}),
     }));
   }
 
@@ -1118,6 +1137,15 @@ export class AihubClient {
   writeRunSummary(workItem: string, summary: unknown): Promise<api.RunSummaryRecord> {
     return this.#signedTyped(api.RunSummaryRecord, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/run-summary',
       new GoTypedBody(api.RunSummaryWrite, { summary: new GoRawJSON(JSON.stringify(summary)), nonce: this.#nonce() }));
+  }
+
+  /**
+   * The ticket's analysis facts, both at once, signed by the machine holding its analysis lease (any other machine
+   * is refused CORE-409 ANALYSIS_LEASE_NOT_HELD). Not reachable by a step agent: it holds no AIHub key.
+   */
+  writeAnalysisFacts(workItem: string, facts: AnalysisFacts): Promise<api.WorkItem> {
+    return this.#signedTyped(api.WorkItem, 'PUT', '/api/v1/work-items/' + wi(workItem) + '/analysis-facts',
+      new GoTypedBody(AnalysisFactsWrite, { ...facts, nonce: this.#nonce() }));
   }
 
   // ---- the follow-up ledger (api/followups.go) -------------------------------

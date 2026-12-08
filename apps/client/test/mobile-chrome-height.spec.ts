@@ -71,7 +71,7 @@ test('the top bar and the session tab bar are 15% shorter, their controls inside
   await controlsInside(topbar, page.locator('.shell-topbar :is(.shell-mobile-nav, .shell-top-tools .shell-icon-button, .shell-station-menu summary)'),
     shorter(before.topControl));
   const widths = await page.locator('.shell-top-tools .shell-icon-button').evaluateAll(buttons => buttons.map(button => button.getBoundingClientRect().width));
-  expect(widths).toEqual([36, 36, 36, 36]);
+  expect(widths).toEqual([36, 36, 36, 36, 36]);
   expect((await page.locator('.shell-mobile-nav').boundingBox())!.width).toBe(44);
   await expect(page.locator('.shell-topbar .shell-top-title')).toHaveCount(0);
   const tabbar = page.locator('.pane-tabbar');

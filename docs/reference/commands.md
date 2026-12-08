@@ -1735,7 +1735,8 @@ records names the parallelism it ran at.
 Its result files name the script — `command` `gate.py` (`integrate.py
 close` reads only these), `version` `pfstep/1` — and keep the step
 command's details: `{mode, pins, gated, repos{head, branch, result, tag,
-tag_error}, tags, failed, incomplete, log_dir}` and the triage's; a run in a prepared
+tag_error}, tags, failed, incomplete, log_dir, machine}` (`machine` the
+step's `PF_DAEMON_ID`, absent on a hand run) and the triage's; a run in a prepared
 image records `image_digest`, `image_source` and `repo_digests` in its
 `result` (the image's local ID, which named it — `flag` or `param` — and
 its RepoDigests). A green
@@ -2448,7 +2449,11 @@ hold no credential.
   origin at HEAD with every unit's implementation commit inside a push
   `branch_push.py` recorded; and each `handoff_check=` the repository declares,
   run in the repo with `PF_CHANGE_BASE` set; a `handoff_exempt=` file takes no
-  added-line rule. A sub-item it cannot judge is a
+  added-line rule; and every file the change leaves under `.polyforge/envs/`
+  (D18): a secret-shaped literal anywhere there, or an environment
+  declaration `pf-env/1` refuses, is a hit, an address-shaped literal a
+  notice in `details.env_notices`
+  ([config](config.md#polyforgeenvsnamejson--environment-declarations)). A sub-item it cannot judge is a
   hit; the rules and their conf keys are read at the change's base,
   [config](config.md#polyforgeverify-scopeconf--the-verification-bar)). Exit 0: the
   facts hold; 1: a difference to class (`handoff`: a hit); 2: not judged.
@@ -2478,7 +2483,12 @@ hold no credential.
   `main` — the batch's end per repo —, `tags` on a green batch, `landings`
   `[{repo, sha, ticket, tickets, how, at}]`,
   `landing_count`, `items`, `fixes`, `fix_tickets`, `culprits`,
-  `known_red`, `flaky`, `refused`/`empty`, `closed_at`). collect reads the
+  `known_red`, `flaky`, `refused`/`empty`, `closed_at`, and `gates`: per
+  gated repo the deciding gate run — the regate when the triage ran one —
+  as `{commit, passed, run, incomplete, commands: [{name, phase, exit,
+  timed_out, unmet, not_run, log}]}`, each `log` the gate's machine label
+  and the path inside the capsule, `<machine>:artifacts/…`, never a host
+  path; a log outside the capsule is left out). collect reads the
   hub through the step's own reads (`pf --json step hub list` / `get` on
   the `pf` of the step's `PATH`, for the capsule's `capsule.json` project
   and lane); `--pool <file>` names a file of work items instead. Exit 0

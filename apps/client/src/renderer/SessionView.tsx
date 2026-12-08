@@ -2020,7 +2020,7 @@ function SessionSummary({ id, open, messages, history, cwd, location }: {
       {latestPrompt && latestPrompt !== firstPrompt && <><dt>最新请求</dt><dd>{excerpt(sentAttachments(latestPrompt.text).text, 140)}</dd></>}
       {latestReply && <><dt>最近回复</dt><dd>{excerpt(latestReply.text, 180)}</dd></>}
       {recentTools.length > 0 && <><dt>最近回复中的工具</dt><dd>{recentTools.join('、')}</dd></>}
-      {location && <><dt>项目范围</dt><dd>{location.project || '普通对话'}</dd></>}
+      {location && <><dt>项目范围</dt><dd>{location.project || '对话'}</dd></>}
       <dt>工作目录</dt><dd>{cwd || '未报告'}</dd>
     </dl>
   </section>;

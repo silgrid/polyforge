@@ -3,6 +3,7 @@ batch covers (whoever merged them), the per-branch batch line, the
 trigger's count, the red hand-off (fix tickets, known reds settled) and
 the batch's record."""
 
+import hashlib
 import json
 import os
 from typing import Any, Dict, List, Optional
@@ -328,6 +329,91 @@ class CloseTest(World):
         self.assertEqual(res["exit"], 2)
         self.assertIn("the gate files give red", res["summary"])
 
+
+    def gate_files(self, details: Dict[str, Any], triage: Optional[Dict[str, Any]] = None) -> List[str]:
+        """The batch, a gate result of details, its red decision and, when
+        given, a triage of that very gate run."""
+        args = self.files("red", False)
+        art = os.path.join(self.capsule, "artifacts", "integrate")
+        gpath = os.path.join(art, "gate.json")
+        with open(gpath, "w", encoding="utf-8") as f:
+            json.dump({"schema": "pf-step-result/1", "command": "gate.py", "round": "1", "details": details}, f)
+        if triage is None:
+            return args
+        with open(gpath, "rb") as fh:
+            triage["gate_run"] = hashlib.sha256(fh.read()).hexdigest()
+        tpath = os.path.join(art, "triage.json")
+        with open(tpath, "w", encoding="utf-8") as f:
+            json.dump({"schema": "pf-step-result/1", "command": "gate.py", "round": "1", "details": triage}, f)
+        return args + ["--triage", tpath]
+
+    def red_app(self, logs: str) -> Dict[str, Any]:
+        return {"commit": "h1", "passed": False, "commands": [
+            {"name": "fast-1", "phase": "fast", "cmd": "echo one", "exit": 0, "duration_ns": 5, "log": os.path.join(logs, "1.log")},
+            {"name": "full-1", "phase": "full", "cmd": "sh e2e.sh", "exit": 1, "timed_out": True, "duration_ns": 9,
+             "log": os.path.join(logs, "2.log")},
+            {"name": "full-2", "phase": "full", "cmd": "sh other.sh", "exit": 0, "unmet": "node", "duration_ns": 0},
+            {"name": "full-3", "phase": "full", "cmd": "sh last.sh", "exit": 0, "not_run": True}]}
+
+    def test_the_record_carries_every_commands_gate_result(self) -> None:
+        # each gated repo's commands: the exit, the marks and the log as the
+        # gate's machine label and a capsule-relative path, never the host's
+        self.repo("app")
+        logs = os.path.join(self.capsule, "artifacts", "integrate", "logs", "app")
+        outside = os.path.join(self.tmp, "elsewhere", "3.log")
+        app = self.red_app(logs)
+        app["commands"][2]["log"] = outside
+        details = {"mode": "capsule", "gated": ["app"], "machine": "m-gate",
+                   "repos": {"app": {"head": "h1", "branch": "main", "result": app}}}
+        res = self.call("close", FakeHub([]), *self.gate_files(details))
+        self.assertEqual(res["exit"], 0, res["summary"])
+        gates = res["details"]["integration_batch"]["gates"]
+        self.assertEqual(gates, {"app": {"commit": "h1", "passed": False, "run": "gate", "commands": [
+            {"name": "fast-1", "phase": "fast", "exit": 0, "log": "m-gate:artifacts/integrate/logs/app/1.log"},
+            {"name": "full-1", "phase": "full", "exit": 1, "timed_out": True, "log": "m-gate:artifacts/integrate/logs/app/2.log"},
+            {"name": "full-2", "phase": "full", "exit": 0, "unmet": "node"},
+            {"name": "full-3", "phase": "full", "exit": 0, "not_run": True}]}})
+        self.assertNotIn(self.tmp, json.dumps(res["details"]["integration_batch"]), "no host path in the record")
+
+    def test_a_gate_without_its_machine_takes_the_closing_machines_or_none(self) -> None:
+        self.repo("app")
+        logs = os.path.join(self.capsule, "artifacts", "integrate", "logs", "app")
+        details = {"mode": "capsule", "gated": ["app"], "repos": {"app": {"head": "h1", "branch": "main", "result": self.red_app(logs)}}}
+        args = ["close", "--capsule", self.capsule, *self.gate_files(details)]
+        for env, want in (({"PF_DAEMON_ID": "m-close"}, "m-close:artifacts/integrate/logs/app/1.log"),
+                          ({}, "artifacts/integrate/logs/app/1.log")):
+            with self.subTest(env):
+                out = os.path.join(self.capsule, "artifacts", "integrate", "close.json")
+                self.assertEqual(integrate.main(args + ["--out", out], env, FakeHub([])), 0)
+                with open(out, encoding="utf-8") as f:
+                    rec = json.load(f)["details"]["integration_batch"]
+                self.assertEqual(rec["gates"]["app"]["commands"][0]["log"], want)
+
+    def test_a_regate_is_the_recorded_gate(self) -> None:
+        # every failure re-ran green: the regate decided the batch, so its
+        # commands are the record's
+        self.repo("app")
+        art = os.path.join(self.capsule, "artifacts", "integrate")
+        first = {"mode": "capsule", "gated": ["app"], "machine": "m1",
+                 "repos": {"app": {"head": "h1", "branch": "main", "result": self.red_app(os.path.join(art, "logs", "app"))}}}
+        regate = {"mode": "capsule", "gated": ["app"], "machine": "m1", "repos": {"app": {"head": "h1", "branch": "main", "tag": "green/20261207-2",
+                  "result": {"commit": "h1", "passed": True, "commands": [
+                      {"name": "full-1", "phase": "full", "exit": 0, "log": os.path.join(art, "logs", "regate", "app", "1.log")}]}}}}
+        args = self.gate_files(first, {"units": [], "regate": regate})
+        with open(os.path.join(art, "gate-decision.json"), "w", encoding="utf-8") as f:
+            json.dump({"round": 1, "result": "green"}, f)
+        res = self.call("close", FakeHub([]), *args)
+        self.assertEqual(res["exit"], 0, res["summary"])
+        self.assertEqual(res["details"]["integration_batch"]["gates"], {"app": {"commit": "h1", "passed": True, "run": "regate", "commands": [
+            {"name": "full-1", "phase": "full", "exit": 0, "log": "m1:artifacts/integrate/logs/regate/app/1.log"}]}})
+
+    def test_no_gate_records_no_gates(self) -> None:
+        self.repo("app")
+        args = self.files("empty", False)
+        os.remove(os.path.join(self.capsule, "artifacts", "integrate", "gate.json"))
+        res = self.call("close", FakeHub([]), *args)
+        self.assertEqual(res["exit"], 0, res["summary"])
+        self.assertNotIn("gates", res["details"]["integration_batch"])
 
 class KnownRedTest(GitCase):
     def test_the_flaky_standard(self) -> None:

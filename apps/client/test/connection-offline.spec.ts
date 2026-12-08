@@ -39,7 +39,7 @@ async function signIn(page: Page) {
   await page.getByLabel('主机密码').fill('conn-fixture-secret');
   await page.getByRole('button', { name: '连接', exact: true }).click();
   // The host keeps the page's tabs: an earlier test's may open again.
-  await expect(page.getByText('普通对话', { exact: true })).toBeVisible();
+  await expect(page.getByText('对话', { exact: true })).toBeVisible();
 }
 
 async function open(page: Page, name: string) {
