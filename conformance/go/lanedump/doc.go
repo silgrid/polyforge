@@ -12,8 +12,8 @@
 // under internal/common/workflow/testdata/, and the synthetic lanes of
 // conformance/golden/workflows/load-cases.json (written by
 // packages/pf-core/scripts/gen-lane-cases.ts). The dumps,
-// conformance/golden/workflows/load-dumps.txt (one `<case>\t<json>` line
-// each), are the TS loader's since dev.30 (packages/pf-core/test/
+// conformance/golden/workflows/load-dumps/<case>.json (one file per case),
+// are the TS loader's since dev.30 (packages/pf-core/test/
 // workflow-dumps.test.ts records them); this package holds the Go loader to
 // them case by case, a YAML syntax error compared up to its "yaml: " (npm
 // yaml words it since dev.30 COMPAT) and the cases of goDiverges apart.

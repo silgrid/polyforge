@@ -76,8 +76,9 @@ below as a blocking finding.
   suite's test names, a check's inputs, a skip list — has a test that
   fails when the two drift apart; a new list comes with its test and its
   row in the table below. The kill -9 and production-entry suites are
-  `test/suites/kill9.txt` and `test/suites/entry.txt`: a change that adds
-  such a test adds its name there.
+  the directories `test/suites/kill9.d/` and `test/suites/entry.d/`, one
+  empty file per test: a change that adds such a test adds an empty file
+  named after it there.
 - **Second occurrence.** A mistake of a kind already met once is encoded
   as a check — a test, a lint, a gate — when it recurs, not as more text
   here.
@@ -147,7 +148,7 @@ keeps one row per rule and every path and test a row names real.
 | Rule | Kept by | Where |
 |---|---|---|
 | Scope | review | — |
-| Resumable capsules | test | the kill -9 suite `test/suites/kill9.txt`, run by the merge gate; `TestSuiteListsNameExistingTests` keeps its names real |
+| Resumable capsules | test | the kill -9 suite `test/suites/kill9.d/`, run by the merge gate; `TestSuiteListsNameExistingTests` keeps its names real |
 | Runtime locking | review | no check yet |
 | No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/pf-engine/test/runtime-proc/env.test.ts`; an entry point's reachability statement: review |
 | Supervision | test | the launcher's suites, `apps/workstation/launcher/test/`; the spawned environment's allowlist, `packages/pf-engine/test/runtime-proc/env.test.ts` |
