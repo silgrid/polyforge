@@ -741,7 +741,8 @@ func TestW25EngineRustAnalyzer(t *testing.T) {
 
 // TestW25EngineGoByteContrast runs the frozen seed script and the engine with
 // the shipped conf over w20/w27-shaped fixtures and requires byte-identical
-// stdout.
+// stdout, once the selection rules the engine has over the seed are applied
+// to the seed's report (w111SelectionAppended).
 func TestW25EngineGoByteContrast(t *testing.T) {
 	frozen := filepath.Join(w25engRoot(t), "test", "testdata", "verify-scope", "verify-scope-go.sh")
 	if _, err := os.Stat(frozen); err != nil {
@@ -795,6 +796,7 @@ func TestW25EngineGoByteContrast(t *testing.T) {
 			if engineCode != 0 {
 				t.Fatalf("engine exited %d: %s", engineCode, engineErr)
 			}
+			frozenOut = w111SelectionAppended(t, frozenOut, dir)
 			if frozenOut != engineOut {
 				t.Fatalf("engine stdout differs from the frozen seed\n--- frozen ---\n%s--- engine ---\n%s", frozenOut, engineOut)
 			}
