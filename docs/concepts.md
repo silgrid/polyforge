@@ -45,8 +45,10 @@ and a human-readable slug such as `polyforge#140`. Filed with
 run ends (a delivery lane's `merge` step lands it) or by a human's
 `pf wrap`. A work item with a bundle is
 an execution ticket (it can be claimed and run); one without is a plain
-tracking ticket that never runs — once its children all finished, a
-person closes it with `pf wrap`.
+tracking ticket that never runs — once it is `ready` with children that
+all finished, none failed, AIHub closes it in the transaction that
+closes its last child (or that moves it into ready), summing its children
+up in the close's note.
 
 Its status says where it stands, one of ten: in preparation — `draft`
 (being written), `needs_owner` (waits for the maintainer: an unconfirmed

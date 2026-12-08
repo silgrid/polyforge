@@ -1290,6 +1290,11 @@ func (m *WIManager) PatchJudged(idOrSlug string, fields map[string]json.RawMessa
 			return nil, err
 		}
 	}
+	if move != nil && move.To == api.StatusReady {
+		if err := settleReadyTx(tx, id, actor, Now()); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -1391,6 +1396,9 @@ func (m *WIManager) Cancel(idOrSlug string, actor string, req api.CancelRequest)
 	if err := appendEventTx(tx, id, now, actor, "work_item_canceled", body); err != nil {
 		return nil, err
 	}
+	if err := settleClosedTx(tx, id, api.StatusCanceled, actor, now); err != nil {
+		return nil, err
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -1477,6 +1485,9 @@ func (m *WIManager) Wrap(idOrSlug, actor string, opts api.WrapRequest) (*WIView,
 		payload["note"] = opts.Note
 	}
 	if err := appendEventTx(tx, id, now, actor, "work_item_closed", payload); err != nil {
+		return nil, err
+	}
+	if err := settleClosedTx(tx, id, to, actor, now); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(); err != nil {
@@ -1618,6 +1629,11 @@ func (m *WIManager) ResumeParked(idOrSlug string, actor string, opts api.ResumeP
 	if err := appendEventTx(tx, id, now, actor, "wi_resumed", withHolderBasis(payload, opts.Basis, opts.MachineID)); err != nil {
 		return nil, err
 	}
+	if opts.To == api.StatusReady {
+		if err := settleReadyTx(tx, id, actor, now); err != nil {
+			return nil, err
+		}
+	}
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
@@ -1637,8 +1653,14 @@ func (m *WIManager) Transition(idOrSlug, actor string, req api.TransitionRequest
 		return nil, err
 	}
 	defer tx.Rollback()
-	if err := transitionTx(tx, id, req, actor, Now()); err != nil {
+	now := Now()
+	if err := transitionTx(tx, id, req, actor, now); err != nil {
 		return nil, err
+	}
+	if req.To == api.StatusReady {
+		if err := settleReadyTx(tx, id, actor, now); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, err

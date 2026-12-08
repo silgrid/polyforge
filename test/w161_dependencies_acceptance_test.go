@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/silgrid/polyforge/conformance/go/oracle/aihubclient"
+	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 func w161Slug(t *testing.T, inst *v1Install, id string) string {
@@ -118,16 +119,22 @@ func TestW161DependenciesEndToEnd(t *testing.T) {
 		t.Fatalf("a refused --after create filed a work item (%d -> %d)", before, after)
 	}
 
-	// A fails → B keeps waiting (owner ruling); dep rm releases it.
+	// A fails → AIHub moves B to needs_owner; dep rm and a confirm release it.
 	w140ClaimEnd(t, inst, a, "failed")
 	if w161InItems(t, inst, project, b.ID) {
 		t.Fatalf("a failed blocker released its dependent")
+	}
+	if st, _ := w140View(t, inst, b.ID)["status"].(string); st != "needs_owner" {
+		t.Fatalf("the dependent of a failed blocker is %s, want needs_owner", st)
 	}
 	out = w113PfWant(t, inst, -1, env, "file", "dep", "list", b.Slug)
 	if !strings.Contains(out, "after:  "+aSlug+" (failed)") {
 		t.Fatalf("dep list:\n%s", out)
 	}
 	w113PfWant(t, inst, -1, env, "file", "dep", "rm", aSlug, b.Slug)
+	if _, err := inst.client.TransitionWorkItem(b.ID, api.TransitionRequest{From: "needs_owner", To: "ready"}); err != nil {
+		t.Fatal(err)
+	}
 	if !w161InItems(t, inst, project, b.ID) {
 		t.Fatalf("removing the edge did not release the dependent")
 	}

@@ -651,6 +651,9 @@ func (m *SessionManager) ForceEndGuarded(wiID, reason, callerIdentity string, g 
 	if err := appendEventTx(tx, wiID, now, callerIdentity, "session_superseded", payload); err != nil {
 		return err
 	}
+	if err := settleReadyTx(tx, wiID, callerIdentity, now); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 
@@ -911,6 +914,11 @@ func (m *SessionManager) End(wiID string, req api.SessionEndRequest, callerIdent
 	}
 	if err := appendEventTx(tx, wiID, now, callerIdentity, "session_ended", payload); err != nil {
 		return err
+	}
+	if isTerminal(req.Status) {
+		if err := settleClosedTx(tx, wiID, req.Status, callerIdentity, now); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
