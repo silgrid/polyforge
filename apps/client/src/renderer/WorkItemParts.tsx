@@ -34,7 +34,7 @@ export function dispatchClient(wi: string, profile: string, workspace: string | 
   };
 }
 
-/** The step agents' conversation of one work item (polyforge#287), read page by page. */
+/** The step agents' conversation of one work item, read page by page. */
 export function transcriptSource(wi: string, profile: string, workspace: string | undefined): TranscriptSource {
   return {
     key: JSON.stringify([wi, profile, workspace]),
