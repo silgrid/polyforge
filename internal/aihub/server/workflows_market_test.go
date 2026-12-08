@@ -50,7 +50,7 @@ func TestMarketServesActiveLanesToAnyone(t *testing.T) {
 	e := newLaneEnv(t)
 	e.mustPublish(t, e.alice, "demo", regLane("v1"), 0)
 	v2 := e.mustPublish(t, e.alice, "demo", regLane("v2"), 1)
-	sched := e.mustPublishSchedule(t, "sweep", regSchedule("s"))
+	sched := e.mustRetiredSchedule(t, "sweep")
 	gone := e.mustPublish(t, e.bob, "gone", regLane("g"), 0)
 	if code, body := e.do(t, "DELETE", "/api/v1/workflows/gone", e.bob, nil, nil); code != http.StatusOK {
 		t.Fatalf("delete: %d %s", code, body)

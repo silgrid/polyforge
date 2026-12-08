@@ -1,7 +1,7 @@
 {
-  "commit": "63787fa76daa46e7ebbe6dc81f6f4bb69e36b4a1",
-  "describe": "v0.3.0-rc.2-303-g63787fa76",
-  "pf_under_test": "lane NOBUILTIN build.mjs",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestWorkflowsUsageGlobalJSONBeforeVerb",
-  "recorded_at": "2026-12-08T10:22:36.703Z"
+  "commit": "772eac9a257598479d4b8937780a73a4d06397a9",
+  "describe": "v0.3.0-rc.2-317-g772eac9a2",
+  "pf_under_test": "this tree's pf",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes,TestWorkflowsUsageGlobalJSONBeforeVerb",
+  "recorded_at": "2026-12-08T12:34:04.868Z"
 }

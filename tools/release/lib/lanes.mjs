@@ -1,24 +1,23 @@
 #!/usr/bin/env node
-// The lanes step's publisher: this release's official lanes and schedules (the Bundle's workflows/_official.json) into
+// The lanes step's publisher: this release's official lanes (the Bundle's workflows/_official.json) into
 // the public AIHub's workflow registry, so a host of this release finds in the market exactly the versions its table
 // names.
 //
 //   node lanes.mjs --official OFFICIAL_JSON --workflows DIR --codec WORKFLOWARCHIVE_TS --hub ORIGIN --key-file FILE
-//                  --schedules NAME,... [--report OUT_JSON] [--dry-run]
+//                  [--report OUT_JSON] [--dry-run]
 //
-// Every lane of the table goes to the market; of its schedules only those --schedules names (the ones that come with
-// a lane): the others keep the host running, ship with the host and stay out of the market.
+// Every lane of the table goes to the market.
 //
-// DIR is the frozen source's workflows/ (a lane at <name>/, a schedule at _schedules/<name>/); every regular file under
+// DIR is the frozen source's workflows/ (a lane at <name>/); every regular file under
 // a lane's directory is its version, encoded with the snapshot's own codec (pf-core aihub/workflowarchive.ts), and the
 // archive must hash to the table's hash: the table and the files come from one commit, so a difference is a broken
 // release, never something to publish around.
 // Per entry, against the registry's newest version: the same hash → skipped; the hash among older versions → skipped
-// (a host installs by hash); the name free → v1 (base 0, its kind); otherwise the next version on base <newest>. A
+// (a host installs by hash); the name free → v1 (base 0); otherwise the next version on base <newest>. A
 // rerun therefore publishes only what is still missing.
 // Nothing is written while anything blocks, every blocker listed at once: the registry or market missing, the market
 // closed (hosts could not install; an admin opens it), the key not an unscoped human admin's, a name deleted, of the
-// other kind or another publisher's, a contract that is not positive.
+// another kind or another publisher's, a contract that is not positive.
 // The key file is read here, sent only as the bearer and never printed; it must not be readable by group or others.
 // Exit: 0 published or nothing to do (or a dry run's plan without blockers), 1 blocked or a publish refused, 2 usage.
 
@@ -26,11 +25,11 @@ import { lstatSync, readdirSync, readFileSync, statSync, writeFileSync } from 'n
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const usage = 'usage: node lanes.mjs --official OFFICIAL_JSON --workflows DIR --codec WORKFLOWARCHIVE_TS --hub ORIGIN --key-file FILE --schedules NAME,... [--report OUT_JSON] [--dry-run]';
+const usage = 'usage: node lanes.mjs --official OFFICIAL_JSON --workflows DIR --codec WORKFLOWARCHIVE_TS --hub ORIGIN --key-file FILE [--report OUT_JSON] [--dry-run]';
 
 function parseArgs(argv) {
   const o = { dryRun: false };
-  const names = { '--official': 'official', '--workflows': 'workflows', '--codec': 'codec', '--hub': 'hub', '--key-file': 'keyFile', '--report': 'report', '--schedules': 'schedules' };
+  const names = { '--official': 'official', '--workflows': 'workflows', '--codec': 'codec', '--hub': 'hub', '--key-file': 'keyFile', '--report': 'report' };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === '--dry-run') { o.dryRun = true; continue; }
@@ -38,8 +37,7 @@ function parseArgs(argv) {
     if (k === undefined || i + 1 >= argv.length) throw new Error(`${usage}\n(unknown or incomplete argument ${a})`);
     o[k] = argv[++i];
   }
-  for (const k of ['official', 'workflows', 'codec', 'hub', 'keyFile', 'schedules']) if (!o[k]) throw new Error(usage);
-  o.schedules = o.schedules.split(',');
+  for (const k of ['official', 'workflows', 'codec', 'hub', 'keyFile']) if (!o[k]) throw new Error(usage);
   if (!/^https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?$/.test(o.hub)) throw new Error(`--hub 要是 http(s)://主机[:端口]：${o.hub}`);
   return o;
 }
@@ -54,7 +52,7 @@ export function readTable(file) {
   }
   const seen = new Set();
   for (const l of t.lanes) {
-    if (typeof l?.name !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(l.name) || (l.kind !== 'lane' && l.kind !== 'schedule') ||
+    if (typeof l?.name !== 'string' || !/^[a-z][a-z0-9-]{0,39}$/.test(l.name) || l.kind !== 'lane' ||
         typeof l.hash !== 'string' || !hashRe.test(l.hash) || !Number.isSafeInteger(l.contract)) {
       throw new Error(`${file} 里有描述不了的条目：${JSON.stringify(l)}`);
     }
@@ -82,9 +80,9 @@ function laneFiles(dir) {
 /** encodeEntries: each table entry's archive from its directory, held to the table's hash and the registry's layout. */
 export function encodeEntries(table, workflowsDir, codec) {
   return table.lanes.map((l) => {
-    const dir = l.kind === 'lane' ? join(workflowsDir, l.name) : join(workflowsDir, '_schedules', l.name);
+    const dir = join(workflowsDir, l.name);
     const files = laneFiles(dir);
-    const bad = codec.checkWorkflowFiles(files, l.kind);
+    const bad = codec.checkWorkflowFiles(files);
     if (bad !== null) throw new Error(`${l.kind} ${l.name}（${dir}）不是一个版本：${bad}`);
     const archive = codec.encodeWorkflowArchive(files);
     const hash = codec.workflowArchiveHash(archive);
@@ -196,7 +194,6 @@ export async function publish(hub, entries, actions, release) {
     const e = byName.get(a.name);
     const body = {
       base: a.base, contract: e.contract, content_hash: e.hash, archive: Buffer.from(e.archive).toString('base64'),
-      ...(a.base === 0 ? { kind: e.kind } : {}),
       ...(release !== '' ? { built_against: release } : {}),
     };
     const r = await hub.call('POST', `/api/v1/workflows/${a.name}/versions`, { body });
@@ -237,15 +234,9 @@ async function main() {
     const codec = await import(pathToFileURL(o.codec).href);
     const table = readTable(o.official);
     report.release = table.release;
-    const named = new Set(table.lanes.filter((l) => l.kind === 'schedule').map((l) => l.name));
-    const missing = o.schedules.filter((n) => !named.has(n));
-    if (missing.length > 0) throw new Error(`--schedules 点名的 ${missing.join('、')} 不在官方表的定时任务里`);
-    const withHost = table.lanes.filter((l) => l.kind === 'schedule' && !o.schedules.includes(l.name)).map((l) => l.name);
-    report.with_host = withHost;
-    const entries = encodeEntries({ ...table, lanes: table.lanes.filter((l) => l.kind === 'lane' || o.schedules.includes(l.name)) }, o.workflows, codec);
+    const entries = encodeEntries(table, o.workflows, codec);
     const hub = new Hub(o.hub, readKey(o.keyFile));
-    process.stdout.write(`官方表：${table.release}，进市场 ${entries.length} 条（车道 ${entries.filter((e) => e.kind === 'lane').length}、定时任务 ${entries.filter((e) => e.kind === 'schedule').length}）→ ${o.hub}\n`);
-    if (withHost.length > 0) process.stdout.write(`随主机发布、不进市场的定时任务：${withHost.join('、')}\n`);
+    process.stdout.write(`官方表：${table.release}，进市场 ${entries.length} 条车道 → ${o.hub}\n`);
     const { actions, blockers } = await plan(hub, entries);
     report.actions = actions;
     report.blockers = blockers;

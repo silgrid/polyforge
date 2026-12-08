@@ -24,7 +24,7 @@ type LeaseAcquire struct {
 	RequestID string `json:"request_id"`
 	WorkItem  string `json:"work_item"`
 	// Project names the project (its name or id) of a project-keyed kind
-	// (a schedule's run lock), which names no work item.
+	// (a shared environment's lease), which names no work item.
 	Project string `json:"project,omitempty"`
 	// Nonce makes every call's signed bytes distinct, so a poll or an
 	// immediate idempotent retry is never refused as a replay; the

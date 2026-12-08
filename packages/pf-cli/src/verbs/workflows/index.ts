@@ -113,14 +113,7 @@ const usage =
   '--init copies every official lane this host\'s release names from the market\n' +
   '(--url, else the public AIHub) into this AIHub at the version it names and\n' +
   'installs it for every project — a lane already there is left as it is; a lane\n' +
-  'it cannot copy exits 1.\n' +
-  'Schedules: a directory holding a schedule.yaml (schedule contract 1) takes the\n' +
-  'same validate, publish, clone and install — validate judges it with SCH-* codes\n' +
-  '(with no directory: the built-in schedules and the workspace\'s own,\n' +
-  '.polyforge/schedules/<name>/, beside the lanes); it installs per project\n' +
-  '(install and uninstall take --project <p>), its install prints what its check\n' +
-  'runs and takes --yes, and a host runs it once it confirmed it (pf ops\n' +
-  'schedules).';
+  'it cannot copy exits 1.';
 
 export const workflowsVerb: Verb = {
   usage,
@@ -130,7 +123,6 @@ export const workflowsVerb: Verb = {
     fs.string('scenarios', '', 'check: the directory of test scenarios the acceptance carriers are judged over (default <lane-dir>/tests)');
     fs.string('scenario', '', 'simulate: a test scenario file, or a directory of them (*.yaml)');
     fs.bool('auto', false, 'simulate: add the generated scenarios (all green, each gate failing once, rewinds exhausted, each skippable step skipped, each human-mergeable step by a person)');
-    fs.string('project', '', 'install, uninstall: the project a schedule\'s install belongs to (a lane installs for every project)');
     fs.bool('installs', false, 'the listing: add AIHub\'s lane installs');
     fs.bool('install', false, 'publish: install a new lane for every project at once');
     fs.bool('public', false, 'the listing: add AIHub\'s public workflows');

@@ -5,7 +5,7 @@
 //
 // The secrecy boundary: a credential's value is read from the host's file and put into the environment of those
 // processes only — never into an argv, the station's log, the run's log file, an answer or the AIHub. The processes
-// inherit the scheduler's allowlist plus the declared variables and credentials, never a step or task token or an
+// inherit the capability checks' allowlist plus the declared variables and credentials, never a step or task token or an
 // AIHub key. Their output is kept redacted: every credential value, then every secret shape, masked before it is
 // written or answered. The work item's evidence (attrs env_deploy) carries no address, value or log path.
 //
@@ -24,7 +24,7 @@ import { mask } from '@polyforge/pf-core/secretpat';
 import { writeAsync } from '@polyforge/pf-core/atomicfile';
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '@polyforge/pf-core/workflow';
 import { command, env as gitEnv } from '@polyforge/pf-engine/taskrepo';
-import { CheckEnvAllowlist } from '../schedules/runner.ts';
+import { CheckEnvAllowlist } from '../cells/capabilities.ts';
 import { checkTarget, readHostValues } from './hostconfig.ts';
 import {
   ResultFailed, ResultOK, ResultRunning, ResultTimeout, RunMarkerVar, envsRoot, readRecord, runDir, writeRecord, writeRecordSync,

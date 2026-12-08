@@ -127,10 +127,7 @@ lane's wrap step (in a lane without one, its last step) writes the work
 item's one wrap-summary memory under the project's memory policy. The items a delivery leaves for later are not
 memories: they are rows of the follow-up ledger, an AIHub table read and
 written with `pf file followup` (one row per item of a project, every work
-item that reported it a source). Once a project holds 50 unclaimed items,
-a host's built-in schedule `followup-sweep` files one draft sweep ticket
-claiming them, split by area in its preparation into tickets a maintainer
-consents to.
+item that reported it a source).
 
 ### Step
 
@@ -239,8 +236,7 @@ filed it) and the project's **maintainers**. The reporter answers its
 prep questions, decides it when it is parked, concludes its pending
 run notes, cancels it and closes a ticket with no lane; a maintainer does all of that on any work item of
 the project, and alone approves (an AI-filed work item allowed to start,
-a release confirmed), ends a held session and installs the project's
-schedules — and a maintainer of any project, like an admin, installs the
+a release confirmed) and ends a held session — and a maintainer of any project, like an admin, installs the
 AIHub's lanes, which every project then may choose. A writer files work items and edits them, and a
 host acts with its operator's writer key (claims, session ends, the
 prep moves of analysis). A reporter who leaves the project keeps the
@@ -448,15 +444,8 @@ version, anything else (a built-in lane, someone else's) as a copy, a
 local lane as a draft of it; publishing then offers the install that
 makes new work items use it, and 回到上一版 installs the version before.
 
-The registry also keeps **schedules**: a timed job a host runs on its own
-clock — a deterministic check, and on a fire the data plane's actions
-(file, submit, comment, message), never a model. A schedule is defined
-like a lane (`<name>/schedule.yaml`: a workspace's own under
-`.polyforge/schedules/`, the built-in ones in the Bundle's
-`workflows/_schedules/`), published, cloned and installed (per project)
-with the same `pf workflows` subcommands, and runs on a host only once that host's
-operator confirmed its exact content ([schedule
-contract](reference/schedule-contract.md)).
+The registry keeps lanes only; a host runs no timed jobs of its own
+besides its auto-pull (`pf ops auto`).
 
 polyforge#228 adds no new concept (`none`): the pi build's worker reuses the
 daemon-owned step agent directory (`agents/worker.md` plus the embedded
@@ -1004,17 +993,9 @@ their landings enter the batch like the lane's own merges do.)
 — its attrs `integrate.branch` (none: each repo's default branch). The
 default branch and every open epic's children branch each carry their own
 line of batches: one unfinished batch per branch, branches side by side.
-The built-in schedule `integrate-trigger` files the batches once a host's
-operator switched it on there (`pf ops schedules enable integrate-trigger`;
-it is off on a fresh or upgraded host, since a batch tags the repositories
-and runs the gate): every minute, for each branch with no unfinished batch, it counts the landings since the
-branch's last batch (`integrate.py count`, over the host's own bare copies
-of the repos) and at three (one once the default branch is frozen for a
-release; one when no batch covered the branch yet) files a batch ready on
-the lane, stamped `schedule:integrate-trigger`, once per branch and
-previous batch whichever host looks first. A person may still file one
-(`pf file create --bundle integrate --project <p> --goal <text>`, then
-`pf submit <batch>`).
+A person files one (`pf file create --bundle integrate --project <p>
+--goal <text>`, then `pf submit <batch>`); `integrate.py count` tells how
+many landings came since a branch's last batch.
 
 **A landing** is any first-parent commit of the branch
 (`workflows/_shared/scripts/pfstep/landings.py`): it belongs to the work
@@ -1175,12 +1156,8 @@ a machine that cannot carry it refuses the claim and the work item stays
 `ready`. One live session holds a work item at a time; a dead or stuck
 holder is fenced by ending its session, after which any machine claims
 the work item again with a plain submit. A holder that stops
-heartbeating is fenced without anyone: the built-in schedule
-`stall-watch` returns its running or wrapping work items to `ready`
-after 10 minutes of silence, which AIHub confirms against its own
-heartbeat record (a paused one and a session's are left alone); a
-host's own job whose step shows no sign of work for longer than its
-recent runs took is returned to `ready` by its host's `stall-local`.
+heartbeating is fenced the same way: a person (or the butler) runs `pf ops
+end-session` for its work item.
 
 ### Machine identity and conversations (cross-machine face)
 

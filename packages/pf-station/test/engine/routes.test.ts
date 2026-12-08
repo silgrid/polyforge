@@ -63,12 +63,9 @@ const DEV29_ROWS = [
   'cell POST /task/analysis-write',
 ];
 
-/** The rows added since that table: this host's schedules (`pf ops schedules`) and environments (`pf ops envs`), the lane analysis, the session claims (`pf submit --session`) and an analysis task's work item list (`pf task queue`). */
+/** The rows added since that table: one auto-pull wave now (POST /ops/pull), this host's environments (`pf ops envs`), the lane analysis, the session claims (`pf submit --session`) and an analysis task's work item list (`pf task queue`). */
 const ADDED_ROWS = [
-  'cell GET /ops/schedules',
-  'cell POST /ops/schedules/enable',
-  'cell POST /ops/schedules/disable',
-  'cell POST /ops/schedules/run',
+  'cell POST /ops/pull',
   'cell GET /ops/envs',
   'cell GET /ops/envs/show',
   'cell POST /ops/envs/set',
@@ -269,22 +266,20 @@ test('another method on the three paths is ServeMux\'s 405 with Allow; an unknow
   }
 });
 
-test('GET /ops/schedules: the built-in schedules for a human session, refused to an agent; pull-ready is switched by pf ops auto', T, async () => {
+test('POST /ops/pull: one wave for a human session, answering whether auto is on; refused to an agent', T, async () => {
   const w = await world();
   try {
-    const list = await w.call('GET', '/ops/schedules', user());
-    assert.equal(list.status, 200, list.text);
-    const rows = list.json().schedules as { name: string; source: string; state: string; project: string }[];
-    assert.deepEqual(rows.filter((r) => r.source === 'builtin').map((r) => [r.name, r.state, r.project]).sort(), [['alerts-scan', 'active', ''], ['branch-sweep', 'active', ''], ['followup-sweep', 'active', 'p'], ['integrate-trigger', 'disabled', 'p'], ['l3-rehearsal', 'disabled', 'p'], ['parent-wrap', 'active', 'p'], ['prep-cascade', 'active', ''], ['pull-ready', 'active', ''], ['release-gate', 'active', ''], ['release-ticket', 'active', ''], ['stall-local', 'active', ''], ['stall-watch', 'active', 'p']]);
+    const r = await w.call('POST', '/ops/pull', user());
+    assert.equal(r.status, 200, r.text);
+    assert.equal(typeof r.json().auto, 'boolean', r.text);
     for (const id of [agent('step', 'default'), agent('task', 'default')]) {
-      const a = await w.call('GET', '/ops/schedules', id);
+      const a = await w.call('POST', '/ops/pull', id);
       assert.equal(a.status, 403, a.text);
     }
-    const off = await w.call('POST', '/ops/schedules/disable', user(), '{"name":"pull-ready"}');
-    assert.equal(off.status, 400, off.text);
-    assert.match(off.text, /pf ops auto off/);
-    const step = await w.call('POST', '/ops/schedules/run', agent('step', 'default'), '{"name":"alerts-scan"}');
-    assert.equal(step.status, 403, step.text);
+    for (const path of ['/ops/schedules', '/ops/schedules/run']) {
+      const gone = await w.call(path === '/ops/schedules' ? 'GET' : 'POST', path, user());
+      assert.equal(gone.status, 404, `${path}: ${gone.text}`);
+    }
   } finally {
     await dispose(w);
   }

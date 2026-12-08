@@ -123,9 +123,6 @@ MIRROR_ROOT=$MIRROR/root                         # the mirror's pf-channel root 
 # publishes with (lib/lanes.mjs reads it; never printed, never on a command line).
 LANES_HUB=${PF_RELEASE_AIHUB_ORIGIN:-}
 LANES_KEY_FILE=${PF_RELEASE_AIHUB_ADMIN_KEY:-}
-# The schedules that come with a lane and go to the market with it; every other official schedule keeps the host
-# running, ships with the host and stays out of the market. Each must be a workflows/_schedules/ entry (run-tests.sh).
-LANES_MARKET_SCHEDULES=(integrate-trigger l3-rehearsal release-gate release-ticket)
 PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the VM, the mirror and the rehearsal
 STAGE_MJS=$VM_KIT/lib/stage.mjs
 # The channel steps publish DIST_CHANNEL (no default: dev-release.sh --channel or the caller names it), signed with

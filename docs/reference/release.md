@@ -534,8 +534,7 @@ public AIHub's workflow market, in its `lanes` step, after the public
 AIHub runs the release and before the channel publish (server before
 client: `--until rehearse`, deploy the public AIHub, `--resume lanes`).
 It reads the lane set the signed Bundle carries
-(`workflows/_official.json`) and, per lane and per schedule that comes
-with a lane, skips one whose content hash the registry already has and
+(`workflows/_official.json`) and, per lane, skips one whose content hash the registry already has and
 otherwise publishes the next version on the newest one as its base; it
 can run again. It writes nothing while the market is closed (an admin
 opens it), while its key is not an unscoped human admin's, or while a

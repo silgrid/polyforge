@@ -120,7 +120,7 @@ REHEARSALS_LIMIT = 200
 # bounds the record's covers list (the release gate reads it from the work item's attrs)
 COVERS_LIMIT = 500
 TRIGGERS = ("daily", "release_paths", "environment", "fix_landed")
-# the attrs the rehearsal trigger files a rehearsal with: equal to its schedule's attr param
+# the attr whoever files a rehearsal names its trigger in
 START_KEY = "rehearsal_start"
 
 

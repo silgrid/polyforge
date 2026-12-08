@@ -1,12 +1,11 @@
 #!/usr/bin/env bash
-# lanes (bundle, full): this release's official lanes and schedules into the public AIHub's workflow registry, so a host
+# lanes (bundle, full): this release's official lanes into the public AIHub's workflow registry, so a host
 # of this release finds in the market the very versions its Bundle's table names. Runs after the public AIHub is
 # upgraded to this release (between --until rehearse and --resume lanes) and before publish-vm.
-#  - every lane of the table, and of its schedules only LANES_MARKET_SCHEDULES (they come with a lane; the others
-#    ship with the host and stay out of the market);
+#  - every lane of the table;
 #  - the table: workflows/_official.json of the signed Bundle (W/bundle/<arch>/components/workflows.zip), the same bytes
 #    for both architectures;
-#  - each entry's files: the frozen source's workflows/ (lanes at <name>/, schedules at _schedules/<name>/), encoded
+#  - each entry's files: the frozen source's workflows/ (lanes at <name>/), encoded
 #    with the snapshot's pf-core codec and held to the table's hash (lib/lanes.mjs);
 #  - per entry: the registry's newest version has the hash → skipped; the name free → v1; else the next version on
 #    --base <newest>; a rerun publishes only what is still missing; nothing is written while anything blocks (the
@@ -37,4 +36,4 @@ done
 check '两个架构的官方车道表逐字节相同' cmp -s "$out/official-amd64.json" "$out/official-arm64.json"
 run node "$LIB/lanes.mjs" --official "$out/official-amd64.json" --workflows "$W/source/workflows" --codec "$codec" \
   --hub "${LANES_HUB:-<PF_RELEASE_AIHUB_ORIGIN>}" --key-file "${LANES_KEY_FILE:-<PF_RELEASE_AIHUB_ADMIN_KEY>}" \
-  --schedules "$(IFS=,; echo "${LANES_MARKET_SCHEDULES[*]}")" --report "$out/report.json"
+  --report "$out/report.json"

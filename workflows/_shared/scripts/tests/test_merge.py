@@ -108,6 +108,13 @@ class MergeDeletesTheTicketBranchTest(unittest.TestCase):
         self.assertTrue(origin_has(w, World.BRANCH))
         self.assertIn("delete=true", str(repo_of(res, "app").get("branch_kept")))
 
+    def test_the_conf_takes_delete_only(self) -> None:
+        parse = cast(Callable[[str], bool], getattr(merge, "parse_sweep_conf"))
+        self.assertTrue(parse("# c\n\ndelete=true\n"))
+        self.assertFalse(parse(""))
+        with self.assertRaises(ValueError):
+            parse("delete=true\ncanceled_days=7\n")
+
     def test_an_unreadable_conf_keeps_the_branch_and_still_lands(self) -> None:
         w = world_with_conf(self, "delete=yes please\n")
         _, res, _, _ = self.run_merge(w)

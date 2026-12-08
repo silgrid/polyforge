@@ -1,22 +1,57 @@
-// carries: packages/pf-station/src/release/patrol.ts, packages/pf-core/src/release/index.ts, packages/pf-core/src/workflow/releasegate.ts, packages/pf-cli/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
+// carries: packages/pf-core/src/release/index.ts, packages/pf-core/src/workflow/releasegate.ts, packages/pf-cli/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
 package test
 
 // pf359_release_gate_e2e_test.go: a milestone's version ticket through the
 // REAL station and aihub. `pf file release new` files it unbound; the gate
-// (`pf file release check`, and the station's release-gate schedule run by
-// `pf ops schedules run`) holds it while a milestone ticket runs, the latest
-// batch is missing or red, or a known red is neither fixed nor validly
-// waived; once all of it holds the schedule writes the report, freezes the
-// milestone and hands the ticket over (needs_owner); `pf file release
-// confirm` binds the release lane and makes it ready in one write. Past the
-// plan's cutoff a create into the milestone goes to the next one.
+// (`pf file release check`) holds it while a milestone ticket runs, the
+// latest batch is missing or red, or a known red is neither fixed nor
+// validly waived; once the ticket was handed over (needs_owner, set here
+// directly: no station process hands it over) `pf file release confirm`
+// binds the release lane and makes it ready in one write. Past the plan's
+// cutoff a create into the milestone goes to the next one.
 
 import (
+	"bytes"
 	"encoding/json"
+	"io"
+	"net/http"
 	"strings"
 	"testing"
 	"time"
 )
+
+// pf359Call sends one JSON request with the install's admin key and decodes
+// a 200 answer into out (nil: ignored); any other answer fails the test.
+func pf359Call(t *testing.T, inst *v1Install, method, path string, body, out any) {
+	t.Helper()
+	var rdr io.Reader
+	if body != nil {
+		b, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		rdr = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, inst.url+path, rdr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+inst.adminKey)
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer res.Body.Close()
+	raw, _ := io.ReadAll(res.Body)
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusCreated {
+		t.Fatalf("%s %s: %d %s", method, path, res.StatusCode, raw)
+	}
+	if out != nil {
+		if err := json.Unmarshal(raw, out); err != nil {
+			t.Fatalf("%s %s: decode %s: %v", method, path, raw, err)
+		}
+	}
+}
 
 type pf359WI struct {
 	ID         string         `json:"id"`
@@ -32,7 +67,7 @@ type pf359WI struct {
 func pf359Get(t *testing.T, inst *v1Install, id string) pf359WI {
 	t.Helper()
 	var w pf359WI
-	alertCall(t, inst, "GET", "/api/v1/work-items/"+id, nil, &w)
+	pf359Call(t, inst, "GET", "/api/v1/work-items/"+id, nil, &w)
 	return w
 }
 
@@ -40,7 +75,7 @@ func pf359File(t *testing.T, inst *v1Install, body map[string]any) pf359WI {
 	t.Helper()
 	body["project"] = v1Project
 	var w pf359WI
-	alertCall(t, inst, "POST", "/api/v1/work-items", body, &w)
+	pf359Call(t, inst, "POST", "/api/v1/work-items", body, &w)
 	return w
 }
 
@@ -60,12 +95,6 @@ func TestPF359VersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 	pf := func(args ...string) (string, string, int) {
 		t.Helper()
 		return w286FilePf(t, inst, d.sock, args...)
-	}
-	gateRun := func() {
-		t.Helper()
-		if out, errOut, code := pf("--json", "ops", "schedules", "run", "release-gate"); code != 0 {
-			t.Fatalf("pf ops schedules run release-gate: exit %d\n%s%s\n%s", code, out, errOut, d.logTail())
-		}
 	}
 
 	// the milestone: one ticket running, one done
@@ -91,14 +120,6 @@ func TestPF359VersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 	if code != 1 || !strings.Contains(out, "- 不通过 1. 里程碑的票全部到终态") || !strings.Contains(out, "PF-RELEASE-NO_GREEN_BATCH") {
 		t.Fatalf("check with the milestone open: exit %d\n%s", code, out)
 	}
-	gateRun()
-	held := pf359Get(t, inst, ticket.ID)
-	if held.Status != "draft" || held.Content == nil || !strings.Contains(*held.Content, "## 发版门禁") {
-		t.Fatalf("after the gate's run: %s, content %v", held.Status, held.Content)
-	}
-	if p := pf359Get(t, inst, work.ID).Priority; p != "high" {
-		t.Fatalf("the running milestone ticket's priority = %s, want high (it holds the release back)", p)
-	}
 
 	// the milestone finished, a green batch on main, a known red waived by the maintainer (the install's admin)
 	pf359SetStatus(t, inst, work.ID, "done")
@@ -117,13 +138,11 @@ func TestPF359VersionTicketThroughTheGateToTheConfirmation(t *testing.T) {
 		t.Fatalf("check once everything holds: exit %d\n%s%s", code, out, errOut)
 	}
 
-	// the schedule hands it over and freezes the milestone; the confirmation binds and readies it
-	gateRun()
-	over := pf359Get(t, inst, ticket.ID)
-	rel, _ := over.Attrs["release"].(map[string]any)
-	if over.Status != "needs_owner" || rel == nil || rel["frozen_at"] == nil {
-		t.Fatalf("after the gate's second run: %s, release attrs %v\n%s", over.Status, over.Attrs["release"], d.logTail())
+	// a draft is not confirmed; handed over, the confirmation binds and readies it
+	if _, _, code := pf("file", "release", "confirm", ticket.ID); code == 0 {
+		t.Fatal("pf file release confirm took a draft")
 	}
+	pf359SetStatus(t, inst, ticket.ID, "needs_owner")
 	if out, errOut, code := pf("file", "release", "confirm", ticket.ID); code != 0 || !strings.Contains(out, "已确认发版") {
 		t.Fatalf("pf file release confirm: exit %d\n%s%s", code, out, errOut)
 	}

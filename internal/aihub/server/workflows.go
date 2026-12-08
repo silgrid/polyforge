@@ -66,8 +66,8 @@ func (s *Server) viewer(idn *identity) (core.Viewer, error) {
 	return v, rows.Err()
 }
 
-// hWorkflowCatalog serves GET /api/v1/workflows: the active workflows of
-// one kind (?kind=, lane when unasked); include_deleted=1 adds the
+// hWorkflowCatalog serves GET /api/v1/workflows: the active lanes
+// (?kind= may name lane, nothing else); include_deleted=1 adds the
 // tombstones.
 func (s *Server) hWorkflowCatalog(w http.ResponseWriter, r *http.Request, idn *identity) error {
 	include := false
@@ -213,24 +213,6 @@ func (s *Server) hDeleteWorkflow(w http.ResponseWriter, r *http.Request, idn *id
 	return reply(w, http.StatusOK, wf)
 }
 
-// hProjectWorkflows serves GET /api/v1/projects/{id}/workflows?kind=schedule:
-// the project's schedule installs (project read: member or global admin,
-// api-key scope applied; a non-reader gets the concealed CORE-404).
-func (s *Server) hProjectWorkflows(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectIDOf(r.PathValue("id"))
-	if err != nil {
-		return err
-	}
-	if err := s.mustRead(idn, projectID, "project %q", r.PathValue("id")); err != nil {
-		return err
-	}
-	list, err := s.Registry.Installs(projectID, r.URL.Query().Get("kind"))
-	if err != nil {
-		return err
-	}
-	return reply(w, http.StatusOK, list)
-}
-
 // projectWriteGate is the project write gate: a project writer (the
 // work-item create gate) on an active project.
 func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
@@ -242,55 +224,6 @@ func (s *Server) projectWriteGate(idn *identity, ref string) (string, error) {
 		return "", err
 	}
 	return projectID, s.refuseDeactivated(projectID)
-}
-
-// projectMaintainGate is projectWriteGate narrowed to the project's
-// maintainers and the admins: what runs on every member's host (a
-// schedule) is installed by a maintainer.
-func (s *Server) projectMaintainGate(idn *identity, ref, what string) (string, error) {
-	projectID, err := s.projectIDOf(ref)
-	if err != nil {
-		return "", err
-	}
-	if err := s.mustWrite(idn, projectID); err != nil {
-		return "", err
-	}
-	if err := s.requireProjectMaintainer(idn, projectID, what); err != nil {
-		return "", err
-	}
-	return projectID, s.refuseDeactivated(projectID)
-}
-
-// hInstallWorkflow serves PUT /api/v1/projects/{id}/workflows/{name}:
-// install, upgrade or move one schedule in the project.
-func (s *Server) hInstallWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectMaintainGate(idn, r.PathValue("id"), "workflow install")
-	if err != nil {
-		return err
-	}
-	var req api.WorkflowInstallRequest
-	if err := decodeBody(r, &req); err != nil {
-		return err
-	}
-	res, err := s.Registry.Install(projectID, r.PathValue("name"), req, idn.UserID)
-	if err != nil {
-		return err
-	}
-	return reply(w, http.StatusOK, res)
-}
-
-// hUninstallWorkflow serves DELETE /api/v1/projects/{id}/workflows/{name}
-// (a schedule).
-func (s *Server) hUninstallWorkflow(w http.ResponseWriter, r *http.Request, idn *identity) error {
-	projectID, err := s.projectMaintainGate(idn, r.PathValue("id"), "workflow uninstall")
-	if err != nil {
-		return err
-	}
-	in, err := s.Registry.Uninstall(projectID, r.PathValue("name"))
-	if err != nil {
-		return err
-	}
-	return reply(w, http.StatusOK, in)
 }
 
 // hLaneInstalls serves GET /api/v1/lane-installs: the AIHub's lane

@@ -277,9 +277,8 @@ SWEEP_CONF = ".polyforge/branch-sweep.conf"
 
 def parse_sweep_conf(text: str) -> bool:
     """Whether the sweep setting turns deletion on: ``delete=true|false``
-    (false unless set); ``canceled_days=`` is accepted and has no effect
-    here; # and blank lines are skipped; any other line raises
-    ValueError."""
+    (false unless set); # and blank lines are skipped; any other line
+    raises ValueError."""
     on = False
     for i, raw in enumerate(text.split("\n")):
         line = raw.strip()
@@ -289,8 +288,6 @@ def parse_sweep_conf(text: str) -> bool:
         key, value = key.strip(), value.strip()
         if eq and key == "delete" and value in ("true", "false"):
             on = value == "true"
-        elif eq and key == "canceled_days" and value.isdigit() and len(value) <= 4:
-            pass
         else:
             raise ValueError("%s:%d: %s is not delete=true|false" % (SWEEP_CONF, i + 1, json.dumps(line)))
     return on

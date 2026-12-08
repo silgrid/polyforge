@@ -6,8 +6,7 @@ package server
 // (with an unscoped key); an upgrade's re-pin moves unclaimed work items
 // in every project for an admin and in the maintained ones only for a
 // maintainer; a first publish may install the new lane under the same
-// gate; every workflow is visible to every key; a project installs
-// schedules only.
+// gate; every workflow is visible to every key.
 
 import (
 	"net/http"
@@ -64,12 +63,13 @@ func newLaneEnv(t *testing.T) *laneEnv {
 	return e
 }
 
-// mustPublishSchedule publishes files as alice's new schedule.
-func (e *laneEnv) mustPublishSchedule(t *testing.T, name string, files map[string]string) api.WorkflowVersion {
+// mustRetiredSchedule publishes alice's lane name and marks it a workflow
+// of the retired schedule kind, as a store an earlier AIHub wrote keeps it.
+func (e *laneEnv) mustRetiredSchedule(t *testing.T, name string) api.WorkflowVersion {
 	t.Helper()
-	code, body, v := e.publish(t, e.alice, name, schedBody(files, 0))
-	if code != http.StatusCreated {
-		t.Fatalf("publish schedule %s: %d %s", name, code, body)
+	v := e.mustPublish(t, e.alice, name, regLane(name), 0)
+	if _, err := e.db.Exec(`INSERT INTO workflow_kinds(name, kind) VALUES (?1,'schedule')`, name); err != nil {
+		t.Fatal(err)
 	}
 	return v
 }
@@ -205,10 +205,6 @@ func TestPublishWithInstall(t *testing.T) {
 	later.Install = true
 	code, body, _ = e.publish(t, e.maint, "demo", later)
 	e.wantErr(t, "install on a later version", code, body, api.ErrCoreBadInput, "", http.StatusBadRequest)
-	sched := schedBody(regSchedule("s"), 0)
-	sched.Install = true
-	code, body, _ = e.publish(t, e.maint, "sweep", sched)
-	e.wantErr(t, "install on a schedule", code, body, api.ErrCoreBadInput, "", http.StatusBadRequest)
 }
 
 func TestRegistryHasNoScope(t *testing.T) {
@@ -228,16 +224,4 @@ func TestRegistryHasNoScope(t *testing.T) {
 	if code, _ := e.do(t, "POST", "/api/v1/workflows/demo/widen", e.alice, map[string]any{}, nil); code != http.StatusNotFound {
 		t.Fatalf("the widen route: %d, want 404", code)
 	}
-}
-
-func TestProjectsInstallSchedulesOnly(t *testing.T) {
-	e := newLaneEnv(t)
-	e.mustPublish(t, e.alice, "demo", regLane("v1"), 0)
-	e.mustPublishSchedule(t, "sweep", regSchedule("v1"))
-	code, body := e.do(t, "PUT", "/api/v1/projects/alpha/workflows/demo", e.maint, api.WorkflowInstallRequest{}, nil)
-	e.wantErr(t, "a lane installed into one project", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)
-	code, body, _ = e.install(t, e.maint, "sweep", api.WorkflowInstallRequest{})
-	e.wantErr(t, "a schedule installed for the whole AIHub", code, body, api.ErrCoreConflict, api.ReasonWorkflowKindMismatch, http.StatusConflict)
-	code, body = e.do(t, "GET", "/api/v1/projects/alpha/workflows", e.carol, nil, nil)
-	e.wantErr(t, "a project's lane installs", code, body, api.ErrCoreBadInput, "", http.StatusBadRequest)
 }

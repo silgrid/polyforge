@@ -10,7 +10,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkWorkflowFiles, decodeWorkflowArchive, encodeWorkflowArchive, workflowArchiveHash, type WorkflowArchiveFile } from '../src/aihub/index.ts';
 import {
-  buildOfficialSet, ContractVersion, laneDirHash, officialHere, officialLaneOf, officialOf, OfficialFile, parseOfficialSet, readOfficialSet, ScheduleContract,
+  buildOfficialSet, ContractVersion, laneDirHash, officialHere, officialLaneOf, officialOf, OfficialFile, parseOfficialSet, readOfficialSet,
 } from '../src/workflow/index.ts';
 
 const repoWorkflows = fileURLToPath(new URL('../../../workflows', import.meta.url));
@@ -46,22 +46,17 @@ test('every shipped lane is a publishable version whose archive hash is its offi
     assert.equal(workflowArchiveHash(encodeWorkflowArchive(decodeWorkflowArchive(archive))), l.hash);
     assert.equal(l.contract, ContractVersion);
   }
-  const schedules = set.lanes.filter((l) => l.kind === 'schedule');
-  assert.ok(schedules.some((s) => s.name === 'integrate-trigger'));
-  for (const s of schedules) {
-    assert.equal(s.contract, ScheduleContract);
-    assert.equal(checkWorkflowFiles(filesOf(join(repoWorkflows, '_schedules', s.name)), 'schedule'), null, `${s.name} keeps the schedule layout`);
-  }
+  assert.equal(set.lanes.length, lanes.length, 'the set names lanes only');
   assert.deepEqual(parseOfficialSet(JSON.stringify(set)), set);
 });
 
 test('history carries every earlier official hash with the release that first shipped it', { timeout: 10_000 }, (t) => {
   const root = scratch(t);
   write(root, 'tidy/workflow.yaml', 'name: tidy\ncontract: 2\n');
-  write(root, '_schedules/nightly/schedule.yaml', 'contract: 1 # c\n');
+  write(root, 'keep/workflow.yaml', 'name: keep\ncontract: 2\n');
   write(root, '_shared/x.md', 'x\n');
   const v1 = buildOfficialSet(root, 'v1');
-  assert.deepEqual(v1.lanes.map((l) => [l.kind, l.name, l.contract]), [['lane', 'tidy', 2], ['schedule', 'nightly', 1]]);
+  assert.deepEqual(v1.lanes.map((l) => [l.kind, l.name, l.contract]), [['lane', 'keep', 2], ['lane', 'tidy', 2]]);
   const tidy1 = officialLaneOf(v1, 'tidy')!.hash;
   write(root, 'tidy/steps/a.md', 'a\n');
   const v2 = buildOfficialSet(root, 'v2', v1);
@@ -69,8 +64,8 @@ test('history carries every earlier official hash with the release that first sh
   assert.notEqual(tidy1, tidy2);
   assert.deepEqual(officialOf(v2, tidy2), { name: 'tidy', release: 'v2' });
   assert.deepEqual(officialOf(v2, tidy1), { name: 'tidy', release: 'v1' });
-  assert.equal(v2.history.filter((h) => h.name === 'nightly').length, 1, 'an unchanged hash keeps its first release');
-  assert.equal(v2.history.find((h) => h.name === 'nightly')!.release, 'v1');
+  assert.equal(v2.history.filter((h) => h.name === 'keep').length, 1, 'an unchanged hash keeps its first release');
+  assert.equal(v2.history.find((h) => h.name === 'keep')!.release, 'v1');
   assert.equal(officialOf(v2, 'sha256:' + '0'.repeat(64)), null);
   assert.equal(officialOf(v2, ''), null);
 });
@@ -84,7 +79,7 @@ test('no set is an empty one; a set that cannot be read trusts nothing', { timeo
   const hash = set.lanes[0]!.hash;
   writeFileSync(join(root, OfficialFile), JSON.stringify(set));
   assert.deepEqual(officialHere(root, hash), { name: 'tidy', release: 'v1' });
-  for (const bad of ['{', '{"version":2,"release":"","lanes":[],"history":[]}', JSON.stringify({ ...set, lanes: [{ name: 'tidy', kind: 'lane', hash: 'md5:x', contract: 2 }] })]) {
+  for (const bad of ['{', '{"version":2,"release":"","lanes":[],"history":[]}', JSON.stringify({ ...set, lanes: [{ name: 'tidy', kind: 'lane', hash: 'md5:x', contract: 2 }] }), JSON.stringify({ ...set, lanes: [{ ...set.lanes[0], kind: 'schedule' }] })]) {
     writeFileSync(join(root, OfficialFile), bad);
     assert.throws(() => readOfficialSet(root));
     const heard: unknown[] = [];

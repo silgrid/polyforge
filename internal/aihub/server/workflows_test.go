@@ -146,15 +146,6 @@ func (r *regEnv) install(t *testing.T, key, name string, req api.WorkflowInstall
 	return code, body, res
 }
 
-// installSchedule installs the schedule name in alpha.
-func (r *regEnv) installSchedule(t *testing.T, key, name string, req api.WorkflowInstallRequest) (int, []byte, api.WorkflowInstallResult) {
-	t.Helper()
-	var res api.WorkflowInstallResult
-	code, body := r.do(t, "PUT", "/api/v1/projects/alpha/workflows/"+name, key, req, &res)
-	return code, body, res
-}
-
-// createPinned files a work item on bundle with pin (nil: none).
 func (r *regEnv) createPinned(t *testing.T, key, bundle string, pin *api.LanePin) (int, []byte, api.WorkItem) {
 	t.Helper()
 	body := map[string]any{"project": "alpha", "goal": "pinned " + bundle, "bundle_name": bundle}
@@ -505,8 +496,6 @@ func TestRegistryInstallsAndRepinUnclaimed(t *testing.T) {
 	r.wantErr(t, "uninstall again", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 	code, body, _ = r.createPinned(t, r.alice, "demo", publicPin(v1))
 	r.wantErr(t, "pin an uninstalled workflow", code, body, api.ErrCoreConflict, api.ReasonWorkflowNotInstalled, http.StatusConflict)
-	code, body = r.do(t, "GET", "/api/v1/projects/nosuch/workflows?kind=schedule", r.bob, nil, nil)
-	r.wantErr(t, "an unknown project", code, body, api.ErrCoreNotFound, "", http.StatusNotFound)
 }
 
 func TestLanePinShapesPatchFreezeAndBackfill(t *testing.T) {
@@ -767,19 +756,22 @@ func TestRegistryAbsentWithoutTheSchema(t *testing.T) {
 }
 
 // TestProjectDeleteTakesItsInstalls: a project hard delete removes the
-// project's schedule installs (the foreign key would refuse it
-// otherwise); the workflows and the AIHub's lane installs stay.
+// project's install rows an earlier AIHub wrote for its schedules (the
+// foreign key would refuse it otherwise); the workflows and the AIHub's
+// lane installs stay.
 func TestProjectDeleteTakesItsInstalls(t *testing.T) {
 	r := newRegEnv(t)
 	r.mustPublish(t, r.alice, "demo", regLane("v1"), 0)
-	if code, body, _ := r.publish(t, r.alice, "sweep", schedBody(regSchedule("v1"), 0)); code != http.StatusCreated {
-		t.Fatalf("publish the schedule: %d %s", code, body)
-	}
+	r.mustPublish(t, r.alice, "sweep", regLane("old"), 0)
 	if _, err := r.admin.CreateProject(core.CreateProjectRequest{Name: "beta"}, r.adminID); err != nil {
 		t.Fatal(err)
 	}
-	if code, body := r.do(t, "PUT", "/api/v1/projects/beta/workflows/sweep", r.key, api.WorkflowInstallRequest{}, nil); code != http.StatusOK {
-		t.Fatalf("install the schedule in beta: %d %s", code, body)
+	if _, err := r.db.Exec(`INSERT INTO workflow_kinds(name, kind) VALUES ('sweep','schedule')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.db.Exec(`INSERT INTO workflow_installs(project_id, name, version, installed_by, installed_at)
+		VALUES ((SELECT id FROM projects WHERE name='beta'),'sweep',1,?1,'t')`, r.adminID); err != nil {
+		t.Fatal(err)
 	}
 	if code, body, _ := r.install(t, r.key, "demo", api.WorkflowInstallRequest{}); code != http.StatusOK {
 		t.Fatalf("install the lane: %d %s", code, body)
