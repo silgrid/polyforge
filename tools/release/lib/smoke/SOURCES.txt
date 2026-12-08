@@ -46,7 +46,7 @@
 #   local-workstation:upgrade-image wording instead of base/base.json.
 # dev.31 (PREVIEW's preview window, fixed in MACSPLIT): verify-mac.py lets main/index.ts openPreview be the one other
 #   BrowserWindow, locked: the host page's session with the isolated preferences and no preload, opened only after
-#   isPreviewPage (same origin, /preview/<port>/), navigations, redirects and new windows kept to such pages, no webview.
+#   isPreviewPage (same origin, /preview/<port>/ or /files/<workspace>/), navigations, redirects and new windows kept to such pages, no webview.
 # dev.31 (RELTOOLS, after HTTPS-HOST and KIRI): ssh-e2e/real.ts installs every host over HTTPS (a non-loopback host is
 #   HTTPS only; the Caddy image loaded before the first install; the former third install's CA checks on the first host)
 #   and checks the station is privileged; docker-install.ts's precheck plan is https; both run with Node 24's own type

@@ -81,8 +81,10 @@ def client_build_checks(out_dir, package_json):
         is_preview = re.search(r'\nfunction isPreviewPage\(origin, address\) \{(.*?)\n\}\n', main, re.S)
         rule = is_preview.group(1) if is_preview else ''
         path = re.search(r'\nconst previewPath = \(url\) => (.*?);\n', main)
-        need('onHostName(origin, url) && previewPath(url)' in rule and path is not None and path.group(1).startswith(r'/^\/preview\/'),
-             'preview window: isPreviewPage accepts only the host name\'s /preview/<port>/ pages (its origin\'s and its preview origin\'s)')
+        files = re.search(r'\nconst filesPath = \(url\) => (.*?);\n', main)
+        need('onHostName(origin, url) && (previewPath(url) || filesPath(url))' in rule and path is not None and
+             path.group(1).startswith(r'/^\/preview\/') and files is not None and files.group(1).startswith(r'/^\/files\/'),
+             'preview window: isPreviewPage accepts only the host name\'s /preview/<port>/ and /files/<workspace>/ pages (its origin\'s and its preview origin\'s)')
         prefs = re.search(r'\nconst isolatedPreferences = \{(.*?)\};', main, re.S)
         prefs_text = prefs.group(1) if prefs else ''
         need(all(flag in prefs_text for flag in ('sandbox: true', 'contextIsolation: true', 'nodeIntegration: false'))

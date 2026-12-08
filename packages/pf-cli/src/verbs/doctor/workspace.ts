@@ -87,7 +87,7 @@ export function workspaceLayoutCheck(wss: readonly string[]): DoctorCheck {
     c.detail = parts.join('; ');
   } else {
     c.status = 'pass';
-    c.detail = `every mapped workspace keeps the layout (root: .repo/, capsules/, scratch/, .polyforge/, CLAUDE.md, CLAUDE.local.md, AGENTS.md, go.work, go.work.sum, ${FileName} and dot-entries other than ${FileName} backups; .polyforge/: the legacy v1 repo-map/, watchers/)`;
+    c.detail = `every mapped workspace keeps the layout (root: .repo/, capsules/, scratch/, www/, .polyforge/, CLAUDE.md, CLAUDE.local.md, AGENTS.md, go.work, go.work.sum, ${FileName} and dot-entries other than ${FileName} backups; .polyforge/: the legacy v1 repo-map/, watchers/)`;
   }
   return c;
 }

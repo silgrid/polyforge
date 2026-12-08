@@ -46,6 +46,7 @@ import { createMigrations } from './migrations.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
 import { serveFrame } from './preview-frame.ts';
+import { createWww, isFilesPath } from './www.ts';
 import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from './harness-instructions.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
@@ -221,6 +222,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.
   const preview = createPreview({ denied: [...hostPorts, config.port], workspace, previewOf: home => origins.previewOf(home) });
   routes.push(preview.route);
+  // 静态文件 (www.ts): /files/<workspace>/<path> from the workspace's www/, on the preview origins only; step agents hold
+  // no host login, so none of them reaches it.
+  const www = createWww({ workspaces: () => workspaces.registered() });
   const modelConnections = createModelConnections({ state, cwd: workspace, ready: harnesses.ready,
     modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   const clientState = createClientState(state);
@@ -623,9 +627,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   function previewOrigin(req: IncomingMessage, res: ServerResponse, url: URL, origin: URL, home: URL): Promise<void> | void {
     const path = url.pathname;
     const frame = path.startsWith('/frame/');
-    if (!frame && path !== '/preview' && !path.startsWith('/preview/')) throw new HttpError(404, 'Not found.');
+    const files = isFilesPath(path);
+    if (!frame && !files && path !== '/preview' && !path.startsWith('/preview/')) throw new HttpError(404, 'Not found.');
     const refusal = previewOriginRefusal(req, origin, home, frame);
-    if (refusal) return preview.refusePage(res, refusal);
+    if (refusal) return files ? www.refusePage(res, refusal, home) : preview.refusePage(res, refusal);
+    if (files) return www.serve(req, res, url, home);
     return frame ? serveFrame(req, res, url, home) : preview.serve(req, res, url, origin, home);
   }
 
@@ -644,6 +650,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       const refusal = previewRefusal(req, origin);
       return refusal ? preview.refusePage(res, refusal) : preview.serve(req, res, url, origin);
     }
+    // A static file opens on the preview origin, never as the host page's own origin (www.ts).
+    if (isFilesPath(path)) return www.redirect(req, res, url, origins.previewOf(origin));
     if (web && (path === '/app' || path.startsWith('/app/'))) {
       // The page frames its 网页 tabs from its preview origin and nothing else (renderer index.html leaves frame-src to this).
       res.setHeader('content-security-policy', `frame-src ${origins.previewOf(origin)?.origin ?? "'none'"}`);

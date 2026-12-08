@@ -5,7 +5,7 @@
 // is said; an absolute path opens in the workspace holding it, FILELINK2) — before the files panel opens it (open-in-files.ts).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl, fileLinkName, resolveFileLink, searchSuffix } from '../src/renderer/file-link.ts';
+import { fileLinkFromCode, fileLinkFromHref, fileLinkFromWebUrl, fileLinkName, resolveFileLink, searchSuffix, wwwAddress } from '../src/renderer/file-link.ts';
 import type { FileLinkPlace, FileSearchResult, WorkspaceSearchResult } from '../src/renderer/file-link.ts';
 import type { OpenInFilesRequest, OpenInFilesResult } from '../src/renderer/open-in-files.ts';
 
@@ -276,4 +276,29 @@ test('a host failure while opening is said as the files panel words it, without 
   assert.deepEqual(down.searched, []);
   const elsewhere: OpenInFilesResult = { ok: false, reason: 'no-session', message: '该会话没有在窗格中打开，无法在文件栏中显示 src/a.ts。' };
   assert.deepEqual(await resolveFileLink(place, { path: 'src/a.ts' }, host([], { failure: elsewhere }).deps), { kind: 'message', text: elsewhere.message });
+});
+
+test('a path in a workspace\'s www/ opens as its static page, never through the files panel or a search; others are unchanged', async () => {
+  const osp2: Workspace = { id: 'workspace-acme', name: '项目', path: '/w/acme', files: ['www/report/index.html', 'notes/www/a.html'] };
+  const session: FileLinkPlace = { sessionId: 's1', cwd: '/w/acme/repo', root: '/w/acme' };
+  const web = (href: string) => ({ kind: 'web', href });
+  // Relative: read from the session's workspace root, whatever its directory.
+  const own = host(['www/report/index.html'], { workspaces: [osp2, gmi] });
+  assert.deepEqual(await resolveFileLink(session, { path: 'www/report/index.html' }, own.deps), web('/files/acme/report/index.html'));
+  assert.deepEqual(await resolveFileLink(session, { path: './www/report/index.html', line: 4 }, own.deps), web('/files/acme/report/index.html'));
+  assert.deepEqual(await resolveFileLink(session, { path: 'www/report/' }, own.deps), web('/files/acme/report'));
+  // Absolute: in the session's workspace, or in whichever registered workspace holds it (its folder's name, not its title).
+  assert.deepEqual(await resolveFileLink(session, { path: '/w/acme/www/report/index.html' }, own.deps), web('/files/acme/report/index.html'));
+  assert.deepEqual(await resolveFileLink(session, { path: '/w/gmi-ws/www/图表 1.svg' }, own.deps), web('/files/gmi-ws/%E5%9B%BE%E8%A1%A8%201.svg'));
+  assert.deepEqual(own.opened, []);
+  assert.deepEqual(own.searched, []);
+  assert.deepEqual(own.across, ['/w/gmi-ws/www/图表 1.svg']);
+  // Not in a workspace's www/: the files panel as before.
+  const rest = host(['notes/www/a.html'], { workspaces: [osp2] });
+  assert.deepEqual(await resolveFileLink({ ...session, cwd: '/w/acme' }, { path: 'notes/www/a.html' }, rest.deps), { kind: 'opened', path: 'notes/www/a.html' });
+  assert.deepEqual(await resolveFileLink(session, { path: '../wwwx/a.html' }, rest.deps), { kind: 'message', text: '本主机的工作空间里都找不到 ../wwwx/a.html。' });
+  assert.equal(wwwAddress('/w/acme', '/w/acme/www'), '/files/acme/');
+  assert.equal(wwwAddress('/w/acme', '/w/acme/wwwx/a.html'), undefined);
+  assert.equal(wwwAddress('/w/acme', '/w/other/www/a.html'), undefined);
+  assert.equal(wwwAddress('/w/acme', '/w/acme/www/../secret.txt'), undefined);
 });

@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Root } from 'mdast';
-import { atPreviewOrigin, previewHref, previewList, previewTarget, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
+import { atPreviewOrigin, filesHref, previewHref, previewList, previewTarget, remarkPreviewLinks, splitPreviewText } from '../src/renderer/preview-link.ts';
 
 const T = { timeout: 10_000 };
 
@@ -107,4 +107,20 @@ test('a preview address as a 网页 tab opens it: its port and the path under /p
     'http://localhost:5173/preview/5173/../5174/']) {
     assert.equal(previewTarget(none), undefined, none);
   }
+});
+
+test('a static file address /files/<workspace>/… is a link opened in a page of its own (no 网页 tab); a dot segment or an escaped separator is none', T, () => {
+  for (const ok of ['/files/acme/report/', '/files/acme/report/index.html?x=1#a', '/files/acme/%E6%8A%A5%E5%91%8A/', '/files/acme/a.b/c']) {
+    assert.equal(filesHref(ok), ok, ok);
+    assert.equal(previewHref(ok), ok, ok);
+    assert.equal(previewTarget(ok), undefined, ok);
+  }
+  for (const bad of ['/files/', '/files/acme', '/files//report/', '/files/acme/../../api/web-auth', '/files/acme/%2e%2e/x', '/files/acme/a%2fb',
+    '/files/acme/a%5Cb', '/files/acme/re port/', 'http://localhost:5173/files/acme/x', '/filesx/acme/x', '/files/./x/']) {
+    assert.equal(previewHref(bad), undefined, bad);
+  }
+  assert.deepEqual(splitPreviewText('打开 /files/acme/report/ 看看。路径 a/files/b/ 不是。'), [
+    { text: '打开 ' }, { href: '/files/acme/report/', text: '/files/acme/report/' }, { text: ' 看看。路径 a/files/b/ 不是。' }]);
+  assert.deepEqual(splitPreviewText('/files/acme/../x/'), [{ text: '/files/acme/../x/' }]);
+  assert.equal(atPreviewOrigin('/files/acme/report/', 'https://box.example:8443'), 'https://box.example:8443/files/acme/report/');
 });

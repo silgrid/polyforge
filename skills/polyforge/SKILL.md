@@ -265,7 +265,10 @@ Nine standing rules, binding on every polyforge session:
    `<yyyy-mm-dd-hhmmss>-<id>` (UTC), its sub-agents under `agents/<id>/` inside it,
    kept 14 days. `pf doctor` reports every entry outside the categories
    and every batch past its retention; `--prune-scratch` removes only
-   stale batches inside the categories. A dispatched background task is
+   stale batches inside the categories. `www/` holds static pages for
+   the browser — reports, prototypes, charts, one folder each — which
+   the host serves at `/files/<workspace>/<folder>/`; nothing cleans it.
+   A dispatched background task is
    handed its directories at spawn: `PF_SCRATCH_DIR` (its
    `scratch/tasks/<task id>/`) and `PF_SCRATCH_RAW_DIR` (its own raw
    batch) in its environment, and the same absolute paths in its

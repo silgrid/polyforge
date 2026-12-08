@@ -258,7 +258,9 @@ convention `pf init` writes: `.polyforge.yaml`, the workspace notes file,
 days, `tasks/` and `sessions/` kept 14 days, one directory per run, no
 loose file at its top level; `pf doctor` reports every entry outside
 the categories and every batch past its retention, and
-`--prune-scratch` removes only the stale batches). The notes file is
+`--prune-scratch` removes only the stale batches) and `www/` (static
+pages for the browser, one folder each, which the host serves at
+`/files/<workspace>/<folder>/`; never cleaned). The notes file is
 `AGENTS.md` when it exists, else
 `CLAUDE.md` — both names are supported permanently, and `pf init` creates
 `AGENTS.md` in a workspace with neither. Anything meant to be shared goes

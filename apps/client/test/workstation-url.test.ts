@@ -144,13 +144,16 @@ test('a preview the Mac app opens in a window of its own: the host name\'s /prev
   const origin = 'https://office.example.com:8443';
   for (const address of [`${origin}/preview/5173/`, `${origin}/preview/5173/src/main.ts?t=1#x`, 'http://127.0.0.1:30141/preview/65535/',
     // The preview origin: the same scheme and name on another port.
-    'https://office.example.com:8444/preview/5173/', 'https://office.example.com/preview/5173/', 'http://127.0.0.1:30144/preview/5173/']) {
+    'https://office.example.com:8444/preview/5173/', 'https://office.example.com/preview/5173/', 'http://127.0.0.1:30144/preview/5173/',
+    // A workspace's static page, on the host origin (which redirects) or its preview origin.
+    `${origin}/files/acme/report/`, 'https://office.example.com:8444/files/acme/report/index.html']) {
     assert.equal(isPreviewPage(address.startsWith('http://') ? 'http://127.0.0.1:30141' : origin, address), true, address);
   }
   for (const address of [`${origin}/preview/5173`, `${origin}/preview/0/`, `${origin}/preview/05173/`, `${origin}/preview/abc/`,
     `${origin}/app/`, `${origin}/api/preview/ports`, `${origin}/preview/5173%2f..%2fapp/`, 'https://evil.example.com:8443/preview/5173/',
     'http://office.example.com:8444/preview/5173/', 'https://office.example.com.evil.example/preview/5173/',
-    `https://user@office.example.com:8443/preview/5173/`, `blob:${origin}/preview/5173/`]) {
+    `https://user@office.example.com:8443/preview/5173/`, `blob:${origin}/preview/5173/`, `${origin}/files/acme`, `${origin}/files/`,
+    `${origin}/files/acme%2f..%2fapp/`, 'https://evil.example.com:8443/files/acme/report/']) {
     assert.equal(isPreviewPage(origin, address), false, address);
   }
 });
