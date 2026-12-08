@@ -1,18 +1,20 @@
 // The 调试 panel's 主机资源 card (polyforge#315; client README「调试面板」), a desktop's only: what this host's container
 // may use and uses — CPU against its limit, memory used and cached, the network, each disk and the container's reads
-// and writes — from GET /api/workstation/resources every 5 s while it shows and the page is visible (owner 12-06). It
-// keeps the last 60 points (5 minutes) while it is mounted, writes nothing, and says that this is not the machine under
-// the host: the Mac app goes to 设置 › 此主机 › 资源与安装, a browser gets the docker update command for the server.
-import { useState } from 'react';
+// and writes — from GET /api/workstation/resources every 5 s while it shows and the page is visible (owner 12-06). The
+// curves cover the chosen window: one read with `?window=` brings the host's history, the reads after it append. The
+// window is this host's choice (its origin's localStorage). It says that this is not the machine under the host: the
+// Mac app goes to 设置 › 此主机 › 资源与安装, a browser gets the docker update command for the server.
+import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { HostDisk, HostResources as Resources } from '@polyforge/shared';
+import { hostResourceWindowMs, hostResourceWindows } from '@polyforge/shared';
+import type { HostDisk, HostResourceHistory, HostResources as Resources, HostResourceWindow } from '@polyforge/shared';
 import { CopyButton } from '../CopyButton.tsx';
 import { formatBytes } from '../format.ts';
 import { usePoll } from '../poll.ts';
 import { Button } from '../ui/index.ts';
 import {
-  addReading, emptySeries, formatCores, formatRate, limitNote, linePath, parseHostResources, readFailed, resourcesCopy as copy, resourcesPollMs,
-  resourcesPollTimeoutMs, seriesPoints, updateCommand,
+  addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, limitNote, linePath, parseHostResources, readFailed,
+  resourcesCopy as copy, resourcesGapSeconds, resourcesPollMs, resourcesPollTimeoutMs, sinceNote, updateCommand,
 } from './resources-state.ts';
 import type { ResourcePoint, ResourceSeries } from './resources-state.ts';
 
@@ -25,14 +27,32 @@ export type HostResourcesProps = {
   onAdjust?: () => void;
 };
 
+// Each host page has its own origin, so its localStorage keeps the window per host.
+const windowKey = 'polyforge.resources-window';
+
+function storedWindow(): HostResourceWindow {
+  try {
+    const value = globalThis.localStorage?.getItem(windowKey);
+    return isWindow(value) ? value : defaultWindow;
+  } catch { return defaultWindow; }
+}
+
+function storeWindow(window: HostResourceWindow): void {
+  try { globalThis.localStorage?.setItem(windowKey, window); } catch { /* storage denied: this page only */ }
+}
+
 export function HostResources({ active, local, onAdjust }: HostResourcesProps) {
   const [series, setSeries] = useState<ResourceSeries>(emptySeries);
+  const [window, setWindow] = useState<HostResourceWindow>(storedWindow);
+  const lastReadAt = useRef(0);
   // Like the snapshot's poll (DebugPanel.tsx): a plain fetch, so neither the connection bar nor the login prompt hears it.
   usePoll(async signal => {
     const timeout = AbortSignal.timeout(resourcesPollTimeoutMs);
+    // The history again for another window, and after a gap (a hidden page): the host sampled meanwhile.
+    const withHistory = series.window !== window || performance.now() - lastReadAt.current > resourcesGapSeconds * 1000;
     try {
-      const response = await fetch('/api/workstation/resources', { credentials: 'same-origin', cache: 'no-store', redirect: 'error',
-        signal: AbortSignal.any([signal, timeout]) });
+      const response = await fetch(`/api/workstation/resources${withHistory ? `?window=${window}` : ''}`, { credentials: 'same-origin',
+        cache: 'no-store', redirect: 'error', signal: AbortSignal.any([signal, timeout]) });
       if (!response.ok) {
         await response.body?.cancel().catch(() => undefined);
         if (!signal.aborted) setSeries(current => readFailed(current, response.status, 'http'));
@@ -40,30 +60,43 @@ export function HostResources({ active, local, onAdjust }: HostResourcesProps) {
       }
       const read = parseHostResources(await response.json().catch(() => undefined));
       if (signal.aborted) return;
-      setSeries(current => read ? addReading(current, read) : readFailed(current, null, timeout.aborted ? 'network' : 'invalid'));
+      if (read) lastReadAt.current = performance.now();
+      setSeries(current => !read ? readFailed(current, null, timeout.aborted ? 'network' : 'invalid')
+        : read.history ? addHistory(current, read as Resources & { history: HostResourceHistory }) : addReading(current, read));
     } catch {
       if (!signal.aborted) setSeries(current => readFailed(current, null, 'network'));
     }
-  }, active ? resourcesPollMs : undefined, [active], active);
+  }, active ? resourcesPollMs : undefined, [active, window], active);
 
   const read = series.last;
   const point = series.points.at(-1);
+  const range = read ? { from: read.now - hostResourceWindowMs[window], to: read.now, window } : undefined;
+  const points = range ? series.points.filter(item => item.at > range.from) : [];
+  const note = sinceNote(series, window);
   return <section className="debug-resources" aria-label={copy.title}>
-    <h3>{copy.title}</h3>
+    <div className="debug-resources-head">
+      <h3>{copy.title}</h3>
+      <select aria-label={copy.window} value={window} onChange={event => {
+        const next = event.target.value as HostResourceWindow;
+        storeWindow(next);
+        setWindow(next);
+      }}>{hostResourceWindows.map(choice => <option key={choice} value={choice}>{copy.windows[choice]}</option>)}</select>
+    </div>
     {series.failure ? <p className="debug-resources-note" data-tone="warning" role="status">{copy.failure[series.failure]}</p>
-      : !read && <p className="debug-resources-note" role="status">{copy.waiting}</p>}
-    {read && <div className="debug-resources-grid">
-      <Cpu read={read} points={series.points} point={point} local={local} />
+      : !read ? <p className="debug-resources-note" role="status">{copy.waiting}</p>
+      : note && <p className="debug-resources-note">{note}</p>}
+    {read && range && <div className="debug-resources-grid">
+      <Cpu read={read} points={points} point={point} local={local} range={range} />
       <Memory read={read} local={local} />
       {read.network && <Tile title={copy.network}
         value={`${copy.receive} ${formatRate(point?.rxPerSec ?? null)} · ${copy.send} ${formatRate(point?.txPerSec ?? null)}`}
         sub={read.network.interfaces.join('、') || undefined}>
-        <Lines label={copy.network} points={series.points} lines={[{ key: 'rxPerSec', name: copy.receive }, { key: 'txPerSec', name: copy.send }]} />
+        <Lines label={copy.network} points={points} range={range} lines={[{ key: 'rxPerSec', name: copy.receive }, { key: 'txPerSec', name: copy.send }]} />
       </Tile>}
       <Disks disks={read.disks} />
       {read.io && <Tile title="读写" value={`${copy.read} ${formatRate(point?.readPerSec ?? null)} · ${copy.write} ${formatRate(point?.writePerSec ?? null)}`}
         sub="整个容器合计">
-        <Lines label="读写" points={series.points} lines={[{ key: 'readPerSec', name: copy.read }, { key: 'writePerSec', name: copy.write }]} />
+        <Lines label="读写" points={points} range={range} lines={[{ key: 'readPerSec', name: copy.read }, { key: 'writePerSec', name: copy.write }]} />
       </Tile>}
     </div>}
     <Hint read={read} onAdjust={onAdjust} />
@@ -78,7 +111,7 @@ function Tile({ title, value, sub, tone, children }: { title: string; value: str
   </section>;
 }
 
-function Cpu({ read, points, point, local }: { read: Resources; points: ResourcePoint[]; point?: ResourcePoint; local: boolean }) {
+function Cpu({ read, points, point, local, range }: { read: Resources; points: ResourcePoint[]; point?: ResourcePoint; local: boolean; range: Range }) {
   const { limitCores, limitSource, throttledPeriods } = read.cpu;
   const used = point?.cpuCores ?? null;
   const value = used === null ? '—' : formatCores(used);
@@ -87,7 +120,7 @@ function Cpu({ read, points, point, local }: { read: Resources; points: Resource
     throttledPeriods ? `累计被限流 ${throttledPeriods} 次` : ''].filter(Boolean).join(' · ');
   if (read.cpu.usageUsec === null) return <Tile title={copy.cpu} value={value} sub={sub} />;
   return <Tile title={copy.cpu} value={value} sub={sub}>
-    <Lines label={copy.cpu} points={points} lines={[{ key: 'cpuCores', name: '已用' }]} max={limitCores ?? undefined} format={formatCores} />
+    <Lines label={copy.cpu} points={points} range={range} lines={[{ key: 'cpuCores', name: '已用' }]} max={limitCores ?? undefined} format={formatCores} />
   </Tile>;
 }
 
@@ -131,23 +164,25 @@ function Ring({ parts, total, label }: { parts: { kind: string; bytes: number }[
   </svg>;
 }
 
-type LineKey = keyof ResourcePoint;
+type LineKey = keyof Omit<ResourcePoint, 'at' | 'seconds'>;
+/** The time axis: the window ending at the last read (the host's clock). */
+type Range = { from: number; to: number; window: HostResourceWindow };
 
 /**
- * The last points as lines on one axis from 0 to `max` (or the highest point), right-aligned so the newest is at the
- * right edge; a gap where a point is unknown. Two lines: a legend with each one's latest value (solid and dashed).
+ * The window's points as lines on one axis from 0 to `max` (or the highest point), placed by time with the start and end
+ * under it; empty where nothing is known (before the host started, a gap). Two lines: a legend (solid and dashed).
  */
-function Lines({ label, points, lines, max, format = formatRate }: { label: string; points: ResourcePoint[];
+function Lines({ label, points, range, lines, max, format = formatRate }: { label: string; points: ResourcePoint[]; range: Range;
   lines: { key: LineKey; name: string }[]; max?: number; format?: (value: number) => string }) {
   const width = 240;
   const height = 44;
-  const values = lines.flatMap(line => points.map(point => point[line.key])).filter((value): value is number => value !== null);
-  const top = Math.max(max ?? 0, ...values, 1e-9);
-  const x = (index: number) => (seriesPoints - points.length + index) / (seriesPoints - 1) * width;
+  let top = Math.max(max ?? 0, 1e-9);
+  for (const line of lines) for (const point of points) top = Math.max(top, point[line.key] ?? 0);
+  const x = (at: number) => (at - range.from) / (range.to - range.from) * width;
   const y = (value: number) => height - 1 - Math.min(value, top) / top * (height - 2);
-  const path = (key: LineKey) => linePath(points.map(point => point[key]), x, y);
+  const path = (key: LineKey) => linePath(points, key, x, y);
   const latest = (key: LineKey) => points.at(-1)?.[key] ?? null;
-  const summary = `${label}，最近 5 分钟，纵轴 0 到 ${format(top)}：` +
+  const summary = `${label}，${copy.windows[range.window]}，纵轴 0 到 ${format(top)}：` +
     lines.map(line => `${line.name} ${latest(line.key) === null ? '—' : format(latest(line.key)!)}`).join('，');
   return <figure className="debug-chart">
     <svg viewBox={`0 0 ${width} ${height}`} preserveAspectRatio="none" role="img" aria-label={summary}>
@@ -156,6 +191,7 @@ function Lines({ label, points, lines, max, format = formatRate }: { label: stri
       {max !== undefined && <line className="debug-chart-limit" x1="0" x2={width} y1="1" y2="1" />}
       {lines.map((line, index) => <path key={line.key} d={path(line.key)} data-line={index} />)}
     </svg>
+    <div className="debug-chart-axis"><span>{formatClock(range.from, range.to)}</span><span>{formatClock(range.to, range.to)}</span></div>
     {lines.length > 1 && <figcaption className="debug-legend">{lines.map((line, index) =>
       <span key={line.key} data-line={index}><i aria-hidden="true" />{line.name}</span>)}</figcaption>}
   </figure>;
