@@ -804,7 +804,8 @@ with a line-named error.
 ## .polyforge.yaml
 
 The workspace-level per-project settings file at a workspace root: the
-per-step settings (`steps:`; an older release's per-project tier lists,
+per-step settings (`steps:`), a project's values for its schedules'
+params (`schedules:`; an older release's per-project tier lists,
 `tiers:`, are accepted and never read, polyforge#316). One
 strict-schema loader shared by every consumer (the daemon's pre-claim
 read, `pf doctor`, the candidate-precedence compose); there is no
@@ -1292,6 +1293,34 @@ step; the integration lane's six steps (`collect`, `repair`, `review`,
 key governs both lanes' reviews — and the lane
 dispatches no sub-agent (the repair step fixes in its own session). The retired `verify-judge` key is stale: it governs
 nothing, and `pf doctor` names it — rename it to `verification`.
+
+### `schedules:` — a project's values for the params of a schedule
+
+```yaml
+schedules:
+  polyforge:                                # a project of this workspace
+    pull-ready: { params: { reporter_grace_minutes: "5" } }
+    stall-local:
+      params: { stuck_floor: 45m, stuck_ceiling: 3h }
+```
+
+Each entry sets, for one project, params a schedule declares — a
+built-in one of the Bundle (`workflows/_schedules/`), the workspace's own
+(`.polyforge/schedules/`) or one the project installs
+([schedule contract](schedule-contract.md)). A run reads the file fresh
+(no restart): a project-scoped schedule runs with the project's values
+over the declared ones, a global one (`pull-ready`, `stall-local`) takes
+each project's values for that project's work items; a script check sees
+them as `PF_PARAM_<NAME>`. Only declared params are overridden — an entry
+cannot add one. The grammar is strict like `steps:` (an unknown key, a
+duplicate, a value that is not a quoted one-line string of at most 256
+bytes, a param name outside `^[a-z][a-z0-9_]{0,63}$` refuse the file); an
+entry naming no schedule of the Bundle or the workspace, or a param its
+schedule does not declare, is no load error — it governs nothing and the
+`workspace yaml` row of `pf doctor` warns naming it (a schedule a project
+installs from AIHub is not judged there). An older release refuses a
+file carrying this section (unknown top-level key): delete it before
+rolling back ([upgrade.md](../upgrade.md)).
 
 ### `integrate:` — removed
 

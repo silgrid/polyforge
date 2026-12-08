@@ -1172,7 +1172,9 @@ the work item again with a plain submit. A holder that stops
 heartbeating is fenced without anyone: the built-in schedule
 `stall-watch` returns its running or wrapping work items to `ready`
 after 10 minutes of silence, which AIHub confirms against its own
-heartbeat record (a paused one and a session's are left alone).
+heartbeat record (a paused one and a session's are left alone); a
+host's own job whose step shows no sign of work for longer than its
+recent runs took is returned to `ready` by its host's `stall-local`.
 
 ### Machine identity and conversations (cross-machine face)
 
