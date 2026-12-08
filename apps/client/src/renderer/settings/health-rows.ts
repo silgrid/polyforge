@@ -29,7 +29,9 @@ export type HealthAction =
   /** 清理: doctor's own prune, after a confirmation saying what goes and that it cannot be undone. */
   | { kind: 'prune'; label: '清理'; target: PruneTarget; confirm: string }
   /** 加入清单: what apt installed outside the list goes on it (no apt runs). */
-  | { kind: 'adopt'; label: '加入清单'; names: string[] };
+  | { kind: 'adopt'; label: '加入清单'; names: string[] }
+  /** 初始化车道: the official lanes from the workflow market into each AIHub the workspaces map (workflow-client.ts initLanes). */
+  | { kind: 'init-lanes'; label: '初始化车道' };
 /** One part of a row (a doctor item: one tool), with its own sentence and fix. */
 export type HealthPart = { id: string; title: string; status: 'pass' | 'fail' | 'warn'; summary: string; action?: HealthAction };
 export type HealthRow = {
@@ -101,6 +103,8 @@ export const doctorTable: Record<string, Entry> = {
   'workspace yaml': { title: '工作空间配置', group: 'aihub', fix: { warn: '工作空间配置（.polyforge.yaml）有需要注意的地方，见原文。',
     fail: '工作空间配置（.polyforge.yaml）有错，领取工单会被拒绝，见原文。' } },
   'workflow lanes': { title: '工作流', group: 'aihub', fix: { warn: '有工作流定义需要注意，见原文。', fail: '有内置工作流定义有错，见原文。' } },
+  'lanes available': { title: '可用的工作流', group: 'aihub',
+    fix: { warn: '有项目还没有可用的工作流：主机不再自带工作流，点「初始化车道」从工作流市场安装官方工作流。' }, action: { kind: 'init-lanes', label: '初始化车道' } },
   'workspace layout': { title: '工作空间布局', group: 'aihub', fix: { warn: '工作空间根目录里有不该放的东西，去处见原文。' } },
   'workspace memory policy': { title: '记忆策略', group: 'aihub',
     fix: { warn: '有工作空间还没有记忆策略：在终端运行 pf init <工作空间> 写入默认策略。' } },

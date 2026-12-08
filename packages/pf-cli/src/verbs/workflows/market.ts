@@ -19,19 +19,21 @@
 // the switch go with the operator's key through the station like every registry write (registry.ts).
 
 import {
-  AihubClient, checkWorkflowFiles, decodeWorkflowArchive, marketClosed, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
+  AihubClient, checkWorkflowFiles, decodeWorkflowArchive, DEFAULT_MARKET_URL, marketClosed, registryAbsent, WORKFLOW_NAME_RE, workflowArchiveHash,
   type WorkflowArchiveFile,
 } from '@polyforge/pf-core/aihub';
-import { api, ERROR_CODES } from '@polyforge/pf-core/contract';
+import { api, ERROR_CODES, go } from '@polyforge/pf-core/contract';
 import { asPfError, errorText, PfError } from '@polyforge/pf-core/errors';
 import {
-  ContractVersion, emptyOfficialSet, MinContractVersion, officialLaneOf, officialOf, readOfficialSet, type OfficialMatch, type OfficialSet,
+  ContractVersion, emptyOfficialSet, lanePresent, MinContractVersion, OfficialFile, officialLaneOf, officialOf, readOfficialSet, type OfficialMatch,
+  type OfficialSet,
 } from '@polyforge/pf-core/workflow';
-import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
+import { ExitStatus, parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { renamed } from './clone.ts';
 import { emitJSON, onlyFlags } from './common.ts';
+import { workflowsInstall } from './install.ts';
 import { workflowsPublish, workflowsPublishPlan, type PublishPlan } from './publish.ts';
-import { confirmHere, hostLanes, hubFor, marketDerivation, onRegistry, refText, registryCli, withHint, withStaged } from './registry.ts';
+import { confirmHere, hostLanes, hubFor, marketDerivation, notFound, onRegistry, refText, registryCli, withHint, withStaged } from './registry.ts';
 
 /** How long one market read may take. */
 const marketTimeoutMs = 20_000;
@@ -242,6 +244,79 @@ export async function marketCopy(cli: CliContext, input: MarketCopyInput & { exp
   });
 }
 
+/** MarketInitRow: one official lane after an initialization — copied, installed, already present, or why not. */
+export interface MarketInitRow {
+  name: string;
+  /** missing: what a dry run would copy or install */
+  state: 'copied' | 'installed' | 'missing' | 'present' | 'conflict' | 'unavailable' | 'failed';
+  /** the version the routed Cell's AIHub installs now (0: none) */
+  version: number;
+  reason: string;
+}
+
+/**
+ * marketInit: a host's first lanes — every official lane its Bundle's set names and does not ship itself, copied from
+ * the market at url into the routed Cell's AIHub under its own name at the version the set names, and installed for
+ * every project. A lane the AIHub already installs is left as it is; one it carries uninstalled at that version is
+ * installed; another lane of that name is reported, never overwritten. Lane by lane: one failure stops no other.
+ * dryRun reads the AIHub and the market only: a lane to copy or install is `missing`.
+ */
+export async function marketInit(cli: CliContext, url: string, opts: { dryRun?: boolean } = {}): Promise<MarketInitRow[]> {
+  const { root } = await hostLanes(cli, 'workflows market');
+  const official = readOfficialSet(root);
+  const lanes = official.lanes.filter((l) => l.kind === 'lane');
+  if (lanes.length === 0) throw new Error(`workflows market --init: this host's release names no official lane (${root} carries no ${OfficialFile} or one naming none)`);
+  const hub = await hubFor(cli);
+  const installs = (await onRegistry(hub, hub.laneInstalls())).installs ?? [];
+  const catalog = (await onRegistry(hub, hub.workflowCatalog(false))).workflows ?? [];
+  const rows: MarketInitRow[] = [];
+  for (const l of lanes) {
+    if (lanePresent(root, l.name)) continue; // a Bundle that still ships it (a development checkout)
+    const row = (state: MarketInitRow['state'], version: number, reason = ''): void => void rows.push({ name: l.name, state, version, reason });
+    try {
+      const inst = installs.find((i) => i.name === l.name);
+      if (inst !== undefined) {
+        row('present', inst.version, officialOf(official, inst.content_hash) === null ? `installed at v${inst.version}, a version no release of this host shipped` : '');
+        continue;
+      }
+      if (catalog.some((w) => w.name === l.name)) {
+        const v = ((await onRegistry(hub, hub.getWorkflow(l.name))).versions ?? []).find((x) => x.content_hash === l.hash);
+        if (v === undefined) {
+          row('conflict', 0, `this AIHub carries another lane named ${l.name}; install or rename it by hand`);
+          continue;
+        }
+        if (opts.dryRun === true) row('missing', 0);
+        else row('installed', (await workflowsInstall(cli, { name: l.name, version: v.version })).result.install.version);
+        continue;
+      }
+      const listed = await marketClient(url).marketWorkflow(l.name).catch((e: unknown) => {
+        if (notFound(e) && !marketClosed(e)) return null;
+        throw e;
+      });
+      const v = (listed?.versions ?? []).find((x) => x.content_hash === l.hash);
+      if (v === undefined) {
+        row('unavailable', 0, `the market ${url} has no version of ${l.name} this release shipped (${l.hash})`);
+        continue;
+      }
+      if (opts.dryRun === true) row('missing', 0);
+      else row('copied', (await marketCopy(cli, { url, name: l.name, version: v.version, expect: l.hash })).version.version);
+    } catch (e) {
+      row(marketClosed(e) ? 'unavailable' : 'failed', 0, errorText(e));
+    }
+  }
+  return rows;
+}
+
+const MarketInitT = go.struct<{ lanes: MarketInitRow[] }>('cli.marketInit', () => [go.field('lanes', go.slice(go.struct<MarketInitRow>('cli.marketInitRow', () => [
+  go.field('name', go.string), go.field('state', go.string), go.field('version', go.int), go.field('reason', go.string, 'omitempty'),
+])))]);
+
+/** marketInitText: the rows as a person reads them. */
+function marketInitText(rows: readonly MarketInitRow[]): string {
+  if (rows.length === 0) return 'every official lane is shipped with this host: nothing to install\n';
+  return rows.map((r) => `${r.name.padEnd(12)} ${r.state}${r.version > 0 ? ` v${r.version}` : ''}${r.reason !== '' ? ` — ${r.reason}` : ''}\n`).join('');
+}
+
 /** workflowsMarket: this AIHub's market switch (an admin opens or closes it; open undefined reads it). */
 export async function workflowsMarket(cli: CliContext, open?: boolean): Promise<api.MarketState> {
   const hub = await hubFor(cli);
@@ -256,12 +331,23 @@ export async function workflowsMarket(cli: CliContext, open?: boolean): Promise<
 /** runWorkflowsMarket: `pf workflows market [--open|--close]` (args: what follows `market`). */
 export async function runWorkflowsMarket(cli: CliContext, fs: FlagSet, args: string[]): Promise<void> {
   const pos = parseCommandArgs(fs, args);
-  onlyFlags(fs, 'workflows market', 'open', 'close');
-  if (pos.length !== 0) throw new Error(`workflows market: unexpected arguments ${pos.join(' ')} (it takes --open or --close, or nothing to read the state)`);
+  onlyFlags(fs, 'workflows market', 'open', 'close', 'init', 'url');
+  if (pos.length !== 0) throw new Error(`workflows market: unexpected arguments ${pos.join(' ')} (it takes --open or --close, --init [--url <market>], or nothing to read the state)`);
   const on = fs.lookup('open')!.value.string() === 'true';
   const off = fs.lookup('close')!.value.string() === 'true';
+  const init = fs.lookup('init')!.value.string() === 'true';
+  const url = fs.lookup('url')!.value.string();
   if (on && off) throw new Error('workflows market: --open and --close exclude each other');
+  if (init && (on || off)) throw new Error('workflows market: --init excludes --open and --close');
+  if (url !== '' && !init) throw new Error('workflows market: --url names the market --init copies from');
   registryCli(cli);
+  if (init) {
+    const rows = await marketInit(cli, url === '' ? DEFAULT_MARKET_URL : url);
+    if (cli.json) emitJSON(cli, MarketInitT, { lanes: rows });
+    else cli.stdout.write(marketInitText(rows));
+    if (rows.some((r) => r.state === 'conflict' || r.state === 'unavailable' || r.state === 'failed')) throw new ExitStatus(1);
+    return;
+  }
   const st = await workflowsMarket(cli, on ? true : off ? false : undefined);
   if (cli.json) emitJSON(cli, api.MarketState, st);
   else cli.stdout.write(st.open ? 'the workflow market is open: anyone who reaches this AIHub reads its active lanes without a key\n' : 'the workflow market is closed\n');

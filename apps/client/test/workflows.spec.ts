@@ -169,6 +169,8 @@ type Options = {
   noInstall?: boolean;
   /** The AIHub `public`'s own workflow market is open (GET /api/v1/market there); its admin switches it. */
   hubMarket?: boolean;
+  /** A host that ships no lanes, no install and no local lane yet: 初始化车道 (POST /api/workflow-market/init) installs team-review v1. */
+  noLanes?: boolean;
 };
 type Held = 'create' | 'publishPreview' | 'publish' | 'discard' | 'install';
 
@@ -198,7 +200,7 @@ async function fakeHost(page: Page, options: Options = {}) {
     ['lab-check', { name: 'lab-check', publisher: 'Owner', publisherId: 'usr_owner', status: 'active', derivedFrom: null,
       versions: [{ version: 1, files: { 'workflow.yaml': 'name: lab-check\nsteps:\n  - id: check\n' }, publishedAt: '2026-12-04T09:00:00Z' }] }],
   ]);
-  const installs = new Map<string, number>([['team-review', 1], ...Object.entries(options.installed ?? {})]);
+  const installs = new Map<string, number>([...(options.noLanes ? [] : [['team-review', 1] as const]), ...Object.entries(options.installed ?? {})]);
   const analyses: Json[] = [...options.analyses?.existing ?? []];
   const repinned: string[][] = [];
   let migrated = !options.migration;
@@ -341,10 +343,14 @@ async function fakeHost(page: Page, options: Options = {}) {
     if (method !== 'GET') bodies.push({ path: pathname, method, body });
     const workspace = searchParams.get('workspace') ?? '';
     if (pathname === '/api/settings' && options.catalogs) return send({ harnessCatalogs: options.catalogs });
+    if (pathname === '/api/workflow-market/init' && method === 'POST') {
+      installs.set('team-review', 1);
+      return send({ url: 'http://market.example', needed: false, cells: [{ profile: 'public', lanes: [{ name: 'team-review', state: 'copied', version: 1, reason: '' }] }] });
+    }
     if (pathname === '/api/workflows' && method === 'GET') {
-      return send({ workspace, workflowsDir: '/release/workflows', builtin: ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
+      return send({ workspace, workflowsDir: '/release/workflows', builtin: options.noLanes ? [] : ['develop', 'epic', 'integrate', 'micro', 'release'].map(name => row(name, 'builtin')),
         // By name, as the host lists them.
-        local: [...local[workspace] ?? []].sort((a, b) => a.name.localeCompare(b.name)).map(item => ({ ...item, drafts: [...drafts.values()].filter(draft => draft.workspace === workspace && draft.lane === item.name).map(draft => draft.id) })),
+        local: [...(options.noLanes ? [] : local[workspace] ?? [])].sort((a, b) => a.name.localeCompare(b.name)).map(item => ({ ...item, drafts: [...drafts.values()].filter(draft => draft.workspace === workspace && draft.lane === item.name).map(draft => draft.id) })),
         drafts: [...drafts.values()].filter(draft => draft.workspace === workspace).map(draft => ({ id: draft.id, lane: draft.lane, head: head(draft).rev,
           ok: revOk(head(draft)), updatedAt: 2, base: draft.base, editing: draft.editing, rejected: Boolean(draft.rejected), sessionId: draft.sessionId,
           published: draft.published && { profile: draft.published.profile, version: draft.published.version },
@@ -582,21 +588,37 @@ test.beforeAll(async ({}, testInfo) => {
 test.afterAll(async () => { await vite?.close(); });
 
 const list = (page: Page) => page.getByRole('navigation', { name: '工作流列表' });
-type Group = '内置工作流' | '已安装' | '草稿';
-const group = (page: Page, name: Group) => list(page).getByRole('region', { name, exact: true });
+// One list of lanes (全部), then the drafts; its built-in rows carry the 内置 badge, the rest (installed, local) do not.
+type Group = '工作流' | '内置工作流' | '已安装' | '草稿';
+const region = (page: Page, name: '工作流' | '草稿') => list(page).getByRole('region', { name: name === '工作流' ? '全部工作流' : name, exact: true });
+const builtinBadge = (page: Page) => page.locator('.wf-badge', { hasText: /^内置$/ });
+const group = (page: Page, name: Group) => name === '草稿' || name === '工作流' ? region(page, name)
+  : name === '内置工作流' ? region(page, '工作流').locator('li').filter({ has: builtinBadge(page) })
+    : region(page, '工作流').locator('li').filter({ hasNot: builtinBadge(page) });
 const names = (page: Page, name: Group) => group(page, name).locator('.wf-row strong');
 const detail = (page: Page) => page.getByRole('region', { name: '工作流详情' });
 const editor = (page: Page) => page.locator('section.wf-editor');
 const title = (page: Page) => detail(page).locator('.wf-detail-head h2');
 const market = (page: Page) => page.getByRole('dialog', { name: '工作流市场' });
 
+test('a host that ships no lanes and installs none: the empty list offers 初始化车道, and the official lanes it installs are listed', async ({ page }) => {
+  const { bodies } = await fakeHost(page, { noLanes: true });
+  await page.goto(url);
+  await expect(region(page, '工作流')).toContainText('还没有工作流：主机不自带工作流');
+  await region(page, '工作流').getByRole('button', { name: '初始化车道' }).click();
+  await expect(names(page, '已安装')).toHaveText(['team-review']);
+  await expect(region(page, '工作流').getByRole('status')).toHaveCount(0);
+  expect(bodies.some(row => row.path === '/api/workflow-market/init' && row.method === 'POST')).toBe(true);
+});
+
 test('lists the built-in and the installed workflows of the picked workspace — the local ones among the installed, marked 本地 — then the drafts, and searches them', async ({ page }, info) => {
   const { requests } = await fakeHost(page);
   await page.goto(url);
   await expect(page.getByRole('heading', { name: '工作流', exact: true })).toBeVisible();
-  // Two lists of lanes, 内置 and 已安装, then the drafts: nothing else (no catalog, no local or deleted section).
-  await expect(list(page).getByRole('region')).toHaveCount(3);
-  await expect(list(page).locator('section > h2')).toHaveText(['内置', '已安装', '草稿']);
+  // One list of lanes — built-in first, then the installed and the local ones — then the drafts: nothing else.
+  await expect(list(page).getByRole('region')).toHaveCount(2);
+  await expect(list(page).locator('section > h2')).toHaveText(['全部', '草稿']);
+  await expect(page.getByRole('button', { name: '初始化车道' })).toHaveCount(0);
   await expect(names(page, '内置工作流')).toHaveText(['develop', 'epic', 'integrate', 'micro', 'release']);
   // The AIHub's lane installs (every project's): the version new work items pin and a newer one; then the local lanes.
   await expect(names(page, '已安装')).toHaveText(['team-review', 'broken', 'notes', 'release']);
@@ -618,7 +640,7 @@ test('lists the built-in and the installed workflows of the picked workspace —
   const search = page.getByRole('searchbox', { name: '搜索工作流' });
   await search.fill('note');
   await expect(names(page, '已安装')).toHaveText(['notes']);
-  await expect(group(page, '内置工作流')).toContainText('没有匹配的内置工作流');
+  await expect(names(page, '内置工作流')).toHaveCount(0);
   await search.fill('');
   // A lane pf cannot load: its errors, and no DAG to draw.
   await group(page, '已安装').getByRole('button', { name: /^broken/ }).click();
@@ -630,12 +652,12 @@ test('lists the built-in and the installed workflows of the picked workspace —
   // …and step ids: integrate's full-gate step.
   await search.fill('full-gate');
   await expect(names(page, '内置工作流')).toHaveText(['integrate']);
-  await expect(group(page, '已安装')).toContainText('没有匹配的已安装工作流');
+  await expect(names(page, '已安装')).toHaveCount(0);
   await search.fill('');
   // Another workspace: no local lane and no AIHub mapped here; the built-in ones stay.
   await page.getByRole('button', { name: '工作空间：polyforge' }).click();
   await page.getByRole('radio', { name: 'web' }).click();
-  await expect(group(page, '已安装')).toContainText('还没有安装工作流');
+  await expect(names(page, '已安装')).toHaveCount(0);
   await expect(names(page, '内置工作流')).toHaveCount(5);
   expect(requests).toContain(`GET /api/workflows?${new URLSearchParams({ workspace: '/workspace/web' })}`);
 });
@@ -1564,7 +1586,7 @@ for (const [what, issue, shot] of [
   test(`an AIHub without public workflows (${what}): the page says which and publishing and installing are greyed out`, async ({ page }, info) => {
     await fakeHost(page, { oldHub: true, hubIssue: issue, existingDraft: true });
     await page.goto(url);
-    await expect(group(page, '已安装')).toContainText(issue);
+    await expect(region(page, '工作流')).toContainText(issue);
     await expect(names(page, '已安装')).toHaveText(['broken', 'notes', 'release']);
     await page.screenshot({ path: info.outputPath(shot) });
     await group(page, '草稿').getByRole('button', { name: /^docs-flow/ }).click();

@@ -16,6 +16,7 @@ import { LaneAnalysisDialog } from './workflow-analysis.tsx';
 import { openingOf } from './lane-analysis-client.ts';
 import type { AnalysisPlace, Suggestion } from './lane-analysis-client.ts';
 import { WorkflowMarket } from './workflow-market.tsx';
+import { LaneInitButton } from './lane-init.tsx';
 import { reviewChecklist } from './workflow-model.ts';
 import { DiffView, HostCatalogs } from './workflow-parts.tsx';
 import { useWorkstationSettings } from './settings/workstation-settings-client.ts';
@@ -167,6 +168,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
       <span className="wf-row-text"><strong>{row.name}</strong><small>{row.description || (row.source === 'builtin' ? '内置工作流' : '本地工作流')}</small></span>
       <span className="wf-row-meta">
         {row.source === 'workspace' && <small className="wf-badge" data-tone="blue" title="只在映射这个工作空间的主机上运行">本地</small>}
+        {row.source === 'builtin' && <small className="wf-badge" title="随这台主机的工作流目录提供">内置</small>}
         {row.steps !== null && <small>{row.steps} 步</small>}
         {row.shadowed ? <small className="wf-badge" data-tone="red">被内置遮蔽</small>
           : row.ok === false ? <small className="wf-badge" data-tone="red">校验失败 {row.errors}</small>
@@ -199,9 +201,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const installedCount = installed.reduce((n, group) => n + group.rows.length, 0) + local.length;
 
   const editing = selection?.kind === 'draft';
-  // A phone reads only (owner 12-04 Q4) and shows what there is (polyforge#318 F-B1): no page description, no section
-  // without a workflow, no drafts.
-  const installedShown = installedCount > 0;
+  // A phone reads only and shows what there is: no page description, no drafts.
   return <HostCatalogs.Provider value={catalogs}><main ref={page} className="work-workspace wf-page" aria-labelledby={label} tabIndex={-1}
     data-editing={editing || undefined} data-phone={phone || undefined}>
     <div className="work-content wf-content">
@@ -232,7 +232,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                 <header className="work-page-head">
                   <div>
                     <h1>工作流</h1>
-                    {/* the list's sections name the sources (内置, 已安装): not said again here */}
+                    {/* the list's badges name the sources (内置, 本地, an install's version): not said again here */}
                     {!phone && <p>工单按工作流执行。</p>}
                   </div>
                   <div className="wf-head-actions">
@@ -259,16 +259,17 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
                     {current?.error ? <EmptyState tone="alert" actions={<Button onClick={refresh}>重试</Button>}>无法读取工作流：{current.error}</EmptyState>
                       : !list ? <p className="wf-muted" role="status">正在读取工作流…</p>
                         : <nav className="work-card wf-list" aria-label="工作流列表">
-                          <section aria-label="内置工作流"><h2>内置</h2>
-                            {builtin.length ? <ul>{builtin.map(rowButton)}</ul> : <p className="wf-muted">{term ? '没有匹配的内置工作流' : '主机没有列出内置工作流'}</p>}</section>
-                          {(!phone || installedShown) && <section aria-label="已安装"><h2>已安装</h2>
-                            {installedShown ? <>
+                          <section aria-label="全部工作流"><h2>全部</h2>
+                            {builtin.length + installedCount > 0 ? <>
+                              {builtin.length > 0 && <ul>{builtin.map(rowButton)}</ul>}
                               {installed.filter(group => group.rows.length).map(group => severalHubs
                                 ? <div key={group.hub.profile} className="wf-group"><h3>{hubName(group.hub)}</h3><ul>{group.rows.map(row => installButton(group.hub, row))}</ul></div>
                                 : <ul key={group.hub.profile}>{group.rows.map(row => installButton(group.hub, row))}</ul>)}
                               {local.length > 0 && <ul>{local.map(rowButton)}</ul>}
-                            </> : <p className="wf-muted">{term ? '没有匹配的已安装工作流' : '还没有安装工作流：在工作流市场里安装'}</p>}
-                            {hubs.flatMap(hub => hub.registry !== 'ok' && hub.issue ? [<p key={hub.profile} className="wf-muted" role="note">{hub.issue}</p>] : [])}</section>}
+                            </> : term ? <p className="wf-muted">没有匹配的工作流</p>
+                              : <div className="wf-empty-lanes"><p className="wf-muted">还没有工作流：主机不自带工作流，初始化车道从工作流市场安装这个版本的官方工作流。</p>
+                                {!phone && <LaneInitButton size="small" onDone={refresh} />}</div>}
+                            {hubs.flatMap(hub => hub.registry !== 'ok' && hub.issue ? [<p key={hub.profile} className="wf-muted" role="note">{hub.issue}</p>] : [])}</section>
                           {!phone && (drafts.length > 0 || !term) && <section aria-label="草稿"><h2>草稿</h2>
                             {drafts.length ? <ul>{drafts.map(draftButton)}</ul> : <p className="wf-muted">没有草稿</p>}</section>}
                         </nav>}

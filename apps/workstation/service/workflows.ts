@@ -25,7 +25,7 @@ import {
   workflowsCloneSource, workflowsDelete, workflowsInstall, workflowsInstallPlan, workflowsInstalls, workflowsList, WorkflowsDocT, workflowsPublish,
   workflowsPublishPlan, workflowsShowFor, workflowsShowPublic, workflowsSimulateDoc, workflowsUninstall, workflowsValidateFor,
 } from '@polyforge/pf-cli/verbs/workflows';
-import { contractRange, hostOfficial, marketCopy, marketCopyPlan, marketEncrypted, marketListing, workflowsMarket } from '@polyforge/pf-cli/verbs/workflows';
+import { contractRange, hostOfficial, marketCopy, marketCopyPlan, marketEncrypted, marketInit, marketListing, workflowsMarket } from '@polyforge/pf-cli/verbs/workflows';
 import type { InstallPlan, PublishPlan } from '@polyforge/pf-cli/verbs/workflows';
 import { jsonOf, pfStatus, PfRefusal, settled, wire, wireDoc } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
@@ -1091,6 +1091,38 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     });
   }
 
+  /**
+   * 初始化车道: the official lanes this host's release names, from the market the host's setting names into each AIHub
+   * the registered workspaces map (or the one `profile` of `workspace`) and installed for its every project. GET reads
+   * only (dryRun): what each AIHub still lacks.
+   */
+  async function initTargets(input: { workspace?: unknown; profile?: unknown }): Promise<{ profile: string; cwd: string }[]> {
+    if (input.workspace !== undefined) {
+      const ws = registeredWorkspace(input.workspace);
+      const profile = profileOf(input.profile);
+      await hubOf(ws, profile);
+      return [{ profile, cwd: ws }];
+    }
+    const list = registered();
+    if (!list) throw new HttpError(503, '工作空间登记表已损坏。');
+    const out = new Map<string, string>();
+    for (const { path } of list) for (const hub of await hubsOf(path) ?? []) if (!out.has(hub.profile)) out.set(hub.profile, path);
+    return [...out].map(([profile, cwd]) => ({ profile, cwd }));
+  }
+  async function initLanes(input: { workspace?: unknown; profile?: unknown }, dryRun: boolean) {
+    const url = await marketUrl();
+    const targets = await initTargets(input);
+    if (url === null) return { url, needed: targets.length > 0, cells: targets.map(({ profile }) => ({ profile, issue: '工作流市场已在设置里关闭：打开它，或在设置里填团队 AIHub 的市场地址。' })) };
+    const cells = await Promise.all(targets.map(async ({ profile, cwd }) => {
+      const read = await settled(onHub('workflows market', profile, cwd, cli => marketInit(cli, url, { dryRun }), dryRun ? registryTimeoutMs : publishTimeoutMs * 4));
+      if (read instanceof PfRefusal) return { profile, issue: read.reason() || '无法初始化车道。' };
+      if (!dryRun) broadcast({ type: 'workflows', profile, change: 'published' });
+      return { profile, lanes: read };
+    }));
+    const needed = cells.some(cell => 'issue' in cell || cell.lanes.some(row => row.state !== 'present' && row.state !== 'copied' && row.state !== 'installed'));
+    return { url, needed, cells };
+  }
+
   async function writeDraft(value: DraftRecord): Promise<void> {
     const file = join(draftDir(value.id), 'draft.json');
     await writeFile(`${file}.tmp`, JSON.stringify(value));
@@ -1615,6 +1647,15 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       const input = await readJson(req, 8192);
       verify();
       return reply(200, await marketCopyInstall(registeredWorkspace(input.workspace), input));
+    }
+    // 初始化车道: GET what each mapped AIHub lacks of this release's official lanes, POST copies and installs them.
+    if (path === '/api/workflow-market/init') {
+      if (method === 'GET') return reply(200, await initLanes({}, true));
+      if (method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+      needOrigin();
+      const input = await readJson(req, 4096);
+      verify();
+      return reply(200, await initLanes(input, false));
     }
     // 确认并继续: a blocked work item's pinned public version, its looser access confirmed on this host, then resumed.
     if (path === '/api/workflow-confirmations') {

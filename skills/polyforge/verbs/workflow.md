@@ -49,7 +49,7 @@ pf [--json] workflows clone <name>[@v<N>] --as <new-name> --out <dir> [--yes]
 pf [--json] workflows install <name>[@v<N>] [--no-repin] [--yes] [--dry-run]
 pf [--json] workflows uninstall <name>
 pf [--json] workflows delete <name> --yes
-pf [--json] workflows market [--open | --close]
+pf [--json] workflows market [--open | --close | --init [--url <market>]]
 ```
 
 - **publish** judges the lane directory the way a claiming host will
@@ -94,6 +94,13 @@ pf [--json] workflows market [--open | --close]
   anyone who reaches the AIHub read its active lanes without a key,
   `--close` stops it. Only when the owner asks; opening exposes every
   published lane of the AIHub — say so before running it.
+  `--init` gives a host its first lanes: every official lane its release
+  names (a host ships no lane) is copied from the market (`--url`, else
+  the public AIHub) into this AIHub at that version and installed for
+  every project; a lane already there is left as it is, and any lane it
+  cannot take exits 1 naming why. It writes the AIHub: run it when the
+  owner asks, or when `pf doctor`'s `lanes available` row warns and the
+  owner agrees.
 - **Schedules** (a directory holding a `schedule.yaml`: a timed check
   that files, submits, comments or messages) take the same publish,
   clone and delete; the kind is read from the directory or the registry.

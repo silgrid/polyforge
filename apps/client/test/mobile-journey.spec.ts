@@ -334,16 +334,16 @@ async function journey(page: Page, shell: Shell) {
   await expect(page.getByRole('region', { name: '会话历史' }).getByText('第一问')).toBeInViewport();
   await fitsWidth(page, 'the session after its menus');
 
-  // ── 工作流 reads only on a phone: the list (a local lane among 已安装, marked 本地), a lane's steps, nothing to create,
+  // ── 工作流 reads only on a phone: the list (a local lane marked 本地), a lane's steps, nothing to create,
   // copy, clone, install or delete.
   await navButton(page).tap();
   await drawer(page).getByRole('button', { name: '工作流', exact: true }).tap();
   await expect(drawer(page)).toBeHidden();
   const lanes = workflows(page).getByRole('navigation', { name: '工作流列表' });
-  await expect(lanes.getByRole('region', { name: '内置工作流' }).getByRole('button', { name: /^develop/ })).toBeVisible();
+  await expect(lanes.getByRole('region', { name: '全部工作流', exact: true }).getByRole('button', { name: /^develop/ })).toBeVisible();
   await expect(workflows(page).getByRole('button', { name: '新建工作流' })).toHaveCount(0);
   await fitsWidth(page, '工作流');
-  const local = lanes.getByRole('region', { name: '已安装', exact: true }).getByRole('button', { name: /^notes/ });
+  const local = lanes.getByRole('region', { name: '全部工作流', exact: true }).getByRole('button', { name: /^notes/ });
   await expect(local).toContainText('本地');
   await local.tap();
   await expect(workflows(page).getByRole('region', { name: 'notes 步骤图' })).toBeVisible();

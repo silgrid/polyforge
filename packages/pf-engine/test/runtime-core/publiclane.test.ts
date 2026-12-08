@@ -17,7 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { encodeWorkflowArchive, workflowArchiveHash, type WorkflowArchiveFile } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
 import {
-  LaneCache, OfficialFile, confirmLaneRelaxations, laneDirHash, unconfirmedRelaxations, relaxationKey, type Lane,
+  LaneCache, OfficialFile, buildOfficialSet, confirmLaneRelaxations, laneDirHash, unconfirmedRelaxations, relaxationKey, type Lane,
 } from '@polyforge/pf-core/workflow';
 import { RTStarted, checkBundle, refusedBundles, start } from '@polyforge/pf-engine/runtime/core';
 import { PfError } from '@polyforge/pf-core/errors';
@@ -85,13 +85,13 @@ interface PinRig {
   done: () => Promise<void>;
 }
 
-async function pinRig(wi: string, item: Partial<api.WorkItem>, make?: (o: ConstructorParameters<typeof PublicLanes>[0]) => PublicLanes): Promise<PinRig> {
+async function pinRig(wi: string, item: Partial<api.WorkItem>, make?: (o: ConstructorParameters<typeof PublicLanes>[0]) => PublicLanes, workflowsDir = builtinWorkflows): Promise<PinRig> {
   const saved = Object.fromEntries(Object.keys(identity).map((k) => [k, process.env[k]]));
   Object.assign(process.env, identity);
   const hub = new FakeHub();
   hub.bundle = item.bundle_name ?? '';
   hub.items.set(wi, workItem(wi, item));
-  const rig = await newTestRuntime({ workflowsDir: builtinWorkflows }, hub);
+  const rig = await newTestRuntime({ workflowsDir }, hub);
   rig.scene.restore();
   const base = join(rig.dir, 'hub-git');
   rig.r.cfg.gitRemoteBase = base;
@@ -199,6 +199,42 @@ test('refused before the claim: an archive that does not hash to the pin, a publ
     assert.equal(pr.hub.claimCount(), 0);
   } finally {
     await pr.done();
+  }
+});
+
+/** A Bundle's workflows dir: the shipped tree less every lane directory, with the official set of the shipped lanes. */
+function lanelessWorkflows(): string {
+  const root = join(fs.mkdtempSync(join(tmpdir(), 'laneless-')), 'workflows');
+  fs.cpSync(builtinWorkflows, root, { recursive: true });
+  for (const e of fs.readdirSync(root, { withFileTypes: true })) if (e.isDirectory() && !e.name.startsWith('_')) fs.rmSync(join(root, e.name), { recursive: true });
+  fs.writeFileSync(join(root, OfficialFile), JSON.stringify(buildOfficialSet(builtinWorkflows, 'r')));
+  return root;
+}
+
+test('a built-in pin on a host whose Bundle ships no lanes runs the installed official lane of its name; none installed refuses naming the market', T, async () => {
+  const wi = 'wi_standin';
+  const root = lanelessWorkflows();
+  const pin = { source: 'builtin', name: 'micro' };
+  const pr = await pinRig(wi, { bundle_name: 'micro', lane_pin: pin }, undefined, root);
+  try {
+    pr.hub.bundle = 'micro';
+    const edited = pr.reg.add(laneFiles('micro', '# edited\n'));
+    pr.reg.install('proj', 'micro', 1, edited);
+    let e = await rejection(start(pr.rig.r, null, wi, {}));
+    assert.match(e.message, /WFC-123 .*pinned to builtin:micro, .*install the official lane micro from the workflow market/);
+    assert.equal(pr.hub.claimCount(), 0, 'a changed copy is no stand-in: nothing is claimed');
+
+    const official = pr.reg.add(laneFiles('micro'));
+    pr.reg.install('proj', 'micro', 2, official);
+    await pr.rig.r.cfg.publicLanes!.refresh(); // the installs a later pass reads
+    await start(pr.rig.r, null, wi, {});
+    assert.equal(pr.rig.toOB.drain().at(-1)?.kind, RTStarted);
+    assert.equal(pr.hub.claims[0]!.lane_pin, undefined, 'the pin stays as it was');
+    const capDir = jobOf(pr.rig.r, wi)!.capsuleDir;
+    assert.equal(laneDirHash(join(capDir, 'workflows', 'micro')), laneDirHash(join(builtinWorkflows, 'micro')), 'the capsule carries the official lane');
+  } finally {
+    await pr.done();
+    fs.rmSync(join(root, '..'), { recursive: true, force: true });
   }
 });
 

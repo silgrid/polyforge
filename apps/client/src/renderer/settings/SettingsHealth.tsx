@@ -10,6 +10,7 @@ import { ConfirmDialog } from '../ui/Dialog.tsx';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { hostAihubOf } from './aihub-client.ts';
 import { navPage } from './nav.tsx';
+import { initLanes, laneInitText } from '../workflow-client.ts';
 import { healthCall, systemPackagesCall } from './health-client.ts';
 import type { HealthRun, PruneTarget, SystemPackagesView } from './health-client.ts';
 import { healthCounts, healthRows, healthSections, healthStatusText, phoneRows } from './health-rows.ts';
@@ -215,6 +216,15 @@ export function SettingsHealth({ connected, cells, navigate }: {
     if (pending) return;
     setPending(action.kind);
     setFailure(undefined);
+    if (action.kind === 'init-lanes') {
+      try {
+        const done = await initLanes();
+        if (done.needed) setFailure({ reason: '初始化车道没有全部完成。', detail: laneInitText(done).join('\n') });
+      } catch (error) {
+        setFailure({ reason: errorText(error), detail: failureDetail(error) || undefined });
+      } finally { setPending(undefined); }
+      return void start();
+    }
     try {
       const packages = await systemPackagesCall(action.kind === 'adopt' ? { action: 'adopt', names: action.names } : { action: 'reinstall' });
       setComponents(current => ({ ...current, packages }));

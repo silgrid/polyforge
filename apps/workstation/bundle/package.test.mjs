@@ -126,6 +126,8 @@ async function fixture(t, arch = 'arm64') {
   await writeFile(join(artifact, 'aihub'), aihub, { mode: 0o600 });
   await writeFile(join(workflows, 'micro', 'workflow.yaml'), 'name: micro\n');
   await writeFile(join(workflows, 'micro', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
+  await mkdir(join(workflows, '_shared', 'scripts'), { recursive: true });
+  await writeFile(join(workflows, '_shared', 'scripts', 'step.py'), 'print()\n', { mode: 0o755 });
   await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\ndescription: fixture\n---\n');
   await writeFile(join(skill, 'hooks', 'claude-session-start.sh'), '#!/bin/sh\n', { mode: 0o755 });
   await writeFile(join(formatSkill, 'SKILL.md'), '---\nname: output-format\ndescription: fixture\n---\n');
@@ -314,8 +316,9 @@ for (const arch of ['arm64', 'amd64']) {
     assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')),
       ['station/adapters/claude-workspace-mcp.mjs', 'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs',
         'station/adapters/workspace-worker.py']);
-    assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/_official.json', 'workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);
-    // The official set beside the lanes: the lane's content hash, the one its market archive carries.
+    // No lane rides in the Bundle (a host installs them from a market): the shared tree and the official set of the lanes.
+    assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/_official.json', 'workflows/_shared/scripts/step.py']);
+    // The official set names the artifact's lanes: the lane's content hash, the one its market archive carries.
     const official = JSON.parse(await readFile(join(extracted, 'workflows', '_official.json'), 'utf8'));
     const microHash = officialHash([['run.sh', '#!/bin/sh\n'], ['workflow.yaml', 'name: micro\n']]);
     assert.deepEqual(official, { version: 1, release: version, lanes: [{ name: 'micro', kind: 'lane', hash: microHash, contract: 0 }],
@@ -324,7 +327,7 @@ for (const arch of ['arm64', 'amd64']) {
     assert.equal((await stat(join(extracted, 'bin', 'pf'))).mode & 0o111, 0o100);
     assert.equal((await stat(join(extracted, AIHUB_ENTRY))).mode & 0o111, 0o100);
     assert.deepEqual(await readFile(join(extracted, AIHUB_ENTRY)), aihub);
-    assert.equal((await stat(join(extracted, 'workflows', 'micro', 'run.sh'))).mode & 0o100, 0o100);
+    assert.equal((await stat(join(extracted, 'workflows', '_shared', 'scripts', 'step.py'))).mode & 0o100, 0o100);
     assert.equal((await stat(join(extracted, 'station', 'skills', 'polyforge', 'hooks', 'claude-session-start.sh'))).mode & 0o100, 0o100);
     assert.equal((await stat(join(extracted, 'station', 'launcher', 'cli.mjs'))).mode & 0o111, 0);
     assert.deepEqual(await readFile(join(extracted, 'bin', 'pf')), pf);
@@ -670,6 +673,14 @@ test('bin/pf must be the TS pf: the dev.28 ELF pf, another first line, a file no
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Expected a regular file: .*aihub|ENOENT.*aihub/);
   assert.deepEqual(await readdir(output).catch(() => []), []);
+});
+
+test('a pf artifact without the shared workflows tree packs no Bundle: its lanes stay out, nothing would remain to run them over', async t => {
+  const { root, workflows, run } = await fixture(t);
+  await rm(join(workflows, '_shared'), { recursive: true });
+  const result = run({ out: join(root, 'noshared') });
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /Expected workflows\/_shared\//);
 });
 
 test('rejects incomplete web builds and workflow symlinks', async t => {

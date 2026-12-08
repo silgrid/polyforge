@@ -577,6 +577,37 @@ export async function writeMarketSettings(url: string | null): Promise<MarketSet
 }
 
 /**
+ * 初始化车道 (GET /api/workflow-market/init reads, POST installs): per AIHub the host's workspaces map, each official lane
+ * of this release — copied, installed, present, missing (a read), or why not (conflict, unavailable, failed) — or why
+ * that AIHub could not be looked at. `needed`: something is still to install or could not be.
+ */
+export type LaneInitRow = { name: string; state: string; version: number; reason: string };
+export type LaneInit = { needed: boolean; cells: { profile: string; issue: string; lanes: LaneInitRow[] }[] };
+function laneInit(value: unknown): LaneInit {
+  const row = record(value);
+  return { needed: row.needed === true, cells: list(row.cells).map(raw => {
+    const cell = record(raw);
+    return { profile: text(cell.profile), issue: text(cell.issue), lanes: list(cell.lanes).map(item => {
+      const lane = record(item);
+      return { name: text(lane.name), state: text(lane.state), version: count(lane.version), reason: text(lane.reason) };
+    }) };
+  }) };
+}
+export async function readLaneInit(signal?: AbortSignal): Promise<LaneInit> {
+  return laneInit(await request('/api/workflow-market/init', { signal }));
+}
+export async function initLanes(): Promise<LaneInit> {
+  return laneInit(await request('/api/workflow-market/init', { method: 'POST', body: {} }));
+}
+const laneStates: Record<string, string> = { copied: '已安装', installed: '已安装', present: '已有', missing: '待安装', conflict: '有同名工作流',
+  unavailable: '市场里没有', failed: '没装上' };
+/** What an initialization did, or what a read found left, one line per AIHub that has something to say. */
+export function laneInitText(r: LaneInit): string[] {
+  return r.cells.flatMap(cell => cell.issue ? [`${cell.profile}：${cell.issue}`]
+    : cell.lanes.some(lane => lane.state !== 'present') ? [`${cell.profile}：${cell.lanes.map(lane => `${lane.name} ${laneStates[lane.state] ?? lane.state}`).join('，')}`] : []);
+}
+
+/**
  * A work item pinned to a public version whose steps loosen access keys this host has not confirmed (OD-AM15): the
  * version (`pin`), its looser keys and those still unconfirmed here (`<step>.<key>=<value>`). A claim of it here ends
  * blocked until they are confirmed.

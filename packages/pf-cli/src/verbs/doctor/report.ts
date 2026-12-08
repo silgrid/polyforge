@@ -99,6 +99,8 @@ export const docChReload = 'config reload';
 export const docChAuth = 'auth';
 /** the workflow contract row (WFC-123) */
 export const docChLanes = 'workflow lanes';
+/** a mapped project with no lane to run work items on (no official lane installed yet) */
+export const docChLanesAvailable = 'lanes available';
 export const docChLayout = 'workspace layout';
 export const docChScratch = 'workspace scratch';
 export const docChMemPolicy = 'workspace memory policy';
