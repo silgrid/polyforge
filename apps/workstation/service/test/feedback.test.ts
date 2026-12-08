@@ -81,7 +81,7 @@ test('a session\'s conversation is carried only when ticked; without a reachable
   assert.equal(plain.status, 200, JSON.stringify(plain.body));
   assert.deepEqual(plain.body.draft.items.map((item: { id: string }) => item.id), ['system']);
   const ticked = await post(served, '/api/feedback/preview', { workspace: ws, chatText: 'user: hi', include: ['chat'] });
-  assert.deepEqual(ticked.body.draft.items.map((item: { id: string }) => [item.id, item.content]), [['system', ticked.body.draft.items[0].content], ['chat', 'user: hi']]);
+  assert.deepEqual(ticked.body.draft.items.map((item: { id: string; content: string }) => [item.id, item.content]), [['system', ticked.body.draft.items[0].content], ['chat', 'user: hi']]);
   s.down('stopped');
   const offline = await post(served, '/api/feedback/preview', {});
   assert.equal(offline.status, 200, JSON.stringify(offline.body));

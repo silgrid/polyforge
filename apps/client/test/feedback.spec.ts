@@ -132,7 +132,8 @@ test.beforeEach(async ({ page }) => {
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
 
-test('设置 › 帮助与反馈: every item shows and can be unticked or removed; chat and code are left out until ticked; 我的反馈 follows', { timeout: 60_000 }, async ({ page }) => {
+test('设置 › 帮助与反馈: every item shows and can be unticked or removed; chat and code are left out until ticked; 我的反馈 follows', async ({ page }) => {
+  test.setTimeout(60_000);
   await openHelp(page);
   const mine = settings(page).getByRole('list', { name: '我的反馈' });
   await expect(mine.getByRole('listitem')).toHaveCount(1);
@@ -174,7 +175,8 @@ test('设置 › 帮助与反馈: every item shows and can be unticked or remove
   await expect(mine.getByRole('listitem').first()).toContainText('已收到 · polyforge#90');
 });
 
-test('a secret-shaped item is refused with its place named; an error card offers 「反馈这个问题」 with its words and code', { timeout: 60_000 }, async ({ page }) => {
+test('a secret-shaped item is refused with its place named; an error card offers 「反馈这个问题」 with its words and code', async ({ page }) => {
+  test.setTimeout(60_000);
   world.listRefusal = new PfRefusal('feedback list', { code: 'DAEMON-410', detail: 'DAEMON-410 the station engine is not running', declined: true });
   await openHelp(page);
   const card = settings(page).locator('.desktop-error').filter({ hasText: '无法读取我的反馈。' });
@@ -199,7 +201,8 @@ test('a secret-shaped item is refused with its place named; an error card offers
   expect((world.sent[0] as { items: { id: string }[] }).items.map(entry => entry.id)).toEqual(['system']);
 });
 
-test('the session page\'s 「反馈」 offers its conversation unticked; ticked, the conversation goes along', { timeout: 60_000 }, async ({ page }) => {
+test('the session page\'s 「反馈」 offers its conversation unticked; ticked, the conversation goes along', async ({ page }) => {
+  test.setTimeout(60_000);
   await signIn(page);
   await page.getByRole('button', { name: /Pi 历史/ }).first().click();
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
@@ -224,7 +227,8 @@ async function phonePage(browser: Browser) {
   return { context, page: await context.newPage() };
 }
 
-test('a phone has 帮助与反馈 and the same dialog, within 360 px', { timeout: 60_000 }, async ({ browser }) => {
+test('a phone has 帮助与反馈 and the same dialog, within 360 px', async ({ browser }) => {
+  test.setTimeout(60_000);
   const { context, page } = await phonePage(browser);
   try {
     await signIn(page);
