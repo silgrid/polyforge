@@ -3,12 +3,11 @@ import type { ReactNode } from 'react';
 import { Button, Dialog, Field } from '../ui/index.ts';
 import { FeedbackContext } from './context.ts';
 import type { FeedbackSeed } from './context.ts';
-import { FeedbackError, readDraft, sendFeedback } from './feedback-client.ts';
-import type { FeedbackDraft, FeedbackItem, FeedbackSent } from './feedback-client.ts';
+import { copyText } from '../clipboard.ts';
+import { FeedbackError, issueLink, readDraft } from './feedback-client.ts';
+import type { FeedbackDraft, FeedbackIssue, FeedbackItem } from './feedback-client.ts';
 import './feedback.css';
 
-// The intake's screenshot bound (pf-core feedback MAX_SCREENSHOT_BYTES).
-const maxScreenshot = 1 << 20;
 const versionsId = 'versions';
 
 const labels: Record<string, string> = {
@@ -19,38 +18,22 @@ const itemLabel = (item: FeedbackItem) => labels[item.id] ?? (item.id.startsWith
 const size = (bytes: number) => bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(bytes < 10_240 ? 1 : 0)} KB`;
 const bytesOf = (text: string) => new TextEncoder().encode(text).length;
 
-type Shot = { name: string; data: string };
-type Phase = { kind: 'loading' } | { kind: 'ready' } | { kind: 'sending' } | { kind: 'done'; result: FeedbackSent };
-
-function sentText(result: FeedbackSent): string {
-  if (result.state === 'sent') return result.merged ? `已并入之前的同类反馈 ${result.work_item_slug ?? ''}。`.replace(' 。', '。')
-    : `已发送，维护者那边记为 ${result.work_item_slug ?? '一条草稿工单'}。`;
-  if (result.endpoint === '') return '此主机还没有配置反馈入口：反馈已存在本机，配置后自动补发。';
-  return '暂时发不出去：反馈已存在本机，恢复连接后自动补发。可在「设置 › 帮助与反馈」查看。';
-}
+type Phase = { kind: 'loading' } | { kind: 'ready' } | { kind: 'sending' } | { kind: 'done'; issue: FeedbackIssue; copied: boolean };
 
 function refusalText(error: unknown): string {
   if (error instanceof FeedbackError) {
-    if (error.code === 'CORE-422') return `有一项内容像是密钥或令牌，没有发送，也没有保存：${error.detail ?? error.message}。删掉或改掉那一项后再发。`;
+    if (error.code === 'CORE-422') return `有一项内容像是密钥或令牌，没有生成链接：${error.detail ?? error.message}。删掉或改掉那一项后再试。`;
     return error.detail ? `${error.message}${error.detail}` : error.message;
   }
   return error instanceof Error ? error.message : '操作失败，请重试。';
 }
 
-function readShot(file: File): Promise<Shot> {
-  return new Promise((resolve, reject) => {
-    if (!['image/png', 'image/jpeg'].includes(file.type)) { reject(new Error('截图只能是 PNG 或 JPEG。')); return; }
-    if (file.size > maxScreenshot) { reject(new Error('截图不能超过 1 MB。')); return; }
-    const reader = new FileReader();
-    reader.onload = () => resolve({ name: file.name, data: String(reader.result).replace(/^data:[^,]*,/, '') });
-    reader.onerror = () => reject(new Error('无法读取截图。'));
-    reader.readAsDataURL(file);
-  });
-}
-
 /**
- * 反馈问题: the draft pf feedback gathers for where it was pressed, each item shown, ticked and removable before it
- * leaves; the conversation and the code changes only when ticked. What happened is required, what was expected optional.
+ * 反馈问题: the draft pf feedback gathers for where it was pressed, each item shown, ticked and removable; the
+ * conversation and the code changes only when ticked. What happened is required, what was expected optional. 「到 GitHub
+ * 提交」 opens the prefilled new-issue page; the user submits it there, publicly. A body too long for the link leaves a
+ * rest, put on the clipboard, else shown to copy by hand. The link stays in the done view: a window opened after the
+ * host's answer may be blocked.
  */
 export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: FeedbackSeed; clientVersion?: string; onClose: () => void }) {
   const [include, setInclude] = useState<('chat' | 'code')[]>([]);
@@ -59,7 +42,6 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
   const [removed, setRemoved] = useState<string[]>([]);
   const [summary, setSummary] = useState('');
   const [expected, setExpected] = useState('');
-  const [shot, setShot] = useState<Shot>();
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [error, setError] = useState<string>();
   const [summaryError, setSummaryError] = useState<string>();
@@ -105,7 +87,11 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
     };
     setPhase({ kind: 'sending' });
     try {
-      setPhase({ kind: 'done', result: await sendFeedback(outgoing, shot?.data) });
+      const issue = await issueLink(outgoing);
+      let copied = false;
+      if (issue.rest) copied = await copyText(issue.rest).then(() => true, () => false);
+      window.open(issue.url, '_blank', 'noopener');
+      setPhase({ kind: 'done', issue, copied });
     } catch (failure) {
       setError(refusalText(failure));
       setPhase({ kind: 'ready' });
@@ -113,11 +99,17 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
   }
 
   if (phase.kind === 'done') {
-    const { result } = phase;
+    const { issue, copied } = phase;
     return <Dialog title="反馈问题" size="medium" className="feedback-dialog" onClose={onClose}
       footer={<Button kind="primary" size="small" onClick={onClose}>完成</Button>}>
-      <p className="feedback-result" role="status" data-state={result.state}>
-        {result.state === 'rejected' ? `反馈未被接收：${result.error ?? ''}` : sentText(result)}</p>
+      <p className="feedback-result" role="status">已打开 GitHub 的新建 issue 页面。请在那里检查内容后提交，提交后将公开发布到 GitHub。</p>
+      {issue.rest && (copied
+        ? <p className="feedback-result">内容太长，链接里放不下：其余内容已复制到剪贴板，请粘贴到 issue 正文末尾。</p>
+        : <>
+          <p className="feedback-result">内容太长，链接里放不下，其余内容没能复制到剪贴板：请复制下面的内容，粘贴到 issue 正文末尾。</p>
+          <textarea className="feedback-rest" rows={6} readOnly value={issue.rest} aria-label="其余内容" />
+        </>)}
+      <p className="feedback-result"><a href={issue.url} target="_blank" rel="noopener noreferrer">没有打开？点这里到 GitHub 提交</a></p>
     </Dialog>;
   }
 
@@ -125,11 +117,12 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
   return <Dialog title="反馈问题" size="large" className="feedback-dialog" onClose={onClose} onSubmit={() => void submit()}
     footer={<>
       <Button size="small" onClick={onClose}>取消</Button>
-      <Button kind="primary" size="small" type="submit" disabled={busy || !draft}>{busy ? '正在发送…' : '发送'}</Button>
+      <Button kind="primary" size="small" type="submit" disabled={busy || !draft}>{busy ? '正在生成…' : '到 GitHub 提交'}</Button>
     </>}>
     {/* An error inside the dialog does not offer another report. */}
     <FeedbackContext.Provider value={undefined}>
-      <p className="feedback-intro">发给 polyforge 维护者。下面每一项都会随反馈发出，发送前可以展开查看、取消勾选或删掉。</p>
+      <p className="feedback-intro feedback-public">将公开发布到 GitHub：在 GitHub 上用你自己的账号提交给 polyforge 维护者，所有人都能看到。</p>
+      <p className="feedback-intro">下面每一项都会写进 issue，提交前可以展开查看、取消勾选或删掉。截图可以在 GitHub 页面上直接粘贴。</p>
       <Field label="发生了什么" error={summaryError}>
         <textarea rows={3} value={summary} maxLength={4000} data-autofocus onChange={event => setSummary(event.target.value)} />
       </Field>
@@ -152,15 +145,6 @@ export function FeedbackDialog({ seed, clientVersion, onClose }: { seed: Feedbac
             onRemove={() => setRemoved(current => [...current, item.id])} />)}</ul>}
         {!draft && phase.kind === 'ready' && <Button size="small" onClick={() => setRevision(value => value + 1)}>重试</Button>}
       </section>
-      <div className="feedback-shot">
-        {shot ? <p>截图：{shot.name} <Button kind="plain" size="small" disabled={busy} onClick={() => setShot(undefined)}>移除截图</Button></p>
-          : <label>附上截图（可选，PNG 或 JPEG，不超过 1 MB）<input type="file" accept="image/png,image/jpeg" disabled={busy}
-            onChange={event => {
-              const file = event.target.files?.[0];
-              event.target.value = '';
-              if (file) readShot(file).then(setShot, failure => setError((failure as Error).message));
-            }} /></label>}
-      </div>
       {error && <p className="feedback-error" role="alert">{error}</p>}
     </FeedbackContext.Provider>
   </Dialog>;

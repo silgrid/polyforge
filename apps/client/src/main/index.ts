@@ -53,7 +53,7 @@ import {
   windowOptions,
 } from './window-chrome.ts';
 import type { ThemeSource } from './window-chrome.ts';
-import { allowsAppNavigation, allowsPermission, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
+import { allowsAppNavigation, allowsPermission, isFeedbackIssuePage, isPageBlob, isPreviewPage, isTailscaleLoginPage, isWebTabFrame, previewExit, workstationOrigin } from './workstation-url.ts';
 
 if (process.platform === 'darwin') {
   // Chromium keeps the key that encrypts its on-disk stores (cookies and the like) in the macOS keychain, as
@@ -662,11 +662,11 @@ function createHostView(id: WorkstationId, origin: string): HostView {
   contents.setWindowOpenHandler(({ url }) => {
     // An image of the page in a window of its own (imageWindow); the version popover links to the public release notes,
     // 设置 → GitHub to GitHub's device-code page, 设置 → 对外访问 to Tailscale's login site and 「下载安卓 App」 (设置 › 主机 ›
-    // 手机, the pairing page) to the Android app's download page, each address exactly; nothing else leaves the app.
+    // 手机) to the Android app's download page, 反馈 to isFeedbackIssuePage's two; nothing else leaves.
     if (isPageBlob(origin, url)) return { action: 'allow', overrideBrowserWindowOptions: imageWindow };
     // A dev server's preview on this host (/preview/<port>/): the browser has no login there, so it opens in the app.
     if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);
-    if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url)) void shell.openExternal(url);
+    if (url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url) || isFeedbackIssuePage(url)) void shell.openExternal(url);
     return { action: 'deny' };
   });
   contents.on('did-create-window', (window, { url }) => lockImageWindow(window, url));

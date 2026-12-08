@@ -6,6 +6,13 @@ import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upg
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
 /** GitHub's device-code page, which 设置 › 主机 › Git 与 GitHub opens for a gh login (workstation/service/github.ts). */
 export const githubDeviceUrl = 'https://github.com/login/device';
+/**
+ * 反馈's two GitHub pages (renderer/feedback): the repository's new-issue form, prefilled through its title and body
+ * query, and the signed-in user's own issues there. Keep in step with pf-core feedback ISSUE_NEW_URL and MY_ISSUES_URL
+ * (the page bundle does not import pf-core).
+ */
+export const feedbackIssueNewUrl = 'https://github.com/silgrid/polyforge/issues/new';
+export const feedbackMyIssuesUrl = 'https://github.com/silgrid/polyforge/issues?q=is%3Aissue+author%3A%40me';
 /** The Android app's download page, which 「下载安卓 App」 opens (设置 › 主机 › 对外访问 › 手机, the pairing page; renderer/settings/android-app.ts). */
 export const androidDownloadUrl = 'https://polyforge.silgrid.ai/#android';
 /**
