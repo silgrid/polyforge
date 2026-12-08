@@ -779,8 +779,9 @@ export function createFixture({ tls, assets } = {}) {
   let debugOptions;
   // 主机资源 (GET /api/workstation/resources, workstation/service/host-resources.ts): `reset({ resources })` takes
   // 'linux' (the default: the container's own limits), 'mac' (none on the container: the virtual machine's, `kernel`),
-  // 'none' (nothing readable) or 'absent' (404, a host before it). Its running counters grow with each read.
-  let resourcesLayout, resourcesReads, resourcesUsage;
+  // 'none' (nothing readable) or 'absent' (404, a host before it). Its running counters grow with each read. A read with
+  // `?window=` adds the history of a host started `resourcesUptimeMs` ago (default 8 hours).
+  let resourcesLayout, resourcesReads, resourcesUsage, resourcesStartedAt;
   // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
@@ -891,6 +892,7 @@ export function createFixture({ tls, assets } = {}) {
     resourcesLayout = options.resources ?? 'linux';
     resourcesReads = 0;
     resourcesUsage = 0;
+    resourcesStartedAt = Date.now() - (options.resourcesUptimeMs ?? 8 * 3_600_000);
     previewPorts = options.previewPorts ?? [];
     previewDown = new Set(options.previewDown ?? []);
     previewDenied = new Set(options.previewDenied ?? []);
@@ -952,6 +954,24 @@ export function createFixture({ tls, assets } = {}) {
         ...(mac ? [] : [{ mount: '/mnt/backup', also: [], fs: 'nfs4', unreadable: true }]),
       ],
     };
+  }
+
+  // The host sampler's history (host-resource-history.ts) for a window ending at `now`: 1-minute averages older than the
+  // last hour, 5 s points within it, nothing before the host started; waves on the time so each window looks different.
+  function resourcesHistory(window, now) {
+    const span = { '5m': 300_000, '10m': 600_000, '15m': 900_000, '1h': 3_600_000, '6h': 21_600_000, '24h': 86_400_000 }[window];
+    const from = Math.max(now - span, resourcesStartedAt);
+    const point = (at, seconds) => {
+      const wave = Math.sin(at / 600_000) + 0.4 * Math.sin(at / 47_000);
+      return { at, seconds, cpuCores: Math.round((1.2 + 0.6 * wave) * 1000) / 1000, rxPerSec: Math.round(300_000 + 120_000 * wave),
+        txPerSec: Math.round(80_000 + 40_000 * Math.cos(at / 900_000)), readPerSec: Math.round(180_000 + 90_000 * wave),
+        writePerSec: Math.round(420_000 - 150_000 * wave) };
+    };
+    const fineFrom = now - 3_600_000;
+    const points = [];
+    for (let at = Math.ceil(from / 60_000) * 60_000 + 60_000; at <= fineFrom; at += 60_000) points.push(point(at, 60));
+    for (let at = now - 715 * 5_000; at <= now; at += 5_000) if (at - 5_000 >= from) points.push(point(at, 5));
+    return { span: window, since: resourcesStartedAt, points };
   }
 
   // The host's 调试 snapshot (workstation/service/debug-snapshot.ts) from this fixture's streams, all of one login, and
@@ -1448,7 +1468,12 @@ export function createFixture({ tls, assets } = {}) {
         if (pathname === '/api/workstation/resources') {
           if (resourcesLayout === 'absent') return json(response, { error: 'Not found.' }, 404);
           if (method !== 'GET') return json(response, { error: 'Method not allowed.' }, 405);
-          return json(response, hostResources());
+          const window = searchParams.get('window');
+          if ([...searchParams.keys()].some(key => key !== 'window') || (searchParams.has('window') &&
+            !['5m', '10m', '15m', '1h', '6h', '24h'].includes(window))) return json(response, { error: 'Bad query.' }, 400);
+          const read = hostResources();
+          if (window === null) return json(response, read);
+          return json(response, { ...read, history: resourcesHistory(window, read.now) });
         }
         if (pathname === '/api/client-state') {
           if (method === 'GET') return json(response, { state: clientState });

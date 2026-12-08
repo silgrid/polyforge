@@ -478,7 +478,9 @@ export async function migrateLane(input: { workspace: string; lane: string; prof
 
 /** A lane of the market of an AIHub the workspace maps: `installed` the version installed there (null: not installed). */
 export type MarketHubRow = PublicRow & { installed: number | null };
-export type MarketHub = { profile: string; builtin: boolean; registry: 'ok' | 'absent' | 'unavailable'; issue?: string; canInstall: boolean; rows: MarketHubRow[] };
+/** `admin`: the page key is the AIHub's admin (it alone switches the AIHub's own market); `market`: that market is open (null: unread). */
+export type MarketHub = { profile: string; builtin: boolean; registry: 'ok' | 'absent' | 'unavailable'; issue?: string; canInstall: boolean;
+  admin: boolean; market: boolean | null; rows: MarketHubRow[] };
 /** A lane of the public AIHub's market and the copies made of it on the workspace's AIHubs (by its derivation record). */
 export type MarketPublicRow = { name: string; publisher: string; latest: number; contentHash: string; publishedAt: string;
   copies: { profile: string; name: string; installed: number | null }[] };
@@ -498,7 +500,8 @@ function marketHub(value: unknown): MarketHub {
   const row = record(value);
   if (typeof row.profile !== 'string' || !row.profile) throw garbled();
   return { profile: row.profile, builtin: row.builtin === true, registry: row.registry === 'ok' || row.registry === 'absent' ? row.registry : 'unavailable',
-    ...(text(row.issue) ? { issue: text(row.issue) } : {}), canInstall: row.canInstall === true,
+    ...(text(row.issue) ? { issue: text(row.issue) } : {}), canInstall: row.canInstall === true, admin: row.admin === true,
+    market: typeof row.market === 'boolean' ? row.market : null,
     rows: list(row.rows).map(item => ({ ...publicRow(item), installed: maybeCount(record(item).installed) || null })) };
 }
 
@@ -517,6 +520,12 @@ function marketPublic(value: unknown): MarketPublic {
 export async function readMarket(workspace: string, signal?: AbortSignal): Promise<Market> {
   const row = await request(`/api/workflow-market${scoped(workspace)}`, { signal });
   return { workspace: text(row.workspace) || workspace, hubs: list(row.hubs).map(marketHub), public: marketPublic(row.public) };
+}
+
+/** Opens or closes the market of the AIHub `profile` the workspace maps; AIHub lets only its admin. */
+export async function setHubMarket(workspace: string, profile: string, open: boolean): Promise<boolean> {
+  const row = await request('/api/workflow-market', { method: 'PUT', body: { workspace, profile, open } });
+  return row.open === true;
 }
 
 function marketCopyPreview(value: unknown): MarketCopyPreview {

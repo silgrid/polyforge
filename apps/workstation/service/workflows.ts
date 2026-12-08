@@ -25,7 +25,7 @@ import {
   workflowsCloneSource, workflowsDelete, workflowsInstall, workflowsInstallPlan, workflowsInstalls, workflowsList, WorkflowsDocT, workflowsPublish,
   workflowsPublishPlan, workflowsShowFor, workflowsShowPublic, workflowsSimulateDoc, workflowsUninstall, workflowsValidateFor,
 } from '@polyforge/pf-cli/verbs/workflows';
-import { marketCopy, marketCopyPlan, marketEncrypted, marketListing } from '@polyforge/pf-cli/verbs/workflows';
+import { marketCopy, marketCopyPlan, marketEncrypted, marketListing, workflowsMarket } from '@polyforge/pf-cli/verbs/workflows';
 import type { InstallPlan, PublishPlan } from '@polyforge/pf-cli/verbs/workflows';
 import { jsonOf, pfStatus, PfRefusal, settled, wire, wireDoc } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
@@ -1003,9 +1003,11 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
    */
   async function marketView(ws: string) {
     const [hubs, builtinAt, url] = await Promise.all([hubsOf(ws), builtinProfile(), marketUrl()]);
-    const views = await Promise.all((hubs ?? []).map(hub => hubView(ws, hub, builtinAt)));
-    const hubRows = views.map(view => ({ profile: view.profile, builtin: view.builtin, registry: view.registry, issue: 'issue' in view ? view.issue : undefined,
-      canInstall: view.canInstall, rows: view.catalog.map(row => ({ ...row, installed: view.installs.find(install => install.name === row.name)?.version ?? null })) }));
+    const [views, opens] = await Promise.all([Promise.all((hubs ?? []).map(hub => hubView(ws, hub, builtinAt))),
+      Promise.all((hubs ?? []).map(hub => marketOpen(hub.profile, ws)))]);
+    const hubRows = views.map((view, i) => ({ profile: view.profile, builtin: view.builtin, registry: view.registry, issue: 'issue' in view ? view.issue : undefined,
+      canInstall: view.canInstall, admin: view.me?.admin === true, market: opens[i],
+      rows: view.catalog.map(row => ({ ...row, installed: view.installs.find(install => install.name === row.name)?.version ?? null })) }));
     if (url === null) return { workspace: ws, hubs: hubRows, public: { url: null } };
     const origin = new URL(url).origin;
     const origins = await Promise.all(views.map(view => serverOrigin(view.profile, ws)));
@@ -1018,6 +1020,22 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       ...(listing.state === 'ok' ? {} : { issue: marketIssue(listing.state, listing.reason) }),
       rows: listing.workflows.map(row => ({ name: row.name, publisher: row.publisher_name ?? '', latest: row.latest_version,
         contentHash: row.latest?.content_hash ?? '', publishedAt: row.latest?.published_at ?? '', copies: copiesOf(row.name) })) } };
+  }
+  /** Whether a mapped AIHub's own market is open; null when it cannot be read (no market there, not reachable). */
+  async function marketOpen(profile: string, ws: string): Promise<boolean | null> {
+    const read = await settled(onHub('workflows market', profile, ws, cli => workflowsMarket(cli)));
+    return read instanceof PfRefusal ? null : read.open;
+  }
+  /** Opens or closes a mapped AIHub's market with the page key; AIHub alone decides who may (its admin). */
+  async function setMarketOpen(ws: string, input: Data) {
+    const profile = profileOf(input.profile);
+    if (typeof input.open !== 'boolean') throw badRequest('须指明打开还是关闭。');
+    const open = input.open;
+    await hubOf(ws, profile);
+    const done = await onHub('workflows market', profile, ws, cli => workflowsMarket(cli, open))
+      .catch(error => { throw hubError(error, open ? '没有打开工作流市场' : '没有关闭工作流市场', true); });
+    broadcast({ type: 'workflows', workspace: ws, profile, change: 'market' });
+    return { ok: true, profile, open: done.open };
   }
   const marketIssue = (state: string, reason: string) => state === 'closed' ? '这个 AIHub 没有开放工作流市场。'
     : state === 'absent' ? '这个 AIHub 的程序版本不支持工作流市场。' : `无法连接公开的 AIHub：${reason}`;
@@ -1559,10 +1577,14 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       }
       throw new HttpError(405, 'Method not allowed.');
     }
-    // 工作流市场: the AIHubs the workspace maps and the public AIHub's market; a copy from the latter; the host's setting.
+    // 工作流市场: the AIHubs the workspace maps (each one's own market switch) and the public AIHub's market; a copy from the latter; the host's setting.
     if (path === '/api/workflow-market') {
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      return reply(200, await marketView(workspaceOf(url)));
+      if (method === 'GET') return reply(200, await marketView(workspaceOf(url)));
+      if (method !== 'PUT') throw new HttpError(405, 'Method not allowed.');
+      needOrigin();
+      const input = await readJson(req, 4096);
+      verify();
+      return reply(200, await setMarketOpen(registeredWorkspace(input.workspace), input));
     }
     if (path === '/api/workflow-market/settings') {
       if (method === 'GET') return reply(200, await marketSettings());

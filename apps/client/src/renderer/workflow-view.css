@@ -252,6 +252,17 @@
 .wf-market-tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; border-bottom: 1px solid var(--line); }
 .wf-market-tab { padding: 6px 10px; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--muted); font: inherit; cursor: pointer; }
 .wf-market-tab[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text); font-weight: 600; }
+/* A mapped AIHub's own market switch: the settings page's pill switch (settings-view.css), which this page does not load. */
+.wf-market-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 8px; }
+.wf-market-switch input[role="switch"] {
+  appearance: none; flex: none; display: grid; align-items: center; justify-items: start; width: 33px; height: 19px; margin: 0; padding: 2px;
+  border: 1px solid var(--muted); border-radius: 12px; background: var(--hover); color: var(--muted); cursor: pointer;
+}
+.wf-market-switch input[role="switch"]::before { content: ''; width: 13px; height: 13px; border-radius: 50%; background: currentColor; }
+.wf-market-switch input[role="switch"]:checked { justify-items: end; border-color: var(--blue); background: var(--blue); color: var(--surface); }
+.wf-market-switch input[role="switch"]:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.wf-market-switch input[role="switch"]:disabled { opacity: .6; cursor: default; }
+@media (forced-colors: active) { .wf-market-switch input[role="switch"] { appearance: auto; width: 19px; } }
 .wf-market-rows { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .wf-market-rows > li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .wf-market-rows .wf-row-text { flex: 1 1 auto; min-width: 0; display: grid; }
