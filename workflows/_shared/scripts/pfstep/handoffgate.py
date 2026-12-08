@@ -17,6 +17,10 @@ never loosens the rules that judge it:
     handoff_check=<name>|<command>                  run in the repo, PF_CHANGE_BASE set; exit 1 refuses
     handoff_exempt=<glob>                           no added-line rule there (the gate's own fixtures)
 
+Beside the rules, every file the change leaves under ``.polyforge/envs/``
+is read whole at HEAD (pfstep/envdecl.py): a secret-shaped literal or a
+declaration pf-env/1 refuses is a hit, an address-shaped literal a notice.
+
 A hit is excepted only by an exception on its line (or the comment line
 right above it, or — for a removal — an added line of its hunk):
 
@@ -33,7 +37,7 @@ import re
 import shutil
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Pattern, Sequence, Set, Tuple
 
-from . import goglob, proc
+from . import envdecl, goglob, proc
 
 GitRead = Callable[..., Tuple[str, Optional[str]]]
 
@@ -213,6 +217,11 @@ class Change:
                 line_no += 1
             elif cur is not None and line.startswith("-"):
                 cur.removed.append(line[1:])
+
+    def head_text(self, path: str) -> Optional[str]:
+        """The file at HEAD, or None when HEAD has none (a deletion)."""
+        out, err = self._git(self.dir, "show", "HEAD:" + path)
+        return out if err is None else None
 
     def head_lines(self, path: str) -> List[str]:
         if path not in self._heads:
@@ -533,3 +542,33 @@ def findings_hits(repo: str, findings: Sequence[Finding], today: datetime.date,
                          "reason": "%s at %s relaxes a gate and %s: needs approval" % (f.rule, where, why)})
         relaxations.append(rel)
     return hits, relaxations
+
+
+def check_envs(ch: Change) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """D18: the environment declarations the change leaves — the hits (a
+    secret-shaped literal in any file under .polyforge/envs/, a declaration
+    pf-env/1 refuses) and the notices (an address-shaped literal)."""
+    hits: List[Dict[str, Any]] = []
+    notices: List[Dict[str, Any]] = []
+    for path in sorted(ch.files):
+        if not envdecl.is_env_path(path):
+            continue
+        text = ch.head_text(path)
+        if text is None:
+            continue
+        rel = path[len(envdecl.ENV_DIR) + 1:]
+        if "/" in rel or not rel.endswith(".json"):
+            shape = envdecl.secret_shape(text)
+            if shape:
+                hits.append({"item": "D18", "repo": ch.repo, "path": path,
+                             "reason": "carries a secret-shaped literal (%s): keep the value on the host" % shape})
+            continue
+        name, why = envdecl.env_name_of(rel)
+        if why:
+            hits.append({"item": "D18", "repo": ch.repo, "path": path, "reason": why})
+        got = envdecl.check(text)
+        for p in got.problems:
+            hits.append({"item": "D18", "repo": ch.repo, "path": path, "reason": "env %s: %s" % (name or rel, p)})
+        for w in got.warnings:
+            notices.append({"repo": ch.repo, "path": path, "notice": "env %s: %s" % (name or rel, w)})
+    return hits, notices
