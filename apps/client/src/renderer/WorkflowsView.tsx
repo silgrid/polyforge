@@ -201,7 +201,7 @@ export function WorkflowsView({ blocked, connectionAction, onAddWorkspace, works
   const installedCount = installed.reduce((n, group) => n + group.rows.length, 0) + local.length;
 
   const editing = selection?.kind === 'draft';
-  // A phone reads only (owner 12-04 Q4) and shows what there is (polyforge#318 F-B1): no page description, no drafts.
+  // A phone reads only and shows what there is: no page description, no drafts.
   return <HostCatalogs.Provider value={catalogs}><main ref={page} className="work-workspace wf-page" aria-labelledby={label} tabIndex={-1}
     data-editing={editing || undefined} data-phone={phone || undefined}>
     <div className="work-content wf-content">
