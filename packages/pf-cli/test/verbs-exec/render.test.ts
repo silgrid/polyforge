@@ -162,3 +162,34 @@ test('task analysis-write: an unreadable @file is Go\'s *PathError (open/read), 
     rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('task queue: each work item with its facts, paths and local run; --q asks the station with the keyword; --json is the answer', { timeout: 20_000 }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'c5-queue-'));
+  const answer = JSON.stringify({ project: 'p', since: '2026-11-04T00:00:00Z', last_release_at: '', q: '', items: [
+    { slug: 'p#2', status: 'running', goal: 'core change', closed_at: '', components: ['app:core'], foundational: true, paths: ['app:src/a.ts'], local: { current_step: 'build', changed: ['app:src/a.ts'] } },
+    { slug: 'p#3', status: 'done', goal: 'docs', closed_at: '2026-12-01T00:00:00Z', components: null, foundational: null, paths: [] },
+  ] });
+  const st = await station(dir, {
+    'GET /profiles': '{"profiles":[],"index":[]}',
+    'GET /task/work-items': answer,
+    'GET /task/work-items?q=old%20parser': JSON.stringify({ project: 'p', since: '2026-11-04T00:00:00Z', last_release_at: '', q: 'old parser', items: [] }),
+  });
+  const env = { PATH: process.env.PATH ?? '', HOME: dir, XDG_CONFIG_HOME: join(dir, 'xdg'), PF_DAEMON_SOCKET: st.sock };
+  try {
+    const r = await pf(['task', 'queue'], env, new Date());
+    assert.equal(r.code, 0, r.stderr);
+    assert.equal(r.stdout, '2 work item(s): unfinished, and finished since 2026-11-04T00:00:00Z (older: pf task queue --q <keyword>)\n' +
+      '\np#2  running  foundational  app:core\n  goal: core change\n  paths: app:src/a.ts\n  running here: step build; changed: app:src/a.ts\n' +
+      '\np#3  done 2026-12-01T00:00:00Z  foundational unknown  components unknown\n  goal: docs\n');
+    const s = await pf(['task', 'queue', '--q', 'old parser'], env, new Date());
+    assert.equal(s.code, 0, s.stderr);
+    assert.equal(s.stdout, '0 work item(s) finished before 2026-11-04T00:00:00Z matching "old parser"\n');
+    const j = await pf(['task', 'queue', '--json'], env, new Date());
+    assert.equal(j.stdout.trim(), answer);
+    const bad = await pf(['task', 'queue', 'extra'], env, new Date());
+    assert.deepEqual([bad.code, bad.stderr], [1, 'pf: task queue takes flags only (--q <keyword>, --json)\n']);
+  } finally {
+    st.server.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});

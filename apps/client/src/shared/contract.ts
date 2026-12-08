@@ -63,7 +63,8 @@ export type Session = {
  * `defaultCwd` is the workstation root: general conversations run there. `stationIssue` is the workstation's failed
  * start precondition (an outdated Mac app or workstation image), the same text as the settings' `issues.station`.
  */
-export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; defaultCwd?: string; stationIssue?: string };
+/** `background`: the idle or running sessions with background work running. */
+export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string; stationIssue?: string };
 // Workspace registration (GET/POST/PATCH/DELETE /api/workspaces…); the shared shapes are in ./workspaces.ts.
 /** `bindingErrors`: the Cells whose mapping the workstation could not write; the workspace is registered all the same. */
 export type WorkspaceAdded = { workspace: Workspace; init: InitResult[]; bindingErrors?: BindingError[] };

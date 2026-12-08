@@ -111,13 +111,18 @@ export class SessionHost {
   private lastEvent?: { type: string; at: number };
   private lastExit?: { at: number; killed: boolean };
 
-  /** `onKilled`: the runtime was killed (SIGKILL), so the host's memory events are read at once rather than at the next poll. */
-  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string, onKilled?: () => void) {
+  /**
+   * `onKilled`: the runtime was killed (SIGKILL), so the host's memory events are read at once rather than at the next poll.
+   * `onBackground`: each background work report this host publishes, also to pages that do not watch the session.
+   */
+  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string, onKilled?: () => void,
+    onBackground?: (task: BackgroundTask) => void) {
     this.store = store;
     this.session = session;
     this.adapter = adapter;
     this.workspace = workspace;
     this.onKilled = onKilled;
+    this.onBackground = onBackground;
   }
 
   private readonly store: SessionStore;
@@ -125,6 +130,7 @@ export class SessionHost {
   private readonly adapter: Adapter;
   private readonly workspace: string;
   private readonly onKilled?: () => void;
+  private readonly onBackground?: (task: BackgroundTask) => void;
 
   status() {
     const running = this.turn !== undefined;
@@ -161,6 +167,9 @@ export class SessionHost {
 
   /** Background work `taskId` while the live runtime still runs it; undefined once it ended or the runtime is gone. */
   runningBackground(taskId: string): BackgroundTask | undefined { return this.background.get(taskId); }
+
+  /** The background work running now, as its last report published it. */
+  backgroundTasks(): BackgroundTask[] { return [...this.background.values()]; }
 
   /** Whether the live runtime still runs background work (it ends with the runtime). */
   get backgroundRunning(): boolean { return this.background.size > 0; }
@@ -710,6 +719,7 @@ export class SessionHost {
     const slot = this.slot;
     this.slot = undefined;
     this.dialogs.clear();
+    for (const task of this.background.values()) this.onBackground?.({ ...task, status: 'stopped' });
     this.background.clear();
     this.agentCalls.clear();
     this.listeners.clear();
@@ -939,7 +949,7 @@ export class SessionHost {
     if (!task) return;
     if (task.status === 'running') {
       this.background.set(task.taskId, { ...task, startedAt: task.startedAt ?? Date.now() });
-      this.publish({ type: 'background_task', ...this.background.get(task.taskId) });
+      this.publishBackground(this.background.get(task.taskId)!);
       return;
     }
     const running = this.background.get(task.taskId);
@@ -947,12 +957,17 @@ export class SessionHost {
     this.background.delete(task.taskId);
     // Its end keeps the card and start time it ran with: after its turn, the call that started it is gone.
     const toolKey = task.toolKey ?? running.toolKey;
-    this.publish({ type: 'background_task', ...task, ...(toolKey && { toolKey }), startedAt: task.startedAt ?? running.startedAt });
+    this.publishBackground({ ...task, ...(toolKey && { toolKey }), startedAt: task.startedAt ?? running.startedAt });
+  }
+
+  private publishBackground(task: BackgroundTask): void {
+    this.publish({ type: 'background_task', ...task });
+    this.onBackground?.(task);
   }
 
   /** The runtime is gone, and its background work with it. */
   private endBackground(): void {
-    for (const task of this.background.values()) this.publish({ type: 'background_task', ...task, status: 'stopped' });
+    for (const task of this.background.values()) this.publishBackground({ ...task, status: 'stopped' });
     this.background.clear();
     this.agentCalls.clear();
   }

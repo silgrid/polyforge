@@ -114,7 +114,7 @@ test('10 jobs switching all the time: beats stay at least the debounce apart —
   let flip = 0;
   const churn = setInterval(() => {
     flip++;
-    c.rt.liveJobs = Array.from({ length: 10 }, (_, i) => job(`wi_${i}`, (flip + i) % 2 === 0 ? 'running' : 'needs_input', `s${flip % 3}`));
+    c.rt.liveJobs = Array.from({ length: 10 }, (_, i) => job(`wi_${i}`, (flip + i) % 2 === 0 ? 'running' : 'recovering', `s${flip % 3}`));
   }, 1);
   t.after(() => clearInterval(churn));
   c.start();

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
 import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
+import { hostBackground, onHostBackground } from '../shared/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
 import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '../shared/contract.ts';
 import type {
@@ -337,11 +338,19 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const [stopPending, setStopPending] = useState(false);
   const [stopOverdue, setStopOverdue] = useState(false);
   const [dialogs, setDialogs] = useState<OpenDialog[]>([]);
-  // Background work still running (Claude's background Bash and Monitor, the Pi extensions' tasks), for the running list.
-  const [tasks, setTasks] = useState<BackgroundTask[]>([]);
+  // Background work still running (Claude's background Bash and Monitor, the Pi extensions' tasks), for the running list:
+  // as the host reports every session's while its frames are live (background-store.ts), else as this view's watch does.
+  const [watchedTasks, setTasks] = useState<BackgroundTask[]>([]);
+  const hostWork = useSyncExternalStore(onHostBackground, hostBackground);
+  const tasks = useMemo(() => hostWork.live ? [...hostWork.sessions.get(session.id) ?? []] : watchedTasks,
+    [hostWork, session.id, watchedTasks]);
   // The background work or sub-agent whose detail panel is open (one at a time); it follows the task's reports, its end
   // included.
   const [detail, setDetail] = useState<BackgroundTask>();
+  // A report the host broadcast while this view's watch is away: the open detail follows it too.
+  useEffect(() => {
+    if (hostWork.live) setDetail(open => open && (tasks.find(task => task.taskId === open.taskId) ?? open));
+  }, [hostWork.live, tasks]);
   // The cards of background sub-agents still running: they report on after their turn (SessionTools `background`).
   const backgroundAgents = useMemo(() => new Set(tasks.flatMap(task =>
     task.kind === 'agent' && task.status === 'running' && task.toolKey ? [task.toolKey] : [])), [tasks]);
@@ -521,6 +530,10 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     // the reply's live snapshot, or a history read once the turn has ended (it then holds the whole reply). Clearing
     // first left the thread without the reply until the read came back.
     let staleStream = false;
+    // A new watch's `connected` comes with the host's replay in the same answer, the reply being written last
+    // (host.ts subscribe): a history read sent after it that finds no `snapshot` came means no reply is being written,
+    // so the stale one goes with that read. The read's number when it connected, or undefined once a snapshot came.
+    let replayRead: number | undefined;
     const outbox = sendQueue();
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
@@ -610,8 +623,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         // The rows it shows already keep their objects, so they do not render again (history-reuse.ts).
         historyView = reuseHistory(historyView, loaded);
         setHistory(historyView);
-        if (staleStream && !current.running) {
+        if (staleStream && (!current.running || (replayRead !== undefined && revision > replayRead))) {
           staleStream = false;
+          replayRead = undefined;
           setBlocks({});
         }
         // The live calls of earlier turns the read no longer holds go, as a refreshed page would not show them.
@@ -665,6 +679,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       // no longer keeps what was missed.
       if (watcher && watcher.token === connectedToken) resumeToken = watcher.token;
       connectedToken = undefined;
+      replayRead = undefined;
       if (watcher) {
         watcher.reject(new Error(text));
         void call(transport, 'unwatch', { key, watch: watcher.token }).catch(() => undefined);
@@ -883,6 +898,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           streamFailed = false;
           setStreamError('');
           if (!event.resumed) activity.clear();
+          replayRead = event.resumed ? undefined : historyRead;
           if (event.resumed) {
             setReady(true);
             watcher.resolve(true);
@@ -950,6 +966,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           break;
         case 'snapshot':
           staleStream = false;
+          replayRead = undefined;
           // Pi starts its reply as the request goes out, before the model wrote anything: only words end the wait.
           if (Object.values(event.blocks).some(Boolean) || Object.values(event.thinking ?? {}).some(Boolean)) modelHeard();
           setBlocks(event.blocks, event.reply, event.thinking);

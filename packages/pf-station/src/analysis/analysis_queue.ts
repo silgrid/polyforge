@@ -33,6 +33,7 @@ import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { analysisComponentsSection } from './analysis_components.ts';
+import { headClonesSection, prepareHeadClones } from './head_clone.ts';
 import { AnalysisPrompt, PlanReviewPrompt } from './analysis_prompt.ts';
 import { ModePlanReview, ModeReplan, ModeUpdate, StatusDraft, applyDecision, decideTicket, onAnalysisCompleted, preparedByAnalysis, suggestsLane } from './prep.ts';
 import { redoEntryNeeds, runningAnalysisTask } from './analysis_redo.ts';
@@ -304,12 +305,13 @@ export function analysisNeeds(face: AnalysisFace, item: api.WorkItem, retries: n
 
 /**
  * Go analysisPrompt: the whole stdin one analysis candidate runs with — the prohibited actions, the concise rule, the
- * template, the component division (polyforge#89), then the ticket body (whose
- * `## 分析` section is the current draft — AC10).
+ * template, the component division, the default-branch clones a task's prompt names, then the ticket body (whose
+ * `## 分析` section is the current draft).
  */
-export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem, mode = ''): Promise<string> {
+export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem, mode = '', clones = ''): Promise<string> {
   const dir = taskWorkDir(face, item.project);
-  if (mode === ModePlanReview) return taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + PlanReviewPrompt + '\n\n---\n\n# 工单\n\n' + contentOf(item);
+  const head = clones !== '' ? '\n\n---\n\n' + clones : '';
+  if (mode === ModePlanReview) return taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + PlanReviewPrompt + head + '\n\n---\n\n# 工单\n\n' + contentOf(item);
   let p = taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + AnalysisPrompt;
   if (mode === ModeUpdate) p += '\n\n---\n\n' + updateRoundNote;
   if (mode === ModeReplan) p += '\n\n---\n\n' + replanRoundNote;
@@ -317,7 +319,7 @@ export async function analysisPrompt(face: AnalysisFace, item: api.WorkItem, mod
   if (components !== '') p += '\n\n---\n\n' + components;
   const lanes = lanesSection(face, item.project);
   if (lanes !== '') p += '\n\n---\n\n' + lanes;
-  return p + '\n\n---\n\n# 工单\n\n' + contentOf(item);
+  return p + head + '\n\n---\n\n# 工单\n\n' + contentOf(item);
 }
 
 /** The lanes section of an analysis prompt: each lane a work item of project may be bound to, its description and fits. */
@@ -354,13 +356,15 @@ export const updateRoundNote =
 /**
  * Go analysisPromptFor (task.Config.PromptFor): an analysis task's every candidate is prompted from the ticket as it
  * stands NOW — re-read, so a candidate that takes over continues its predecessor's draft (AC10); a failed re-read
- * falls back to the spawn-time prompt. Any other task answers "" (the spec's prompt).
+ * falls back to the spawn-time prompt. Any other task answers "" (the spec's prompt). The default-branch clones are
+ * made here, the first time a candidate is prompted (head_clone.ts).
  */
 export async function analysisPromptFor(face: AnalysisFace, t: Task): Promise<string> {
   const wi = t.spec.analysis_of ?? '';
   if (wi === '') return '';
   try {
-    return await analysisPrompt(face, await face.ports.hub.getWorkItem(wi), t.spec.analysis_mode ?? '');
+    const item = await face.ports.hub.getWorkItem(wi);
+    return await analysisPrompt(face, item, t.spec.analysis_mode ?? '', headClonesSection(await prepareHeadClones(face, t)));
   } catch {
     return t.spec.prompt ?? '';
   }

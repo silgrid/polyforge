@@ -1,0 +1,204 @@
+// workitems.test.ts — GET /task/work-items (a running task's project's work items, for the analysis to compare its
+// ticket against) and the default-branch clones an analysis task's prompt names. Every expected row is derived from
+// the tickets the case files, never read back from the route.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { T, World, waitFor } from './fixtures.ts';
+
+const day = 24 * 3600_000;
+const ago = (days: number) => new Date(Date.now() - days * day).toISOString();
+
+function git(dir: string, ...args: string[]): string {
+  return execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@x', '-c', 'init.defaultBranch=main', ...args], {
+    cwd: dir,
+    encoding: 'utf8',
+    env: { PATH: process.env.PATH ?? '', HOME: dir, GIT_CONFIG_NOSYSTEM: '1' },
+  }).trim();
+}
+
+const analysisOf = (paths: string) => ['## 分析', '', '### 1. 改动范围', '', '估算：app 新增 0 个文件、修改 1 个文件、单元 1 个', '组件：1 个（app:core）', '底层：否（x）', '涉及路径：' + paths, ''].join('\n');
+
+/** A running analysis task of wi in w (its runner held at the gate) and its task id. */
+async function runningTask(w: World, wi = 'wi_self'): Promise<string> {
+  return w.analysisTask(wi);
+}
+
+test('only a running task token reads it: the user face and a step token are refused, a finished task too', T, async () => {
+  const w = await new World().start();
+  try {
+    const id = await runningTask(w);
+    assert.equal((await w.req('GET', '/task/work-items')).code, 403);
+    assert.equal((await w.req('GET', '/task/work-items', '', w.stepIdentity('wi_self'))).code, 403);
+    assert.equal((await w.req('GET', '/task/work-items', '', w.taskIdentity('task_gone'))).code, 404);
+    assert.equal((await w.req('GET', '/task/work-items', '', w.taskIdentity(id, 'wi_self'))).code, 200);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('the window: unfinished work items and those finished in the last 30 days, the own ticket and other projects left out', T, async () => {
+  const w = await new World().start();
+  try {
+    w.hub.ticket('wi_b', 'body\n\n' + analysisOf('app:src/core/a.ts, app:src/core/b.ts'), {
+      slug: 'proj#2', status: 'ready', goal: 'core change', attrs: { components: ['app:core'], foundational: true },
+    });
+    w.hub.ticket('wi_c', 'recent', { slug: 'proj#3', status: 'done', closedAt: ago(5) });
+    w.hub.ticket('wi_d', 'the old parser rewrite', { slug: 'proj#4', status: 'done', closedAt: ago(60) });
+    w.hub.ticket('wi_e', 'gone', { slug: 'proj#5', status: 'canceled', closedAt: ago(1) });
+    w.hub.ticket('wi_x', 'elsewhere', { slug: 'other#1', project: 'other', status: 'ready' });
+    const id = await runningTask(w);
+    const r = await w.req('GET', '/task/work-items', '', w.taskIdentity(id, 'wi_self'));
+    assert.equal(r.code, 200, r.body);
+    assert.equal(r.json.project, 'proj');
+    assert.equal(r.json.last_release_at, '');
+    assert.ok(Math.abs(Date.parse(r.json.since) - (Date.now() - 30 * day)) < 60_000, r.json.since);
+    assert.deepEqual(r.json.items.map((i: { slug: string }) => i.slug).sort(), ['proj#2', 'proj#3']);
+    const b = r.json.items.find((i: { slug: string }) => i.slug === 'proj#2');
+    assert.deepEqual(
+      { goal: b.goal, status: b.status, components: b.components, foundational: b.foundational, paths: b.paths, local: b.local },
+      { goal: 'core change', status: 'ready', components: ['app:core'], foundational: true, paths: ['app:src/core/a.ts', 'app:src/core/b.ts'], local: undefined },
+    );
+    const c = r.json.items.find((i: { slug: string }) => i.slug === 'proj#3');
+    assert.deepEqual({ components: c.components, foundational: c.foundational, paths: c.paths }, { components: null, foundational: null, paths: [] });
+    // q searches the finished work items before the window only
+    const s = await w.req('GET', '/task/work-items?q=PARSER', '', w.taskIdentity(id, 'wi_self'));
+    assert.deepEqual(s.json.items.map((i: { slug: string }) => i.slug), ['proj#4']);
+    const none = await w.req('GET', '/task/work-items?q=recent', '', w.taskIdentity(id, 'wi_self'));
+    assert.deepEqual(none.json.items, []);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a release older than 30 days moves the window back to it', T, async () => {
+  const w = await new World().start();
+  try {
+    const rel = ago(90);
+    w.hub.ticket('wi_r', 'v1', { slug: 'proj#1', status: 'done', closedAt: rel, attrs: { release: { milestone: 'v1' } } });
+    w.hub.ticket('wi_d', 'old', { slug: 'proj#4', status: 'done', closedAt: ago(60) });
+    w.hub.ticket('wi_o', 'older', { slug: 'proj#0', status: 'done', closedAt: ago(120) });
+    const id = await runningTask(w);
+    const r = await w.req('GET', '/task/work-items', '', w.taskIdentity(id, 'wi_self'));
+    assert.equal(r.json.last_release_at, rel);
+    assert.equal(r.json.since, rel);
+    assert.deepEqual(r.json.items.map((i: { slug: string }) => i.slug).sort(), ['proj#1', 'proj#4']);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('a work item this Cell runs carries its capsule step and the files its repos changed since the checkout', T, async () => {
+  const w = await new World().start();
+  try {
+    w.hub.ticket('wi_run', 'running', { slug: 'proj#7', status: 'running' });
+    w.hub.ticket('wi_elsewhere', 'running on another machine', { slug: 'proj#8', status: 'running' });
+    w.jobs.add('wi_run');
+    const cap = join(w.ws, 'capsules', 'proj-7');
+    const repo = join(cap, 'repos', 'app');
+    mkdirSync(join(cap, 'runtime-state'), { recursive: true });
+    mkdirSync(repo, { recursive: true });
+    git(repo, 'init', '-q');
+    writeFileSync(join(repo, 'a.txt'), 'a\n');
+    writeFileSync(join(repo, 'b.txt'), 'b\n');
+    git(repo, 'add', '.');
+    git(repo, 'commit', '-qm', 'base');
+    const base = git(repo, 'rev-parse', 'HEAD');
+    writeFileSync(join(repo, 'a.txt'), 'a2\n');
+    git(repo, 'commit', '-qam', 'step work');
+    writeFileSync(join(repo, 'b.txt'), 'b2\n');
+    writeFileSync(join(cap, 'capsule.json'), JSON.stringify({ work_item_id: 'wi_run', repos: { app: base } }));
+    writeFileSync(join(cap, 'runtime-state', 'execution.json'), JSON.stringify({ work_item_id: 'wi_run', current_step: 'build' }));
+    const id = await runningTask(w);
+    const r = await w.req('GET', '/task/work-items', '', w.taskIdentity(id, 'wi_self'));
+    const run = r.json.items.find((i: { slug: string }) => i.slug === 'proj#7');
+    assert.deepEqual(run.local, { current_step: 'build', changed: ['app:a.txt', 'app:b.txt'] });
+    assert.equal(r.json.items.find((i: { slug: string }) => i.slug === 'proj#8').local, undefined);
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('an analysis task is prompted with a clone of the default branch head in its scratch, not the workspace branch', T, async () => {
+  const w = await new World().start();
+  try {
+    const up = join(w.root, 'upstream');
+    mkdirSync(up);
+    git(up, 'init', '-q');
+    writeFileSync(join(up, 'f.txt'), 'main\n');
+    git(up, 'add', '.');
+    git(up, 'commit', '-qm', 'main head');
+    const mainHead = git(up, 'rev-parse', 'HEAD');
+    mkdirSync(join(w.ws, '.repo'), { recursive: true });
+    git(join(w.ws, '.repo'), 'clone', '-q', up, 'app');
+    const local = join(w.ws, '.repo', 'app');
+    git(local, 'checkout', '-qb', 'feature');
+    writeFileSync(join(local, 'f.txt'), 'feature\n');
+    git(local, 'commit', '-qam', 'feature work');
+    w.hub.projectRepos.set('proj', ['app']);
+    const id = await runningTask(w);
+    const dir = join(w.ws, 'scratch', 'tasks', id, 'head', 'app');
+    await waitFor('the prompt', () => w.runner.specOf(id) !== undefined);
+    const prompt = w.runner.specOf(id)!.prompt;
+    assert.ok(prompt.includes('# 默认分支的只读副本'), prompt.slice(-800));
+    assert.ok(prompt.includes(`\`${dir}\`（main @ ${mainHead.slice(0, 12)}）`), prompt.slice(-800));
+    assert.ok(prompt.indexOf('# 默认分支的只读副本') < prompt.indexOf('# 工单'), 'the clones come before the ticket');
+    assert.equal(git(dir, 'rev-parse', 'HEAD'), mainHead);
+    assert.equal(git(local, 'rev-parse', '--abbrev-ref', 'HEAD'), 'feature', 'the workspace clone is untouched');
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('no workspace clone: no clone section, the prompt as before', T, async () => {
+  const w = await new World().start();
+  try {
+    w.hub.projectRepos.set('proj', ['app']);
+    const id = await runningTask(w);
+    await waitFor('the prompt', () => w.runner.specOf(id) !== undefined);
+    assert.ok(!w.runner.specOf(id)!.prompt.includes('# 默认分支的只读副本'));
+  } finally {
+    await w.dispose();
+  }
+});
+
+test('two tickets on one component: the second analysis reads the first through the route, names it after, and the edge follows its ready move', T, async () => {
+  const w = await new World().start();
+  try {
+    const report = (item4: string) => [
+      '### 1. 改动范围', '', '- core', '', '估算：app 新增 0 个文件、修改 1 个文件、单元 1 个', '组件：1 个（app:core）', '底层：否（内部实现）', '涉及路径：app:src/core/a.ts', '',
+      '### 2. 验收', '', '- AC1 运行 (proof: `go test ./x`, run in app; expect: PASS) [能失败]', '',
+      '### 3. 断言旧行为的已有测试与文档', '', '无', '', '### 4. 与其他未完成票的依赖或冲突', '', item4, '', '### 5. 相关记忆', '', '无', '',
+      '### 6. 风险', '', '无', '', '### 7. 已定（原型验证）', '', '无', '', '### 8. 问人清单', '', '无', '',
+      '### 9. 建议车道', '', '建议车道：develop', '', '改的是代码', '', '### 何时必须交回', '', '无',
+    ].join('\n');
+    const seen: string[] = [];
+    w.runner.custom = async (_signal, spec) => {
+      const tk = await w.tasks.show(spec.taskID);
+      // what `pf task queue` asks: the project's work items, as this task's token
+      const q = await w.req('GET', '/task/work-items', '', w.taskIdentity(spec.taskID, tk.spec.analysis_of ?? ''));
+      assert.equal(q.code, 200, q.body);
+      const overlapping = (q.json.items as { slug: string; components: string[] | null }[]).filter((i) => (i.components ?? []).includes('app:core'));
+      seen.push(`${tk.spec.analysis_of}:${overlapping.map((i) => i.slug).join(',')}`);
+      const item4 = overlapping.length === 0 ? '依赖：无' : overlapping.map((i) => `- ${i.slug} 也改 app:core`).join('\n') + '\n\n依赖：' + overlapping.map((i) => 'after #' + i.slug.split('#')[1]).join(', ');
+      const res = await w.probeWrite(spec.taskID, report(item4));
+      assert.equal(res.code, 200, res.body);
+      return { result: { report: 'done', tokens: 5, tokenCapped: false }, err: null };
+    };
+    w.hub.ticket('wi_1', '## 背景\n\nfirst\n\n## 验收\n\n- AC1 it works\n', { slug: 'proj#1', status: 'draft' });
+    assert.equal((await w.enqueue('wi_1')).state, 'scheduled');
+    await waitFor('the first decision', () => w.hub.tickets.get('wi_1')!.status !== 'draft' && !w.face.rounds.has('wi_1'), 20_000);
+    assert.equal(w.hub.tickets.get('wi_1')!.status, 'ready', JSON.stringify({ c: w.hub.commentsOf('wi_1'), logs: w.logs }));
+    w.hub.ticket('wi_2', '## 背景\n\nsecond\n\n## 验收\n\n- AC1 it works\n', { slug: 'proj#2', status: 'draft' });
+    assert.equal((await w.enqueue('wi_2')).state, 'scheduled');
+    await waitFor('the second decision', () => w.hub.tickets.get('wi_2')!.status === 'ready' && !w.face.rounds.has('wi_2'), 20_000);
+    assert.deepEqual(seen, ['wi_1:', 'wi_2:proj#1']);
+    assert.match(w.hub.content('wi_2'), /依赖：after #1/);
+    assert.deepEqual(w.hub.deps, [{ blocking: 'proj#1', blocked: 'wi_2', kind: 'blocks' }]);
+  } finally {
+    await w.dispose();
+  }
+});

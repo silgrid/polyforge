@@ -116,6 +116,11 @@ func TestWorkItemRolesMatrix(t *testing.T) {
 	tab := loadRolesTable(t)
 	e := newRegEnv(t)
 	alphaID := e.adminProjectID(t, "alpha")
+	// every claim cell leaves its work item running: the project's cap must not refuse one
+	maxRunning := core.MaxProjectRunning
+	if _, err := e.admin.PatchProject(alphaID, core.ProjectPatchRequest{MaxRunning: &maxRunning}); err != nil {
+		t.Fatal(err)
+	}
 	keys := map[string]string{"admin": e.key}
 	ids := map[string]string{}
 	for _, c := range tab.Callers {

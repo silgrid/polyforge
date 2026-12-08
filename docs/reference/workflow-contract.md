@@ -253,9 +253,20 @@ writes them when an analysis task finishes, from the report's item 1:
 its `组件：N 个（<repo>:<component>、…）` line and its `底层：是|否（<reason>）`
 line (foundational: the change alters a shared interface, a state name,
 a wire protocol or a storage schema others build on); a report without
-both writes neither. The route is
+both writes neither. Item 4's `依赖：after #N[, after #M]` line becomes
+the edges "#N blocks this ticket" when the ticket is made ready, written
+before the ready move. The route is
 not step-reachable: a step holds no AIHub key and no machine key. The
-ready queue's items view carries both on each row. A work item a step files (`pf step hub file`) is stamped
+ready queue's items view carries both on each row. AIHub's claim reads
+them, in the claim's own transaction so that two hosts claiming at once
+cannot both start conflicting work: within a project a ready work item
+is held while one of its components is taken by a running, wrapping or
+paused work item, while it is not foundational and a ready or in-flight
+foundational work item shares a component with it (unless that one waits
+on it, directly or through others), and while the project's running and
+wrapping work items reach its `max_running` (a project field, default
+8). A held claim is refused `CORE-409 CLAIM_HELD`; the items view says
+why on the row as `held_by`, and the auto-pull skips such a row. A work item a step files (`pf step hub file`) is stamped
 `source: ai` — save a step whose `hub.attrs` lists `claim_for` on a work
 item a schedule filed, whose filings keep that `schedule:<name>` — and
 starts `draft` like any other. Its `--relation KIND:ID` edges (`relations:

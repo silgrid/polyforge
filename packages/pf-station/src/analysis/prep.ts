@@ -32,6 +32,7 @@ import {
   planRequired,
   planReviewOf,
   type WaitingEntry,
+  afterDependenciesOf,
 } from '@polyforge/pf-core/workflow';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -230,6 +231,8 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
     if (t.status !== StatusDraft) return { kind: 'skipped', why: `the ticket is ${t.status}, not draft` };
     const out = await decide(t);
     if (out.kind !== 'ready' && out.kind !== 'needs_owner') return out;
+    // the edges first: a ticket made ready is claimable at once, and only its blocks edges hold the claim back
+    if (out.kind === 'ready') await writeAfterEdges(face, t);
     const fence = face.rounds.fence(wi);
     const to = out.kind === 'ready' ? StatusReady : StatusNeedsOwner;
     const content = out.kind === 'ready' ? confirmAnalysisSection(t.content).content : t.content;
@@ -259,6 +262,20 @@ export async function applyDecision(face: AnalysisFace, wi: string, decide: (t: 
   }
   log(`daemon: prep decision of ${wi}: the ticket kept changing under the decision — it stays draft (redo its analysis to decide again)`);
   return { kind: 'skipped', why: 'stale' };
+}
+
+/**
+ * The blocks edges item 4's 依赖 line names (`after #N`: #N blocks this ticket). An edge already there is no change at
+ * the AIHub; a refused edge (an unknown or ended work item, a cycle) is logged and the decision goes on.
+ */
+export async function writeAfterEdges(face: AnalysisFace, t: Pick<PrepTicket, 'id' | 'slug' | 'project' | 'content'>): Promise<void> {
+  for (const blocking of afterDependenciesOf(t.content, t.project)) {
+    try {
+      await face.ports.hub.do('POST', '/api/v1/work-items/' + encodeURIComponent(t.id) + '/dependencies', { blocking_wi_id: blocking, kind: 'blocks' });
+    } catch (err) {
+      face.ports.log(`daemon: prep decision of ${t.slug}: the edge ${blocking} blocks ${t.slug} was refused: ${errorText(err)}`);
+    }
+  }
 }
 
 /**

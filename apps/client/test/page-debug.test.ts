@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readPageDebug, routeOf, trackedFetch } from '../src/shared/page-debug.ts';
-import { loginStreams, onLoginStreams, PageStream } from '../src/shared/page-stream.ts';
+import { idleTimeoutMs, loginStreams, onLoginStreams, PageStream, stallGraceMs } from '../src/shared/page-stream.ts';
 import type { ChannelListener } from '../src/shared/page-stream.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
@@ -170,11 +170,40 @@ test("why the stream ended: the page closed it, it failed, or its time ran out",
   await tick();
   await tick();
   t.mock.timers.tick(30_000);
+  t.mock.timers.tick(stallGraceMs);
   await tick();
   await tick();
   t.mock.timers.reset();
   assert.equal(silent.stream.debug().ended, true);
   assert.equal(readPageDebug().lastEnd?.reason, 'timeout');
+});
+
+test('a stalled page keeps a stream whose heartbeat came while it stalled; a stream with none ends a grace after the watchdog', { timeout: 10_000 }, async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  try {
+    const stalled = pageStream();
+    stalled.feed({ type: 'stream', id: streamId });
+    await tick();
+    await tick();
+    // The heartbeat waits to be read while the page's due timers run first, as after a stall.
+    stalled.feed({ type: 'heartbeat' });
+    t.mock.timers.tick(idleTimeoutMs);
+    await tick();
+    await tick();
+    t.mock.timers.tick(stallGraceMs);
+    await tick();
+    assert.equal(stalled.stream.debug().ended, false);
+    assert.equal(stalled.stream.debug().heartbeats, 1);
+
+    t.mock.timers.tick(idleTimeoutMs - stallGraceMs);
+    await tick();
+    assert.equal(stalled.stream.debug().ended, false, 'the grace is still running');
+    t.mock.timers.tick(stallGraceMs);
+    await tick();
+    await tick();
+    assert.equal(stalled.stream.debug().ended, true);
+    assert.equal(readPageDebug().lastEnd?.reason, 'timeout');
+  } finally { t.mock.timers.reset(); }
 });
 
 test("the login's streams: the newest stream's first frame counts them, until that stream ends; a host without the count says nothing", { timeout: 10_000 }, async () => {

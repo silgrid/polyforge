@@ -331,7 +331,20 @@ decision the daemon writes the facts the report states — item 1's
 ticket's reserved attrs `components` and `foundational`
 (`PUT /work-items/{id}/analysis-facts`, on the round's machine-signed
 client); a report without both lines writes neither, and the daemon
-logs why. A finished analysis task is
+logs why. Before each candidate's run the daemon clones every repository
+of the ticket from the workspace's `.repo/<repo>` into the task's
+`scratch/tasks/<task id>/head/<repo>` (`git clone --shared`, detached at
+the clone's `origin/<default branch>`, else its HEAD) and names the clones
+in the prompt: the analysis reads the code a change would start from,
+whatever branch the workspace clone is on; a repository that cannot be
+cloned is logged and left out. The report's item 4 compares the ticket,
+one by one, with the work items `pf task queue` lists and ends with one
+line `依赖：after #N[, after #M]` (or `依赖：无`); when the ticket is made
+ready — by the daemon's decision or by `pf file analysis confirm` — each
+`after #N` becomes the edge "#N blocks this ticket", written before the
+ready move so the claim waits for it (an existing edge is no change; the
+daemon logs a refused edge and decides on, while `confirm` stops with the
+refusal and writes nothing more). A finished analysis task is
 decided by the daemon, mechanically from the report (items 1, 2, 7, 8 and 9):
 questions that name a trigger (与已有裁定冲突、改变产品行为、删除数据或对外写入、
 凭据或权限、验收写不清), an acceptance criterion with no command and observable
@@ -1346,6 +1359,7 @@ pf task list [--json]
 pf task show <id> [--json]
 pf task cancel <id>
 pf task analysis-write --content <text|@file|->   (a running analysis task only)
+pf task queue [--q <keyword>] [--json]   (a running task only)
 ```
 
 A task is ONE fresh harness agent started from a prompt (no session
@@ -1399,6 +1413,19 @@ attempt reports its own; it is never persisted. The human `pf task show`
 text output is unchanged — `context` is a `--json` field. It is not
 `tokens_consumed`: that is the cumulative fresh budget spend, while
 `context` is the fill of the current conversation.
+
+`pf task queue` is a running task's one read of its project's work items
+(`GET /task/work-items`, `docs/reference/uds-routes.md`): every unfinished
+work item, and every one finished since the project's last release or 30
+days ago, whichever is earlier — the window's start is the header line's
+`since`; each with its status, goal, the analysis facts (`components`,
+`foundational`; `unknown` when not recorded) and its analysis's expected
+paths, and for a work item this machine runs, its current step and the
+files its capsule repos changed (`running here:`). `--q <keyword>` searches
+the work items finished before the window instead (slug, goal and content,
+case-insensitive, at most 20). `--json` re-emits the station's answer. The
+task's own ticket is not listed, and the project is always the task's own:
+outside a running task the station refuses it `DAEMON-403`.
 
 - **Trust: the same as a session agent's.** A task agent runs with the
   station user's own filesystem and network reach — there is no OS-level
@@ -1481,8 +1508,9 @@ text output is unchanged — `context` is a `--json` field. It is not
   50 and the last 7 days. Nothing is sent to aihub or memory, and a
   finished task is read through `pf task list|show` (dev.29 records no
   decision-feed entry for it, cut-list D1).
-- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once` and,
-  for a running analysis task, `pf task analysis-write` work; every other
+- Inside a task, `pf recall`, `pf memory show`, `pf watch <wi> --once`,
+  `pf task queue` and, for a running analysis task, `pf task analysis-write`
+  work; every other
   `pf` verb is refused with `DAEMON-403`. The refusal is an
   accident guard, not a boundary: no aihub key is placed in the spawn env and
   `pf` clears it in task mode, but the shared `HOME` keeps `cli.toml` (and

@@ -964,12 +964,12 @@ export class CellEngine implements Cell {
       }
       const caps = this.capabilities.facts(ws);
       const j = workflow.claimJudgement({
-        operator: this.core.hb.operator, reporter: it.reporter ?? '', claimFor: claim.claimFor, firstSeenMs: this.#firstSeen.get(it.id)!, nowMs: now,
+        heldBy: claim.heldBy, operator: this.core.hb.operator, reporter: it.reporter ?? '', claimFor: claim.claimFor, firstSeenMs: this.#firstSeen.get(it.id)!, nowMs: now,
         graceMs, operatorsUp: this.#operatorsUp.set, required: claim.capabilities, declared: caps.declared, have: caps.have,
       });
       if (!j.claim) {
-        // a capability reason is said once per work item; the head start passes by itself
-        if (claim.capabilities.length > 0 && this.#claimHeld.get(it.id) !== j.reason && !j.reason.startsWith('left to')) {
+        // AIHub's hold and a capability reason are said once per work item and reason; the head start passes by itself
+        if ((claim.heldBy !== '' || claim.capabilities.length > 0) && this.#claimHeld.get(it.id) !== j.reason && !j.reason.startsWith('left to')) {
           this.#claimHeld.set(it.id, j.reason);
           log(`daemon: auto-pull leaves ${it.slug || it.id} to another host: ${j.reason}`);
         }
