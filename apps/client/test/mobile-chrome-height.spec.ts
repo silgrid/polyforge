@@ -85,7 +85,7 @@ test('every side panel tab header shrinks with the session tab bar', async ({ pa
   await signIn(page);
   await openSession(page);
   const tabbar = await box(page.locator('.pane-tabbar'));
-  for (const [name, header] of [['工单', '.jobs-pane > header'], ['团队消息', '.team-messages > header'], ['文件', '.shell-files-panel > header']] as const) {
+  for (const [name, header] of [['运行态', '.jobs-pane > header'], ['团队消息', '.team-messages > header'], ['文件', '.shell-files-panel > header']] as const) {
     await tool(page, name).click();
     const head = page.locator(header);
     await expect(head).toBeVisible();

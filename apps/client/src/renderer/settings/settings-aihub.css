@@ -51,3 +51,7 @@
 /* A row under its chevron is narrower: its name and line each on one line, cut short; its blue says it is picked. */
 .pf-aihub-tree-head .pf-settings-grow > small, .pf-aihub-tree-projects .pf-settings-grow > small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pf-aihub-tree-head .pf-settings-list-row > .pf-settings-icon { display: none; }
+.pf-butler-line { display: grid; gap: 2px; min-width: 0; }
+.pf-butler-line small { color: var(--muted); overflow-wrap: anywhere; }
+.pf-butler-line[data-state='running'] .pf-butler-state { color: var(--green); }
+.pf-butler-line:is([data-state='stopped'], [data-state='no-model']) .pf-butler-state { color: var(--red); }
