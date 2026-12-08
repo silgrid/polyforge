@@ -23,10 +23,12 @@ SCRIPT = os.path.join(hw.SCRIPTS, "branch_push.py")
 
 
 class BranchPushTest(GitCase):
-    def run_push(self, cap: str, *extra: str) -> Tuple[int, Dict[str, Any]]:
+    def run_push(self, cap: str, *extra: str, trailer: str = "") -> Tuple[int, Dict[str, Any]]:
         out = os.path.join(cap, "artifacts", "build", "push.json")
         env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "PF_", "BASH_"))}
         env["GIT_CONFIG_GLOBAL"] = os.devnull
+        if trailer:
+            env["PF_COMMIT_TRAILER"] = trailer
         p = subprocess.run([sys.executable, "-B", SCRIPT, "--capsule", cap, "--json", "--out", out, *extra],
                            cwd=cap, env=env, capture_output=True, text=True, timeout=120)
         with open(out, encoding="utf-8") as f:
@@ -80,6 +82,31 @@ class BranchPushTest(GitCase):
         self.assertEqual(code, 0, res["summary"])
         self.assertEqual(self.remote(repo, cap), "")
         self.assertFalse(os.path.exists(os.path.join(cap, "artifacts", "build", "pushes.jsonl")))
+
+    def test_an_unsigned_commit_is_not_pushed_until_its_message_carries_the_line(self) -> None:
+        line = "Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>"
+        cap, repo = hw.capsule(self.tmp, "unsigned")
+        repo.commit("u1 test\n\n" + line, {"a_test.txt": "t\n"})
+        bare = repo.commit("u1 impl", {"a.txt": "a\n"})
+        code, res = self.run_push(cap, "--unit", "u1", trailer=line)
+        self.assertEqual(code, 1, res["summary"])
+        self.assertIn(bare[:12], res["summary"])
+        self.assertIn(line, res["summary"])
+        self.assertEqual(self.remote(repo, cap), "", "nothing pushed")
+        repo.git("commit", "-q", "--amend", "-m", "u1 impl\n\n" + line)
+        code, res = self.run_push(cap, "--unit", "u1", trailer=line)
+        self.assertEqual(code, 0, res["summary"])
+        self.assertEqual(self.remote(repo, cap), repo.head())
+
+    def test_a_commit_signed_by_an_earlier_model_passes_and_no_line_wanted_judges_nothing(self) -> None:
+        cap, repo = hw.capsule(self.tmp, "earlier")
+        repo.commit("u1\n\nCo-Authored-By: kimi-k3 via claude <noreply@polyforge.invalid>", {"a.txt": "a\n"})
+        code, res = self.run_push(cap, "--unit", "u1", trailer="Co-Authored-By: glm-5.3 via pi <noreply@polyforge.invalid>")
+        self.assertEqual(code, 0, res["summary"])
+        cap2, repo2 = hw.capsule(self.tmp, "nowant")
+        repo2.commit("u1 without a line", {"a.txt": "a\n"})
+        code, res = self.run_push(cap2, "--unit", "u1")
+        self.assertEqual(code, 0, res["summary"])
 
     def test_an_unreachable_origin_is_not_judged(self) -> None:
         cap, repo = hw.capsule(self.tmp, "gone")

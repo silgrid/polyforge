@@ -2396,11 +2396,15 @@ the lane's own identity.
   at HEAD for every task repo carrying a commit no origin ref holds —
   develop's build runs it after each verified unit and at its close. Origin
   lacking the branch or holding an ancestor of HEAD: pushed; at HEAD already:
-  no push; anything else: nothing pushed, never forced. Each repo pushed or at
+  no push; anything else: nothing pushed, never forced. A commit to push
+  without the dispatch's signature line (`PF_COMMIT_TRAILER`; not judged when
+  unset) stops that repo's push, state `unsigned`, the shas in `unsigned`.
+  Each repo pushed or at
   HEAD appends `{repo, branch, sha, unit, at}` to
   `artifacts/build/pushes.jsonl`, the record `facts.py handoff` reads.
-  Details: `branch, unit, repos[{name, head, state, remote?, why?}]`. Exit 0:
-  every such repo on origin at HEAD; 1: an origin branch diverged; 2: not
+  Details: `branch, unit, repos[{name, head, state, remote?, unsigned?, why?}]`. Exit 0:
+  every such repo on origin at HEAD; 1: an origin branch diverged or a commit
+  to push is unsigned; 2: not
   judged (origin unreadable, a push failed).
 - `land.py --batch <batch.json> [--repair <repair-plan.json>]` lands an
   integration batch's repair branches: the batch is the collect step's
@@ -2516,7 +2520,11 @@ hold no credential.
   (D18): a secret-shaped literal anywhere there, or an environment
   declaration `pf-env/1` refuses, is a hit, an address-shaped literal a
   notice in `details.env_notices`
-  ([config](config.md#polyforgeenvsnamejson--environment-declarations)). A sub-item it cannot judge is a
+  ([config](config.md#polyforgeenvsnamejson--environment-declarations));
+  and every commit of the change (no merge, none the daemon authored) ending
+  with a signature line of `PF_COMMIT_TRAILER`'s shape (D19; not judged
+  when the variable is unset — `fixup` judges the fix's commits the same
+  way, X5, and `branch_push.py` refuses to push an unsigned one). A sub-item it cannot judge is a
   hit; the rules and their conf keys are read at the change's base,
   [config](config.md#polyforgeverify-scopeconf--the-verification-bar)). Exit 0: the
   facts hold; 1: a difference to class (`handoff`: a hit); 2: not judged.
