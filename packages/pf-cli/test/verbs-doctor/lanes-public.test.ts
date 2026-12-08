@@ -5,6 +5,7 @@
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { doctorJSON, fakeStation, find, machine, Temps, writeLane } from './helpers.ts';
 
@@ -60,4 +61,23 @@ test('an AIHub without the registry: no installs, no shadowed lane, the WFC-123 
   assert.equal(row.status, 'warn', row.detail);
   assert.ok(row.detail.includes('polyforge#7 (lane pub-lane)') && row.detail.includes('polyforge#8 (lane ghost)'), row.detail);
   assert.ok(!row.detail.includes('shadowed'), row.detail);
+});
+
+test('the lanes available row: a host whose release ships no lanes warns until its AIHub installs one, naming the step', T, async () => {
+  const root = t.dir('laneless-');
+  mkdirSync(join(root, '_shared')); // a Bundle's workflows dir: the shared tree, no lane
+  const bare = await fakeStation(t, {
+    status: () => JSON.stringify({ machine_id: 'm-l', workflows_dir: root, step_path: process.env.PATH, jobs: [], queue: {}, reload: {} }),
+    hub: ({ path }) => (path === '/api/v1/lane-installs' ? { body: '{"installs":[]}' } : path.endsWith('/ready-queue') ? { body: '{"items":[],"running":[],"paused":[]}' } : { body: '{"items":[]}' }),
+  });
+  let row = find((await doctorJSON(machine(t, bare.socket, ['polyforge']).env)).doc, 'lanes available');
+  assert.equal(row.status, 'warn', row.detail);
+  assert.match(row.detail, /no lane to run work items on in 1 mapped project\(s\): polyforge — .*pf workflows market --init/);
+  row = find((await doctorJSON(machine(t, (await station(root, true)).socket, ['polyforge']).env)).doc, 'lanes available');
+  assert.equal(row.status, 'pass', row.detail);
+  assert.match(row.detail, /every mapped project has a lane to run work items on \(2–2 lane\(s\) each\)/);
+  const shipped = t.dir('shipped-');
+  writeLane(shipped, 'good', 'steps:\n  - { id: fix }\n');
+  row = find((await doctorJSON(machine(t, (await station(shipped, false)).socket, ['polyforge']).env)).doc, 'lanes available');
+  assert.equal(row.status, 'pass', `a shipped lane needs no install: ${row.detail}`);
 });

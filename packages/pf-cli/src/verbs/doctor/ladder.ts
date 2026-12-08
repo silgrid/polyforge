@@ -39,13 +39,13 @@ import { envDeclsCheck } from './envs.ts';
 import { gitIdentityCheck } from './gitident.ts';
 import { auditToolsCheck, buildCheck, devNullCheck, pythonCheck } from './host.ts';
 import { hostRequiresCheck } from './hostrequires.ts';
-import { workflowLanesCheck } from './lanes.ts';
+import { lanesAvailableCheck, workflowLanesCheck } from './lanes.ts';
 import { lightFallbacksCheck } from './lightfallbacks.ts';
 import { rebuildablesCheck } from './rebuildables.ts';
 import { repoClonesCheck } from './repos.ts';
 import {
   docChAuditTools, docChAuth, docChBuild, docChCapsuleRetention, docChCommandPath, docChConfig, docChDevNull, docChDirs, docChDisk, docChEnvs, docChGitIdentity, docChHostRequires,
-  docChLanes, docChLayout, docChLightFallbacks, docChMapping, docChMemPolicy, docChProjects, docChPython, docChRebuildables, docChReload,
+  docChLanes, docChLanesAvailable, docChLayout, docChLightFallbacks, docChMapping, docChMemPolicy, docChProjects, docChPython, docChRebuildables, docChReload,
   docChRepoClones, docChScratch, docChServer, docChSocket, docChYaml, passOrFail, row, startStation,
   type DoctorCellHarnesses, type DoctorCheck, type DoctorSection, type Row,
 } from './report.ts';
@@ -220,6 +220,7 @@ export const doctorChecks: readonly CheckSpec[] = [
       await staleInstalls(r.cfg.mapping, r.status.workflows_dir, r.sockOK && r.reachOK, async () => proxyClient(r), r.env)),
   },
   { name: docChLanes, scope: 'cell', need: needMapping, run: workflowLanesCheck },
+  { name: docChLanesAvailable, scope: 'cell', need: needMapping, run: lanesAvailableCheck },
   { name: docChProjects, scope: 'cell', need: needAihub, run: projectsCheck },
   { name: docChAuth, scope: 'cell', need: needAihub, run: (r) => row(r.auth) },
 ];

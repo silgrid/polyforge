@@ -134,3 +134,37 @@ async function shadowedUserLanes(r: DoctorRun, root: string, installs: InstallsO
   }
   return out;
 }
+
+/**
+ * lanesAvailableCheck: the `lanes available` row — every mapped project has a lane to run work items on: a lane the
+ * station's workflows dir ships, one its AIHub installs, or a user lane of its workspace. A host whose release ships
+ * no lanes has none until the official ones are installed (warn naming the projects and that step). Skip while the
+ * station does not answer; with the AIHub unreachable only a project with a shipped or user lane passes.
+ */
+export async function lanesAvailableCheck(r: DoctorRun): Promise<Row> {
+  if (!r.sockOK) return ['skip', 'not run: the daemon does not answer, so its lane set is unknown'];
+  const root = r.status.workflows_dir;
+  if (root === '') return ['skip', 'not run: the daemon reports no workflows dir'];
+  const installs = r.reachOK ? installsReader(async () => proxyClient(r), hostLaneCache(r.env)) : null;
+  const sets = projectLaneSets(root, r.cfg.mapping);
+  const none: string[] = [];
+  const counts: number[] = [];
+  for (const p of r.cfg.mapping.projects()) {
+    const set = sets(p);
+    let n: number;
+    try {
+      n = set.builtinLanes().filter((l) => l.lane !== null && l.errors.length === 0).length
+        + set.userLanes().filter((l) => l.lane !== null && l.errors.length === 0 && !l.shadowed).length;
+    } catch (err) {
+      return ['fail', `the lane set ${root} is unreadable: ${errorText(err)}`];
+    }
+    if (installs !== null) n += (await installs(p)).length;
+    counts.push(n);
+    if (n === 0) none.push(p);
+  }
+  if (none.length > 0) {
+    const unread = installs === null ? ` (its AIHub was not read: ${r.reachMsg})` : '';
+    return ['warn', `no lane to run work items on in ${none.length} mapped project(s): ${none.join(', ')}${unread} — this host's release ships no lanes; install the official ones: \`pf workflows market --init\` (the host page: 工作流 › 初始化车道)`];
+  }
+  return ['pass', `every mapped project has a lane to run work items on (${Math.min(...counts)}–${Math.max(...counts)} lane(s) each)`];
+}
