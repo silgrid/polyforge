@@ -16,6 +16,7 @@ export * from './laneset.ts';
 export * from './lanecache.ts';
 export * from './lanepin.ts';
 export * from './laneconfirm.ts';
+export * from './official.ts';
 export * from './snapshot.ts';
 export * from './childrenbranch.ts';
 export {

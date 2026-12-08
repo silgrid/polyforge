@@ -28,6 +28,11 @@ const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const key = privateKey.export({ type: 'pkcs8', format: 'pem' });
 const keyId = keyIdFor(publicKey, 'test');
 const digest = bytes => createHash('sha256').update(bytes).digest('hex');
+/** A lane's content hash over [path, text] pairs sorted by path (pf-core snapshot.ts contentHash, the archive's sha256). */
+const officialHash = files => `sha256:${digest(Buffer.concat(files.flatMap(([path, text]) => {
+  const bytes = Buffer.from(text);
+  return [Buffer.from(`${Buffer.byteLength(path)}:${path}\0${bytes.length}:`), bytes];
+})))}`;
 const roots = Object.fromEntries(COMPONENTS);
 
 // The dev.22–25 runtime's ZIP validator, verbatim from runtime.mjs:149-184 (dev.25): stage 1 extracts every component
@@ -309,7 +314,12 @@ for (const arch of ['arm64', 'amd64']) {
     assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')),
       ['station/adapters/claude-workspace-mcp.mjs', 'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs',
         'station/adapters/workspace-worker.py']);
-    assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);
+    assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/_official.json', 'workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);
+    // The official set beside the lanes: the lane's content hash, the one its market archive carries.
+    const official = JSON.parse(await readFile(join(extracted, 'workflows', '_official.json'), 'utf8'));
+    const microHash = officialHash([['run.sh', '#!/bin/sh\n'], ['workflow.yaml', 'name: micro\n']]);
+    assert.deepEqual(official, { version: 1, release: version, lanes: [{ name: 'micro', kind: 'lane', hash: microHash, contract: 0 }],
+      history: [{ name: 'micro', hash: microHash, release: version }] });
     assert.deepEqual(zipNames(join(out, 'components', 'web.zip')), ['web/assets/index-test.js', 'web/index.html']);
     assert.equal((await stat(join(extracted, 'bin', 'pf'))).mode & 0o111, 0o100);
     assert.equal((await stat(join(extracted, AIHUB_ENTRY))).mode & 0o111, 0o100);
@@ -397,6 +407,27 @@ test('the same inputs, published time and key give the same bytes; another time 
   const three = await listing(join(root, 'three', 'arm64'));
   const changed = Object.keys(one).filter(path => one[path][1] !== three[path][1]).sort();
   assert.deepEqual(changed, [`manifest-${version}.json`, `payload-${version}.json`]);
+});
+
+test('--official-history carries the previous release\'s official hashes; the pf artifact cannot bring its own set', async t => {
+  const { root, workflows, run } = await fixture(t);
+  const previous = join(root, 'previous.json');
+  const old = `sha256:${'a'.repeat(64)}`;
+  await writeFile(previous, JSON.stringify({ version: 1, release: '0.3.0-rc.2', lanes: [{ name: 'micro', kind: 'lane', hash: old, contract: 1 }], history: [] }));
+  const built = run({ 'official-history': previous });
+  assert.equal(built.status, 0, built.stderr);
+  const names = zipNames(join(root, 'release', 'arm64', 'components', 'workflows.zip'));
+  assert.ok(names.includes('workflows/_official.json'));
+  const set = JSON.parse(execFileSync('unzip', ['-p', join(root, 'release', 'arm64', 'components', 'workflows.zip'), 'workflows/_official.json'], { encoding: 'utf8' }));
+  assert.deepEqual(set.history.map(h => [h.hash === old ? 'old' : 'now', h.release]), [['old', '0.3.0-rc.2'], ['now', version]]);
+  await writeFile(previous, '{"version":1}');
+  const bad = run({ out: join(root, 'bad') , 'official-history': previous });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stderr, /not an official lane set/);
+  await writeFile(join(workflows, '_official.json'), '{}');
+  const own = run({ out: join(root, 'own') });
+  assert.equal(own.status, 1);
+  assert.match(own.stderr, /written by the packer/);
 });
 
 test('--stage0 and --security go into the payload (IMGUPD envelope fields); bad values are refused', async t => {

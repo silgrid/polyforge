@@ -25,7 +25,7 @@ import {
   workflowsCloneSource, workflowsDelete, workflowsInstall, workflowsInstallPlan, workflowsInstalls, workflowsList, WorkflowsDocT, workflowsPublish,
   workflowsPublishPlan, workflowsShowFor, workflowsShowPublic, workflowsSimulateDoc, workflowsUninstall, workflowsValidateFor,
 } from '@polyforge/pf-cli/verbs/workflows';
-import { marketCopy, marketCopyPlan, marketEncrypted, marketListing, workflowsMarket } from '@polyforge/pf-cli/verbs/workflows';
+import { contractRange, hostOfficial, marketCopy, marketCopyPlan, marketEncrypted, marketListing, workflowsMarket } from '@polyforge/pf-cli/verbs/workflows';
 import type { InstallPlan, PublishPlan } from '@polyforge/pf-cli/verbs/workflows';
 import { jsonOf, pfStatus, PfRefusal, settled, wire, wireDoc } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
@@ -741,7 +741,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
   });
   function installView(plan: InstallPlan, profile: string, queued: number | null) {
     return { profile, name: plan.name, version: plan.version, contentHash: plan.content_hash, status: plan.status,
-      latest: plan.latest, from: plan.from && installRow(plan.from), looser: plan.looser, review: reviewOf(plan.review), diff: plan.diff,
+      latest: plan.latest, from: plan.from && installRow(plan.from), looser: plan.looser, official: plan.official, review: reviewOf(plan.review), diff: plan.diff,
       blockers: plan.blockers, queued };
   }
   function installInput(input: Data) {
@@ -1012,14 +1012,21 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     const origin = new URL(url).origin;
     const origins = await Promise.all(views.map(view => serverOrigin(view.profile, ws)));
     const sameAs = views.find((_, i) => origins[i] === origin)?.profile ?? null;
-    const listing = sameAs === null ? await marketListing(url) : { state: 'ok' as const, workflows: [], reason: '' };
+    const official = sameAs === null ? await pf.local('workflows market', { cwd: ws }, cli => hostOfficial(cli)).catch(() => undefined) : undefined;
+    const listing = sameAs === null ? await marketListing(url, official) : { state: 'ok' as const, workflows: [], choices: {}, reason: '' };
     const copiesOf = (name: string) => views.flatMap(view => [...view.catalog, ...view.deleted].flatMap(row =>
       typeof row.derivedFrom === 'string' && row.derivedFrom.startsWith(`market:${origin}/${name}@v`)
         ? [{ profile: view.profile, name: row.name, installed: view.installs.find(install => install.name === row.name)?.version ?? null }] : []));
     return { workspace: ws, hubs: hubRows, public: { url, encrypted: marketEncrypted(url), sameAs, state: listing.state,
       ...(listing.state === 'ok' ? {} : { issue: marketIssue(listing.state, listing.reason) }),
-      rows: listing.workflows.map(row => ({ name: row.name, publisher: row.publisher_name ?? '', latest: row.latest_version,
-        contentHash: row.latest?.content_hash ?? '', publishedAt: row.latest?.published_at ?? '', copies: copiesOf(row.name) })) } };
+      rows: listing.workflows.map(row => {
+        const choice = listing.choices[row.name];
+        return { name: row.name, publisher: row.publisher_name ?? '', latest: row.latest_version,
+          version: choice?.version ?? row.latest_version, contentHash: choice ? choice.content_hash : row.latest?.content_hash ?? '',
+          official: choice?.official ?? null, newer: choice?.newer ?? 0,
+          ...(choice && choice.version === 0 ? { unavailable: unavailableText(row.latest_version, choice.needs) } : {}),
+          publishedAt: row.latest?.published_at ?? '', copies: copiesOf(row.name) };
+      }) } };
   }
   /** Whether a mapped AIHub's own market is open; null when it cannot be read (no market there, not reachable). */
   async function marketOpen(profile: string, ws: string): Promise<boolean | null> {
@@ -1037,6 +1044,10 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     broadcast({ type: 'workflows', workspace: ws, profile, change: 'market' });
     return { ok: true, profile, open: done.open };
   }
+  /** Why no version of a market lane runs on this host: its newest declares a contract outside this host's range. */
+  const unavailableText = (latest: number, needs: number) => needs > ContractVersion
+    ? `最新 v${latest} 需要契约 ${needs}，本主机支持 ${contractRange()}，请升级主机。`
+    : `最新 v${latest} 的契约 ${needs} 已退役，本主机支持 ${contractRange()}。`;
   const marketIssue = (state: string, reason: string) => state === 'closed' ? '这个 AIHub 没有开放工作流市场。'
     : state === 'absent' ? '这个 AIHub 的程序版本不支持工作流市场。' : `无法连接公开的 AIHub：${reason}`;
 
@@ -1061,7 +1072,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     await hubOf(ws, profile);
     const copy = await onHub('workflows publish', profile, ws, cli => marketCopyPlan(cli, { url, name, version, as }), publishTimeoutMs)
       .catch(error => { throw hubError(error, `无法读取市场里的 ${name}`); });
-    return { workspace: ws, profile, url, encrypted: marketEncrypted(url), source: copy.source, as,
+    return { workspace: ws, profile, url, encrypted: marketEncrypted(url), source: copy.source, as, official: copy.official,
       ...planView(copy.plan, textsOf(copy.files)) };
   }
   /** Copies what the review showed: the same content and review list, read and judged again now; a change answers `stale-preview`. */

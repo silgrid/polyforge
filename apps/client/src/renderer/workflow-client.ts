@@ -129,7 +129,9 @@ export type PublicDetail = WorkflowDetail & { profile: string; version: number; 
 export type PublicVersionView = { version: PublicVersionRow; latest: number; status: string; files: FileText[]; diff: FileDiff[] };
 /** What installing (or upgrading to) a version would do; `queued`: at most this many queued work items get re-pinned. */
 export type InstallPlan = { profile: string; name: string; version: number; contentHash: string; status: string; latest: number;
-  from: InstallRow | null; looser: Looser[]; review: ReviewItem[]; diff: FileDiff[]; blockers: string[]; queued: number | null };
+  from: InstallRow | null; looser: Looser[]; official: Official | null; review: ReviewItem[]; diff: FileDiff[]; blockers: string[]; queued: number | null };
+/** A version this host's own release names as official: its review was the release's. */
+export type Official = { name: string; release: string };
 
 type Json = Record<string, unknown>;
 
@@ -395,8 +397,14 @@ function installPlan(value: unknown): InstallPlan {
   return {
     profile: text(row.profile), name: row.name, version: count(row.version), contentHash: text(row.contentHash),
     status: text(row.status), latest: count(row.latest), from: row.from && typeof row.from === 'object' ? installRow(row.from) : null,
-    looser: loosers(row.looser), review: review(row.review), diff: fileDiffs(row.diff), blockers: strings(row.blockers), queued: maybeCount(row.queued),
+    looser: loosers(row.looser), official: official(row.official), review: review(row.review), diff: fileDiffs(row.diff), blockers: strings(row.blockers),
+    queued: maybeCount(row.queued),
   };
+}
+
+function official(value: unknown): Official | null {
+  const row = record(value);
+  return text(row.name) ? { name: text(row.name), release: text(row.release) } : null;
 }
 
 const scoped = (workspace: string, extra: Record<string, string> = {}) => `?${new URLSearchParams({ workspace, ...extra })}`;
@@ -482,8 +490,12 @@ export type MarketHubRow = PublicRow & { installed: number | null };
 export type MarketHub = { profile: string; builtin: boolean; registry: 'ok' | 'absent' | 'unavailable'; issue?: string; canInstall: boolean;
   admin: boolean; market: boolean | null; rows: MarketHubRow[] };
 /** A lane of the public AIHub's market and the copies made of it on the workspace's AIHubs (by its derivation record). */
-export type MarketPublicRow = { name: string; publisher: string; latest: number; contentHash: string; publishedAt: string;
-  copies: { profile: string; name: string; installed: number | null }[] };
+/**
+ * A lane of the public market: `version` the one this host takes (its release's official one, else the newest it
+ * reads; 0 none, `unavailable` says why), `newer` a later version beside it (0 none).
+ */
+export type MarketPublicRow = { name: string; publisher: string; latest: number; version: number; newer: number; official: Official | null;
+  unavailable?: string; contentHash: string; publishedAt: string; copies: { profile: string; name: string; installed: number | null }[] };
 /**
  * The public AIHub's market as the host's setting names it (`url` null: turned off). `encrypted` false: an http
  * address, its answers travel unencrypted. `sameAs`: it is one of the AIHubs the workspace maps (listed there instead).
@@ -492,7 +504,7 @@ export type MarketPublic = { url: null } | { url: string; encrypted: boolean; sa
   issue?: string; rows: MarketPublicRow[] };
 export type Market = { workspace: string; hubs: MarketHub[]; public: MarketPublic };
 /** The copy of a market lane into an AIHub the workspace maps: its publish review, with what it copies. */
-export type MarketCopyPreview = PublishPreview & { url: string; encrypted: boolean; as: string;
+export type MarketCopyPreview = PublishPreview & { url: string; encrypted: boolean; as: string; official: Official | null;
   source: { name: string; version: number; contentHash: string; derivedFrom: string } };
 export type MarketSettings = { url: string | null; defaultUrl: string; encrypted: boolean | null };
 
@@ -511,7 +523,8 @@ function marketPublic(value: unknown): MarketPublic {
   const state = row.state === 'ok' || row.state === 'closed' || row.state === 'absent' ? row.state : 'unreachable';
   return { url: row.url, encrypted: row.encrypted === true, sameAs: text(row.sameAs) || null, state, ...(text(row.issue) ? { issue: text(row.issue) } : {}),
     rows: list(row.rows).map(record).flatMap(item => text(item.name) ? [{ name: text(item.name), publisher: text(item.publisher), latest: count(item.latest),
-      contentHash: text(item.contentHash), publishedAt: text(item.publishedAt),
+      version: maybeCount(item.version) ?? count(item.latest), newer: maybeCount(item.newer) ?? 0, official: official(item.official),
+      ...(text(item.unavailable) ? { unavailable: text(item.unavailable) } : {}), contentHash: text(item.contentHash), publishedAt: text(item.publishedAt),
       copies: list(item.copies).map(record).flatMap(copy => text(copy.profile) && text(copy.name)
         ? [{ profile: text(copy.profile), name: text(copy.name), installed: maybeCount(copy.installed) || null }] : []) }] : []) };
 }
@@ -531,7 +544,7 @@ export async function setHubMarket(workspace: string, profile: string, open: boo
 function marketCopyPreview(value: unknown): MarketCopyPreview {
   const row = record(value);
   const source = record(row.source);
-  return { ...publishPreview({ ...row, profiles: [] }), url: text(row.url), encrypted: row.encrypted === true, as: text(row.as),
+  return { ...publishPreview({ ...row, profiles: [] }), url: text(row.url), encrypted: row.encrypted === true, as: text(row.as), official: official(row.official),
     source: { name: text(source.name), version: count(source.version), contentHash: text(source.content_hash), derivedFrom: text(source.derived_from) } };
 }
 

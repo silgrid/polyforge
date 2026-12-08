@@ -48,7 +48,7 @@ export {
   REGISTRY_UNCONFIRMED, registryAbsentTexts, type VersionRef, type PublicVersion, type HostLanes,
 } from './registry.ts';
 export { diffFiles, unifiedPatch, type FileDiff } from './diff.ts';
-export { marketClient, marketEncrypted, marketListing, readMarketVersion, marketCopyPlan, marketCopy, workflowsMarket, type MarketListing, type MarketVersion, type MarketCopyInput, type MarketCopyPlan } from './market.ts';
+export { marketClient, marketEncrypted, marketListing, marketChoice, hostOfficial, readable, contractRange, readMarketVersion, marketCopyPlan, marketCopy, workflowsMarket, type MarketChoice, type MarketListing, type MarketVersion, type MarketCopyInput, type MarketCopyPlan } from './market.ts';
 
 /** workflowsSimulateFor's document with its encoding; the simulate engine loads only when it runs (D2e). */
 export async function workflowsSimulateDoc(cli: CliContext, laneDir: string, opts: { scenario?: string; auto: boolean }): Promise<GoTyped> {
