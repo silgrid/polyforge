@@ -135,7 +135,7 @@ function TaskList({ read, onOpenTask, onOpenSettings }: {
         <dt>任务</dt><dd>{task.id}</dd>
         <dt>项目</dt><dd>{task.project}</dd>
         <dt>AIHub</dt><dd>{task.profile}</dd>
-        {task.model && <><dt>模型</dt><dd>{candidateLabel(task.model)}</dd></>}
+        {task.model && <><dt>模型</dt><dd title={task.model}>{candidateLabel(task.model)}</dd></>}
         {task.startedAt && <><dt>开始时间</dt><dd>{dateMinute(task.startedAt)}</dd></>}
         {elapsed !== undefined && <><dt>已运行</dt><dd>{formatDuration(elapsed)}</dd></>}
       </dl>
@@ -427,7 +427,7 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
               <dt>工单</dt><dd>{value?.slug ?? selected.slug}</dd>
               <dt>AIHub</dt><dd>{selected.profile}</dd>
               {value?.currentStep && <><dt>当前步骤</dt><dd>{stepLabel(value.currentStep)}</dd></>}
-              {row?.model && <><dt>当前派发</dt><dd>{candidateLabel(row.model)}</dd></>}
+              {row?.model && <><dt>当前派发</dt><dd title={row.model}>{candidateLabel(row.model, models?.catalogs)}</dd></>}
               {value && value.status !== detailStatus(row ?? selected) && <><dt>工作流状态</dt><dd>{statusLabel(value.status)}</dd></>}
               {row?.goal && <><dt>目标</dt><dd>{row.goal}</dd></>}
             </dl>

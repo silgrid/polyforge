@@ -22,7 +22,7 @@ const regen = "PF_WRITE_LANE_DUMPS=1 GOWORK=off go test ./conformance/go/lanedum
 // tests run in (enterRoot).
 var (
 	casesPath = filepath.Join("conformance", "golden", "workflows", "load-cases.json")
-	dumpsPath = filepath.Join("conformance", "golden", "workflows", "load-dumps.txt")
+	dumpsPath = filepath.Join("conformance", "golden", "workflows", "load-dumps")
 	funcsPath = filepath.Join("conformance", "tables", "workflow-func-vectors.json")
 )
 
@@ -538,6 +538,36 @@ func syntaxCut(line string) string {
 	}
 }
 
+// readDumps answers the recorded dumps by case: <case>.json under dir, one
+// file per case so cases recorded side by side never share a file.
+func readDumps(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	want := map[string]string{}
+	err := filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		rel, err := filepath.Rel(dir, p)
+		if err != nil {
+			return err
+		}
+		name, ok := strings.CutSuffix(filepath.ToSlash(rel), ".json")
+		if !ok {
+			return fmt.Errorf("%s: not a <case>.json dump", p)
+		}
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			return err
+		}
+		want[name] = strings.TrimSuffix(string(raw), "\n")
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return want
+}
+
 // TestLaneDumpsAreCurrent holds the Go loader to the recorded dumps. Since
 // dev.30 they are the TS loader's (packages/pf-core/test/workflow-dumps.test.ts
 // records them with PF_RECORD_GOLDEN=1, a new case appended): every case
@@ -550,15 +580,7 @@ func TestLaneDumpsAreCurrent(t *testing.T) {
 	enterRoot(t)
 	rows := repoOps(t)
 	rows = append(rows, synthOps(t, readCases(t, casesPath))...)
-	raw, err := os.ReadFile(dumpsPath)
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{}
-	for _, line := range strings.Split(strings.TrimSuffix(string(raw), "\n"), "\n") {
-		name, dump, _ := strings.Cut(line, "\t")
-		want[name] = dump
-	}
+	want := readDumps(t, dumpsPath)
 	got := map[string]bool{}
 	for _, r := range rows {
 		got[r[0]] = true

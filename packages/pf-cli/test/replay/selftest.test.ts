@@ -2,6 +2,7 @@
 // comparison, the fake engine, and a whole replay against fixtures/fake-pf.ts. Needs no Go and no TS pf.
 
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { request } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -414,5 +415,27 @@ describe('record (record.ts): the recording re-recorded from the pf under test',
     assert.deepEqual(evs[1]?.tree_gone, ['<tmp>/001/ws/cur', '<tmp>/001/ws/out.txt']);
     assert.equal((await replay(o.text as string)).status, 'pass');
     assert.equal((await recordTest('TestTree', treeGolden(), new Set([1, 2]), opt)).text, null);
+  });
+  test('provenance goes per test: a rewritten recording gets its meta, a deleted one loses it, MANIFEST.json stays', { timeout: 120_000 }, () => {
+    const dir = mkdtempSync(join(tmpdir(), 'cr-meta-'));
+    try {
+      const manifest = '{\n  "recording": "fixed"\n}\n';
+      writeFileSync(join(dir, 'MANIFEST.json'), manifest);
+      writeFileSync(join(dir, 'TestKept.jsonl'), treeGolden());
+      writeFileSync(join(dir, 'TestChanged.jsonl'), treeGolden((l) => { (l[1] as { stdout: string }).stdout = 'not what it prints\n'; }));
+      writeFileSync(join(dir, 'TestGone.jsonl'), treeGolden());
+      writeFileSync(join(dir, 'TestGone.meta.json'), '{}\n');
+      writeFileSync(join(dir, 'drop.txt'), 'TestGone#1\nTestGone#2\n');
+      const r = spawnSync(process.execPath, [join(HERE, 'record.ts'), '--pf', pf, '--golden', dir, '--drop', join(dir, 'drop.txt'), '--label', 'fake pf'], { encoding: 'utf8', timeout: 100_000 });
+      assert.equal(r.status, 0, r.stdout + r.stderr);
+      assert.equal(readFileSync(join(dir, 'MANIFEST.json'), 'utf8'), manifest);
+      const meta = JSON.parse(readFileSync(join(dir, 'TestChanged.meta.json'), 'utf8')) as Record<string, string>;
+      assert.deepEqual(Object.keys(meta), ['commit', 'describe', 'pf_under_test', 'command', 'recorded_at']);
+      assert.equal(meta.pf_under_test, 'fake pf');
+      assert.ok(!existsSync(join(dir, 'TestKept.meta.json')), 'a recording kept byte for byte gets no meta');
+      assert.ok(!existsSync(join(dir, 'TestGone.jsonl')) && !existsSync(join(dir, 'TestGone.meta.json')));
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
