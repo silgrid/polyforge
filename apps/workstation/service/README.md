@@ -207,13 +207,12 @@ A write needs an explicit `Origin` equal to the origin the request matched, runs
 
 ## Feedback
 
-`feedback.ts` serves the page's 反馈 dialog and 设置 › 帮助与反馈: each route is `pf feedback` in process (`preview`, `send`, `list`; the station's pf), so the page, the routing skill and the CLI share the Host's one outbox and install key. The page adds two items pf cannot gather itself, cut to pf's bounds: an error card's words (`error`) and, when ticked, a session's recent conversation (`chat`, only without a work item: with one, pf's own `--include chat` reads the step agent's). The intake is the build's (`PF_BUILD_FEEDBACK_ENDPOINT` when the station bundle is built) unless the station's environment names `PF_FEEDBACK_ENDPOINT`, which pf sees. Host login only — a step or task agent holds none, and pf refuses `pf feedback` inside a step anyway.
+`feedback.ts` serves the page's 反馈 dialog: each route is `pf feedback` in process (`preview`, `issue`; the station's pf), so the page, the routing skill and the CLI shape and check a report one way. The station sends nothing: the page opens the answered GitHub link and the user submits the issue there, publicly, with their own account. The page adds two items pf cannot gather itself, cut to pf's bounds: an error card's words (`error`) and, when ticked, a session's recent conversation (`chat`, only without a work item: with one, pf's own `--include chat` reads the step agent's). Host login only — a step or task agent holds none, and pf refuses `pf feedback` inside a step anyway.
 
 | Route | Answer |
 | --- | --- |
 | `POST /api/feedback/preview` `{wi?, profile?, workspace?, step?, include?: ["chat"\|"code"], errorCode?, errorText?, chatText?, clientVersion?}` | `{draft}` (pf feedback's draft: `kind`, `versions`, `items:[{id, label, content, bytes, keep}]`, `error_code`). A work item needs its `profile`, a Cell with a pair in scope (403 otherwise); `workspace` must be registered; the preview runs in that workspace (the code changes are its `git diff HEAD`), else in the workstation root. Without a work item, a Cell that cannot be reached still answers the versions and the system |
-| `POST /api/feedback/send` `{draft, screenshot?}` (`screenshot`: a PNG or JPEG of at most 1 MB, base64) | `{result:{id, state: sent\|queued\|rejected, endpoint, work_item_slug?, merged?, error?}}`; a secret-shaped item is 422 `CORE-422` with pf's words in `detail` (nothing stored); errors carry `ok: false` and `outcome` |
-| `GET /api/feedback/list` (no query) | `{reports:[{id, created_at, summary, state: queued\|rejected\|received\|fixing\|fixed\|wontfix, work_item_slug?, fixed_in?, reason?, error?, next_at?}], unreachable:[…]}` |
+| `POST /api/feedback/issue` `{draft}` | `{result:{title, url, rest}}`: the prefilled new-issue link (`https://github.com/silgrid/polyforge/issues/new?title=…&body=…`) and the body's part it could not carry (`""` when none); a secret-shaped item is 422 `CORE-422` with pf's words in `detail`, a draft without a summary or over GitHub's 65536-character body 400; nothing is stored |
 
 ## AIHub 大盘
 

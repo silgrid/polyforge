@@ -22,8 +22,7 @@
 //
 //   node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]
 //
-// Defaults: version $PF_BUILD_VERSION or "dev", commit $PF_BUILD_COMMIT or "", the default feedback intake
-// $PF_BUILD_FEEDBACK_ENDPOINT or "" (as bin/pf's build). Needs the
+// Defaults: version $PF_BUILD_VERSION or "dev", commit $PF_BUILD_COMMIT or "" (as bin/pf's build). Needs the
 // repository's dependencies (npm ci at the root: esbuild). Prints each output path and its size. The output does not
 // depend on the working directory or the checkout's place: esbuild works from the repository root, so its module
 // comments name sources relative to it.
@@ -94,8 +93,7 @@ export function stationSourcesPlugin(root, entries) {
  * Builds the station's files into OUT; returns {file: bytes}. `root` and `entries` (output file → entry under root)
  * default to service/ and STATION_ENTRIES (tests give their own).
  */
-export async function buildStation({ out, version = 'dev', commit = '', feedbackEndpoint = process.env.PF_BUILD_FEEDBACK_ENDPOINT || '', metafile,
-  root = service, entries = STATION_ENTRIES } = {}) {
+export async function buildStation({ out, version = 'dev', commit = '', metafile, root = service, entries = STATION_ENTRIES } = {}) {
   mkdirSync(out, { recursive: true });
   // Loaded here, not at the top: package.mjs and its tests import this module's names without needing esbuild.
   const { build } = await import('esbuild');
@@ -114,9 +112,7 @@ export async function buildStation({ out, version = 'dev', commit = '', feedback
     alias,
     // the license notice of the third-party code bundled (packages/pf-cli/scripts/third-party.mjs)
     banner: { js: notice() },
-    // The page's 反馈 runs pf feedback in this bundle: the same default intake as bin/pf's build.
-    define: { __PF_VERSION__: JSON.stringify(version), __PF_COMMIT__: JSON.stringify(commit),
-      __PF_FEEDBACK_ENDPOINT__: JSON.stringify(feedbackEndpoint) },
+    define: { __PF_VERSION__: JSON.stringify(version), __PF_COMMIT__: JSON.stringify(commit) },
     legalComments: 'none',
     metafile: true,
     logLevel: 'silent',

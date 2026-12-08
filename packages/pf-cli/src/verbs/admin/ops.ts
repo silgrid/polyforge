@@ -117,6 +117,8 @@ export const backup: Op<void, Raw> = (ctx) => ctx.hub.backup();
 export const machinesList: Op<void, Raw> = (ctx) => ctx.hub.listMachinesRaw();
 /** The admin-only rebind of a machine's public key (base64 Ed25519). */
 export const machinesRekey: Op<{ machine: string; publicKey: string }, Raw> = (ctx, i) => ctx.hub.rekeyMachine(i.machine, i.publicKey);
+/** Names the caller's primary host: the machine that claims the work items they execute. */
+export const machinesPrimary: Op<{ machine: string }, Raw> = (ctx, i) => ctx.hub.setPrimaryMachine(i.machine);
 
 // ---- msg -----------------------------------------------------------------------
 

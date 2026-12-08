@@ -209,6 +209,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   const waitingOn = new OptString();
   const bundle = new OptString();
   const parent = new OptString();
+  const assignee = new OptString();
   const useStdin = f.bool('stdin', false, 'read the full PATCH-body JSON from stdin');
   const afterCutoff = f.bool('after-cutoff', false, "move it into --milestone even past the milestone version's cutoff (else it goes to the next version)");
   f.var(bundle, 'bundle', 'bundle_name (empty string unbinds); aihub accepts it only while the work item is queued and never claimed');
@@ -218,6 +219,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   f.var(priority, 'priority', 'low|normal|high|urgent');
   f.var(milestone, 'milestone', 'milestone (empty string clears it)');
   f.var(waitingOn, 'waiting-on', 'waiting_on value');
+  f.var(assignee, 'assignee', 'the executor, a user id: only their primary host claims it ("" = back to the reporter); in preparation only');
   f.var(parent, 'parent', 'only "" — detaches the work item from its parent (aihub refuses a running one; re-parenting is not supported)');
   // no --attr: attrs are set at create only (AIHub's PATCH whitelist refuses the key, CORE-400 IMMUTABLE)
   const rest = parseCommandArgs(f, args);
@@ -249,6 +251,7 @@ async function runEdit(cli: CliContext, args: string[]): Promise<void> {
   if (waitingOn.isSet) body.waiting_on = waitingOn.val;
   if (bundle.isSet) body.bundle_name = bundle.val === '' ? null : bundle.val;
   if (parent.isSet) body.parent_id = null;
+  if (assignee.isSet) body.assignee = assignee.val === '' ? null : assignee.val;
   const ctx = await cli.opContext();
   if (typeof body.milestone === 'string' && body.milestone !== '' && !afterCutoff.value) {
     const wi = await ctx.hub.getWorkItem(id);

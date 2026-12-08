@@ -28,7 +28,7 @@ type layoutField struct {
 // layoutChecked names the api structs this test holds to the layout (a
 // type the layout adds later joins the list with its own change).
 var layoutChecked = []any{
-	WorkItem{}, SessionClaimRequest{}, Project{}, ProjectPatchRequest{},
+	WorkItem{}, SessionClaimRequest{}, Project{}, ProjectPatchRequest{}, Me{},
 	LanePin{}, WorkflowFile{}, WorkflowVersion{}, Workflow{}, WorkflowCatalog{},
 	WorkflowPublishRequest{}, WorkflowInstall{}, WorkflowInstallsList{},
 	WorkflowInstallRequest{}, WorkflowInstallResult{}, LaneRepinRequest{},
@@ -40,7 +40,6 @@ var layoutChecked = []any{
 	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},
 	ForceEndSessionRequest{}, HolderOffline{},
-	FeedbackItem{}, FeedbackScreenshot{}, FeedbackSubmit{}, FeedbackAccepted{}, FeedbackStatus{}, FeedbackStatusList{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

@@ -1,5 +1,5 @@
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
-import { tailscaleLoginHost } from '../shared/client-app-bridge.ts';
+import { feedbackIssueNewUrl, feedbackMyIssuesUrl, tailscaleLoginHost } from '../shared/client-app-bridge.ts';
 import { parseOrigin } from '../shared/workstation-install.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 
@@ -86,6 +86,16 @@ export function previewExit(origin: string, address: string, how: 'navigate' | '
 export function isTailscaleLoginPage(address: string): boolean {
   const url = URL.parse(address);
   return Boolean(url && url.protocol === 'https:' && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password);
+}
+
+/**
+ * Whether `address` is one of 反馈's GitHub pages a host page may open in the browser: the new-issue form with any query
+ * (the prefilled report), or exactly the user's own issues list. Another path, host, port or scheme is not one.
+ */
+export function isFeedbackIssuePage(address: string): boolean {
+  const url = URL.parse(address);
+  if (!url || url.username || url.password || url.hash) return false;
+  return `${url.origin}${url.pathname}` === feedbackIssueNewUrl || url.href === feedbackMyIssuesUrl;
 }
 
 /**

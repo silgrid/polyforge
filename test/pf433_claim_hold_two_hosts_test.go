@@ -105,6 +105,20 @@ func TestPF433TwoHostsClaimingConflictingWorkItemsStartOne(t *testing.T) {
 		runNotesDump(t, a, wi)
 		runNotesDump(t, b, wi)
 	}
+	// all three machines are one user's: with no primary host either daemon
+	// may claim, leaving the component holds as the only refusals
+	waitUntil(t, 60*time.Second, "the two daemons never registered", func() bool {
+		db := w11DB(t, inst)
+		defer db.Close()
+		var n int
+		_ = db.QueryRow(`SELECT COUNT(*) FROM machines`).Scan(&n)
+		return n >= 3
+	})
+	db := w11DB(t, inst)
+	if _, err := db.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
 
 	var codes [2]int
 	var outs [2]string

@@ -120,3 +120,18 @@ test('writeAnalysisFacts: a signed PUT of both facts under the work item', { tim
   const h = r.got[0]!.headers;
   assert.ok(h.some((v, i) => i % 2 === 0 && v.toLowerCase() === 'x-pf-machine-id' && h[i + 1] === 'm1'), 'signed by the machine');
 });
+
+test('readyItems: with a machine, the read asks for held_by as that machine would claim', { timeout: 10_000 }, async () => {
+  const r = recorder(200, JSON.stringify({ project: 'alpha', view: 'items', items: [] }));
+  const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
+  await c.readyItems('alpha', 'm 1');
+  assert.equal(r.got[0]!.requestURI, '/api/v1/projects/alpha/ready-queue?machine=m+1&view=items');
+});
+
+test('setPrimaryMachine: PUT under the machine', { timeout: 10_000 }, async () => {
+  const r = recorder(200, JSON.stringify({ id: 'usr_1', display_name: 'me', user_type: 'human', role: 'writer', primary_machine_id: 'm1' }));
+  const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
+  await c.setPrimaryMachine('m1');
+  assert.equal(r.got[0]!.method, 'PUT');
+  assert.equal(r.got[0]!.requestURI, '/api/v1/machines/m1/primary');
+});

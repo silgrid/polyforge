@@ -52,7 +52,7 @@ var pf286TSActions = map[string]map[string]bool{
 	"config":   {"get": true, "set": true, "unset": true, "list": true, "validate": true},
 	"cell":     {"list": true},
 	"fleet":    {"live": true, "alerts": true},
-	"feedback": {"preview": true, "send": true, "list": true},
+	"feedback": {"preview": true, "issue": true},
 }
 
 // pf286Retired are phrases no skill file may carry: a deleted verb, sub-action,

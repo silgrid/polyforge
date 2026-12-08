@@ -225,8 +225,8 @@ func (m *AdminManager) SearchUsers(q string) ([]api.UserSummary, int, error) {
 // calling key's project scope.
 func (m *AdminManager) Me(userID string) (*api.Me, error) {
 	var me api.Me
-	err := m.db.QueryRow(`SELECT id, display_name, kind, role FROM users WHERE id=?1`, userID).
-		Scan(&me.ID, &me.DisplayName, &me.UserType, &me.Role)
+	err := m.db.QueryRow(`SELECT id, display_name, kind, role, COALESCE(primary_machine_id,'') FROM users WHERE id=?1`, userID).
+		Scan(&me.ID, &me.DisplayName, &me.UserType, &me.Role, &me.PrimaryMachineID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, Fail(api.ErrCoreNotFound, "", "user %s", userID)
 	}
@@ -492,6 +492,11 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 		if rerr != nil {
 			return nil, rerr
 		}
+		if curOperator == "" {
+			if err := firstPrimaryTx(tx, res.OperatorID, req.MachineID); err != nil {
+				return nil, err
+			}
+		}
 		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
@@ -536,6 +541,9 @@ func (m *AdminManager) HeartbeatAuthorized(req MachineHeartbeat, proof Heartbeat
 			}
 		}
 		if err := m.insertMachineRow(tx, req, operator, role, live); err != nil {
+			return nil, err
+		}
+		if err := firstPrimaryTx(tx, operator, req.MachineID); err != nil {
 			return nil, err
 		}
 		if err := tx.Commit(); err != nil {
@@ -691,6 +699,34 @@ func (m *AdminManager) refreshMachine(tx *sql.Tx, req MachineHeartbeat, proof He
 		SupersededBy:       resultSuperseded,
 		InteractiveRefused: refused,
 	}, nil
+}
+
+// firstPrimaryTx makes machine the operator's primary machine when they
+// have none: the first machine a user registers claims their work items.
+func firstPrimaryTx(tx *sql.Tx, operator, machine string) error {
+	_, err := tx.Exec(`UPDATE users SET primary_machine_id=?2 WHERE id=?1 AND primary_machine_id IS NULL`, operator, machine)
+	return err
+}
+
+// SetPrimaryMachine names the machine that claims the work items userID
+// executes; only a machine the user operates can be named.
+func (m *AdminManager) SetPrimaryMachine(userID, machineID string) error {
+	if strings.TrimSpace(machineID) == "" {
+		return Fail(api.ErrCoreBadInput, "", "machine id required")
+	}
+	var operator string
+	err := m.db.QueryRow(`SELECT COALESCE(operator_id,'') FROM machines WHERE id=?1`, machineID).Scan(&operator)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Fail(api.ErrCoreNotFound, "", "machine %q", machineID)
+	}
+	if err != nil {
+		return err
+	}
+	if operator != userID {
+		return Fail(api.ErrAuthForbidden, "", "machine %s is not operated by you; name a machine you operate", machineID)
+	}
+	_, err = m.db.Exec(`UPDATE users SET primary_machine_id=?2 WHERE id=?1`, userID, machineID)
+	return err
 }
 
 func interactiveHolderTx(tx *sql.Tx, operatorID, except string) (string, error) {

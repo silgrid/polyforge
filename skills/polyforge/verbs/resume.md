@@ -8,8 +8,10 @@ admin, or the current operator of the machine that last held the work item
 (its latest claim or attach), as a project writer or maintainer. The paused
 door stays a writer-level PATCH.
 
-A work item parked because no model of its step was usable (`no usable
-model: …`) is resumed with `pf resume` once the model is back.
+A step with no usable model does not park: it stays running and retries
+its first candidate by itself after 5, 10, 20, 40, then every 60 minutes
+(a `model_wait` event in the station's event log each time); there is
+nothing to resume; to stop it, `pf pause` then `pf cancel`.
 
 ## Door 1 — a paused work item (hub status `paused`)
 

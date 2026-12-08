@@ -99,8 +99,6 @@ import { stepMarkLog } from './stepmark.ts';
 export const wipLimitMs = 30_000;
 /** Go obsDrainLimit: the shutdown's wait for the observe lane. */
 export const obsDrainLimitMs = 10_000;
-/** How long another host leaves a ready work item to its claimant's host. */
-export const DefaultReporterGraceMinutes = 10;
 
 /** Go Config.fill: the dispatcher tick, the auto-pull wave period, the observe poll. */
 export const dispatchTickMs = 200;
@@ -161,11 +159,7 @@ export class CellEngine implements Cell {
   readonly analysis: AnalysisFace;
   /** the capabilities this host has, per mapped workspace (the pull's judgement and the heartbeat's) */
   readonly capabilities: HostCapabilities;
-  /** when this Cell first saw each ready work item (the claimant's head start runs from it) */
-  readonly #firstSeen = new Map<string, number>();
   readonly #claimHeld = new Map<string, string>();
-  /** the operators of the hosts that are up, read at most once a minute (null: unknown) */
-  #operatorsUp: { at: number; set: Set<string> | null } = { at: -Infinity, set: null };
   /** the Cell's view of the AIHub workflow registry: the projects' installs and the pinned versions (dev.31 REG-HOST) */
   readonly publicLanes: PublicLanes;
   /** the work items sessions on this host hold by hand (no lane runs them) */
@@ -852,7 +846,7 @@ export class CellEngine implements Cell {
       this.#yamlRefused.delete(project);
       let pis: ReadyItem[];
       try {
-        pis = await this.hub.readyItems(project);
+        pis = await this.hub.readyItems(project, this.cfg.machineID);
       } catch (err) {
         if (authDenied(err)) {
           denied = true;
@@ -875,26 +869,10 @@ export class CellEngine implements Cell {
       badBundles = await this.facade.refusedBundles(pairs);
     }
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
-    const now = this.host.now().getTime();
     const present = new Set(items.map((x) => x.item.id));
-    for (const id of [...this.#firstSeen.keys()]) if (!present.has(id)) this.#firstSeen.delete(id);
     for (const id of [...this.#claimHeld.keys()]) if (!present.has(id)) this.#claimHeld.delete(id);
-    const graces = new Map<string, number>();
-    for (const project of new Set(items.map((x) => x.item.project))) {
-      graces.set(project, DefaultReporterGraceMinutes * 60_000);
-    }
-    if (now - this.#operatorsUp.at >= 60_000) {
-      let set: Set<string> | null = null;
-      try {
-        set = new Set(((await this.hub.listMachines()).machines ?? []).filter((m) => !m.stale && (m.operator_id ?? '') !== '').map((m) => m.operator_id!));
-      } catch {
-        set = null;
-      }
-      this.#operatorsUp = { at: now, set };
-    }
     const ordered = workflow.readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
     for (const { item: it, facts, claim } of ordered) {
-      if (!this.#firstSeen.has(it.id)) this.#firstSeen.set(it.id, now);
       let ws = '';
       try {
         ws = this.plan().workspaceFor(it.project);
@@ -902,13 +880,10 @@ export class CellEngine implements Cell {
         ws = '';
       }
       const caps = this.capabilities.facts(ws);
-      const j = workflow.claimJudgement({
-        heldBy: claim.heldBy, operator: this.core.hb.operator, reporter: it.reporter ?? '', claimFor: claim.claimFor, firstSeenMs: this.#firstSeen.get(it.id)!, nowMs: now,
-        graceMs: graces.get(it.project) ?? DefaultReporterGraceMinutes * 60_000, operatorsUp: this.#operatorsUp.set, required: claim.capabilities, declared: caps.declared, have: caps.have,
-      });
+      const j = workflow.claimJudgement({ heldBy: claim.heldBy, required: claim.capabilities, declared: caps.declared, have: caps.have });
       if (!j.claim) {
-        // AIHub's hold and a capability reason are said once per work item and reason; the head start passes by itself
-        if ((claim.heldBy !== '' || claim.capabilities.length > 0) && this.#claimHeld.get(it.id) !== j.reason && !j.reason.startsWith('left to')) {
+        // said once per work item and reason: the wave runs every few seconds
+        if (this.#claimHeld.get(it.id) !== j.reason) {
           this.#claimHeld.set(it.id, j.reason);
           log(`daemon: auto-pull leaves ${it.slug || it.id} to another host: ${j.reason}`);
         }

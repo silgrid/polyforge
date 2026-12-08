@@ -374,9 +374,9 @@ driver spawning step processes, the watch surface — reached over its
 unix-domain socket. The routing skill's verb table follows the split:
 `file`, `queue`, `cancel`, `recall`, `remember`, `memory` are data-plane
 verbs; `submit`, `watch`, `answer`, `pause`, `resume`, `wrap`, `ops` are
-execution-plane. One verb stands outside both: `feedback` sends a problem
-report to the harness maintainers' feedback intake, signed by the install's
-own key and queued locally until the intake takes it
+execution-plane. One verb stands outside both: `feedback` turns a problem
+report into a prefilled GitHub issue link that the user opens and submits
+with their own account — public, and nothing sent by pf
 ([commands](reference/commands.md#pf-feedback--a-report-to-the-harness-maintainers)).
 One answer is reserved at every open question: `cancel`
 (the whole answer, any case). The driver states it in every question; the

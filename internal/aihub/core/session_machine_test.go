@@ -60,6 +60,10 @@ func TestClaimRecordsOnlyCallerOwnedMachine(t *testing.T) {
 	// OTHER user's machine).
 	registerMachine(t, env, "m-foreign", env.UserID, "pk-foreign")
 	registerMachine(t, env, "m-foreign2", env.UserIDB, "pk-foreign2")
+	// no primary machine: the ownership check, not the executor's hold, answers
+	if _, err := env.DB.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		caller, machine string
 	}{

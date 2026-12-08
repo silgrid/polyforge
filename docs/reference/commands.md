@@ -204,7 +204,7 @@ What each group's verbs cover:
 
 | `pf help` group | Verbs |
 | --- | --- |
-| Data-plane verbs (via the daemon to the Cell's aihub) | `file` (`note list`, `note resolve` — the run notes, below), `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it; `alerts`, `alerts config` — its alert records and settings, below), `feedback` (`preview`, `send`, `list` — a report to the harness maintainers' feedback intake, not the Cell's AIHub, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
+| Data-plane verbs (via the daemon to the Cell's aihub) | `file` (`note list`, `note resolve` — the run notes, below), `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet` (`live` — the fleet as AIHub sees it; `alerts`, `alerts config` — its alert records and settings, below), `feedback` (`preview`, `issue` — a report to the harness maintainers as a GitHub issue the user submits, not the Cell's AIHub, below), `msg` (`send`, `list`, `members`, `group create`/`add`/`leave`/`delete`, `ack`, `show`, `contacts`) |
 | Execution-plane verbs (local daemon UDS face) | `submit`, `watch` (snapshot, `--transcript` — a step agent's conversation, below —, `--artifact`), `answer` (your words to the current step's agent — a reply to its question, an interjection while it runs, or a message that wakes a parked work item; no question id), `pause`, `resume`, `wrap`, `override` (a work item's per-step overlay: the view; `--step` with `--models`, `--clear-models`, `--skip`, `--unskip`, `--param <name>=<value>` or `--clear-param <name>`, one per call — the model chain over every source (there is no capability tier, polyforge#316), the skip switch of a lane-declared skippable step, a step param the lane declares over its project and lane values; the parked (paused/blocked) ticket accepts model chains too, holding on this machine only — not published until this machine's resume or claim publishes the capsule chain; a work item in preparation has its params included, riding the reserved `step_params` attrs key until its claim, and its model chain riding this daemon's local pending override record; polyforge#270: a models overlay is accepted on a step that already ran or is running too — it takes effect on that step's next dispatch only (the finished round or live dispatch is unchanged, the view marks `model_effect_scope=next_dispatch`), while a step with no next dispatch and the skip/param actions keep their old refusals; a terminal ticket refuses), `params` (a work item's composed params read: every declared step param's final value and the layer it comes from — the per-ticket layer, the project's yaml or the lane default; a work item in preparation has its per-ticket layer is its `step_params` attrs key), `ops` (`status`, `auto`, `max`, `drain` — `drain --upgrade [--force]`, the Host-level upgrade drain: new submits and automatic claims are refused `DAEMON-409` (an analysis request waits queued) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses until `--force`; the refusal ends with the station's restart —, and `end-session` — aihub-direct, admin/maintainer, or the holding machine's operator), `task` (`list`, `show`, `cancel` — the one-shot analysis tasks; `analysis-write`, a running analysis task's own write), `step` (inside a workflow step only: `handoff`, its one result-delivery path; `ask`, its question to the owner; `recall`, `memory show`, `remember`; `hub`, its aihub reads and pending writes; `note`, a run note of its own work item — below; outside a step only `note --wi`, a session claim's note — `pf submit --session`) |
 | Management face (M1–M5) | `whoami` (the calling key's own user, below), `users` (`search`: the member picker, below), `api-keys`, `projects` (`members list`/`add`/`set-role`/`remove`, below), `machines` (`list`, `rekey`), `backup` (database snapshot, see below), `config` (the one `cli.toml` writer; the station applies each write at once — Cells themselves are added and removed in the host page's Settings › AIHub), `cell` (`list` only: the Host's Cell registry, read-only — below), `workflows` (the workflow face and, with `publish`/`clone`/`install`/`uninstall`/`delete`/`market`, the AIHub workflow registry — below) |
 | Diagnostics | `doctor` (examines every Cell — the default Cell's full report, then one section per named Cell, each Cell-level read carrying its `X-PF-Profile`; `--prune-scratch` removes the stale scratch batches inside the fixed categories (`raw/` past 3 days, `tasks/` and `sessions/` past 14 days, whole run directories; entries outside the categories are only ever reported); `--prune-capsules` acts on the entries the `capsule retention` row calls reclaimable or retired — past the 14-day retention, holding no uncommitted or unpushed task-repo work: a done work item's capsule, live or set aside, is slimmed to `artifacts/` + `capsule.json`, and terminal work items' external git dirs, staged adopt chains (`pf submit --adopt-capsule`'s copy, left when no claim took it) and failed or canceled ones' set-aside scenes are removed — a commit counts as pushed when either the task clone's own or the mapped workspace's `.repo/<name>` clone's remote-tracking refs reach it; a capsule holding such work, and the work item's git dirs, are kept and named; `--prune-rebuildables` removes the rebuildable build products the `rebuildable artifacts` row counted — the directories a repository declares at its root (`.polyforge/capsule-gc.conf`, one `rebuild_dir=` line per repo-root-relative literal; read from the mapped workspace's `.repo/<name>` clone's committed default branch, the commit recorded in the report) from the `repos/*` task clones of terminal work items' capsules (done, failed or canceled, live or set aside) no daemon job holds, without waiting for the 14-day retention — only all-ignored directories with no tracked or untracked-not-ignored content and no nested repository, anchored to their clones, never touching `artifacts/`, `capsule.json`, the git directories, the local commits or the git status (a repository with unpushed commits loses its ignored build products and nothing else; a repository that declares nothing changes nothing; never while the daemon is down); its `disk watermark` row reports each mapped workspace's filesystem use and `capsules/` bytes and warns above 70% used; a directory several Cells map is judged once by the directory-level rows (layout, scratch, disk watermark, repo clones, host prerequisites), in the first Cell of the report that maps it, and the capsule rows count only each Cell's own capsules there; with `--json` a row may carry `items`, its parts one by one (`[{subject?, name, status, detail?, hint?}]`; the `host prerequisites` row one per probed declaration, the `daemon command path` row one per tool), absent when it has none, and the doctor additionally answers a top-level `cells` object — one entry per Cell of the disk set with the daemon's structured per-Cell harnesses facts (config roots, pi's step-agent auth.json as set/unset, claude's env-block keys as set/unset and its residual OAuth login as present/absent) and the Cell's execution-disabled reason, a probe_error naming why a Cell's daemon did not answer, values never appearing (polyforge#142, 85a2; the account page reads it)), `version` (the verb form of `pf --version`), `init` (a workspace's local layout; without `--profile`, `PF_PROFILE`, `--host` or `--config` it writes the default `[memory_policy]` block into every Cell file whose mapping carries the directory — `--json` adds `cells: [{profile, path, memory_policy}]`, one human line per Cell file; a directory no Cell maps keeps the routed Cell's file and its unmapped hint) |
@@ -716,6 +716,27 @@ JSON and an older pf benefits unchanged. The inbox long-poll, a handler
 that flushes, a body that is neither JSON nor text, the git mount and the
 web console are never compressed.
 
+## `pf file edit --assignee` / `pf machines primary` — whose host runs a work item
+
+A work item runs on its **executor's primary host** only. The executor is
+its `assignee`; with none, the user its `attrs.claim_for` names; with
+neither, its reporter. A user's primary host is the first machine they
+registered, until they name another. Any other host's claim — its
+auto-pull or `pf submit` — is refused `CORE-409 CLAIM_HELD` ("waits for
+the primary host <m> of its executor <name> (<usr>)"), and while the
+primary host is offline the work item waits. A user who registered no
+machine holds nothing: their work items go to any host.
+
+- `pf file edit <id> --assignee <usr_id>` makes that user the executor;
+  `--assignee ""` clears it (back to the reporter). AIHub takes it only on
+  a work item in preparation (`draft`, `needs_owner`, `ready`) and refuses
+  an unknown user `CORE-400`; a claim sets the assignee to the claimant.
+- `pf machines primary` prints your primary host; `pf machines primary
+  <machine>` names a machine you operate (`PUT
+  /api/v1/machines/{id}/primary`; another operator's machine is
+  `AUTH-403`, an unknown one `CORE-404`). `--json` is the `pf whoami`
+  body.
+
 ## `pf file note` — run notes, read and concluded
 
 ```
@@ -782,34 +803,24 @@ HEAD` (`--include code`) are left out unless asked for. The user fills
 `summary` (what happened) and `expected`, deletes items or sets their
 `keep` to false.
 
-`pf feedback send --from FILE|- [--screenshot FILE] [--endpoint URL]`
-checks the draft — a secret-shaped text refuses `CORE-422` naming the
-item, and nothing is stored —, writes the report into the Host's outbox
-(`<data-dir>/feedback/outbox/<id>.json`, 0600) and sends it at once to
-`POST /api/v1/feedback` of the intake, signed by this install's own
-Ed25519 feedback key (`<data-dir>/feedback/install.key`, made on first
-use, never the Cell's machine key). Accepted: the report moves to
-`feedback/sent` and the answer names the work item (`filed as <slug>`,
-or `added to the earlier report <slug>` when the intake merged it by
-error code and pf version). Not reachable, intake closed (404), `401`,
-`429` or `5xx`: it stays queued and the station resends it (one look a
-minute, a report retried after 5, 10, 20, 40, then every 60 minutes;
-every try carries the same report id, which the intake answers with its
-first acceptance). `400`, `413` or `422` from the intake are final: the
-report moves to `feedback/rejected` and send exits 1. A screenshot is a
-PNG or JPEG of at most 1 MB. The intake is `--endpoint`, else
-`PF_FEEDBACK_ENDPOINT`, else the one the build carries
-(`PF_BUILD_FEEDBACK_ENDPOINT` at build time); with none the report waits
-in the outbox. Each report keeps the endpoint it was sent to.
-
-`pf feedback list [--json]` shows every report of this install: `queued`
-(last error, next try), `rejected`, and the sent ones with the state the
-intake reports now (`GET /api/v1/feedback`: `received`, `fixing`,
-`fixed` with the release when known, `wontfix` with its reason).
+`pf feedback issue --from FILE|-` checks the reviewed draft — a
+secret-shaped text refuses `CORE-422` naming the item (`items.<id>`), a
+draft without a summary or with a body over the 65536 characters GitHub
+takes refuses `CORE-400` — and prints a link to a prefilled new issue on
+the harness's GitHub repository (`…/issues/new?title=…&body=…`) and that
+the issue will be public. The title is the summary's first line (120
+characters at most); the body carries the kind, both texts, the error
+code, the versions and each kept item in a fence. A body whose encoding
+passes 6000 characters is cut after the last whole line that fits and
+ends with an HTML comment marking where the rest goes; the rest is
+printed below the link, to paste there. `--json` answers `{title, url,
+rest}`. Nothing is stored or sent: the user opens the link and submits it
+with their own GitHub account. A screenshot can be pasted on the GitHub
+page. The user's own issues are listed at the address the help prints
+(`…/issues?q=is:issue author:@me`); pf keeps no record of a report.
 
 `pf feedback` is refused inside a workflow step and a task agent (the
-kernel's step and task guards, before any work), so a step agent cannot
-send a report; the install key is not in any capsule either.
+kernel's step and task guards, before any work).
 
 ## `pf fleet live` — the fleet as AIHub sees it
 
@@ -1130,6 +1141,8 @@ exit 1, nothing written — while `send --to`, `list` (with
 `--conversation` too), `ack` and `show` work as before. pf has no
 fallback for it: groups need the AIHub upgraded.
 
+`pf machines primary [<machine>]` shows or names your primary host (any
+key; see `pf file edit --assignee` / `pf machines primary` above).
 `pf machines rekey <machine> [--public-key <base64>|--key-file <path>]`
 (admin only) rebinds a machine's Ed25519 public key; without a source it
 reads the local `<data-dir>/machine-key` seed (`pf machines list` shows ROLE
@@ -1266,9 +1279,10 @@ users never match. One page of 20; its `--json` is
 counting every match (refine the text when it exceeds the page).
 
 `pf whoami` (`GET /api/v1/me`, any key) prints the calling key's user.
-Its `--json` is `{"id","display_name","user_type","role","project_scope"}`:
-`role` is the global role (`admin` or `writer`) and `project_scope` the
-key's one project id, absent for an unscoped key. Against an AIHub older
+Its `--json` is `{"id","display_name","user_type","role","project_scope","primary_machine_id"}`:
+`role` is the global role (`admin` or `writer`), `project_scope` the
+key's one project id, absent for an unscoped key, and `primary_machine_id`
+the user's primary host, absent while they have registered no machine. Against an AIHub older
 than polyforge#286, `pf whoami` fails `HTTP-404`, `pf users search` is
 `AUTH-403` for a non-admin (an admin's reads as the unknown user
 `CORE-404`), and a non-admin's `projects create` stays `AUTH-403`; `pf`
@@ -3394,21 +3408,6 @@ A running AIHub server looks after two things on its own disk:
   file under `backups/` is touched. `--backup-keep` below 1 is refused
   (exit 2).
 
-**The feedback intake** is closed unless the server starts with
-`--feedback-project <project>` (a project that does not exist stops the
-start). Open, an install of polyforge may send a problem report without
-an account, signed with its own feedback key (`POST /api/v1/feedback`),
-and read the state of the reports it sent (`GET /api/v1/feedback`). Each
-report becomes a draft work item in that project — reporter
-`usr_feedback`, source `human`, label `feedback`, `attrs.feedback` — or,
-while a report with the same error code and pf version has a work item
-that is not canceled, a comment on it. The server bounds senders in
-memory (3 reports per install per 10 minutes and 20 per day, 50 per
-address per day, 1000 per day in all: `CORE-429`), refuses a report over
-256 KiB of text or a 1 MiB screenshot (`CORE-413`) or carrying a
-secret-shaped value (`CORE-422`), and stores nothing for a refused one. A
-step agent cannot send: the install key lives in the station's data dir.
-
 ## The station's engine — what the daemon became (dev.29)
 
 The execution engine — runtime, driver and supervisor behind the local
@@ -3595,8 +3594,10 @@ clock runs at all — N included — and no job slot is held. `pf ops status` th
 handoff` inside `--model-error-grace` (test/dev-only) is `model_error`
 when it ended on a model error — model class with `model_hung`,
 `step_timeout_slow_model` and an exit naming a model, allowance or auth
-problem: the next candidate at once, and none left parks the work item
-(no agent can start) — or `ended_without_result` when it ended normally:
+problem: the next candidate at once, and none left waits 5, 10, 20, 40,
+then every 60 minutes and retries the first candidate in a new
+conversation (`model_wait`; the wait survives a restart; the work item
+stays running) — or `ended_without_result` when it ended normally:
 the same session resumes with the reminder to end with a hand-off, and
 the third in a row parks. `rate_limited` and `upstream_transient` retry
 the same model after a backoff of 1 s, doubling to at most 3 min, never

@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 116 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 116;
+/** The 110 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 110;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -302,88 +302,6 @@ export const Error: GoType<Error> = go.struct("api.Error", () => [
   go.field("code", go.string),
   go.field("detail", go.string, 'omitempty'),
   go.field("extra", go.raw, 'omitempty'),
-]);
-
-/** api.FeedbackAccepted (conformance/schema/api/FeedbackAccepted.schema.json) */
-export interface FeedbackAccepted {
-  feedback_id: string; // FeedbackID string
-  work_item_slug: string; // WorkItemSlug string
-  merged: boolean; // Merged bool
-}
-export const FeedbackAccepted: GoType<FeedbackAccepted> = go.struct("api.FeedbackAccepted", () => [
-  go.field("feedback_id", go.string),
-  go.field("work_item_slug", go.string),
-  go.field("merged", go.bool),
-]);
-
-/** api.FeedbackItem (conformance/schema/api/FeedbackItem.schema.json) */
-export interface FeedbackItem {
-  id: string; // ID string
-  label: string; // Label string
-  content: string; // Content string
-}
-export const FeedbackItem: GoType<FeedbackItem> = go.struct("api.FeedbackItem", () => [
-  go.field("id", go.string),
-  go.field("label", go.string),
-  go.field("content", go.string),
-]);
-
-/** api.FeedbackScreenshot (conformance/schema/api/FeedbackScreenshot.schema.json) */
-export interface FeedbackScreenshot {
-  type: string; // Type string
-  data: string; // Data string
-}
-export const FeedbackScreenshot: GoType<FeedbackScreenshot> = go.struct("api.FeedbackScreenshot", () => [
-  go.field("type", go.string),
-  go.field("data", go.string),
-]);
-
-/** api.FeedbackStatus (conformance/schema/api/FeedbackStatus.schema.json) */
-export interface FeedbackStatus {
-  feedback_id: string; // FeedbackID string
-  client_id: string; // ClientID string
-  created_at: string; // CreatedAt string
-  state: string; // State string
-  fixed_in?: string; // FixedIn string
-  reason?: string; // Reason string
-}
-export const FeedbackStatus: GoType<FeedbackStatus> = go.struct("api.FeedbackStatus", () => [
-  go.field("feedback_id", go.string),
-  go.field("client_id", go.string),
-  go.field("created_at", go.string),
-  go.field("state", go.string),
-  go.field("fixed_in", go.string, 'omitempty'),
-  go.field("reason", go.string, 'omitempty'),
-]);
-
-/** api.FeedbackStatusList (conformance/schema/api/FeedbackStatusList.schema.json) */
-export interface FeedbackStatusList {
-  reports: FeedbackStatus[] | null; // Reports []api.FeedbackStatus
-}
-export const FeedbackStatusList: GoType<FeedbackStatusList> = go.struct("api.FeedbackStatusList", () => [
-  go.field("reports", go.slice(FeedbackStatus)),
-]);
-
-/** api.FeedbackSubmit (conformance/schema/api/FeedbackSubmit.schema.json) */
-export interface FeedbackSubmit {
-  id: string; // ID string
-  kind?: string; // Kind string
-  summary: string; // Summary string
-  expected?: string; // Expected string
-  error_code?: string; // ErrorCode string
-  versions?: Record<string, string> | null; // Versions map[string]string
-  context?: FeedbackItem[] | null; // Context []api.FeedbackItem
-  screenshot?: FeedbackScreenshot | null; // Screenshot *api.FeedbackScreenshot
-}
-export const FeedbackSubmit: GoType<FeedbackSubmit> = go.struct("api.FeedbackSubmit", () => [
-  go.field("id", go.string),
-  go.field("kind", go.string, 'omitempty'),
-  go.field("summary", go.string),
-  go.field("expected", go.string, 'omitempty'),
-  go.field("error_code", go.string, 'omitempty'),
-  go.field("versions", go.map(go.string), 'omitempty'),
-  go.field("context", go.slice(FeedbackItem), 'omitempty'),
-  go.field("screenshot", go.ptr(FeedbackScreenshot), 'omitempty'),
 ]);
 
 /** api.FleetLive (conformance/schema/api/FleetLive.schema.json) */
@@ -983,6 +901,7 @@ export interface Me {
   user_type: string; // UserType string
   role: string; // Role string
   project_scope?: string; // ProjectScope string
+  primary_machine_id?: string; // PrimaryMachineID string
 }
 export const Me: GoType<Me> = go.struct("api.Me", () => [
   go.field("id", go.string),
@@ -990,6 +909,7 @@ export const Me: GoType<Me> = go.struct("api.Me", () => [
   go.field("user_type", go.string),
   go.field("role", go.string),
   go.field("project_scope", go.string, 'omitempty'),
+  go.field("primary_machine_id", go.string, 'omitempty'),
 ]);
 
 /** api.Memory (conformance/schema/api/Memory.schema.json) */

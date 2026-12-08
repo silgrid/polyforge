@@ -2,6 +2,7 @@
 // one-step lane: dispatch → hand-off → settle"): conformance/tables/d2c-run.json holds, per scenario, Go's dispatch
 // order, Run's error, the event kinds and execution.json's bytes after a Run over a scripted spawner and a fixed
 // clock (internal/polyforge/driver/d2c_vectors_test.go TestD2cRunVectors). Each is replayed through the TS loop.
+// "model error with no chain waits then retries" is this port's own: the Go driver blocked there.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';

@@ -15,10 +15,16 @@ package core
 //     others too), which would hold both forever;
 //   - the project's running and wrapping work items reach its max_running.
 // A work item whose analysis wrote no components is held by the cap only.
+//
+// Before those, a ready work item runs on its executor's primary machine
+// only (executorHold): every other machine is held. A user with no primary
+// machine (none registered) holds nothing, so their work items go to any
+// host rather than never running.
 
 import (
 	"database/sql"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -165,16 +171,56 @@ func waitsOn(q holdQuerier, waiter, blocker string) (bool, error) {
 	return hit, err
 }
 
+// executorOf answers who executes a work item: its assignee, else the
+// user its claim_for names, else its reporter.
+func executorOf(reporter string, assignee *string, attrs map[string]any) string {
+	if assignee != nil && *assignee != "" {
+		return *assignee
+	}
+	if u := claimForOf(attrs); u != "" {
+		return u
+	}
+	return reporter
+}
+
+// executorHold answers why machine may not claim a work item executor
+// executes ("" when it may): only the executor's primary machine claims.
+// The claim checks the machine's operator afterwards (resolveSessionMachine),
+// so naming another user's primary machine gains nothing.
+func executorHold(q holdQuerier, executor, machine string) (string, error) {
+	var name, primary string
+	err := q.QueryRow(`SELECT display_name, COALESCE(primary_machine_id,'') FROM users WHERE id=?1`, executor).Scan(&name, &primary)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil || primary == "" || primary == machine {
+		return "", err
+	}
+	return fmt.Sprintf("waits for the primary host %s of its executor %s (%s)", primary, name, executor), nil
+}
+
 // claimHold is the claim's hold check on its own snapshot: nil, or the
-// CLAIM_HELD refusal.
-func claimHold(q holdQuerier, projectID, wiID string) error {
-	v, err := loadHoldView(q, projectID)
+// CLAIM_HELD refusal. machine is the machine_id the claim names.
+func claimHold(q holdQuerier, projectID, wiID, machine string) error {
+	var reporter, attrsText string
+	var assignee sql.NullString
+	if err := q.QueryRow(`SELECT reporter, assignee, attrs FROM work_items WHERE id=?1`, wiID).Scan(&reporter, &assignee, &attrsText); err != nil {
+		return err
+	}
+	attrs := map[string]any{}
+	_ = json.Unmarshal([]byte(attrsText), &attrs)
+	why, err := executorHold(q, executorOf(reporter, &assignee.String, attrs), machine)
 	if err != nil {
 		return err
 	}
-	why, err := v.heldBy(q, wiID)
-	if err != nil || why == "" {
-		return err
+	if why == "" {
+		v, err := loadHoldView(q, projectID)
+		if err != nil {
+			return err
+		}
+		if why, err = v.heldBy(q, wiID); err != nil || why == "" {
+			return err
+		}
 	}
 	return Fail(api.ErrCoreConflict, ReasonClaimHeld, "%s", why)
 }

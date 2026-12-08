@@ -15,7 +15,7 @@ import { parseCommandArgs, subFlags, type Verb } from '../../kernel/index.ts';
 import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../render/index.ts';
 import {
-  apiKeysCreate, apiKeysList, apiKeysRevoke, backup, machinesList, machinesRekey, usersCreate, usersGet, usersList, usersPatch, usersSearch, whoami,
+  apiKeysCreate, apiKeysList, apiKeysRevoke, backup, machinesList, machinesPrimary, machinesRekey, usersCreate, usersGet, usersList, usersPatch, usersSearch, whoami,
 } from './ops.ts';
 import { renderApiKeys, renderMachines, renderUsers, renderUserSearch, UserSummaryList } from './render.ts';
 
@@ -25,7 +25,8 @@ export const whoamiVerb: Verb = {
   usage: 'pf whoami\n' +
     '\n' +
     "Reads GET /api/v1/me through the Cell's connection (any key). --json is\n" +
-    'the server body: {id, display_name, user_type, role, project_scope?}.',
+    'the server body: {id, display_name, user_type, role, project_scope?,\n' +
+    'primary_machine_id?}.',
   setup() {},
   async run(cli, _fs, args) {
     if (args.length !== 0) throw new Error('whoami: no arguments');
@@ -192,12 +193,18 @@ export function publicKeyFromFile(path: string): string {
 
 export const machinesVerb: Verb = {
   usage: 'pf machines list\n' +
-    'pf machines rekey <machine> [--public-key <base64> | --key-file <path>]\n\n' +
-    'Requires an admin credential. rekey without a key source reads the local\n' +
-    '<data-dir>/machine-key seed and rebinds its public half.',
+    'pf machines rekey <machine> [--public-key <base64> | --key-file <path>]\n' +
+    'pf machines primary [<machine>]\n\n' +
+    'list and rekey require an admin credential. rekey without a key source\n' +
+    'reads the local <data-dir>/machine-key seed and rebinds its public half.\n\n' +
+    'primary shows your primary host: the one machine that claims the work\n' +
+    'items you execute (those assigned to you, else the ones claim_for names\n' +
+    'you on, else the ones you filed) — the first machine you registered,\n' +
+    'until you name another. With a machine (one you operate) it names that\n' +
+    'one; another host never claims them, even while yours is offline.',
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('machines: expected list|rekey');
+    if (args.length === 0) throw new Error('machines: expected list|rekey|primary');
     switch (args[0]) {
       case 'list': {
         if (args.length !== 1) throw new Error('machines list: no arguments');
@@ -226,6 +233,17 @@ export const machinesVerb: Verb = {
         }
         const raw = await machinesRekey(await cli.opContext(), { machine: rest[0]!, publicKey: key });
         finishLine(cli, raw, `machine ${rest[0]!} rebound to the public key from ${source}\n`);
+        return;
+      }
+      case 'primary': {
+        if (args.length > 2) throw new Error('machines primary: expected at most one machine id');
+        const ctx = await cli.opContext();
+        const raw = args.length === 2 ? await machinesPrimary(ctx, { machine: args[1]! }) : await whoami(ctx);
+        finishAs(cli, raw, api.Me, (me) => {
+          const primary = me.primary_machine_id ?? '';
+          cli.stdout.write(primary === '' ? `${me.display_name ?? ''} (${me.id ?? ''}) has no primary host: no machine registered yet\n`
+            : `${me.display_name ?? ''} (${me.id ?? ''}): primary host ${primary}\n`);
+        });
         return;
       }
       default:

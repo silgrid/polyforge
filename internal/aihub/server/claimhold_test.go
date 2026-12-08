@@ -42,6 +42,11 @@ func newHoldRig(t *testing.T) *holdRig {
 		h.machine = map[*holdHost]string{&r.a: "host-a", &r.b: "host-b"}[h]
 		e.registerSigned(t, e.key, h.machine, pub, priv)
 	}
+	// both hosts are one user's: with no primary machine either may claim,
+	// leaving the holds below as the only refusals
+	if _, err := e.db.Exec(`UPDATE users SET primary_machine_id=NULL`); err != nil {
+		t.Fatal(err)
+	}
 	return r
 }
 

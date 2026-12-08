@@ -140,7 +140,9 @@ def client_build_checks(out_dir, package_json):
     for needle in ('HOST_PAGE_PERMISSIONS = ["clipboard-sanitized-write", "clipboard-read"]', 'https://github.com/login/device',
                    # dev.27 (IMGUPD): the old-channel banner and its homePageUrl entry are gone from the allowlist.
                    # dev.30 (TAIL1): 「下载安卓 App」 opens the Android download page, matched exactly (androidDownloadUrl).
-                   'url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url)) void electron.shell.openExternal(url)',
+                   # 反馈 opens the repository's GitHub new-issue form and the user's own issues (isFeedbackIssuePage).
+                   'url === releasesUrl || url === githubDeviceUrl || url === androidDownloadUrl || isTailscaleLoginPage(url) || isFeedbackIssuePage(url)) void electron.shell.openExternal(url)',
+                   'feedbackIssueNewUrl = "https://github.com/silgrid/polyforge/issues/new"',
                    'tailscaleLoginHost = "login.tailscale.com"',
                    'url.protocol === "https:" && url.hostname === tailscaleLoginHost && !url.port && !url.username && !url.password'):
         need(needle in main, f'main has {needle!r}')

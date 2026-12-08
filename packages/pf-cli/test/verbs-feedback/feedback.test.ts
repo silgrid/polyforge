@@ -1,74 +1,16 @@
-// feedback.test.ts — `pf feedback` in-process against a fake station and a fake feedback intake on 127.0.0.1 that
-// checks the install signature as the Go intake does (run inside a network namespace). The default preview carries no
-// chat and no code; a removed item is not sent; a secret-shaped item is refused before anything is stored; with the
-// intake down or closed the report waits in the outbox and a later send or the resend delivers it under the same id;
-// the same signature twice is one work item; list shows the state the intake reports; inside a step or a task agent
-// the verb is refused.
+// feedback.test.ts — `pf feedback` in-process against a fake station. The default preview carries no chat and no
+// code; issue prints a prefilled GitHub issue link without a removed item, cuts a long body and prints the rest below
+// it, refuses a secret-shaped item, and writes nothing; inside a step or a task agent the verb is refused; send and
+// list are gone.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createPublicKey, verify } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
-import { mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import * as fb from '@polyforge/pf-core/feedback';
-import { canonical } from '@polyforge/pf-core/machinesign';
 import { noIndex, runPf, scratch, startStation } from '../verbs-file/helpers.ts';
 
 const T = { timeout: 30_000 };
-const SPKI_ED25519 = Buffer.from('302a300506032b6570032100', 'hex');
-
-interface Report {
-  id: string;
-  summary: string;
-  error_code?: string;
-  versions?: Record<string, string>;
-  context?: { id: string; label: string; content: string }[];
-}
-
-/** The fake intake: signature check, one work item per (error code, pf version), resends answered with the first acceptance. */
-async function startIntake() {
-  const reports: (Report & { installID: string; slug: string })[] = [];
-  const state = new Map<string, string>();
-  let mode: 'up' | 'closed' = 'up';
-  let seq = 0;
-  const server: Server = createServer((req, res) => {
-    const chunks: Buffer[] = [];
-    req.on('data', (c: Buffer) => chunks.push(c));
-    req.on('end', () => {
-      const body = Buffer.concat(chunks);
-      const answer = (status: number, v: unknown) => {
-        res.writeHead(status, { 'Content-Type': 'application/json' });
-        res.end(typeof v === 'string' ? v : JSON.stringify(v));
-      };
-      if (mode === 'closed' || req.url !== '/api/v1/feedback') return answer(404, '404 page not found\n');
-      const pub = Buffer.from(String(req.headers['x-pf-install-key'] ?? ''), 'base64');
-      const id = fb.installID(pub);
-      const msg = canonical(req.method!, req.url, body, BigInt(String(req.headers['x-pf-timestamp'])), id, String(req.headers['x-pf-nonce']));
-      const key = createPublicKey({ key: Buffer.concat([SPKI_ED25519, pub]), format: 'der', type: 'spki' });
-      if (!verify(null, msg, key, Buffer.from(String(req.headers['x-pf-signature']), 'hex'))) return answer(401, { code: 'AUTH-401', detail: 'bad signature' });
-      if (req.method === 'GET') {
-        return answer(200, { reports: reports.filter((r) => r.installID === id).map((r) => ({ feedback_id: `fb_${r.id}`, client_id: r.id, created_at: '2026-12-08T10:00:00Z', state: state.get(r.slug) ?? 'received', ...(state.get(r.slug) === 'fixed' ? { fixed_in: 'v0.3.1' } : {}) })) });
-      }
-      const r = JSON.parse(body.toString('utf8')) as Report;
-      const again = reports.find((x) => x.installID === id && x.id === r.id);
-      if (again) return answer(201, { feedback_id: `fb_${r.id}`, work_item_slug: again.slug, merged: false });
-      const same = r.error_code ? reports.find((x) => x.error_code === r.error_code && x.versions?.pf === r.versions?.pf) : undefined;
-      const slug = same ? same.slug : `polyforge#${++seq}`;
-      reports.push({ ...r, installID: id, slug });
-      answer(201, { feedback_id: `fb_${r.id}`, work_item_slug: slug, merged: same !== undefined });
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const port = (server.address() as { port: number }).port;
-  return {
-    endpoint: `http://127.0.0.1:${port}`,
-    reports,
-    setMode: (m: 'up' | 'closed') => (mode = m),
-    setState: (slug: string, s: string) => state.set(slug, s),
-    close: () => new Promise<void>((resolve) => server.close(() => resolve())),
-  };
-}
 
 function setup() {
   const sc = scratch();
@@ -131,9 +73,8 @@ test('preview without a station still answers (the work item says why); --includ
   }
 });
 
-test('send: a removed item is not sent; the same signature twice is one work item; list follows the intake\'s state', T, async () => {
+test('issue: a prefilled GitHub link without the removed item, the public notice, nothing written', T, async () => {
   const { sc, data, env } = setup();
-  const intake = await startIntake();
   try {
     const draftFile = join(sc.dir, 'draft.json');
     const d: fb.Draft = {
@@ -141,92 +82,71 @@ test('send: a removed item is not sent; the same signature twice is one work ite
       items: [fb.item('system', 'System', 'os: linux'), { ...fb.item('log', 'Log tail', 'private path /home/u'), keep: false }],
     };
     writeFileSync(draftFile, JSON.stringify(d));
-    const e = { ...env, PF_FEEDBACK_ENDPOINT: intake.endpoint };
-    const r1 = await runPf(['--json', 'feedback', 'send', '--from', draftFile], e);
+    const r1 = await runPf(['--json', 'feedback', 'issue', '--from', draftFile], env);
     assert.equal(r1.code, 0, r1.stderr);
-    const a1 = JSON.parse(r1.stdout) as { state: string; work_item_slug: string; merged: boolean };
-    assert.deepEqual([a1.state, a1.work_item_slug, a1.merged], ['sent', 'polyforge#1', false]);
-    assert.deepEqual(intake.reports[0]!.context!.map((c) => c.id), ['system']);
-    const r2 = await runPf(['feedback', 'send', '--from', '-'], e, { stdin: JSON.stringify(d) });
+    const a1 = JSON.parse(r1.stdout) as { title: string; url: string; rest: string };
+    assert.equal(a1.title, 'the build step failed');
+    assert.ok(a1.url.startsWith('https://github.com/silgrid/polyforge/issues/new?title='), a1.url);
+    const body = new URL(a1.url).searchParams.get('body')!;
+    assert.match(body, /os: linux/);
+    assert.doesNotMatch(body, /private path/);
+    assert.equal(a1.rest, '');
+    const r2 = await runPf(['feedback', 'issue', '--from', '-'], env, { stdin: JSON.stringify(d) });
     assert.equal(r2.code, 0, r2.stderr);
-    assert.match(r2.stdout, /^feedback [0-9a-f-]+ sent: added to the earlier report polyforge#1\n$/);
-    assert.equal(new Set(intake.reports.map((x) => x.slug)).size, 1);
-    assert.equal(readdirSync(join(data, 'feedback', 'sent')).length, 2);
-    intake.setState('polyforge#1', 'fixed');
-    const l = await runPf(['--json', 'feedback', 'list'], e);
-    assert.equal(l.code, 0, l.stderr);
-    const rows = (JSON.parse(l.stdout) as { reports: { state: string; fixed_in?: string }[] }).reports;
-    assert.deepEqual(rows.map((x) => [x.state, x.fixed_in]), [['fixed', 'v0.3.1'], ['fixed', 'v0.3.1']]);
-    const human = await runPf(['feedback', 'list'], e);
-    assert.match(human.stdout, /^ID +CREATED +STATE +SUMMARY +NOTE\n/);
-    assert.match(human.stdout, /fixed +the build step failed +polyforge#1 fixed in v0\.3\.1/);
+    assert.equal(r2.stdout, `${a1.url}\n\nThis will be published on GitHub, publicly: open the link in a browser, check it and submit.\n`);
+    assert.deepEqual(readdirSync(data), []);
   } finally {
-    await intake.close();
     sc.cleanup();
   }
 });
 
-test('send with a secret-shaped item is refused CORE-422 naming the item, and nothing is stored or sent', T, async () => {
+test('issue: a body too long for the link is cut, the rest printed below it whole', T, async () => {
+  const { sc, env } = setup();
+  try {
+    const log = Array.from({ length: 200 }, (_, i) => `line ${i} ${'y'.repeat(60)}`).join('\n');
+    const d: fb.Draft = { summary: 'long', items: [fb.item('log', 'Log tail', log)] };
+    const r = await runPf(['feedback', 'issue', '--from', '-'], env, { stdin: JSON.stringify(d) });
+    assert.equal(r.code, 0, r.stderr);
+    const [url, ...after] = r.stdout.split('\n');
+    const head = new URL(url!).searchParams.get('body')!;
+    assert.ok(head.endsWith(fb.REST_MARKER));
+    const sep = 'Copy everything below this line and paste it at the end of the issue:\n\n';
+    const tail = after.join('\n');
+    assert.ok(tail.includes(sep), r.stdout.slice(0, 400));
+    const rest = tail.slice(tail.indexOf(sep) + sep.length);
+    assert.equal(head.slice(0, -fb.REST_MARKER.length) + rest, fb.issueOf(d).body);
+  } finally {
+    sc.cleanup();
+  }
+});
+
+test('issue with a secret-shaped item is refused CORE-422 naming the item; send and list are unknown', T, async () => {
   const { sc, data, env } = setup();
-  const intake = await startIntake();
   try {
     const d: fb.Draft = { summary: 'it broke', items: [fb.item('log', 'Log tail', 'export GITHUB_TOKEN=ghp_' + 'b'.repeat(36))] };
-    const r = await runPf(['--json', 'feedback', 'send', '--from', '-'], { ...env, PF_FEEDBACK_ENDPOINT: intake.endpoint }, { stdin: JSON.stringify(d) });
+    const r = await runPf(['--json', 'feedback', 'issue', '--from', '-'], env, { stdin: JSON.stringify(d) });
     assert.equal(r.code, 1);
     const env1 = JSON.parse(r.stdout || r.stderr) as { code: string; detail: string };
     assert.equal(env1.code, 'CORE-422');
-    assert.match(env1.detail, /context\.log holds something shaped like a secret \(github_token\)/);
-    assert.equal(intake.reports.length, 0);
+    assert.match(env1.detail, /items\.log holds something shaped like a secret \(github_token\)/);
     assert.deepEqual(readdirSync(data), []);
+    for (const gone of ['send', 'list']) {
+      const g = await runPf(['feedback', gone], env);
+      assert.equal(g.code, 1);
+      assert.match(g.stderr, /expected preview or issue/);
+    }
   } finally {
-    await intake.close();
     sc.cleanup();
   }
 });
 
-test('offline: the intake closed keeps the report queued; once it opens the resend delivers it under the same id', T, async () => {
-  const { sc, data, env } = setup();
-  const intake = await startIntake();
-  try {
-    intake.setMode('closed');
-    const e = { ...env, PF_FEEDBACK_ENDPOINT: intake.endpoint };
-    const r = await runPf(['feedback', 'send', '--from', '-'], e, { stdin: JSON.stringify({ summary: 'no answer' }) });
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /kept in the outbox \(HTTP 404: 404 page not found\); the station resends it/);
-    const queued = await runPf(['--json', 'feedback', 'list'], e);
-    const q = (JSON.parse(queued.stdout) as { reports: { id: string; state: string }[] }).reports;
-    assert.deepEqual(q.map((x) => x.state), ['queued']);
-    intake.setMode('up');
-    // the station's resend, forced past the wait
-    const res = await fb.flush(join(data, 'feedback'), { fetch: (u, i) => fetch(u, i), now: () => new Date(), force: true });
-    assert.equal(res[0]!.outcome.kind, 'sent');
-    assert.equal(intake.reports.length, 1);
-    assert.equal(intake.reports[0]!.id, q[0]!.id);
-    assert.equal(JSON.parse(readFileSync(join(data, 'feedback', 'sent', `${q[0]!.id}.json`), 'utf8')).attempts, 2);
-  } finally {
-    await intake.close();
-    sc.cleanup();
-  }
-});
-
-test('send with no endpoint configured keeps the report and says so', T, async () => {
+test('feedback is refused inside a workflow step and a task agent', T, async () => {
   const { sc, env } = setup();
   try {
-    const r = await runPf(['feedback', 'send', '--from', '-'], env, { stdin: JSON.stringify({ summary: 'later' }) });
-    assert.equal(r.code, 0, r.stderr);
-    assert.match(r.stdout, /kept in the outbox \(no feedback endpoint is configured\)/);
-  } finally {
-    sc.cleanup();
-  }
-});
-
-test('feedback is refused inside a workflow step and a task agent, nothing sent', T, async () => {
-  const { sc, env } = setup();
-  try {
-    const step = await runPf(['feedback', 'list'], { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' });
+    const step = await runPf(['feedback', 'issue', '--from', '-'], { ...env, PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_STEP_TOKEN: 'tok' });
     assert.equal(step.code, 1);
     assert.match(step.stderr, /pf feedback refused inside a workflow step/);
-    const task = await runPf(['feedback', 'list'], { ...env, PF_TASK_ID: 'tsk_1', PF_DAEMON_ID: 'm-test', PF_TASK_TOKEN: 'tok' });
+    const task = await runPf(['feedback', 'issue', '--from', '-'], { ...env, PF_TASK_ID: 'tsk_1', PF_DAEMON_ID: 'm-test', PF_TASK_TOKEN: 'tok' });
     assert.equal(task.code, 1);
     assert.match(task.stderr, /refused inside a task agent/);
   } finally {

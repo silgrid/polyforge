@@ -254,6 +254,8 @@ func TestPF286RegHostTwoStationsRunThePinnedVersion(t *testing.T) {
 	dB := newV1Daemon(t, inst, optMachineID("m-b"))
 	dA.start()
 	dB.start()
+	pf468Registered(t, inst, "m-a")
+	pf468Primary(t, inst, "m-b")
 	v1 := publishLane(t, inst, pubLane, 0, pubLaneFiles(t, inst, pubLane, ""))
 	installLane(t, inst, pubLane, 0, false)
 
@@ -354,6 +356,7 @@ func TestPF286RegHostKill9MidLaneDownload(t *testing.T) {
 
 	d := armed(newV1Daemon(t, inst, optMachineID("m-b")), "lanes.cache.staged")
 	d.start()
+	pf468Primary(t, inst, "m-b")
 	d.pfAnyExit("submit", wi)
 	d.waitCrashed(90 * time.Second)
 	hex1 := strings.TrimPrefix(v1.ContentHash, "sha256:")
