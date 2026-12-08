@@ -8,6 +8,16 @@ import type { AnalysisPlace, LaneAnalysis, StatsBlock, Suggestion } from './lane
 /** How often a running analysis is read again. */
 const pollMs = 2000;
 const windows = [30, 90, 180] as const;
+type Choices = { days: number; version: string; allProjects: boolean };
+const defaults: Choices = { days: 90, version: '', allProjects: false };
+
+/** The choices an analysis ran with: its window as the nearest offered one. */
+function choicesOf(analysis: LaneAnalysis | undefined): Choices {
+  if (!analysis) return defaults;
+  const span = (Date.parse(analysis.until) - Date.parse(analysis.since)) / 86_400_000;
+  const days = Number.isFinite(span) ? windows.reduce((best, value) => Math.abs(value - span) < Math.abs(best - span) ? value : best) : defaults.days;
+  return { days, version: analysis.version ?? '', allProjects: analysis.all_projects === true };
+}
 
 const rate = (value: number | null) => value === null ? '—' : `${Math.round(value * 100)}%`;
 const minutes = (seconds: number | null) => seconds === null ? '—' : seconds < 60 ? `${seconds} 秒` : `${Math.round(seconds / 60)} 分钟`;
@@ -56,7 +66,7 @@ function verdictText(analysis: LaneAnalysis): string | undefined {
 /**
  * 分析: a lane's runs over a window, as the station counted them from the AIHub's run summaries (every host's tickets),
  * the findings, and the model's suggestions that stand on a finding — each with the finding's evidence. The latest
- * analysis of the lane opens with the dialog; 开始分析 runs a new one. 改进 hands the chosen suggestions on (none on a
+ * analysis of the lane opens with the dialog, the choices set as it ran; 开始分析 runs a new one. 改进 hands the chosen suggestions on (none on a
  * phone, which only reads).
  */
 export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove }: {
@@ -65,21 +75,28 @@ export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove 
 }) {
   const [at, setAt] = useState(0);
   const place = places[at]!;
-  const [days, setDays] = useState<number>(90);
-  const [version, setVersion] = useState('');
-  const [allProjects, setAllProjects] = useState(false);
+  const [days, setDays] = useState(defaults.days);
+  const [version, setVersion] = useState(defaults.version);
+  const [allProjects, setAllProjects] = useState(defaults.allProjects);
   const [analysis, setAnalysis] = useState<LaneAnalysis>();
   const [state, setState] = useState<{ reading?: true; sending?: true; error?: string }>({ reading: true });
   const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
 
-  // The lane's latest analysis on this AIHub and project, if there is one.
+  function choose(choices: Choices) {
+    setDays(choices.days);
+    setVersion(choices.version);
+    setAllProjects(choices.allProjects);
+  }
+
+  // The lane's latest analysis on this AIHub and project, if there is one; the choices start as it ran.
   useEffect(() => {
     const controller = new AbortController();
     setAnalysis(undefined);
+    choose(defaults);
     setState({ reading: true });
     listAnalyses(place, lane, controller.signal)
       .then(rows => rows.length ? readAnalysis(place, rows[0]!.id, controller.signal) : undefined)
-      .then(value => { if (!controller.signal.aborted) { setAnalysis(value); setState({}); } },
+      .then(value => { if (!controller.signal.aborted) { setAnalysis(value); choose(choicesOf(value)); setState({}); } },
         error => { if (!controller.signal.aborted && !connectionLost(error)) setState({ error: errorText(error) }); });
     return () => controller.abort();
   }, [place.workspace, place.profile, place.project, lane]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -111,7 +128,9 @@ export function LaneAnalysisDialog({ lane, places, readOnly, onClose, onImprove 
   const block = analysis && (analysis.version ? analysis.stats.by_version[analysis.version] : analysis.stats.overall);
   const picked = analysis?.suggestions.filter((_, i) => chosen.has(String(i))) ?? [];
   const verdict = analysis && analysis.state !== 'running' && analysis.state !== 'failed' ? verdictText(analysis) : undefined;
-  const versions = analysis?.stats.versions ?? [];
+  const listed = analysis?.stats.versions ?? [];
+  // The version chosen stays offered when the analysis read lists no runs of it.
+  const versions = version && !listed.includes(version) ? [...listed, version] : listed;
   return <Dialog title={`分析 ${lane}`} size="large" className="wf-analysis" onClose={onClose} footer={<>
     <Button onClick={onClose}>关闭</Button>
     {onImprove && !readOnly && analysis?.state === 'done' && analysis.suggestions.length > 0 &&

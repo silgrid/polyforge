@@ -1,10 +1,10 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
 import { effortLabel } from '@polyforge/shared';
-import { harnessEfforts } from '../../shared/jobs-wire.ts';
 import { errorText } from '../../shared/contract.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
 import { InlineAdd, useInlineGroup } from './inline.tsx';
+import { candidateEffort, candidateName, candidateText, connectedModels } from '../model-label.ts';
 import { ModelPicker } from './ModelPicker.tsx';
 import type { PickerModel } from './ModelPicker.tsx';
 import type { SettingsHarnessCatalogs, SettingsViewProps } from './types.ts';
@@ -23,52 +23,33 @@ type Picks = { models: string[] };
 const pickOne = (draft: { models: readonly string[] }) => draft.models.length ? undefined : '请至少选择一个模型。';
 
 /**
- * A candidate's effort, read as pf's ParseCandidate does (internal/common/harness): the last `:` segment after the
- * model is the effort only when it is a word of the closed effort set (pi's list is that whole set); any other segment
- * (`qwen3:32b`) is part of the model ID.
- */
-function effortOf(candidate: string) {
-  const at = candidate.lastIndexOf(':');
-  return at > candidate.indexOf(':') && harnessEfforts.pi.includes(candidate.slice(at + 1)) ? candidate.slice(at + 1) : undefined;
-}
-
-/** A candidate's model without its effort: `pi:prov/model:high` → `pi:prov/model`; `pi:prov/qwen3:32b` stays whole. */
-const modelOf = (candidate: string) => effortOf(candidate) ? candidate.slice(0, candidate.lastIndexOf(':')) : candidate;
-
-/**
- * The models the host's model connections offer, as chain candidates (`<harness>:<model>`): Pi's by connection or
- * provider, then Claude Code's. Each reads as its name and its connection's (`detail`): a model added in 设置 → Harness
- * sits under the connection's internal key, `pi:polyforge-<uuid>/<model>`, which the page never shows (P, dev.19; the
- * host names the key as `providerName`). A model whose own ID ends in an effort word (`deep:high`) cannot be one, pf
- * would read that segment as the effort: `effortEnding` names those.
+ * The models the host's model connections offer, as chain candidates (`<harness>:<model>`), named as every page names
+ * them (model-label.ts): a model added in 设置 → Harness sits under the connection's internal key, `pi:polyforge-<uuid>/<model>`,
+ * which the page never shows. A model whose own ID ends in an effort word (`deep:high`) cannot be one, pf would read that
+ * segment as the effort: `effortEnding` names those.
  */
 function connectionModels(catalogs: SettingsHarnessCatalogs | undefined): { models: PickerModel[]; effortEnding: string[] } {
-  const rows = [
-    ...(catalogs?.pi ?? []).flatMap(model => model.provider ? [{ model: model.id, id: `pi:${model.provider}/${model.id}`,
-      name: model.name || model.id, detail: model.providerName ?? model.provider }] : []),
-    ...(catalogs?.claude ?? []).map(model => ({ model: model.id, id: `claude:${model.id}`, name: model.name || model.id, detail: 'Claude Code' })),
-  ];
+  const rows = connectedModels(catalogs);
   return {
-    models: rows.filter(row => !effortOf(row.id) && candidatePattern.test(row.id)).map(({ id, name, detail }) => ({ id, name, detail })),
-    effortEnding: [...new Set(rows.filter(row => effortOf(row.id)).map(row => row.model))],
+    models: rows.filter(row => !candidateEffort(row.candidate) && candidatePattern.test(row.candidate))
+      .map(({ candidate, name, connection }) => ({ id: candidate, name, detail: connection })),
+    effortEnding: [...new Set(rows.filter(row => candidateEffort(row.candidate)).map(row => row.model))],
   };
 }
 
-/** How a candidate reads: its model's name, its connection, its effort. No connection lists it: its model's own ID. */
-type CandidateName = { name: string; detail: string; effort?: string };
+/** How a candidate reads here: a model no connection lists says so in its row, and its line leaves the connection out. */
+type ChainName = { name: string; detail: string; effort?: string };
 
-function candidateName(candidate: string, models: ReadonlyMap<string, PickerModel>): CandidateName {
-  const effort = effortOf(candidate);
-  const model = modelOf(candidate);
-  const listed = models.get(model);
-  const own = model.slice(model.indexOf(':') + 1);
-  return { name: listed?.name ?? (model.startsWith('pi:') && own.includes('/') ? own.slice(own.indexOf('/') + 1) : own),
-    detail: listed?.detail ?? '未在已配置的模型中', ...(effort ? { effort: effortLabel(effort) } : {}) };
+function chainName(candidate: string, catalogs: SettingsHarnessCatalogs | undefined): ChainName {
+  const { name, connection, effort, listed } = candidateName(candidate, catalogs);
+  return { name, detail: listed && connection ? connection : '未在已配置的模型中', ...(effort ? { effort: effortLabel(effort) } : {}) };
 }
 
 /** A candidate in one line, for its buttons' names and the messages: 「gpt-6.2-sol · gmi-sub2 · 思考 高」. */
-const candidateText = ({ name, detail, effort }: CandidateName, listed: boolean) =>
-  [name, ...listed ? [detail] : [], ...effort ? [`思考 ${effort}`] : []].join(' · ');
+const chainText = (candidate: string, catalogs: SettingsHarnessCatalogs | undefined) => {
+  const named = candidateName(candidate, catalogs);
+  return candidateText(named.listed ? named : { ...named, connection: undefined });
+};
 
 /** A removal waiting for its confirmation (every 删除 asks first, K12). A refusal stays in it while it is open, else comes as a toast (CU8). */
 type Removal = { index: number; busy?: boolean; error?: string; detail?: string };
@@ -88,8 +69,8 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
   const candidates = tiers?.find(tier => tier.id === 'default')?.candidates;
   const editable = Boolean(workstation?.connected && onSaveTier);
   const { models, effortEnding } = connectionModels(props.harnessCatalogs);
-  const listed = new Map(models.map(model => [model.id, model]));
-  const label = (candidate: string) => candidateText(candidateName(candidate, listed), listed.has(modelOf(candidate)));
+  const catalogs = props.harnessCatalogs;
+  const label = (candidate: string) => chainText(candidate, catalogs);
 
   /** Writes the whole list against the list last read (no row: null); a refusal throws. */
   async function write(next: readonly string[], done: string) {
@@ -145,7 +126,7 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
     <Help>步骤没有自己的模型时，按顺序尝试这里的模型；工作流或工作空间为步骤配置的模型优先。</Help>
     {props.failures?.tiers && <ErrorDetail className="pf-settings-error" role="note" detail={props.failures.tiers.detail}>
       {props.failures.tiers.reason}</ErrorDetail>}
-    {candidates?.length ? <CandidateList candidates={candidates} models={listed} label={label} editable={editable} pending={action.pending} hintId={hintId}
+    {candidates?.length ? <CandidateList candidates={candidates} catalogs={catalogs} label={label} editable={editable} pending={action.pending} hintId={hintId}
       onMove={move} onRemove={askRemove} refusal={candidate => candidate === moved && action.error
         ? <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail> : undefined} /> :
       <Empty>{candidates ? '未配置：选择模型后，没有自己模型的步骤按顺序使用它们。'
@@ -166,7 +147,7 @@ export function DefaultChainSection({ props, onOpenConnections }: { props: Setti
     {removal && removing !== undefined && <ConfirmDialog danger busy={removal.busy} confirmLabel="删除" title="从主机默认回退链删除模型？"
       message={<>
         <ul className="pf-settings-confirm-points">
-          <li>{candidateName(removing, listed).name}</li>
+          <li>{chainName(removing, catalogs).name}</li>
           <li>{last ? '最后一个模型，主机默认回退链恢复为未配置。' : '步骤不再尝试这个模型。'}</li>
         </ul>
         {removal.error && <ErrorDetail className="pf-settings-error" detail={removal.detail}>{removal.error}</ErrorDetail>}
@@ -201,8 +182,8 @@ function NoConnections({ onOpenConnections }: { onOpenConnections?: () => void }
 
 type Drag = { pointer: number; from: number; to: number };
 
-function CandidateList({ candidates, models, label, editable, pending, hintId, onMove, onRemove, refusal }: {
-  candidates: readonly string[]; models: ReadonlyMap<string, PickerModel>; label: (candidate: string) => string; editable: boolean;
+function CandidateList({ candidates, catalogs, label, editable, pending, hintId, onMove, onRemove, refusal }: {
+  candidates: readonly string[]; catalogs: SettingsHarnessCatalogs | undefined; label: (candidate: string) => string; editable: boolean;
   pending: boolean; hintId: string;
   onMove: (from: number, to: number) => void; onRemove: (index: number) => void;
   /** A write's refusal about this candidate, under its row. */
@@ -250,7 +231,7 @@ function CandidateList({ candidates, models, label, editable, pending, hintId, o
   }
 
   return <ol className="pf-settings-candidates" ref={list} data-dragging={drag ? true : undefined}>
-    {candidates.map((candidate, index) => { const shown = candidateName(candidate, models); return <li key={candidate} data-dragging={drag?.from === index || undefined}
+    {candidates.map((candidate, index) => { const shown = chainName(candidate, catalogs); return <li key={candidate} data-dragging={drag?.from === index || undefined}
       data-drop={drag && drag.to === index && drag.from !== index ? (drag.to < drag.from ? 'before' : 'after') : undefined}>
       <div className="pf-settings-candidate">
         {sortable && <button type="button" className="pf-settings-handle" aria-label={`调整候选顺序：${label(candidate)}`} aria-describedby={hintId}

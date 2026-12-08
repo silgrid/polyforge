@@ -969,3 +969,30 @@ test('工作流市场 lists the mapped AIHub\'s lanes and the public market\'s; 
   await set(null);
   assert.deepEqual((await view()).public, { url: null });
 });
+
+test('工作流市场 names, per mapped AIHub, whether its own market is open and whether the page key is its admin; an admin opens and closes it', { timeout: 60_000 }, async t => {
+  const f = await fixture(t);
+  await f.served.raw('/api/workflow-market/settings', { method: 'PUT', headers: { origin }, body: { url: null } });
+  const hub = async () => (await f.served.raw(f.q('/api/workflow-market'))).body.hubs[0] as Data;
+  assert.deepEqual([(await hub()).admin, (await hub()).market], [false, false]);
+  const set = (open: unknown, headers: Record<string, string> = { origin }, profile = 'cell-a') =>
+    f.served.raw('/api/workflow-market', { method: 'PUT', headers, body: { workspace: f.ws, profile, open } });
+  // Not an admin: AIHub refuses, the market stays closed.
+  const refused = await set(true);
+  assert.deepEqual([refused.status, refused.body.code, refused.body.outcome], [403, 'AUTH-403', 'refused'], JSON.stringify(refused.body));
+  assert.equal(f.registry.market, false);
+  f.registry.me = { ...f.registry.me, role: 'admin' };
+  assert.equal((await set(true, {})).status, 403, 'a write needs the page origin');
+  assert.equal((await set('yes')).status, 400);
+  assert.equal((await set(true, { origin }, 'cell-z')).status, 404, 'only an AIHub the workspace maps');
+  const opened = await set(true);
+  assert.deepEqual([opened.status, opened.body], [200, { ok: true, profile: 'cell-a', open: true }], JSON.stringify(opened.body));
+  assert.deepEqual([(await hub()).admin, (await hub()).market, f.registry.market], [true, true, true]);
+  assert.ok(f.frames.some(frame => frame.type === 'workflows' && frame.change === 'market' && frame.profile === 'cell-a'));
+  assert.deepEqual((await set(false)).body, { ok: true, profile: 'cell-a', open: false });
+  assert.equal((await hub()).market, false);
+  // An AIHub without the market: its state is unknown, a switch is refused as absent.
+  f.registry.absent = true;
+  assert.equal((await hub()).market, null);
+  assert.equal((await set(true)).status, 501);
+});

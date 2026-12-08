@@ -2,35 +2,43 @@
 // built-in lane, every WFC fixture, the two lane sets and every synthetic
 // case of conformance/golden/workflows/load-cases.json, dumped through the
 // same reads as conformance/go/lanedump, must equal the dump in
-// conformance/golden/workflows/load-dumps.txt byte for byte (the Lane as
+// conformance/golden/workflows/load-dumps/<case>.json byte for byte (the Lane as
 // encoding/json writes the Go struct, the defects and their text, key
 // lines, YAML paths, resolutions, dispatch-time reads). The dumps were Go's
 // lanedump first; the TS loader wrote them byte for byte, and since dev.30
-// they are recorded from it: PF_RECORD_GOLDEN=1 rewrites the file from the
-// TS dumps instead of comparing (each line in place, a new case appended, a
-// case no longer produced dropped).
+// they are recorded from it: PF_RECORD_GOLDEN=1 rewrites the files from the
+// TS dumps instead of comparing (a changed case's file rewritten, a new case's
+// written, a case no longer produced deleted). One file per case keeps lanes
+// that record different cases out of each other's way.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { laneDirs } from '../src/workflow/workflow.ts';
 import { runOp, synthRows, type SynthCase } from './workflow/dump.ts';
 
 const repo = resolve(import.meta.dirname, '..', '..', '..');
 const golden = join(repo, 'conformance', 'golden', 'workflows');
+const dumps = join(golden, 'load-dumps');
 const RECORD = process.env.PF_RECORD_GOLDEN === '1';
 const T = { timeout: 120_000 };
 
 function want(): Map<string, string> {
   const out = new Map<string, string>();
-  for (const line of readFileSync(join(golden, 'load-dumps.txt'), 'utf8').split('\n')) {
-    if (line === '') continue;
-    const tab = line.indexOf('\t');
-    out.set(line.slice(0, tab), line.slice(tab + 1));
+  for (const rel of readdirSync(dumps, { recursive: true, withFileTypes: true })) {
+    if (!rel.isFile()) continue;
+    const file = join(rel.parentPath, rel.name);
+    const name = file.slice(dumps.length + 1).split('\\').join('/');
+    assert.ok(name.endsWith('.json'), `${file}: not a <case>.json dump`);
+    out.set(name.slice(0, -'.json'.length), readFileSync(file, 'utf8').replace(/\n$/, ''));
   }
   return out;
+}
+
+function dumpFile(name: string): string {
+  return join(dumps, ...name.split('/')) + '.json';
 }
 
 function repoRows(): [string, string][] {
@@ -86,13 +94,17 @@ test('synthetic cases: the TS dumps equal the recorded dumps byte for byte', { .
   }
 });
 
-test('PF_RECORD_GOLDEN=1: load-dumps.txt recorded from the TS dumps', { ...T, skip: !RECORD && 'set PF_RECORD_GOLDEN=1 to record' }, () => {
+test('PF_RECORD_GOLDEN=1: load-dumps/ recorded from the TS dumps', { ...T, skip: !RECORD && 'set PF_RECORD_GOLDEN=1 to record' }, () => {
   const tmp = mkdtempSync(join(tmpdir(), 'B1-dumps-'));
   try {
     const got = new Map([...repoRows(), ...synthRows(synthCases(), tmp)]);
-    const names = [...want().keys()].filter((n) => got.has(n));
-    for (const n of got.keys()) if (!names.includes(n)) names.push(n);
-    writeFileSync(join(golden, 'load-dumps.txt'), names.map((n) => `${n}\t${got.get(n)}\n`).join(''));
+    const before = want();
+    for (const n of before.keys()) if (!got.has(n)) rmSync(dumpFile(n));
+    for (const [n, dump] of got) {
+      if (before.get(n) === dump) continue;
+      mkdirSync(dirname(dumpFile(n)), { recursive: true });
+      writeFileSync(dumpFile(n), `${dump}\n`);
+    }
   } finally {
     rmSync(tmp, { recursive: true, force: true });
   }
