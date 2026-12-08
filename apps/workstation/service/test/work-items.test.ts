@@ -41,16 +41,16 @@ const baseline: Record<string, unknown> = {
   'file note list': { notes: [], tickets: [] },
   'task list': { tasks: [{ ...fixtureTask, prompt_summary: '验证任务', report_tail: '任务结论' }] },
   'task show': { ...fixtureTask, spec: { project, prompt: '验证任务\n原始提示' }, report: '# 任务报告\n任务结论' },
-  'ops status': { queue: { running: 1, max_concurrent: 2 }, jobs: [{ work_item_id: wi, slug: row.slug, status: 'needs_input' }] },
+  'ops status': { queue: { running: 1, max_concurrent: 2 }, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] },
   watch: { known: true, work_item: wi, slug: row.slug,
-    execution: { workflow_status: 'running', current_step: 'build', steps: { build: { status: 'needs_input', started_at: asked } },
-      pending_question: { id: 'q_fixture', step: 'build', question: '从这里继续吗？', asked_at: asked } }, events: [] },
+    execution: { workflow_status: 'running', current_step: 'build', steps: { build: { status: 'in_progress', started_at: asked } } },
+    events: [] },
   transcript: { work_item: wi, slug: row.slug,
     dispatches: [{ spawn: 1, step: 'build', round: 1, harness: 'pi', started_at: asked, running: true }],
     selection: { step: 'build', round: 1, spawns: [1] },
     entries: [{ seq: 1, spawn: 1, at, role: 'assistant', kind: 'text', text: '开始构建' }],
     total: 1, after: 0, next_after: 1, more: false },
-  answer: { status: 'accepted', kind: 'reply', at, ask_at: asked, step: 'build', spawn_n: 1, delivered: true },
+  answer: { status: 'accepted', kind: 'message', at, step: 'build', spawn_n: 1, delivered: true },
   override: { work_item: wi, posture: 'running', steps: [
     { id: 'build', status: 'in_progress', skippable: false, can_override_models: true, models: ['claude:claude-opus-5-5:high'], models_by: 'owner',
       effective: ['claude:claude-opus-5-5:high'], source: 'step override', model_effect_scope: 'next_dispatch' },
@@ -196,7 +196,7 @@ test('lists merge every scoped pair through its own Cell and workspace, rows car
   const all = await f.raw(`${prefix}/work-items`);
   // One merged page, the latest by creation first; the job waiting for an answer is marked.
   assert.deepEqual(all.body, { pairs: f.pairs, items: [
-    { ...projectedWork, currentStep: 'build', awaiting: true }, listed(webRow),
+    { ...projectedWork, currentStep: 'build' }, listed(webRow),
     { ...listed(docsRow, 'other-cell'), currentStep: 'review' },
   ] });
   assert.deepEqual(unordered(await f.fullCalls()), unordered([
@@ -276,8 +276,8 @@ test('cards and running read one ops status per Cell and keep its jobs in scope'
   await f.replies(multiReplies);
   const cards = await f.raw(`${prefix}/cards`);
   assert.deepEqual(cards.body, { pfPresent: true, pairs: f.pairs, cards: [
-    { job: { wi, slug: row.slug, status: 'needs_input', profile: 'fixture-cell', project: 'polyforge' }, goal: row.goal,
-      currentStep: 'build', question: '从这里继续吗？' },
+    { job: { wi, slug: row.slug, status: 'running', profile: 'fixture-cell', project: 'polyforge' }, goal: row.goal,
+      currentStep: 'build' },
     { job: { wi: 'wi_docs1', slug: 'docs#9', status: 'running', profile: 'other-cell', project: 'docs' }, goal: row.goal,
       currentStep: 'review' },
   ] });
@@ -309,7 +309,7 @@ test('the queue names the current step of each item this Cell runs', async t => 
   // The status lists merge newest first, as one pf queue lists them; the job waiting for an answer is marked.
   assert.deepEqual((await f.raw(`${prefix}/work-items`)).body.items, [
     { ...projectedWork, id: 'wi_queued', slug: 'polyforge#287', status: 'ready', createdAt: '2026-11-29T16:05:00Z' },
-    { ...projectedWork, currentStep: 'build', awaiting: true },
+    { ...projectedWork, currentStep: 'build' },
   ]);
   assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'],
     ['watch', wi, '--once']]));
@@ -343,14 +343,14 @@ test('scope and command validation reject foreign and malformed input before run
   assert.deepEqual(await f.calls(), []);
 });
 
-test('cards and watch expose only the scoped job, its steps and pending question', async t => {
+test('cards and watch expose only the scoped job and its steps', async t => {
   const f = await fixture(t);
-  const job = { work_item_id: wi, slug: row.slug, status: 'needs_input' };
+  const job = { work_item_id: wi, slug: row.slug, status: 'running' };
   await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, profile: 'other' },
     { ...job, work_item_id: 'wi_foreign', slug: 'polyforge-other#286' }], env_names: ['SECRET'] } } });
   assert.deepEqual((await f.raw(`${prefix}/cards`)).body, { pfPresent: true, pairs: f.pairs, cards: [{
-    job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'needs_input' }, goal: row.goal,
-    currentStep: 'build', question: '从这里继续吗？',
+    job: { wi, slug: row.slug, profile: 'fixture-cell', project: 'polyforge', status: 'running' }, goal: row.goal,
+    currentStep: 'build',
   }] });
   assert.deepEqual(unordered(await f.calls()), unordered([['ops', 'status'], ...goalQueue('polyforge'),
     ['watch', wi, '--once']]));
@@ -359,8 +359,8 @@ test('cards and watch expose only the scoped job, its steps and pending question
   assert.equal(status.profile, 'fixture-cell');
   assert.equal(status.workflowStatus, 'running');
   assert.equal(status.currentStep, 'build');
-  assert.deepEqual(status.steps, [{ name: 'build', status: 'needs_input', startedAt: '2026-11-29T16:27:40Z' }]);
-  assert.deepEqual(status.pendingQuestion, { id: 'q_fixture', step: 'build', question: '从这里继续吗？', askedAt: '2026-11-29T16:27:40Z' });
+  assert.deepEqual(status.steps, [{ name: 'build', status: 'in_progress', startedAt: '2026-11-29T16:27:40Z' }]);
+  assert.equal('pendingQuestion' in status, false);
   assert.deepEqual((await f.calls()).slice(9), [['file', 'show', wi], ['watch', wi, '--once']]);
   await f.replies({ watch: { json: { known: true, work_item: 'wi_foreign', slug: row.slug, execution: { workflow_status: 'running', steps: {} } } } });
   assert.equal((await f.raw(prefix + watch)).body.status, null);
@@ -472,7 +472,7 @@ test('answer preserves literal text and distinguishes accepted, refused and unkn
   const text = '  --by=someone; $(ignored)\n@file\t确认  ';
   const accepted = await f.raw(`${prefix}/answer`, post(text));
   assert.equal(accepted.status, 200);
-  assert.deepEqual(accepted.body, { ok: true, ack: { kind: 'reply', at: '2026-11-29T16:27:41Z', askAt: '2026-11-29T16:27:40Z', step: 'build', spawnN: 1, delivered: true } });
+  assert.deepEqual(accepted.body, { ok: true, ack: { kind: 'message', at: '2026-11-29T16:27:41Z', step: 'build', spawnN: 1, delivered: true } });
   assert.deepEqual(await f.calls(), [['file', 'show', wi], ['answer', wi, `--text=${text}`]]);
 
   await f.replies({ answer: onExit('DAEMON-409', 'secret model error', 'WAKE_CANNOT_START') });
@@ -483,7 +483,7 @@ test('answer preserves literal text and distinguishes accepted, refused and unkn
   assert.doesNotMatch(refused.body.error, /secret/);
 
   // a paused work item: the door opens, the wake that follows fails — the answer is recorded, its delivery unknown
-  const paused = { json: { status: 'parked', park: 'paused', kind: 'reply', at: '2026-11-29T16:27:41Z' } };
+  const paused = { json: { status: 'parked', park: 'paused', kind: 'message', at: '2026-11-29T16:27:41Z' } };
   await f.replies({ answer: paused, door: { json: {} }, 'answer wake': onExit('DAEMON-409', 'the message is recorded, but the paused session did not resume') });
   const unknown = await f.raw(`${prefix}/answer`, post());
   assert.equal(unknown.status, 502);
@@ -500,7 +500,7 @@ test('answer preserves literal text and distinguishes accepted, refused and unkn
   assert.equal((await f.raw(`${prefix}/answer`, post())).body.outcome, 'unknown');
   await f.replies({ answer: { exit: 1, stderr: 'pf: answer: --text is required\n' } });
   assert.equal((await f.raw(`${prefix}/answer`, post())).body.outcome, 'unknown');
-  await f.replies({ answer: { json: { status: 'accepted', kind: 'reply', at: 'missing', note: 'private note' } } });
+  await f.replies({ answer: { json: { status: 'accepted', kind: 'message', at: 'missing', note: 'private note' } } });
   assert.equal((await f.raw(`${prefix}/answer`, post())).body.outcome, 'unknown');
   await f.replies({ answer: { json: { status: 'accepted', kind: 'message', at: '2026-11-29T16:27:41Z', delivered: false, disposition: 'wake', note: 'private note' } } });
   assert.deepEqual((await f.raw(`${prefix}/answer`, post())).body, { ok: true, ack: { kind: 'message', at: '2026-11-29T16:27:41Z', delivered: false, disposition: 'wake' } });
@@ -537,7 +537,7 @@ test('an in-progress answer excludes concurrent sends and auth is rechecked afte
 
 test('a login that ends while pf runs the write leaves its outcome unknown', async t => {
   const f = await fixture(t);
-  await f.replies({ answer: { delay: 650, json: { status: 'accepted', kind: 'reply', at: '2026-11-29T16:27:41Z' } } });
+  await f.replies({ answer: { delay: 650, json: { status: 'accepted', kind: 'message', at: '2026-11-29T16:27:41Z' } } });
   const pending = f.raw(`${prefix}/answer`, post());
   const deadline = Date.now() + 4000;
   while ((await f.calls()).length < 2 && Date.now() < deadline) await delay(15);
@@ -930,10 +930,10 @@ test('a request that shares a Cell\'s ops status read gets its answer when the r
   assert.deepEqual(await f.calls(), [['ops', 'status']]);
 });
 
-test('the running count reads ops status alone and counts the jobs that run or wait for an answer', async t => {
+test('the running count reads ops status alone and counts the jobs that run', async t => {
   const f = await fixture(t);
-  const job = { work_item_id: wi, slug: row.slug, status: 'needs_input' };
-  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_running', status: 'running' },
+  const job = { work_item_id: wi, slug: row.slug, status: 'running' };
+  await f.replies({ 'ops status': { json: { queue: {}, jobs: [job, { ...job, work_item_id: 'wi_running', status: 'in_progress' },
     { ...job, work_item_id: 'wi_paused', status: 'paused' }, { ...job, work_item_id: 'wi_other', profile: 'other' },
     { ...job, work_item_id: 'wi_foreign', slug: 'polyforge-other#286' }] } } });
   assert.deepEqual((await f.raw(`${prefix}/running`)).body, { running: 2, pairs: f.pairs });
@@ -1223,9 +1223,9 @@ test('a cursor is the station\'s own for the same view and scope: anything else 
     forged({ v: 1, view: 'all', lists: [['fixture-cell', 'polyforge', '', '', 'yesterday', wi]] })]) {
     assert.equal((await f.raw(`${prefix}/work-items?status=all&cursor=${encodeURIComponent(cursor)}`)).status, 400, cursor);
   }
-  // Another view, a scope without its pair, the awaiting view (not paged).
+  // Another view, a scope without its pair.
   for (const path of [`/work-items?status=done&cursor=${nextCursor}`, `/work-items?status=all&project=web&cursor=${nextCursor}`,
-    `/work-items?status=awaiting&cursor=${nextCursor}`, `/work-items?status=all&cursor=${nextCursor}&cursor=${nextCursor}`]) {
+    `/work-items?status=all&cursor=${nextCursor}&cursor=${nextCursor}`]) {
     const res = await f.raw(prefix + path);
     assert.equal(res.status, 400, path);
     assert.equal(res.body.error ?? '', path.includes('&cursor=') && path.split('cursor=').length > 2 ? '查询参数无效。' : '翻页位置无效，请刷新列表。', path);
@@ -1297,33 +1297,6 @@ test('a later page that fails for one pair lists the others and drops it; one th
   const failed = (await f.raw(`${prefix}/work-items?status=running&cursor=${first.nextCursor}`)).body;
   assert.deepEqual([failed.items, failed.nextCursor, failed.unavailable], [[], undefined, '无法读取工单。']);
   assert.ok(logged.mock.callCount() >= 2);
-});
-
-test('the awaiting view lists the jobs waiting for an answer from their pairs\' summary lists, not paged', async t => {
-  const f = await fixture(t, { pairs: multi });
-  const waiting = { ...docsRow, id: 'wi_docs2', slug: 'docs#10', status: 'parked', created_at: '2026-11-29T15:30:00Z' };
-  await f.replies({ ...multiReplies, 'other-cell/queue/docs': { json: { items: [waiting, docsRow] } },
-    'other-cell/ops status': { json: { queue: {}, jobs: [{ work_item_id: 'wi_docs1', slug: 'docs#9', status: 'running' },
-      { work_item_id: 'wi_docs2', slug: 'docs#10', status: 'needs_input' }] } },
-    'other-cell/watch/wi_docs2': { json: { known: true, work_item: 'wi_docs2', slug: 'docs#10', events: [],
-      execution: { workflow_status: 'running', current_step: 'review', steps: {}, pending_question: { id: 'q2', question: '继续吗？' } } } } });
-  const body = (await f.raw(`${prefix}/work-items?status=awaiting`)).body;
-  assert.deepEqual(body.items, [
-    { ...projectedWork, currentStep: 'build', awaiting: true },
-    { ...listed(waiting, 'other-cell'), currentStep: 'review', awaiting: true },
-  ]);
-  assert.equal(body.nextCursor, undefined);
-  // Only the pairs with a waiting job are read: their running, paused and blocked lists, one wide page each.
-  const queues = (await f.fullCalls()).filter(call => call.argv[0] === 'queue').map(call => [call.profile, ...call.argv]);
-  assert.deepEqual(unordered(queues), unordered(['fixture-cell·polyforge', 'other-cell·docs'].flatMap(name => {
-    const [profile, project] = name.split('·');
-    return ['running', 'paused', 'parked'].map(status => [profile, 'queue', '--project', project, '--summary', '--status', status, '--limit', '200']);
-  })));
-  // No daemon read at all: the view cannot be known.
-  await f.replies({ 'ops status': { exit: 1, stderr: 'daemon down' } });
-  t.mock.method(console, 'error', () => {});
-  const unknown = (await f.raw(`${prefix}/work-items?status=awaiting`)).body;
-  assert.deepEqual([unknown.items, unknown.unavailable], [[], '无法读取运行工单。']);
 });
 
 test('a single work item is read by its wi_ ID or by its slug, within the scope', async t => {

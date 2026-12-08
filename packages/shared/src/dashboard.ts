@@ -14,11 +14,11 @@ export type DashboardStatus = 'running' | 'paused' | 'parked' | 'ready';
 /**
  * The live face of a work item a host runs, from that host's heartbeat summary (`pf fleet live`, dev.31): its step and
  * round (0 = none), harness and model ('' = unknown or the harness's default), since when the step's dispatch runs ('' =
- * unknown), whether it waits out a rate-limit backoff, and the summary of the question it waits on (≤200 characters).
+ * unknown) and whether it waits out a rate-limit backoff.
  */
 export type RowLive = {
-  step: string; round: number; harness: string; model: string; stepStartedAt: string; throttled: boolean; question?: string;
-  /** the job's state on its host: claiming, running, needs_input, recovering, sealing, paused */
+  step: string; round: number; harness: string; model: string; stepStartedAt: string; throttled: boolean;
+  /** the job's state on its host: claiming, running, recovering, sealing, paused */
   state: string;
   effort?: string;
 };
@@ -36,8 +36,8 @@ export type Row = {
   reporter?: string; assignee?: string;
   /** the machine that holds its session, and since when */
   machine?: string; startedAt?: string;
-  /** a job of this host's own engine (本机); `awaiting` while it waits for the owner's answer (本机待答) */
-  local?: { awaiting?: true };
+  /** a job of this host's own engine (本机) */
+  local?: Record<string, never>;
   /** the unfinished blockers of a queued work item (`via: 'child'`: a child of a lane-bound parent) */
   waitingFor?: { slug: string; status: string; via?: string }[];
   /** its place in the landing-lock queues: one entry per lock key it waits on (1 = next) */
@@ -53,11 +53,8 @@ export type Row = {
   unreported?: { version?: string };
 };
 
-/**
- * Why a row needs attention, in the order the owner can act on it: 本机待答 > 持有机器失联 > 搁置 > 限流中 > 他机待答 >
- * 暂停 (the last two from the live summaries, dev.31).
- */
-export type AttentionReason = 'awaiting' | 'stale' | 'parked' | 'throttled' | 'awaitingElsewhere' | 'paused';
+/** Why a row needs attention, in the order the owner can act on it: 持有机器失联 > 搁置 > 限流中 > 暂停. */
+export type AttentionReason = 'stale' | 'parked' | 'throttled' | 'paused';
 /** One work item that needs attention: once, with every reason it has, most urgent first. */
 export type AttentionRow = Row & { reasons: AttentionReason[] };
 
@@ -100,10 +97,8 @@ export type DashboardOverview = DashboardGap & {
   projects?: DashboardProject[];
   counts: {
     running: number | null; paused: number | null; parked: number | null; ready: number | null;
-    /** this host's engine's jobs that wait for the owner's answer (本机待答) */
-    awaitingLocal: number | null;
-    /** from the live summaries (null: the AIHub has none, `live`): other machines' jobs waiting for an answer, rate-limited jobs */
-    awaitingElsewhere: number | null; throttled: number | null;
+    /** from the live summaries (null: the AIHub has none, `live`): the rate-limited jobs */
+    throttled: number | null;
     capped: DashboardStatus[];
   };
   /**

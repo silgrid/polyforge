@@ -87,16 +87,16 @@ test('dev.31 live faces: model and step words, why a row has none, and 现在在
   assert.equal(unreportedText(row('wi_6', { unreported: {} })), '该机器版本不上报');
   assert.equal(unreportedText(row('wi_7')), undefined);
   const job = (wi: string, extra: Partial<RowLive>): DashboardLiveJob => ({ ...live(extra), wi, slug: wi, project: 'polyforge', machine: 'm' });
-  assert.deepEqual(byModel([job('a', {}), job('b', { throttled: true }), job('c', { harness: 'claude', model: 'opus', question: '?' }), job('d', { harness: '', model: '' })]), [
-    { model: 'Pi · glm-5.3', running: 2, throttled: 1, awaiting: 0 },
-    { model: 'Claude Code · opus', running: 1, throttled: 0, awaiting: 1 },
-    { model: '未上报', running: 1, throttled: 0, awaiting: 0 },
+  assert.deepEqual(byModel([job('a', {}), job('b', { throttled: true }), job('c', { harness: 'claude', model: 'opus' }), job('d', { harness: '', model: '' })]), [
+    { model: 'Pi · glm-5.3', running: 2, throttled: 1 },
+    { model: 'Claude Code · opus', running: 1, throttled: 0 },
+    { model: '未上报', running: 1, throttled: 0 },
   ]);
 });
 
-test('dev.31 running rows filter and group by step, harness, model and machine over all of them; 仅看 rate-limited or waiting', { timeout: 10_000 }, () => {
+test('dev.31 running rows filter and group by step, harness, model and machine over all of them; 仅看 rate-limited', { timeout: 10_000 }, () => {
   const rows = [row('wi_1', { machine: 'm-a', live: live({ step: 'build' }) }), row('wi_2', { machine: 'm-b', live: live({ step: 'review', harness: 'claude', model: 'opus', throttled: true }) }),
-    row('wi_3', { machine: 'm-a', unreported: {} }), row('wi_4', { machine: 'm-b', local: { awaiting: true }, live: live({ question: '?' }) })];
+    row('wi_3', { machine: 'm-a', unreported: {} }), row('wi_4', { machine: 'm-b', local: {}, live: live({}) })];
   assert.equal(groupValue(rows[1]!, 'harness'), 'Claude Code');
   assert.equal(groupValue(rows[2]!, 'step'), undefined);
   assert.deepEqual(filtered(rows, { model: 'Pi · glm-5.3' }).map(item => item.id), ['wi_1', 'wi_4']);
@@ -105,7 +105,6 @@ test('dev.31 running rows filter and group by step, harness, model and machine o
   assert.deepEqual(groupPage(rows, 'step').map(group => [group.label, group.rows.length]), [['步骤：build', 2], ['步骤：review', 1], ['步骤：未上报', 1]]);
   assert.deepEqual(groupPage(rows, 'model').map(group => group.label), ['模型：Pi · glm-5.3', '模型：Claude Code · opus', '模型：未上报']);
   assert.deepEqual(tagged(rows, { kind: 'throttled' }, undefined).map(item => item.id), ['wi_2']);
-  assert.deepEqual(tagged(rows, { kind: 'awaiting' }, undefined).map(item => item.id), ['wi_4']);
 });
 
 test('a page of 执行: the longest running first, the longest queued first, within the page', { timeout: 10_000 }, () => {

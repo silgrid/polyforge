@@ -109,7 +109,7 @@ test('idle preflight reads v0.2.4 aggregate status and refuses missing evidence'
   const idle = { jobs: [], queue: { pending: 0, running: 0, max_concurrent: 4 }, tasks: { running: 0, limit: 2 },
     background_model_calls: { running: 0, bound: 2 }, cells: [{ profile: 'default', running: 0, pending: 0 }] };
   assert.equal(idleStatus(idle), true);
-  assert.equal(idleStatus({ ...idle, jobs: [{ status: 'needs_input' }] }), false);
+  assert.equal(idleStatus({ ...idle, jobs: [{ status: 'recovering' }] }), false);
   assert.equal(idleStatus({ ...idle, tasks: { running: 1 } }), false);
   assert.equal(idleStatus({ ...idle, cells: [...idle.cells, { running: 0, pending: 1 }] }), false);
   assert.throws(() => idleStatus({ ...idle, tasks: undefined }), /daemon-idle-unconfirmed/);
@@ -129,7 +129,7 @@ test('idle preflight lets an upgrade pass when every remaining job is a settled 
   const { pause_settled: _, ...ending } = paused;
   assert.equal(idleStatus({ ...idle, jobs: [paused, { ...ending, work_item_id: 'wi-2' }] }), false);
   assert.equal(idleStatus({ ...idle, jobs: [{ ...paused, pause_settled: 'true' }] }), false);
-  for (const status of ['running', 'needs_input', 'claiming', 'recovering', 'sealing', 'end_pending', 'done']) {
+  for (const status of ['running', 'claiming', 'recovering', 'sealing', 'end_pending', 'done']) {
     assert.equal(idleStatus({ ...idle, jobs: [paused, { ...paused, work_item_id: 'wi-2', status }] }), false, status);
   }
   assert.equal(idleStatus({ ...idle, jobs: [paused, { work_item_id: 'wi-2' }] }), false);

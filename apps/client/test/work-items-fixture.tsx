@@ -85,7 +85,7 @@ async function renderFixture() {
     root.render(<PaneFixture transport={transport} connectionKey={connection.key} />);
     return;
   }
-  if (!new URLSearchParams(location.search).has('answers')) {
+  if (!new URLSearchParams(location.search).has('app')) {
     root.render(<Fixture />);
     return;
   }

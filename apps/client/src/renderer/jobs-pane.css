@@ -1,4 +1,4 @@
-:is(.jobs-pane, .work-job-answer) {
+.jobs-pane {
   min-width: 0;
   min-height: 0;
   line-height: 1.5;
@@ -52,7 +52,6 @@
 .jobs-row-title small { display: block; margin-top: 4px; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .jobs-row > .work-status { max-width: 30%; }
 .jobs-detail-meta .work-status { max-width: 100%; }
-.jobs-row-icon:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-question='true']) { color: var(--amber); background: var(--amber-bg); }
 
 .jobs-detail {
   display: grid;
@@ -65,17 +64,15 @@
 .jobs-detail .jobs-link .shell-icon { width: 16px; height: 16px; }
 .jobs-back { justify-self: start; margin-bottom: 9px; }
 .jobs-detail-title { display: grid; }
-/* A phone (polyforge#318 J-B1): 「← #999 标题」 one row, the waiting question right under it. */
+/* A phone: 「← #999 标题」 one row. */
 .jobs-pane[data-phone] .jobs-detail-title { display: flex; align-items: center; gap: 2px; min-width: 0; }
 .jobs-pane[data-phone] .jobs-detail-title .jobs-back { flex: none; width: 40px; min-height: 40px; margin: 0 0 0 -8px; padding: 0; justify-content: center; }
 .jobs-pane[data-phone] .jobs-detail-title h3 { min-width: 0; font-size: calc(15px * var(--pf-ui-scale, 1)); }
-.jobs-pane[data-phone] .jobs-detail > .jobs-question { margin-block: 4px 8px; }
 .jobs-detail h3 { margin: 0; font-size: calc(14px * var(--pf-ui-scale, 1)); font-weight: 500; }
 .jobs-detail-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 13px; min-height: 36px; }
 .jobs-detail-steps { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .jobs-detail .jobs-note { padding: 10px 8px; }
-.jobs-question h4 { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); font-weight: var(--pf-ui-medium, 550); }
-.jobs-meta, .jobs-earlier { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
+.jobs-meta { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .jobs-fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
@@ -101,96 +98,6 @@
   overflow-wrap: anywhere;
 }
 .jobs-task-report p { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-
-.jobs-question {
-  flex: none;
-  max-height: 58%;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior-y: contain;
-  margin: 0;
-  padding: 8px 10px max(8px, var(--pf-safe-bottom));
-  border-top: 1px solid var(--line);
-  background: var(--surface);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-  overflow-wrap: anywhere;
-}
-.jobs-question-box {
-  display: grid;
-  gap: 6px;
-  min-width: 0;
-  padding: 8px 10px;
-  border-inline-start: 2px solid var(--amber);
-  border-radius: 6px;
-  background: var(--amber-bg);
-}
-.jobs-question-copy { display: grid; gap: 6px; max-height: min(22dvh, 180px); overflow: auto; }
-.jobs-question h4 small { margin-inline-start: 7px; color: var(--amber); font-size: calc(11px * var(--pf-ui-scale, 1)); font-weight: 400; }
-.jobs-original { white-space: pre-wrap; overflow-wrap: anywhere; }
-/* A question is Markdown (SafeSessionMarkdown), its own line breaks the paragraphs' and the lists'. */
-.jobs-original:has(> .session-markdown) { white-space: normal; }
-.jobs-reply-input {
-  display: flex;
-  align-items: flex-end;
-  gap: 4px;
-  padding: 4px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--surface);
-}
-.jobs-reply-input:focus-within { border-color: var(--blue); outline: 1px solid var(--blue); }
-.jobs-reply-input textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: calc(44px * var(--pf-ui-scale, 1));
-  max-height: max(44px, min(18dvh, 140px));
-  padding: 4px;
-  border: 0;
-  border-radius: 3px;
-  background: transparent;
-  resize: vertical;
-}
-.jobs-reply-input textarea:focus-visible { outline: 0; }
-.jobs-send {
-  display: grid;
-  place-items: center;
-  flex: none;
-  width: 32px;
-  height: 32px;
-  padding: 0;
-  border-radius: 7px;
-  color: var(--blue);
-  background: var(--blue-bg);
-}
-.jobs-send .shell-icon { width: 16px; height: 16px; }
-.jobs-send:hover:not(:disabled) { border-color: var(--blue); }
-.jobs-answer-hint { color: var(--amber); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.jobs-receipt {
-  overflow-wrap: anywhere;
-  padding: 6px 8px;
-  border-radius: 5px;
-  background: var(--surface);
-}
-.jobs-receipt p + p { margin-top: 3px; }
-.jobs-receipt small { display: block; color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
-.jobs-receipt-warning { color: var(--red); }
-.jobs-earlier-entry { margin-top: 5px; padding: 6px 8px; border: 1px solid var(--line); border-radius: 5px; color: var(--dim); }
-.jobs-earlier-entry small { color: var(--muted); }
-.jobs-earlier-entry > * + * { margin-top: 4px; }
-.jobs-saved-text { padding: 4px 6px; background: var(--sub); border-radius: 4px; }
-
-@media (max-width: 700px) {
-  .jobs-reply-input textarea { font-size: calc(16px * var(--pf-ui-scale, 1)); }
-  .jobs-send { width: 40px; height: 40px; }
-}
-@media (max-height: 420px) {
-  .jobs-question { max-height: 70%; }
-  .jobs-question-copy { max-height: 14dvh; }
-}
-/* A phone's touch screen (plan-android §2.4): the answer's send button at 44 px. */
-@media (max-width: 700px) and (pointer: coarse) {
-  .jobs-send { width: 44px; height: 44px; }
-}
 
 /* 「待确认」: the run notes waiting for the owner, by work item. */
 .notes-attention { flex: none; width: 7px; height: 7px; margin-inline-start: 4px; border-radius: 50%; background: var(--amber); }

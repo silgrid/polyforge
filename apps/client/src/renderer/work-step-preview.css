@@ -49,7 +49,7 @@
 }
 .work-status:is([data-status='running'], [data-status='in_progress']) { color: var(--blue); background: var(--blue-bg); }
 .work-status:is([data-status='done'], [data-status='completed']) { color: var(--green); background: var(--green-bg); }
-.work-status:is([data-status='awaiting_owner'], [data-status='needs_input'], [data-status='needs_owner'], [data-status='blocked'], [data-status='parked']) { color: var(--amber); background: var(--amber-bg); }
+.work-status:is([data-status='needs_owner'], [data-status='blocked'], [data-status='parked']) { color: var(--amber); background: var(--amber-bg); }
 .work-status:is([data-status='failed'], [data-status='failed_gate']) { color: var(--red); background: var(--red-bg); }
 
 .step-dispatch, .step-record {

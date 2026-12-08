@@ -4,7 +4,6 @@ import { errorText } from '../shared/contract.ts';
 import type { JobDetail, JobRow, ListFailure, TaskRow, Transport } from '../shared/contract.ts';
 import { runningTask, taskElapsed, workflowSteps } from '../shared/jobs-wire.ts';
 import { dateMinute, formatDuration } from './format.ts';
-import { createJobAnswers, JobAnswerForm, JobAnswerHistory, mountJobAnswers } from './JobAnswer.tsx';
 import { ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';
 import { BackIcon, NextIcon } from './ui/icons.tsx';
@@ -17,6 +16,7 @@ import { noteKey, RunNotesList } from './RunNotes.tsx';
 import type { NotesRead } from './RunNotes.tsx';
 import { candidateLabel, statusLabel, stepLabel, StepProgress, stepsDoneText, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchClient } from './WorkStepPreview.tsx';
+import './jobs-pane.css';
 
 type Read<T> = { revision: number } & ({ value: T; error?: never } | { value?: never; error: string });
 /**
@@ -194,8 +194,6 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const [stepName, setStepName] = useState<string>();
   const [detailRead, setDetailRead] = useState<Read<JobDetail> & { row: JobRow; startedAt: number }>();
   const pane = useRef<HTMLElement>(null);
-  const answers = useMemo(() => connectionKey ? createJobAnswers(transport, connectionKey) : undefined, [connectionKey, transport]);
-  useLayoutEffect(() => { if (answers) return mountJobAnswers(pane.current, answers); }, [answers]);
   const backButton = useRef<HTMLButtonElement>(null);
   const refreshButton = useRef<HTMLButtonElement>(null);
   const listElement = useRef<HTMLUListElement>(null);
@@ -297,21 +295,15 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
   const list = listRead?.revision === revision ? listRead : undefined;
   const detail = detailRead?.revision === revision && detailRead.row === selected ? detailRead : undefined;
   const value = detail?.value;
-  const question = value?.question;
   const steps = value ? workflowSteps(value) : [];
   const step = steps.find(item => item.name === (stepName ?? value?.currentStep)) ??
     steps.find(item => item.name === value?.currentStep) ?? steps[0];
-  const questionStep = question?.step ?? value?.currentStep;
-  const hiddenQuestionStep = question && step && step.name !== questionStep &&
-    steps.some(item => item.name === questionStep) ? questionStep : undefined;
-  const showQuestion = Boolean(question && !hiddenQuestionStep);
   const job = selected && jobKey(selected);
   const row = list?.value?.rows.find(item => jobKey(item) === job) ?? selected;
-  /** The detail's status: the row's 等待答复 while its question waits on a running workflow, else the workflow's. */
-  const detailStatus = (shown: JobRow) => question && (shown.status === 'needs_input' || shown.status === 'awaiting_owner') &&
-    value?.status === 'running' ? shown.status : value?.status ?? shown.status;
+  /** The detail's status: the workflow's, else the row's. */
+  const detailStatus = (shown: JobRow) => value?.status ?? shown.status;
   const refreshing = Boolean(connectionKey && (!list || (selected && !detail)));
-  // A phone answers (polyforge#318 J-B1): the question right under the title, and 「下次派发设置」 is a desktop's.
+  // 「下次派发设置」 is a desktop's.
   const phone = usePhone();
   const dispatch = useMemo<DispatchClient | undefined>(() => {
     if (!connectionKey || !selected || phone) return;
@@ -369,9 +361,6 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
     setSelected(row);
   }
 
-  const answerForm = selected && showQuestion && question && detail && answers && <JobAnswerForm answers={answers} target={selected}
-    question={question} readStartedAt={detail.startedAt} enabled={open} canSubmit={() => revision === revisionRef.current}
-    onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') refresh(); }} />;
   return <aside ref={pane} className="shell-sidepanel jobs-pane" aria-label="工单" hidden={!open} data-phone={phone || undefined}>
     <SidePanelTabs label="工单" tabs={tabs} active={tab} panelId={panelId} onSelect={id => {
       setTab(id as PaneTab);
@@ -415,10 +404,9 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
               <NextIcon />完整工单
             </button>}
           </div>
-          {phone && answerForm}
           {!detail ? <PaneNote kind="loading">正在读取工单详情…</PaneNote>
             : detail.error !== undefined ? <PaneNote kind="error">{detail.error || '无法读取工单详情。'}</PaneNote> : steps.length ? <StepProgress detail={detail.value} selected={step?.name} onSelect={setStepName}
-              hiddenQuestionStep={hiddenQuestionStep} dispatch={dispatch} models={models} refresh={revision + openings} variant="pane"
+              dispatch={dispatch} models={models} refresh={revision + openings} variant="pane"
               shownStatus={detailStatus(row ?? selected)} progressAbove={phone} />
               : <PaneNote>暂无步骤记录</PaneNote>}
           <details className="jobs-meta">
@@ -432,10 +420,8 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
               {row?.goal && <><dt>目标</dt><dd>{row.goal}</dd></>}
             </dl>
           </details>
-          <JobAnswerHistory answers={answers} target={selected} question={question} />
         </div>
       </div>
-      {!phone && answerForm}
     </> : <div className="jobs-body">
       {!list ? <PaneNote kind="loading">正在读取工单列表…</PaneNote>
         : list.error !== undefined ? <PaneNote kind="error" failure={list.failure}>{list.error || '无法读取工单列表。'}</PaneNote> : list.value.unconfigured ? <Unconfigured what="工单" onOpenSettings={onOpenAIHubSettings} />
@@ -445,9 +431,9 @@ export function JobsPane({ connectionKey, transport, open, onClose, focusRequest
             <ul ref={listElement} className="jobs-list">{list.value.rows.map(row => <li key={jobKey(row)}>
               <button type="button" className="jobs-row" data-job-key={jobKey(row)} aria-label={`${row.slug} ${row.goal ?? ''}`.trim()}
                 onClick={() => select(row)}>
-                <span className="jobs-row-icon" data-status={row.status} data-question={row.question ? 'true' : undefined}>{icon}</span>
+                <span className="jobs-row-icon" data-status={row.status}>{icon}</span>
                 <span className="jobs-row-title"><span>{titleOf(row)}</span>
-                  <small>{[row.project ?? projectOf(row.slug), row.currentStep && stepLabel(row.currentStep), row.question].filter(Boolean).join(' · ')}</small>
+                  <small>{[row.project ?? projectOf(row.slug), row.currentStep && stepLabel(row.currentStep)].filter(Boolean).join(' · ')}</small>
                 </span>
                 <WorkStatus value={row.status} />
               </button>

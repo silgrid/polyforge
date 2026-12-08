@@ -4,6 +4,7 @@ import type { Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { expectBrandMark } from './brand-mark.ts';
 import { fontSize, fontWeight, px, screens } from './screens.ts';
+import { fixtureNotes } from './run-notes-fixture.ts';
 
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const selected = (page: Page) => page.locator('.conversation-pane[data-selected="true"]');
@@ -648,10 +649,13 @@ test('side panels take focus, close with Esc, keep a choice per page, and make c
   await expect(center).not.toHaveAttribute('inert', '');
 });
 
-test('Esc that ends an input method composition in a panel text box keeps the panel open', async ({ page }) => {
+test('Esc that ends an input method composition in a panel text box keeps the panel open', async ({ page, request }) => {
+  expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', notes: fixtureNotes.slice(0, 1) } })).ok()).toBe(true);
   await signIn(page);
-  await jobsPanel(page).getByRole('button', { name: /polyforge#999/ }).click();
-  const reply = jobsPanel(page).getByRole('textbox', { name: '答复原文', exact: true });
+  await jobsPanel(page).getByRole('tab', { name: /待确认/ }).click();
+  const note = jobsPanel(page).getByRole('article', { name: /保留旧缓存/ });
+  await note.getByRole('button', { name: '不同意', exact: true }).click();
+  const reply = note.getByLabel(/理由/);
   await reply.fill('选第二个方案');
   // Chromium reports isComposing; some input methods only send keyCode 229.
   for (const init of [{ isComposing: true }, { keyCode: 229 }]) {

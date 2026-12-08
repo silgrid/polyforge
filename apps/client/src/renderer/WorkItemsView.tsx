@@ -7,7 +7,6 @@ import {
 } from '../shared/jobs-wire.ts';
 import type { JobExecution, WorkComment, WorkListing, WorkNote, WorkRow } from '../shared/jobs-wire.ts';
 import { dateMinute, formatDuration } from './format.ts';
-import { JobAnswerForm, JobAnswerHistory, useShellJobAnswers } from './JobAnswer.tsx';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { kindLabels } from './RunNotes.tsx';
@@ -63,23 +62,20 @@ const runningStatuses = ['running', 'in_progress'];
 type Row = WorkRow;
 type Listing = WorkListing;
 type Execution = JobExecution;
-const awaitingStatuses = ['needs_input', 'awaiting_owner'];
 /**
- * The status filter's choices, by the label a row shows (statusLabel of rowStatus), each with the AIHub statuses
- * (work-items.ts) the host reads for it. 等待答复 is no AIHub status: a job on this host waiting for the owner's answer,
- * listed among the running, paused and blocked work items.
+ * The status filter's choices, by the label a row shows (statusLabel), each with the AIHub statuses (work-items.ts) the
+ * host reads for it.
  */
 const statusChoices: readonly { label: string; reads: readonly string[] }[] = [
   ...workItemStatuses.filter(s => unfinishedWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
-  { label: '等待答复', reads: ['running', 'paused', 'parked'] },
   ...workItemStatuses.filter(s => terminalWorkItemStatuses.includes(s.value)).map(s => ({ label: s.label, reads: [s.value] })),
 ];
 /** The AIHub's work-item statuses in the host's order: the unfinished ones first. */
 const aihubStatuses = workItemStatuses.map(s => s.value as string);
 const unfinishedStatuses = unfinishedWorkItemStatuses;
 const statusLabels = statusChoices.map(choice => choice.label);
-/** 进行中: the unfinished work items, as the host's active view lists them (等待答复 among them). */
-const activeLabels = statusLabels.slice(0, unfinishedStatuses.length + 1);
+/** 进行中: the unfinished work items, as the host's active view lists them. */
+const activeLabels = statusLabels.slice(0, unfinishedStatuses.length);
 const statusPresets = [{ label: '全部', values: statusLabels }, { label: '进行中', values: activeLabels }];
 /**
  * A work item's type. The AIHub stores no kind (v2-converge §12, ruling 1): a work item with children, or on the epic
@@ -94,17 +90,15 @@ function workType(row: Row): string {
   if (!row.bundle) return '登记';
   return laneTypes.get(row.bundle) ?? row.bundle;
 }
-const activeStatus = (value: string) => runningStatuses.includes(value) || awaitingStatuses.includes(value);
+const activeStatus = (value: string) => runningStatuses.includes(value);
 const allSelected = (labels: readonly string[]) => statusLabels.every(label => labels.includes(label));
 /**
  * The host's list for the selected statuses (`status=`), one paged list the latest by creation first: `all` every status
- * (the default), `awaiting` only the jobs waiting for an answer (no AIHub status says so; not paged), `active` the
- * unfinished ones, else the AIHub statuses the labels need, comma-separated, merged by the host into one order. The rows
- * of a status the list holds but no label selects (运行中 beside 等待答复) are filtered here (statusMatches).
+ * (the default), `active` the unfinished ones, else the AIHub statuses the labels need, comma-separated, merged by the
+ * host into one order. The rows of a status the list holds but no label selects are filtered here (statusMatches).
  */
 function hostView(labels: readonly string[]): string {
   if (allSelected(labels)) return 'all';
-  if (labels.length === 1 && labels[0] === '等待答复') return 'awaiting';
   const reads = new Set<string>(statusChoices.filter(choice => labels.includes(choice.label)).flatMap(choice => choice.reads));
   const statuses = aihubStatuses.filter(status => reads.has(status));
   return statuses.length === unfinishedStatuses.length && unfinishedStatuses.every(status => reads.has(status)) ? 'active' : statuses.join(',');
@@ -115,8 +109,8 @@ function statusSummary(labels: readonly string[]) {
   if (labels.length === activeLabels.length && activeLabels.every(label => labels.includes(label))) return '进行中';
   return labels.length === 1 ? labels[0] : `${labels.length} 项`;
 }
-/** The status a list row shows: 等待答复 for a job waiting for the owner's answer, else the AIHub's. */
-const rowStatus = (row: Row) => row.awaiting && !endedStatus(row.status) ? 'awaiting_owner' : row.status;
+/** The status a list row shows: the AIHub's. */
+const rowStatus = (row: Row) => row.status;
 
 
 /**
@@ -366,9 +360,9 @@ function rowMeta(row: Row, task: boolean) {
   return [row.project, row.currentStep && stepLabel(row.currentStep), row.updatedAt && relativeTime(row.updatedAt)];
 }
 
-function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, models }: {
+function ItemDetail({ section, row, workspace, onList, onOpenRunning, models }: {
   section: Section; row: Row; workspace?: string; onList: () => void; onOpenRunning?: Props['onOpenRunning'];
-  answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
+  models?: DispatchModels;
 }) {
   const [selectedStep, setSelectedStep] = useState<string>();
   // A phone's detail replaces the page's head: 「← #10 标题」 is its one title row (polyforge#318 W-B2).
@@ -388,17 +382,9 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
   const progress = executed?.watch;
   const steps = progress ? workflowSteps(progress) : [];
   const currentStep = steps.find(item => item.name === progress?.currentStep)?.name;
-  const confirmedCurrentStep = progress?.steps.find(item => item.name === progress.currentStep)?.name;
   const step = steps.find(item => item.name === selectedStep)?.name ?? currentStep ?? steps[0]?.name;
-  const question = progress?.question;
-  const questionStep = question?.step ?? progress?.currentStep;
-  const hiddenQuestionStep = question && questionStep !== step && steps.some(item => item.name === questionStep) ? questionStep : undefined;
-  const showQuestion = question && !hiddenQuestionStep;
-  const target = watchable ? { wi: item.id, profile } : undefined;
-  const canAnswer = answers && target && question && progress.status === 'running' && progress.reportedSlug === item.slug &&
-    confirmedCurrentStep && questionStep === confirmedCurrentStep;
-  const status = question && !endedStatus(item.status) ? 'awaiting_owner' : item.status;
-  const canOpen = onOpenRunning && watchable && progress && (activeStatus(progress.status) || status === 'awaiting_owner');
+  const status = item.status;
+  const canOpen = onOpenRunning && watchable && progress && activeStatus(progress.status);
   const report = task ? item.content || item.summary || row.summary : undefined;
   // pf keeps an overlay only for a work item that runs again.
   const runsAgain = !endedStatus(item.status);
@@ -462,20 +448,12 @@ function ItemDetail({ section, row, workspace, onList, onOpenRunning, answers, m
               : executed?.failed ? <Note kind="error" retry={execution.retry} failure={executed.failure}>{executed.failed}</Note>
               : executed?.note ? <Note>{executed.note}</Note>
               : progress && steps.length ? <div className="work-execution-body">
-                <StepProgress detail={progress} selected={step} onSelect={setSelectedStep} hiddenQuestionStep={hiddenQuestionStep}
+                <StepProgress detail={progress} selected={step} onSelect={setSelectedStep}
                   dispatch={dispatch} models={models} transcript={transcript} refresh={execution.version} variant="page" shownStatus={status} />
               </div> : <Note>暂无执行步骤</Note>}
     </section>}
     {!task && (item.notes || item.notesError) && <WorkRunNotes notes={item.notes} error={item.notesError} retry={retry} />}
     {!task && item.comments && <WorkComments comments={item.comments} />}
-    {!task && <footer className="work-job-answer" id="work-job-reply">
-      <JobAnswerHistory answers={answers} target={target} question={question} />
-      {showQuestion && question && (canAnswer && execution.startedAt !== undefined
-        ? <JobAnswerForm answers={answers} target={target} question={question} readStartedAt={execution.startedAt} enabled
-          canSubmit={execution.isCurrent} onResult={result => { if (result.kind === 'changed' || result.kind === 'ack') execution.retry(); }} />
-        : <div className="work-callout"><strong>待答问题</strong><div className="work-question-text"><SafeSessionMarkdown text={question.question} /></div>
-          <small>无法确认答复目标，请点「执行步骤」旁的「刷新」。</small></div>)}
-    </footer>}
   </>;
 }
 
@@ -756,7 +734,7 @@ function notFoundText(wi: string, range: Scope) {
     : `${where}中没有工单 ${wi}。`;
 }
 
-function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, answers, models, focus, onFocused, actions, onFileInSession }: {
+function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, onType, models, focus, onFocused, actions, onFileInSession }: {
   section: Section; onOpenRunning?: Props['onOpenRunning']; range: Scope; onFileInSession?: Props['onFileInSession'];
   /** The title row's end, where 建工单 goes (the page's 「工单｜任务」 row is its title, UI-COPY R2). */
   actions: HTMLElement | null;
@@ -764,7 +742,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
   filter: readonly string[]; onFilter: (value: readonly string[]) => void;
   /** The work-item type shown ('' every type; workType's labels). */
   type: string; onType: (value: string) => void;
-  answers: ReturnType<typeof useShellJobAnswers>; models?: DispatchModels;
+  models?: DispatchModels;
   focus?: WorkItemFocus; onFocused: () => void;
 }) {
   const phone = usePhone();
@@ -940,7 +918,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
           </li>)}</ul> : read?.error ? <Note kind="error" retry={retry}>{read.error}</Note> : !listing ? <Note kind="loading">正在读取{label}…</Note>
             : <Note>{query || range.option || (!task && (!every || type)) ? `没有匹配的${label}`
               // The page's description, its title row now only 「工单｜任务」, lives in an empty list's note (UI-COPY A9).
-              : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度、交付与待答问题。'}</small></>}</Note>}
+              : <>暂无{label}<small className="work-note-hint">{task ? '这里显示一次性任务的状态与报告。' : '这里显示工单的进度与交付。'}</small></>}</Note>}
           {/* Rows filtered out by the search still page on: the end stays in view and reads on until a match or the end. */}
           {listing && (rows.length > 0 || paged.end !== 'done') &&
             <ListEnd state={paged.end} error={paged.error} onLoad={paged.more} noun={label} count={rows.length} read={read} />}
@@ -948,7 +926,7 @@ function WorkSection({ section, onOpenRunning, range, filter, onFilter, type, on
       </div>
       <section className="work-detail" ref={detailRef} aria-label={`${label}详情`}>
         {selection ? <WorkRefs.Provider value={refs}><ItemDetail key={selection.id} row={selection} section={section} workspace={workspace}
-          onOpenRunning={onOpenRunning} answers={answers} models={models}
+          onOpenRunning={onOpenRunning} models={models}
           onList={() => { returnFocus.current = selection.id; setSelected(undefined); }} /></WorkRefs.Provider>
           : <div className="work-card work-detail-empty"><Note>{task ? '从左侧选择一项任务。' : '从左侧选择一张工单。'}</Note></div>}
       </section>
@@ -963,12 +941,10 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
   const { status } = range;
   const [filter, setFilter] = useState<readonly string[]>(statusLabels);
   const [type, setType] = useState('');
-  const [element, setElement] = useState<HTMLElement | null>(null);
-  const answers = useShellJobAnswers(element);
   // This page reads its own workstation, so the dispatch settings offer that workstation's connected models.
   const models = useDispatchModels(blocked ? undefined : 'page');
   const page = useRef<HTMLElement | null>(null);
-  const attach = useCallback((node: HTMLElement | null) => { page.current = node; setElement(node); }, []);
+  const attach = useCallback((node: HTMLElement | null) => { page.current = node; }, []);
   const label = useId();
   const [actions, setActions] = useState<HTMLDivElement | null>(null);
   const phone = usePhone();
@@ -995,7 +971,7 @@ export function WorkItemsView({ onOpenRunning, blocked, connectionAction, onAddW
         {blocked}
       </EmptyState> : status.kind !== 'ready' ? <ScopeState scope={range} configure={connectionAction} addWorkspace={onAddWorkspace} />
         : <WorkSection key={section} section={section} onOpenRunning={onOpenRunning} range={range}
-          filter={filter} onFilter={setFilter} type={type} onType={setType} answers={answers} models={models}
+          filter={filter} onFilter={setFilter} type={type} onType={setType} models={models}
           focus={focusRequest} onFocused={() => onFocusDone?.()} actions={actions} onFileInSession={onFileInSession} />}
     </div>
   </main>;

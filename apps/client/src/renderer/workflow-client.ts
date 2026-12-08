@@ -24,7 +24,7 @@ export type StepAccess = { files?: 'any' | 'workspace' | 'read-only'; network?: 
 /** One step of `pf workflows show` (WFG §1.1), the keys this page shows. */
 export type LaneStep = {
   id: string; index: number; gate: boolean; on_fail: string; waivable: boolean; skippable: boolean; rewind_only: boolean;
-  protected_stop: boolean; human_mergeable: boolean; model_candidates: string[];
+  human_mergeable: boolean; model_candidates: string[];
   budget: { wall_minutes: number; tool_minutes: number }; resources: { admission: string; locks: string[] };
   hub: { verbs: string[]; attrs: string[]; allowed: string[] }; wrap_attrs: string[];
   definition: { file: string; from: Resolved };
@@ -198,7 +198,7 @@ function laneStep(value: unknown, index: number): LaneStep {
   return {
     id: row.id, index: typeof row.index === 'number' ? count(row.index) : index, gate: row.gate === true, on_fail: text(row.on_fail),
     waivable: row.waivable === true, skippable: row.skippable === true, rewind_only: row.rewind_only === true,
-    protected_stop: row.protected_stop === true, human_mergeable: row.human_mergeable === true,
+    human_mergeable: row.human_mergeable === true,
     model_candidates: strings(row.model_candidates),
     budget: { wall_minutes: count(budget.wall_minutes), tool_minutes: count(budget.tool_minutes) },
     resources: { admission: text(resources.admission), locks: strings(resources.locks) },
@@ -241,7 +241,7 @@ function review(value: unknown): ReviewItem[] {
   });
 }
 
-const finals = new Set(['completed', 'failed_gate', 'cancelled', 'blocked', 'awaiting_owner', 'limit', '']);
+const finals = new Set(['completed', 'failed_gate', 'cancelled', 'blocked', 'limit', '']);
 
 /** `pf workflows simulate`'s document (WFG §3.2). */
 export function simulation(value: unknown): Simulation | null {
@@ -251,7 +251,7 @@ export function simulation(value: unknown): Simulation | null {
     const run = record(item);
     return {
       name: text(run.name), file: text(run.file), auto: text(run.auto), ok: run.ok === true, error: text(run.error),
-      final: (finals.has(run.final as string) ? run.final : '') as SimRun['final'], steps: strings(run.steps), asks: count(run.asks),
+      final: (finals.has(run.final as string) ? run.final : '') as SimRun['final'], steps: strings(run.steps),
       rewinds: count(run.rewinds),
       timeline: list(run.timeline).map(record).filter(event => typeof event.kind === 'string' && typeof event.seq === 'number')
         .map(event => event as SimRun['timeline'][number]),
