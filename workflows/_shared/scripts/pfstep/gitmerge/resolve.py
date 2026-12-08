@@ -31,10 +31,10 @@ import re
 import shutil
 import tempfile
 from dataclasses import dataclass, field
-from typing import Callable, Dict, List, Optional, Set, Tuple
+from typing import Callable, Dict, List, Optional, Set, Tuple, Union
 
 from .. import gotext
-from .conf import Conf, ListDecl, Pin
+from .conf import Conf, ListDecl, Pin, RegenRegion
 from .ctx import GoError
 from .git import CmdError, Git
 from .project import RowRefused, projected_sha
@@ -225,11 +225,14 @@ def merge_hunks(g: Git, br: bytes, base: bytes, mn: bytes, settle: Settle) -> Op
     return b"".join(parts)
 
 
-def _hunk_marked(lst: ListDecl, h: Hunk) -> bool:
+Region = Union[ListDecl, RegenRegion]
+
+
+def _hunk_marked(lst: Region, h: Hunk) -> bool:
     return lst.markers(h.br) or lst.markers(h.base) or lst.markers(h.mn)
 
 
-def holds(lst: ListDecl, segs: List[Seg], i: int) -> bool:
+def holds(lst: Region, segs: List[Seg], i: int) -> bool:
     """Whether lst's region holds hunk i of segs: the nearest marker line
     before it among the merged runs is the begin marker and the nearest
     after it the end marker, and neither the hunk nor any hunk between

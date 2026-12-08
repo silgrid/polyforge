@@ -61,6 +61,8 @@ class EngineCommand:
     # group: the repository-declared full-gate group the command belongs
     # to ("" = ungrouped; polyforge#244)
     group: str = ""
+    # heavy: the conf's heavy= mark — it runs holding a machine-wide slot
+    heavy: bool = False
 
 
 @dataclass
@@ -158,6 +160,7 @@ def decode_report(raw: bytes) -> EngineReport:
             rerun=_str(c, "rerun", "report.commands.rerun"),
             source=_str(c, "source", "report.commands.source"),
             group=_str(c, "group", "report.commands.group"),
+            heavy=bool(_typed(c, "heavy", bool, "report.commands.heavy")),
         )
         if gotext.trim_space(ec.name) == "" or gotext.trim_space(ec.cmd) == "":
             raise ReportError("commands[%d] lacks a name or a cmd" % i)

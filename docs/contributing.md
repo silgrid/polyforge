@@ -873,6 +873,12 @@ declaration.
   commands in plan order, the results in plan order — and keeps the serial
   bar byte for byte for a repository that declares no group, one group,
   `full_parallel=1` or one that runs on the host.
+- **Heavy commands.** `heavy=<name>` marks a declared command heavy: the
+  report's entry carries `heavy: true`, and verification (a lane slot) and
+  the full gate (the integration slot) run it holding one of the machine's
+  heavy-test slots, `workflows/_shared/scripts/pfstep/heavy.py`, which is
+  also a command line for a person or a session
+  ([config.md](reference/config.md), `heavy`).
 - **The conf keys.** `e2e_runner=` (the runner the selected suites are
   appended to), `e2e_start_threshold=` together with `e2e_start_prefix=` (a
   positive light-tier count and the prefix its strict excess puts before the

@@ -157,7 +157,7 @@ order. A check name is letters, digits, ``.``, ``_`` and ``-``, starts with
 a letter or digit, is declared once, and never has the form fast-<n>,
 full-<n>, scoped-<n> or micro-<n> (the anonymous and analyzer commands'
 names), nor audit or audit-<anything> (the dependency-audit gate's). A
-check_*, report= or rerun= line names a declared conf command (a check=
+check_*, report=, rerun= or heavy= line names a declared conf command (a check=
 name, or fast-<i>/full-<i>/micro-<i>); a line naming none is diagnosed and
 ignored, as is a malformed one.
 
@@ -205,6 +205,15 @@ answers 1 (serial) unless a later valid line follows it, which wins. A line nami
 one already bound elsewhere is diagnosed and dropped, the first binding
 winning. The engine itself runs nothing in parallel: the gate that
 consumes the report schedules the groups.
+
+``heavy=<name>`` marks one declared conf command (a check= or release_check=
+name, or fast-<i>/full-<i>) as a heavy one: its JSON entry carries
+``heavy: true``, and the scripts that run the report hold a machine-wide
+slot for it while it runs (pfstep/heavy.py; verification a lane slot, the
+merge gate the integration one). The engine itself schedules nothing; a
+command no line names, and every command of a repository that declares
+none, carries no key. The mark is no gate line: it moves neither the gate id
+nor the gate's plan digest.
 
 The conf is declarative: it is never evaluated at parse time and it has no
 hook-style keys (pre/post/exec); an unknown key is diagnosed and contributes
@@ -448,6 +457,7 @@ class Engine:
         self.conf_timeout: List[Tuple[str, str]] = []
         self.conf_report: List[Tuple[str, ...]] = []
         self.conf_rerun: List[Tuple[str, ...]] = []
+        self.conf_heavy: List[Tuple[str, ...]] = []
         self.conf_globs: List[str] = []
         self.conf_base_setup: List[str] = []
         self.conf_suite_glob: List[str] = []
@@ -918,6 +928,15 @@ class Engine:
                     self.diag("conf ignores a second report for '%s': %s" % (rname, line))
                     continue
                 self.conf_report.append((rname, rformat, rpath))
+            elif key == "heavy":
+                rname = c_rstrip(val)
+                if rname == "":
+                    self.diag("conf rejects heavy without a command name: %s" % line)
+                    continue
+                if any(n == rname for n, _ in self.conf_heavy):
+                    self.diag("conf ignores a second heavy for '%s': %s" % (rname, line))
+                    continue
+                self.conf_heavy.append((rname, ""))
             elif key == "rerun":
                 if "|" not in val:
                     self.diag("conf rejects rerun without the <name>|<template> shape: %s" % line)
@@ -2447,6 +2466,10 @@ class Engine:
             # keeps the report's key set unchanged.
             if name in self.group_of:
                 entry["group"] = self.group_of[name]
+            # Only a declared command carries the key, so an undeclared
+            # repository keeps its report byte for byte.
+            if any(n == name for n, _ in self.conf_heavy):
+                entry["heavy"] = True
             commands.append(entry)
         report = {
             "schema": 1,
@@ -2610,6 +2633,7 @@ class Engine:
             self.conf_timeout = self.conf_bind("check_timeout", self.conf_timeout)
             self.conf_report = self.conf_bind("report", self.conf_report)
             self.conf_rerun = self.conf_bind("rerun", self.conf_rerun)
+            self.conf_heavy = self.conf_bind("heavy", self.conf_heavy)
 
             # go_harness is the repo's declared out-of-process acceptance
             # harness value (reported as `sh <value>`); go_harness_dir is
