@@ -1,6 +1,7 @@
 // The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
 // Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
 // reaches none of them.
+import { cellNamePattern, projectNamePattern } from '@polyforge/shared';
 import { record } from '../shared/wire.ts';
 import { isoTime, validStep } from '../shared/jobs-wire.ts';
 import { hostJson } from './host-login.ts';
@@ -64,7 +65,6 @@ const text = (value: unknown) => typeof value === 'string' && value ? value : un
 const count = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 const states: readonly ButlerState[] = ['running', 'starting', 'restarting', 'stopped', 'no-model'];
-const segment = /^[a-z0-9][a-z0-9-]{0,63}$/;
 
 function pending(value: unknown): ButlerPending | undefined {
   const row = record(value);
@@ -86,7 +86,7 @@ export function butlerRow(value: unknown): ButlerRow | undefined {
   const cell = text(row.cell);
   const project = text(row.project);
   const state = states.find(item => item === row.state);
-  if (!cell || !project || !segment.test(cell) || !segment.test(project) || !state) return;
+  if (!cell || !project || !cellNamePattern.test(cell) || !projectNamePattern.test(project) || !state) return;
   const context = record(row.context);
   const used = count(context.used);
   const threshold = count(context.threshold);
