@@ -524,7 +524,7 @@ async function cmdImport() {
     } else {
       const resumeMd = read(join(result.job.import?.dir ?? 'missing', 'RESUME.md')) ?? '';
       save('RESUME.md', resumeMd);
-      // The ticket's block: end-session, this host named the primary host (the team AIHub's backfill made the v0.2.4
+      // The ticket's block: end-session, this host named the primary host (the team AIHub's backfill made the old
       // workstation, registered first, the user's primary host, the only one its claims go to), then submit.
       const lines = resumeMd.split('\n').filter(line => /^pf /.test(line.trim()) && (line.includes(facts.paused) || / machines primary /.test(line)));
       check('③ resume (external): RESUME.md names end-session and submit for the paused ticket', lines.some(l => l.includes('ops end-session')) && lines.some(l => / submit /.test(l)), lines);
