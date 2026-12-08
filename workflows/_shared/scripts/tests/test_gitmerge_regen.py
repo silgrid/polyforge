@@ -15,7 +15,7 @@ from pfstep.gitmerge import regen
 from pfstep.gitmerge.conf import Regen, RegenRegion, parse_conf
 from pfstep.gitmerge.ctx import GoError
 
-from .test_gitmerge import HAVE_GIT, World, git, lane, read, read_conf, sync_branch, write
+from .test_gitmerge import HAVE_GIT, World, env, git, lane, read, read_conf, sync_branch, write
 
 SCRIPTS = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
@@ -142,7 +142,10 @@ class RegenCommandLineTest(RegenCase):
         main = w.land(a)
         work = w.work()
         git(work, "checkout", "-q", "--detach", main)
-        merged = subprocess.run(["git", "merge", "--no-ff", "--no-edit", b], cwd=work, capture_output=True)
+        # the test's own identity, never the host's git config: without one git refuses the merge before it conflicts
+        merged = subprocess.run(["git", "merge", "--no-ff", "--no-edit", b], cwd=work, capture_output=True,
+                                env=env(GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@invalid",
+                                        GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@invalid"))
         self.assertNotEqual(merged.returncode, 0, "the merge conflicts")
         c = subprocess.run([sys.executable, "-B", "-m", "pfstep.gitmerge.regen", "--side", "ours", "--repo", work],
                            cwd=SCRIPTS, capture_output=True, text=True, timeout=120)

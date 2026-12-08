@@ -4,7 +4,8 @@
 // deploy.sh in the package). Drill first, then the upgrade of that drill; the job follows the detached run's log
 // through dropped connections and an app restart, and maps deploy.sh's exit codes to its outcome.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import { test } from 'node:test';
 import { AihubUpgrader } from '../src/main/aihub-upgrade.ts';
@@ -116,9 +117,22 @@ test('「检查」 reads the server and the channel for its arch, and starts not
   assert.deepEqual(await core.check(hub), { ok: false, code: 'remote-failed', message: '服务器上没有 Docker。' });
 });
 
-/** Takes the fake docker off PATH (the server has none). */
+/**
+ * Takes docker off the server's PATH (the server has none): the fake goes, and a directory of this host's holding a real
+ * one (a CI runner's /usr/bin) gives way to a copy of it without docker.
+ */
 function rmDocker(s: Server) {
   execFileSync('rm', ['-f', `${s.bin}/docker`]);
+  s.env.PATH = s.env.PATH.split(':').map(dir => existsSync(join(dir, 'docker')) ? withoutDocker(s, dir) : dir).join(':');
+}
+
+function withoutDocker(s: Server, dir: string): string {
+  const copy = join(s.root, `path${realpathSync(dir).replaceAll('/', '_')}`);
+  if (!existsSync(copy)) {
+    mkdirSync(copy);
+    for (const name of readdirSync(dir)) if (name !== 'docker') symlinkSync(join(dir, name), join(copy, name));
+  }
+  return copy;
 }
 
 test('a drill first, then only the upgrade of that drill: its version and the old backups its plan named', { timeout: 30_000 }, async t => {

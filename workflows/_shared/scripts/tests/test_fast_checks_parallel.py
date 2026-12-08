@@ -34,7 +34,7 @@ from pfstep.container import ContainerError, ContainerSpec
 
 from .fakebox import FakeRuntime, image_path_with_go
 from .gitworld import GitCase, Repo, git
-from .test_fast_checks import ALWAYS_RED_TEST, FLAKY_GATE_TEST, env_without
+from .test_fast_checks import ALWAYS_RED_TEST, FLAKY_GATE_TEST, HAVE_GO, NEEDS_GO, env_without
 from .capsuleutil import TEST_DOCKERFILE
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -275,6 +275,7 @@ class HostSemanticsTest(ParallelCase):
         if os.path.exists(p):
             os.remove(p)
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_a_flaky_unit_is_rerun_once_in_the_parallel_plan(self) -> None:
         """r2#2: a failing unit in one group's command is re-run once by the
         check itself in the parallel plan too, recorded flaky, and the whole
@@ -302,6 +303,7 @@ class HostSemanticsTest(ParallelCase):
         self.assertIn("flaky", parallel["summary"])
         self.assertIn("TestFlakyGate", parallel["summary"])
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_a_pre_existing_unit_is_judged_on_the_base_in_the_parallel_plan(self) -> None:
         """r2#2: a unit still red after its one re-run is judged on the
         change's baseline in the parallel plan too — the same signature
@@ -421,6 +423,7 @@ class CloseParallelTest(ParallelCase):
                 "commands": [{k: c.get(k) for k in fields} for c in sel["commands"]],
                 "reds": res["details"].get("reds") or []}
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_parallel_and_serial_selections_agree(self) -> None:
         """Same HEAD, same plan: the serial and the parallel close record
         the same commands, exit codes, heads, paths and status."""
@@ -499,6 +502,7 @@ class SerialRecordShapeTest(CloseParallelTest):
         self.assertEqual(list(self.commands_of(res)[0].keys()),
                          ["name", "phase", "root", "cmd", "exit_code", "log", "tree", "prereq_key", "reused"])
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_the_close_keeps_its_record_shape(self) -> None:
         self.close_repo()
         code, res, said = self.run_close(("--parallel", "1"), out=os.path.join(self.capsule, "serial.json"))
@@ -512,6 +516,7 @@ class SerialRecordShapeTest(CloseParallelTest):
             self.assertNotIn("tree", c)
             self.assertNotIn("prereq_key", c)
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_the_close_keeps_the_skipped_and_reused_shapes(self) -> None:
         self.close_repo()
         # a green per-unit run of the fast gates is the close's --reuse input

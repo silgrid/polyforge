@@ -1808,7 +1808,7 @@ class Engine:
                 if m_imp:
                     rest = line[m_imp.end():]
                     for part in rest.split(","):
-                        mword = re.split(r"[ \t]", part.lstrip(" \t"), 1)[0]
+                        mword = re.split(r"[ \t]", part.lstrip(" \t"), maxsplit=1)[0]
                         if re.fullmatch(r"[A-Za-z_][A-Za-z0-9_.]*", mword, re.ASCII):
                             absimp(mword)
                     continue
@@ -1820,7 +1820,7 @@ class Engine:
                 base = re.sub(r"^[ \t]*from[ \t]+", "", hdr)
                 base = re.sub(r"[ \t]+import[ \t]+$", "", base)
                 rest = re.sub(r"[()\\]", " ", rest)
-                names = [re.split(r"[ \t]", p.lstrip(" \t"), 1)[0] for p in rest.split(",")]
+                names = [re.split(r"[ \t]", p.lstrip(" \t"), maxsplit=1)[0] for p in rest.split(",")]
                 if not base.startswith("."):
                     absimp(base)
                     for nm in names:

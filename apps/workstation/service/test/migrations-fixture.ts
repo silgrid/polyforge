@@ -85,9 +85,21 @@ else
   pub=$(cut -d' ' -f2 "$key.pub" 2>/dev/null)
   if [ -z "$pub" ] || ! grep -qF "$pub" "$CTL/home/.ssh/authorized_keys" 2>/dev/null; then echo "user@$host: Permission denied (publickey)." >&2; exit 255; fi
 fi
-# docker-off-path: the login's PATH has no docker (this machine's own docker directories dropped), as sshd's PATH lacks
-# the ~/.local/bin a v0.3 host's container engine puts docker in.
-if [ -e "$CTL/docker-off-path" ]; then p=; IFS=:; for d in $PATH; do [ -x "$d/docker" ] || p=$p\${p:+:}$d; done; unset IFS; PATH=$p; fi
+# docker-off-path: the login's PATH has no docker, as sshd's PATH lacks the ~/.local/bin a v0.3 host's container engine
+# puts docker in. A directory of this machine's holding one gives way to a copy of it without docker, built once
+# (renamed into place whole, so a concurrent login never sees half of it): it may be /usr/bin, with sh in it.
+if [ -e "$CTL/docker-off-path" ]; then
+  p=; IFS=:
+  for d in $PATH; do
+    if [ -x "$d/docker" ]; then
+      m="$CTL/off-path$(printf %s "$d" | tr / _)"
+      if [ ! -d "$m" ]; then t="$m.$$"; mkdir "$t" && ln -s "$d"/* "$t"/ && rm -f "$t/docker" && mv -T "$t" "$m" 2>/dev/null || rm -rf "$t"; fi
+      d=$m
+    fi
+    p=$p\${p:+:}$d
+  done
+  unset IFS; PATH=$p
+fi
 export HOME="$CTL/home" PATH="$CTL/bin:$PATH" CTL
 unset PI_CODING_AGENT_DIR
 case "$cmd" in
@@ -162,6 +174,8 @@ export async function setup(t: TestContext, overrides: Partial<MigrationsOptions
   write('throttle', throttle(ctl));
   write('docker', fakeDocker(ctl));
   write('id', fakeId(ctl));
+  // No passwordless sudo for the bench's logins: this machine's own (a CI runner's, as root) would answer for them.
+  write('sudo', '#!/bin/sh\necho "sudo: a password is required" >&2\nexit 1\n');
   // find with /workspace, /root and /home as directories of the bench, so a package search never reads this machine's
   // own (the container's and the machine's search roots, as given); every call is logged to $CTL/find.log.
   const realFind = execFileSync('sh', ['-c', 'command -v find'], { encoding: 'utf8' }).trim();

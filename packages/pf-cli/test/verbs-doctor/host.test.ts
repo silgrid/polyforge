@@ -384,10 +384,12 @@ test('the command path row names mise when mise holds a tool the step PATH misse
   assert.ok(detail.includes(`put mise's shims directory first in \`[daemon] command_path\`: \`pf config set command_path '${shims}:${stepPath}'\``), detail);
   assert.ok(detail.includes('never a tool\'s own version directory'), detail);
   assert.ok(!detail.includes('to a PATH that holds them'), `the generic advice invites a version directory: ${detail}`);
-  // set: the shims go first in the key, or the key goes and the engine's PATH (shims first) applies
-  [st, detail] = check({ HOME: t.dir(), MISE_DATA_DIR: mise }, '/usr/local/go/bin:/usr/bin:/bin');
+  // set: the shims go first in the key, or the key goes and the engine's PATH (shims first) applies; the key names a
+  // directory of the test's own, as this host's /usr/bin may hold a go
+  const keyed = toolDir('git');
+  [st, detail] = check({ HOME: t.dir(), MISE_DATA_DIR: mise }, keyed);
   assert.equal(st, 'warn');
-  assert.ok(detail.includes(`\`pf config set command_path '${shims}:/usr/local/go/bin:/usr/bin:/bin'\``), detail);
+  assert.ok(detail.includes(`\`pf config set command_path '${shims}:${keyed}'\``), detail);
   assert.ok(detail.includes('or remove the key (`pf config unset command_path`)'), detail);
   // a shim alone is mise's too; mise's place defaults to HOME's
   const home = t.dir();

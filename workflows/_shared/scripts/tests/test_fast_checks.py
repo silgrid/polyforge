@@ -27,6 +27,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCRIPTS = os.path.dirname(HERE)
 ENGINE = os.path.join(SCRIPTS, "verify-scope")
 FAST_CHECKS = os.path.join(SCRIPTS, "fast_checks.py")
+# The scoped tier of a Go repo needs go (the engine's go list, the fixtures' go test).
+HAVE_GO = shutil.which("go") is not None
+NEEDS_GO = "go is not on PATH: the scoped tier of the Go fixture cannot run"
 with open(os.path.join(SCRIPTS, "schema", "pf-step-result-1.json"), encoding="utf-8") as _schema_file:
     SCHEMA = json.load(_schema_file)
 
@@ -107,6 +110,7 @@ class RootReportTest(FastChecksCase):
     root is the clone, the fast gates and the scoped selection run there in
     order, the full tail never runs, and the result file records it all."""
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_green(self) -> None:
         clone = self.go_repo()
         code, res = self.run_checks("app")
@@ -130,6 +134,7 @@ class RootReportTest(FastChecksCase):
         # the full phase never ran
         self.assertFalse(os.path.exists(os.path.join(clone, "full.txt")))
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_the_plan_is_recorded(self) -> None:
         self.go_repo()
         code, res = self.run_checks("app")
@@ -214,6 +219,7 @@ class FlakyRerunTest(FastChecksCase):
         self.assertTrue(scoped, res)
         return scoped[0]
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_a_flaky_unit_is_rerun_once_and_the_check_stays_green(self) -> None:
         clone = self.flaky_repo(FLAKY_GATE_TEST)
         code, res = self.run_checks("app")
@@ -234,6 +240,7 @@ class FlakyRerunTest(FastChecksCase):
         self.assertIn("TestFlakyGate", res["summary"])
         self.assertIn(scoped["log"], res["summary"])
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_a_pre_existing_unit_still_red_after_its_one_rerun_turns_the_check_green(self) -> None:
         """polyforge#212: a unit still red after its one re-run is judged on
         the base — this fixture's TestAlwaysRed sits in the base commit and
@@ -254,6 +261,7 @@ class FlakyRerunTest(FastChecksCase):
         with open(os.path.join(clone, "app", "always-red-runs"), encoding="utf-8") as f:
             self.assertEqual(len(f.read()), 2, "the first run plus exactly one re-run (the base run is its own worktree)")
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_a_flaky_e2e_suite_rerun_and_the_runners_summary_confirms(self) -> None:
         """AC1's e2e half: an aggregate e2e runner's failing suite re-runs
         once by the runner's own re-run template, a pass records it flaky
@@ -734,6 +742,7 @@ class RepoReuseTest(FastChecksCase):
         with open(self.log_abs(res, entry), encoding="utf-8") as f:
             return f.read()
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_an_unchanged_root_reuses_the_green_run(self) -> None:
         clone, counts = self.counting_repo()
         code, first = self.run_checks("app")
@@ -756,6 +765,7 @@ class RepoReuseTest(FastChecksCase):
             self.assertEqual(self.log_bytes(second, c), first_logs[c["name"]],
                              "the reused entry's original log was overwritten")
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_a_changed_root_subtree_reruns(self) -> None:
         clone, counts = self.counting_repo()
         code, first = self.run_checks("app")
@@ -987,6 +997,7 @@ class RepoReuseTrackedIgnoredTest(FastChecksCase):
 class RepoReuseCarrySummaryTest(FastChecksCase):
     """收窄检查范围后，复用条目与保留条目按本次动作分别计数。"""
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_carried_reused_entries_are_counted_once(self) -> None:
         counts = os.path.join(self.tmp, "carry-summary-runs")
         self.task_repo("app", {
@@ -1147,6 +1158,7 @@ class PhaseRootTest(FastChecksCase):
         c = subprocess.run(argv, capture_output=True, text=True)
         self.assertEqual(c.returncode, 2, c.stderr)
 
+    @unittest.skipUnless(HAVE_GO, NEEDS_GO)
     def test_without_the_flags_the_default_report_runs_fast_and_scoped(self) -> None:
         clone, counts = self.phase_repo()
         del clone
