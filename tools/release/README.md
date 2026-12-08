@@ -62,9 +62,9 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 
 ## 流程（full）
 
-`preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`
+`preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse lanes publish-vm prune-vm docker-restore secret-scan handoff`
 
-bundle：`preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`。
+bundle：`preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage gates rehearse lanes publish-vm prune-vm docker-restore secret-scan handoff`。
 
 app：`preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff`。
 
@@ -73,6 +73,8 @@ image：`preflight baseline freeze deps verify verify-installer pf package bundl
 dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒烟 `smoke-amd64`、`smoke-arm64`；dev.29 冻结 dev2（`DEV2_FROZEN=0.3.0-dev.28`：dev.29 起的 Bundle 是 TS pf 的，dev.22–25 的运行时跑不了），dev.30 删掉了这些步骤、`package.mjs` 的 `legacy/` 产物与各处冻结分支；rc.1 起旧频道整个退役，preflight 不再断言 `/bundle/dev`、`/bundle/dev2`。
 
 所有验证（含全部冒烟、stage、安全门 gates 与 rehearse）都排在发布步骤 `publish-vm` 之前；任何一项失败，运行就停下，频道、VM 和镜像目录都不会变。
+
+bundle、full 在 rehearse 与 publish-vm 之间有 `lanes`（官方车道进公开 AIHub，见下表）：它对外写的是公开 AIHub 的工作流注册表，所以排在公开 AIHub 升到本版本之后（`--until rehearse` → `.polyforge/deploy.sh` 部署公开 AIHub → `--resume lanes`，server-before-client），在 channel 发布之前（没有哪台主机会拿到一个市场里缺它官方版本的 Bundle）。`--resume publish-vm` 要求 lanes 已经 0。演练（`--rehearsal`）到 rehearse 为止，不跑 lanes。
 
 每一步都在看门狗下运行（`run_watched`，lib/common.sh；RELFLOW D）：工作超过 `step_limits` 的超时（约为 dev.27 该步最长耗时的 3 倍以上）退出 124，停滞阈值内日志不长、`L/steps/<NN>-<步>.log.progress` 不变、步骤的进程也不读不写（`/proc/<pid>/io` 的 rchar + wchar）退出 125；等 `HEAVY_LOCK` 的时间（会话里还没有子进程的 `flock`）既不算停滞也不计入超时。停下时整个会话先 SIGTERM、10 秒后 SIGKILL，日志末尾有「看门狗」行和当时的进程，dev-release.sh 打印原因和续跑命令。
 
@@ -106,6 +108,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 | knob-audit | 四种（full 缺制品即失败，其余按产出跳过） | `lib/knob-audit.py` + `lib/knobs.tsv`（每个测试开关：名字、种类、class bypass/trust/test/debug/build、可达方式、读它的文件）。① 清单：冻结快照（`apps/` 与 TS pf 的 `packages/`）+ Android 源码 + V/ios 里产品代码读的测试开关（测试意味的环境变量名、intent extra、test-only 注释、`BuildConfig.DEBUG`、`#if DEBUG`）必须全部登记，否则停。② 两个主机镜像的 inspect、发布的镜像 tar（base/amd64、base/arm64；Mac 包自 dev.31 不带镜像；bundle/full 还有 aihub/amd64、aihub/arm64）：Env/Entrypoint/Cmd 不设任何开关。③ 安装包的 compose.linux.yaml、Caddyfile、install-workstation.sh、segfetch.sh，Mac 包的 `kiri/start.mjs`，镜像入口脚本：不设也不传（文件只能读自己的开关）。④ Bundle 的 pf（`bin/pf`，无扩展名的 node 脚本）、web、station 组件与 Mac 应用 out/：无测试文件、无测试挂钩名、无未登记开关名。⑤ 发布 APK：打印调试状态（现在是 debuggable 的 debug 构建），只有「能绕过签名/sha/TLS 校验且其他 App 可触发」的挂钩、额外信任的 CA（user、内嵌、debuggable 下的 debug-overrides）或非 arm64 构建才失败；其他 App 可触发的调试挂钩记 WARN；清单声明但未导出的组件（及只经它读的裸 extra）报「在包里，未导出」（不再误报「不在包里」）。 | `W/knob-audit/report.txt` |
 | stage | 四种 | 由本次制品按发布类型写 `W/channel-input/items.json`（bundle：bundle-envelope ×2、aihub ×2（存档＋部署包，条目写 arch，`common.sh` 的 `aihub_items`）；app：mac-app + android-apk；image：base ×2（amd64、arm64，条目写 arch）、deps、installer、key、mac-app；full：全部；base/installer/mac 带 `stage0`、`security`，base 不再有 `seedBundle`；android-apk 只随 app/full，且 `artifacts/android/<版本>/android.json` 存在、带源码存档时），`stage.mjs build --site-builder site/build.mjs`：一个进程签全部新信封，用本次 mac 信封与 android 信封（本次没有 APK 时用线上的）build 主页并一起上传，不再手工两遍。 | `W/channel/` |
 | rehearse | 两种 | 镜像目录的副本（探针硬链接成功才 `cp -al`，跨文件系统或跨挂载点则完整复制）上完整 promote、验签、修剪 dry-run、回退演练。 | `W/channel/rehearse/` |
+| lanes | bundle、full | 官方车道进公开 AIHub 的工作流市场（前提：公开 AIHub 已升到本版本，市场已由 admin 打开）。官方表取自签名 Bundle 的 `workflows/_official.json`（`W/bundle/<arch>/components/workflows.zip`，两个架构须逐字节相同；打 Bundle 时由 package.mjs 生成，`--official-history` = 频道上线 Bundle 的同一文件，`common.sh` 的 `live_official`，演练不传）；进市场的是表里全部车道，定时任务只有随车道走的 `LANES_MARKET_SCHEDULES`（integrate-trigger、l3-rehearsal、release-gate、release-ticket；其余随主机发布、不进市场）。每条的文件取自快照 `W/source/workflows/`，用快照 pf-core 的归档编码，哈希必须等于表里的（`lib/lanes.mjs`）。逐条对注册表：最新版本哈希相同 → 跳过；哈希在更早版本里 → 跳过（主机按哈希装）；名字没有 → 发 v1（带 kind）；否则带 `--base <最新>` 发下一版；可重跑，只发还缺的。下列任一项先停、什么都不写、一次列全：没有注册表（AIHub 太旧）、市场没开（需要 admin 打开）、密钥不是不限项目的 human admin、名字已删除、同名不同类、名字由别人发布、contract 不是正整数。admin 密钥：发布配置的 `PF_RELEASE_AIHUB_ADMIN_KEY` 只是文件路径，`lanes.mjs` 运行时读、只作 Bearer 发出、不打印、不上命令行；文件须 0600/0400（preflight 只看权限）。**回退不动 AIHub**：每个 Bundle 只装自己官方表点名的版本，主机退回上一版就装回上一版车道；发错的版本可以 `workflows delete`。 | `W/lanes/official-<arch>.json`、`W/lanes/report.json` |
 | publish-vm | 两种 | VM 快照（容量前置：剩余 ≥ 2×上传量＋1 GiB）→ rsync → promote → 公网后检查（失败 revert，exit 10）→ 镜像目录同步。 | `W/channel/vm-*.json`、`mirror/snapshots/<run>.json` |
 | prune-vm | 两种 | VM 与镜像目录删除清单一致、与独立算出的保留集合不相交，再按清单 sha256 修剪。保留规则每个系列一样（最新 5 个、上线、上一个上线，加被保留清单引用的文件）；base/arm64（dev.31 起）与 base/amd64 同规则，没有 latest 固定地址。 | `W/channel/*prune*.json` |
 | docker-restore | 两种 | 清理本次前缀的容器、卷、网络、仓库名以前缀开头的测试镜像、本次 builder；与基线对比，在用容器不得被重启。 | `W/final-*.txt` |
@@ -195,7 +198,7 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 - 位置：`$PF_RELEASE_CONFIG`，默认 `${XDG_CONFIG_HOME:-~/.config}/polyforge-release/release.env`。理由：按用户、在家目录，不在 workspace 和任何 checkout 里（kit 进 monorepo 后也不会被提交），是 XDG 给工具配置的位置；要多套配置时用 `PF_RELEASE_CONFIG` 指过去。
 - 模板：`config/release.env.example`（只有 `<…>` 占位符，照抄会报占位符错误）。`install -D -m 600 config/release.env.example ~/.config/polyforge-release/release.env`，再逐行填。
 - 格式：`KEY=value`，`#` 注释；值按字面（不展开 `$`、反引号；去一层引号；开头的 `~/` 换成 `$HOME/`）。未知键、重复键、缺必需键、占位符、路径不是绝对路径、origin 带路径、文件组或他人可写，都一次列出全部问题并停下。
-- 必需：`PF_RELEASE_SIGNING_KEY`、`PF_RELEASE_PUBLIC_KEY`、`PF_RELEASE_DATA_DIR`（artifacts/、deps/、gate-records/）、`PF_RELEASE_MIRROR`、`PF_RELEASE_STATE_DIR`、`PF_RELEASE_SCRATCH`（sessions/、raw/）、`PF_RELEASE_DL_ORIGIN`、`PF_RELEASE_SITE_ORIGIN`、`PF_RELEASE_VM_HOST`、`PF_RELEASE_VM_PUB_USER`、`PF_RELEASE_VM_PUB_KEY`。可选：`PF_RELEASE_VM_ROOT_KEY`、`PF_RELEASE_VM_HOSTKEY`、`PF_RELEASE_VM_SSH_ALLOW_FROM`（只有 `vm/provision.sh` 用）、`PF_RELEASE_ANDROID_ENV`（android-smoke）。`PF_RELEASE_LEGACY_ORIGIN`（退役的旧频道）照收不报错、不读进变量：同一份配置还给 dev.31 的发布工具用（它要求这一键）；dev.31 回退窗口关闭后删掉 `lib/config.sh` 的 `RELEASE_CONFIG_IGNORED`。
+- 必需：`PF_RELEASE_SIGNING_KEY`、`PF_RELEASE_PUBLIC_KEY`、`PF_RELEASE_DATA_DIR`（artifacts/、deps/、gate-records/）、`PF_RELEASE_MIRROR`、`PF_RELEASE_STATE_DIR`、`PF_RELEASE_SCRATCH`（sessions/、raw/）、`PF_RELEASE_DL_ORIGIN`、`PF_RELEASE_SITE_ORIGIN`、`PF_RELEASE_VM_HOST`、`PF_RELEASE_VM_PUB_USER`、`PF_RELEASE_VM_PUB_KEY`。可选：`PF_RELEASE_VM_ROOT_KEY`、`PF_RELEASE_VM_HOSTKEY`、`PF_RELEASE_VM_SSH_ALLOW_FROM`（只有 `vm/provision.sh` 用）、`PF_RELEASE_ANDROID_ENV`（android-smoke）、`PF_RELEASE_AIHUB_ORIGIN`（公开 AIHub 的 http(s)://主机[:端口]）与 `PF_RELEASE_AIHUB_ADMIN_KEY`（admin api key 所在文件的绝对路径，只写路径、不写密钥本身；bundle、full 的 preflight 要求两项都在、文件 0600/0400，lanes 步用）。`PF_RELEASE_LEGACY_ORIGIN`（退役的旧频道）照收不报错、不读进变量：同一份配置还给 dev.31 的发布工具用（它要求这一键）；dev.31 回退窗口关闭后删掉 `lib/config.sh` 的 `RELEASE_CONFIG_IGNORED`。
 - 原有的环境变量覆盖照旧优先：`RELEASE_STATE_DIR`、`RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_ARTIFACTS`、`RELEASE_RUN_LOCK`、`RELEASE_HEAVY_LOCK`、`RELEASE_GATE_RECORDS`、`MIRROR`、`PUB_SSH_KEY`、`DIST_*`。
 - 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的公钥、发布数据目录和两个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的；门禁记录与重任务锁也用临时目录。另外只把 VM 地址、发布账号、发布私钥的文件名、允许连接的地址读出来当 grep 的模式（plan-repo §9 P2 的防泄漏检查，kit 里包括文档都不得出现），不连接、不打印。
 
