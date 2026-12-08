@@ -650,7 +650,8 @@ pf workflows --installs                                        # the AIHub's ins
   readable so a pinned work item still runs.
 - **The workflow market** (the host page's 工作流 › 工作流市场) lists every
   lane of the AIHubs a workspace maps, and those of a public AIHub's
-  market (its admin opens it; the host's 设置 › AIHub names it, or turns
+  market (its admin opens it — `pf workflows market --open`, or the switch
+  on that AIHub's tab here; the host's 设置 › AIHub names it, or turns
   it off). A lane of the public market is copied into your AIHub as a new
   workflow after the same review — its content hash and every script
   confirmed one by one — and installed for every project; the copy

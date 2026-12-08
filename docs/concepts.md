@@ -425,7 +425,8 @@ work item (the version it binds, frozen at its first claim), and the run
 happens on whichever host claims it, which fetches the pinned version by
 its content hash. The built-in lanes stay in the host Bundle: a host runs
 its own ([bundles: publishing and installing](bundles.md#publishing-and-installing-a-workflow)).
-An AIHub's admin may open its **workflow market**: anyone who reaches the
+An AIHub's admin may open its **workflow market** (`pf workflows market
+--open`, or the switch on that AIHub in the host page's 工作流市场): anyone who reaches the
 AIHub then reads its active lanes without a key, and another AIHub's
 host copies one into its own AIHub as a new workflow (its source
 recorded) after reviewing it — the host page's 工作流市场.
