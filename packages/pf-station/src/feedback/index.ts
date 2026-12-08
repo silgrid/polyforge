@@ -1,6 +1,6 @@
 // feedback — the Host's resend of `pf feedback` reports the intake did not take yet (<data-dir>/feedback/outbox).
-// One timer per station, not a Cell schedule: the outbox belongs to the Host, and a per-Cell schedule would send once
-// per Cell. A look is a directory read; the network is used only when a report is due. Each report's wait between
+// One timer per station, not one per Cell: the outbox belongs to the Host, and a per-Cell timer would send once per
+// Cell. A look is a directory read; the network is used only when a report is due. Each report's wait between
 // tries is kept in its own file, so a restart neither forgets nor hurries it.
 
 import * as fb from '@polyforge/pf-core/feedback';

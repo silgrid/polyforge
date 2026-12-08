@@ -442,7 +442,7 @@ const single = ['version', 'channel', 'arch', 'pf-artifact', 'aihub-sha256', 'we
 export const OFFICIAL_ENTRY = 'workflows/_official.json';
 /**
  * Whether a workflows entry of the pf artifact rides in the Bundle: the `_`-trees (shared tree, schemas, authoring
- * kit, the host's schedules) do; a lane does not — a host installs the official lanes from a market, and the
+ * kit) do; a lane does not — a host installs the official lanes from a market, and the
  * official set, built from the artifact's lanes, names their versions.
  */
 export function bundledWorkflow(name) {
