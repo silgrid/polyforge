@@ -207,6 +207,16 @@ pull request; locally, against the branch's base:
 `go run ./tools/commentlint -all HEAD` counts the provenance already in
 the tree (a backlog, cleaned as the code around it is touched; exit 0).
 
+The same rules decide what a pull request title must carry: pf CI's
+`ticket-ref` job (`.github/workflows/pf-ticket-ref.yml`) runs
+`go run ./tools/commentlint -ticket-ref <base> "<title>"`, which passes
+when a rule named `ticket` in the base commit's conf matches the title
+(URLs taken out first) — `polyforge#<n>`, or `#<n>` of two to five
+digits — and fails otherwise, and fails closed when the conf or its
+ticket rule is missing. Prefer `polyforge#<n>: <summary>`: a forge's merge
+commit carries the title in its body, where the landing count
+(`.polyforge/landings.conf`) reads only the project-qualified form.
+
 ## Verification tiers
 
 `develop` 的 build 逐单元只运行本单元定向测试，以及本单元写入路径所触及
@@ -522,12 +532,24 @@ landed.
   Dockerfile is a change to what a green tag means. `make test` is a developer
   subset and gates nothing. The contract is in
   [docs/reference/release.md](reference/release.md#the-test-gate).
-- **CI.** One GitHub workflow, reachable by any push to `main` and any
-  pull request: `.github/workflows/pf-ci.yml` runs the Go/console fast gates
+- **CI.** Two GitHub workflows. `.github/workflows/pf-ci.yml`, reachable
+  by any push to `main` and any pull request, runs the Go/console fast gates
   (`make build vet fmt xrefs`) and the npm workspaces' `ts-gates` job (the
   root `npm ci`, `npm run typecheck`, `npm run test:unit`,
   `npm run test:station`) for every pull request and every push to `main`.
-  It releases nothing: `.polyforge/release.sh` is the only release entry.
+  `.github/workflows/pf-ticket-ref.yml` runs one job, `ticket-ref`, on
+  every pull request's opening, title edit, push and reopening (the
+  section below). Neither releases anything: `.polyforge/release.sh` is
+  the only release entry.
+- **The default branch's rules.** `main` cannot be deleted or force-pushed,
+  takes changes through pull requests only, merges them as merge commits
+  (squash and rebase are off), and requires the `ticket-ref` check; the
+  organization's admins (the maintainers) may bypass the rules, as a
+  fast-forward of `main` to an already verified commit does. A
+  maintainer's direct push still
+  names a work item in its subject, in a form `.polyforge/landings.conf`
+  reads (`polyforge#<n>`, or a session lane's `(#<n> LANE-TAG)`), so the
+  landing is attributed.
 - **Code size on every pull request.** `pf-ci.yml`'s
   `loc-report` job writes `tools/locreport`'s per-package table of code
   lines — Go and `workflows/**/scripts/**/*.py`, non-test and test code
@@ -873,6 +895,12 @@ declaration.
   commands in plan order, the results in plan order — and keeps the serial
   bar byte for byte for a repository that declares no group, one group,
   `full_parallel=1` or one that runs on the host.
+- **Heavy commands.** `heavy=<name>` marks a declared command heavy: the
+  report's entry carries `heavy: true`, and verification (a lane slot) and
+  the full gate (the integration slot) run it holding one of the machine's
+  heavy-test slots, `workflows/_shared/scripts/pfstep/heavy.py`, which is
+  also a command line for a person or a session
+  ([config.md](reference/config.md), `heavy`).
 - **The conf keys.** `e2e_runner=` (the runner the selected suites are
   appended to), `e2e_start_threshold=` together with `e2e_start_prefix=` (a
   positive light-tier count and the prefix its strict excess puts before the

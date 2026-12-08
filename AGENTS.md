@@ -58,7 +58,11 @@ below as a blocking finding.
   keeps the built-in hub's data only when the older AIHub refuses a store
   it cannot read, and its one signal is `aihub-schema-newer`, a version
   in `schema.json` it does not embed; a change outside a version reaches
-  that AIHub unannounced.
+  that AIHub unannounced. The default branch takes pull requests only,
+  as merge commits, and their titles name a work item (pf CI's
+  `ticket-ref`, a required check); a maintainer's direct push, which the
+  branch rules let through, names one in its subject in a form
+  `.polyforge/landings.conf` reads.
 - **Comments.** A comment says why (a reason the code does not show) and
   the constraints (compatibility, what must agree across files, a security
   boundary, a format), briefly; a constraint that can be a test, a lint or
@@ -154,7 +158,7 @@ keeps one row per rule and every path and test a row names real.
 | Supervision | test | the launcher's suites, `apps/workstation/launcher/test/`; the spawned environment's allowlist, `packages/pf-engine/test/runtime-proc/env.test.ts` |
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | some checks' rows in `skills/polyforge/verbs/doctor.md` are pinned (`packages/pf-cli/test/verbs-doctor/host.test.ts`); the rest: review |
-| Release and deploy | test, release kit | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does |
+| Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestPF344TicketRefCIJob` pins its name); a maintainer's direct push: review |
 | Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, pf CI's comment-lint job: a work item number or ruling date fails, a version warns |
 | Hand-kept lists | test | `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `apps/workstation/kiri/in-image-skip.test.mjs` (the in-image skip list); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs) |
 | Second occurrence | the wrap step, review | an item the follow-up ledger already holds, reported again by a lane's wrap step, files a work item to encode it as a check (`packages/pf-station/src/step/stepfollowup.ts`, its test `packages/pf-station/test/step/followup.test.ts`); turning a review finding into a check: review |
