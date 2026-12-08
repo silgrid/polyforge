@@ -1,16 +1,16 @@
 // tables.ts — the cli.toml table families beside [daemon] (Go:
 // internal/polyforge/cli/config_tables.go [memory_policy."<path>".<entry>],
 // step_tiers.go [step_tiers],
-// config_validate.go [model] and checkFileRole). Every refusal names the
+// config_validate.go checkFileRole). Every refusal names the
 // file, the line, the table and the key with Go's texts.
 
-import { base as basename, isAbs } from '../gostd/filepath.ts';
+import { base as basename } from '../gostd/filepath.ts';
 import { goQuote, trimSpace } from '../gostd/text.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from './cellcfg.ts';
 import type { Plan } from './mapping.ts';
 import { DefaultKey, type PolicyEntry } from './memorypolicy.ts';
-import { coreFlatKeys, parseQuotedArray, parseQuotedValue, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from './toml.ts';
+import { coreFlatKeys, parseQuotedArray, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from './toml.ts';
 
 const policyEntryKeys = ['record', 'skip'];
 
@@ -165,27 +165,13 @@ export function parseStepTiersTable(file: string, t: TableBlock | null): Map<str
   return out;
 }
 
-/** The [model] source value that shares the default Cell's model-credential source. */
-export const ModelSourceShared = 'shared-default';
-
-/** parseModelTable: exactly the source key, `shared-default` or an absolute directory ("" = absent). */
-export function parseModelTable(path: string, t: TableBlock | null): string {
-  if (t === null) return '';
-  let src = '';
-  for (const kv of t.rows) {
-    const refuse = (reason: string) => new Error(`config ${path}: line ${kv.line}: [model] ${kv.key}: ${reason}`);
-    if (kv.key !== 'source') throw refuse('unknown key (the [model] table carries only source)');
-    if (src !== '') throw refuse('duplicate key');
-    let v: string;
-    try {
-      v = parseQuotedValue(kv.val, kv.line);
-    } catch {
-      throw refuse('must be a quoted string: "shared-default" or an absolute directory');
-    }
-    if (v !== ModelSourceShared && !isAbs(v)) throw refuse(`${goQuote(v)} is neither "shared-default" nor an absolute directory`);
-    src = v;
-  }
-  return src;
+/**
+ * retiredModelLine: the line of a [model] table (0 = none). Every Cell uses the
+ * Settings › Harness models and credentials; an older release's credential
+ * source is accepted without reading its rows, so an upgraded file still starts.
+ */
+export function retiredModelLine(t: TableBlock | null): number {
+  return t === null ? 0 : t.line;
 }
 
 /**
@@ -197,9 +183,6 @@ export function checkFileRole(path: string, p: ParsedConfig): void {
   const base = basename(path);
   const profile = profileOfFile(base);
   if (profile === null || base === HostFileName) {
-    if (p.model !== null) {
-      throw new Error(`config ${path}: line ${p.model.line}: [model] declares a named Cell's model credentials; the default Cell's come from [daemon] operator_agent_dir — move [model] into a cli-<profile>.toml`);
-    }
     return;
   }
   const nameErr = validNamedProfile(profile);

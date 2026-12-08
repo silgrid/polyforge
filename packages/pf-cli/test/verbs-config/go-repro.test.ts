@@ -171,10 +171,18 @@ test('TestConfigCellScope', T, async () => {
   let r = await runPf(['--profile', 'alpha', 'config', 'set', 'cell_max_concurrent_jobs', '1'], env);
   assert.equal(r.code, 0, r.stderr);
   assert.ok(readFileSync(join(dir, 'cli-alpha.toml'), 'utf8').includes('cell_max_concurrent_jobs = 1'));
-  r = await runPf(['--profile', 'alpha', 'config', 'set', 'model.source', 'shared-default'], env);
+  // the retired [model] source: set and get refuse naming the retirement, unset deletes an old row in any file
+  const alphaPath = join(dir, 'cli-alpha.toml');
+  const alphaBefore = readFileSync(alphaPath, 'utf8');
+  for (const args of [['set', 'model.source', 'shared-default'], ['get', 'model.source']]) {
+    r = await runPf(['--profile', 'alpha', 'config', ...args], env);
+    assert.ok(r.code !== 0 && r.stderr.includes('[model] source is retired and never read: every Cell uses the models and credentials set in Settings › Harness'), r.stderr);
+  }
+  assert.equal(readFileSync(alphaPath, 'utf8'), alphaBefore);
+  writeFileSync(alphaPath, alphaBefore + '\n[model]\nsource = "shared-default"\n', { mode: 0o600 });
+  r = await runPf(['--profile', 'alpha', 'config', 'unset', 'model.source'], env);
   assert.equal(r.code, 0, r.stderr);
-  const alpha = readFileSync(join(dir, 'cli-alpha.toml'), 'utf8');
-  assert.ok(alpha.includes('[model]') && alpha.includes('source = "shared-default"'), alpha);
+  assert.ok(!readFileSync(alphaPath, 'utf8').includes('source ='), readFileSync(alphaPath, 'utf8'));
   r = await runPf(['--profile', 'alpha', 'config', 'set', 'max_concurrent_jobs', '9'], env);
   assert.ok(r.code !== 0 && r.stderr.includes('Host-only') && r.stderr.includes('cli-alpha.toml') && r.stderr.includes('--host'), r.stderr);
   r = await runPf(['config', 'set', 'server', 'http://x:1', '--host'], env);
@@ -187,7 +195,7 @@ test('TestConfigCellScope', T, async () => {
   assert.ok(readFileSync(host, 'utf8').includes('max_concurrent_jobs = 3'));
   r = await runPf(['--profile', 'alpha', '--json', 'config', 'list'], env);
   const keys = new Set((JSON.parse(r.stdout) as { items: { key: string }[] }).items.map((i) => i.key));
-  assert.ok(r.code === 0 && !keys.has('max_concurrent_jobs') && keys.has('cell_max_concurrent_jobs'), r.stdout);
+  assert.ok(r.code === 0 && !keys.has('max_concurrent_jobs') && keys.has('cell_max_concurrent_jobs') && !keys.has('model.source'), r.stdout);
 });
 
 test('unset capacity keys read back the host resource defaults', T, async () => {
@@ -314,10 +322,10 @@ test('TestCellAddWritesTheFileAndRefusesArgvKeys (op level: the argv-key refusal
   const none = opCtx(env, join(dir, 'none.sock'));
   await assert.rejects(cellAdd(none, { profile: 'default', server: 'http://hub-b:1', apiKey: 'kb' }), /reserved/);
   await assert.rejects(cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: '  ' }), /an api key is required on stdin — nothing was written/);
-  const saved = await cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb\n', modelSource: 'shared-default' });
+  const saved = await cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb\n' });
   assert.equal(saved.applied, null, 'with no station the add waits for the next start');
   assert.equal(saved.path, join(dir, 'cli-beta.toml'));
-  assert.equal(readFileSync(saved.path, 'utf8'), 'server = "http://hub-b:1"\napi_key = "kb"\n\n[model]\nsource = "shared-default"\n');
+  assert.equal(readFileSync(saved.path, 'utf8'), 'server = "http://hub-b:1"\napi_key = "kb"\n');
   await assert.rejects(cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb' }), /already exists/);
   const applied = await cellAdd(opCtx(env, st.sock), { profile: 'gamma', server: 'http://hub-g:1', apiKey: 'kg' });
   assert.equal(applied.applied?.toString(), '{"outcomes":[]}');

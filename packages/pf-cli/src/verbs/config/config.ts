@@ -14,7 +14,7 @@ import { WrappedError } from '@polyforge/pf-core/errors';
 import {
   ConfigCLIOnly, ConfigLines, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, configSetValue, DefaultKey,
   DefaultLanguage, DefaultProfile, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
-  parseConfigText, projectTakenError, quoteList, readConfigText, StepTiersClass, StepTiersLabel, StepTiersSection, validateConfigForDaemon,
+  parseConfigText, projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel, StepTiersSection, validateConfigForDaemon,
   type Config, type ConfigClass, type ConfigKey, type Plan,
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
@@ -77,16 +77,12 @@ async function runConfigGet(cli: CliContext, sc: ConfigScope, args: readonly str
   if (k.kind === 'policy' || k.kind === 'step_tiers') {
     throw new Error(`config get ${k.raw}: read it via \`pf config list\` (the one read face of the memory_policy family and the [step_tiers] catalog)`);
   }
+  if (k.kind === 'model') throw new Error(`config get ${k.raw}: ${RetiredModelSourceReason}`);
   checkKeyScope(cli, sc, 'get', k);
   const v = loadConfigView(cli, sc);
   const w = (line: string): void => {
     put(cli.stdout, line + '\n');
   };
-  if (k.kind === 'model') {
-    const src = v.file.modelSource !== '' ? 'file' : 'default';
-    if (cli.json) return emitJSON(cli, { key: k.name, value: v.file.modelSource, source: src });
-    return w(`${k.name} = ${orUnset(v.file.modelSource)} (source: ${src})`);
-  }
   if (k.kind === 'workspace') {
     const projects = v.eff.mapping.projectsOf(k.name);
     if (projects === null) {
@@ -190,10 +186,6 @@ function listParts(cli: CliContext, sc: ConfigScope) {
     if (!listedInScope(sc, StepTiersSection, tier)) continue;
     const name = StepTiersSection + '.' + tier;
     items.push({ key: name, value: v.file.stepTiers!.get(tier), source: 'file', class: StepTiersClass, schema: configSchema(name) });
-  }
-  if (listedInScope(sc, 'model', 'source')) {
-    const src = v.file.modelSource !== '' ? 'file' : 'default';
-    items.push({ key: 'model.source', value: v.file.modelSource !== '' ? v.file.modelSource : undefined, source: src, class: mustClass('model.source'), schema: configSchema('model.source') });
   }
   const wsItems: ListItem[] = [];
   if (!sc.host) {
@@ -362,7 +354,6 @@ async function writeConfig(cli: CliContext, sc: ConfigScope, set: boolean, pos: 
       switch (k.kind) {
         case 'workspace': c.setWorkspace(k.name, items); break;
         case 'daemon': c.setDaemon(k.name, value); break;
-        case 'model': c.setModel(k.name.slice('model.'.length), value); break;
         case 'step_tiers': c.setStepTiers(k.name, value); break;
         case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
         default: c.setFlat(k.name, value);

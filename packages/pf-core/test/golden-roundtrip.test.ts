@@ -235,9 +235,10 @@ const analysisNotice = go.struct('cli.analysisNote', () => [
   ])),
 ]);
 
-// The floor of typed verification on today's recordings (raise it with them; 148 since the dev.30 re-record
-// dropped the cut-list runs, 159 before).
-const TYPED_FLOOR = 148;
+// The floor of typed verification on today's recordings (raise it with them). The doctor recordings' harness facts
+// still carry the retired source and source_kind fields, so they no longer fit cli.HarnessStatus; a doctor run is
+// host-dependent and never re-recorded (replay/known.ts).
+const TYPED_FLOOR = 146;
 // At most this many passthrough fake bodies may be non-Go (11 today: the
 // hand-written raw literals of internal/polyforge/cli/verbs_test.go:20
 // cannedWI and resume_accept_lost_work_test.go:16 style, verbs_test.go:997).
