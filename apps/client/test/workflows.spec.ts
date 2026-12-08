@@ -153,6 +153,8 @@ type Options = {
   market?: 'open' | 'closed' | 'off';
   /** The page's key may not install lanes on the AIHub `public` (neither its admin nor a maintainer of polyforge). */
   noInstall?: boolean;
+  /** The AIHub `public`'s own workflow market is open (GET /api/v1/market there); its admin switches it. */
+  hubMarket?: boolean;
 };
 type Held = 'create' | 'publishPreview' | 'publish' | 'discard' | 'install';
 
@@ -186,6 +188,7 @@ async function fakeHost(page: Page, options: Options = {}) {
   const analyses: Json[] = [...options.analyses?.existing ?? []];
   const repinned: string[][] = [];
   let migrated = !options.migration;
+  let hubMarket = options.hubMarket === true;
   const me = { id: 'usr_owner', admin: options.admin === true };
   const latestOf = (item: Public) => item.versions.at(-1)!;
   const publicRow = (item: Public) => ({ name: item.name, status: item.status, latest: latestOf(item).version, publisher: item.publisher,
@@ -420,12 +423,19 @@ async function fakeHost(page: Page, options: Options = {}) {
     }
     if (pathname === '/api/workflow-market' && method === 'GET') {
       const hubRows = hubOf(workspace).map(hub => ({ profile: hub.profile, builtin: hub.builtin, registry: hub.registry, ...'issue' in hub ? { issue: hub.issue } : {},
-        canInstall: hub.canInstall, rows: hub.catalog.map(item => ({ ...item, installed: installs.get(item.name) ?? null })) }));
+        canInstall: hub.canInstall, admin: hub.me?.admin === true, market: hub.registry === 'ok' ? hubMarket : null,
+        rows: hub.catalog.map(item => ({ ...item, installed: installs.get(item.name) ?? null })) }));
       const copies = [...publics.values()].filter(item => item.derivedFrom?.startsWith(`market:${marketUrl}/tidy@v`))
         .map(item => ({ profile: 'public', name: item.name, installed: installs.get(item.name) ?? null }));
       return send({ workspace, hubs: hubRows, public: options.market === 'off' ? { url: null } : { url: marketUrl, encrypted: false, sameAs: null,
         state: options.market === 'closed' ? 'closed' : 'ok', ...options.market === 'closed' ? { issue: '这个 AIHub 没有开放工作流市场。' } : {},
         rows: options.market === 'closed' ? [] : [{ name: 'tidy', publisher: '公开', latest: 1, contentHash: 'sha256:tidy1', publishedAt: 't', copies }] } });
+    }
+    if (pathname === '/api/workflow-market' && method === 'PUT') {
+      // AIHub alone decides: only its admin switches its market.
+      if (!me.admin) return send({ error: '没有打开工作流市场：admin role required', code: 'AUTH-403', ok: false, outcome: 'refused' }, 403);
+      hubMarket = body.open === true;
+      return send({ ok: true, profile: body.profile, open: hubMarket });
     }
     if (pathname === '/api/workflow-market/copy') {
       if (method === 'GET') return send(marketCopy(searchParams.get('as') || 'tidy'));
@@ -1049,6 +1059,21 @@ test.describe('on a phone', () => {
   });
 });
 
+test.describe('on a phone, an AIHub\'s market switch', () => {
+  test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
+
+  test('reads only, even for its admin', async ({ page }, info) => {
+    await fakeHost(page, { admin: true });
+    await page.goto(url);
+    await page.getByRole('button', { name: '工作流市场' }).click();
+    const state = market(page).getByRole('group', { name: 'AIHub public 的工作流市场' });
+    await expect(state).toContainText('工作流市场：已关闭');
+    await expect(state.getByRole('switch')).toHaveCount(0);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+    await page.screenshot({ path: info.outputPath('wfmarket-switch-390.png') });
+  });
+});
+
 test.describe('on a phone, a step\'s access', () => {
   test.use({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, userAgent: phoneAgent });
 
@@ -1314,6 +1339,45 @@ test('工作流市场 turned off in 设置 lists only the workspace\'s AIHubs', 
   await page.getByRole('button', { name: '工作流市场' }).click();
   await expect(market(page).getByRole('tab')).toHaveText(['AIHub public']);
   await expect(market(page)).toContainText('公开的 AIHub 已在设置里关闭。');
+});
+
+test('工作流市场: an AIHub\'s admin opens its market after a confirmation that anyone reaching it reads its lanes, and closes it', async ({ page }, info) => {
+  const { bodies } = await fakeHost(page, { admin: true });
+  await page.goto(url);
+  await page.getByRole('button', { name: '工作流市场' }).click();
+  const state = market(page).getByRole('group', { name: 'AIHub public 的工作流市场' });
+  await expect(state).toContainText('工作流市场：已关闭');
+  await state.getByRole('switch', { name: '开放 AIHub public 的工作流市场' }).click();
+  // Opening asks first; cancelling changes nothing.
+  const ask = page.getByRole('dialog', { name: '开放 AIHub public 的工作流市场？' });
+  await expect(ask).toContainText('任何能访问这个 AIHub 的人都能匿名读取它所有在用的工作流');
+  await page.screenshot({ path: info.outputPath('wfmarket-switch-confirm-1440.png') });
+  await ask.getByRole('button', { name: '取消' }).click();
+  await expect(ask).toBeHidden();
+  expect(bodies.filter(item => item.path === '/api/workflow-market')).toEqual([]);
+  await expect(state.getByRole('switch')).not.toBeChecked();
+  await state.getByRole('switch').click();
+  await page.getByRole('dialog', { name: '开放 AIHub public 的工作流市场？' }).getByRole('button', { name: '开放' }).click();
+  await expect(state).toContainText('工作流市场：已开放');
+  await expect(state.getByRole('switch')).toBeChecked();
+  await page.screenshot({ path: info.outputPath('wfmarket-switch-open-1440.png') });
+  // Closing needs no confirmation.
+  await state.getByRole('switch').click();
+  await expect(state).toContainText('工作流市场：已关闭');
+  expect(bodies.filter(item => item.path === '/api/workflow-market').map(item => [item.method, item.body])).toEqual([
+    ['PUT', { workspace: home, profile: 'public', open: true }], ['PUT', { workspace: home, profile: 'public', open: false }]]);
+});
+
+test('工作流市场: a key that is not the AIHub\'s admin sees its market\'s state and that switching it needs an admin, with no switch', async ({ page }, info) => {
+  await fakeHost(page, { hubMarket: true });
+  await page.goto(url);
+  await page.getByRole('button', { name: '工作流市场' }).click();
+  const state = market(page).getByRole('group', { name: 'AIHub public 的工作流市场' });
+  await expect(state).toContainText('工作流市场：已开放');
+  await expect(state).toContainText('需 admin');
+  await expect(state.getByRole('switch')).toHaveCount(0);
+  await expect(state.getByRole('button')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('wfmarket-switch-member-1440.png') });
 });
 
 test('a new lane is every member\'s; its first publish installs it for every project only when asked', async ({ page }) => {
