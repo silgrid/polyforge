@@ -16,7 +16,7 @@ import { dataDir, userHomeDir } from '@polyforge/pf-core/config';
 import { api, protocol, wistatus } from '@polyforge/pf-core/contract';
 import { installedLanes, laneCacheRoot, parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
 import { PfError } from '@polyforge/pf-core/errors';
-import { answer as answerOp, opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
+import { opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileReleaseConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
   laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
@@ -79,7 +79,6 @@ const wideLimit = 200;
 const pfCursor = /^[A-Za-z0-9_][A-Za-z0-9_=-]{0,511}$/;
 const listCursor = /^[A-Za-z0-9_-]{1,16384}$/;
 const cursorRefused = '翻页位置无效，请刷新列表。';
-const answerTimeout = 120_000;
 const writeTimeout = 60_000;
 const bodyCap = 256 * 1024;
 const answerBodyCap = 112 * 1024; // JSON escaping of Pi Web's 16,000 UTF-16 units
@@ -110,16 +109,10 @@ const taskUnavailable = '无法读取任务。';
 const jobsUnavailable = '无法读取运行工单。';
 const watchUnavailable = '无法读取工单运行状态。';
 const dispatchUnavailable = '无法读取派发设置。';
-const answerUnknown = '无法确认答复是否已记录，请刷新核对，勿重复提交。';
 const overrideUnknown = '无法确认派发设置是否已保存，请刷新核对。';
 const createUnknown = '无法确认工单是否已创建，请刷新核对，勿重复提交。';
 const transcriptUnavailable = '无法读取步骤记录。';
 const transcriptNoCapsule = '本机无此工单的步骤记录';
-const wakeRefusals = new Map([
-  ['WAKE_CANNOT_START', '暂停的步骤无法启动。'],
-  ['WAKE_CANNOT_START_CONTRACT', '工作流不允许恢复此步骤。'],
-  ['WAKE_PARK_CHANGED', '工单的暂停状态已变化，请刷新后核对。'],
-]);
 
 /** Where one pf call runs: its Cell, named by --profile, in a workspace directory of that Cell. */
 type Target = Readonly<{ profile: string; cwd: string }>;
@@ -515,50 +508,12 @@ function overrideChange(input: Data): { step: string; action: OverrideAction } {
   return { step, action: { models: chain.join(',') } };
 }
 
-function ownerAck(raw: Data | undefined) {
-  if (raw?.status !== 'accepted' || raw.kind !== 'message') return;
-  const at = timestamp(raw.at);
-  if (!at) return;
-  const step = line(raw.step);
-  const disposition = line(raw.disposition, 64);
-  const spawnN = typeof raw.spawn_n === 'number' && Number.isSafeInteger(raw.spawn_n) && raw.spawn_n >= 0 ? raw.spawn_n : undefined;
-  return { kind: raw.kind, at, ...(step ? { step } : {}),
-    ...(spawnN !== undefined ? { spawnN } : {}), ...(typeof raw.delivered === 'boolean' ? { delivered: raw.delivered } : {}),
-    ...(disposition ? { disposition } : {}) };
-}
-
-
 /** The login check once pf ran a write: a session that ended meanwhile cannot tell whether pf wrote. */
 function verifyWritten(verify: Verify) {
   try { verify(); } catch (error) {
     if (!(error instanceof HttpError)) throw error;
     throw new HttpError(error.status, error.message, { ...error.extra, ok: false, outcome: 'unknown' });
   }
-}
-
-// DAEMON-409 also covers recorded-but-undelivered writes. Recognize only
-// documented pre-recording refusals and render controlled text for the client.
-function answerRefusal(result: PfRefusal, wi: string): HttpError | undefined {
-  const { code, context } = result;
-  const detail = line(result.detail, 8192);
-  const reason = record(result.extra)?.reason;
-  const refuse = (message: string, extra = {}) => pfHttpError(result, message, { write: true, extra });
-  if (code === 'DAEMON-409' && typeof reason === 'string') {
-    const message = wakeRefusals.get(reason);
-    if (message) return refuse(`DAEMON-409: ${message}`, { reason });
-  }
-  if (code === 'CORE-403' && context === `answer: ${wi} is parked; opening its door was refused, so nothing was recorded:`) {
-    return refuse(`${context}\nCORE-403: 当前身份无权恢复工单。`);
-  }
-  // A failed second wake request can follow the recording of the answer.
-  if (context) return;
-  if (code === 'DAEMON-400' && detail) return refuse('DAEMON-400: 工单答复参数被拒绝。');
-  if (code === 'DAEMON-404' && detail === 'work item is not running on this daemon') return refuse(`DAEMON-404: ${detail}`);
-  if (code !== 'DAEMON-409' || !detail) return;
-  if (detail.startsWith('execution is disabled on this Cell: ')) return refuse('DAEMON-409: execution is disabled on this Cell: 当前 AIHub 禁用了运行。');
-  if (/^driver: the workflow is [a-z_]+; no step agent to talk to$/.test(detail)) return refuse(`DAEMON-409: ${detail}`);
-  if (detail.startsWith(`no live driver for work item ${wi}: `)) return refuse(`DAEMON-409: no live driver for work item ${wi}: 当前没有运行步骤。`);
-  if (detail === `${wi} is wrapped: no step agent to talk to`) return refuse(`DAEMON-409: ${detail}`);
 }
 
 /** The override op's input: the view of `wi`, or one step's change. */
@@ -708,7 +663,6 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
    * status read in flight is shared (jobsShare; 0 = never). Tests change them.
    */
   { listTimeoutMs = listTimeout, jobsShareMs = jobsShare }: { listTimeoutMs?: number; jobsShareMs?: number } = {}): RouteHandler {
-  const answering = new Set<string>();
   const overriding = new Set<string>();
   /** The Cells with a file create in flight: one at a time per Cell. */
   const creating = new Set<string>();
@@ -1030,7 +984,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     return { view: { wi, posture, steps: view.steps.slice(0, 200).flatMap(row => overrideRow(row) ?? []) } };
   }
 
-  /** The write preflight of answer and override: the item exists and its project is in scope. */
+  /** The write preflight of prep and override: the item exists and its project is in scope. */
   async function writable(cell: Cell, wi: string, verify: Verify) {
     const { item, unavailable, foreign } = await findWork(cell, wi, verify);
     if (unavailable) throw refused(503, workUnavailable);
@@ -1079,25 +1033,6 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
       const detail = pfMessage(result);
       throw new HttpError(502, detail ? `${createUnknown}（pf：${detail}）` : createUnknown, { ok: false, outcome: 'unknown' });
     } finally { creating.delete(pair.profile); }
-  }
-
-  async function answer(cell: Cell, input: Data, verify: Verify) {
-    const { wi, text } = input as { wi: string; text: string };
-    if (answering.has(wi)) throw refused(409, '此工单已有答复正在处理。');
-    answering.add(wi);
-    try {
-      await writable(cell, wi, verify);
-      const result = await run(cell, 'answer', async ctx => jsonOf((await answerOp(ctx, { wi, text })).raw), answerTimeout);
-      verifyWritten(verify);
-      if (!(result instanceof PfRefusal)) {
-        const ack = ownerAck(decoded(result));
-        if (ack) return { ok: true, ack };
-      } else if (declined(result)) {
-        const refusal = answerRefusal(result, wi);
-        if (refusal) throw refusal;
-      }
-      throw new HttpError(502, answerUnknown, { ok: false, outcome: 'unknown' });
-    } finally { answering.delete(wi); }
   }
 
   /** `pf watch <wi> --transcript`: the item's project is checked first. */
@@ -1193,14 +1128,6 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
       }
       return prep(await cellFor(input.profile, workspaceParam(input.workspace), verify), input, verify);
     }
-    if (kind === 'answer') {
-      const { wi, profile, text } = input;
-      if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'text'].includes(key)) || !matches(wi, workItemId) ||
-          typeof text !== 'string' || text.length > 16_000 || !text.isWellFormed() || !text.trim() || textControls.test(text)) {
-        throw refused(400, '工单 ID 或答复正文无效。');
-      }
-      return answer(await cellFor(profile, workspaceParam(input.workspace), verify), input, verify);
-    }
     if (kind === 'override') {
       if (Object.keys(input).some(key => !['wi', 'profile', 'workspace', 'step', 'action', 'models'].includes(key)) ||
           !matches(input.wi, workItemId)) {
@@ -1229,19 +1156,19 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
   }
 
   const handle: RouteHandler = async (req, res, url, { verify }) => {
-    const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|answer|prep|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
+    const route = /^\/api\/polyforge\/(work-items|tasks|cards|running|watch|prep|override|transcript)(?:\/([^/]+))?$/.exec(url.pathname);
     if (!route) return false;
     const [, kind, id] = route;
     if (id && kind !== 'work-items' && kind !== 'tasks') return false;
-    const writing = req.method === 'POST' && (kind === 'answer' || kind === 'prep' || kind === 'override' || (kind === 'work-items' && !id));
-    if (!writing && (req.method !== 'GET' || kind === 'answer' || kind === 'prep')) throw new HttpError(405, 'Method not allowed.');
+    const writing = req.method === 'POST' && (kind === 'prep' || kind === 'override' || (kind === 'work-items' && !id));
+    if (!writing && (req.method !== 'GET' || kind === 'prep')) throw new HttpError(405, 'Method not allowed.');
     const query = url.searchParams;
     if (writing) {
       let answered: Data;
       try {
         verify();
         if ([...query.keys()].length) throw new HttpError(400, '查询参数无效。');
-        const input = await readJson(req, kind === 'answer' || kind === 'prep' ? answerBodyCap : kind === 'override' ? 4096 : createBodyCap);
+        const input = await readJson(req, kind === 'prep' ? answerBodyCap : kind === 'override' ? 4096 : createBodyCap);
         verify();
         answered = await write(kind, input, verify);
       } catch (error) { throw writeError(error); }

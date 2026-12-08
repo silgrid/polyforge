@@ -53,7 +53,7 @@ type Props = {
   /** The workflows seen in this AIHub's rows so far: the workflow filter's choices. */
   bundles: readonly string[]; onRows: (rows: readonly Row[]) => void;
   projectOf: (name: string) => DashboardProject | undefined;
-  onAnswer: (wi: string) => void; onOpenWorkItem?: (wi: string) => void;
+  onOpenWorkItem?: (wi: string) => void;
   /** The page's 「刷新」: a new value reads again now. */
   token: number;
 };
@@ -62,7 +62,7 @@ type Props = {
 export const listOf = (profile: string, lens: DashboardLens, project: string, view: Pick<ActiveView, 'status' | 'bundle'>) =>
   JSON.stringify([profile, lens, project, view.status, view.bundle]);
 
-export function ActivePage({ phone = false, profile, lens, project, overview, now, view, onView, selected, onSelect, bundles, onRows, projectOf, onAnswer,
+export function ActivePage({ phone = false, profile, lens, project, overview, now, view, onView, selected, onSelect, bundles, onRows, projectOf,
   onOpenWorkItem, token }: Props) {
   const list = listOf(profile, lens, project, view);
   const paging = view.paging.of === list ? view.paging : { of: list, page: 0, cursors: [undefined] };
@@ -186,7 +186,7 @@ export function ActivePage({ phone = false, profile, lens, project, overview, no
       {running && answer?.capped && <p className="dash-foot">只读了前 200 张运行中的工单。</p>}
     </div>
     {selected ? <ItemDetail key={selected.id} phone={phone} profile={profile} row={selected} now={now} project={projectOf(selected.project)}
-      onBack={() => onSelect(undefined)} onAnswer={onAnswer} onOpenWorkItem={onOpenWorkItem} />
+      onBack={() => onSelect(undefined)} onOpenWorkItem={onOpenWorkItem} />
       : !phone && <p className="dash-detail-empty">点一张工单查看只读详情。</p>}
   </div>;
 }
