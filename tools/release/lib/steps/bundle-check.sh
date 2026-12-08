@@ -8,7 +8,8 @@
 #  components        each unpacked alone into W/bundle-check/<arch>/x (members only under its own root); every tree
 #                    recomputed with stage 1's own pf-tree-v1 (launcher/tree.mjs) equals the payload's; bin/pf,
 #                    station/aihub/aihub (its aihub), station/skills/polyforge, station/skills/output-format,
-#                    workflows = W/pf-artifact/<arch>; station/station.mjs and station/hub-key.mjs = the snapshot's
+#                    workflows = W/pf-artifact/<arch> but workflows/_official.json, the packer's official set, whose
+#                    release and lanes equal pf-core's buildOfficialSet over W/pf-artifact/<arch>/workflows; station/station.mjs and station/hub-key.mjs = the snapshot's
 #                    bundle/build-station.mjs built again, stamped with bin/pf's own --json version (CONTRACT 附录 D);
 #                    station/src.ts = the snapshot's bundle/station-src.ts (the transition placeholder);
 #                    station/skills holds exactly polyforge, output-format and import-v02; station/launcher = the snapshot's
@@ -55,9 +56,10 @@ for f in migrate-v02/export-v02.mjs migrate-v02/import-v02.mjs migrate-v02/manif
 done
 # A kit users took from the last release must still import: its exporter is this one or registered as released.
 why=$(exporter_registered "$migrate" "${LAST_RUN:-}") || die "$why"
-same_tree() {   # same_tree EXTRACTED REFERENCE: every file under EXTRACTED equals REFERENCE's file of that path
+same_tree() {   # same_tree EXTRACTED REFERENCE [SKIP]: every file under EXTRACTED but ./SKIP equals REFERENCE's file of that path
   local file count=0
   while IFS= read -r -d '' file; do
+    [[ -n ${3:-} && $file == "./$3" ]] && continue
     cmp -s "$1/$file" "$2/$file" || { echo "不同或缺失：$1/$file" >&2; return 1; }
     count=$((count + 1))
   done < <(cd "$1" && find . -type f -print0)
@@ -110,7 +112,13 @@ for arch in "${ARCHES[@]}"; do
     die "$arch station/skills 不是 import-v02、output-format、polyforge 三个"
   n_skill=$(same_tree "$x/station/skills/polyforge" "$W/pf-artifact/$arch/skills/polyforge")
   n_format=$(same_tree "$x/station/skills/output-format" "$W/pf-artifact/$arch/skills/output-format")
-  n_flow=$(same_tree "$x/workflows" "$W/pf-artifact/$arch/workflows")
+  n_flow=$(same_tree "$x/workflows" "$W/pf-artifact/$arch/workflows" _official.json)
+  test -s "$x/workflows/_official.json" || die "$arch 缺 workflows/_official.json"
+  node -e 'import(process.argv[1]).then(m => process.stdout.write(JSON.stringify((({ release, lanes }) => ({ release, lanes }))(m.buildOfficialSet(process.argv[2], process.argv[3])))))' \
+    "$P/../packages/pf-core/src/workflow/official.ts" "$W/pf-artifact/$arch/workflows" "$VERSION" > "$W/bundle-check/$arch/official.json" ||
+    die "$arch 无法重算官方车道表"
+  cmp -s <(jq -cS '{release, lanes}' "$x/workflows/_official.json") <(jq -cS . "$W/bundle-check/$arch/official.json") ||
+    die "$arch workflows/_official.json 的 release/lanes 与重算的不同"
   (cd "$x/station/launcher" && find . -type f -printf '%P\n' | LC_ALL=C sort) > "$W/bundle-check/$arch/launcher.txt"
   cmp "$W/launcher-source.txt" "$W/bundle-check/$arch/launcher.txt" || die "$arch station/launcher 的文件清单与快照不同"
   n_launcher=$(same_tree "$x/station/launcher" "$launcher")
