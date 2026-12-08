@@ -34,7 +34,7 @@ func w80DocRead(t *testing.T, rel string) string {
 var w80ContractPins = []string{
 	"**A sub-ticket's target branch (polyforge#80).**",
 	"the first claim fixes it into `runtime-state/target-branch.json`",
-	"the first claim writes it, a re-claim or `pf resume` keeps it, and the repo checkout and the carrier restore read the file, never the lane",
+	"the first claim writes it, a re-claim or `pf answer` keeps it, and the repo checkout and the carrier restore read the file, never the lane",
 	"BEFORE the task repos are cloned",
 	"from the default branch tip with a non-forced push",
 	"a push another claim won loses to the remote's copy",

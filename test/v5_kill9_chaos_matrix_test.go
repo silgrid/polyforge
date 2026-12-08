@@ -341,7 +341,7 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 			{"do": "envelope", "id": "fix", "outcome": "incomplete", "blocker": map[string]any{
 				"reason":          "synthetic test fixture: the blocked state is scripted input, not a real obstacle",
 				"evidence":        "scripted by the quarantine split chaos subcase",
-				"required_action": "the harness resumes the work item with pf resume",
+				"required_action": "the harness resumes the work item with pf answer",
 			}},
 			{"do": "envelope", "id": "fix", "outcome": "completed"},
 			{"do": "envelope", "id": "review", "outcome": "completed"},
@@ -351,7 +351,7 @@ func TestV5Kill9ChaosMatrix(t *testing.T) {
 		d.start()
 		d.pf(t, "submit", wi)
 		inst.waitWIStatus(t, wi, "parked", 90*time.Second)
-		d.pfAnyExit("resume", wi)
+		d.pfAnyExit("answer", wi, "--text", "continue")
 		d.waitCrashed(60 * time.Second)
 
 		d2 := d.restarted()

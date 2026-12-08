@@ -490,11 +490,11 @@ CREATE TABLE IF NOT EXISTS alert_settings (
   updated_at           TEXT NOT NULL
 );
 
--- Run notes (deploy/sql/v0.3.4 adds them to older databases;
--- core/notes.go). One row per note a work item's step recorded: who wrote
--- it (step, round, spawn, the session's machine) and when (noted_at, the
--- host's stamp of the call), the wrap's mark and a person's conclusion,
--- all in state. dedup names the note within its work item, so a forwarded
+-- Run notes (deploy/sql/v0.3.4 adds them to older databases, v0.3.16
+-- drops a person's conclusion; core/notes.go). One row per note a work
+-- item's step recorded: who wrote it (step, round, spawn, the session's
+-- machine) and when (noted_at, the host's stamp of the call), and the
+-- wrap's mark in state. dedup names the note within its work item, so a forwarded
 -- note retried after a lost answer is stored once.
 CREATE TABLE IF NOT EXISTS wi_notes (
   id                TEXT PRIMARY KEY,
@@ -510,16 +510,9 @@ CREATE TABLE IF NOT EXISTS wi_notes (
   dedup             TEXT NOT NULL,
   noted_at          TEXT NOT NULL,
   created_at        TEXT NOT NULL,
-  state             TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','handled','pending','follow_up','dropped','agreed','disagreed','deferred')),
+  state             TEXT NOT NULL DEFAULT 'open' CHECK (state IN ('open','handled','follow_up','dropped')),
   mark_reason       TEXT,
   marked_at         TEXT,
-  resolution_reason TEXT,
-  resolved_by       TEXT REFERENCES users(id),
-  resolved_at       TEXT,
-  resolved_basis    TEXT CHECK (resolved_basis IN ('reporter','maintainer','admin')),
-  followup_wi_id    TEXT REFERENCES work_items(id),
-  defer_milestone   TEXT,
-  defer_wi_id       TEXT REFERENCES work_items(id),
   UNIQUE (work_item_id, dedup)
 );
 CREATE INDEX IF NOT EXISTS idx_wi_notes_state ON wi_notes(state, work_item_id);

@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 110 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 110;
+/** The 108 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 108;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -1186,13 +1186,6 @@ export interface RunNote {
   state: string; // State string
   mark_reason?: string; // MarkReason string
   marked_at?: string; // MarkedAt string
-  resolution_reason?: string; // ResolutionReason string
-  resolved_by?: string; // ResolvedBy string
-  resolved_at?: string; // ResolvedAt string
-  resolved_basis?: string; // ResolvedBasis string
-  followup_wi?: string; // FollowupWI string
-  defer_milestone?: string; // DeferMilestone string
-  defer_wi?: string; // DeferWI string
 }
 export const RunNote: GoType<RunNote> = go.struct("api.RunNote", () => [
   go.field("id", go.string),
@@ -1211,13 +1204,6 @@ export const RunNote: GoType<RunNote> = go.struct("api.RunNote", () => [
   go.field("state", go.string),
   go.field("mark_reason", go.string, 'omitempty'),
   go.field("marked_at", go.string, 'omitempty'),
-  go.field("resolution_reason", go.string, 'omitempty'),
-  go.field("resolved_by", go.string, 'omitempty'),
-  go.field("resolved_at", go.string, 'omitempty'),
-  go.field("resolved_basis", go.string, 'omitempty'),
-  go.field("followup_wi", go.string, 'omitempty'),
-  go.field("defer_milestone", go.string, 'omitempty'),
-  go.field("defer_wi", go.string, 'omitempty'),
 ]);
 
 /** api.RunNoteAdd (conformance/schema/api/RunNoteAdd.schema.json) */
@@ -1244,16 +1230,6 @@ export const RunNoteAdd: GoType<RunNoteAdd> = go.struct("api.RunNoteAdd", () => 
   go.field("dedup", go.string),
 ]);
 
-/** api.RunNoteDisagree (conformance/schema/api/RunNoteDisagree.schema.json) */
-export interface RunNoteDisagree {
-  id: string; // ID string
-  reason: string; // Reason string
-}
-export const RunNoteDisagree: GoType<RunNoteDisagree> = go.struct("api.RunNoteDisagree", () => [
-  go.field("id", go.string),
-  go.field("reason", go.string),
-]);
-
 /** api.RunNoteMark (conformance/schema/api/RunNoteMark.schema.json) */
 export interface RunNoteMark {
   state: string; // State string
@@ -1264,20 +1240,6 @@ export const RunNoteMark: GoType<RunNoteMark> = go.struct("api.RunNoteMark", () 
   go.field("state", go.string),
   go.field("reason", go.string, 'omitempty'),
   go.field("only_open", go.bool, 'omitempty'),
-]);
-
-/** api.RunNoteResolve (conformance/schema/api/RunNoteResolve.schema.json) */
-export interface RunNoteResolve {
-  decision: string; // Decision string
-  reason?: string; // Reason string
-  defer_milestone?: string; // DeferMilestone string
-  defer_wi?: string; // DeferWI string
-}
-export const RunNoteResolve: GoType<RunNoteResolve> = go.struct("api.RunNoteResolve", () => [
-  go.field("decision", go.string),
-  go.field("reason", go.string, 'omitempty'),
-  go.field("defer_milestone", go.string, 'omitempty'),
-  go.field("defer_wi", go.string, 'omitempty'),
 ]);
 
 /** api.RunNoteTicket (conformance/schema/api/RunNoteTicket.schema.json) */

@@ -24,17 +24,16 @@ declaration pf-env/1 refuses is a hit, an address-shaped literal a notice.
 A hit is excepted only by an exception on its line (or the comment line
 right above it, or — for a removal — an added line of its hunk):
 
-    pf-relax: <reason>; until=YYYY-MM-DD; by=<approver>; approval=decided:<n> | note:<id>
+    pf-relax: <reason>; until=YYYY-MM-DD; by=<approver>; approval=decided:<n>
 
 and every exception is itself a relaxation: its approval must be one of
-the work item's decided rulings, or a run note a maintainer agreed to.
+the work item's decided rulings.
 """
 
 import datetime
 import json
 import os
 import re
-import shutil
 from typing import Any, Callable, Dict, List, Mapping, NamedTuple, Optional, Pattern, Sequence, Set, Tuple
 
 from . import envdecl, goglob, proc
@@ -362,17 +361,10 @@ def _conf_relaxations(ch: Change, path: str, h: Hunk) -> List[Finding]:
 
 class Approvals:
     """What an exception's approval may cite: the work item's decided
-    rulings (their count) and the run notes, read once on demand."""
+    rulings (their count)."""
 
-    def __init__(self, decided: int, notes: Callable[[], Tuple[Dict[str, Dict[str, Any]], str]]) -> None:
+    def __init__(self, decided: int) -> None:
         self.decided = decided
-        self._notes = notes
-        self._got: Optional[Tuple[Dict[str, Dict[str, Any]], str]] = None
-
-    def notes(self) -> Tuple[Dict[str, Dict[str, Any]], str]:
-        if self._got is None:
-            self._got = self._notes()
-        return self._got
 
 
 def judge_exception(exc: str, today: datetime.date, ap: Approvals) -> Tuple[str, Dict[str, str]]:
@@ -385,7 +377,7 @@ def judge_exception(exc: str, today: datetime.date, ap: Approvals) -> Tuple[str,
         if sep:
             fields[k.strip().lower()] = v.strip()
     if not exc.strip():
-        return "no `pf-relax:` exception on its line (reason; until=YYYY-MM-DD; by=<approver>; approval=decided:<n>|note:<id>)", fields
+        return "no `pf-relax:` exception on its line (reason; until=YYYY-MM-DD; by=<approver>; approval=decided:<n>)", fields
     if not fields["reason"] or "=" in fields["reason"]:
         return "its exception states no reason", fields
     until = fields.get("until", "")
@@ -401,42 +393,12 @@ def judge_exception(exc: str, today: datetime.date, ap: Approvals) -> Tuple[str,
     approval = fields.get("approval", "")
     kind, sep, ref = approval.partition(":")
     if not sep or not ref:
-        return "its exception cites no approval (approval=decided:<n> or approval=note:<id>)", fields
+        return "its exception cites no approval (approval=decided:<n>)", fields
     if kind == "decided":
         if not ref.isdigit() or not 1 <= int(ref) <= ap.decided:
             return "approval=%s names no decided ruling of the work item (it has %d)" % (approval, ap.decided), fields
         return "", fields
-    if kind == "note":
-        notes, why = ap.notes()
-        if why:
-            return "approval=%s cannot be checked: the run notes are unreadable (%s)" % (approval, why), fields
-        note = notes.get(ref)
-        if note is None:
-            return "approval=%s names no run note of the work item" % approval, fields
-        if note.get("state") != "agreed":
-            return "approval=%s: the run note is %s, not agreed by a maintainer" % (approval, note.get("state") or "open"), fields
-        return "", fields
-    return "approval=%s is neither decided:<n> nor note:<id>" % approval, fields
-
-
-def run_notes(environ: Mapping[str, str]) -> Tuple[Dict[str, Dict[str, Any]], str]:
-    """The work item's run notes (`pf --json step note list`): id -> note,
-    or why they cannot be read."""
-    pf = shutil.which("pf", path=environ.get("PATH", ""))
-    if pf is None:
-        return {}, "pf is not on PATH"
-    c = proc.run([pf, "--json", "step", "note", "list"], env=dict(environ), timeout=120.0)
-    if c.exit_code != 0 or c.error:
-        tail = c.stderr.decode("utf-8", "replace").strip().split("\n")[-1:]
-        return {}, "pf step note list: %s %s" % (c.error or "exit %d" % c.exit_code, " ".join(tail))
-    try:
-        doc = json.loads(c.stdout.decode("utf-8", "replace"))
-    except ValueError as err:
-        return {}, "pf step note list: not JSON: %s" % err
-    rows = doc.get("notes") if isinstance(doc, dict) else doc
-    if not isinstance(rows, list):
-        return {}, "pf step note list: no notes list"
-    return {str(n["id"]): n for n in rows if isinstance(n, dict) and isinstance(n.get("id"), str)}, ""
+    return "approval=%s is not decided:<n>" % approval, fields
 
 
 def branch_of(capsule_dir: str) -> str:

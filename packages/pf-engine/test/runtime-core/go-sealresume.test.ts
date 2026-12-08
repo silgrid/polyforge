@@ -117,7 +117,7 @@ test('TestSameMachineBlockedResumeWithoutSealedCommitIsRefused', { timeout: 120_
     await assert.rejects(start(rig.r, null, wi, {}), /DAEMON-518/);
     assert.equal(hub.lastEnd()?.status, 'parked', 'the refused claim ends blocked');
     assert.equal(hub.seals.get(wi)?.sealed_head, sealed, 'the refusal keeps the seal');
-    hub.seals.delete(wi); // pf resume --accept-lost-work: the door clears the seal
+    hub.seals.delete(wi); // pf answer --accept-lost-work: the door clears the seal
     await start(rig.r, null, wi, {});
     const j = jobOf(rig.r, wi)!;
     assert.equal(await head(j.git), git('--git-dir', bare, 'rev-parse', 'refs/heads/main').trim(), 'the accepted-loss continue starts from the hub head');

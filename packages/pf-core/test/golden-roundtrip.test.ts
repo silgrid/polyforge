@@ -126,7 +126,7 @@ function structTypes(): StructInfo[] {
 test('every recorded --json document re-encodes byte-identically (untyped), and its schema-typed nodes re-encode from their types (typed)', (t) => {
   const docs = collect();
   const types = structTypes();
-  assert.equal(types.length, 174, 'the 174 schema types');
+  assert.equal(types.length, 172, 'the 172 schema types');
 
   const untypedFail: { id: string; origin: string; kind: string; why: string }[] = [];
   const notGo: { id: string; why: string }[] = [];
@@ -208,7 +208,7 @@ test('every recorded --json document re-encodes byte-identically (untyped), and 
   for (const f of fitButMismatch) t.diagnostic(`typed miss ${f.id}: {${f.keys}} fits ${f.candidates.join('|')} but none reproduces it`);
 
   // the bar: every document Go printed re-encodes exactly
-  assert.ok(docs.length >= 600, `only ${docs.length} documents found`);
+  assert.ok(docs.length >= 585, `only ${docs.length} documents found`);
   assert.deepEqual(untypedFail, [], 'every recorded document re-encodes byte-identically');
   // every --json envelope is an api.Error, re-encoded from the type
   const envelopes = docs.filter((d) => d.kind === 'envelope').length;

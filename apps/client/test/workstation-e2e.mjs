@@ -272,8 +272,6 @@ function hubAnswer(hubs, cell, method, path, query, body) {
     }
   }
   if (method === 'GET' && path === '/api/v1/conversations') return [200, { conversations: [] }];
-  // Run notes: none waits for the owner on any Cell (the jobs panel's 「待确认」 tab and the top bar's mark read them).
-  if (method === 'GET' && path === '/api/v1/notes') return [200, { notes: [], tickets: [] }];
   // A work item's detail reads its own run notes: none on any of default's work items.
   if (method === 'GET' && cell === 'default' && (match = /^\/api\/v1\/work-items\/([^/]+)\/notes$/.exec(path)) &&
     hubs.items.some(item => item.id === match[1])) return [200, { notes: [], tickets: [] }];
@@ -1587,10 +1585,8 @@ async function run() {
     assert.deepEqual([...hubs.keys].sort(), ['default Bearer fixture-key-default', 'memory-e2e Bearer fixture-key-memory',
       'messages-e2e Bearer fixture-key-messages']);
     assert.deepEqual(hubs.unexpected, []);
-    // The 「待确认」 count asks each Cell for the notes its owner may conclude.
-    for (const cell of ['default', 'memory-e2e', 'messages-e2e']) {
-      assert.ok(hubs.requests.some(line => line.startsWith(`${cell} GET /api/v1/notes?related=1&state=unresolved`)), `${cell} was asked for its run notes`);
-    }
+    // Nothing asks an AIHub for run notes across work items: nobody concludes a note.
+    assert.equal(hubs.requests.some(line => / GET \/api\/v1\/notes/.test(line)), false);
     console.log('PASS each Cell talks to its own AIHub with its own key');
 
     // Signing out is 此主机's 「退出此浏览器」, asked first (the station menu lists workstations only).

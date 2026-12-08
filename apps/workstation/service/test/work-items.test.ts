@@ -416,25 +416,25 @@ test('a detail carries the run notes its steps recorded, after its scope is chec
   const detail = `${prefix}/work-items/${wi}?profile=fixture-cell`;
   const stored = (id: string, extra: Record<string, unknown> = {}) => ({ id, work_item_id: wi, slug: row.slug, kind: 'decision', title: '选了保守做法',
     body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2, spawn: 3, machine_id: 'mch_1', noted_at: '2026-11-29T16:10:00Z',
-    created_at: '2026-11-29T16:10:01Z', state: 'pending', ...extra });
+    created_at: '2026-11-29T16:10:01Z', state: 'handled', ...extra });
   await f.replies({ 'file note list': { json: { notes: [
     stored('win_a'),
-    stored('win_b', { kind: 'question', title: '要不要改名', body: '', evidence: '', step: '', round: 0, state: 'disagreed', mark_reason: '要人定',
-      resolution_reason: '不改', resolved_by: 'usr_owner', resolved_basis: 'reporter', followup_wi: 'wi_follow1', noted_at: '2026-11-29T16:20:00Z' }),
-    stored('win_c', { kind: 'risk', state: 'deferred', defer_milestone: 'rc.3', noted_at: '2026-11-29T16:05:00Z' }),
-    // Not a note the page can show: no id, an unknown kind, a title with a control character, no time.
+    stored('win_b', { kind: 'question', title: '要不要改名', body: '', evidence: '', step: '', round: 0, state: 'follow_up', mark_reason: '要人定',
+      noted_at: '2026-11-29T16:20:00Z' }),
+    stored('win_c', { kind: 'risk', state: 'dropped', noted_at: '2026-11-29T16:05:00Z' }),
+    // Not a note the page can show: no id, an unknown kind or state, a title with a control character, no time.
     stored('', {}), stored('win_d', { kind: 'gossip' }), stored('win_e', { title: 'bad\u0000' }), stored('win_f', { noted_at: '' }),
+    stored('win_g', { state: 'pending' }),
   ], tickets: [{ id: wi, slug: row.slug, goal: row.goal, status: 'running', reporter: 'usr_owner' }] } } });
   const read = await f.raw(detail);
   assert.equal(read.status, 200);
   assert.equal(read.body.item.id, wi);
   assert.deepEqual(read.body.item.notes, [
-    { id: 'win_c', kind: 'risk', state: 'deferred', title: '选了保守做法', body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2,
-      notedAt: '2026-11-29T16:05:00Z', deferMilestone: 'rc.3' },
-    { id: 'win_a', kind: 'decision', state: 'pending', title: '选了保守做法', body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2,
+    { id: 'win_c', kind: 'risk', state: 'dropped', title: '选了保守做法', body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2,
+      notedAt: '2026-11-29T16:05:00Z' },
+    { id: 'win_a', kind: 'decision', state: 'handled', title: '选了保守做法', body: '默认值更安全。', evidence: 'go test ./... 0', step: 'build', round: 2,
       notedAt: '2026-11-29T16:10:00Z' },
-    { id: 'win_b', kind: 'question', state: 'disagreed', title: '要不要改名', notedAt: '2026-11-29T16:20:00Z', markReason: '要人定',
-      resolutionReason: '不改', followupWi: 'wi_follow1' },
+    { id: 'win_b', kind: 'question', state: 'follow_up', title: '要不要改名', notedAt: '2026-11-29T16:20:00Z', markReason: '要人定' },
   ]);
   assert.equal('notesError' in read.body.item, false);
   // The detail is read first: its project decides whether the notes may be read at all.

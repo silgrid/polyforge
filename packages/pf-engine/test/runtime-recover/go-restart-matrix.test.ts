@@ -200,7 +200,7 @@ test('TestRestartAttachesRetainedPausedRecord', { timeout: 20_000 }, async () =>
   try {
     const wi = 'wi_attachretained';
     const rec = matrixRecord(rig, wi, { state: StatePaused, clean_pause: true }); // the pause close killed the tree
-    hub.hold(wi, rec.session_id, 'paused'); // clean_pause cleared by `pf resume`
+    hub.hold(wi, rec.session_id, 'paused'); // clean_pause cleared by `pf answer`
     await writeStateFile(rig, [rec]);
     await mkdir(rec.capsule_dir, { recursive: true });
     await writeTranscript(rec.transcript);

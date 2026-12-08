@@ -317,7 +317,7 @@ func TestPF25OverrideWhileBlockedAppliesAfterResumeClaim(t *testing.T) {
 	}
 
 	// the resume's fresh claim carries it: review's first dispatch runs it
-	d.pfWant(inst, 0, "resume", wi)
+	d.pfWant(inst, 0, "answer", wi, "--text", "continue")
 	inst.waitWIStatus(t, wi, "done", 300*time.Second)
 	x := readExecution(t, capDir)
 	if st := x.Steps["review"]; st == nil || st.Status != "done" || w079Model(t, capDir, "review") != "pf25/b1" {
@@ -358,7 +358,7 @@ func TestPF25OverrideWhilePausedAppliesAfterInPlaceResume(t *testing.T) {
 		t.Fatalf("the paused write must land in the kept scene: %v %s", err, ovRaw)
 	}
 
-	d.pfWant(inst, 0, "resume", wi)
+	d.pfWant(inst, 0, "answer", wi, "--text", "continue")
 	w113WaitCompleted(t, capDir, 300*time.Second)
 	inst.waitWIStatus(t, wi, "done", 120*time.Second)
 	if got := w079Model(t, capDir, "fix"); got != "pf25/p2" {

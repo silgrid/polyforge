@@ -195,14 +195,13 @@ func (s *Server) routes() {
 	// and no machine key.
 	m.HandleFunc("PUT /api/v1/work-items/{id}/analysis-facts", s.signedMachine(laneAnalysisFacts, s.hWriteAnalysisFacts))
 	// Run notes (notes.go): the session holder's signed writes, reached by
-	// a step only through its station; the reads and a person's
-	// conclusion take a member key, which no step holds.
+	// a step only through its station; the reads take a member key, which
+	// no step holds.
 	m.HandleFunc("POST /api/v1/work-items/{id}/notes", s.signedMachine(laneNotes, s.hAddNote))
 	m.HandleFunc("POST /api/v1/work-items/{id}/notes/{nid}/mark", s.signedMachine(laneNotes, s.hMarkNote))
 	m.HandleFunc("GET /api/v1/work-items/{id}/notes", s.auth(s.hWorkItemNotes))
 	m.HandleFunc("GET /api/v1/notes", s.auth(s.hListNotes))
 	m.HandleFunc("GET /api/v1/notes/{nid}", s.auth(s.hGetNote))
-	m.HandleFunc("POST /api/v1/notes/{nid}/resolve", s.auth(s.hResolveNote))
 	// The follow-up ledger (followups.go). A workflow step's report is a
 	// signed machine request of the machine holding the work item's
 	// session while it wraps up. Reachability: a step agent cannot reach
@@ -829,13 +828,6 @@ func (s *Server) hCreateWI(w http.ResponseWriter, r *http.Request, idn *identity
 		if _, err := s.visibleWI(idn, rel.From); err != nil {
 			return err
 		}
-	}
-	if req.ResolvesNote != nil {
-		basis, err := s.noteDecisionBasis(idn, req.ResolvesNote.ID)
-		if err != nil {
-			return err
-		}
-		req.ResolvesNoteBasis = basis
 	}
 	wi, created, err := s.WIs.CreateIdempotent(req)
 	if err != nil {

@@ -171,7 +171,7 @@ end), `CORE-410` (terminal).
   (`capsule_missing`) or whose project is no longer mapped
   (`project_unmapped`) is not listed here: the daemon sets it `parked` at
   the hub (reason note names the cause; the event shows in `pf watch`).
-  The owner's moves: fix the cause if any and `pf resume <id>`, or give up
+  The owner's moves: fix the cause if any and `pf answer <id>`, or give up
   with `pf cancel <id>` (`pf wrap` is refused on a parked WI).
 - `pull`: `enqueued <wi>` per work item taken, `held <wi>: <reason>` per
   work item left to another host (its executor's primary host, a taken

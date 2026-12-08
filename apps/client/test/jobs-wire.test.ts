@@ -317,10 +317,11 @@ test('the 工单 page\'s rows: a work item keeps its lane as bundle, a task its 
 
 test('a work item\'s detail carries its run notes as the host sent them, or why they could not be read; a note that does not read is left out', { timeout: 10_000 }, () => {
   const item = { id: wi, project: 'sandbox', goal: '目标', status: 'running', profile: 'lab', slug: 'sandbox#7' };
-  const note = { id: 'win_a', kind: 'decision', state: 'pending', title: '选了保守做法', body: '理由', evidence: 'go test 0', step: 'build', round: 2,
-    notedAt: '2026-12-04T19:15:00Z', markReason: '要人定', resolutionReason: '同意', followupWi: 'wi_F1', deferMilestone: 'rc.3', deferWi: 'wi_D1' };
+  const note = { id: 'win_a', kind: 'decision', state: 'handled', title: '选了保守做法', body: '理由', evidence: 'go test 0', step: 'build', round: 2,
+    notedAt: '2026-12-04T19:15:00Z', markReason: '交接里写明了' };
   const bare = { id: 'win_b', kind: 'risk', state: 'open', title: '注意并发', notedAt: '2026-12-04T19:16:00Z' };
-  const read = workRow({ ...item, notes: [note, bare, { ...note, id: 'x' }, { ...note, kind: 'gossip' }, { ...note, notedAt: 'soon' }, { ...note, title: '' },
+  // conclusion fields an older host still sends are not carried
+  const read = workRow({ ...item, notes: [{ ...note, resolutionReason: '同意', followupWi: 'wi_F1' }, bare, { ...note, id: 'x' }, { ...note, kind: 'gossip' }, { ...note, notedAt: 'soon' }, { ...note, title: '' },
     { ...note, round: -1, id: 'win_c' }, 'x'] }, false);
   const { round: _round, ...unrounded } = note;
   assert.deepEqual(read.notes, [note, bare, { ...unrounded, id: 'win_c' }]);

@@ -119,7 +119,7 @@ test('G4 paused: a Go-rewritten PAUSED record stays paused, then attaches and ru
     assert.equal((await station(sc, 'restart', [])).code, 0, 'the operator pause stands');
     assert.equal(((await loadState(statePath(sc))).jobs ?? [])[0]?.state, 'paused');
     const hub = readHub(sc.dir);
-    hub.items[wi]!.cleanPause = false; // the operator's pf resume
+    hub.items[wi]!.cleanPause = false; // the operator's pf answer
     writeHub(sc.dir, hub);
     assert.equal((await station(sc, 'restart', [])).code, 0);
     await assertExactlyOnce(sc);

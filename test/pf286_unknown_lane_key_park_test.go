@@ -82,7 +82,7 @@ func TestPF286UnknownLaneKeySnapshotParksContract(t *testing.T) {
 
 	// the owner's resume re-claims: the chain's snapshot is kept and parks again
 	notes := strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key")
-	d2.pfAnyExit("resume", wi)
+	d2.pfAnyExit("answer", wi, "--text", "continue")
 	waitUntil(t, 120*time.Second, "the resumed work item never parked again", func() bool {
 		return inst.wiStatus(t, wi) == "parked" && strings.Count(wiRawWithEvents(t, inst, wi), "steps[0](fix).newer_key") > notes
 	})

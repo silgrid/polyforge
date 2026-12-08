@@ -1,7 +1,7 @@
 {
-  "commit": "772eac9a257598479d4b8937780a73a4d06397a9",
-  "describe": "v0.3.0-rc.2-317-g772eac9a2",
+  "commit": "11cf3d3252921e7204b967bb52fa0844169e894a",
+  "describe": "v0.3.0-rc.2-368-g11cf3d325",
   "pf_under_test": "this tree's pf",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestW286WorkflowsShowShippedLanes,TestWorkflowsUsageGlobalJSONBeforeVerb",
-  "recorded_at": "2026-12-08T12:34:04.868Z"
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestDaemonFaceVerbExitCodeGoldens,TestW286WorkflowsShowShippedLanes",
+  "recorded_at": "2026-12-08T14:08:49.325Z"
 }

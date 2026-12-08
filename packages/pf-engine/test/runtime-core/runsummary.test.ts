@@ -144,10 +144,10 @@ test('the seal writes the run summary in wrapping after the marks (done), before
     const done = hub.summaries.get(wi) ?? [];
     assert.equal(done.length, 1);
     assert.equal(done[0]!['outcome'].status, 'done');
-    assert.deepEqual(done[0]!['notes'], { total: 1, by_kind: { decision: 1 }, by_state: { pending: 1 } }, 'counted after the wrap marked the note');
+    assert.deepEqual(done[0]!['notes'], { total: 1, by_kind: { decision: 1 }, by_state: { handled: 1 } }, 'counted after the wrap marked the note');
     const at = hub.summaryLogAt[0]!;
     const ends = (from: number, to: number) => hub.log.slice(from, to).filter((l) => l.startsWith('mark ') || l.startsWith('end '));
-    assert.deepEqual(ends(0, at), [`end ${wi} wrapping`, `mark ${wi} a pending`]);
+    assert.deepEqual(ends(0, at), [`end ${wi} wrapping`, `mark ${wi} a handled`]);
     assert.deepEqual(ends(at, hub.log.length), [`end ${wi} done`]);
 
     const wi2 = 'wi_rs_park';

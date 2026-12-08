@@ -214,7 +214,7 @@ test('TestResumeRefusedWhileACloseIsPending', { timeout: 30_000 }, async () => {
     const rerr = await settled(resumePaused(s.r2, null, wi));
     const ae = asPfError(rerr);
     assert.ok(ae !== null && ae.code === ERROR_CODES.ErrDaemonConflict && ae.detail.includes('wrapped close of the paused record is pending'),
-      `pf resume must be refused naming the pending close, got ${String(rerr)}`);
+      `pf answer must be refused naming the pending close, got ${String(rerr)}`);
     assert.equal(s.engine2.starts.length, 0, 'a refused resume must spawn nothing');
   } finally {
     await stopSecond(s);

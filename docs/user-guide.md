@@ -182,7 +182,7 @@ The order the system actually runs:
    drives it from there (the mechanism is the design docs' [execution
    section](design/polyforge-vnext/reference.md#7-execution-)'s subject).
 3. **Parks and run notes.** A running step asks you nothing: its choices
-   and doubts are run notes (the 待确认 tab: agree, disagree, or later), and
+   and doubts are run notes (the work item's 运行记录), and
    it parks the work item only on a decision that is yours — the question,
    its recommendation and evidence in the park. `pf watch <id> --once` shows
    the park's reason, and `pf ops status` lists the work item with it.
@@ -225,13 +225,14 @@ The order the system actually runs:
    is never a verb you run.
 7. **Run notes.** What a step chose, doubted or noticed on its own it
    records as a run note of the work item (`pf step note`) and goes on. When
-   the run wraps, choices, doubts and risks wait as **pending** for you, the
-   rest become follow-ups. The host page's jobs panel lists the pending ones
-   in its 「待确认」 tab, an amber mark on the tab and on the 工单 button while
-   any wait: agree, disagree (one sentence; a follow-up work item is filed)
-   or defer it to a milestone or a work item. From a terminal:
-   `pf file note list --unresolved --related` and `pf file note resolve
-   <note> --agree | --defer --milestone <m>`.
+   the run wraps, its choices are marked handled and everything else becomes
+   a follow-up; what still needs your decision the wrap writes as a
+   follow-up saying what is to be decided. Nobody concludes a note: read
+   them in the work item's 「运行记录」, or with `pf file note list <id>`.
+   What a running work item needs from you the butler brings to you: the
+   host page's 运行态 panel (top-right) shows the running tickets as cards
+   on top and, below, each project's butler tab, where its 「待你确认」
+   items wait (the count is the badge on the 运行态 button and the tab).
 
 `pf wrap` is not the workflow's completion. It is the human close verb:
 closing a bundle-less ticket (a design, decision or tracking ticket that never
@@ -294,7 +295,7 @@ The lane runs build, then review, sync, verification, publish and merge:
 - **build** plans against the acceptance criteria. It does not grill the
   ticket (that happened in the session that filed it) and asks you nothing
   while it runs: its choices and doubts are run notes you review afterwards
-  (the 待确认 tab), and it parks the work item only on a decision that is
+  (the work item's 运行记录), and it parks the work item only on a decision that is
   yours, right after the plan — a dead end or contradiction no ruling
   settles, a plan that changes behaviour the ticket does not ask for, a
   ticket carrying `confirm_plan: true` with no approved plan, or a ticket
@@ -401,8 +402,10 @@ The human moves, when a run is not simply going:
 
 - **Pause**: `pf pause <id>`, the daemon seals the capsule and stops the agent
   run. The work item stays paused across restarts; nothing auto-resumes it.
-- **Resume**: `pf resume <id>`, continue a paused (or parked) one. The holder
-  daemon re-attaches and the run picks up where it paused.
+- **Continue**: `pf answer <id> --text "<words>"`, continue a paused (or
+  parked) one with your words — the one way to talk to a running work item
+  (the butler's). The holder daemon re-attaches and the run picks up where
+  it paused.
 - **Cancel**: `pf cancel <id>`, abandon one in preparation, paused or parked
   for good.
 - **Parked**: a work item is parked in more than one way: most often its
@@ -410,11 +413,10 @@ The human moves, when a run is not simply going:
   or exits twice without a hand-off, a pause can land during the claim, or
   its capsule or workspace mapping can go missing across a restart (the
   reason note names the cause). Tell it what to do -- `pf answer <id> --text
-  "<words>"` or the job card wakes the step concerned with your words -- or
-  use the owner commands: `pf resume <id>` (after fixing the cause,
-  where there is one to fix; the only way on when no agent can start),
-  `pf resume <id> --replan` (back to draft when the direction changed) or
-  `pf cancel <id>`.
+  "<words>"` wakes the step concerned with your words (after fixing the
+  cause, where there is one to fix) -- or abandon it with `pf cancel <id>`.
+  To change direction, tell the step to go back, or cancel and file it
+  again.
 - **A dead machine**: a work item whose holder daemon is dead or stuck is
   recovered by an admin or a project maintainer: end the stuck session, then
   submit it again on a healthy machine ([pf ops](../skills/polyforge/verbs/ops.md)
@@ -430,7 +432,7 @@ The human moves, when a run is not simply going:
   an explicit flag (`--prune-scratch`, `--prune-capsules`, `--prune-rebuildables`).
 
 [pause](../skills/polyforge/verbs/pause.md),
-[resume](../skills/polyforge/verbs/resume.md),
+[answer](../skills/polyforge/verbs/answer.md),
 [cancel](../skills/polyforge/verbs/cancel.md),
 [fleet](../skills/polyforge/verbs/fleet.md) and
 [doctor](../skills/polyforge/verbs/doctor.md) own the shapes and their failure
@@ -454,11 +456,11 @@ steps run on the operator's `~/.claude`). A `[model] source` row an older
 release wrote is never read; `pf doctor` names it and
 `pf config unset model.source` removes it. Business commands
 on that Cell keep working meanwhile. While it is disabled the Cell starts
-nothing: a submit, `pf resume` and every `pf answer` are
-refused naming the reason (a refused `pf resume`
+nothing: a submit and every `pf answer` are
+refused naming the reason (a refused `pf answer`
 leaves the work item paused, its `clean_pause` still set, and a paused work
 item whose `clean_pause` was cleared elsewhere stays paused across a restart
-of the disabled Cell — run `pf resume` again once it admits it); reads, `pf cancel`,
+of the disabled Cell — run `pf answer` again once it admits it); reads, `pf cancel`,
 `pf pause` and a job already running are unaffected.
 
 ## Deactivating a project

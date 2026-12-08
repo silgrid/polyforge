@@ -833,7 +833,7 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
     return { ok: true, wi, confirmed: keys, resumed: !(resumed instanceof PfRefusal), ...(resumed instanceof PfRefusal ? { resumeError: resumed.reason() } : {}) };
   }
 
-  /** Resumes a parked work item: pf resume's parked door (the hub's resume-parked door to ready, then this station's claim). */
+  /** Resumes a parked work item without a message: the hub's resume-parked door to ready, then this station's claim. */
   const resumeParked = (profile: string, wi: string, cwd: string) =>
     pf.cell('resume', { profile, cwd }, ctx => resumeOp(ctx, { id: wi }), { timeoutMs: queueTimeoutMs });
 

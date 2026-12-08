@@ -92,7 +92,7 @@ question's id and text and the latest events. A work item that stopped
 (`verbs/queue.md`). Show each question verbatim; never answer it yourself (`verbs/answer.md`
 takes only the human's own words). A `carrier_push_failed` event means the
 work item's commits in that task repo could not be saved to aihub, so a
-`pf resume` after a block may lose them; the git error (or the refusal
+`pf answer` after a block may lose them; the git error (or the refusal
 reason) is in the same events. A background task's terminal is no decision
 to act on: `pf task list` shows it and `pf task show <id>` has the full
 report — present it to the owner and let the owner decide.

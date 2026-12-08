@@ -295,7 +295,7 @@ export async function run(d: DriverCore, signal: AbortSignal): Promise<void> {
         handled = await ensureLease(d, signal, stepID);
       } catch (err) {
         if (signal.aborted) throw err;
-        const reason = `step ${stepID} could not take the lane's landing lock: ${errorText(err)}; fix the cause, then resume the work item (\`pf resume ${d.wi.id}\`)`;
+        const reason = `step ${stepID} could not take the lane's landing lock: ${errorText(err)}; fix the cause, then resume the work item (\`pf answer ${d.wi.id}\`)`;
         try {
           await transition(d, { kind: TransBlocked, stepID, reason, spawnN: currentSpawnN(d) });
         } catch (terr) {

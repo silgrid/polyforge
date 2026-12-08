@@ -935,13 +935,13 @@ export async function verifySealedHead(r: Runtime, signal: AbortSignal, j: JobCo
     }
     throw new PfError(
       ERROR_CODES.ErrDaemonSealedHeadMismatch,
-      `continue refused: the work item was sealed blocked by this machine (${gostd.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gostd.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+      `continue refused: the work item was sealed blocked by this machine (${gostd.goQuote(sealedMachine)}) at capsule head ${sealedHead}, but neither the aihub capsule (at ${gostd.goQuote(at_)}) nor any quarantined capsule of it on this machine holds that commit — accept losing that work with pf answer ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
     );
   }
   if (atHead) return;
   throw new PfError(
     ERROR_CODES.ErrDaemonSealedHeadMismatch,
-    `continue refused: the work item was sealed blocked by machine ${gostd.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gostd.goQuote(at_)} (${herr === null ? '<nil>' : errorText(herr)}) — the sealing daemon's last push did not land; continue it on ${gostd.goQuote(sealedMachine)}, accept losing that work with pf resume ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
+    `continue refused: the work item was sealed blocked by machine ${gostd.goQuote(sealedMachine)} at capsule head ${sealedHead}, but the aihub capsule this daemon cloned is at ${gostd.goQuote(at_)} (${herr === null ? '<nil>' : errorText(herr)}) — the sealing daemon's last push did not land; continue it on ${gostd.goQuote(sealedMachine)}, accept losing that work with pf answer ${j.wi} --accept-lost-work, or abandon (pf cancel)`,
   );
 }
 
@@ -1000,7 +1000,7 @@ export async function closeClaim(r: Runtime, j: JobCore, reason: string): Promis
   let note = 'closed by the operator while the claim was materializing (the agent never started)';
   if (reason === FinishPaused) {
     status = FinishBlocked;
-    note = 'paused by the operator while the claim was materializing (the agent never started); pf resume re-claims it';
+    note = 'paused by the operator while the claim was materializing (the agent never started); pf answer re-claims it';
     tap(r, j.wi, EvClaimPausedEndedBlocked, { session_fingerprint: j.sessionFingerprint, note });
   }
   // the (partly) materialized scene never ran an agent and belongs to a session that ends here: move it aside
@@ -1278,7 +1278,7 @@ export async function writeRunSummary(r: Runtime, j: JobCore, outcome: string, r
 /**
  * The wrap's default marks: every run note the run left open gets its kind's default (runnotes.DEFAULT_MARK); a
  * note a step already marked keeps its mark (only_open), so a repeated seal marks nothing twice. Best effort: a
- * note left open still counts as unresolved once the work item is done, so a failure only logs.
+ * note left open holds nothing back, so a failure only logs.
  */
 export async function markOpenNotes(hub: Pick<seams.Aihub, 'workItemNotes' | 'markNote'>, wi: string): Promise<number> {
   let marked = 0;

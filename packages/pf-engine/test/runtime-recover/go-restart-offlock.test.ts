@@ -223,7 +223,7 @@ test('TestB8HungSealPushLeavesOtherWorkItemsResponsive (restart half)', { timeou
     await waitFor(() => rig.scene.pushGates.get(a)!.didEnter && busy(r, a), promptly, "A's push");
     assert.equal(jobInfo(r, a)?.state, StateSealing, 'A during its push');
     await within(stop(r, null, b, FinishPaused), promptly, 'pause of B');
-    hub.cleanPause.set(b, false); // the operator's pf resume PATCH
+    hub.cleanPause.set(b, false); // the operator's pf answer PATCH
     const resB = await within(outcome(resumePaused(r, null, b)), promptly, 'resume of B');
     assert.deepEqual([resB.out, resB.err], [ResumeAttached, null], 'ResumePaused(B)');
     await within(stop(r, null, b, FinishWrapped), promptly, 'wrap of B');
@@ -318,7 +318,7 @@ test('TestB8HungCloneLeavesOtherWorkItemsResponsive (restart half)', { timeout: 
     await waitFor(() => jobOf(r, slow)?.state === StateClaiming && jobOf(r, slow)?.claimCancel !== null, 10_000, `${slow} CLAIMING`);
     await within(startLive(rig, fast), 20_000, 'Start of another work item');
     await within(stop(r, null, fast, FinishPaused), 20_000, 'pause of another work item');
-    hub.cleanPause.set(fast, false); // the operator's pf resume PATCH
+    hub.cleanPause.set(fast, false); // the operator's pf answer PATCH
     const res = await within(outcome(resumePaused(r, null, fast)), 20_000, 'resume of another work item');
     assert.deepEqual([res.out, res.err], [ResumeAttached, null], `ResumePaused(${fast})`);
     assert.equal(jobInfo(r, slow)?.state, StateClaiming, 'the hung claim did not move on its own');

@@ -236,7 +236,7 @@ The plane closes before that check, so a submit, resume or spawn arriving
 while the change applies is refused as on any closed Cell — a submit that
 passed its first check before the plane closed is refused when it queues
 (the plane is checked again in the same step) — and a refused change
-reopens it. A parked work item holds nothing here: `pf resume`
+reopens it. A parked work item holds nothing here: `pf answer`
 claims it afresh and clones its capsule into the workspace its project
 maps to then. A section left with `projects = []` keeps its workspace
 mapped (the Cell is not unbound). Moving a project between two workspaces of one Cell is two
@@ -819,7 +819,7 @@ never reaches a work item in flight);
 an in-flight dispatch is never killed, and the step's current model is
 located by identity in the new list (a model the edit removed falls back to
 the new list head). A file that cannot be read or validated at a dispatch
-blocks the work item with the DAEMON-414 error; fix the file and `pf resume`
+blocks the work item with the DAEMON-414 error; fix the file and `pf answer`
 continues from the checkpoint. The file is validated whole, never per
 project: in a directory several Cells map (polyforge#291) the one
 `.polyforge.yaml` carries every Cell's projects, so a broken key under
@@ -833,7 +833,7 @@ turn ended cleanly, no envelope; rate-limit, upstream-transient and restart
 entries neither count nor break the streak, an accepted result resets it)
 rotate to the next candidate like a model error; at the chain end it counts
 as a same-model retry, and the failure bound's block reason names the model
-and the edit-the-yaml-then-`pf resume` escape hatch.
+and the edit-the-yaml-then-`pf answer` escape hatch.
 
 An ABSENT file and an EMPTY or comments-only file are both
 absent-equivalent — never an error. A file that declares anything must
@@ -925,7 +925,7 @@ the list is, highest first: the work item's per-step **overlay**
 [the overlay section](#pf-override--the-per-step-overlay)), else the
 work item's manual `pf submit <id>
 --models pi:a,claude:b` list (every step; kept by this daemon only —
-across its restarts and `pf resume` — and a re-claim on another machine
+across its restarts and `pf answer` — and a re-claim on another machine
 uses that machine's settings), else the yaml list keyed by the step's
 id, else the workflow bundle's step-level candidates, else the
 project's `default`, else the host default chain (`[step_tiers]`
@@ -954,7 +954,7 @@ included — until cleared (`--clear-models`; the step composes from its
 usual sources again), and it travels with the capsule chain: a write on a
 running ticket commits and pushes the chain at once — only the running
 posture is published at once and holds on another machine's re-claim or
-`pf resume`.
+`pf answer`.
 
 The overlay has no capability tier any more (polyforge#316): `--tier`
 and `--clear-tier` are gone, and a tier an older release recorded in a
@@ -983,7 +983,7 @@ step with a live dispatch or one that already ran refuses them. A
 its frozen current step included, the change-before-wake window — and, as
 a running one, for a done step the lane can still dispatch again; and a
 **parked** ticket's change rides the daemon's local pending record into
-the fresh capsule of its next `pf resume` there (the sealed scene of the
+the fresh capsule of its next `pf answer` there (the sealed scene of the
 parked close is never written). A paused or parked ticket's
 change **holds on this machine only**: it is not published (the answer
 and the `override_set`/`override_clear` event say `published: false`)
@@ -997,7 +997,7 @@ when it is not earlier than the capsule's same aspect, so a newer change
 the capsule carries (a later paused or running write, a running clear —
 a clear records its own time) is never overwritten by an older pending
 record; `pf override` and `pf watch` show a pending aspect only where it
-would apply. A re-claim or `pf resume` on another machine does not see it;
+would apply. A re-claim or `pf answer` on another machine does not see it;
 aihub refuses pushes while the ticket is not running or wrapping. A parked ticket's
 `--clear-models` also clears a chain the sealed scene carries (a pending
 clear the claim applies). A ticket in a terminal state (done,
@@ -1045,7 +1045,7 @@ declare it on develop's and epic's `merge`.
 - **Class `next-claim`.** The set of skipped steps is fixed when a work item
   is first claimed: the claim writes it into the capsule
   (`runtime-state/skipped-steps.json`), and the work item keeps it through
-  a re-claim and `pf resume`. Switching it changes the work items claimed
+  a re-claim and `pf answer`. Switching it changes the work items claimed
   after the change, never a running one — unlike `models`, which is read at
   every dispatch.
 - **Written through `pf config set|unset steps.<project>.<step-id>.skip`**
@@ -1093,7 +1093,7 @@ the bundle-less keys is a load error, as a `skip` is.
 - **Class `next-claim`.** The step modes are fixed when a work item is
   first claimed: the claim writes them into the capsule
   (`runtime-state/step-modes.json`), and the work item keeps them through
-  a re-claim and `pf resume`. Changing the key governs the work items
+  a re-claim and `pf answer`. Changing the key governs the work items
   claimed after the change, never a running one.
 - **Written through `pf config set|unset steps.<project>.<step-id>.by`**
   (the value is the mode name, `human`). A write for a step no lane of

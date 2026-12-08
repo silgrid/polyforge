@@ -21,7 +21,6 @@ function wi(over: Partial<WI>): WI {
 class FakeHub implements ReleaseHub {
   items = new Map<string, WI>();
   writes: string[] = [];
-  notes: { id: string; work_item_id: string; title: string; state: string }[] = [];
   add(...ws: WI[]): void {
     for (const w of ws) this.items.set(w.id, w);
   }
@@ -43,9 +42,6 @@ class FakeHub implements ReleaseHub {
       return true;
     }).map((w) => ({ ...w, content: null }));
     return Buffer.from(JSON.stringify({ items: out, next_cursor: '' }));
-  }
-  async listNotesRaw(): Promise<Buffer | null> {
-    return Buffer.from(JSON.stringify({ notes: this.notes.map((n) => ({ ...n, slug: '', kind: 'question', body: '', evidence: '', step: '', round: 0, spawn: 0, machine_id: '', noted_at: '' })), tickets: [] }));
   }
   async workItemNotesRaw(): Promise<Buffer | null> {
     return Buffer.from(JSON.stringify({ notes: [], tickets: [] }));
