@@ -524,13 +524,19 @@ async function cmdImport() {
     } else {
       const resumeMd = read(join(result.job.import?.dir ?? 'missing', 'RESUME.md')) ?? '';
       save('RESUME.md', resumeMd);
-      const lines = resumeMd.split('\n').filter(line => /^pf /.test(line.trim()) && line.includes(facts.paused));
+      // The ticket's block: end-session, this host named the primary host (the team AIHub's backfill made the v0.2.4
+      // workstation, registered first, the user's primary host, the only one its claims go to), then submit.
+      const lines = resumeMd.split('\n').filter(line => /^pf /.test(line.trim()) && (line.includes(facts.paused) || / machines primary /.test(line)));
       check('③ resume (external): RESUME.md names end-session and submit for the paused ticket', lines.some(l => l.includes('ops end-session')) && lines.some(l => / submit /.test(l)), lines);
+      const here = host.pfJson([...p, 'ops', 'status']).data?.machine_id;
+      const primaryAt = lines.findIndex(l => / machines primary /.test(l));
+      check('③ resume (external): RESUME.md names this host as the primary host before the submit', here && primaryAt >= 0
+        && lines[primaryAt].trim().split(/\s+/).at(-1) === here && primaryAt < lines.findIndex(l => / submit /.test(l)), { here, lines });
       for (const line of lines) {
         const argv = line.trim().match(/"[^"]*"|\S+/g).map(part => part.replace(/^"|"$/g, '')).slice(1);
-        const verb = argv.includes('end-session') ? 'end-session' : 'submit';
+        const verb = argv.includes('end-session') ? 'end-session' : argv.includes('machines') ? 'machines primary' : 'submit';
         const r = host.pf(argv);
-        save(`external-${verb}.log`, `${line}\nexit ${r.status}\n${r.stdout}\n${r.stderr}`);
+        save(`external-${verb.replace(' ', '-')}.log`, `${line}\nexit ${r.status}\n${r.stdout}\n${r.stderr}`);
         if (verb === 'submit') {
           // Every Cell runs on the Settings › Harness credentials: the Cell added in 设置 → AIHub executes with no restart.
           check('③ resume (external): the Cell added in 设置 → AIHub runs work items (execution not disabled)',
