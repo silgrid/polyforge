@@ -14,7 +14,8 @@ import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { dataDir, userHomeDir, type Plan } from '@polyforge/pf-core/config';
 import { decode, go, type api, type cli as wire, type GoType, wistatus } from '@polyforge/pf-core/contract';
 import {
-  CodeLaneMissing, LaneCache, LaneSet, SourcePublic, installedLanes, laneCacheRoot, pinnedLane, type InstalledLane, type Lane,
+  CodeLaneMissing, LaneCache, LaneSet, SourceBuiltin, SourcePublic, installedLanes, laneCacheDir, laneCacheRoot, lanePresent, pinnedLane,
+  type InstalledLane, type Lane,
 } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';
@@ -167,6 +168,10 @@ export async function laneOf(cli: CliContext, project: string, bundle: string, p
     const base = projectLaneSets(f.workflowsDir, plan)(project);
     if (pin !== null) {
       // a work item keeps the version it was bound to, whatever the project installs now (review S2)
+      if (pin.source === SourceBuiltin && !lanePresent(f.workflowsDir, bundle)) {
+        const set = new LaneSet(base.builtin, base.user, await installsReader(hub, cacheRoot, { fetch: true })(project));
+        return pinnedLane(set, bundle, pin, (name, hash) => laneCacheDir(cacheRoot, hash, name));
+      }
       const dir = pin.source === SourcePublic ? await fillCache(hub, cacheRoot, pin.name, pin.hash ?? '') : null;
       return pinnedLane(base, bundle, pin, () => dir);
     }

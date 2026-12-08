@@ -66,7 +66,8 @@ export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan' | 'installed
   } catch {
     ws = '';
   }
-  if (pin !== null) return pinnedLane(LaneSet.forWorkspace(cell.workflowsDir, ws), bundle, pin, (name, hash) => cell.publicLaneDir?.(name, hash) ?? null);
+  // the installs answer a built-in pin's stand-in only (builtinStandIn); a public pin reads its own version
+  if (pin !== null) return pinnedLane(LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.() ?? []), bundle, pin, (name, hash) => cell.publicLaneDir?.(name, hash) ?? null);
   const { lane, error } = LaneSet.forWorkspace(cell.workflowsDir, ws, cell.installedLanes?.() ?? []).load(bundle);
   if (error !== null) return null;
   return lane;

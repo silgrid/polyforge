@@ -21,7 +21,7 @@ import { at } from '@polyforge/pf-core/crashpoint';
 import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
 import {
   CodeLaneMissing, LaneSet, SharedDir, SourceBuiltin, SourcePublic, SourceWorkspace, WorkflowFile, asLoadError,
-  laneDirHash, lanePresent, loadLane, pinFor, pinText, samePin, type Lane,
+  builtinStandIn, laneDirHash, lanePresent, loadLane, pinFor, pinText, samePin, type Lane,
 } from '@polyforge/pf-core/workflow';
 import { readFile } from 'node:fs/promises';
 import {
@@ -763,7 +763,9 @@ export function laneMissingDetail(bundle: string, set: LaneSet): string {
 export function pinMissingDetail(bundle: string, pin: api.LanePin, set: LaneSet): string {
   const tail = 'nothing is claimed — the work item stays queued for a host that carries it';
   const what = `${CodeLaneMissing} the work item's lane ${bundle} is pinned to ${pinText(pin)}`;
-  if (pin.source === SourceBuiltin) return `${what}, and this host's release ships no such lane (${set.builtin} has no ${bundle}/${WorkflowFile}); ${tail}`;
+  if (pin.source === SourceBuiltin) {
+    return `${what}, and this host's release ships no such lane (${set.builtin} has no ${bundle}/${WorkflowFile}) nor does the project install the official lane ${bundle}: install the official lane ${bundle} from the workflow market; ${tail}`;
+  }
   if (pin.source === SourceWorkspace) {
     return `${what}, and ${set.user !== '' ? `the workspace's user lanes ${set.user} have no ${bundle}` : 'this host maps no workspace for its project'}; ${tail}`;
   }
@@ -828,7 +830,16 @@ export async function resolveLane(r: Runtime, project: string, bundle: string, p
     return { dir: res.dir, source: res.source, pin: own, backfill: own !== null };
   }
   if (pin.source === SourceBuiltin) {
-    return lanePresent(set.builtin, bundle) ? { dir: join(set.builtin, bundle), source: SourceBuiltin, pin, backfill: false } : null;
+    if (lanePresent(set.builtin, bundle)) return { dir: join(set.builtin, bundle), source: SourceBuiltin, pin, backfill: false };
+    if (!r.cfg.publicLanes) return null;
+    let inst = builtinStandIn(set, bundle);
+    if (inst === null) {
+      // the installs as last read may predate the official lane's install (or this start)
+      const installed = await r.cfg.publicLanes.recent().catch(() => null);
+      if (installed !== null) inst = builtinStandIn(new LaneSet(set.builtin, set.user, installed), bundle);
+    }
+    if (inst === null) return null;
+    return { dir: await r.cfg.publicLanes.fetch(inst.name, inst.hash, inst.version), source: SourcePublic, pin, backfill: false };
   }
   if (pin.source === SourceWorkspace) {
     if (set.user === '' || !lanePresent(set.user, bundle)) return null;
