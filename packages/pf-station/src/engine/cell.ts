@@ -285,8 +285,9 @@ export class CellEngine implements Cell {
    * does it once its loops are live. Rejects with the refusal (configuration or on-disk state).
    */
   static async assemble(cfg: CellConfig, host: HostServices, python: string): Promise<CellEngine> {
-    // the installed lanes are the release's (J25): one the lane loader refuses refuses the start
-    await checkInstalledLanes(cfg.workflowsDir);
+    // an installed lane the owner may have edited: one the loader refuses is reported, and a claim on it refused
+    const defects = await checkInstalledLanes(cfg.workflowsDir);
+    if (defects.length > 0) host.log(`daemon: installed lanes the loader refuses (a work item on one is refused at its claim; \`pf workflows validate\` prints the same report):\n${defects.join('\n')}`);
     if (cfg.mapping === null || cfg.mapping.isEmpty()) {
       if (cfg.executionDisabled === '') cfg = { ...cfg, executionDisabled: execDisabledNoWorkspace };
     }
@@ -1107,14 +1108,14 @@ function requiresAcceptance(lane: workflow.Lane | null): boolean {
   return lane === null ? true : lane.requiresAcceptance();
 }
 
-/** Go checkInstalledLanes: every lane of the workflows dir loads, else the error naming every defect. */
-export async function checkInstalledLanes(dir: string): Promise<void> {
-  if (dir === '') return;
+/** checkInstalledLanes: the load error of every lane of the workflows dir that does not load; throws an unreadable dir. */
+export async function checkInstalledLanes(dir: string): Promise<string[]> {
+  if (dir === '') return [];
   let lanes: string[];
   try {
     lanes = workflow.laneDirs(dir);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return;
+    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return [];
     throw new Error(`daemon: the workflows dir ${dir} is unreadable: ${(err as Error).message}`);
   }
   const bad: string[] = [];
@@ -1122,9 +1123,7 @@ export async function checkInstalledLanes(dir: string): Promise<void> {
     const { errors } = workflow.load(l);
     if (errors.length > 0) bad.push(workflow.asLoadError(l, errors)!.message);
   }
-  if (bad.length > 0) {
-    throw new Error(`daemon: the installed lanes do not load under workflow contract ${workflow.ContractVersion} — a release defect; the daemon does not start (\`pf workflows validate\` prints the same report):\n${bad.join('\n')}`);
-  }
+  return bad;
 }
 
 /** E2 claimRepoNames over a bare hub (the analysis face's port). */

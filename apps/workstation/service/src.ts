@@ -1,5 +1,6 @@
 import { homedir } from 'node:os';
 import { fileURLToPath } from 'node:url';
+import { installedLaunch } from './installed-lanes.ts';
 import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
@@ -121,7 +122,17 @@ async function main(): Promise<void> {
     if (!launch || engine || attempting || stopping) return;
     attempting = true;
     retry = undefined;
-    const started = await startEngine(launch, harnesses, config.state, code => {
+    let installed: EngineLaunch;
+    try { installed = installedLaunch(launch); }
+    catch (error) {
+      attempting = false;
+      down = `the installed lanes were not brought up to this release: ${errorText(error)}`;
+      process.stderr.write(`pf daemon: ${down}\n`);
+      failures += 1;
+      schedule(engineRetryMs(failures));
+      return;
+    }
+    const started = await startEngine(installed, harnesses, config.state, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;
       if (code !== 0) process.exitCode = code;
