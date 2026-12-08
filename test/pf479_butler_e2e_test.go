@@ -244,6 +244,10 @@ type butlerRow struct {
 		Options []struct {
 			ID string `json:"id"`
 		} `json:"options"`
+		Answered *struct {
+			Reply string `json:"reply"`
+			At    string `json:"at"`
+		} `json:"answered"`
 	} `json:"pending"`
 }
 
@@ -474,9 +478,32 @@ func butlerMainLine(t *testing.T, harness string) {
 		fmt.Println("PASS B5 past the threshold the butler handed over; generation 2 opened with the open item")
 	}
 
-	// 4. the answer through the host reaches the session, which sends it to the step with pf answer; the ticket runs on
+	// 4. the answer through the host reaches the session, which sends it to the step with pf answer; the ticket runs on.
+	// Under Claude it is given while a turn of the butler's own runs: it waits on its item, marked answered, and goes
+	// as the next prompt once that turn ends.
+	hold := filepath.Join(h.control, "hold")
+	if claude {
+		if err := os.WriteFile(hold, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		h.waitTurn(t, "holding", 1, 30*time.Second)
+	}
 	if code, body := h.call(t, "POST", "/api/butler/"+butlerCell+"/"+v1Project+"/answer", map[string]any{"id": q.ID, "option": "go"}); code != 200 {
 		t.Fatalf("POST answer: %d %v", code, body)
+	}
+	if claude {
+		held := h.row(t).Pending
+		if len(held) != 1 || held[0].ID != q.ID || held[0].Answered == nil || held[0].Answered.Reply != "选项 go「照步骤的建议继续」" {
+			t.Fatalf("the answer given mid-turn: %+v, want it on its item, marked answered", held)
+		}
+		time.Sleep(2 * time.Second)
+		if got := turnsOf(h.turns(t), "answer"); len(got) != 0 || inst.wiStatus(t, wi) != "parked" {
+			t.Fatalf("the answer reached the butler before its turn ended: %+v", got)
+		}
+		if err := os.Remove(hold); err != nil {
+			t.Fatal(err)
+		}
+		fmt.Println("PASS B4a Claude: an answer given mid-turn waits on its item, marked answered")
 	}
 	answer := h.waitTurn(t, "answer", 1, 30*time.Second)[0]
 	if answer.Code != 0 || answer.Slug != slug || answer.ID != q.ID || !claude && answer.Session != second.Session {

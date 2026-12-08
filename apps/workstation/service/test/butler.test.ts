@@ -224,6 +224,46 @@ test('a Claude session, whose turns end with agent_settled alone, runs and is as
   assert.equal(f.of('alpha')[0].butler!.generation, 2);
 });
 
+test('an answer while a Claude turn runs waits on its item, marked answered, and goes as the next prompt once the turn ends', { timeout: 10_000 }, async t => {
+  let clock = Date.parse('2026-12-08T10:00:00Z');
+  const f = fixture(t, { pairs: [{ workspace: '/ws/a', profile: 'default', project: 'alpha' }], now: () => clock });
+  f.ctx.chain = ['claude:claude-opus-5-5'];
+  await f.butler.reconcile();
+  await flush();
+  const [session] = f.of('alpha');
+  const host = f.hosts.get(session.id)!;
+  host.emit({ type: 'agent_settled', aborted: false });
+  await flush();
+  const items = [{ id: 'q1', at: '2026-12-08T09:00:00Z', title: '换执行人吗', options: [{ id: 'yes', label: '换' }] },
+    { id: 'q2', at: '2026-12-08T09:01:00Z', title: '额度提醒', options: [] }];
+  writeFileSync(join(f.dir('alpha'), 'pending.json'), JSON.stringify({ next: 3, items }));
+  host.running = true;
+  const prompts = host.prompts.length;
+  const held = await call(f.butler, 'POST', '/api/butler/default/alpha/answer', { id: 'q1', option: 'yes' });
+  assert.equal(held.status, 200);
+  assert.deepEqual(held.body.row.pending.map((item: { id: string; answered?: unknown }) => [item.id, item.answered]),
+    [['q1', { reply: '选项 yes「换」', at: '2026-12-08T10:00:00.000Z' }], ['q2', undefined]]);
+  assert.equal(host.prompts.length, prompts, 'nothing goes into the running turn');
+  assert.deepEqual(host.delivered, []);
+  assert.equal((await call(f.butler, 'POST', '/api/butler/default/alpha/answer', { id: 'q1', option: 'yes' })).status, 409);
+  host.emit({ type: 'agent_settled', aborted: false });
+  await flush();
+  assert.equal(host.prompts.length, prompts, 'the turn is still running');
+
+  host.running = false;
+  host.emit({ type: 'agent_settled', aborted: false });
+  await flush();
+  assert.match(host.prompts.at(-1)!, /待你确认 q1「换执行人吗」：选项 yes「换」/);
+  assert.deepEqual((f.butler.view()[0].pending as { id: string }[]).map(item => item.id), ['q2']);
+
+  // one held while the host was down: the watchdog sends it to the idle session
+  writeFileSync(join(f.dir('alpha'), 'pending.json'), JSON.stringify({ next: 3, items: [{ ...items[1], answered: { reply: '「我已充值」', at: '2026-12-08T10:01:00Z' } }] }));
+  clock += 60_000;
+  f.butler.tick();
+  assert.match(host.prompts.at(-1)!, /待你确认 q2「额度提醒」：「我已充值」/);
+  assert.deepEqual(f.butler.view()[0].pending, []);
+});
+
 test('a smaller context window hands over before the threshold; an overdue handover is composed by the host', { timeout: 10_000 }, async t => {
   let clock = Date.parse('2026-12-08T10:00:00Z');
   const f = fixture(t, { pairs: [{ workspace: '/ws/a', profile: 'default', project: 'alpha' }], now: () => clock });

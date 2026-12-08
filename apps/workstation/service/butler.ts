@@ -27,7 +27,9 @@ import type { Pf } from './station-pf.ts';
 
 export type ButlerState = 'running' | 'starting' | 'restarting' | 'stopped' | 'no-model';
 export type ButlerOption = { id: string; label: string; recommended?: boolean };
-export type ButlerPending = { id: string; at: string; title: string; body?: string; slug?: string; step?: string; options: ButlerOption[] };
+/** `answered`: the user's answer, held until the butler's running turn ends (a Claude session takes nothing mid-turn). */
+export type ButlerPending = { id: string; at: string; title: string; body?: string; slug?: string; step?: string; options: ButlerOption[];
+  answered?: { reply: string; at: string } };
 
 /** The shipped files a butler runs from (its handbook and scripts), as this host keeps them. */
 export type ButlerFiles = {
@@ -167,12 +169,16 @@ export function readPending(path: string): ButlerPending[] {
     const body = words(item.body, 8000);
     const slug = words(item.slug, 200);
     const step = words(item.step, 64);
-    return [{ id, at, title, options, ...(body ? { body } : {}), ...(slug ? { slug } : {}), ...(step ? { step } : {}) }];
+    const held = record(item.answered);
+    const reply = words(held?.reply, 9000);
+    const answeredAt = words(held?.at, 40);
+    const answered = reply && answeredAt && !Number.isNaN(Date.parse(answeredAt)) ? { reply, at: answeredAt } : undefined;
+    return [{ id, at, title, options, ...(body ? { body } : {}), ...(slug ? { slug } : {}), ...(step ? { step } : {}), ...(answered ? { answered } : {}) }];
   });
 }
 
-/** Drops item `id` from the pending list file; answers the item, or undefined when it is not there. */
-function takePending(path: string, id: string): ButlerPending | undefined {
+/** Rewrites item `id` of the pending list file (`change` undefined drops it); answers the item, or undefined when it is not there. */
+function editPending(path: string, id: string, change?: Data): ButlerPending | undefined {
   const text = textOf(path, maxPendingBytes);
   if (text === undefined) return;
   let doc: Data | undefined;
@@ -180,9 +186,14 @@ function takePending(path: string, id: string): ButlerPending | undefined {
   if (!doc || !Array.isArray(doc.items)) return;
   const item = readPending(path).find(row => row.id === id);
   if (!item) return;
-  writeFileAtomic(path, `${JSON.stringify({ ...doc, items: doc.items.filter(row => record(row)?.id !== id) }, null, 2)}\n`, { mode: 0o600 });
+  const items = change ? doc.items.map(row => record(row)?.id === id ? { ...record(row), ...change } : row) : doc.items.filter(row => record(row)?.id !== id);
+  writeFileAtomic(path, `${JSON.stringify({ ...doc, items }, null, 2)}\n`, { mode: 0o600 });
   return item;
 }
+
+/** The prompt that hands the user's answer to the session. */
+const answerText = (item: ButlerPending, reply: string) =>
+  `（用户在运行态里答复）待你确认 ${item.id}「${item.title}」：${reply}。照答复执行，做完说一句做了什么；这一件主机已从清单划掉。`;
 
 export function createButler(deps: ButlerDeps) {
   const now = deps.now ?? Date.now;
@@ -284,7 +295,7 @@ export function createButler(deps: ButlerDeps) {
       '',
       '# 待你确认清单',
       '',
-      pending.length ? pending.map(item => `- ${item.id}：${item.title}`).join('\n') : '无',
+      pending.length ? pending.map(item => `- ${item.id}：${item.title}${item.answered ? `（用户已答复：${item.answered.reply}，主机会在这一轮结束后转给你）` : ''}`).join('\n') : '无',
       '',
       `按手册起盯事件脚本：${how}：`,
       '',
@@ -389,6 +400,7 @@ export function createButler(deps: ButlerDeps) {
     if (host.status().running) return;
     const generation = session.butler!.generation;
     if (row.handoverAskedAt !== undefined && lastHandover(row.pair)?.n === generation) return void handover(row, false);
+    if (deliverHeld(row, host)) return;
     if (row.handoverDue && row.handoverAskedAt === undefined) {
       row.handoverDue = false;
       row.handoverAskedAt = now();
@@ -396,6 +408,17 @@ export function createButler(deps: ButlerDeps) {
         prompt(row, host, `（主机）上下文已到交接阈值。请按手册写交接：写到 ${join(handoverDir(row.pair), `${generation}.md`)}，写完就结束这一轮，下一代会自动开始。`);
       } catch { /* the watchdog composes the handover when the wait runs out */ }
     }
+  }
+
+  /** Sends the first answer held for the turn's end as the session's next prompt and strikes it; false when none waits. */
+  function deliverHeld(row: Row, host: SessionHost): boolean {
+    const file = join(dirOf(row.pair), 'pending.json');
+    const item = readPending(file).find(entry => entry.answered);
+    if (!item?.answered) return false;
+    try { prompt(row, host, answerText(item, item.answered.reply)); }
+    catch { return false; }
+    editPending(file, item.id);
+    return true;
   }
 
   /** Opens the next generation from this one's handover, composing it first when `compose` (the model did not write it). */
@@ -527,6 +550,7 @@ export function createButler(deps: ButlerDeps) {
       }
       if (status.running || host.held) continue;
       if (host.debug().runtime === 'none' && row.state === 'running') { failed(row, '会话进程不在了'); continue; }
+      if (deliverHeld(row, host)) continue;
       const beat = mtime(join(dirOf(row.pair), 'heartbeat.json'));
       const quiet = (since: number | undefined) => since === undefined || at - since >= heartbeatStaleMs;
       if (row.state === 'running' && quiet(beat) && quiet(row.lastPromptAt) && (row.lastGuardAt === undefined || at - row.lastGuardAt >= guardEveryMs)) {
@@ -585,12 +609,18 @@ export function createButler(deps: ButlerDeps) {
     if (!item) throw new HttpError(404, '清单里没有这一件（也许已经答复过）。', { ok: false, outcome: 'refused' });
     const chosen = typeof option === 'string' ? item.options.find(row => row.id === option) : undefined;
     if (typeof option === 'string' && !chosen) throw new HttpError(400, '没有这个选项。', { ok: false, outcome: 'refused' });
+    if (item.answered) throw new HttpError(409, '这一件已经答复过，等管家这一轮结束后送达。', { ok: false, outcome: 'refused' });
     const reply = chosen ? `选项 ${chosen.id}「${chosen.label}」` : `「${(text as string).trim()}」`;
-    const message = `（用户在运行态里答复）待你确认 ${item.id}「${item.title}」：${reply}。照答复执行，做完说一句做了什么；这一件主机已从清单划掉。`;
     const host = deps.sessions.host(session);
-    if (host.status().running) await host.deliver(message, 'followUp', []);
-    else prompt(row, host, message);
-    takePending(file, item.id);
+    // Pi queues a follow-up into the running turn; any other runtime takes nothing until it ends, so the answer waits
+    // on the item (it outlives a host restart and a handover) and settle() or the watchdog sends it then.
+    if (host.status().running && session.harness !== 'pi') {
+      editPending(file, item.id, { answered: { reply, at: iso(now()) } });
+      return;
+    }
+    if (host.status().running) await host.deliver(answerText(item, reply), 'followUp', []);
+    else prompt(row, host, answerText(item, reply));
+    editPending(file, item.id);
   }
 
   async function handbookOf(cell: string, project: string): Promise<Data> {
