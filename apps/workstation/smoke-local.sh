@@ -89,7 +89,18 @@ finish() {
 trap finish EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
-port=${SMOKE_PORT:-$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')}
+# The installer publishes the preview port (the next one) beside the host's: both must be free.
+port=${SMOKE_PORT:-$(python3 -c '
+import socket
+while True:
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]
+    if p < 65535:
+        try:
+            socket.socket().bind(("127.0.0.1", p + 1)); print(p); break
+        except OSError: pass
+')}
+preview=$((port + 1))
+if [[ $scheme == https && $port == 443 ]]; then preview=8443; fi   # the installer's default beside 443
 # shellcheck disable=SC2016 # Verify a literal Compose-like reference survives Docker transport.
 key='workstation-local-smoke-${LITERAL}:$ fixture'
 ws_host=127.0.0.1 extra=()
@@ -159,11 +170,15 @@ verify_web() {
     local trust=0
     curl -q --noproxy '*' --max-time 5 -sS --resolve "$ws_host:$port:127.0.0.1" -o /dev/null "$origin/app/" 2>/dev/null || trust=$?
     [[ $trust == 60 ]] || fail "$phase: expected curl trust error 60 without the Caddy CA, got $trust"
-    [[ $("${engine[@]}" port "$(container caddy)") == "443/tcp -> 127.0.0.1:$port" ]] || fail "$phase: Caddy port bindings"
+    # The site on --port and the preview origin's on the next port, loopback only.
+    [[ $("${engine[@]}" port "$(container caddy)" | sort) == "$(printf '%s\n' "443/tcp -> 127.0.0.1:$port" "8443/tcp -> 127.0.0.1:$preview" | sort)" ]] ||
+      fail "$phase: Caddy port bindings"
     [[ -z $("${engine[@]}" port "$(container station)") ]] || fail "$phase: the station publishes a port behind HTTPS"
   else
     [[ $(status "$origin/app/") == 200 ]] || fail "$phase: /app/ is not served"
-    [[ $("${engine[@]}" port "$(container station)") == "30141/tcp -> 127.0.0.1:$port" ]] || fail "$phase: station port bindings"
+    # The host's port and its preview port, both to the station's one port, loopback only.
+    [[ $("${engine[@]}" port "$(container station)" | sort) == "$(printf '30141/tcp -> 127.0.0.1:%s\n' "$port" "$preview" | sort)" ]] ||
+      fail "$phase: station port bindings"
   fi
   [[ $(status "$origin/api/web-auth") == 200 ]] || fail "$phase: anonymous web-auth"
   grep -q '"authenticated":false' "$work/body" || fail "$phase: anonymous web-auth body"
