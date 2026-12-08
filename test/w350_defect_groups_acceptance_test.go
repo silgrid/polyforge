@@ -305,22 +305,22 @@ func TestW350D5DisabledCellRefusesResume(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "paused", 30*time.Second)
 	h.stop()
-	// Drop the model source from the Cell file; a Host restart applies it
-	// (the existing reopen contract needs the restart, not a hot apply).
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	// Drop the Cell's workspace, which closes its execution plane, across a
+	// Host restart.
+	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, nil)
 	h.start(30 * time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
 	if status != 200 {
 		t.Fatalf("GET /profiles after restart: %d (%s)", status, body)
 	}
-	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no model-credential source") {
-		t.Fatalf("the restarted Cell is not disabled for the missing model source: %v", reason)
+	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no workspace configured") {
+		t.Fatalf("the restarted Cell is not disabled for the missing workspace: %v", reason)
 	}
 	out, code := h.pf("", "--profile", "alpha", "resume", wi)
 	if code == 0 {
 		t.Fatalf("resume started work in an execution-disabled Cell: %q", out)
 	}
-	if low := strings.ToLower(out); !strings.Contains(low, "no model-credential source") && !strings.Contains(low, "execution is disabled") {
+	if low := strings.ToLower(out); !strings.Contains(low, "no workspace configured") && !strings.Contains(low, "execution is disabled") {
 		t.Fatalf("the resume refusal must name the execution-disabled reason: %q", out)
 	}
 	// The refused resume changed nothing: the Hub still holds clean_pause
@@ -386,21 +386,32 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	}
 	w348WaitJobStatus(t, h, "alpha", wi, "running", 30*time.Second)
 	h.stop()
-	// Drop the model source; the restart applies it (as in S10).
-	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, []w348WS{{path: wsAlpha, projects: []string{"e2e"}}})
+	// Drop the Cell's workspace across a restart (as in S10).
+	h.writeCell("alpha", alpha.url, alpha.adminKey, 0, nil)
 	h.start(30 * time.Second)
 	status, body := w348UDS(t, h.sock, "GET", "/profiles", nil, "")
 	if status != 200 {
 		t.Fatalf("GET /profiles after restart: %d (%s)", status, body)
 	}
-	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no model-credential source") {
-		t.Fatalf("the restarted Cell is not disabled for the missing model source: %v", reason)
+	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no workspace configured") {
+		t.Fatalf("the restarted Cell is not disabled for the missing workspace: %v", reason)
+	}
+	// With its project unmapped the restart blocks the held job: the Hub
+	// work item lands parked.
+	hubBefore := ""
+	for until := time.Now().Add(30 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		if hubBefore = alpha.wiStatus(t, wi); hubBefore == "parked" {
+			break
+		}
+	}
+	if hubBefore != "parked" {
+		t.Fatalf("the blocked work item is %q on the Hub, want parked (log tail: %s)", hubBefore, h.logTail())
 	}
 	out, code := h.pf("", "--profile", "alpha", "answer", wi, "--text", "yes")
 	if code == 0 {
 		t.Fatalf("an answer continued work in an execution-disabled Cell: %q", out)
 	}
-	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(strings.ToLower(out), "no model-credential source") {
+	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(strings.ToLower(out), "no workspace configured") {
 		t.Fatalf("the answer refusal must be DAEMON-409 naming the execution-disabled reason: %q", out)
 	}
 	// Nothing continued: the refused message reached no step and the work item did not end.

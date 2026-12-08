@@ -119,8 +119,6 @@ export interface HarnessStatus {
   background_tasks?: string; // BackgroundTasks string
   config_root?: string; // ConfigRoot string
   credential?: string; // Credential string
-  source?: string; // Source string
-  source_kind?: string; // SourceKind string
   credentials_file?: string; // CredentialsFile string
 }
 export const HarnessStatus: GoType<HarnessStatus> = go.struct("cli.HarnessStatus", () => [
@@ -141,8 +139,6 @@ export const HarnessStatus: GoType<HarnessStatus> = go.struct("cli.HarnessStatus
   go.field("background_tasks", go.string, 'omitempty'),
   go.field("config_root", go.string, 'omitempty'),
   go.field("credential", go.string, 'omitempty'),
-  go.field("source", go.string, 'omitempty'),
-  go.field("source_kind", go.string, 'omitempty'),
   go.field("credentials_file", go.string, 'omitempty'),
 ]);
 

@@ -139,6 +139,8 @@ export function keySection(k: ConfigKey): [string, string] {
  * key under --host, a Host-only key while a named Cell is selected.
  */
 export function checkKeyScope(cli: CliContext, sc: ConfigScope, verb: string, k: ConfigKey): void {
+  // the retired [model] source is read nowhere, so any file may delete its row
+  if (k.kind === 'model') return;
   let [section, name] = keySection(k);
   // the refusal names the family key (step_tiers.<tier>), not the tier alone
   if (k.kind === 'step_tiers') name = StepTiersSection + '.' + name;
@@ -156,7 +158,7 @@ export function listedInScope(sc: ConfigScope, section: string, name: string): b
   const isHostOnly = hostOnly(section, name);
   if (sc.host) return isHostOnly;
   if (sc.profile !== '' && sc.profile !== DefaultProfile) return !isHostOnly;
-  return section !== 'model'; // the default Cell's credentials come from operator_agent_dir
+  return true;
 }
 
 /** Go ctx.configDaemon: the station transport the config verbs use (the scope's Cell; none under --host). */

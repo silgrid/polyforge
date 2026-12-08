@@ -128,11 +128,8 @@ test('running: the built-in AIHub is first with its details; no token or remove,
 
 // 「工单执行」 says why pf keeps a Cell from running work items and how to open it (settings-service.ts
 // executionDisabledReason); a reason the host has no code for reads 已禁用 alone. No workspace mapped: 「去工作空间映射 ›」
-// opens 工作空间 (S11); no model source: the row under 「运行参数」 sets it (Q12).
-const modelFix = '在下方「模型凭据来源」里选择，改后需重启主机。';
+// opens 工作空间 (S11). Every AIHub runs on the Settings › Harness credentials, so no credential source row shows.
 const executionCases: { reason?: string; disabled?: boolean; value: string; fix?: string }[] = [
-  { reason: 'no-model-source', value: '已禁用：未声明模型凭据来源', fix: modelFix },
-  { reason: 'model-source-unusable', value: '已禁用：声明的模型凭据来源不可用', fix: modelFix },
   { reason: 'engine-down', value: '已禁用：执行引擎未运行', fix: '按页顶原因修正后，执行引擎会自动恢复。' },
   { reason: 'no-workspace', value: '已禁用：没有映射工作空间' },
   { value: '已禁用' },
@@ -141,56 +138,22 @@ const executionCases: { reason?: string; disabled?: boolean; value: string; fix?
 for (const { reason, disabled = true, value, fix } of executionCases) {
   test(`工单执行 「${value}」 ${fix ? 'with its fix' : 'alone'}`, async ({ page }, testInfo) => {
     await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: disabled,
-      modelSource: null, ...(reason && { executionDisabledReason: reason }) })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
+      ...(reason && { executionDisabledReason: reason }) })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
     await aihubRows(page).filter({ hasText: 'team' }).click();
     await expect(fact(page, '工单执行')).toContainText(value);
     const row = detail(page).locator('.pf-settings-row').filter({ has: page.locator('.pf-settings-row-label', { hasText: '工单执行' }) });
     if (fix) await expect(row.locator('.pf-settings-help')).toHaveText(fix);
     else await expect(row.locator('.pf-settings-help')).toHaveCount(0);
     await expect(detail(page).getByText(/pf --profile/)).toHaveCount(0);
-    if (reason === 'no-model-source') {
-      await expect(detail(page).getByRole('combobox', { name: '模型凭据来源' })).toHaveValue('');
-      await shoot(page, testInfo, 'execution-disabled');
-    }
+    await expect(detail(page).getByText(/模型凭据来源|重启主机/)).toHaveCount(0);
     if (reason === 'no-workspace') {
+      await shoot(page, testInfo, 'execution-disabled');
       await row.getByRole('button', { name: '去工作空间映射 ›' }).click();
       await expect(settings(page).getByRole('heading', { name: '工作空间', exact: true })).toBeVisible();
       await expectSettingsPage(page, tab('工作空间'));
     } else await expect(detail(page).getByRole('button', { name: '去工作空间映射 ›' })).toHaveCount(0);
   });
 }
-
-test('「模型凭据来源」 writes the AIHub\'s model source against the value read and says a restart applies it', async ({ page }) => {
-  await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: true,
-    executionDisabledReason: 'no-model-source', modelSource: null })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
-  const writes: unknown[] = [];
-  await page.route('**/api/settings/config', async route => {
-    const body = route.request().postDataJSON();
-    writes.push(body);
-    await route.fulfill({ json: { kind: 'cell-model-source', id: body.id, source: body.source } });
-  });
-  await aihubRows(page).filter({ hasText: 'team' }).click();
-  const source = detail(page).getByRole('combobox', { name: '模型凭据来源' });
-  await expect(source).toHaveValue('');
-  await expect(detail(page).getByText('改后需重启主机才生效。')).toBeVisible();
-  await source.selectOption({ label: '与默认连接共用' });
-  await expect(detail(page).locator('.pf-settings-row').filter({ hasText: '模型凭据来源' }).getByRole('status', { name: '已保存' })).toBeVisible();
-  expect(writes).toEqual([{ kind: 'cell-model-source', id: 'team', source: 'shared-default', expected: null }]);
-  await expect(source).toHaveValue('shared-default');
-});
-
-test('工单执行 without a model source on a host that does not report it: the restart note, the command under 「了解更多」', async ({ page }) => {
-  await open(page, { settings: { cells: [builtinCell(), cell('team', { server: 'https://team.example.test/', executionDisabled: true,
-    executionDisabledReason: 'no-model-source' })], canAddCells: true, canWriteCells: true }, aihub: { view: running } });
-  await aihubRows(page).filter({ hasText: 'team' }).click();
-  const row = detail(page).locator('.pf-settings-row').filter({ has: page.locator('.pf-settings-row-label', { hasText: '工单执行' }) });
-  await expect(row.locator('.pf-settings-help')).toHaveText('改模型凭据来源后需重启主机。');
-  await expect(detail(page).getByRole('combobox', { name: '模型凭据来源' })).toHaveCount(0);
-  const command = detail(page).getByText('pf --profile team config set model.source shared-default');
-  await expect(command).toBeHidden();
-  await detail(page).getByText('了解更多').click();
-  await expect(command).toBeVisible();
-});
 
 // AHREV (owner D4): when a revert or a failed upgrade brought a snapshot back, the store it replaced went to quarantine
 // (never deleted); the details say so in one line naming the newest one, and say nothing while quarantine is empty.
