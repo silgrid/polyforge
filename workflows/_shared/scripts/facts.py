@@ -229,13 +229,17 @@ and the change's added lines (pfstep/reconcile.py, pfstep/handoffgate.py):
       note a maintainer agreed to;
   D16 the feature branch on origin at HEAD, every unit's implementation
       commit inside a recorded push (artifacts/build/pushes.jsonl);
-  D17 each `handoff_check=` the repository declares.
+  D17 each `handoff_check=` the repository declares;
+  D18 every file the change leaves under `.polyforge/envs/`: a
+      secret-shaped literal, or a declaration pf-env/1 refuses (an
+      address-shaped literal is only a notice, `env_notices`).
 Rules and conf keys: pfstep/handoffgate.py; the conf is read at the
 change's base. Details:
   {checks: {<kind>: <exit>}, hits: [{item, repo, unit, path, reason}],
    relaxations: [{repo, path, line, family, rule, text, reason, until, by,
    approval, problem}], test_weakened: [<the build kind's hunks>],
-   conf_problems?: [<a malformed gate key line>]}
+   conf_problems?: [<a malformed gate key line>],
+   env_notices?: [{repo, path, notice}]}
 Exit 0: no hit. Exit 1: a hit — every item listed in `hits`, the summary
 naming each one (clipped). A sub-item that cannot be judged (its exit 2,
 an unreadable diff or record) is a hit too: going on past a missing
@@ -3251,11 +3255,13 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     hits.extend(reconcile.check_quality(raw_plan, unit_ids))
 
     # D12–D15: the added-line lints and the relaxed gates; D16: the
-    # per-unit push; D17: the repository's declared hand-off checks.
+    # per-unit push; D17: the repository's declared hand-off checks;
+    # D18: the environment declarations.
     today = datetime.datetime.now(datetime.timezone.utc).date()
     approvals = handoffgate.Approvals(len(decided_items(content)), lambda: handoffgate.run_notes(environ))
     relaxations: List[Dict[str, Any]] = []
     conf_problems: List[str] = []
+    env_notices: List[Dict[str, Any]] = []
     suite_cache: Dict[str, Callable[[str], bool]] = {}
     units_by_repo: Dict[str, List[Tuple[str, str]]] = {}
     for u in bd.get("units") or []:
@@ -3277,6 +3283,9 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
         h, rel = handoffgate.findings_hits(name, found, today, approvals)
         hits.extend(h)
         relaxations.extend(rel)
+        h, notes = handoffgate.check_envs(ch)
+        hits.extend(h)
+        env_notices.extend(notes)
         hits.extend(handoffgate.check_pushes(c.dir, name, rdir, units_by_repo.get(name, []), run_git,
                                              max(10.0, min(120.0, deadline_at - time.time()))))
         if conf.checks:
@@ -3286,6 +3295,8 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
     d: Dict[str, Any] = {"checks": checks, "hits": hits, "relaxations": relaxations, "test_weakened": weakened}
     if conf_problems:
         d["conf_problems"] = conf_problems
+    if env_notices:
+        d["env_notices"] = env_notices
     inv.details = d
     named = len(hits)
     if hits:
@@ -3295,8 +3306,10 @@ def handoff(inv: Invocation, args: List[str], environ: Mapping[str, str],
             tail = " — and %d more (the whole list in the result file)" % (named - len(shown))
         inv.summary = "%d hand-off gate hit(s): %s%s" % (named, "; ".join(shown), tail)
         return 1
-    inv.summary = "every mechanical fact passes (D1–D17; %d relaxation(s) approved, %d test_weakened hunk(s) left for review)" % (
+    inv.summary = "every mechanical fact passes (D1–D18; %d relaxation(s) approved, %d test_weakened hunk(s) left for review)" % (
         len(relaxations), len(weakened))
+    if env_notices:
+        inv.summary += "; %d environment declaration notice(s) in env_notices" % len(env_notices)
     if bd.get("docs_only"):
         d["docs_only"] = True
         inv.summary += "; " + DOCS_ONLY_SUMMARY
