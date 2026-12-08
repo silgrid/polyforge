@@ -372,7 +372,7 @@ async function lastSeq(cell: Pick<WatchCell, 'obs'>, wi: string): Promise<number
 }
 
 /** The driver park the watch face shows when no kind of its own matches. */
-const driverRequiredAction = 'resolve the cause, then resume the work item (`pf resume`) or cancel it';
+const driverRequiredAction = 'resolve the cause, then resume the work item (`pf answer`) or cancel it';
 
 /**
  * Go watchBlocked: a blocked workflow's cause (null unless blocked) from the driver's blocked reason — a step's own

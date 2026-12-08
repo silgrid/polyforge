@@ -123,7 +123,7 @@ test('TestWakeOfClassifiesParks', { timeout: 20_000 }, async (t) => {
       const refusal = cannotStartRefusal('wi_run', w);
       assert.equal(w.why, ex.blocked_reason);
       assert.ok(refusal.includes('pf cancel wi_run'), refusal);
-      assert.notEqual(refusal.includes('pf resume wi_run'), contractBlocked(w.why), '`pf resume` for every cannot-start park but the contract one');
+      assert.notEqual(refusal.includes('pf answer wi_run'), contractBlocked(w.why), '`pf answer` for every cannot-start park but the contract one');
     });
   }
 });
@@ -163,7 +163,7 @@ test('TestWakeOfAParkOfThePreviousContractCannotStart', { timeout: 20_000 }, asy
     if (want !== WakeCannotStart) continue;
     const refusal = cannotStartRefusal('wi_old', w);
     assert.ok(contractBlocked(w.why) && w.why.includes(`targets workflow contract ${version}`), w.why);
-    assert.ok(refusal.includes('pf cancel wi_old') && !refusal.includes('pf resume'), refusal);
+    assert.ok(refusal.includes('pf cancel wi_old') && !refusal.includes('pf answer'), refusal);
   }
 });
 
@@ -186,7 +186,7 @@ test('a park whose snapshot carries an unknown key cannot start', { timeout: 20_
   assert.equal(w.kind, WakeCannotStart, JSON.stringify(w));
   assert.ok(contractBlocked(w.why) && w.why.includes('steps[0](fix).newer_key'), w.why);
   const refusal = cannotStartRefusal('wi_newer', w);
-  assert.ok(refusal.includes('pf cancel wi_newer') && !refusal.includes('pf resume'), refusal);
+  assert.ok(refusal.includes('pf cancel wi_newer') && !refusal.includes('pf answer'), refusal);
 });
 
 test('parkedDispatch and lastDispatchOf: the awaited dispatch, else the journal\'s newest; endedBlockedBeforeMessage from the records', { timeout: 20_000 }, async (t) => {

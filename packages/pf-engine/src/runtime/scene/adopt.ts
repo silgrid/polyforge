@@ -509,7 +509,7 @@ export async function adoptStaged(r: RuntimeCore, host: SceneHost, signal: Abort
   let perr: Error | null = res.err;
   if (perr === null && !res.pushed) perr = new Error('the push did not reach aihub');
   if (perr !== null) {
-    throw new WrappedError(`adopt: publishing the adopted chain of ${j.wi} failed (the staged chain is kept; pf resume ${j.wi} adopts it again): `, perr);
+    throw new WrappedError(`adopt: publishing the adopted chain of ${j.wi} failed (the staged chain is kept; pf answer ${j.wi} adopts it again): `, perr);
   }
   at('adopt.published');
   await finishAdoption(r, signal, j, store, meta);
@@ -525,14 +525,14 @@ async function finishAdoption(r: RuntimeCore, signal: AbortSignal | null, j: Job
   try {
     await adoptSeams.pushRefs(signal, j.git, store, refs);
   } catch (err) {
-    throw new WrappedError(`adopt: pushing the task-repo carriers of ${j.wi} failed (the chain is on aihub and the staged carriers are kept; pf resume ${j.wi} finishes the adoption): `, err);
+    throw new WrappedError(`adopt: pushing the task-repo carriers of ${j.wi} failed (the chain is on aihub and the staged carriers are kept; pf answer ${j.wi} finishes the adoption): `, err);
   }
   at('adopt.carriers');
   const retired = retireName(path.dirname(store), 'done', j.wi);
   try {
     await adoptSeams.rename(store, retired);
   } catch (err) {
-    throw new WrappedError(`adopt: retiring the staged chain ${store} of ${j.wi} failed (the hub holds the chain; pf resume ${j.wi} finishes the adoption): `, err);
+    throw new WrappedError(`adopt: retiring the staged chain ${store} of ${j.wi} failed (the hub holds the chain; pf answer ${j.wi} finishes the adoption): `, err);
   }
   at('adopt.retired');
   try {

@@ -394,7 +394,7 @@ export async function dispatchWorkspace(r: Runtime, project: string): Promise<Wo
   } catch (err) {
     throw new PfError(
       ERROR_CODES.ErrDaemonWorkspaceYaml,
-      `the workspace yaml of project ${gostd.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf resume): ${errorText(err)}`,
+      `the workspace yaml of project ${gostd.goQuote(project)} does not load, so the dispatch cannot compose its step (fix it, then pf answer): ${errorText(err)}`,
     );
   }
 }

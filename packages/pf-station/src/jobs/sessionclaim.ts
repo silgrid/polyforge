@@ -277,7 +277,7 @@ export class SessionClaims {
     return this.#turn(wi, async () => {
       const c = this.#need(wi);
       if (c.state === ClaimPaused) {
-        throw new PfError(ERROR_CODES.ErrDaemonConflict, `${c.slug || wi} is paused: resume it first (pf resume ${c.slug || wi}), then wrap it`);
+        throw new PfError(ERROR_CODES.ErrDaemonConflict, `${c.slug || wi} is paused: resume it first (pf answer ${c.slug || wi}), then wrap it`);
       }
       if (c.state === ClaimClaiming) {
         throw new PfError(ERROR_CODES.ErrDaemonConflict, `${c.slug || wi}: its claim's answer was lost and is not confirmed yet; run pf submit --session ${c.slug || wi} again first`);

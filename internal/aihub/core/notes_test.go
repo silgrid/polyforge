@@ -2,9 +2,8 @@ package core
 
 // notes_test.go — run notes: only the session's machine writes and marks
 // them while the session runs; a retried note is stored once; the wrap's
-// default marking leaves a mark alone; the unresolved set (pending, or open
-// on a work item that settled) and a milestone's deferrals; a person's
-// agreement, deferral and disagreement, each once.
+// default marking leaves a mark alone; the list's state and milestone
+// filters.
 
 import (
 	"strconv"
@@ -107,7 +106,7 @@ func TestNotesPerWorkItemBound(t *testing.T) {
 	}
 }
 
-func TestNoteMarkOnlyOpenAndConclusionsStay(t *testing.T) {
+func TestNoteMarkOnlyOpen(t *testing.T) {
 	env := newEnv(t)
 	wi := mustCreateWI(t, env, "notes", nil, "")
 	noteSession(t, env, wi, api.StatusRunning, "m1")
@@ -116,14 +115,16 @@ func TestNoteMarkOnlyOpenAndConclusionsStay(t *testing.T) {
 	if _, err := env.WIs.MarkNote(wi, a.ID, "m2", api.RunNoteMark{State: api.NoteHandled}); !IsCode(err, api.ErrAuthForbidden) {
 		t.Fatalf("another machine marks: %v", err)
 	}
-	if _, err := env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NoteAgreed}); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("a conclusion is no mark: %v", err)
+	for _, gone := range []string{"pending", "agreed", api.NoteOpen} {
+		if _, err := env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: gone}); !IsCode(err, api.ErrCoreBadInput) {
+			t.Fatalf("%s is no mark: %v", gone, err)
+		}
 	}
 	got, err := env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NoteHandled, Reason: "fixed later in the run"})
 	if err != nil || got.State != api.NoteHandled || got.MarkReason == "" || got.MarkedAt == "" {
 		t.Fatalf("mark: %v %+v", err, got)
 	}
-	got, err = env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NotePending, OnlyOpen: true})
+	got, err = env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NoteDropped, OnlyOpen: true})
 	if err != nil || got.State != api.NoteHandled {
 		t.Fatalf("only_open on a marked note: %v %+v, want it unchanged", err, got)
 	}
@@ -136,14 +137,8 @@ func TestNoteMarkOnlyOpenAndConclusionsStay(t *testing.T) {
 	if _, err := env.WIs.MarkNote(other, a.ID, "m1", api.RunNoteMark{State: api.NoteDropped}); !IsCode(err, api.ErrCoreNotFound) {
 		t.Fatalf("a note of another work item: %v, want CORE-404", err)
 	}
-	if _, err := env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NotePending}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.WIs.ResolveNote(a.ID, env.UserID, api.BasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NoteDropped}); !IsCode(err, api.ErrCoreConflict) {
-		t.Fatalf("marking a concluded note: %v, want CORE-409", err)
+	if got, err = env.WIs.MarkNote(wi, a.ID, "m1", api.RunNoteMark{State: api.NoteDropped}); err != nil || got.State != api.NoteDropped {
+		t.Fatalf("a mark changed again: %v %+v", err, got)
 	}
 }
 
@@ -155,156 +150,46 @@ func noteIDs(l *api.RunNotesList) string {
 	return strings.Join(ids, ",")
 }
 
-func TestNotesUnresolvedSet(t *testing.T) {
-	env := newEnv(t)
-	run := mustCreateWI(t, env, "running", nil, "")
-	stop := mustCreateWI(t, env, "stopped", nil, "")
-	for _, wi := range []string{run, stop} {
-		noteSession(t, env, wi, api.StatusRunning, "m1")
-	}
-	mustNote(t, env, run, "m1", noteReq(api.NoteKindDecision, "run-open", "1"))
-	p := mustNote(t, env, run, "m1", noteReq(api.NoteKindQuestion, "run-pending", "2"))
-	h := mustNote(t, env, run, "m1", noteReq(api.NoteKindNotice, "run-handled", "3"))
-	mustNote(t, env, stop, "m1", noteReq(api.NoteKindRisk, "stop-open", "4"))
-	for id, st := range map[string]string{p.ID: api.NotePending, h.ID: api.NoteHandled} {
-		if _, err := env.WIs.MarkNote(run, id, "m1", api.RunNoteMark{State: st}); err != nil {
-			t.Fatal(err)
-		}
-	}
-	noteSession(t, env, stop, api.StatusCanceled, "")
-	got, err := env.WIs.ListNotes(NoteFilter{State: api.NoteUnresolved})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if s := noteIDs(got); s != "run-pending,stop-open" {
-		t.Fatalf("unresolved = %s, want run-pending,stop-open", s)
-	}
-	if len(got.Tickets) != 2 || got.Tickets[0].Goal != "running" {
-		t.Fatalf("tickets = %+v", got.Tickets)
-	}
-	// a work item that will run again keeps its open notes for its wrap
-	noteSession(t, env, stop, api.StatusReady, "")
-	if got, _ = env.WIs.ListNotes(NoteFilter{State: api.NoteUnresolved}); noteIDs(got) != "run-pending" {
-		t.Fatalf("unresolved with the stopped item ready again = %s", noteIDs(got))
-	}
-	if _, err := env.WIs.ListNotes(NoteFilter{State: "nope"}); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("unknown state: %v", err)
-	}
-}
-
-func TestNotesMilestoneGateAndDeferral(t *testing.T) {
+func TestNotesListFilters(t *testing.T) {
 	env := newEnv(t)
 	a := mustCreateWI(t, env, "in rc.2", nil, "")
 	b := mustCreateWI(t, env, "in rc.3", nil, "")
 	if _, err := env.DB.Exec(`UPDATE work_items SET milestone = CASE id WHEN ?1 THEN 'rc.2' ELSE 'rc.3' END WHERE id IN (?1, ?2)`, a, b); err != nil {
 		t.Fatal(err)
 	}
-	var notes []*api.RunNote
 	for i, wi := range []string{a, a, b} {
 		noteSession(t, env, wi, api.StatusRunning, "m1")
 		n := mustNote(t, env, wi, "m1", noteReq(api.NoteKindQuestion, []string{"a1", "a2", "b1"}[i], string(rune('x'+i))))
-		if _, err := env.WIs.MarkNote(wi, n.ID, "m1", api.RunNoteMark{State: api.NotePending}); err != nil {
-			t.Fatal(err)
+		if i == 1 {
+			if _, err := env.WIs.MarkNote(wi, n.ID, "m1", api.RunNoteMark{State: api.NoteFollowUp}); err != nil {
+				t.Fatal(err)
+			}
 		}
-		notes = append(notes, n)
 	}
-	gate := func(ms string) string {
-		l, err := env.WIs.ListNotes(NoteFilter{State: api.NoteUnresolved, Milestone: ms})
+	list := func(f NoteFilter) string {
+		l, err := env.WIs.ListNotes(f)
 		if err != nil {
 			t.Fatal(err)
 		}
 		return noteIDs(l)
 	}
-	if g := gate("rc.2"); g != "a1,a2" {
-		t.Fatalf("rc.2 gate = %s", g)
+	if g := list(NoteFilter{Milestone: "rc.2"}); g != "a1,a2" {
+		t.Fatalf("rc.2 = %s", g)
 	}
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.BasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer}); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("a deferral without a target: %v", err)
+	if g := list(NoteFilter{State: api.NoteOpen}); g != "a1,b1" {
+		t.Fatalf("open = %s", g)
 	}
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.BasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.3", DeferWI: b}); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("a deferral with two targets: %v", err)
+	if g := list(NoteFilter{State: api.NoteFollowUp, Milestone: "rc.2"}); g != "a2" {
+		t.Fatalf("rc.2 follow-ups = %s", g)
 	}
-	d, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.BasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.3", Reason: "after the release"})
-	if err != nil || d.State != api.NoteDeferred || d.ResolvedBy != env.UserID || d.ResolvedAt == "" || d.ResolvedBasis != api.BasisMaintainer {
-		t.Fatalf("defer: %v %+v", err, d)
+	got, err := env.WIs.ListNotes(NoteFilter{})
+	if err != nil || len(got.Tickets) != 2 || got.Tickets[0].Goal != "in rc.2" {
+		t.Fatalf("tickets = %v %+v", err, got)
 	}
-	w, err := env.WIs.ResolveNote(notes[1].ID, env.UserID, api.BasisReporter, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferWI: "alpha#2"})
-	if err != nil || w.DeferWI != b || w.ResolvedBasis != api.BasisReporter {
-		t.Fatalf("defer to a work item: %v %+v", err, w)
-	}
-	if g := gate("rc.2"); g != "" {
-		t.Fatalf("rc.2 gate after the deferrals = %s, want none", g)
-	}
-	if g := gate("rc.3"); g != "a1,b1" {
-		t.Fatalf("rc.3 gate = %s, want the deferral to rc.3 and its own", g)
-	}
-	// a deferred note is concluded again later; repeating answers it as it is
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.BasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil {
-		t.Fatal(err)
-	}
-	if again, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.BasisReporter, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); err != nil || again.State != api.NoteAgreed || again.ResolvedBasis != api.BasisMaintainer {
-		t.Fatalf("agree twice: %v, want the first conclusion and its basis kept", err)
-	}
-	if _, err := env.WIs.ResolveNote(notes[0].ID, env.UserID, api.BasisMaintainer, api.RunNoteResolve{Decision: api.NoteDecisionDefer, DeferMilestone: "rc.4"}); !IsCode(err, api.ErrCoreConflict) {
-		t.Fatalf("deferring an agreed note: %v, want CORE-409", err)
-	}
-}
-
-func TestNoteResolveWaitsForTheWrap(t *testing.T) {
-	env := newEnv(t)
-	wi := mustCreateWI(t, env, "notes", nil, "")
-	noteSession(t, env, wi, api.StatusRunning, "m1")
-	n := mustNote(t, env, wi, "m1", noteReq(api.NoteKindDecision, "a", "a"))
-	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, api.BasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreConflict) {
-		t.Fatalf("an open note of a running item: %v, want CORE-409", err)
-	}
-	if _, err := env.WIs.MarkNote(wi, n.ID, "m1", api.RunNoteMark{State: api.NoteFollowUp}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, api.BasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreConflict) {
-		t.Fatalf("a follow-up note: %v, want CORE-409", err)
-	}
-	if _, err := env.WIs.ResolveNote(n.ID, env.UserID, "writer", api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreInternal) {
-		t.Fatalf("a basis that is none of the three: %v", err)
-	}
-	if _, err := env.WIs.ResolveNote("win_nope", env.UserID, api.BasisAdmin, api.RunNoteResolve{Decision: api.NoteDecisionAgree}); !IsCode(err, api.ErrCoreNotFound) {
-		t.Fatalf("no such note: %v", err)
-	}
-}
-
-func TestNoteDisagreeOnceInTheCreateTransaction(t *testing.T) {
-	env := newEnv(t)
-	wi := mustCreateWI(t, env, "notes", nil, "")
-	followup := mustCreateWI(t, env, "follow-up", nil, "")
-	noteSession(t, env, wi, api.StatusRunning, "m1")
-	n := mustNote(t, env, wi, "m1", noteReq(api.NoteKindDecision, "a", "a"))
-	if _, err := env.WIs.MarkNote(wi, n.ID, "m1", api.RunNoteMark{State: api.NotePending}); err != nil {
-		t.Fatal(err)
-	}
-	disagree := func(reason string) error {
-		tx, err := env.DB.Begin()
-		if err != nil {
-			t.Fatal(err)
+	for _, gone := range []string{"unresolved", "pending", "nope"} {
+		if _, err := env.WIs.ListNotes(NoteFilter{State: gone}); !IsCode(err, api.ErrCoreBadInput) {
+			t.Fatalf("state %s: %v, want CORE-400", gone, err)
 		}
-		defer tx.Rollback()
-		if err := disagreeNote(tx, api.RunNoteDisagree{ID: n.ID, Reason: reason}, followup, env.UserID, api.BasisMaintainer); err != nil {
-			return err
-		}
-		return tx.Commit()
-	}
-	if err := disagree(" "); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("no reason: %v", err)
-	}
-	if err := disagree("B is right"); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := noteByID(env.DB, n.ID)
-	if got.State != api.NoteDisagreed || got.FollowupWI != followup || got.ResolutionReason != "B is right" || got.ResolvedBasis != api.BasisMaintainer {
-		t.Fatalf("disagreed note %+v", got)
-	}
-	err := disagree("again")
-	if !IsCode(err, api.ErrCoreConflict) || !strings.Contains(err.Error(), followup) {
-		t.Fatalf("disagree twice: %v, want CORE-409 naming %s", err, followup)
 	}
 }
 
@@ -343,58 +228,5 @@ func TestNotesListPages(t *testing.T) {
 	}
 	if second.Notes[0].NotedAt == "" || second.Notes[0].CreatedAt == "" {
 		t.Fatalf("a listed note carries its stamps: %+v", second.Notes[0])
-	}
-}
-
-func TestNoteDisagreeFilesTheFollowUpInOneCreate(t *testing.T) {
-	env := newEnv(t)
-	wi := mustCreateWI(t, env, "notes", nil, "")
-	other := mustCreateWI(t, env, "other", nil, "")
-	noteSession(t, env, wi, api.StatusRunning, "m1")
-	n := mustNote(t, env, wi, "m1", noteReq(api.NoteKindDecision, "a", "a"))
-	if _, err := env.WIs.MarkNote(wi, n.ID, "m1", api.RunNoteMark{State: api.NotePending}); err != nil {
-		t.Fatal(err)
-	}
-	count := func() int {
-		var c int
-		if err := env.DB.QueryRow(`SELECT COUNT(*) FROM work_items`).Scan(&c); err != nil {
-			t.Fatal(err)
-		}
-		return c
-	}
-	before := count()
-	req := func(from string) CreateRequest {
-		return CreateRequest{Project: "alpha", Goal: "follow-up", Reporter: env.UserID, ResolvesNoteBasis: api.BasisReporter,
-			Relations:    []Relation{{Kind: api.KindFollowsUp, From: from}},
-			ResolvesNote: &api.RunNoteDisagree{ID: n.ID, Reason: "B is right"}}
-	}
-	if _, err := env.WIs.Create(req(other)); !IsCode(err, api.ErrCoreBadInput) || !strings.Contains(err.Error(), "follows_up") {
-		t.Fatalf("a follows_up of another work item: %v, want CORE-400", err)
-	}
-	bad := req(wi)
-	bad.ResolvesNote = &api.RunNoteDisagree{ID: n.ID, Reason: " "}
-	if _, err := env.WIs.Create(bad); !IsCode(err, api.ErrCoreBadInput) {
-		t.Fatalf("no reason: %v, want CORE-400", err)
-	}
-	if count() != before {
-		t.Fatal("a refused create filed a work item")
-	}
-	f, err := env.WIs.Create(req(wi))
-	if err != nil {
-		t.Fatal(err)
-	}
-	got, _ := noteByID(env.DB, n.ID)
-	if got.State != api.NoteDisagreed || got.FollowupWI != f.ID || got.ResolvedBasis != api.BasisReporter || got.ResolvedBy != env.UserID {
-		t.Fatalf("the note after the follow-up's create: %+v", got)
-	}
-	var kind string
-	if err := env.DB.QueryRow(`SELECT kind FROM wi_dependencies WHERE blocking_wi_id=?1 AND blocked_wi_id=?2`, wi, f.ID).Scan(&kind); err != nil || kind != api.KindFollowsUp {
-		t.Fatalf("the relation: %q %v", kind, err)
-	}
-	if _, err := env.WIs.Create(req(wi)); !IsCode(err, api.ErrCoreConflict) || !strings.Contains(err.Error(), f.ID) {
-		t.Fatalf("a second follow-up: %v, want CORE-409 naming %s", err, f.ID)
-	}
-	if count() != before+1 {
-		t.Fatal("the retried create filed a second follow-up")
 	}
 }

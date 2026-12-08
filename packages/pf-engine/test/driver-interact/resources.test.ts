@@ -189,7 +189,7 @@ test('blockOnResources parks the workflow naming the cause; the park is no stop'
   assert.equal(await blockOnResources(d, 'a', new Error('origin unreadable')), false);
   const ex = await readExec(execPath);
   assert.equal(ex.workflow_status, 'blocked');
-  assert.equal(ex.blocked_reason, 'step a declares resources the daemon could not take: origin unreadable; fix the cause, then resume the work item (`pf resume <wi>`)');
+  assert.equal(ex.blocked_reason, 'step a declares resources the daemon could not take: origin unreadable; fix the cause, then resume the work item (`pf answer <wi>`)');
   assert.deepEqual(log.of('blocked').slice(-1)[0]!.body, { step: 'a', reason: ex.blocked_reason, report: false });
 });
 

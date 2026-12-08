@@ -34,6 +34,11 @@ export const ParkPaused = 'paused';
 export const WakeRefusedCannotStart = 'WAKE_CANNOT_START';
 export const WakeRefusedContract = 'WAKE_CANNOT_START_CONTRACT';
 export const WakeRefusedParkChanged = 'WAKE_PARK_CHANGED';
+/**
+ * No scene here to wake in place: the caller continues the work item by a claim (the parked door and this Cell's
+ * claim, or a paused one's clean_pause cleared) and then sends the message to the running step.
+ */
+export const WakeRefusedByClaim = 'WAKE_BY_CLAIM';
 
 /** Go dispositionWake: the ack's disposition of a message that woke a park. */
 export const dispositionWake = 'wake';
@@ -55,7 +60,7 @@ const AnswerPayload: GoType<AnswerPayload> = go.struct('daemon.answerPayload', (
 
 /** Go pausedWithoutSession: the refusal of a message to a work item paused at aihub that this Cell holds no session of. */
 export function pausedWithoutSession(wi: string): string {
-  return `${wi} is paused, and this daemon holds no paused session of it (a daemon restart dropped it, or another machine paused it), so a message cannot wake it in place: nothing was recorded — \`pf resume ${wi}\` continues it, then send the message`;
+  return `${wi} is paused, and this daemon holds no paused session of it (a daemon restart dropped it, or another machine paused it), so a message cannot wake it in place: nothing was recorded`;
 }
 
 /** Go writeTypedRefusal: an error whose extra carries the typed reason (the CORE-409 NOT_BLOCKED convention). */
@@ -137,7 +142,7 @@ async function answerParked(
     dir = ji.capsuleDir;
     const ex = await readExecutionFile(join(dir, ExecutionJSON));
     if (ex === null) {
-      return answerError(ERROR_CODES.ErrDaemonConflict, `${wi} is paused before its workflow started: there is no step to talk to — \`pf resume ${wi}\` continues it`);
+      return answerErrorOf(typedRefusal(ERROR_CODES.ErrDaemonConflict, WakeRefusedByClaim, `${wi} is paused before its workflow started: there is no step to talk to yet`));
     }
     wk = { kind: WakePaused, step: ex.current_step ?? '', spawn: await engine.parkedDispatch(dir, ex), why: '' };
   } else if (ji !== null) {
@@ -154,16 +159,12 @@ async function answerParked(
       }
     }
     // paused at aihub, and this Cell holds no paused session of it: there is no scene to wake in place
-    if (item !== null && item.status === StatusPaused) return answerError(ERROR_CODES.ErrDaemonConflict, pausedWithoutSession(wi));
+    if (item !== null && item.status === StatusPaused) return answerErrorOf(typedRefusal(ERROR_CODES.ErrDaemonConflict, WakeRefusedByClaim, pausedWithoutSession(wi)));
     const [ex, exDir] = await loadExecution(cell, wi, item, engine.pathName);
     if (ex === null || exDir === '') {
       if (item !== null && item.status === StatusParked) {
-        return refuseCannotStart(ctx, wi, {
-          kind: WakeCannotStart,
-          step: '',
-          spawn: 0,
-          why: 'it was parked before its workflow ran here (this daemon holds no execution record of it)',
-        });
+        return answerErrorOf(typedRefusal(ERROR_CODES.ErrDaemonConflict, WakeRefusedByClaim,
+          `${wi} was parked before its workflow ran here (this daemon holds no execution record of it): nothing was recorded`));
       }
       return answerError(ERROR_CODES.ErrDaemonNotFound, 'work item is not running on this daemon');
     }
@@ -173,12 +174,8 @@ async function answerParked(
         return answerError(ERROR_CODES.ErrDaemonConflict, `driver: the workflow is ${status}; no step agent to talk to`);
       }
       if (item !== null && item.status === StatusParked) {
-        return refuseCannotStart(ctx, wi, {
-          kind: WakeCannotStart,
-          step: '',
-          spawn: 0,
-          why: 'it was parked at aihub while its workflow had not parked (a claim or recovery that never started its driver)',
-        });
+        return answerErrorOf(typedRefusal(ERROR_CODES.ErrDaemonConflict, WakeRefusedByClaim,
+          `${wi} was parked at aihub while its workflow had not parked (a claim or recovery that never started its driver): nothing was recorded`));
       }
       return answerError(
         ERROR_CODES.ErrDaemonConflict,
@@ -244,13 +241,13 @@ async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, lin
     } catch (err) {
       throw new PfError(
         ERROR_CODES.ErrDaemonConflict,
-        `the message is recorded, but the paused session did not resume (${errorText(err)}): \`pf resume ${wi}\` continues it with the message`,
+        `the message is recorded, but the paused session did not resume (${errorText(err)}): \`pf answer ${wi}\` again continues it with the message`,
       );
     }
     if (outcome !== ResumeAttached) {
       throw new PfError(
         ERROR_CODES.ErrDaemonConflict,
-        `the message is recorded, but the paused session's resume answered ${outcome}: \`pf resume ${wi}\` continues it with the message`,
+        `the message is recorded, but the paused session's resume answered ${outcome}: \`pf answer ${wi}\` again continues it with the message`,
       );
     }
     return;
@@ -262,7 +259,7 @@ async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, lin
     if (isError(err, ErrClaimClosed)) detail = 'a pf wrap/pause landed while the claim was materializing: ' + detail;
     throw new PfError(
       ERROR_CODES.ErrDaemonConflict,
-      `the claim that wakes ${wi} did not start (${detail}), so the message is not recorded; its door is open — \`pf answer\` again, or \`pf resume ${wi}\``,
+      `the claim that wakes ${wi} did not start (${detail}), so the message is not recorded; its door is open — \`pf answer ${wi}\` again`,
     );
   }
 }

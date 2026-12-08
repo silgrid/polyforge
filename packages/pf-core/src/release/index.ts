@@ -1,6 +1,6 @@
 // @polyforge/pf-core/release — the release gate's reads and writes against AIHub: gathering a version ticket's
-// inputs (its milestone's work items, the batches, known reds and rehearsals of its branch, the run notes, the tickets its
-// rulings name), judging them (workflow/releasegate.ts) and recording the answer on the ticket. The CLI uses it; only a
+// inputs (its milestone's work items, the batches, known reds and rehearsals of its branch, the run notes of tickets with
+// manual checks, the tickets its rulings name), judging them (workflow/releasegate.ts) and recording the answer on the ticket. The CLI uses it; only a
 // machine-signed client records the freeze and the report attrs.
 //
 // Every write is guarded by what it read: the report section is rewritten only when its findings changed, a status
@@ -20,7 +20,7 @@ import {
 
 /** The AIHub calls the release gate makes. */
 export type ReleaseHub = Pick<AihubClient,
-  'getWorkItem' | 'listWorkItemsFilteredRaw' | 'listNotesRaw' | 'workItemNotesRaw' | 'patchWorkItem' |
+  'getWorkItem' | 'listWorkItemsFilteredRaw' | 'workItemNotesRaw' | 'patchWorkItem' |
   'transitionWorkItem' | 'createWorkItemIdempotent' | 'writeAttrs'>;
 
 /** The idempotency key's head of a version ticket filed by a host (unchanged since schedules filed it, so none is filed twice). */
@@ -42,18 +42,6 @@ export async function listAll(hub: Pick<ReleaseHub, 'listWorkItemsFilteredRaw'>,
     out.push(...(page.items ?? []));
     if (!page.next_cursor) return out;
     after = page.next_cursor;
-  }
-}
-
-/** Every unresolved note of the milestone in the project, every page followed. */
-async function unresolvedNotes(hub: Pick<ReleaseHub, 'listNotesRaw'>, project: string, milestone: string): Promise<GateNote[]> {
-  const out: GateNote[] = [];
-  let after = '';
-  for (;;) {
-    const p = decode(api.RunNotesList, ((await hub.listNotesRaw({ project, milestone, state: 'unresolved', after })) ?? Buffer.from('{}')).toString('utf8'));
-    for (const n of p?.notes ?? []) out.push({ id: n.id, work_item_id: n.work_item_id, title: n.title, state: n.state });
-    if (!p?.next_cursor) return out;
-    after = p.next_cursor;
   }
 }
 
@@ -84,12 +72,6 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
   const batches = branch === '' ? [] : await listAll(hub, { project, attrs: [`${BatchAttr}.branch:${branch}`] });
   const knownReds = branch === '' ? [] : await listAll(hub, { project, attrs: [`${KnownRedAttr}.branch:${branch}`] });
   const rehearsals = branch === '' ? [] : await listAll(hub, { project, attrs: [`${RehearsalAttr}.branch:${branch}`] });
-  let notes: GateNote[] | null = null;
-  try {
-    notes = milestone === '' ? [] : await unresolvedNotes(hub, project, milestone);
-  } catch {
-    notes = null;
-  }
   // the done tickets with manual checks: their content (a list row may carry none) and all their notes
   const items = milestoneItems.map(asGate);
   const notesBy = new Map<string, GateNote[] | null>();
@@ -125,7 +107,6 @@ export async function checkVersionTicket(hub: ReleaseHub, ref: string, now: numb
     batches: batches.map(asGate),
     knownReds: knownReds.map(asGate),
     rehearsals: rehearsals.map(asGate),
-    unresolvedNotes: notes,
     notesOf: (wi) => notesBy.get(wi) ?? null,
     statusOf: (r) => statuses.get(r) ?? null,
     branch,

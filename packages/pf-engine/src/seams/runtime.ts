@@ -259,7 +259,7 @@ export interface RuntimeFacade {
   /** The startup reconciliation of the persisted records. */
   restart(signal: AbortSignal): Promise<void>;
   /**
-   * The live-holder half of `pf resume`: ResumeAttached / ResumeAlreadyLive / ResumeClosed / ResumeParked, or a
+   * The live-holder half of `pf answer`: ResumeAttached / ResumeAlreadyLive / ResumeClosed / ResumeParked, or a
    * typed refusal (DAEMON-404/409/503/410).
    */
   resumePaused(signal: AbortSignal, wi: string): Promise<string>;

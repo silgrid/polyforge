@@ -35,7 +35,7 @@ export async function enterWrapping(d: DriverCore, signal: AbortSignal, stepID: 
       else if (!(await sleepFor(WrappingRetryMs, signal))) throw err;
     }
   }
-  const reason = `step ${stepID} could not mark the work item wrapping up: ${errorText(last)}; fix the cause, then resume the work item (\`pf resume ${d.wi.id}\`)`;
+  const reason = `step ${stepID} could not mark the work item wrapping up: ${errorText(last)}; fix the cause, then resume the work item (\`pf answer ${d.wi.id}\`)`;
   await transition(d, { kind: TransBlocked, stepID, reason, spawnN: currentSpawnN(d) });
   await emit(d, 'blocked', { step: stepID, reason, report: false });
   return true;

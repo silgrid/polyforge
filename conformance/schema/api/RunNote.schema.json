@@ -8,16 +8,7 @@
     "created_at": {
       "type": "string"
     },
-    "defer_milestone": {
-      "type": "string"
-    },
-    "defer_wi": {
-      "type": "string"
-    },
     "evidence": {
-      "type": "string"
-    },
-    "followup_wi": {
       "type": "string"
     },
     "id": {
@@ -36,18 +27,6 @@
       "type": "string"
     },
     "noted_at": {
-      "type": "string"
-    },
-    "resolution_reason": {
-      "type": "string"
-    },
-    "resolved_at": {
-      "type": "string"
-    },
-    "resolved_basis": {
-      "type": "string"
-    },
-    "resolved_by": {
       "type": "string"
     },
     "round": {

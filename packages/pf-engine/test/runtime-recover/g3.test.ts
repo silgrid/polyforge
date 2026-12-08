@@ -217,7 +217,7 @@ test('G3 pause.persisted: the pause replays once at restart, stays paused, and r
     assert.deepEqual(hub.ends, [`${wi} paused`], 'the pending pause replayed exactly once');
     assert.equal(hub.items[wi]?.cleanPause, true);
     assert.equal(((await loadState(join(sc.dir, 'data', 'runtime-state.json'))).jobs ?? [])[0]?.state, 'paused', 'the paused record is retained');
-    // the operator's `pf resume` clears clean_pause at the hub; the next station start attaches and continues
+    // the operator's `pf answer` clears clean_pause at the hub; the next station start attaches and continues
     hub = readHub(sc.dir);
     hub.items[wi]!.cleanPause = false;
     writeHub(sc.dir, hub);

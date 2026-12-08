@@ -60,9 +60,10 @@ fits.
    - `conclusion`: what the run came to — the outcome, the result of each gate, what landed
      where — and `evidence`: the capsule paths and the commands with exit codes it rests on.
    - `marks`: one per run note still open — `{note, as, reason}` with `as` one of
-     `handled` (the run dealt with it: say where), `pending` (a choice or a doubt a person
-     should confirm: it stays open for them), `follow-up` (left for later: it needs a
-     follow-up below citing it as `note`), `dropped` (nothing to do: say why).
+     `handled` (the run dealt with it: say where), `follow-up` (left for later: it needs a
+     follow-up below citing it as `note`), `dropped` (nothing to do: say why). Nobody
+     concludes a note after the wrap: a choice or a doubt a person still has to decide is a
+     `follow-up` whose title says what is to be decided and whose body gives the options.
    - `followups`: one per item left for later — `{title, body, area, severity, note,
      recurs}`: the title one line as the item states it, the severity only when the source
      rates it (never invented), `note` the run note it came from, `recurs` an existing
@@ -99,4 +100,4 @@ fits.
 Mark a note, report a follow-up, write a memory or register an attr yourself; edit
 `artifacts/wrap/result.json` or `artifacts/wrap/report.json`; invent a severity, an area or
 a recurrence; hand off `fail`, `rewind` or `cancel`; ask the owner — what needs a person
-is a `pending` mark; pass a Bash timeout; run a command in the background and poll it.
+is a `follow-up` saying what is to be decided; pass a Bash timeout; run a command in the background and poll it.

@@ -87,7 +87,7 @@ test('TestAnswerCannotStartStaysParked (real driver)', { ...T, skip }, async (t)
       const r = json(await b.call('POST', `/jobs/${wi}/answer`, { answer_text: 'go', answered_by: 'alice', wake }));
       assert.equal(r.code, 'DAEMON-409');
       assert.equal(r.extra.reason, 'WAKE_CANNOT_START');
-      assert.ok(r.detail.includes(why) && r.detail.includes('pf resume ' + wi) && r.detail.includes('pf cancel ' + wi), r.detail);
+      assert.ok(r.detail.includes(why) && r.detail.includes('pf answer ' + wi) && r.detail.includes('pf cancel ' + wi), r.detail);
     }
     assert.deepEqual(await asks(dir), []);
   }
@@ -105,7 +105,7 @@ test('TestAnswerContractParkOffersCancelAlone (real driver)', { ...T, skip }, as
     const r = json(await bench(cell, realEngine()).call('POST', `/jobs/${wi}/answer`, { answer_text: 'go', answered_by: 'alice' }));
     assert.equal(r.code, 'DAEMON-409');
     assert.equal(r.extra.reason, 'WAKE_CANNOT_START_CONTRACT');
-    assert.ok(r.detail.includes('pf cancel ' + wi) && !r.detail.includes('pf resume'), r.detail);
+    assert.ok(r.detail.includes('pf cancel ' + wi) && !r.detail.includes('pf answer'), r.detail);
     assert.deepEqual(await asks(dir), []);
   }
   const { cell, dir } = await seedBlocked(t, 'wi_wake_current', supervisionPark);

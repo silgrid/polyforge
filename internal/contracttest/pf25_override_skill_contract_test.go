@@ -38,7 +38,7 @@ func TestPF25OverrideSkillContract(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%s's frontmatter must parse as strict YAML (the description carries the override advertising): %v", pf25SkillRel, err)
 	}
-	for _, tok := range []string{"19 routing verbs", "override"} {
+	for _, tok := range []string{"18 routing verbs", "override"} {
 		if !strings.Contains(desc, tok) {
 			t.Errorf("the skill description must advertise the override verb — the marker %q is missing; the description is the only text a harness loads unconditionally, so without it a session never discovers `pf override`", tok)
 		}
@@ -51,8 +51,8 @@ func TestPF25OverrideSkillContract(t *testing.T) {
 			t.Errorf("%s must route the override intent to `verbs/override.md` — the marker %q is missing", pf25SkillRel, tok)
 		}
 	}
-	if !strings.Contains(skill, "decide which of the 19 routing verbs") {
-		t.Errorf("%s's body must say 19 routing verbs — the description and the body sentence must not disagree on the verb count", pf25SkillRel)
+	if !strings.Contains(skill, "decide which of the 18 routing verbs") {
+		t.Errorf("%s's body must say 18 routing verbs — the description and the body sentence must not disagree on the verb count", pf25SkillRel)
 	}
 
 	// 3. The fragment exists and carries the shipped surface's facts: the

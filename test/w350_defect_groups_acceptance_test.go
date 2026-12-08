@@ -316,7 +316,7 @@ func TestW350D5DisabledCellRefusesResume(t *testing.T) {
 	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no workspace configured") {
 		t.Fatalf("the restarted Cell is not disabled for the missing workspace: %v", reason)
 	}
-	out, code := h.pf("", "--profile", "alpha", "resume", wi)
+	out, code := h.pf("", "--profile", "alpha", "answer", wi, "--text", "continue")
 	if code == 0 {
 		t.Fatalf("resume started work in an execution-disabled Cell: %q", out)
 	}

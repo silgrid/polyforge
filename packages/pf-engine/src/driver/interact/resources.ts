@@ -162,7 +162,7 @@ export function stepDeclaresResources(d: DriverCore, stepID: string): boolean {
  * (false once the park is written); rejects when the park write failed (Go: true, err).
  */
 export async function blockOnResources(d: DriverCore, stepID: string, cause: unknown): Promise<boolean> {
-  const reason = `step ${stepID} declares resources the daemon could not take: ${errText(cause)}; fix the cause, then resume the work item (\`pf resume <wi>\`)`;
+  const reason = `step ${stepID} declares resources the daemon could not take: ${errText(cause)}; fix the cause, then resume the work item (\`pf answer <wi>\`)`;
   try {
     await transition(d, { kind: TransBlocked, stepID, reason, spawnN: currentSpawnN(d) });
   } catch (terr) {

@@ -113,8 +113,7 @@ export function formatNotes(list: api.RunNotesList | undefined, failure: string)
   }
   const notes = list?.notes ?? [];
   if (notes.length === 0) return '';
-  const pending = notes.filter((n) => n.state === 'pending').length;
-  let b = `notes:      ${notes.length}${pending > 0 ? ` (${pending} pending)` : ''}\n`;
+  let b = `notes:      ${notes.length}\n`;
   for (const n of notes) b += `  ${safeID(n.id ?? '')} ${clean(n.kind ?? '')} ${clean(n.state ?? '')}: ${clean(n.title ?? '')}\n`;
   return b;
 }

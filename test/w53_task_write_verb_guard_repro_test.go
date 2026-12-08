@@ -294,7 +294,6 @@ func TestW53TaskProcessWriteVerbsRefusedByCLI(t *testing.T) {
 		{"submit", "wi_x"},
 		{"answer", "wi_x", "q_x", "yes"},
 		{"pause", "wi_x"},
-		{"resume", "wi_x"},
 		{"wrap", "wi_x"},
 		{"remember", "--project", "e2e", "--type", "fact.note", "--title", "t", "body"},
 		{"msg", "send", "--to", "usr_x", "--text", "hi"},

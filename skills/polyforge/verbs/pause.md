@@ -3,8 +3,8 @@
 Execution-plane verb: routed to the local daemon (the pause route: a close
 of the current run with reason `paused`). The daemon seals the
 capsule read-only and closes the session as `paused`; the work item
-becomes `paused` and the only way back is the `resume` verb. The session
-is KEPT (it is not cleared like a wrap/fail/block): `pf resume` on a paused
+becomes `paused` and the only way back is the `answer` verb. The session
+is KEPT (it is not cleared like a wrap/fail/block): `pf answer` on a paused
 work item clears `clean_pause` on the hub and tells the holder daemon, which
 re-attaches to the kept session and continues in place (a holder that was
 down attaches on its next start).
@@ -23,7 +23,7 @@ pf pause <id>
 No flags. The daemon performs the close itself: the final commit and the
 push of the capsule's revision history, then its local run (the agent
 process tree) stops. The hub keeps the work item's session, marked
-`clean_pause`, so the holder daemon can re-attach it on `pf resume`.
+`clean_pause`, so the holder daemon can re-attach it on `pf answer`.
 
 ## Success
 
@@ -49,7 +49,7 @@ disk as the read-only scene a later resume continues from.
 yet): there is no scene to keep a paused record for, so the daemon
 cancels the clone, quarantines the partial capsule and ends the session
 **parked** (event `claim_paused_ended_blocked`). Continue it with
-`pf resume <id>` — the parked door (owner/maintainer/admin) re-claims
+`pf answer <id>` — the parked door (owner/maintainer/admin) re-claims
 it from the start; `pf cancel <id>` abandons it.
 
 A paused work item is still visible through `pf file show`; its live

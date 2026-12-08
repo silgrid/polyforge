@@ -1,6 +1,6 @@
 // AIHub client, run notes: the request each call puts on the wire — the add
-// and the mark signed by the machine identity, the reads and a person's
-// conclusion on the key alone — and the answer it makes of AIHub's.
+// and the mark signed by the machine identity, the reads on the key alone —
+// and the answer it makes of AIHub's.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -36,7 +36,7 @@ test('addNote and markNote are signed POSTs under the work item', { timeout: 10_
   c.setMachineIdentity('m1', generateKeyPairSync('ed25519').privateKey);
   const n = await c.addNote('alpha#1', { kind: 'decision', title: 't', noted_at: '2026-12-07T09:00:00Z', dedup: 'd' });
   assert.deepEqual([n.id, n.state, n.spawn], ['win_1', 'open', 2]);
-  await c.markNote('wi_1', 'win_1', { state: 'pending', only_open: true });
+  await c.markNote('wi_1', 'win_1', { state: 'follow_up', only_open: true });
   assert.equal(r.got[0]!.method, 'POST');
   assert.equal(r.got[0]!.requestURI, '/api/v1/work-items/alpha%231/notes');
   assert.equal(r.got[1]!.requestURI, '/api/v1/work-items/wi_1/notes/win_1/mark');
@@ -44,15 +44,12 @@ test('addNote and markNote are signed POSTs under the work item', { timeout: 10_
   for (const x of r.got) assert.equal(header(x, 'X-PF-Machine-ID'), 'm1');
 });
 
-test('listNotesRaw sorts the set query parameters; resolveNoteRaw posts the decision unsigned', { timeout: 10_000 }, async () => {
+test('listNotesRaw sorts the set query parameters; nothing concludes a note', { timeout: 10_000 }, async () => {
   const r = recorder('{"notes":[],"tickets":[]}');
   const c = new AihubClient('http://hub.invalid', 'k', { transport: r.transport });
-  await c.listNotesRaw({ state: 'unresolved', related: true, milestone: 'rc.2', project: 'alpha' });
+  await c.listNotesRaw({ state: 'follow_up', milestone: 'rc.2', project: 'alpha' });
   await c.listNotesRaw({});
-  await c.resolveNoteRaw('win_1', { decision: 'defer', defer_milestone: 'rc.3' });
-  assert.equal(r.got[0]!.requestURI, '/api/v1/notes?milestone=rc.2&project=alpha&related=1&state=unresolved');
+  assert.equal(r.got[0]!.requestURI, '/api/v1/notes?milestone=rc.2&project=alpha&state=follow_up');
   assert.equal(r.got[1]!.requestURI, '/api/v1/notes');
-  assert.equal(r.got[2]!.requestURI, '/api/v1/notes/win_1/resolve');
-  assert.deepEqual(JSON.parse(r.got[2]!.body!.toString()), { decision: 'defer', defer_milestone: 'rc.3' });
-  assert.equal(header(r.got[2]!, 'X-PF-Machine-ID'), undefined);
+  assert.equal('resolveNoteRaw' in c, false);
 });
