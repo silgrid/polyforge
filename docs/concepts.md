@@ -622,6 +622,12 @@ commands, the checks and the summary stay in plan order, and a repository
 that declares no group — one group, `full_parallel=1` or a host run
 included — keeps the serial bar byte for byte.
 
+A command the conf marks `heavy=` runs holding one of the machine's
+heavy-test slots ([config.md](reference/config.md), `heavy`): a lane's
+verification takes a lane slot, the integration lane's full gate the slot
+kept for it, and a command waits for its slot — never a failure — until the
+run's deadline.
+
 A repository whose tree carries `.polyforge/Dockerfile.verify` runs
 that bar in a container of its own; one without it runs on
 the host as above. The container runs on the backend the Host selected —

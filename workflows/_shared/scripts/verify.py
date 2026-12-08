@@ -168,7 +168,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import pfstep  # noqa: E402
 from pfstep import container, duration, envprint, git, gotext, jsonout, result, runner, stepenv, tmpdir  # noqa: E402
-from pfstep import progress  # noqa: E402
+from pfstep import heavy, progress  # noqa: E402
 from pfstep import scoped_plan  # noqa: E402
 from pfstep.scoped_plan import append_new, base_branch_of, engine_argv, fallback_reasons, plan_light  # noqa: E402
 from pfstep import targetbranch  # noqa: E402
@@ -346,6 +346,7 @@ class CmdRun:
     on_host: bool = False
     # reused_from: the build close's log of the green run this one stands on
     reused_from: str = ""
+    heavy: bool = False
 
     def spec(self) -> CommandSpec:
         return CommandSpec(cmd=self.cmd, timeout=self.timeout, rerun_tmpl=self.rerun_tmpl, dir=self.dir, inner=self.inner)
@@ -979,7 +980,7 @@ class Verification:
             at = "[%d/%d] %s" % (i + 1, len(rr.plan.commands), c.name)
             cr = CmdRun(repo=rr.name, check=rr.name + ":" + c.name, name=c.name, phase=c.phase, cmd=c.cmd,
                         origin=ORIGIN_PLAN, timeout=self.timeout_of(c), report=c.report, rerun_tmpl=c.rerun,
-                        dir=c.dir, inner=c.inner)
+                        dir=c.dir, inner=c.inner, heavy=c.heavy)
             self.say("%s (%s): %s" % (at, c.phase, c.cmd))
             if not self.before_run(rr, c, cr, at):
                 self.run_command(rr, cr)
@@ -1031,7 +1032,7 @@ class Verification:
             at = "[%d/%d] %s" % (i + 1, n, c.name)
             cr = CmdRun(repo=rr.name, check=rr.name + ":" + c.name, name=c.name, phase=c.phase, cmd=c.cmd,
                         origin=ORIGIN_PLAN, timeout=self.timeout_of(c), report=c.report, rerun_tmpl=c.rerun,
-                        dir=c.dir, inner=c.inner)
+                        dir=c.dir, inner=c.inner, heavy=c.heavy)
             slots[i] = cr
             if stop.is_set() or self.bar_incomplete:
                 cr.not_started = "the bar stopped before it could start"
@@ -1128,7 +1129,7 @@ class Verification:
                     c = cmds[i]
                     cr = CmdRun(repo=rr.name, check=rr.name + ":" + c.name, name=c.name, phase=c.phase,
                                 cmd=c.cmd, origin=ORIGIN_PLAN, timeout=self.timeout_of(c), report=c.report,
-                                rerun_tmpl=c.rerun, dir=c.dir, inner=c.inner)
+                                rerun_tmpl=c.rerun, dir=c.dir, inner=c.inner, heavy=c.heavy)
                     cr.not_started = "not started: the bar stopped before it could start"
                 rr.runs.append(cr)
 
@@ -1170,7 +1171,12 @@ class Verification:
         """One bar command run, its units parsed and located, the flaky
         policy applied — in the repository's container (the serial bar) or
         in box (a group's, its flaky re-run included), its log the next
-        numbered one or log_path (the grouped bar's reserved name)."""
+        numbered one or log_path (the grouped bar's reserved name). A heavy
+        command holds a lane slot for all of it, its re-runs included."""
+        with heavy.hold(cr.heavy, "lane", self.env, self.r.deadline, self.say_whole):
+            self.run_command_held(rr, cr, box, log_path)
+
+    def run_command_held(self, rr: RepoRun, cr: CmdRun, box: Optional[container.Box], log_path: str) -> None:
         before = snapshot_report(rr.dir, cr.report) if cr.report is not None else {}
         er = self.exec(rr, runner.bash_argv(cr.cmd), rr.dir, rr.cwd_rel, cr.timeout / duration.SECOND,
                        private_tmp=True, boxed=True, box=box, log_path=log_path, host=cr.on_host)
@@ -1424,7 +1430,8 @@ class Verification:
             if residual.note:
                 cr.units.append(residual)
                 continue
-            er = self.exec_bash(rr, cmd, rr.dir, rr.cwd_rel, cr.timeout)
+            with heavy.hold(cr.heavy, "lane", self.env, self.r.deadline, self.say):
+                er = self.exec_bash(rr, cmd, rr.dir, rr.cwd_rel, cr.timeout)
             if er.exit == 0:
                 cr.confirmed = cmd
                 continue
