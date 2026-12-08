@@ -1670,20 +1670,24 @@ unticketed landing.
 
 ## `.polyforge/branch-sweep.conf` — deleting landed and canceled ticket branches
 
-Read by the built-in `branch-sweep` schedule from the default branch's
-tree of each project repository ([commands.md](commands.md), `pf ops
-schedules`). Without the file the sweep only lists the ticket branches it
-would delete.
+Read from the target branch's tree of each project repository by the
+delivery lanes' `merge` step, right after every PR of the work item
+landed (`merge.py`), and by the built-in `branch-sweep` schedule from the
+default branch's tree ([commands.md](commands.md), `pf ops schedules`).
+Without the file nothing is deleted: the merge step records the branch
+as kept in its result, the sweep only lists the ticket branches it would
+delete.
 
 | Key | Value |
 |---|---|
-| `delete=` | `true`: delete the ticket branches of landed work items and of work items canceled `canceled_days` ago; `false` (the default): list them only |
-| `canceled_days=` | days after a cancel before its branch goes (default `7`); `0` keeps canceled work items' branches |
+| `delete=` | `true`: the merge step deletes the work item's ticket branch once it landed (compare-and-set on the landed head, only when that head is in the target branch; a refused or failed deletion is recorded in the result and never fails the step), and the sweep deletes the ticket branches of landed work items and of work items canceled `canceled_days` ago; `false` (the default): keep them |
+| `canceled_days=` | days after a cancel before the sweep deletes its branch (default `7`); `0` keeps canceled work items' branches; the merge step ignores it |
 
 `#` lines and blank lines are ignored; any other line fails the read for
-that repository (nothing of it is swept, the error is in the result).
-Being on the default branch, the setting changes the way any change
-there does, by a landing a maintainer lets through.
+that repository (nothing of it is deleted, the error is in the merge
+step's or the sweep's result).
+Being on the branch it is read from, the setting changes the way any
+change there does, by a landing a maintainer lets through.
 
 ## `.polyforge/environment.json` — the environment declaration
 
