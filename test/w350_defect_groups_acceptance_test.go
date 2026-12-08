@@ -396,7 +396,17 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	if reason, _ := w348ProfileRow(t, body, "alpha")["execution_disabled"].(string); !strings.Contains(reason, "no workspace configured") {
 		t.Fatalf("the restarted Cell is not disabled for the missing workspace: %v", reason)
 	}
-	w348WaitJobStatus(t, h, "alpha", wi, "needs_input", 30*time.Second)
+	// With its project unmapped the restart blocks the held job: the Hub
+	// work item lands parked.
+	hubBefore := ""
+	for until := time.Now().Add(30 * time.Second); time.Now().Before(until); time.Sleep(100 * time.Millisecond) {
+		if hubBefore = alpha.wiStatus(t, wi); hubBefore == "parked" {
+			break
+		}
+	}
+	if hubBefore != "parked" {
+		t.Fatalf("the blocked work item is %q on the Hub, want parked (log tail: %s)", hubBefore, h.logTail())
+	}
 	out, code := h.pf("", "--profile", "alpha", "answer", wi, "--text", "yes")
 	if code == 0 {
 		t.Fatalf("an answer continued work in an execution-disabled Cell: %q", out)
@@ -404,12 +414,21 @@ func TestW350D5DisabledCellRefusesAnswer(t *testing.T) {
 	if !strings.Contains(out, "DAEMON-409") || !strings.Contains(strings.ToLower(out), "no workspace configured") {
 		t.Fatalf("the answer refusal must be DAEMON-409 naming the execution-disabled reason: %q", out)
 	}
-	// Nothing started: the ask stays open on the Cell's job.
+	// Nothing started: no run of the work item on the Cell, the Hub's status unchanged.
 	deadline := time.Now().Add(3 * time.Second)
 	for time.Now().Before(deadline) {
-		j := w348WaitJobStatus(t, h, "alpha", wi, "needs_input", 5*time.Second)
-		if st, _ := j["status"].(string); st != "needs_input" {
-			t.Fatalf("the refused answer moved the job to %q", st)
+		for _, j := range w348Jobs(w348StatusDoc(t, h)) {
+			if p, _ := j["profile"].(string); p != "alpha" {
+				continue
+			}
+			if id, _ := j["work_item_id"].(string); id == wi {
+				if st, _ := j["status"].(string); st == "running" {
+					t.Fatalf("the refused answer started a run of %s", wi)
+				}
+			}
+		}
+		if st := alpha.wiStatus(t, wi); st != hubBefore {
+			t.Fatalf("the refused answer moved the Hub work item from %q to %q", hubBefore, st)
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
