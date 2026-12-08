@@ -8,10 +8,12 @@
 // source commit are stamped like Go's -ldflags -X. The second line opens
 // the license notice of the third-party code bundled (third-party.mjs).
 //
-//   node scripts/build.mjs [--outfile F] [--version V] [--commit C] [--shebang PATH] [--metafile F]
+//   node scripts/build.mjs [--outfile F] [--version V] [--commit C] [--feedback-endpoint URL] [--shebang PATH] [--metafile F]
 //
 // Defaults: dist/bin/pf; version $PF_BUILD_VERSION or "dev"; commit
-// $PF_BUILD_COMMIT or "". Prints the output path and its size.
+// $PF_BUILD_COMMIT or ""; the default intake of `pf feedback`
+// $PF_BUILD_FEEDBACK_ENDPOINT or "" (none: reports wait in the outbox).
+// Prints the output path and its size.
 
 import { build } from 'esbuild';
 import { chmodSync, existsSync, mkdirSync, readdirSync, statSync, writeFileSync } from 'node:fs';
@@ -26,6 +28,7 @@ const { values } = parseArgs({
     outfile: { type: 'string', default: join(pkg, 'dist', 'bin', 'pf') },
     version: { type: 'string', default: process.env.PF_BUILD_VERSION || 'dev' },
     commit: { type: 'string', default: process.env.PF_BUILD_COMMIT || '' },
+    'feedback-endpoint': { type: 'string', default: process.env.PF_BUILD_FEEDBACK_ENDPOINT || '' },
     shebang: { type: 'string', default: '/opt/polyforge/node/bin/node' },
     metafile: { type: 'string' },
   },
@@ -55,7 +58,11 @@ const result = await build({
   target: 'node24',
   conditions: ['source'],
   alias,
-  define: { __PF_VERSION__: JSON.stringify(values.version), __PF_COMMIT__: JSON.stringify(values.commit) },
+  define: {
+    __PF_VERSION__: JSON.stringify(values.version),
+    __PF_COMMIT__: JSON.stringify(values.commit),
+    __PF_FEEDBACK_ENDPOINT__: JSON.stringify(values['feedback-endpoint']),
+  },
   // the shebang, then the license notice of the third-party code bundled (third-party.mjs)
   banner: { js: `#!${values.shebang}\n${notice()}` },
   footer: { js: 'boot();\nawait main(process.argv.slice(2));' },

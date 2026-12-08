@@ -288,6 +288,14 @@ station stop: it becomes `interrupted`, the process group it names is
 killed when its environment carries the run's `PF_ENV_RUN`, and nothing
 is run again), `logs/<project>.<env>/` (each run's redacted output, `0600`)
 and `run/` (a run's temporary worktree).
+The Host root's `feedback/` belongs to `pf feedback`: `install.key` (this
+install's own Ed25519 feedback key, hex seed, `0600`, made on first use —
+never a Cell's `machine-key`), `outbox/` (reports the intake has not taken,
+each with its endpoint and next try; the station resends them), `sent/` and
+`rejected/` (directories `0700`, files `0600`). Which intake `pf feedback
+send` uses is no `cli.toml` key: `--endpoint`, else the environment's
+`PF_FEEDBACK_ENDPOINT`, else the one the build carries
+([commands](commands.md#pf-feedback--a-report-to-the-harness-maintainers)).
 Every Cell, `default` included, writes under `cells/<profile>/`
 (`daemon-id`, `machine-key`, `runtime-state.json`, `claiming.json`,
 `submit-queue.json`, `manual-models.json`, `events/`, `git/`,
