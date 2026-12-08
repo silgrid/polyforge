@@ -99,7 +99,8 @@ relays the result, and asks rather than guesses when the intent is ambiguous.
 
 Human decisions: a step that needs yours parks its work item with the
 question, its recommendation and evidence in the park; the host page's Work
-items view shows each one's status and steps. In a terminal, `pf ops status`
+items panel (the top bar's work items button) and its Work items view show
+each one's status and steps. In a terminal, `pf ops status`
 lists every work item the host runs with its status, and `pf watch <id>
 --once` shows one work item with its park's reason; `pf answer` wakes it. The daemon's decision feed that once listed them was removed in
 dev.29. No harness session is woken
