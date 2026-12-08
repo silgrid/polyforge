@@ -153,6 +153,13 @@ test('answer op: WAKE_BY_CLAIM — a parked work item held elsewhere is claimed 
   assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-parked']);
   assert.deepEqual(e.seen.map(x => `${x.method} ${x.path}`), ['POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/claim', 'POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/answer']);
 
+  // a park whose agent could not start is claimed the same way once the owner fixed the cause
+  const cannot = { status: 409, body: '{"code":"DAEMON-409","detail":"cannot start","extra":{"reason":"WAKE_CANNOT_START"}}' };
+  const e1 = fakeEngine({ 'POST /jobs/wi_abc/answer': [cannot, ok({ status: 'accepted', kind: 'message', step: 'fix', spawn_n: 2, delivered: true })], 'POST /jobs/wi_abc/claim': [ok({ claimed: true })] });
+  const h1 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi, wi], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc' })] });
+  assert.equal((await answer(ctxOf(e1, h1.hub, 'usr_1'), { wi: 'wi_abc', text: 'fixed the models' })).ack.delivered, true);
+  assert.deepEqual(e1.seen.map(x => x.path), ['/jobs/wi_abc/answer', '/jobs/wi_abc/claim', '/jobs/wi_abc/answer']);
+
   // a paused one this machine holds no session of: clean_pause cleared, the holder is elsewhere, the words unrecorded
   const p = ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status: 'paused' });
   const e2 = fakeEngine({ 'POST /jobs/wi_abc/answer': [byClaim], 'GET /status': [ok({})], 'POST /jobs/wi_abc/resume-paused': [{ status: 404, body: '{"code":"DAEMON-404","detail":"no paused session"}' }] });

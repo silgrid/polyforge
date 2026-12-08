@@ -429,8 +429,8 @@ export function answerCheck(input: AnswerInput, user: string): string {
  * opened with the caller's own key (the station never reopens a park at
  * aihub on its own) and the station asked again naming the park. A failed
  * door or wake throws ParkError (its cause the refusal). A work item the
- * station holds no scene of to wake (WAKE_BY_CLAIM) is continued by a claim
- * first, then the words go to its running step.
+ * station holds no scene of to wake, or whose agent could not start, is
+ * continued by a claim first, then the words go to its running step.
  */
 export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
   const who = answerCheck(input, ctx.identity.user);
@@ -445,7 +445,7 @@ export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
   try {
     raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
   } catch (e) {
-    if (typedReason(e) !== WakeByClaim) throw e;
+    if (!ByClaim.has(typedReason(e))) throw e;
     return continueByClaim(ctx, input, who);
   }
   let ack = decodeLoose(protocol.OwnerMessageAck, raw);
@@ -466,8 +466,12 @@ export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
   return { raw, ack };
 };
 
-/** The station's typed refusal of a message to a work item it holds no scene of (answer.ts WakeRefusedByClaim). */
-const WakeByClaim = 'WAKE_BY_CLAIM';
+/**
+ * The station's typed refusals a claim answers (answer.ts): no scene here to wake, or a park whose agent could not
+ * start when it parked — the claim composes the step again after the owner's fix, and parks again when it still
+ * cannot run.
+ */
+const ByClaim = new Set(['WAKE_BY_CLAIM', 'WAKE_CANNOT_START', 'WAKE_CANNOT_START_CONTRACT']);
 
 /** The extra reason of a typed refusal; "" for any other error. */
 function typedReason(e: unknown): string {

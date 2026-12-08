@@ -33,10 +33,11 @@ paused with no session here, paused before its workflow started — is
 continued by a claim first (the same door, then this machine's claim, or
 the holder's in-place resume), and the words then go to its running step;
 the command says on stderr how it continued, and when the step does not run
-yet it says the words were not recorded (send them again). Only a park no
-agent can start (no usable model, a snapshot of another contract or with
-keys this pf does not know) is refused — fix the cause and answer again, or
-`pf cancel`.
+yet it says the words were not recorded (send them again). A park whose
+agent could not start (no usable model, a snapshot of another contract or
+with keys this pf does not know) is continued the same way after you fix
+the cause: the claim composes the step again and parks again when it still
+cannot run; or `pf cancel`.
 
 There is no replan move: to change direction tell the step to go back
 (`rewind`), or `pf cancel` it and file it again.
@@ -95,7 +96,7 @@ work item is woken — <how it continues>`.
 |---|---|---|
 | `DAEMON-409` (no driver handle) | The work item has no live driver handle (the workflow is between derivations) | Retry shortly, after the daemon re-derives the workflow. |
 | `DAEMON-409` (no step agent) | No step agent can be talked to: the workflow is terminal, or no step is in progress under a dispatch | Nothing is running to talk to — check `pf watch <id> --once`. |
-| `DAEMON-409` `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract or with keys this pf does not know); nothing was recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then answer again, or `pf cancel <id>`. |
+| (parks again) `WAKE_CANNOT_START` | The work item is parked and its agent cannot start (no usable model, a failed candidate composition, a lane snapshot of another contract or with keys this pf does not know); the answer's claim parked it again and the words were not recorded | Relay the reason; fix it (e.g. the step's models in `.polyforge.yaml`), then answer again, or `pf cancel <id>`. |
 | `DAEMON-518` | The aihub capsule head is not the sealed head, and this machine is not the sealing one | Continue on the machine that sealed it, or `pf cancel <id>`; if the sealed work is gone and the user accepts losing it, `--accept-lost-work`. |
 | `AUTH-403` (from the door) | The caller is not the work item's reporter, a project maintainer, an admin or the holding machine's current operator | Ask one of them to continue it. |
 | (door refused) `answer: <id> is parked …; opening its door was refused` | aihub refused the resume door with your key (you are not the reporter, a maintainer, an admin or the machine's operator) | Nothing was recorded; ask someone who may resume it. |

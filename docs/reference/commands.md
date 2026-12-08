@@ -2164,7 +2164,9 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
   item's resume-parked route at aihub, with `to: ready`; a paused one's `clean_pause`
   cleared) — a refused door is printed verbatim and nothing is recorded;
   then the daemon records the message like any other and claims the work
-  item, and the step's next dispatch carries it. `--accept-lost-work`
+  item, and the step's next dispatch carries it. It prints `… recorded
+  for step <s> (dispatch <n>, at <at>): the parked work item is woken —
+  <how it continues>`. `--accept-lost-work`
   (parked only, refused on any other status before anything changes)
   gives up the work a sealing machine never pushed: the door clears the
   parked seal (`parked_seal_abandoned` event) so this machine continues
@@ -2172,20 +2174,19 @@ of them (P0): no option, no reserved word (`cancel` here is just a word;
 - **Continued by a claim.** A work item this daemon holds no scene of to
   wake — parked on another machine, paused with no session here, paused
   before its workflow started — is refused `DAEMON-409` reason
-  `WAKE_BY_CLAIM`, nothing recorded; the command then continues it the
-  way a claim does (the parked door and this machine's claim, or a paused
+  `WAKE_BY_CLAIM`, and one whose agent could not start when it parked (no
+  usable model, a candidate composition that failed, a snapshot of another
+  contract or with keys this pf does not know) `WAKE_CANNOT_START`, nothing
+  recorded either way; the command then continues it the way a claim does
+  (the parked door and this machine's claim, which composes the step again
+  after your fix and parks again when it still cannot run, or a paused
   one's `clean_pause` cleared and the holder's in-place resume —
-  `POST /jobs/{wi}/resume-paused`), says on stderr how, and sends the
-  words to the running step (retrying for about ten seconds while the step
-  starts). When the step does not run here yet it prints `the message was
-  not recorded (<why>): send it again with pf answer once the step runs`
-  (`--json`: `{status: "continued", continued, recorded: false, reason}`). It prints `… recorded
-  for step <s> (dispatch <n>, at <at>): the parked work item is woken —
-  <how it continues>`. A work item no agent can start (no usable model, a
-  candidate composition that failed, a snapshot of another contract or
-  with keys this pf does not know)
-  stays parked: `DAEMON-409` with reason `WAKE_CANNOT_START`, nothing
-  recorded, naming why and the `pf answer` / `pf cancel` lines to run.
+  `POST /jobs/{wi}/resume-paused`), says how on stdout (stderr with
+  `--json`), and sends the words to the running step (retrying for about
+  ten seconds while the step starts). When the step does not run yet it
+  prints `the message was not recorded (<why>): send it again with pf
+  answer once the step runs` (`--json`: `{status: "continued", continued,
+  recorded: false, reason}`).
 - **Refused, nothing written.** No step agent to talk to — the workflow
   is terminal, or the daemon does not hold the work item — `DAEMON-409`;
   empty words, or over 64 KiB

@@ -1008,9 +1008,10 @@ step's next dispatch carries it. A work item the daemon holds no scene of
 (parked on another machine, paused with no session here) is refused with
 reason `WAKE_BY_CLAIM`, nothing recorded: `pf answer` then continues it by
 the same door and this machine's claim (or the holder's in-place resume)
-and sends the words to the running step. A park no agent can start is refused
-(`DAEMON-409`, reason `WAKE_CANNOT_START`), nothing recorded, naming why
-and the `pf answer` / `pf cancel` lines.
+and sends the words to the running step. A park no agent could start is refused
+(`DAEMON-409`, reason `WAKE_CANNOT_START`), nothing recorded, naming why;
+`pf answer` then continues it by a claim the same way, which composes the
+step again after the owner's fix and parks again when it still cannot run.
 
 **The owner's commands** are `pf answer` (the one way to talk to a running
 work item, the butler's) and `pf cancel`; the session's agent may run them for the owner.
