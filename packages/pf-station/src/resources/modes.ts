@@ -1,21 +1,19 @@
-// modes.ts — the auto switch and admission, the pending-job (submit) queue and the station's own small state files
-// (polyforge#286 dev.29 E4). Go: internal/polyforge/daemon/modes.go, plus daemon.go autoOffPurge (:1738), which is
-// the queue's other purge face.
+// modes.ts — the admission, the pending-job (submit) queue and its state file. Go:
+// internal/polyforge/daemon/modes.go.
 //
-// A Cell has ONE switch (auto on|off) and ONE number (max concurrent jobs): auto off = only explicit pf submit; auto
-// on = the station also pulls the aihub ready queue. The switch changes only how future work is sourced and is
-// independent of the shutting_down latch. Jobs/attempts bookkeeping is the runtime's state file, never duplicated.
+// A Cell has no switch and no timer of its own: work arrives by an explicit pf submit or by a pull someone asks for
+// (POST /ops/pull, the butler's script); ONE number caps the concurrent jobs. The heartbeat still says auto while
+// pulls keep arriving. Jobs/attempts bookkeeping is the runtime's state file, never duplicated.
 //
-// On-disk formats are frozen (at dev.28, plan-arch §5.1; kept for a rollback to dev.31): <DataDir>/submit-queue.json
-// {version, entries[qEntry]} and <DataDir>/daemon-state.json {version, auto}, both MarshalIndent("", "  ") without a
-// trailing newline, 0600, atomic.
+// On-disk format is frozen (an older station reads it after a rollback): <DataDir>/submit-queue.json
+// {version, entries[qEntry]}, MarshalIndent("", "  ") without a trailing newline, 0600, atomic. An older station's
+// daemon-state.json {version, auto} is neither read nor written: it stays as it was for a rollback.
 // Times are kept as the Go time text they were read or stamped with, so a Go-written entry rewrites byte-identically.
 //
 // Locking (AGENTS.md runtime locking): every in-memory read and change is synchronous (one event loop, no lock);
-// the writers that persist (enqueue, settle, restore, purgeOrigin) run one at a time on the queue's write chain, as
+// the writers that persist (enqueue, settle, restore) run one at a time on the queue's write chain, as
 // Go's writers hold q.mu across their write. An appended entry (enqueue, restore) joins the in-memory queue once its
-// write landed, so nothing takes it before it is on disk; a purged entry leaves it before its write, so nothing takes
-// it while the purge is written (a failed write puts it back) — Go's readers wait out the write on q.mu instead.
+// write landed, so nothing takes it before it is on disk — Go's readers wait out the write on q.mu instead.
 //
 // Reach: station code only. No route serves these; a step or task agent reaches none of it.
 
@@ -35,37 +33,40 @@ export const shuttingDownText = 'daemon is shutting down (DAEMON-410)';
 /** Go errShuttingDown: the admission refusal once shutting_down is latched; routes map it to DAEMON-410. */
 export const ErrShuttingDown: Error = new Error(shuttingDownText);
 
-/** Go runtime.OriginAuto: an auto-pulled claim (pf ops auto on). */
+/** Go runtime.OriginAuto: a pulled claim (POST /ops/pull). */
 export const OriginAuto = 'auto';
 
 /** Go protocol.HeartbeatModeAuto / HeartbeatModeManual: the mode string the machines heartbeat carries. */
 export const HeartbeatModeAuto = 'auto';
 export const HeartbeatModeManual = 'manual';
 
-/** loadDaemonState's write of the switch (Go writes d.modes.auto directly, past SetAuto's latch check). */
-let setAutoRaw: (m: ModeCtl, on: boolean) => void;
+/** How long one pull keeps the heartbeat saying auto: the butler's script pulls every few seconds. */
+export const PullFreshMs = 60_000;
 
 /**
- * Go ModeCtl: the auto switch and the admission against the shutting_down latch (which gates both external
- * submissions and the auto-pull's next fetch).
+ * Go ModeCtl: the admission against the shutting_down latch (which gates both external submissions and a pull), and
+ * when this Cell was last asked to pull.
  */
 export class ModeCtl {
-  #auto = false;
+  #lastPullMs = Number.NEGATIVE_INFINITY;
   #shuttingDown = false;
+  readonly #now: () => number;
 
-  static {
-    setAutoRaw = (m, on) => {
-      m.#auto = on;
-    };
+  constructor(now: () => number = Date.now) {
+    this.#now = now;
   }
 
-  /** Go Auto: the auto-pull switch */
-  auto(): boolean {
-    return this.#auto;
+  /** A pull was asked for now. */
+  notePull(): void {
+    this.#lastPullMs = this.#now();
   }
-  /** Go HeartbeatMode: "auto" | "manual" */
+  /** Whether a pull was asked for within PullFreshMs. */
+  pulling(): boolean {
+    return this.#now() - this.#lastPullMs < PullFreshMs;
+  }
+  /** Go HeartbeatMode: "auto" while pulls keep arriving, else "manual" */
   heartbeatMode(): string {
-    return this.#auto ? HeartbeatModeAuto : HeartbeatModeManual;
+    return this.pulling() ? HeartbeatModeAuto : HeartbeatModeManual;
   }
   /** Go ShuttingDown */
   shuttingDown(): boolean {
@@ -75,24 +76,19 @@ export class ModeCtl {
   setShuttingDown(): void {
     this.#shuttingDown = true;
   }
-  /** Go SetAuto: throws ErrShuttingDown once the latch is set */
-  setAuto(on: boolean): void {
-    if (this.#shuttingDown) throw ErrShuttingDown;
-    this.#auto = on;
-  }
   /** Go AdmitSubmit: a claim/resume is always legal except once shutting_down is latched (throws ErrShuttingDown) */
   admitSubmit(): void {
     if (this.#shuttingDown) throw ErrShuttingDown;
   }
-  /** Go AdmitAutoPull: auto on and not shutting down */
-  admitAutoPull(): boolean {
-    return this.#auto && !this.#shuttingDown;
+  /** A pull's enqueue: anything but once shutting down */
+  admitPull(): boolean {
+    return !this.#shuttingDown;
   }
 }
 
-/** Go NewModeCtl: starts with auto off. */
-export function newModeCtl(): ModeCtl {
-  return new ModeCtl();
+/** Go NewModeCtl. */
+export function newModeCtl(now: () => number = Date.now): ModeCtl {
+  return new ModeCtl(now);
 }
 
 /** Go priorityRank: urgent > high > normal > low (lower rank first). */
@@ -228,8 +224,8 @@ export class JobQueue {
     await this.enqueueIf(e, null);
   }
   /**
-   * Go EnqueueIf: Enqueue gated by admit, evaluated in the same write step as the append (the auto wave passes
-   * ModeCtl.admitAutoPull, so an auto-off flip and its purge cannot miss the entry). false = nothing landed.
+   * Go EnqueueIf: Enqueue gated by admit, evaluated in the same write step as the append (a pull passes
+   * ModeCtl.admitPull, so a shutdown latched meanwhile lands nothing). false = nothing landed.
    */
   enqueueIf(e: QEntryInit, admit: (() => boolean) | null): Promise<boolean> {
     const now = formatTime(new Date());
@@ -278,29 +274,6 @@ export class JobQueue {
     return this.#serial(async () => {
       await this.#write([...this.#snapshot(), ...add]);
       this.#pending.push(...add);
-    });
-  }
-  /** Go PurgeOrigin: drops every pending entry of the origin kind and persists; answers the dropped ([] = none) */
-  purgeOrigin(kind: string): Promise<QEntry[]> {
-    return this.#serial(async () => {
-      const original = this.#pending.slice();
-      const dropped = original.filter((e) => e.origin.kind === kind);
-      if (dropped.length === 0) return [];
-      const gone = new Set(dropped);
-      this.#pending = original.filter((e) => !gone.has(e));
-      const kept = this.#pending.slice();
-      try {
-        await this.#write(this.#snapshot());
-      } catch (err) {
-        // Go: q.pending = original. A take or a requeue may have run while the write was out: keep what they did
-        // and put the dropped entries back where they were.
-        const current = new Set(this.#pending);
-        const wasKept = new Set(kept);
-        const appended = this.#pending.filter((e) => !wasKept.has(e));
-        this.#pending = [...original.filter((e) => gone.has(e) || current.has(e)), ...appended];
-        throw err;
-      }
-      return dropped.map((e) => ({ ...e }));
     });
   }
   isPending(wi: string): boolean {
@@ -374,16 +347,8 @@ export class JobQueue {
   }
 }
 
-/** Go daemonStateFile / submitQueueFile. */
-export const daemonStateFile = 'daemon-state.json';
+/** Go submitQueueFile. */
 export const submitQueueFile = 'submit-queue.json';
-
-/** Go daemonState: the persisted switch (the cap is never persisted). */
-interface DaemonStateRecord {
-  version: number;
-  auto: boolean;
-}
-const daemonStateType = go.struct<DaemonStateRecord>('daemon.daemonState', () => [go.field('version', go.int), go.field('auto', go.bool)]);
 
 /** Go qEntry's persisted fields, keyed by their JSON names. */
 interface QEntryRecord {
@@ -440,11 +405,10 @@ export interface QueueEvents {
   events(): { append(wi: string, kind: string, body?: unknown): Promise<void> };
 }
 
-/** One Cell's view the state files and the replay use (Go: the *Daemon fields modes.go reads). */
+/** One Cell's view the queue file and the replay use (Go: the *Daemon fields modes.go reads). */
 export interface ModesCell {
   /** Go d.cfg.DataDir */
   dataDir: string;
-  modes: ModeCtl;
   q: JobQueue;
   /** Go d.rt (only Info is read) */
   rt: Pick<runtime.RuntimeFacade, 'info'>;
@@ -456,45 +420,6 @@ export interface ModesCell {
 
 function logOf(c: { log?: (line: string) => void }): (line: string) => void {
   return c.log ?? ((line) => void process.stderr.write(line + '\n'));
-}
-
-/** Go statePath: <DataDir>/daemon-state.json. */
-export function statePath(dataDir: string): string {
-  return join(dataDir, daemonStateFile);
-}
-
-/** Go loadDaemonState: auto from the state file (missing = first boot, auto off); rejects for an unreadable file. */
-export async function loadDaemonState(c: Pick<ModesCell, 'dataDir' | 'modes'>): Promise<void> {
-  setAutoRaw(c.modes, false);
-  let raw: Buffer;
-  try {
-    raw = await readFile(statePath(c.dataDir));
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return; // first boot
-    throw err;
-  }
-  let st: DaemonStateRecord;
-  try {
-    st = decode(daemonStateType, raw.toString('utf8'));
-  } catch (err) {
-    throw new WrappedError(`daemon: ${daemonStateFile} unparsable: `, err);
-  }
-  setAutoRaw(c.modes, st.auto ?? false);
-}
-
-/** Go persistDaemonState: {version: 1, auto} atomically, 0600. */
-export async function persistDaemonState(c: Pick<ModesCell, 'dataDir' | 'modes'>): Promise<void> {
-  const blob = marshalIndent(daemonStateType, { version: 1, auto: c.modes.auto() }, '', '  ');
-  await writeAsync(statePath(c.dataDir), Buffer.from(blob), 0o600);
-}
-
-/** Go persistModeQuietly: a persist failure is one loud line, never a failed change. */
-export async function persistModeQuietly(c: Pick<ModesCell, 'dataDir' | 'modes' | 'log'>): Promise<void> {
-  try {
-    await persistDaemonState(c);
-  } catch (err) {
-    logOf(c)(`daemon: state persist failed: ${errorText(err)}`);
-  }
 }
 
 /** Go queuePath: <DataDir>/submit-queue.json. */
@@ -538,7 +463,7 @@ export async function dropReplay(c: Pick<ModesCell, 'obs' | 'log'>, e: QEntry, r
   await droppedEvent(c, e, reason);
 }
 
-/** The submit_dropped event of a replay or an auto-off purge (Go: the map body of dropReplay and autoOffPurge). */
+/** The submit_dropped event of a replay (Go: the map body of dropReplay). */
 async function droppedEvent(c: Pick<ModesCell, 'obs'>, e: QEntry, reason: string): Promise<void> {
   if (c.obs === null) return;
   const body: Record<string, unknown> = { reason, submitted_at: formatRFC3339NanoUTC(instant(e.submittedAt)) };
@@ -551,8 +476,8 @@ async function droppedEvent(c: Pick<ModesCell, 'obs'>, e: QEntry, reason: string
 
 /**
  * Go replaySubmitQueue: re-enqueues the submits the previous process accepted but never started — after the
- * runtime's restart, before the face serves, asking aihub nothing. An auto entry on a Cell with auto off and a work
- * item the runtime already holds (other than claiming) are dropped; crash point `queue.replay:<i>` before each kept
+ * runtime's restart, before the face serves, asking aihub nothing. A work item the runtime already holds (other than
+ * claiming) is dropped; a pulled entry replays like an explicit one (it was asked for); crash point `queue.replay:<i>` before each kept
  * entry; one write after the filter.
  */
 export async function replaySubmitQueue(c: ModesCell): Promise<void> {
@@ -561,12 +486,6 @@ export async function replaySubmitQueue(c: ModesCell): Promise<void> {
   for (let i = 0; i < entries.length; i++) {
     const e = entries[i]!;
     if (e.workItemID === '') continue;
-    if (e.origin.kind === OriginAuto && !c.modes.auto()) {
-      // v2-converge §5 at replay (audit B3b): the previous process's auto entries do not re-enter a machine the
-      // operator turned auto off on; explicit entries replay as before
-      await dropReplay(c, e, 'auto is off on this machine (only explicit pf submit replays)');
-      continue;
-    }
     const ji = c.rt.info(e.workItemID);
     if (ji !== null && ji.state !== StateClaiming) {
       await dropReplay(c, e, 'the work item is already held by this daemon (claiming-journal replay or kept record)');
@@ -581,20 +500,5 @@ export async function replaySubmitQueue(c: ModesCell): Promise<void> {
     await c.q.restore(keep);
   } catch (err) {
     logOf(c)(`daemon: submit replay: queue persist failed: ${errorText(err)}`);
-  }
-}
-
-/** Go autoOffPurge (daemon.go:1738): auto off drops the pending auto entries, each a submit_dropped event. */
-export async function autoOffPurge(c: Pick<ModesCell, 'q' | 'obs' | 'log'>): Promise<void> {
-  let dropped: QEntry[];
-  try {
-    dropped = await c.q.purgeOrigin(OriginAuto);
-  } catch (err) {
-    logOf(c)(`daemon: auto-off queue purge failed: ${errorText(err)}`);
-    return;
-  }
-  for (const e of dropped) {
-    logOf(c)(`daemon: auto off: pending ${e.workItemID} dropped from the submit queue`);
-    await droppedEvent(c, e, 'auto off');
   }
 }

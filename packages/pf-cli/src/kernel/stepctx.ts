@@ -58,6 +58,29 @@ export function taskRefusal(cmd: Command, args: readonly string[], env: Env): Pf
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${args.join(' ')} refused inside a task agent: a task reads memories (\`pf recall\`, \`pf memory show\`), watch snapshots (\`pf watch <wi> --once\`), its project's work items (\`pf task queue\`) and, for a running analysis task, writes its own draft (\`pf task analysis-write\`) only (PF_TASK_ID=${env.PF_TASK_ID ?? ''} is set — unset it if this is not a task)`);
 }
 
+/** The variable the butler's session runs pf under; its value names the actor. */
+export const ActorEnv = 'PF_ACTOR';
+export const ActorButler = 'butler';
+
+/** Whether this pf runs as the butler. */
+export function isButler(env: Env): boolean {
+  return env[ActorEnv] === ActorButler;
+}
+
+/** The verbs, and the verb actions, the butler leaves to a person: the hub's own administration, the config, the
+ * upgrade drain, the release, keys and users. A guard against a slip of the butler, not a security boundary. */
+const butlerRefusedVerbs = new Set(['aihub', 'api-keys', 'users']);
+const butlerRefusedActions: Readonly<Record<string, readonly string[]>> = { config: ['set', 'unset'], ops: ['drain'], file: ['release'] };
+
+/** DAEMON-403 for what the butler leaves to a person; null = allowed. args = the verb's tail. */
+export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {
+  if (!isButler(env)) return null;
+  const action = args.find((a) => !a.startsWith('-')) ?? '';
+  if (!butlerRefusedVerbs.has(cmd.name) && !(butlerRefusedActions[cmd.name] ?? []).includes(action)) return null;
+  const what = butlerRefusedVerbs.has(cmd.name) ? cmd.name : `${cmd.name} ${action}`;
+  return new PfError(ERROR_CODES.ErrDaemonForbidden, `pf ${what} refused to the butler (${ActorEnv}=${ActorButler}): it is a person's to run — ask the owner`);
+}
+
 /** cli.go:373-378: --profile refused inside a step or task (DAEMON-403). */
 export function profileFlagRefusal(profile: string): PfError {
   return new PfError(ERROR_CODES.ErrDaemonForbidden, `--profile ${profile} refused inside a workflow step or task: an agent acts only within its owning Cell, which the daemon resolves from its own records`);

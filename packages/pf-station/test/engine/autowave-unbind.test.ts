@@ -35,7 +35,7 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, lo
   const cfg: CellConfig = {
     profile: 'default', displayName: 'default', socketPath: join(dir, 'd.sock'), flagPinned: new Set(), workflowsDir: '',
     piBin: '', claudeBin: '', operatorAgentDir: join(dir, 'agent'), operatorAgentDirExplicit: false, python: '', containerEngine: '',
-    maxConcurrent: 2, cellMaxConcurrentJobs: 0, recallTopK: 0, auto: true, heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
+    maxConcurrent: 2, cellMaxConcurrentJobs: 0, recallTopK: 0, heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
     supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
     configPath, startupFile, mapping: Plan.build([{ workspace: ws, projects: ['proj'] }]), server: 'http://hub.test:8420', apiKey: 'k',
     pendingAPIKey: '', fileAPIKey: 'k', dataDir, harnessRoot: '', gitRemoteBase: '', machineID: 'm-test', executionDisabled: '',
@@ -61,7 +61,6 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, lo
     loadWorkspace: async () => {},
     refusedBundles: async () => new Map(),
   } as unknown as CellEngine['facade'];
-  e.modes.setAuto(true);
   // the unbind: the Cell's file without its workspace, applied by the Host's reload (as `pf config reload` does)
   const unbind = () => {
     writeFileSync(configPath, head);
@@ -101,6 +100,17 @@ test('TestPF305AutoWaveEnqueuesNothingOnAPlaneClosedWhileItAwaitsTheHub (B8)', T
   assert.equal(e.q.isPending('wi_auto1'), false, 'an auto entry was queued on a closed plane');
   assert.equal(e.q.lenPending(), 0);
   assert.equal(e.core.admitting, 0);
+});
+
+test('pullOnce: a pull of one project, the heartbeat says auto for a minute after it; a project the Cell does not map is refused', T, async (t) => {
+  const { e } = engine(t);
+  const asked: string[] = [];
+  (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async (p) => (asked.push(p), [ready('wi_p1')]);
+  assert.equal(e.modes.heartbeatMode(), 'manual', 'nothing pulled yet');
+  assert.deepEqual(await e.pullOnce('proj'), { enqueued: ['proj#wi_p1'], held: [] });
+  assert.deepEqual(asked, ['proj']);
+  assert.equal(e.modes.heartbeatMode(), 'auto');
+  await assert.rejects(e.pullOnce('other'), /this Cell maps no project "other"/);
 });
 
 test('TestPF305AutoWaveOnAnOpenPlaneEnqueues (B8 control)', T, async (t) => {
@@ -148,7 +158,7 @@ test('a row AIHub holds is skipped without spending a slot, its reason logged on
   (e.hub as unknown as { readyItems: (p: string) => Promise<unknown[]> }).readyItems = async () => [
     ready('wi_held', { priority: 'urgent', heldBy: why }), ready('wi_a'), ready('wi_b'),
   ];
-  await e.fetchAutoWave();
+  assert.deepEqual(await e.fetchAutoWave(), { enqueued: ['proj#wi_a', 'proj#wi_b'], held: [{ work_item: 'proj#wi_held', reason: why }] });
   assert.deepEqual(['wi_held', 'wi_a', 'wi_b'].map((id) => e.q.isPending(id)), [false, true, true], 'the held row took a slot or was claimed');
   await e.fetchAutoWave();
   assert.deepEqual(logs.filter((l) => l.includes(why)), [`daemon: auto-pull leaves proj#wi_held to another host: ${why}`], 'the hold is logged once');

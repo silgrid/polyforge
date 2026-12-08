@@ -17,7 +17,7 @@ type StatusResponse struct {
 	Version string `json:"version,omitempty"`
 	// DisplayName is the display-only daemon name (default: hostname).
 	DisplayName string `json:"display_name,omitempty"`
-	// Auto is the auto-pull switch (v2-converge §5); the max-jobs number
+	// Auto says a pull arrived in the last minute (there is no switch); the max-jobs number
 	// rides queue.max_concurrent.
 	Auto bool `json:"auto"`
 	// Workspaces is the mapped workspace set (#113): every [workspace]

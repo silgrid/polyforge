@@ -10,7 +10,7 @@ test('the R0 vocabulary parses into the launch (every flag a launcher passes)', 
   const l = parseEngineArgs([
     '--socket', '/s/daemon.sock', '--server', 'http://127.0.0.1:9', '--api-key=k1', '--machine-id', 'm-a',
     '--data-dir', '/d', '--workflows-dir', '/w', '--pi-bin', '/b/fakepi', '--claude-bin', '/b/claude', '--config', '/c/cli.toml',
-    '--git-remote-base', 'file:///g', '--auto', '--silence-window', '2s', '--tool-window', '3s', '--step-timeout', '1h30m',
+    '--git-remote-base', 'file:///g', '--silence-window', '2s', '--tool-window', '3s', '--step-timeout', '1h30m',
     '--stall-window=-1s', '--model-error-grace', '500ms',
   ]);
   assert.equal(l.socket, '/s/daemon.sock');
@@ -23,31 +23,28 @@ test('the R0 vocabulary parses into the launch (every flag a launcher passes)', 
   assert.equal(l.claudeBin, '/b/claude');
   assert.equal(l.config, '/c/cli.toml');
   assert.equal(l.gitRemoteBase, 'file:///g');
-  assert.equal(l.auto, true);
   assert.equal(l.silenceWindowMs, 2000);
   assert.equal(l.toolWindowMs, 3000);
   assert.equal(l.stepTimeoutMs, 90 * 60_000);
   assert.equal(l.stallWindowMs, -1000);
   assert.equal(l.modelErrorGraceMs, 500);
   assert.equal(l.heartbeatEveryMs, 60_000);
-  assert.deepEqual([...l.set].sort(), ['api-key', 'auto', 'claude-bin', 'config', 'data-dir', 'git-remote-base', 'machine-id', 'model-error-grace',
+  assert.deepEqual([...l.set].sort(), ['api-key', 'claude-bin', 'config', 'data-dir', 'git-remote-base', 'machine-id', 'model-error-grace',
     'pi-bin', 'server', 'silence-window', 'socket', 'stall-window', 'step-timeout', 'tool-window', 'workflows-dir'].sort());
 });
 
-test('Go flag syntax: single dash, =value, bool forms, ints, last wins', T, () => {
-  const l = parseEngineArgs(['-auto=false', '-max-concurrent-jobs', '0x3', '--recall-topk=7', '-socket=a', '--socket', 'b', '--heartbeat-every', '0']);
-  assert.equal(l.auto, false);
+test('Go flag syntax: single dash, =value, ints, last wins', T, () => {
+  const l = parseEngineArgs(['-max-concurrent-jobs', '0x3', '--recall-topk=7', '-socket=a', '--socket', 'b', '--heartbeat-every', '0']);
   assert.equal(l.maxConcurrentJobs, 3);
   assert.equal(l.recallTopK, 7);
   assert.equal(l.socket, 'b');
   assert.equal(l.heartbeatEveryMs, 0);
-  assert.equal(parseEngineArgs([]).auto, null);
   assert.equal(parseEngineArgs(['--']).set.size, 0);
   assert.throws(() => parseEngineArgs(['--', 'after-terminator']), /unexpected arguments/);
 });
 
-test('refusals: unknown flag, missing value, bad duration, bad bool, positional', T, () => {
-  for (const argv of [['--nope'], ['--socket'], ['--step-timeout', '10'], ['--auto=maybe'], ['stray'], ['--max-concurrent-jobs', 'x'], ['---x']]) {
+test('refusals: unknown flag (the retired --auto included), missing value, bad duration, positional', T, () => {
+  for (const argv of [['--nope'], ['--socket'], ['--step-timeout', '10'], ['--auto'], ['--auto=true'], ['stray'], ['--max-concurrent-jobs', 'x'], ['---x']]) {
     assert.throws(() => parseEngineArgs(argv), EngineUsageError, argv.join(' '));
   }
   assert.throws(() => parseEngineArgs(['--workspace', '/w']), /flag provided but not defined: -workspace/);
@@ -65,7 +62,6 @@ test('Go durations', T, () => {
 test('the default launch', T, () => {
   const l = defaultLaunch();
   assert.equal(l.socket, '');
-  assert.equal(l.auto, null);
   assert.equal(l.heartbeatEveryMs, 60_000);
   assert.equal(l.set.size, 0);
 });

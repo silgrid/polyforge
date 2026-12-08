@@ -1,4 +1,4 @@
-// modes.test.ts — the auto switch, the submit queue and the station's state files (polyforge#286 dev.29 E4; Go:
+// modes.test.ts — the admission, the submit queue and its state file (Go:
 // internal/polyforge/daemon/modes.go). The queue-level Go tests are ported by name (modes_test.go,
 // b8_async_dispatch_test.go, restart_queue_test.go, autowave_b3_repro_test.go); the red-green slice is the replay of
 // a submit-queue.json the Go daemon wrote (fixtures/go-submit-queue.json: e4xval, TZ=Asia/Shanghai, +08:00 stamps).
@@ -8,20 +8,16 @@ import assert from 'node:assert/strict';
 import { copyFileSync, mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { marshal, protocol, GoTyped } from '@polyforge/pf-core/contract';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import {
   ErrShuttingDown,
   JobQueue,
   ModeCtl,
   OriginAuto,
-  autoOffPurge,
-  daemonStateFile,
+  PullFreshMs,
   deferralBackoff,
   deferralMaxMs,
-  loadDaemonState,
   loadPersistedQueue,
-  persistDaemonState,
   persistQueue,
   queuePath,
   replaySubmitQueue,
@@ -54,7 +50,6 @@ function cellOf(dataDir: string, held: Record<string, string> = {}, max = 4): Mo
   };
   return {
     dataDir,
-    modes: new ModeCtl(),
     q,
     rt,
     obs: { events: () => ({ append: async (wi, kind, body) => void events.push({ wi, kind, body }) }) },
@@ -76,9 +71,8 @@ test('replay: a Go-written submit-queue.json replays in place, rewritten byte fo
   const dir = tempDir(t);
   copyFileSync(FIXTURE, queuePath(dir));
   const c = cellOf(dir);
-  c.modes.setAuto(true);
   await replaySubmitQueue(c);
-  assert.deepEqual(c.events, []);
+  assert.deepEqual(c.events, [], 'a pulled entry replays like an explicit one');
   assert.equal(c.q.lenPending(), 4);
   // ONE write, after the filter: every entry kept, in the file's order, every Go time text kept (+08:00, ns)
   assert.equal(readFileSync(queuePath(dir), 'utf8'), readFileSync(FIXTURE, 'utf8'));
@@ -100,37 +94,11 @@ test('replay: the persisted fields ride the replayed entry (models, origin, subm
   assert.equal(urgent.deferrals, 0);
 });
 
-// Go TestSubmitReplayDropsAutoOriginEntriesWhenAutoOff (the queue half)
-test('TestSubmitReplayDropsAutoOriginEntriesWhenAutoOff', T, async (t) => {
-  const dir = tempDir(t);
-  copyFileSync(FIXTURE, queuePath(dir));
-  const c = cellOf(dir); // a fresh Cell: auto off
-  await replaySubmitQueue(c);
-  assert.deepEqual(takeAll(c.q), ['wi_urgent', 'wi_chat', 'wi_low']);
-  assert.equal(c.events.length, 1);
-  const ev = c.events[0]!;
-  assert.equal(ev.wi, 'wi_auto');
-  assert.equal(ev.kind, 'submit_dropped');
-  const body = ev.body as Record<string, unknown>;
-  assert.equal(body['reason'], 'auto is off on this machine (only explicit pf submit replays)');
-  // .UTC().Format(time.RFC3339Nano) of 19:25:07.90658064+08:00
-  assert.equal(body['submitted_at'], '2026-12-04T11:25:07.90658064Z');
-  assert.ok(body['origin'] instanceof GoTyped);
-  assert.equal(marshal(protocol.Origin, (body['origin'] as GoTyped<protocol.Origin>).value), '{"kind":"auto"}');
-  assert.deepEqual(c.lines, ['daemon: submit replay: wi_auto dropped: auto is off on this machine (only explicit pf submit replays)']);
-  // the rewrite drops it, so it does not replay again
-  assert.deepEqual(
-    (await loadPersistedQueue({ dataDir: dir })).map((e) => e.workItemID),
-    ['wi_low', 'wi_chat', 'wi_urgent'],
-  );
-});
-
 // Go TestSubmitReplayNeverRunsClaimedElsewhere / replaySubmitQueue's held rule
 test('replay: a work item the runtime holds is dropped, one still claiming is kept', T, async (t) => {
   const dir = tempDir(t);
   copyFileSync(FIXTURE, queuePath(dir));
   const c = cellOf(dir, { wi_chat: 'running', wi_low: 'claiming' });
-  c.modes.setAuto(true);
   await replaySubmitQueue(c);
   assert.deepEqual(takeAll(c.q), ['wi_urgent', 'wi_auto', 'wi_low']);
   assert.deepEqual(
@@ -161,59 +129,23 @@ test('replay: a missing queue file is a first start (no line, an empty queue wri
 
 // ---- ModeCtl -------------------------------------------------------------------------------------------------------
 
-test('TestModeCtlSwitchAndAdmission', T, () => {
-  const m = new ModeCtl();
-  assert.equal(m.auto(), false);
+test('ModeCtl: the admission, and the heartbeat saying auto for a minute after a pull', T, () => {
+  let now = 1_000_000;
+  const m = new ModeCtl(() => now);
   assert.equal(m.heartbeatMode(), 'manual');
-  assert.equal(m.admitAutoPull(), false);
+  assert.equal(m.pulling(), false);
+  assert.equal(m.admitPull(), true);
   m.admitSubmit();
-  m.setAuto(true);
-  assert.equal(m.admitAutoPull(), true);
+  m.notePull();
   assert.equal(m.heartbeatMode(), 'auto');
-  m.admitSubmit(); // manual submit stays legal while auto is on
-  m.setAuto(false);
-  assert.equal(m.auto(), false);
-  m.setAuto(true);
+  now += PullFreshMs - 1;
+  assert.equal(m.pulling(), true);
+  now += 1;
+  assert.equal(m.heartbeatMode(), 'manual', 'no pull for a minute: manual');
   m.setShuttingDown();
   assert.throws(() => m.admitSubmit(), (e) => e === ErrShuttingDown);
-  assert.equal(m.admitAutoPull(), false);
-  assert.throws(() => m.setAuto(false), (e) => e === ErrShuttingDown);
+  assert.equal(m.admitPull(), false);
   assert.equal(m.shuttingDown(), true);
-});
-
-// ---- the daemon-state file ------------------------------------------------------------------------------------------
-
-// Go TestOpsMaxLastsUntilRestart (the state-file half) and TestNewKeepsPersistedAutoAcrossRestart (load/persist)
-test('TestOpsMaxLastsUntilRestart', T, async (t) => {
-  const dir = tempDir(t);
-  const m = new ModeCtl();
-  m.setAuto(true);
-  await persistDaemonState({ dataDir: dir, modes: m });
-  const state = readFileSync(join(dir, daemonStateFile), 'utf8');
-  assert.equal(state, '{\n  "version": 1,\n  "auto": true\n}');
-  assert.equal(statSync(join(dir, daemonStateFile)).mode & 0o777, 0o600);
-  // a state file with a cap: the cap is never read; the configured one stands
-  writeFileSync(join(dir, daemonStateFile), '{"version":1,"auto":true,"max_concurrent_jobs":3}');
-  const m2 = new ModeCtl();
-  const q = new JobQueue(6, none);
-  await loadDaemonState({ dataDir: dir, modes: m2 });
-  assert.equal(m2.auto(), true);
-  assert.equal(q.maxConcurrent(), 6);
-});
-
-test('TestNewKeepsPersistedAutoAcrossRestart', T, async (t) => {
-  const dir = tempDir(t);
-  const first = new ModeCtl();
-  await loadDaemonState({ dataDir: dir, modes: first }); // first boot: no file, auto off
-  assert.equal(first.auto(), false);
-  first.setAuto(true);
-  await persistDaemonState({ dataDir: dir, modes: first });
-  const second = new ModeCtl();
-  await loadDaemonState({ dataDir: dir, modes: second });
-  assert.equal(second.auto(), true);
-  // an unparsable file refuses the start
-  writeFileSync(join(dir, daemonStateFile), '{"auto":');
-  await assert.rejects(loadDaemonState({ dataDir: dir, modes: new ModeCtl() }), /^WrappedError: daemon: daemon-state\.json unparsable: /);
 });
 
 // ---- the queue -----------------------------------------------------------------------------------------------------
@@ -271,28 +203,14 @@ test('the persisted entry carries no backoff (json:"-")', T, async (t) => {
   );
 });
 
-test('TestEnqueueIfAtomicWithAutoOffPurge', T, async () => {
+test('enqueueIf: a shutdown latched before the append lands nothing', T, async () => {
   const m = new ModeCtl();
-  m.setAuto(true);
   const q = new JobQueue(4, none);
-  const auto = { workItemID: 'wi_a', origin: { kind: OriginAuto } };
-  // the flip lands between the re-check and the append (started from inside admit)
-  let purge: Promise<QEntry[]> | null = null;
-  const ok = await q.enqueueIf(auto, () => {
-    const admitted = m.admitAutoPull();
-    purge = (async () => {
-      m.setAuto(false);
-      return q.purgeOrigin(OriginAuto);
-    })();
-    return admitted;
-  });
-  assert.equal(ok, true);
-  const dropped = await purge!;
-  assert.equal(dropped.length, 1);
-  assert.equal(q.isPending('wi_a'), false);
-  // the flip landed before: the conditional enqueue refuses
-  assert.equal(await q.enqueueIf(auto, () => m.admitAutoPull()), false);
-  assert.equal(q.isPending('wi_a'), false);
+  const pulled = { workItemID: 'wi_a', origin: { kind: OriginAuto } };
+  assert.equal(await q.enqueueIf(pulled, () => m.admitPull()), true);
+  m.setShuttingDown();
+  assert.equal(await q.enqueueIf({ ...pulled, workItemID: 'wi_b' }, () => m.admitPull()), false);
+  assert.equal(q.isPending('wi_b'), false);
 });
 
 test('TestB8QueueCountsClaimsUnderWayAgainstSlots', T, async () => {
@@ -334,24 +252,6 @@ test('TestMaxConcurrentCountsJobsStartedOutsideTheQueue', T, async () => {
   assert.equal(q.isRunning('wi_rec2'), true);
 });
 
-// Go TestAutoOffClearsPendingAutoEntries (the queue half: autoOffPurge over the persisted queue)
-test('TestAutoOffClearsPendingAutoEntries', T, async (t) => {
-  const dir = tempDir(t);
-  const c = cellOf(dir);
-  for (const wi of ['wi_b3_1', 'wi_b3_2', 'wi_b3_3']) await c.q.enqueue({ workItemID: wi, origin: { kind: OriginAuto } });
-  await c.q.enqueue({ workItemID: 'wi_b3_manual', priority: 'normal', origin: { kind: 'chat' } });
-  c.modes.setAuto(false);
-  await autoOffPurge(c);
-  const left = await loadPersistedQueue({ dataDir: dir });
-  assert.deepEqual(left.map((e) => [e.workItemID, e.origin.kind]), [['wi_b3_manual', 'chat']]);
-  assert.deepEqual(c.events.map((e) => [e.wi, e.kind, (e.body as Record<string, unknown>)['reason']]), [
-    ['wi_b3_1', 'submit_dropped', 'auto off'],
-    ['wi_b3_2', 'submit_dropped', 'auto off'],
-    ['wi_b3_3', 'submit_dropped', 'auto off'],
-  ]);
-  assert.equal(c.lines[0], 'daemon: auto off: pending wi_b3_1 dropped from the submit queue');
-});
-
 test('enqueue: on disk before it resolves; a failed write lands nothing', T, async (t) => {
   const dir = tempDir(t);
   const q = new JobQueue(4, none);
@@ -374,20 +274,6 @@ test('enqueue: on disk before it resolves; a failed write lands nothing', T, asy
   assert.equal(q.isRunning('wi_1'), false);
   assert.ok(q.idle());
   assert.equal((await loadPersistedQueue({ dataDir: dir })).length, 1);
-});
-
-test('purgeOrigin: a failed write puts the dropped entries back in their places', T, async () => {
-  const q = new JobQueue(4, none);
-  await q.enqueue({ workItemID: 'wi_a1', origin: { kind: OriginAuto }, enqueuedAt: '2026-01-01T00:00:01Z' });
-  await q.enqueue({ workItemID: 'wi_c', origin: { kind: 'chat' }, enqueuedAt: '2026-01-01T00:00:02Z' });
-  await q.enqueue({ workItemID: 'wi_a2', origin: { kind: OriginAuto }, enqueuedAt: '2026-01-01T00:00:03Z' });
-  q.persist = async () => {
-    throw new Error('read-only');
-  };
-  await assert.rejects(q.purgeOrigin(OriginAuto), /read-only/);
-  assert.deepEqual(takeAll(q), ['wi_a1', 'wi_c', 'wi_a2']);
-  // none of the kind: nothing written, nothing answered
-  assert.deepEqual(await new JobQueue(1, none).purgeOrigin(OriginAuto), []);
 });
 
 test('the writers run one at a time and each writes the queue as it stands', T, async () => {

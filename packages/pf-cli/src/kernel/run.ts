@@ -13,7 +13,7 @@ import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
-import { profileFlagRefusal, stepRefusal, stepWorkItem, taskProcessID, taskRefusal } from './stepctx.ts';
+import { butlerRefusal, profileFlagRefusal, stepRefusal, stepWorkItem, taskProcessID, taskRefusal } from './stepctx.ts';
 import { version, versionJSON } from './version.ts';
 
 /** The process I/O and environment a run sees (the binary: fds 0/1/2, process.env, process.cwd()). */
@@ -131,6 +131,11 @@ async function runIn(argv: readonly string[], io: RunIO, opts: RunOptions): Prom
     cli.step = wi;
     cli.cfg.apiKey = '';
     cli.cfg.server = 'http://step-mode.invalid';
+  }
+  const butler = butlerRefusal(cmd, args.slice(1), env);
+  if (butler) {
+    renderError(cli, butler);
+    return exitCode(butler);
   }
   const override = refuseConnectionOverride(cmd, serverFlag.value, apiKeyFlag.value, args.slice(1), env);
   if (override) {
