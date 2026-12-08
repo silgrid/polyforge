@@ -13,7 +13,7 @@ import { RunDag, runCounts } from './RunDag.tsx';
 import { StepSettings } from './StepSettings.tsx';
 import { StepTranscript } from './StepTranscript.tsx';
 import { candidateLabel, stepLabel, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
-import { dispatchClient, PrepDecision, transcriptSource } from './WorkItemsView.tsx';
+import { dispatchClient, PrepDecision, transcriptSource } from './WorkItemParts.tsx';
 import { usePoll } from './poll.ts';
 
 /** `analysis`: a work item whose analysis waits for the owner (needs_owner), read through one workspace that maps it. */
