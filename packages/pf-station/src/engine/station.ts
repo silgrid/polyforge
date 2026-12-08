@@ -25,6 +25,7 @@ import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCel
 import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
 import { SCHEDULE_ROUTES, registerSchedules } from '../schedules/index.ts';
+import { ENVS_ROUTES, recoverDeploys, registerEnvs } from '../envs/index.ts';
 import { HostSlots, VerifyQueue } from '../resources/index.ts';
 import { Router, type Cell, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
@@ -47,7 +48,7 @@ import { ENGINE_ROUTES, UpgradeDrain, type HarnessProvider, type HostView } from
  * Every row the station serves: the modules' tables in registration order (Station#register attaches each with its
  * module's dependencies). The route set's one declaration; test/engine/routes.test.ts pins it.
  */
-export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...SCHEDULE_ROUTES, ...ENGINE_ROUTES]);
+export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...SCHEDULE_ROUTES, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
 
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
 export const cellStartBoundMs = 60_000;
@@ -176,6 +177,27 @@ class Station implements EngineHost {
     registerStep(r, { cell: (c) => engineOf(c).stepCell, tokens: this.#tokens, now: () => this.#now() });
     registerAnalysis(r, { face: (c) => engineOf(c).analysis });
     registerSchedules(r, { scheduler: (c) => engineOf(c).schedules, dataDir: (c) => engineOf(c).cfg.dataDir });
+    registerEnvs(r, {
+      context: (c) => {
+        const e = engineOf(c);
+        return {
+          dataDir: this.dataDir,
+          configDir: this.#set.dir,
+          hub: e.hub,
+          projects: () => {
+            try {
+              return e.plan().projects();
+            } catch {
+              return [];
+            }
+          },
+          machineID: () => e.cfg.machineID,
+          env: this.#opts.env,
+          log: (line: string) => this.#opts.log(line),
+          now: () => this.#now(),
+        };
+      },
+    });
     const view = this.#view();
     for (const row of ENGINE_ROUTES) r.registerRoute(row.method, row.path, row.scope, row.handler(view));
   }
@@ -303,6 +325,7 @@ class Station implements EngineHost {
     }
     // a public workflow download a kill -9 cut short left only its temporary directory: it goes, the next claim fetches again
     await this.#laneCache.sweepTemps().catch((err: unknown) => log(`station: the lane cache's leftover downloads were not swept: ${(err as Error).message}`));
+    await recoverDeploys(this.dataDir, this.#now(), log).catch((err: unknown) => log(`station: the interrupted environment deploys were not recovered: ${(err as Error).message}`));
     try {
       await stampServedLayout(this.dataDir, this.#now());
       for (const e of this.#registry.sorted()) {
