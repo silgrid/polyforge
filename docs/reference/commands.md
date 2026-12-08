@@ -146,59 +146,15 @@ on its `pf ops status --json` row) does not keep the Host busy
 (polyforge#286); a pause whose `session-end(paused)` failed settles when
 `pf pause` is run again or at the next station restart, else drain with `--force`.
 
-**`pf ops schedules`.** `pf ops schedules [list]` lists the routed Cell's
-schedules ([schedule contract](schedule-contract.md)) — the Bundle's
-built-in ones (`pull-ready`, whose switch stays `pf ops auto`,
-`alerts-scan`, `branch-sweep` (below), `prep-cascade`, which moves a ready work item whose
-dependency blocker failed or was canceled to needs_owner,
-`integrate-trigger`, once per project: it files an
-integration batch ready on a branch once enough landings came after the
-branch's last batch, and is off on every host until `pf ops schedules
-enable integrate-trigger` there — switched on, a branch no batch ever
-covered gets one on its first look — `stall-watch`, once per project
-under its lock: it returns to ready a running or wrapping work item whose
-holding host has sent no heartbeat for 10 minutes — `stall-local`, which
-resumes a work item this host parked because no model of its step was
-usable, after a wait that grows with each automatic resume, and returns
-to ready a job of this host whose step showed no sign of work past its
-limit — and the release ones,
-`release-ticket` and `release-gate` — see `pf file release` — and, once
-per project, `followup-sweep`, which files one sweep ticket once the
-follow-up ledger holds 50 unclaimed items, and `parent-wrap`, which
-closes a planning ticket whose children all finished), each mapped workspace's own (`.polyforge/schedules/`) and
-the schedules installed in its projects — each with its state (`active`,
-`unconfirmed`: not built in and not yet confirmed on this host at its
-current content, `disabled`, `invalid`), its project (`global` for a
-global one), trigger and lock, and this host's last run.
-`enable <name>` confirms a schedule's exact content on this host (only
-then it runs; a changed file asks again) or switches a built-in one back
-on; `disable <name>` takes the confirmation back or switches a built-in
-one off; `run <name> [--project <p>]` runs an active one now and prints
-the run's result: `fired` (with the work items it filed, and those an
-earlier run had filed for the same idempotency key), `skipped` (the check
-exited 1), `lock_busy` (another host holds the schedule's lock),
-`limit_reached`, `check_error` or `action_error`. Every run is recorded on
-this host (`<data-dir>/schedules/runs.jsonl`, the newest 2000 kept). The
-schedule routes are the station's `GET /ops/schedules` and `POST
-/ops/schedules/{enable,disable,run}` ([routes](uds-routes.md)); a step or
-task agent reaches none of them.
-
-**`branch-sweep`** (built in, every 30 minutes, one host per project at a
-time under the project's schedule lock) looks at each project repository's
-ticket branches — `polyforge/<project>-<seq>`, the delivery lanes' publish
-name; no other branch — and judges each by its work item: **landed** (done,
-and the branch's head is in the default branch) or **canceled** at least
-`canceled_days` ago with no commit on it since. Every other one stays, with
-its reason. What it does with the two is the repository's choice, read from
-`.polyforge/branch-sweep.conf` on its default branch
-([config.md](config.md)): without `delete=true` there it only lists them —
-nothing is deleted; with it each is deleted compare-and-set on the judged
-head (a push meanwhile refuses that one) and its work item gets a comment
-naming the head (`git push origin <head>:refs/heads/<branch>` brings it
-back). Each project's last result is `<data-dir>/branch-sweep/<project>.json`
-on the host that swept it, and a line in the station log when it listed,
-deleted or refused anything. `pf ops schedules disable branch-sweep` stops it
-on a host.
+**The auto-pull.** With `pf ops auto on` the routed Cell looks at the ready
+queue every 5 seconds and claims what it has room for. One look now is the
+station's `POST /ops/pull` (the user face only, no verb; [routes](uds-routes.md)).
+The station runs nothing else on a timer: a work item a silent host holds
+is returned with `pf ops end-session`, and a merged ticket's branch and a
+release's gate are a person's (or the butler's) to act on. AIHub itself, in
+the transaction of the status change, moves a ready work item whose
+blocker failed or was canceled to needs_owner and closes a ready parent
+with no lane whose children all finished, none failed.
 
 **`pf ops envs`.** The environments the routed Cell's project declares
 (`.polyforge/envs/<name>.json`, [config.md](config.md)) and this host's
@@ -942,33 +898,10 @@ the last 30 days`; `--json` prints AIHub's answer as is: `{alerts: [{id,
 key, kind, subject, detail, opened_at, opened_by, cleared_at?,
 cleared_by?}]}`.
 
-Who raises them: each Cell's station on a host whose AIHub key is an
-admin's looks at its AIHub every 60 s (settings, `GET /machines`, the
-admin view of `GET /fleet/live`, the open records) and judges two
-conditions on the host:
-
-- `machine_lost` (subject: the machine id) — the machine's last heartbeat
-  is at least the machine-lost minutes old (default 10), younger than
-  7 days, and held a work item (`live_wi_ids`); it clears once the
-  machine's heartbeat is younger than 120 s, or the machine is gone from
-  the table.
-- `rate_limit` (subject: `<harness>/<model>`) — a fresh live summary
-  shows a job of that model `throttled` at every look for the rate-limit
-  minutes (default 5; a look without one starts the window again); it
-  clears after 10 minutes without one. The windows live in the station's
-  memory: a restart starts them again.
-
-AIHub keeps at most one open record per `kind:subject`; an open is atomic
-and a clear conditional, so with several admin hosts looking at once one
-of them changes a record, and only that request posts its team message —
-`【告警】…` or `【已恢复】…` — to the settings' group, in the same
-transaction (no group, a deleted group or a patrolling admin not in it:
-the record still changes, the station logs why no message went). A host
-whose key is not an admin's (`AUTH-403`) or whose AIHub answers the
-router's 404 stops looking for an hour, with one log line; another failed
-look is logged once until a look succeeds. When every admin host is down
-— or a team's only host is the silent one — nobody raises
-`machine_lost`.
+Who raises them: no station looks for them at present (the station's
+alert patrol is gone); the records an earlier host opened stay readable,
+and AIHub's open and clear doors (`machine_lost`, subject a machine id;
+`rate_limit`, subject `<harness>/<model>`) are unchanged.
 
 `pf fleet alerts config [--group G] [--machine-lost-minutes N]
 [--rate-limit-minutes N] [--json]` prints the settings (`GET
@@ -1012,24 +945,18 @@ maintainer or an admin (`CORE-409 RELEASE_NEEDS_CONFIRM`, `AUTH-403`); once
 bound it never goes back to `draft` or `needs_owner` (`CORE-409
 RELEASE_BOUND`) and leaves `parked` only for `ready`, again a maintainer's.
 
-`new` files one (refused when the milestone has an open one); the host's
-built-in schedule `release-ticket` files one by itself, every ten minutes,
-for each milestone an open work item names and no version ticket covers
-yet (a finished or canceled one counts), in a project one of whose
-repositories carries `.polyforge/release.sh` in its local clone — once per
-milestone under the idempotency key `schedule:release-ticket:<milestone>`.
+`new` files one (refused when the milestone has an open one).
 `plan` rewrites the named entries of `## 版本计划` (an empty value clears
 one). Past the cutoff, `file create --milestone M` and `file edit
 --milestone M` file the work item into the plan's next milestone (none
 when the plan names none), saying so on stderr; `--after-cutoff` keeps M.
 The host page's create follows the same rule.
 
-The release gate — run by the built-in schedule `release-gate` on every
-version ticket in `draft` or `needs_owner` every ten minutes, and by
-`check` and `confirm` — judges five items, each to its details:
+The release gate — `check` and `confirm` — judges five items, each to its
+details:
 
 1. every other work item of the milestone is done, canceled or failed (one
-   that is not is listed and, by the schedule, raised to `high` once);
+   that is not is listed);
 2. on the plan's branch no batch is unfinished, the latest finished batch is
    green (or red with `new_red: false`), no known red of the branch is open
    and every waived one has a reason, a signer and an end later than now, every
@@ -1052,12 +979,10 @@ version ticket in `draft` or `needs_owner` every ten minutes, and by
 5. every acceptance item marked `[人工核对…]` on a done milestone ticket has
    a run note titled `人工核对 AC<n>` that is concluded.
 
-Item 6 is the maintainer's confirmation. The schedule rewrites the
-ticket's `## 发版门禁` section when the findings change, moves `draft` →
-`needs_owner` when items 1–5 hold and back when they stop holding, writes
-`release.frozen_at` the first time item 1 holds, and keeps
-`release_gate: {pass, blockers, raised}` in the attrs. Hosts judging at
-once change a ticket once. `check` prints the judgement and exits 1 while
+Item 6 is the maintainer's confirmation. The move `draft` → `needs_owner`
+once items 1–5 hold, the ticket's `## 发版门禁` section and
+`release.frozen_at` are written by a machine-signed client (the station no
+longer runs one on a timer). `check` prints the judgement and exits 1 while
 it fails, writing nothing; `confirm` judges again and, when items 1–5 hold
 and the ticket is `needs_owner`, sends the binding PATCH.
 
@@ -1241,7 +1166,7 @@ copy one off the server to keep it longer.
 
 `pf projects delete <id-or-name> [--yes]` (`DELETE /api/v1/projects/{id}`,
 admin only) hard-deletes a project and everything it owns — work items, events,
-comments, dependency edges, memories, memberships, its schedule installs
+comments, dependency edges, memories, memberships, the install rows an earlier AIHub kept for its schedules
 (the workflows themselves and the AIHub's lane installs stay),
 revoked project-scoped api keys and the per-WI bare git repos on the server —
 in one transaction. It is refused
@@ -3109,16 +3034,6 @@ each revision of a custom lane's draft in a mirror of a workspace
 Cell maps), and validate judges it as the user lane it will become
 (polyforge#286).
 
-A directory holding a `schedule.yaml` is judged as a schedule instead, by
-the schedule loader, its defects with `SCH-*` codes ([schedule
-contract](schedule-contract.md)); with no directory the lane set's
-built-in schedules (`<workflows dir>/_schedules/`) and the workspace's own
-(`.polyforge/schedules/<name>/`) are judged beside the lanes. They report
-under `schedules` in `--json` (the lane report's fields; absent when none
-was judged), print `(schedule)`, `(built-in schedule)` or `(workspace
-schedule)` after the directory, and a defect exits 1 (`workflows validate:
-schedules with contract errors` when every lane is clean).
-
 A path ending in `rehearsal.json` — a repository's
 `.polyforge/rehearsal.json` — is judged as a release rehearsal declaration
 by the rehearsal loader, its defects with `RHS-*` codes and JSON paths
@@ -3126,7 +3041,7 @@ by the rehearsal loader, its defects with `RHS-*` codes and JSON paths
 under `rehearsals` in `--json` (the lane report's fields, the file as
 `dir`; absent when none was judged), prints `rehearsal` and the file, and a
 defect exits 1 (`workflows validate: rehearsal declarations with contract
-errors` when every lane and schedule is clean).
+errors` when every lane is clean).
 
 ### `pf workflows show` — one lane as the loader read it
 
@@ -3280,39 +3195,11 @@ prints the document named below.
 |---|---|---|
 | `publish <lane-dir>` | a new workflow: `--install`, `--derived-from <record>`; a new version: `--base v<N>`; `--dry-run` | Judges the directory the way a claiming host will — the one lane loader over this host's built-in shared tree, then `pf workflows check` — holds its files to the registry's layout (`workflow.yaml`, `README.md`, `steps/`, `skills/`, `fragments/<file>.md`, `tests/<file>.yaml`, `scripts/<file>.py`, no symlink) and limits (≤ 200 files, ≤ 256 KiB each, ≤ 1 MiB together), encodes the version archive (its sha256 is the lane's content hash) and uploads it with the per-step access summary (`policy_summary`, AIHub stores it and never parses it) and `built_against` (the station's version). The name is the lane's name. A new workflow takes no `--base`; with `--install` AIHub installs its v1 for every project in the same transaction (the lane install's right: an admin or a project maintainer; without it `AUTH-403` and nothing is written). A new version names the newest version it was reviewed against (`--base v<N>`, the optimistic lock; `--install` with it is refused). It prints the review — the whole diff against the newest version (every file for a new workflow), check's review list (every script, every high-risk key), the looser access keys — and refuses (exit 1, nothing sent) a lane that does not load, an error-level check finding, a built-in lane's name on this host, a name already published without `--base`, a stale base, a deleted workflow, content equal to an existing version, a malformed `--derived-from` or one with `--base`. `--dry-run` prints the review and sends nothing. `--json`: `{plan, published}` — the plan's `name`, `base`, `version`, `exists`, `status`, `publisher`, `latest`, `install`, `content_hash`, `files`, `derived_from`, `policy_summary`, `validate`, `check`, `diff` (`path`, `status`, `patch`, `added`, `removed`) and `blockers`; `published` the version AIHub answered (null when nothing was sent). |
 | `clone <name>[@v<N>]` | `--as <new-name>`, `--out <dir>` (both required), `--yes` | Writes a built-in lane of this host (`<name>` naming one, no version) or a public version (`<name>@v<N>`, else the newest; a deleted workflow's versions too) as `<dir>/<new-name>/`, workflow.yaml's `name` changed — a new workflow of the cloner's; nothing is written to AIHub. It prints the next command: the `publish` carrying the derivation record (`builtin:<name>@<release>#sha256:<hex>` or `<name>@v<N>`; a copy from another AIHub's market records `market:<origin>/<name>@v<N>#sha256:<hex>`). Refused before anything lands: a bad `--as`, a built-in lane's name, a name AIHub already has (a deleted one's too), an existing target, a version that does not exist, an archive whose hash is not its content hash, a lane this host's loader cannot read (its access cannot be judged here), and access looser than the default without `--yes`. A public version's looser keys confirmed with `--yes` are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub), as an install's are. The lane is staged under `<dir>/_pf-clone-<random>/` and renamed into place. `--json`: `{name, dir, source, derived_from, files, looser, publish}`. |
-| `install <name>[@v<N>]` | `--no-repin`, `--yes`, `--dry-run` (a schedule: `--project <p>`, below) | Makes a lane's version (the newest when none is named) choosable by every project's new work items; the same command upgrades or moves the install. The version is fetched and judged here first (this host's loader; its access summary recomputed, never trusted from AIHub); the install names the judged version, so one published meanwhile is never installed unjudged. By default the work items pinned to another version of it and never claimed are re-pinned in the same AIHub transaction (`--no-repin` keeps them) — in every project for an admin, in the projects a maintainer maintains otherwise; a claimed one keeps its pin. Refused (exit 1, nothing written): `--project` on a lane, a deleted workflow, a version this host cannot load, access looser than the default without `--yes` — unless the version's content hash is in this host Bundle's official set (`workflows/_official.json`), which needs no `--yes` and prints `official: released with <release>; nothing to confirm`. Looser keys confirmed with `--yes` (or official) are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub): a work item pinned to that version then runs here instead of stopping parked. It prints the change (`install`, `upgrade` or `move`, with the files an upgrade changes) and the re-pinned work items. `--json`: `{plan, result}` — the plan's `from` (the install it replaces), `looser`, `official` (`{name, release}`, only when official), `review`, `diff`, `repin_unclaimed`, `blockers`; `result` `{install, repinned}`. No automatic upgrade exists. |
-| `uninstall <name>` | (a schedule: `--project <p>`) | Removes the lane's install: a new work item can no longer choose it; its pinned work items keep running it. `--json`: the removed install. |
+| `install <name>[@v<N>]` | `--no-repin`, `--yes`, `--dry-run` | Makes a lane's version (the newest when none is named) choosable by every project's new work items; the same command upgrades or moves the install. The version is fetched and judged here first (this host's loader; its access summary recomputed, never trusted from AIHub); the install names the judged version, so one published meanwhile is never installed unjudged. By default the work items pinned to another version of it and never claimed are re-pinned in the same AIHub transaction (`--no-repin` keeps them) — in every project for an admin, in the projects a maintainer maintains otherwise; a claimed one keeps its pin. Refused (exit 1, nothing written): a deleted workflow, a version this host cannot load, access looser than the default without `--yes` — unless the version's content hash is in this host Bundle's official set (`workflows/_official.json`), which needs no `--yes` and prints `official: released with <release>; nothing to confirm`. Looser keys confirmed with `--yes` (or official) are recorded on this host (`<data-dir>/lane-confirmations.json`, never AIHub): a work item pinned to that version then runs here instead of stopping parked. It prints the change (`install`, `upgrade` or `move`, with the files an upgrade changes) and the re-pinned work items. `--json`: `{plan, result}` — the plan's `from` (the install it replaces), `looser`, `official` (`{name, release}`, only when official), `review`, `diff`, `repin_unclaimed`, `blockers`; `result` `{install, repinned}`. No automatic upgrade exists. |
+| `uninstall <name>` | — | Removes the lane's install: a new work item can no longer choose it; its pinned work items keep running it. `--json`: the removed install. |
 | `delete <name>` | `--yes` (required) | Tombstones the workflow (its publisher or an admin, with an unscoped key): out of the catalog, no new install, no new pin, its name never reused; every version stays readable and pinned work items still run. `--json`: the workflow. |
-| `market` | `--open` or `--close` (an admin); neither reads | This AIHub's workflow market switch (`GET`/`PUT /api/v1/market`). Open, anyone who reaches the AIHub reads its active lanes without a key (`GET /api/v1/market/workflows[/{name}[/versions/{n}]]`, `/api/v1/market/archives/{hash}`; a schedule or a tombstone is never listed); closed (the default) those reads answer `CORE-404` with `extra.reason` `MARKET_CLOSED`. The host page's 工作流市场 lists another AIHub's open market and copies a lane of it into this AIHub after its review, and shows each mapped AIHub's switch (an admin's, the same `PUT`). `--json`: `{open}`. |
+| `market` | `--open` or `--close` (an admin); neither reads | This AIHub's workflow market switch (`GET`/`PUT /api/v1/market`). Open, anyone who reaches the AIHub reads its active lanes without a key (`GET /api/v1/market/workflows[/{name}[/versions/{n}]]`, `/api/v1/market/archives/{hash}`; a tombstone or a workflow of a retired kind is never listed); closed (the default) those reads answer `CORE-404` with `extra.reason` `MARKET_CLOSED`. The host page's 工作流市场 lists another AIHub's open market and copies a lane of it into this AIHub after its review, and shows each mapped AIHub's switch (an admin's, the same `PUT`). `--json`: `{open}`. |
 | `market --init` | `[--url <market>]` (default the public AIHub); excludes `--open`/`--close` | A host's first lanes: every official lane its Bundle's `workflows/_official.json` names and its workflows dir does not ship is copied from that market at the version the set names into this AIHub (the publish path, installed for every project; the official hash needs no item-by-item confirmation) — a lane this AIHub already installs is left as it is (`present`), one it carries uninstalled at that version is installed (`installed`), another lane of that name is reported (`conflict`), one the market lacks or a closed market `unavailable`, any other refusal `failed`. One line per lane, `<name> <state> [v<N>] [— <reason>]`; `--json`: `{lanes: [{name, state, version, reason?}]}`. Exit 1 when any lane is `conflict`, `unavailable` or `failed`; `--url` without `--init` is refused. The host page's 初始化车道 runs the same. |
-
-**Schedules.** The registry keeps schedules ([schedule
-contract](schedule-contract.md)) beside the lanes: one name space, the
-same subcommands, the kind read from the directory (`schedule.yaml`) or
-from the registry (the workflow's `kind`); a schedule installs per project
-(`install` and `uninstall` take `--project <p>`, required).
-`publish <dir>` judges a
-schedule with the schedule loader, holds its files to its layout
-(`schedule.yaml`, `README.md`, `scripts/<file>.py|.sh`), refuses a built-in
-schedule's name of this host, and its review prints the trigger, the lock,
-the check command, every action, the idempotency key, the limits and every
-script with its sha256; the request carries `kind: schedule`. `clone`
-takes a built-in schedule of this host that declares a check (one that
-runs the station's own handler has nothing to clone) or a public schedule
-version. `install` prints the same review and is refused without `--yes`
-(the check runs commands on the hosts that serve the project; `--no-repin`
-is refused: no work item is pinned to a schedule); confirmed, it writes the
-project's install and records this host's confirmation of the version's
-hash (`<data-dir>/schedule-confirmations.json`, never AIHub) — every other
-host runs it once its own operator confirmed it (`pf ops schedules
-enable`). `--json` for a schedule: publish `{plan, published}` (the plan's
-`kind`, `review`, `errors`, `diff`, `blockers`…), clone `{kind, name, dir,
-source, derived_from, files, publish}`, install `{plan, result, confirmed}`.
-Every registry read pf makes for a schedule asks `?kind=schedule`; an
-AIHub whose answer does not echo the kind keeps no schedules, and pf
-refuses it `CORE-404` with `extra.reason` `SCHEDULES_ABSENT` before
-anything is sent. A lane's install of a schedule's name (the host page's)
-is refused naming the kind.
 
 Who may: reading (the catalog, a workflow, a version, an archive, the
 lane installs) needs any key; publishing needs a human user's key not
@@ -3320,16 +3207,16 @@ scoped to a project, and a new version its original publisher (an admin
 cannot publish for another); deleting the publisher or a global admin;
 installing and uninstalling a lane an admin or the maintainer of any
 project, with a key not scoped to one project (a writer gets
-`AUTH-403`: what every member's host runs is a maintainer's choice), a
-schedule the project's maintainer or an admin. Errors keep AIHub's code
+`AUTH-403`: what every member's host runs is a maintainer's choice). Errors keep AIHub's code
 with the next move added: `CORE-404` (no such workflow, version or
 install), `CORE-409` with `extra.reason` `WORKFLOW_BASE_STALE`,
 `WORKFLOW_NAME_TAKEN`, `WORKFLOW_DELETED` or `WORKFLOW_SAME_CONTENT`,
 `CORE-400` (`WORKFLOW_HASH_MISMATCH`, a bad name, a body naming a field
 the registry does not take — a `scope` or `project` among them), `CORE-413` (over a limit), `AUTH-403`, `CORE-403
-PROJECT_DEACTIVATED`, `CORE-409 WORKFLOW_KIND_MISMATCH` (a lane installed
-into one project, a schedule installed for the whole AIHub, or a later
-version of another kind than the workflow's). An AIHub without the registry (an older one, or one
+PROJECT_DEACTIVATED`, `CORE-409 WORKFLOW_KIND_MISMATCH` (a workflow an
+earlier AIHub kept as a schedule: it takes no new version, install or
+pin; a publish or a catalog read naming a kind other than `lane` is
+`CORE-400`). An AIHub without the registry (an older one, or one
 whose store lacks the v0.3.1 schema) answers each registry route the
 router's plain-text 404, and pf then probes `GET /api/v1/fleet/live`
 (registered whatever the store, shipped with the registry) once per
