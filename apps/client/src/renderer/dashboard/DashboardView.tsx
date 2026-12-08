@@ -1,7 +1,7 @@
 // The left rail's 「AIHub」 page (design v2, polyforge#286 dev.30; dev.31: what runs where comes from AIHub's live view):
 // one AIHub of this host and everything the host's saved key for it may read, as 运行态势 / 执行 / 执行池 / 项目 /
 // 模型与 harness, seen 运维视角 or 只看我的. It only reads (GET
-// /api/dashboard*); every change is a jump — 「去设置 ›」, 「去答复 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
+// /api/dashboard*); every change is a jump — 「去设置 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CellRef } from '@polyforge/shared';
 import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
@@ -31,8 +31,6 @@ type Props = {
   /** This host's AIHubs (the workspace index's Cells); undefined while that read runs. */
   cells?: readonly CellRef[]; cellsError?: string;
   openSettings: (page: SettingsPage, target?: SettingsTarget) => void;
-  /** 「去答复 ›」: the side panel's 工单 at this work item, where the answer is given. */
-  onAnswer: (wi: string) => void;
   /** 「在「工单」中打开 ›」, for a work item of a project this host maps. */
   onOpenWorkItem?: (wi: string) => void;
   /** The page's saved choices, from the shell's one UI-state store, and how to change them. */
@@ -59,7 +57,7 @@ async function readOverview(path: string, signal: AbortSignal): Promise<Dashboar
 
 const firstView: ActiveView = { status: 'running', bundle: '', grouping: 'none', filter: {}, paging: { of: '', page: 0, cursors: [undefined] } };
 
-export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onAnswer, onOpenWorkItem, saved, save }: Props) {
+export function DashboardView({ blocked, connectionAction, cells, cellsError, openSettings, onOpenWorkItem, saved, save }: Props) {
   const hubs = useMemo(() => (cells ?? []).filter(cell => !cell.placeholder), [cells]);
   const hub = hubs.find(cell => cell.profile === saved.dashboardAihub)
     ?? hubs.find(cell => !cellProblem(cell, aihubName(cells, cell.profile))) ?? hubs[0];
@@ -155,10 +153,10 @@ export function DashboardView({ blocked, connectionAction, cells, cellsError, op
             : !overview ? read.error ? <ReadError error={read.error} retry={read.refresh} what={`无法读取 ${name} 的大盘`} /> : <Loading what="大盘" />
               : undefined;
   const content = overview && profile && lens && (tab === 'overview'
-    ? <OverviewPage phone={phone} overview={overview} aihub={name} now={now} onActive={showActive} onItem={openItem} onAnswer={onAnswer} />
+    ? <OverviewPage phone={phone} overview={overview} aihub={name} now={now} onActive={showActive} onItem={openItem} />
     : tab === 'active' ? <ActivePage phone={phone} profile={profile} lens={lens} project={project} overview={overview} now={now} view={view} onView={setView}
       selected={selected} onSelect={setSelected} bundles={bundles.profile === profile ? bundles.list : []} onRows={onRows}
-      projectOf={name => overview.projects?.find(row => row.name === name)} onAnswer={onAnswer} onOpenWorkItem={onOpenWorkItem} token={token} />
+      projectOf={name => overview.projects?.find(row => row.name === name)} onOpenWorkItem={onOpenWorkItem} token={token} />
       : tab === 'pools' ? <PoolsPage profile={profile} onMachine={machine => showActive('running', { kind: 'machine', machine })} token={token} />
         : tab === 'models' ? <ModelsPage profile={profile} lens={lens} project={project} onModel={showModel} token={token} />
         : <ProjectsPage profile={profile} aihub={name} overview={overview} selected={projectShown ?? (project || undefined)} onSelect={setProjectShown}
