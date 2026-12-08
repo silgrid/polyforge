@@ -39,27 +39,6 @@ func v034Fixture(t *testing.T) (string, *sql.DB) {
 	return dataDir, raw
 }
 
-// v034Schema answers the notes table's and index's statements, whitespace
-// collapsed.
-func v034Schema(t *testing.T, db *sql.DB) string {
-	t.Helper()
-	rows, err := db.Query(`SELECT name, sql FROM sqlite_master
-		WHERE name IN ('wi_notes','idx_wi_notes_state') ORDER BY name`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var name, stmt string
-		if err := rows.Scan(&name, &stmt); err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, name+": "+strings.Join(strings.Fields(stmt), " "))
-	}
-	return strings.Join(out, "\n")
-}
-
 func TestV034ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	_, raw := v034Fixture(t)
 	before := v031Rows(t, raw)
@@ -81,9 +60,11 @@ func TestV034ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer fresh.Close()
-	got, want := v034Schema(t, raw), v034Schema(t, fresh.DB)
+	// v0.3.16 rebuilds the table later; the Core DDL is the shape after both
+	applySQLText(t, raw, loadSQLFileOf(t, sqlVer0316, "upgrade.sql"))
+	got, want := v0316Shape(t, raw), v0316Shape(t, fresh.DB)
 	if got != want || strings.Count(want, "\n") != 1 {
-		t.Fatalf("upgrade.sql's notes shape differs from the Core DDL's:\n%s\nwant\n%s", got, want)
+		t.Fatalf("upgrade.sql's notes shape (with v0.3.16) differs from the Core DDL's:\n%s\nwant\n%s", got, want)
 	}
 
 	rollbackThrough(t, raw, sqlVer034)
@@ -111,7 +92,7 @@ func TestV034BinaryOpeningTheStoreFirstLeavesTheWindowNothing(t *testing.T) {
 	if got := v034Probe(t, db.DB); got != 0 {
 		t.Fatalf("probe after Open = %d, want 0 (the DDL created the table and the index)", got)
 	}
-	if _, err := NewWIManager(db).ListNotes(NoteFilter{State: "unresolved"}); err != nil {
+	if _, err := NewWIManager(db).ListNotes(NoteFilter{}); err != nil {
 		t.Fatalf("notes on the opened store: %v", err)
 	}
 	db.Close()

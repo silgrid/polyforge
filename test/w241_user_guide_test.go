@@ -279,7 +279,7 @@ func TestW241GuideWorkedExampleDevelop(t *testing.T) {
 // TestW241GuideMemoryAndRecoveryMoves: memory is one of the three core
 // pillars (pf recall before starting work, pf remember for durable
 // lessons) and the when-things-go-wrong moves are human (pf pause /
-// pf resume / pf cancel / the blocked state, pf doctor as the
+// pf answer / pf cancel / the blocked state, pf doctor as the
 // diagnostic first stop); both have their own section.
 func TestW241GuideMemoryAndRecoveryMoves(t *testing.T) {
 	norm := w241Norm(w241ReadGuide(t))
@@ -288,7 +288,7 @@ func TestW241GuideMemoryAndRecoveryMoves(t *testing.T) {
 		{"pf recall before starting work", `(?i)\brecall\b`},
 		{"pf remember for durable lessons", `(?i)\bremember\b`},
 		{"pf pause", `(?i)\bpause\b`},
-		{"pf resume", `(?i)\bresume\b`},
+		{"pf answer", `(?i)\banswer\b`},
 		{"pf cancel", `(?i)\bcancel\b`},
 		{"the blocked state", `(?i)\bblocked\b`},
 		{"pf doctor as the diagnostic first stop", `(?i)\bdoctor\b`},
@@ -298,7 +298,7 @@ func TestW241GuideMemoryAndRecoveryMoves(t *testing.T) {
 		}
 	}
 	if len(missing) > 0 {
-		t.Fatalf("the guide teaches memory (pf recall before starting work, pf remember for lessons) and the when-things-go-wrong human moves (pf pause / pf resume / pf cancel / blocked, pf doctor as the diagnostic first stop), each with its own section; missing: %s", strings.Join(missing, ", "))
+		t.Fatalf("the guide teaches memory (pf recall before starting work, pf remember for lessons) and the when-things-go-wrong human moves (pf pause / pf answer / pf cancel / blocked, pf doctor as the diagnostic first stop), each with its own section; missing: %s", strings.Join(missing, ", "))
 	}
 }
 

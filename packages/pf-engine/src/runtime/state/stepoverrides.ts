@@ -263,7 +263,7 @@ export async function applyOverrideBlocked(r: RuntimeCore, wi: string, ch: Overr
   return outcome(OverridePostureParked, {
     changed: true,
     entry,
-    note: 'recorded locally; it lands with the next claim of the work item here (pf resume), which carries it into the fresh capsule',
+    note: 'recorded locally; it lands with the next claim of the work item here (pf answer), which carries it into the fresh capsule',
   });
 }
 

@@ -79,8 +79,8 @@ func TestV5StepEndWIPSurvivesKill9(t *testing.T) {
 	d2 := d.restarted()
 	d2.start()
 	inst.waitWIStatus(t, wi, "parked", 90*time.Second)
-	if out := d2.pf(t, "resume", wi); !strings.Contains(out, "resumed") {
-		t.Fatalf("resume answer: %q", out)
+	if out := d2.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
+		t.Fatalf("answer: %q", out)
 	}
 	repoB := filepath.Join(d2.capsuleDir(wi), "repos", "demo-src")
 	waitUntil(t, 90*time.Second, "the re-claimed capsule never restored the fix step's uncommitted work", func() bool {

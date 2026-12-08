@@ -69,7 +69,7 @@ export const step: Verb = {
     '       pf step hub batch <@ops.json | - (stdin)>\n' +
     '       pf step note --kind <decision|question|notice|out-of-scope|risk> --title "<one line>" [--evidence "<command → exit, file:line>"]... [<reason> | - (stdin) | @file]\n' +
     '       pf step note list\n' +
-    '       pf step note mark <id> --as <handled|pending|follow-up|dropped> [--reason "<one line>"]\n' +
+    '       pf step note mark <id> --as <handled|follow-up|dropped> [--reason "<one line>"]\n' +
     '       pf step followup --title "<one line>" [--area A] [--severity S] [--note <note id>] [--recurs <follow-up id>] [<text> | - (stdin) | @file]\n' +
     '       pf step followup list [--mine] [--state <unclaimed|claimed|dismissed|all>] [--area A]\n' +
     '       pf step note --wi <id> ... | pf step note list --wi <id>   (outside a step: a work item your session claimed with pf submit --session)',
@@ -596,7 +596,7 @@ async function stepNote(cli: CliContext, args: string[]): Promise<void> {
   }
   if (args[0] === 'mark') {
     const f = subFlags(cli, 'step note mark');
-    const as = f.string('as', '', 'handled | pending | follow-up | dropped (已处理 | 待确认 | 尾巴 | 不处理)');
+    const as = f.string('as', '', 'handled | follow-up | dropped (已处理 | 尾巴 | 不处理)');
     const reason = f.string('reason', '', 'one line: why');
     const pos = parseCommandArgs(f, args.slice(1));
     if (pos.length !== 1) throw new Error('step note mark: expected exactly one note id (`pf step note list` shows them)');

@@ -1,8 +1,9 @@
 // releasegate.ts — the release gate a release ticket passes in its prepare
 // phase, and the version-ticket rules around it: which batch a
 // release may take, whether the branch's known reds block it, whether the
-// latest release rehearsal is green and covers the release commit, whether the
-// rulings, run notes and manual checks are settled, and where a ticket
+// latest release rehearsal is green and covers the release commit, whether a
+// ticket waits for a person, whether the rulings are settled and every manual
+// check has its record, and where a ticket
 // filed after a milestone's cutoff goes. Pure functions over hub records:
 // the station gathers them, decides nothing else, and writes the answer.
 //
@@ -31,6 +32,8 @@ export const LandingRecordAttr = 'integration';
 export const RehearsalAttr = 'rehearsal';
 
 export const TerminalStatuses: readonly string[] = wistatus.TerminalStatuses;
+/** The statuses a ticket waits for a person in: an answer to its questions, or a parked step's. */
+const WaitingStatuses: readonly string[] = [wistatus.StatusNeedsOwner, wistatus.StatusParked];
 export const DoneStatus = wistatus.StatusDone;
 
 export const RefuseNoGreenBatch = 'PF-RELEASE-NO_GREEN_BATCH';
@@ -563,11 +566,6 @@ export function rulingsProblems(content: string, milestone: string, statusOf: (r
 const manualMarkRe = /\[人工核对/;
 const manualNoteRe = /^人工核对[\t ]+AC([0-9]+)\b/;
 
-/** Whether a run note is the conclusion record of a manual acceptance check. */
-export function isManualCheckNote(title: string): boolean {
-  return manualNoteRe.test(trimSpace(title));
-}
-
 /** The acceptance criteria of content marked for a manual check. */
 export function manualChecksOf(content: string): string[] {
   return (acceptanceCriteria(content).items ?? []).filter((c) => manualMarkRe.test(c.text)).map((c) => c.id);
@@ -586,8 +584,6 @@ export interface GateInputs {
   knownReds: readonly GateWorkItem[];
   /** The work items carrying a rehearsal record of the branch (any status). */
   rehearsals: readonly GateWorkItem[];
-  /** The milestone's unresolved notes; null when the notes route cannot answer. */
-  unresolvedNotes: readonly GateNote[] | null;
   /** Every note of each done milestone ticket that has manual checks; null when unreadable. */
   notesOf: ((wi: string) => readonly GateNote[] | null) | null;
   /** A ticket reference's status (null: no such ticket). */
@@ -657,44 +653,39 @@ export function evaluateReleaseGate(inp: GateInputs): GateResult {
   if (plan?.frozen_at !== undefined) d2.push(...frozenLandings(inp.batches, inp.branch, stampOf(plan.frozen_at)!));
   items.push({ id: '2', ok: d2.length === 0, title: `${inp.branch} 最新一批是绿的，最近一次演练是绿的并覆盖它，已知红为空或豁免有效`, details: d2 });
 
-  // 3 and 5 — the run notes
+  // 3 — no ticket of the milestone waits for a person
   const d3: string[] = [];
+  for (const it of inp.milestoneItems) {
+    if (it.id !== inp.release.id && WaitingStatuses.includes(it.status)) d3.push(`${label(it)}：${it.status}`);
+  }
+  d3.sort();
+  items.push({ id: '3', ok: d3.length === 0, title: '没有待人回答或搁置的票', details: d3 });
+
+  // 5 — every manual check of a done ticket has its record (what it found is written in the record)
   const d5: string[] = [];
-  if (inp.unresolvedNotes === null) {
-    d3.push('运行记录查不到');
-    d5.push('运行记录查不到');
-  } else {
-    for (const n of inp.unresolvedNotes) {
-      if (isManualCheckNote(n.title)) d5.push(`${n.work_item_id}：「${n.title}」还没有结论`);
-      else d3.push(`${n.work_item_id}：「${n.title}」（${n.state}）`);
+  for (const it of inp.milestoneItems) {
+    if (it.id === inp.release.id || it.status !== DoneStatus) continue;
+    const acs = manualChecksOf(it.content ?? '');
+    if (acs.length === 0) continue;
+    const notes = inp.notesOf === null ? null : inp.notesOf(it.id);
+    if (notes === null) {
+      d5.push(`${label(it)}：运行记录查不到`);
+      continue;
     }
-    const open = new Set(inp.unresolvedNotes.map((n) => n.id));
-    for (const it of inp.milestoneItems) {
-      if (it.id === inp.release.id || it.status !== DoneStatus) continue;
-      const acs = manualChecksOf(it.content ?? '');
-      if (acs.length === 0) continue;
-      const notes = inp.notesOf === null ? null : inp.notesOf(it.id);
-      if (notes === null) {
-        d5.push(`${label(it)}：运行记录查不到`);
-        continue;
-      }
-      for (const ac of acs) {
-        const rec = notes.find((n) => {
-          const m = manualNoteRe.exec(trimSpace(n.title));
-          return m !== null && `AC${m[1]!.replace(/^0+(?=[0-9])/, '')}` === ac;
-        });
-        if (rec === undefined) d5.push(`${label(it)} ${ac}：没有人工核对记录`);
-        else if (open.has(rec.id) && !d5.some((s) => s.includes(rec.title))) d5.push(`${label(it)} ${ac}：还没有结论`);
-      }
+    for (const ac of acs) {
+      const rec = notes.some((n) => {
+        const m = manualNoteRe.exec(trimSpace(n.title));
+        return m !== null && `AC${m[1]!.replace(/^0+(?=[0-9])/, '')}` === ac;
+      });
+      if (!rec) d5.push(`${label(it)} ${ac}：没有人工核对记录`);
     }
   }
-  items.push({ id: '3', ok: d3.length === 0, title: '没有未处理的待确认条目', details: d3 });
 
   // 4 — the rulings
   const d4 = rulingsProblems(inp.release.content ?? '', milestone, inp.statusOf);
   items.push({ id: '4', ok: d4.length === 0, title: '已定全部对账', details: d4 });
 
-  items.push({ id: '5', ok: d5.length === 0, title: '人工核对项全部有结论', details: d5 });
+  items.push({ id: '5', ok: d5.length === 0, title: '每个人工核对项都有记录', details: d5 });
 
   return { pass: items.every((i) => i.ok), items, blockers, batch, rehearsal, milestoneFinished };
 }

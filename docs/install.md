@@ -136,7 +136,7 @@ in the host's settings before its first login.
 engine into the station): pause each running work item (`pf pause <wi>`) —
 or run `pf ops drain --upgrade` and wait until it answers idle (a settled
 pause counts as idle) — then upgrade the host's Bundle, then
-`pf resume <wi>`: the engine continues from the capsule. A forced drain
+`pf answer <wi>`: the engine continues from the capsule. A forced drain
 interrupts running dispatches, and the engine's restart reconciliation
 treats them like a crash. A rollback to dev.28 keeps the built-in AIHub's
 data and the on-disk state. A data dir still on the pre-Cell layout is

@@ -673,7 +673,7 @@ func TestW371TextContract(t *testing.T) {
 			"a red it can place on the change FAILs to `build`; a red it cannot place parks the work item for the owner's call",
 			// contract 3's `incomplete` with the log tail: blocked, then the owner
 			"Exit 2 is retried, then `blocked`.",
-			"the step hands off `blocked`; fix the machine, then write to the work item (or `pf resume`)",
+			"the step hands off `blocked`; fix the machine, then write to the work item (`pf answer`)",
 		},
 		// the pre-written line and the agent's rules (contract 4: the skill's)
 		"workflows/_shared/skills/verify.md": {

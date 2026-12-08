@@ -97,7 +97,7 @@ below.
      value). Otherwise: run the
      gate line again at once, at most twice more; still 2 → hand off `blocked`,
      the command's `summary` and the last gate log's tail (`logs`) in the body. An environment
-     problem is fixed on the machine; `pf resume` gates the same pins again.
+     problem is fixed on the machine; `pf answer` gates the same pins again.
    - **3** — every repo passed but a green tag was not written (`details.repos.<repo>
      .tag_error`): hand off `blocked`, naming the repo and the error; the next run of this
      step gates again (the gate finds the tag or writes it).

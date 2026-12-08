@@ -2679,14 +2679,13 @@ test('工单评论按时间排、按 Markdown 显示，回复先引出所回的�
   await expect(detail(page).getByRole('region', { name: '评论' })).toHaveCount(0);
 });
 
-test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾与结论；没有就不显示，读不到写原因', async ({ page }, testInfo) => {
+test('工单详情列出运行记录：类型、状态、步骤与时间、正文与证据、收尾；没有就不显示，读不到写原因', async ({ page }, testInfo) => {
   await mock(page, { notes: {
     wi_280: [
-      { id: 'win_a', kind: 'decision', state: 'pending', title: '选了保守的默认值', body: '两种做法都可以，选了可撤销的那种。', evidence: 'go test ./... → 0',
-        step: 'build', round: 2, notedAt: '2026-11-29T09:40:00Z', markReason: '要维护者拍板' },
-      { id: 'win_b', kind: 'out_of_scope', state: 'disagreed', title: '旧脚本也有同样的问题', notedAt: '2026-11-29T09:45:00Z',
-        resolutionReason: '另开票处理', followupWi: 'wi_299' },
-      { id: 'win_c', kind: 'risk', state: 'deferred', title: '并发写可能丢一条', notedAt: '2026-11-29T09:50:00Z', deferMilestone: 'rc.3' },
+      { id: 'win_a', kind: 'decision', state: 'handled', title: '选了保守的默认值', body: '两种做法都可以，选了可撤销的那种。', evidence: 'go test ./... → 0',
+        step: 'build', round: 2, notedAt: '2026-11-29T09:40:00Z', markReason: '交接里写明了' },
+      { id: 'win_b', kind: 'out_of_scope', state: 'follow_up', title: '旧脚本也有同样的问题', notedAt: '2026-11-29T09:45:00Z' },
+      { id: 'win_c', kind: 'risk', state: 'dropped', title: '并发写可能丢一条', notedAt: '2026-11-29T09:50:00Z', markReason: '已有锁' },
     ],
     wi_286: '无法读取此工单的运行记录：AIHub 的版本还没有运行记录。',
   } });
@@ -2697,16 +2696,16 @@ test('工单详情列出运行记录：类型、状态、步骤与时间、正�
   const rows = notes.getByRole('listitem');
   await expect(rows).toHaveCount(3);
   await expect(rows.nth(0)).toHaveAccessibleName('自行决定：选了保守的默认值');
-  await expect(rows.nth(0).locator('.work-run-note-state')).toHaveText('待确认');
+  await expect(rows.nth(0).locator('.work-run-note-state')).toHaveText('已处理');
   await expect(rows.nth(0).locator('.work-run-note-meta')).toHaveText(/^步骤 build · 第 2 轮 · .+$/);
   await expect(rows.nth(0)).toContainText('两种做法都可以，选了可撤销的那种。');
   await expect(rows.nth(0).getByRole('region', { name: '证据' })).toHaveText('go test ./... → 0');
-  await expect(rows.nth(0).locator('.work-run-note-outcome')).toHaveText('收尾：要维护者拍板');
-  await expect(rows.nth(1).locator('.work-run-note-state')).toHaveText('已不同意');
-  await expect(rows.nth(1).locator('.work-run-note-outcome')).toHaveText('结论：另开票处理 · 后续工单 wi_299');
+  await expect(rows.nth(0).locator('.work-run-note-outcome')).toHaveText('收尾：交接里写明了');
+  await expect(rows.nth(1).locator('.work-run-note-state')).toHaveText('尾巴');
+  await expect(rows.nth(1).locator('.work-run-note-outcome')).toHaveCount(0);
   await expect(rows.nth(2)).toHaveAccessibleName('风险：并发写可能丢一条');
-  await expect(rows.nth(2).locator('.work-run-note-outcome')).toHaveText('延后到 rc.3');
-  // Read-only: no answer is given here (the 「待确认」 tab concludes a note).
+  await expect(rows.nth(2).locator('.work-run-note-state')).toHaveText('不处理');
+  // Read-only: nobody concludes a note.
   await expect(notes.getByRole('button')).toHaveCount(0);
   await page.screenshot({ path: testInfo.outputPath('client-work-run-notes-1440x980.png') });
   // A work item whose notes could not be read says why; the rest of its detail is there.

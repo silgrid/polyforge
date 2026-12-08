@@ -15,7 +15,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
 - 没有默认集合：每一类数据、每一个 scratch 条目都要问用户，不要替用户决定。用户没答完，就不执行 build。
 - 能重建的内容（依赖、构建产物、缓存、镜像和归档、测试临时目录、日志、仓库声明的 `rebuild_dir`）脚本一律排除，用户说「全部带」也一样；不要想办法把它们塞进包里。
 - 不要加 `--allow-running`，除非用户明确同意「这些在跑的工单不带进度」。
-- 导出后不要在原机器上 `pf resume` 或 `pf ops auto on`（会和包里的进度分叉），除非用户决定放弃迁移。
+- 导出后不要在原机器上继续这些工单（旧版的 `pf resume`、新版的 `pf answer`）或 `pf ops auto on`（会和包里的进度分叉），除非用户决定放弃迁移。
 
 ## 三种环境
 

@@ -35,7 +35,7 @@ for n in notes:
         marks.append({"note": n["id"], "as": "follow-up"})
         fus.append({"title": n["title"], "note": n["id"], "area": "docs"})
     else:
-        marks.append({"note": n["id"], "as": "pending", "reason": "a choice to confirm"})
+        marks.append({"note": n["id"], "as": "handled", "reason": "the choice stands, written in the hand-off"})
 os.makedirs("artifacts/wrap", exist_ok=True)
 with open("artifacts/wrap/wrap.json", "w") as f:
     json.dump({"schema": "pf-wrap/1", "conclusion": "pf357 e2e: fix and review passed",
@@ -113,7 +113,7 @@ func wrapStepChecks(t *testing.T, inst *v1Install, wi string) {
 	for _, n := range runNotesOf(t, inst, wi) {
 		states[n.Title] = n.State
 	}
-	if states["kept the old cache"] != "pending" || states["the docs page of the cache is stale"] != "follow_up" {
+	if states["kept the old cache"] != "handled" || states["the docs page of the cache is stale"] != "follow_up" {
 		t.Fatalf("the run notes' marks: %v", states)
 	}
 	var page struct {

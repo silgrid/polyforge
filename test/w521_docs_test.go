@@ -63,8 +63,8 @@ func TestW521DocsTeachTheProjectSkip(t *testing.T) {
 		"pass to the last step that runs",
 		"`published.py`",
 	)
-	if s := w254Norm(contract); !regexp.MustCompile(`skipped-steps\.json[^|]*re-claim[^|]*pf resume`).MatchString(s) {
-		t.Errorf("docs/reference/workflow-contract.md does not say the skipped set fixed at the first claim is kept by a re-claim and `pf resume`")
+	if s := w254Norm(contract); !regexp.MustCompile(`skipped-steps\.json[^|]*re-claim[^|]*pf answer`).MatchString(s) {
+		t.Errorf("docs/reference/workflow-contract.md does not say the skipped set fixed at the first claim is kept by a re-claim and `pf answer`")
 	}
 
 	// The config reference: the key, its class, the refusal, the ignored

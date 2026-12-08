@@ -1,0 +1,7 @@
+{
+  "commit": "bdfe59aad844ef3e3712853585841b6b1a6259f5",
+  "describe": "v0.3.0-rc.2-365-gbdfe59aad",
+  "pf_under_test": "this tree's pf",
+  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestPF233HelpFileNamesRedo",
+  "recorded_at": "2026-12-08T13:45:17.870Z"
+}

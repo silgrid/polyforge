@@ -109,7 +109,7 @@ function outcomeOrAbort(sw: SubmitWait, signal: AbortSignal): Promise<{ outcome:
   });
 }
 
-/** POST /jobs/{wi}/claim: `pf submit` (queued, then dispatched) and the claim half of `pf resume` of a blocked work item. */
+/** POST /jobs/{wi}/claim: `pf submit` (queued, then dispatched) and the claim half of `pf answer` of a blocked work item. */
 export function claimRoute(deps: JobsDeps): RouteHandler {
   return async (req) => {
     const { cell, engine } = ctxOf(deps, req);
@@ -355,7 +355,7 @@ export function adoptRoute(deps: JobsDeps): RouteHandler {
   };
 }
 
-/** POST /jobs/{wi}/resume-paused: the live-holder half of `pf resume` on a work item this Cell holds paused. */
+/** POST /jobs/{wi}/resume-paused: the live-holder half of `pf answer` on a work item this Cell holds paused. */
 export function resumePausedRoute(deps: JobsDeps): RouteHandler {
   return async (req) => {
     const { cell } = ctxOf(deps, req);
@@ -391,7 +391,7 @@ async function parkedWIClose(ctx: JobsCtx, wi: string): Promise<EngineResponse |
   if (!item || item.status !== StatusParked) return null;
   return answerError(
     ERROR_CODES.ErrDaemonConflict,
-    'the work item is parked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner\'s moves are `pf resume <id>` for another round, `pf resume <id> --replan` for a new direction or `pf cancel <id>` to abandon; there is no completed run to wrap',
+    'the work item is parked (an incomplete result, or a pause that landed while its claim was still materializing — see its claim_paused_ended_blocked event) — the owner\'s moves are `pf answer <id>` for another round, `pf answer <id> --replan` for a new direction or `pf cancel <id>` to abandon; there is no completed run to wrap',
   );
 }
 

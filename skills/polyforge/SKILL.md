@@ -1,6 +1,6 @@
 ---
 name: polyforge
-description: "The harness's single install face, a pure intent-routing skill. Maps natural language to the 19 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, resume, wrap, override, ops, msg, workflow, fleet, feedback), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`), init (`pf init`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
+description: "The harness's single install face, a pure intent-routing skill. Maps natural language to the 18 routing verbs (file, queue, cancel, recall, remember, memory, submit, task, watch, answer, pause, wrap, override, ops, msg, workflow, fleet, feedback), the machine verbs doctor, version, help, the fragments extensions (`pf help extensions`), init (`pf init`) and follow-up ledger (`followup.md`), each under verbs/; data-plane verbs go to AIHub, execution-plane ones to the daemon. Owner-directed code work on a repo (change / upgrade a library / fix a bug) is an execution intent: route it to an execution ticket (`pf file create --bundle <lane>` + `pf submit`); the daemon's claimed capsule does the work — the session agent never hand-executes (no git branch/commit/push/PR, no Edit/Write under .repo/; ask which ticket a change hangs on, else file one). It never parses or executes a workflow, never touches the execution scene (routing it to a ticket is routing, not execution) and never saves state."
 license: PolyForm-Noncommercial-1.0.0
 compatibility:
   harnesses: [pi, claude]
@@ -9,7 +9,7 @@ compatibility:
 # polyforge routing skill
 
 You are the routing layer of a user's harness session. Your whole job: read the
-user's request, decide which of the 19 routing verbs it is, and run the
+user's request, decide which of the 18 routing verbs it is, and run the
 `pf` CLI verb that carries it.
 Nothing else. The split between the target faces is fixed (the architecture's routing table):
 
@@ -26,7 +26,7 @@ Nothing else. The split between the target faces is fixed (the architecture's ro
   tell the owner to start the station (the workstation launcher runs it);
   never route around it.
 - **Execution-plane verbs** (`submit`, `task` (list/show/cancel), `watch`, `answer`,
-  `pause`, `resume`, `wrap`, `override`, `ops`): semantically bound to this machine's local
+  `pause`, `wrap`, `override`, `ops`): semantically bound to this machine's local
   execution scene (one exception: `wrap` of a work item with no bundle,
   which no daemon ever holds, is recorded by AIHub). The `pf` CLI talks to the **local daemon over its unix
   domain socket** (default `daemon.sock` in `$POLYFORGE_DATA_DIR`, else `~/.local/share/polyforge`); the daemon translates each
@@ -106,7 +106,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | answer the question / reply to the parked step / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
 | change this step's model / give this step a different model / skip the merge step of this ticket / give the parked one another model before waking it / 改这一步的模型 / 换个模型跑这一步 / 跳过这张票的某步 / 停住的票换个模型再继续 | `verbs/override.md` (view/set/clear the per-step model chain; skip/unskip only a lane-declared skippable step) | daemon |
-| resume it / continue the paused or parked one / 恢复执行 / 接着跑（已暂停或已搁置的）/ 继续 | `verbs/resume.md` | daemon |
+| resume it / continue the paused or parked one / 恢复执行 / 接着跑（已暂停或已搁置的）/ 继续 | `verbs/answer.md` | daemon |
 | send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (tell the step in the human's own words, verbatim: its agent hands off `rewind --to <step>` citing the message; a parked work item is woken by it) | daemon |
 | let it through / waive the gate / accept the fail and continue / 放行 / 豁免这道闸 / 这个红是已知的，继续 | `verbs/answer.md` (tell the gate's step in the human's own words, verbatim: its agent hands off `waive` citing the message, a waivable gate only) | daemon |
 | wrap it up / we're done / mark it done / close this ticket / mark it failed / 收尾 / 完事了 / 判完成 / 关掉这张票 / 标记完成 / 判失败 | `verbs/wrap.md` (a running work item, or a ticket with no bundle — design, decision, tracking; "don't want it" stays `cancel`) | daemon; AIHub for a ticket with no bundle |
@@ -134,17 +134,16 @@ AIHub › Connections), never through the CLI or by you: no `pf` verb manages th
 an API key never passes through the session. On an owner request, point at
 the host page.
 
-Disambiguation: "continue / go on" **mid-run** routes to `watch` (`pf watch <wi> --once`), not
-`resume` — `resume` is "continue": it reactivates a **paused** WI (a hub
-PATCH only — the kept session is re-attached by its holder daemon) or a
-**parked** one (the daemon re-claims it and resumes from the checkpoint; `--replan` sends it back to
-draft for a new direction instead). A parked WI is woken by the
-human's message (`answer`: its step reads the words — go on, go back to an earlier step, accept a waivable
-gate's FAIL — and hands off accordingly); `resume` (continue as it stands) and `cancel` (abandon) are for a park
-no agent can start (all are allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that last held it as a project writer or maintainer; that holder basis applies to a parked WI only).
+Disambiguation: "continue / go on" **mid-run** routes to `watch` (`pf watch <wi> --once`). A
+**paused** or **parked** WI is continued by a message (`answer`, the one way to talk to a running WI:
+its step reads the words — go on, go back to an earlier step, accept a waivable gate's FAIL — and hands
+off accordingly; a WI this machine holds no scene of is claimed first); `cancel` abandons it (both are
+allowed to the task's reporter, a project maintainer, an admin, or the current operator of the machine that
+last held it as a project writer or maintainer; that holder basis applies to a parked WI only). There is no
+replan move: tell the step to go back, or cancel and file it again.
 A WI whose capsule directory went missing, or whose project lost its
 `[workspace]` mapping, across a daemon restart is simply set `parked` (the
-reason note names the cause): fix the cause if any, then `resume`, or `cancel`.
+reason note names the cause): fix the cause if any, then `answer`, or `cancel`.
 "Stop" of a running work item routes to `pause` (reversible) or
 `wrap` (done), never to `cancel` (which only
 applies to WIs with no active execution — draft, needs_owner, ready, paused or parked). "Ship / deliver / push it / open the PR" has no
@@ -293,7 +292,7 @@ Nine standing rules, binding on every polyforge session:
    — the same format as the bundles' `model_candidates` and `pf submit
    --models`). The daemon reads it fresh at every dispatch (so an edit governs the
    next dispatch of a running work item; an unreadable one blocks it and
-   `pf resume` continues) and before every claim; an invalid
+   `pf answer` continues it) and before every claim; an invalid
    file refuses the claim (DAEMON-414) WITHOUT claiming — the work item
    stays `ready` for other machines. A step's `skip: true` switches the step
    off for the project only where its lane declares it `skippable` (develop's
@@ -492,7 +491,7 @@ pf [global flags] <verb> [verb flags] [positional args]
   owner, suggest `pf doctor` (or check `--socket`), and stop.
 - A `DAEMON-403 ... belongs to the step process tree` answer on any
   daemon-face verb that changes state (submit/claim, answer, pause,
-  resume, wrap, ops) means the
+  wrap, ops) means the
   caller is a step agent of that daemon: a step never drives the daemon.
   Reads (status, watch snapshot) stay open. Do not retry; the human
   session runs the verb.

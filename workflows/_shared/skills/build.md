@@ -94,7 +94,7 @@ skill says how.
    Nothing observable changed: `"behavior_changes": {"none": "<why>"}`.
 7. **A relaxed gate** carries its exception on its own line (or the comment line right above it):
    `pf-relax: <reason>; until=YYYY-MM-DD; by=<approver>; approval=decided:<n>` (the ticket's `## 已定`
-   item n) or `approval=note:<id>` (a run note a maintainer agreed to). Without an approval, record the
+   item n). Without an approval, record the
    question — `pf step note --kind question --title "<the relaxation to approve>" <why>` — and hand off
    `blocked --park approval` naming the same.
 

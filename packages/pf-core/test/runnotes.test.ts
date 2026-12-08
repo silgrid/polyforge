@@ -25,4 +25,6 @@ test('kindOf and markOf read the English word, a dash for the underscore, or the
   assert.equal(runnotes.markOf('follow-up'), 'follow_up');
   assert.equal(runnotes.markOf('尾巴'), 'follow_up');
   assert.equal(runnotes.markOf('agreed'), null);
+  assert.equal(runnotes.markOf('pending'), null);
+  assert.equal(runnotes.markOf('待确认'), null);
 });

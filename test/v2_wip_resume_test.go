@@ -58,8 +58,8 @@ func TestV2BlockedResumeKeepsUncommittedTaskWork(t *testing.T) {
 		t.Fatalf("WIP %s parent = %s, want the code head %s", wip, parent, codeHead)
 	}
 
-	if out := d.pf(t, "resume", wi); !strings.Contains(out, "resumed") {
-		t.Fatalf("resume answer: %q", out)
+	if out := d.pf(t, "answer", wi, "--text", "continue"); !strings.Contains(out, "message") {
+		t.Fatalf("answer: %q", out)
 	}
 	repoB := filepath.Join(d.capsuleDir(wi), "repos", "demo-src")
 	waitUntil(t, 90*time.Second, "the re-claimed capsule never restored the task repo's uncommitted work", func() bool {

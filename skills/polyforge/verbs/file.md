@@ -9,12 +9,11 @@ involved.
   / change the goal or content / update priority or labels / add a comment /
   comment on this ticket / put a note on this ticket / reply to that comment /
   show me this work item / this one must wait for X / run it after X / drop that
-  dependency / what is it waiting for / what is pending my confirmation /
-  agree with that note / defer that note to the next milestone
+  dependency / what is it waiting for / what did its steps note
 - 中文: 建票 / 新建任务 / 提个需求 / 改一下目标 / 编辑这个票 / 更新优先级 /
   在票上补一条评论 / 评论这张票 / 回复那条评论 / 给这张票加个说明 /
   看看这个票 / 详情 / 等 X 做完再做 / 加个依赖 / 去掉依赖 / 它在等谁 /
-  有哪些待确认 / 同意这条 / 这条延后到下个里程碑
+  它的运行记录
 
 ## Command
 
@@ -26,8 +25,7 @@ pf file show <id> [--events]                        # --events: also AIHub's eve
 pf file dep add <blocking> <blocked> [--kind KIND]  # "A blocks B" = pf file dep add A B
 pf file dep rm <blocking> <blocked> [--kind KIND]
 pf file dep list <id>
-pf file note list [<id>] [--project P] [--milestone M] [--state S | --unresolved] [--related]
-pf file note resolve <note> --agree | --defer (--milestone M | --wi W) [--reason R] | --disagree "<one sentence>"
+pf file note list [<id>] [--project P] [--milestone M] [--state S]
 ```
 
 `create` flags: `--project` (REQUIRED — there is no default project
@@ -340,26 +338,19 @@ dismissing, is `verbs/followup.md`; the flags and the refusals are
 `docs/reference/commands.md` (`pf file followup`). A workflow step agent
 cannot reach it: the CLI's step guard refuses `file` before any wire call.
 
-## Run notes (运行记录与待确认)
+## Run notes (运行记录)
 
 A step never stops to ask while it runs: what it chose, doubted or noticed it
 records as a run note on its own work item (`pf step note`, inside a step
-only). The run's wrap marks each note `handled`, `pending`, `follow_up` or
-`dropped`; a pending note waits for a person.
+only). The run's wrap marks each note `handled`, `follow_up` or `dropped`;
+nobody concludes a note afterwards.
 
-- `pf file note list --unresolved --related` — the notes waiting for you:
-  pending, or still open on a work item that stopped. Add `--milestone M`
-  for a release's check (it also lists the notes deferred to M);
-  `pf file note list <id>` reads one work item's notes; `--json` carries
+- `pf file note list <id>` reads one work item's notes; without an id,
+  `--project`, `--milestone` and `--state` narrow the list; `--json` carries
   every note with its stamps.
-- `pf file note resolve <note> --agree`, or `--defer --milestone M` /
-  `--defer --wi W` (exactly one target) with an optional `--reason`. Only
-  the work item's reporter, a project maintainer or an admin concludes a
-  note; AIHub records the role. `--disagree "<one sentence>"` files the
-  follow-up work item (draft, a follows_up of the note's work item) and
-  concludes the note in the same create (the host page's 「不同意」).
-- Present a note by its kind, title, reason and evidence; never conclude one
-  for the owner on your own reading.
+- Present a note by its kind, title, reason and evidence. What needs the
+  owner's decision is a work item (a follow-up, a ticket waiting on its
+  owner), not a note.
 
 ## Releases (版本票与发版门禁)
 

@@ -117,7 +117,7 @@ test('TestResumePausedAnswersParkedWhileTheOldRunLives', { timeout: 20_000 }, as
     j.agent = old; // a retained record still naming a live driver Run
     j.agentPID = 0;
     hub.hold(wi, j.sessionID, 'paused');
-    hub.cleanPause.set(wi, false); // the operator's pf resume PATCH
+    hub.cleanPause.set(wi, false); // the operator's pf answer PATCH
     const out = await resumePaused(rig.r, null, wi);
     assert.equal(out, ResumeParked, 'resume over a recovery parked on the live Run');
     assert.equal(j.state, StateRecovering, 'the parked work item must stay recovering');
@@ -154,7 +154,7 @@ test('TestW350DisabledCellRestartKeepsHeldPausedWorkPaused', { timeout: 30_000 }
     await assert.rejects(resumePaused(rig.r, null, wi), 'a resume in the still-disabled Cell must be refused');
     assert.equal(hub.attaches.length, 0, 'the refused resume attached the session');
 
-    // the Cell reopens: the operator's pf resume continues it in place
+    // the Cell reopens: the operator's pf answer continues it in place
     why = '';
     const out = await resumePaused(rig.r, null, wi);
     await settleOps(rig.r, 20_000);

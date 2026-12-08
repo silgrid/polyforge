@@ -14,11 +14,11 @@
 // `daemon` help verb (cut-list §1.5).
 
 import { resolve } from 'node:path';
-import { registryAbsent, type AihubClient } from '@polyforge/pf-core/aihub';
+import { type AihubClient } from '@polyforge/pf-core/aihub';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { api, cli as cliT, decode, ERROR_CODES, go, GoRawJSON, marshal, protocol, wistatus, type GoType } from '@polyforge/pf-core/contract';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/pf-core/errors';
-import { hasAcceptance, hasAnalysis, pinText, requiresAcceptance } from '@polyforge/pf-core/workflow';
+import { hasAcceptance, hasAnalysis, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, FlagSet } from '../../kernel/flag.ts';
@@ -31,8 +31,7 @@ import { envsUsage, opsEnvs } from './envs.ts';
 import { renderStatus } from './render.ts';
 import { laneOf } from '../../shared/lanes.ts';
 import { displayName, waitingSplit, waitingText } from '../../shared/wi.ts';
-import { closeName, decodeLoose, goV, objectOf, stringField, text } from './shared.ts';
-import { callEngine } from '../../transport/index.ts';
+import { closeName, decodeLoose, objectOf, stringField, text } from './shared.ts';
 
 const str = (fs: FlagSet, name: string): string => fs.lookup(name)!.value.string();
 const flagOn = (fs: FlagSet, name: string): boolean => fs.lookup(name)!.value.string() === 'true';
@@ -385,12 +384,20 @@ export interface AnswerInput {
   text: string;
   /** the answerer ("" = the caller, ctx.identity.user) */
   by?: string;
+  /** a parked work item only: give up the work its sealing machine never pushed, so this machine continues it */
+  acceptLostWork?: boolean;
 }
 
-/** The answer: the station's final acknowledgement, raw and decoded. */
+/**
+ * The answer: the station's final acknowledgement, raw and decoded (null when the words were not recorded).
+ * continued says how a work item with no scene to wake here was continued first; unrecorded why the words then
+ * were not.
+ */
 export interface AnswerResult {
-  raw: RawJSON;
+  raw: RawJSON | null;
   ack: Partial<protocol.OwnerMessageAck>;
+  continued?: string;
+  unrecorded?: string;
 }
 
 /** A parked work item whose door (stage "door") or wake (stage "wake") failed; cause is the failure. */
@@ -421,16 +428,31 @@ export function answerCheck(input: AnswerInput, user: string): string {
  * The answer op: the words go to the station; a parked work item's door is
  * opened with the caller's own key (the station never reopens a park at
  * aihub on its own) and the station asked again naming the park. A failed
- * door or wake throws ParkError (its cause the refusal).
+ * door or wake throws ParkError (its cause the refusal). A work item the
+ * station holds no scene of to wake, or whose agent could not start, is
+ * continued by a claim first, then the words go to its running step.
  */
 export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
   const who = answerCheck(input, ctx.identity.user);
-  let raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
+  const accept = input.acceptLostWork === true;
+  if (accept) {
+    const wi = (await ctx.hub.getWorkItem(input.wi)) ?? ({} as api.WorkItem);
+    if (wi.status !== wistatus.StatusParked) {
+      throw new Error(`answer: --accept-lost-work applies only to a parked work item; ${displayName(wi.slug, input.wi)} is ${wi.status ?? ''}`);
+    }
+  }
+  let raw: RawJSON;
+  try {
+    raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
+  } catch (e) {
+    if (!ByClaim.has(typedReason(e))) throw e;
+    return continueByClaim(ctx, input, who);
+  }
   let ack = decodeLoose(protocol.OwnerMessageAck, raw);
   if (ack.status === ackParked) {
     const park = ack.park ?? '';
     try {
-      await openParkDoor(ctx.hub, input.wi, park);
+      await openParkDoor(ctx, input.wi, park, accept);
     } catch (e) {
       throw new ParkError(input.wi, park, 'door', e);
     }
@@ -444,14 +466,104 @@ export const answer: Op<AnswerInput, AnswerResult> = async (ctx, input) => {
   return { raw, ack };
 };
 
-/** Go openParkDoor: the door `pf resume` opens, with the caller's key — resume-parked to ready at aihub, or clean_pause cleared. */
-async function openParkDoor(hub: AihubClient, wi: string, park: string): Promise<void> {
+/**
+ * The station's typed refusals a claim answers (answer.ts): no scene here to wake, or a park whose agent could not
+ * start when it parked — the claim composes the step again after the owner's fix, and parks again when it still
+ * cannot run.
+ */
+const ByClaim = new Set(['WAKE_BY_CLAIM', 'WAKE_CANNOT_START', 'WAKE_CANNOT_START_CONTRACT']);
+
+/** The extra reason of a typed refusal; "" for any other error. */
+function typedReason(e: unknown): string {
+  const extra = asPfError(e)?.extra;
+  if (!extra) return '';
+  try {
+    const r = (JSON.parse(extra.text) as { reason?: unknown }).reason;
+    return typeof r === 'string' ? r : '';
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * continueByClaim: a parked work item through the hub's resume-parked door and this Cell's claim; a paused one by
+ * clean_pause cleared and its holder's in-place resume. Then the words go to the running step; a step not yet
+ * running after a short wait leaves them unrecorded, and the result says why.
+ */
+async function continueByClaim(ctx: OpContext, input: AnswerInput, who: string): Promise<AnswerResult> {
+  await submitPrecheck(ctx.hub, input.wi);
+  const wi = (await ctx.hub.getWorkItem(input.wi)) ?? ({} as api.WorkItem);
+  const name = displayName(wi.slug, input.wi);
+  let continued: string;
+  if (wi.status === wistatus.StatusParked) {
+    const r = await resumeParkedWorkItem(ctx, input.wi, name, input.acceptLostWork === true);
+    if (r.deferred) {
+      return { raw: null, ack: {}, continued: `${name} continues: the hub is unreachable right now, so its claim is queued in the daemon (retried with backoff)`,
+        unrecorded: 'the step does not run yet' };
+    }
+    continued = `${name} continues: claimed here over its parked capsule`;
+  } else if (wi.status === wistatus.StatusPaused) {
+    const why = await daemonExecutionDisabled(ctx.engine);
+    if (why !== '') {
+      throw new PfError(ERROR_CODES.ErrDaemonConflict, `execution is disabled on this Cell: ${why}; nothing was changed — clean_pause stays set at the hub and ${name} stays paused`);
+    }
+    await patchCleanPause(ctx.hub, input.wi, false);
+    const held = await resumePausedHere(ctx, input.wi, name);
+    if (held.stop) return { raw: null, ack: {}, continued: held.line, unrecorded: held.why ?? 'the step does not run on this machine' };
+    continued = held.line;
+  } else {
+    throw new Error(`answer: ${name} is ${wi.status ?? ''}: nothing to continue`);
+  }
+  let last: unknown = null;
+  for (let i = 0; i < 20; i++) {
+    try {
+      const raw = await d.answerRoute(ctx.engine, input.wi, { answer_text: input.text, answered_by: who }, ctx.identity.user);
+      return { raw, ack: decodeLoose(protocol.OwnerMessageAck, raw), continued };
+    } catch (e) {
+      last = e;
+      if (asPfError(e)?.code !== ERROR_CODES.ErrDaemonConflict) break;
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
+  }
+  return { raw: null, ack: {}, continued, unrecorded: errorText(last) };
+}
+
+/** A paused work item's in-place resume on this machine's holder: the line saying how it went; stop when it does not run here. */
+async function resumePausedHere(ctx: OpContext, id: string, name: string): Promise<{ line: string; stop: boolean; why?: string }> {
+  let res: cliT.ResumePausedResponse;
+  try {
+    res = await d.resumePaused(ctx.engine, id, ctx.identity.user);
+  } catch (e) {
+    const ae = asPfError(e);
+    if (ae?.code === ERROR_CODES.ErrDaemonNotFound) {
+      return { line: `${name}: clean_pause cleared; this machine's daemon does not hold the paused session (answer on the holder machine to continue it in place; a work item whose holder is gone moves with \`pf ops end-session <id> --reason ...\` then \`pf submit <id>\`)`, stop: true };
+    }
+    if (ae === null) {
+      return { line: `${name}: clean_pause cleared; the daemon socket is unreachable (${(e as Error).message}) — once the holder daemon starts, its restart reconciliation attaches the paused session`, stop: true };
+    }
+    throw new PfError(ae.code, ae.detail + "; the hub side succeeded (clean_pause is cleared) — the daemon refused the in-place resume, so the holder daemon's next start reconciles it", ae.extra);
+  }
+  switch (res.outcome) {
+    case 'already_live':
+      return { line: `${name} is already running on this daemon`, stop: false };
+    case 'parked':
+      return { line: `${name}: clean_pause cleared; the paused session is re-attached, but its recovery is parked until the previous driver Run exits (\`pf watch ${id} --once\`)`, stop: true };
+    case 'session_attached':
+      return { line: `${name}: clean_pause cleared; the session claim holds it running again — go on in your session`, stop: true, why: 'a session claim runs no step agent' };
+    case 'closed':
+      return { line: `${name}: clean_pause cleared; the re-attached session's recovery closed the work item (\`pf watch ${id} --once\`)`, stop: true };
+  }
+  return { line: `${name} continues: the holder daemon re-attached the paused session and continues the current step in place`, stop: false };
+}
+
+/** Go openParkDoor: a park's door with the caller's key — resume-parked to ready at aihub (the lost work given up when asked), or clean_pause cleared. */
+async function openParkDoor(ctx: OpContext, wi: string, park: string, acceptLostWork: boolean): Promise<void> {
   if (park === wistatus.StatusParked) {
-    await hub.resumeParkedWorkItem(wi, { to: wistatus.StatusReady });
+    await parkedDoor(ctx, wi, wi, acceptLostWork);
     return;
   }
   if (park === 'paused') {
-    await patchCleanPause(hub, wi, false);
+    await patchCleanPause(ctx.hub, wi, false);
     return;
   }
   throw new Error(`answer: the daemon named an unknown park ${goQuote(park)} of ${wi}`);
@@ -485,15 +597,16 @@ function wakeLine(wake: string): string {
 }
 
 export const answerVerb: Verb = {
-  usage: 'pf answer <id> --text "..." [--by user]',
+  usage: 'pf answer <id> --text "..." [--by user] [--accept-lost-work]',
   setup(fs) {
     fs.string('text', '', 'your words, verbatim (required)');
     fs.string('by', '', 'answerer user id (default: config user_id / PF_USER_ID)');
+    fs.bool('accept-lost-work', false, "parked WI only: accept losing the work the sealing machine never pushed, so this machine continues from aihub's chain (clears the parked seal; recorded as a parked_seal_abandoned event)");
   },
   async run(cli, fs, args) {
     if (args.length !== 1) throw new Error('answer: expected exactly one work item id');
     cli.bindRef(args[0]!);
-    const input: AnswerInput = { wi: args[0]!, text: str(fs, 'text'), by: str(fs, 'by') };
+    const input: AnswerInput = { wi: args[0]!, text: str(fs, 'text'), by: str(fs, 'by'), acceptLostWork: flagOn(fs, 'accept-lost-work') };
     answerCheck(input, cli.cfg.userID);
     let res: AnswerResult;
     try {
@@ -502,6 +615,12 @@ export const answerVerb: Verb = {
       if (!(e instanceof ParkError)) throw e;
       cli.stderr.write(e.message + '\n');
       throw e.cause;
+    }
+    if (res.continued !== undefined) (cli.json ? cli.stderr : cli.stdout).write(res.continued + '\n');
+    if (res.raw === null) {
+      const why = `the message was not recorded (${res.unrecorded ?? ''}): send it again with pf answer once the step runs`;
+      finishLine(cli, Buffer.from(JSON.stringify({ status: 'continued', continued: res.continued ?? '', recorded: false, reason: why })), why + '\n');
+      return;
     }
     finishLine(cli, res.raw, ownerMessageLine(res.ack) + '\n');
   },
@@ -528,14 +647,6 @@ async function patchCleanPause(hub: AihubClient, wi: string, value: boolean): Pr
   await hub.patchWorkItem(wi, { clean_pause: value });
 }
 
-// ---------------------------------------------------------------------------
-// resume — one verb, two doors: a PARKED work item gets the
-// §6.4 owner move (the hub's resume-parked door with the human's key — to
-// ready, then the station's claim; or with --replan to draft, nothing
-// claimed); any other status clears clean_pause at the hub and tells the
-// station, whose live holder continues in place.
-// ---------------------------------------------------------------------------
-
 /** Go daemonExecutionDisabled: the routed Cell's execution_disabled reason ("" = open, or the status is unreadable). */
 async function daemonExecutionDisabled(engine: EngineTransport): Promise<string> {
   try {
@@ -545,126 +656,6 @@ async function daemonExecutionDisabled(engine: EngineTransport): Promise<string>
   }
 }
 
-export const resumeVerb: Verb = {
-  usage: 'pf resume <id> [--accept-lost-work] [--lane-version vN] [--replan]',
-  setup(fs) {
-    fs.bool('accept-lost-work', false, "parked WI only: accept losing the work the sealing machine never pushed, so any machine continues from aihub's chain (clears the parked seal; recorded as a parked_seal_abandoned event)");
-    fs.string('lane-version', '', 'parked WI on a public workflow only: re-pin its lane to version vN of that workflow first (recorded as a lane_repinned event, old version to new), then resume');
-    fs.bool('replan', false, 'parked WI only: a new direction — back to draft for its plan to be rewritten (the parked seal is cleared, the branch stays); nothing is claimed');
-  },
-  async run(cli, fs, args) {
-    if (args.length !== 1) throw new Error('resume: expected exactly one work item id');
-    const id = args[0]!;
-    cli.bindRef(id);
-    const ctx = await cli.opContext();
-    await submitPrecheck(ctx.hub, id);
-    const wi = (await ctx.hub.getWorkItem(id)) ?? ({} as api.WorkItem);
-    const name = displayName(wi.slug, id);
-    const acceptLostWork = flagOn(fs, 'accept-lost-work');
-    const replan = flagOn(fs, 'replan');
-    const parked = wi.status === wistatus.StatusParked;
-    if (acceptLostWork && !parked) throw new Error(`resume: --accept-lost-work applies only to a parked work item; ${name} is ${wi.status ?? ''}`);
-    if (replan && !parked) throw new Error(`resume: --replan applies only to a parked work item; ${name} is ${wi.status ?? ''}`);
-    if (replan && acceptLostWork) throw new Error('resume: --replan clears the parked seal itself; --accept-lost-work goes with another round only');
-    const laneVersion = str(fs, 'lane-version');
-    if (laneVersion !== '') {
-      const v = parseLaneVersion(laneVersion);
-      if (!parked) throw new Error(`resume: --lane-version applies only to a parked work item; ${name} is ${wi.status ?? ''}, its pin unchanged`);
-      await repinLane(cli, ctx.hub, id, name, wi, v);
-    }
-    if (parked && replan) {
-      const door = await ctx.hub.resumeParkedWorkItem(id, { to: wistatus.StatusDraft });
-      finishAs(cli, door, api.WorkItem, () => cli.stdout.write(`replanned ${name}: back to draft for a new plan (the parked seal is cleared; its branch stays as the next round's input); nothing was claimed\n`));
-      // the new plan is the preparation's: this machine's station analyzes the work item again (warn only)
-      try {
-        await callEngine(ctx.engine, 'POST', '/analysis/redo', { body: { work_item_id: wi.id ?? id, project: wi.project ?? '', mode: 'replan' } });
-      } catch (err) {
-        cli.stderr.write(`resume: ${name} is back in draft, but its new analysis was not scheduled (run \`pf file analysis redo ${name}\`): ${errorText(err)}\n`);
-      }
-      return;
-    }
-    if (parked) {
-      const r = await resumeParkedWorkItem(ctx, id, name, wi, acceptLostWork, (line) => cli.stderr.write(line));
-      finish(cli, r.raw, () => cli.stdout.write(resumedParkedLine(name, r.deferred)));
-      return;
-    }
-    // an execution-disabled Cell refuses before the hub flag is touched
-    const why = await daemonExecutionDisabled(ctx.engine);
-    if (why !== '') {
-      throw new PfError(ERROR_CODES.ErrDaemonConflict, `execution is disabled on this Cell: ${why}; nothing was changed — clean_pause stays set at the hub and ${name} stays paused; run pf resume again once this Cell admits it`);
-    }
-    await patchCleanPause(ctx.hub, id, false);
-    let res: cliT.ResumePausedResponse;
-    try {
-      res = await d.resumePaused(ctx.engine, id, ctx.identity.user);
-    } catch (e) {
-      const ae = asPfError(e);
-      if (ae?.code === ERROR_CODES.ErrDaemonNotFound) {
-        cli.stdout.write(`resumed ${name}: clean_pause cleared; this machine's daemon does not hold the paused session\n` +
-          "(resume it on the holder machine's daemon to continue in place; a work item whose holder is gone moves with `pf ops end-session <id> --reason ...` then `pf submit <id>`)\n");
-        return;
-      }
-      if (ae === null) {
-        cli.stdout.write(`resumed ${name}: clean_pause cleared; the daemon socket is unreachable (${(e as Error).message})\n` +
-          "(once the holder daemon starts, its restart reconciliation attaches the paused session — unless its Cell's execution is disabled, which keeps it paused until pf resume is run again once the Cell admits it; to continue without it use `pf ops end-session <id> --reason ...` then `pf submit <id>`)\n");
-        return;
-      }
-      throw new PfError(ae.code, ae.detail + "; the hub side succeeded (clean_pause is cleared) — the daemon refused the in-place resume, so the holder daemon's next start reconciles it (it resumes, unless the refusal above blocked the work item or names a pending close, which is replayed instead)", ae.extra);
-    }
-    const raw = Buffer.from(marshal(cliT.ResumePausedResponse, res), 'utf8');
-    finish(cli, raw, () => {
-      if (res.outcome === 'already_live') {
-        cli.stdout.write(`resumed ${name}: the work item is already running on this daemon\n`);
-      } else if (res.outcome === 'parked') {
-        cli.stdout.write(`resumed ${name}: clean_pause cleared; the holder daemon re-attached the paused session, but its recovery is parked — the previous driver Run did not stop within its teardown bound, so nothing continues next to it yet; it continues by itself once that Run exits\n` +
-          `(\`pf watch ${id} --once\` shows recovery_parked or close_parked; a daemon restart also continues it)\n`);
-      } else if (res.outcome === 'session_attached') {
-        cli.stdout.write(`resumed ${name}: clean_pause cleared; the session claim holds it running again — go on in your session\n`);
-      } else if (res.outcome === 'closed') {
-        cli.stdout.write(`resumed ${name}: clean_pause cleared; the holder daemon re-attached the paused session, but its recovery closed the work item (terminal verdict or exhausted relaunch) — it does not continue in place\n` +
-          `(see \`pf watch ${id} --once\` for the close)\n`);
-      } else {
-        cli.stdout.write(`resumed ${name}: clean_pause cleared; the holder daemon re-attached the paused session and continues the current step in place\n` +
-          `(watch it with \`pf watch ${id} --once\`)\n`);
-      }
-    });
-  },
-};
-
-/** parseLaneVersion: --lane-version's vN (or N), a positive version number. */
-export function parseLaneVersion(v: string): number {
-  const m = /^v?([1-9][0-9]{0,8})$/.exec(trimSpace(v));
-  if (m === null) throw new Error(`resume: --lane-version ${goQuote(v)} is not a version (vN, N ≥ 1)`);
-  return Number(m[1]);
-}
-
-/**
- * repinLane (dev.31 REG-HOST, OD-WD5): a parked work item's public lane pin moved to version v of its workflow with
- * the caller's own key, before the resume — AIHub refuses a work item that is not parked, a pin that is not
- * public or a version that does not exist, and records lane_repinned (old → new); a pin already at v is left as it
- * is (a rerun: idempotent). Reach: a step agent never gets here — the repin goes through the station's /aihub
- * proxy, which refuses a step or task token (DAEMON-403).
- */
-export async function repinLane(cli: CliContext, hub: AihubClient, id: string, name: string, wi: api.WorkItem, v: number): Promise<void> {
-  // a rerun after a resume that failed past the repin: the pin already names vN — nothing to move (review S3)
-  if (wi.lane_pin?.source === 'public' && Number(wi.lane_pin.version ?? 0) === v) {
-    cli.stderr.write(`${name} is already pinned to ${pinText(wi.lane_pin)}: nothing re-pinned\n`);
-    return;
-  }
-  let after: api.WorkItem;
-  try {
-    after = await hub.repinWorkItem(id, { version: v });
-  } catch (e) {
-    if (registryAbsent(e)) {
-      // loaded only here: the registry module stays off resume's start-up path
-      const { registryAbsence, registryAbsentTexts } = await import('../workflows/registry.ts');
-      throw new Error(`resume: --lane-version needs public workflows, and ${registryAbsentTexts[await registryAbsence(hub)]}; ${name} is unchanged`);
-    }
-    throw e;
-  }
-  cli.stderr.write(`re-pinned ${name}: ${pinText(wi.lane_pin)} → ${pinText(after.lane_pin)}\n`);
-}
-
 /** The station's answer to a parked work item's resume: its raw document, and whether the claim waits for the hub. */
 export interface ResumeParkedResult {
   name: string;
@@ -672,55 +663,38 @@ export interface ResumeParkedResult {
   deferred: boolean;
 }
 
-/** The line pf resume prints for a parked work item's resume. */
-function resumedParkedLine(name: string, deferred: boolean): string {
-  if (deferred) {
-    return `resumed ${name}: the hub is unreachable right now; the claim is queued in the daemon and will run when the hub is reachable (retried with backoff; watch it with \`pf watch <id> --once\`)\n`;
-  }
-  return `resumed ${name}: the work item was parked — the §6.4 owner move re-established execution over the parked capsule\n` +
-    '(the frozen current step re-dispatches in place as a fresh derivation; watch it with `pf watch <id> --once`)\n';
-}
-
 /**
- * resume: the §6.4 owner move on a PARKED work item without argv — the hub's resume-parked door (to ready) with the
+ * resume: a PARKED work item continued without a message — the hub's resume-parked door (to ready) with the
  * caller's own key, then the station's claim (the host service's 确认并继续 after it recorded this host's confirmation
- * of a pinned version's looser access; pf resume's parked door is the same function). A work item that is not parked
- * is refused (a local check): resuming a paused one stays pf resume's. Reach: the operator's pf and the host service;
- * a step agent is refused like every management verb (stepctx).
+ * of a pinned version's looser access). A work item that is not parked is refused (a local check). Reach: the host
+ * service only; a step agent is refused like every management verb (stepctx).
  */
 export async function resume(ctx: OpContext, input: { id: string; acceptLostWork?: boolean }): Promise<ResumeParkedResult> {
   await submitPrecheck(ctx.hub, input.id);
   const wi = (await ctx.hub.getWorkItem(input.id)) ?? ({} as api.WorkItem);
   const name = displayName(wi.slug, input.id);
   if (wi.status !== wistatus.StatusParked) throw new Error(`resume: ${name} is ${wi.status ?? ''}, not parked: nothing was changed`);
-  return resumeParkedWorkItem(ctx, input.id, name, wi, input.acceptLostWork === true, () => {});
+  return resumeParkedWorkItem(ctx, input.id, name, input.acceptLostWork === true);
+}
+
+/** resumeParkedWorkItem: the parked door (parkedDoor), then the station's claim. */
+async function resumeParkedWorkItem(ctx: OpContext, id: string, name: string, acceptLostWork: boolean): Promise<ResumeParkedResult> {
+  await parkedDoor(ctx, id, name, acceptLostWork);
+  const raw = await d.resumeParked(ctx.engine, id, ctx.identity.user);
+  return { name, raw, deferred: objectOf(raw)?.deferred === true };
 }
 
 /**
- * resumeParkedWorkItem: the hub's resume-parked door (to ready) with the
- * human's own key (reporter / maintainer / admin is checked against the
- * caller), then the station's claim. --accept-lost-work is judged by the
- * hub's answer: a seal still standing is an error; `notice` takes the line
- * about the seal it cleared.
+ * parkedDoor: the hub's resume-parked door (to ready) with the human's own key (reporter / maintainer / admin is
+ * checked against the caller). With acceptLostWork a parked seal the hub's answer still carries is an error.
  */
-async function resumeParkedWorkItem(ctx: OpContext, id: string, name: string, wi: api.WorkItem, acceptLostWork: boolean,
-  notice: (line: string) => void): Promise<ResumeParkedResult> {
+async function parkedDoor(ctx: OpContext, id: string, name: string, acceptLostWork: boolean): Promise<void> {
   const door = await ctx.hub.resumeParkedWorkItem(id, acceptLostWork ? { to: wistatus.StatusReady, accept_lost_work: true } : { to: wistatus.StatusReady });
-  if (acceptLostWork) {
-    const attrs = objectOf(door)?.attrs;
-    if (attrs !== null && typeof attrs === 'object' && !Array.isArray(attrs) && Object.hasOwn(attrs, 'parked_seal')) {
-      throw new Error(`resume: aihub did not clear the parked seal of ${name}; the work item is ready again but a continue on another machine is still refused (DAEMON-518) — continue on the sealing machine`);
-    }
-    const seal = wi.attrs?.parked_seal;
-    if (seal !== null && typeof seal === 'object' && !Array.isArray(seal)) {
-      const s = seal as Record<string, unknown>;
-      if (typeof s.head === 'string' && s.head !== '') {
-        notice(`accepted lost work on ${name}: the parked seal (capsule head ${s.head} on machine ${goV(s.machine)}) is cleared; the work it never pushed is abandoned\n`);
-      }
-    }
+  if (!acceptLostWork) return;
+  const attrs = objectOf(door)?.attrs;
+  if (attrs !== null && typeof attrs === 'object' && !Array.isArray(attrs) && Object.hasOwn(attrs, 'parked_seal')) {
+    throw new Error(`answer: aihub did not clear the parked seal of ${name}; the work item is ready again but a continue on another machine is still refused (DAEMON-518) — continue on the sealing machine`);
   }
-  const raw = await d.resumeParked(ctx.engine, id, ctx.identity.user);
-  return { name, raw, deferred: objectOf(raw)?.deferred === true };
 }
 
 // ---------------------------------------------------------------------------

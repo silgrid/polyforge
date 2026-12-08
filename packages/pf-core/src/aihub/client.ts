@@ -1013,7 +1013,7 @@ export class AihubClient {
   async sessionEnd(workItem: string, req: api.SessionEndRequest): Promise<void> {
     await this.#call('POST', '/api/v1/work-items/' + wi(workItem) + '/session-end', new GoTypedBody(api.SessionEndRequest, req));
   }
-  /** A parked work item's exit (`pf resume`): to ready (another round) or to draft (a new direction). */
+  /** A parked work item's exit (`pf answer`'s wake): to ready (another round) or to draft (a new direction). */
   resumeParkedWorkItem(idOrSlug: string, req: api.ResumeParkedRequest): Promise<Buffer | null> {
     return this.#raw('POST', '/api/v1/work-items/' + wi(idOrSlug) + '/resume-parked', new GoTypedBody(api.ResumeParkedRequest, req));
   }
@@ -1127,20 +1127,16 @@ export class AihubClient {
   workItemNotesRaw(id: string): Promise<Buffer | null> {
     return this.#raw('GET', '/api/v1/work-items/' + wi(id) + '/notes');
   }
-  /** One page of the notes the filter selects (state: '' every note, 'unresolved', or a state). */
+  /** One page of the notes the filter selects (state: '' every note, or a state). */
   listNotesRaw(f: NoteFilter): Promise<Buffer | null> {
     const q = new URLSearchParams();
-    const set: Record<string, string | undefined> = { after: f.after, milestone: f.milestone, project: f.project, related: f.related ? '1' : '', state: f.state };
+    const set: Record<string, string | undefined> = { after: f.after, milestone: f.milestone, project: f.project, state: f.state };
     for (const k of Object.keys(set).sort()) if (set[k]) q.set(k, set[k]!);
     const s = q.toString();
     return this.#raw('GET', '/api/v1/notes' + (s ? '?' + s : ''));
   }
   note(noteID: string): Promise<api.RunNote> {
     return this.#typed(api.RunNote, 'GET', '/api/v1/notes/' + p(noteID));
-  }
-  /** A person agrees with, or defers, a note (a disagreement files its follow-up with resolves_note). */
-  resolveNoteRaw(noteID: string, req: api.RunNoteResolve): Promise<Buffer | null> {
-    return this.#raw('POST', '/api/v1/notes/' + p(noteID) + '/resolve', new GoTypedBody(api.RunNoteResolve, req));
   }
 
   // ---- run summaries (api/runsummaries.go) ----------------------------------
@@ -1262,7 +1258,7 @@ export class AihubClient {
   uninstallLane(name: string): Promise<api.WorkflowInstall> {
     return this.#typed(api.WorkflowInstall, 'DELETE', '/api/v1/lane-installs/' + p(name));
   }
-  /** Re-pins a BLOCKED work item's public lane to another version of its workflow (`pf resume --lane-version`). */
+  /** Re-pins a BLOCKED work item's public lane to another version of its workflow (no pf verb calls it). */
   repinWorkItem(idOrSlug: string, req: api.LaneRepinRequest): Promise<api.WorkItem> {
     return this.#typed(api.WorkItem, 'POST', '/api/v1/work-items/' + wi(idOrSlug) + '/repin', new GoTypedBody(api.LaneRepinRequest, req));
   }

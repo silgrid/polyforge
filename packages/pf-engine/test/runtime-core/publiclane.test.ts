@@ -259,7 +259,7 @@ test('looser access keys: the claim ends blocked naming them before any capsule 
     pr.hub.items.set(wi, workItem(wi, { bundle_name: 'pub-lane', lane_pin: { source: 'public', name: 'pub-lane', version: 5, hash: h } }));
     const e = await rejection(start(pr.rig.r, null, wi, {}));
     assert.match(e.message, /public:pub-lane@v5 loosens access keys this host has not confirmed: fix\.network=open/);
-    assert.match(e.message, /pf resume wi_loose/);
+    assert.match(e.message, /pf answer wi_loose/);
     assert.equal(pr.hub.claimCount(), 1, 'claimed');
     assert.equal(pr.hub.lastEnd()?.status, 'parked', 'then ended blocked');
     assert.match(pr.hub.lastEnd()?.note ?? '', /fix\.network=open/);
@@ -267,7 +267,7 @@ test('looser access keys: the claim ends blocked naming them before any capsule 
     assert.equal(jobOf(pr.rig.r, wi), null);
 
     await confirmLaneRelaxations(pr.hostData, { hash: h, name: 'pub-lane', version: 5, keys: ['fix.network=open'], by: 'operator' });
-    await start(pr.rig.r, null, wi, {}); // pf resume's claim
+    await start(pr.rig.r, null, wi, {}); // pf answer's claim
     assert.equal(pr.rig.toOB.drain().at(-1)?.kind, RTStarted);
     assert.equal(laneDirHash(join(jobOf(pr.rig.r, wi)!.capsuleDir, 'workflows', 'pub-lane')), h);
   } finally {

@@ -5,6 +5,7 @@ import { chooseTheme } from './theme-mist-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
 import { backgroundAfterSwitch, backgroundLanes, runningSubagentsFold } from './session-quiet.ts';
 import { runningButton, runningCount, runningList } from './running-popover.ts';
+import { turnOnCall } from './turn-on-call.ts';
 
 // A finished turn folds its process — the replies and tool calls before its final answer — under one line, as pi-web
 // does; the turn in progress stays flat. Tool cards carry the design's header band, turns sit 25px apart, and running
@@ -142,6 +143,10 @@ test('the turn in progress stays flat and folds once its answer is read back; a 
   await expect(latest).toHaveAccessibleName(/^过程详情：\s*1 条消息 · 1 次工具调用$/);
   await expect(message(page, '先读配置。')).toHaveCount(0);
   await expect(message(page, '流式回答完成')).toBeVisible();
+});
+
+test('a turn that stopped on a call folds under its last reply, the call shown under it, read back and after a reload', async ({ page }, info) => {
+  await turnOnCall(page, info.outputPath('turn-on-call-desktop.png'));
 });
 
 test('a stopped turn keeps its process open', async ({ page, request }) => {

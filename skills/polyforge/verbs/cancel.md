@@ -5,8 +5,8 @@ work item with **no active execution** (`draft`, `needs_owner`, `ready`,
 `paused` or `parked`); it never interrupts a `running` or `wrapping` one
 (pause it with `pause`, or end its session with `pf ops end-session`,
 first). This is also the "abandon" of a **parked** work item (the
-counterpart of `resume` = continue): the owner moves on a parked workflow
-are exactly `pf resume` (another round, or `--replan`) and this verb.
+counterpart of `answer` = continue): the owner moves on a parked workflow
+are exactly `pf answer` (another round, with your words) and this verb.
 Allowed to the task's reporter, a project maintainer or an admin; on a
 **parked** work item also to the current operator of the machine that last
 held it, as a project writer or maintainer (never on one in preparation,
