@@ -4,14 +4,16 @@
 // namespace (`/proc/net/dev`), its mount table (`/proc/self/mountinfo`) and statfs of each mount point. Without a limit
 // on the container (`max`: a Mac's host in Kiri) the limit is the kernel's — the virtual machine's on a Mac, the
 // server's on Linux — marked `kernel`. Read-only and stateless: each read is a dozen small files and one statfs per
-// disk; anything unreadable is null (or `unreadable`), never an error. Running counters only: the page makes the rates.
+// disk; anything unreadable is null (or `unreadable`), never an error. Running counters only: the page makes the rates;
+// the curves' history comes from the sampler (host-resource-history.ts), which reads the counters through readHostCounters.
 // The module is the one place the host reads these (another reader reuses readHostResources). Reach: the route takes
 // the host login only, so a step or task agent's process, which has none, cannot reach it (401).
 import { readFile, statfs } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { hostDisksMax, hostResourcesVersion } from '@polyforge/shared';
-import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources } from '@polyforge/shared';
+import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '@polyforge/shared';
+import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '@polyforge/shared';
+import type { ResourceHistory } from './host-resource-history.ts';
 import { hostCgroup, oomKillCount } from './host-memory.ts';
 import { HttpError, json } from './http.ts';
 
@@ -218,15 +220,35 @@ export async function readHostResources({ cgroup = hostCgroup, proc = '/proc', s
   };
 }
 
+/** The running counters the curves are made of, read at `at`; null where unreadable. */
+export type HostCounters = { at: number; usageUsec: number | null; rxBytes: number | null; txBytes: number | null;
+  readBytes: number | null; writeBytes: number | null };
+
+/** Only the curves' counters (no limits, no statfs): the sampler's read every 5 s; never throws. */
+export async function readHostCounters({ cgroup = hostCgroup, proc = '/proc' }: ResourceRoots = {}, at = Date.now()): Promise<HostCounters> {
+  const [stat, net, io] = await Promise.all([read(join(cgroup, 'cpu.stat')), read(join(proc, 'net', 'dev')), read(join(cgroup, 'io.stat'))]);
+  const network = net === undefined ? undefined : networkTotals(net);
+  const disk = io === undefined ? undefined : ioTotals(io);
+  return { at, usageUsec: keyed(stat).get('usage_usec') ?? null, rxBytes: network?.rxBytes ?? null, txBytes: network?.txBytes ?? null,
+    readBytes: disk?.readBytes ?? null, writeBytes: disk?.writeBytes ?? null };
+}
+
+const isWindow = (value: string | null): value is HostResourceWindow => hostResourceWindows.includes(value as HostResourceWindow);
+
 /**
- * GET resourcesPath for a signed-in `token` (station.ts checked the login and the origin): only GET, no query;
- * `authorize` refuses a login that ended or a host that is closing. A read: no write admission, so a maintenance
- * lease does not hold it back.
+ * GET resourcesPath for a signed-in `token` (station.ts checked the login and the origin): only GET; the one query is
+ * `window`, which adds that window of `history`; `authorize` refuses a login that ended or a host that is closing. A
+ * read: no write admission, so a maintenance lease does not hold it back.
  */
 export async function handleResources(req: IncomingMessage, res: ServerResponse, url: URL, token: string,
-  authorize: (token: string) => void, roots?: ResourceRoots): Promise<void> {
+  authorize: (token: string) => void, history: ResourceHistory, roots?: ResourceRoots): Promise<void> {
   if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-  if ([...url.searchParams.keys()].length) throw new HttpError(400, 'The resources read takes no query.');
+  const keys = [...url.searchParams.keys()];
+  const window = url.searchParams.get('window');
+  if (keys.length && (keys.length > 1 || keys[0] !== 'window' || !isWindow(window))) {
+    throw new HttpError(400, `The resources read takes only window=${hostResourceWindows.join('|')}.`);
+  }
   authorize(token);
-  json(res, 200, await readHostResources(roots));
+  const answer = await readHostResources(roots);
+  json(res, 200, isWindow(window) ? { ...answer, history: history.window(window, answer.now) } : answer);
 }

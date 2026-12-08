@@ -66,6 +66,7 @@ import { createSubagentSettings } from './subagent-settings.ts';
 import { WorkspaceShell } from './workspace-shell.ts';
 import { createEventStreams, streamRoute } from './event-stream.ts';
 import { watchHostMemory } from './host-memory.ts';
+import { startResourceSampler } from './host-resource-history.ts';
 import { handleResources, resourcesPath } from './host-resources.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
@@ -300,6 +301,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(sessionImageRoute((id, name) => store.imagePath(id, name))); // 历史里的图片 (history-images.ts)
   // An OOM kill in the host's cgroup tells every open page (host-memory.ts).
   const hostMemory = watchHostMemory(frame => events.broadcast(frame));
+  // The 主机资源 curves' history, from this start on (host-resource-history.ts).
+  const resourceSampler = startResourceSampler();
   const forks = new Set<Promise<Session>>();
   // A write sent again with its request ID after its answer was lost runs once (request-ids.ts).
   const requestIds = createRequestIds();
@@ -665,7 +668,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // A read for the 调试 panel: before write admission, so another method is 405 and a maintenance lease never holds it.
     if (path === debugPath) return handleDebug(req, res, url, token, debugSources, authorizeRequest);
     // The 主机资源 card's read (host-resources.ts): the host login only, so a step agent (no login) gets the 401 above.
-    if (path === resourcesPath) return handleResources(req, res, url, token, authorizeRequest);
+    if (path === resourcesPath) return handleResources(req, res, url, token, authorizeRequest, resourceSampler.history);
 
     const agent = method === 'POST' && path === '/api/agent/new' ? null : agentRoute.exec(path);
     let writing: { route: string; since: number } | undefined;
@@ -1226,6 +1229,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
+    resourceSampler.stop();
     events.close();
     for (const host of hosts.values()) host.close();
     preview.close(); // open WebSocket tunnels; server.closeAllConnections() does not see them
