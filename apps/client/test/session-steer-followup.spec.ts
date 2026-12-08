@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/pending-send.ts
 // 「引导」 and 「排队」 (owner 2026-12-03, pi-web ChatInput's steer / follow-up): in the composer box next to 停止, only
-// while a turn runs, for both Harnesses. Pi queues a follow-up itself (adapters/pi.ts deliver); Claude has no queue for
-// one (adapters/claude.ts deliver), so the page holds it and sends it once the turn ends.
+// while a turn runs, for both Harnesses. The page holds an 排队 — Pi's as Claude's — and sends it as the next message once
+// the turn ends.
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
@@ -25,7 +25,7 @@ test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset')).ok()).toBe(true);
 });
 
-test('a running Pi turn offers 引导 and 排队 beside 停止; an idle session shows neither', async ({ page, request }) => {
+test('a running Pi turn offers 引导 and 排队 beside 停止, 排队 going once the turn ends; an idle session shows neither', async ({ page, request }) => {
   await open(page, /^Pi 历史/);
   await expect(message(page)).toBeVisible();
   await expect(steer(page)).toHaveCount(0);
@@ -41,7 +41,7 @@ test('a running Pi turn offers 引导 and 排队 beside 停止; an idle session 
   await expect(steer(page)).toBeDisabled();
   await expect(followUp(page)).toBeDisabled();
   await expect(steer(page)).toHaveAttribute('title', '在当前回复及其工具调用完成后送达（Enter）');
-  await expect(followUp(page)).toHaveAttribute('title', '在 Agent 完成后排队此消息（Alt+Enter）');
+  await expect(followUp(page)).toHaveAttribute('title', '这一轮结束后发送（Alt+Enter）');
 
   await message(page).fill('先看日志');
   let sent = nextPrompt(page);
@@ -49,12 +49,16 @@ test('a running Pi turn offers 引导 and 排队 beside 停止; an idle session 
   expect(await sent).toMatchObject({ message: '先看日志', streamingBehavior: 'steer' });
   await expect(message(page)).toHaveValue('');
 
+  // 排队 waits in the page for the turn's end, as Claude's does, then goes as the next message.
   await message(page).fill('然后更新文档');
-  sent = nextPrompt(page);
   await followUp(page).click();
-  expect(await sent).toMatchObject({ message: '然后更新文档', streamingBehavior: 'followUp' });
   await expect(message(page)).toHaveValue('');
-
+  const queued = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '然后更新文档' });
+  await expect(queued).toHaveAttribute('data-state', 'held');
+  sent = nextPrompt(page);
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  expect(await sent).toEqual({ type: 'prompt', message: '然后更新文档' });
+  await expect(queued).toHaveCount(0);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
   await expect(page.locator('.session-state')).toHaveText('空闲');
   await expect(steer(page)).toHaveCount(0);
@@ -77,7 +81,8 @@ test('a running Claude turn takes 引导 into the turn, and 排队 once the turn
   await message(page).fill('结束后再总结');
   await followUp(page).click();
   const queued = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '结束后再总结' });
-  await expect(queued.getByRole('status')).toHaveText('本轮结束后发送');
+  await expect(queued).toHaveAttribute('data-state', 'held');
+  await expect(queued.getByRole('status')).toHaveCount(0);
   const after = nextPrompt(page);
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
   expect(await after).toEqual({ type: 'prompt', message: '结束后再总结' });

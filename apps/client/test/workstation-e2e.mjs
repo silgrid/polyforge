@@ -876,24 +876,34 @@ async function run() {
 
     await page.getByRole('button', { name: new RegExp(`^${exchanges[0].prompt} `) }).click();
     await send(page, piId, 'browser-queue');
+    // 排队 waits in the page for the turn's end (Pi's as Claude's): nothing goes to the host, and 撤销 takes it out.
+    let queuedPosts = 0;
+    const countQueued = request => { if (request.method() === 'POST' && request.postData()?.includes('请在本轮结束后执行')) queuedPosts++; };
+    page.on('request', countQueued);
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('请在本轮结束后执行');
-    const queued = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '排队', exact: true }).click());
-    assert.equal(queued.status(), 200);
-    assert.equal(queued.request().postDataJSON().streamingBehavior, 'followUp');
+    await page.getByRole('button', { name: '排队', exact: true }).click();
     const queue = page.getByRole('region', { name: '待发送', exact: true });
-    await check(queue.getByRole('listitem').filter({ hasText: '请在本轮结束后执行' }).getByRole('status')).toHaveText('排队 · 等本轮结束');
+    const held = queue.getByRole('listitem').filter({ hasText: '请在本轮结束后执行' });
+    await check(held).toHaveAttribute('data-state', 'held');
+    await check(held.getByRole('status')).toHaveCount(0);
+    await held.getByRole('button', { name: '撤销', exact: true }).click();
+    await check(held).toHaveCount(0);
+    page.off('request', countQueued);
+    assert.equal(queuedPosts, 0);
     await page.getByRole('textbox', { name: '消息', exact: true }).fill('先完成当前工具步骤');
     const guided = await postResponse(page, `/api/agent/${piId}`, 'prompt', () => page.getByRole('button', { name: '引导', exact: true }).click());
     assert.equal(guided.status(), 200);
     assert.equal(guided.request().postDataJSON().streamingBehavior, 'steer');
-    await check(queue.getByRole('listitem').filter({ hasText: '先完成当前工具步骤' }).getByRole('status')).toHaveText('已收到，等待处理');
+    const piSteer = queue.getByRole('listitem').filter({ hasText: '先完成当前工具步骤' });
+    await check(piSteer).toHaveAttribute('data-state', 'delivered');
+    await check(piSteer.getByRole('status')).toHaveCount(0);
     const stopped = await postResponse(page, `/api/agent/${piId}`, 'abort', () => page.getByRole('button', { name: '停止', exact: true }).click());
     assert.equal(stopped.status(), 200);
     await check(page.getByText('已暂停', { exact: true })).toBeVisible();
     await check(page.getByRole('button', { name: '恢复', exact: true })).toBeVisible();
-    // Stopped before Pi took them in: each says so, to be retried or recalled.
-    await check(queue.getByRole('listitem').getByRole('alert')).toHaveText(['未送达：回合已停止，这条消息没有送达。', '未送达：回合已停止，这条消息没有送达。']);
-    for (const text of ['请在本轮结束后执行', '先完成当前工具步骤']) await queue.getByRole('listitem').filter({ hasText: text }).getByRole('button', { name: '取消', exact: true }).click();
+    // Stopped before Pi took it in: it says so, to be retried or taken back.
+    await check(queue.getByRole('listitem').getByRole('alert')).toHaveText(['未送达：回合已停止，这条消息没有送达。']);
+    await piSteer.getByRole('button', { name: '撤销', exact: true }).click();
     await check(queue).toHaveCount(0);
     console.log('PASS Pi browser steer, follow-up, the send queue and stop');
 

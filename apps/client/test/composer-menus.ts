@@ -223,11 +223,12 @@ export async function checkCompactGuards(page: Page, request: APIRequestContext)
   await expect(page.locator('.session-state')).toHaveText('运行中');
   await message.fill('压缩时插话');
   await page.getByRole('button', { name: '引导', exact: true }).click();
-  // Pi takes no steer while it compacts: it waits in the send queue for the compaction's end; 撤回 puts it back.
+  // Pi takes no steer while it compacts: it waits in the send queue for the compaction's end, its row saying nothing; 编辑 puts it back.
   const steer = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '压缩时插话' });
-  await expect(steer.getByRole('status')).toHaveText('本轮结束后发送');
+  await expect(steer).toHaveAttribute('data-state', 'held');
+  await expect(steer.getByRole('status')).toHaveCount(0);
   await expect(page.getByText('命令结果未知，请查看会话状态。')).toHaveCount(0);
-  await steer.getByRole('button', { name: '撤回', exact: true }).click();
+  await steer.getByRole('button', { name: '编辑', exact: true }).click();
   await expect(message).toHaveValue('压缩时插话');
   await release(page, request);
 }

@@ -1,8 +1,8 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/pending-send.ts, apps/client/src/renderer/session-view.css, apps/client/src/renderer/send-queue.ts
 // On a phone (owner 2026-12-06, polyforge#324), once per phone width (playwright.config.ts phone-*): 发送 empties the
 // composer at once and the message stands at the end of the conversation with 正在发送… under it, inside the screen,
-// until the host takes it. A message sent into a turn Claude started by itself waits in the send queue with
-// 「本轮结束后发送」, in view, and goes once when that turn ends. A message the history holds before the page's stream does shows once.
+// until the host takes it. A message sent into a turn Claude started by itself waits in the send queue, its 编辑 and
+// 撤销 in view, and goes once when that turn ends. A message the history holds before the page's stream does shows once.
 import { expect, test } from '@playwright/test';
 import { openComposerSession } from './composer-layout.ts';
 
@@ -66,14 +66,17 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
   await composer.fill('手机上插的话');
   await page.getByRole('button', { name: '引导', exact: true }).click();
   const sent = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem').filter({ hasText: '手机上插的话' });
-  const line = sent.getByRole('status');
-  await expect(line).toHaveText('本轮结束后发送');
-  await expect(line).toBeInViewport();
+  // Waiting for the turn's end as it should: no words, its 编辑 and 撤销 in view.
+  await expect(sent).toHaveAttribute('data-state', 'held');
+  await expect(sent.getByRole('status')).toHaveCount(0);
   const width = page.viewportSize()!.width;
-  const box = (await line.boundingBox())!;
-  expect(box.x).toBeGreaterThanOrEqual(0);
-  expect(box.x + box.width).toBeLessThanOrEqual(width);
-  await expect(sent.getByRole('button', { name: '撤回', exact: true })).toBeInViewport();
+  for (const name of ['编辑', '撤销']) {
+    const button = sent.getByRole('button', { name, exact: true });
+    await expect(button).toBeInViewport();
+    const box = (await button.boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.x + box.width).toBeLessThanOrEqual(width);
+  }
   await expect(page.getByRole('alert')).toHaveCount(0);
 
   await release();
@@ -145,8 +148,10 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   const queue = page.getByRole('region', { name: '待发送', exact: true });
   const rows = queue.getByRole('listitem');
   await expect(rows).toHaveCount(7);
-  await expect(rows.first().getByRole('status')).toHaveText('已收到，等待处理');
-  await expect(rows.last().getByRole('status')).toHaveText('本轮结束后发送');
+  await expect(rows.first()).toHaveAttribute('data-state', 'delivered');
+  await expect(rows.first().getByRole('status')).toHaveCount(0);
+  await expect(rows.last()).toHaveAttribute('data-state', 'held');
+  await expect(rows.last().getByRole('status')).toHaveCount(0);
   const width = page.viewportSize()!.width;
   const box = (await queue.boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(0);
@@ -156,6 +161,6 @@ test('on a phone the send queue stays in view above the composer, rows inside th
   await expect(composer).toBeInViewport();
   await expect(page.getByRole('button', { name: '排队', exact: true })).toBeInViewport();
   await rows.last().scrollIntoViewIfNeeded();
-  await expect(rows.last().getByRole('button', { name: '撤回', exact: true })).toBeInViewport();
+  await expect(rows.last().getByRole('button', { name: '编辑', exact: true })).toBeInViewport();
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
 });

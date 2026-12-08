@@ -15,7 +15,7 @@ import type { MemoryReference } from './SessionView.tsx';
  */
 export type PendingPhase = 'sending' | 'sent' | 'unknown' | 'failed';
 
-/** What the composer held when it went, for 改后重发, 撤回 and 取消. */
+/** What the composer held when it went, for 改后重发 and the queue's 编辑 and 撤销. */
 export type PendingDraft = { draft: string; attachments: ComposerAttachment[]; references: MemoryReference[]; editing?: string };
 
 export type PendingSend = {
@@ -59,20 +59,20 @@ export function pendingStatus(pending: Pick<PendingSend, 'phase' | 'error'>): { 
 }
 
 /** What the session can take now, for the queue's next message. */
-export type SessionNow = { running: boolean; awaiting: boolean; followUps: boolean };
+export type SessionNow = { running: boolean; awaiting: boolean };
 
 /**
- * How the queue's message goes now: as the next prompt while the session is idle, into the running turn as a steer (a
- * Pi follow-up as one), or not yet (`wait`). A message sent to the idle session stays one: it waits for the turn's end,
- * as do one refused into the running turn, a staged edit and a follow-up the runtime has no queue for. A resend of a
- * lost answer goes as it went.
+ * How the queue's message goes now: as the next prompt while the session is idle, into the running turn as a steer, or
+ * not yet (`wait`). A message sent to the idle session stays one: it waits for the turn's end, as do one refused into
+ * the running turn, a staged edit and an 排队 — Pi's as Claude's: the page holds it, so 撤销 and 编辑 take it back
+ * without racing the runtime for it (Pi can only clear its whole queue, and may have taken a message out already). A
+ * resend of a lost answer goes as it went.
  */
 export function deliveryFor(entry: Pick<QueuedMessage, 'kind' | 'afterTurn' | 'editOf' | 'went'>, now: SessionNow): SendKind | 'wait' {
   if (entry.went) return entry.went;
   if (now.awaiting) return 'wait';
   if (!now.running) return 'prompt';
-  if (entry.kind === 'prompt' || entry.afterTurn || entry.editOf !== undefined) return 'wait';
-  if (entry.kind === 'followUp') return now.followUps ? 'followUp' : 'wait';
+  if (entry.kind !== 'steer' || entry.afterTurn || entry.editOf !== undefined) return 'wait';
   return 'steer';
 }
 
@@ -97,12 +97,15 @@ export type QueueContext = SessionNow & {
 /** A queued message's kind as its row shows it. */
 export const kindLabel = (kind: SendKind) => kind === 'steer' ? '引导' : kind === 'followUp' ? '排队' : '消息';
 
-/** The state line of the queue's row `index`. `alert`: it needs the user. */
+/**
+ * The state line of the queue's row `index`; none (empty) where the message stands as it should: a steer the turn took,
+ * one waiting for the turn's end. `alert`: it needs the user.
+ */
 export function queueLine(entries: readonly QueuedMessage[], index: number, now: QueueContext): { text: string; alert: boolean } {
   const entry = entries[index];
   switch (entry.state) {
     case 'sending': return { text: '正在发送…', alert: false };
-    case 'delivered': return { text: entry.kind === 'followUp' ? '排队 · 等本轮结束' : '已收到，等待处理', alert: false };
+    case 'delivered': return { text: '', alert: false };
     case 'failed': return { text: `未送达：${entry.error || '主机没有收下这条消息。'}`, alert: true };
     case 'unknown': return { text: '发送结果未知，刷新历史核对后再决定是否重发。', alert: true };
   }
@@ -112,11 +115,20 @@ export function queueLine(entries: readonly QueuedMessage[], index: number, now:
     return { text: '等前一条处理', alert: false };
   }
   if (now.blocked === 'sending' || before.length) return { text: '等前一条发出', alert: false };
-  return { text: deliveryFor(entry, now) === 'wait' ? '本轮结束后发送' : '即将发送', alert: false };
+  return { text: deliveryFor(entry, now) === 'wait' ? '' : '即将发送', alert: false };
 }
 
 /**
- * 改后重发, 撤回 and 取消发送: the message goes back into the composer. A draft written since goes after it, its attachments
+ * The queued message 撤销 or 编辑 takes back, as the queue holds it at the press — not as its row rendered it, which a
+ * send that started since has not redrawn yet: none once it is on its way or with the host.
+ */
+export function takeBack(entries: readonly QueuedMessage[], requestId: string): QueuedMessage | undefined {
+  const entry = entries.find(item => item.requestId === requestId);
+  return entry && entry.state !== 'sending' && entry.state !== 'delivered' ? entry : undefined;
+}
+
+/**
+ * 改后重发 and the queue's 编辑: the message goes back into the composer. A draft written since goes after it, its attachments
  * after the message's; its memory reference comes back unless the composer holds one again (one per session), and its
  * staged edit comes back with it — unless its outcome is unknown (`unsure`): that edit may have moved the session already.
  */

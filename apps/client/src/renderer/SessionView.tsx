@@ -50,7 +50,7 @@ import { quietTimes } from './session-time.ts';
 import { sendQueue } from './send-queue.ts';
 import { SendQueueList } from './SendQueueList.tsx';
 import type { QueuedMessage } from './send-queue.ts';
-import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft } from './pending-send.ts';
+import { deliveryFor, draftOf, fromQueued, kindLabel, nextToSend, pendingStatus, queueLine, restoreDraft, takeBack } from './pending-send.ts';
 import type { PendingDraft, PendingSend } from './pending-send.ts';
 import { call } from './transport.ts';
 import { toast } from './ui/index.ts';
@@ -146,7 +146,7 @@ export const emptyComposer: ComposerState = { draft: '', attachments: [], refere
  * queue is: a send outlives its view (a tab switch).
  */
 const echoed = new Set<string>();
-/** What the composer held for a queued message (request ID → draft), for 撤回: its attachments and memory reference. */
+/** What the composer held for a queued message (request ID → draft), for 编辑: its attachments and memory reference. */
 const drafts = new Map<string, PendingDraft>();
 /** The session's state changed between the read a send was based on and the send. */
 class StateChanged extends Error {}
@@ -522,7 +522,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     // first left the thread without the reply until the read came back.
     let staleStream = false;
     const outbox = sendQueue();
-    const piFollowUps = session.harness === 'pi';
     const address = { key, id };
     const showError = (failure: unknown) => { if (!closed && !connectionLost(failure)) setError(errorText(failure)); };
     const setBlocks = (next: Blocks | ((blocks: Blocks) => Blocks), stamp?: ReplyStamp, thoughts?: Blocks) =>
@@ -1051,7 +1050,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         outbox.remove(id, requestId);
         return void flush();
       }
-      const mode = deliveryFor(entry, { running: current.running, awaiting: current.awaiting, followUps: piFollowUps });
+      const mode = deliveryFor(entry, { running: current.running, awaiting: current.awaiting });
       if (mode === 'wait') return;
       const delivery = mode === 'prompt' ? undefined : mode;
       flushing = true;
@@ -1438,9 +1437,13 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     void api.current?.flush();
   }
 
-  /** 「取消」 a queued message not sent yet; 「撤回」 puts it back into the composer as well. */
-  function dropQueued(entry: QueuedMessage, recall: boolean) {
-    if (entry.state === 'sending' || entry.state === 'delivered') return;
+  /** 「撤销」 a queued message not sent yet; 「编辑」 puts it back into the composer as well. */
+  function dropQueued(shown: QueuedMessage, recall: boolean) {
+    const entry = takeBack(outbox.list(id), shown.requestId);
+    if (!entry) {
+      setError('这条已开始发送，不能撤销。');
+      return;
+    }
     outbox.remove(id, entry.requestId);
     if (recall) {
       updateComposer(current => restoreDraft(current, drafts.get(entry.requestId) ?? draftOf(entry), entry.state === 'unknown' || Boolean(entry.went)));
@@ -1645,8 +1648,6 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   const sendShortcut = phone ? undefined : sendKey === 'modifier' ? 'Ctrl/⌘+Enter' : 'Enter';
   const sendKeys = phone ? undefined : sendKey === 'modifier' ? 'Control+Enter Meta+Enter' : 'Enter';
   const keyed = (title: string, key?: string) => key ? `${title}（${key}）` : title;
-  // Pi queues a follow-up itself (adapters/pi.ts deliver); Claude has no native one, so the page holds it until the turn ends.
-  const followUps = session.harness === 'pi';
   const followUpKeys = !phone ? 'Alt+Enter' : undefined;
   // A tailnet host by its first label; the full name and the working directory in the title (owner 2026-12-03).
   const place = sessionPlace(location, session.cwd, harness);
@@ -1661,7 +1662,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         <button type="button" className="session-turn session-steer" title={keyed('在当前回复及其工具调用完成后送达', sendShortcut)}
           aria-keyshortcuts={sendKeys} disabled={!canDeliver || !hasDraft} onClick={() => void submit('steer')}>引导</button>
         <button type="button" className="session-turn session-followup" aria-keyshortcuts={followUpKeys}
-          title={keyed(followUps ? '在 Agent 完成后排队此消息' : '这一轮结束后发送', followUpKeys)}
+          title={keyed('这一轮结束后发送', followUpKeys)}
           disabled={!canDeliver || !hasDraft} onClick={() => void submit('followUp')}>排队</button>
       </>}
       {needsConfirmation && !session.archived
@@ -1892,7 +1893,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     <div className="session-dock"><div className="session-dock-column">
       <div className="session-notices">
         <SendQueueList ref={queuePanel} entries={queuedMessages} elsewhere={elsewhere} canRefresh={canRefresh}
-          context={{ running: status.running, awaiting: status.awaiting, followUps, offline,
+          context={{ running: status.running, awaiting: status.awaiting, offline,
             blocked: pending?.phase === 'sending' ? 'sending' : pending && pending.phase !== 'sent' ? 'needs-user' : undefined }}
           onCancel={entry => dropQueued(entry, false)} onRecall={entry => dropQueued(entry, true)} onRetry={retryQueued}
           onCheck={refreshHistory} />
