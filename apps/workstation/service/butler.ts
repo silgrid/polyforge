@@ -69,6 +69,10 @@ export type ButlerDeps = {
   files: ButlerFiles;
   handbook: ProjectHandbook;
   sessions: ButlerSessions;
+  /** The version the pair's AIHub reports; null when it reports none. */
+  hubVersion?: (pair: Pair) => Promise<string | null>;
+  /** The oldest AIHub release the butler works with; minAihubVersion unless a test names its own. */
+  minHub?: string;
   now?: () => number;
   /** The watchdog's period; 0 runs none (tests call tick()). */
   tickMs?: number;
