@@ -440,6 +440,22 @@ A Claude session runs its point as `compileClaudeSession` compiles it. 全部放
 
 `npm test` runs service and adapter fixtures. `PF_STATION_PI_TEST_REAL=1 npm test` also runs the native Pi tests against local synthetic providers (the adapter tests use `PF_STATION_PI`, the restricted test `PF_STATION_PI_TEST_BIN`, default the `pi` on `PATH`, else in `$HOME/.local/bin`; run them once per tested Pi version), and `PF_STATION_CLAUDE_TEST_REAL=1 PF_STATION_CLAUDE=<claude binary>` the native Claude tests (an in-session rewind through `--resume-session-at`; 防误操作 putting `git push` to the host dialog under bypassPermissions, a refused Write outside the working directory, a read-only point started without Edit and Write) against a local synthetic Messages API. Tests run the TypeScript as production does, with Node's type stripping and no transformation.
 
+## Development channel eligibility (host-internal)
+
+`hostDevChannelEligible` reads a fresh Cell registry and only asks the injected
+`VerifyOfficialWhoami` about connections whose configured address exactly
+matches a trusted official HTTPS address. The connection name only identifies
+the connection to check; its name, state and workspace mapping do not grant
+eligibility. Any matching connection with a verified login is enough. A
+missing pin, error or timeout leaves the public update behavior in place.
+
+The verifier must check the effective address on the same connection it uses
+for the authenticated `whoami` exchange, and refuse all redirects before a
+second request. The existing general-purpose AIHub transport follows redirects
+and must not be used as-is here. This module has no production pin or verifier
+wired in and adds no route for the UI, launcher or step agents. The result is
+only for channel visibility and preference, not download authorization.
+
 ## Type checking
 
 `npm run typecheck` runs `tsc` over `tsconfig.json`: the production code, the tests and their fixtures, the Pi extensions and their tests, and the `client/src/shared/` modules the tests import. `erasableSyntaxOnly` rejects what type stripping cannot run (enums, namespaces with code, constructor parameter properties), so a client module the service imports must be erasable too. The service has no npm dependencies of its own: it is an npm workspace of the repository root, whose `npm ci` installs the TypeScript and `@types/node` the script runs (pinned to the client's versions). Those types are Node 22's; `test/node-24.d.ts` declares the Node 24 APIs the check meets that they lack.

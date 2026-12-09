@@ -425,14 +425,18 @@ export function SessionRunningDetail({ transport, connectionKey, sessionId, harn
     setEndedAt(undefined);
   }, [running]);
 
-  // Focus moves into the drawer when it opens and back to the opener when it closes — unless a press or the focus went
-  // elsewhere, which keeps the focus where the reader put it.
+  // Focus moves into the drawer when it opens and back to the opener when it closes, or to the session's composer once
+  // the opener is gone (the 后台 button goes with the last running work) — unless a press or the focus went elsewhere,
+  // which keeps the focus where the reader put it.
   const keepFocus = useRef(false);
   useLayoutEffect(() => {
     const opener = document.activeElement;
+    const view = root.current?.closest('.session-view');
     root.current?.focus({ preventScroll: true });
     return () => {
-      if (!keepFocus.current && opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+      if (keepFocus.current) return;
+      if (opener instanceof HTMLElement && opener.isConnected) opener.focus({ preventScroll: true });
+      else view?.querySelector<HTMLElement>('.session-composer textarea')?.focus({ preventScroll: true });
     };
   }, []);
   const latest = useRef({ onClose, confirming });

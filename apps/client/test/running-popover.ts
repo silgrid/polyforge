@@ -1,12 +1,12 @@
 // carries: apps/client/src/renderer/SessionRunningList.tsx, apps/client/src/renderer/session-running-detail.css
-// The session's state above the composer is a button: its popover lists the running sub-agents and tasks, and its text
-// counts them, 「运行中 · 3」.
+// Beside the session's state above the composer, a 「后台 N」 button shows while sub-agents or tasks run; its popover
+// lists them.
 import { expect } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 
-export const runningButton = (page: Page) => page.locator('.session-meta').getByRole('button').and(page.locator('.session-state'));
-/** The count after the state word: none while nothing runs. */
-export const runningCount = (page: Page) => page.locator('.session-meta .session-state-count');
+export const runningButton = (page: Page) => page.locator('.session-meta .session-background');
+/** The 后台 button, which counts the running work: none while nothing runs. */
+export const runningCount = (page: Page) => page.locator('.session-meta .session-background');
 
 /** The list, its popover opened first when it is not open. */
 export async function runningList(page: Page): Promise<Locator> {

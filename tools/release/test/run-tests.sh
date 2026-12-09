@@ -312,10 +312,10 @@ eq 'aihub_digest：SHA256SUMS 里 <arch>/aihub 的那一行' "$(printf c%.0s {1.
 ok 'preflight、gates、package、bundle-check、handoff、dev-release.sh 不再有 dev2 的分支、老运行时判断与 W/release/dev2' bash -c '
   ! grep -nE "dev2_open|dev2_takes_bundle|assert_newer_than_channel|publish-legacy|release/\\\$CHANNEL|-n \\\$DEV2_FROZEN" "$@"' \
   _ "$LIB/steps/preflight.sh" "$LIB/steps/gates.sh" "$LIB/steps/package.sh" "$LIB/steps/handoff.sh" "$LIB/steps/bundle-check.sh" "$KIT/dev-release.sh"
-preflight_dry() {   # preflight_dry DATA_DIR [MODE [MIRROR]]: preflight's dry-run output (MODE, default bundle; 0.3.0-dev.29) on that release data
+preflight_dry() {   # preflight_dry DATA_DIR [MODE [MIRROR [VERSION]]]: use the synthetic release context
   sed -e "s#^PF_RELEASE_DATA_DIR=.*#PF_RELEASE_DATA_DIR=$1#" -e "s#^PF_RELEASE_PUBLIC_KEY=.*#PF_RELEASE_PUBLIC_KEY=$T/test-public.pem#" \
     -e "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=${3:-$T/no-mirror}#" "$T/release.env" > "$T/pf-dry.env" && chmod 600 "$T/pf-dry.env"
-  env PF_RELEASE_CONFIG="$T/pf-dry.env" DRY=1 MODE="${2:-bundle}" VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l DIST_CHANNEL=dev \
+  env PF_RELEASE_CONFIG="$T/pf-dry.env" DRY=1 MODE="${2:-bundle}" VERSION="${4:-0.3.0-dev.29}" TAG=dev29 PFX=x W=/w L=/l DIST_CHANNEL="${DIST_CHANNEL:-dev}" \
     bash "$LIB/steps/preflight.sh" 2>&1
 }
 # The old channel is retired (polyforge#337): its server pf286-dev-bundle-http and PF_RELEASE_LEGACY_ORIGIN are not on the
@@ -327,6 +327,26 @@ ok 'preflight（dry-run）：数据目录没有 public/（旧频道）→ 不判
      $1 == *"新于频道 dev 的全部上线系列"* && $1 == *"VM（只读"*"dl 与主页证书"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$(preflight_dry "$T/pf-data")"
 ok 'preflight：实跑不再在线比对旧频道（online_same、$ORIGIN）、不读 $PUBLIC、不复制 channel-before' bash -c '
   ! grep -nF -e online_same -e "\$ORIGIN" -e "\$PUBLIC" -e channel-before -e "\$CHANNEL" "$1"' _ "$LIB/steps/preflight.sh"
+preflight_order() (
+  local version=$1 live=$2 mirror
+  mirror=$(mktemp -d "$T/pf-order.XXXXXX") || return
+  local root=$mirror/root
+  root=$root/dl/channels/test/mac
+  mkdir -p "$root" || return
+  jq -cn --arg v "$live" '{schema:2,kind:"mac-app",channel:"test",version:$v,published:"2026-12-02T00:00:00Z"}' > "$mirror/payload.json" || return
+  node "$APPS/workstation/channel/envelope.mjs" sign --name test "$mirror/payload.json" "$root/manifest.json" < "$T/test-private.pem" > /dev/null || return
+  local report
+  report=$(DIST_CHANNEL=test preflight_dry "$T/pf-data" bundle "$mirror" "$version")
+  grep -F "新于频道 test 的全部上线系列" <<< "$report"
+)
+ok 'preflight：RC.10 新于 RC.9；RC.9 不比 RC.10 新；同号也拒绝' bash -c '
+  [[ $1 == *"✓ 版本 0.3.0-rc.10 新于"* && $2 == *"✗ 版本 0.3.0-rc.9 新于"* && $3 == *"✗ 版本 0.3.0-rc.9 新于"* ]] || { printf "%s\n" "$@"; exit 1; }' \
+  _ "$(preflight_order 0.3.0-rc.10 0.3.0-rc.9)" "$(preflight_order 0.3.0-rc.9 0.3.0-rc.10)" "$(preflight_order 0.3.0-rc.9 0.3.0-rc.9)"
+ok 'preflight：RC 新于同锚开发号；发版 CLI 不接受开发号' bash -c '
+  [[ $1 == *"✓ 版本 0.3.0-rc.4 新于"* ]] || { printf "%s\n" "$1"; exit 1; }
+  out=$(bash "$2" bundle --dry-run --version 0.3.0-rc.4.dev.2 --channel dev 2>&1)
+  [[ $? != 0 && $out == *"--version 必须是"* ]] || { printf "%s\n" "$out"; exit 1; }' \
+  _ "$(preflight_order 0.3.0-rc.4 0.3.0-rc.4.dev.2)" "$KIT/dev-release.sh"
 mkdir -p "$T/okdocker" "$T/bl-w" "$T/bl-l"
 printf '#!/bin/sh\necho "docker $*" >> "%s/okdocker-calls"\nexit 0\n' "$T" > "$T/okdocker/docker"
 chmod +x "$T/okdocker/docker"
@@ -1103,6 +1123,31 @@ no 'dev-release.sh：--pf-artifact 已删除（pf 从发布提交编译）' env 
 no 'dev-release.sh site：--version 与线上 index 不同 → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --channel dev --version 0.3.0-dev.27 --dry-run
 ok 'dev-release.sh site：拒绝原因是版本（镜像目录可读）' bash -c 'out=$(env MIRROR="$1" bash "$2" site --channel dev --version 0.3.0-dev.27 --dry-run 2>&1); [[ $out == *"只能是线上 index 的版本 0.3.0-dev.26"* ]]' _ "$T/li" "$KIT/dev-release.sh"
 no 'dev-release.sh site：没有 --channel → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --dry-run
+ok '产品版本规则：生成产物与规则源逐字节一致' node "$KIT/gen-release-order.mjs" --check
+ok '产品版本规则：JS 副本和 Python 段的漂移均会被拒，检查不改文件' bash -c '
+  set -e
+  repo=$1; copy=$2
+  files=(tools/release/gen-release-order.mjs packages/shared/src/release-order.mjs apps/workstation/boot/release-order.mjs
+    apps/workstation/launcher/release-order.mjs tools/release/vm/files/pf-channel)
+  for file in "${files[@]}"; do
+    mkdir -p "$copy/${file%/*}"
+    cp "$repo/$file" "$copy/$file"
+  done
+  vm=tools/release/vm/files/pf-channel
+  for file in apps/workstation/boot/release-order.mjs "$vm"; do
+    if [[ $file == "$vm" ]]; then
+      sed -i "s/^MAX_PRODUCT_LENGTH = .*/MAX_PRODUCT_LENGTH = 127/" "$copy/$file"
+    else
+      printf "\n" >> "$copy/$file"
+    fi
+    before=$(sha256sum "$copy/$file")
+    rc=0; node "$copy/tools/release/gen-release-order.mjs" --check > "$copy/check.log" 2>&1 || rc=$?
+    [[ $rc == 1 && $before == "$(sha256sum "$copy/$file")" ]]
+    grep -F "$file: generated release order is stale" "$copy/check.log"
+    node "$copy/tools/release/gen-release-order.mjs" --write
+    cmp "$copy/$file" "$repo/$file"
+  done
+  node "$copy/tools/release/gen-release-order.mjs" --check' _ "$REPO" "$T/release-order-copy"
 ok 'pf-channel 单元测试（promote/prune/revert/status/purge-test/锁/ledger/latest 别名）' python3 -I -W error::ResourceWarning "$HERE/channel/test_pf_channel.py"
 ok 'latest 固定地址：真 Caddy + 真 Caddyfile + pf-channel（302/no-cache/404/405、promote/revert 不 reload；netns）' \
   unshare -n sh -c 'ip link set lo up && exec "$@"' netns python3 -I -W error::ResourceWarning "$HERE/channel/test_latest_caddy.py"

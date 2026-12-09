@@ -66,7 +66,27 @@ describe('§I2.5 test vectors and versions', concurrent, () => {
       assert.equal(code(() => releaseTrees(bad)), 'release-layout-invalid', vector.name);
     }
   });
-  test('version order is semver precedence (runtime.test.mjs vectors)', () => {
+  test('image bootstrap ships the canonical release order and uses it without the source tree', { timeout: 15_000 }, t => {
+    const canonical = readFileSync(new URL('../../../packages/shared/src/release-order.mjs', import.meta.url));
+    assert.deepEqual(readFileSync(new URL('./release-order.mjs', import.meta.url)), canonical);
+    const container = readFileSync(new URL('../kiri/Containerfile', import.meta.url), 'utf8');
+    const context = readFileSync(new URL('../kiri/Containerfile.dockerignore', import.meta.url), 'utf8');
+    assert.ok(container.split('\n').includes('COPY --chmod=0444 workstation/boot/release-order.mjs /opt/polyforge/bootstrap/release-order.mjs'));
+    assert.ok(context.split('\n').includes('!workstation/boot/release-order.mjs'));
+    const img = image(t);
+    assert.deepEqual(readFileSync(join(img.bootstrap, 'release-order.mjs')), canonical);
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      import assert from 'node:assert/strict';
+      import { newer } from './bundle.mjs';
+      const order = ['0.3.0-dev.31', '0.3.0-rc.3', '0.3.0-rc.3.1', '0.3.0-rc.4.dev.1',
+        '0.3.0-rc.4.dev.2', '0.3.0-rc.4', '0.3.0'];
+      for (const [i, left] of order.entries()) for (const [j, right] of order.entries()) {
+        assert.equal(newer(left, right), i > j, left + ' vs ' + right);
+      }
+    `], { cwd: img.bootstrap, env: img.env, encoding: 'utf8', timeout: 10_000 });
+    assert.equal(result.status, 0, result.stderr);
+  });
+  test('compatibility versions retain semver precedence', { timeout: 10_000 }, () => {
     assert.equal(newer('0.3.0-dev.10', '0.3.0-dev.2'), true);
     assert.equal(newer('0.3.0', '0.3.0-dev.99'), true);
     assert.equal(newer('v0.3.0+build.2', '0.3.0+build.1'), false);

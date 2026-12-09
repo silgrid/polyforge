@@ -211,8 +211,9 @@ test('only an idle writable session offers 从此处编辑 and 新会话', async
   await expect(actions(page, '历史提问').getByRole('button', { name: '从此处编辑' })).toBeDisabled();
   await expect(actions(page, '历史提问').getByRole('button', { name: '新会话' })).toBeDisabled();
   await expect(actions(page, '历史提问').getByRole('button', { name: '复制' })).toBeEnabled();
-  // The status row keeps the state (a button: its popover lists the running work), 总结 and 反馈; it has no branch or
-  // refresh button.
+  // The status row keeps the state, a word and no button, then 总结 and 反馈; with no background work it has no 后台
+  // button, and it has no branch or refresh button.
   const meta = page.locator('.session-meta');
-  await expect(meta.getByRole('button')).toHaveText(['等待权限或输入', '总结', '反馈']);
+  await expect(meta.getByRole('button')).toHaveText(['总结', '反馈']);
+  await expect(meta.locator('.session-state')).toHaveText('等待权限或输入');
 });

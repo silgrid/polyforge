@@ -8,6 +8,41 @@ the station's execution engine — the part of a host's one resident process
 that claims and runs work items; the `[daemon]` config table keeps its
 name.
 
+## Polyforge release version order
+
+The strict product-release comparator is separate from the one used for
+third-party tools. A signed payload uses the bare version; a Git tag adds
+exactly one lowercase `v`. Neither form accepts whitespace, build metadata
+or leading zeroes in numbers. A bare version is at most 128 characters.
+
+Compare the three core numbers first. Within a core, the order of existing
+lines is `-dev.N`, `-gmi.N`, `-rc.N`, then the stable version. Serials are
+compared as exact integers. The proposed migration bridge `0.3.0-rc.3.1`
+sorts after `0.3.0-rc.3`; it is not a general extra numeric segment.
+
+An `X.dev.N` version sorts immediately before its anchor `X`, with `N`
+a positive integer in ascending order for a shared anchor. The anchor is
+an `-rc.N` or stable version. For example:
+
+```
+0.3.0-rc.3 < 0.3.0-rc.3.1 < 0.3.0-rc.4.dev.1 < 0.3.0-rc.4.dev.2 < 0.3.0-rc.4 < 0.3.0
+```
+
+The dependency-free implementation is `packages/shared/src/release-order.mjs`.
+Other runtimes can test against `conformance/tables/release-versions.json`.
+The host image and the Bundle each ship a byte-identical copy next to their
+launcher. When both operands are bare product versions, the launcher uses
+this order; compatibility spellings keep their previous SemVer order.
+Local staging directly imports this comparator. The release shell's mirror
+preflight calls staging for the same order, without changing which versions
+the CLI accepts. The distribution VM's standalone `pf-channel` uses a separate
+Python runtime key generated from the same rule source as JS
+(`tools/release/gen-release-order.mjs`). The shared vectors verify versions
+its existing grammar already admits; they do not generate the rule. The
+deployment SQL version range and third-party comparisons are
+separate. Recognizing a version does not authorize it for a channel or turn
+on publishing.
+
 ## Release flow
 
 The platform ships with zero release-specific code in its engine: a
