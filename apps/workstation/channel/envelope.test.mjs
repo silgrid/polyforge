@@ -73,7 +73,7 @@ test('verification refuses tampering, another key, a wrong key id and malformed 
     assert.throws(() => verifyEnvelope(candidate, publicPem), EnvelopeError, name);
   }
   assert.throws(() => verifyEnvelope(bytes, other.publicKey), EnvelopeError, 'verified with another public key');
-  assert.throws(() => verifyEnvelope(bytes, publicPem, { keyId: `stable-${fingerprint}` }), EnvelopeError, 'expected key id');
+  assert.throws(() => verifyEnvelope(bytes, publicPem, { keyId: `rc-${fingerprint}` }), EnvelopeError, 'expected key id');
   assert.throws(() => verifyEnvelope(bytes, publicPem, { channel: 'dev' }), EnvelopeError, 'expected channel');
   assert.throws(() => verifyEnvelope(bytes, publicPem, { kind: 'bundle' }), EnvelopeError, 'expected kind');
   assert.throws(() => verifyEnvelope(bytes, publicPem, { version: '0.3.0-dev.28' }), EnvelopeError, 'expected version');

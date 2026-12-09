@@ -8,7 +8,7 @@ again over public HTTPS after promote.
 
 Root layout (PF_CHANNEL_ROOT, default /srv/polyforge):
   dl/channels/<ch>/...     served by Caddy (the download host, <dl-host>)
-  dl/keys/<dev|stable>.pem public keys (manual verification), immutable
+  dl/keys/dev.pem          the public key of every channel (manual verification), immutable
   site/...                 served by Caddy (the home page host, <site-host>)
   incoming/<run>/          uploads (rrsync -wo): PROMOTE.json + files/<root-relative path>
   ledger.tsv               append-only (chattr +a on the VM): path sha256 kind version published pruned run
@@ -45,7 +45,8 @@ import sys
 import time
 
 ROOT = os.environ.get('PF_CHANNEL_ROOT') or '/srv/polyforge'
-CHANNELS = ('dev', 'stable', 'test')
+CHANNELS = ('release', 'rc', 'dev', 'test')
+CH_PAT = '(' + '|'.join(CHANNELS) + ')'
 # base/arm64: the Mac's host image (MACSPLIT, dev.31): the Mac app no longer carries it and downloads it from here; kept
 # like base/amd64 (newest 5, live, previous live), without a latest alias (the app reads the signed pointer).
 # aihub/amd64, aihub/arm64 (polyforge#302): a shared AIHub's image archive (`file`, the same aihub executable as the
@@ -73,14 +74,14 @@ VERSION_RE = re.compile('^' + VERSION + '$')
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
 SERIES_PAT = r'(bundle/(?:arm64|amd64)|base/(?:amd64|arm64)|aihub/(?:amd64|arm64)|installer|mac|android)'
 PATH_RES = [
-    ('blob', re.compile(r'^dl/channels/(dev|stable|test)/blobs/sha256/([0-9a-f]{64})$')),
-    ('deps', re.compile(r'^dl/channels/(dev|stable|test)/deps/amd64/(' + NAME + ')$')),
-    ('index', re.compile(r'^dl/channels/(dev|stable|test)/(index\.json)$')),
-    ('pointer', re.compile(r'^dl/channels/(dev|stable|test)/' + SERIES_PAT + r'/(manifest\.json)$')),
-    ('manifest', re.compile(r'^dl/channels/(dev|stable|test)/' + SERIES_PAT + r'/manifest-(' + VERSION + r')\.json$')),
-    ('artifact', re.compile(r'^dl/channels/(dev|stable|test)/' + SERIES_PAT + r'/(' + NAME + ')$')),
+    ('blob', re.compile(r'^dl/channels/' + CH_PAT + r'/blobs/sha256/([0-9a-f]{64})$')),
+    ('deps', re.compile(r'^dl/channels/' + CH_PAT + r'/deps/amd64/(' + NAME + ')$')),
+    ('index', re.compile(r'^dl/channels/' + CH_PAT + r'/(index\.json)$')),
+    ('pointer', re.compile(r'^dl/channels/' + CH_PAT + r'/' + SERIES_PAT + r'/(manifest\.json)$')),
+    ('manifest', re.compile(r'^dl/channels/' + CH_PAT + r'/' + SERIES_PAT + r'/manifest-(' + VERSION + r')\.json$')),
+    ('artifact', re.compile(r'^dl/channels/' + CH_PAT + r'/' + SERIES_PAT + r'/(' + NAME + ')$')),
     ('site', re.compile(r'^site/(' + NAME + r'(/' + NAME + r'){0,7})$')),
-    ('key', re.compile(r'^dl/keys/((dev|stable)\.pem)$')),   # public keys for manual checks (/verify/); immutable
+    ('key', re.compile(r'^dl/keys/(dev\.pem)$')),   # the public key for manual checks (/verify/); immutable
 ]
 EXIT_REFUSED, EXIT_USAGE, EXIT_PARTIAL, EXIT_LOCKED = 1, 2, 4, 75
 

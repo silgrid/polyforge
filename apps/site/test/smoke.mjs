@@ -43,10 +43,13 @@ check('CSP equals the Caddyfile site block', () => {
 const work = mkdtempSync(join(tmpdir(), 'pf-site-smoke-'));
 const key = makeKey();
 // The production shape from dev.28 on (owner 12-03): the mac envelope names the DMG beside the zip.
-const mac = macPayload({ dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
+// The rc channel is the primary one; dev has its own release, release has none yet.
+const mac = macPayload({ channel: 'rc', dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
 const out = join(work, 'out');
-const result = build({ envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload({ minHost: '0.3.0-dev.26' })), publicKeyPem: key.publicPem,
-  out, dl: DL, site: SITE });
+const result = build({ channels: {
+  rc: { envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload({ channel: 'rc', minHost: '0.3.0-dev.26' })) },
+  dev: { envelopeText: envelope(key, macPayload({ version: '0.3.0-rc.5.dev.1', file: 'Polyforge-0.3.0-rc.5.dev.1-arm64.zip' })) },
+}, publicKeyPem: key.publicPem, out, dl: DL, site: SITE });
 
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.sh': 'text/plain; charset=utf-8' };
@@ -136,17 +139,17 @@ try {
         if (path === '/') {
           const text = await page.textContent('body');
           const href = await page.getAttribute('a[download]', 'href');
-          const zipLinks = await page.$$eval(`#mac a[download][href="${DL}/channels/dev/mac/latest"]`, links => links.map(a => a.textContent));
+          const zipLinks = await page.$$eval(`#mac a[download][href="${DL}/channels/rc/mac/latest"]`, links => links.map(a => a.textContent));
           check(`${label}: version, size, sha256 and download link (DMG first, zip beside it) from the envelope`, () => {
-            assert.equal(href, `${DL}/channels/dev/mac/latest.dmg`);
+            assert.equal(href, `${DL}/channels/rc/mac/latest.dmg`);
             assert.deepEqual(zipLinks, ['zip 包']);
             assert.ok(text.includes(mac.version) && text.includes(mac.dmg.file) && text.includes(mac.dmg.sha256) && text.includes(mac.sha256) && text.includes((mac.dmg.size / 1e6).toFixed(1)));
           });
           const apk = androidPayload();
           const apkHref = await page.getAttribute('a[download][href*="/android/"]', 'href');
-          check(`${label}: stable says not released yet; dev lists the Android APK`, () => {
-            assert.ok(text.includes('正式版尚未发布，可先使用开发版'));
-            assert.equal(apkHref, `${DL}/channels/dev/android/latest`);
+          check(`${label}: release says not released yet; rc lists the Android APK`, () => {
+            assert.ok(text.includes('正式版尚未发布，可先使用预览版'));
+            assert.equal(apkHref, `${DL}/channels/rc/android/latest`);
             assert.ok(text.includes(apk.file) && text.includes(apk.sha256) && text.includes(apk.versionName));
           });
           const hero = await page.evaluate(() => {
@@ -163,27 +166,33 @@ try {
           check(`${label}: workflow diagram shows the ${device === 'mobile' ? 'tall' : 'wide'} variant only`, () => {
             assert.deepEqual(diagram, device === 'mobile' ? ['none', 'block'] : ['block', 'none']);
           });
-          const visible = () => page.evaluate(() => ['stable', 'dev'].map(id => getComputedStyle(document.getElementById(id)).display !== 'none'));
+          const visible = () => page.evaluate(() => ['release', 'rc', 'dev'].map(id => getComputedStyle(document.getElementById(id)).display !== 'none'));
           const before = await visible();
-          await page.click('label.ch-tab:has(#ch-stable)');
-          const afterStable = await visible();
+          await page.click('label.ch-tab:has(#ch-release)');
+          const afterRelease = await visible();
           await page.keyboard.press('ArrowRight');
           const afterKey = await visible();
-          check(`${label}: channel switch shows dev by default, stable on click, dev again with the arrow key`, () => {
-            assert.deepEqual(before, [false, true]);
-            assert.deepEqual(afterStable, [true, false]);
-            assert.deepEqual(afterKey, [false, true]);
+          await page.click('label.ch-tab:has(#ch-dev)');
+          const afterDev = await visible();
+          const devLinks = await page.$$eval('#dev a[download]', links => links.map(a => a.getAttribute('href')));
+          await page.click('label.ch-tab:has(#ch-rc)');
+          check(`${label}: channel switch shows rc by default, release on click, rc again with the arrow key, dev on click with its own links`, () => {
+            assert.deepEqual(before, [false, true, false]);
+            assert.deepEqual(afterRelease, [true, false, false]);
+            assert.deepEqual(afterKey, [false, true, false]);
+            assert.deepEqual(afterDev, [false, false, true]);
+            assert.deepEqual(devLinks, [`${DL}/channels/dev/mac/latest`]);
           });
           // Owner 12-03 (SITE5): client downloads only — five cards; Windows and Linux desktop are muted 「即将推出」 cards
           // without any link or button; remote hosts get one hint line under the grid.
           const clients = await page.evaluate(() => {
-            const cards = [...document.querySelectorAll('#dev .platforms > article.platform')];
+            const cards = [...document.querySelectorAll('#rc .platforms > article.platform')];
             return { ids: cards.map(c => c.id), soon: cards.filter(c => c.classList.contains('platform-soon')).map(c => {
               const h = c.querySelector('h4'), tag = h.querySelector('.soon'), r = c.getBoundingClientRect();
               return { id: c.id, heading: h.textContent.replace(/\s+/g, ' ').trim(), tagVisible: !!tag && tag.checkVisibility(), interactive: c.querySelectorAll('a, button, details, input').length,
                 dashed: getComputedStyle(c).borderTopStyle, headColour: getComputedStyle(h).color, height: Math.round(r.height) };
             }), fg: getComputedStyle(document.body).color,
-            hint: [...document.querySelectorAll('#dev .hosts-note')].map(e => e.checkVisibility() && e.textContent),
+            hint: [...document.querySelectorAll('#rc .hosts-note')].map(e => e.checkVisibility() && e.textContent),
             hostSteps: /新建 Docker 主机|添加远程主机|polyforge\/data/.test(document.getElementById('download').textContent) };
           });
           check(`${label}: five client cards; Windows/Linux muted 「即将推出」 with no link or button; one remote-host hint, no host install steps`, () => {
@@ -233,7 +242,7 @@ try {
           });
           // Secondary download facts live in native <details>「详细信息」: closed by default, opened from the keyboard.
           const shaShown = () => page.evaluate(sha => [...document.querySelectorAll('code')].some(e => e.textContent === sha && e.checkVisibility()), mac.sha256);
-          const summaries = await page.evaluate(() => [...document.querySelectorAll('#dev details.more > summary')].map(e => e.textContent));
+          const summaries = await page.evaluate(() => [...document.querySelectorAll('#rc details.more > summary')].map(e => e.textContent));
           const shaBefore = await shaShown();
           await page.focus('#mac details.more > summary');
           await page.keyboard.press('Enter');

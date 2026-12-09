@@ -58,13 +58,14 @@ eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
   if [[ $got == "$want" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 %q 得 %q\n' "$name" "$want" "$got"; fi
 }
 
-ok '开发候选：只识别，旧发布上下文拒绝' timeout 30 bash "$HERE/dev-candidate.sh"
-ok '独立开发 Bundle：签名、验签、晋升、续跑与恢复' timeout 60 bash "$HERE/dev-bundle-local.sh"
-ok '开发分发：非秘密目标合同失败即关闭' timeout 25 node --test "$HERE/dev-target-contract.test.mjs"
-
 # ---------------------------------------------------------------- versions
 ok '0.3.0-dev.23 合法' version_valid 0.3.0-dev.23
-no '缺 dev 号' version_valid 0.3.0
+ok '正式版号合法' version_valid 0.3.0
+ok 'RC 的开发号合法' version_valid 0.3.0-rc.4.dev.2
+ok '正式版的开发号合法' version_valid 0.3.0.dev.1
+ok '桥接版本合法' version_valid 0.3.0-rc.3.1
+no '开发号从 1 起' version_valid 0.3.0-rc.4.dev.0
+no '旧 dev 线没有开发号' version_valid 0.3.0-dev.4.dev.1
 no '前导零' version_valid 0.3.0-dev.023
 ok '0.3.0-rc.1 合法（rc 里程碑的预发布）' version_valid 0.3.0-rc.1
 no 'beta 不是本线的预发布词（SemVer 下 beta 排在 dev 之前）' version_valid 0.3.0-beta.1
@@ -78,6 +79,15 @@ ok 'rc 属于 0.3.0 线' version_in_line 0.3.0-rc.1
 no 'rc 不属于 0.3.0 线' version_in_line 0.3.1-rc.1
 eq 'rc 的 tag' rc1 version_tag 0.3.0-rc.1
 eq 'rc 的 tag（两位）' rc12 version_tag 0.3.0-rc.12
+eq 'RC 开发号的 tag' rc4dev2 version_tag 0.3.0-rc.4.dev.2
+eq '桥接版本的 tag 不与 rc.31 相撞' rc3-1 version_tag 0.3.0-rc.3.1
+eq '正式版的 tag' v0-3-0 version_tag 0.3.0
+eq '正式版开发号的 tag' v0-3-0dev1 version_tag 0.3.0.dev.1
+ok 'RC 开发号属于 0.3.0 线' version_in_line 0.3.0-rc.4.dev.2
+ok '正式版属于 0.3.0 线' version_in_line 0.3.0
+eq 'RC 开发号排在 RC 之前' -1 version_cmp 0.3.0-rc.4.dev.2 0.3.0-rc.4
+eq 'RC 开发号排在上一个 RC 之后' 1 version_cmp 0.3.0-rc.4.dev.1 0.3.0-rc.3
+eq '桥接版本在 rc.3 与 rc.4 之间' '1 -1' bash -c '. "$1"; printf "%s %s" "$(version_cmp 0.3.0-rc.3.1 0.3.0-rc.3)" "$(version_cmp 0.3.0-rc.3.1 0.3.0-rc.4)"' _ "$LIB/common.sh"
 eq '23 > 22' 1 version_cmp 0.3.0-dev.23 0.3.0-dev.22
 eq '9 < 10（数值比较）' -1 version_cmp 0.3.0-dev.9 0.3.0-dev.10
 eq '同号' 0 version_cmp 0.3.0-dev.13 0.3.0-dev.13
@@ -85,12 +95,12 @@ eq '正式版高于其 dev' 1 version_cmp 0.3.0 0.3.0-dev.99
 eq 'dev 低于正式版' -1 version_cmp 0.3.0-dev.99 0.3.0
 eq 'minor 优先' 1 version_cmp 0.4.0-dev.1 0.3.0-dev.99
 eq 'patch 优先' -1 version_cmp 0.3.0-dev.50 0.3.1-dev.1
-eq '前导零按十进制' 1 version_cmp 0.3.0-dev.10 0.3.0-dev.09
+no '前导零不是发布版本' version_cmp 0.3.0-dev.10 0.3.0-dev.09
 no '格式错' version_cmp 0.3.0-dev.x 0.3.0-dev.1
 no 'beta 不比' version_cmp 0.3.0-beta.1 0.3.0-dev.1
-# The release order (SemVer precedence; the same chain as packages/shared/test/versions.test.ts and
-# apps/client/test/workstation-install.test.ts): every pair compares by position.
-VERSION_ORDER=(0.2.9 0.3.0-dev.9 0.3.0-dev.10 0.3.0-dev.31 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.10 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
+# The release order (packages/shared/src/release-order.mjs): every pair compares by position.
+VERSION_ORDER=(0.2.9 0.3.0-dev.9 0.3.0-dev.10 0.3.0-dev.31 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.3 0.3.0-rc.3.1 0.3.0-rc.4.dev.1
+  0.3.0-rc.4.dev.2 0.3.0-rc.4 0.3.0-rc.10 0.3.0.dev.1 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
 order_ok() {
   local i j want got
   for i in "${!VERSION_ORDER[@]}"; do
@@ -232,12 +242,29 @@ ok 'dev-release.sh full --version 0.3.0-rc.1（rc.1）：dry-run 列出计划，
   out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" full --version 0.3.0-rc.1 --channel dev --dry-run 2>&1)
   [[ $out == *"preflight"* && $out == *"Docker 前缀 pf286-rc1-"* && $out != *"--version 必须是"* ]]' _ "$KIT" "$T"
 no 'dev-release.sh：--version 0.3.0-beta.1 → 拒绝' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" full --version 0.3.0-beta.1 --channel dev --dry-run
+# One pipeline for the three public channels: only the target directory differs; the key name is always dev.
+for ch in release rc dev; do
+  ok "dev-release.sh bundle --channel $ch（dry-run）：签名用钥匙名 dev、发到 /channels/$ch" bash -c '
+    out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" bundle --version 0.3.0-rc.5.dev.1 --channel "$3" --dry-run 2>&1)
+    [[ $out == *"频道 $3（"*"/channels/$3）"* && $out == *"--channel $3 "* && $out == *"--key-name dev "* &&
+      $out == *"Docker 前缀 pf286-rc5dev1-"* ]] || { printf "%s\n" "$out" | tail -n 40; exit 1; }' _ "$KIT" "$T" "$ch"
+done
+ok 'dev-release.sh full --channel release --version 0.3.0（dry-run）：正式版号走同一条流程' bash -c '
+  out=$(RELEASE_STATE_DIR=$2/state-empty RELEASE_SESSIONS=$2/s RELEASE_RAW=$2/r bash "$1/dev-release.sh" full --version 0.3.0 --channel release --dry-run 2>&1)
+  [[ $out == *"Docker 前缀 pf286-v0-3-0-"* && $out == *"root: /channels/release"* ]] || { printf "%s\n" "$out" | tail -n 40; exit 1; }' _ "$KIT" "$T"
+no 'dev-release.sh：没有 stable 频道' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" bundle --version 0.3.0-rc.5 --channel stable --dry-run
+no 'dev-release.sh：test 频道只用于演练与只发主页' env RELEASE_STATE_DIR="$T/state-empty" RELEASE_SESSIONS="$T/s" RELEASE_RAW="$T/r" bash "$KIT/dev-release.sh" bundle --version 0.3.0-rc.5 --channel test --dry-run
+eq 'dist_key_name：公开频道都是 dev，test 是 test' 'dev dev dev test' bash -c '. "$1"; echo $(dist_key_name release) $(dist_key_name rc) $(dist_key_name dev) $(dist_key_name test)' _ "$LIB/common.sh"
+eq 'last_full_file：每个频道一份上次 full 的状态' "$STATE_DIR/last-full-rc.env" last_full_file rc
 eq 'latest_alias：mac 指针 → 302 到其文件' "$DL_ORIGIN/channels/dev/mac/latest $DL_ORIGIN/channels/dev/mac/Polyforge-0.3.0-dev.27-arm64.zip" \
   latest_alias dl/channels/dev/mac/manifest.json Polyforge-0.3.0-dev.27-arm64.zip
 eq 'latest_alias：base/amd64' "$DL_ORIGIN/channels/dev/base/amd64/latest $DL_ORIGIN/channels/dev/base/amd64/f.tar.zst" latest_alias dl/channels/dev/base/amd64/manifest.json f.tar.zst
 eq 'latest_alias：Bundle 没有别名' '' latest_alias dl/channels/dev/bundle/amd64/manifest.json x
 eq 'latest_alias：index.json 没有别名' '' latest_alias dl/channels/dev/index.json x
-eq 'latest_alias：test 频道没有别名路由（Caddy 只给 dev、stable）' '' latest_alias dl/channels/test/mac/manifest.json x
+eq 'latest_alias：test 频道没有别名路由（Caddy 只给 release、rc、dev）' '' latest_alias dl/channels/test/mac/manifest.json x
+eq 'latest_alias：rc 的 mac' "$DL_ORIGIN/channels/rc/mac/latest $DL_ORIGIN/channels/rc/mac/f.zip" latest_alias dl/channels/rc/mac/manifest.json f.zip
+eq 'latest_alias：release 的 android' "$DL_ORIGIN/channels/release/android/latest $DL_ORIGIN/channels/release/android/f.apk" latest_alias dl/channels/release/android/manifest.json f.apk
+eq 'latest_alias：没有 stable 频道' '' latest_alias dl/channels/stable/mac/manifest.json f.zip
 no 'latest_alias：文件名不合规' latest_alias dl/channels/dev/installer/manifest.json '../x'
 ok 'publish-vm：公网后检查核对 latest 别名（302 到指针的文件）' grep -q 'latest_alias "$rel"' "$LIB/steps/publish-vm.sh"
 # The VM's helpers against the kit (preflight's vm_ready, publish-vm): dev.31's pf-channel knows base/arm64, a dev.30
@@ -336,10 +363,10 @@ preflight_order() (
 ok 'preflight：RC.10 新于 RC.9；RC.9 不比 RC.10 新；同号也拒绝' bash -c '
   [[ $1 == *"✓ 版本 0.3.0-rc.10 新于"* && $2 == *"✗ 版本 0.3.0-rc.9 新于"* && $3 == *"✗ 版本 0.3.0-rc.9 新于"* ]] || { printf "%s\n" "$@"; exit 1; }' \
   _ "$(preflight_order 0.3.0-rc.10 0.3.0-rc.9)" "$(preflight_order 0.3.0-rc.9 0.3.0-rc.10)" "$(preflight_order 0.3.0-rc.9 0.3.0-rc.9)"
-ok 'preflight：RC 新于同锚开发号；旧发布版本准入不接受开发号' bash -c '
-  [[ $1 == *"✓ 版本 0.3.0-rc.4 新于"* ]] || { printf "%s\n" "$1"; exit 1; }
-  . "$2"; ! version_in_line 0.3.0-rc.4.dev.2' \
-  _ "$(preflight_order 0.3.0-rc.4 0.3.0-rc.4.dev.2)" "$LIB/common.sh"
+ok 'preflight：RC 新于同锚开发号，开发号不新于它的 RC；开发号属于本线' bash -c '
+  [[ $1 == *"✓ 版本 0.3.0-rc.4 新于"* && $2 == *"✗ 版本 0.3.0-rc.4.dev.2 新于"* ]] || { printf "%s\n" "$1" "$2"; exit 1; }
+  . "$3"; version_in_line 0.3.0-rc.4.dev.2' \
+  _ "$(preflight_order 0.3.0-rc.4 0.3.0-rc.4.dev.2)" "$(preflight_order 0.3.0-rc.4.dev.2 0.3.0-rc.4)" "$LIB/common.sh"
 mkdir -p "$T/okdocker" "$T/bl-w" "$T/bl-l"
 printf '#!/bin/sh\necho "docker $*" >> "%s/okdocker-calls"\nexit 0\n' "$T" > "$T/okdocker/docker"
 chmod +x "$T/okdocker/docker"
@@ -495,7 +522,9 @@ ok 'msmoke resign_seed_file：输出仍是 {schema:1, envelope}，验签通过�
   node "$1/workstation/channel/envelope.mjs" verify --public-key "$3" --key-id "$4" --channel test --version 0.3.0-dev.26 "$2/out-env" > "$2/out-payload" &&
   [[ $(jq -c "del(.channel)" "$2/out-payload") == $(jq -c "del(.channel)" "$2/payload") ]]' _ "$APPS" "$RS" "$T/test-public.pem" "$RS_ID"
 resign_refused() { ! resign "$@" > /dev/null 2>&1 && [[ ! -e $3 ]]; }   # resign_refused CHANNEL KEY_ID OUT: refused, OUT not written
-ok 'msmoke resign_seed_file：dev 频道拒绝重签，不写输出' resign_refused dev "$RS_ID" "$RS/out-dev.json"
+for ch in release rc dev; do
+  ok "msmoke resign_seed_file：公开频道 $ch 拒绝重签，不写输出" resign_refused "$ch" "$RS_ID" "$RS/out-$ch.json"
+done
 ok 'msmoke resign_seed_file：key id 与 stdin 的私钥对不上 → 拒绝，不写输出' resign_refused test test-0000000000000000 "$RS/out-id.json"
 ok 'smoke-local 与 drill：legacy 起点是 LEGACY_*（dev.25），不是上次 full' bash -c '
   grep -q -- "--old-image \"\$LEGACY_IMAGE_amd64\"" "$1/steps/smoke-local.sh" && grep -q -- "--old-image \"\$LEGACY_IMAGE_arm64\"" "$1/steps/drill.sh" &&
@@ -527,6 +556,8 @@ eq 'write_channel_json：新格式五键，root /channels/dev，keyId' "channel,
 ok 'write_channel_json：envelope.mjs 认可 keyId 属于该公钥（package-installer.sh 的同一检查）' node --input-type=module -e '
   const { keyIdFor } = await import(process.argv[2]); const c = JSON.parse((await import("node:fs")).readFileSync(process.argv[3], "utf8"));
   if (keyIdFor(c.publicKeyPem, "dev") !== c.keyId) process.exit(1);' _ "$APPS/workstation/channel/envelope.mjs" "$WC"
+write_channel_json "$T/channel-rc.json" rc "$PUBKEY" "$DL_ORIGIN"
+eq 'write_channel_json：rc 频道 root /channels/rc，keyId 仍是 dev 的那一个' "rc /channels/rc $DEV_KEY_ID" jq -r '"\(.channel) \(.root) \(.keyId)"' "$T/channel-rc.json"
 eq 'smoke-local 的脚本' 'smoke-local.sh' step_script smoke-local
 for s in "${FP[@]}"; do
   read -r -a sc <<< "$(step_script "$s")"
@@ -941,6 +972,9 @@ ok 'cleanup_prefix 的守卫认 pf286-rcN-（rc 版本的运行前缀）' bash -
 ok 'cleanup_prefix 的守卫认演练的运行前缀 pf286-rh-<tag>-，只认本 kit 的形状' bash -c '[[ pf286-rh-rc2- =~ $1 ]] && [[ pf286-rh-dev90- =~ $1 ]] &&
   ! [[ pf286-rh- =~ $1 ]] && ! [[ pf286-rh-beta1- =~ $1 ]] && ! [[ pf286-rhrc2- =~ $1 ]] && ! [[ pf286-rh-rc2 =~ $1 ]]' _ "$(sed -n 's/^  \[\[ \$prefix =~ \(.*\) \]\] || die "拒绝清理前缀.*/\1/p' "$LIB/common.sh")"
 no '清理前缀 pf286-rh-（没有版本）：拒绝' cleanup_prefix pf286-rh-
+ok 'cleanup_prefix 的守卫认每种版本的 tag（RC 开发号、桥接版本、正式版及其开发号），不认 dev-bundle-http' bash -c '
+  for p in pf286-rc4dev2- pf286-rc3-1- pf286-v0-3-0- pf286-v0-3-0dev1- pf286-rh-rc4dev2-; do [[ $p =~ $1 ]] || { echo "$p"; exit 1; }; done
+  ! [[ pf286-dev-bundle-http =~ $1 ]] && ! [[ pf286-v0- =~ $1 ]]' _ "$(sed -n 's/^  \[\[ \$prefix =~ \(.*\) \]\] || die "拒绝清理前缀.*/\1/p' "$LIB/common.sh")"
 no '清理前缀 pf286-rh-beta1-：拒绝' cleanup_prefix pf286-rh-beta1-
 # (the environment fingerprint asks the engine its version: a read, never a container operation)
 ok '被拒的清理前缀一次 docker 也没调' bash -c '! grep -v "^docker version " "$1" 2> /dev/null' _ "$T/docker-calls"
@@ -1054,6 +1088,10 @@ done
 no '频道：未知频道' dist_check prod prod "$T/test-public.pem"
 no '频道：dev 的密钥名必须是 dev' dist_check dev test "$PUBKEY"
 ok '频道：dev 用 dev 密钥名' dist_check dev dev "$PUBKEY"
+ok '频道：rc 用同一把 dev 密钥' dist_check rc dev "$PUBKEY"
+ok '频道：release 用同一把 dev 密钥' dist_check release dev "$PUBKEY"
+no '频道：rc 的密钥名不是 rc' dist_check rc rc "$PUBKEY"
+no '频道：没有 stable' dist_check stable dev "$PUBKEY"
 no '频道：test 不得用正式公钥' dist_check test test "$PUBKEY"
 ok '频道：test 用一次性公钥' dist_check test test "$T/test-public.pem"
 no '频道：缺 DIST_CHANNEL 时步骤拒绝' env -u DIST_CHANNEL DRY=1 W=/w L=/l VERSION=0.3.0-dev.26 bash "$LIB/steps/stage.sh"
@@ -1842,7 +1880,8 @@ FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
-cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$FKK/lib/"
+cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$FKK/lib/"
+mkdir -p "$FKR/packages/shared/src" && cp "$REPO/packages/shared/src/release-order.mjs" "$FKR/packages/shared/src/"
 mkdir -p "$FKR/workflows/_shared/scripts" "$FKR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FKR/workflows/_shared/scripts/"
 echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
@@ -1925,6 +1964,8 @@ ok 'rehearsal_plan full：full 的计划到 rehearse 为止（不发 VM、不修
   [[ " $r " != *" publish-vm "* && " $r " != *" prune-vm "* && " $r " != *" handoff "* ]]' _ "$LIB/common.sh"
 eq 'rehearsal_version：rc.1 之后演练 rc.2' 0.3.0-rc.2 rehearsal_version 0.3.0-rc.1
 eq 'rehearsal_version：dev.31 之后演练 dev.32' 0.3.0-dev.32 rehearsal_version 0.3.0-dev.31
+eq 'rehearsal_version：RC 开发号之后演练下一个开发号' 0.3.0-rc.4.dev.3 rehearsal_version 0.3.0-rc.4.dev.2
+no 'rehearsal_version：正式版之后没有本线的下一个号' rehearsal_version 0.3.0
 no 'rehearsal_version：没有上一次发布 → 失败' rehearsal_version ''
 eq 'dist_key_id：dev 是钉住的 DEV_KEY_ID' "$DEV_KEY_ID" bash -c '. "$1"; DIST_KEY_NAME=dev; dist_key_id' _ "$LIB/common.sh"
 eq 'dist_key_id：test 是一次性公钥自己的 key id' "$(key_id "$T/test-public.pem" test)" \
@@ -1958,7 +1999,8 @@ RK=$T/rk
 RKR=$RK/repo
 RKK=$RKR/tools/release
 mkdir -p "$RKK/lib/steps" "$RK/rc" "$RK/state" "$RK/artifacts/base" "$RKR/apps" "$RKR/.polyforge"
-cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$RKK/lib/"
+cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$RKK/lib/"
+mkdir -p "$RKR/packages/shared/src" && cp "$REPO/packages/shared/src/release-order.mjs" "$RKR/packages/shared/src/"
 cp "$KIT/../../.polyforge/rehearse.sh" "$RKR/.polyforge/"
 printf 'LAST_VERSION=0.3.0-dev.89\n' > "$RK/state/last-release.env"
 echo base > "$RK/artifacts/base/b"

@@ -275,7 +275,11 @@ class Promote(unittest.TestCase):
 
     def test_paths_channels_and_runs(self):
         r = self.r
+        for ch in ('release', 'rc', 'dev', 'test'):
+            self.assertEqual(pfc.classify(f'dl/channels/{ch}/mac/manifest.json')[1], ch)
+        self.assertEqual(pfc.CHANNELS, ('release', 'rc', 'dev', 'test'))
         for rel in ['dl/channels/test/../x', 'dl/channels/test/mac/.hidden', 'dl/channels/prod/mac/a.zip',
+                    'dl/channels/stable/mac/manifest.json', 'dl/keys/stable.pem', 'dl/keys/rc.pem',
                     'dl/keys/other.pem', 'ledger.tsv', 'dl/channels/test/bundle/amd64/x.zip', 'dl/channels/test/mac/sub/a.zip',
                     'dl/channels/test/blobs/sha256/' + 'a' * 64 + 'x', 'site/../etc', 'dl/speedtest/test-100m.bin']:
             with self.assertRaises(pfc.Refused, msg=rel):

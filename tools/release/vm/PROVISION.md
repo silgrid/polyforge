@@ -12,18 +12,32 @@ Kit for the Polyforge distribution channel VM (plan-distribution v1 §9, v2 §4)
 
 ## Release order in `pf-channel`
 
-The standalone Python helper orders `X.dev.N` before its RC anchor `X`;
-ordinary SemVer identifiers keep their order. The same key drives live
-pointer/index checks and pruning. It is not a version admission check:
-path, manifest and confirmation rules are unchanged. A stable-anchor
-`X.dev.N` still does not fit the helper's existing version grammar.
+The standalone Python helper orders `X.dev.N` before its anchor `X` (a release
+or an RC); ordinary SemVer identifiers keep their order. The same key drives
+live pointer/index checks and pruning. It is not a version admission check:
+the kit admits versions (`lib/release-version.mjs`, the product's
+`packages/shared/src/release-order.mjs`); the helper accepts any SemVer
+version.
 
 `tools/release/gen-release-order.mjs` emits the Python key into the standalone
 helper and emits the JS comparator used by local staging and mirror preflight.
 The VM needs only the helper, not Node, the generator or the cross-language
-fixtures. The kit's channel and version admission rules are unchanged:
-these changes do not enable development publishing. Regeneration that
-changes the helper's bytes still changes the hash checked by preflight.
+fixtures. Regeneration that changes the helper's bytes still changes the hash
+checked by preflight.
+
+## Channels
+
+Three public channels, `release`, `rc` and `dev`, plus the kit's rehearsal channel `test`, all served from
+`/srv/polyforge/dl/channels/<channel>/` at `https://dl.polyforge.silgrid.ai/channels/<channel>/` by the same Caddy
+`dl` block (`files/dl-block.caddy`). One signing key (public half `dl/keys/dev.pem`, key id `dev-1a312310322d2bf5`)
+signs every channel's envelopes; the envelope's `channel` field names the directory. pf-channel's `CHANNELS` and
+pf-channel-ssh's `is_channel` list the four; `test` has no `latest` aliases.
+
+Provisioning renders the whole Caddyfile from `files/Caddyfile.tmpl` and `files/dl-block.caddy`: a route added by hand
+on the VM is replaced. The hand-added `handle_path /channels/rc/*` route serving `/srv/polyforge-public-rc/current`
+(a one-off bridge for the first `rc` host) goes with the first provision of this kit, after which `/channels/rc` is
+served from `/srv/polyforge/dl/channels/rc` like the other channels: provision only after the channel's content has
+been published there through pf-channel, or the `rc` hosts see 404 until it is.
 
 ## Owner steps (console)
 
@@ -87,7 +101,7 @@ immutability and order.
 
 ```
 /srv/polyforge/
-  dl/channels/<dev|stable|test>/   served by Caddy (layout: plan v2 §4.1)
+  dl/channels/<release|rc|dev|test>/ served by Caddy (layout: plan v2 §4.1)
   site/                            served by Caddy (home page)
   incoming/<run>/                  uploads: PROMOTE.json + files/<root-relative path>
   ledger.tsv                       append-only: path sha256 kind version published pruned run
@@ -145,7 +159,7 @@ reverts), 75 locked. Every writing verb holds the flock.
 
 ### Stable "latest" URLs (owner 2026-12-03, lane LATEST)
 
-`https://dl.polyforge.silgrid.ai/channels/<dev|stable>/<mac|android|installer|base/amd64>/latest` answers **302**
+`https://dl.polyforge.silgrid.ai/channels/<release|rc|dev>/<mac|android|installer|base/amd64>/latest` answers **302**
 (`Cache-Control: no-cache`, absolute `Location`) to the versioned, immutable file the channel's signed live pointer
 (`manifest.json`) names; **404** while that series has no live pointer; 405 for anything but GET/HEAD. Bundles have no
 alias (their manifests name blobs, not one file), nor has base/arm64 (dev.31, MACSPLIT: the Mac's host image, which
@@ -156,7 +170,7 @@ The Mac DMG (owner 2026-12-03): a mac manifest may name, besides its zip `file`,
 `dmg: {file, size, sha256}` (`<name>.dmg` in the same `mac/` directory). pf-channel references it like the zip
 (`refs_of`: promote needs it in the run or published with those bytes, prune keeps and deletes it with its manifest) and
 derives `latest/<ch>/mac.dmg` from the live mac pointer's `dmg` (no `dmg` → no alias); Caddy (`dl-block.caddy`, snippet
-`latest-dmg`) answers `/channels/<dev|stable>/mac/latest.dmg` with 302 to it, else 404; `.dmg` files are served as
+`latest-dmg`) answers `/channels/<release|rc|dev>/mac/latest.dmg` with 302 to it, else 404; `.dmg` files are served as
 `application/x-apple-diskimage`. vm-check checks it as the other aliases (or 404 and no VM alias while the live mac
 pointer has no `dmg`). Order: provision this pf-channel and Caddyfile before the first release whose mac manifest has a
 `dmg` (an older pf-channel accepts the upload but references only the zip, so prune would delete the DMG, and an older

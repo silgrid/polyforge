@@ -3,7 +3,7 @@
 release uploads, public data only (no private key involved).
 
   python3 -I trust-chain.py --pubkey PEM --key-id ID --channel CH --version V --stage0 N
-                            [--linux-image TAR.ZST] [--mac-image TAR.ZST] [--mac-zip ZIP] [--install-mac SH]
+                            [--linux-image TAR.ZST] [--mac-image TAR.ZST] [--mac-zip ZIP] [--install-mac SH ...]
                             [--upload FILES_DIR]
 
 - each host image as shipped (--linux-image: the base/amd64 tar.zst; --mac-image: the base/arm64 tar.zst, which the Mac
@@ -14,7 +14,8 @@ release uploads, public data only (no private key involved).
   ai.silgrid.polyforge.stage0 = N;
 - the Mac app's app.asar: every embedded PEM public key = PEM, key ids only ID; the app carries no host image (no
   Resources/kiri/base/);
-- install-mac.sh: exactly one embedded PEM public key = PEM, PF_KEY_ID = ID;
+- each install script (--install-mac, repeated: install-mac.sh and install-mac-<channel>.sh): exactly one embedded PEM
+  public key = PEM, PF_KEY_ID = ID;
 - the shared AIHub (polyforge#302; --upload: the upload's files/ directory, stage.mjs's layout), for each
   aihub/<arch>/manifest-V.json there: the image archive and the deploy package it names are in the upload with those
   sha256 and sizes; the archive's index.json names one manifest, manifestDigest, and its manifest.json Config is
@@ -45,7 +46,7 @@ ap.add_argument('--stage0', type=int, required=True)
 ap.add_argument('--linux-image')
 ap.add_argument('--mac-image')
 ap.add_argument('--mac-zip')
-ap.add_argument('--install-mac')
+ap.add_argument('--install-mac', action='append', default=[])
 ap.add_argument('--upload')
 a = ap.parse_args()
 
@@ -67,7 +68,7 @@ def norm(pem):
 
 KEY_B64 = norm(PEM)
 spki = base64.b64decode(KEY_B64)
-res(f'{a.channel}-' + hashlib.sha256(spki).hexdigest()[:16] == a.key_id, f'--pubkey has key id {a.key_id}')
+res(a.key_id.rpartition('-')[2] == hashlib.sha256(spki).hexdigest()[:16], f'--pubkey has key id {a.key_id}')
 PUBRX = re.compile(rb'-----BEGIN PUBLIC KEY-----(?:\\n|\n|\r|\s)*([A-Za-z0-9+/=\s\\n]{40,200}?)(?:\\n|\n|\r|\s)*-----END PUBLIC KEY-----')
 KEYID_RX = re.compile(rb'\b(?:dev|stable|test|vector|testkey|msmoke)[a-z0-9]*-[0-9a-f]{16}\b')
 
@@ -169,12 +170,13 @@ if a.mac_zip:
     for n in (n for n in mac.namelist() if n.endswith('kiri/release.json')):
         print(f'INFO  {n}: {mac.read(n).decode().strip()[:300]}')
 
-if a.install_mac:
-    sh = open(a.install_mac, 'rb').read()
+for script in a.install_mac:
+    name = os.path.basename(script)
+    sh = open(script, 'rb').read()
     keys = [norm(k) for k in PUBRX.findall(sh)]
-    res(len(keys) == 1 and keys[0] == KEY_B64, f'install-mac.sh: embedded PEM = --pubkey ({len(keys)} key)')
+    res(len(keys) == 1 and keys[0] == KEY_B64, f'{name}: embedded PEM = --pubkey ({len(keys)} key)')
     m = re.search(rb"PF_KEY_ID='?([A-Za-z0-9-]+)", sh)
-    res(bool(m) and m.group(1).decode() == a.key_id, f"install-mac.sh PF_KEY_ID {m.group(1).decode() if m else None}")
+    res(bool(m) and m.group(1).decode() == a.key_id, f"{name} PF_KEY_ID {m.group(1).decode() if m else None}")
 
 def payload_of(path):
     return json.loads(base64.b64decode(json.loads(open(path, 'rb').read())['payload']))

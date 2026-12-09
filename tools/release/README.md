@@ -1,26 +1,25 @@
-# 开发版发布脚本 dev-release.sh
+# 发布脚本 dev-release.sh
 
-把 Polyforge 开发版发布到自建分发频道（`https://dl.polyforge.silgrid.ai/channels/<频道>/`，主页 `https://polyforge.silgrid.ai`）。旧频道（老服务器 pf286-dev-bundle-http 上的 `/bundle/dev`、`/bundle/dev2`）rc.1 起退役（polyforge#337）：发布不写、不读、不在线核对它，也不要求它在运行；发布配置里的 `PF_RELEASE_LEGACY_ORIGIN` 不再需要。迁移版 M（0.3.0-dev.26）起的流程，见 `lanes/D26-dist/M-design.md` §6 R 行。顺序固定，每次都直接执行它，不再临场拼脚本。
+把 Polyforge 发布到自建分发频道 `https://dl.polyforge.silgrid.ai/channels/<频道>/`（主页 `https://polyforge.silgrid.ai`）。三个公开频道一套机制：`release`（正式版）、`rc`（预览版）、`dev`（开发版）。频道名就是目录名，也是签名信封里的 `channel` 字段；三个频道用同一把钥匙签名，密钥名固定 `dev`（key id `dev-1a312310322d2bf5`，公钥 `dl/keys/dev.pem`）；同一条发布流程，只差目标目录。没有 `stable` 频道。`test` 只是 kit 演练（和 VM 的 `channel-e2e.sh`）用的频道，签名用一次性钥匙（密钥名 `test`）。用户在主机和 Mac 应用里自己选跟哪个频道；切换只往前走（所选频道的最新版比当前新才升级，不降级）。旧频道（老服务器 pf286-dev-bundle-http 上的 `/bundle/dev`、`/bundle/dev2`）rc.1 起退役（polyforge#337）：发布不写、不读、不在线核对它，也不要求它在运行。顺序固定，每次都直接执行它，不再临场拼脚本。
 
 ```bash
 R=<发布 worktree>/tools/release                                                                         # 见「发布 worktree」：发布的就是它的 HEAD
-$R/dev-release.sh full   --version 0.3.0-dev.26 --channel dev --commit <sha> --until rehearse         # 全部构建、冒烟、演练，不发布
-$R/dev-release.sh full   --version 0.3.0-dev.29 --resume publish-vm                                     # owner 批准后从发布续跑
-$R/dev-release.sh bundle --version 0.3.0-dev.29 --resume verify --only test-browser,test-local         # verify 只重跑失败的子项
-$R/dev-release.sh full   --version 0.3.0-dev.27 --channel dev --until rehearse                          # dev.27：镜像 + Bundle + 客户端一次发（第一次无种子发布）
-$R/dev-release.sh bundle --version 0.3.0-dev.28 --channel dev                                          # 只动了页面、主机服务、launcher 或 pf
-$R/dev-release.sh app    --version 0.3.0-dev.29 --channel dev                                          # 只动了 Mac 应用或安卓 App
-$R/dev-release.sh image  --version 0.3.0-dev.40 --channel dev [--security]                             # 很少：升 level、修 stage 0、安全更新
-$R/dev-release.sh full   --version 0.3.0-dev.26 --channel dev --dry-run                                # 只打印每步的命令和参数
-$R/dev-release.sh site   --channel dev --dry-run                                                        # 只发主页：打印主页 diff（见「只发主页」）
-$R/dev-release.sh site   --channel dev                                                                  # 只发主页：stage → rehearse → publish-vm
-$R/dev-release.sh full   --rehearsal --version 0.3.0-rc.3 --commit <sha>                               # 发布演练：test 频道、一次性密钥，到 rehearse 为止（见「发布演练」）
+$R/dev-release.sh full   --version 0.3.0-rc.4 --channel rc --commit <sha> --until rehearse            # 全部构建、冒烟、演练，不发布
+$R/dev-release.sh full   --version 0.3.0-rc.4 --resume publish-vm                                       # owner 批准后从发布续跑
+$R/dev-release.sh bundle --version 0.3.0-rc.4 --resume verify --only test-browser,test-local           # verify 只重跑失败的子项
+$R/dev-release.sh bundle --version 0.3.0-rc.5.dev.1 --channel dev                                      # 开发版：只动了页面、主机服务、launcher 或 pf
+$R/dev-release.sh app    --version 0.3.0-rc.5 --channel rc                                             # 只动了 Mac 应用或安卓 App
+$R/dev-release.sh image  --version 0.3.0-rc.5 --channel rc [--security]                                # 很少：升 level、修 stage 0、安全更新
+$R/dev-release.sh full   --version 0.3.0 --channel release --dry-run                                   # 正式版：只打印每步的命令和参数
+$R/dev-release.sh site   --channel rc --dry-run                                                         # 只发主页：打印主页 diff（见「只发主页」）
+$R/dev-release.sh site   --channel rc                                                                   # 只发主页：stage → rehearse → publish-vm
+$R/dev-release.sh full   --rehearsal --version 0.3.0-rc.5 --commit <sha>                               # 发布演练：test 频道、一次性密钥，到 rehearse 为止（见「发布演练」）
 ```
 
 参数说明：
 
-- `--version V`：`0.3.0-dev.N`，或 rc 里程碑用的 `0.3.0-rc.N`（rc.1 = `0.3.0-rc.1`，rc.2 = `0.3.0-rc.2`）。按 SemVer 排序，dev.N < rc.N < 0.3.0，频道、pf-channel、主机和应用都这样比；写成 `beta.N` 会排到全部 dev 之前，所以 kit 不收。频道仍是 `dev`。运行目录、镜像标签、Docker 前缀取 `dev<N>` 或 `rc<N>`（`pf286-rc1-`）。
-- `--channel CH`：要发布的分发频道（现在只有 `dev`），**没有默认值**；记进 `W/release.env`，续跑不能换。
+- `--version V`：本线（`lib/entry.sh` 的 `LINE`，0.3.0）的发布版本，准入和排序都用产品的 `packages/shared/src/release-order.mjs`（`lib/release-version.mjs`），kit、stage.mjs、pf-channel、主机和应用比法一致：`0.3.0-rc.N`、开发版 `0.3.0-rc.N.dev.M`（排在 `0.3.0-rc.N` 之前、`0.3.0-rc.(N-1)` 之后）、正式版 `0.3.0` 和它之前的开发版 `0.3.0.dev.M`、桥接版本 `0.3.0-rc.3.1`、旧的 `0.3.0-dev.N`；`beta.N`、前导零不收。版本必须新于所选频道全部上线系列（preflight 与 stage）。运行目录、镜像标签、Docker 前缀取 `version_tag`：`rc4`、`rc5dev1`、`rc3-1`、`v0-3-0`、`dev26`（`pf286-rc5dev1-`）。
+- `--channel CH`：要发布的分发频道 `release`、`rc` 或 `dev`，**没有默认值**；记进 `W/release.env`，续跑不能换。`test` 只给演练和只发主页用。
 - `--until STEP`：跑完 STEP 就停（例如 `rehearse`：什么都没发布，生成未完成的 handoff）；之后用 `--resume <下一步>` 接着跑。
 - `--commit SHA`：本次要发布的提交（可以是短 sha 或 ref，解析成完整 sha 记进 `W/release.env`）；HEAD 不是它就拒绝（dev-release.sh、preflight、freeze 各查一次）。不给：发布 HEAD。
 - `--only CHECK,...`：只和 `--resume verify` 一起用，见「verify 只重跑失败项」。
@@ -28,36 +27,6 @@ $R/dev-release.sh full   --rehearsal --version 0.3.0-rc.3 --commit <sha>        
 - `RELEASE_RUN_LOCK_WAIT=<秒>`（环境变量）：发布锁被占时最多等这么久；不设就立即拒绝。演练和发布共用这把锁。
 - pf 不再有输入参数（`--pf-artifact`、`--pf-from-git` 已删除）：pf 与源码来自同一个提交（pf 步骤）。
 - 运行环境里的 `NODE_ENV` 一律清掉（`lib/common.sh`）：`NODE_ENV=production` 会让 `npm ci` 不装 devDependencies。
-
-## 本地识别新开发候选（还不能发布）
-
-```bash
-tools/release/dev-release.sh bundle --channel dev --version 0.3.0-rc.4.dev.1 --dry-run
-```
-
-这只用共享产品解析器确认 `0.3.0-rc.N.dev.M`，成功也只表示识别；加 `--commit SHA` 时核对 kit 所在 checkout 的 HEAD。不读发布配置、不取锁、不执行旧发布计划、不签名、不写发布状态、不联网。任何真实发布、其他模式或频道以及 `--resume`、`--until`、`--rehearsal` 等发布选项都拒绝；旧步骤也拒绝这类版本。现有 `0.3.0-rc.N`、`0.3.0-dev.N` 的旧 `dev` 发布与 `test` 演练行为不变。
-
-首发只发双架构 Bundle。真正的开发频道使用独立下载目标和签名密钥，不复用旧公开 `/channels/dev`。产品内显示用官方 HTTPS 地址与 `whoami`，与下载无关；阿里云直链不做下载鉴权，不经 AIHub 代理。真实发布入口继续拒绝，下面的闭环只操作本地文件。
-
-最终目标是 `/channels/dev`（开发）、`/channels/rc`（预览）、`/channels/release`（正式），签名内部 ID 分别是 `dev/rc/stable`。`dev-target.sh` 只在操作员明确确认单主机已迁移、旧入口交接及同候选验收后，消费真实分发器输出，在独立文件目标原子晋升 `/channels/dev`；默认拒绝缺确认，保留原旧预览目录和完整回退视图。它不联网、不读取默认配置，不替代实际迁移或门禁。脚本、公共合同、操作员密钥供应及 VM+Caddy 操作命令见 [DEVELOPMENT-DELIVERY.md](DEVELOPMENT-DELIVERY.md)。独立目录部署与正式公钥仍由操作员供应，本文不声称已部署。
-
-### 独立开发 Bundle 的本地分发闭环
-
-`dev-bundle-local.sh` 不加载 `release.env`，没有网络或上传动词。`W` 必须是绝对路径，位于已存在的真实目录下且自身尚不存在。不把 `W` 放到公开频道树内；只把 `W/download/development` 当成本地下载替身，不把整个工作区交给文件服务。`development` 是替身的路径名，不是正式阿里云地址；封套的逻辑频道仍是 `dev`，信任依据是独立开发公钥和 `devbundle-…` 针脚，而不是频道字符串。
-
-```bash
-R=tools/release
-V=0.3.0-rc.4.dev.1
-$R/dev-bundle-local.sh init "$W" "$DEVELOPMENT_PUBLIC_PEM" "$APPROVED_DEVELOPMENT_KEY_ID"
-$R/dev-bundle-local.sh stage "$W" "$V" "$BUNDLE_OUTPUT" < "$DEVELOPMENT_PRIVATE_PEM"
-$R/dev-bundle-local.sh promote "$W" "$V"
-$R/dev-bundle-local.sh resume "$W" "$V"    # 复用已签 stage，不需要私钥
-$R/dev-bundle-local.sh rollback "$W" "$V"  # 只回退当前版本到晋升前的指针
-```
-
-- `BUNDLE_OUTPUT` 为打包器的绝对输出目录：`amd64` 和 `arm64` 各带 `payload-$V.json` 与 `components/{pf,station,web,workflows}.zip`。两份 payload 的逻辑频道、版本、时间须一致，不能携带下载源；只接受 Bundle。工具签署原 payload，核对针脚、组件大小和哈希，再用 `stage.mjs` 生成签名索引。构建、安装冒烟和真实出包验收不由这个命令代办。
-- 本地晋升在独立代目录中复用 `pf-channel promote`，核对两架构及索引、封套验签、版本化清单和组件字节，再用一次原子重命名切换下载目录。失败不移动可见指针；续跑只重用独立 `stages/`，不使用旧发布状态或锁。若基线指针已变化，拒绝续跑；须重新准备与当前基线匹配的 stage。回退复用 `pf-channel revert --snapshot`，有上一版则恢复该版指针并保留已发布的不可变对象；没有上一版则撤下本地下载入口。
-- 正式首发前还需核定阿里云 HTTPS 下载目标与隔离前缀、开发签名钥匙及消费者针脚、云端前缀写权限与晋升/恢复方案，并验证缓存下清单和制品的一致性。本地目录原子切换不等于云端多对象原子提交。两架构真实 Bundle、同候选全量 G1–G8、安装/升级/回退、旧公开频道不动的核验以及实发授权均不可由合成测试替代。
 
 ## 发布 worktree（从提交发布，RELFLOW2，plan-repo §3 第 10 条、§4）
 
@@ -69,7 +38,7 @@ R 只在专用的发布 worktree 里运行：detached 在要发布的提交上�
 PR=<集成 worktree>                                                     # 例如 repos/polyforge-286-pr，分支 polyforge/polyforge-286
 git -C "$PR" worktree add --detach "$(dirname "$PR")/release" <sha>    # 第一次：建发布 worktree（之后一直用它）
 git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次发布：移到新提交（worktree 必须干净）
-"$(dirname "$PR")/release/tools/release/dev-release.sh" bundle --version 0.3.0-dev.N --channel dev --commit <sha>
+"$(dirname "$PR")/release/tools/release/dev-release.sh" bundle --version 0.3.0-rc.N --channel rc --commit <sha>
 ```
 
 - 发布 worktree 不需要 `npm ci`：依赖装在 `W/source` 里（deps 步骤，仓库根 `npm ci`）。
@@ -77,9 +46,7 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 - 发布途中要修 R：在 lane 分支改、合进集成分支、提交，再把发布 worktree 移到新提交。新旧提交之间的改动全部在 `tools/release/**` 里时可以直接 `--resume <step>`（用新的 R，快照仍是冻结的旧提交，dev-release.sh 会打印说明）；改到别处就只能 `--resume freeze`（重建快照，之后各步全部重跑），dev-release.sh 会拒绝更晚的续跑。
 - 只发主页（site）也从提交取 `apps/site` 与 `apps/workstation/channel/{envelope.mjs,segfetch.sh}`，同样要求干净、detached。
 
-本地制品排序：`vm/lib/stage.mjs` 从同一 checkout 导入 `packages/shared/src/release-order.mjs`；Shell 预检用它比较镜像目录的上线系列，staging 另查 index 并计算保留顺序。版本排序不改变 `--version` 准入，也不替代服务端部署 SQL 的版本范围。规则源是 `tools/release/gen-release-order.mjs`；从仓库根用 `node tools/release/gen-release-order.mjs --write` 同步 JS（shared/S0/S1）和 `pf-channel` 内嵌的 Python 段，发版自测用 `--check` 检查漂移。不要手改生成物。
-
-后续开发频道启用时，首个开发版跑全量 G1–G8；后续开发版跑 post-merge、受影响回归、出包验签及安装冒烟；预览版和正式版跑全量。本段不启用开发频道，也不改变当前门禁脚本。
+版本准入与排序：`lib/release-version.mjs`（`version_valid`、`version_in_line`、`version_cmp`）与 `vm/lib/stage.mjs` 都从同一 checkout 导入 `packages/shared/src/release-order.mjs`；preflight 用 stage.mjs 比较镜像目录的上线系列，staging 另查 index 并计算保留顺序。它不替代服务端部署 SQL 的版本范围。规则源是 `tools/release/gen-release-order.mjs`；从仓库根用 `node tools/release/gen-release-order.mjs --write` 同步 JS（shared/S0/S1）和 `pf-channel` 内嵌的 Python 段，发版自测用 `--check` 检查漂移。不要手改生成物。
 
 ## 发布类型（SEEDLESS，dev.27 起）
 
@@ -156,7 +123,7 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
   - secret-scan（owner 已同意）：私钥正文只经管道（进程替换 `<(...)`）交给 `grep -F` 当匹配模式，不落盘、不打印内容。日志和脚本用 `grep -rlF`，只列命中的文件名；制品流（`unzip -p`、`tar -O`）用 `grep -cF` 读到底只取计数（`-l`/`-q` 会提前退出，让上游 SIGPIPE，在 pipefail 下反而漏报），脚本只打印命中的制品名。
 - **旧频道退役**（polyforge#337）：发布不写、不读 `/bundle/dev`、`/bundle/dev2`，preflight 不在线核对，baseline 不要求 pf286-dev-bundle-http 在运行；发布数据目录的 `public/`、`Caddyfile` 不再有读者。
 - **不同号覆盖**：preflight 要求新版本严格新于频道（镜像目录）的全部上线系列；镜像 tag 已存在就拒绝；分发频道由 pf-channel 保证（不可变文件 link(2) 放入、ledger 不可覆盖）。
-- **在用容器**：只清理 `pf286-devN-`（rc 版本为 `pf286-rcN-`）前缀的资源，`cleanup_prefix` 拒绝其他前缀，也从不删 pf286-dev-bundle-http（旧频道的服务器，若某台机器还在跑）。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
+- **在用容器**：只清理本次运行前缀 `pf286-<version_tag>-`（如 `pf286-rc4-`、`pf286-rc5dev1-`、`pf286-v0-3-0-`）的资源，`cleanup_prefix` 拒绝其他前缀，也从不删 pf286-dev-bundle-http（旧频道的服务器，若某台机器还在跑）。buildx 只用本次自己建、自己删的 `pf286-devN-builder`，不碰已有 builder。docker-restore 会用 StartedAt 证明在用容器都没被重启。
 - **冒烟失败不发布**：所有冒烟、stage、rehearse 都排在发布步骤 publish-vm 之前，失败即停；handoff 会写明频道没动。
 - **测试频道不用正式密钥**：msmoke.py、对外访问 e2e 的测试频道用运行内生成的一次性 Ed25519 密钥（`W/testchan/secrets`，步骤结束即删）；dev 私钥不签任何测试包或坏包。
 - **Docker 基线**：每个冒烟步骤开始和退出时都会清理自己的前缀；docker-restore 在全部发布之后对比基线。
@@ -186,13 +153,13 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 ## 分发频道（dl.polyforge.silgrid.ai，S1）
 
-自建分发频道的发布步骤（分发方案 v2 §4；v1 §4.1–§4.2）。迁移版 M 起它们在 bundle/full 计划里（`smoke-*` 之后、`docker-restore` 之前），频道由 `--channel` 给出。VM kit 在 `vm/`（`vm/PROVISION.md`）。
+自建分发频道的发布步骤（分发方案 v2 §4；v1 §4.1–§4.2）。迁移版 M 起它们在 bundle/full 计划里（`smoke-*` 之后、`docker-restore` 之前），频道由 `--channel` 给出：`release`、`rc`、`dev`（`common.sh` 的 `PUBLIC_CHANNELS`；pf-channel 的 `CHANNELS` 与 stage.mjs 的 `CHANNELS` 另加 `test`），都在 VM 的 `/srv/polyforge/dl/channels/<频道>/`，同一个 Caddy `dl` 站点块服务，`latest` 固定地址三个频道都有（`files/dl-block.caddy`，`common.sh` 的 `latest_alias`），test 没有。签名的密钥名对三个公开频道都是 `dev`（`dist_key_name`；key id `DEV_KEY_ID`，主机镜像 channel.json 钉它，root 是 `/channels/<频道>`，`write_channel_json`），公钥只有一份 `dl/keys/dev.pem`。VM kit 在 `vm/`（`vm/PROVISION.md`）。
 
 系列：`bundle/{arm64,amd64}`、`base/amd64`（Linux 主机镜像，安装包钉住）、`base/arm64`（dev.31 MACSPLIT 起：Mac 主机镜像，Mac 应用不再自带、首次启动与「升级镜像」从这里下载并验签；没有 latest 固定地址）、`aihub/amd64`、`aihub/arm64`（rc.1 起：共享 AIHub 的镜像存档与部署包，见下；没有 latest 固定地址）、`installer`、`mac`、`android`。**dev.31 起 pf-channel 认识 base/arm64**：VM 上的 pf-channel 是旧的就拒收这个系列，所以第一次发 dev.31 前先用 `vm/provision.sh` 重装 VM 上的 pf-channel、pf-channel-ssh，并装上每日自检 pf-vm-selfcheck 与它的 timer（preflight 与 publish-vm 的 sha256 比对在重装前会停下，提示语写明先跑 provision；`common.sh` 的 `vm_helpers_current`）。publish-vm 另要求 VM 剩余 ≥ 2×上传量＋1 GiB（status 的 `disk_free_bytes`）。**rc.1 起 pf-channel 认识 aihub/amd64、aihub/arm64**（polyforge#302）：同样要先重装；频道里有了这两个系列以后，不能再把 VM 上的 pf-channel 换回旧版（旧版的 `status --verify` 与 promote 拒收这些路径；要退回，先修剪掉 aihub 系列，`vm/PROVISION.md`）。一个 aihub 信封（kind `aihub`、platform `linux/<arch>`）写镜像存档 `polyforge-aihub-<v>-<arch>.tar.zst` 的 `file/size/sha256`、`imageId`、`manifestDigest`、镜像里 aihub 程序的 `aihub.sha256`，和同目录部署包 `deploy: {file: polyforge-aihub-deploy-<v>.tar.gz, size, sha256}`；stage.mjs 的条目 `{kind: aihub, arch, file, deploy, payload: {imageId, manifestDigest, aihub: {sha256}}}` 核对文件名与这三个字段，`deploy` 由 stage 写。保留规则同 base。
 
 | 步骤 | 做什么 | 产物 |
 |---|---|---|
-| stage（`--site-only`：见「只发主页」） | 发布运行里由本次制品写 `W/channel-input/items.json`（其他调用者自己写，格式见 `vm/lib/stage.mjs` 头部；`bundle-envelope` 是 package.mjs 签好的信封，原样上传），组装 payload，**一个进程签全部新信封**（`envelope.mjs`，私钥只走 stdin），再用 `DIST_PUBKEY` 逐个验签；`--site-builder` 用刚签好的 mac 信封 build 主页并加进同一次上传，镜像目录里 pf-channel 发布过、这次主页不再生成的 site 文件列进 PROMOTE.json 的 `remove` 与 plan.json 的 `site.remove`（dev.31 起，promote 最后删除；stage 日志与 rehearse 的 dry-run 都列出）。镜像目录里已有的同名不同字节、或系列线上版本不早于本版本时拒绝 | `W/channel/{run, upload/PROMOTE.json, upload/files/…, payloads/, plan.json}` |
+| stage（`--site-only`：见「只发主页」） | 发布运行里由本次制品写 `W/channel-input/items.json`（其他调用者自己写，格式见 `vm/lib/stage.mjs` 头部；`bundle-envelope` 是 package.mjs 签好的信封，原样上传），组装 payload，**一个进程签全部新信封**（`envelope.mjs`，私钥只走 stdin），再用 `DIST_PUBKEY` 逐个验签；`--site-builder` build 主页并加进同一次上传（release、rc、dev 各取本次上传或镜像目录线上的 mac 与 android 信封，主区是 rc；每个有 mac 信封的频道一份 `install-mac-<频道>.sh`，`install-mac.sh` = rc 的；test 频道的主页只有 test，`V/site/README.md`），镜像目录里 pf-channel 发布过、这次主页不再生成的 site 文件列进 PROMOTE.json 的 `remove` 与 plan.json 的 `site.remove`（dev.31 起，promote 最后删除；stage 日志与 rehearse 的 dry-run 都列出）。镜像目录里已有的同名不同字节、或系列线上版本不早于本版本时拒绝 | `W/channel/{run, upload/PROMOTE.json, upload/files/…, payloads/, plan.json}` |
 | rehearse | 镜像目录的副本上（`common.sh` 的 `can_hardlink`：从镜像目录往运行目录试链一个文件，成了才硬链接，否则完整复制——同一 st_dev 的两个挂载点之间 link() 也是 EXDEV），用 VM 上同一个 `pf-channel` 完整 promote；指针等于 stage、全部信封验签且引用可解析、修剪 dry-run 与独立算出的保留集合不相交、`revert --snapshot` 能回到 promote 前。选本地目录而不是容器：决定发布什么的都在这里逐字节跑；sshd、rrsync、Caddy、TLS 由 vm-check 和 publish-vm 的公网后检查覆盖 | `W/channel/rehearse/*.json` |
 | publish-vm | VM `status --json --verify` → `vm-before.json`；断言 VM 的两个 helper 与 kit 同 sha256、无锁、ledger `+a`、磁盘 < 85% 且剩余 ≥ 2×上传量＋1 GiB（status 的 `disk_free_bytes`，`common.sh` 的 `vm_room`；dev.31 起）、VM 与镜像目录一致 → rsync 到 `incoming/<run>/` → promote（dry-run 覆盖的路径和字节须与 rehearse 相同）→ 公网 HTTPS 后检查（新指针与 stage 逐字节相同并验签、新文件 sha256）→ 镜像目录同样 promote、再核对一致。promote 被拒 exit 1（VM 未动）；之后任何失败都 `revert --snapshot vm-before.json`，exit 10 | `W/channel/vm-*.json`、`post-check.txt`、`mirror/snapshots/<run>.json` |
 | prune-vm | VM 与镜像目录的 dry-run 删除清单相同、与 `stage.mjs retain` 的保留集合不相交、两边算出的保留版本相同 → `prune --confirm <清单 sha256>`（VM，再镜像目录）→ 已删路径 HTTPS 404、上线指针 200 | `W/channel/*prune*.json`、`retain.json` |
@@ -215,9 +182,9 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 pub_ssh status --json --verify                     # VM 现状
 pub_ssh ledger                                     # ledger 原文
 snap=$MIRROR/snapshots/<run>.json                  # 回到某次发布之前（VM 与镜像目录都要做）
-pub_ssh revert dev --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
-pfc_at "$MIRROR_ROOT" revert dev --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
-pub_ssh revert dev mac --to-version 0.3.0-dev.27 --confirm 0.3.0-dev.27   # 只停发一个系列（镜像目录同样做）
+pub_ssh revert rc --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
+pfc_at "$MIRROR_ROOT" revert rc --snapshot - --confirm "$(sha256sum < "$snap" | cut -d ' ' -f1)" < "$snap"
+pub_ssh revert rc mac --to-version 0.3.0-rc.4 --confirm 0.3.0-rc.4   # 只停发一个系列（镜像目录同样做）
 ```
 
 S1 的真机证明：`vm/channel-e2e.sh`（test 频道、一次性密钥，约 1 分钟）。本地测试：`test/channel/`（pf-channel 单元测试、强制命令允许/拒绝清单、四个步骤对 fake VM 的流水线），由 `test/run-tests.sh` 调用。
@@ -290,16 +257,16 @@ verify 有子项失败时，步骤最后一行给出命令：`dev-release.sh <�
 只改了 V/site（主页文案、install-mac.sh、verify 页）时用它，取代 PUBREL 的 `site-only.sh` 和 HOTFIX1 的手工流程。不构建、不签名、**不读私钥**，不碰信封和 index。
 
 ```bash
-$R/dev-release.sh site --channel dev --dry-run   # 用 V/site 与镜像目录的线上信封 build，打印对线上主页的 diff；什么都不写、不连 VM
-$R/dev-release.sh site --channel dev             # 发布（owner 看过 dry-run 的 diff 后）
-$R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之后 --resume publish-vm
+$R/dev-release.sh site --channel rc --dry-run   # 用 V/site 与镜像目录三个频道的线上信封 build，打印对线上主页的 diff；什么都不写、不连 VM
+$R/dev-release.sh site --channel rc             # 发布（owner 看过 dry-run 的 diff 后）
+$R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之后 --resume publish-vm --channel rc
 ```
 
-- 计划 `stage rehearse publish-vm`（`plan_for site`）。版本不用给：取镜像目录里线上 `index.json` 的版本（`live_index_version`），只用来给 run 命名和 `promote --confirm`；给了 `--version` 就必须等于它。运行目录 `sessions/<UTC>-286-site-<版本>-<hex>`，日志 `raw/` 同名；不更新 `state/`。
+- 计划 `stage rehearse publish-vm`（`plan_for site`）。主页只有一个，`--channel`（续跑也要给）只决定版本取哪个频道：镜像目录里该频道线上 `index.json` 的版本（`live_index_version`），只用来给 run 命名和 `promote --confirm`；给了 `--version` 就必须等于它。运行目录 `sessions/<UTC>-286-site-<频道>-<版本>-<hex>`，日志 `raw/` 同名；不更新 `state/`。
 - **stage --site-only**（`lib/steps/stage.sh`）：
   1. `W/source/apps/` ← 发布提交（HEAD，要求干净、detached、= `--commit`）的 `site/` 与 `workstation/channel/{envelope.mjs,segfetch.sh}`（`git archive` 这几个路径；build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），提交写 `W/source-commit.txt`，指纹写 `W/source-files.sha256`。`SITE_V` 可换成一个产品树（测试用）。
   2. VM 的主页文件（`pub_ssh status --json` 的 `.site`）必须与镜像目录相同，否则停（publish-vm 只比较频道，不比较主页）。
-  3. `stage.mjs site`：build.mjs 用镜像目录的线上 mac（及 android）信封 build（build.mjs 用 `DIST_PUBKEY` 验签），逐个与线上 `site/<path>` 比较，**只把变了的和新增的**放进 `W/channel/upload`；`plan.json` 写 `siteOnly`、`changed/added/unchanged/remove/liveOnly`：线上有、这次不再生成的文件里，pf-channel 发布过的（镜像目录 ledger 里该路径最后一行是磁盘上这份字节的写入）进 `remove`，由本次 promote 最后删除（PROMOTE.json 的 `remove`；内容留在 `pointers/`，`revert --snapshot` 能还原；dev.31 起）；其余（provision 的占位页、手放的文件）是 `liveOnly`，不删。只删不传也是一次发布。
+  3. `stage.mjs site`：build.mjs 用镜像目录里 release、rc、dev 的线上 mac（及 android）信封 build（build.mjs 用 `DIST_PUBKEY` 验签；rc 没有线上 mac 信封就拒绝），逐个与线上 `site/<path>` 比较，**只把变了的和新增的**放进 `W/channel/upload`；`plan.json` 写 `siteOnly`、`changed/added/unchanged/remove/liveOnly`：线上有、这次不再生成的文件里，pf-channel 发布过的（镜像目录 ledger 里该路径最后一行是磁盘上这份字节的写入）进 `remove`，由本次 promote 最后删除（PROMOTE.json 的 `remove`；内容留在 `pointers/`，`revert --snapshot` 能还原；dev.31 起）；其余（provision 的占位页、手放的文件）是 `liveOnly`，不删。只删不传也是一次发布。
   4. `site_only_guard`（lib/common.sh）、`W/channel/site.diff`（`diff -u` 线上 → 新）。没有变化：写 `W/channel/noop`，运行在 stage 之后以 0 结束，不上传、不 promote、不存快照。
 - **拒绝非主页条目**：dev-release.sh 在 rehearse 和 publish-vm 之前都先跑 `site_only_guard W/channel`：plan.json 的 `files` 必须为空、指针只能是 `site/<path>`；PROMOTE.json 的条目与之相同；`upload/` 里只有 PROMOTE.json 与 `files/site/**` 的普通文件。不符就记 rc 1，原因在该步日志里，VM 不动。
 - rehearse、publish-vm 是常规的同一两步。publish-vm 把发布前的 VM 状态存成 `mirror/snapshots/<run>.json`；`W/handoff.md` 是本次摘要（上传/未变/删除/只在线上的文件、各步 rc、快照与回退命令）；公网后检查另核对删掉的文件答 404。
@@ -312,7 +279,8 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 
 `dev-release.sh full --rehearsal --version V [--commit SHA] [--until STEP] [--keep-going]` 把整条发布流程跑到 rehearse 为止，不碰线上：
 
-- **频道与密钥**：只发 `test` 频道（`--channel` 不给，或给 `test`），签名用运行开始时在 `W/rehearsal-key/` 里新生成的一次性 Ed25519 密钥（0600）。发布私钥（配置的 `PF_RELEASE_SIGNING_KEY`）全程不读：Bundle、信封、扫描都用 `DIST_KEY`，演练时它就是一次性密钥。主机镜像的 channel.json 与 `test-in-image.sh --key-id` 用一次性公钥的 key id；test 频道不上传公钥文件（pf-channel 只服务 dev、stable 的公钥）。演练签出的东西用的是 test 频道和陌生的 key id，任何主机都不会接受。
+- **频道与密钥**：只发 `test` 频道（`--channel` 不给，或给 `test`），签名用运行开始时在 `W/rehearsal-key/` 里新生成的一次性 Ed25519 密钥（0600）。发布私钥（配置的 `PF_RELEASE_SIGNING_KEY`）全程不读：Bundle、信封、扫描都用 `DIST_KEY`，演练时它就是一次性密钥。主机镜像的 channel.json 与 `test-in-image.sh --key-id` 用一次性公钥的 key id；test 频道不上传公钥文件（pf-channel 只服务 `dl/keys/dev.pem`）。演练签出的东西用的是 test 频道和陌生的 key id，任何主机都不会接受。
+- **起点**：冒烟起点镜像取上次发布所去频道（`last-release.env` 的 `LAST_CHANNEL`）的 `last-full-<频道>.env`。
 - **步骤**：`rehearsal_plan full` = full 的计划到 rehearse 为止，再加 docker-restore、secret-scan；没有 publish-vm、prune-vm、handoff。preflight 不问 VM、不查线上证书，安全门 5（vm-check）记 SKIP；门 2 的锚点是一次性公钥本身，Mac 应用在代码里钉的是 dev 公钥，单独按 dev 公钥核对。
 - **收尾**：不管成败，退出时（EXIT trap）本次取过 Docker 基线、而 docker-restore 还没通过的，就跑一次 docker-restore（日志 `L/steps/rehearsal-restore.log`；演练还会删掉本次的主机镜像标签），然后删掉一次性私钥。
 - **发布状态与制品**：读 `W/state`、`W/artifacts` 两份副本（能硬链接就硬链接，否则复制）。演练写进去的东西（扫描缓存、新 level 第一次构建出的 B）不会成为下一次发布的输入；发布状态（`last-release.env` 等）不变。
@@ -336,8 +304,8 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 
 ## 发布状态（STATE_DIR，发布配置的 PF_RELEASE_STATE_DIR）
 
-- `last-release.env`：上次发布的版本、模式、运行目录、提交（`LAST_COMMIT`；dev.28 及以前没有，freeze 就不比较）。
-- `last-full.env`：上次**构建镜像**的发布（image 或 full）的版本、运行目录、两个架构的镜像和 ID。smoke-bundle 用它的 amd64 镜像作现有无种子镜像；legacy-adopt / revert 的旧镜像改用 `common.sh` 的 `LEGACY_*`（dev.25，BANNER）（M 之前写的 `RUNTIME_TAG`/`RUNTIME_SRC` 两行已不再使用，下次 handoff 重写时去掉）。
+- `last-release.env`：上次发布（不分频道）的版本、模式、运行目录、提交（`LAST_COMMIT`；dev.28 及以前没有，freeze 就不比较）、频道（`LAST_CHANNEL`）。
+- `last-full-<频道>.env`（`common.sh` 的 `last_full_file`）：该频道上次**构建镜像**的发布（image 或 full）的版本、运行目录、两个架构的镜像和 ID，也就是这个频道的主机在跑的镜像；bundle、app 发布的冒烟从它起步，preflight 要求它在（频道第一次发布：`lib/seed-state.sh --full --channel <频道>`，或从别的频道的文件复制一份）。**一次性迁移**：这套状态之前只有一份 `last-full.env`（rc.3 的镜像，也就是 rc 频道那台主机在跑的）：第一次发布前改名为 `last-full-rc.env`，并在 `last-release.env` 加一行 `LAST_CHANNEL=rc`。smoke-bundle 用它的 amd64 镜像作现有无种子镜像；legacy-adopt / revert 的旧镜像改用 `common.sh` 的 `LEGACY_*`（dev.25，BANNER）（M 之前写的 `RUNTIME_TAG`/`RUNTIME_SRC` 两行已不再使用，下次 handoff 重写时去掉）。
 - `releases.tsv`：发布历史，列为版本、模式、时间、W、指纹、提交（第 6 列 dev.29 起才有）。
 - 集成门禁记录不在这里，在发布数据目录的 `gate-records/`（见「复用集成门禁」）。
 - `scan-cache/`：安全门 1 的扫描缓存（`<扫描器 sha>/<公钥 SPKI sha>/seg-*.jsonl`，只有类别、成员路径、匹配摘要）；扫描器一改、换密钥，旧缓存自动不用；删掉只会让下一次扫描变慢。
@@ -347,7 +315,7 @@ $R/dev-release.sh site --channel dev --until rehearse   # 演练完停下；之�
 
 ```bash
 D22=$PF_RELEASE_SCRATCH/sessions/20261201T124332Z-286-dev22-04f6
-$R/lib/seed-state.sh --full --version 0.3.0-dev.22 --run $D22   # 若那次发布对应某个提交，加 --commit <sha>
+$R/lib/seed-state.sh --full --channel dev --version 0.3.0-dev.22 --run $D22   # 若那次发布对应某个提交，加 --commit <sha>
 ```
 
 seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`image-<arch>/image-id.txt`、`source-files.sha256`。
@@ -366,11 +334,11 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - `lib/run-desktop-smoke.sh`：Electron 冒烟，默认 test:desktop，也跑 test:local（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/client`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
 - `lib/seed-state.sh`：登记手工发布的版本。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
-- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的旧频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/dev-candidate.sh`（独立合成 checkout）、`test/channel/` 和 `envelope.test.mjs`。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
+- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。要 `jq`、`caddy`（2.10）、`rsync`、`zstd` 在 PATH 上。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
 - `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
 - `examples/`：`dry-run bundle` 和 `dry-run full` 的输出示例（0.3.0-dev.26 / 0.3.0-dev.27，上次 full 为 dev.25）。
 - 制品存档不在本目录，在频道任务目录的 `artifacts/`：`base/L<level>/<arch>/`（B）、`caddy/`（钉住的 Caddy）、`android/<版本>/`（该版本要发的 APK 与 `android.json`）。
-- 某个版本要随发布带上 Android APK（只有 app 与 full 计划会发）：发布前执行 `lib/android-pin.sh <APK> <版本> <交付方给的 sha256> <构建它的 V/android 目录>`。**第 4 个参数必须给**：app/full 的 preflight 要求 `android.json` 有 `sourceSha256` 且 `android-src.tar.gz` 在（android-smoke 用它重建核对并构建 x86_64 冒烟包）。它从 APK 本身读 versionCode、versionName、minSdk、native-code（只收 arm64-v8a）和签名证书，并从第 4 个参数的 `app/build.gradle.kts` 读唯一一行 `val minHost = "<版本>"`（APK 配对所需的最低主机 Bundle，写成 `android.json` 与 android 信封的 `minHost`，主页据此显示「主机需 … 或更新」；读不出就拒绝），把 APK 复制成 `artifacts/android/<版本>/polyforge-android-<版本>+<versionCode>-arm64.apk` 并写 `android.json`。stage 每次都核对 sha256 和大小，再作为 dev 频道的 android 条目发布（频道版本 = 发布版本）。存档按版本分目录，下一个版本不会重复发同一个 APK。
+- 某个版本要随发布带上 Android APK（只有 app 与 full 计划会发）：发布前执行 `lib/android-pin.sh <APK> <版本> <交付方给的 sha256> <构建它的 V/android 目录>`。**第 4 个参数必须给**：app/full 的 preflight 要求 `android.json` 有 `sourceSha256` 且 `android-src.tar.gz` 在（android-smoke 用它重建核对并构建 x86_64 冒烟包）。它从 APK 本身读 versionCode、versionName、minSdk、native-code（只收 arm64-v8a）和签名证书，并从第 4 个参数的 `app/build.gradle.kts` 读唯一一行 `val minHost = "<版本>"`（APK 配对所需的最低主机 Bundle，写成 `android.json` 与 android 信封的 `minHost`，主页据此显示「主机需 … 或更新」；读不出就拒绝），把 APK 复制成 `artifacts/android/<版本>/polyforge-android-<版本>+<versionCode>-arm64.apk` 并写 `android.json`。stage 每次都核对 sha256 和大小，再作为本次频道的 android 条目发布（频道版本 = 发布版本）。存档按版本分目录，下一个版本不会重复发同一个 APK。
 - 依赖不在本目录，在频道任务目录的 `deps/`（见下）。
 
 检查命令：`shellcheck -x -P SCRIPTDIR -s bash dev-release.sh precheck.sh lib/*.sh lib/steps/*.sh test/*.sh test/channel/*.sh vm/*.sh vm/files/remote-provision.sh vm/lib/*.sh`、`shellcheck -s sh vm/files/pf-channel-ssh`；`bash test/run-tests.sh`。

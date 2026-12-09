@@ -169,7 +169,8 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .ch-tab small { font-family: var(--mono); font-size: 0.75rem; font-weight: 400; }
 .ch-tab input:checked + span { background: var(--accent); color: var(--accent-fg); }
 .ch-tab input:focus-visible + span { outline: 2px solid var(--focus); outline-offset: 2px; }
-.channels:has(#ch-dev:checked) .panel-stable, .channels:has(#ch-stable:checked) .panel-dev { display: none; }
+.channels:has(#ch-release:checked) .panel:not(.panel-release), .channels:has(#ch-rc:checked) .panel:not(.panel-rc),
+.channels:has(#ch-dev:checked) .panel:not(.panel-dev), .channels:has(#ch-test:checked) .panel:not(.panel-test) { display: none; }
 .panel-title { font-size: 1.15rem; display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; margin-bottom: 1.2rem; }
 .badge { font-size: 0.75rem; font-weight: 600; color: var(--human-text); background: var(--human-soft); border-radius: 999px; padding: 0.1rem 0.6rem; }
 .empty { display: grid; justify-items: start; gap: 0.6rem; background: var(--card); border: 1px dashed var(--line-strong); border-radius: var(--radius); padding: 1.8rem; color: var(--muted); }

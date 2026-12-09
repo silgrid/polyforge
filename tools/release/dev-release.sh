@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
-# dev-release.sh: one Polyforge dev release, always the same steps in the same order (README.md): the distribution
-# channel (DL_ORIGIN of the release config, --channel). The old /bundle/dev and /bundle/dev2 channel is retired: no
-# step reads or checks it (polyforge#337).
+# dev-release.sh: one Polyforge release, always the same steps in the same order (README.md), to one of the public
+# distribution channels release, rc and dev (DL_ORIGIN/channels/<channel>, --channel): one pipeline and one signing key
+# for all three; only the target directory differs.
 # A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
 # (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
 # context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
 # continues with --resume <step>.
 #
-# Usage: dev-release.sh bundle|app|image|full --version 0.3.0-dev.N|0.3.0-rc.N --channel dev [--commit SHA] [--security]
+# Usage: dev-release.sh bundle|app|image|full --version V --channel release|rc|dev [--commit SHA] [--security]
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
-#        dev-release.sh full --rehearsal --version 0.3.0-dev.N|0.3.0-rc.N [--commit SHA] [--until STEP] [--keep-going]
-#                       [--dry-run]
-#        dev-release.sh site --channel dev [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
-#        dev-release.sh bundle --channel dev --version 0.3.0-rc.N.dev.M --dry-run [--commit SHA] (local identification only)
+#        dev-release.sh full --rehearsal --version V [--commit SHA] [--until STEP] [--keep-going] [--dry-run]
+#        dev-release.sh site --channel release|rc|dev|test [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
+#   V       a release version of this line (packages/shared/src/release-order.mjs): 0.3.0, 0.3.0-rc.N, 0.3.0-rc.N.dev.M,
+#           0.3.0.dev.M, 0.3.0-dev.N; newer than everything live on the channel
 #   bundle  frequent: page, host service, launcher or pf changed: core verification, signed Bundles (arm64, amd64),
 #           smoked against the images hosts run (the M image, the last seedless image), the channel. Never ships a
 #           client app or an APK.
@@ -25,7 +25,7 @@
 #           live page, upload only the changed site/ files, rehearse, publish-vm. Never signs or reads the private key,
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
-#   --channel CH        the distribution channel to publish (dev; no default)
+#   --channel CH        the distribution channel to publish (release, rc or dev; no default)
 #   --commit SHA        the commit this release must be: HEAD must be it (preflight, freeze); default: whatever HEAD is
 #   --resume STEP       continue the newest run of this version from STEP (every earlier step must have ended 0); past
 #                       the freeze HEAD must still be the frozen commit, or differ from it only in tools/release/**
@@ -39,7 +39,8 @@
 #   --dry-run           print every step's commands and arguments; nothing runs, nothing is written
 #   --security          the envelopes this run signs say security: true (the host's image check offers the update)
 #   --rehearsal         full only: every step through rehearse on the test channel, signed with a key made for this run
-#                       (the release's private key is never read), the VM never asked; then Docker back to the baseline
+#                       (the release's private key is never read), the VM never asked, its smoke start images the last
+#                       full release of the channel the last release went to; then Docker back to the baseline
 #                       and the logs scanned, the throwaway key deleted whatever the outcome. Release state and
 #                       artifacts are read through copies; no handoff. Runs are named <UTC>-286-rh-<tag>-<hex>, apart
 #                       from the release's, and never resume: a rehearsal starts over.
@@ -64,7 +65,7 @@ REPO=$(cd -- "$KIT/../.." && pwd -P)
 . "$KIT/lib/entry.sh"
 
 usage() {
-  sed -n '9,48p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '9,49p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 [[ $- != *x* ]] || die '不要在 xtrace（bash -x）下运行：签名命令行不得进日志'
@@ -100,23 +101,6 @@ while (( $# )); do
     *) die "未知参数：$1" ;;
   esac
 done
-if has_development_suffix "$VERSION"; then
-  if ! anchor=$(development_anchor "$VERSION") || [[ $anchor != "$LINE"-rc.* ]]; then
-    die "--version 不是本发布线的开发候选：$VERSION（应为 $LINE-rc.N.dev.M）"
-  fi
-  if [[ $MODE != bundle || $cli_channel != dev || $DRY != 1 || $REHEARSAL != 0 || $KEEP_GOING != 0 ||
-        $SECURITY != false || -n $RESUME || -n $UNTIL || -n $VERIFY_ONLY ]]; then
-    die '开发候选尚未接通分发；仅接受 bundle --channel dev --version 0.3.0-rc.N.dev.M --dry-run [--commit SHA]'
-  fi
-  if [[ -n $cli_commit ]]; then
-    head=$(release_head) || exit 1
-    verify_release_commit "$cli_commit" "$head" > /dev/null || exit 1
-    printf '提交：%s（= --commit）\n' "$head"
-  fi
-  printf '开发候选：Bundle %s（dev，dry-run）；尚未接通分发，不执行发布步骤。\n' "$VERSION"
-  exit 0
-fi
-
 # shellcheck source=lib/common.sh
 . "$KIT/lib/common.sh"
 if (( REHEARSAL )); then
@@ -126,14 +110,15 @@ if (( REHEARSAL )); then
   cli_channel='test'
 fi
 if [[ $MODE == site ]]; then   # the run is named after the live index; site files carry no version
-  [[ -n $RESUME || $cli_channel == dev || $cli_channel == test ]] || die "--channel 必须给出（dev；得到 '${cli_channel}'）"
-  live=$(live_index_version "$MIRROR_ROOT" "${cli_channel:-dev}") || die '读不到镜像目录里线上 index 的版本'
+  # a resume names the channel too: its live index version names the run
+  [[ " ${PUBLIC_CHANNELS[*]} test " == *" $cli_channel "* ]] ||
+    die "--channel 必须给出（${PUBLIC_CHANNELS[*]}、test；得到 '${cli_channel}'）"
+  live=$(live_index_version "$MIRROR_ROOT" "$cli_channel") || die '读不到镜像目录里线上 index 的版本'
   [[ -z $VERSION || $VERSION == "$live" ]] || die "site 的 --version 只能是线上 index 的版本 $live（得到 $VERSION）"
   VERSION=$live
-  block_legacy_development "$VERSION"
-  [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "线上 index 的版本不合规：$VERSION"
+  version_valid "$VERSION" || die "线上 index 的版本不合规：$VERSION"
 else
-  version_in_line "$VERSION" || die "--version 必须是 $LINE-dev.N 或 $LINE-rc.N（得到 '${VERSION}'）"
+  version_in_line "$VERSION" || die "--version 必须是 $LINE 线的发布版本（packages/shared/src/release-order.mjs；得到 '${VERSION}'）"
 fi
 # The commit: this checkout's HEAD; --commit names the one it must be (resolved to a full sha).
 head=$(release_head) || die "$REPO 不是 git checkout：发布工具只发布它所在 checkout 的提交"
@@ -150,7 +135,7 @@ if [[ -n $VERIFY_ONLY ]]; then
 fi
 TAG=$(version_tag "$VERSION")
 v=${VERSION//./-}
-[[ $MODE != site ]] || TAG=site-${v,,}   # site runs: <UTC>-286-site-0-3-0-dev-26-<hex>, never found by bundle/full --resume
+[[ $MODE != site ]] || TAG=site-$cli_channel-${v,,}   # site runs: <UTC>-286-site-rc-0-3-0-rc-4-<hex>, never found by bundle/full --resume
 (( ! REHEARSAL )) || TAG=rh-$TAG   # rehearsal runs: <UTC>-286-rh-rc2-<hex>, never found by a release's --resume
 PFX=pf286-$TAG-
 if (( REHEARSAL )); then read -r -a PLAN <<< "$(rehearsal_plan "$MODE")"; else read -r -a PLAN <<< "$(plan_for "$MODE")"; fi
@@ -212,18 +197,21 @@ if [[ -n $RESUME ]]; then
   fi
   start=$RESUME
 else
-  [[ $cli_channel == dev || ( $cli_channel == test && ( $MODE == site || $REHEARSAL == 1 ) ) ]] ||
-    die "--channel 必须给出（dev；得到 '${cli_channel}'）"
+  [[ " ${PUBLIC_CHANNELS[*]} " == *" $cli_channel "* || ( $cli_channel == test && ( $MODE == site || $REHEARSAL == 1 ) ) ]] ||
+    die "--channel 必须给出（${PUBLIC_CHANNELS[*]}；得到 '${cli_channel}'）"
   DIST_CHANNEL=$cli_channel
   name=$(new_run_name "$TAG")
   W=$SESSIONS/$name
   L=$RAW/$name
   CREATED=$(utc)
   PUBLISHED=$CREATED   # every signed payload of this run (package.mjs, stage.mjs) carries it: reruns sign the same bytes
-  # The last release and the last full release, as recorded by their handoff step (README: 发布状态).
+  # The last release (any channel) and the last full release of this channel, as their handoff step recorded them
+  # (README: 发布状态); a rehearsal starts from the last full release of the channel the last release went to.
   if [[ $MODE != site ]]; then
     env_load "$STATE_DIR/last-release.env" || true
-    env_load "$STATE_DIR/last-full.env" || true
+    state_channel=$DIST_CHANNEL
+    (( ! REHEARSAL )) || state_channel=${LAST_CHANNEL:-}
+    [[ -z $state_channel ]] || env_load "$(last_full_file "$state_channel")" || true
   fi
   if (( REHEARSAL )); then trap rehearsal_finish EXIT; fi
   if ! dry; then
@@ -236,7 +224,7 @@ else
   start=${PLAN[0]}
 fi
 (( ! REHEARSAL )) || rehearsal_context
-DIST_KEY_NAME=$DIST_CHANNEL
+DIST_KEY_NAME=$(dist_key_name "$DIST_CHANNEL")
 SMOKE_KEEP_GOING=$KEEP_GOING   # this invocation's choice (not the run's: a resume passes --keep-going again)
 # VERIFY_ONLY (--only) is this invocation's too: the verify step reruns only those checks.
 export DRY DIST_KEY_NAME SMOKE_KEEP_GOING VERIFY_ONLY "${CONTEXT_VARS[@]}"
@@ -246,7 +234,7 @@ if [[ $MODE == site ]]; then
 elif (( REHEARSAL )); then
   say "Polyforge 发布演练：$MODE $VERSION → 频道 test（一次性密钥，不读发布私钥，不连 VM；到 rehearse 为止，之后 Docker 回到基线）"
 else
-  say "Polyforge 开发版发布：$MODE $VERSION → 频道 $DIST_CHANNEL（$DL_ORIGIN）"
+  say "Polyforge 发布：$MODE $VERSION → 频道 $DIST_CHANNEL（$DL_ORIGIN/channels/$DIST_CHANNEL）"
 fi
 say "提交：$head$( [[ -z $WANT_COMMIT ]] || printf '（= --commit）')；$REPO"
 say "W=$W"

@@ -14,7 +14,7 @@ partial=0
 [[ ${1:-} != --partial ]] || partial=1
 
 note "W/BUILD-INFO、W/handoff.md：指纹、制品 sha、地址、各步结果$( builds_images "$MODE" && printf '、只能在 Mac 上验的项')"
-note "前面各步都是 0 时：$STATE_DIR/last-release.env$( builds_images "$MODE" && printf '、last-full.env') 记为 $VERSION（LAST_COMMIT = 冻结的提交），releases.tsv 追加一行（含 commit 列）"
+note "前面各步都是 0 时：$STATE_DIR/last-release.env$( builds_images "$MODE" && printf '、last-full-%s.env' "$DIST_CHANNEL") 记为 $VERSION（LAST_COMMIT = 冻结的提交），releases.tsv 追加一行（含 commit 列）"
 if dry; then exit 0; fi
 
 first() { [[ -f $1 ]] && head -n 1 "$1" || echo -; }
@@ -190,8 +190,8 @@ say "handoff：$W/handoff.md（$( (( complete )) && echo 完成 || echo 未完�
 
 (( complete )) || exit 0
 install -d -m 0700 "$STATE_DIR"
-LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit
-env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT
+LAST_VERSION=$VERSION LAST_MODE=$MODE LAST_RUN=$W LAST_COMMIT=$commit LAST_CHANNEL=$DIST_CHANNEL
+env_write "$STATE_DIR/.last-release.env.tmp" LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL
 mv -T "$STATE_DIR/.last-release.env.tmp" "$STATE_DIR/last-release.env"
 if builds_images "$MODE"; then
   FULL_VERSION=$VERSION FULL_RUN=$W FULL_INSTALLER=$installer
@@ -199,9 +199,10 @@ if builds_images "$MODE"; then
     printf -v "FULL_IMAGE_$arch" '%s' "$(host_tag "$arch")"
     printf -v "FULL_IMAGE_ID_$arch" '%s' "$(cut -d ' ' -f1 "$W/image-$arch/image-id.txt")"
   done
-  env_write "$STATE_DIR/.last-full.env.tmp" FULL_VERSION FULL_RUN FULL_IMAGE_arm64 FULL_IMAGE_ID_arm64 FULL_IMAGE_amd64 \
+  full_file=$(last_full_file "$DIST_CHANNEL")
+  env_write "$full_file.tmp" FULL_VERSION FULL_RUN FULL_IMAGE_arm64 FULL_IMAGE_ID_arm64 FULL_IMAGE_amd64 \
     FULL_IMAGE_ID_amd64 FULL_INSTALLER
-  mv -T "$STATE_DIR/.last-full.env.tmp" "$STATE_DIR/last-full.env"
+  mv -T "$full_file.tmp" "$full_file"
 fi
 # version, mode, time, W, fingerprint, commit (the sixth column from dev.29: earlier releases shipped no commit)
 printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$VERSION" "$MODE" "$(utc)" "$W" "$fingerprint" "$commit" >> "$STATE_DIR/releases.tsv"
