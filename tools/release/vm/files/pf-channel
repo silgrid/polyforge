@@ -120,7 +120,10 @@ def read_small(path, limit=MAX_ENVELOPE):
     return data
 
 
-# ------------------------------------------------------------------ versions (SemVer precedence, no build metadata)
+# ------------------------------------------------------------------ version order (not admission)
+RC_DEVELOPMENT_RE = re.compile(r'rc\.(0|[1-9][0-9]*)\.dev\.([1-9][0-9]*)')
+
+
 def version_key(v):
     m = VERSION_RE.match(v)
     if not m:
@@ -128,7 +131,14 @@ def version_key(v):
     core = (int(m.group(1)), int(m.group(2)), int(m.group(3)))
     if not m.group(4):
         return core + ((1,),)
-    ids = tuple((0, int(x), '') if x.isdigit() else (1, 0, x) for x in m.group(4)[1:].split('.'))
+    pre = m.group(4)[1:]
+    development = RC_DEVELOPMENT_RE.fullmatch(pre) if len(v) <= 128 and m.end() == len(v) else None
+    if development:
+        serial, build = map(int, development.groups())
+        # The negative rank places this branch before the anchor's end marker,
+        # without changing the order of ordinary SemVer identifiers.
+        return core + ((0, (1, 0, 'rc'), (0, serial, -1, build)),)
+    ids = tuple((0, int(x), 0) if x.isdigit() else (1, 0, x) for x in pre.split('.'))
     return core + ((0,) + ids,)
 
 

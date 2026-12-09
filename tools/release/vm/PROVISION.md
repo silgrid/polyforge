@@ -10,6 +10,21 @@ Kit for the Polyforge distribution channel VM (plan-distribution v1 §9, v2 §4)
 | IP | `<PF_RELEASE_VM_HOST>` (host key ED25519 `<PF_RELEASE_VM_HOSTKEY>`; both values live in the release config, `lib/config.sh`) |
 | Names | `polyforge.silgrid.ai` (home page), `dl.polyforge.silgrid.ai` (downloads); Cloudflare DNS-only (grey) |
 
+## Release order in `pf-channel`
+
+The standalone Python helper orders `X.dev.N` before its RC anchor `X`;
+ordinary SemVer identifiers keep their order. The same key drives live
+pointer/index checks and pruning. It is not a version admission check:
+path, manifest and confirmation rules are unchanged. A stable-anchor
+`X.dev.N` still does not fit the helper's existing version grammar.
+
+The helper compares against the shared release-order test vectors in the
+repository but does not ship them or require Node on the VM. At this stage
+its Python key is maintained separately from JS; local staging is still on
+its previous comparator. Do not publish development versions through this
+mixed toolchain. Replacing the helper changes its hash; the existing
+preflight checks still require a matching VM helper before any real publish.
+
 ## Owner steps (console)
 
 1. Cloud account and Cloudflare account: MFA on. Cloud Assistant can run root commands from the console, so the cloud account is root on this VM.
