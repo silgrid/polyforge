@@ -1,7 +1,8 @@
+// carries: apps/workstation/service/butler.ts apps/workstation/service/station.ts
 // The butler supervisor (butler.ts) against fake sessions: one session per mapped project, the restart backoff, the
 // handover into the next generation, the heartbeat prompt, and the /api/butler routes.
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Readable } from 'node:stream';
@@ -56,6 +57,8 @@ function fixture(t: TestContext, options: { chain?: string[] | null; pairs?: Pai
     chain: options.chain === undefined ? ['pi:prov/model-a:high', 'claude:claude-opus-5-5'] : options.chain,
     available: { pi: true, claude: true } as Record<Harness, boolean>,
     handbook: 'alpha 的项目规矩',
+    hub: '0.3.0-rc.4' as string | null | Error,
+    factoryUpdated: false,
   };
   let seq = 0;
   const deps: ButlerDeps = {
@@ -65,7 +68,9 @@ function fixture(t: TestContext, options: { chain?: string[] | null; pairs?: Pai
     chain: async () => ctx.chain,
     available: async harness => ctx.available[harness],
     catalog: async () => ({ models: [{ id: 'model-a', provider: 'prov', name: 'A' }] }),
-    files: { dir: async () => files, state: () => ({ modified: false, factoryUpdated: false }), write: () => {}, restore: () => {} },
+    files: { dir: async () => files, state: () => ({ modified: ctx.factoryUpdated, factoryUpdated: ctx.factoryUpdated }), write: () => {}, restore: () => {} },
+    hubVersion: async () => { if (ctx.hub instanceof Error) throw ctx.hub; return ctx.hub; },
+    minHub: '0.3.0-rc.4',
     handbook: { read: async pair => pair.project === 'alpha' ? { text: ctx.handbook, updatedAt: '2026-12-08T10:00:00Z' } : undefined,
       write: async (_pair, text) => { ctx.handbook = text; } },
     sessions: {
@@ -419,4 +424,88 @@ test('the general handbook is the installed copy: an edit survives an upgrade th
   assert.deepEqual(checkout.state(join(root, 'checkout', '_butler')), { modified: false, factoryUpdated: false });
   assert.throws(() => checkout.write(join(root, 'checkout', '_butler'), 'handbook.md', 'x'), /可改的通用手册副本/);
   assert.throws(() => checkout.restore(join(root, 'checkout', '_butler'), 'handbook.md'), /可改的通用手册副本/);
+});
+
+type Item = { id: string; title: string; body?: string; options: { id: string; label: string }[] };
+const gmi: Pair[] = [{ workspace: '/ws/g', profile: 'gmi', project: 'alpha' }];
+const gmiDir = (f: ReturnType<typeof fixture>) => join(f.state, 'butler', 'gmi', 'alpha');
+const pendingOf = (f: ReturnType<typeof fixture>): Item[] => {
+  const file = join(gmiDir(f), 'pending.json');
+  return existsSync(file) ? JSON.parse(readFileSync(file, 'utf8')).items : [];
+};
+const textOf = (item: Item) => `${item.title}\n${item.body ?? ''}`;
+
+test('an AIHub older than the declared minimum gates the butler', { timeout: 10_000 }, async t => {
+  const f = fixture(t, { pairs: gmi });
+  f.ctx.hub = 'v0.3.0-rc.1';
+  const gate = join(gmiDir(f), 'hub-gate.json');
+  await f.butler.reconcile();
+  await flush();
+  assert.ok(existsSync(gate), 'a too-old AIHub writes the gate file');
+  assert.equal(JSON.parse(readFileSync(gate, 'utf8')).waiting, true);
+  let items = pendingOf(f);
+  assert.deepEqual(items.map(item => item.id), ['aihub-upgrade']);
+  for (const part of ['gmi', '0.3.0-rc.1', '0.3.0-rc.4', '设置 › AIHub › 版本与升级']) assert.ok(textOf(items[0]).includes(part), `the reminder names ${part}`);
+  assert.deepEqual(items[0].options.map(option => option.label), ['知道了']);
+  assert.ok(!textOf(items[0]).includes('恢复出厂'), 'an unmodified copy needs no 恢复出厂');
+  let [row] = f.butler.view();
+  assert.deepEqual(row.hub, { waiting: true, current: '0.3.0-rc.1', required: '0.3.0-rc.4' });
+  assert.ok(['running', 'starting', 'restarting', 'stopped', 'no-model'].includes(row.state as string), `state ${row.state} is no new value`);
+
+  assert.equal((await call(f.butler, 'POST', '/api/butler/gmi/alpha/restart', {})).status, 200);
+  await flush();
+  assert.deepEqual(pendingOf(f).map(item => item.id), ['aihub-upgrade'], 'a second check adds no second reminder');
+
+  const host = f.hosts.get(f.of('alpha')[0].id)!;
+  const prompted = host.prompts.length;
+  const answered = await call(f.butler, 'POST', '/api/butler/gmi/alpha/answer', { id: 'aihub-upgrade', option: items[0].options[0].id });
+  assert.equal(answered.status, 200);
+  assert.deepEqual(pendingOf(f), [], '知道了 strikes the reminder');
+  assert.equal(host.prompts.length, prompted, 'the host takes the answer; the model is not prompted');
+  assert.deepEqual(host.delivered, []);
+  assert.ok(existsSync(gate), 'answering does not lift the gate');
+  await call(f.butler, 'POST', '/api/butler/gmi/alpha/restart', {});
+  await flush();
+  assert.deepEqual(pendingOf(f), [], 'the same Cell and versions do not bring the answered reminder back');
+
+  f.ctx.hub = '0.3.0-rc.2';
+  await call(f.butler, 'POST', '/api/butler/gmi/alpha/restart', {});
+  await flush();
+  items = pendingOf(f);
+  assert.deepEqual(items.map(item => item.id), ['aihub-upgrade'], 'another current version reminds again');
+  assert.ok(textOf(items[0]).includes('0.3.0-rc.2'));
+  assert.deepEqual(f.butler.view()[0].hub, { waiting: true, current: '0.3.0-rc.2', required: '0.3.0-rc.4' });
+
+  f.ctx.hub = new Error('connect ECONNREFUSED');
+  await call(f.butler, 'POST', '/api/butler/gmi/alpha/restart', {});
+  await flush();
+  assert.ok(existsSync(gate), 'an AIHub that cannot be read keeps the gate');
+  [row] = f.butler.view();
+  assert.deepEqual(row.hub, { waiting: true, current: '0.3.0-rc.2', required: '0.3.0-rc.4' });
+  assert.equal(pendingOf(f).length, 1);
+
+  const unreported = fixture(t, { pairs: gmi });
+  unreported.ctx.hub = null;
+  await unreported.butler.reconcile();
+  await flush();
+  assert.ok(existsSync(join(gmiDir(unreported), 'hub-gate.json')), 'an AIHub that reports no version is too old');
+  assert.deepEqual(unreported.butler.view()[0].hub, { waiting: true, current: '未报告', required: '0.3.0-rc.4' });
+  assert.ok(textOf(pendingOf(unreported)[0]).includes('未报告'));
+
+  for (const version of ['0.3.0', '0.3.0-rc.4', 'dev', new Error('timeout')]) {
+    const ok = fixture(t, { pairs: gmi });
+    ok.ctx.hub = version;
+    await ok.butler.reconcile();
+    await flush();
+    assert.ok(!existsSync(join(gmiDir(ok), 'hub-gate.json')), `${version} sets no gate`);
+    assert.deepEqual(pendingOf(ok), [], `${version} adds no reminder`);
+    assert.equal(ok.butler.view()[0].hub, undefined, `${version} shows no hub`);
+  }
+
+  const edited = fixture(t, { pairs: gmi });
+  edited.ctx.hub = '0.3.0-rc.1';
+  edited.ctx.factoryUpdated = true;
+  await edited.butler.reconcile();
+  await flush();
+  assert.ok(textOf(pendingOf(edited)[0]).includes('恢复出厂后闸门才生效'), 'an edited copy behind the factory one is told to restore it');
 });
