@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { maxEnvelopeBytes } from '@polyforge/shared';
-import { appRelease, CHANNEL_FILE, channelOf, fetchEnvelope, openEnvelope, readChannelChoice, saveChannelChoice, webFetch } from '../src/main/channel.ts';
+import { appRelease, CHANNEL_FILE, channelOf, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice, saveChannelChoice, webFetch } from '../src/main/channel.ts';
 import { DEFAULT_UPDATE_CHANNEL, UPDATE_CHANNELS } from '../src/shared/client-app-bridge.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
@@ -25,6 +25,11 @@ test('release, rc and dev are directories of dl.polyforge.silgrid.ai, all signed
     assert.equal(createHash('sha256').update(der).digest('hex'),
       '1a312310322d2bf588c6a717c8b7bc886c1d48430d920d54c3657b83e47dc1e0');
   }
+});
+
+test('a saved dev channel is read only while the shown host is eligible, else rc; release and rc always as saved', () => {
+  assert.deepEqual(UPDATE_CHANNELS.map(name => [effectiveChannel(name, true), effectiveChannel(name, false)]),
+    [['release', 'release'], ['rc', 'rc'], ['dev', 'rc']]);
 });
 
 test('the channel choice is saved in userData (mode 0600); none, a damaged or another file reads as rc', async t => {

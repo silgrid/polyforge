@@ -57,6 +57,14 @@ export function readChannelChoice(userData: string): UpdateChannel {
   } catch { return DEFAULT_UPDATE_CHANNEL; }
 }
 
+/**
+ * The channel the app reads: the saved one, but dev only while the shown host is eligible for it (its
+ * GET /api/host/dev-channel-eligibility answered true); otherwise rc. The saved choice stays for the next eligible host.
+ */
+export function effectiveChannel(saved: UpdateChannel, devEligible: boolean): UpdateChannel {
+  return saved === 'dev' && !devEligible ? 'rc' : saved;
+}
+
 export async function saveChannelChoice(userData: string, channel: UpdateChannel): Promise<void> {
   await writePrivateAtomic(fsPromises, join(userData, CHANNEL_FILE), Buffer.from(`${JSON.stringify({ schema: 1, channel })}\n`, 'utf8'));
 }

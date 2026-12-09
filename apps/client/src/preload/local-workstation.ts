@@ -134,6 +134,7 @@ if (process.isMainFrame) {
   const updateChannel: ClientUpdateChannel = {
     get: () => ipcRenderer.invoke(CLIENT_UPDATE_CHANNEL.get),
     set: channel => ipcRenderer.invoke(CLIENT_UPDATE_CHANNEL.set, channel),
+    eligible: eligible => ipcRenderer.send(CLIENT_UPDATE_CHANNEL.eligible, eligible),
   };
   const client: ClientAppBridge = {
     ...(chrome && { windowChrome: chrome }),

@@ -635,17 +635,21 @@ export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDAT
 
 /**
  * polyforgeClient.updateChannel: the saved choice, and saving another. A switch only moves forward: what runs is
- * updated once the chosen channel's newest is newer than it, never downgraded.
+ * updated once the chosen channel's newest is newer than it, never downgraded. dev is offered and read only while the
+ * shown host is eligible (`eligible`, its GET /api/host/dev-channel-eligibility answer); a saved dev reads rc otherwise.
  */
 export type ClientUpdateChannel = {
   get(): Promise<UpdateChannel>;
   set(channel: UpdateChannel): Promise<{ ok: true } | { ok: false; message: string }>;
+  /** This page's host's dev channel eligibility, after each check. */
+  eligible(eligible: boolean): void;
 };
 
-/** polyforgeClient.updateChannel's channels (page → main, invoke). Electron IPC of the Mac app: a step agent cannot reach it. */
+/** polyforgeClient.updateChannel's channels (page → main). Electron IPC of the Mac app: a step agent cannot reach it. */
 export const CLIENT_UPDATE_CHANNEL = {
   get: 'client-update-channel:get',
   set: 'client-update-channel:set',
+  eligible: 'client-update-channel:eligible',
 } as const;
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */

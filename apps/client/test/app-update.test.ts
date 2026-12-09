@@ -130,8 +130,11 @@ test('no release (a package without the local host): no check at all', async () 
 });
 
 test('the install command names the app\'s folder when it is not /Applications, quoted for the shell', () => {
-  const channel = { home: 'https://polyforge.silgrid.ai' };
+  const channel = { home: 'https://polyforge.silgrid.ai', name: 'rc' };
   assert.equal(installCommand('/Applications', channel), 'curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh');
+  // The site's script per channel: install-mac.sh is rc's.
+  assert.equal(installCommand('/Applications', { ...channel, name: 'dev' }), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-dev.sh | sh');
+  assert.equal(installCommand('/Applications', { ...channel, name: 'release' }), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-release.sh | sh');
   assert.equal(installCommand("/Users/o'neil/My Apps", channel),
     "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | PF_APP_DIR='/Users/o'\\''neil/My Apps' sh");
   assert.equal(installScript('X'), "#!/bin/sh\n# Polyforge 新版本安装\nX\nstatus=$?\nprintf '\\n按回车键关闭窗口。'\nread -r _\nexit $status\n");

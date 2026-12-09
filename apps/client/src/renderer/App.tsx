@@ -29,6 +29,7 @@ import type { ComposerState, ForkAttempt } from './SessionView.tsx';
 import { SettingsView, useWorkstationSettings } from './SettingsView.tsx';
 import { checkComponents, useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
 import { useBundleWatch, useUpdateNews } from './update-watch.ts';
+import { useDevEligibilityWatch } from './app-channel-eligibility.ts';
 import { BrandVersion, newsDescription } from './BrandVersion.tsx';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useUsersAccess } from './settings/users-client.ts';
@@ -733,6 +734,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // and in the Mac app the app's own newer release.
   useBundleWatch(connection && workstationSettings.bundleVersion ? checkComponents : undefined, workstationSettings.bundleVersion);
   const updateNews = useUpdateNews(workstationSettings.bundleVersion);
+  // The Mac app's 开发版 follows the shown host's dev channel eligibility (app-channel-eligibility.ts).
+  useDevEligibilityWatch(connection ? settingsScope ?? '' : undefined);
   // The 调试 panel's: a session's sidebar title (on the screen only), and the versions the page already read — the host's
   // Bundle (this settings read) and a phone app's own (its bridge); none is requested for it.
   const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;

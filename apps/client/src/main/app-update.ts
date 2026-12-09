@@ -30,10 +30,13 @@ const failed = '无法检查 Polyforge 更新。请检查网络后重试。';
 
 const shellWord = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
-/** The home page's one-line install, for an app in `appDir` (install-mac.sh installs into /Applications by default). */
-export function installCommand(appDir: string, channel: Pick<Channel, 'home'>): string {
+/**
+ * The home page's one-line install of `channel`'s app, for an app in `appDir` (it installs into /Applications by
+ * default). The site serves install-mac-<channel>.sh per channel, and install-mac.sh for rc.
+ */
+export function installCommand(appDir: string, channel: Pick<Channel, 'home' | 'name'>): string {
   const where = appDir === '/Applications' ? '' : `PF_APP_DIR=${shellWord(appDir)} `;
-  return `curl -fsSL ${channel.home}/install-mac.sh | ${where}sh`;
+  return `curl -fsSL ${channel.home}/${channel.name === 'rc' ? 'install-mac.sh' : `install-mac-${channel.name}.sh`} | ${where}sh`;
 }
 
 /** A .command file for Terminal: runs `command`, then keeps the window until Return so its output can be read. */

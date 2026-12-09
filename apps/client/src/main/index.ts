@@ -28,7 +28,7 @@ import { readHostMode, readLoginItem } from './host-mode.ts';
 import { menuBar, menuBarIcon } from './menu-bar.ts';
 import type { MenuBarTray } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
-import { appRelease, channelOf, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
+import { appRelease, channelOf, effectiveChannel, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { HostBase } from './host-base.ts';
 import { createStage } from './host-stage.ts';
@@ -137,9 +137,12 @@ const userData = app.getPath('userData');
 /** This package's release (Resources/kiri/release.json): the version 「检查更新…」 compares and the installer it offers. */
 const release = bundledLocal ? appRelease(process.resourcesPath) : undefined;
 const channelFetch = webFetch((url, init) => net.fetch(url, init));
-/** The user's 「更新频道」: every channel read below takes it at the moment it reads. */
+/** The user's 「更新频道」: every channel read below takes it at the moment it reads (effectiveChannel). */
 let updateChannel = readChannelChoice(userData);
-const currentChannel = () => channelOf(updateChannel);
+/** What each host page last reported of its host's dev channel eligibility; none reported is not eligible. */
+const devEligible = new WeakMap<WebContents, boolean>();
+const shownDevEligible = () => { const shown = currentHost(); return !!shown && devEligible.get(shown.contents) === true; };
+const currentChannel = () => channelOf(effectiveChannel(updateChannel, shownDevEligible()));
 // This Mac's host image, downloaded from the channel (MACSPLIT, dev.31) through the system proxy like every channel read.
 const hostBase = new HostBase({ dir: join(userData, 'host-base'), envelopeFetch: channelFetch, rangeFetch: (url, init) => net.fetch(url, init),
   channel: currentChannel });
@@ -224,7 +227,7 @@ let switching = false;
  * window closing, quitting). Undefined when no removal waits.
  */
 let localSwitch: ((result: WorkstationResult) => void) | undefined;
-let installer: Promise<InstallerSource | null> | undefined;
+let installer: { channel: string; source: Promise<InstallerSource | null> } | undefined;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
 // The outcome of the update that reloaded the local page; its next page load takes it (LOCAL_UPDATE_PENDING).
 let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
@@ -1385,12 +1388,18 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
  * once, again after a failure.
  */
 function installerSourceOnce(): Promise<InstallerSource | null> {
-  installer ??= installerSource(channelFetch, release, currentChannel()).catch(error => {
-    console.error('Cannot read the installer source:', error);
-    installer = undefined;
-    return null;
-  });
-  return installer;
+  const channel = currentChannel();
+  if (installer?.channel === channel.name) return installer.source;
+  const entry = {
+    channel: channel.name,
+    source: installerSource(channelFetch, release, channel).catch(error => {
+      console.error('Cannot read the installer source:', error);
+      if (installer === entry) installer = undefined;
+      return null;
+    }),
+  };
+  installer = entry;
+  return entry.source;
 }
 
 /**
@@ -1544,15 +1553,26 @@ ipcMain.handle(CLIENT_APP_UPDATE.check, async event => {
 });
 // polyforgeClient.updateChannel: any host page of this app reads and saves the app's channel. A new choice applies to the
 // next read; the app's newer-version mark looks again at once.
+// 开发版 follows the host's own rule: a host page reports its host's GET /api/host/dev-channel-eligibility answer, and dev
+// applies only while an eligible host shows.
+const lookAgain = () => { if (appNews) void appUpdate.peek().then(version => appNews?.set(version ?? null)); };
 ipcMain.handle(CLIENT_UPDATE_CHANNEL.get, event => senderHost(event) ? updateChannel : DEFAULT_UPDATE_CHANNEL);
+ipcMain.on(CLIENT_UPDATE_CHANNEL.eligible, (event, value: unknown) => {
+  const host = senderHost(event);
+  if (!host || typeof value !== 'boolean' || devEligible.get(host.contents) === value) return;
+  const before = currentChannel().name;
+  devEligible.set(host.contents, value);
+  if (currentChannel().name !== before) lookAgain();
+});
 ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
-  if (!senderHost(event) || quitting) return { ok: false, message: '无法保存更新频道。' };
+  const host = senderHost(event);
+  if (!host || quitting) return { ok: false, message: '无法保存更新频道。' };
   if (!isUpdateChannel(value)) return { ok: false, message: '更新频道的格式不对。' };
+  if (value === 'dev' && devEligible.get(host.contents) !== true) return { ok: false, message: '此主机不能使用开发版。' };
   try { await saveChannelChoice(userData, value); }
   catch { return { ok: false, message: '无法保存更新频道，请检查磁盘空间后重试。' }; }
   updateChannel = value;
-  installer = undefined;
-  if (appNews) void appUpdate.peek().then(version => appNews?.set(version ?? null));
+  lookAgain();
   return { ok: true };
 });
 // Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
