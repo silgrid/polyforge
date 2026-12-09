@@ -29,6 +29,16 @@ $R/dev-release.sh full   --rehearsal --version 0.3.0-rc.3 --commit <sha>        
 - pf 不再有输入参数（`--pf-artifact`、`--pf-from-git` 已删除）：pf 与源码来自同一个提交（pf 步骤）。
 - 运行环境里的 `NODE_ENV` 一律清掉（`lib/common.sh`）：`NODE_ENV=production` 会让 `npm ci` 不装 devDependencies。
 
+## 本地识别新开发候选（还不能发布）
+
+```bash
+tools/release/dev-release.sh bundle --channel dev --version 0.3.0-rc.4.dev.1 --dry-run
+```
+
+这只用共享产品解析器确认 `0.3.0-rc.N.dev.M`，成功也只表示识别；加 `--commit SHA` 时核对 kit 所在 checkout 的 HEAD。不读发布配置、不取锁、不执行旧发布计划、不签名、不写发布状态、不联网。任何真实发布、其他模式或频道以及 `--resume`、`--until`、`--rehearsal` 等发布选项都拒绝；旧步骤也拒绝这类版本。现有 `0.3.0-rc.N`、`0.3.0-dev.N` 的旧 `dev` 发布与 `test` 演练行为不变。
+
+将来首发只发 Bundle，真正的开发频道使用独立下载目标和独立签名密钥，不复用旧公开 `/channels/dev`。产品内显示用官方 HTTPS 地址与 `whoami`，与下载无关；阿里云直链不做下载鉴权，不经 AIHub 代理。本地入口不接入这些功能。
+
 ## 发布 worktree（从提交发布，RELFLOW2，plan-repo §3 第 10 条、§4）
 
 一次发布发的是一个提交：kit 所在 checkout（`lib/common.sh` 的 `REPO` = `tools/release/../..`）的 HEAD。源码（freeze 把整个提交 `git archive` 成 `W/source`）、pf 与其中的 AIHub（pf 步骤从同一个 tar `make dev-build`）、页面（verify 的 build:web）都来自它。下文的 V 指这个提交里的 `apps/`：冻结后就是 `W/source/apps`（步骤里的 `$P`），precheck 读的是 checkout 的 `apps/`（`$APPS`）。
@@ -336,7 +346,7 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - `lib/run-desktop-smoke.sh`：Electron 冒烟，默认 test:desktop，也跑 test:local（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/client`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
 - `lib/seed-state.sh`：登记手工发布的版本。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
-- `test/run-tests.sh`：纯逻辑的单元测试，用临时目录和一次性密钥模拟频道，PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
+- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的旧频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/dev-candidate.sh`（独立合成 checkout）、`test/channel/` 和 `envelope.test.mjs`。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
 - `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
 - `examples/`：`dry-run bundle` 和 `dry-run full` 的输出示例（0.3.0-dev.26 / 0.3.0-dev.27，上次 full 为 dev.25）。
 - 制品存档不在本目录，在频道任务目录的 `artifacts/`：`base/L<level>/<arch>/`（B）、`caddy/`（钉住的 Caddy）、`android/<版本>/`（该版本要发的 APK 与 `android.json`）。
