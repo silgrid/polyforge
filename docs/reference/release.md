@@ -8,6 +8,30 @@ the station's execution engine — the part of a host's one resident process
 that claims and runs work items; the `[daemon]` config table keeps its
 name.
 
+## Polyforge release version order
+
+The strict product-release comparator is separate from the one used for
+third-party tools. A signed payload uses the bare version; a Git tag adds
+exactly one lowercase `v`. Neither form accepts whitespace, build metadata
+or leading zeroes in numbers. A bare version is at most 128 characters.
+
+Compare the three core numbers first. Within a core, the order of existing
+lines is `-dev.N`, `-gmi.N`, `-rc.N`, then the stable version. Serials are
+compared as exact integers. The proposed migration bridge `0.3.0-rc.3.1`
+sorts after `0.3.0-rc.3`; it is not a general extra numeric segment.
+
+An `X.dev.N` version sorts immediately before its anchor `X`, with `N`
+a positive integer in ascending order for a shared anchor. The anchor is
+an `-rc.N` or stable version. For example:
+
+```
+0.3.0-rc.3 < 0.3.0-rc.3.1 < 0.3.0-rc.4.dev.1 < 0.3.0-rc.4.dev.2 < 0.3.0-rc.4 < 0.3.0
+```
+
+The dependency-free implementation is `packages/shared/src/release-order.mjs`.
+Other runtimes can test against `conformance/tables/release-versions.json`.
+Recognizing a version does not authorize it for a channel or turn on publishing.
+
 ## Release flow
 
 The platform ships with zero release-specific code in its engine: a
