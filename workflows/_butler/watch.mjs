@@ -9,6 +9,9 @@
 // Every pf call goes to the project's Cell: --profile, else the `cell` the butler program records in <dir>/butler.json;
 // with neither, pf resolves the Cell itself.
 //
+// While <dir>/hub-gate.json says {"waiting": true} — the butler program writes it when the Cell's AIHub is too old and
+// removes it once the AIHub is upgraded — the watcher neither pulls nor files tickets; it still reads how the work runs.
+//
 // Exit 0: events to judge. Exit 75: the run limit came with nothing to judge — just start it again. Exit 2: bad use.
 // Thresholds, rules and periods come from <dir>/watch.json (every key optional, see `defaults`); what it already woke
 // for is kept in <dir>/watch-state.json, so a restart does not wake for it again. This file is a factory copy: it may
@@ -158,9 +161,25 @@ function failed(error) {
   if (failures >= config.failuresToWake) event(`pf-failing:${Math.floor(Date.now() / 3_600_000)}`, `pf 连续 ${failures} 次调用失败，最近一次：${error.message}`);
 }
 
+let gateUnreadable = false;
+/** Whether hub-gate.json holds pulling and filing back, read afresh each time so its removal resumes them. */
+function hubGated() {
+  let body;
+  try { body = readFileSync(join(dir, 'hub-gate.json'), 'utf8'); }
+  catch { return false; }
+  try { return JSON.parse(body)?.waiting === true; }
+  catch (error) {
+    // An unreadable gate holds nothing back: stopping all pulls on a broken file would be worse than one pull too many.
+    if (!gateUnreadable) log(`hub-gate.json is not JSON, treated as no gate: ${error.message}`);
+    gateUnreadable = true;
+    return false;
+  }
+}
+
 const mine = slug => typeof slug === 'string' && slug.startsWith(`${project}#`);
 
 async function pull() {
+  if (hubGated()) return;
   try {
     const answer = await pfJson(['ops', 'pull', '--project', project]);
     failures = 0;
@@ -222,7 +241,7 @@ async function rules() {
     if (result.code !== 0) event(`${key}:${Math.floor(now / 3_600_000)}`, `检查 ${check.name} 没过（exit ${result.code}）：${(result.out + result.err).trim().split('\n').slice(-5).join(' / ')}`);
   }
   const filing = config.file.filter(rule => rule && typeof rule.lane === 'string' && Array.isArray(rule.count) && due(rule));
-  if (!filing.length || !await primary()) return;
+  if (!filing.length || hubGated() || !await primary()) return;
   for (const rule of filing) {
     state.ran[`file:${rule.lane}`] = now;
     const result = await run(rule.count);
