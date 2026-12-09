@@ -1,0 +1,49 @@
+// carries: packages/shared/src/release-order.mjs conformance/tables/release-versions.json
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+
+import { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag } from '../src/release-order.mjs';
+import type { ParsedReleaseVersion } from '../src/release-order.mjs';
+
+const cases = JSON.parse(readFileSync(new URL('../../../conformance/tables/release-versions.json', import.meta.url), 'utf8')) as {
+  ordered: [payload: string, tag: string][];
+  invalidPayloads: unknown[];
+  invalidTags: unknown[];
+  parsed: ParsedReleaseVersion[];
+  lengthBound: { prefix: string; digit: string; maxPayloadLength: number };
+};
+
+const timeout = 10_000;
+
+test('release order: every pair of payload versions and tags', { timeout }, () => {
+  for (const [i, [payload, tag]] of cases.ordered.entries()) {
+    assert.equal(parseReleasePayloadVersion(payload)?.version, payload);
+    assert.deepEqual(parseReleaseTag(tag), parseReleasePayloadVersion(payload));
+    for (const [j, [other]] of cases.ordered.entries()) {
+      assert.equal(compareReleaseVersions(payload, other), Math.sign(i - j), `${payload} vs ${other}`);
+    }
+  }
+});
+
+test('release parsing: only the chosen spelling, and a typed anchor', { timeout }, () => {
+  for (const expected of cases.parsed) assert.deepEqual(parseReleasePayloadVersion(expected.version), expected);
+  for (const value of cases.invalidPayloads) {
+    assert.equal(parseReleasePayloadVersion(value), undefined, JSON.stringify(value));
+    if (typeof value === 'string') {
+      assert.throws(() => compareReleaseVersions(value, '0.3.0'), TypeError);
+      assert.throws(() => compareReleaseVersions('0.3.0', value), TypeError);
+    }
+  }
+  for (const value of cases.invalidTags) assert.equal(parseReleaseTag(value), undefined, JSON.stringify(value));
+});
+
+test('the payload length limit also applies after removing the tag prefix', { timeout }, () => {
+  const { prefix, digit, maxPayloadLength } = cases.lengthBound;
+  const edge = prefix + digit.repeat(maxPayloadLength - prefix.length);
+  assert.equal(parseReleasePayloadVersion(edge)?.version, edge);
+  assert.equal(parseReleaseTag(`v${edge}`)?.version, edge);
+  assert.equal(compareReleaseVersions(edge, '0.3.0-rc.4'), -1);
+  assert.equal(parseReleasePayloadVersion(edge + digit), undefined);
+  assert.equal(parseReleaseTag(`v${edge}${digit}`), undefined);
+});
