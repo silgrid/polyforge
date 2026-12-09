@@ -212,6 +212,31 @@ test('pullSeconds 0 never pulls', { timeout: 60_000 }, async t => {
   assert.equal(negative.calls().filter(call => call.args[0] === 'ops' && call.args[1] === 'pull').length, 0, 'a negative period pulls no more than 0');
 });
 
+test('a week-old failed item does not wake the butler', { timeout: 60_000 }, async t => {
+  const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+  const day = 86_400_000;
+  const watcher = (items: unknown[]) => {
+    const f = fixture(t, { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items } }, quick);
+    return f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.05']);
+  };
+
+  const old = await watcher([{ id: 'wi_3', slug: 'alpha#3', status: 'failed', updated_at: ago(8 * day) },
+    { id: 'wi_4', slug: 'alpha#4', status: 'parked', updated_at: ago(8 * day) }]);
+  assert.equal(old.code, 75, `items that stopped over a week ago wake no one: ${old.out}`);
+
+  const fresh = await watcher([{ id: 'wi_3', slug: 'alpha#3', status: 'failed', updated_at: ago(60_000) }]);
+  assert.equal(fresh.code, 0, fresh.err);
+  assert.match(fresh.out, /alpha#3 处于 failed/);
+
+  // An item whose age cannot be told still wakes: one wake too many beats one missed.
+  for (const [name, item] of [['missing', { id: 'wi_5', slug: 'alpha#5', status: 'failed' }],
+    ['unparsable', { id: 'wi_6', slug: 'alpha#6', status: 'parked', updated_at: 'last week' }]] as const) {
+    const woke = await watcher([item]);
+    assert.equal(woke.code, 0, `${name} updated_at wakes`);
+    assert.match(woke.out, new RegExp(`${item.slug} 处于 ${item.status}`));
+  }
+});
+
 test('a second watcher of the same project leaves at once', { timeout: 30_000 }, async t => {
   const f = fixture(t, { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] } }, quick);
   const first = f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.1']);
