@@ -338,6 +338,7 @@ test.describe('in the page, a phone browser', () => {
     await off.getByRole('button', { name: '取消', exact: true }).click();
     await expect(off).toHaveCount(0);
 
+    await settings(page).getByText('高级', { exact: true }).click();
     await settings(page).getByRole('button', { name: '退出 Tailscale', exact: true }).click();
     const logout = page.getByRole('dialog', { name: /退出 Tailscale 账号/ });
     await expect(logout).toContainText('这台手机会断开。');
@@ -359,7 +360,7 @@ test.describe('in the page, a phone browser', () => {
     await open(page);
     await go(page, '对外访问');
     await level(page, '对外访问', '设置 › 主机', '返回设置列表');
-    await expect(settings(page).getByRole('heading', { level: 3 })).toHaveText(['Tailscale', '手机']);
+    await expect(settings(page).getByRole('heading', { level: 3 })).toHaveText(['连接状态', '手机']);
     const phones = settings(page).getByRole('region', { name: '手机', exact: true });
     await expect(phones).toContainText('添加手机请在电脑上操作');
     await expect(phones.getByRole('listitem', { name: 'Pixel 7' }).getByRole('button', { name: '移除', exact: true })).toBeVisible();
@@ -374,9 +375,12 @@ test.describe('in the page, a phone browser', () => {
     await open(page);
     await go(page, '对外访问');
     await expect(settings(page).getByText('已关闭，登录保留；再打开时直接连接。')).toBeVisible();
-    await expect(settings(page).getByRole('group', { name: 'Tailscale 连接', exact: true }).locator('.pf-settings-help'))
-      .toHaveText('同一 tailnet 所有成员的设备都可访问，仍需主机密钥。');
-    await expect(settings(page).getByRole('button', { name: '退出 Tailscale', exact: true })).toBeVisible();
+    await settings(page).getByRole('region', { name: '连接状态', exact: true }).getByText('了解更多', { exact: true }).click();
+    await expect(settings(page).getByText('同一 tailnet 所有成员的设备都可访问，仍需主机密钥。', { exact: true })).toBeVisible();
+    const logout = settings(page).getByRole('button', { name: '退出 Tailscale', exact: true });
+    await expect(logout).toBeHidden();
+    await settings(page).getByText('高级', { exact: true }).click();
+    await expect(logout).toBeVisible();
     await fitsWidth(page);
   });
 });
