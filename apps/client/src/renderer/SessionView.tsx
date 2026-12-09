@@ -1574,6 +1574,8 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   }
   const historyPull = usePullRefresh(canRefresh && !phone, refreshHistory);
   const historyPullUp = usePullUpRefresh(canRefresh && phone, refreshHistory);
+  // Recovery owns the watch and may be waiting to retry; show why the pull is unavailable at the latest end.
+  const historyConnecting = phone && retrying && !distant;
   function retryHistory() {
     setReadFailure(undefined);
     setLoading(true);
@@ -1842,7 +1844,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           style={{ '--pull': refreshing ? 1 : historyPull.pull } as CSSProperties}>
           <span className="shell-pull-bar" /><small>{refreshing ? '正在刷新…' : '继续下拉刷新'}</small>
         </div>}
-        <span className="session-sr-only" role="status">{refreshing ? '正在刷新历史' : ''}</span>
+        <span className="session-sr-only" role="status">{refreshing ? '正在刷新历史' : historyConnecting ? '正在连接会话' : ''}</span>
         <div className="session-transcript">
           {history.hasMore && (history.before
             ? <button ref={setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
@@ -1880,9 +1882,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined}
         tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
-      {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || undefined}
-        style={{ '--pull': refreshing ? 1 : historyPullUp.pull } as CSSProperties}>
-        <small>{refreshing ? '正在刷新…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
+      {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || historyConnecting || undefined}
+        style={{ '--pull': refreshing || historyConnecting ? 1 : historyPullUp.pull } as CSSProperties}>
+        <small>{refreshing ? '正在刷新…' : historyConnecting ? '连接中…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
       </div>}
       {turns.length > 0 && <nav ref={rail} className="session-turn-rail" aria-label="会话轮次" onKeyDown={event => {
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
