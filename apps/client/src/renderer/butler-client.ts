@@ -27,6 +27,8 @@ export type ButlerRow = {
   context?: { used: number; threshold: number };
   lastHandoverAt?: string;
   pending: ButlerPending[];
+  /** Present while the host holds the butler back for an AIHub older than it requires (`current` 未报告: none reported). */
+  hub?: { waiting: true; current: string; required: string };
 };
 export type ButlerView = { rows: ButlerRow[]; handoverThreshold: number };
 export type Handbook = {
@@ -106,6 +108,11 @@ export function butlerRow(value: unknown): ButlerRow | undefined {
     ...(used !== undefined && threshold ? { context: { used, threshold } } : {}),
     ...(isoTime(row.lastHandoverAt) ? { lastHandoverAt: row.lastHandoverAt } : {}),
   };
+}
+
+/** The status line both panes show for a row. */
+export function butlerStateLine(row: ButlerRow): string {
+  return '';
 }
 
 export function butlerView(data: Record<string, unknown>): ButlerView {
