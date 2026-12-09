@@ -33,7 +33,7 @@ export function butlerDefaults() {
     ],
     cards: [
       { job: { wi: 'wi_run473', slug: 'polyforge#473', profile: 'default', project: 'polyforge', status: 'running' },
-        goal: '车道改到本地', currentStep: 'review', model: 'claude:claude-opus-5-5:high' },
+        goal: '车道改到本地，保留独立工作树、验收记录与回退说明；下次恢复时能从同一个执行步骤继续，并保留原来的配置和测试证据。若发现新的阻断问题，仍要提供独立复现与验证。', currentStep: 'review', model: 'claude:claude-opus-5-5:high' },
       { job: { wi: 'wi_run475', slug: 'polyforge#475', profile: 'default', project: 'polyforge', status: 'parked' },
         goal: '管家底层接口', currentStep: 'build' },
       { job: { wi: 'wi_run88', slug: 'sandbox#88', profile: 'default', project: 'sandbox', status: 'running' },
@@ -58,7 +58,7 @@ export function butlerDefaults() {
     dispatch: {
       wi_run473: { wi: 'wi_run473', posture: 'running', steps: [
         { id: 'build', status: 'done', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'step_tiers.default' },
-        { id: 'review', status: 'in_progress', skippable: false, canOverrideModels: true, effective: ['claude:claude-opus-5-5:high'], source: 'bundle develop' },
+        { id: 'review', status: 'in_progress', skippable: false, canOverrideModels: true, effective: ['claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium'], source: 'bundle develop' },
         { id: 'fixup', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3'], source: 'step_tiers.default' },
         { id: 'verification', status: 'pending', skippable: true, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'step_tiers.default' },
         { id: 'publish', status: 'pending', skippable: true, canOverrideModels: true, skip: true, models: ['pi:zai/glm-5.3'], effective: ['pi:zai/glm-5.3'], source: 'step override' },
