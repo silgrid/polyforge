@@ -46,10 +46,10 @@ export function localRequest(options, body, ms = 3000, limit = 1024 * 1024) {
 
 // The station accepts only its configured origin (PF_STATION_ORIGIN), HTTP or
 // HTTPS alike. Reach it on loopback with that origin's normalized Host and Origin.
-export function stationRequest(origin, path, body, cookie, method) {
+export function stationRequest(origin, path, body, cookie, method, timeoutMs) {
   const url = new URL(origin);
   return localRequest({ host: internalHost, port: stationPort, path, method,
-    headers: { host: url.host, origin: url.origin, ...(cookie ? { cookie } : {}) } }, body);
+    headers: { host: url.host, origin: url.origin, ...(cookie ? { cookie } : {}) } }, body, timeoutMs);
 }
 
 /** A request on the station's pf socket (the daemon's routes and keys of dev.28, served by the station's engine). */

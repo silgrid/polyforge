@@ -9,6 +9,9 @@ import { bootstrapDir, Failure, maxArchive, maxExpanded, newer, versionParts } f
 import { keyIdFor, MAX_ENVELOPE_BYTES, verifyEnvelope } from './envelope.mjs';
 import { requestAgent } from './segfetch.mjs';
 import { COMPONENT_ROOTS } from './tree.mjs';
+import { developmentVersion, readDevChannel } from './dev-channel-pin.mjs';
+
+export { readDevChannel };
 
 const hex64 = /^[0-9a-f]{64}$/;
 const channelPattern = /^[a-z][a-z0-9-]{0,31}$/;
@@ -115,11 +118,13 @@ function getSmall(url, limit, ms) {
  * The channel's current Bundle manifest for this architecture: `<origin><root>/bundle/<arch>/manifest.json`, tried
  * on each origin in turn. Returns {envelope (the parsed object, kept verbatim for .release.json), ...bundlePayload}.
  */
-export async function manifest(channel, origins = channel.origins) {
+export async function manifest(channel, origins = channel.origins, deadline = Infinity) {
   let raw;
   for (const origin of origins) {
+    const remaining = deadline - performance.now();
+    if (remaining < 1) break;
     try {
-      raw = await getSmall(`${origin}${channel.root}/bundle/${channel.arch}/manifest.json`, MAX_ENVELOPE_BYTES, 10_000);
+      raw = await getSmall(`${origin}${channel.root}/bundle/${channel.arch}/manifest.json`, MAX_ENVELOPE_BYTES, Math.floor(Math.min(10_000, remaining)));
       break;
     } catch (error) {
       if (error instanceof Failure && error.message === 'manifest-invalid') throw error;
@@ -136,11 +141,21 @@ export async function manifest(channel, origins = channel.origins) {
 }
 
 /** `check` (I4): the channel's version against the running one, and the base level gate (plan-v2 §3.2 step 2). */
-export async function check(self, { dir = bootstrapDir } = {}) {
-  const channel = readChannel(dir);
-  const info = await manifest(channel, effectiveOrigins(channel, self.dir));
+export async function check(self, { dir = bootstrapDir, channel = readChannel(dir), deadline } = {}) {
+  const info = await updateManifest(channel, self, dir, deadline);
   const blocked = self.baseLevel !== undefined && info.requiredBase > self.baseLevel ? 'base-required' : null;
   const current = self.version;
   return { current, latest: info.version, upgradable: !blocked && !!versionParts(current) && newer(info.version, current), blocked,
-    requiredBase: info.requiredBase, ...(self.baseLevel !== undefined && { baseLevel: self.baseLevel }) };
+    requiredBase: info.requiredBase, ...(self.baseLevel !== undefined && { baseLevel: self.baseLevel }),
+    ...(channel.development && { channel: 'dev' }) };
+}
+
+export async function updateManifest(channel, self, dir = bootstrapDir, deadline) {
+  const origins = channel.development ? channel.origins : effectiveOrigins(channel, self.dir);
+  const info = await manifest(channel, origins, deadline);
+  if ((channel.development || channel.root === '/channels/dev' || readDevChannel(dir, channel)) &&
+      developmentVersion(info.version) !== Boolean(channel.development)) {
+    throw new Failure('manifest-invalid');
+  }
+  return { ...info, downloadOrigins: origins };
 }
