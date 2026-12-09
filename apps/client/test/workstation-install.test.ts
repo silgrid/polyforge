@@ -613,28 +613,28 @@ test('authorizedKeyCommand adds the key to /root/.ssh/authorized_keys once, 0700
   }
 });
 
-test('compareHostVersions: numbers as numbers, a release above its dev and rc builds, gmi never compared with them', () => {
+test('compareHostVersions: the release order of release-order.mjs; anything that is no release tag is unknown', () => {
   const app = 'v0.3.0-dev.21';
   for (const [host, against, expected] of [
     ['v0.3.0-dev.20', app, 'older'], ['v0.3.0-dev.21', app, 'same'], ['v0.3.0-dev.22', app, 'newer'],
     ['v0.3.0', app, 'newer'], ['v0.3.0-dev.99', 'v0.3.0', 'older'], ['v0.3.0', 'v0.3.0', 'same'],
     ['v0.2.9', 'v0.3.0-dev.1', 'older'], ['v0.10.0', 'v0.9.9', 'newer'], ['v1.0.0-dev.2', 'v0.99.99', 'newer'],
     ['v0.3.0-gmi.2', 'v0.3.0-gmi.1', 'newer'], ['v0.3.0-gmi.1', 'v0.3.0', 'older'],
-    ['v0.3.0-gmi.1', 'v0.3.0-dev.1', 'unknown'], ['v0.4.0-gmi.1', 'v0.3.0-dev.9', 'unknown'],
     ['v0.3.0-rc.1', 'v0.3.0-dev.31', 'newer'], ['v0.3.0-dev.31', 'v0.3.0-rc.1', 'older'], ['v0.3.0-rc.1', 'v0.3.0', 'older'],
-    ['v0.3.0-gmi.1', 'v0.3.0-rc.1', 'unknown'], ['v0.3.0-rc.1', 'v0.3.0-gmi.1', 'unknown'],
+    ['v0.3.0-rc.3.1', 'v0.3.0-rc.3', 'newer'], ['v0.3.0-rc.3.1', 'v0.3.0-rc.4', 'older'],
+    ['v0.3.0-rc.4.dev.1', 'v0.3.0-rc.4', 'older'], ['v0.3.0-rc.4.dev.2', 'v0.3.0-rc.4.dev.1', 'newer'],
+    ['v0.3.0-rc.4.dev.1', 'v0.3.0-rc.3', 'newer'], ['v0.3.1.dev.1', 'v0.3.1', 'older'], ['v0.3.1.dev.1', 'v0.3.0', 'newer'],
     [undefined, app, 'unknown'], ['latest', app, 'unknown'], ['v0.3.0-beta.1', 'v0.3.0', 'unknown'], ['0.3.0', 'v0.3.0', 'unknown'],
-    ['v0.3.0', 'garbage', 'unknown'], ['v99999999999999999999.0.0', 'v99999999999999999998.0.0', 'newer'],
+    ['v0.3.0-rc.3.2', 'v0.3.0', 'unknown'], ['v0.3.0', 'garbage', 'unknown'], ['v99999999999999999999.0.0', 'v99999999999999999998.0.0', 'newer'],
   ] as const) {
     assert.equal(compareHostVersions(host, against), expected, `${host} vs ${against}`);
   }
 });
 
-// The release order (SemVer precedence; the same chain as packages/shared/test/versions.test.ts, the kit's
-// tools/release/test/run-tests.sh and the deploy and release scripts' Go tests): every pair compares by position.
-const RELEASE_ORDER = ['0.2.9', '0.3.0-dev.9', '0.3.0-dev.10', '0.3.0-dev.31', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.10', '0.3.0',
-  '0.3.1-dev.1', '0.3.1-rc.1', '0.3.1', '0.10.0'];
-test('compareHostVersions follows the release order dev.N < rc.N < X.Y.Z', { timeout: 10_000 }, () => {
+// The release order of packages/shared/src/release-order.mjs: every pair compares by position.
+const RELEASE_ORDER = ['0.2.9', '0.3.0-dev.9', '0.3.0-dev.10', '0.3.0-dev.31', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.3', '0.3.0-rc.3.1',
+  '0.3.0-rc.4.dev.1', '0.3.0-rc.4.dev.2', '0.3.0-rc.4', '0.3.0-rc.10', '0.3.0.dev.1', '0.3.0', '0.3.1-dev.1', '0.3.1-rc.1', '0.3.1', '0.10.0'];
+test('compareHostVersions follows the release order dev.N < rc.N < rc.N+1.dev.M < rc.N+1 < X.dev.M < X.Y.Z', { timeout: 10_000 }, () => {
   const word = { [-1]: 'older', 0: 'same', 1: 'newer' } as const;
   for (let i = 0; i < RELEASE_ORDER.length; i++) {
     for (let j = 0; j < RELEASE_ORDER.length; j++) {

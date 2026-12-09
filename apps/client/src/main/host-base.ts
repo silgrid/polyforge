@@ -18,7 +18,7 @@ import { basename, dirname, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { EnvelopeError, releaseVersion } from '@polyforge/shared';
 import type { ChannelPayload } from '@polyforge/shared';
-import { CHANNEL, channelUrl, fetchEnvelope } from './channel.ts';
+import { channelUrl, fetchEnvelope } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
 import { MIN_BASE_LEVEL } from './kiri-pin.mjs';
 
@@ -85,7 +85,7 @@ function manifestOf(value: unknown): BaseManifest | undefined {
 }
 
 /** The offer a verified base payload describes; throws `invalid` for anything but a linux/arm64 base and its own file. */
-export function offerOf(payload: ChannelPayload, channel: Channel = CHANNEL): BaseOffer {
+export function offerOf(payload: ChannelPayload, channel: Channel): BaseOffer {
   const { version, file } = payload;
   const base = manifestOf({ schema: 1, platform: payload.platform, version, level: payload.level, imageId: payload.imageId,
     sha256: payload.sha256, size: payload.size, rawSize: payload.rawSize, ...(payload.stage0 !== undefined && { stage0: payload.stage0 }) });
@@ -125,7 +125,7 @@ export class HostBase {
   private readonly dir: string;
   private readonly envelopeFetch: ChannelFetch;
   private readonly rangeFetch: RangeFetch;
-  private readonly channel: Channel;
+  private readonly channel: () => Channel;
   private readonly minLevel: number;
   private readonly segment: number;
   private readonly retries: number;
@@ -133,11 +133,11 @@ export class HostBase {
 
   /**
    * `dir`: userData/host-base. `segment`: bytes per ranged GET; `retries`: attempts per segment after the first before a
-   * download gives up (`offline`), `retryDelayMs` apart, doubling.
+   * download gives up (`offline`), `retryDelayMs` apart, doubling. `channel`: the chosen channel, read at each look.
    */
-  constructor({ dir, envelopeFetch, rangeFetch, channel = CHANNEL, minLevel = MIN_BASE_LEVEL, segment = 16 * 1024 ** 2, retries = 4,
+  constructor({ dir, envelopeFetch, rangeFetch, channel, minLevel = MIN_BASE_LEVEL, segment = 16 * 1024 ** 2, retries = 4,
     retryDelayMs = 1000 }: {
-    dir: string; envelopeFetch: ChannelFetch; rangeFetch: RangeFetch; channel?: Channel; minLevel?: number; segment?: number;
+    dir: string; envelopeFetch: ChannelFetch; rangeFetch: RangeFetch; channel: () => Channel; minLevel?: number; segment?: number;
     retries?: number; retryDelayMs?: number;
   }) {
     this.dir = dir;
@@ -192,13 +192,14 @@ export class HostBase {
    */
   async latest(): Promise<BaseOffer> {
     let payload: ChannelPayload | null;
-    try { payload = await fetchEnvelope(this.envelopeFetch, `${BASE_SERIES}/manifest.json`, { kind: 'base' }, this.channel); }
+    const channel = this.channel();
+    try { payload = await fetchEnvelope(this.envelopeFetch, `${BASE_SERIES}/manifest.json`, { kind: 'base' }, channel); }
     catch (error) {
       if (error instanceof EnvelopeError) throw new HostBaseError('invalid', sentences.invalid);
       throw new HostBaseError('offline', sentences.offline());
     }
     if (!payload) throw new HostBaseError('missing', sentences.missing);
-    const offer = offerOf(payload, this.channel);
+    const offer = offerOf(payload, channel);
     if (offer.base.level < this.minLevel) throw new HostBaseError('too-old', sentences.tooOld(offer.base.level, this.minLevel));
     return offer;
   }

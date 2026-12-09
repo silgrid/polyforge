@@ -13,7 +13,8 @@ import {
   QUIT_STATUS, START_LOCAL, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { ConnectResult, LauncherWorkstation, LocalStartStep, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_WORKSTATIONS, githubDeviceUrl, releasesUrl } from '../shared/client-app-bridge.ts';
+import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS, DEFAULT_UPDATE_CHANNEL,
+  githubDeviceUrl, isUpdateChannel, releasesUrl } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
@@ -27,7 +28,7 @@ import { readHostMode, readLoginItem } from './host-mode.ts';
 import { menuBar, menuBarIcon } from './menu-bar.ts';
 import type { MenuBarTray } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
-import { appRelease, webFetch } from './channel.ts';
+import { appRelease, channelOf, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { HostBase } from './host-base.ts';
 import { createStage } from './host-stage.ts';
@@ -136,8 +137,12 @@ const userData = app.getPath('userData');
 /** This package's release (Resources/kiri/release.json): the version 「检查更新…」 compares and the installer it offers. */
 const release = bundledLocal ? appRelease(process.resourcesPath) : undefined;
 const channelFetch = webFetch((url, init) => net.fetch(url, init));
+/** The user's 「更新频道」: every channel read below takes it at the moment it reads. */
+let updateChannel = readChannelChoice(userData);
+const currentChannel = () => channelOf(updateChannel);
 // This Mac's host image, downloaded from the channel (MACSPLIT, dev.31) through the system proxy like every channel read.
-const hostBase = new HostBase({ dir: join(userData, 'host-base'), envelopeFetch: channelFetch, rangeFetch: (url, init) => net.fetch(url, init) });
+const hostBase = new HostBase({ dir: join(userData, 'host-base'), envelopeFetch: channelFetch, rangeFetch: (url, init) => net.fetch(url, init),
+  channel: currentChannel });
 const local = new LocalWorkstation(process.resourcesPath, userData, app.getPath('home'), supportsLocal, hostBase);
 const remotes = new RemoteWorkstations(userData);
 // Read once; a damaged list is set aside and the launcher says so.
@@ -329,7 +334,7 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
     if (failure) throw new Error(failure);
   },
   changed() { refreshUpdateMenu(); },
-});
+}, currentChannel);
 // The newer-version mark's app half (polyforge#313): one background watch for every host page, started when the app is
 // ready (an app without a release has no check and no watch). The menu's 「检查更新…」 answers it too.
 let appNews: ReturnType<typeof watchAppUpdate> | undefined;
@@ -1380,7 +1385,7 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
  * once, again after a failure.
  */
 function installerSourceOnce(): Promise<InstallerSource | null> {
-  installer ??= installerSource(channelFetch, release).catch(error => {
+  installer ??= installerSource(channelFetch, release, currentChannel()).catch(error => {
     console.error('Cannot read the installer source:', error);
     installer = undefined;
     return null;
@@ -1423,7 +1428,7 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost, and moves a saved HTTP host
 // to the HTTPS address the installer gave it (updateHost with its new origin and CA).
-const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch), aihubSource: arch => aihubSource(channelFetch, arch), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa });
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa });
 // The data migration panel (migration.ts): B's /api/migrations through each host's own partition and login, the saved hosts' keys, the kit and the local pump.
 registerMigration({ ipc: ipcMain, app, ready: remotesLoaded, quitting: () => quitting, sender: event => { const host = senderHost(event); return host && { id: host.id, shown: currentHost() === host }; }, net, partition: workstationSession, remote: id => remotes.get(id), readKey: id => remotes.readKey(id), signInRemote: (origin, name, key, reuse) => signInRemote(origin, name, key, reuse), tlsMessage: tlsFailureMessage, local: bundledLocal ? { running: () => local.running, signIn: profile => signInLocal(local, profile, () => !quitting) } : undefined, userData, home: app.getPath('home'), dialog, window: () => stage?.window });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
@@ -1536,6 +1541,19 @@ ipcMain.handle(CLIENT_APP_UPDATE.state, event => senderHost(event) ? appNews?.ve
 ipcMain.handle(CLIENT_APP_UPDATE.check, async event => {
   if (!senderHost(event) || quitting || !appUpdate.available) return;
   await checkApp();
+});
+// polyforgeClient.updateChannel: any host page of this app reads and saves the app's channel. A new choice applies to the
+// next read; the app's newer-version mark looks again at once.
+ipcMain.handle(CLIENT_UPDATE_CHANNEL.get, event => senderHost(event) ? updateChannel : DEFAULT_UPDATE_CHANNEL);
+ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
+  if (!senderHost(event) || quitting) return { ok: false, message: '无法保存更新频道。' };
+  if (!isUpdateChannel(value)) return { ok: false, message: '更新频道的格式不对。' };
+  try { await saveChannelChoice(userData, value); }
+  catch { return { ok: false, message: '无法保存更新频道，请检查磁盘空间后重试。' }; }
+  updateChannel = value;
+  installer = undefined;
+  if (appNews) void appUpdate.peek().then(version => appNews?.set(version ?? null));
+  return { ok: true };
 });
 // Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
 ipcMain.on(LOCAL_UPDATE_PENDING, event => {

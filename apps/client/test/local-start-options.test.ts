@@ -3,13 +3,14 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { channelOf } from '../src/main/channel.ts';
 import { HostBase } from '../src/main/host-base.ts';
 import { LOCAL_ADOPTING, LOCAL_HAND_FAILED, LOCAL_HANDING, LOCAL_REPLACING, LocalHandError, LocalWorkstation, localStartOptions, startKiri, STOP_GRACE_SECONDS,
   STOP_TIMEOUT_MS, stopArgs } from '../src/main/local-workstation.ts';
 import { runtimeFiles } from '../src/main/kiri-runtime.ts';
 
 const noChannel = (dir: string) => new HostBase({ dir: join(dir, 'host-base'), envelopeFetch: async () => { throw new Error('offline'); },
-  rangeFetch: async () => { throw new Error('offline'); } });
+  rangeFetch: async () => { throw new Error('offline'); }, channel: () => channelOf('rc') });
 
 test('the Mac host starts the base it downloaded (userData/host-base) with host-image.json and the built-in AIHub on by default', () => {
   const runtime = { dockerPath: '/app/Kiri.app/Contents/Resources/bin/docker', endpoint: 'unix:///Users/me/.kiri/docker.sock' };

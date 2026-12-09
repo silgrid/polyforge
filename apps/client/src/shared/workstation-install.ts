@@ -7,6 +7,7 @@ import type {
   DockerInstallOffer, DockerInstallOptions, DockerInstallPhase, HostInstallPhase, HostVersionComparison, InstallPlan,
   RemoteInstallField, SshFailure, SshTarget, WorkstationDraft, WorkstationFailure, WorkstationInstall,
 } from './client-app-bridge.ts';
+import { compareReleaseVersions, parseReleaseTag } from '@polyforge/shared';
 import { LOCAL_ORIGIN } from './local-workstation-bridge.ts';
 import { memoryText, TERM, WORKSTATION_COPY } from './workstation-copy.ts';
 
@@ -489,28 +490,13 @@ export function authorizedKeyCommand(publicKey: string): string {
 
 // ---- Versions ----
 
-/** install-workstation.sh's --version: vX.Y.Z, optionally -dev.N, -rc.N (the beta: 0.3.0-rc.1) or -gmi.N. */
-export const HOST_VERSION = /^v(\d+)\.(\d+)\.(\d+)(?:-(dev|rc|gmi)\.(\d+))?$/;
+/** install-workstation.sh's --version: v and a Polyforge release (release-order.mjs: X.Y.Z, -rc.N, X.dev.N, …). */
+export const hostVersion = (value: string) => value.startsWith('v') && parseReleaseTag(value) !== undefined;
 
-/** The pre-release words of one line, in SemVer order: dev.N < rc.N (< the release). gmi is a line of its own. */
-const LINE_WORDS: readonly string[] = ['dev', 'rc'];
-
-/**
- * `host` against `app` (installerSource().version): numbers compare as numbers; for the same X.Y.Z a release is
- * newer than its -dev.N, -rc.N or -gmi.N, an -rc.N newer than every -dev.N, and two of one word compare by N. gmi
- * builds never compare with dev or rc ones, and a missing or other version is 'unknown'.
- */
+/** `host` against `app` (installerSource().version), both vX.Y.Z…, in the release order; 'unknown' for anything else. */
 export function compareHostVersions(host: string | undefined, app: string): HostVersionComparison {
-  const a = host === undefined ? null : HOST_VERSION.exec(host);
-  const b = HOST_VERSION.exec(app);
-  if (!a || !b || (a[4] && b[4] && a[4] !== b[4] && (a[4] === 'gmi' || b[4] === 'gmi'))) return 'unknown';
-  const order = (x: bigint, y: bigint) => x < y ? 'older' : x > y ? 'newer' : undefined;
-  for (const index of [1, 2, 3]) {
-    const found = order(BigInt(a[index]), BigInt(b[index]));
-    if (found) return found;
-  }
-  if (!a[4] || !b[4]) return !a[4] && !b[4] ? 'same' : a[4] ? 'older' : 'newer';
-  return order(BigInt(LINE_WORDS.indexOf(a[4])), BigInt(LINE_WORDS.indexOf(b[4]))) ?? order(BigInt(a[5]), BigInt(b[5])) ?? 'same';
+  if (host === undefined || !hostVersion(host) || !hostVersion(app)) return 'unknown';
+  return ({ [-1]: 'older', 0: 'same', 1: 'newer' } as const)[compareReleaseVersions(host.slice(1), app.slice(1))];
 }
 
 // ---- Remote scripts: markers the main process reads from stdout ----

@@ -20,7 +20,7 @@ import type {
   InstallerSource, WorkstationId, WorkstationInstall, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 import {
-  authorizedKeyCommand, compareHostVersions, dockerInstallOffer, dockerInstallScript, HOST_VERSION, httpsMove,
+  authorizedKeyCommand, compareHostVersions, dockerInstallOffer, dockerInstallScript, hostVersion, httpsMove,
   installAddressIssue, installerError, installerOutcome, installPathIssue, installPlanIssue, keyIssue, loopbackHost, nameIssue, normalizeInstallPath,
   osFamily, parseOrigin,
   parseOsRelease, parseRemoteMarker, parseSshTarget, REMOTE_MARKER, remoteIssueFailure, resourceIssue, ROOT_AUTHORIZED_KEYS,
@@ -416,11 +416,11 @@ type FoundHosts = { hosts: ExistingHost[]; projects: Map<string, string> };
 
 const states: Record<string, ExistingHost['state']> = { running: 'running', restarting: 'restarting' };
 
-/** The host version (vX.Y.Z[-dev.N|-rc.N]) an image tag names: polyforge-base:0.3.0-dev.26, or a pre-dev.26 ghcr.io tag. */
+/** The host version (v and a release, hostVersion) an image tag names: polyforge-base:0.3.0-dev.26, or a pre-dev.26 ghcr.io tag. */
 export function hostTagVersion(tag: string): string | undefined {
   const version = tag.startsWith(`${HOST_IMAGE_REPO}:`) ? `v${tag.slice(HOST_IMAGE_REPO.length + 1)}`
     : tag.startsWith(`${LEGACY_HOST_IMAGE}:`) ? tag.slice(LEGACY_HOST_IMAGE.length + 1) : '';
-  return HOST_VERSION.test(version) ? version : undefined;
+  return hostVersion(version) ? version : undefined;
 }
 const healths = new Set(['healthy', 'unhealthy', 'starting']);
 
@@ -1263,8 +1263,8 @@ export class RemoteInstaller {
   }
 
   /**
-   * The image upgrade of `host`, found on the server by its address: the channel's newest installer from its signed
-   * envelope, checked by sha256 on the server, then install-workstation.sh --upgrade on the host's data directory with
+   * The image upgrade of `host`, found on the server by its address: the chosen channel's newest installer from its
+   * signed envelope when newer than the host's image, checked by sha256 on the server, then install-workstation.sh --upgrade on the host's data directory with
    * the key read from its container on stdin. The installer keeps the address, port and workspace of the earlier
    * install. Resolves with the outcome, a refusal before the run included.
    */
@@ -1287,6 +1287,10 @@ export class RemoteInstaller {
         if ('ok' in found) return found;
         const container = found.found.hosts.find(item => item.origin === host.origin);
         if (!container) return failure('remote-failed', { message: WORKSTATION_COPY.fail.notFound });
+        // Forward only: a channel switched to one whose newest is not newer waits for it to catch up, never downgrades.
+        if (container.version && compareHostVersions(container.version, source.version) !== 'older') {
+          return failure('remote-failed', { message: WORKSTATION_COPY.image.notNewer(source.version, container.version) });
+        }
         const script = sshImageUpgradeScript({ installer: { url: source.url, sha256: source.sha256 }, dataDir: container.dataDir });
         if (!script.ok) return failure('remote-failed');
         const secret = await this.readKey(connection, container.container);

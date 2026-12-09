@@ -8,7 +8,7 @@ export function testChannel(name = 'test'): { channel: Channel; envelope(payload
   const der = publicKey.export({ type: 'spki', format: 'der' });
   const keyId = `${name}-${createHash('sha256').update(der).digest('hex').slice(0, 16)}`;
   const channel: Channel = {
-    name: 'dev', origin: 'https://dl.example.test', root: '/channels/dev', home: 'https://www.example.test',
+    name: 'rc', origin: 'https://dl.example.test', root: '/channels/rc', home: 'https://www.example.test',
     keyId, publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
   };
   return {
@@ -22,7 +22,7 @@ export function testChannel(name = 'test'): { channel: Channel; envelope(payload
 }
 
 export const macPayload = (version: string, extra: object = {}) => ({
-  schema: 2, kind: 'mac-app', channel: 'dev', version, published: '2026-12-02T11:45:23Z', arch: 'arm64', minMacOS: '14.0',
+  schema: 2, kind: 'mac-app', channel: 'rc', version, published: '2026-12-02T11:45:23Z', arch: 'arm64', minMacOS: '14.0',
   signing: 'adhoc', file: `Polyforge-${version}-arm64.zip`, size: 344095016, sha256: 'a'.repeat(64), ...extra,
 });
 

@@ -1,5 +1,9 @@
 // Versions: a release's (a Bundle, an image, the Mac app, a channel payload) and the order of any dotted version (the
-// tools the host installs, a harness, a release).
+// tools the host installs, a harness). A Polyforge release orders by release-order.mjs (X.dev.N before X), never by
+// compareVersions.
+import { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag } from './release-order.mjs';
+
+export { compareReleaseVersions, parseReleasePayloadVersion, parseReleaseTag };
 
 /** X.Y.Z with an optional pre-release (0.3.0-dev.26): no build metadata, no leading zeros. */
 export const releaseVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?$/;
@@ -31,4 +35,10 @@ export function compareVersions(a: string, b: string): number {
     return p < q ? -1 : 1;
   }
   return x.pre.length - y.pre.length;
+}
+
+/** Whether `candidate` is a Polyforge release newer than `current` in the release order; false when either is not one. */
+export function newerRelease(candidate: string, current: string): boolean {
+  return Boolean(parseReleasePayloadVersion(candidate) && parseReleasePayloadVersion(current)) &&
+    compareReleaseVersions(candidate, current) > 0;
 }

@@ -1,14 +1,19 @@
-// The self-hosted distribution channel this app comes from (plan-distribution v2 §4): its downloads, its home page and
-// the public key every manifest there is signed with. The Mac new-version prompt (app-update.ts), 「新建 Docker 主机」
-// (installer-source.ts) and this Mac's host image (host-base.ts) read signed envelopes from it:
+// The self-hosted distribution channels this app reads (plan-distribution v2 §4): release, rc and dev, one directory
+// each on one origin, all signed with one public key. The user picks one (UPDATE_CHANNELS, saved in userData); the Mac
+// new-version prompt (app-update.ts), 「新建 Docker 主机」 (installer-source.ts), host images (host-base.ts,
+// remote-install.ts) and shared AIHubs (aihub-source.ts) read signed envelopes from it:
 //   {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
 // The signature covers the payload's raw bytes; the payload is read only after it verifies (@polyforge/shared
 // envelope.ts reads it, with Node's Ed25519 here).
 import { createPublicKey, verify } from 'node:crypto';
+import * as fsPromises from 'node:fs/promises';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { maxEnvelopeBytes, openEnvelope as openSignedEnvelope, releaseVersion } from '@polyforge/shared';
 import type { ChannelPayload } from '@polyforge/shared';
+import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel } from '../shared/client-app-bridge.ts';
+import type { UpdateChannel } from '../shared/client-app-bridge.ts';
+import { writePrivateAtomic } from './private-file.ts';
 
 export type Channel = {
   /** The channel's name in every payload (`channel`). */
@@ -23,23 +28,44 @@ export type Channel = {
 };
 
 /**
- * The dev channel; its key is https://dl.polyforge.silgrid.ai/keys/dev.pem (key id dev-1a312310322d2bf5, SPKI sha256
- * 1a312310…dc1e0). The stable channel gets its own identity with 0.3.0.
+ * Channel `name` on dl.polyforge.silgrid.ai. Every channel is signed with https://dl.polyforge.silgrid.ai/keys/dev.pem
+ * (key id dev-1a312310322d2bf5, SPKI sha256 1a312310…dc1e0); the tools/release kit writes the same key id.
  */
-export const CHANNEL: Channel = {
-  name: 'dev',
-  origin: 'https://dl.polyforge.silgrid.ai',
-  root: '/channels/dev',
-  home: 'https://polyforge.silgrid.ai',
-  keyId: 'dev-1a312310322d2bf5',
-  publicKeyPem: '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n',
-};
+export function channelOf(name: UpdateChannel): Channel {
+  return {
+    name,
+    origin: 'https://dl.polyforge.silgrid.ai',
+    root: `/channels/${name}`,
+    home: 'https://polyforge.silgrid.ai',
+    keyId: 'dev-1a312310322d2bf5',
+    publicKeyPem: '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAMeU+v9J1JDrrLaf8wxqYqyK61NycOcQ6MymhNv8KeHo=\n-----END PUBLIC KEY-----\n',
+  };
+}
+
+/** `{"schema":1,"channel":"<name>"}` in userData, mode 0600; absent or unreadable means DEFAULT_UPDATE_CHANNEL. */
+export const CHANNEL_FILE = 'update-channel.json';
+
+/** The saved channel choice; read synchronously once at start, before anything reads a channel. */
+export function readChannelChoice(userData: string): UpdateChannel {
+  try {
+    const path = join(userData, CHANNEL_FILE);
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (!info?.isFile() || info.size > 1024) return DEFAULT_UPDATE_CHANNEL;
+    const value = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> | null;
+    return value && typeof value === 'object' && Object.keys(value).sort().join() === 'channel,schema' && value.schema === 1 &&
+      isUpdateChannel(value.channel) ? value.channel : DEFAULT_UPDATE_CHANNEL;
+  } catch { return DEFAULT_UPDATE_CHANNEL; }
+}
+
+export async function saveChannelChoice(userData: string, channel: UpdateChannel): Promise<void> {
+  await writePrivateAtomic(fsPromises, join(userData, CHANNEL_FILE), Buffer.from(`${JSON.stringify({ schema: 1, channel })}\n`, 'utf8'));
+}
 
 /**
  * The payload of a signed envelope of `channel`, after its signature verifies with the embedded key: a channel payload
  * of the `kind` (and `version`) expected. Throws an EnvelopeError otherwise.
  */
-export function openEnvelope(bytes: Uint8Array, expect: { kind: string; version?: string }, channel: Channel = CHANNEL): ChannelPayload {
+export function openEnvelope(bytes: Uint8Array, expect: { kind: string; version?: string }, channel: Channel): ChannelPayload {
   return openSignedEnvelope(bytes, { keyId: channel.keyId, channel: channel.name, ...expect },
     (payload, signature) => verify(null, payload, createPublicKey(channel.publicKeyPem), signature));
 }
@@ -69,11 +95,11 @@ export function webFetch(fetch: (url: string, init: RequestInit) => Promise<Resp
 }
 
 /** The URL of `path` (e.g. 'mac/manifest.json') on `channel`. */
-export const channelUrl = (path: string, channel: Channel = CHANNEL) => `${channel.origin}${channel.root}/${path}`;
+export const channelUrl = (path: string, channel: Channel) => `${channel.origin}${channel.root}/${path}`;
 
 /** The verified payload of the envelope at `path`; null when the channel has no such file (404). */
 export async function fetchEnvelope(fetch: ChannelFetch, path: string, expect: { kind: string; version?: string },
-  channel: Channel = CHANNEL): Promise<ChannelPayload | null> {
+  channel: Channel): Promise<ChannelPayload | null> {
   const { status, body } = await fetch(channelUrl(path, channel));
   if (status === 404) return null;
   if (status !== 200) throw new Error(`The channel answered HTTP ${status}.`);

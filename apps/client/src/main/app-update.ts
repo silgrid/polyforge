@@ -1,10 +1,11 @@
-// The Mac app's 「检查更新…」: reads the channel's live signed mac manifest (<root>/mac/manifest.json, channel.ts),
-// verifies it with the embedded key and compares its version with this app's release (appRelease). A newer app is
+// The Mac app's 「检查更新…」: reads the chosen channel's live signed mac manifest (<root>/mac/manifest.json, channel.ts),
+// verifies it with the embedded key and compares its version with this app's release (appRelease) in the release order.
+// Only a newer one is offered: switching to a channel whose newest is older waits for it to catch up. A newer app is
 // offered the way the home page installs it: install-mac.sh (in Terminal, or its command copied), or the home page.
 // install-mac.sh checks the same signed manifest, downloads, verifies, quits this app and replaces it. No Squirrel:
 // an ad-hoc signed app cannot update itself that way.
-import { compareVersions } from '@polyforge/shared';
-import { CHANNEL, fetchEnvelope } from './channel.ts';
+import { newerRelease } from '@polyforge/shared';
+import { fetchEnvelope } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
 import type { AppUpdateCheck } from '../shared/local-workstation-bridge.ts';
 
@@ -30,7 +31,7 @@ const failed = '无法检查 Polyforge 更新。请检查网络后重试。';
 const shellWord = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 /** The home page's one-line install, for an app in `appDir` (install-mac.sh installs into /Applications by default). */
-export function installCommand(appDir: string, channel: Pick<Channel, 'home'> = CHANNEL): string {
+export function installCommand(appDir: string, channel: Pick<Channel, 'home'>): string {
   const where = appDir === '/Applications' ? '' : `PF_APP_DIR=${shellWord(appDir)} `;
   return `curl -fsSL ${channel.home}/install-mac.sh | ${where}sh`;
 }
@@ -44,8 +45,9 @@ export function installScript(command: string): string {
  * The update check of an app of release `release` (undefined: a package without the local host, which has no release
  * and no check) installed in `appDir`. One check at a time. The menu's 「检查更新…」 and Settings → 主机 →「镜像版本」
  * (on this Mac the host image ships inside the app) run it alike; it resolves with its outcome once its dialogs end.
+ * `channel` is read at each check: the user's choice may change between two.
  */
-export function createAppUpdate(release: string | undefined, appDir: string, host: AppUpdateHost, channel: Channel = CHANNEL) {
+export function createAppUpdate(release: string | undefined, appDir: string, host: AppUpdateHost, channel: () => Channel) {
   let busy = false;
   return {
     get available() { return release !== undefined; },
@@ -57,9 +59,9 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
     async peek(): Promise<string | null | undefined> {
       if (release === undefined) return undefined;
       try {
-        const payload = await fetchEnvelope(host.fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel);
+        const payload = await fetchEnvelope(host.fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel());
         if (!payload || payload.arch !== 'arm64') return undefined;
-        return compareVersions(payload.version, release) > 0 ? payload.version : null;
+        return newerRelease(payload.version, release) ? payload.version : null;
       } catch {
         return undefined;
       }
@@ -71,13 +73,14 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
       host.changed();
       let offer: AppUpdateOffer | undefined;
       try {
-        const payload = await fetchEnvelope(host.fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel);
+        const from = channel();
+        const payload = await fetchEnvelope(host.fetch, 'mac/manifest.json', { kind: 'mac-app' }, from);
         if (!payload || payload.arch !== 'arm64') throw new Error('No mac app for this Mac on the channel.');
-        if (compareVersions(payload.version, release) <= 0) {
+        if (!newerRelease(payload.version, release)) {
           host.notice(`已是最新版本（${release}）`);
           return { status: 'latest', current: release };
         }
-        offer = { version: payload.version, current: release, home: channel.home, command: installCommand(appDir, channel) };
+        offer = { version: payload.version, current: release, home: from.home, command: installCommand(appDir, from) };
       } catch {
         host.notice(failed);
         return { status: 'failed' };
