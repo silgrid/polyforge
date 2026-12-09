@@ -33,7 +33,11 @@ Other runtimes can test against `conformance/tables/release-versions.json`.
 The host image and the Bundle each ship a byte-identical copy next to their
 launcher. When both operands are bare product versions, the launcher uses
 this order; compatibility spellings keep their previous SemVer order.
-Recognizing a version does not authorize it for a channel or turn on publishing.
+The distribution VM's `pf-channel` tests the same order for payload versions
+that its existing grammar admits. Its Python key is a separate implementation
+for now; this does not change staging, shell admission or the deployment SQL
+version range. Recognizing a version does not authorize it for a channel or
+turn on publishing.
 
 ## Release flow
 

@@ -218,6 +218,27 @@ class Promote(unittest.TestCase):
         wrong['dl/channels/test/android/manifest-0.0.1-dev.4.json'] = wrong.pop('dl/channels/test/mac/manifest-0.0.1-dev.4.json')
         self.assertEqual(call('promote', r.run('0.0.1-dev.4', wrong), '--confirm', '0.0.1-dev.4')[0], 1)
 
+    def test_product_order_drives_pointer_index_and_retention(self):
+        r = self.r
+        versions = ['0.3.0-rc.3', '0.3.0-rc.3.1', '0.3.0-rc.4.dev.1', '0.3.0-rc.4.dev.2',
+                    '0.3.0-rc.4.dev.10', '0.3.0-rc.4', '0.3.0']
+        for version in versions[:-1]:
+            promote(r, r.run(version, r.mac(version)), version)
+        pointer = f'dl/channels/{CH}/mac/manifest.json'
+        before = (r.read(pointer), r.ledger())
+        stale = versions[-3]
+        rc, _, err = call('promote', r.run(stale, r.mac(stale)), '--dry-run')
+        self.assertEqual(rc, 1, err)
+        self.assertIn('not newer', err)
+        self.assertEqual((r.read(pointer), r.ledger()), before)
+        index = f'dl/channels/{CH}/index.json'
+        rc, _, err = call('promote', r.run(stale, {index: r.mac(stale)[index]}), '--dry-run')
+        self.assertEqual(rc, 1, err)
+        self.assertIn(f'{index}: live version', err)
+        self.assertEqual((r.read(pointer), r.ledger()), before)
+        promote(r, r.run(versions[-1], r.mac(versions[-1])), versions[-1])
+        self.assertEqual(pfc.prune_plan(CH)['retained']['mac'], versions[-5:][::-1])
+
     def test_manifest_references_must_resolve(self):
         r = self.r
         files = r.mac('0.0.1-dev.1')
@@ -856,6 +877,27 @@ class Aliases(unittest.TestCase):
 
 
 class Versions(unittest.TestCase):
+    def test_product_order_matches_shared_payload_vectors_on_vm_domain(self):
+        with open(os.path.join(KIT, '..', '..', 'conformance', 'tables', 'release-versions.json')) as f:
+            vectors = json.load(f)
+        order = []
+        for version, tag in vectors['ordered']:
+            with self.assertRaises(pfc.Refused, msg=tag):
+                pfc.version_key(tag)
+            if '.dev.' in version and '-' not in version:
+                with self.assertRaises(pfc.Refused, msg=version):
+                    pfc.version_key(version)
+            else:
+                order.append(version)
+        for i, left in enumerate(order):
+            for j, right in enumerate(order):
+                self.assertEqual(pfc.version_cmp(left, right), (i > j) - (i < j), (left, right))
+
+    def test_compatibility_keys_still_sort_together(self):
+        order = ['0.3.0-alpha', '0.3.0-rc.3.1', '0.3.0-rc.4.dev.2', '0.3.0-rc.4',
+                 '0.3.0-rc.4.alpha', '0.3.0-rc.4.dev.0', '0.3.0-rc.4.dev.01', '0.3.0-rc.5', '0.3.0']
+        self.assertEqual(sorted(reversed(order), key=pfc.version_key), order)
+
     def test_semver_precedence(self):
         cmp = pfc.version_cmp
         self.assertEqual(cmp('0.3.0-dev.10', '0.3.0-dev.9'), 1)
