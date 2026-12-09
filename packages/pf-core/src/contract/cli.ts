@@ -595,6 +595,7 @@ export interface TaskSpec {
   analysis_retries?: number; // AnalysisRetries int
   analysis_mode?: string; // a round's later task: update, replan or plan_review ("" = a first analysis)
   analysis_round?: number; // a plan review's round
+  title?: string;
 }
 export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
   go.field("project", go.string),
@@ -610,6 +611,7 @@ export const TaskSpec: GoType<TaskSpec> = go.struct("task.Spec", () => [
   go.field("analysis_retries", go.int, 'omitempty'),
   go.field("analysis_mode", go.string, 'omitempty'),
   go.field("analysis_round", go.int, 'omitempty'),
+  go.field("title", go.string, 'omitempty'),
 ]);
 
 /** task.Summary */

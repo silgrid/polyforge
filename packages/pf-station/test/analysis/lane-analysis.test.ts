@@ -55,6 +55,7 @@ test('findings start one task; its answer keeps only the suggestions that name a
     // F1 parked (proj#4), F2 first pass (proj#2–4), F3 review→build rewinds, F4 bug
     assert.deepEqual(a.findings.map((f: any) => [f.id, f.kind]), [['F1', 'parked'], ['F2', 'first_pass'], ['F3', 'rewind'], ['F4', 'review_class']]);
     assert.match(a.task_id, /^task_/);
+    assert.equal((await w.tasks.show(a.task_id)).spec.title, '车道分析 develop');
     const spec = w.runner.specOf(a.task_id)!;
     assert.ok(spec.prompt.includes('## 数据') && spec.prompt.includes('"F3"') && spec.prompt.includes('proj#4'), 'the prompt carries the findings and cases');
     let done: any;

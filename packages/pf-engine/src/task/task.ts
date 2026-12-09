@@ -94,6 +94,8 @@ export interface Spec {
   analysis_mode?: string;
   /** a plan review's round (1 or 2) */
   analysis_round?: number;
+  /** Display metadata, independent of the prompt given to the task. */
+  title?: string;
 }
 export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
   go.field('project', go.string),
@@ -107,6 +109,7 @@ export const Spec: GoType<Spec> = go.struct('task.Spec', () => [
   go.field('analysis_retries', go.int, 'omitempty'),
   go.field('analysis_mode', go.string, 'omitempty'),
   go.field('analysis_round', go.int, 'omitempty'),
+  go.field('title', go.string, 'omitempty'),
 ]);
 
 /** The task list's reporter of every task whose caller did not resolve to a human member of its project. */

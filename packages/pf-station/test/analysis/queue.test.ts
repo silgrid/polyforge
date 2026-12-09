@@ -16,11 +16,16 @@ import { onAnalysisTaskTerminal } from '../../src/analysis/analysis_queue.ts';
 test('W72AnalysisEnqueueSpawnsImmediately: a free slot schedules one analysis task bound to the ticket', T, async () => {
   const w = await new World().start();
   try {
-    w.hub.ticket('wi_w72_a', '## 背景\n\nthe ticket body\n\n## Acceptance\n\n- AC1 x — carried by build\n');
+    w.hub.ticket('wi_w72_a', '## 背景\n\nthe ticket body\n\n## Acceptance\n\n- AC1 x — carried by build\n',
+      { slug: 'proj#42', goal: '修复登录\n超时' });
     const res = await w.enqueue('wi_w72_a');
     assert.equal(res.state, 'scheduled');
     assert.match(res.task_id!, /^task_/);
     assert.equal((await w.tasks.show(res.task_id!)).spec.analysis_of, 'wi_w72_a');
+    assert.equal((await w.tasks.show(res.task_id!)).spec.title, '分析 proj#42：修复登录 超时');
+    const listed = (await w.req('GET', '/task/list')).json.tasks.find((task: Task) => task.id === res.task_id);
+    assert.equal(listed.spec.title, '分析 proj#42：修复登录 超时');
+    assert.equal(listed.spec.prompt, undefined);
     await waitFor('the runner saw the task', () => w.runner.specOf(res.task_id!) !== undefined);
     const spec = w.runner.specOf(res.task_id!)!;
     assert.ok(spec.prompt.includes('the ticket body') && spec.prompt.includes('提交前分析'), spec.prompt);
