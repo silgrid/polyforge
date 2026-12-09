@@ -262,13 +262,15 @@ export function createButler(deps: ButlerDeps) {
       return;
     }
     const current = reported === null ? unreported : reported.replace(/^v/, '');
+    // Built before the gate and list are read: a check running beside this one must not slip in between read and write.
+    const reminder = await hubReminder(pair, current);
     const before = gateOf(pair);
     const same = before?.cell === pair.profile && before.current === current && before.required === minHub;
     const acknowledged = same && before?.acknowledged === true;
     writeGate(pair, { waiting: true, cell: pair.profile, current, required: minHub, ...(acknowledged ? { acknowledged: true } : {}) });
     if (acknowledged || (same && readPending(pending).some(item => item.id === hubItem))) return;
     editPending(pending, hubItem);
-    addPending(pending, await hubReminder(pair, current));
+    addPending(pending, reminder);
   }
 
   /** checkHub whose failure to write is logged: the butler runs on without the gate it could not keep. */
