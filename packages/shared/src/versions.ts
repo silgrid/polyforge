@@ -33,10 +33,19 @@ export function compareVersions(a: string, b: string): number {
   return x.pre.length - y.pre.length;
 }
 
-/** The oldest AIHub release the host works with. */
-export const minAihubVersion = '';
+/**
+ * The oldest AIHub release this host works with: a release no newer than the host, since the host and its AIHub
+ * upgrade together. An older AIHub keeps the butler from pulling or filing until it is upgraded.
+ */
+export const minAihubVersion = '0.3.0-rc.4';
 
-/** Whether the AIHub's reported version is older than min. */
-export function aihubTooOld(_reported: string | null, _min: string): boolean {
-  return false;
+/**
+ * Whether an AIHub reporting `reported` is older than `min`. An AIHub that reports nothing (null) predates the version
+ * route and is too old; a build that is no release (`dev`, an empty answer) never gates. A leading `v` is the tag's.
+ */
+export function aihubTooOld(reported: string | null, min: string): boolean {
+  if (reported === null) return true;
+  const version = reported.startsWith('v') ? reported.slice(1) : reported;
+  if (!releaseVersion.test(version)) return false;
+  return compareVersions(version, min) < 0;
 }
