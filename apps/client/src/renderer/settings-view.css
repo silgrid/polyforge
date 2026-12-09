@@ -143,7 +143,7 @@ html:has(.pf-settings[open]) { overflow: hidden; }
    A text field takes min(360px, 60%) of the row. A row of facts only (no control) is a compact line: a grey label in a
    column as wide on every such row, the value beside it, no line (dev.29's .pf-settings-info). */
 .pf-settings { --pf-settings-label: calc(140px * var(--pf-ui-scale, 1)); }
-.pf-settings-row { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, auto); align-items: center;
+.pf-settings-row { display: grid; grid-template-columns: minmax(max-content, 1fr) minmax(0, auto); align-items: center;
   gap: 1px 16px; min-height: 38px; padding: 7px 0; }
 .pf-settings-row > * { min-width: 0; }
 .pf-settings-row > :first-child { grid-area: 1 / 1; }
@@ -153,8 +153,9 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings-row:has(> .pf-inline-cell) { grid-template-columns: minmax(0, 1fr) min(360px, 60%); }
 .pf-settings-row:has(input, select, textarea, button) + .pf-settings-row:has(input, select, textarea, button) { border-top: 1px solid var(--line); }
 .pf-settings-row:not(:has(input, select, textarea, button)) {
-  grid-template-columns: minmax(0, var(--pf-settings-label)) minmax(0, 1fr); min-height: 0; padding: 4px 0;
+  grid-template-columns: minmax(max-content, var(--pf-settings-label)) minmax(0, 1fr); min-height: 0; padding: 4px 0;
 }
+.pf-settings-row > .pf-settings-row-label { white-space: nowrap; }
 .pf-settings-row:not(:has(input, select, textarea, button)) > .pf-settings-row-label { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .pf-settings-row:not(:has(input, select, textarea, button)) > .pf-settings-row-control { grid-area: 1 / 2; justify-self: start; justify-content: start; text-align: start; }
 .pf-settings-row:not(:has(input, select, textarea, button)) > :is(.pf-settings-help, .pf-inline-description) { grid-area: 2 / 1 / 3 / 3; }
@@ -366,7 +367,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
   .pf-settings-head { padding: 4px 10px; }
   .pf-settings-content { padding: 10px 12px 14px; }
   .pf-settings { --pf-settings-label: 40%; }
-  .pf-settings-row { grid-template-columns: minmax(0, 1fr) auto; }
   .pf-settings-general > .pf-settings-split > nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
   .pf-settings-general > .pf-settings-split > nav .pf-settings-list-row + .pf-settings-list-row { margin-top: 0; }
 }
@@ -483,6 +483,11 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
 .pf-settings[data-phone] .pf-inline-segments { display: flex; }
 /* 终端面板's 主题 is wide: its previews under the label across the row, two or three to a row. */
+.pf-settings .pf-settings-row.pf-settings-row-stacked { grid-template-columns: minmax(0, 1fr); }
+.pf-settings .pf-settings-row.pf-settings-row-stacked > * { grid-area: auto; }
+.pf-settings .pf-settings-row.pf-settings-row-stacked > .pf-settings-row-control {
+  justify-self: stretch; justify-content: start; text-align: start;
+}
 .pf-settings[data-phone] .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, 1fr); }
 .pf-settings[data-phone] .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { justify-self: stretch; justify-content: normal; text-align: start; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }
