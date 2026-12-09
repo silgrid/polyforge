@@ -95,7 +95,7 @@
 .run-chain { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .run-chain > li { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
 .run-chain small { color: var(--muted); }
-.run-chain-text { overflow-wrap: anywhere; }
+.run-chain-text { margin: 0; padding-inline-start: 2em; overflow-wrap: anywhere; }
 .run-rounds { display: grid; gap: 3px; margin: 0; padding: 0 0 0 10px; border-inline-start: 2px solid var(--line); list-style: none;
   font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .run-round-reason { color: var(--red); }

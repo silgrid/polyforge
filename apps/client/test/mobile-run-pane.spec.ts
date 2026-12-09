@@ -41,7 +41,14 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
   await expect(detail.getByRole('img', { name: /^车道步骤图/ })).toBeVisible();
   const table = detail.getByRole('region', { name: '步骤设置' });
-  await expect(table.locator('tr[data-step="review"]').getByRole('button', { name: '选择模型' })).toBeDisabled();
+  const review = table.locator('tr[data-step="review"]');
+  await expect(review.getByRole('button', { name: '选择模型' })).toBeDisabled();
+  const models = review.getByRole('list', { name: '下次派发' }).getByRole('listitem');
+  await expect.soft(models).toHaveText(['claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium'], { timeout: 1500 });
+  if (await models.count() === 2) {
+    const [first, second] = await Promise.all([models.first().boundingBox(), models.last().boundingBox()]);
+    expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+  }
   await expect(table.getByRole('checkbox', { name: '跳过 验证' })).toBeDisabled();
   await expect(table.getByRole('button', { name: '＋回退模型' })).toHaveCount(0);
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });

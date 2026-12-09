@@ -58,7 +58,7 @@ export function butlerDefaults() {
     dispatch: {
       wi_run473: { wi: 'wi_run473', posture: 'running', steps: [
         { id: 'build', status: 'done', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'step_tiers.default' },
-        { id: 'review', status: 'in_progress', skippable: false, canOverrideModels: true, effective: ['claude:claude-opus-5-5:high'], source: 'bundle develop' },
+        { id: 'review', status: 'in_progress', skippable: false, canOverrideModels: true, effective: ['claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium'], source: 'bundle develop' },
         { id: 'fixup', status: 'pending', skippable: false, canOverrideModels: true, effective: ['pi:zai/glm-5.3'], source: 'step_tiers.default' },
         { id: 'verification', status: 'pending', skippable: true, canOverrideModels: true, effective: ['pi:zai/glm-5.3:medium'], source: 'step_tiers.default' },
         { id: 'publish', status: 'pending', skippable: true, canOverrideModels: true, skip: true, models: ['pi:zai/glm-5.3'], effective: ['pi:zai/glm-5.3'], source: 'step override' },

@@ -94,6 +94,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(detail).toBeVisible();
   // Beside the panel, not over it.
   const [box, side] = await Promise.all([detail.boundingBox(), pane(page).boundingBox()]);
+  expect.soft(box!.width).toBe(812);
   expect(box!.x + box!.width).toBeLessThanOrEqual(side!.x);
   await expect(detail).toContainText('执行人 你 · 本机');
   await expect(detail).toContainText('（第 2 次，上一轮被打回）');
@@ -119,6 +120,9 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(review.getByRole('button', { name: '选择 Harness' })).toHaveText('Claude Code');
   await expect(review.getByRole('button', { name: '选择模型' })).toHaveText('Opus 5.5');
   await expect(review.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 高');
+  await expect.soft(review.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText([
+    'claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium',
+  ], { timeout: 1500 });
   await expect(review).toContainText('车道默认');
   await expect(table.locator('tr[data-step="publish"]')).toContainText('本票覆盖 · 你');
   await expect(table.getByRole('checkbox', { name: '跳过 发布 PR' })).toBeChecked();
@@ -156,6 +160,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(detail.getByRole('region', { name: '日志尾部' })).toContainText('edit installed.ts');
   await shot(page, info, 'desktop-detail');
 
+
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
   await expect(flyout(page)).toHaveCount(0);
   await card.click();
@@ -165,6 +170,15 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await card.click();
   await card.click();
   await expect(flyout(page)).toHaveCount(0);
+
+  await page.setViewportSize({ width: 650, height: 980 });
+  await expect(pane(page)).toBeHidden();
+  await tool(page).click();
+  await card.click();
+  await expect(detail).toBeVisible();
+  const narrow = (await detail.boundingBox())!;
+  expect(narrow.x).toBeGreaterThanOrEqual(12);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(650 - 12);
 });
 
 test('an answer while the butler\'s turn runs waits on its card until that turn ends, and the count drops', async ({ page }) => {
