@@ -9,6 +9,7 @@ export function developmentVersion(version) {
 
 /** Optional image pin, never read from the state volume or from an update request. */
 export function readDevChannel(dir, publicChannel) {
+  if (publicChannel.channel !== 'rc' || publicChannel.root !== '/channels/rc') return;
   let fd;
   try {
     fd = openSync(join(dir, 'dev-channel.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -16,8 +17,7 @@ export function readDevChannel(dir, publicChannel) {
     if (!stat.isFile() || stat.size > 4096) return;
     const p = JSON.parse(readFileSync(fd, 'utf8'));
     if (Object.keys(p).sort().join() !== 'channel,keyId,origins,publicKeyPem,root' || p.channel !== 'dev' ||
-        typeof p.root !== 'string' || !/^\/channels\/[a-z0-9][a-z0-9_-]*$/.test(p.root) ||
-        p.root === '/channels/dev' || p.root === publicChannel.root || !Array.isArray(p.origins) ||
+        p.root !== '/channels/dev' || !Array.isArray(p.origins) ||
         p.origins.length < 1 || p.origins.length > 8 || new Set(p.origins).size !== p.origins.length ||
         !p.origins.every(o => typeof o === 'string' && new URL(o).protocol === 'https:' && new URL(o).origin === o)) return;
     const key = createPublicKey(p.publicKeyPem);

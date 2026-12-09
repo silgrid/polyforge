@@ -37,7 +37,7 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
   const seedVersion = seed?.version ?? initialVersion;
   const image = await makeImage(root, { seedFiles, seedVersion, ...(stage0File && { stage0File }) });
   const { bootstrap, state } = image;
-  const signer = devVersion ? channelKey('dev', '/channels/dev', 'test') : channelKey();
+  const signer = devVersion ? channelKey('rc', '/channels/rc', 'test') : channelKey();
   const first = stage0File && await publish(root, signer, seedVersion, seedFiles);
   if (tailscale) await installTailscale(state, tailscale);
   // Kiri (container-engine.mjs): its versions and switch; the image's gate unless `gate: 'absent'` (an image before
@@ -59,7 +59,7 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
   const dev = {};
   let delivery;
   if (devVersion) {
-    const pinned = channelKey('dev', '/channels/development-test', 'devbundle');
+    const pinned = channelKey('dev', '/channels/dev', 'devbundle');
     const tree = await releaseTree('development', fixturePf('v0.2.5'));
     tree['station/fixture-dev-login.mjs'] = [loginModule, 0o100644];
     delivery = await distribute(root, pinned, devVersion, tree);
