@@ -45,6 +45,7 @@ const defaults = {
 
 const stoppedStatuses = new Set(['parked', 'failed', 'blocked']);
 const snapshotChars = 12_000;
+const week = 7 * 86_400_000;
 
 function parse(argv) {
   const flags = {};
@@ -137,7 +138,7 @@ state.woken ??= {};
 state.held ??= {};
 state.ran ??= {};
 // What it woke for more than a week ago is forgotten.
-for (const [key, at] of Object.entries(state.woken)) if (Date.now() - at > 7 * 86_400_000) delete state.woken[key];
+for (const [key, at] of Object.entries(state.woken)) if (Date.now() - at > week) delete state.woken[key];
 
 const started = Date.now();
 const events = [];
@@ -217,6 +218,9 @@ async function look() {
     for (const item of items) {
       if (!item || typeof item.id !== 'string') continue;
       // Preparation (analysis, its questions, approval) is the work item page's, not the butler's.
+      // One that stopped over a week ago is old news; one whose age cannot be read still wakes, rather once too often.
+      const stoppedAt = Date.parse(item.updated_at ?? '');
+      if (Number.isFinite(stoppedAt) && Date.now() - stoppedAt > week) continue;
       if (item.status === 'parked' || item.status === 'failed') {
         event(`item:${item.id}:${item.status}:${item.updated_at ?? ''}`, `${item.slug ?? item.id} 处于 ${item.status}${item.waiting_on ? `，在等：${item.waiting_on}` : ''}`);
       }
