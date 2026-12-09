@@ -10,7 +10,7 @@ import { parseReleasePayloadVersion } from '../../../packages/shared/src/release
 const kit = fileURLToPath(new URL('..', import.meta.url));
 const envelope = fileURLToPath(new URL('../../../apps/workstation/channel/envelope.mjs', import.meta.url));
 const channel = 'dev', keyName = 'devbundle';
-const channelPath = 'dl/channels/dev';
+const channelPath = 'dl/channels/dev', generationRoot = 'root';
 const arches = ['amd64', 'arm64'];
 const names = 'pf,station,web,workflows';
 const pointers = ['index.json', ...arches.map(a => `bundle/${a}/manifest.json`)];
@@ -97,8 +97,8 @@ async function main([publicKeyId, verb, workspace, arg, tail, ...extra]) {
   keyPin(pub, keyId, publicKeyId);
   const key = { keyId, channel };
   const dest = join(stages, version);
-  const rootOf = id => dir(join(generations, id, 'root'));
-  const targetOf = id => `../generations/${id}/root/${channelPath}`;
+  const rootOf = id => dir(join(generations, id, generationRoot));
+  const targetOf = id => join('..', 'generations', id, generationRoot, channelPath);
   const metadata = id => json(regular(join(generations, id, 'release.json')));
   function liveId() {
     const st = entry(live);
@@ -212,7 +212,7 @@ async function main([publicKeyId, verb, workspace, arg, tail, ...extra]) {
     const want = priorRoot ? pointerHashes(priorRoot) : {};
     const work = mkdtempSync(join(generations, 'gen-'));
     try {
-      const root = join(work, 'root');
+      const root = join(work, generationRoot);
       copyTree(activeRoot, root);
       const snap = Buffer.from(JSON.stringify({ channels: { [channel]: { pointers: want } } }));
       pfc(root, ['revert', channel, '--snapshot', '-', '--confirm', sha(snap)], snap);
@@ -249,7 +249,7 @@ async function main([publicKeyId, verb, workspace, arg, tail, ...extra]) {
     fail('staged release must contain only the two development Bundles and their index');
   }
   const generation = mkdtempSync(join(generations, 'gen-'));
-  const root = join(generation, 'root');
+  const root = join(generation, generationRoot);
   try {
     if (activeRoot) copyTree(activeRoot, root); else mkdirSync(root);
     const incoming = join(root, 'incoming', plan.run);
