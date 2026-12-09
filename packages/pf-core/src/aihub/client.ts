@@ -964,6 +964,14 @@ export class AihubClient {
     return this.#raw('GET', fleetLivePath(q));
   }
 
+  /**
+   * The AIHub's build version; null when the AIHub does not report one.
+   * Reachability: station code and the CLI's own process only.
+   */
+  async version(): Promise<string | null> {
+    return null;
+  }
+
   /** Long-polls the signed holder feed; waitMs > 0 is sent as a Go duration. */
   inbox(faces: string, waitMs: number): Promise<api.MachineInbox> {
     let path = '/api/v1/machines/inbox?faces=' + queryEscape(faces);
