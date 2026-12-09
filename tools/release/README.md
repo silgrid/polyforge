@@ -39,7 +39,7 @@ tools/release/dev-release.sh bundle --channel dev --version 0.3.0-rc.4.dev.1 --d
 
 首发只发双架构 Bundle。真正的开发频道使用独立下载目标和签名密钥，不复用旧公开 `/channels/dev`。产品内显示用官方 HTTPS 地址与 `whoami`，与下载无关；阿里云直链不做下载鉴权，不经 AIHub 代理。真实发布入口继续拒绝，下面的闭环只操作本地文件。
 
-生产接线与一次批准表见 [DEVELOPMENT-DELIVERY.md](DEVELOPMENT-DELIVERY.md)：已有证据是阿里云 VM + Caddy，不是 OSS。草案新增 `/channels/development/` 与独立根目录；`node lib/dev-target-contract.mjs PUBLIC_APPROVAL_JSON` 只校验显式非秘密合同，不发版、不代表门禁通过。
+最终目标是 `/channels/dev`（开发）、`/channels/rc`（预览）、`/channels/release`（正式）；正式签名内部 ID 仍是 `stable`，不因 URL 改名。**开发目标与旧 rc.3 预览入口完全冲突，目前不可启用**：保留旧已签清单和原指针，先迁移并确认旧主机不再使用旧入口。单数路径及原 `/channels/development` 草案已撤回。阻塞与验收计划见 [DEVELOPMENT-DELIVERY.md](DEVELOPMENT-DELIVERY.md)。合同检查器仍拒绝旧 `/channels/dev`，不据目标说明开放实发；独立目录部署未获批准，正式开发公钥未供应。
 
 ### 独立开发 Bundle 的本地分发闭环
 
