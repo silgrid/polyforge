@@ -78,7 +78,7 @@ BASE_LEVEL=4                                     # the level of B (O4: M = 1; de
 BUNDLE_REQUIRES_BASE=1                           # requires.base of every Bundle: level-1 (dev.26) hosts still take them
 STAGE0=2                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 B)
 IMAGE_GATES=8                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)
-DEV_KEY_ID=dev-1a312310322d2bf5                  # the dev channel's key id (envelope.mjs key-id --name dev)
+DEV_KEY_ID=$PUBLIC_DEV_KEY_ID                  # the dev channel's key id (envelope.mjs key-id --name dev)
 # Test and packaging fixtures, copied (cp -a, sha256 checked; originals kept) into the channel task's deps/:
 # deps/SHA256SUMS + SYMLINKS.txt cover them, deps/SOURCES.tsv names where each came from. preflight checks the sums.
 DEPS=$CH/deps

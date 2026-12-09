@@ -3,6 +3,8 @@
 
 # shellcheck disable=SC2034 # Used by the sourcing entry points.
 LINE=0.3.0
+# shellcheck disable=SC2034 # Shared by the legacy kit and the local development distributor.
+PUBLIC_DEV_KEY_ID=dev-1a312310322d2bf5
 
 die() { printf '错误：%s\n' "$*" >&2; exit 1; }
 
