@@ -1488,6 +1488,28 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an H
   await expect(labNetwork.getByRole('button', { name: settingsCopy.caRefetch })).toHaveCount(0);
 });
 
+test('HTTPS certificate label stays on one line at desktop and 390px', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  const fingerprint = 'AA:'.repeat(31) + 'AA';
+  await openSignedIn(page, { rows: [localRow(false), { ...office, current: true, proxy: 'system', ca: { fingerprint } }] });
+  await setResults(page, { targets: officeTarget });
+  await openHostSettings(page);
+  const network = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
+  await expect(network.getByRole('button', { name: settingsCopy.caRefetch })).toBeVisible();
+  const label = network.getByText(settingsCopy.certificate, { exact: true });
+  const layouts = [];
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await network.screenshot({ path: info.outputPath(`https-${width}.png`) });
+    layouts.push(await label.evaluate(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map(rect => rect.y)).size;
+    }));
+  }
+  expect(layouts).toEqual([1, 1]);
+});
+
 test('Settings → 主机: an HTTPS host without a saved CA or SSH target says the system must trust it; a Mac app without the proxy field shows no 网络 @host30', async ({ page }) => {
   await openSignedIn(page, { rows: [localRow(false), { ...office, current: true, proxy: 'system' }] });
   await openHostSettings(page);

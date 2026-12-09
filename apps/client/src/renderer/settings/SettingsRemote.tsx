@@ -1,5 +1,5 @@
 import { useId, useRef, useState } from 'react';
-import type { ReactNode } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { compareVersions } from '@polyforge/shared';
 import { errorText } from '../../shared/contract.ts';
 import { copyText } from '../clipboard.ts';
@@ -10,11 +10,11 @@ import { QrCode } from './QrCode.tsx';
 import { HostError } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { hostnamePattern, hostnameRule, remoteMoving, remoteReason, useHostRemote } from './remote-client.ts';
-import type { HostRemote, HostRemoteRead, RemoteAction, RemoteJob, RemoteState } from './remote-client.ts';
+import type { HostRemote, RemoteAction, RemoteJob, RemoteState } from './remote-client.ts';
 import { Button, DownloadBar, Empty, Help, Icon, installStepText, LearnMore, PageHead, ReadState, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import { SETTINGS_TERMS } from './terms.ts';
-import { SettingsDevices } from './SettingsDevices.tsx';
+import { AndroidSigningCertificate, SettingsDevices } from './SettingsDevices.tsx';
 import './settings-remote.css';
 
 /*
@@ -68,10 +68,8 @@ function viaTailnet(address?: string) {
 type Failure = { message: string; detail?: string };
 
 /**
- * 设置 › 主机 › 对外访问 (owner 12-06, polyforge#314): one page of two sections, 'tailscale' (this host on the owner's
- * tailnet) and 'devices' (手机, SettingsDevices.tsx: adding a phone works with 对外访问 off too, over the page's own
- * address). The address QR's pointer to pairing goes to 手机's 添加手机 on this page, or to the section itself when this
- * page cannot add one (it says why).
+ * Pairing can use the page's own address with Tailscale off. The browser QR only opens the page; its pointer focuses
+ * the pairing action, or the phone section if the page cannot pair.
  */
 export function SettingsRemoteAccess({ connected }: { connected: boolean }) {
   const devices = useRef<HTMLElement>(null);
@@ -84,26 +82,16 @@ export function SettingsRemoteAccess({ connected }: { connected: boolean }) {
     target.focus({ preventScroll: true });
   }
   return <>
-    <PageHead title="对外访问" description="经 Tailscale 在手机上打开此主机，自带 HTTPS；手机在这里添加。" />
-    <SettingsRemote connected={connected} onOpenPairing={openPairing} />
-    <SettingsDevices ref={devices} connected={connected} />
+    <PageHead title="对外访问" />
+    <RemoteCard connected={connected} devices={devices} onOpenPairing={openPairing} />
   </>;
 }
 
-/** 对外访问's Tailscale section. `onOpenPairing`: the address QR's pointer to pairing, 手机's 添加手机 (a desktop's only). */
-function SettingsRemote({ connected, onOpenPairing }: { connected: boolean; onOpenPairing?: () => void }) {
-  const read = useHostRemote(connected);
-  const remote = read.data;
-  return <section className="pf-settings-remote" aria-label="对外访问">
-    {!connected ? <Section id="tailscale" title="Tailscale" scope="host"><Empty>未连接主机</Empty></Section>
-      : !remote ? <Section id="tailscale" title="Tailscale" scope="host">
-        <ReadState loading={read.loading} error={read.error?.message ?? '无法读取对外访问状态。'} detail={read.error?.detail}
-          what="对外访问状态" onRetry={() => void read.refresh()} /></Section>
-      : <RemoteCard remote={remote} read={read} onOpenPairing={onOpenPairing} />}
-  </section>;
-}
+const noRemote: HostRemote = { state: 'unsupported', enabled: false, hostname: '', allowTailnet: false };
 
-function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read: HostRemoteRead; onOpenPairing?: () => void }) {
+function RemoteCard({ connected, devices, onOpenPairing }: { connected: boolean; devices: Ref<HTMLElement>; onOpenPairing: () => void }) {
+  const read = useHostRemote(connected);
+  const remote = connected ? read.data ?? noRemote : noRemote;
   const [pending, setPending] = useState<RemoteAction['action']>();
   const [failure, setFailure] = useState<Failure>();
   // 关闭 through the tailnet asks first (the switch waits for the answer); 「退出 Tailscale」 always does.
@@ -114,6 +102,7 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
   const [copied, setCopied] = useState('');
   const acting = useRef(false);
   const hostnameId = useId();
+  const advanced = useRef<HTMLDetailsElement>(null);
   const { state } = remote;
   // Never logged in: the hostname can still change (D3). After 「关闭」 the route keeps the login (D4).
   const firstUse = !remote.login && (state === 'off' || state === 'error');
@@ -225,6 +214,7 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
     <small id={`${hostnameId}-note`} className="pf-settings-help">主机名会公开在证书日志里，勿含个人信息；登录后不可改。</small>
   </div>;
 
+  const expiry = remote.keyExpiry ? expiryText(remote.keyExpiry) : undefined;
   let body: ReactNode;
   switch (state) {
     case 'unsupported':
@@ -236,8 +226,9 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
         <Help>{remote.installed ? '打开后用你的 Tailscale 账号登录。' : '打开后先下载并校验 Tailscale，再用你的账号登录。'}</Help>
       </> : <>
         <Help>已关闭，登录保留；再打开时直接连接。</Help>
-        <Row label="账号">{remote.login}</Row>
         {remote.address && <Row label="地址"><code>{remote.address}</code><span className="pf-settings-muted">（关闭期间无法访问）</span></Row>}
+        <Row label="账号">{remote.login}</Row>
+        {expiry && <Row label="登录到期">{expiry.text}</Row>}
       </>;
       break;
     case 'installing':
@@ -285,32 +276,17 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
         {cancel}
       </div>;
       break;
-    case 'connected': {
-      const expiry = remote.keyExpiry ? expiryText(remote.keyExpiry) : undefined;
-      body = <div className="pf-settings-remote-connected">
-        <div>
-          {/* Text, not a link: the phone opens it (the QR code beside it); the Mac app opens no other address. */}
-          <Row label="地址" className="pf-settings-remote-address">{remote.address ? <>
-            <code>{remote.address}</code>
-            <Button size="small" onClick={() => copy(remote.address!, '地址')}>复制地址</Button>
-          </> : '正在读取…'}</Row>
-          {remote.login && <Row label="账号">{remote.login}</Row>}
-          <Row label="主机名"><code>{remote.hostname}</code></Row>
-          {expiry && <Row label="登录到期" help={expiry.soon ? '到期后需重新登录；可在管理台关闭 key 过期。' : undefined}>{expiry.text}</Row>}
-        </div>
-        {remote.address && <figure className="pf-settings-remote-figure">
-          <QrCode className="pf-settings-remote-qr" value={remote.address} label="此主机地址的二维码" />
-          {/* One sentence for this QR (S15); the pairing QR is 手机's. */}
-          <figcaption>手机浏览器扫码打开，再输入主机密钥</figcaption>
-        </figure>}
-        {/* The owner scanned this QR with the Android app, which refused it (2026-12-03): the app pairs from 手机 → 添加手机,
-            a desktop's (a phone adds no phone, owner 12-06). */}
-        {!phone && <p className="pf-settings-muted pf-settings-remote-pointer" role="note" aria-label="配对安卓 App">
-          安卓 App 或免输密钥登录：<button type="button" className="pf-settings-remote-pointer-link"
-            onClick={onOpenPairing}>去「手机」添加</button></p>}
-      </div>;
+    case 'connected':
+      body = <>
+        <Row label="地址" className="pf-settings-remote-address">{remote.address ? <>
+          <code>{remote.address}</code>
+          <Button size="small" onClick={() => copy(remote.address!, '地址')}>复制地址</Button>
+        </> : '正在读取…'}</Row>
+        {remote.login && <Row label="账号">{remote.login}</Row>}
+        <Row label="主机名"><code>{remote.hostname}</code></Row>
+        {expiry && <Row label="登录到期" help={expiry.soon ? '到期后需重新登录；可在管理台关闭 key 过期。' : undefined}>{expiry.text}</Row>}
+      </>;
       break;
-    }
     case 'needs-reauth':
       body = <>
         <Help>{remote.reason ? remoteReason(remote.reason) : '此主机需要重新登录 Tailscale。'}</Help>
@@ -332,9 +308,22 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
       {pending === 'enable' ? '正在重试…' : '重试'}</Button>
     : undefined;
 
-  return <>
-    <Section id="tailscale" title="Tailscale" scope="host" actions={<Button size="small" icon={<Icon name="refresh" />} disabled={read.loading}
-      onClick={() => void read.refresh()}>刷新</Button>}>
+  const addressQr = state === 'connected' && (remote.address || !phone) ? <div className="pf-settings-remote-phone-code">
+    {remote.address && <figure className="pf-settings-remote-figure">
+      <QrCode className="pf-settings-remote-qr" value={remote.address} label="此主机地址的二维码" />
+      <figcaption>手机浏览器扫码打开，再输入主机密钥</figcaption>
+    </figure>}
+    {!phone && <p className="pf-settings-muted" role="note" aria-label="配对安卓 App">
+      安卓 App 或免输密钥登录：<button type="button" className="pf-settings-remote-pointer-link"
+        onClick={onOpenPairing}>去「手机」添加</button></p>}
+  </div> : undefined;
+
+  return <section className="pf-settings-remote" aria-label="对外访问">
+    <Section id="tailscale" title="连接状态" scope="host" actions={remote !== noRemote &&
+        <Button size="small" icon={<Icon name="refresh" />} disabled={read.loading} onClick={() => void read.refresh()}>刷新</Button>}>
+      {!connected ? <Empty>未连接主机</Empty> : remote === noRemote ?
+        <ReadState loading={read.loading} error={read.error?.message ?? '无法读取对外访问状态。'} detail={read.error?.detail}
+          what="对外访问状态" onRetry={() => void read.refresh()} /> : <>
       <div className="pf-settings-row pf-settings-remote-head" role="group" aria-label="Tailscale 连接">
         <span className="pf-settings-row-label">对外访问</span>
         <span className="pf-settings-row-control">
@@ -343,27 +332,43 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
           <span role="status"><StatusBadge label={badge} tone={tone} /></span>
           <InlineStatus phase={access.phase} />
         </span>
-        {/* Who may open it, as 「允许 tailnet 所有成员访问」 stands (D2): the host's own login, or every member's. */}
-        <small className="pf-settings-help">{remote.allowTailnet ? '同一 tailnet 所有成员的设备都可访问，仍需主机密钥。'
-          : '仅你自己的设备可访问，手机需登录同一 Tailscale 账号。'}</small>
       </div>
-      <LearnMore>Tailscale 免费版仅限非商业用途。</LearnMore>
       {body}
       {aside && <ErrorDetail className="pf-settings-error pf-settings-remote-failure" detail={remote.detail}>{aside}</ErrorDetail>}
       {action && <div className="pf-settings-actions">{action}</div>}
       {copied && <p className="pf-settings-muted" role="status">{copied}</p>}
       {read.pollFailed && <p className="pf-settings-error" role="status">无法读取进度，正在重试。</p>}
       {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.message}</ErrorDetail>}
-      {state !== 'unsupported' && <VersionRow remote={remote} busy={busy} pending={pending === 'update'} onUpdate={() => void run({ action: 'update' })} />}
-      {state !== 'unsupported' && <InlineSwitch label="允许 tailnet 所有成员访问"
-        description="打开后同一 tailnet 的成员也能打开登录页（仍需主机密钥）。"
-        checked={remote.allowTailnet} onChange={allowTailnet => read.change({ action: 'access', allowTailnet })} />}
-      {/* Off keeps the login (D4), so it can be signed out of there too: the host starts tailscaled for the logout. */}
-      {(state === 'connected' || (state === 'off' && remote.login)) && <Row label="Tailscale 账号" help="此主机会离开 tailnet，再开启时需重新登录。">
-        <Button size="small" disabled={Boolean(pending)} onClick={() => { setFailure(undefined); setLoggingOut({}); }}>
-          {pending === 'logout' ? '正在退出…' : '退出 Tailscale'}</Button>
-      </Row>}
+      <LearnMore>
+        <p>经 Tailscale 在手机上打开此主机，自带 HTTPS。Tailscale 免费版仅限非商业用途。</p>
+        <p>{remote.allowTailnet ? '同一 tailnet 所有成员的设备都可访问，仍需主机密钥。'
+          : '仅你自己的设备可访问，手机需登录同一 Tailscale 账号。'}</p>
+      </LearnMore>
+      {state !== 'unsupported' && needsVersionUpdate(remote) && <div className="pf-settings-actions">
+        <Help>Tailscale 版本过旧，需要更新。</Help>
+        <Button size="small" onClick={() => {
+          if (!advanced.current) return;
+          advanced.current.open = true;
+          advanced.current.querySelector('summary')?.focus();
+        }}>查看版本</Button>
+      </div>}
+      </>}
     </Section>
+    <SettingsDevices ref={devices} connected={connected} addressQr={addressQr} />
+    {connected && (state !== 'unsupported' || !phone) && <details ref={advanced} className="pf-settings-group pf-settings-remote-advanced">
+      <summary>高级</summary>
+      {state !== 'unsupported' && <>
+        <InlineSwitch label="允许 tailnet 所有成员访问"
+          description="打开后同一 tailnet 的成员也能打开登录页（仍需主机密钥）。"
+          checked={remote.allowTailnet} onChange={allowTailnet => read.change({ action: 'access', allowTailnet })} />
+        <VersionRow remote={remote} busy={busy} pending={pending === 'update'} onUpdate={() => void run({ action: 'update' })} />
+        {(state === 'connected' || (state === 'off' && remote.login)) && <Row label="Tailscale 账号" help="此主机会离开 tailnet，再开启时需重新登录。">
+          <Button size="small" disabled={Boolean(pending)} onClick={() => { setFailure(undefined); setLoggingOut({}); }}>
+            {pending === 'logout' ? '正在退出…' : '退出 Tailscale'}</Button>
+        </Row>}
+      </>}
+      {!phone && <AndroidSigningCertificate />}
+    </details>}
     {asking && <ConfirmDialog title="关闭对外访问？" danger confirmLabel="关闭对外访问"
       message={<div className="pf-settings-confirm"><p>{cutOff}</p><p>Tailscale 登录保留，再打开时直接连接。</p></div>}
       onCancel={() => asking.answer(false)} onConfirm={() => asking.answer(true)} />}
@@ -374,17 +379,21 @@ function RemoteCard({ remote, read, onOpenPairing }: { remote: HostRemote; read:
         <p>此主机会离开 tailnet，再开启时需重新登录。</p>
         {loggingOut.failure && <ErrorDetail className="pf-settings-error" detail={loggingOut.failure.detail}>{loggingOut.failure.message}</ErrorDetail>}
       </div>} />}
-  </>;
+  </section>;
 }
 
 function failureOf(error: unknown): Failure {
   return error instanceof HostError ? { message: error.message, detail: error.detail } : { message: errorText(error) };
 }
 
-/** The Tailscale build on the host: installed against the latest stable, 更新 by hand (D6), required below the minimum. */
+function needsVersionUpdate({ installed, minimum }: HostRemote) {
+  return Boolean(installed && minimum && compareVersions(installed, minimum) < 0);
+}
+
+/** The version row compares the installed build with the latest stable and the required minimum. */
 function VersionRow({ remote, busy, pending, onUpdate }: { remote: HostRemote; busy: boolean; pending: boolean; onUpdate: () => void }) {
   const { installed, latest, minimum, job } = remote;
-  const required = Boolean(installed && minimum && compareVersions(installed, minimum) < 0);
+  const required = needsVersionUpdate(remote);
   const newer = Boolean(installed && latest && compareVersions(latest, installed) > 0);
   const [badge, tone]: [string, BadgeTone?] = job?.kind === 'update' ? ['正在更新', 'blue'] : job?.kind === 'install' ? ['正在安装', 'blue']
     : !installed ? ['未安装'] : required ? ['需要更新', 'amber'] : newer ? ['有新版本', 'blue'] : ['已是最新', 'green'];

@@ -18,7 +18,14 @@ const connected = {
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const card = (page: Page) => settings(page).getByRole('region', { name: '对外访问', exact: true });
-const main = (page: Page) => card(page).getByRole('region', { name: 'Tailscale', exact: true });
+const main = (page: Page) => card(page).getByRole('region', { name: '连接状态', exact: true });
+const phones = (page: Page) => card(page).getByRole('region', { name: '手机', exact: true });
+const advanced = (page: Page) => card(page).locator('.pf-settings-remote-advanced');
+const logoutButton = (page: Page) => advanced(page).getByRole('button', { name: '退出 Tailscale', exact: true });
+async function openAdvanced(page: Page) {
+  const details = advanced(page);
+  if (!await details.evaluate(element => (element as HTMLDetailsElement).open)) await details.locator('summary').click();
+}
 /** The connection's own row: its switch and its state's badge (the version row has badges of its own). */
 const connection = (page: Page) => main(page).getByRole('group', { name: 'Tailscale 连接', exact: true });
 /** A row of the Tailscale section by its label. */
@@ -94,6 +101,30 @@ async function shoot(page: Page, testInfo: TestInfo, name: string) {
 
 test.use({ viewport: { width: 1280, height: 900 } });
 
+test('remote access puts connection, phones and collapsed advanced in order at desktop and 390px', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { devices: [
+    { id: 'phone-1', name: '示例手机', platform: 'android', createdAt: 0, lastSeenAt: 0 },
+  ], max: 32, canPair: true } }));
+  await open(page, { view: connected });
+  await expect(settings(page).getByRole('button', { name: '添加手机', exact: true })).toBeVisible();
+  const layout = [];
+  for (const width of [1280, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const pageContent = settings(page).getByRole('region', { name: '对外访问设置', exact: true });
+    await pageContent.screenshot({ path: info.outputPath(`remote-${width}.png`) });
+    layout.push(await pageContent.locator('h3, summary').allTextContents());
+  }
+  for (const headings of layout) {
+    expect(headings.filter(text => ['连接状态', '手机', '高级'].includes(text))).toEqual(['连接状态', '手机', '高级']);
+  }
+  await expect(advanced(page)).toHaveJSProperty('open', false);
+  await expect(logoutButton(page)).toBeHidden();
+  await openAdvanced(page);
+  await expect(logoutButton(page)).toBeVisible();
+  await expect(advanced(page).getByText('签名证书 SHA-256', { exact: true })).toBeVisible();
+});
+
 test('first use: the hostname, then install, start, the login link and its QR code, then connected; polling stops there @host30', async ({ page, context, baseURL }, testInfo) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: baseURL });
   await open(page, { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', latest: '1.104.7' } });
@@ -107,6 +138,7 @@ test('first use: the hostname, then install, start, the login link and its QR co
   const hostname = main(page).getByRole('textbox', { name: '主机名', exact: true });
   await expect(hostname).toHaveValue('polyforge-gcp');
   await expect(main(page).getByText(/证书日志/)).toBeVisible();
+  await openAdvanced(page);
   await expect(versions(page).getByText('未安装', { exact: true })).toBeVisible();
   await expect(card(page).getByRole('switch', { name: '允许 tailnet 所有成员访问' })).not.toBeChecked();
   await expectFits(page, 'off');
@@ -165,7 +197,7 @@ test('first use: the hostname, then install, start, the login link and its QR co
   await expect(rowOf(page, '账号').locator('.pf-settings-row-control')).toHaveText('owner@example.com');
   await expect(rowOf(page, '主机名').locator('.pf-settings-row-control')).toHaveText('polyforge-phone');
   await expect(rowOf(page, '登录到期').locator('.pf-settings-row-control')).toHaveText(/^\d{4}-\d{2}-\d{2}（还有 16[89] 天）$/);
-  await expectQr(main(page).getByRole('img', { name: '此主机地址的二维码' }), 'https://polyforge-phone.tail1234.ts.net');
+  await expectQr(phones(page).getByRole('img', { name: '此主机地址的二维码' }), 'https://polyforge-phone.tail1234.ts.net');
   await main(page).getByRole('button', { name: '复制地址' }).click();
   expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('https://polyforge-phone.tail1234.ts.net');
   await expect(power(page)).toBeChecked();
@@ -197,14 +229,15 @@ test('关闭 keeps the login and turns on again without one; 「退出 Tailscale
   await expect(main(page).getByText('已连接', { exact: true })).toBeVisible();
 
   // Named for what it signs out of (K10).
-  await expect(main(page).getByRole('button', { name: '退出登录' })).toHaveCount(0);
-  await main(page).getByRole('button', { name: '退出 Tailscale' }).click();
+  await openAdvanced(page);
+  await expect(advanced(page).getByRole('button', { name: '退出登录' })).toHaveCount(0);
+  await logoutButton(page).click();
   const confirm = page.getByRole('dialog', { name: '退出 Tailscale 账号 owner@example.com？' });
   await expect(confirm).toContainText('此主机会离开 tailnet，再开启时需重新登录。');
   await expect(confirm).not.toContainText('确认后会断开');
   await confirm.getByRole('button', { name: '取消' }).click();
   await expect(confirm).toHaveCount(0);
-  await main(page).getByRole('button', { name: '退出 Tailscale' }).click();
+  await logoutButton(page).click();
   await confirm.getByRole('button', { name: '退出 Tailscale' }).click();
   await expect(confirm).toHaveCount(0);
   await expect(main(page).getByRole('textbox', { name: '主机名' })).toHaveValue('polyforge-gcp');
@@ -213,11 +246,13 @@ test('关闭 keeps the login and turns on again without one; 「退出 Tailscale
   ]);
 });
 
-test('off with a kept login, 「退出 Tailscale」 is there too; the hint under the switch says who may open it as the access switch stands @host30', async ({ page }, testInfo) => {
+test('off with a kept login, 「退出 Tailscale」 is there too; connection help says who may open it as the access switch stands @host30', async ({ page }, testInfo) => {
   await open(page, { view: { ...connected, state: 'off', enabled: false } });
   await expect(main(page).getByText('已关闭，登录保留；再打开时直接连接。')).toBeVisible();
   // The standing hint follows 「允许 tailnet 所有成员访问」: only the owner's own devices, or every member's.
-  const hint = connection(page).locator('.pf-settings-help');
+  await main(page).getByText('了解更多', { exact: true }).click();
+  await openAdvanced(page);
+  const hint = main(page).getByText(/^(仅你自己的设备|同一 tailnet 所有成员的设备)/);
   const access = card(page).getByRole('switch', { name: '允许 tailnet 所有成员访问' });
   await expect(hint).toHaveText('仅你自己的设备可访问，手机需登录同一 Tailscale 账号。');
   await access.click();
@@ -230,7 +265,7 @@ test('off with a kept login, 「退出 Tailscale」 is there too; the hint under
   await expect(hint).toHaveText('仅你自己的设备可访问，手机需登录同一 Tailscale 账号。');
 
   // Off, the host starts tailscaled for the logout and stops it again (host-remote.ts); the page asks first, as connected.
-  await main(page).getByRole('button', { name: '退出 Tailscale' }).click();
+  await logoutButton(page).click();
   const confirm = page.getByRole('dialog', { name: '退出 Tailscale 账号 owner@example.com？' });
   await expect(confirm).toContainText('此主机会离开 tailnet，再开启时需重新登录。');
   await expect(confirm).not.toContainText('确认后会断开');
@@ -238,7 +273,7 @@ test('off with a kept login, 「退出 Tailscale」 is there too; the hint under
   await expect(confirm).toHaveCount(0);
   // Logged out: first use again, with nothing left to sign out of.
   await expect(main(page).getByRole('textbox', { name: '主机名' })).toHaveValue('polyforge-gcp');
-  await expect(main(page).getByRole('button', { name: '退出 Tailscale' })).toHaveCount(0);
+  await expect(logoutButton(page)).toHaveCount(0);
   expect((await fixture(page)).posts).toEqual([
     { action: 'access', allowTailnet: true }, { action: 'access', allowTailnet: false }, { action: 'logout' },
   ]);
@@ -261,7 +296,8 @@ test('opened through the tailnet address, 关闭 and 「退出 Tailscale」 firs
   await expect(power(page)).toBeChecked();
   expect((await fixture(page)).posts).toEqual([]);
 
-  await main(page).getByRole('button', { name: '退出 Tailscale' }).click();
+  await openAdvanced(page);
+  await logoutButton(page).click();
   const logout = page.getByRole('dialog', { name: /退出 Tailscale 账号/ });
   await expect(logout).toContainText('此页经 Tailscale 打开，确认后会断开。');
   await logout.getByRole('button', { name: '取消' }).click();
@@ -340,12 +376,16 @@ test('the states the host waits in or stops at: approval, HTTPS, re-login, error
 
 test('the version row offers 更新 for a newer release and requires it below the minimum (D6) @host30', async ({ page }, testInfo) => {
   await open(page, { view: { ...connected, latest: '1.106.2' } });
+  await openAdvanced(page);
   await expect(versions(page).getByText('有新版本', { exact: true })).toBeVisible();
   await expect(versions(page)).toContainText('已装 1.104.7 · 最新 1.106.2');
   const update = versions(page).getByRole('button', { name: '更新到 1.106.2' });
   await expect(update).toHaveAttribute('data-kind', 'secondary');
 
   await open(page, { view: { ...connected, latest: '1.106.2', minimum: '1.105.0' } });
+  await expect(advanced(page)).toHaveJSProperty('open', false);
+  await main(page).getByRole('button', { name: '查看版本', exact: true }).click();
+  await expect(advanced(page).locator('summary')).toBeFocused();
   await expect(versions(page).getByText('需要更新', { exact: true })).toBeVisible();
   await expect(versions(page)).toContainText('已装 1.104.7 · 最新 1.106.2 · 低于所需的 1.105.0，请更新');
   await expect(update).toHaveAttribute('data-kind', 'primary');
@@ -362,7 +402,7 @@ test('the version row offers 更新 for a newer release and requires it below th
   await progress(page, { state: 'connected', job: null, reason: 'tailscale-update-failed', detail: 'tailscaled 1.106.2 did not reach Running in 20s' });
   await expect(main(page).getByText('已连接', { exact: true })).toBeVisible();
   await expect(main(page)).toContainText('更新失败：新版本没有及时就绪，已退回之前的版本，仍在运行。');
-  await expect(main(page).getByRole('img', { name: '此主机地址的二维码' })).toBeVisible();
+  await expect(phones(page).getByRole('img', { name: '此主机地址的二维码' })).toBeVisible();
   await expect(main(page).locator('.desktop-error').getByText('详情', { exact: true })).toBeVisible();
   await shoot(page, testInfo, 'update-failed');
 });
@@ -370,6 +410,7 @@ test('the version row offers 更新 for a newer release and requires it below th
 test('the access switch widens to every tailnet member and back (D2); refusals say why and change nothing @host30', async ({ page }) => {
   await open(page, { view: connected, refuse: { access: { code: 'operation-in-progress' }, enable: { code: 'tailscale-start-failed',
     error: 'launcher: start tailscale', detail: 'tailscaled: listen: address already in use' } } });
+  await openAdvanced(page);
   const access = card(page).getByRole('switch', { name: '允许 tailnet 所有成员访问' });
   await expect(card(page)).toContainText('打开后同一 tailnet 的成员也能打开登录页（仍需主机密钥）。');
   await access.click();
@@ -410,7 +451,8 @@ test('the host\'s refusals: a name it will not take shows under the field; a ref
   // 「刷新」 at the section's head reads it again (C7).
   await main(page).getByRole('button', { name: '刷新', exact: true }).click();
   await expect(main(page).getByText('已连接', { exact: true })).toBeVisible();
-  await main(page).getByRole('button', { name: '退出 Tailscale' }).click();
+  await openAdvanced(page);
+  await logoutButton(page).click();
   const dialog = page.getByRole('dialog', { name: /退出 Tailscale 账号/ });
   await dialog.getByRole('button', { name: '退出 Tailscale' }).click();
   // CU8: the refusal stays in the dialog, which stays open.
@@ -429,26 +471,26 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
     ? route.fulfill({ status: 404, json: { error: 'Not found.' } })
     : route.fulfill({ json: { devices: [], max: 32, canPair: true } }));
   await open(page, { view: connected });
-  const figure = main(page).getByRole('figure');
+  const figure = phones(page).getByRole('figure');
   await expectQr(figure.getByRole('img', { name: '此主机地址的二维码' }), address);
   await expect(figure.locator('figcaption')).toHaveText('手机浏览器扫码打开，再输入主机密钥');
   await expect(card(page).getByText('用手机扫码打开', { exact: true })).toHaveCount(0);
-  const pointer = main(page).getByRole('note', { name: '配对安卓 App' });
+  const pointer = phones(page).getByRole('note', { name: '配对安卓 App' });
   await expect(pointer).toHaveText('安卓 App 或免输密钥登录：去「手机」添加');
   await expectFits(page, 'address-qr-pointer');
   await shoot(page, testInfo, 'address-qr-pointer');
 
   // A short window: the pointer brings 添加手机 into view with the focus.
   await page.setViewportSize({ width: 1280, height: 560 });
-  const phones = settings(page).getByRole('region', { name: '手机', exact: true });
-  const add = phones.getByRole('button', { name: '添加手机', exact: true });
+  const phoneSection = phones(page);
+  const add = phoneSection.getByRole('button', { name: '添加手机', exact: true });
   // 手机 is a section of this page (owner 12-06, polyforge#314): the pointer scrolls to its 添加手机 with the focus.
   await pointer.getByRole('button', { name: '去「手机」添加', exact: true }).click();
   await expectSettingsPage(page, '对外访问');
   await expect(add).toBeInViewport();
   await expect(add).toBeFocused();
   // Only leads there: no pairing code is asked for until 添加手机 itself is pressed.
-  await expect(phones.getByRole('group', { name: '配对二维码' })).toHaveCount(0);
+  await expect(phoneSection.getByRole('group', { name: '配对二维码' })).toHaveCount(0);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme });
     await settings(page).screenshot({ path: testInfo.outputPath(`remote-address-qr-pointed-${scheme}.png`) });
@@ -459,9 +501,9 @@ test('the address QR says in one sentence it opens in the phone\'s browser; its 
   devices = 'old';
   await goToSettings(page, 'Git 与 GitHub');
   await goToSettings(page, '对外访问');
-  await main(page).getByRole('note', { name: '配对安卓 App' }).getByRole('button', { name: '去「手机」添加', exact: true }).click();
-  await expect(phones.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
-  await expect(phones).toBeFocused();
-  await expect(phones.getByRole('heading', { name: '手机', exact: true })).toBeInViewport();
+  await pointer.getByRole('button', { name: '去「手机」添加', exact: true }).click();
+  await expect(phoneSection.getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
+  await expect(phoneSection).toBeFocused();
+  await expect(phoneSection.getByRole('heading', { name: '手机', exact: true })).toBeInViewport();
   await page.setViewportSize({ width: 1280, height: 900 });
 });

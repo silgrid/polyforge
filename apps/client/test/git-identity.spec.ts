@@ -138,7 +138,9 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   await expect(defaults.getByLabel('邮箱')).toHaveValue(noreply);
   const manual = view.getByRole('list', { name: '手工配置' });
   await expect(manual.getByRole('listitem')).toHaveCount(1);
-  await expect(manual).toContainText('远程地址 https://github.com/GMISWE/**、远程地址 git@github.com:GMISWE/**');
+  await expect(manual.getByRole('group', { name: '匹配条件' }).locator('code')).toHaveText([
+    '远程地址 https://github.com/GMISWE/**', '远程地址 git@github.com:GMISWE/**',
+  ]);
   await expect(manual).toContainText('~/.gitconfig-gmicloud');
   await expect(manual).toContainText(`<${company}>`);
   await expect(manual.getByRole('textbox')).toHaveCount(0);
@@ -178,6 +180,29 @@ test('the owner sample shows its hand-written includes read-only; rules are adde
   expect(readFileSync(join(home, '.gitconfig'), 'utf8')).toBe(ownerSample);
   // no word the page must not show
   await expect(view).not.toContainText(/工作站|客户端|宿主机|Cell/);
+});
+
+test('hand-written remote patterns each have a line at desktop and 390px', async ({ page }, info) => {
+  test.setTimeout(60_000);
+  writeFileSync(join(home, '.gitconfig'), ownerSample);
+  writeFileSync(join(home, '.gitconfig-gmicloud'), `[user]\n\temail = ${company}\n`);
+  await openGitIdentity(page);
+  const manual = identitySection(page).getByRole('list', { name: '手工配置' });
+  const row = manual.getByRole('listitem');
+  const patterns = row.locator('code').filter({ hasText: /github\.com.*GMISWE/ });
+  const layouts = [];
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await manual.screenshot({ path: info.outputPath(`git-${width}.png`) });
+    layouts.push(await patterns.evaluateAll(nodes => nodes.map(element => {
+      const range = document.createRange();
+      range.selectNodeContents(element);
+      return new Set([...range.getClientRects()].map(rect => rect.y)).size;
+    })));
+  }
+  expect(layouts).toEqual([[1, 1], [1, 1]]);
+  await expect(row).toContainText('~/.gitconfig-gmicloud');
+  await expect(row).toContainText(company);
 });
 
 test('a host with no identity says commits fail until the default identity is saved', async ({ page }) => {
