@@ -20,10 +20,10 @@ Approve this exact, additional route and operation as one decision:
 | Item | Proposed value (not yet deployed) |
 |---|---|
 | Existing service to reuse | Alibaba distribution VM, Caddy, `https://dl.polyforge.silgrid.ai` |
-| New download prefix | `/development/` — **not** `/channels/dev/`, `/channels/rc/` or `/channels/stable/` |
-| Index | `https://dl.polyforge.silgrid.ai/development/index.json` |
-| Bundle pointers | `/development/bundle/amd64/manifest.json`, `/development/bundle/arm64/manifest.json` |
-| Content files | `/development/blobs/sha256/<sha256>` and versioned Bundle manifests |
+| New download prefix | `/channels/development/` — **not** `/channels/dev/`, `/channels/rc/` or `/channels/stable/` |
+| Index | `https://dl.polyforge.silgrid.ai/channels/development/index.json` |
+| Bundle pointers | `/channels/development/bundle/amd64/manifest.json`, `/channels/development/bundle/arm64/manifest.json` |
+| Content files | `/channels/development/blobs/sha256/<sha256>` and versioned Bundle manifests |
 | New VM data root | `/srv/polyforge-development` only, outside `/srv/polyforge` |
 | Public filesystem view | `/srv/polyforge-development/download/development` → one verified release's `root/dl/channels/dev` |
 | Publish operation | rsync an immutable prepared generation into the new root; verify; rename **one** symlink; HTTPS check; restore that symlink on failure |
@@ -39,6 +39,24 @@ login, host-key pin and publisher identity remain operator-managed: this proposa
 neither discovers nor replaces them. A new transport identity/account is an
 operator provisioning choice, not a value guessed here.
 
+## Cross-component identity and path
+
+DIST keeps `keyName=devbundle` and requires exactly
+`devbundle-<first 16 lowercase hex of SHA-256(SPKI DER)>`. This is separate
+from the old public signing key; neither a second key-name alias nor a relaxed
+signature check is proposed. The inspected FIRST-UPDATE candidate's
+`apps/workstation/boot/dev-channel-pin.mjs` still compared against `dev-…`:
+that candidate does not consume DIST output correctly. DEVCH owns the exact
+consumer correction and an integration test using actual `dev-bundle-local`
+output. This document does not claim that cross-component test has passed.
+
+The inspected consumer also requires `/channels/<independent-name>` and
+explicitly rejects `/channels/dev`. Therefore the **proposed public prefix is
+`/channels/development`**, mapped to the existing local `download/development`.
+The latter is a filesystem view, not a proposed URL. This avoids another host
+path relaxation; both source and consumer must use the same approved public
+record. Do not point the consumer at the internal generation's logical dev path.
+
 ## Non-secret input contract
 
 Explicit JSON file, no default path, no environment expansion, no secret fields:
@@ -48,7 +66,7 @@ Explicit JSON file, no default path, no environment expansion, no secret fields:
   "schema": 1,
   "transport": "alibaba-vm-caddy",
   "origin": "https://dl.polyforge.silgrid.ai",
-  "prefix": "/development",
+  "prefix": "/channels/development",
   "vmRoot": "/srv/polyforge-development",
   "publicKeyPem": "<approved Ed25519 PUBLIC KEY PEM>",
   "keyId": "<independently confirmed devbundle-…>",
@@ -104,7 +122,7 @@ old root intact. Back up the existing Caddyfile, run `caddy validate` on the
 candidate, and reload only if it passes. Do not overwrite it with this fragment.
 
 ```caddyfile
-handle_path /development/* {
+handle_path /channels/development/* {
 	root * /srv/polyforge-development/download/development
 	@devmeta path *.json
 	header @devmeta Cache-Control "no-cache"
@@ -144,7 +162,8 @@ SOURCE=$(readlink -f "$W/download/development")
    symlink (absent on first publication). Use the existing operator-approved SSH
    transport with its explicit host-key pin, **not** the old publishing forced
    command. Upload `SOURCE/` only to:
-   `/srv/polyforge-development/incoming/$V/root/dl/channels/dev/`.
+   `$D/incoming/$V/$LAYOUT/dl/channels/dev/`, where
+   `D=/srv/polyforge-development` and `LAYOUT=root`.
    Also transfer the locally produced `$W/$V.files.sha256` to the operator's
    private `$D/state/$V.expected.sha256`; record and compare that file's SHA-256
    on both ends over the pinned SSH transport. Do not derive this inventory from
@@ -156,32 +175,33 @@ SOURCE=$(readlink -f "$W/download/development")
 
 ```sh
 D=/srv/polyforge-development
+LAYOUT=root
 CANDIDATE="$D/incoming/$V"
 test ! -e "$D/releases/$V" || exit 1
 node "$VERIFY_REPO/tools/release/vm/lib/stage.mjs" verify-tree \
-  --root "$CANDIDATE/root" --channel dev \
+  --root "$CANDIDATE/$LAYOUT" --channel dev \
   --envelope "$VERIFY_REPO/apps/workstation/channel/envelope.mjs" \
   --public-key "$D/development.pem"
 node "$VERIFY_REPO/apps/workstation/channel/envelope.mjs" verify \
   --public-key "$D/development.pem" --key-id "$APPROVED_KEY_ID" \
   --kind channel-index --channel dev --version "$V" \
-  "$CANDIDATE/root/dl/channels/dev/index.json" > "$D/state/$V.index.json"
+  "$CANDIDATE/$LAYOUT/dl/channels/dev/index.json" > "$D/state/$V.index.json"
 jq -e --arg v "$V" '.live == {"bundle/amd64":$v,"bundle/arm64":$v}' "$D/state/$V.index.json"
 for ARCH in amd64 arm64; do
   node "$VERIFY_REPO/apps/workstation/channel/envelope.mjs" verify \
     --public-key "$D/development.pem" --key-id "$APPROVED_KEY_ID" \
     --kind bundle --channel dev --version "$V" \
-    "$CANDIDATE/root/dl/channels/dev/bundle/$ARCH/manifest.json" > "$D/state/$V.$ARCH.json"
+    "$CANDIDATE/$LAYOUT/dl/channels/dev/bundle/$ARCH/manifest.json" > "$D/state/$V.$ARCH.json"
   jq -e --arg p "linux/$ARCH" '.platform == $p' "$D/state/$V.$ARCH.json"
 done
 test -z "$(find "$CANDIDATE" -type l -print)" || exit 1
-(cd "$CANDIDATE/root/dl/channels/dev" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$D/state/$V.actual.sha256"
+(cd "$CANDIDATE/$LAYOUT/dl/channels/dev" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum) > "$D/state/$V.actual.sha256"
 cmp "$D/state/$V.expected.sha256" "$D/state/$V.actual.sha256"
 chmod -R a+rX "$CANDIDATE"
 mv -T "$CANDIDATE" "$D/releases/$V"
 PREVIOUS=$(readlink "$D/download/development" || true)
 printf '%s\n' "$PREVIOUS" > "$D/state/$V.previous"
-ln -s "../releases/$V/root/dl/channels/dev" "$D/download/.next-$V"
+ln -s "../releases/$V/$LAYOUT/dl/channels/dev" "$D/download/.next-$V"
 mv -Tf "$D/download/.next-$V" "$D/download/development"
 ```
 
@@ -193,7 +213,7 @@ empty directory or extra files. First publication is covered here; subsequent
 exports must retain old immutable manifests and blobs so concurrent readers do
 not lose objects when the pointer moves. Never prune in the first publication.
 
-5. Fetch index and both manifests from the approved public `/development/` URL,
+5. Fetch index and both manifests from the approved public `/channels/development/` URL,
    compare their raw bytes with SOURCE, independently verify against the approved
    pin, fetch every referenced blob and compare its size/hash. Compare the old
    public channel inventories before/after. Do not declare success from `200`
@@ -204,7 +224,7 @@ not lose objects when the pointer moves. Never prune in the first publication.
 ```sh
 PREVIOUS=$(< "$D/state/$V.previous")
 if [ -n "$PREVIOUS" ]; then
-  case "$PREVIOUS" in ../releases/*/root/dl/channels/dev) ;; *) exit 1 ;; esac
+  case "$PREVIOUS" in ../releases/*/"$LAYOUT"/dl/channels/dev) ;; *) exit 1 ;; esac
   test -d "$D/download/$PREVIOUS" || exit 1
   ln -s "$PREVIOUS" "$D/download/.restore-$V"
   mv -Tf "$D/download/.restore-$V" "$D/download/development"

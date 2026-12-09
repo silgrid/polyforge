@@ -14,7 +14,7 @@ try {
     fail('contract requires exactly the documented public fields; no secrets or extra options');
   }
   if (c.schema !== 1 || c.transport !== 'alibaba-vm-caddy' || c.origin !== 'https://dl.polyforge.silgrid.ai' ||
-      c.prefix !== '/development' || c.vmRoot !== '/srv/polyforge-development') {
+      c.prefix !== '/channels/development' || c.vmRoot !== '/srv/polyforge-development') {
     fail('contract must match the proposed isolated VM/Caddy route; a changed destination requires a reviewed plan');
   }
   if (!/^[a-f0-9]{40}$/.test(c.commit ?? '') || typeof c.approvalRef !== 'string' ||
