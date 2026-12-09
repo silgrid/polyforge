@@ -111,6 +111,11 @@ func New(db *core.DB, dataDir string, gitMgr *git.Manager) *Server {
 func (s *Server) routes() {
 	m := http.NewServeMux()
 
+	// The AIHub's build version (version.go), any key. Reachability: a
+	// step agent cannot reach it — a step process holds no aihub key and
+	// the station's /aihub proxy refuses a step or task agent; the station
+	// asks it with its own key.
+	m.HandleFunc("GET /api/v1/version", s.auth(s.hVersion))
 	// Business face (reference.md §4.1; git replaces the chain).
 	m.HandleFunc("POST /api/v1/work-items", s.auth(s.hCreateWI))
 	m.HandleFunc("GET /api/v1/work-items", s.auth(s.hListWIs))
