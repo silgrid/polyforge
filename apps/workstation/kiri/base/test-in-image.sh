@@ -154,7 +154,7 @@ if ((host)); then
       echo "files named pf: ${named:-none}"
       [[ -z $named && ! -e /opt/polyforge/bootstrap/seed ]]
       ls -A /opt/polyforge/bootstrap
-      [[ $(ls -A /opt/polyforge/bootstrap | grep -vxF dev-channel.json | tr "\n" " ") == "base.json boot-station.sh bundle.mjs channel.json dev-channel-pin.mjs engine-gate.mjs enter-station.sh release-order.mjs segfetch.mjs " ]]
+      [[ $(ls -A /opt/polyforge/bootstrap | tr "\n" " ") == "base.json boot-station.sh bundle.mjs channel.json engine-gate.mjs enter-station.sh release-order.mjs segfetch.mjs " ]]
       [[ $(readlink /usr/local/bin/pf) == /opt/polyforge/bootstrap/boot-station.sh && $(command -v pf) == /usr/local/bin/pf ]]'
   }
   g_self_check() {
@@ -256,7 +256,7 @@ for dir in packages node_modules workflows test/fixtures/transcripts; do workspa
 # in them runs in a namespace; a new launcher test file runs here unless it is added), the cases of the files that
 # also hold others by name (netns_cases). kiri/in-image-skip.test.mjs fails when a case of the files run here calls
 # needRoot (itself or through a helper) and is not left out.
-netns_files='container-engine|dev-first-update|release|segfetch|supervise|two-stage'
+netns_files='container-engine|release|segfetch|supervise|two-stage'
 netns_cases=('^aihub restore: the snapshot comes back' '^aihub delete: busy refused' '^a delete whose init fails afterwards'
   '^a delete that cannot finish holds the hub' '^aihub purge removes the named quarantine entries' '^a hub that did not exit cleanly'
   '^a key the hub refuses \(401\)' '^an upgrade needs room beside the hub store' '^as root with PF_STATION_USER=0:0 in a privileged container'

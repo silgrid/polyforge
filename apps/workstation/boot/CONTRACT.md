@@ -45,14 +45,11 @@ S0 启动时（任何子命令）必须先检查：`base.json` 可解析且 `lev
 | `boot.log`、`boot.log.1` | 只有 S0 | §I1.19 | — |
 | `.selection-*`、`.transition-*`、`.boot-state-*`、`.release-*` | 写入方的临时文件 | — | 老启动器删 `.selection-*` |
 | `.stage-*`、`downloads/`、`control.sock` | S1 | S1 自定 | 老启动器删 `.stage-*` |
+| `update-channel` | station（设置 › 主机「更新频道」） | 附录 H | 忽略 |
 
 `<c>` 以外（`<state>/aihub/`、`tailscale/`、`polyforge-config/`、`polyforge-data/`、`home/`）全部归 S1，S0 不得读写。`<state>/aihub/upgrade.json` 的格式由 S1 保持与 dev.25 相同，老镜像接手时能修复。
 
 S0 创建的目录权限 0700，文件 0600（显式给出，不依赖 umask），进程 umask 022（附录 G）。
-
-### 开发 Bundle 的镜像钉点
-
-`/opt/polyforge/bootstrap/dev-channel.json` 可选，和 `channel.json` 同样五个字段。仅当镜像公共 pin 已为 `channel: "rc"`、`root: "/channels/rc"` 时，接受开发 pin 的 `channel: "dev"`、精确 `root: "/channels/dev"`、HTTPS 源和另一把钉住的 Ed25519 公钥；`keyId` 精确为 `devbundle-<SPKI SHA256 前16位>`，与本地分发器一致，不接受其他前缀。镜像自检拒绝已提供但无效的钉点。S0 只在核对本地已签 release 时使用开发钉点，不用于空卷首启或旧卷候选下载。两条线仍验签、校对平台/base/组件树和版本；登录失效不会让已经安装的开发 Bundle 无法启动。旧镜像不认识开发公钥，回退须用匹配的公开 release 与镜像。ABI 与盘上记录的形状不变。单主机迁移准备与数据副本回退见 [MIGRATE-RC3](../kiri/MIGRATE-RC3.md)；旧公开 `/channels/dev` 在迁移确认前不得重定向或替换为新开发产物。
 
 ### I1.3 公共约定
 
@@ -166,7 +163,7 @@ S0 在以下时刻必须对 R 做**完整校验**（步骤 1–7）：每次 spa
 | 2 | 没有 `.release.json`：若 `R.id ∈ boot-state.legacy` 且 `bin/pf` 是非空普通文件 → **legacy release，校验通过，跳过 3–7**，由 foster 代管（§I1.8）；否则失败 | `release-unsigned` |
 | 3 | `.release.json` 是普通文件、≤ 80 KiB、严格 UTF-8 JSON，键正好 `schema`、`envelope`，`schema === 1` | `release-manifest-invalid` |
 | 4 | 把 `envelope` 对象重新序列化后按 `channel/envelope.mjs` 的 `verifyEnvelope` 语义验证：键正好 `key`/`payload`/`signature`，`key` 等于 `channel.json.keyId` 且确实是该公钥的 key id，Ed25519 对 payload **原始字节**验签 | `release-signature-invalid` |
-| 5 | payload（`checkPayload` 通过之后）：`kind === "bundle"`；`schema` 为 ≥ 2 的整数；`channel === channel.json.channel`；`platform === "linux/<arch>"`；`version === R.version`（逐字符）；`requires.base` 为正整数；`components` 是正好 4 项的数组，`name` 集合正好 `{pf, station, web, workflows}`，每项 `tree` 为 64 位小写十六进制 | `release-manifest-invalid` |
+| 5 | payload（`checkPayload` 通过之后）：`kind === "bundle"`；`schema` 为 ≥ 2 的整数；`channel` 是选定频道或镜像频道之一（附录 H）；`platform === "linux/<arch>"`；`version === R.version`（逐字符）；`requires.base` 为正整数；`components` 是正好 4 项的数组，`name` 集合正好 `{pf, station, web, workflows}`，每项 `tree` 为 64 位小写十六进制 | `release-manifest-invalid` |
 | 5b | `requires.base > base.json.level` | `base-too-old` |
 | 6 | 布局与树摘要（§I2.1、§I2.3）：顶层正好 `bin/ station/ web/ workflows/ .release.json`；`bin/` 只有普通文件 `pf`；无符号链接和特殊文件；每个组件的 `tree` 等于重算值 | `release-layout-invalid` / `release-tree-mismatch` |
 | 7 | `station/launcher/supervise.mjs`、`cli.mjs`、`settle.mjs` 是普通文件 | `release-layout-invalid` |
@@ -670,7 +667,7 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 
 | 键 | 规定 |
 |---|---|
-| `channel` | `^[a-z][a-z0-9-]{0,31}$`；签名 payload 的 `channel` 必须等于它 |
+| `channel` | `^[a-z][a-z0-9-]{0,31}$`；未选频道时，下载的 payload 的 `channel` 必须等于它（附录 H） |
 | `origins` | 1–8 项，互不相同；每项是纯 origin（`new URL(x).origin === x`：只有 scheme、host、可选端口，无路径、无结尾 `/`），scheme 为 `https:`，或 `http:`（只用于本地冒烟与测试频道，Q3） |
 | `root` | `^/(?:[a-z0-9_-]+/)*[a-z0-9_-]+$`，如 `/channels/dev`；文件 URL = `<origin><root>/<相对路径>` |
 | `keyId` | `^[a-z][a-z0-9]{0,15}-[0-9a-f]{16}$`，且必须等于 `envelope.mjs` 的 `keyIdFor(publicKeyPem, <keyId 的名字部分>)` |
@@ -682,7 +679,7 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 
 - Bundle 清单 payload（I3）可以带可选字段 `"origins":["https://…", …]`（1–8 项，规则同 §I6.2，但**只允许 `https:`**；含任何 `http:` 项或不合规则 → 整个字段忽略，不影响 release 本身的有效性）。
 - **有效源列表** = current release 的 `.release.json` 中已验签 payload 的 `origins`（若合法）在前、镜像 `channel.json.origins` 在后，去重。current 是 legacy 或 payload 没有该字段时只用镜像列表。不另存覆盖文件：每次使用时都随 `.release.json` 重新验签。
-- 公钥、`keyId`、`channel`、`root` 永远以镜像为准，Bundle 不能覆盖。
+- 公钥、`keyId` 永远以镜像为准；`channel`、`root` 只随 owner 的频道选择变（附录 H），Bundle 都不能覆盖。
 - 所有源上的同一路径字节必须相同；下载器（segfetch.mjs）按列表顺序尝试，每个文件都核对已签名的 sha256。
 - `http:` 只在它出现在镜像 `channel.json.origins` 中时才被 segfetch 使用（Q3）。
 - 运维须知：带新 `origins` 的 Bundle 必须在旧源仍可用时发布（客户端要先从旧源取到它）。
@@ -784,3 +781,15 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 - **G2**：私有的东西不依赖 umask：S0 与 S1 自己写的状态文件 0600、目录 0700（显式 mode），`boot-station.sh` 自己建的 `components/`、监督锁与 `HOME` 仍在 umask 077 下创建；状态根 `<state>` 是 0700。附录 F2 里「umask 077」一句由本附录取代。
 - **G3（新旧组合）**：S1 自己设 umask，不依赖 S0 给的值：本附录的 S1 在旧镜像上也是 022（只是旧镜像的 `pf` 转发仍是 077）；旧 S1 在本附录的镜像上自己设回 077。已有文件的权限不变。
 - 测试：`kiri/boot-station.test.mjs`（调用方 077 时 boot 与 `pf` 两条路径都是 0022、锁 0600）、`boot/bootloader.test.mjs`（常驻、转发、settle、run-pf 都是 0022）、`launcher/test/supervise.test.mjs`。
+
+## 附录 H：owner 选择更新频道
+
+以下只追加，不改 ABI 1 的任何条款，`base.json.stage0` 仍为 2。
+
+- **H1（选择文件）**：`<c>/update-channel` 可选，一行 `release`、`rc` 或 `dev`（可带结尾换行，≤ 16 字节），只有 station 写（设置 › 主机「更新频道」，`POST /api/settings/update-channel`），S0 与 S1 只读。缺失 → 镜像 `channel.json` 的频道；内容无效 → 同缺失，S0 记日志码 `channel-choice-invalid`。
+- **H2（只换根与 payload 频道）**：选了与镜像不同的频道 X 时，`channel` = X、`root` = `/channels/X`；`origins`、`keyId`、公钥仍取镜像的。三个频道由同一把镜像公钥签名。S0 首启下载（附录 B2）与 S1 的 `check`/`upgrade` 都用选定频道，下载的 payload 的 `channel` 必须等于 X。
+- **H3（已安装的 release）**：§I1.7 核对本地 release 时，payload 的 `channel` 可以是 `release`、`rc`、`dev` 或镜像频道中的任何一个：从别的频道装上的 release 换频道之后照样启动、照样可回退。S1 的有效源（§I6.3）同样接受这些频道签的 current。
+- **H3b（开发版的资格）**：只有已登录官方 AIHub 的主机能选 `dev`（station 的 `GET /api/host/dev-channel-eligibility` 只回答 `{eligible}`）。S1 的 `check`/`upgrade` 在选择为 `dev` 时经 supervisor 用本机网页登录问 station；不合格或问不到 → 用镜像频道，不改选择文件。S0 不登录：它只在空卷首启（附录 B2）时用选择下载。资格只决定提供哪些频道，不是下载授权：三个频道都公开可下载。
+- **H4（只向前）**：换频道不安装任何东西；`check` 仍用 `newer()`，所选频道的最新版不比当前新就没有更新，从不降级。
+- **H5（过渡：只认镜像频道的旧镜像）**：镜像目录里有 `dev-channel-pin.mjs` 的镜像（本附录之前构建），其 S0 只接受镜像频道签的 release；S1 与 station 在这种镜像上忽略选择、只提供镜像频道。所有主机换成本附录的镜像后删除这条检查。
+- 测试：`boot/bootloader.test.mjs`（选择改变首启下载的根与 payload 频道、无效选择记日志、三个频道签的已安装 release 都通过）、`launcher/test/units.test.mjs`（选择文件、根与有效源、旧镜像忽略选择）、`service/test/update-channel.test.ts`。

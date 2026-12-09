@@ -7,9 +7,9 @@ import { clientApp } from '../client-workstations.ts';
 import { cancelHostUpdate, confirmHostUpdate, hostUpdateText, probeHostUpdate, startHostUpdate, useHostUpdate } from '../host-update.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
 import { installAppUpdate, useUpdateNews } from '../update-watch.ts';
-import type { SettingsComponentsCheck, SettingsSnapshot } from './types.ts';
+import type { SettingsComponentsCheck, SettingsSnapshot, SettingsUpdateChannel } from './types.ts';
 import { Button, Icon, useSettingsAction } from './ui.tsx';
-import { closeTerminals, runningTerminals } from './workstation-settings-client.ts';
+import { closeTerminals, readUpdateChannel, runningTerminals, saveUpdateChannel } from './workstation-settings-client.ts';
 import './settings-version.css';
 
 // The Bundle layer of the two-layer update (owner 2026-12-03): the rail's version is the Bundle, checked and updated in
@@ -256,7 +256,8 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
     <div className="pf-version-body">
       <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
         {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>
-      {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{bundleReport?.channel === 'dev' ? `开发频道：${line.text}` : line.text}</p>}
+      {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{line.text}</p>}
+      {onCheck && <UpdateChannelPicker disabled={pending || update.pending} onChanged={check} />}
       {channel && 'blocked' in channel && !update.pending && channel.message && <p className="pf-version-blocked" role="note">{channel.message}</p>}
       {channel && 'blocked' in channel && channel.image && !update.pending && <>
         <p className="pf-version-blocked" role="note">{channel.image.level
@@ -284,6 +285,38 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
       <p>通过主机安装渠道执行回退。</p>
     </details>
   </>;
+}
+
+const channelNames: Record<string, string> = { release: '正式版', rc: '预览版', dev: '开发版' };
+
+/**
+ * 「更新频道」: which channel the host's checks read (GET/POST /api/settings/update-channel). Choosing one installs
+ * nothing; the check that follows offers its newest release only when it is newer than what runs. The host lists 开发版
+ * only when logged in to the official AIHub. Hidden on a host with no image; an image pinned to its channel shows that
+ * one alone.
+ */
+function UpdateChannelPicker({ disabled, onChanged }: { disabled: boolean; onChanged: () => void }) {
+  const id = useId();
+  const action = useSettingsAction();
+  const [state, setState] = useState<SettingsUpdateChannel>();
+  useEffect(() => {
+    const controller = new AbortController();
+    readUpdateChannel(controller.signal).then(setState, () => {});
+    return () => controller.abort();
+  }, []);
+  if (!state?.channel || !state.choices.length) return null;
+  const choose = (channel: string) => void action.run(async () => {
+    setState(await saveUpdateChannel(channel));
+    onChanged();
+  });
+  return <div className="pf-version-channel">
+    <label htmlFor={id}>更新频道</label>
+    <select id={id} className="pf-inline-select" value={state.channel} disabled={disabled || action.pending || state.choices.length < 2}
+      onChange={event => choose(event.target.value)}>
+      {state.choices.map(choice => <option key={choice} value={choice}>{channelNames[choice] ?? choice}</option>)}
+    </select>
+    {action.error && <p role="alert">{action.error}</p>}
+  </div>;
 }
 
 /** GitHub's mark (Primer octicon mark-github, 16px), in the text colour. */

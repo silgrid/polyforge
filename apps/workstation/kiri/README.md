@@ -13,14 +13,12 @@
 
 Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
 
-单台 rc.3 主机的停止状态迁移见 [MIGRATE-RC3.md](MIGRATE-RC3.md)。`prepare-rc-migration.mjs` 只在全新目标目录准备已验签的数据副本，不改旧状态或启动主机。新镜像公共 pin 必须为 `/channels/rc`，才允许独立 `devbundle` 钥的 `/channels/dev` pin；旧公共 dev pin 不具备这个前提。正式公共路径为 `/channels/release`。
-
 主机镜像的输入：
 
 | 输入 | 内容 |
 |---|---|
 | `--build-context base=…` | B，按 digest 钉住：`oci-layout:///<目录>@sha256:<manifest digest>`，B 构建时加 `--output type=oci,dest=<目录>,tar=false`（buildx `docker-container` builder 看不到本机 Docker 的镜像，按 ID 引用不可用）|
-| `--build-context bundle-channel=…` | 可额外提供 `dev-channel.json`（只读镜像钉点，独立 HTTPS 路径与 Ed25519 公钥），缺省不启用开发渠道；含 `channel.json` 的目录（新格式，契约 §I6.2：`channel`、`origins`、`root`、`keyId`、`publicKeyPem`）。签名私钥留在发布端 |
+| `--build-context bundle-channel=…` | 含 `channel.json` 的目录（新格式，契约 §I6.2：`channel`、`origins`、`root`、`keyId`、`publicKeyPem`）。签名私钥留在发布端 |
 | `PF_IMAGE_VERSION` | 镜像自己的版本（构建它的那次发布），写进 `base.json`；与卷上的 Bundle 无关 |
 | `PF_REVISION` | 可选，源码版本 label `org.opencontainers.image.revision` |
 | `PF_CHANNEL_KEY_ID` | `channel.json` 的 `keyId` 必须等于它。默认 `dev-1a312310322d2bf5`（dev 频道）；只有用测试密钥签名的一次性测试镜像才传别的值 |

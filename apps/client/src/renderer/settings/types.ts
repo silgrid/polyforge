@@ -189,9 +189,14 @@ export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'cap
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
+/**
+ * The host's update channel (GET/POST /api/settings/update-channel): the one both checks read, the image's own (an absent
+ * choice), and what may be picked here — none without a host image, one on an image pinned to its channel.
+ */
+export type SettingsUpdateChannel = { channel: string | null; image: string | null; choices: string[] };
 /** The host's Bundle against its channel (GET /api/settings/components); a host not run by the Bundle has no check. */
 export type SettingsComponentsCheck = SettingsComponentVersions & {
-  kind: 'bundle'; upgradable: boolean; channel?: 'dev';
+  kind: 'bundle'; upgradable: boolean;
   /**
    * From M's stage 1: why the newest release cannot be installed in the app (`base-required`: it needs a newer base
    * image, level `requiredBase`), and the host's sentence saying how to get it (a new Mac app or the installer's --upgrade).

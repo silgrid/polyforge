@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
-  SettingsViewProps } from './types.ts';
+  SettingsUpdateChannel, SettingsViewProps } from './types.ts';
 import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
 import { useReadAgain } from '../after-outage.ts';
 import type { Method } from '../../shared/pi-web.ts';
@@ -207,7 +207,7 @@ async function removeCell({ id }: { id: string }): Promise<void> {
 
 /** The host's Bundle against its channel (GET /api/settings/components): the popover's check and the background one (update-watch.ts). */
 export async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
-  const { current, latest, previous, kind, channel, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
+  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
     throw new Error('主机未返回有效的组件版本。');
@@ -219,7 +219,26 @@ export async function checkComponents(signal: AbortSignal): Promise<SettingsComp
     ...(Number.isSafeInteger(requiredBase) && (requiredBase as number) > 0 && { requiredBase: requiredBase as number }),
     ...(typeof blockedMessage === 'string' && blockedMessage && blockedMessage.length <= 2000 && { blockedMessage }),
   } : {};
-  return { current, latest, previous, kind, upgradable, ...(channel === 'dev' && { channel }), ...refused };
+  return { current, latest, previous, kind, upgradable, ...refused };
+}
+
+function updateChannelFrom(value: unknown): SettingsUpdateChannel {
+  const { channel, image, choices } = object(value) ?? {};
+  const name = (item: unknown) => typeof item === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(item);
+  if (!(channel === null || name(channel)) || !(image === null || name(image)) || !Array.isArray(choices) || !choices.every(name)) {
+    throw new Error('主机返回了无效的更新频道。');
+  }
+  return { channel: channel as string | null, image: image as string | null, choices: choices as string[] };
+}
+
+/** The host's update channel (设置 › 主机, the version popover). */
+export async function readUpdateChannel(signal?: AbortSignal): Promise<SettingsUpdateChannel> {
+  return updateChannelFrom(await request('/api/settings/update-channel', signal));
+}
+
+/** Chooses the channel the host's next check reads; it installs nothing. */
+export async function saveUpdateChannel(channel: string): Promise<SettingsUpdateChannel> {
+  return updateChannelFrom(await request('/api/settings/update-channel', undefined, 'POST', { channel }));
 }
 
 const terminalsPath = '/api/workstation/terminals';

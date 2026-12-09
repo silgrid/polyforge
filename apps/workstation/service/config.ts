@@ -31,7 +31,7 @@ export type Config = {
   pfCalls?: Pf;
   /** While the engine does not run, the sentence the pages show (engine-state.ts engineDownText); src.ts sets it. */
   engineDown?: () => string | undefined;
-  /** The host's live login decision, never credentials or identity. */
+  /** Whether the host has a verified login to the official AIHub (dev-channel-eligibility.ts): it alone offers 开发版. */
   devChannelLogin?: () => Promise<boolean>;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;

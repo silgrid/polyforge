@@ -571,7 +571,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });
     if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
-    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const, ...(result.channel === 'dev' && { channel: 'dev' as const }) };
+    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const };
     // Stage 1 always names `blocked` (null when the release fits) and `requiredBase`; the dev.22–25 launcher neither.
     const { blocked, requiredBase } = result;
     if (blocked === undefined || blocked === null) return answer;

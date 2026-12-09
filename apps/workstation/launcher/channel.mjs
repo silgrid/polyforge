@@ -1,17 +1,14 @@
 // The image's channel (boot/CONTRACT.md §I6.2, new format only), the effective download origins (§I6.3) and the
 // signed Bundle manifest (plan-v2 §4.2; payload schema 2 as bundle/package.mjs writes it).
 import { createPublicKey } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
-import { bootstrapDir, Failure, maxArchive, maxExpanded, newer, versionParts } from './common.mjs';
+import { bootstrapDir, Failure, maxArchive, maxExpanded, newer, paths, versionParts } from './common.mjs';
 import { keyIdFor, MAX_ENVELOPE_BYTES, verifyEnvelope } from './envelope.mjs';
 import { requestAgent } from './segfetch.mjs';
 import { COMPONENT_ROOTS } from './tree.mjs';
-import { developmentVersion, readDevChannel } from './dev-channel-pin.mjs';
-
-export { readDevChannel };
 
 const hex64 = /^[0-9a-f]{64}$/;
 const channelPattern = /^[a-z][a-z0-9-]{0,31}$/;
@@ -31,8 +28,35 @@ function validOrigins(list, schemes) {
   });
 }
 
-/** The image's channel.json (new format, exactly 5 keys): {channel, origins, root, keyId, key, arch}. */
-export function readChannel(dir = bootstrapDir) {
+/** The channels the image key signs and the owner may choose (boot/CONTRACT.md §I6.2). */
+export const CHANNELS = ['release', 'rc', 'dev'];
+
+/** The owner's choice in <c>/update-channel (`release`, `rc` or `dev`, one line), or undefined when absent or invalid. */
+export function readChoice(file = join(paths().root, 'update-channel')) {
+  try {
+    const bytes = readFileSync(file);
+    const word = bytes.length <= 16 ? /^([a-z]+)\n?$/.exec(bytes.toString('latin1'))?.[1] : undefined;
+    return CHANNELS.includes(word) ? word : undefined;
+  } catch { return; }
+}
+
+/**
+ * Transition code until no host runs an image whose stage 0 accepts only the image's own channel (one built with
+ * dev-channel-pin.mjs, before the channel choice): there a release of another channel would not boot.
+ */
+export const imagePinsChannel = (dir = bootstrapDir) => existsSync(join(dir, 'dev-channel-pin.mjs'));
+
+/**
+ * The image's channel.json (new format, exactly 5 keys) with the owner's choice applied: {channel, origins, root, keyId,
+ * key, arch, image}. The choice changes only `channel` and `root` (`/channels/<choice>`); key and origins stay the image's.
+ */
+export function readChannel(dir = bootstrapDir, choice = readChoice()) {
+  const image = readImageChannel(dir);
+  if (!choice || choice === image.channel || imagePinsChannel(dir)) return image;
+  return { ...image, channel: choice, root: `/channels/${choice}` };
+}
+
+function readImageChannel(dir) {
   try {
     const value = JSON.parse(readFileSync(join(dir, 'channel.json'), 'utf8'));
     const arch = archOf();
@@ -42,7 +66,7 @@ export function readChannel(dir = bootstrapDir) {
     const key = createPublicKey(value.publicKeyPem);
     const match = keyIdPattern.exec(value.keyId);
     if (!match || key.asymmetricKeyType !== 'ed25519' || keyIdFor(key, match[1]) !== value.keyId) throw new Error();
-    return { channel: value.channel, origins: value.origins, root: value.root, keyId: value.keyId, key, arch };
+    return { channel: value.channel, origins: value.origins, root: value.root, keyId: value.keyId, key, arch, image: value.channel };
   } catch { throw new Failure('channel-invalid'); }
 }
 
@@ -77,9 +101,9 @@ export function effectiveOrigins(channel, releaseDir) {
     if (raw.length <= releaseFileLimit) {
       const file = JSON.parse(raw.toString('utf8'));
       if (Object.keys(file).sort().join() === 'envelope,schema' && file.schema === 1) {
-        const { payload } = verifyEnvelope(Buffer.from(JSON.stringify(file.envelope)), channel.key,
-          { keyId: channel.keyId, kind: 'bundle', channel: channel.channel });
-        override = bundlePayload(payload, channel).origins ?? [];
+        // The running release may come from any channel the key signs: its origins hold for all of them.
+        const { payload } = verifyEnvelope(Buffer.from(JSON.stringify(file.envelope)), channel.key, { keyId: channel.keyId, kind: 'bundle' });
+        if ([...CHANNELS, channel.image].includes(payload.channel)) override = bundlePayload(payload, { ...channel, channel: payload.channel }).origins ?? [];
       }
     }
   } catch { /* Legacy, unreadable or unverifiable: the image's origins alone. */ }
@@ -118,13 +142,11 @@ function getSmall(url, limit, ms) {
  * The channel's current Bundle manifest for this architecture: `<origin><root>/bundle/<arch>/manifest.json`, tried
  * on each origin in turn. Returns {envelope (the parsed object, kept verbatim for .release.json), ...bundlePayload}.
  */
-export async function manifest(channel, origins = channel.origins, deadline = Infinity) {
+export async function manifest(channel, origins = channel.origins) {
   let raw;
   for (const origin of origins) {
-    const remaining = deadline - performance.now();
-    if (remaining < 1) break;
     try {
-      raw = await getSmall(`${origin}${channel.root}/bundle/${channel.arch}/manifest.json`, MAX_ENVELOPE_BYTES, Math.floor(Math.min(10_000, remaining)));
+      raw = await getSmall(`${origin}${channel.root}/bundle/${channel.arch}/manifest.json`, MAX_ENVELOPE_BYTES, 10_000);
       break;
     } catch (error) {
       if (error instanceof Failure && error.message === 'manifest-invalid') throw error;
@@ -140,22 +162,14 @@ export async function manifest(channel, origins = channel.origins, deadline = In
   return { envelope: JSON.parse(raw.toString('utf8')), ...bundlePayload(verified.payload, channel) };
 }
 
-/** `check` (I4): the channel's version against the running one, and the base level gate (plan-v2 §3.2 step 2). */
-export async function check(self, { dir = bootstrapDir, channel = readChannel(dir), deadline } = {}) {
-  const info = await updateManifest(channel, self, dir, deadline);
+/**
+ * `check` (I4): the chosen channel's version against the running one, and the base level gate (plan-v2 §3.2 step 2).
+ * Forward only: a channel whose newest release is not newer offers nothing.
+ */
+export async function check(self, { dir = bootstrapDir, channel = readChannel(dir) } = {}) {
+  const info = await manifest(channel, effectiveOrigins(channel, self.dir));
   const blocked = self.baseLevel !== undefined && info.requiredBase > self.baseLevel ? 'base-required' : null;
   const current = self.version;
   return { current, latest: info.version, upgradable: !blocked && !!versionParts(current) && newer(info.version, current), blocked,
-    requiredBase: info.requiredBase, ...(self.baseLevel !== undefined && { baseLevel: self.baseLevel }),
-    ...(channel.development && { channel: 'dev' }) };
-}
-
-export async function updateManifest(channel, self, dir = bootstrapDir, deadline) {
-  const origins = channel.development ? channel.origins : effectiveOrigins(channel, self.dir);
-  const info = await manifest(channel, origins, deadline);
-  if ((channel.development || channel.root === '/channels/dev' || readDevChannel(dir, channel)) &&
-      developmentVersion(info.version) !== Boolean(channel.development)) {
-    throw new Failure('manifest-invalid');
-  }
-  return { ...info, downloadOrigins: origins };
+    requiredBase: info.requiredBase, ...(self.baseLevel !== undefined && { baseLevel: self.baseLevel }) };
 }
