@@ -1568,13 +1568,16 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does — on a phone past
   // its bottom, the newest end, as its top loads older rows — or by the connection bar's 「立即重试」 for a lost stream.
   // Not while a message is being sent: an edit's view continues from before the message until the turn settles.
-  const canRefresh = !loading && !retrying && !refreshing && !paging && !sending;
+  const historyReady = !loading && !paging && !sending;
+  const canRefresh = historyReady && !retrying && !refreshing;
   function refreshHistory() {
     setRefreshing(true);
     void refresh().finally(() => setRefreshing(false));
   }
   const historyPull = usePullRefresh(canRefresh && !phone, refreshHistory);
-  const historyPullUp = usePullUpRefresh(canRefresh && phone, refreshHistory);
+  // A read may finish before a finger that is already pulling lifts; only the release can start another read.
+  const historyPullUp = usePullUpRefresh(historyReady && phone, () => { if (canRefresh) refreshHistory(); });
+  const historyConnecting = phone && retrying && !distant;
   function retryHistory() {
     setReadFailure(undefined);
     setLoading(true);
@@ -1843,7 +1846,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           style={{ '--pull': refreshing ? 1 : historyPull.pull } as CSSProperties}>
           <span className="shell-pull-bar" /><small>{refreshing ? '正在刷新…' : '继续下拉刷新'}</small>
         </div>}
-        <span className="session-sr-only" role="status">{refreshing ? '正在刷新历史' : ''}</span>
+        <span className="session-sr-only" role="status">{refreshing ? '正在刷新历史' : historyConnecting ? '正在连接会话' : ''}</span>
         <div className="session-transcript">
           {history.hasMore && (history.before
             ? <button ref={setOlderSentinel} className="session-plain session-older" type="button" disabled={paging}
@@ -1881,9 +1884,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
       <button type="button" className="session-jump-latest" aria-label="回到最新消息" title="回到最新消息" data-shown={distant || undefined}
         tabIndex={distant ? undefined : -1} aria-description={distant && unseen ? '有新消息' : undefined} onClick={jumpToLatest}>
         <SessionIcon name="output" />{unseen && <span className="session-jump-unseen" aria-hidden="true" />}</button>
-      {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || undefined}
-        style={{ '--pull': refreshing ? 1 : historyPullUp.pull } as CSSProperties}>
-        <small>{refreshing ? '正在刷新…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
+      {phone && <div className="shell-pull" data-edge="bottom" aria-hidden="true" data-refreshing={refreshing || historyConnecting || undefined}
+        style={{ '--pull': refreshing || historyConnecting ? 1 : historyPullUp.pull } as CSSProperties}>
+        <small>{refreshing ? '正在刷新…' : historyConnecting ? '连接中…' : historyPullUp.pull >= 1 ? '松开刷新' : '继续上拉刷新'}</small><span className="shell-pull-bar" />
       </div>}
       {turns.length > 0 && <nav ref={rail} className="session-turn-rail" aria-label="会话轮次" onKeyDown={event => {
         if (!['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
