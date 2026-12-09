@@ -30,6 +30,9 @@ an `-rc.N` or stable version. For example:
 
 The dependency-free implementation is `packages/shared/src/release-order.mjs`.
 Other runtimes can test against `conformance/tables/release-versions.json`.
+The host image and the Bundle each ship a byte-identical copy next to their
+launcher. When both operands are bare product versions, the launcher uses
+this order; compatibility spellings keep their previous SemVer order.
 Recognizing a version does not authorize it for a channel or turn on publishing.
 
 ## Release flow

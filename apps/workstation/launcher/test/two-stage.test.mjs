@@ -41,6 +41,20 @@ test('first boot downloads the signed channel Bundle and an upgrade commits thro
   await noTransition(run);
 });
 
+test('signed fixture versions: the real stages check and commit dev to rc without offering the reverse', { timeout: 90_000 }, async t => {
+  const dev = '0.3.0-rc.4.dev.2', rc = '0.3.0-rc.4';
+  const run = await hubRun(t, { ...real, env: owner, initialVersion: dev, nextVersion: rc, plan: [
+    { do: 'start' }, { do: 'cli', args: ['check'] }, { do: 'cli', args: ['upgrade', rc] },
+    { do: 'cli', args: ['upgrade', dev] }, { do: 'stop' },
+  ] });
+  const [check, upgrade, reverse] = run.out;
+  assert.deepEqual([check.stdout.current, check.stdout.latest, check.stdout.upgradable], [dev, rc, true], run.diagnostics);
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: rc }, run.diagnostics);
+  assert.deepEqual(reverse.stdout, { status: 'unchanged', version: rc, reason: 'version-not-newer' }, run.diagnostics);
+  assert.equal(run.selection.current.version, rc);
+  assert.match(run.diagnostics, /bootloader trial-commit/);
+});
+
 // boot/CONTRACT.md 附录 E: the channel is http://channel.invalid:<port>, which only the proxy resolves (driver.mjs
 // FIXTURE_PROXY), so every request below reached it through HTTP_PROXY: stage 0's first boot, then stage 1's check and
 // upgrade with the variable stage 0 passed on.

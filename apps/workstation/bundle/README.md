@@ -92,7 +92,7 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch 
 - 收录任意深度的 `*.mjs` 和 `*.md`，模式 0644。
 - 跳过名为 `test`、`fixtures` 的目录，以及 `*.test.mjs`。
 - 遇到其他文件、符号链接或不合规的文件名，打包失败。
-- 顶层必须有 `supervise.mjs`、`cli.mjs`、`settle.mjs`（CONTRACT §I1.7 第 7 步）。
+- 顶层必须有 `supervise.mjs`、`cli.mjs`、`settle.mjs`（CONTRACT §I1.7 第 7 步）。当前 `common.mjs` 还导入同目录的 `release-order.mjs`；打包检查这个依赖在 ZIP 内，测试核对其字节并从解包产物执行。
 - 每个收录的模块只能 import `node:` 内置模块，或者用相对路径 import 另一个收录的 launcher 模块。Bundle 里没有 `node_modules`，`../` 出了 launcher 目录也找不到东西（例如 `../channel/envelope.mjs`），这两种情况都会让打包失败。
 
 **v0.2 迁移工具（`workstation/migrate-v02/`）的收录规则**（`migrateEntries`）：

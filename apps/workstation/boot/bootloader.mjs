@@ -17,6 +17,7 @@ import { request as httpsRequest } from 'node:https';
 import { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { compareReleaseVersions, parseReleasePayloadVersion } from './release-order.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const bootstrap = dirname(self);
@@ -52,6 +53,9 @@ function versionParts(version) {
 }
 
 export function newer(latest, current) {
+  const left = parseReleasePayloadVersion(latest), right = parseReleasePayloadVersion(current);
+  if (left && right) return compareReleaseVersions(left.version, right.version) > 0;
+  // Keep compatibility precedence for spellings outside the product contract.
   const a = versionParts(latest), b = versionParts(current);
   for (let i = 0; i < 3; i++) if (a.core[i] !== b.core[i]) return a.core[i] > b.core[i];
   if (!a.prerelease || !b.prerelease) return !a.prerelease && !!b.prerelease;

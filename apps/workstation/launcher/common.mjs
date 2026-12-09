@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { open, rename } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { compareReleaseVersions, parseReleasePayloadVersion } from './release-order.mjs';
 
 export const internalHost = '127.0.0.1';
 export const stationPort = 30142;
@@ -62,8 +63,11 @@ export function versionParts(version) {
   return { core: match.slice(1, 4).map(BigInt), prerelease };
 }
 
-/** SemVer 2.0 precedence: whether `latest` is newer than `current` (both valid versions). */
+/** Both inputs must be valid versions. */
 export function newer(latest, current) {
+  const left = parseReleasePayloadVersion(latest), right = parseReleasePayloadVersion(current);
+  if (left && right) return compareReleaseVersions(left.version, right.version) > 0;
+  // Keep compatibility precedence for spellings outside the product contract.
   const a = versionParts(latest);
   const b = versionParts(current);
   for (let i = 0; i < 3; i++) {

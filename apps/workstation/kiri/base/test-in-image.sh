@@ -154,7 +154,7 @@ if ((host)); then
       echo "files named pf: ${named:-none}"
       [[ -z $named && ! -e /opt/polyforge/bootstrap/seed ]]
       ls -A /opt/polyforge/bootstrap
-      [[ $(ls -A /opt/polyforge/bootstrap | tr "\n" " ") == "base.json boot-station.sh bundle.mjs channel.json engine-gate.mjs enter-station.sh segfetch.mjs " ]]
+      [[ $(ls -A /opt/polyforge/bootstrap | tr "\n" " ") == "base.json boot-station.sh bundle.mjs channel.json engine-gate.mjs enter-station.sh release-order.mjs segfetch.mjs " ]]
       [[ $(readlink /usr/local/bin/pf) == /opt/polyforge/bootstrap/boot-station.sh && $(command -v pf) == /usr/local/bin/pf ]]'
   }
   g_self_check() {
