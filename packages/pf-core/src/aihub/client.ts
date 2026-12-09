@@ -966,10 +966,18 @@ export class AihubClient {
 
   /**
    * The AIHub's build version; null when the AIHub does not report one.
-   * Reachability: station code and the CLI's own process only.
+   * An AIHub without the route answers the router's plain-text 404
+   * (HTTP-404), which is "unreported"; any other refusal, an enveloped
+   * 404 included, is the AIHub failing and rejects. Reachability: station
+   * code and the CLI's own process only.
    */
   async version(): Promise<string | null> {
-    return null;
+    try {
+      return (await this.#typed(api.VersionResponse, 'GET', '/api/v1/version')).version;
+    } catch (e) {
+      if (e instanceof AihubError && e.code === 'HTTP-404') return null;
+      throw e;
+    }
   }
 
   /** Long-polls the signed holder feed; waitMs > 0 is sent as a Go duration. */
