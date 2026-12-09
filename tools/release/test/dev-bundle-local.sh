@@ -109,6 +109,39 @@ run rollback "$ws" "$v1"
 [[ ! -e $ws/download/development ]]
 run resume "$ws" "$v1"
 assert_live "$v1"
+target=$t/target
+contract=$t/approved.json
+legacy=$public/channels/dev
+snapshot=$(timeout 5 bash "$kit/dev-target.sh" snapshot "$legacy")
+node --input-type=module - "$contract" "$t/new.pub" "$keyid" "$snapshot" "$v1" <<'JS'
+import { readFileSync, writeFileSync } from 'node:fs';
+const [out, pub, keyId, legacySha256, version] = process.argv.slice(2);
+writeFileSync(out, JSON.stringify({schema:1, transport:'alibaba-vm-caddy', origin:'https://dl.polyforge.silgrid.ai',
+  prefix:'/channels/dev', vmRoot:'/srv/polyforge-development', publicKeyPem:readFileSync(pub,'utf8'), keyId,
+  version, commit:'1'.repeat(40), approvalRef:'fixture-owner-approval',
+  handover:{hostCount:1, migrated:true, legacyEntryUnused:true, legacySha256,
+    migrationEvidence:'fixture-migration', rollbackEvidence:'fixture-rollback', gatesEvidence:'fixture-gates'}}));
+JS
+jq '.handover.migrated=false' "$contract" > "$t/unconfirmed.json"
+if timeout 5 bash "$kit/dev-target.sh" init "$target" "$t/unconfirmed.json" "$legacy" > "$t/refusal" 2>&1; then exit 1; fi
+[[ ! -e $target ]]
+cp "$legacy/index.json" "$t/old-index"
+printf 'drift' >> "$legacy/index.json"
+if timeout 5 bash "$kit/dev-target.sh" init "$target" "$contract" "$legacy" > "$t/refusal" 2>&1; then exit 1; fi
+[[ ! -e $target ]]
+cp "$t/old-index" "$legacy/index.json"
+timeout 5 bash "$kit/dev-target.sh" init "$target" "$contract" "$legacy"
+cp "$ws/download/development/index.json" "$t/local-index"
+timeout 12 bash "$kit/dev-target.sh" publish "$target" "$contract" "$(readlink -f "$ws/download/development")"
+cmp "$t/local-index" "$target/current/index.json"
+timeout 12 bash "$kit/dev-target.sh" verify "$target" "$contract"
+printf 'drift' >> "$legacy/index.json"
+if timeout 12 bash "$kit/dev-target.sh" verify "$target" "$contract" > "$t/refusal" 2>&1; then exit 1; fi
+cmp "$t/local-index" "$target/current/index.json"
+cp "$t/old-index" "$legacy/index.json"
+timeout 5 bash "$kit/dev-target.sh" rollback "$target" "$contract"
+cmp "$legacy/index.json" "$target/current/index.json"
+timeout 12 bash "$kit/dev-target.sh" publish "$target" "$contract" "$(readlink -f "$ws/download/development")"
 fixture "$v2"
 run stage "$ws" "$v2" "$t/input" < "$t/new.pem"
 # Supply intact file hashes but an invalid signature to exercise post-promote verification in the private generation.
@@ -128,6 +161,16 @@ cp "$t/promote.good" "$u/PROMOTE.json"
 run resume "$ws" "$v2"
 assert_live "$v2"
 run resume "$ws" "$v2"
+jq --arg v "$v2" '.version=$v' "$contract" > "$t/approved2.json"
+cp -a "$(readlink -f "$ws/download/development")" "$t/bad-delivery"
+printf 'invalid' > "$t/bad-delivery/index.json"
+if timeout 12 bash "$kit/dev-target.sh" publish "$target" "$t/approved2.json" "$t/bad-delivery" > "$t/refusal" 2>&1; then exit 1; fi
+cmp "$t/local-index" "$target/current/index.json"
+timeout 12 bash "$kit/dev-target.sh" publish "$target" "$t/approved2.json" "$(readlink -f "$ws/download/development")"
+cmp "$ws/download/development/index.json" "$target/current/index.json"
+timeout 5 bash "$kit/dev-target.sh" rollback "$target" "$t/approved2.json"
+cmp "$t/local-index" "$target/current/index.json"
+echo 'final /channels/dev mapping: real distributor bytes, failed publish unchanged, rollback verified'
 newer_manifest=$ws/download/development/bundle/amd64/manifest-$v2.json
 cp "$newer_manifest" "$t/newer.manifest"
 no 'not the active development version' rollback "$ws" "$v1"

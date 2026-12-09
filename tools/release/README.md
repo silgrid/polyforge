@@ -39,7 +39,7 @@ tools/release/dev-release.sh bundle --channel dev --version 0.3.0-rc.4.dev.1 --d
 
 首发只发双架构 Bundle。真正的开发频道使用独立下载目标和签名密钥，不复用旧公开 `/channels/dev`。产品内显示用官方 HTTPS 地址与 `whoami`，与下载无关；阿里云直链不做下载鉴权，不经 AIHub 代理。真实发布入口继续拒绝，下面的闭环只操作本地文件。
 
-最终目标是 `/channels/dev`（开发）、`/channels/rc`（预览）、`/channels/release`（正式）；正式签名内部 ID 仍是 `stable`，不因 URL 改名。**开发目标与旧 rc.3 预览入口完全冲突，目前不可启用**：保留旧已签清单和原指针，先迁移并确认旧主机不再使用旧入口。单数路径及原 `/channels/development` 草案已撤回。阻塞与验收计划见 [DEVELOPMENT-DELIVERY.md](DEVELOPMENT-DELIVERY.md)。合同检查器仍拒绝旧 `/channels/dev`，不据目标说明开放实发；独立目录部署未获批准，正式开发公钥未供应。
+最终目标是 `/channels/dev`（开发）、`/channels/rc`（预览）、`/channels/release`（正式），签名内部 ID 分别是 `dev/rc/stable`。`dev-target.sh` 只在操作员明确确认单主机已迁移、旧入口交接及同候选验收后，消费真实分发器输出，在独立文件目标原子晋升 `/channels/dev`；默认拒绝缺确认，保留原旧预览目录和完整回退视图。它不联网、不读取默认配置，不替代实际迁移或门禁。脚本、公共合同、操作员密钥供应及 VM+Caddy 操作命令见 [DEVELOPMENT-DELIVERY.md](DEVELOPMENT-DELIVERY.md)。独立目录部署与正式公钥仍由操作员供应，本文不声称已部署。
 
 ### 独立开发 Bundle 的本地分发闭环
 

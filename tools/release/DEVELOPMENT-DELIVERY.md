@@ -1,89 +1,187 @@
-# Development Bundle target paths — blocked on legacy migration
+# Final-path Bundle delivery: explicit single-host handover
 
-**The final URL namespace is plural `channels`. It is not deployed or usable
-for true dev yet.** The singular `channel` proposal is withdrawn. The earlier
-`/channels/development` proposal is also superseded, not an alternative approved
-production route. Do not run provisioning or activation from either draft.
+The existing Alibaba Cloud Hong Kong service is a VM with Caddy, rsync and
+Python (`vm/PROVISION.md`, `vm/files/dl-block.caddy`), not an OSS implementation.
+This kit never logs in or uploads by itself. The operator executes these local
+filesystem commands on the release machine or on the VM after explicit approval.
+No actual deployment, migration or production key is implied by this document.
 
-## Final target mapping versus signed identity
+| Final URL | Signed payload.channel |
+|---|---|
+| `/channels/dev` | `dev` |
+| `/channels/rc` | `rc` |
+| `/channels/release` | `stable` |
 
-| Intended public URL prefix | Signed `payload.channel` | Status |
-|---|---|---|
-| `/channels/dev` | `dev` | Blocked: the exact URL is the existing rc.3 preview entry |
-| `/channels/rc` | `rc` | Preview target; migration and deployment not performed |
-| `/channels/release` | `stable` | Stable target; URL `release` does not rename the signed ID |
+`release` is a URL name, not a new signed ID. This publisher handles only the
+double-architecture development Bundle. It does not publish rc/stable, rewrite
+old envelopes or change their signature checks. The development key ID remains
+`devbundle-<first 16 hex of SHA256(SPKI DER)>`, distinct from the public key.
 
-The existing `/channels/dev` serves rc.3 preview envelopes whose signed channel
-is `dev`. Preserve their raw signed bytes, versioned manifests and original
-pointers. Do not point them at a new development Bundle, redirect them to a new
-dev root, rewrite their payload to `rc`, or re-sign an old release to make a
-mapping appear complete. A URL mapping is not permission to relax verification.
+## One operator-supplied material set
 
-## Existing evidence and unchanged trust
+Supply **one public release contract JSON plus the corresponding verified
+Bundle directory**. Private signing material stays with the signing operator;
+only that operator passes it on stdin to the existing local distributor.
 
-The existing distribution is Alibaba Cloud Hong Kong lightweight VM + Caddy,
-not an established OSS bucket: `vm/PROVISION.md` identifies the machine and
-DNS-only download name; `vm/files/dl-block.caddy` serves `/srv/polyforge/dl`;
-`lib/steps/publish-vm.sh` uses rsync and the SSH forced command. The archived rc.3
-runbook records reuse of the existing VM kit. These are source/archive evidence,
-not a fresh inspection of the server.
+```json
+{
+  "schema": 1,
+  "transport": "alibaba-vm-caddy",
+  "origin": "https://dl.polyforge.silgrid.ai",
+  "prefix": "/channels/dev",
+  "vmRoot": "/srv/polyforge-development",
+  "publicKeyPem": "<approved Ed25519 PUBLIC KEY PEM>",
+  "keyId": "<independently confirmed devbundle fingerprint>",
+  "version": "0.3.0-rc.4.dev.1",
+  "commit": "<40 lowercase hex frozen source commit>",
+  "approvalRef": "<operator approval record>",
+  "handover": {
+    "hostCount": 1,
+    "migrated": true,
+    "legacyEntryUnused": true,
+    "legacySha256": "<snapshot result below>",
+    "migrationEvidence": "<signed manual migration and host check record>",
+    "rollbackEvidence": "<matching volumes and verified rollback record>",
+    "gatesEvidence": "<same-candidate full gate and real artifact record>"
+  }
+}
+```
 
-DIST keeps `keyName=devbundle`, with the exact key ID
-`devbundle-<first 16 lowercase hex of SHA-256(SPKI DER)>`. Its key must differ
-from the old public key. The formal development public key has not been supplied.
-There is no new signing alias and no loosened signature check. DEVCH owns host
-URL/pin acceptance; this update changes no consumer file or production helper.
+All references are non-secret record identifiers, not private file contents.
+Missing, false or malformed confirmations fail **before** target creation or
+activation. The tool cannot establish that a human assertion is truthful:
+the operator must review the referenced evidence and commit/artifact association.
+Do not write `true` merely to get past validation. A contract for a changed
+candidate must carry its own reviewed commit, version and approval reference.
 
-The previously suggested `/srv/polyforge-development` remains **unapproved**:
-no directory, permissions, account, Caddy route or verifier runtime is assumed
-to exist. The internal local generation path `dl/channels/dev` and the local
-`download/development` view are filesystem details, not evidence that the
-public `/channels/dev` can safely be reused.
+The single existing host must be migrated (the approved signed manual migration
+when ordinary update is blocked), booted with the intended pin/path, and checked
+not to follow the old preview `/channels/dev`. Preserve its original signed
+preview directory and matching rollback material. No quiet access-log interval
+is a substitute for that one-host verification. Review actual OCI, migration,
+rollback and G1–G8 records for the frozen candidate; this lane's offline tests
+are not those records.
 
-## Production contract remains closed
+## Prepare and sign on the release machine
 
-`lib/dev-target-contract.mjs` retains its existing rejection of `/channels/dev`.
-A public approval JSON naming the final desired dev root must still fail, even
-with a valid independent test key and an approval reference. The checker still
-recognizes the previous draft's shape only as `contract-valid-not-authorized`;
-that output is not approval to deploy the superseded `/channels/development`
-route. Do not use it as a release authorization or bypass. Missing/incorrect
-pins, old public keys, private PEMs and extra fields remain rejected.
+Existing tools need Node 24, Python 3, Bash and flock. Use the frozen repository;
+never read the default release.env. With a supplied public key and a private
+key controlled by the operator:
 
-The singular forms `/channel/dev`, `/channel/rc`, `/channel/release` are also
-rejected. The final dev prefix must not be enabled by deleting the legacy-root
-guard or making consumers unconditionally accept any `dev` root.
+```sh
+set -euo pipefail
+R="$VERIFY_REPO/tools/release"
+V=0.3.0-rc.4.dev.1
+"$R/dev-bundle-local.sh" init "$W" "$PUBLIC_PEM" "$KEY_ID"
+"$R/dev-bundle-local.sh" stage "$W" "$V" "$PACKER_OUTPUT" < "$OPERATOR_PRIVATE_PEM"
+"$R/dev-bundle-local.sh" promote "$W" "$V"
+SOURCE=$(readlink -f "$W/download/development")
+```
 
-## Migration prerequisites before opening the final dev root
+`PACKER_OUTPUT` contains the actual two architectures' payloads and four ZIP
+components. No new signing convention is introduced. If provisioning a new key
+is explicitly authorized, the following is an **operator-only, never automatic**
+procedure; do not enable shell tracing, overwrite an existing key or print PEM:
 
-1. Approve and verify a preview migration to `/channels/rc`. Inventory the old
-   signed manifests and pointer bytes and retain rollback material. A copy of an
-   old `channel: dev` signature is not a new `channel: rc` signature: define and
-   test the migration trust/selection path explicitly, without editing signed
-   bytes or weakening channel checks.
-2. Confirm that old hosts no longer use the old `/channels/dev` preview entry,
-   with an agreed inventory and evidence criterion. Lack of a request in a brief
-   log window alone is not proof. Block publishing true dev while any unresolved
-   old host can still follow that URL. Migration and rollback must be tested on
-   real artifacts, not inferred from isolated fixtures.
-3. Obtain explicit authorization for the namespace handover and independent
-   deployment root, supply the actual development public PEM and verified pin,
-   and specify how preserved old pointers/signatures remain available for
-   rollback. **Do not replace the current pointer before that handover.**
-4. Only then revise the contract and consumer target validation together, consume
-   the actual distributor output in S0/S1 integration, and run the frozen
-   candidate's real OCI, migration and complete G1–G8 release checks. None of
-   those production requirements is asserted complete here.
+```sh
+set +x
+umask 077
+test ! -e "$NEW_PRIVATE_PEM"
+test ! -e "$NEW_PUBLIC_PEM"
+openssl genpkey -algorithm ed25519 -out "$NEW_PRIVATE_PEM"
+openssl pkey -in "$NEW_PRIVATE_PEM" -pubout -out "$NEW_PUBLIC_PEM"
+node "$VERIFY_REPO/apps/workstation/channel/envelope.mjs" key-id --name devbundle --public-key "$NEW_PUBLIC_PEM"
+```
 
-## Offline checks for this blocked state
+The last command prints only a public fingerprint for independent confirmation.
+This lane has neither generated nor read a formal private key.
 
-`test/dev-target-contract.test.mjs` checks that the colliding final dev URL and
-all withdrawn singular URLs remain rejected, with no wiring JSON emitted. It
-also checks the intended URL/signature distinction (`release` maps to `stable`),
-and retains a synthetic rc.3 signed envelope and pointer byte-for-byte while
-checking refusals. These are contract tests, not migration completion evidence.
+## Operator provisioning and activation on the VM
 
-Existing local Bundle delivery remains usable only for isolated rehearsal. No
-network, SSH, cloud reads/writes, real configuration or credentials are required.
-The eventual route is public direct download from Alibaba infrastructure, without
-an AIHub proxy, download authentication or short-lived authorization layer.
+The proposed independent root `/srv/polyforge-development` is not presumed to
+exist. Node 24 and the frozen verifier repository must be supplied by the
+operator; old VM provisioning only provides Python. The old publishing forced
+command unsets `PF_CHANNEL_ROOT` and uploads into `/srv/polyforge/incoming`:
+**do not use it for this target**. Use the approved operator transport and its
+host-key pin to transfer SOURCE and the public contract to a private staging
+directory. No SSH identity, host address or secret is inferred by these scripts.
+
+First capture the legacy directory fingerprint on the VM, review it and put
+that exact value in the approval JSON. The original path remains untouched and
+is rechecked on every action. The target root must not already exist at init:
+
+```sh
+set -euo pipefail
+R="$VERIFY_REPO/tools/release"
+D=/srv/polyforge-development
+LEGACY=/srv/polyforge/dl/channels/dev
+"$R/dev-target.sh" snapshot "$LEGACY"
+node "$R/lib/dev-target-contract.mjs" "$PUBLIC_CONTRACT"
+"$R/dev-target.sh" init "$D" "$PUBLIC_CONTRACT" "$LEGACY"
+```
+
+`init` copies and fingerprints the complete legacy directory into `D/legacy`,
+then points `D/current` to it. The original remains read-only and unmodified.
+An authorized operator must own the independent target and be able to read the
+legacy source. Do not chmod/chown the old tree to satisfy this tool. Caddy needs
+read/traverse of the new root and generations, never the private `state/`.
+
+After the single-host handover is explicitly approved, add this narrowly scoped
+route **inside the existing download host**; retain its hardening, logs, TLS,
+all other routes and original filesystem root. Back up, `caddy validate`, then
+reload only if valid. Initially this serves the preserved old bytes, not dev:
+
+```caddyfile
+handle_path /channels/dev/* {
+    root * /srv/polyforge-development/current
+    @metadata path *.json
+    header @metadata Cache-Control "no-cache"
+    @blob path /blobs/sha256/*
+    header @blob Cache-Control "public, max-age=31536000, immutable"
+    file_server
+}
+```
+
+Do not add authentication or a proxy. This does not change `/channels/rc` or
+`/channels/release`. Initial route installation and later old-host rollback are
+operator actions, not silently performed by a command.
+
+```sh
+"$R/dev-target.sh" publish "$D" "$PUBLIC_CONTRACT" "$UPLOADED_SOURCE"
+"$R/dev-target.sh" verify "$D" "$PUBLIC_CONTRACT"
+```
+
+`publish` verifies the real distributor output against the approved independent
+pin: index plus both architecture pointers, byte-identical versioned manifests,
+platform and component hash/size, no extra file types. It copies into a private
+generation, re-verifies bytes, records previous pointer and its complete digest,
+then atomically renames one symlink under a flock. No visible directory is
+mutated. An identical retry is safe; a changed same-version payload is refused.
+Later generations must retain older immutable manifests and blobs. No pruning.
+
+After activation, the operator fetches `/channels/dev/index.json`, both Bundle
+manifests and every referenced blob through public HTTPS, compares them with
+SOURCE and verifies the approved pin; HTTP 200 alone is not acceptance. Also
+compare rc/release and original legacy inventories before/after. Any failed
+public postcheck requires:
+
+```sh
+"$R/dev-target.sh" rollback "$D" "$PUBLIC_CONTRACT"
+```
+
+Rollback requires the active version to match, validates the complete previous
+view's saved digest, and atomically restores it. On first publication it restores
+legacy bytes; later it restores the prior dev generation. Immutable generations
+are retained. An error before the link switch leaves the old view intact;
+interruption after the switch can be verified or rolled back with the same
+contract. The tool validates original legacy bytes and the saved legacy copy
+before every operation. Changed legacy bytes, missing rollback data or changed
+handover/key binding refuse operation, not silent overwrites. Filesystem rename
+is the atomic visibility boundary; actual power-loss/disk and Caddy cache
+behavior still need the operator's deployment rehearsal.
+
+The ordinary `dev-release.sh` remains blocked for these candidates: the explicit
+`dev-target.sh` is the handover-aware filesystem publication entry, not a network
+uploader and not an agent privilege grant. The offline suite uses temporary keys
+and the actual distributor output through final mapping, failures and rollback;
+it does not claim real host migration or production deployment occurred.
