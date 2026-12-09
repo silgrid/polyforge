@@ -23,7 +23,7 @@ export function readDevChannel(dir, publicChannel) {
     const key = createPublicKey(p.publicKeyPem);
     const fingerprint = k => createHash('sha256').update(k.export({ type: 'spki', format: 'der' })).digest('hex');
     if (key.asymmetricKeyType !== 'ed25519' || fingerprint(key) === fingerprint(publicChannel.key) ||
-        p.keyId !== `dev-${fingerprint(key).slice(0, 16)}`) return;
+        p.keyId !== `devbundle-${fingerprint(key).slice(0, 16)}`) return;
     return { channel: 'dev', development: true, root: p.root, origins: p.origins, keyId: p.keyId, key, arch: publicChannel.arch };
   } catch { return; }
   finally { if (fd !== undefined) closeSync(fd); }

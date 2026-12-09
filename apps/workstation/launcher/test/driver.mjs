@@ -42,11 +42,15 @@ await writeFile(join(bootstrap, 'channel.json'), JSON.stringify({ ...base,
 let development;
 if (existsSync(join(files, 'development.json'))) {
   const pin = JSON.parse(await readFile(join(files, 'development.json'), 'utf8'));
+  const delivered = await readFile(join(files, 'delivery-path'), 'utf8');
   development = createHttpsServer({ key: await readFile(join(files, 'fixture-key.pem')), cert: await readFile(join(files, 'fixture-cert.pem')) }, async (req, res) => {
     devRequests.push(req.url);
     if (!req.url.startsWith(pin.root + '/') || req.headers.authorization || req.headers.cookie) return res.writeHead(404).end();
-    const name = req.url.split('/').pop().replace(/[^\w.-]/g, '');
-    try { res.writeHead(200).end(await readFile(join(files, 'development', name))); }
+    const relative = req.url.slice(pin.root.length + 1);
+    if (!/^(bundle\/(amd64|arm64)\/manifest(?:-[0-9A-Za-z.-]+)?\.json|blobs\/sha256\/[a-f0-9]{64}|index\.json)$/.test(relative)) return res.writeHead(404).end();
+    const bad = join(files, 'invalid-dev-manifest.json');
+    const selected = relative.endsWith('/manifest.json') && existsSync(bad) ? bad : join(delivered, relative);
+    try { res.writeHead(200).end(await readFile(selected)); }
     catch { res.writeHead(404).end(); }
   });
   await new Promise(resolve => development.listen(0, '127.0.0.1', resolve));

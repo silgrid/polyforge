@@ -7,6 +7,7 @@ import { join } from 'node:path';
 import { channelKey, committedVolume, dev30LauncherDir, directory, fixturePf, here, inNamespace, installEngine, installTailscale, jsonl,
   makeImage, publish, readSelection, releaseTree, writeChannel } from './fixtures.mjs';
 import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
+import { distribute } from './delivery-fixture.mjs';
 
 /**
  * A volume seeded with 0.3.0-dev.2 (pf v0.2.4, schema v0.3.0) and a channel offering 0.3.0-dev.3 (pf v0.2.5, which
@@ -56,12 +57,18 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
   await writeFile(join(files, 'channel-base.json'), JSON.stringify({ channel: signer.channel, root: signer.root, keyId: signer.keyId,
     publicKeyPem: signer.publicKeyPem }));
   const dev = {};
+  let delivery;
   if (devVersion) {
-    const pinned = channelKey('dev', '/channels/development-test', 'dev');
+    const pinned = channelKey('dev', '/channels/development-test', 'devbundle');
     const tree = await releaseTree('development', fixturePf('v0.2.5'));
     tree['station/fixture-dev-login.mjs'] = [loginModule, 0o100644];
-    const signing = wrongDevSignature ? { ...pinned, key: channelKey().key } : pinned;
-    await writeChannel(join(files, 'development'), await publish(root, signing, devVersion, tree));
+    delivery = await distribute(root, pinned, devVersion, tree);
+    await writeFile(join(files, 'delivery-path'), delivery.output);
+    if (wrongDevSignature) {
+      const signing = { ...pinned, key: channelKey().key };
+      const bad = await publish(root, signing, devVersion, tree);
+      await writeFile(join(files, 'invalid-dev-manifest.json'), bad.envelope);
+    }
     await writeFile(join(files, 'development.json'), pinned.channelJson([]));
     if (omitDevPin) dev.FIXTURE_OMIT_DEV_PIN = '1';
     const cert = join(files, 'fixture-cert.pem');
@@ -80,7 +87,7 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
   if (twice.length) throw new Error(`a station got a second SIGTERM: ${JSON.stringify(twice)}\n${output.diagnostics}`);
   const ts = join(state, 'tailscale');
   const containers = join(state, 'containers');
-  return { ...output, root, state, before, hub: join(state, 'aihub'), entries, ts, tsEvents: await jsonl(join(ts, 'events.jsonl')),
+  return { ...output, delivery, root, state, before, hub: join(state, 'aihub'), entries, ts, tsEvents: await jsonl(join(ts, 'events.jsonl')),
     containers, engineEvents: await jsonl(join(containers, 'events.jsonl')),
     pf: entries.filter(entry => entry.from === 'pf').map(({ from, ...entry }) => entry),
     selection: await readSelection(state).catch(() => null),

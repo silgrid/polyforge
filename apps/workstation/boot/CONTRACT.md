@@ -52,7 +52,7 @@ S0 创建的目录权限 0700，文件 0600（显式给出，不依赖 umask）�
 
 ### 开发 Bundle 的镜像钉点
 
-`/opt/polyforge/bootstrap/dev-channel.json` 可选，和 `channel.json` 同样五个字段。仅接受 `channel: "dev"`、独立 HTTPS 下载根（非 `/channels/dev`、非镜像公开根）和另一把钉住的 Ed25519 公钥。镜像自检拒绝已提供但无效的钉点。S0 只在核对本地已签 release 时使用开发钉点，不用于空卷首启或旧卷候选下载。两条线仍验签、校对平台/base/组件树和版本；登录失效不会让已经安装的开发 Bundle 无法启动。旧镜像不认识开发公钥，回退须用匹配的公开 release 与镜像。ABI 与盘上记录的形状不变。
+`/opt/polyforge/bootstrap/dev-channel.json` 可选，和 `channel.json` 同样五个字段。仅接受 `channel: "dev"`、独立 HTTPS 下载根（非 `/channels/dev`、非镜像公开根）和另一把钉住的 Ed25519 公钥；`keyId` 精确为 `devbundle-<SPKI SHA256 前16位>`，与本地分发器一致，不接受其他前缀。镜像自检拒绝已提供但无效的钉点。S0 只在核对本地已签 release 时使用开发钉点，不用于空卷首启或旧卷候选下载。两条线仍验签、校对平台/base/组件树和版本；登录失效不会让已经安装的开发 Bundle 无法启动。旧镜像不认识开发公钥，回退须用匹配的公开 release 与镜像。ABI 与盘上记录的形状不变。
 
 ### I1.3 公共约定
 

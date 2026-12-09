@@ -1,6 +1,9 @@
 // carries: apps/workstation/boot/bootloader.mjs apps/workstation/launcher/channel.mjs apps/workstation/launcher/supervise.mjs apps/workstation/service/dev-channel-eligibility.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { readFile, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { readChannel, readDevChannel } from '../channel.mjs';
 import { bootloader } from './fixtures.mjs';
 import { hubRun } from './hub-run.mjs';
 
@@ -40,6 +43,33 @@ test('official login selects separately signed development Bundle; only explicit
   assert.equal(publicManifest.version, preview);
   assert.match(publicManifest.keyId, /^test-/);
   assert.equal(run.out.at(-1).exit, 0);
+  assert.ok(run.delivery.transcript.every(line => line.trim().length > 0));
+  t.diagnostic(JSON.stringify({ delivery: 'dev-bundle-local.sh init/stage/promote',
+    version: candidate, artifacts: run.delivery.artifacts, installed: committed.value.running.version,
+    afterRestart: restarted.value.running.version, promoted: promoted.stdout.version,
+    oldPublic: publicManifest.version }));
+  const bootstrap = join(run.root, 'bootstrap');
+  const pinPath = join(bootstrap, 'dev-channel.json');
+  const pin = JSON.parse(await readFile(pinPath, 'utf8'));
+  assert.match(pin.keyId, /^devbundle-[a-f0-9]{16}$/);
+  assert.equal(JSON.parse(run.delivery.indexBytes).key, pin.keyId);
+  for (const arch of ['amd64', 'arm64']) {
+    const envelope = JSON.parse(await readFile(join(run.delivery.output, 'bundle', arch, 'manifest.json'), 'utf8'));
+    assert.equal(envelope.key, pin.keyId);
+    assert.equal(JSON.parse(Buffer.from(envelope.payload, 'base64')).version, candidate);
+  }
+  const publicPin = readChannel(bootstrap);
+  assert.equal(readDevChannel(bootstrap, publicPin)?.keyId, pin.keyId);
+  for (const keyId of [pin.keyId.replace('devbundle-', 'dev-'), pin.keyId.replace('devbundle-', 'other-'),
+    `${pin.keyId.slice(0, -1)}${pin.keyId.endsWith('0') ? '1' : '0'}`]) {
+    await writeFile(pinPath, JSON.stringify({ ...pin, keyId }));
+    assert.equal(readDevChannel(bootstrap, publicPin), undefined, keyId);
+  }
+  const publicConfig = JSON.parse(await readFile(join(bootstrap, 'channel.json'), 'utf8'));
+  await writeFile(pinPath, JSON.stringify({ ...pin, publicKeyPem: publicConfig.publicKeyPem,
+    keyId: publicConfig.keyId.replace('test-', 'devbundle-') }));
+  assert.equal(readDevChannel(bootstrap, publicPin), undefined, 'public key cannot also be the development key');
+  await writeFile(pinPath, JSON.stringify(pin));
 });
 
 test('the development download needs the pinned signing key', { timeout }, async t => {
