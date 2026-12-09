@@ -6,7 +6,7 @@ import { changeGitIdentity, conditionText, readGitIdentity } from './git-identit
 import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from './git-identity-client.ts';
 import { GroupField, InlineAdd, InlineGroup } from './inline.tsx';
 import { usePhone } from '../mobile-shell.ts';
-import { Button, Empty, Help, Icon, LearnMore, PageNotices, ReadState, Row, Section } from './ui.tsx';
+import { Button, Empty, Help, Icon, LearnMore, PageNotices, ReadState, Section } from './ui.tsx';
 import './settings-git-identity.css';
 import { connectionLost } from '../host-login.ts';
 import { useReadAgain } from '../after-outage.ts';
@@ -140,11 +140,14 @@ export function GitIdentitySection({ connected }: { connected: boolean }) {
       <h4 className="pf-settings-subhead">手工配置</h4>
       <Help>在 {status.file} 里手写的条目，此页只显示、不修改。</Help>
       <ul className="pf-git-identity-manual" aria-label="手工配置">
-        {status.manual.map(entry => <li key={entry.path}>
-          <Row label={entry.conditions.map(conditionText).join('、')}>
+        {status.manual.map(entry => <li key={entry.path} className="pf-settings-card">
+          <div className="pf-git-identity-patterns" role="group" aria-label="匹配条件" tabIndex={0}>
+            {entry.conditions.map((condition, index) => <code key={index}>{conditionText(condition)}</code>)}
+          </div>
+          <div className="pf-git-identity-file">
             <code>{entry.path}</code>
             <span className="pf-settings-muted">{entry.unreadable ? '读不到这个文件' : who(entry) || '不设身份'}</span>
-          </Row>
+          </div>
         </li>)}
       </ul>
     </>}
