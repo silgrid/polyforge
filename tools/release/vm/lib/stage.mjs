@@ -29,17 +29,18 @@
 //        <dir>/<name>.zip must have the payload's sha256 and size and go to blobs/sha256/<sha256>
 //   {"kind":"deps","file":"/abs/path","name"?:…}            (deps/amd64, pinned by an installer; no manifest)
 //   {"kind":"site","file":"/abs/path","path":"install-mac.sh"}   (home page file, replaced last)
-//   {"kind":"key","file":"/abs/public.pem","name":"dev.pem"}      (dl/keys/<dev|stable>.pem, immutable)
+//   {"kind":"key","file":"/abs/public.pem","name":"dev.pem"}      (dl/keys/dev.pem, the one key of release, rc, dev; immutable)
 // --site-builder: after every envelope is signed (and before anything is written), the home page is built from them by
-// V/site/build.mjs (--mac-envelope: this upload's mac envelope, else the mirror's live one; --android-envelope likewise
-// when there is one) and every file it writes but SHA256SUMS joins the upload as site/<path> (replaced last). One
+// V/site/build.mjs (siteBuilderArgv: for each of release, rc and dev its mac and android envelope, this upload's for
+// the channel it publishes, else the mirror's live one, when there is one; the test channel's page shows only test) and
+// every file it writes but SHA256SUMS joins the upload as site/<path> (replaced last). One
 // process, one signing: the page and install-mac.sh pin the very envelope that goes up with them (PUB's two passes).
 // A site file pf-channel published (the mirror's ledger) that this build no longer writes is removed: PROMOTE.json
 // remove [site/<path>], plan.json site.remove [<path>] (b8, dev.31; managedSite below).
 // Output DIR: upload/PROMOTE.json + upload/files/<root-relative path>, payloads/, plan.json.
 //
 // site (home page only; replaces PUBREL's site-only.sh): no key, no signing, no envelope, no index. The page is built
-// by BUILD_MJS from the mirror's live mac (and android, when there is one) envelopes, which BUILD_MJS verifies with PEM;
+// by BUILD_MJS from the mirror's live mac and android envelopes (siteBuilderArgv), which BUILD_MJS verifies with PEM;
 // every built file is compared with the mirror's live site/<path> and only the changed and new ones are uploaded. The
 // run's version is the live index's (pf-channel needs one; site files carry none and promote checks no version for
 // them). plan.json: {run, channel, version, siteOnly: true, noop, pointers: {site/<path>: sha256}, files: {},
@@ -56,6 +57,11 @@ import { pathToFileURL } from 'node:url';
 import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/shared/src/release-order.mjs';
 
 export const KEEP_VERSIONS = 5;
+// The channels a release may publish: the public ones and the kit's rehearsal channel (pf-channel CHANNELS agrees).
+export const CHANNELS = ['release', 'rc', 'dev', 'test'];
+// The home page's download sections and the one its primary buttons and install-mac.sh follow (site/build.mjs agrees).
+export const SITE_CHANNELS = ['release', 'rc', 'dev'];
+export const SITE_PRIMARY = 'rc';
 export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base', 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
 const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/', aihub: 'aihub/', installer: 'installer' };
 const ARCH_KINDS = new Set(['base', 'aihub']);   // one series per arch: <kind>/<arch>, payload platform linux/<arch>
@@ -251,7 +257,7 @@ async function build(args) {
   const { createEnvelope, verifyEnvelope, keyIdFor } = await import(pathToFileURL(o.envelope).href);
   const input = JSON.parse(readFileSync(o.input, 'utf8'));
   const { channel, version } = input;
-  if (!['dev', 'stable', 'test'].includes(channel)) fail(`channel ${channel} not allowed`);
+  if (!CHANNELS.includes(channel)) fail(`channel ${channel} not allowed`);
   if (!versionPattern.test(version ?? '')) fail(`invalid version ${version}`);
   if (!Array.isArray(input.items) || !input.items.length) fail('items must be a non-empty list');
   const published = o.published ?? input.published ?? utcNow();
@@ -348,7 +354,7 @@ async function build(args) {
       if (!namePattern.test(name ?? '')) fail(`invalid deps file name ${name}`);
       addFile(`${c}/deps/amd64/${name}`, item.file);
     } else if (item.kind === 'key') {
-      if (!/^(dev|stable)\.pem$/.test(name ?? '')) fail(`invalid key file name ${name}`);
+      if (name !== 'dev.pem') fail(`invalid key file name ${name}`);
       addFile(`dl/keys/${name}`, item.file);
     } else if (item.kind === 'site') {
       if (!sitePattern.test(item.path ?? '')) fail(`invalid site path ${item.path}`);
@@ -403,19 +409,10 @@ async function build(args) {
     upload[`${c}/${series}/manifest.json`] = { bytes: envelopes[rel] };
   }
   if (o['site-builder']) {
-    const live = series => {   // this upload's envelope of SERIES, else the mirror's live pointer, else null
-      const own = envelopes[`${c}/${series}/manifest-${version}.json`];
-      if (own) return own;
-      const path = join(o.mirror, c, series, 'manifest.json');
-      return existsSync(path) ? readFileSync(path) : null;
-    };
-    const mac = live('mac'), android = live('android');
-    if (!mac) fail('--site-builder needs a mac envelope (in this upload or live on the channel)');
     const temp = mkdtempSync(join(tmpdir(), 'stage-site-'));
     try {
-      writeFileSync(join(temp, 'mac.json'), mac);
-      const argv = [o['site-builder'], '--mac-envelope', join(temp, 'mac.json'), '--public-key', o['public-key'], '--out', join(temp, 'site'), '--channel', channel];
-      if (android) { writeFileSync(join(temp, 'android.json'), android); argv.push('--android-envelope', join(temp, 'android.json')); }
+      const own = (ch, series) => ch === channel ? envelopes[`${c}/${series}/manifest-${version}.json`] : undefined;
+      const argv = siteBuilderArgv(o['site-builder'], o['public-key'], o.mirror, channel, temp, own);
       execFileSync(process.execPath, argv, { stdio: ['ignore', 'ignore', 'inherit'] });
       const site = join(temp, 'site');
       for (const full of listFiles(site)) {
@@ -459,22 +456,38 @@ async function build(args) {
 }
 
 // ------------------------------------------------------------------ site (home page only)
+// siteBuilderArgv(BUILD_MJS, PEM, MIRROR, CHANNEL, TEMP, OWN): build.mjs's arguments, its output TEMP/site. Each page
+// channel's mac and android envelope is OWN(channel, series) (this upload's) or the mirror's live pointer; envelopes are
+// copied into TEMP. A test-channel run builds a page of the test channel only (its throwaway key verifies nothing else).
+function siteBuilderArgv(builder, pem, mirror, channel, temp, own) {
+  const channels = channel === 'test' ? ['test'] : SITE_CHANNELS;
+  const argv = [builder, '--public-key', pem, '--out', join(temp, 'site'), '--primary', channel === 'test' ? 'test' : SITE_PRIMARY];
+  for (const ch of channels) {
+    for (const series of ['mac', 'android']) {   // a channel without a mac envelope has no section to show its APK in
+      const path = join(mirror, 'dl', 'channels', ch, series, 'manifest.json');
+      const bytes = own(ch, series) ?? (existsSync(path) ? readFileSync(path) : null);
+      if (!bytes) break;
+      const file = join(temp, `${ch}-${series}.json`);
+      writeFileSync(file, bytes);
+      argv.push(`--${series}-envelope`, `${ch}=${file}`);
+    }
+  }
+  return argv;
+}
+
 async function site(args) {
   const o = options(args, ['mirror', 'channel', 'out', 'run', 'site-builder', 'public-key']);
   for (const name of ['mirror', 'channel', 'out', 'run', 'site-builder', 'public-key']) if (!o[name]) fail(`--${name} is required`);
   if (!/^[0-9]{8}T[0-9]{6}Z-[a-z0-9][a-z0-9-]{0,47}$/.test(o.run)) fail(`invalid run name ${o.run}`);
-  if (!['dev', 'stable', 'test'].includes(o.channel)) fail(`channel ${o.channel} not allowed`);
+  if (!CHANNELS.includes(o.channel)) fail(`channel ${o.channel} not allowed`);
   if (existsSync(o.out)) fail(`${o.out} already exists: a stage is never rebuilt in place`);
   const c = join(o.mirror, 'dl', 'channels', o.channel);
   const { indexVersion: version } = channelState(o.mirror, o.channel);
   if (!version) fail(`${c}/index.json missing: a site-only run publishes the page of a live channel`);
-  const mac = join(c, 'mac', 'manifest.json'), android = join(c, 'android', 'manifest.json');
-  if (!existsSync(mac)) fail(`${mac} missing: the page needs the live mac envelope`);
   const temp = mkdtempSync(join(tmpdir(), 'stage-site-only-'));
   const built = {};
   try {
-    const argv = [o['site-builder'], '--mac-envelope', mac, '--public-key', o['public-key'], '--out', join(temp, 'site'), '--channel', o.channel];
-    if (existsSync(android)) argv.push('--android-envelope', android);
+    const argv = siteBuilderArgv(o['site-builder'], o['public-key'], o.mirror, o.channel, temp, () => undefined);
     execFileSync(process.execPath, argv, { stdio: ['ignore', 'ignore', 'inherit'] });
     for (const full of listFiles(join(temp, 'site'))) {
       const path = relative(join(temp, 'site'), full);

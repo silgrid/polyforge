@@ -39,7 +39,9 @@ allow "promote $R --confirm 0.0.1-dev.1" "[promote][$R][--confirm][0.0.1-dev.1]"
 allow 'prune test --dry-run' '[prune][test][--dry-run]'
 allow "prune dev --confirm $S" "[prune][dev][--confirm][$S]"
 allow "revert test --snapshot - --confirm $S" "[revert][test][--snapshot][-][--confirm][$S]"
-allow 'revert stable bundle/amd64 --to-version 0.3.0-dev.27 --confirm 0.3.0-dev.27' '[revert][stable][bundle/amd64][--to-version][0.3.0-dev.27][--confirm][0.3.0-dev.27]'
+allow 'revert rc bundle/amd64 --to-version 0.3.0-rc.3 --confirm 0.3.0-rc.3' '[revert][rc][bundle/amd64][--to-version][0.3.0-rc.3][--confirm][0.3.0-rc.3]'
+allow "prune release --confirm $S" "[prune][release][--confirm][$S]"
+deny 'prune stable --dry-run'
 allow 'revert dev aihub/arm64 --to-version 0.3.0-rc.1 --confirm 0.3.0-rc.1' '[revert][dev][aihub/arm64][--to-version][0.3.0-rc.1][--confirm][0.3.0-rc.1]'
 deny 'revert dev aihub/riscv64 --to-version 0.3.0-rc.1 --confirm 0.3.0-rc.1'
 allow 'purge-test --confirm test' '[purge-test][--confirm][test]'

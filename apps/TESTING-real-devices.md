@@ -13,8 +13,8 @@
 
 | 来源 | 地址 | 说明 |
 |---|---|---|
-| 主页「开发版」 | https://polyforge.silgrid.ai | 显示当前版本、大小、sha256 和文件名；按钮使用下面的固定地址 |
-| 固定的最新版地址 | `https://dl.polyforge.silgrid.ai/channels/dev/mac/latest`（zip）、`…/dev/mac/latest.dmg`（DMG，dev.28 起）、`…/dev/android/latest`、`…/dev/installer/latest`、`…/dev/base/amd64/latest` | 302 跳转到 dev 频道签名清单当前指向的带版本文件。stable 频道还没有上线，返回 404 |
+| 主页下载区 | https://polyforge.silgrid.ai | 正式版、预览版、开发版三个频道各一栏（默认预览版 rc），显示当前版本、大小、sha256 和文件名；按钮使用下面的固定地址；一行安装命令 `install-mac.sh` 装预览版，`install-mac-<频道>.sh` 装指定频道 |
+| 固定的最新版地址 | `https://dl.polyforge.silgrid.ai/channels/<频道>/mac/latest`（zip）、`…/<频道>/mac/latest.dmg`（DMG）、`…/<频道>/android/latest`、`…/<频道>/installer/latest`、`…/<频道>/base/amd64/latest`，频道是 `release`、`rc`、`dev` | 302 跳转到该频道签名清单当前指向的带版本文件；频道还没有这一项时返回 404 |
 | 核对页 | 主页的 `/verify/` | 列出带版本的文件链接和 sha256 |
 | lane 内测包 | 由主会话发给 owner，附 sha256 和本次的检查单 | 例如 Android debug APK；只按附带的检查单测试 |
 

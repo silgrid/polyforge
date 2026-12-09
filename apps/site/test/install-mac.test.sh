@@ -55,7 +55,7 @@ release() {
   mkzip "$mac/$f" "$2" ${3:+"$3"}
   node "$here/fixture.mjs" "$work/fx-$v" "$f" "$(size "$mac/$f")" "$(sha "$mac/$f")" "$v" > /dev/null
   cp "$work/fx-$v/manifest.json" "$mac/manifest-$v.json"
-  node "$site/build.mjs" --mac-envelope "$work/fx-$v/manifest.json" --public-key "$work/fx-$v/dev.pem" \
+  node "$site/build.mjs" --mac-envelope "dev=$work/fx-$v/manifest.json" --primary dev --public-key "$work/fx-$v/dev.pem" \
     --out "$work/site-$v" --dl-origin "$DL" > /dev/null || { echo "build $v failed" >&2; exit 2; }
 }
 release 0.3.0-dev.25 new

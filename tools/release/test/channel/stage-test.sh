@@ -93,6 +93,26 @@ ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；�
     ".dmg == {file: \"Polyforge-0.3.0-dev.26-arm64.dmg\", size: \$n, sha256: \$s} and .file == \"Polyforge-0.3.0-dev.26-arm64.zip\"" "$1/payloads/mac-manifest-0.3.0-dev.26.json" &&
   grep -q "/channels/test/mac/latest.dmg\" download>" "$1/upload/files/site/index.html" &&
   grep -q "^PF_FILE=.Polyforge-0.3.0-dev.26-arm64.zip.$" "$1/upload/files/site/install-mac.sh"' _ "$T/o6" "$dmg"
+
+# The public channels share the key named dev: a dev release's page shows the rc channel's live mac envelope from the
+# mirror as its primary section (install-mac.sh = install-mac-rc.sh) and this upload's as the dev section.
+mkdir -p "$T/mirror-pub/dl/channels/rc/mac"
+jq -cn '{schema:2,kind:"mac-app",channel:"rc",version:"0.3.0-rc.4",published:"2026-12-02T00:00:00Z",arch:"arm64",
+  file:"Polyforge-0.3.0-rc.4-arm64.zip",size:1,sha256:("c"*64),minMacOS:"14.0",signing:"adhoc"}' > "$T/rc-payload.json"
+node "$ENV" sign --name dev "$T/rc-payload.json" "$T/mirror-pub/dl/channels/rc/mac/manifest.json" < "$T/key.pem" > /dev/null
+jq '.channel = "dev" | .version = "0.3.0-rc.5.dev.1" | .items |= map(select(.kind == "mac-app") | .name = "Polyforge-0.3.0-rc.5.dev.1-arm64.zip")' \
+  "$T/items.json" > "$T/items-pub.json"
+ok '公开频道：dev 的 stage 用钥匙名 dev 签，主页以 rc 为主区，各频道各有 install-mac-<频道>.sh' bash -c '
+  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-dev-0-3-0-rc-5-dev-1 --envelope "$5" --key-name dev \
+    --public-key "$6" --published 2026-12-02T00:00:00Z --site-builder "$7" < "$8" > /dev/null || exit 1
+  s=$4/upload/files/site
+  jq -e ".key | startswith(\"dev-\")" "$4/upload/files/dl/channels/dev/mac/manifest.json" > /dev/null &&
+  cmp "$s/install-mac.sh" "$s/install-mac-rc.sh" && grep -q "^PF_CHANNEL=.dev.$" "$s/install-mac-dev.sh" &&
+  grep -q "^PF_VERSION=.0.3.0-rc.5.dev.1.$" "$s/install-mac-dev.sh" && grep -q "^PF_VERSION=.0.3.0-rc.4.$" "$s/install-mac-rc.sh" &&
+  test ! -e "$s/install-mac-release.sh" && grep -q "/channels/dev/mac/latest\" download>" "$s/index.html"' \
+  _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-pub" "$T/o-pub" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
+jq '.channel = "stable"' "$T/items.json" > "$T/items-stable.json"
+refuses '没有 stable 频道：拒绝' 'channel stable not allowed' build "$T/o-stable" "$T/items-stable.json"
 cp "$dmg" "$T/not-a-dmg.zip"
 jq --arg d "$T/not-a-dmg.zip" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg-name.json"
 no 'dmg 的文件名不是 .dmg：拒绝' build "$T/o7" "$T/items-dmg-name.json"
@@ -224,7 +244,7 @@ site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdi
 }
 ok 'site：线上主页与重建相同 → stage 成功' site_only "$T/s1"
 ok 'site：无变化 → noop（plan.noop、没有 upload/）' bash -c '
-  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 7" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
+  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 8" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
 printf '\n/* siteonly test */\n' >> "$SV/site/src/style.css"
 mkdir -p "$M/site/old"; printf 'x\n' > "$M/site/old/gone.html"
 ok 'site：改了 style.css → stage 成功' site_only "$T/s2"

@@ -225,21 +225,11 @@
     <h2 id="download-title">选择频道和平台</h2>
     <div class="channels">
       <div class="ch-switch" role="radiogroup" aria-label="发布频道">
-        <label class="ch-tab"><input type="radio" name="channel" id="ch-stable" value="stable"><span>正式版<small>stable</small></span></label>
-        <label class="ch-tab"><input type="radio" name="channel" id="ch-dev" value="dev" checked><span>开发版<small>dev</small></span></label>
+{{channelTabs}}
       </div>
 
-      <section id="stable" class="panel panel-stable" aria-labelledby="stable-title">
-        <h3 id="stable-title" class="panel-title">正式版（stable 频道）</h3>
-        <div class="empty">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
-          <p><strong>正式版尚未发布，可先使用开发版。</strong></p>
-          <label class="button" for="ch-dev">查看开发版</label>
-        </div>
-      </section>
-
-      <section id="dev" class="panel panel-dev" aria-labelledby="dev-title">
-        <h3 id="dev-title" class="panel-title">开发版（dev 频道）<span class="badge">更新快，可能不稳定</span></h3>
+      <section id="{{channel}}" class="panel panel-{{channel}}" aria-labelledby="{{channel}}-title">
+        <h3 id="{{channel}}-title" class="panel-title">{{channelLabel}}{{channelBadge}}</h3>
         <div id="platforms" class="platforms">
           <article id="mac" class="platform platform-mac">
             <header class="p-head">
@@ -314,6 +304,7 @@
         </div>
         <p class="note hosts-note">Linux 服务器可在应用里用向导添加为远程主机。</p>
       </section>
+{{otherPanels}}
     </div>
 
     <aside class="verify-note" aria-label="校验下载">

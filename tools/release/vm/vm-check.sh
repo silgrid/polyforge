@@ -14,7 +14,7 @@ PUB_USER=${PUB_USER:-$PF_RELEASE_VM_PUB_USER}
 PUB_KEY_FILE=${PUB_KEY_FILE:-$PF_RELEASE_VM_PUB_KEY}
 MIN_CERT_DAYS=${MIN_CERT_DAYS:-14}
 MAX_DISK_PCT=${MAX_DISK_PCT:-70}
-# Live pointers of dev/stable are verified with the bundle public key (never the private key) and envelope.mjs.
+# Live pointers of release/rc/dev are verified with the bundle public key (never the private key) and envelope.mjs.
 CHANNEL_PUBKEY=${CHANNEL_PUBKEY:-$PF_RELEASE_PUBLIC_KEY}
 ENVELOPE_MJS=${ENVELOPE_MJS:-$(cd "$here/../../.." && pwd)/apps/workstation/channel/envelope.mjs}   # this checkout's product tree
 fails=0
@@ -114,7 +114,7 @@ for cmd in 'status; id' 'promote ../etc --dry-run' 'prune prod --dry-run' 'purge
 done
 check "$DL_HOST /channels/ no listing" test "$(status_of "https://$DL_HOST/channels/")" = 404
 npointers=0
-for ch in dev stable; do
+for ch in release rc dev; do
   for rel in $(jq -r --arg c "$ch" '.channels[$c].pointers // {} | keys[]' <<<"$sjson" 2>/dev/null); do
     npointers=$((npointers + 1))
     tmp=$(mktemp)
@@ -127,7 +127,7 @@ for ch in dev stable; do
     rm -f "$tmp"
   done
 done
-[ "$npointers" -gt 0 ] || pass "no live dev/stable pointers yet (nothing to verify)"
+[ "$npointers" -gt 0 ] || pass "no live release/rc/dev pointers yet (nothing to verify)"
 # Stable "latest" URLs (owner 2026-12-03): /channels/<ch>/<series>/latest answers 302 (no-cache) to exactly the file
 # the signed live pointer names; that file's bytes on the VM (status --verify) have the pointer's sha256 and its size
 # over https is the pointer's; the VM's alias file says the same. No live pointer: 404. The Mac DMG (owner 2026-12-03):
@@ -165,7 +165,7 @@ alias_ok() {   # alias_ok CH SERIES [dmg]: the live pointer exists
   echo "$url/$name -> $file ($sha)"
 }
 if resolves_here "$DL_HOST"; then
-  for ch in dev stable; do
+  for ch in release rc dev; do
     for series in mac android installer base/amd64; do
       if jq -e --arg c "$ch" --arg r "dl/channels/$ch/$series/manifest.json" '.channels[$c].pointers[$r]' <<<"$sjson" >/dev/null 2>&1; then
         if msg=$(alias_ok "$ch" "$series"); then pass "latest alias: $msg"; else fail "latest alias $ch/$series: $msg"; fi

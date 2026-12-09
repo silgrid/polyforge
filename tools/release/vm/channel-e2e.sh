@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # channel-e2e.sh [WORK_DIR]: the S1 proof on the real VM, channel `test` only, dummy artifacts signed by a throwaway
 # Ed25519 key made here (never the bundle key). Every step is a real release step (lib/steps/*.sh) or a forced
-# command of the publishing account; nothing touches dev/stable, the site or Caddy.
+# command of the publishing account; nothing touches release/rc/dev, the site or Caddy.
 #   v1 stage → rehearse → publish-vm → HTTPS download + sha256 → overwrite attempt refused (stage and VM) →
 #   v2..v6 → prune-vm (5 kept) → revert --snapshot to the state before v6 (VM and mirror) → rc.1 published over the
 #   dev builds (SemVer: dev.N < rc.N, the beta's version shape) → ledger only grew →

@@ -4,12 +4,12 @@
 # gate passes. One report, W/gates/report.txt (a PASS/FAIL/SKIP line per gate, then each gate's lines); any FAIL fails
 # the step. Read only outside W/gates and the scan cache.
 #  1. secrets: lib/gates/secret-scan.py --self-test (throwaway keys), then every uploaded file, nested archives to depth
-#     8, for the signing key (DIST_KEY = KEY on dev, stdin only, scan_with_key; --expect-key-id = DIST_PUBKEY's id: the
+#     8, for the signing key (DIST_KEY = KEY on release, rc, dev; stdin only, scan_with_key; --expect-key-id = DIST_PUBKEY's id: the
 #     key on stdin is the channel's) and generic secrets; known
 #     harmless matches in lib/gates/secret-allow.tsv; cache STATE_DIR/scan-cache (unchanged content is replayed);
 #     hits W/gates/secret-hits.tsv (categories, member paths, match digests: never content);
-#  2. trust chain: the mirror's live dl/keys/<channel>.pem is DIST_PUBKEY (key id DEV_KEY_ID on dev); every staged
-#     envelope verifies with it (lib/gates/envelopes.mjs); the host images' channel.json, app.asar and install-mac.sh
+#  2. trust chain: the mirror's live dl/keys/dev.pem is DIST_PUBKEY (key id DEV_KEY_ID: release, rc, dev); every staged
+#     envelope verifies with it (lib/gates/envelopes.mjs); the host images' channel.json, app.asar and install-mac*.sh
 #     carry that key only (lib/gates/trust-chain.py). A rehearsal's test channel has no published key: its anchor is
 #     DIST_PUBKEY itself, and the Mac app, which pins the dev channel's key in its code, must carry the dev key only;
 #  3. test knobs: the knob-audit step (before stage) ended 0 and W/knob-audit/report.txt has no FAIL line;
@@ -28,8 +28,8 @@ out=$W/gates
 up=$CW/upload
 report=$out/report.txt
 VM_CHECK=${RELEASE_VM_CHECK:-$VM_KIT/vm-check.sh}
-want_id=$(key_id "$DIST_PUBKEY" "$DIST_CHANNEL")
-live_key=$MIRROR_ROOT/dl/keys/$DIST_CHANNEL.pem
+want_id=$(key_id "$DIST_PUBKEY" "$DIST_KEY_NAME")
+live_key=$MIRROR_ROOT/dl/keys/$DIST_KEY_NAME.pem
 [[ $REHEARSAL != 1 ]] || live_key=$DIST_PUBKEY
 jobs=$(nproc 2> /dev/null || echo 4)
 (( jobs <= 8 )) || jobs=8
@@ -67,21 +67,23 @@ gate 1 '密钥扫描（签名私钥 + 通用密钥，嵌套压缩包，缓存）
 
 # 2. trust chain
 trust() {
-  local linux macimg mac install
+  local linux macimg mac
   if ! dry; then
     [[ $REHEARSAL == 1 ]] || cmp -s "$live_key" "$DIST_PUBKEY" || { echo "镜像目录的线上公钥 $live_key 与 DIST_PUBKEY 不同"; return 1; }
-    [[ $DIST_CHANNEL != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
+    [[ $DIST_KEY_NAME != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
   fi
   in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
     "$VERSION" "$up/files" || return 1
   linux=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/amd64" -name '*.tar.zst' 2> /dev/null | head -n 1)
   macimg=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/arm64" -name '*.tar.zst' 2> /dev/null | head -n 1)
   mac=$(find "$up/files/dl/channels/$DIST_CHANNEL/mac" -name '*.zip' 2> /dev/null | head -n 1)
-  install=$up/files/site/install-mac.sh
+  local -a installs=()
+  mapfile -t installs < <(find "$up/files/site" -maxdepth 1 -name 'install-mac*.sh' 2> /dev/null | LC_ALL=C sort)
   if dry; then
     stages_kind "$MODE" image && { linux="$up/files/dl/channels/$DIST_CHANNEL/base/amd64/polyforge-base-$VERSION-amd64.tar.zst"
       macimg="$up/files/dl/channels/$DIST_CHANNEL/base/arm64/polyforge-base-$VERSION-arm64.tar.zst"; }
-    stages_kind "$MODE" mac && { mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"; install="$up/files/site/install-mac.sh"; }
+    stages_kind "$MODE" mac && { mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"
+      installs=("$up/files/site/install-mac.sh"); }
   fi
   # --upload: the shared AIHub's archive and deploy package against its envelope, and its aihub against the same upload's
   # Bundle (polyforge#302); an upload without aihub manifests passes that part
@@ -90,7 +92,8 @@ trust() {
   [[ -z $linux ]] || args+=(--linux-image "$linux")
   [[ -z $macimg ]] || args+=(--mac-image "$macimg")
   [[ -z $mac || $REHEARSAL == 1 ]] || args+=(--mac-zip "$mac")
-  { dry && stages_kind "$MODE" mac; } || [[ -f $install ]] && args+=(--install-mac "$install")
+  local script
+  for script in "${installs[@]}"; do args+=(--install-mac "$script"); done
   in_dry python3 -I "$LIB/gates/trust-chain.py" "${args[@]}" || return 1
   [[ -n $mac && $REHEARSAL == 1 ]] || return 0
   in_dry python3 -I "$LIB/gates/trust-chain.py" --pubkey "$PUBKEY" --key-id "$DEV_KEY_ID" --channel dev --version "$VERSION" \

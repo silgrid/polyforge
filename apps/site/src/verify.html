@@ -39,7 +39,7 @@
 </table>
 <pre class="pem">{{publicKeyPem}}</pre>
 
-<h2 id="mac">Mac 版 {{version}}（dev 频道）</h2>
+<h2 id="mac">Mac 版 {{version}}（{{channel}} 频道）</h2>
 <table class="kv">
   <tr><th>文件</th><td><a href="{{macUrl}}">{{macFile}}</a></td></tr>
   <tr><th>大小</th><td>{{macSize}} 字节</td></tr>
@@ -70,7 +70,7 @@ cat payload.json
 <h2 id="script">一行安装脚本</h2>
 <table class="kv">
   <tr><th>地址</th><td><a href="/install-mac.sh">{{installUrl}}</a></td></tr>
-  <tr><th>sha256</th><td><code class="fp">{{installerSha}}</code></td></tr>
+  <tr><th>sha256</th><td><code class="fp">{{installerSha}}</code></td></tr>{{channelInstallerRows}}
 </table>
 <h3>先审阅，再运行</h3>
 <ol class="steps cmds">

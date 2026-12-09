@@ -33,15 +33,15 @@ Other runtimes can test against `conformance/tables/release-versions.json`.
 The host image and the Bundle each ship a byte-identical copy next to their
 launcher. When both operands are bare product versions, the launcher uses
 this order; compatibility spellings keep their previous SemVer order.
-Local staging directly imports this comparator. The release shell's mirror
-preflight calls staging for the same order, without changing which versions
-the CLI accepts. The distribution VM's standalone `pf-channel` uses a separate
-Python runtime key generated from the same rule source as JS
-(`tools/release/gen-release-order.mjs`). The shared vectors verify versions
-its existing grammar already admits; they do not generate the rule. The
-deployment SQL version range and third-party comparisons are
-separate. Recognizing a version does not authorize it for a channel or turn
-on publishing.
+Local staging directly imports this comparator, and the release kit's
+version admission and order (`tools/release/lib/release-version.mjs`: which
+`--version` a run accepts, and the preflight's "newer than everything live on
+the channel") use the same module. The distribution VM's standalone
+`pf-channel` uses a separate Python runtime key generated from the same rule
+source as JS (`tools/release/gen-release-order.mjs`). The shared vectors
+verify versions its existing grammar already admits; they do not generate
+the rule. The deployment SQL version range and third-party comparisons are
+separate.
 
 ## Release flow
 
@@ -244,7 +244,7 @@ line) makes the release the first with one: it must declare
 publishes no `pf` binary (since dev.29; the v0.2.x releases published a
 linux and two macOS builds of the Go `pf` for the removed host installer):
 a host's `pf` CLI and its built-in AIHub ship inside the host Bundle
-([the development channel](#the-development-channel-the-bundle-channel)
+([the distribution channels](#the-distribution-channels-release-rc-dev)
 below) and change only through the Bundle's update ([install](../install.md)).
 Promoting the server and updating hosts stay separate, manual decisions — a
 change on the host side only does not require the server to follow; an
@@ -503,47 +503,47 @@ own versions the plain range stands, unchanged.
  their Bundle (the development channel below), never from this release
 ```
 
-## The development channel (the Bundle channel)
+## The distribution channels (release, rc, dev)
 
 Hosts do not take the formal release above: their software comes from the
-Bundle channel. `tools/release/dev-release.sh` publishes Polyforge
-development builds to the self-hosted distribution channel
-`https://dl.polyforge.silgrid.ai/channels/<channel>/` (today only `dev`;
-`--channel` has no default; the home page is <https://polyforge.silgrid.ai>).
+distribution channels. There are three public channels, one mechanism:
+`release` (正式版), `rc` (预览版) and `dev` (开发版), each at
+`https://dl.polyforge.silgrid.ai/channels/<channel>/`; the channel name is the
+directory and the `channel` field of every signed envelope in it. All three
+are signed by one key, key name `dev`, key id `dev-1a312310322d2bf5` (the
+public key is `https://dl.polyforge.silgrid.ai/keys/dev.pem`), and all three
+are publicly downloadable. The user picks which channel a host and a Mac
+app follow (a host offers `dev` once it is signed in to the official AIHub);
+a switch only moves forward (an update is taken when the chosen channel's
+latest is newer than what runs, never a downgrade).
+`tools/release/dev-release.sh --channel release|rc|dev` publishes to any of
+them; only the target directory differs (`--channel` has no default; the
+home page is <https://polyforge.silgrid.ai>, with one download section per
+channel). Every version the run accepts and the order it checks against what
+is live follow the release order above: `0.3.0-rc.N`, a development build
+`0.3.0-rc.N.dev.M` (before `0.3.0-rc.N`), `0.3.0`.
 One run publishes one commit: the HEAD of a dedicated release worktree,
 detached on that commit and clean. A run builds, smoke-tests and rehearses
 before it publishes, and `--until rehearse` stops with nothing published.
 Its release kinds are `bundle` (often: the pages, the host service, the
 launcher, pf — the Bundle envelopes of both architectures, never a client),
 `app` (a change to the Mac app or the Android app), `image` (rarely: a new
-base level, a stage 0 fix, a security update) and `full` (all three). Every
-envelope is signed on the development machine; the channel's server never
-sees the private key. The procedure, its steps, its hard constraints and
-how a failed run resumes are in
+base level, a stage 0 fix, a security update) and `full` (all three). The
+smokes of a `bundle` or `app` run start from the images of the last `full`
+or `image` run to the same channel (the kit keeps that state per channel).
+Every envelope is signed on the development machine; the channel's server
+never sees the private key. The procedure, its steps, its hard constraints
+and how a failed run resumes are in
 [tools/release/README.md](../../tools/release/README.md) (in Chinese). The
-one-line installer's local development channel this section used to
-describe is removed together with the host-installed `pf`. The old
-`/bundle/dev` and `/bundle/dev2` channel is retired: a run neither reads,
+old `/bundle/dev` and `/bundle/dev2` channel is retired: a run neither reads,
 checks nor needs its server (`pf286-dev-bundle-http`), and the release
 config no longer requires `PF_RELEASE_LEGACY_ORIGIN`.
-
-New development candidates (`0.3.0-rc.N.dev.M`) are only recognized
-locally by `dev-release.sh bundle --channel dev --version V --dry-run`.
-This reports that distribution is not connected and does not read release
-configuration, run the existing plan, sign, contact the network, or write
-release state. The existing `/channels/dev` is not a destination for these
-candidates. The release kit also has a separate local-only Bundle
-transaction: it signs both architectures and the index with a development
-key, verifies them before activating an isolated filesystem target, and
-can resume or restore the prior pointers without the signing key. It
-never uploads to a real destination. See the
-[release kit README](../../tools/release/README.md).
 
 A release rehearsal, `dev-release.sh full --rehearsal`, runs the same
 steps through `rehearse` and then puts Docker back and deletes its key: it
 publishes the `test` channel only, signs with a key made for the run (the
 release's private key is never read, and nothing it signs verifies on a
-dev host), never contacts the distribution VM, reads the release state
+host), never contacts the distribution VM, reads the release state
 and artifacts through copies, writes no handoff and never resumes. The
 repository's rehearsal procedure is `.polyforge/rehearse.sh`, declared by
 `.polyforge/rehearsal.json`: it rehearses one mainline commit in a

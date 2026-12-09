@@ -140,9 +140,10 @@ class LatestUrls(unittest.TestCase):
         self.assertEqual(out.returncode, 0, out.stderr[-2000:])
 
     def test_no_live_pointer_is_404(self):
-        for path in ('/channels/dev/mac/latest', '/channels/stable/mac/latest', '/channels/dev/installer/latest',
-                     '/channels/dev/base/amd64/latest', '/channels/dev/android/latest'):
-            self.assertEqual(request('GET', path)[0], 404, path)
+        for ch in ('release', 'rc', 'dev'):
+            for series in ('mac', 'installer', 'base/amd64', 'android'):
+                self.assertEqual(request('GET', f'/channels/{ch}/{series}/latest')[0], 404, (ch, series))
+            self.assertEqual(request('GET', f'/channels/{ch}/mac/latest.dmg')[0], 404, ch)
 
     def test_latest_follows_promote_and_revert_without_reload(self):
         self.publish('0.3.0-dev.27')
@@ -167,7 +168,7 @@ class LatestUrls(unittest.TestCase):
         self.assert_redirect('/channels/dev/installer/latest', '/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.27.tar.gz')
         self.assert_redirect('/channels/dev/android/latest', '/channels/dev/android/polyforge-android-0.3.0-dev.27+4-arm64.apk')
         self.assertEqual(request('GET', '/channels/dev/bundle/amd64/latest')[0], 404, 'bundles have no single file')
-        self.assertEqual(request('GET', '/channels/stable/android/latest')[0], 404, 'stable has no pointer')
+        self.assertEqual(request('GET', '/channels/rc/android/latest')[0], 404, 'rc has no pointer')
 
     def test_mac_dmg_latest_follows_the_mac_pointer(self):
         self.assertEqual(request('GET', '/channels/dev/mac/latest.dmg')[0], 404, 'no live pointer')
@@ -180,13 +181,20 @@ class LatestUrls(unittest.TestCase):
         self.assertEqual((status, h.get('cache-control'), h.get('content-type')),
                          (200, 'public, max-age=31536000, immutable', 'application/x-apple-diskimage'), 'versioned DMG')
         self.assertEqual(request('POST', '/channels/dev/mac/latest.dmg')[0], 405)
-        self.assertEqual(request('GET', '/channels/stable/mac/latest.dmg')[0], 404, 'stable has no pointer')
+        self.assertEqual(request('GET', '/channels/release/mac/latest.dmg')[0], 404, 'release has no pointer')
         rc, _, err = t.call('revert', 'dev', 'mac', '--to-version', '0.3.0-dev.27', '--confirm', '0.3.0-dev.27')
         self.assertEqual(rc, 0, err)
         self.assertEqual(request('GET', '/channels/dev/mac/latest.dmg')[0], 404, 'back on a release without a DMG')
         self.assertIsNone(self.caddy.poll(), 'no reload')
 
-    def test_only_dev_and_stable_and_only_get_head(self):
+    def test_every_public_channel_has_its_aliases(self):
+        for ch in ('release', 'rc', 'dev'):
+            self.publish('0.3.0-rc.4', channel=ch, dmg_bytes=b'dmg ' + ch.encode())
+            self.assert_redirect(f'/channels/{ch}/mac/latest', f'/channels/{ch}/mac/Polyforge-0.3.0-rc.4-arm64.zip')
+            self.assert_redirect(f'/channels/{ch}/mac/latest.dmg', f'/channels/{ch}/mac/Polyforge-0.3.0-rc.4-arm64.dmg')
+        self.assertEqual(request('GET', '/channels/stable/mac/latest')[0], 404, 'no stable channel')
+
+    def test_only_public_channels_and_only_get_head(self):
         self.publish('0.0.1-dev.1', channel='test')
         self.assertTrue(os.path.exists(os.path.join(self.root, 'latest/test/mac')))
         self.assertEqual(request('GET', '/channels/test/mac/latest')[0], 404, 'the test channel has no public alias')

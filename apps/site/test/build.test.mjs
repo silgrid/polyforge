@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { build, BuildError, DOCS } from '../build.mjs';
+import { build, BuildError, DOCS, PRIMARY } from '../build.mjs';
 import { androidPayload, envelope, macPayload, makeKey } from './fixture.mjs';
 
 const key = makeKey();
@@ -17,7 +17,9 @@ const run = (overrides = {}, options = {}) => {
   const androidEnvelopeText = options.android === undefined ? undefined
     : options.android === null ? undefined
       : typeof options.android === 'string' ? options.android : envelope(key, androidPayload(options.android));
-  try { return { dir, result: build({ envelopeText: env, androidEnvelopeText, publicKeyPem: options.pem ?? key.publicPem, out: join(dir, 'out'), ...options.build }) }; }
+  // The dev channel as the primary one: the page's full grid and the hero follow it (the default primary: its own test).
+  const channels = { dev: { envelopeText: env, androidEnvelopeText }, ...options.channels };
+  try { return { dir, result: build({ channels, primary: 'dev', publicKeyPem: options.pem ?? key.publicPem, out: join(dir, 'out'), ...options.build }) }; }
   catch (error) { rmSync(dir, { recursive: true, force: true }); throw error; }
 };
 const rejects = (pattern, overrides, options) => assert.throws(() => run(overrides, options), error => error instanceof BuildError && pattern.test(error.message));
@@ -60,7 +62,7 @@ test('refuses envelopes that do not verify or do not describe a mac app', () => 
   rejects(/envelope: must have exactly key, payload, signature/, {}, { envelopeText: JSON.stringify({ ...JSON.parse(envelope(key, macPayload())), extra: 1 }) });
   rejects(/bad kind/, { kind: 'android-apk' });
   rejects(/bad schema/, { schema: 1 });
-  rejects(/bad channel/, { channel: 'stable' });
+  rejects(/bad channel/, { channel: 'rc' });
   rejects(/bad arch/, { arch: 'x64' });
   rejects(/bad file/, { file: '../evil.zip' });
   rejects(/bad file/, { file: 'a b.zip' });
@@ -81,7 +83,7 @@ test('refuses bad options and a non-empty output directory', () => {
   const dir = tmp();
   mkdirSync(join(dir, 'out'));
   writeFileSync(join(dir, 'out', 'old'), '');
-  assert.throws(() => build({ envelopeText: envelope(key, macPayload()), publicKeyPem: key.publicPem, out: join(dir, 'out') }), /not empty/);
+  assert.throws(() => build({ channels: { rc: { envelopeText: envelope(key, macPayload({ channel: 'rc' })) } }, publicKeyPem: key.publicPem, out: join(dir, 'out') }), /not empty/);
   rmSync(dir, { recursive: true });
 });
 
@@ -103,14 +105,16 @@ test('the /verify/ commands verify a real envelope with OpenSSL 3', () => {
   rmSync(dir, { recursive: true });
 });
 
-test('stable section says it is not out yet; dev section lists the Mac app and, given its envelope, the Android APK', () => {
+test('channels without a mac envelope say they are not out yet; the primary section lists the Mac app and, given its envelope, the Android APK', () => {
   const { dir, result } = run({}, { android: {} });
   const out = join(dir, 'out');
   const apk = androidPayload();
   const index = readFileSync(join(out, 'index.html'), 'utf8');
-  const stable = index.split('id="stable"')[1].split('id="dev"')[0];
-  assert.ok(stable.includes('正式版尚未发布，可先使用开发版'), stable);
-  const dev = index.split('id="dev"')[1];
+  for (const [ch, label] of [['release', '正式版'], ['rc', '预览版']]) {
+    const panel = index.split(`<section id="${ch}"`)[1].split('</section>')[0];
+    assert.ok(panel.includes(`${label}尚未发布，可先使用开发版`) && panel.includes('for="ch-dev"'), panel);
+  }
+  const dev = index.split('id="dev"')[1].split('<section id="release"')[0];
   assert.ok(dev.includes(macPayload().sha256) && dev.includes('curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh'));
   assert.ok(dev.includes('<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/dev/android/latest" download>'), 'APK button → latest');
   assert.ok(dev.includes(apk.file) && !dev.includes(`href="https://dl.polyforge.silgrid.ai/channels/dev/android/${apk.file}"`), 'APK file name shown, no versioned link');
@@ -135,10 +139,61 @@ test('stable section says it is not out yet; dev section lists the Mac app and, 
   rmSync(without.dir, { recursive: true });
 });
 
+test('one section per channel: rc is the primary one by default; every channel with a mac envelope gets its own pinned install script', () => {
+  assert.equal(PRIMARY, 'rc');
+  const dir = tmp();
+  const out = join(dir, 'out');
+  const dmg = { file: 'Polyforge-0.3.0-rc.5.dev.1-arm64.dmg', size: 345678901, sha256: 'd4'.repeat(32) };
+  const rc = macPayload({ channel: 'rc', version: '0.3.0-rc.4', file: 'Polyforge-0.3.0-rc.4-arm64.zip', sha256: 'c4'.repeat(32) });
+  const dev = macPayload({ channel: 'dev', version: '0.3.0-rc.5.dev.1', file: 'Polyforge-0.3.0-rc.5.dev.1-arm64.zip', sha256: 'e5'.repeat(32), dmg });
+  const devApk = androidPayload({ channel: 'dev', version: '0.3.0-rc.5.dev.1' });
+  const result = build({ channels: { rc: { envelopeText: envelope(key, rc) }, dev: { envelopeText: envelope(key, dev), androidEnvelopeText: envelope(key, devApk) } },
+    publicKeyPem: key.publicPem, out });
+  const index = readFileSync(join(out, 'index.html'), 'utf8');
+  // The switch lists release, rc, dev in that order with rc checked; the hero and the full grid follow rc.
+  assert.deepEqual([...index.matchAll(/<input type="radio" name="channel" id="ch-(\w+)" value="\w+"( checked)?>/g)].map(m => m[1] + (m[2] ? '*' : '')), ['release', 'rc*', 'dev']);
+  assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/rc\/mac\/latest" download>/);
+  assert.ok(index.includes('预览版（rc 频道） 0.3.0-rc.4'), 'eyebrow names the primary channel and its version');
+  const panel = ch => index.split(`<section id="${ch}"`)[1].split('</section>')[0];
+  assert.ok(panel('rc').includes('id="platforms"') && panel('rc').includes(rc.sha256));
+  assert.ok(panel('release').includes('正式版尚未发布，可先使用预览版') && panel('release').includes('for="ch-rc"'));
+  const d = panel('dev');
+  assert.ok(d.includes('开发版（dev 频道）') && d.includes('更新快，可能不稳定'));
+  assert.ok(d.includes('<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/dev/mac/latest.dmg" download>'), 'dev Mac → its latest.dmg');
+  assert.ok(d.includes('href="https://dl.polyforge.silgrid.ai/channels/dev/mac/latest" download>zip 包'), 'dev zip → its latest');
+  assert.ok(d.includes('<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/dev/android/latest" download>'), 'dev APK → its latest');
+  assert.ok(d.includes('curl -fsSL https://polyforge.silgrid.ai/install-mac-dev.sh | sh') && d.includes('0.3.0-rc.5.dev.1'));
+  assert.equal(new Set([...index.matchAll(/ id="([^"]+)"/g)].map(m => m[1])).size, [...index.matchAll(/ id="([^"]+)"/g)].length, 'ids are unique');
+  // install-mac.sh is the primary channel's script; each channel with a mac envelope has install-mac-<channel>.sh.
+  const script = name => readFileSync(join(out, name), 'utf8');
+  assert.deepEqual(result.files.filter(f => f.startsWith('install-mac')).sort(), ['install-mac-dev.sh', 'install-mac-rc.sh', 'install-mac.sh']);
+  assert.equal(script('install-mac.sh'), script('install-mac-rc.sh'));
+  assert.ok(script('install-mac-rc.sh').includes("PF_CHANNEL='rc'") && script('install-mac-rc.sh').includes(`PF_SHA256='${rc.sha256}'`));
+  assert.ok(script('install-mac-dev.sh').includes("PF_CHANNEL='dev'") && script('install-mac-dev.sh').includes(`PF_VERSION='${dev.version}'`));
+  for (const name of ['install-mac-rc.sh', 'install-mac-dev.sh']) assert.ok(script(name).includes(`PF_KEY_ID='${key.keyId}'`), `${name}: the one dev key`);
+  const verify = readFileSync(join(out, 'verify/index.html'), 'utf8');
+  assert.ok(verify.includes('Mac 版 0.3.0-rc.4（rc 频道）') && verify.includes('https://dl.polyforge.silgrid.ai/keys/dev.pem'));
+  assert.ok(verify.includes(result.installerShas.dev) && verify.includes('href="/install-mac-dev.sh"'));
+  const sums = readFileSync(join(out, 'SHA256SUMS'), 'utf8');
+  assert.ok(sums.includes('  install-mac-dev.sh') && sums.includes('  install-mac-rc.sh'));
+  rmSync(dir, { recursive: true });
+});
+
+test('refuses a page without the primary channel, an unknown channel, or an envelope of another channel', () => {
+  const dir = tmp();
+  const env = (channel, extra) => ({ envelopeText: envelope(key, macPayload({ channel, ...extra })) });
+  const attempt = channels => () => build({ channels, publicKeyPem: key.publicPem, out: join(dir, 'out') });
+  assert.throws(attempt({ dev: env('dev') }), /primary channel rc: no mac envelope/);
+  assert.throws(attempt({ rc: env('rc'), stable: env('stable') }), /channel stable: not one of release, rc, dev/);
+  assert.throws(attempt({ rc: env('rc'), dev: env('rc') }), /bad channel/);
+  assert.throws(attempt({ rc: env('rc', { version: '0.3.0-rc.4.dev.0' }) }), /bad version/);
+  rmSync(dir, { recursive: true });
+});
+
 test('refuses Android envelopes that do not verify or do not describe an APK', () => {
   rejects(/android envelope: signature does not verify/, {}, { android: JSON.stringify({ ...JSON.parse(envelope(key, androidPayload())), signature: Buffer.alloc(64).toString('base64') }) });
   rejects(/android payload: bad kind/, {}, { android: { kind: 'mac-app' } });
-  rejects(/android payload: bad channel/, {}, { android: { channel: 'stable' } });
+  rejects(/android payload: bad channel/, {}, { android: { channel: 'rc' } });
   rejects(/android payload: bad file/, {}, { android: { file: 'x.zip' } });
   rejects(/android payload: bad file/, {}, { android: { file: '../a.apk' } });
   rejects(/android payload: bad versionCode/, {}, { android: { versionCode: '1' } });
@@ -231,7 +286,7 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(platformCards.mac.includes(mac.version) && platformCards.mac.includes('344.1 MB') && platformCards.mac.includes('data-copy="install-cmd-mac"') && platformCards.mac.includes('mac/latest" download>'));
   assert.ok(platformCards.android.includes('11.5 MB') && platformCards.android.includes('android/latest" download>'));
   rmSync(dir, { recursive: true });
-  assert.ok(index.includes('href="/verify/"') && index.includes('id="ch-stable"') && index.includes('id="ch-dev"'), 'verify link and channel switch kept');
+  assert.ok(index.includes('href="/verify/"') && ['release', 'rc', 'dev'].every(ch => index.includes(`id="ch-${ch}"`)) && !index.includes('stable'), 'verify link and channel switch kept');
 });
 
 // GitHub's heading anchor: lower case, punctuation dropped (full-width too), spaces to hyphens.
@@ -417,7 +472,7 @@ test('download section is client downloads only: five platform cards, Windows/Li
     assert.deepEqual(hint, ['Linux 服务器可在应用里用向导添加为远程主机。']);
     assert.ok(dev.indexOf('class="note hosts-note"') > dev.lastIndexOf('</article>'), 'hint is under the grid');
     // Stable/dev split stays; the 「主机」 feature card still mentions remote hosts.
-    assert.ok(download.split('id="stable"')[1].split('id="dev"')[0].includes('正式版尚未发布'));
+    assert.ok(download.split('<section id="release"')[1].split('</section>')[0].includes('正式版尚未发布'));
     assert.ok(/<h3>主机：本机与远程主机<\/h3>\s*<\/div>\s*<p>[^<]*Linux 服务器[^<]*远程主机[^<]*<\/p>/.test(index));
     assert.ok(!index.includes('添加 Linux 远程主机。">'), 'meta description is about clients');
     rmSync(dir, { recursive: true });

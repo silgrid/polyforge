@@ -144,10 +144,10 @@ def serve(root, arch, version, channel='test'):
 
 def resign_seed_file(source, src, out, channel, key_id, key_stdin):
     """Writes OUT: the seed .release.json SRC with its payload's channel set to CHANNEL, signed by the private key read
-    from KEY_STDIN (bytes) under KEY_ID's name. A rehearsal's throwaway key only: dev is refused, and so is a key whose
-    id is not KEY_ID (nothing is written then)."""
-    if channel == 'dev':
-        raise RuntimeError('resign_seed_file: the dev channel is never re-signed')
+    from KEY_STDIN (bytes) under KEY_ID's name. A rehearsal's throwaway key only: a public channel (release, rc, dev) is
+    refused, and so is a key whose id is not KEY_ID (nothing is written then)."""
+    if channel in ('release', 'rc', 'dev'):
+        raise RuntimeError(f'resign_seed_file: the public channel {channel} is never re-signed')
     name = key_id.split('-', 1)[0]
     with open(src, 'rb') as handle:
         doc = json.loads(handle.read().decode('utf-8'))

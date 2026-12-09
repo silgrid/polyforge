@@ -10,7 +10,7 @@
 {"key":"dev-3f9a1c0e5b7d2a64","payload":"<base64(payload 原始字节)>","signature":"<base64(64 字节 Ed25519)>"}
 ```
 
-- `key`：`<名字>-<公钥 SPKI DER 的 SHA-256 前 16 位十六进制>`。名字是频道用的密钥名（`dev`、`stable`；测试用 `test`）。
+- `key`：`<名字>-<公钥 SPKI DER 的 SHA-256 前 16 位十六进制>`。名字是密钥名：`release`、`rc`、`dev` 三个公开频道共用一把钥匙，名字固定为 `dev`；发布工具的演练频道 `test` 用一次性钥匙，名字是 `test`。信封不校验 `channel` 的取值，读者按自己期待的频道核对（`--channel`）。
 - `signature`：对 payload **原始字节**的 Ed25519 签名。读者先验签，再解析 payload，不做 JSON 规范化。
 - payload 必须是 JSON 对象，带 `schema`（正整数）、`kind`、`channel`、`version`（`X.Y.Z` 加可选预发布段，无前导零、无构建元数据）、`published`（`2026-12-20T03:00:00Z` 形式的 UTC 秒）。
 - 信封不超过 64 KiB。

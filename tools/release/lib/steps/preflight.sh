@@ -3,7 +3,7 @@
 #  - the release worktree: this kit's checkout (common.sh REPO) clean (no change, no untracked file), HEAD detached
 #    (README: 发布 worktree), HEAD = --commit when given: the commit the freeze archives (plan-repo §3 10, §4);
 #  - tools; xtrace off; the signing key a regular 0600 file (its mode only: the key is not read here); the public key's
-#    key id under the channel's name is DEV_KEY_ID (the keyId every host image's channel.json carries, M-design §3.3);
+#    key id under the key name dev is DEV_KEY_ID (the keyId every host image's channel.json carries, M-design §3.3);
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
 #    app: the mirror's live base/arm64 verifies (the arm64 host image the Mac app pairs with, MACSPLIT);
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
@@ -11,7 +11,8 @@
 #  - full: Caddy pinned consistently (CADDY_IMAGE's local ID = CADDY_IMAGE_ID, its repo digest = CADDY_SOURCE's, the
 #    archived file's record = both; compose.linux.yaml names no digest of its own any more), base image B archived or
 #    buildable, the checkout's channel/envelope.mjs, site/build.mjs, kiri/base;
-#  - the last release / last full release recorded in the state (the smoke's start image);
+#  - the last release (any channel) and this channel's last full release recorded in the state (the smokes' start
+#    images; a rehearsal: the last full release of the channel the last release went to);
 #  - the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
 #  - full: none of this version's image tags exists yet; image/full: an arm64 container runs (uname -m = aarch64 in the
 #    recorded arm64 host image: binfmt's qemu-aarch64 is registered, A2).
@@ -52,10 +53,13 @@ deps_intact() {
 }
 state_full() {
   local arch
-  [[ -n ${FULL_VERSION:-} && -d ${FULL_RUN:-/nonexistent} ]] || { echo "缺 $STATE_DIR/last-full.env（首次请用 lib/seed-state.sh）"; return 1; }
+  local file
+  file=$(last_full_file "${LAST_CHANNEL:-?}")
+  (( REHEARSAL )) || file=$(last_full_file "$DIST_CHANNEL")
+  [[ -n ${FULL_VERSION:-} && -d ${FULL_RUN:-/nonexistent} ]] || { echo "缺 $file（频道第一次发布：lib/seed-state.sh --full --channel）"; return 1; }
   for arch in "${ARCHES[@]}"; do
     local image=FULL_IMAGE_$arch id=FULL_IMAGE_ID_$arch
-    [[ -n ${!image:-} && ${!id:-} == sha256:* ]] || { echo "last-full.env 缺 $image/$id"; return 1; }
+    [[ -n ${!image:-} && ${!id:-} == sha256:* ]] || { echo "$file 缺 $image/$id"; return 1; }
   done
 }
 # The local preflight checks the mirror's series pointers; staging also checks the index.
@@ -174,7 +178,7 @@ verdict "提交的产品树（apps/）有 client/、workstation/、site/ 与根�
 verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil、对外访问 e2e 的 Tailscale 镜像与 Headscale）" deps_intact
 [[ $MODE == bundle ]] || verdict 'full 夹具：DinD Dockerfile' exists_all "$LIB/smoke/ssh/dind/Dockerfile"
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
-verdict '上次 full 发布的状态（冒烟起点镜像）' state_full
+verdict "频道 $( (( REHEARSAL )) && echo "${LAST_CHANNEL:-?}（上次发布的频道）" || echo "$DIST_CHANNEL") 上次 full 发布的状态（冒烟起点镜像）" state_full
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
 [[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok

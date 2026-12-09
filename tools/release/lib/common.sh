@@ -33,7 +33,9 @@ PUBKEY=$PF_RELEASE_PUBLIC_KEY
 REPO=$(cd -- "$KIT/../.." && pwd -P)              # the checkout: its HEAD is what a release ships (read only)
 APPS=$REPO/apps                                  # its product tree: the self-tests, preflight and precheck read it
 # P, the frozen snapshot's product tree ($W/source/apps), is set by need_context: every release step reads only that.
-STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last-full.env, releases.tsv, scan-cache/
+STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last-full-<channel>.env, releases.tsv, scan-cache/
+# last_full_file CHANNEL: the last full release of CHANNEL (the images that channel's hosts run: the smokes' start)
+last_full_file() { printf '%s/last-full-%s.env\n' "$STATE_DIR" "$1"; }
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
 # The old /bundle/dev and /bundle/dev2 channel is retired (polyforge#337): no step reads, checks or writes it; a release
@@ -78,7 +80,7 @@ BASE_LEVEL=4                                     # the level of B (O4: M = 1; de
 BUNDLE_REQUIRES_BASE=1                           # requires.base of every Bundle: level-1 (dev.26) hosts still take them
 STAGE0=2                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 B)
 IMAGE_GATES=8                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)
-DEV_KEY_ID=$PUBLIC_DEV_KEY_ID                  # the dev channel's key id (envelope.mjs key-id --name dev)
+DEV_KEY_ID=dev-1a312310322d2bf5                # the one key id of release, rc and dev (envelope.mjs key-id --name dev)
 # Test and packaging fixtures, copied (cp -a, sha256 checked; originals kept) into the channel task's deps/:
 # deps/SHA256SUMS + SYMLINKS.txt cover them, deps/SOURCES.tsv names where each came from. preflight checks the sums.
 DEPS=$CH/deps
@@ -123,11 +125,14 @@ MIRROR_ROOT=$MIRROR/root                         # the mirror's pf-channel root 
 PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the VM, the mirror and the rehearsal
 STAGE_MJS=$VM_KIT/lib/stage.mjs
 # The channel steps publish DIST_CHANNEL (no default: dev-release.sh --channel or the caller names it), signed with
-# DIST_KEY under key name DIST_KEY_NAME and checked with DIST_PUBKEY. dev/stable use the bundle key; test a throwaway.
+# DIST_KEY under key name DIST_KEY_NAME and checked with DIST_PUBKEY. release, rc and dev share the one key, named dev
+# (DEV_KEY_ID: every host image's channel.json pins it); test signs with a throwaway key named test.
+PUBLIC_CHANNELS=(release rc dev)
+dist_key_name() { if [[ $1 == test ]]; then echo test; else echo dev; fi; }   # dist_key_name CHANNEL
 DIST_CHANNEL=${DIST_CHANNEL:-}
 DIST_KEY=${DIST_KEY:-$KEY}
 DIST_PUBKEY=${DIST_PUBKEY:-$PUBKEY}
-DIST_KEY_NAME=${DIST_KEY_NAME:-$DIST_CHANNEL}
+DIST_KEY_NAME=${DIST_KEY_NAME:-$(dist_key_name "$DIST_CHANNEL")}
 # A rehearsal (dev-release.sh --rehearsal, REHEARSAL=1) signs with the run's own throwaway key: rehearsal_context at the
 # end of this file.
 REHEARSAL=${REHEARSAL:-0}
@@ -180,7 +185,7 @@ stage_kinds() {
   esac
 }
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
-builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full.env
+builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full-<channel>.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
 # rehearsal_plan MODE: a rehearsal's steps: MODE's plan through rehearse (nothing reaches the VM), then Docker back to
 # the baseline and the run's logs scanned. Never handoff: a rehearsal is no release and leaves the release state alone.
@@ -220,12 +225,12 @@ bundle_component() {
   [[ $(sha256sum "$blob" 2> /dev/null | cut -d ' ' -f1) == "$sha" ]] || { echo "$blob 缺失或 sha256 不符" >&2; return 1; }
   printf '%s\n' "$blob"
 }
-# latest_alias REL FILE: the stable URL a pointer's series gets (LATEST: mac, android, installer, base/amd64 of the dev
-# and stable channels, the ones dl-block.caddy routes; a Bundle has none, the test channel answers 404) and where it
-# must redirect: "<url> <target>"; nothing for a pointer without an alias.
+# latest_alias REL FILE: the fixed "latest" URL a pointer's series gets (LATEST: mac, android, installer, base/amd64 of
+# the release, rc and dev channels, the ones dl-block.caddy routes; a Bundle has none, the test channel answers 404) and
+# where it must redirect: "<url> <target>"; nothing for a pointer without an alias.
 latest_alias() {
   local rel=$1 file=$2 ch series
-  [[ $rel =~ ^dl/channels/(dev|stable)/(mac|android|installer|base/amd64)/manifest\.json$ ]] || return 0
+  [[ $rel =~ ^dl/channels/(release|rc|dev)/(mac|android|installer|base/amd64)/manifest\.json$ ]] || return 0
   ch=${BASH_REMATCH[1]} series=${BASH_REMATCH[2]}
   [[ $file =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || return 1
   printf '%s/channels/%s/%s/latest %s/channels/%s/%s/%s\n' "$DL_ORIGIN" "$ch" "$series" "$DL_ORIGIN" "$ch" "$series" "$file"
@@ -439,44 +444,29 @@ aihub_items() {
 }
 
 # ---------------------------------------------------------------- versions
-# A release version is LINE-dev.N (0.3.0-dev.23) or, from rc.1, LINE-rc.N (0.3.0-rc.1: the beta milestones, named rc so that
-# SemVer precedence puts it above every dev build - beta would sort below dev - in this kit, pf-channel, stage.mjs,
-# the hosts and the apps alike). Nothing on the distribution channel matches a version pattern of its own: pf-channel
-# takes any SemVer version, the VM's Caddy serves files by name.
-version_valid() { [[ $1 =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-(dev|rc)\.(0|[1-9][0-9]*)$ ]]; }
-version_in_line() { version_valid "$1" && [[ ${1%-*} == "$LINE" ]]; }
-# 0.3.0-dev.23 -> dev23, 0.3.0-rc.1 -> rc1 (run dir, image tag, Docker name prefix)
-version_tag() { local pre=${1#*-}; printf '%s%s\n' "${pre%%.*}" "${pre##*.}"; }
-# rehearsal_version LAST: the version a rehearsal signs after the last release LAST (0.3.0-rc.1 -> 0.3.0-rc.2). A test
-# channel has no live series, so any version of the line would stage; the next one keeps image tags apart from LAST's.
+# Admission and order are the product's (lib/release-version.mjs reads packages/shared/src/release-order.mjs): X.Y.Z,
+# X.Y.Z-rc.N, the older X.Y.Z-dev.N, a development build X.dev.N of a release or RC X (before X), the one bridge
+# version. pf-channel admits any SemVer version; the VM's Caddy serves files by name.
+version_valid() { node "$LIB/release-version.mjs" core "$1" > /dev/null 2>&1; }
+version_in_line() { [[ $(node "$LIB/release-version.mjs" core "$1" 2> /dev/null) == "$LINE" ]]; }
+# version_tag V: the run dir's, image tag's and Docker prefix's short name, distinct per version: 0.3.0-dev.23 -> dev23,
+# 0.3.0-rc.1 -> rc1, 0.3.0-rc.4.dev.2 -> rc4dev2, 0.3.0-rc.3.1 -> rc3-1, 0.3.0 -> v0-3-0, 0.3.0.dev.1 -> v0-3-0dev1
+version_tag() {
+  local t=$1
+  if [[ $t == *-* ]]; then t=${t#*-}; else t=v$t; fi
+  sed -E ':a; s/([0-9])\.([0-9])/\1-\2/; ta; s/\.//g' <<< "$t"
+}
+# rehearsal_version LAST: the version a rehearsal signs after the last release LAST, its last number raised
+# (0.3.0-rc.1 -> 0.3.0-rc.2, 0.3.0-rc.4.dev.2 -> 0.3.0-rc.4.dev.3; none after a release or the bridge). A test channel
+# has no live series, so any version of the line would stage; the next one keeps image tags apart from LAST's.
 rehearsal_version() {
-  version_in_line "$1" || return 1
-  local pre=${1##*-}
-  printf '%s-%s.%s\n' "${1%-*}" "${pre%%.*}" "$(( ${pre##*.} + 1 ))"
+  local next
+  [[ $1 == *-* || $1 == *.dev.* ]] || return 1
+  next=${1%.*}.$(( ${1##*.} + 1 ))
+  version_in_line "$next" && printf '%s\n' "$next"
 }
-# version_cmp A B: prints -1, 0 or 1. Both are X.Y.Z, X.Y.Z-dev.N or X.Y.Z-rc.N, by SemVer precedence: the core
-# numerically, then dev.N < rc.N < X.Y.Z (dev before rc in ASCII), then N numerically.
-# Exit 2 (nothing printed) when either is malformed.
-version_cmp() {
-  local re='^([0-9]+)\.([0-9]+)\.([0-9]+)(-(dev|rc)\.([0-9]+))?$' i x y
-  local -a a b
-  [[ $1 =~ $re ]] || return 2
-  a=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[5]:-}" "${BASH_REMATCH[6]:-}")
-  [[ $2 =~ $re ]] || return 2
-  b=("${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}" "${BASH_REMATCH[5]:-}" "${BASH_REMATCH[6]:-}")
-  for i in 0 1 2; do
-    x=$((10#${a[i]})) y=$((10#${b[i]}))
-    if (( x < y )); then echo -1; return 0; fi
-    if (( x > y )); then echo 1; return 0; fi
-  done
-  if [[ -z ${a[3]} && -z ${b[3]} ]]; then echo 0; return 0; fi
-  if [[ -z ${a[3]} ]]; then echo 1; return 0; fi
-  if [[ -z ${b[3]} ]]; then echo -1; return 0; fi
-  if [[ ${a[3]} < ${b[3]} ]]; then echo -1; return 0; fi
-  if [[ ${a[3]} > ${b[3]} ]]; then echo 1; return 0; fi
-  x=$((10#${a[4]})) y=$((10#${b[4]}))
-  if (( x < y )); then echo -1; elif (( x > y )); then echo 1; else echo 0; fi
-}
+# version_cmp A B: prints -1, 0 or 1 by the release order; exit 2 (nothing printed) when either is no release version.
+version_cmp() { node "$LIB/release-version.mjs" cmp "$1" "$2" 2> /dev/null; }
 
 # ---------------------------------------------------------------- channel (local files under a public root)
 manifest_version() {   # manifest_version DIR: the version in DIR/manifest.json
@@ -722,20 +712,20 @@ sign_channel() {
   if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$STAGE_MJS" "$@")" "$DIST_KEY" "$log"; return 0; fi
   node "$STAGE_MJS" "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
-# dist_check CHANNEL KEY_NAME PUBKEY: the channel may be signed this way. dev/stable: key name = channel; test: never
+# dist_check CHANNEL KEY_NAME PUBKEY: the channel may be signed this way. release, rc, dev: key name dev; test: never
 # the real key (its public key must differ from PUBKEY, and stage verifies every envelope with the given public key).
 dist_check() {
   local channel=$1 name=$2 pub=$3
   case $channel in
-    dev|stable) [[ $name == "$channel" ]] || { echo "频道 $channel 的密钥名必须是 $channel（得到 '$name'）" >&2; return 1; } ;;
+    release|rc|dev) [[ $name == dev ]] || { echo "频道 $channel 的密钥名必须是 dev（得到 '$name'）" >&2; return 1; } ;;
     test) [[ $name == test ]] || { echo "test 频道的密钥名必须是 test" >&2; return 1; }
           # A rehearsal's dry run lists its steps before dev-release.sh has made the run's key.
           [[ -f $pub ]] || { [[ $REHEARSAL == 1 ]] && dry && return 0; echo "没有公钥 $pub" >&2; return 1; }
           if cmp -s "$pub" "$PUBKEY"; then echo 'test 频道不得使用正式签名密钥' >&2; return 1; fi ;;
-    *) echo "未知频道：'$channel'（dev、stable、test）" >&2; return 1 ;;
+    *) echo "未知频道：'$channel'（release、rc、dev、test）" >&2; return 1 ;;
   esac
 }
-# dist_key_id: the key id this run's envelopes and host images carry. dev/stable: the pinned DEV_KEY_ID (preflight checks
+# dist_key_id: the key id this run's envelopes and host images carry. release, rc, dev: the pinned DEV_KEY_ID (preflight checks
 # the public key has it); test: the throwaway public key's own.
 dist_key_id() {
   if [[ $DIST_KEY_NAME == test ]]; then dryval 'test-<一次性公钥的 key id>' key_id "$DIST_PUBKEY" test
@@ -746,7 +736,6 @@ need_channel_context() {
   for name in W L VERSION DIST_CHANNEL DIST_KEY DIST_PUBKEY DIST_KEY_NAME; do
     [[ -n ${!name:-} ]] || die "缺少频道上下文 $name"
   done
-  block_legacy_development "$VERSION"
   dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY" || die '频道与密钥不匹配'
   DIST_KEY_ID=$(dist_key_id)
   CW=$W/channel   # this run's channel work dir: run, upload/, plan.json, rehearse/, vm-*.json
@@ -912,11 +901,12 @@ key_id() {
   openssl pkey -pubin -in "$1" -outform DER 2> /dev/null | sha256sum | cut -c1-16 | sed "s/^/$2-/"
 }
 # write_channel_json OUT CHANNEL PUBKEY ORIGIN...: the host image's channel.json, the new format (CONTRACT §I6.2):
-# exactly {channel, origins, root, keyId, publicKeyPem}, one line. root is /channels/<channel>.
+# exactly {channel, origins, root, keyId, publicKeyPem}, one line. root is /channels/<channel>; the key id is under the
+# channel's key name (dist_key_name: dev for release, rc and dev).
 write_channel_json() {
   local out=$1 channel=$2 pub=$3
   shift 3
-  jq -cn --arg c "$channel" --arg k "$(key_id "$pub" "$channel")" --rawfile p "$pub" '$ARGS.positional as $o |
+  jq -cn --arg c "$channel" --arg k "$(key_id "$pub" "$(dist_key_name "$channel")")" --rawfile p "$pub" '$ARGS.positional as $o |
     {channel: $c, origins: $o, root: ("/channels/" + $c), keyId: $k, publicKeyPem: $p}' --args "$@" > "$out"
 }
 # oci_digest DIR: the single manifest digest of an OCI layout directory (index.json), empty when there is not exactly one.
@@ -931,24 +921,24 @@ oci_blobs_ok() {
 
 # ---------------------------------------------------------------- run context (exported by dev-release.sh)
 # SECURITY (true|false; dev-release.sh --security): this release's envelopes mark a security update (IMGUPD).
-# FULL_*: the last release that built images (image or full; README 发布状态); app and bundle runs smoke and ship them.
+# FULL_*: the last release to this channel that built images (image or full; README 发布状态); app and bundle runs
+# smoke and ship them. LAST_*: the last release to any channel (LAST_CHANNEL its channel).
 # WANT_COMMIT: dev-release.sh --commit (full sha; empty: whatever HEAD is). LAST_COMMIT: the commit the last release
 # shipped (empty for dev.28 and earlier: they shipped a product-tree snapshot, not a commit).
 # REHEARSAL: 1 for dev-release.sh --rehearsal (rehearsal_context), else 0.
 CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL
-  LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT
+  LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL
   FULL_VERSION FULL_RUN FULL_IMAGE_arm64 FULL_IMAGE_ID_arm64 FULL_IMAGE_amd64 FULL_IMAGE_ID_amd64 FULL_INSTALLER)
 need_context() {
   local name
   # From the environment (dev-release.sh exports them); unset means empty.
   : "${MODE:=}" "${VERSION:=}" "${TAG:=}" "${PFX:=}" "${W:=}" "${L:=}" "${CREATED:=}"
   : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}"
-  : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}"
+  : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}" "${LAST_CHANNEL:=}"
   : "${FULL_VERSION:=}" "${FULL_RUN:=}" "${FULL_IMAGE_arm64:=}" "${FULL_IMAGE_ID_arm64:=}" "${FULL_IMAGE_amd64:=}"
   : "${FULL_IMAGE_ID_amd64:=}" "${FULL_INSTALLER:=}"
   for name in "${CONTEXT_VARS[@]}"; do [[ -v $name ]] || die "CONTEXT_VARS 与 need_context 不一致：$name"; done
   for name in MODE VERSION TAG PFX W L; do [[ -n ${!name:-} ]] || die "缺少运行上下文 $name（请用 dev-release.sh 运行）"; done
-  block_legacy_development "$VERSION"
   P=$W/source/apps   # the frozen commit's product tree (freeze.sh)
 }
 
@@ -1122,7 +1112,8 @@ gate_record_rc() {
 # channel server pf286-dev-bundle-http (should a machine still run it), are never touched.
 cleanup_prefix() {
   local prefix=$1 item
-  [[ $prefix =~ ^pf286-(rh-)?(dev|rc)[0-9]+- ]] || die "拒绝清理前缀 $prefix"
+  # a run's own prefix only: pf286-[rh-]<version_tag>-
+  [[ $prefix =~ ^pf286-(rh-)?(dev[0-9]+|rc[0-9]+(-[0-9]+)?|v[0-9]+-[0-9]+-[0-9]+)(dev[0-9]+)?- ]] || die "拒绝清理前缀 $prefix"
   while IFS= read -r item; do
     if [[ -n $item && $item == "$prefix"* && $item != "$BUNDLE_HTTP" ]]; then docker rm -fv "$item" > /dev/null; fi
   done < <(docker ps -a --format '{{.Names}}')
