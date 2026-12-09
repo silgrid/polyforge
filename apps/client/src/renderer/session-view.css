@@ -2293,3 +2293,8 @@
     padding-block-end: 6px;
   }
 }
+
+/* The shell already leaves the safe area below the phone's full-page composer. */
+.app-shell[data-phone] main.session-view .session-dock:has(.session-composer:last-child > .session-composer-bar) {
+  padding-block-end: 0;
+}
