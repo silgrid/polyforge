@@ -81,6 +81,8 @@ export interface EngineHost {
   readonly socket: string;
   /** the resolved Host data dir */
   readonly dataDir: string;
+  /** In-process only, never routed to step agents. Returns no identity or credential. */
+  verifyDevChannelLogin(profile: string, signal: AbortSignal): Promise<boolean>;
   /**
    * Go Host.Run up to its serving point: the data-dir lock, every Cell started (default first — its failure rejects
    * with EngineRefusal; a named Cell's isolates it), the socket bound (E0 listenStation). Call once.

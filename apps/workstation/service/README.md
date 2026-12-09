@@ -449,12 +449,19 @@ the connection to check; its name, state and workspace mapping do not grant
 eligibility. Any matching connection with a verified login is enough. A
 missing pin, error or timeout leaves the public update behavior in place.
 
-The verifier must check the effective address on the same connection it uses
-for the authenticated `whoami` exchange, and refuse all redirects before a
-second request. The existing general-purpose AIHub transport follows redirects
-and must not be used as-is here. This module has no production pin or verifier
-wired in and adds no route for the UI, launcher or step agents. The result is
-only for channel visibility and preference, not download authorization.
+`checkHostDevChannelLogin` is the in-process entry for the host. It supplies the
+pinned official address `https://aihub.polyforge.silgrid.ai:443` and asks the
+current engine for `verifyDevChannelLogin`. The engine checks the live
+connection's exact base URL again before using its effective credential for
+one `GET /api/v1/me`. It refuses redirects without following them and discards
+the result if the engine or the connection was replaced, the key changed, or
+the request was canceled. An unavailable engine leaves the public behavior in
+place; a registry row alone does not establish a login.
+
+The next launcher integration needs only this host-derived boolean. Neither
+the launcher nor step agents get the verifier, connection credentials or
+identity payload. This adds no UI, HTTP or launcher route and does not change
+download authorization, signing, or paths.
 
 ## Type checking
 
