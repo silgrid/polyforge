@@ -40,7 +40,7 @@ async function streamingReply(page: Page, request: APIRequestContext) {
 const indicator = (page: Page) => page.locator('.shell-pull[data-edge="bottom"]');
 
 /** A finger at the history's bottom dragging up `distance` px, then lifted (before it lifts, `held` runs). */
-async function pullUp(page: Page, cdp: CDPSession, distance: number, held?: () => Promise<void>) {
+async function pullUp(page: Page, cdp: CDPSession, distance: number, held?: () => Promise<void>, started?: () => Promise<void>) {
   await thread(page).evaluate(el => { el.scrollTop = el.scrollHeight; });
   const box = (await thread(page).boundingBox())!;
   const x = box.x + box.width / 2;
@@ -48,6 +48,7 @@ async function pullUp(page: Page, cdp: CDPSession, distance: number, held?: () =
   const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', y?: number) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: y === undefined ? [] : [{ x, y, id: 0 }] });
   await touch('touchStart', from);
+  await started?.();
   for (let step = 1; step <= 6; step++) await touch('touchMove', from - distance * step / 6);
   await held?.();
   await touch('touchEnd');
@@ -101,10 +102,16 @@ test('an up-pull during recovery shows the connection state without starting a s
     });
     await expect(indicator(page)).toHaveText('连接中…');
     expect(operations).toBe(before);
+    const close = page.waitForRequest(req => /\/api\/stream\/[\w-]+\/close$/.test(req.url()));
+    await pullUp(page, cdp, 120, async () => {
+      await expect(indicator(page)).toHaveText('松开刷新', { timeout: 1_000 });
+      await expect(indicator(page)).toBeVisible();
+    }, async () => {
+      release.resolve();
+      await expect(indicator(page)).toBeHidden();
+    });
+    await close;
   } finally { release.resolve(); }
-  await expect(indicator(page)).toBeHidden();
-  await pullUp(page, cdp, 120);
-  await expect.poll(() => operations).toBeGreaterThan(1);
 });
 
 test('a failed history refresh clears its indicator and the next up-pull reads again', async ({ page, request }) => {
@@ -125,12 +132,17 @@ test('a failed history refresh clears its indicator and the next up-pull reads a
     await expect(indicator(page)).toBeVisible();
     await expect(indicator(page)).toHaveText('正在刷新…');
     await page.route(history, route => route.fulfill({ status: 500, json: { error: '读取历史失败。' } }), { times: 1 });
+    const nextRead = page.waitForResponse(response => history.test(response.url()) && response.ok());
+    await pullUp(page, cdp, 120, async () => {
+      await expect(indicator(page)).toHaveText('松开刷新', { timeout: 1_000 });
+      await expect(indicator(page)).toBeVisible();
+    }, async () => {
+      closeRelease.resolve();
+      await failedRead;
+      await expect(indicator(page)).toBeHidden();
+    });
+    await nextRead;
   } finally { closeRelease.resolve(); }
-  await failedRead;
-  await expect(indicator(page)).toBeHidden();
-  const read = page.waitForResponse(response => history.test(response.url()) && response.ok());
-  await pullUp(page, cdp, 120);
-  await read;
 });
 
 test('back online, or shown again from the back-forward cache, the page watches again by itself', async ({ page, request }) => {

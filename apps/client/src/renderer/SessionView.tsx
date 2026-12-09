@@ -1567,14 +1567,15 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
   // The history refreshes by pulling past its top (wheel, trackpad or touch), as the session list does — on a phone past
   // its bottom, the newest end, as its top loads older rows — or by the connection bar's 「立即重试」 for a lost stream.
   // Not while a message is being sent: an edit's view continues from before the message until the turn settles.
-  const canRefresh = !loading && !retrying && !refreshing && !paging && !sending;
+  const historyReady = !loading && !paging && !sending;
+  const canRefresh = historyReady && !retrying && !refreshing;
   function refreshHistory() {
     setRefreshing(true);
     void refresh().finally(() => setRefreshing(false));
   }
   const historyPull = usePullRefresh(canRefresh && !phone, refreshHistory);
-  const historyPullUp = usePullUpRefresh(canRefresh && phone, refreshHistory);
-  // Recovery owns the watch and may be waiting to retry; show why the pull is unavailable at the latest end.
+  // A read may finish before a finger that is already pulling lifts; only the release can start another read.
+  const historyPullUp = usePullUpRefresh(historyReady && phone, () => { if (canRefresh) refreshHistory(); });
   const historyConnecting = phone && retrying && !distant;
   function retryHistory() {
     setReadFailure(undefined);
