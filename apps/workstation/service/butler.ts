@@ -7,9 +7,9 @@
 // Reach: every /api/butler route sits behind the host login, its writes also need the host page's Origin. A step agent
 // holds no host login, so it reaches none of them.
 
-import { readdirSync, statSync, mkdirSync } from 'node:fs';
+import { readdirSync, rmSync, statSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { claudeEfforts, piEfforts } from '@polyforge/shared';
+import { aihubTooOld, claudeEfforts, minAihubVersion, piEfforts, releaseVersion } from '@polyforge/shared';
 import type { Catalog, HarnessPicks } from '@polyforge/shared';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -70,7 +70,7 @@ export type ButlerDeps = {
   handbook: ProjectHandbook;
   sessions: ButlerSessions;
   /** The version the pair's AIHub reports; null when it reports none. */
-  hubVersion?: (pair: Pair) => Promise<string | null>;
+  hubVersion(pair: Pair): Promise<string | null>;
   /** The oldest AIHub release the butler works with; minAihubVersion unless a test names its own. */
   minHub?: string;
   now?: () => number;
@@ -96,6 +96,13 @@ const guardEveryMs = 10 * 60_000;
 const claudeScriptMinutes = 25;
 const maxPendingBytes = 256 * 1024;
 const maxTextBytes = 256 * 1024;
+
+/** The host's own reminder on the pending list (pending.mjs numbers its items q<N>). */
+const hubItem = 'aihub-upgrade';
+const unreported = '未报告';
+
+/** `<state>/hub-gate.json`: while it is there the watcher neither pulls nor files; the triple names the reminder it raised. */
+type HubGate = { waiting: true; cell: string; current: string; required: string; acknowledged?: true };
 
 const notRunning = '这个项目的管家没有在运行。';
 const noCopy = '主机还没有可改的通用手册副本。';
@@ -195,6 +202,14 @@ function editPending(path: string, id: string, change?: Data): ButlerPending | u
   return item;
 }
 
+/** Appends `item` to the pending list file, in the shape pending.mjs keeps. */
+function addPending(path: string, item: Data): void {
+  let doc: Data | undefined;
+  try { doc = record(JSON.parse(textOf(path, maxPendingBytes) ?? 'null')); } catch { /* an unreadable list starts again */ }
+  const items = Array.isArray(doc?.items) ? doc.items : [];
+  writeFileAtomic(path, `${JSON.stringify({ version: 1, ...doc, items: [...items, item] }, null, 2)}\n`, { mode: 0o600 });
+}
+
 /** The prompt that hands the user's answer to the session. */
 const answerText = (item: ButlerPending, reply: string) =>
   `（用户在运行态里答复）待你确认 ${item.id}「${item.title}」：${reply}。照答复执行，做完说一句做了什么；这一件主机已从清单划掉。`;
@@ -211,6 +226,62 @@ export function createButler(deps: ButlerDeps) {
   const dirOf = (pair: Pair) => join(root, pair.profile, pair.project);
   const handoverDir = (pair: Pair) => join(dirOf(pair), 'handover');
   const settingsFile = join(root, 'settings.json');
+  const minHub = deps.minHub ?? minAihubVersion;
+  const gateFile = (pair: Pair) => join(dirOf(pair), 'hub-gate.json');
+
+  function gateOf(pair: Pair): HubGate | undefined {
+    let doc: Data | undefined;
+    try { doc = record(JSON.parse(textOf(gateFile(pair), 4096) ?? 'null')); } catch { return; }
+    if (doc?.waiting !== true || typeof doc.cell !== 'string' || typeof doc.current !== 'string' || typeof doc.required !== 'string') return;
+    return { waiting: true, cell: doc.cell, current: doc.current, required: doc.required, ...(doc.acknowledged === true ? { acknowledged: true } : {}) };
+  }
+
+  function writeGate(pair: Pair, gate: HubGate) {
+    mkdirSync(dirOf(pair), { recursive: true, mode: 0o700 });
+    writeFileAtomic(gateFile(pair), `${JSON.stringify(gate)}\n`, { mode: 0o600 });
+  }
+
+  /**
+   * Sets the gate while the project's AIHub is older than the minimum and lifts it once it is not, with the one
+   * reminder for the owner. An AIHub that cannot be read leaves the gate as it was: an outage is no upgrade.
+   */
+  async function checkHub(row: Row): Promise<void> {
+    const { pair } = row;
+    let reported: string | null;
+    try { reported = await deps.hubVersion(pair); }
+    catch (error) { log(`butler ${pair.profile}/${pair.project}: could not read the AIHub's version: ${String(error)}`); return; }
+    const pending = join(dirOf(pair), 'pending.json');
+    if (!aihubTooOld(reported, minHub)) {
+      if (reported !== null && !releaseVersion.test(reported.replace(/^v/, ''))) log(`butler ${pair.profile}/${pair.project}: AIHub reports ${reported || '(empty)'}, no release: not gated`);
+      rmSync(gateFile(pair), { force: true });
+      editPending(pending, hubItem);
+      return;
+    }
+    const current = reported === null ? unreported : reported.replace(/^v/, '');
+    const before = gateOf(pair);
+    const same = before?.cell === pair.profile && before.current === current && before.required === minHub;
+    const acknowledged = same && before?.acknowledged === true;
+    writeGate(pair, { waiting: true, cell: pair.profile, current, required: minHub, ...(acknowledged ? { acknowledged: true } : {}) });
+    if (acknowledged || (same && readPending(pending).some(item => item.id === hubItem))) return;
+    editPending(pending, hubItem);
+    addPending(pending, await hubReminder(pair, current));
+  }
+
+  async function hubReminder(pair: Pair, current: string): Promise<Data> {
+    const dir = await deps.files.dir(pair);
+    const behind = dir !== undefined && deps.files.state(dir).factoryUpdated;
+    const shown = current === unreported ? `${unreported}（早于 ${minHub}）` : current;
+    return {
+      id: hubItem, at: iso(now()),
+      title: `等待 AIHub 升级：AIHub ${pair.profile} 的版本 ${shown} 低于所需的 ${minHub}`,
+      body: [
+        `管家暂停拉票和按规则建票，照常看现状。请在 设置 › AIHub › 版本与升级 把 AIHub ${pair.profile} 升级到 ${minHub} 或更新。`,
+        // A copy edited before this release does not know the gate file; only the shipped one stops at it.
+        ...behind ? ['本机的管家脚本副本改过，出厂版已更新：恢复出厂后闸门才生效。'] : [],
+      ].join(''),
+      options: [{ id: 'ok', label: '知道了' }],
+    };
+  }
 
   function threshold(): number {
     const doc = record((() => { try { return JSON.parse(textOf(settingsFile, 4096) ?? '{}'); } catch { return {}; } })());
@@ -467,6 +538,7 @@ export function createButler(deps: ButlerDeps) {
     if (row.starting) return row.starting;
     row.starting = (async () => {
       if (closed) return;
+      await checkHub(row).catch(error => log(`butler ${row.pair.profile}/${row.pair.project}: could not keep the AIHub gate: ${String(error)}`));
       const picked = await model(row.pair);
       if (typeof picked === 'string') {
         row.state = 'no-model';
@@ -570,6 +642,7 @@ export function createButler(deps: ButlerDeps) {
     const used = session?.contextUsage?.usedTokens;
     const last = lastHandover(row.pair);
     const model = session?.requested?.model;
+    const gate = gateOf(row.pair);
     return {
       cell: row.pair.profile, project: row.pair.project, state: row.state, ...(row.reason ? { reason: row.reason } : {}),
       ...(session ? { sessionId: session.id, cwd: session.cwd, harness: session.harness } : {}),
@@ -578,6 +651,7 @@ export function createButler(deps: ButlerDeps) {
       ...(typeof used === 'number' ? { context: { used, threshold: limitOf(session?.contextUsage?.contextWindow) } } : {}),
       ...(last ? { lastHandoverAt: iso(last.at) } : {}),
       pending: readPending(join(dirOf(row.pair), 'pending.json')),
+      ...(gate ? { hub: { waiting: true, current: gate.current, required: gate.required } } : {}),
     };
   }
 
@@ -605,6 +679,13 @@ export function createButler(deps: ButlerDeps) {
     const keys = Object.keys(input).sort().join(',');
     if (typeof id !== 'string' || !(keys === 'id,option' ? typeof option === 'string' : keys === 'id,text' && typeof text === 'string' && text.trim() && text.length <= 8000)) {
       throw new HttpError(400, '请给出要回答的那一件和选项或答复。', { ok: false, outcome: 'refused' });
+    }
+    if (id === hubItem) {
+      // The host's own reminder: the answer only strikes it, and the gate keeps that it was seen; the model is not woken.
+      if (!editPending(join(dirOf(row.pair), 'pending.json'), id)) throw new HttpError(404, '清单里没有这一件（也许已经答复过）。', { ok: false, outcome: 'refused' });
+      const gate = gateOf(row.pair);
+      if (gate) writeGate(row.pair, { ...gate, acknowledged: true });
+      return;
     }
     const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
     if (!session || row.state === 'stopped' || row.state === 'no-model') throw new HttpError(409, notRunning, { ok: false, outcome: 'refused' });
@@ -738,6 +819,7 @@ export function butlerPf(pf: Pf) {
       const own = loadWorkspaceYAML(pair.workspace)?.models?.get(pair.project)?.get(DefaultKey);
       return own ?? cli.cfg.stepTiers?.get('default') ?? null;
     }, { timeoutMs: pfTimeoutMs }),
+    hubVersion: (pair: Pair) => pf.cell('butler hub version', at(pair), ctx => ctx.hub.version(), { timeoutMs: pfTimeoutMs }),
     dir: (pair: Pair) => pf.cell('butler files', at(pair), async (_ctx, cli) => {
       const root = await stationWorkflowsDir(cli);
       return root ? join(root, '_butler') : undefined;

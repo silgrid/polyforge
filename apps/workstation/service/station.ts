@@ -292,7 +292,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const butlerReads = butlerPf(pf);
   const butler = createButler({ state, pairs: () => workspaces.scope.pairs(), disabled: path => workspaces.disabledAt(path),
     chain: butlerReads.chain, available, catalog: (harness, cwd) => adapters[harness].catalog?.(cwd) ?? Promise.resolve(null),
-    handbook: butlerReads.handbook,
+    handbook: butlerReads.handbook, hubVersion: butlerReads.hubVersion,
     files: installedButlerFiles(config.factoryWorkflows, butlerReads.dir),
     sessions: {
       all: () => store.sessions.values(),
