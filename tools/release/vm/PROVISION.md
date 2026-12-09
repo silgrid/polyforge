@@ -18,12 +18,12 @@ pointer/index checks and pruning. It is not a version admission check:
 path, manifest and confirmation rules are unchanged. A stable-anchor
 `X.dev.N` still does not fit the helper's existing version grammar.
 
-The helper compares against the shared release-order test vectors in the
-repository but does not ship them or require Node on the VM. At this stage
-its Python key is maintained separately from JS; local staging is still on
-its previous comparator. Do not publish development versions through this
-mixed toolchain. Replacing the helper changes its hash; the existing
-preflight checks still require a matching VM helper before any real publish.
+The helper is tested against the shared release-order vectors but does not
+ship them or require Node on the VM. Local staging and the release shell's
+mirror preflight call the shared JS comparator; the standalone Python key
+is still maintained separately. The kit's channel and version admission
+rules are unchanged: these changes do not enable development publishing.
+The existing preflight still checks the VM helper's hash before publishing.
 
 ## Owner steps (console)
 
