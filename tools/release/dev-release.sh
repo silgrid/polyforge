@@ -12,6 +12,7 @@
 #        dev-release.sh full --rehearsal --version 0.3.0-dev.N|0.3.0-rc.N [--commit SHA] [--until STEP] [--keep-going]
 #                       [--dry-run]
 #        dev-release.sh site --channel dev [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
+#        dev-release.sh bundle --channel dev --version 0.3.0-rc.N.dev.M --dry-run [--commit SHA] (local identification only)
 #   bundle  frequent: page, host service, launcher or pf changed: core verification, signed Bundles (arm64, amd64),
 #           smoked against the images hosts run (the M image, the last seedless image), the channel. Never ships a
 #           client app or an APK.
@@ -57,11 +58,13 @@ unset NODE_ENV
 # L 0700 (below), the release state and the secret scan's cache 0700 (handoff.sh, seed-state.sh, gates.sh).
 # shellcheck source=lib/env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
-# shellcheck source=lib/common.sh
-. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
+KIT=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
+REPO=$(cd -- "$KIT/../.." && pwd -P)
+# shellcheck source=lib/entry.sh
+. "$KIT/lib/entry.sh"
 
 usage() {
-  sed -n '9,47p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '9,48p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 [[ $- != *x* ]] || die '不要在 xtrace（bash -x）下运行：签名命令行不得进日志'
@@ -70,15 +73,25 @@ MODE=${1:-}
 [[ $MODE == bundle || $MODE == app || $MODE == image || $MODE == full || $MODE == site ]] || usage
 shift
 VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0
+declare -A seen_value=()
 while (( $# )); do
   case $1 in
-    --version) VERSION=${2:-}; shift 2 ;;
+    --version|--commit|--only|--resume|--until|--channel)
+      if [[ -z ${2:-} || $2 == -* || -v seen_value[$1] ]]; then
+        printf '错误：%s 必须给出一个非空值，且只能给出一次\n' "$1" >&2
+        exit 2
+      fi
+      seen_value[$1]=1
+      case $1 in
+        --version) VERSION=$2 ;;
+        --commit) cli_commit=$2 ;;
+        --only) VERIFY_ONLY=$2 ;;
+        --resume) RESUME=$2 ;;
+        --until) UNTIL=$2 ;;
+        --channel) cli_channel=$2 ;;
+      esac
+      shift 2 ;;
     --pf-artifact|--pf-from-git) die "$1 已删除：pf 从发布提交编译（W/source.tar，make dev-build），见 README" ;;
-    --commit) cli_commit=${2:-}; shift 2 ;;
-    --only) VERIFY_ONLY=${2:-}; shift 2 ;;
-    --resume) RESUME=${2:-}; shift 2 ;;
-    --until) UNTIL=${2:-}; shift 2 ;;
-    --channel) cli_channel=${2:-}; shift 2 ;;
     --dry-run) DRY=1; shift ;;
     --security) SECURITY=true; shift ;;
     --keep-going) KEEP_GOING=1; shift ;;
@@ -87,6 +100,25 @@ while (( $# )); do
     *) die "未知参数：$1" ;;
   esac
 done
+if has_development_suffix "$VERSION"; then
+  if ! anchor=$(development_anchor "$VERSION") || [[ $anchor != "$LINE"-rc.* ]]; then
+    die "--version 不是本发布线的开发候选：$VERSION（应为 $LINE-rc.N.dev.M）"
+  fi
+  if [[ $MODE != bundle || $cli_channel != dev || $DRY != 1 || $REHEARSAL != 0 || $KEEP_GOING != 0 ||
+        $SECURITY != false || -n $RESUME || -n $UNTIL || -n $VERIFY_ONLY ]]; then
+    die '开发候选尚未接通分发；仅接受 bundle --channel dev --version 0.3.0-rc.N.dev.M --dry-run [--commit SHA]'
+  fi
+  if [[ -n $cli_commit ]]; then
+    head=$(release_head) || exit 1
+    verify_release_commit "$cli_commit" "$head" > /dev/null || exit 1
+    printf '提交：%s（= --commit）\n' "$head"
+  fi
+  printf '开发候选：Bundle %s（dev，dry-run）；尚未接通分发，不执行发布步骤。\n' "$VERSION"
+  exit 0
+fi
+
+# shellcheck source=lib/common.sh
+. "$KIT/lib/common.sh"
 if (( REHEARSAL )); then
   [[ $MODE == full ]] || die '--rehearsal 只用于 full（演练整条发布流程）'
   [[ -z $RESUME ]] || die '演练不续跑：每次从头跑（去掉 --resume）'
@@ -98,6 +130,7 @@ if [[ $MODE == site ]]; then   # the run is named after the live index; site fil
   live=$(live_index_version "$MIRROR_ROOT" "${cli_channel:-dev}") || die '读不到镜像目录里线上 index 的版本'
   [[ -z $VERSION || $VERSION == "$live" ]] || die "site 的 --version 只能是线上 index 的版本 $live（得到 $VERSION）"
   VERSION=$live
+  block_legacy_development "$VERSION"
   [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]] || die "线上 index 的版本不合规：$VERSION"
 else
   version_in_line "$VERSION" || die "--version 必须是 $LINE-dev.N 或 $LINE-rc.N（得到 '${VERSION}'）"
@@ -106,8 +139,7 @@ fi
 head=$(release_head) || die "$REPO 不是 git checkout：发布工具只发布它所在 checkout 的提交"
 WANT_COMMIT=''
 if [[ -n $cli_commit ]]; then
-  WANT_COMMIT=$(git -C "$REPO" rev-parse --verify --quiet "$cli_commit^{commit}") || die "--commit：本 checkout 里没有提交 $cli_commit"
-  [[ $WANT_COMMIT == "$head" ]] || die "--commit $cli_commit 是 $WANT_COMMIT，但 HEAD 是 $head：把发布 worktree 移到它上面（README：发布 worktree）"
+  WANT_COMMIT=$(verify_release_commit "$cli_commit" "$head") || exit 1
 fi
 if [[ -n $VERIFY_ONLY ]]; then
   [[ $RESUME == verify ]] || die '--only 只与 --resume verify 一起用（只重跑 verify 的失败子项）'
