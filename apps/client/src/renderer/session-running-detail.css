@@ -521,13 +521,6 @@ code.session-running-detail-kind {
   overflow: visible;
 }
 
-.session-running-empty {
-  margin: 0;
-  padding: 4px 6px;
-  color: var(--muted);
-  font-size: calc(12px * var(--pf-ui-scale, 1));
-}
-
 @media (max-width: 700px), (any-pointer: coarse) {
   .session-view .session-running-popover .session-running button {
     min-height: 44px;

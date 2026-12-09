@@ -6,7 +6,7 @@ import type { Locator, Page } from '@playwright/test';
 
 // Six idle sessions with background work open at once — four panes and two more tabs — against a real host service
 // (test/conn-host-server.mjs): a page watches at most four sessions, yet the host reports every session's background
-// work to the page's one stream, so each one's status follows at once: the panes' running count, and for all six the
+// work to the page's one stream, so each one's status follows at once: the panes' 「后台 N」, and for all six the
 // tab's and the sidebar row's mark. The session list is frozen after its first read, so no poll can be what updates them.
 
 const port = Number(process.env.CLIENT_FIXTURE_PORT || 31866) + 3;
@@ -38,7 +38,7 @@ const row = (page: Page, name: string) => sidebar(page).getByRole('button', { na
 const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: true });
 const marked = (place: Locator) => place.locator('[data-activity="background"]');
 const panes = (page: Page) => page.locator('.conversation-pane');
-const count = (pane: Locator) => pane.locator('.session-meta .session-state-count');
+const count = (pane: Locator) => pane.locator('.session-meta .session-background');
 
 async function split(pane: Locator) {
   await pane.locator('summary[aria-label="窗格布局"]').click();
@@ -75,7 +75,7 @@ test('six idle sessions with background work: every one\'s tab and sidebar mark,
   for (const name of names.slice(4)) await row(page, name).click();
   // Panes show 一, 二, 三 and 六; 四 and 五 are tabs behind 六.
   await expect(tab(page, names[5])).toHaveAttribute('aria-selected', 'true');
-  for (const pane of [0, 1, 2, 3]) await expect(count(panes(page).nth(pane))).toHaveText(' · 1');
+  for (const pane of [0, 1, 2, 3]) await expect(count(panes(page).nth(pane))).toHaveText('后台 1');
   for (const name of names) {
     await expect(marked(row(page, name)), `${name} in the sidebar`).toHaveCount(1);
     await expect(marked(tab(page, name)), `${name}'s tab`).toHaveCount(1);
@@ -92,7 +92,7 @@ test('six idle sessions with background work: every one\'s tab and sidebar mark,
   await expect(marked(tab(page, names[4]))).toHaveCount(1, soon);
   await expect(marked(row(page, names[3]))).toHaveCount(1, soon);
   await control(page, 'background', { id: ids[1], task: task(12) });
-  await expect(count(panes(page).nth(1))).toHaveText(' · 2', soon);
+  await expect(count(panes(page).nth(1))).toHaveText('后台 2', soon);
   await control(page, 'background', { id: ids[5], task: task(6, 'failed') });
   await expect(count(panes(page).nth(3))).toHaveCount(0, soon);
   await expect(marked(tab(page, names[5]))).toHaveCount(0, soon);

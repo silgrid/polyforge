@@ -37,18 +37,37 @@ function RunningItems({ items, onOpen, onDetail }: {
   </ul>;
 }
 
+/** The session's state above the composer (运行中, 空闲, 待你确认…): the word alone, a live status. */
+export function SessionState({ word, tone }: { word: string; tone?: string }) {
+  return <span className="session-state" data-tone={tone}><span role="status">{word}</span></span>;
+}
+
+type BackgroundProps = {
+  items: RunningItem[]; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
+  /** Takes the focus the button or its popover held when the last item ends and both go. */
+  onGone: () => void;
+};
+
 /**
- * The session's state above the composer (运行中, 空闲, 待你确认…) is a button: with sub-agents or tasks running it adds
- * their count, 「运行中 · 3」, and it opens their list in a popover over it — or says none runs. A press outside, Esc or a
- * row's press closes it (Esc puts the focus back on the button). The word stays a live status.
+ * 「后台 N」 beside the state, only while sub-agents or tasks run: it opens their list in a popover over it. A press
+ * outside, Esc or a row's press closes it (Esc puts the focus back on the button).
  */
-export function SessionStatus({ word, tone, items, onOpen, onDetail }: {
-  word: string; tone?: string; items: RunningItem[]; onOpen: (key: string) => void; onDetail?: (taskId: string) => void;
-}) {
+export function SessionBackground(props: BackgroundProps) {
+  return props.items.length > 0 ? <BackgroundButton {...props} /> : null;
+}
+
+function BackgroundButton({ items, onOpen, onDetail, onGone }: BackgroundProps) {
   const [open, setOpen] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const popupId = useId();
+  const gone = useRef(onGone);
+  useLayoutEffect(() => { gone.current = onGone; });
+  // Unmounted with the last item: a layout cleanup runs while the nodes are still in the page, so it sees where the focus is.
+  useLayoutEffect(() => () => {
+    const focused = document.activeElement;
+    if (focused && (toggle.current?.contains(focused) || popup.current?.contains(focused))) gone.current();
+  }, []);
   useLayoutEffect(() => {
     const box = popup.current;
     const anchor = toggle.current;
@@ -82,9 +101,10 @@ export function SessionStatus({ word, tone, items, onOpen, onDetail }: {
   }, [open]);
   const close = () => setOpen(false);
   return <>
-    <button ref={toggle} type="button" className="session-state" data-tone={tone} aria-expanded={open} aria-controls={popupId}
-      popoverTarget={popupId} title="运行中的子 Agent 和任务" onClick={event => { event.preventDefault(); setOpen(!open); }}>
-      <span role="status">{word}</span>{items.length > 0 && <span className="session-state-count"> · {items.length}</span>}
+    <button ref={toggle} type="button" className="session-background" aria-label={`后台：${items.length} 个子 Agent 或任务在运行`}
+      aria-expanded={open} aria-controls={popupId} popoverTarget={popupId}
+      onClick={event => { event.preventDefault(); setOpen(!open); }}>
+      后台 {items.length}
     </button>
     <div ref={popup} id={popupId} className="session-running-popover" popover="auto"
       onToggle={event => { if (event.newState === 'closed') close(); }}
@@ -96,9 +116,8 @@ export function SessionStatus({ word, tone, items, onOpen, onDetail }: {
         toggle.current?.focus();
       }}>
       {/* A row's detail drawer takes the button for its opener, where its Esc puts the focus back (the row goes). */}
-      {open && (items.length ? <RunningItems items={items} onDetail={onDetail && (taskId => { close(); toggle.current?.focus(); onDetail(taskId); })}
-        onOpen={key => { close(); onOpen(key); }} />
-        : <p className="session-running-empty">没有在跑的子 Agent 或任务</p>)}
+      {open && <RunningItems items={items} onDetail={onDetail && (taskId => { close(); toggle.current?.focus(); onDetail(taskId); })}
+        onOpen={key => { close(); onOpen(key); }} />}
     </div>
   </>;
 }

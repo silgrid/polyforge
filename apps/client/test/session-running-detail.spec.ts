@@ -375,7 +375,7 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   // A sub-agent has no stop here (first version).
   await expect(drawer.getByRole('button', { name: '停止', exact: true })).toHaveCount(0);
 
-  // Esc closes the drawer and focus goes back to the state button whose list opened it.
+  // Esc closes the drawer and focus goes back to the 后台 button whose list opened it.
   await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
   await expect(runningButton(page)).toBeFocused();
@@ -393,8 +393,10 @@ test('a background sub-agent\'s drawer shows its description, profile, status, t
   await expect(steps.getByRole('article').last()).toHaveText('三处说明都已核对。');
   await expect(drawer.getByRole('region', { name: '结果' })).toHaveText('结果没有结果');
   await expect(runningCount(page)).toHaveCount(0);
-  await drawer.getByRole('button', { name: '关闭详情' }).click();
+  // Its opener went with the last work: Esc closes the drawer and the focus goes to the composer.
+  await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
+  await expect(page.getByLabel('消息', { exact: true })).toBeFocused();
 });
 
 test('a sub-agent\'s process shows its first 25 steps and 「再显示 N 条」 the rest; a failed run\'s panel edge is red', async ({ page, request }) => {
