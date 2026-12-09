@@ -151,7 +151,7 @@ async function prepare(name, docker = {}) {
   await mkdir(scenario);
   await mkdir(profile);
   await writeFile(join(profile, credentialName), Buffer.concat([Buffer.from([0]), Buffer.from(password)]), { mode: 0o600 });
-  // The app follows the dev channel (main/channel.ts CHANNEL_FILE): the live dev.25 envelope below is that channel's.
+  // The app follows the dev channel (main/channel.ts CHANNEL_FILE): the live envelope below is that channel's.
   await writeFile(join(profile, 'update-channel.json'), '{"schema":1,"channel":"dev"}\n', { mode: 0o600 });
   const hostBase = join(profile, 'host-base');
   await mkdir(hostBase);

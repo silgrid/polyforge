@@ -14,7 +14,7 @@ export type { InstallerSource };
 const maxInstaller = 64 * 1024 * 1024;
 
 /**
- * The installer for `version` (this app's release, e.g. 0.3.0-rc.4): null without a release, for a version the
+ * The installer for `version` (this app's release): null without a release, for a version the
  * installer does not take (hostVersion) or when the channel has no manifest for it (pruned, or another channel's). Throws for a
  * manifest that does not verify or does not describe that installer, or when the channel cannot be read.
  */

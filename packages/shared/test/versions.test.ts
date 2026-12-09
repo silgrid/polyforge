@@ -43,7 +43,7 @@ test('newerRelease: the release order (X.dev.N before X, the bridge rc.3.1), fal
   for (let i = 0; i < order.length; i++) {
     for (let j = 0; j < order.length; j++) assert.equal(newerRelease(order[i], order[j]), i > j, `${order[i]} ${order[j]}`);
   }
-  // compareVersions (SemVer) would put rc.4.dev.1 after rc.4: releases never use it.
+  // compareVersions (SemVer) puts X.dev.N after X: releases never use it.
   assert.ok(compareVersions('0.3.0-rc.4.dev.1', '0.3.0-rc.4') > 0);
   for (const [a, b] of [['0.3.0-beta.1', '0.2.9'], ['0.3.1', 'v0.3.0'], ['0.3.0-rc.3.2', '0.3.0']]) assert.equal(newerRelease(a, b), false, `${a} ${b}`);
 });

@@ -416,7 +416,7 @@ type FoundHosts = { hosts: ExistingHost[]; projects: Map<string, string> };
 
 const states: Record<string, ExistingHost['state']> = { running: 'running', restarting: 'restarting' };
 
-/** The host version (v and a release, hostVersion) an image tag names: polyforge-base:0.3.0-dev.26, or a pre-dev.26 ghcr.io tag. */
+/** The host version (v and a release, hostVersion) an image tag names: polyforge-base:<release>, or an older ghcr.io tag. */
 export function hostTagVersion(tag: string): string | undefined {
   const version = tag.startsWith(`${HOST_IMAGE_REPO}:`) ? `v${tag.slice(HOST_IMAGE_REPO.length + 1)}`
     : tag.startsWith(`${LEGACY_HOST_IMAGE}:`) ? tag.slice(LEGACY_HOST_IMAGE.length + 1) : '';

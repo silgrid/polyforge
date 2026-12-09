@@ -1,4 +1,4 @@
-// Where 「升级…」 of a shared AIHub (polyforge#302) gets the new version from: the chosen channel's signed aihub pointer for the
+// Where 「升级…」 of a shared AIHub gets the new version from: the chosen channel's signed aihub pointer for the
 // server's arch (<root>/aihub/<arch>/manifest.json), verified with the channel key this app carries. It names the
 // AIHub's image archive (the same aihub executable as the Bundle's built-in AIHub; the release's gate 2 checks that)
 // and its deploy package, by sha256 and size: the server downloads both and checks them before anything runs.
