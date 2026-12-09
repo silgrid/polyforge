@@ -739,3 +739,10 @@ const (
 	IdempotencyCreated  = "created"
 	IdempotencyReplayed = "replayed"
 )
+
+// VersionResponse is GET /api/v1/version's answer: the AIHub binary's
+// build version (internal/version.Version), so a host can tell whether its
+// AIHub is new enough before it relies on that AIHub's routes.
+type VersionResponse struct {
+	Version string `json:"version"`
+}

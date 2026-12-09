@@ -37,6 +37,7 @@ var layoutChecked = []any{
 	KnownRedWaive{},
 	RunSummaryWrite{}, RunSummaryRecord{},
 	ForceEndSessionRequest{}, HolderOffline{},
+	VersionResponse{},
 }
 
 func TestGoLayoutMatchesTheStructs(t *testing.T) {

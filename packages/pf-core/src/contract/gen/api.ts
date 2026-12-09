@@ -3,8 +3,8 @@
 
 import { go, type GoType } from '../gotype.ts';
 
-/** The 95 types of conformance/schema/api/, in Go field order. */
-export const TYPE_COUNT = 95;
+/** The 96 types of conformance/schema/api/, in Go field order. */
+export const TYPE_COUNT = 96;
 
 /** api.APIKeyCreateRequest (conformance/schema/api/APIKeyCreateRequest.schema.json) */
 export interface APIKeyCreateRequest {
@@ -1442,6 +1442,14 @@ export const UserSummary: GoType<UserSummary> = go.struct("api.UserSummary", () 
   go.field("id", go.string),
   go.field("display_name", go.string),
   go.field("user_type", go.string),
+]);
+
+/** api.VersionResponse (conformance/schema/api/VersionResponse.schema.json) */
+export interface VersionResponse {
+  version: string; // Version string
+}
+export const VersionResponse: GoType<VersionResponse> = go.struct("api.VersionResponse", () => [
+  go.field("version", go.string),
 ]);
 
 /** api.WaitingBlocker (conformance/schema/api/WaitingBlocker.schema.json) */

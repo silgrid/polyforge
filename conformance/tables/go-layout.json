@@ -2864,6 +2864,16 @@
         }
       ]
     },
+    "api/VersionResponse.schema.json": {
+      "title": "github.com/silgrid/polyforge/internal/common/api.VersionResponse",
+      "fields": [
+        {
+          "name": "version",
+          "go": "Version",
+          "type": "string"
+        }
+      ]
+    },
     "api/WaitingBlocker.schema.json": {
       "title": "github.com/silgrid/polyforge/internal/common/api.WaitingBlocker",
       "fields": [
