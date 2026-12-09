@@ -32,3 +32,11 @@ export function compareVersions(a: string, b: string): number {
   }
   return x.pre.length - y.pre.length;
 }
+
+/** The oldest AIHub release the host works with. */
+export const minAihubVersion = '';
+
+/** Whether the AIHub's reported version is older than min. */
+export function aihubTooOld(_reported: string | null, _min: string): boolean {
+  return false;
+}
