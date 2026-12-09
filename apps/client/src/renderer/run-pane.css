@@ -8,8 +8,8 @@
 .run-cards { flex: none; padding: 8px 10px 6px; border-bottom: 1px solid var(--line); }
 .run-cards-head { display: flex; align-items: center; gap: 8px; }
 .run-cards-count { display: flex; flex: none; align-items: baseline; gap: 6px; white-space: nowrap; }
-.run-project-controls { display: flex; align-items: center; min-width: 0; gap: 4px; margin-inline-start: auto; overflow-x: auto; }
-.run-butler-tabs { display: flex; flex: none; gap: 4px; }
+.run-project-controls { display: flex; align-items: center; min-width: 0; gap: 4px; margin-inline-start: auto; }
+.run-butler-tabs { display: flex; min-width: 0; gap: 4px; overflow-x: auto; }
 .run-cards-empty { padding: 8px 0 2px; }
 .run-strip { display: flex; gap: 8px; margin: 0; padding: 8px 2px 4px; list-style: none; overflow-x: auto; scroll-snap-type: x mandatory;
   overscroll-behavior-x: contain; }
