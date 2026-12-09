@@ -387,12 +387,14 @@ export async function analysisSpawn(face: AnalysisFace, item: api.WorkItem, retr
  */
 export async function spawnAnalysis(face: AnalysisFace, item: api.WorkItem, retries: number, entry: AnalysisEntry | null, mode = entry?.mode ?? '', round = entry?.round ?? 0): Promise<Task> {
   const prompt = await analysisPrompt(face, item, mode);
+  const goal = Array.from((item.goal ?? '').replace(/[\x00-\x1f\x7f-\x9f\s]+/g, ' ').trim()).slice(0, 120).join('');
+  const title = `分析 ${item.slug || item.id}${goal ? `：${goal}` : ''}`;
   if (face.stopping()) throw new ErrStopping();
   const tasks = face.boundTasks();
   if (entry !== null) face.queue.markDispatching(entry, true);
   try {
     return await tasks.spawn({
-      project: item.project, prompt, analysis_of: item.id, analysis_retries: retries,
+      project: item.project, prompt, title, analysis_of: item.id, analysis_retries: retries,
       ...(mode !== '' ? { analysis_mode: mode } : {}), ...(round > 0 ? { analysis_round: round } : {}),
     });
   } catch (err) {

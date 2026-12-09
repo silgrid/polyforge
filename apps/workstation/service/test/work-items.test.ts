@@ -22,7 +22,7 @@ const watch = `/watch?wi=${wi}&profile=fixture-cell`;
 const rowCreated = '2026-11-29T16:00:00Z';
 const row = { id: wi, slug: 'polyforge#286', project: 'polyforge', goal: '验证工单与运行侧栏', status: 'running', bundle_name: 'quick-fix',
   created_at: rowCreated };
-const task = { id: taskId, spec: { project: 'polyforge' }, state: 'completed', prompt_summary: '验证任务', report_tail: '任务结论' };
+const task = { id: taskId, spec: { project: 'polyforge', title: '验证任务' }, state: 'completed', report_tail: '任务结论' };
 const noPairs = '工作空间未配置 AIHub · 项目。';
 const cellOutOfScope = '该 AIHub 不属于此工作空间。';
 const pairOutOfScope = '该 AIHub · 项目不属于此工作空间。';
@@ -34,13 +34,13 @@ const project = 'polyforge';
 const asked = '2026-11-29T16:27:40Z';
 const at = '2026-11-29T16:27:41Z';
 /** What the station and AIHub answer each read by default (the summary list pages its items). */
-const fixtureTask = { id: taskId, spec: { project }, state: 'completed' };
+const fixtureTask = { id: taskId, spec: { project, title: '验证任务' }, state: 'completed' };
 const baseline: Record<string, unknown> = {
   queue: { items: [row], total: 1, next_cursor: '' },
   'file show': { ...row, content: '# 工单正文' },
   'file note list': { notes: [], tickets: [] },
-  'task list': { tasks: [{ ...fixtureTask, prompt_summary: '验证任务', report_tail: '任务结论' }] },
-  'task show': { ...fixtureTask, spec: { project, prompt: '验证任务\n原始提示' }, report: '# 任务报告\n任务结论' },
+  'task list': { tasks: [{ ...fixtureTask, prompt_summary: '# Prohibited actions', report_tail: '任务结论' }] },
+  'task show': { ...fixtureTask, spec: { ...fixtureTask.spec, prompt: '# Prohibited actions\n原始提示' }, report: '# 任务报告\n任务结论' },
   'ops status': { queue: { running: 1, max_concurrent: 2 }, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] },
   watch: { known: true, work_item: wi, slug: row.slug,
     execution: { workflow_status: 'running', current_step: 'build', steps: { build: { status: 'in_progress', started_at: asked } } },
@@ -158,7 +158,7 @@ test('list and detail commands project the official pf JSON onto the workstation
   'task list': { json: { tasks: [{ ...task, report: 'report-on-list', spec: { ...task.spec, prompt: 'prompt-on-list' },
     candidate: 'claude:claude-opus-5-5:high', started_at: '2026-11-29T16:20:00Z', ended_at: '2026-11-29T16:24:03Z', wall_consumed_ns: 243_000_000_000 },
     { ...task, id: 'task_1111111111111111', spec: { project: 'other' } },
-    { id: 'task_2222222222222222', state: 'running', spec: { ...task.spec, prompt: 'unexpected full prompt' },
+    { id: 'task_2222222222222222', state: 'running', spec: { project, prompt: 'unexpected full prompt' },
       started_at: '2026-11-29T16:25:00Z', ended_at: '0001-01-01T00:00:00Z', wall_consumed_ns: 0 }] } } });
   assert.deepEqual((await f.raw(`${prefix}/work-items?project=polyforge`)).body, {
     items: [{ ...projectedWork, updatedAt: '2026-11-29T16:27:41Z' }], pairs: f.pairs });
@@ -166,11 +166,27 @@ test('list and detail commands project the official pf JSON onto the workstation
   assert.deepEqual((await f.raw(`${prefix}/tasks`)).body, { pairs: f.pairs, tasks: [
     { ...baseTask, summary: '任务结论', model: 'claude:claude-opus-5-5:high', startedAt: '2026-11-29T16:20:00Z',
       endedAt: '2026-11-29T16:24:03Z', wallMs: 243_000 },
-    { ...baseTask, id: 'task_2222222222222222', status: 'running', goal: '', startedAt: '2026-11-29T16:25:00Z' },
+    { ...baseTask, id: 'task_2222222222222222', status: 'running', goal: '任务 task_2222222222222222', startedAt: '2026-11-29T16:25:00Z' },
   ] });
   assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, content: '# 任务报告\n任务结论' } });
   assert.deepEqual(unordered(await f.calls()), unordered([...activeQueue('polyforge'), ['ops', 'status'], ['file', 'show', wi],
     ['file', 'note', 'list', wi], ['task', 'list'], ['task', 'show', taskId]]));
+});
+
+test('task titles come only from explicit metadata or safe IDs on list and detail', { timeout: 30_000 }, async t => {
+  const f = await fixture(t);
+  for (const [metadata, expected] of [
+    [{ title: '分析 polyforge#286：验证工单与运行侧栏', analysis_of: wi }, '分析 polyforge#286：验证工单与运行侧栏'],
+    [{ analysis_of: wi }, `分析 ${wi}`],
+    [{ title: '   ', analysis_of: 'not a work item ID' }, `任务 ${taskId}`],
+    [{ title: 'not\na single line' }, `任务 ${taskId}`],
+  ] as const) {
+    const item = { ...fixtureTask, prompt_summary: '# Prohibited actions', spec: { project, prompt: 'raw prompt', ...metadata } };
+    await f.replies({ 'task list': { json: { tasks: [item] } }, 'task show': { json: item } });
+    assert.deepEqual((await f.raw(`${prefix}/tasks`)).body, { pairs: f.pairs, tasks: [{ ...baseTask, goal: expected }] });
+    assert.deepEqual((await f.raw(`${prefix}/tasks/${taskId}?profile=fixture-cell`)).body, { task: { ...baseTask, goal: expected } });
+  }
+  assert.deepEqual(await f.calls(), Array.from({ length: 4 }, () => [['task', 'list'], ['task', 'show', taskId]]).flat());
 });
 
 const multi = (a: string, b: string): Pair[] => [
