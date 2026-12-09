@@ -1,31 +1,60 @@
 // carries: apps/client/src/main/channel.ts, packages/shared/src/envelope.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { maxEnvelopeBytes } from '@polyforge/shared';
-import { appRelease, CHANNEL, fetchEnvelope, openEnvelope, webFetch } from '../src/main/channel.ts';
+import { appRelease, CHANNEL_FILE, channelOf, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice, saveChannelChoice, webFetch } from '../src/main/channel.ts';
+import { DEFAULT_UPDATE_CHANNEL, UPDATE_CHANNELS } from '../src/shared/client-app-bridge.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
-test('the embedded channel is the dev channel on dl.polyforge.silgrid.ai with the published dev key', () => {
-  assert.equal(CHANNEL.name, 'dev');
-  assert.equal(CHANNEL.origin, 'https://dl.polyforge.silgrid.ai');
-  assert.equal(CHANNEL.root, '/channels/dev');
-  assert.equal(CHANNEL.home, 'https://polyforge.silgrid.ai');
-  // The key id is the name and the first 16 hex of sha256(SPKI DER): it must name the embedded key.
-  assert.equal(CHANNEL.keyId, 'dev-1a312310322d2bf5');
-  const der = Buffer.from(CHANNEL.publicKeyPem.replace(/-----[A-Z ]+-----|\s/g, ''), 'base64');
-  assert.equal(createHash('sha256').update(der).digest('hex'),
-    '1a312310322d2bf588c6a717c8b7bc886c1d48430d920d54c3657b83e47dc1e0');
+test('release, rc and dev are directories of dl.polyforge.silgrid.ai, all signed with the published dev key; rc by default', () => {
+  assert.deepEqual(UPDATE_CHANNELS, ['release', 'rc', 'dev']);
+  assert.equal(DEFAULT_UPDATE_CHANNEL, 'rc');
+  for (const name of UPDATE_CHANNELS) {
+    const channel = channelOf(name);
+    assert.equal(channel.name, name);
+    assert.equal(channel.origin, 'https://dl.polyforge.silgrid.ai');
+    assert.equal(channel.root, `/channels/${name}`);
+    assert.equal(channel.home, 'https://polyforge.silgrid.ai');
+    // The key id is the name and the first 16 hex of sha256(SPKI DER): it must name the embedded key.
+    assert.equal(channel.keyId, 'dev-1a312310322d2bf5');
+    const der = Buffer.from(channel.publicKeyPem.replace(/-----[A-Z ]+-----|\s/g, ''), 'base64');
+    assert.equal(createHash('sha256').update(der).digest('hex'),
+      '1a312310322d2bf588c6a717c8b7bc886c1d48430d920d54c3657b83e47dc1e0');
+  }
 });
 
-test('the live dev.25 mac envelope verifies with the embedded key', async () => {
+test('a saved dev channel is read only while the shown host is eligible, else rc; release and rc always as saved', () => {
+  assert.deepEqual(UPDATE_CHANNELS.map(name => [effectiveChannel(name, true), effectiveChannel(name, false)]),
+    [['release', 'release'], ['rc', 'rc'], ['dev', 'rc']]);
+});
+
+test('the channel choice is saved in userData (mode 0600); none, a damaged or another file reads as rc', async t => {
+  const userData = await mkdtemp(join(tmpdir(), 'pf-channel-choice-'));
+  t.after(() => rm(userData, { recursive: true, force: true }));
+  assert.equal(readChannelChoice(userData), 'rc');
+  for (const name of UPDATE_CHANNELS) {
+    await saveChannelChoice(userData, name);
+    assert.equal(readChannelChoice(userData), name);
+  }
+  const file = join(userData, CHANNEL_FILE);
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  assert.equal(await readFile(file, 'utf8'), '{"schema":1,"channel":"dev"}\n');
+  for (const bad of ['{', JSON.stringify({ schema: 1, channel: 'stable' }), JSON.stringify({ schema: 2, channel: 'dev' }),
+    JSON.stringify({ schema: 1, channel: 'dev', extra: 1 }), JSON.stringify(null), 'x'.repeat(2000)]) {
+    await writeFile(file, bad);
+    assert.equal(readChannelChoice(userData), 'rc', bad.slice(0, 40));
+  }
+});
+
+test('the live dev.25 mac envelope of the dev channel verifies with the embedded key', async () => {
   // Byte for byte https://dl.polyforge.silgrid.ai/channels/dev/mac/manifest-0.3.0-dev.25.json (sha256 98966020…).
   const bytes = await readFile(new URL('./fixtures/channel-dev-mac-0.3.0-dev.25.json', import.meta.url));
   assert.equal(createHash('sha256').update(bytes).digest('hex'), '98966020631d8fe7ba524c357024268a9adc9028ec6c9994da169e8ec0a01186');
-  const payload = openEnvelope(bytes, { kind: 'mac-app' });
+  const payload = openEnvelope(bytes, { kind: 'mac-app' }, channelOf('dev'));
   assert.equal(payload.version, '0.3.0-dev.25');
   assert.equal(payload.sha256, '86a3fb710a6524bce1191810847b8f22c6513383453fcb957d194b9ace1c593e');
 });
@@ -47,7 +76,7 @@ test('an envelope is verified before its payload is read: key, signature, canoni
     ['not JSON', Buffer.from('{')],
     ['too large', Buffer.alloc(64 * 1024 + 1, 32)],
     ['another kind', envelope({ ...macPayload('0.3.0-dev.27'), kind: 'installer' })],
-    ['another channel', envelope({ ...macPayload('0.3.0-dev.27'), channel: 'stable' })],
+    ['another channel', envelope({ ...macPayload('0.3.0-dev.27'), channel: 'dev' })],
     ['a payload without published', envelope({ ...macPayload('0.3.0-dev.27'), published: undefined })],
     ['a bad version', envelope(macPayload('v0.3.0-dev.27'))],
     ['a payload that is not an object', envelope(Buffer.from('[1]'))],
@@ -59,7 +88,7 @@ test('an envelope is verified before its payload is read: key, signature, canoni
 test('fetchEnvelope reads <origin><root>/<path> once, null for a missing file, and throws for anything else', async () => {
   const { channel, envelope } = testChannel();
   const asked: string[] = [];
-  const files = new Map([['https://dl.example.test/channels/dev/mac/manifest.json', envelope(macPayload('0.3.0-dev.27'))]]);
+  const files = new Map([['https://dl.example.test/channels/rc/mac/manifest.json', envelope(macPayload('0.3.0-dev.27'))]]);
   const fetch = async (url: string) => {
     asked.push(url);
     if (url.includes('broken')) return { status: 500, body: Buffer.alloc(0) };
@@ -69,8 +98,8 @@ test('fetchEnvelope reads <origin><root>/<path> once, null for a missing file, a
   assert.equal((await fetchEnvelope(fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel))?.version, '0.3.0-dev.27');
   assert.equal(await fetchEnvelope(fetch, 'mac/manifest-0.3.0-dev.1.json', { kind: 'mac-app' }, channel), null);
   await assert.rejects(fetchEnvelope(fetch, 'mac/broken.json', { kind: 'mac-app' }, channel));
-  assert.deepEqual(asked, ['https://dl.example.test/channels/dev/mac/manifest.json',
-    'https://dl.example.test/channels/dev/mac/manifest-0.3.0-dev.1.json', 'https://dl.example.test/channels/dev/mac/broken.json']);
+  assert.deepEqual(asked, ['https://dl.example.test/channels/rc/mac/manifest.json',
+    'https://dl.example.test/channels/rc/mac/manifest-0.3.0-dev.1.json', 'https://dl.example.test/channels/rc/mac/broken.json']);
 });
 
 test('the app\'s release is the version in its Resources/kiri/release.json; none without one or for an invalid one', async t => {

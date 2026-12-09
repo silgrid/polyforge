@@ -512,7 +512,7 @@ try {
       });
       // The page asked once already on load (no network: a failure, which is read again next time).
       await expect.poll(async () => [await page.evaluate('window.polyforgeClient.workstations.installerSource()'),
-        (await channelRequests()).includes(`/channels/dev/installer/manifest-${release}.json`)]).toEqual([null, true]);
+        (await channelRequests()).includes(`/channels/rc/installer/manifest-${release}.json`)]).toEqual([null, true]);
       const added = await page.evaluate(`window.polyforgeClient.workstations.add(${JSON.stringify({ name: '远程', origin: remoteOrigin, key: remoteKey })})`);
       assert.equal(added.ok, true);
       await expect.poll(shownWindows).toEqual([`${remoteOrigin}/app/`]);
@@ -1031,10 +1031,10 @@ try {
     const nextRaw = Buffer.from('synthetic docker save of the next image'.repeat(40));
     const nextArchive = zstdCompressSync(nextRaw);
     const nextSha = createHash('sha256').update(nextArchive).digest('hex');
-    const dir = join(channelDir, 'channels', 'dev', 'base', 'arm64');
+    const dir = join(channelDir, 'channels', 'rc', 'base', 'arm64');
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'polyforge-base-0.3.0-dev.31-arm64.tar.zst'), nextArchive);
-    const payload = Buffer.from(JSON.stringify({ schema: 2, kind: 'base', channel: 'dev', version: '0.3.0-dev.31', published: '2026-12-05T00:00:00Z',
+    const payload = Buffer.from(JSON.stringify({ schema: 2, kind: 'base', channel: 'rc', version: '0.3.0-dev.31', published: '2026-12-05T00:00:00Z',
       platform: 'linux/arm64', level: 1, stage0: 2, security: false, imageId: nextImage, rawSize: nextRaw.length,
       file: 'polyforge-base-0.3.0-dev.31-arm64.tar.zst', size: nextArchive.length, sha256: nextSha }));
     await writeFile(join(dir, 'manifest.json'), JSON.stringify({ key: 'dev-1a312310322d2bf5', payload: payload.toString('base64'),
@@ -1053,7 +1053,7 @@ try {
       .toBe(nextImage);
     await expect.poll(() => serverRequests.filter(([, path]) => path === '/app/').length, { timeout: 30_000 }).toBeGreaterThan(loads);
     assert.deepEqual(await baseReads(),
-      ['/channels/dev/base/arm64/manifest.json', '/channels/dev/base/arm64/polyforge-base-0.3.0-dev.31-arm64.tar.zst']);
+      ['/channels/rc/base/arm64/manifest.json', '/channels/rc/base/arm64/polyforge-base-0.3.0-dev.31-arm64.tar.zst']);
     assert.deepEqual(await app.evaluate(() => globalThis.fixtureRanges), [`bytes=0-${nextArchive.length - 1}`]);
     const upgradeCalls = await calls();
     // After the start's own run: the host stops, Kiri loads the new image, and it runs.
@@ -1078,7 +1078,7 @@ try {
     await expect(status(offline)).toContainText('重试');
     await expect(retryButton(offline)).toBeEnabled();
     assert.deepEqual(await app.evaluate(() => globalThis.fixtureChannel.filter(path => path.includes('/base/'))),
-      ['/channels/dev/base/arm64/manifest.json']);
+      ['/channels/rc/base/arm64/manifest.json']);
     assert.ok(!(await calls()).some(call => call.args[0] === 'run'));
     await quit();
   }

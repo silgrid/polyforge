@@ -1,10 +1,10 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
 import type { ClientMigration } from '../shared/client-app-bridge.ts';
 import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import type {
-  ClientAppBridge, ClientAppUpdate, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
+  ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
 } from '../shared/client-app-bridge.ts';
 import { isLocalWorkstationEntry, UPDATE_LOCAL_WORKSTATION } from '../shared/local-workstation-bridge.ts';
 import { EXPORT_LOCAL_DATA, LOCAL_EXPORT_PHASES, LOCAL_EXPORT_PROGRESS, REVEAL_LOCAL_EXPORT, REVEAL_LOCAL_WORKSPACE } from '../shared/local-workstation-bridge.ts';
@@ -131,6 +131,11 @@ if (process.isMainFrame) {
     },
     check: () => ipcRenderer.invoke(CLIENT_APP_UPDATE.check),
   };
+  const updateChannel: ClientUpdateChannel = {
+    get: () => ipcRenderer.invoke(CLIENT_UPDATE_CHANNEL.get),
+    set: channel => ipcRenderer.invoke(CLIENT_UPDATE_CHANNEL.set, channel),
+    eligible: eligible => ipcRenderer.send(CLIENT_UPDATE_CHANNEL.eligible, eligible),
+  };
   const client: ClientAppBridge = {
     ...(chrome && { windowChrome: chrome }),
     setThemeSource: themeSourceSetter(ipcRenderer),
@@ -139,6 +144,7 @@ if (process.isMainFrame) {
     onHostUpdateRequest,
     onSettingsRequest,
     appUpdate,
+    updateChannel,
     migration,
   };
   contextBridge.exposeInMainWorld('polyforgeClient', client);

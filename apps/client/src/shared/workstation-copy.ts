@@ -643,6 +643,8 @@ export const WORKSTATION_COPY = {
     bundleNeeds: (bundle: string, level: number) => `Bundle ${bundle} 需要 base level ${level} 的镜像。`,
     bundleWaits: (bundle: string, level: number) => `Bundle ${bundle} 需 base level ${level} 的镜像，尚未发布，稍后再查。`,
     noInstaller: '更新频道暂时没有可用的安装包，请稍后再检查。',
+    /** The chosen channel's newest is not newer than the host's image: an upgrade never goes back. */
+    notNewer: (latest: string, current: string) => `更新频道最新的是 ${latest}，不比此${TERM.host}的 ${current} 新；等频道发布更新的版本再升级。`,
     upgrade: '升级镜像',
     upgrading: '正在升级镜像…',
     confirmTitle: '升级主机镜像？',

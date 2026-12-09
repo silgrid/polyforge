@@ -18,7 +18,7 @@ const image = (n: number) => `sha256:${String(n).repeat(64).slice(0, 64)}`;
 
 function basePayload(version: string, archive: Buffer, extra: object = {}) {
   return {
-    schema: 2, kind: 'base', channel: 'dev', version, published: '2026-12-05T00:00:00Z', platform: 'linux/arm64',
+    schema: 2, kind: 'base', channel: 'rc', version, published: '2026-12-05T00:00:00Z', platform: 'linux/arm64',
     level: 1, stage0: 2, security: false, rawSize: archive.length * 3, imageId: `sha256:${sha(Buffer.from(version))}`,
     manifestDigest: `sha256:${'d'.repeat(64)}`, node: '24', mise: '1', file: `polyforge-base-${version}-arm64.tar.zst`,
     size: archive.length, sha256: sha(archive), ...extra,
@@ -76,7 +76,7 @@ async function setup(t: { after(fn: () => unknown): void }, options: { minLevel?
   t.after(() => rm(dir, { recursive: true, force: true }));
   const channel = fakeChannel();
   const base = new HostBase({ dir: join(dir, 'host-base'), envelopeFetch: channel.envelopeFetch, rangeFetch: channel.rangeFetch,
-    channel: channel.channel, segment: 1000, retryDelayMs: 1, ...options });
+    channel: () => channel.channel, segment: 1000, retryDelayMs: 1, ...options });
   return { dir: join(dir, 'host-base'), channel, base };
 }
 
@@ -94,7 +94,7 @@ test('the channel\'s arm64 base: the signed base/arm64 pointer, as start.mjs\'s 
   const offer = await base.latest();
   assert.deepEqual(offer.base, { schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.31', level: 1, imageId: payload.imageId,
     sha256: payload.sha256, size: archive.length, rawSize: payload.rawSize, stage0: 2 });
-  assert.equal(offer.url, 'https://dl.example.test/channels/dev/base/arm64/polyforge-base-0.3.0-dev.31-arm64.tar.zst');
+  assert.equal(offer.url, 'https://dl.example.test/channels/rc/base/arm64/polyforge-base-0.3.0-dev.31-arm64.tar.zst');
 });
 
 test('a pointer that does not verify or does not describe a linux/arm64 base is refused before any download', async t => {
@@ -159,7 +159,7 @@ test('a broken download resumes where it stopped: the next attempt asks only for
   // The second segment breaks after 300 bytes, then every retry finds no network: the attempt gives up.
   const fetchRange = channel.rangeFetch;
   let calls = 0;
-  const flaky = new HostBase({ dir, envelopeFetch: channel.envelopeFetch, channel: channel.channel, segment: 1000, retryDelayMs: 1,
+  const flaky = new HostBase({ dir, envelopeFetch: channel.envelopeFetch, channel: () => channel.channel, segment: 1000, retryDelayMs: 1,
     retries: 2, rangeFetch: async (url, init) => {
       calls++;
       if (calls === 2) channel.state.cut = [300];
@@ -239,7 +239,7 @@ test('a start gets its base: the stored one at or above the lowest level as is, 
   const asked: [number, number][] = [];
   let answer = false;
   const make = (minLevel: number) => new HostBase({ dir, envelopeFetch: channel.envelopeFetch, rangeFetch: channel.rangeFetch,
-    channel: channel.channel, segment: 1000, retryDelayMs: 1, minLevel });
+    channel: () => channel.channel, segment: 1000, retryDelayMs: 1, minLevel });
   const ask = async (current: number, wanted: number) => { asked.push([current, wanted]); return answer; };
   channel.publish('0.3.0-dev.30', archiveOf(700));
   // Nothing stored: the first start downloads without asking.

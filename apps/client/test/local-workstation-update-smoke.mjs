@@ -151,6 +151,8 @@ async function prepare(name, docker = {}) {
   await mkdir(scenario);
   await mkdir(profile);
   await writeFile(join(profile, credentialName), Buffer.concat([Buffer.from([0]), Buffer.from(password)]), { mode: 0o600 });
+  // The app follows the dev channel (main/channel.ts CHANNEL_FILE): the live envelope below is that channel's.
+  await writeFile(join(profile, 'update-channel.json'), '{"schema":1,"channel":"dev"}\n', { mode: 0o600 });
   const hostBase = join(profile, 'host-base');
   await mkdir(hostBase);
   await writeFile(join(hostBase, `${seedHash}.tar.zst`), seed);
@@ -331,12 +333,16 @@ try {
   assert.equal(await menu(appMenu), true);
   // This package is 0.3.0-dev.24 (its base.json); the channel's verified manifest names 0.3.0-dev.25: offered with
   // the home page's install command, 「稍后」 (the stand-in dialog's answer) changes nothing.
+  // The saved dev channel is read only while the shown host is eligible: the fixture host has no such route, so the page
+  // reports eligibility itself, as its check would on an eligible host.
+  await expect.poll(() => ownedPage.evaluate(() => typeof window.polyforgeClient?.updateChannel?.eligible)).toBe('function');
+  await ownedPage.evaluate(() => window.polyforgeClient.updateChannel.eligible(true));
   const confirming = await app.evaluate(() => globalThis.fixtureConfirm);
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   await click(appMenu);
   await asked('Polyforge 0.3.0-dev.25 可以安装了');
   assert.deepEqual(await app.evaluate(() => globalThis.fixtureButtons.at(-1)), ['稍后', '打开主页', '复制安装命令', '在终端中安装']);
-  assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /^当前是 0\.3\.0-dev\.24。[^]*curl -fsSL https:\/\/polyforge\.silgrid\.ai\/install-mac\.sh \| /);
+  assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /^当前是 0\.3\.0-dev\.24。[^]*curl -fsSL https:\/\/polyforge\.silgrid\.ai\/install-mac-dev\.sh \| /);
   assert.deepEqual(await app.evaluate(() => [globalThis.fixtureChannel, globalThis.fixtureOpened]), [['/channels/dev/mac/manifest.json'], []]);
   await expect.poll(() => menu(appMenu)).toBe(true);
   // Opening the home page instead.

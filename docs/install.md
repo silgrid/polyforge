@@ -42,7 +42,8 @@ it over SSH ([getting started](getting-started.md), step 3). Without the
 wizard, the host installer package does the same by hand on the target Linux
 amd64 server. The home page offers only the apps, no host install command:
 download the package from the download site's installer directory
-(`https://dl.polyforge.silgrid.ai/channels/dev/installer/polyforge-host-installer-<version>.tar.gz`),
+(`https://dl.polyforge.silgrid.ai/channels/rc/installer/polyforge-host-installer-<version>.tar.gz`
+for a preview; `release` and `dev` in place of `rc` for the other channels),
 check it against the sha256 the channel's signed installer manifest beside
 it names (`installer/manifest.json`: its base64 `payload` is JSON with
 `file` and `sha256`), and unpack it into

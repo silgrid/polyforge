@@ -9,7 +9,7 @@
 //   KIRI_HOST, KIRI_PORT   the server's sshd (user root, key KIRI_KEY; its host key fingerprint KIRI_FP is trusted)
 //   KIRI_FILES             a directory with polyforge-aihub-<v>-amd64.tar.zst, its .json description (the release
 //                          step's: imageId, manifestDigest, aihub.sha256) and polyforge-aihub-deploy-<v>.tar.gz
-//   KIRI_ORIGIN            where the server downloads them: <origin>/channels/dev/aihub/amd64/<file>
+//   KIRI_ORIGIN            where the server downloads them: <origin>/channels/rc/aihub/amd64/<file>
 //   KIRI_VERSION           the version to offer (SemVer without the v)
 // upgrade drills first (the upgrader takes an upgrade only for the version and backups the drill named). Prints the
 // check, every phase change and each run's outcome, plan and last lines; exits 0 when every run ended ok.
@@ -39,7 +39,7 @@ const fileInfo = name => {
 const archive = `polyforge-aihub-${version}-amd64.tar.zst`, kit = `polyforge-aihub-deploy-${version}.tar.gz`;
 const described = JSON.parse(readFileSync(join(files, `polyforge-aihub-${version}-amd64.json`), 'utf8'));
 const payload = {
-  schema: 2, kind: 'aihub', channel: 'dev', version, published: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
+  schema: 2, kind: 'aihub', channel: 'rc', version, published: new Date().toISOString().replace(/\.\d+Z$/, 'Z'),
   platform: 'linux/amd64', imageId: described.imageId, manifestDigest: described.manifestDigest, aihub: described.aihub,
   file: archive, ...fileInfo(archive), deploy: { file: kit, ...fileInfo(kit) },
 };

@@ -21,9 +21,11 @@ import { KNOWN_HOSTS_FILE, newEd25519Key, SSH_DIR, SshStore } from '../src/main/
 import { hostCa } from '../src/main/host-trust.ts';
 import { ipLeaf, otherRoot, root as caRoot } from './host-trust-certs.ts';
 
-test('a host image tag names its version: dev and rc builds (0.3.0-rc.1, the beta), releases; nothing else', { timeout: 10_000 }, () => {
+test('a host image tag names its version: any release of the release order (dev, rc, the bridge, X.dev.N); nothing else', { timeout: 10_000 }, () => {
   for (const [tag, version] of [
     ['polyforge-base:0.3.0-dev.26', 'v0.3.0-dev.26'], ['polyforge-base:0.3.0-rc.1', 'v0.3.0-rc.1'], ['polyforge-base:0.3.0', 'v0.3.0'],
+    ['polyforge-base:0.3.0-rc.3.1', 'v0.3.0-rc.3.1'], ['polyforge-base:0.3.0-rc.4.dev.1', 'v0.3.0-rc.4.dev.1'],
+    ['polyforge-base:0.3.0-rc.3.2', undefined],
     ['ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.18', 'v0.3.0-dev.18'], ['polyforge-base:0.3.0-beta.1', undefined],
     ['polyforge-base:latest', undefined], ['other:0.3.0-rc.1', undefined],
   ] as const) assert.equal(hostTagVersion(tag), version, tag);
@@ -1124,7 +1126,7 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const office = { id: 'r-00000000000000ab', name: '办公室', origin: 'https://office.example.com:8443' };
 
 /** A station container on the fake server, for `origin`, with the data directory `data`. */
-function stationOn(server: Server, container: string, { origin = office.origin, data = '/srv/pf data' } = {}) {
+function stationOn(server: Server, container: string, { origin = office.origin, data = '/srv/pf data', tag = 'polyforge-base:0.3.0-dev.20' } = {}) {
   const image = `sha256:${'1'.repeat(64)}`;
   const line = [container, `pf-station-${container.slice(0, 24)}`, `${data}/.pf-station`, image, 'running', 'healthy',
     [{ Type: 'bind', Source: `${data}/station`, Destination: '/var/lib/polyforge/station' },
@@ -1133,7 +1135,7 @@ function stationOn(server: Server, container: string, { origin = office.origin, 
   writeFileSync(join(server.dir, 'ids'), `${container}\n`);
   writeFileSync(join(server.dir, 'hosts'), `${line}\n`);
   writeFileSync(join(server.dir, 'images'), `${image}\n`);
-  writeFileSync(join(server.dir, 'tags'), `${JSON.stringify(image)}\t${JSON.stringify(['polyforge-base:0.3.0-dev.26'])}\n`);
+  writeFileSync(join(server.dir, 'tags'), `${JSON.stringify(image)}\t${JSON.stringify([tag])}\n`);
   writeFileSync(join(server.dir, 'station-key'), 'station key ✓');
 }
 
@@ -1214,6 +1216,23 @@ test('image upgrade job: the newest installer checked by sha256, --upgrade on th
       assert.equal(core.dismissImageUpgrade(office.id), true);
       assert.equal(core.imageUpgradeJob(office.id), null);
       assert.deepEqual(notes.at(-1), [office.id, null]);
+    } finally { await server.close(); }
+  }
+});
+
+test('image upgrade job: forward only — a host already at or past the channel\'s newest is refused before anything runs', async () => {
+  const container = 'a'.repeat(64);
+  const latest = { ...source, version: 'v0.3.0-rc.4' };
+  for (const tag of ['polyforge-base:0.3.0-rc.4', 'polyforge-base:0.3.0-rc.5.dev.1', 'polyforge-base:0.3.0']) {
+    const server = await sshServer({});
+    stationOn(server, container, { tag });
+    const { core, ended } = await jobInstaller(server, { latestInstallerSource: async () => latest });
+    try {
+      assert.equal((await core.startImageUpgrade(office.id)).ok, true);
+      const job = await ended();
+      assert.deepEqual([job.result?.ok, job.result && !job.result.ok && job.result.message], [false,
+        `更新频道最新的是 v0.3.0-rc.4，不比此主机的 v${tag.split(':')[1]} 新；等频道发布更新的版本再升级。`], tag);
+      assert.ok(!server.execs.some(exec => exec.script.includes('install-workstation.sh')), tag);
     } finally { await server.close(); }
   }
 });

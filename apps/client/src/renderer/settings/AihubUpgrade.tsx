@@ -7,6 +7,7 @@
 // rollback button). Drill and upgrade are jobs of the Mac main process (main/aihub-upgrade.ts) and their run is detached
 // on the server: closing the dialog or Settings, or quitting the app, leaves it going; 「检查」 finds it again.
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
+import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/shared';
 import { aihubAddress, planPrune } from '../../shared/aihub-upgrade.ts';
 import type { AihubCheck, AihubContainer, AihubUpgradeJob, AihubUpgradePhase } from '../../shared/aihub-upgrade.ts';
 import { AIHUB_UPGRADE_COPY } from '../../shared/aihub-upgrade-copy.ts';
@@ -41,6 +42,8 @@ const hostKeyFailure = (failure?: SshFailure): failure is SshFailure & { hostKey
   Boolean(failure?.hostKey) && (failure?.code === 'host-unknown' || failure?.code === 'host-changed');
 const login = (target: SshTarget) => `${target.user}@${target.host}${target.port === 22 ? '' : `:${target.port}`}`;
 const bare = (version: string) => version.replace(/^v/, '');
+const atLeast = (version: string, latest: string) => version === latest ||
+  Boolean(parseReleasePayloadVersion(version) && parseReleasePayloadVersion(latest)) && compareReleaseVersions(version, latest) >= 0;
 
 /** The AIHub's job in the main process: read when the page opens, followed through onAihubUpgrade. */
 function useAihubJob(bridge: AihubBridge, aihub: string) {
@@ -118,7 +121,8 @@ function AihubVersion({ bridge, aihub }: { bridge: AihubBridge; aihub: string })
   const containers = check?.containers ?? [];
   const latest = check?.latest?.version;
   const now = containers.length === 1 ? containers[0].version : undefined;
-  const newer = latest && containers.length > 0 && !containers.every(item => bare(item.version) === latest);
+  // Forward only: a container already at or past the channel's newest (another channel's) is not offered a downgrade.
+  const newer = latest && containers.length > 0 && containers.some(item => !atLeast(bare(item.version), latest));
   const found = !current && check?.run?.state === 'running' ? check.run : undefined;
   return <Section title={copy.row.title} scope="host" className="pf-settings-aihub-upgrade">
     <Row label={sshCopy.section} help={target ? undefined : copy.ssh.none}>

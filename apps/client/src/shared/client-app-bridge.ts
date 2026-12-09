@@ -476,6 +476,8 @@ export type ClientAppBridge = {
    * remote host's page too, as it is this Mac's app. Absent in a Mac app before rc.1, a phone app and a browser.
    */
   appUpdate?: ClientAppUpdate;
+  /** The Mac app's 「更新频道」 (main/channel.ts); absent in an older Mac app, a phone app and a browser. */
+  updateChannel?: ClientUpdateChannel;
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
   // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations, remoteInstall or
   // onHostUpdateRequest: each keeps its own host list (from dev.30 the page's host menu reads it, listHosts below). ----
@@ -618,6 +620,36 @@ export const CLIENT_APP_UPDATE = {
   state: 'client-app-update:state',
   check: 'client-app-update:check',
   changed: 'client-app-update:changed',
+} as const;
+
+/**
+ * The distribution channel the Mac app follows for its own update, new hosts' installer, host images and shared AIHubs:
+ * its name is the channel's directory (/channels/<name>) and every payload's `channel`.
+ */
+export type UpdateChannel = 'release' | 'rc' | 'dev';
+export const UPDATE_CHANNELS: readonly UpdateChannel[] = ['release', 'rc', 'dev'];
+/** Every preview is published to rc. */
+export const DEFAULT_UPDATE_CHANNEL: UpdateChannel = 'rc';
+export const UPDATE_CHANNEL_LABELS: Readonly<Record<UpdateChannel, string>> = { release: '正式版', rc: '预览版', dev: '开发版' };
+export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDATE_CHANNELS.includes(value as UpdateChannel);
+
+/**
+ * polyforgeClient.updateChannel: the saved choice, and saving another. A switch only moves forward: what runs is
+ * updated once the chosen channel's newest is newer than it, never downgraded. dev is offered and read only while the
+ * shown host is eligible (`eligible`, its GET /api/host/dev-channel-eligibility answer); a saved dev reads rc otherwise.
+ */
+export type ClientUpdateChannel = {
+  get(): Promise<UpdateChannel>;
+  set(channel: UpdateChannel): Promise<{ ok: true } | { ok: false; message: string }>;
+  /** This page's host's dev channel eligibility, after each check. */
+  eligible(eligible: boolean): void;
+};
+
+/** polyforgeClient.updateChannel's channels (page → main). Electron IPC of the Mac app: a step agent cannot reach it. */
+export const CLIENT_UPDATE_CHANNEL = {
+  get: 'client-update-channel:get',
+  set: 'client-update-channel:set',
+  eligible: 'client-update-channel:eligible',
 } as const;
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */

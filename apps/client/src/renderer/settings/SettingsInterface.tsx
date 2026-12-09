@@ -14,6 +14,7 @@ import { themeChoices, useResolvedTheme } from '../ui/theme.ts';
 import type { Theme } from '../ui/theme.ts';
 import { InlineField, InlineRadio, InlineRange, InlineSelect, InlineStatus, InlineSwitch, useInstant } from './inline.tsx';
 import { Button, choices, Icon, PageHead, Row, Section, StatusBadge } from './ui.tsx';
+import { SettingsUpdateChannel } from './SettingsUpdateChannel.tsx';
 
 // 设置 › 界面: 外观, 使用偏好 and 终端. Their values are the shown host's client state (client-state.ts: every device
 // opening this host shares them, another host keeps its own), so each section says 此主机. Choices of up to four short
@@ -150,6 +151,7 @@ export function PreferencesPage({ props, navigate }: { props: SettingsViewProps;
     {props.sessionFilter && <Section title="侧栏" scope="host">
       <SessionFilterRows filter={props.sessionFilter} onChange={props.onChangeSessionFilter} />
     </Section>}
+    <SettingsUpdateChannel />
     <Onboarding props={props} navigate={navigate} />
   </>;
 }

@@ -3,6 +3,7 @@ import { once } from 'node:events';
 import { lstatSync } from 'node:fs';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { newerRelease } from '@polyforge/shared';
 import type { LocalStartStep } from '../launcher/bridge.ts';
 import { HostBaseError } from './host-base.ts';
 import type { BaseManifest, BaseProgress, HostBase } from './host-base.ts';
@@ -523,6 +524,10 @@ export class LocalWorkstation {
         // Already on it, or it ran and start.mjs went back to the previous image (held back until another one comes).
         return this.image === 'reverted' || this.image === 'held'
           ? { status: 'failed', message: WORKSTATION_COPY.localImage.held.detail } : { status: 'unchanged', message: '本机镜像已是最新。' };
+      }
+      // Forward only: after a channel switch an image that is not newer waits for the channel to catch up.
+      if (stored && !newerRelease(offer.base.version, stored.version)) {
+        return { status: 'unchanged', message: WORKSTATION_COPY.image.notNewer(offer.base.version, stored.version) };
       }
       let shown = 0;
       base = await this.hostBase.install(offer, { signal, progress: progress => {

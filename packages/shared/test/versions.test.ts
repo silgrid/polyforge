@@ -1,7 +1,7 @@
 // carries: packages/shared/src/versions.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareVersions, releaseVersion } from '../src/versions.ts';
+import { compareVersions, newerRelease, releaseVersion } from '../src/versions.ts';
 
 test('versions compare as numbers, a release after its pre-releases', { timeout: 10_000 }, () => {
   const order = ['0.2.9', '0.3.0-dev.2', '0.3.0-dev.10', '0.3.0-dev.26', '0.3.0-gmi.1', '0.3.0', '0.3.1-dev.1', '0.10.0', '1.99.9', '1.104.7',
@@ -11,11 +11,11 @@ test('versions compare as numbers, a release after its pre-releases', { timeout:
   }
 });
 
-// The release order (SemVer precedence; the same chain as apps/client/test/workstation-install.test.ts, the kit's
-// tools/release/test/run-tests.sh and the deploy and release scripts' Go tests): every pair compares by position.
+// SemVer precedence of the dotted versions compareVersions orders; a Polyforge release orders by release-order.mjs
+// instead (newerRelease below).
 const RELEASE_ORDER = ['0.2.9', '0.3.0-dev.9', '0.3.0-dev.10', '0.3.0-dev.31', '0.3.0-rc.1', '0.3.0-rc.2', '0.3.0-rc.10', '0.3.0',
   '0.3.1-dev.1', '0.3.1-rc.1', '0.3.1', '0.10.0'];
-test('the release order: dev.N < rc.N < X.Y.Z (0.3.0-rc.1 sorts above every dev build)', { timeout: 10_000 }, () => {
+test('SemVer order: dev.N < rc.N < X.Y.Z (0.3.0-rc.1 sorts above every dev build)', { timeout: 10_000 }, () => {
   for (let i = 0; i < RELEASE_ORDER.length; i++) {
     for (let j = 0; j < RELEASE_ORDER.length; j++) {
       assert.equal(Math.sign(compareVersions(RELEASE_ORDER[i], RELEASE_ORDER[j])), Math.sign(i - j), `${RELEASE_ORDER[i]} ${RELEASE_ORDER[j]}`);
@@ -36,4 +36,14 @@ test('a missing number counts as 0; pre-release identifiers by semver precedence
 test('a release version is X.Y.Z with an optional pre-release, nothing else', { timeout: 10_000 }, () => {
   for (const version of ['0.3.0', '0.3.0-dev.26', '10.0.1-rc.1-x']) assert.match(version, releaseVersion);
   for (const version of ['v0.3.0', '0.3', '01.0.0', '0.3.0+b1', '0.3.0-', '0.3.0-dev..1']) assert.doesNotMatch(version, releaseVersion);
+});
+
+test('newerRelease: the release order (X.dev.N before X, the bridge rc.3.1), false for anything that is no release', { timeout: 10_000 }, () => {
+  const order = ['0.3.0-rc.3', '0.3.0-rc.3.1', '0.3.0-rc.4.dev.1', '0.3.0-rc.4', '0.3.0.dev.1', '0.3.0'];
+  for (let i = 0; i < order.length; i++) {
+    for (let j = 0; j < order.length; j++) assert.equal(newerRelease(order[i], order[j]), i > j, `${order[i]} ${order[j]}`);
+  }
+  // compareVersions (SemVer) puts X.dev.N after X: releases never use it.
+  assert.ok(compareVersions('0.3.0-rc.4.dev.1', '0.3.0-rc.4') > 0);
+  for (const [a, b] of [['0.3.0-beta.1', '0.2.9'], ['0.3.1', 'v0.3.0'], ['0.3.0-rc.3.2', '0.3.0']]) assert.equal(newerRelease(a, b), false, `${a} ${b}`);
 });

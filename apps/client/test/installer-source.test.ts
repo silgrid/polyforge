@@ -6,7 +6,7 @@ import { testChannel } from './fixtures/channel-keys.ts';
 
 const sha = 'c'.repeat(64);
 const installerPayload = (version: string, extra: object = {}) => ({
-  schema: 2, kind: 'installer', channel: 'dev', version, published: '2026-12-20T03:00:00Z',
+  schema: 2, kind: 'installer', channel: 'rc', version, published: '2026-12-20T03:00:00Z',
   file: `polyforge-host-installer-v${version}.tar.gz`, size: 15000, sha256: sha,
   base: { file: `polyforge-base-${version}-amd64.tar.zst`, size: 1, sha256: 'd'.repeat(64), rawSize: 2, imageId: `sha256:${'e'.repeat(64)}`, level: 1 },
   caddy: { file: 'caddy.tar.zst', size: 1, sha256: 'f'.repeat(64), rawSize: 2, imageId: `sha256:${'0'.repeat(64)}`, source: 'x' },
@@ -27,22 +27,22 @@ function serve(files: Record<string, Buffer | number>) {
 test('the installer of the app\'s own release comes from the channel\'s signed installer manifest of that version', async () => {
   const { channel, envelope } = testChannel();
   const { fetch, asked } = serve({
-    'https://dl.example.test/channels/dev/installer/manifest-0.3.0-dev.26.json': envelope(installerPayload('0.3.0-dev.26')),
+    'https://dl.example.test/channels/rc/installer/manifest-0.3.0-dev.26.json': envelope(installerPayload('0.3.0-dev.26')),
   });
   assert.deepEqual(await installerSource(fetch, '0.3.0-dev.26', channel), {
-    url: 'https://dl.example.test/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz',
+    url: 'https://dl.example.test/channels/rc/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz',
     version: 'v0.3.0-dev.26', sha256: sha, size: 15000,
   });
-  assert.deepEqual(asked, ['https://dl.example.test/channels/dev/installer/manifest-0.3.0-dev.26.json']);
+  assert.deepEqual(asked, ['https://dl.example.test/channels/rc/installer/manifest-0.3.0-dev.26.json']);
 });
 
 test('an rc release (0.3.0-rc.1, the beta) has its installer like a dev one', async () => {
   const { channel, envelope } = testChannel();
   const { fetch } = serve({
-    'https://dl.example.test/channels/dev/installer/manifest-0.3.0-rc.1.json': envelope(installerPayload('0.3.0-rc.1')),
+    'https://dl.example.test/channels/rc/installer/manifest-0.3.0-rc.1.json': envelope(installerPayload('0.3.0-rc.1')),
   });
   assert.deepEqual(await installerSource(fetch, '0.3.0-rc.1', channel), {
-    url: 'https://dl.example.test/channels/dev/installer/polyforge-host-installer-v0.3.0-rc.1.tar.gz',
+    url: 'https://dl.example.test/channels/rc/installer/polyforge-host-installer-v0.3.0-rc.1.tar.gz',
     version: 'v0.3.0-rc.1', sha256: sha, size: 15000,
   });
 });
@@ -53,14 +53,14 @@ test('no installer without a release, for a version the installer cannot take, o
   assert.equal(await installerSource(fetch, undefined, channel), null);
   assert.equal(await installerSource(fetch, '0.3.0-beta.1', channel), null);
   assert.equal(await installerSource(fetch, '0.3.0-dev.26', channel), null);
-  assert.deepEqual(asked, ['https://dl.example.test/channels/dev/installer/manifest-0.3.0-dev.26.json']);
+  assert.deepEqual(asked, ['https://dl.example.test/channels/rc/installer/manifest-0.3.0-dev.26.json']);
   void envelope;
 });
 
 test('a manifest that does not verify, names another version, file or a bad sha256 or size is refused', async () => {
   const { channel, envelope } = testChannel();
   const other = testChannel();
-  const url = 'https://dl.example.test/channels/dev/installer/manifest-0.3.0-dev.26.json';
+  const url = 'https://dl.example.test/channels/rc/installer/manifest-0.3.0-dev.26.json';
   for (const [what, body] of [
     ['another key', other.envelope(installerPayload('0.3.0-dev.26'))],
     ['another version', envelope(installerPayload('0.3.0-dev.25'))],
@@ -79,10 +79,10 @@ test('a manifest that does not verify, names another version, file or a bad sha2
 test('the image upgrade takes the channel\'s newest installer (installer/manifest.json), verified the same way', async () => {
   const { channel, envelope } = testChannel();
   const other = testChannel();
-  const url = 'https://dl.example.test/channels/dev/installer/manifest.json';
+  const url = 'https://dl.example.test/channels/rc/installer/manifest.json';
   const { fetch, asked } = serve({ [url]: envelope(installerPayload('0.3.0-dev.30')) });
   assert.deepEqual(await latestInstallerSource(fetch, channel), {
-    url: 'https://dl.example.test/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.30.tar.gz',
+    url: 'https://dl.example.test/channels/rc/installer/polyforge-host-installer-v0.3.0-dev.30.tar.gz',
     version: 'v0.3.0-dev.30', sha256: sha, size: 15000,
   });
   assert.deepEqual(asked, [url]);
