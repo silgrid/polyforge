@@ -1,7 +1,8 @@
 // carries: packages/shared/src/versions.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { compareVersions, releaseVersion } from '../src/versions.ts';
+import { aihubTooOld, compareVersions, minAihubVersion, releaseVersion } from '../src/versions.ts';
 
 test('versions compare as numbers, a release after its pre-releases', { timeout: 10_000 }, () => {
   const order = ['0.2.9', '0.3.0-dev.2', '0.3.0-dev.10', '0.3.0-dev.26', '0.3.0-gmi.1', '0.3.0', '0.3.1-dev.1', '0.10.0', '1.99.9', '1.104.7',
@@ -36,4 +37,25 @@ test('a missing number counts as 0; pre-release identifiers by semver precedence
 test('a release version is X.Y.Z with an optional pre-release, nothing else', { timeout: 10_000 }, () => {
   for (const version of ['0.3.0', '0.3.0-dev.26', '10.0.1-rc.1-x']) assert.match(version, releaseVersion);
   for (const version of ['v0.3.0', '0.3', '01.0.0', '0.3.0+b1', '0.3.0-', '0.3.0-dev..1']) assert.doesNotMatch(version, releaseVersion);
+});
+
+// The host and its AIHub upgrade together: the host declares the oldest AIHub release it works with, a release no
+// newer than the host itself; an AIHub reporting an older release, or none at all, is too old, and a build that is no
+// release (`dev`, an empty answer) never holds the host back.
+test('the declared minimum AIHub version is a release no newer than the host and only an older or unreported AIHub is too old', { timeout: 10_000 }, () => {
+  assert.match(minAihubVersion, releaseVersion);
+  const host = JSON.parse(readFileSync(new URL('../../../apps/workstation/service/package.json', import.meta.url), 'utf8')).version;
+  assert.ok(compareVersions(minAihubVersion, host) <= 0, `${minAihubVersion} is newer than the host ${host}`);
+
+  const min = '0.3.0-rc.4';
+  const table: [string | null, boolean][] = [
+    [null, true],
+    ['v0.3.0-rc.1', true],
+    ['0.3.0-rc.4', false],
+    ['v0.3.0', false],
+    ['0.3.0-rc.10', false],
+    ['dev', false],
+    ['', false],
+  ];
+  for (const [reported, tooOld] of table) assert.equal(aihubTooOld(reported, min), tooOld, `${JSON.stringify(reported)} against ${min}`);
 });
