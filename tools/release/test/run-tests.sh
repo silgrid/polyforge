@@ -1123,6 +1123,31 @@ no 'dev-release.sh：--pf-artifact 已删除（pf 从发布提交编译）' env 
 no 'dev-release.sh site：--version 与线上 index 不同 → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --channel dev --version 0.3.0-dev.27 --dry-run
 ok 'dev-release.sh site：拒绝原因是版本（镜像目录可读）' bash -c 'out=$(env MIRROR="$1" bash "$2" site --channel dev --version 0.3.0-dev.27 --dry-run 2>&1); [[ $out == *"只能是线上 index 的版本 0.3.0-dev.26"* ]]' _ "$T/li" "$KIT/dev-release.sh"
 no 'dev-release.sh site：没有 --channel → 拒绝' env MIRROR="$T/li" bash "$KIT/dev-release.sh" site --dry-run
+ok '产品版本规则：生成产物与规则源逐字节一致' node "$KIT/gen-release-order.mjs" --check
+ok '产品版本规则：JS 副本和 Python 段的漂移均会被拒，检查不改文件' bash -c '
+  set -e
+  repo=$1; copy=$2
+  files=(tools/release/gen-release-order.mjs packages/shared/src/release-order.mjs apps/workstation/boot/release-order.mjs
+    apps/workstation/launcher/release-order.mjs tools/release/vm/files/pf-channel)
+  for file in "${files[@]}"; do
+    mkdir -p "$copy/${file%/*}"
+    cp "$repo/$file" "$copy/$file"
+  done
+  vm=tools/release/vm/files/pf-channel
+  for file in apps/workstation/boot/release-order.mjs "$vm"; do
+    if [[ $file == "$vm" ]]; then
+      sed -i "s/^MAX_PRODUCT_LENGTH = .*/MAX_PRODUCT_LENGTH = 127/" "$copy/$file"
+    else
+      printf "\n" >> "$copy/$file"
+    fi
+    before=$(sha256sum "$copy/$file")
+    rc=0; node "$copy/tools/release/gen-release-order.mjs" --check > "$copy/check.log" 2>&1 || rc=$?
+    [[ $rc == 1 && $before == "$(sha256sum "$copy/$file")" ]]
+    grep -F "$file: generated release order is stale" "$copy/check.log"
+    node "$copy/tools/release/gen-release-order.mjs" --write
+    cmp "$copy/$file" "$repo/$file"
+  done
+  node "$copy/tools/release/gen-release-order.mjs" --check' _ "$REPO" "$T/release-order-copy"
 ok 'pf-channel 单元测试（promote/prune/revert/status/purge-test/锁/ledger/latest 别名）' python3 -I -W error::ResourceWarning "$HERE/channel/test_pf_channel.py"
 ok 'latest 固定地址：真 Caddy + 真 Caddyfile + pf-channel（302/no-cache/404/405、promote/revert 不 reload；netns）' \
   unshare -n sh -c 'ip link set lo up && exec "$@"' netns python3 -I -W error::ResourceWarning "$HERE/channel/test_latest_caddy.py"

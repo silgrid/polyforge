@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -893,10 +894,34 @@ class Versions(unittest.TestCase):
             for j, right in enumerate(order):
                 self.assertEqual(pfc.version_cmp(left, right), (i > j) - (i < j), (left, right))
 
+    def test_copied_helper_runs_without_checkout_or_node(self):
+        with tempfile.TemporaryDirectory(prefix='pfc-standalone-') as isolated:
+            helper = shutil.copy2(SCRIPT, isolated)
+            root = os.path.join(isolated, 'mirror')
+            series = os.path.join(root, 'dl', 'channels', CH, 'mac')
+            os.makedirs(series)
+            versions = ['0.3.0-rc.3', '0.3.0-rc.3.1', '0.3.0-rc.4.dev.1',
+                        '0.3.0-rc.4.dev.2', '0.3.0-rc.4.dev.10', '0.3.0-rc.4']
+            for version in versions:
+                with open(os.path.join(series, f'manifest-{version}.json'), 'wb') as f:
+                    f.write(envelope({'schema': 2, 'kind': 'mac-app', 'channel': CH, 'version': version,
+                                      'published': T0, 'file': 'fixture.zip', 'size': 1, 'sha256': 'a' * 64}))
+            run = subprocess.run([sys.executable, '-I', helper, 'prune', CH, '--dry-run'], cwd=isolated,
+                                 env={'PF_CHANNEL_ROOT': root, 'PATH': ''}, capture_output=True, text=True, timeout=10)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertEqual(json.loads(run.stdout)['retained']['mac'], versions[-5:][::-1])
+
     def test_compatibility_keys_still_sort_together(self):
         order = ['0.3.0-alpha', '0.3.0-rc.3.1', '0.3.0-rc.4.dev.2', '0.3.0-rc.4',
                  '0.3.0-rc.4.alpha', '0.3.0-rc.4.dev.0', '0.3.0-rc.4.dev.01', '0.3.0-rc.5', '0.3.0']
         self.assertEqual(sorted(reversed(order), key=pfc.version_key), order)
+        edge = '0.3.0-rc.4.dev.'
+        edge += '9' * (128 - len(edge))
+        self.assertLess(pfc.version_cmp(edge, '0.3.0-rc.4'), 0)
+        self.assertGreater(pfc.version_cmp(edge + '9', '0.3.0-rc.4'), 0)
+        for historical in ('0.3.0-rc.04.dev.2', '0.3.0-rc.4.dev.2\n', '0.3.0-rc.3.1.dev.2'):
+            anchor = historical.split('.dev.')[0]
+            self.assertGreater(pfc.version_cmp(historical, anchor), 0, historical)
 
     def test_semver_precedence(self):
         cmp = pfc.version_cmp
