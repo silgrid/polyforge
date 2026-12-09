@@ -350,18 +350,15 @@ function decodeCursor(value: string, view: QueueView, pairs: readonly Scoped[]):
 }
 
 /** A task of one of the Cell's projects in scope; a task of any other project is dropped. */
-function taskRow(value: unknown, cell: Cell, detail = false) {
+function taskRow(value: unknown, cell: Cell) {
   const row = record(value);
   const spec = record(row?.spec);
   const project = spec?.project;
   if (!row || !matches(row.id, taskId) || !isProject(project) || !cell.projects.includes(project)) return;
   const status = line(row.state, 64);
   if (!status) return;
-  // Only task show carries the prompt. Keep its first non-empty line as the title.
-  const promptLine = detail && typeof spec?.prompt === 'string'
-    ? spec.prompt.split('\n').map(line => line.trim()).find(Boolean)
-    : undefined;
-  const goal = cappedText(row.prompt_summary ?? promptLine, 16_000) ?? '';
+  const analysisOf = spec?.analysis_of;
+  const goal = line(spec?.title, 512)?.trim() ?? (matches(analysisOf, workItemId) ? `分析 ${analysisOf}` : `任务 ${row.id}`);
   const summary = cappedText(row.report_tail, 4096);
   const model = line(row.candidate, 256);
   const startedAt = moment(row.started_at);
@@ -1230,7 +1227,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
         if (!value || value.id !== id) throw new HttpError(503, taskUnavailable);
         const owner = record(value.spec)?.project;
         if (!isProject(owner) || !cell.projects.includes(owner)) throw new HttpError(403, '任务所属项目不属于此工作空间。');
-        const task = taskRow(value, cell, true);
+        const task = taskRow(value, cell);
         if (!task) throw new HttpError(503, taskUnavailable);
         const content = cappedText(value.report, bodyCap);
         json(res, 200, { task: { ...task, ...(content ? { content } : {}) } });

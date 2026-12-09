@@ -1356,7 +1356,9 @@ keeps Go durations (`20m0s`). While a task runs, `wall_consumed_ns` (and
 `list` and `show`; a finished task keeps the value its end recorded. Each `task list --json` row carries
 `prompt_summary` — the prompt's first non-empty line, at most 120 code points
 (empty for an empty prompt) — and no full prompt or report; `task show`
-carries both. Each row also carries `reporter` and
+carries both. The `spec` in either JSON document can carry an explicit display
+`title`, independent of the prompt; older records may omit it. Each list row
+also carries `reporter` and
 `report_tail`: `reporter` is the display-name snapshot a dev.28
 user-started task stored for its caller as a human member of the task's
 project, else `machine` — every task dev.29 starts reads `machine`, and
