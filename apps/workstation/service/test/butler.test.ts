@@ -541,3 +541,15 @@ test('an upgraded AIHub lifts the gate by itself', { timeout: 10_000 }, async t 
   await until(() => !pendingOf(f).some(item => item.id === 'aihub-upgrade'), 'the reminder is struck');
   await until(() => f.butler.view()[0].hub === undefined, 'the row shows no hub');
 });
+
+test('the opening names the Cell', { timeout: 10_000 }, async t => {
+  const f = fixture(t, { pairs: gmi });
+  await f.butler.reconcile();
+  await flush();
+  const opening = f.hosts.get(f.of('alpha')[0].id)!.prompts[0];
+  assert.ok(opening.includes("--profile 'gmi'"), 'the watcher command carries the Cell');
+  assert.ok(opening.includes("--project 'alpha'"));
+  const told = JSON.parse(readFileSync(join(gmiDir(f), 'butler.json'), 'utf8'));
+  assert.equal(told.cell, 'gmi');
+  assert.equal(told.project, 'alpha');
+});
