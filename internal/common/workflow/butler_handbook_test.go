@@ -1,3 +1,5 @@
+// carries: workflows/_butler/handbook.md, internal/common/workflow/butler_handbook_test.go, apps/workstation/service/README.md, docs/upgrade.d/489.md, docs/concepts.md
+
 package workflow
 
 // The butler's general handbook ships beside the lanes as a factory copy the
@@ -112,7 +114,7 @@ func TestButlerHandbookFormat(t *testing.T) {
 	mustMention(t, butlerSection(t, bodies, "你自己能做的"), "你自己能做的",
 		"领", "二分", "退回", "修红", "已定范围", "重试一次", "额度")
 	mustMention(t, butlerSection(t, bodies, "必须交给人的"), "必须交给人的",
-		"产品行为", "削弱", "发版", "部署", "凭据", "权限", "裁定", "已定范围", "立项", "车道")
+		"产品行为", "削弱", "发版", "部署", "凭据", "权限", "裁定", "已定范围", "立项", "车道", "AIHub 版本")
 	mustMention(t, butlerSection(t, bodies, "硬规矩"), "硬规矩",
 		"凭据", "强推", "历史")
 
