@@ -47,6 +47,10 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 - 发布途中要修 R：在 lane 分支改、合进集成分支、提交，再把发布 worktree 移到新提交。新旧提交之间的改动全部在 `tools/release/**` 里时可以直接 `--resume <step>`（用新的 R，快照仍是冻结的旧提交，dev-release.sh 会打印说明）；改到别处就只能 `--resume freeze`（重建快照，之后各步全部重跑），dev-release.sh 会拒绝更晚的续跑。
 - 只发主页（site）也从提交取 `apps/site` 与 `apps/workstation/channel/{envelope.mjs,segfetch.sh}`，同样要求干净、detached。
 
+本地制品排序：`vm/lib/stage.mjs` 从同一 checkout 导入 `packages/shared/src/release-order.mjs`；Shell 预检用它比较镜像目录的上线系列，staging 另查 index 并计算保留顺序。版本排序不改变 `--version` 准入，也不替代服务端部署 SQL 的版本范围。
+
+后续开发频道启用时，首个开发版跑全量 G1–G8；后续开发版跑 post-merge、受影响回归、出包验签及安装冒烟；预览版和正式版跑全量。本段不启用开发频道，也不改变当前门禁脚本。
+
 ## 发布类型（SEEDLESS，dev.27 起）
 
 镜像不再带种子 Bundle（`V/workstation/boot/CONTRACT.md` 附录 B：空卷首启由 stage 0 从频道下载并验签最新 Bundle），所以镜像、Bundle、客户端按各自的节奏发：

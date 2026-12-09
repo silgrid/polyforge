@@ -58,13 +58,15 @@ state_full() {
     [[ -n ${!image:-} && ${!id:-} == sha256:* ]] || { echo "last-full.env 缺 $image/$id"; return 1; }
   done
 }
-# mirror_newer: VERSION is newer than every live pointer and the index of DIST_CHANNEL in the mirror (stage refuses too).
+# The local preflight checks the mirror's series pointers; staging also checks the index.
 mirror_newer() {
   local v
   [[ -d $MIRROR_ROOT ]] || { echo "没有镜像目录 $MIRROR_ROOT"; return 1; }
   for v in $(node "$STAGE_MJS" retain --root "$MIRROR_ROOT" --channel "$DIST_CHANNEL" | jq -r '.live[]'); do
-    node -e 'import(process.argv[1]).then(m => process.exit(m.versionCmp(process.argv[2], process.argv[3]) > 0 ? 0 : 1))' \
-      "$STAGE_MJS" "$VERSION" "$v" || { echo "频道 $DIST_CHANNEL 已有上线版本 $v，不比它新"; return 1; }
+    node --input-type=module -e 'const [, , stage, candidate, live] = process.argv;
+      const { versionCmp } = await import(stage);
+      process.exitCode = versionCmp(candidate, live) > 0 ? 0 : 1;' \
+      _ "$STAGE_MJS" "$VERSION" "$v" || { echo "频道 $DIST_CHANNEL 已有上线版本 $v，不比它新"; return 1; }
   done
 }
 vm_ready() {   # read only: status of the VM against the kit and the mirror (publish-vm checks the same again)
