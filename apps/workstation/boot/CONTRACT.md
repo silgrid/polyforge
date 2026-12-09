@@ -53,7 +53,7 @@ S0 创建的目录权限 0700，文件 0600（显式给出，不依赖 umask）�
 ### I1.3 公共约定
 
 - **R**：`{"version":V,"id":U}`，只有这两个键。`V` 匹配 `runtime.mjs:24` 的 `versionPattern`（预发布段数字不得有前导零，长度 ≤ 128）；`U` 匹配 `^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`。两个 R 「相同」= `id` 相同且 `version` 相同。
-- **版本比较**：两个裸版本都符合 [Polyforge 发版版本规则](../../../docs/reference/release.md#polyforge-release-version-order) 时，S0、S1 用同一排序核心：例如 `rc.3 < rc.3.1 < rc.4.dev.2 < rc.4`。镜像的 `bundle.mjs` 和 Bundle 的 `station/launcher/common.mjs` 各从同目录导入 `release-order.mjs`；测试将两份与 `packages/shared/src/release-order.mjs` 逐字节比对。任一版本不在该规则的输入域内，沿用原 SemVer 优先级（例如带 `v` 或 build metadata 的兼容引用）。这只改变排序，不改变记录、清单、签名或频道的准入规则。
+- **版本比较**：两个裸版本都符合 [Polyforge 发版版本规则](../../../docs/reference/release.md#polyforge-release-version-order) 时，S0、S1 用同一排序核心：例如 `rc.3 < rc.3.1 < rc.4.dev.2 < rc.4`。镜像的 `bundle.mjs` 和 Bundle 的 `station/launcher/common.mjs` 各从同目录导入 `release-order.mjs`；`tools/release/gen-release-order.mjs` 生成两个副本，测试将它们与同源生成的 `packages/shared/src/release-order.mjs` 逐字节比对。任一版本不在该规则的输入域内，沿用原 SemVer 优先级（例如带 `v` 或 build metadata 的兼容引用）。这只改变排序，不改变记录、清单、签名或频道的准入规则。
 - **时间**：`Date.prototype.toISOString()` 的形式，如 `"2026-12-03T01:02:03.456Z"`。
 - **持久写 W(file, value)**：在 `<c>` 下以 `O_CREAT|O_EXCL`、0600 创建临时文件 `.<名>-<uuid>`（`selection.json` → `.selection-<uuid>`，`transition.json` → `.transition-<uuid>`，`boot-state.json` → `.boot-state-<uuid>`），写入 `JSON.stringify(value) + "\n"`，`fsync` 该文件，`rename` 到目标，再 `fsync` `<c>` 目录。任一步失败即整个 W 失败。
 - **持久删 D(file)**：`unlink`，再 `fsync` 所在目录。

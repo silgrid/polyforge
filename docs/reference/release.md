@@ -36,8 +36,10 @@ this order; compatibility spellings keep their previous SemVer order.
 Local staging directly imports this comparator. The release shell's mirror
 preflight calls staging for the same order, without changing which versions
 the CLI accepts. The distribution VM's standalone `pf-channel` uses a separate
-Python key tested against the same vectors for versions its grammar already
-admits. The deployment SQL version range and third-party comparisons are
+Python runtime key generated from the same rule source as JS
+(`tools/release/gen-release-order.mjs`). The shared vectors verify versions
+its existing grammar already admits; they do not generate the rule. The
+deployment SQL version range and third-party comparisons are
 separate. Recognizing a version does not authorize it for a channel or turn
 on publishing.
 
