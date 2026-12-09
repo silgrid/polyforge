@@ -790,8 +790,10 @@ export const opsVerb: Verb = {
     if (args[0] === 'drain' && cli.flagProfile !== '') {
       throw new Error(`ops drain: the upgrade drain is Host-level — it stops every Cell of this Host from taking new work and takes no --profile (got ${goQuote(cli.flagProfile)}); run \`pf ops drain --upgrade\` alone`);
     }
-    // Go ctx.daemon(): the client resolves the Cell (GET /profiles) like every Cell-scoped one, then --profile alone routes
-    const ctx: OpContext = { ...(await cli.opContext()), engine: cli.engineFor(cli.flagProfile), profile: cli.flagProfile };
+    // Go ctx.daemon(): the client resolves the Cell (GET /profiles) like every Cell-scoped one; status/max/drain/envs
+    // then route by --profile alone, pull by that resolved Cell (--profile, else PF_PROFILE, else the cwd)
+    const routed = await cli.opContext();
+    const ctx: OpContext = { ...routed, engine: cli.engineFor(cli.flagProfile), profile: cli.flagProfile };
     switch (args[0]) {
       case 'status': {
         const raw = await opsStatus(ctx);
@@ -802,7 +804,7 @@ export const opsVerb: Verb = {
         return;
       }
       case 'pull':
-        return opsPull(cli, ctx.engine, args.slice(1));
+        return opsPull(cli, routed.engine, args.slice(1));
       case 'max':
         return opsMax(cli, ctx.engine, args.slice(1));
       case 'drain':
