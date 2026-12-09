@@ -13,6 +13,8 @@
 
 Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
 
+单台 rc.3 主机的停止状态迁移见 [MIGRATE-RC3.md](MIGRATE-RC3.md)。`prepare-rc-migration.mjs` 只在全新目标目录准备已验签的数据副本，不改旧状态或启动主机。新镜像公共 pin 必须为 `/channels/rc`，才允许独立 `devbundle` 钥的 `/channels/dev` pin；旧公共 dev pin 不具备这个前提。正式公共路径为 `/channels/release`。
+
 主机镜像的输入：
 
 | 输入 | 内容 |

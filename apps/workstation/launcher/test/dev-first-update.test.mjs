@@ -1,6 +1,8 @@
 // carries: apps/workstation/boot/bootloader.mjs apps/workstation/launcher/channel.mjs apps/workstation/launcher/supervise.mjs apps/workstation/service/dev-channel-eligibility.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { execFileSync } from 'node:child_process';
+import { pathToFileURL, fileURLToPath } from 'node:url';
 import { readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readChannel, readDevChannel } from '../channel.mjs';
@@ -33,13 +35,21 @@ test('official login selects separately signed development Bundle; only explicit
   assert.equal(stillNoBlobs.blobs, 0);
   assert.deepEqual(accepted.stdout, { status: 'upgraded', version: candidate }, run.diagnostics);
   assert.equal(committed.value.running.version, candidate);
+  const oldBoot = join(run.root, 'original-rc3.mjs');
+  await writeFile(oldBoot, execFileSync('git', ['-C', fileURLToPath(new URL('../../../../', import.meta.url)),
+    'show', 'v0.3.0-rc.3:apps/workstation/boot/bootloader.mjs'], { env: { PATH: process.env.PATH } }));
+  const oldVerifier = (await import(pathToFileURL(oldBoot).href)).verifyRelease;
+  const publicImage = readChannel(join(run.root, 'bootstrap'));
+  assert.throws(() => oldVerifier({ ...publicImage, channel: 'dev', root: '/channels/dev', level: 1,
+    platform: `linux/${publicImage.arch}` }, join(run.state, 'components/releases', committed.value.running.id), candidate),
+    /release-signature-invalid/);
   assert.equal(older.stdout?.reason, 'version-not-newer');
   assert.deepEqual([afterLoss.stdout?.latest, afterLoss.stdout?.channel], [preview, undefined]);
   assert.equal(stopped.exit, 0);
   assert.equal(restarted.value.running.version, candidate, 'an installed dev Bundle remains bootable without login');
   assert.deepEqual(promoted.stdout, { status: 'upgraded', version: preview });
   assert.ok(run.devRequests.some(path => path.includes('/blobs/sha256/')), 'explicit upgrade downloaded separate artifacts');
-  assert.ok(run.publicRequests.every(path => path.startsWith('/channels/dev/')));
+  assert.ok(run.publicRequests.every(path => path.startsWith('/channels/rc/')));
   assert.equal(publicManifest.version, preview);
   assert.match(publicManifest.keyId, /^test-/);
   assert.equal(run.out.at(-1).exit, 0);
