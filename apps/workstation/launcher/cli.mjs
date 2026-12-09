@@ -7,8 +7,8 @@
 //   tailscale status|start [hostname]|stop|restart
 //   launcher-status
 // One JSON line on stdout; a failure's reason code is the last stderr line.
-import { check } from './channel.mjs';
-import { bootRelease, Failure, paths, reasonOf, ref, uuidPattern, versionParts } from './common.mjs';
+import { check, readChannel, readDevChannel } from './channel.mjs';
+import { bootRelease, bootstrapDir, Failure, paths, reasonOf, ref, uuidPattern, versionParts } from './common.mjs';
 import { ask } from './control.mjs';
 import { upgradeAnswer, waitOutcome } from './switch.mjs';
 
@@ -65,7 +65,16 @@ async function main(argv) {
   const location = paths();
   const self = bootRelease();
   const [command, ...args] = argv;
-  if (command === 'check' && args.length === 0) return print(await check(self));
+  if (command === 'check' && args.length === 0) {
+    const channel = readChannel();
+    if (readDevChannel(bootstrapDir, channel)) {
+      try { return print(await ask(location, { command: 'check-update' }, 40_000)); }
+      catch (error) {
+        if (!(error instanceof Failure) || !['supervisor-unavailable', 'invalid-command'].includes(error.message)) throw error;
+      }
+    }
+    return print(await check(self, { channel }));
+  }
   if (command === 'upgrade' && args.length === 1 && versionParts(args[0])) return upgrade(location, self, args[0]);
   if (command === 'revert') {
     process.exitCode = await revert(location, self, args);

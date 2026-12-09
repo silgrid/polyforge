@@ -1,3 +1,4 @@
+import { officialDevChannelHub, type EngineHost } from '@polyforge/pf-station/engine';
 import { readRegistry } from './cells.ts';
 import { profileName } from './data-scope.ts';
 import { record } from './http.ts';
@@ -65,4 +66,17 @@ export async function devChannelEligible({ official, readRegistry: read, verifyW
 /** The registry is local metadata; knowing a configured address is not proof of a live login. */
 export function hostDevChannelEligible(pf: Pf, cwd: string, options: Omit<Eligibility, 'readRegistry'>): Promise<boolean> {
   return devChannelEligible({ ...options, readRegistry: () => readRegistry(pf, cwd, true) });
+}
+
+/** Host-only decision; callers outside the service must receive only the boolean. */
+export async function checkHostDevChannelLogin(pf: Pf, cwd: string,
+  currentEngine: () => Pick<EngineHost, 'verifyDevChannelLogin'> | undefined): Promise<boolean> {
+  const engine = currentEngine();
+  if (!engine) return false;
+  const eligible = await hostDevChannelEligible(pf, cwd, {
+    official: officialDevChannelHub,
+    verifyWhoami: ({ profile, signal }) => currentEngine() === engine
+      ? engine.verifyDevChannelLogin(profile, signal) : Promise.resolve(false),
+  });
+  return eligible && currentEngine() === engine;
 }

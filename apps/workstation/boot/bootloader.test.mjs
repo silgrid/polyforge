@@ -69,6 +69,8 @@ describe('§I2.5 test vectors and versions', concurrent, () => {
   test('image bootstrap ships the canonical release order and uses it without the source tree', { timeout: 15_000 }, t => {
     const canonical = readFileSync(new URL('../../../packages/shared/src/release-order.mjs', import.meta.url));
     assert.deepEqual(readFileSync(new URL('./release-order.mjs', import.meta.url)), canonical);
+    assert.deepEqual(readFileSync(new URL('./dev-channel-pin.mjs', import.meta.url)),
+      readFileSync(new URL('../launcher/dev-channel-pin.mjs', import.meta.url)));
     const container = readFileSync(new URL('../kiri/Containerfile', import.meta.url), 'utf8');
     const context = readFileSync(new URL('../kiri/Containerfile.dockerignore', import.meta.url), 'utf8');
     assert.ok(container.split('\n').includes('COPY --chmod=0444 workstation/boot/release-order.mjs /opt/polyforge/bootstrap/release-order.mjs'));

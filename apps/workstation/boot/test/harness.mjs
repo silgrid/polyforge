@@ -158,6 +158,7 @@ export function image(t, { version = IMAGE, level = 1, channel, base } = {}) {
   copyFileSync(BOOTLOADER, join(bootstrap, 'bundle.mjs'));
   copyFileSync(SEGFETCH, join(bootstrap, 'segfetch.mjs'));
   copyFileSync(join(here, '..', 'release-order.mjs'), join(bootstrap, 'release-order.mjs'));
+  copyFileSync(join(here, '..', 'dev-channel-pin.mjs'), join(bootstrap, 'dev-channel-pin.mjs'));
   const channelJson = origins => ({ channel: 'test', origins, root: '/channels/test', keyId: KEY_ID, publicKeyPem: TEST_PUBLIC_KEY_PEM });
   writeFileSync(join(bootstrap, 'channel.json'), JSON.stringify(channel ?? channelJson(['http://127.0.0.1:9'])));
   writeFileSync(join(bootstrap, 'base.json'), JSON.stringify(base ?? { level, version, platform: PLATFORM, node: '24.22.2', mise: 'x', stage0: 2 }));

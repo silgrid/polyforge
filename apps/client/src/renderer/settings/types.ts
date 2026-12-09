@@ -191,7 +191,7 @@ export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', Lis
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
 /** The host's Bundle against its channel (GET /api/settings/components); a host not run by the Bundle has no check. */
 export type SettingsComponentsCheck = SettingsComponentVersions & {
-  kind: 'bundle'; upgradable: boolean;
+  kind: 'bundle'; upgradable: boolean; channel?: 'dev';
   /**
    * From M's stage 1: why the newest release cannot be installed in the app (`base-required`: it needs a newer base
    * image, level `requiredBase`), and the host's sentence saying how to get it (a new Mac app or the installer's --upgrade).

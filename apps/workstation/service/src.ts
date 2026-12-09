@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
+import { checkHostDevChannelLogin } from './dev-channel-eligibility.ts';
 import { createHarnesses } from './harnesses.ts';
 import { piVariables } from './harness-env.ts';
 import { withMiseShims } from './mise-shims.ts';
@@ -103,6 +104,7 @@ async function main(): Promise<void> {
     },
   };
   config.engineDown = () => engine ? undefined : engineDownText(down);
+  config.devChannelLogin = () => checkHostDevChannelLogin(direct, config.workspace, () => engine);
   let station: ReturnType<typeof createStation>;
   try { station = createStation(config, adapters, harnesses); }
   catch { throw new Error('Could not open workstation session state.'); }

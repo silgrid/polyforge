@@ -242,6 +242,7 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
     void action.run(async () => {
       const controller = new AbortController();
       request.current = controller;
+      setAsking(false);
       setReport(undefined);
       try { setReport(await onCheck(controller.signal)); }
       finally { request.current = null; }
@@ -255,7 +256,7 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
     <div className="pf-version-body">
       <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
         {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>
-      {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{line.text}</p>}
+      {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{bundleReport?.channel === 'dev' ? `开发频道：${line.text}` : line.text}</p>}
       {channel && 'blocked' in channel && !update.pending && channel.message && <p className="pf-version-blocked" role="note">{channel.message}</p>}
       {channel && 'blocked' in channel && channel.image && !update.pending && <>
         <p className="pf-version-blocked" role="note">{channel.image.level
