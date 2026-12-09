@@ -542,6 +542,33 @@ test('an upgraded AIHub lifts the gate by itself', { timeout: 10_000 }, async t 
   await until(() => f.butler.view()[0].hub === undefined, 'the row shows no hub');
 });
 
+test('two checks of one row at once raise one AIHub reminder', { timeout: 10_000 }, async t => {
+  let clock = Date.parse('2026-12-08T10:00:00Z');
+  const f = fixture(t, { pairs: gmi, now: () => clock });
+  f.ctx.hub = '0.3.0-rc.1';
+  const file = join(gmiDir(f), 'pending.json');
+  await f.butler.reconcile();
+  await flush();
+  assert.deepEqual(pendingOf(f).map(item => item.id), ['aihub-upgrade']);
+
+  // The model strikes the reminder the way pending.mjs does: the list rewritten without it.
+  const doc = JSON.parse(readFileSync(file, 'utf8'));
+  writeFileSync(file, `${JSON.stringify({ ...doc, items: doc.items.filter((item: Item) => item.id !== 'aihub-upgrade') }, null, 2)}\n`);
+  assert.deepEqual(pendingOf(f), []);
+
+  // A session gone past the check interval: the tick checks the row and starts it, whose start checks it again.
+  const gone = f.of('alpha')[0].id;
+  f.sessions.delete(gone);
+  clock += 5 * 60_000 + 1;
+  f.butler.tick();
+  await until(() => f.of('alpha').length === 1 && f.of('alpha')[0].id !== gone, 'the row runs a new session');
+  await until(() => pendingOf(f).some(item => item.id === 'aihub-upgrade'), 'the reminder is back');
+  const count = () => pendingOf(f).filter(item => item.id === 'aihub-upgrade').length;
+  const deadline = Date.now() + 1_000;
+  while (count() !== 1 && Date.now() <= deadline) await new Promise(resolve => setTimeout(resolve, 10));
+  assert.equal(count(), 1, 'two checks at once raise one reminder');
+});
+
 test('the opening names the Cell', { timeout: 10_000 }, async t => {
   const f = fixture(t, { pairs: gmi });
   await f.butler.reconcile();
