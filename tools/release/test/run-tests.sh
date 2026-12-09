@@ -59,6 +59,7 @@ eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
 }
 
 ok '开发候选：只识别，旧发布上下文拒绝' timeout 30 bash "$HERE/dev-candidate.sh"
+ok '独立开发 Bundle：签名、验签、晋升、续跑与恢复' timeout 60 bash "$HERE/dev-bundle-local.sh"
 
 # ---------------------------------------------------------------- versions
 ok '0.3.0-dev.23 合法' version_valid 0.3.0-dev.23

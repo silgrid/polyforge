@@ -532,7 +532,12 @@ locally by `dev-release.sh bundle --channel dev --version V --dry-run`.
 This reports that distribution is not connected and does not read release
 configuration, run the existing plan, sign, contact the network, or write
 release state. The existing `/channels/dev` is not a destination for these
-candidates. See the [release kit README](../../tools/release/README.md).
+candidates. The release kit also has a separate local-only Bundle
+transaction: it signs both architectures and the index with a development
+key, verifies them before activating an isolated filesystem target, and
+can resume or restore the prior pointers without the signing key. It
+never uploads to a real destination. See the
+[release kit README](../../tools/release/README.md).
 
 A release rehearsal, `dev-release.sh full --rehearsal`, runs the same
 steps through `rehearse` and then puts Docker back and deletes its key: it
