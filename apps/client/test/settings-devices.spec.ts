@@ -120,11 +120,14 @@ test.use({ viewport: { width: 1280, height: 900 } });
 
 test('添加手机 shows the one-time QR code with its countdown and the cleartext warning; 重新生成 replaces it; the phone that scans it shows up @host30', async ({ page }, testInfo) => {
   const devices = await open(page);
-  // 对外访问 is one page of two sections (owner 12-06, polyforge#314): Tailscale, then 手机.
   await expect(settings(page).getByRole('region', { name: '对外访问设置', exact: true }).getByRole('heading', { level: 3 }))
-    .toHaveText(['Tailscale', '手机']);
+    .toHaveText(['连接状态', '手机']);
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
-  await expect(block(page).getByRole('group', { name: '安卓 App' })).toContainText('签名证书 SHA-256尚未发布（首个签名版发布后在此显示，安装前请核对）');
+  const advanced = settings(page).locator('.pf-settings-remote-advanced');
+  await expect(advanced).toHaveJSProperty('open', false);
+  await advanced.locator('summary').click();
+  await expect(advanced.getByRole('group', { name: '安卓 App' })).toContainText('签名证书 SHA-256尚未发布（首个签名版发布后在此显示，安装前请核对）');
+  await advanced.locator('summary').click();
   await expect(block(page).getByText('还没有添加手机', { exact: true })).toBeVisible();
   await expect(panel(page)).toHaveCount(0);
   await shoot(page, testInfo, 'empty');
@@ -231,14 +234,15 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   const devices = await open(page, { origin: tailnet, cleartext: false,
     devices: [row('0011223344556677', 'iPhone · 主屏幕', { platform: 'web' }), row('8899aabbccddeeff', 'Pixel 7')] });
   const ways = block(page).getByRole('list', { name: '两种添加方式' });
-  // One line each (S15); the rest under 「了解更多」.
+  await expect(ways).toBeHidden();
+  await block(page).getByText('了解更多', { exact: true }).click();
   await expect(ways.getByRole('listitem')).toHaveText([
-    /^Polyforge 安卓 App下载安卓 App在 App 里点「扫码添加主机」，扫「添加手机」的码。$/,
-    /^iPhone 与其他手机浏览器 \+ Tailscale App先开启对外访问，手机登录同一 Tailscale 后用相机扫码。$/,
+    'Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。',
+    'iPhone 与其他手机：用浏览器 + Tailscale App。先开启对外访问，手机登录同一 Tailscale 后用相机扫码。',
   ]);
   // QRLABEL's distinction: the address code of 对外访问 only opens the page; this page's code signs in.
   await expect(block(page)).toContainText('「添加手机」的码免输密钥，5 分钟内有效、只能用一次。');
-  await expect(block(page)).toContainText('「对外访问」的网址码只打开页面，要输入主机密钥。');
+  await expect(block(page)).toContainText('网址码只打开页面，要输入主机密钥。');
   await expect(block(page)).toContainText('iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录');
   // The host key cannot be changed anywhere: no sentence says what changing it does (S16).
   await expect(block(page)).not.toContainText('更换主机密钥');

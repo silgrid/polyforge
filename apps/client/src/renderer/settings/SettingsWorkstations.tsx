@@ -374,7 +374,7 @@ function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHost
 
   return <Section title={copy.network} scope="device">
     <InlineSwitch label={copy.proxy} description={copy.proxyHint} checked={row.proxy === 'direct'} onChange={setDirect} />
-    {https && <Row label={copy.certificate} error={error} help={<span role="status">{fetching ? copy.caRefetching : note}</span>}>
+    {https && <Row label={copy.certificate} className="pf-settings-row-stacked" error={error} help={<span role="status">{fetching ? copy.caRefetching : note}</span>}>
       <span>{row.ca ? copy.caTrusted(row.ca.fingerprint) : copy.caMissing}</span>
       {target && <Button size="small" disabled={fetching} aria-busy={fetching || undefined} onClick={() => void refetch()}>{copy.caRefetch}</Button>}
     </Row>}

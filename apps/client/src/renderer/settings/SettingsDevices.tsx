@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { Ref } from 'react';
+import type { ReactNode, Ref } from 'react';
 import { copyText } from '../clipboard.ts';
 import { countdown, dateMinute } from '../format.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
@@ -41,7 +41,7 @@ type Failure = { message: string };
 /** The open QR code: when this page received it, so the countdown never depends on the host's clock. */
 type Shown = Pairing & { receivedAt: number };
 
-export function SettingsDevices({ ref, connected }: { ref?: Ref<HTMLElement>; connected: boolean }) {
+export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLElement>; connected: boolean; addressQr?: ReactNode }) {
   const [list, setList] = useState<DeviceList>();
   const [loading, setLoading] = useState(connected);
   const [readError, setReadError] = useState<HostError>();
@@ -154,8 +154,6 @@ export function SettingsDevices({ ref, connected }: { ref?: Ref<HTMLElement>; co
 
   const remaining = shown ? shown.expiresIn - Math.max(0, now - shown.receivedAt) / 1000 : 0;
   const expired = Boolean(shown) && remaining <= 0;
-  const fingerprint = androidApp.certificateSha256;
-
   const canPair = Boolean(list?.canPair && !shown);
   const full = Boolean(list && list.devices.length >= list.max);
   // An opening at 添加手机 (openSettings focus 'pair', 对外访问's pointer) lands on it; read, a host that cannot pair on
@@ -167,25 +165,21 @@ export function SettingsDevices({ ref, connected }: { ref?: Ref<HTMLElement>; co
     data-settings-section="devices" data-settings-target={!phone && !canPair && !loading ? 'pair' : undefined}>
     <SectionHead title="手机" scope="host" actions={(add || refresh) && <>{add}{refresh}</>} />
     {!connected ? <Empty>未连接主机</Empty> : <>
+      {addressQr}
       {phone ? <Help>添加手机请在电脑上操作；这里可以移除已添加的手机。</Help> : <>
-        <Help>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</Help>
         {full && canPair && <Help>已满 {list!.max} 台，请先移除不用的手机。</Help>}
         {list && !list.canPair && <p className="pf-settings-note" role="note">只有用主机密钥登录的页面能添加手机；手机上的页面不能再添加别的设备。</p>}
-        <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
-          <li><Row label="Polyforge 安卓 App" help="在 App 里点「扫码添加主机」，扫「添加手机」的码。">
-            <a className="desktop-button" data-kind="secondary" data-size="small" href={androidApp.downloadUrl} target="_blank" rel="noreferrer noopener">
-              <Icon name="download" />下载安卓 App</a>
-          </Row></li>
-          <li><Row label="iPhone 与其他手机" help="先开启对外访问，手机登录同一 Tailscale 后用相机扫码。">
-            <span className="pf-settings-muted">浏览器 + Tailscale App</span>
-          </Row></li>
-        </ul>
-        <div role="group" aria-label="安卓 App">
-          <Row label="签名证书 SHA-256" className="pf-settings-devices-cert">{fingerprint ? <code>{fingerprintText(fingerprint)}</code>
-            : <span className="pf-settings-muted">尚未发布（首个签名版发布后在此显示，安装前请核对）</span>}</Row>
+        <div className="pf-settings-actions">
+          <a className="desktop-button" data-kind="secondary" data-size="small" href={androidApp.downloadUrl} target="_blank" rel="noreferrer noopener">
+            <Icon name="download" />下载安卓 App</a>
         </div>
         <LearnMore>
-          <p>「对外访问」的网址码只打开页面，要输入主机密钥。</p>
+          <p>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</p>
+          <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
+            <li>Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。</li>
+            <li>iPhone 与其他手机：用浏览器 + Tailscale App。先开启对外访问，手机登录同一 Tailscale 后用相机扫码。</li>
+          </ul>
+          <p>网址码只打开页面，要输入主机密钥。</p>
           <p>iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录：第一次从主屏幕打开若要求登录，再生成一个码，在主屏幕 App 里粘贴配对链接（扫码后在页面点「复制配对链接」，或点二维码旁的「复制配对链接」发到手机），也可以输入主机密钥。</p>
           <p>每台设备有自己的登录，可在下面单独移除。</p>
         </LearnMore>
@@ -233,6 +227,14 @@ export function SettingsDevices({ ref, connected }: { ref?: Ref<HTMLElement>; co
       points={['该设备立即退出登录，再连需重新扫码。',
         ...removing.subject?.current ? [phone ? SETTINGS_TERMS.phoneCutOff : '这是此设备：移除后此页也会退出。'] : []]} />
   </section>;
+}
+
+export function AndroidSigningCertificate() {
+  const fingerprint = androidApp.certificateSha256;
+  return <div role="group" aria-label="安卓 App">
+    <Row label="签名证书 SHA-256" className="pf-settings-devices-cert">{fingerprint ? <code>{fingerprintText(fingerprint)}</code>
+      : <span className="pf-settings-muted">尚未发布（首个签名版发布后在此显示，安装前请核对）</span>}</Row>
+  </div>;
 }
 
 /** The phone app a device paired from, or a phone browser (devices.ts platforms); an unknown one as the host names it. */

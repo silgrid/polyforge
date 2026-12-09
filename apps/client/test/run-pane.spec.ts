@@ -44,11 +44,19 @@ test('the running cards, a tab per project with its questions and session; an an
   await expect(cards.getByRole('button', { name: /^polyforge#\d+/ })).toHaveCount(2);
   await expect(cards.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
   await expect(cards.getByText('4 张')).toBeVisible();
-  await cards.getByRole('combobox', { name: '按项目筛选' }).selectOption('sandbox');
-  await expect(cards.getByRole('button', { name: /polyforge#/ })).toHaveCount(0);
-  await cards.getByRole('combobox', { name: '按项目筛选' }).selectOption('');
+  await shot(page, info, 'desktop-cards');
+  const title = cards.getByRole('button', { name: /^polyforge#473/ }).locator('.run-card-title');
+  await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
+  expect.soft(await title.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  const waitingCard = cards.getByRole('button', { name: /^分析 polyforge#480/ });
+  await expect.soft(waitingCard.locator('.work-status')).toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
+  await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
 
-  const tabs = pane(page).getByRole('tablist', { name: '项目管家' });
+  const tabs = cards.getByRole('tablist', { name: '项目管家' });
+  await expect(tabs).toBeVisible({ timeout: 1500 });
+  const [head, projects] = await Promise.all([cards.locator('.run-cards-head').boundingBox(), tabs.boundingBox()]);
+  expect(projects!.x).toBeGreaterThan(head!.x + head!.width / 2);
+  expect(projects!.y).toBeLessThan((await cards.locator('.run-strip').boundingBox())!.y);
   await expect(tabs.getByRole('tab')).toHaveText(['polyforge2', 'sandbox1']);
   await expect(tabs.getByRole('tab', { name: /^polyforge/ })).toHaveAttribute('aria-selected', 'true');
   const butler = pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' });
@@ -77,8 +85,17 @@ test('the running cards, a tab per project with its questions and session; an an
 
   // A project without a model: no session; restarting asks the host.
   await tabs.getByRole('tab', { name: /^sandbox/ }).click();
+  await expect(cards.getByRole('button', { name: /polyforge#/ })).toHaveCount(0);
+  await expect(cards.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
   const sandbox = pane(page).getByRole('tabpanel', { name: 'sandbox 的管家' });
   await expect(sandbox.locator('.butler-status')).toContainText('没有可用模型：项目的模型链里没有可用的模型');
+  const all = cards.getByRole('button', { name: '全部卡片' });
+  await expect(all).toHaveAttribute('aria-pressed', 'false');
+  await all.click();
+  await expect(all).toHaveAttribute('aria-pressed', 'true');
+  await expect(cards.getByRole('button', { name: /^polyforge#473/ })).toBeVisible();
+  await expect(sandbox).toBeVisible();
+  await expect(tabs.getByRole('tab', { name: /^sandbox/ })).toHaveAttribute('aria-selected', 'true');
   await expect(sandbox.getByText(/管家没有启动/)).toBeVisible();
   await sandbox.getByRole('button', { name: '重启', exact: true }).click();
   await expect(sandbox.locator('.butler-status')).toContainText('管家启动中');
@@ -94,6 +111,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(detail).toBeVisible();
   // Beside the panel, not over it.
   const [box, side] = await Promise.all([detail.boundingBox(), pane(page).boundingBox()]);
+  expect.soft(box!.width).toBe(812);
   expect(box!.x + box!.width).toBeLessThanOrEqual(side!.x);
   await expect(detail).toContainText('执行人 你 · 本机');
   await expect(detail).toContainText('（第 2 次，上一轮被打回）');
@@ -119,6 +137,9 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(review.getByRole('button', { name: '选择 Harness' })).toHaveText('Claude Code');
   await expect(review.getByRole('button', { name: '选择模型' })).toHaveText('Opus 5.5');
   await expect(review.getByRole('button', { name: '选择 Effort' })).toHaveText('Effort 高');
+  await expect.soft(review.getByRole('list', { name: '下次派发' }).getByRole('listitem')).toHaveText([
+    'claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium',
+  ], { timeout: 1500 });
   await expect(review).toContainText('车道默认');
   await expect(table.locator('tr[data-step="publish"]')).toContainText('本票覆盖 · 你');
   await expect(table.getByRole('checkbox', { name: '跳过 发布 PR' })).toBeChecked();
@@ -156,6 +177,7 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await expect(detail.getByRole('region', { name: '日志尾部' })).toContainText('edit installed.ts');
   await shot(page, info, 'desktop-detail');
 
+
   await detail.getByRole('button', { name: '关闭运行详情' }).click();
   await expect(flyout(page)).toHaveCount(0);
   await card.click();
@@ -165,6 +187,15 @@ test('a card opens the run detail on the panel\'s left: the lane graph, counts, 
   await card.click();
   await card.click();
   await expect(flyout(page)).toHaveCount(0);
+
+  await page.setViewportSize({ width: 650, height: 980 });
+  await expect(pane(page)).toBeHidden();
+  await tool(page).click();
+  await card.click();
+  await expect(detail).toBeVisible();
+  const narrow = (await detail.boundingBox())!;
+  expect(narrow.x).toBeGreaterThanOrEqual(12);
+  expect(narrow.x + narrow.width).toBeLessThanOrEqual(650 - 12);
 });
 
 test('an answer while the butler\'s turn runs waits on its card until that turn ends, and the count drops', async ({ page }) => {

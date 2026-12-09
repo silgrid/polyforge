@@ -169,19 +169,31 @@ export function RunFlyout({ card, anchor, phone, modelScope, onClose, onDecided,
   onOpenWorkItem?: (wi: string) => void; onOpenTask?: (task: TaskRow) => void;
 }) {
   const box = useRef<HTMLDivElement>(null);
-  // A desktop's detail sits left of the panel; a phone's covers the panel, under the top bar as the panel is.
+  const job = card.kind === 'job';
   const [place, setPlace] = useState<CSSProperties>();
   useLayoutEffect(() => {
     const place = () => {
       const rect = anchor.current?.getBoundingClientRect();
-      if (rect) setPlace(phone ? { top: rect.top } : { right: Math.max(0, window.innerWidth - rect.left + 12) });
+      if (!rect) return;
+      if (phone) {
+        setPlace({ top: rect.top });
+        return;
+      }
+      const beside = Math.max(0, window.innerWidth - rect.left + 12);
+      if (!job) {
+        setPlace({ right: beside });
+        return;
+      }
+      // Keep the detail readable if the panel leaves too little space beside it.
+      const right = Math.min(beside, Math.max(12, window.innerWidth - 320 - 12));
+      setPlace({ right, width: Math.min(812, window.innerWidth - right - 12), minWidth: 0 });
     };
     place();
     const resize = new ResizeObserver(place);
     if (anchor.current) resize.observe(anchor.current);
     window.addEventListener('resize', place);
     return () => { resize.disconnect(); window.removeEventListener('resize', place); };
-  }, [anchor, phone]);
+  }, [anchor, phone, job]);
   // Focus moves in when a card opens, not when a refresh brings the same card again.
   const key = cardKey(card);
   useEffect(() => { box.current?.focus({ preventScroll: true }); }, [key]);

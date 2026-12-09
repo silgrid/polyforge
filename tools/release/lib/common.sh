@@ -18,6 +18,8 @@ unset NODE_ENV
 # command's own (LC_ALL=C sort where an order matters), and a caller's LC_ALL still wins.
 export LC_CTYPE=C.UTF-8
 LIB=$KIT/lib
+# shellcheck source=entry.sh
+. "$LIB/entry.sh"
 # shellcheck source=config.sh
 . "$LIB/config.sh"
 release_config_load || exit 1
@@ -34,7 +36,6 @@ APPS=$REPO/apps                                  # its product tree: the self-te
 STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last-full.env, releases.tsv, scan-cache/
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
-LINE=0.3.0                                       # the 286 namespace (image tags 286-devN, 286-rcN) covers this version line only
 # The old /bundle/dev and /bundle/dev2 channel is retired (polyforge#337): no step reads, checks or writes it; a release
 # goes to the distribution channel only (DL_ORIGIN, the VM, the mirror).
 # The last dev.22–25 image, as the dev.25 run recorded it: the start of smoke-local's and drill's legacy-adopt (a
@@ -133,7 +134,6 @@ REHEARSAL=${REHEARSAL:-0}
 DIST_MAX_DISK_PCT=${DIST_MAX_DISK_PCT:-85}       # publish-vm refuses a VM disk fuller than this
 
 # ---------------------------------------------------------------- messages
-die() { printf '错误：%s\n' "$*" >&2; exit 1; }
 say() { printf '%s\n' "$*"; }
 utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
@@ -746,6 +746,7 @@ need_channel_context() {
   for name in W L VERSION DIST_CHANNEL DIST_KEY DIST_PUBKEY DIST_KEY_NAME; do
     [[ -n ${!name:-} ]] || die "缺少频道上下文 $name"
   done
+  block_legacy_development "$VERSION"
   dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY" || die '频道与密钥不匹配'
   DIST_KEY_ID=$(dist_key_id)
   CW=$W/channel   # this run's channel work dir: run, upload/, plan.json, rehearse/, vm-*.json
@@ -947,6 +948,7 @@ need_context() {
   : "${FULL_IMAGE_ID_amd64:=}" "${FULL_INSTALLER:=}"
   for name in "${CONTEXT_VARS[@]}"; do [[ -v $name ]] || die "CONTEXT_VARS 与 need_context 不一致：$name"; done
   for name in MODE VERSION TAG PFX W L; do [[ -n ${!name:-} ]] || die "缺少运行上下文 $name（请用 dev-release.sh 运行）"; done
+  block_legacy_development "$VERSION"
   P=$W/source/apps   # the frozen commit's product tree (freeze.sh)
 }
 
@@ -988,10 +990,6 @@ assert_snapshot() {
   rm -rf "$tmp"
 }
 # ---------------------------------------------------------------- the release commit (plan-repo §3 10, §4)
-# release_head: the full sha of REPO's HEAD.
-release_head() {
-  git -C "$REPO" rev-parse --verify --quiet 'HEAD^{commit}' || { echo "$REPO 不是 git checkout（或还没有提交）" >&2; return 1; }
-}
 # checkout_clean: REPO has no change and no untracked file (ignored ones aside: node_modules, build outputs), so the
 # commit is what the operator sees and the kit that runs is the kit of that commit; prints what is in the way.
 checkout_clean() {
