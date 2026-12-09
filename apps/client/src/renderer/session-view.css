@@ -1470,35 +1470,31 @@
   white-space: nowrap;
 }
 
-/* The state is a button (its popover lists the running sub-agents and tasks) in the look it had as a word. */
+/* Over the meta row's neighbours, for the finger's press area below. */
 .session-view .session-state {
   position: relative;
   z-index: 1;
-  min-height: 0;
+}
+
+/* 「后台 N」: the state's pill in the neutral colours whatever the session's tone, hovered too (the hover darkens it). */
+.session-background {
+  padding: 2px 7px;
   border: 0;
+  border-radius: 5px;
+  font-size: calc(11px * var(--pf-ui-scale, 1));
+  font-weight: var(--pf-ui-medium, 620);
+  line-height: 17px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
-/* Its tone over the buttons' own fill, hovered too (the hover darkens it instead). */
-.session-view .session-state,
-.session-view .session-state:not(:disabled):hover {
+.session-view .session-background,
+.session-view .session-background:not(:disabled):hover {
   background: var(--hover);
   color: var(--dim);
 }
 
-.session-view .session-state[data-tone='running'],
-.session-view .session-state[data-tone='running']:not(:disabled):hover {
-  background: var(--blue-bg);
-  color: var(--blue);
-}
-
-.session-view .session-state[data-tone='awaiting'],
-.session-view .session-state[data-tone='awaiting']:not(:disabled):hover {
-  background: var(--amber-bg);
-  color: var(--amber);
-}
-
-.session-view .session-state:is(:hover, [aria-expanded='true']) {
+.session-view .session-background:is(:hover, [aria-expanded='true']) {
   filter: brightness(.96);
 }
 
