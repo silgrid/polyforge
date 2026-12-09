@@ -291,8 +291,9 @@ const channelNames: Record<string, string> = { release: '正式版', rc: '预览
 
 /**
  * 「更新频道」: which channel the host's checks read (GET/POST /api/settings/update-channel). Choosing one installs
- * nothing; the check that follows offers its newest release only when it is newer than what runs. Hidden on a host with
- * no image; an image pinned to its channel shows that one alone.
+ * nothing; the check that follows offers its newest release only when it is newer than what runs. The host lists 开发版
+ * only when logged in to the official AIHub. Hidden on a host with no image; an image pinned to its channel shows that
+ * one alone.
  */
 function UpdateChannelPicker({ disabled, onChanged }: { disabled: boolean; onChanged: () => void }) {
   const id = useId();

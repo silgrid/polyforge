@@ -789,6 +789,7 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 - **H1（选择文件）**：`<c>/update-channel` 可选，一行 `release`、`rc` 或 `dev`（可带结尾换行，≤ 16 字节），只有 station 写（设置 › 主机「更新频道」，`POST /api/settings/update-channel`），S0 与 S1 只读。缺失 → 镜像 `channel.json` 的频道；内容无效 → 同缺失，S0 记日志码 `channel-choice-invalid`。
 - **H2（只换根与 payload 频道）**：选了与镜像不同的频道 X 时，`channel` = X、`root` = `/channels/X`；`origins`、`keyId`、公钥仍取镜像的。三个频道由同一把镜像公钥签名。S0 首启下载（附录 B2）与 S1 的 `check`/`upgrade` 都用选定频道，下载的 payload 的 `channel` 必须等于 X。
 - **H3（已安装的 release）**：§I1.7 核对本地 release 时，payload 的 `channel` 可以是 `release`、`rc`、`dev` 或镜像频道中的任何一个：从别的频道装上的 release 换频道之后照样启动、照样可回退。S1 的有效源（§I6.3）同样接受这些频道签的 current。
+- **H3b（开发版的资格）**：只有已登录官方 AIHub 的主机能选 `dev`（station 的 `GET /api/host/dev-channel-eligibility` 只回答 `{eligible}`）。S1 的 `check`/`upgrade` 在选择为 `dev` 时经 supervisor 用本机网页登录问 station；不合格或问不到 → 用镜像频道，不改选择文件。S0 不登录：它只在空卷首启（附录 B2）时用选择下载。资格只决定提供哪些频道，不是下载授权：三个频道都公开可下载。
 - **H4（只向前）**：换频道不安装任何东西；`check` 仍用 `newer()`，所选频道的最新版不比当前新就没有更新，从不降级。
 - **H5（过渡：只认镜像频道的旧镜像）**：镜像目录里有 `dev-channel-pin.mjs` 的镜像（本附录之前构建），其 S0 只接受镜像频道签的 release；S1 与 station 在这种镜像上忽略选择、只提供镜像频道。所有主机换成本附录的镜像后删除这条检查。
 - 测试：`boot/bootloader.test.mjs`（选择改变首启下载的根与 payload 频道、无效选择记日志、三个频道签的已安装 release 都通过）、`launcher/test/units.test.mjs`（选择文件、根与有效源、旧镜像忽略选择）、`service/test/update-channel.test.ts`。

@@ -8,8 +8,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, open, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { readChannel, effectiveOrigins, manifest } from './channel.mjs';
-import { bootRelease, busyDetail, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
+import { check, readChannel, readChoice, effectiveOrigins, manifest } from './channel.mjs';
+import { bootRelease, bootstrapDir, busyDetail, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
   writeAtomic } from './common.mjs';
 import { engineIdentity, engineRequest, engineWatchMs, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs,
   statusReady, stopStation, terminate, untilReady } from './components.mjs';
@@ -480,6 +480,30 @@ async function supervise() {
     return hubRan;
   }
 
+  // 开发版 applies only while the station confirms the host's official AIHub login (its dev-channel-eligibility route,
+  // read with the loopback host login, which ends after the read); otherwise, or when the station does not answer, the
+  // image's channel holds.
+  async function updateChannel() {
+    if (readChoice() !== 'dev') return readChannel();
+    const fallback = () => readChannel(bootstrapDir, null);
+    if (!engineServing()) return fallback();
+    let cookie;
+    try {
+      const login = await stationRequest(origin, '/api/web-auth', { password: process.env.PF_STATION_PASSWORD });
+      cookie = login.headers['set-cookie']?.[0]?.split(';', 1)[0];
+      if (login.status !== 200 || login.data?.ok !== true || !/^pi_web_session=[a-zA-Z0-9_-]{43}$/.test(cookie ?? '')) return fallback();
+      const answer = await stationRequest(origin, '/api/host/dev-channel-eligibility', undefined, cookie, 'GET', 12_500);
+      return answer.status === 200 && answer.data?.eligible === true ? readChannel(bootstrapDir, 'dev') : fallback();
+    } catch { return fallback(); }
+    finally {
+      if (/^pi_web_session=[a-zA-Z0-9_-]{43}$/.test(cookie ?? '')) {
+        await stationRequest(origin, '/api/web-auth', undefined, cookie, 'DELETE').catch(() => {});
+      }
+    }
+  }
+
+  let checkingUpdate;
+
   async function upgrade(requested) {
     if (recovering) return result('recovery-required', 'restart-required');
     if (!engineServing()) return result('unchanged', 'components-not-ready');
@@ -489,7 +513,7 @@ async function supervise() {
     let restartStarted = false;
     let journal;
     try {
-      const channel = readChannel();
+      const channel = await updateChannel();
       const origins = effectiveOrigins(channel, self.dir);
       const info = await manifest(channel, origins);
       if (info.version !== requested) return result('unchanged', 'channel-version-changed');
@@ -950,6 +974,11 @@ async function supervise() {
 
   async function dispatch(input) {
     if (switching) throw new Failure('switching');
+    if (input.command === 'check-update') {
+      // Same-UID callers get the offer only, never the loopback login.
+      checkingUpdate ??= updateChannel().then(channel => check(self, { channel })).finally(() => { checkingUpdate = undefined; });
+      return checkingUpdate;
+    }
     if (input.command === 'upgrade' && versionParts(input.version)) {
       if (operation) return result('unchanged', 'operation-in-progress');
       operation = upgrade(input.version).finally(finishOperation);

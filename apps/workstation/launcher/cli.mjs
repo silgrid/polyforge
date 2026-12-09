@@ -7,8 +7,8 @@
 //   tailscale status|start [hostname]|stop|restart
 //   launcher-status
 // One JSON line on stdout; a failure's reason code is the last stderr line.
-import { check } from './channel.mjs';
-import { bootRelease, Failure, paths, reasonOf, ref, uuidPattern, versionParts } from './common.mjs';
+import { check, readChannel, readChoice } from './channel.mjs';
+import { bootRelease, bootstrapDir, Failure, paths, reasonOf, ref, uuidPattern, versionParts } from './common.mjs';
 import { ask } from './control.mjs';
 import { upgradeAnswer, waitOutcome } from './switch.mjs';
 
@@ -65,7 +65,15 @@ async function main(argv) {
   const location = paths();
   const self = bootRelease();
   const [command, ...args] = argv;
-  if (command === 'check' && args.length === 0) return print(await check(self));
+  if (command === 'check' && args.length === 0) {
+    if (readChoice() !== 'dev') return print(await check(self));
+    // Only the supervisor can confirm 开发版 (supervise.mjs updateChannel); without it the image's channel holds.
+    try { return print(await ask(location, { command: 'check-update' }, 40_000)); }
+    catch (error) {
+      if (!(error instanceof Failure) || !['supervisor-unavailable', 'invalid-command'].includes(error.message)) throw error;
+    }
+    return print(await check(self, { channel: readChannel(bootstrapDir, null) }));
+  }
   if (command === 'upgrade' && args.length === 1 && versionParts(args[0])) return upgrade(location, self, args[0]);
   if (command === 'revert') {
     process.exitCode = await revert(location, self, args);

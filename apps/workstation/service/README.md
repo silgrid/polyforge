@@ -444,17 +444,47 @@ A Claude session runs its point as `compileClaudeSession` compiles it. 全部放
 
 `GET /api/settings/update-channel` answers `{channel, image, choices}`: the
 channel the host's checks read, the image's own (`channel.json`, what an absent
-choice means) and what may be picked — `release`, `rc` and `dev`; only the
+choice means) and what may be picked — `release` and `rc`, and `dev` only on a
+host eligible for it (below); only the
 image's channel on an image whose stage 0 boots no other (one carrying
 `dev-channel-pin.mjs`); none without a host image. `POST {channel}` writes the
 choice as one line to `<state>/components/update-channel`, the file stage 0 and
 stage 1 read (`../boot/CONTRACT.md` 附录 H); it installs nothing — the next
 Bundle check (`bundle.mjs check`) and image check (`/api/host/image/check`) read
 `/channels/<choice>` with the image's key and origins, and both only move
-forward. A value outside the three is 400; a choice the image cannot boot, or a
-host without an image, is 409. Like every settings route it needs the host
+forward. A value outside the three is 400; a choice the image cannot boot,
+`dev` on a host that is not eligible, or a host without an image, is 409. A host
+that chose `dev` and is no longer eligible reads its image's channel (the file
+keeps the choice, and `dev` applies again once the host is eligible). Like every settings route it needs the host
 login cookie, which step agents never hold, so a step agent can neither read
 nor change the channel; a POST is admitted as a write.
+
+### Development channel eligibility (host-internal)
+
+Only eligibility offers `dev`. It does not pick a key or a pin: one key signs
+every channel, and all of them are publicly downloadable.
+`hostDevChannelEligible` reads a fresh Cell registry. It asks the injected
+`VerifyOfficialWhoami` only about connections whose configured address exactly
+matches the official HTTPS address. The connection name only says which
+connection to check; its name, state and workspace mapping do not make a host
+eligible. One matching connection with a verified login is enough. A missing
+address, an error or a timeout means not eligible.
+
+`checkHostDevChannelLogin` is the host's in-process entry. It supplies the
+pinned official address `https://aihub.polyforge.silgrid.ai:443` and asks the
+current engine for `verifyDevChannelLogin`. The engine checks the live
+connection's exact base URL again, then uses its effective credential for one
+`GET /api/v1/me`. It refuses redirects without following them. It discards the
+result if the engine or the connection was replaced, the key changed or the
+request was canceled. An unavailable engine means not eligible; a registry row
+alone does not prove a login.
+
+`GET /api/host/dev-channel-eligibility` returns only `{eligible: boolean}`. It
+requires the existing host login and takes no query parameters. Step agents do
+not hold that login, so they cannot reach this route. The supervisor reads the
+boolean with its existing loopback host login before it checks or upgrades on
+`dev`, and ends that session after the read. It never gets the AIHub credential
+or identity.
 
 ## Type checking
 

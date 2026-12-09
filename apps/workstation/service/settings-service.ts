@@ -567,7 +567,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     if (!bundle || !state) return;
     const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
       execFile(process.execPath, [bootstrap, 'check'], {
-        cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 12_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
+        cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 42_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });
     if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;

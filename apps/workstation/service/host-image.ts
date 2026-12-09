@@ -195,7 +195,7 @@ const checkFailures: Record<string, string> = {
 type BundleCheck = { latest?: unknown; requiredBase?: unknown; blocked?: unknown } | undefined;
 
 export function createHostImage({ host = {}, baseFile, channelFile, seedVersionFile, fetchEnvelope = webFetch(),
-  checkBundle, migration = migrationChannel, choice = () => undefined }: {
+  checkBundle, migration = migrationChannel, choice = async () => undefined }: {
   /** PF_STATION_STATE_HOST and PF_STATION_WORKSPACE_HOST (config.ts): Linux or Mac, and the Linux data directory. */
   host?: { stateHost?: string | null; workspaceHost?: string | null };
   /** Tests point the image files at fixtures. */
@@ -206,7 +206,7 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
   /** The channel a legacy image moves to (tests: a local one). */
   migration?: ImageChannelIdentity;
   /** The owner's update channel where it applies (update-channel.ts): it moves only the root and the payload channel. */
-  choice?: () => string | undefined;
+  choice?: () => Promise<string | undefined>;
 }): { handle: RouteHandler; view: () => HostImageView; check: () => Promise<HostImageCheck> } {
   const view = (): HostImageView => {
     const { platform, dataDir } = hostKind(host);
@@ -215,7 +215,7 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
 
   async function latestImage(facts: HostImageView): Promise<ChannelImage | null> {
     const image = facts.image.kind === 'legacy' ? migration : readChannelIdentity(channelFile);
-    const chosen = choice();
+    const chosen = await choice().catch(() => undefined);
     const channel = image && chosen && chosen !== image.channel ? { ...image, channel: chosen, root: `/channels/${chosen}` } : image;
     if (!channel) throw new HttpError(502, checkFailures['channel-invalid'], { code: 'channel-invalid' });
     const platform = facts.host.platform;

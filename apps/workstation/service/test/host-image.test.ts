@@ -204,7 +204,7 @@ test('check on an M Linux host: the signed installer envelope, the verdict, and 
 test('check reads the owner\'s update channel: its root and payload channel, the image\'s key and origins', async t => {
   const f = await fixture(t);
   await f.mImage(1);
-  const get = await serve(t, createHostImage({ ...f.paths, host: linuxHost, choice: () => 'rc' }));
+  const get = await serve(t, createHostImage({ ...f.paths, host: linuxHost, choice: async () => 'rc' }));
   const check = async () => { const response = await get(hostImageCheckRoute); return { status: response.status, body: await response.json() as Record<string, any> }; };
   f.publish('installer/manifest.json', envelope(installer('0.3.0-rc.3')));
   f.publish('installer/manifest.json', envelope(installer('0.3.0-rc.3')), 200, 'rc');
