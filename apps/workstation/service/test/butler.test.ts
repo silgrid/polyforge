@@ -509,3 +509,35 @@ test('an AIHub older than the declared minimum gates the butler', { timeout: 10_
   await flush();
   assert.ok(textOf(pendingOf(edited)[0]).includes('恢复出厂后闸门才生效'), 'an edited copy behind the factory one is told to restore it');
 });
+
+/** Polls `check` until it holds, failing with `what` past a bounded deadline. */
+async function until(check: () => boolean, what: string) {
+  const deadline = Date.now() + 3_000;
+  while (!check()) {
+    if (Date.now() > deadline) assert.fail(`timed out waiting: ${what}`);
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+}
+
+test('an upgraded AIHub lifts the gate by itself', { timeout: 10_000 }, async t => {
+  let clock = Date.parse('2026-12-08T10:00:00Z');
+  const f = fixture(t, { pairs: gmi, now: () => clock });
+  f.ctx.hub = '0.3.0-rc.1';
+  const gate = join(gmiDir(f), 'hub-gate.json');
+  await f.butler.reconcile();
+  await flush();
+  assert.ok(existsSync(gate));
+  assert.deepEqual(pendingOf(f).map(item => item.id), ['aihub-upgrade']);
+
+  f.ctx.hub = '0.3.0-rc.4';
+  clock += 60_000;
+  f.butler.tick();
+  await flush();
+  assert.ok(existsSync(gate), 'a minute after the check the gate still stands');
+
+  clock += 4 * 60_000;
+  f.butler.tick();
+  await until(() => !existsSync(gate), 'the gate file is gone five minutes after the last check');
+  await until(() => !pendingOf(f).some(item => item.id === 'aihub-upgrade'), 'the reminder is struck');
+  await until(() => f.butler.view()[0].hub === undefined, 'the row shows no hub');
+});
