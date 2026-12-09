@@ -725,10 +725,26 @@ test('rejects a pf artifact without the output-format skill of its commit', asyn
   assert.deepEqual(await readdir(output).catch(() => []), []);
 });
 
-test('the repository launcher (lane MS1) packages under the include rule once it exists', { skip: !existsSync(realLauncher) && 'workstation/launcher/ does not exist yet' }, async t => {
+test('the repository launcher packages the shared release order and runs from the extracted component', { timeout: 60_000 }, async t => {
   const { output, run } = await fixture(t);
   const result = run({ launcher: realLauncher });
   assert.equal(result.status, 0, result.stderr);
-  const names = zipNames(join(output, 'arm64', 'components', 'station.zip'));
-  for (const name of LAUNCHER_REQUIRED) assert.ok(names.includes(`station/launcher/${name}`), name);
+  const zip = join(output, 'arm64', 'components', 'station.zip');
+  const names = zipNames(zip);
+  for (const name of [...LAUNCHER_REQUIRED, 'release-order.mjs']) assert.ok(names.includes(`station/launcher/${name}`), name);
+  const extracted = await mkdtemp(join(tmpdir(), 'pf-launcher-order-'));
+  t.after(() => rm(extracted, { recursive: true, force: true }));
+  execFileSync('unzip', ['-q', zip, '-d', extracted]);
+  assert.deepEqual(await readFile(join(extracted, 'station/launcher/release-order.mjs')),
+    await readFile(new URL('../../../packages/shared/src/release-order.mjs', import.meta.url)));
+  const runOrder = spawnSync(process.execPath, ['--input-type=module', '-e', `
+    import assert from 'node:assert/strict';
+    import { newer } from './station/launcher/common.mjs';
+    const order = ['0.3.0-dev.31', '0.3.0-rc.3', '0.3.0-rc.3.1', '0.3.0-rc.4.dev.1',
+      '0.3.0-rc.4.dev.2', '0.3.0-rc.4', '0.3.0'];
+    for (const [i, left] of order.entries()) for (const [j, right] of order.entries()) {
+      assert.equal(newer(left, right), i > j, left + ' vs ' + right);
+    }
+  `], { cwd: extracted, env: { PATH: process.env.PATH }, encoding: 'utf8', timeout: 10_000 });
+  assert.equal(runOrder.status, 0, runOrder.stderr);
 });

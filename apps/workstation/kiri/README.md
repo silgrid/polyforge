@@ -9,7 +9,7 @@
 | 层 | 文件 | 内容 |
 |---|---|---|
 | 基础镜像 B | `base/Containerfile` | Ubuntu 24.04、私有 Node、python3、git、ssh、curl、mise、govulncheck，用户 `node`，label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
-| 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、容器引擎的启动门 `engine-gate.mjs`（dev.31）、`segfetch.mjs`、新格式 `channel.json`、`base.json`（stage0 2）；stage 0 第 2 版起不带种子（[两级启动器契约 §I1.1 与附录 B](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
+| 主机镜像（迁移版 M 起） | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0（`boot/bootloader.mjs` 装为 `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、容器引擎的启动门 `engine-gate.mjs`（dev.31）、`segfetch.mjs`、`release-order.mjs`（共享制品版本排序）、新格式 `channel.json`、`base.json`（stage0 2）；stage 0 第 2 版起不带种子（[两级启动器契约 §I1.1 与附录 B](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
 
 Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
 

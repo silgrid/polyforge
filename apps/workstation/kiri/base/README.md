@@ -94,7 +94,7 @@ npm、mise 和 govulncheck 在自检里用临时 HOME、临时 TMPDIR 运行，�
 
 主机镜像在 B 之上只加两层（构建命令与输入见 [../README.md「构建」](../README.md#构建)）：
 
-1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0（`boot/bootloader.mjs` → `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、`segfetch.mjs`、新格式 `channel.json`、`base.json`（stage0 2）。stage 0 第 2 版（dev.27）起不带种子 Bundle：空卷首启时 stage 0 从频道下载并验签最新 Bundle（`../../boot/CONTRACT.md` 附录 B）；dev.26 的 `seed/` 与 dev.25 的 runtime/web-build 阶段都已删除。
+1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0（`boot/bootloader.mjs` → `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、`segfetch.mjs`、`release-order.mjs`（与共享排序源逐字节一致）、新格式 `channel.json`、`base.json`（stage0 2）。stage 0 第 2 版（dev.27）起不带种子 Bundle：空卷首启时 stage 0 从频道下载并验签最新 Bundle（`../../boot/CONTRACT.md` 附录 B）；dev.26 的 `seed/` 与 dev.25 的 runtime/web-build 阶段都已删除。
 2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` 链接，40 字节）：`channel.json` 的 `keyId`（默认 dev key）、没有 pf 与种子、`bundle.mjs self-check`（stage0 2、seed null）等，清单见 `../README.md`。B 已经保证的（flock/setpriv/ssh、npm 前缀 `/opt/polyforge/node/etc/npmrc`、HOME 与 PATH）不再重复。
 
 `ENV` 只加 `NODE_ENV=production`、`XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`；`USER node`、`ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]`、`CMD ["/opt/polyforge/bootstrap/boot-station.sh"]`。不设 `WORKDIR`。label 全部继承自 B（`ai.silgrid.polyforge.base=1`、`…base.level/node/mise`），另加 `org.opencontainers.image.revision`。

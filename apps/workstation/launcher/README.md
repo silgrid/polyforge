@@ -27,6 +27,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `envelope.mjs` | 从 `channel/envelope.mjs` 复制来的验签部分。打包规则只允许 import `node:` 内置模块和本目录文件，所以复制一份；`test/units.test.mjs` 交叉核对两份实现，改动时两边一起改 |
 | `tree.mjs` | stage 1 自己的 `pf-tree-v1` 实现（异步，不阻塞心跳），用 CONTRACT 向量测试 |
 | `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接复制（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
+| `release-order.mjs` | Polyforge 裸制品版本排序；Bundle 携带共享源的逐字节副本，兼容版本仍由 `common.mjs` 按原规则比较。 |
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
 | `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json`；dev.31 加唯一的 aside 名 `asideName`、删除 `deleteHub`、清空 `purgeQuarantine`/`sweepTrash`、启动前续做 `settleQuarantine`、非正常停止后的检查 `checkStore`、401 重发策略 `keyVerdict` |
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |

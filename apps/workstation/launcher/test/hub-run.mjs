@@ -17,12 +17,12 @@ import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
  * fake tailscaled's events, the requests the fake station and daemon saw, and the state directory.
  */
 export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema = ['v0.3.0', 'v0.3.1'], tailscale, seed, volume,
-  nextLauncher, stage0File, nextMutate, from28 = false, from30 = false, engine } = {}) {
+  nextLauncher, stage0File, initialVersion = '0.3.0-dev.2', nextVersion = '0.3.0-dev.3', nextMutate, from28 = false, from30 = false, engine } = {}) {
   const root = await directory(t);
   // from30: 0.3.0-dev.2 carries the dev.30 stage 1 (fixtures/dev30-launcher), the release a dev.31 one reverts to.
   const seedFiles = seed?.files ?? (from28 ? await releaseTree28('old', fixturePf28('v0.2.4'))
     : await releaseTree('old', fixturePf('v0.2.4'), true, from30 ? { dir: dev30LauncherDir } : {}));
-  const seedVersion = seed?.version ?? '0.3.0-dev.2';
+  const seedVersion = seed?.version ?? initialVersion;
   const image = await makeImage(root, { seedFiles, seedVersion, ...(stage0File && { stage0File }) });
   const { bootstrap, state } = image;
   const signer = channelKey();
@@ -34,7 +34,7 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
   if (engine && engine.gate !== 'absent') await copyFile(join(here, '..', '..', 'kiri', 'engine-gate.mjs'), join(bootstrap, 'engine-gate.mjs'));
   const before = volume ? await committedVolume(state, volume.version, volume.files) : undefined;
   const files = join(root, 'channel');
-  const next = await publish(root, signer, '0.3.0-dev.3',
+  const next = await publish(root, signer, nextVersion,
     await releaseTree('new', fixturePf('v0.2.5', 'v0.2.5', nextSchema), nextHealthy, nextLauncher ? { broken: nextLauncher } : {}),
     { mutate: nextMutate });
   if (first) {

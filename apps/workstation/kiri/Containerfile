@@ -3,7 +3,7 @@
 # (kiri/base/Containerfile) plus stage 0 and nothing else of the product: no seed Bundle. On the first boot of an empty
 # volume stage 0 downloads the channel's latest signed Bundle and verifies it like an update (附录 B2); later boots run
 # what the volume has, offline too. Mac (Kiri, linux/arm64) and Linux (linux/amd64) run the same image.
-# Build context: apps/ (Containerfile.dockerignore sends only stage 0's four files). Inputs:
+# Build context: apps/ (Containerfile.dockerignore sends only the bootstrap inputs). Inputs:
 #   --build-context base=oci-layout:///DIR@sha256:<manifest>   B, pinned by digest (B built with
 #                                     --output type=oci,dest=DIR,tar=false; README.md, 「构建」)
 #   --build-context bundle-channel=DIR  channel.json, the new format (CONTRACT §I6.2): where the first boot downloads from
@@ -29,6 +29,7 @@ ARG PF_BASE_LEVEL=4
 USER root
 COPY --chmod=0444 workstation/boot/bootloader.mjs /opt/polyforge/bootstrap/bundle.mjs
 COPY --chmod=0444 workstation/boot/segfetch.mjs /opt/polyforge/bootstrap/segfetch.mjs
+COPY --chmod=0444 workstation/boot/release-order.mjs /opt/polyforge/bootstrap/release-order.mjs
 COPY --chmod=0555 workstation/kiri/boot-station.sh workstation/kiri/enter-station.sh /opt/polyforge/bootstrap/
 # The engine gate (dev.31): enter-station.sh starts it as root in a privileged container; it runs Kiri's engine for
 # the launcher (engine-gate.mjs, launcher/container-engine.mjs).
@@ -80,8 +81,8 @@ RUN --network=none set -eu; \
     # Seedless: no pf, station, web or workflows anywhere in the image; they come from the channel (附录 B2).
     test -z "$(find / -xdev \( -path /proc -o -path /sys -o -path /dev \) -prune -o -name pf -type f -print)"; \
     test ! -e "$b/seed"; test ! -e /opt/polyforge/service; test ! -e /opt/polyforge/web; \
-    test "$(ls -A "$b" | sort | tr '\n' ' ')" = "base.json boot-station.sh bundle.mjs channel.json engine-gate.mjs enter-station.sh segfetch.mjs "; \
-    # The image as stage 0 sees it (CONTRACT 附录 B5): base.json, channel.json, segfetch.mjs; stage0 2, no seed.
+    test "$(ls -A "$b" | sort | tr '\n' ' ')" = "base.json boot-station.sh bundle.mjs channel.json engine-gate.mjs enter-station.sh release-order.mjs segfetch.mjs "; \
+    # Run the packaged entry without access to the source tree.
     "$node" --disable-warning=ExperimentalWarning "$b/bundle.mjs" self-check \
       | "$node" -e 'const j = JSON.parse(require("node:fs").readFileSync(0)); if (j.status !== "ok" || j.abi !== 1 || j.stage0 !== 2 || j.seed !== null) process.exit(1)'; \
     if command -v pi || command -v claude; then exit 1; fi; \
