@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
 import { fontSize, fontWeight, screens } from './screens.ts';
-import { backgroundAfterSwitch, backgroundLanes, runningSubagentsFold } from './session-quiet.ts';
+import { backgroundAfterSwitch, backgroundLanes, emit as emitTo, runningSubagentsFold } from './session-quiet.ts';
 import { runningButton, runningCount, runningList } from './running-popover.ts';
 import { turnOnCall } from './turn-on-call.ts';
 
@@ -45,6 +45,11 @@ const said = (request: APIRequestContext, text: string, entryId: string) =>
 const promptRows = async (request: APIRequestContext, rows: string[]) =>
   expect((await request.post('/__fixture/prompt-rows', { data: { id: 'seed-pi', rows } })).ok()).toBe(true);
 const box = async (locator: Locator) => (await locator.boundingBox())!;
+/** The state word above the composer and the 后台 buttons beside it, read together. */
+const meta = async (page: Page) => ({
+  state: await page.locator('.session-meta .session-state').textContent(),
+  background: await page.locator('.session-meta .session-background').allTextContents(),
+});
 
 const finished: Row[] = [
   ['u1', user('核对首期验收清单', 0)],
@@ -213,45 +218,82 @@ test('tool cards take pi-web\'s tone with a one-line header, and blocks sit 16px
   expect(await look()).toEqual(light);
 });
 
-test('the state above the composer is a button: its popover lists the running sub-agents with their time and opens their card; it counts them', async ({ page, request }) => {
+test('an idle session with two background tasks shows 空闲 and 后台 2', async ({ page, request }) => {
+  await emitTo(request, 'seed-claude', { type: 'agent_start' });
+  // Nothing in the background: the state alone, no 后台.
   await openPi(page);
   await expect(message(page, 'Pi 历史回答')).toBeVisible();
-  // Nothing running: no list above the composer; the state's popover says so.
+  await expect.poll(() => meta(page)).toEqual({ state: '空闲', background: [] });
+
+  await page.getByRole('complementary', { name: '会话导航' }).getByRole('button', { name: /^Claude 历史/ }).click();
+  const state = page.locator('.session-meta .session-state');
+  await expect(state).toHaveText('运行中');
+  await expect.poll(async () => JSON.stringify(await (await request.get('/__fixture/streams')).json())).toContain('seed-claude');
+  const task = (taskId: string, kind: string, label: string) => ({ taskId, kind, label, status: 'running', startedAt: Date.now() - 5_000 });
+  for (const item of [task('lane-a', 'agent', '核对 R3 lane A 的交接'), task('build', 'bash', 'npm run build')]) {
+    expect((await request.post('/__fixture/background', { data: { id: 'seed-claude', task: item } })).ok()).toBe(true);
+  }
+  // Running: the state word without a number, the work counted apart.
+  await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
+
+  // The turn ends; its background work runs on.
+  expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await expect.poll(() => meta(page)).toEqual({ state: '空闲', background: ['后台 2'] });
+  await expect(state).toHaveText('空闲');
+  await expect(state.locator('button')).toHaveCount(0);
+  const background = page.getByRole('button', { name: '后台：2 个子 Agent 或任务在运行', exact: true });
+  await expect(background).toBeVisible();
+  await background.click();
+  await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' }).getByRole('listitem')).toHaveCount(2);
+});
+
+test('the 后台 button lists the running sub-agents with their time and opens their card; it counts them apart from the state', async ({ page, request }) => {
+  await openPi(page);
+  await expect(message(page, 'Pi 历史回答')).toBeVisible();
+  // Nothing running: the state alone, no 后台 button.
+  const state = page.locator('.session-meta .session-state');
   const toggle = runningButton(page);
-  await expect(toggle).toHaveText('空闲');
-  await toggle.click();
-  await expect(page.locator('.session-running-popover')).toHaveText('没有在跑的子 Agent 或任务');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('.session-running-popover')).toBeHidden();
+  await expect(state).toHaveText('空闲');
+  await expect(toggle).toHaveCount(0);
   await page.getByLabel('消息', { exact: true }).fill('并行核对');
   await page.getByRole('button', { name: '发送', exact: true }).click();
-  await expect(toggle).toHaveText('运行中');
-  await expect(runningCount(page)).toHaveCount(0);
+  await expect(state).toHaveText('运行中');
+  await expect(toggle).toHaveCount(0);
   const identity = (n: number) => ({ toolCallId: `agent-${n}`, toolName: 'Agent', toolKey: key(20 + n) });
   const running = { status: 'running', toolCount: 0, tools: [] };
   for (const n of [1, 2]) {
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分`, run_in_background: true } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
-  // The state counts them, in its colour; their list is not laid out above the composer.
-  await expect(toggle).toHaveText('运行中 · 2');
-  await expect(toggle).toHaveAttribute('data-tone', 'running');
-  // The colours it had as a word, hovered too.
-  const look = () => toggle.evaluate(node => {
-    const word = document.createElement('span');
-    word.className = 'session-state';
-    word.dataset.tone = 'running';
-    node.closest('.session-meta')!.append(word);
-    const [own, as] = [getComputedStyle(node), getComputedStyle(word)];
-    const pair = { own: [own.backgroundColor, own.color], word: [as.backgroundColor, as.color] };
-    word.remove();
-    return pair;
+  // The state word stays bare, in its colour; the 后台 button counts them; their list is not laid out above the composer.
+  await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 2'] });
+  await expect(state).toHaveAttribute('data-tone', 'running');
+  await expect(toggle).toHaveAccessibleName('后台：2 个子 Agent 或任务在运行');
+  // The state has its tone's colours; the 后台 button the neutral pill's, not the session's tone, hovered too.
+  const look = () => page.locator('.session-meta').evaluate(row => {
+    const probe = (tone?: string) => {
+      const word = document.createElement('span');
+      word.className = 'session-state';
+      if (tone) word.dataset.tone = tone;
+      row.append(word);
+      return word;
+    };
+    const colours = (node: Element) => [getComputedStyle(node).backgroundColor, getComputedStyle(node).color];
+    const [toned, neutral] = [probe('running'), probe()];
+    const shown = {
+      state: colours(row.querySelector('.session-state')!), background: colours(row.querySelector('.session-background')!),
+      toned: colours(toned), neutral: colours(neutral),
+    };
+    toned.remove();
+    neutral.remove();
+    return shown;
   });
-  const idle = await look();
-  expect(idle.own).toEqual(idle.word);
+  const probes = await look();
+  expect(probes.neutral).not.toEqual(probes.toned);
+  const want = { state: probes.toned, background: probes.neutral };
+  await expect.poll(async () => { const { state, background } = await look(); return { state, background }; }).toEqual(want);
   await toggle.hover();
-  const hovered = await look();
-  expect(hovered.own).toEqual(hovered.word);
+  await expect.poll(async () => { const { state, background } = await look(); return { state, background }; }).toEqual(want);
   await page.mouse.move(1, 1);
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.getByRole('list', { name: '运行中的子 Agent 和任务' })).toHaveCount(0);
@@ -295,20 +337,21 @@ test('the state above the composer is a button: its popover lists the running su
   await toggle.click();
   expect((await emit(request, { type: 'subagent_update', ...identity(1), agent: { ...running, status: 'completed', result: '第 1 部分无误。' } })).ok()).toBe(true);
   await expect(items).toHaveCount(1);
-  await expect(toggle).toHaveText('运行中 · 1');
+  await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 1'] });
   await expect(thread(page).locator(`details[data-tool-key="${key(21)}"] .session-tool-status`)).toHaveText('已完成');
   for (const n of [3, 4, 5, 6, 7, 8]) {
     expect((await emit(request, { type: 'tool_execution_start', ...identity(n), args: { description: `核对第 ${n} 部分` } })).ok()).toBe(true);
     expect((await emit(request, { type: 'subagent_update', ...identity(n), agent: running })).ok()).toBe(true);
   }
   await expect(items).toHaveCount(7);
-  await expect(toggle).toHaveText('运行中 · 7');
+  await expect.poll(() => meta(page)).toEqual({ state: '运行中', background: ['后台 7'] });
 
-  // All ended: no count, the open popover says none runs.
+  // All ended: the button goes with its open popover, and the focus it had goes to the composer.
+  await expect(toggle).toBeFocused();
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
-  await expect(toggle).toHaveText('空闲');
-  await expect(list).toHaveCount(0);
-  await expect(page.locator('.session-running-popover')).toHaveText('没有在跑的子 Agent 或任务');
+  await expect.poll(() => meta(page)).toEqual({ state: '空闲', background: [] });
+  await expect(page.locator('.session-running-popover')).toHaveCount(0);
+  await expect(page.getByLabel('消息', { exact: true })).toBeFocused();
 });
 
 for (const [id, detail] of [['seed-claude', true], ['seed-pi', false]] as const) {
