@@ -92,6 +92,8 @@ const handoverOverrun = 1.15;
 const windowShare = 0.85;
 const heartbeatStaleMs = 2 * 60_000;
 const guardEveryMs = 10 * 60_000;
+/** How often the AIHub's version is read again, so an upgraded AIHub lifts the gate without anyone restarting the butler. */
+const hubEveryMs = 5 * 60_000;
 /** Claude stops a background command after 30 minutes unless the call asks for more: the script ends before that. */
 const claudeScriptMinutes = 25;
 const maxPendingBytes = 256 * 1024;
@@ -120,6 +122,7 @@ type Row = {
   handoverDue?: boolean;
   lastPromptAt?: number;
   lastGuardAt?: number;
+  hubCheckedAt?: number;
   starting?: Promise<void>;
 };
 
@@ -247,6 +250,7 @@ export function createButler(deps: ButlerDeps) {
    */
   async function checkHub(row: Row): Promise<void> {
     const { pair } = row;
+    row.hubCheckedAt = now();
     let reported: string | null;
     try { reported = await deps.hubVersion(pair); }
     catch (error) { log(`butler ${pair.profile}/${pair.project}: could not read the AIHub's version: ${String(error)}`); return; }
@@ -267,6 +271,9 @@ export function createButler(deps: ButlerDeps) {
     addPending(pending, await hubReminder(pair, current));
   }
 
+  /** checkHub whose failure to write is logged: the butler runs on without the gate it could not keep. */
+  const keepHub = (row: Row) => checkHub(row).catch(error => log(`butler ${row.pair.profile}/${row.pair.project}: could not keep the AIHub gate: ${String(error)}`));
+
   async function hubReminder(pair: Pair, current: string): Promise<Data> {
     const dir = await deps.files.dir(pair);
     const behind = dir !== undefined && deps.files.state(dir).factoryUpdated;
@@ -275,7 +282,8 @@ export function createButler(deps: ButlerDeps) {
       id: hubItem, at: iso(now()),
       title: `等待 AIHub 升级：AIHub ${pair.profile} 的版本 ${shown} 低于所需的 ${minHub}`,
       body: [
-        `管家暂停拉票和按规则建票，照常看现状。请在 设置 › AIHub › 版本与升级 把 AIHub ${pair.profile} 升级到 ${minHub} 或更新。`,
+        `管家暂停拉票和按规则建票，照常看现状。请在 设置 › AIHub › 版本与升级 把 AIHub ${pair.profile} 升级到 ${minHub} 或更新；`,
+        '升级后管家在 5 分钟内自行恢复，在运行态重启管家则立即重查。',
         // A copy edited before this release does not know the gate file; only the shipped one stops at it.
         ...behind ? ['本机的管家脚本副本改过，出厂版已更新：恢复出厂后闸门才生效。'] : [],
       ].join(''),
@@ -538,7 +546,7 @@ export function createButler(deps: ButlerDeps) {
     if (row.starting) return row.starting;
     row.starting = (async () => {
       if (closed) return;
-      await checkHub(row).catch(error => log(`butler ${row.pair.profile}/${row.pair.project}: could not keep the AIHub gate: ${String(error)}`));
+      await keepHub(row);
       const picked = await model(row.pair);
       if (typeof picked === 'string') {
         row.state = 'no-model';
@@ -615,6 +623,9 @@ export function createButler(deps: ButlerDeps) {
     if (closed) return;
     const at = now();
     for (const row of rows.values()) {
+      if (!row.starting && at - (row.hubCheckedAt ?? -Infinity) >= hubEveryMs) {
+        void keepHub(row);
+      }
       if (row.starting || row.timer || row.state === 'stopped' || row.state === 'no-model') continue;
       const session = row.sessionId ? deps.sessions.get(row.sessionId) : undefined;
       if (!session) { void start(row, {}); continue; }
