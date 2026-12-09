@@ -200,6 +200,18 @@ test('a hub gate stops pulling and filing until it lifts', { timeout: 60_000 }, 
   assert.equal(named.length, 1, `one log line names the unreadable gate: ${named.join(' / ')}`);
 });
 
+test('pullSeconds 0 never pulls', { timeout: 60_000 }, async t => {
+  const answers = { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] } };
+  const off = fixture(t, answers, { pullSeconds: 0, statusSeconds: 1 });
+  assert.equal((await off.node('watch.mjs', [...off.watchArgs, '--max-minutes', '0.1'])).code, 75);
+  assert.equal(off.calls().filter(call => call.args[0] === 'ops' && call.args[1] === 'pull').length, 0, 'pullSeconds 0 turns pulling off');
+  assert.ok(off.calls().filter(call => call.args[0] === 'queue').length >= 1, 'the watcher still reads the queue');
+
+  const negative = fixture(t, answers, { pullSeconds: -5, statusSeconds: 1 });
+  assert.equal((await negative.node('watch.mjs', [...negative.watchArgs, '--max-minutes', '0.05'])).code, 75);
+  assert.equal(negative.calls().filter(call => call.args[0] === 'ops' && call.args[1] === 'pull').length, 0, 'a negative period pulls no more than 0');
+});
+
 test('a second watcher of the same project leaves at once', { timeout: 30_000 }, async t => {
   const f = fixture(t, { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] } }, quick);
   const first = f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.1']);
