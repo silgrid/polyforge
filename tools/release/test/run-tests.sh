@@ -11,26 +11,16 @@ set -uo pipefail
 # verify cases see. Cases that need one set it. (The gates' GATE_REUSE is not the kit's: it reads VERIFY_REUSE.)
 unset VERIFY_REUSE VERIFY_ONLY VERIFY_PARALLEL VERIFY_PARALLEL_MAX_LOAD VERIFY_BROWSER_WORKERS
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
-T=$(mktemp -d)
+T=$(mktemp -d) || exit 1
 trap 'rm -rf "$T"' EXIT
-# The release config (lib/config.sh) the tests run with: this machine's read-only public values (public key, release
-# data, origins) and fakes for everything a test must never reach (signing key, VM, publishing key, mirror, state,
-# scratch); the product tree and the pf source are this checkout (lib/common.sh REPO). Exported: every step and
-# sub-test a case starts reads it too.
-# The VM host, publishing account and key file name, and the address the publishing key may connect from are read only
-# as patterns for the leak check below (no case reaches them). The allowed address is optional (lib/config.sh): unset,
-# it is the last, empty line, which the command substitution drops.
-real=$(bash -c '. "$1" && release_config_load && printf "%s\n" \
-  "$PF_RELEASE_PUBLIC_KEY" "$PF_RELEASE_DATA_DIR" "$PF_RELEASE_DL_ORIGIN" "$PF_RELEASE_SITE_ORIGIN" \
-  "$PF_RELEASE_VM_HOST" "$PF_RELEASE_VM_PUB_USER" "${PF_RELEASE_VM_PUB_KEY##*/}" "${PF_RELEASE_VM_SSH_ALLOW_FROM:-}"' \
-  _ "$HERE/../lib/config.sh") || { echo '测试要本机发布配置里的公钥等只读值（见上面的错误）'; exit 1; }
-mapfile -t real <<< "$real"
-REAL_ENV_VALUES=("${real[4]}" "${real[5]}" "${real[6]}" "${real[7]:-}")
+# Use the checked-in public pin without loading an operator's config or signing key.
+grep -F '{"channel":"dev","origins":' "$HERE/../../../apps/workstation/boot/CONTRACT.md" |
+  jq -er '.publicKeyPem' > "$T/baseline-public.pem" || exit 1
 cat > "$T/release.env" <<CFG
-PF_RELEASE_PUBLIC_KEY=${real[0]}
-PF_RELEASE_DATA_DIR=${real[1]}
-PF_RELEASE_DL_ORIGIN=${real[2]}
-PF_RELEASE_SITE_ORIGIN=${real[3]}
+PF_RELEASE_PUBLIC_KEY=$T/baseline-public.pem
+PF_RELEASE_DATA_DIR=$T/data
+PF_RELEASE_DL_ORIGIN=https://fixture-dl.invalid
+PF_RELEASE_SITE_ORIGIN=https://fixture-site.invalid
 PF_RELEASE_SIGNING_KEY=$T/no-signing-key.pem
 PF_RELEASE_MIRROR=$T/no-mirror
 PF_RELEASE_STATE_DIR=$T/no-state
@@ -42,7 +32,7 @@ CFG
 chmod 600 "$T/release.env"
 export PF_RELEASE_CONFIG=$T/release.env
 # No case writes a gate record into the real release data or takes the real heavy lock.
-export RELEASE_GATE_RECORDS=$T/gate-records RELEASE_HEAVY_LOCK=$T/heavy.lock
+export RELEASE_GATE_RECORDS=$T/gate-records RELEASE_HEAVY_LOCK=$T/heavy.lock RELEASE_RUN_LOCK=$T/run.lock
 # shellcheck source=../lib/common.sh
 . "$HERE/../lib/common.sh"
 # No case may reach the real Docker, even with a broken guard: a fake docker comes first on PATH, logs, and fails.
@@ -67,6 +57,10 @@ eq() {   # eq NAME WANT CMD...: CMD's stdout is WANT
   got=$( ( "$@" ) < /dev/null 2> /dev/null )
   if [[ $got == "$want" ]]; then pass=$((pass + 1)); else fail=$((fail + 1)); printf 'FAIL %s：要 %q 得 %q\n' "$name" "$want" "$got"; fi
 }
+
+ok '开发候选：只识别，旧发布上下文拒绝' timeout 30 bash "$HERE/dev-candidate.sh"
+ok '独立开发 Bundle：签名、验签、晋升、续跑与恢复' timeout 60 bash "$HERE/dev-bundle-local.sh"
+ok '开发分发：非秘密目标合同失败即关闭' timeout 25 node --test "$HERE/dev-target-contract.test.mjs"
 
 # ---------------------------------------------------------------- versions
 ok '0.3.0-dev.23 合法' version_valid 0.3.0-dev.23
@@ -342,11 +336,10 @@ preflight_order() (
 ok 'preflight：RC.10 新于 RC.9；RC.9 不比 RC.10 新；同号也拒绝' bash -c '
   [[ $1 == *"✓ 版本 0.3.0-rc.10 新于"* && $2 == *"✗ 版本 0.3.0-rc.9 新于"* && $3 == *"✗ 版本 0.3.0-rc.9 新于"* ]] || { printf "%s\n" "$@"; exit 1; }' \
   _ "$(preflight_order 0.3.0-rc.10 0.3.0-rc.9)" "$(preflight_order 0.3.0-rc.9 0.3.0-rc.10)" "$(preflight_order 0.3.0-rc.9 0.3.0-rc.9)"
-ok 'preflight：RC 新于同锚开发号；发版 CLI 不接受开发号' bash -c '
+ok 'preflight：RC 新于同锚开发号；旧发布版本准入不接受开发号' bash -c '
   [[ $1 == *"✓ 版本 0.3.0-rc.4 新于"* ]] || { printf "%s\n" "$1"; exit 1; }
-  out=$(bash "$2" bundle --dry-run --version 0.3.0-rc.4.dev.2 --channel dev 2>&1)
-  [[ $? != 0 && $out == *"--version 必须是"* ]] || { printf "%s\n" "$out"; exit 1; }' \
-  _ "$(preflight_order 0.3.0-rc.4 0.3.0-rc.4.dev.2)" "$KIT/dev-release.sh"
+  . "$2"; ! version_in_line 0.3.0-rc.4.dev.2' \
+  _ "$(preflight_order 0.3.0-rc.4 0.3.0-rc.4.dev.2)" "$LIB/common.sh"
 mkdir -p "$T/okdocker" "$T/bl-w" "$T/bl-l"
 printf '#!/bin/sh\necho "docker $*" >> "%s/okdocker-calls"\nexit 0\n' "$T" > "$T/okdocker/docker"
 chmod +x "$T/okdocker/docker"
@@ -1425,8 +1418,7 @@ ok 'knob-audit apk：清单里没有的组件仍报「不在包里」' bash -c '
 # ---------------------------------------------------------------- RELFLOW, RELFLOW2: environment outside the kit
 # The kit lives in the monorepo (dev.29): no private key path, VM host or account, mirror, origin or local path of this
 # machine; they come from the release config (lib/config.sh). plan-repo §9 P2, every file (docs too, which use
-# placeholders): no root-home or workspace path, no ssh key path, none of this machine's VM host or
-# allowed address (read from the release config, never written here).
+# placeholders): no root-home, workspace or ssh key path. Synthetic values exercise the fixed-string check below.
 p2_hits() {   # p2_hits KIT VALUE...: the P2 grep over KIT, the release config's values as fixed strings
   local kit=$1 v
   shift
@@ -1436,7 +1428,7 @@ p2_hits() {   # p2_hits KIT VALUE...: the P2 grep over KIT, the release config's
    [[ ! -s $T/p2-values ]] || grep -rnIF -f "$T/p2-values" --exclude-dir=state --exclude-dir=__pycache__ .)
 }
 p2_clean() { local hits; hits=$(p2_hits "$@"); [[ -z $hits ]] || { printf '%s\n' "$hits"; return 1; }; }
-ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径、VM/发布机地址' p2_clean "$KIT" "${REAL_ENV_VALUES[0]}" "${REAL_ENV_VALUES[3]}"
+ok 'P2：kit 里（文档也算）没有本机路径、ssh 密钥路径' p2_clean "$KIT"
 # The VM helpers are installed byte for byte (the VM, the mirror and the rehearsal run the same file): their comments
 # name neither the publishing account nor the hosts, which the release config gives (lib/config.sh).
 ok 'VM 的 pf-channel、pf-channel-ssh 注释里没有发布账号名与域名（中性占位）' bash -c '! grep -nE "pfpub|silgrid|polyforge\.[a-z]" "$@"' \
@@ -1623,8 +1615,8 @@ eq 'P2 的检查能查出本机路径与配置里的地址（探针）' 2 bash -
 ok 'kit 代码里没有发布账号、发布私钥文件名、频道域名（取自发布配置）' bash -c '
   printf "%s\n" "${@:3}" | grep . > "$2/code-values"
   hits=$(cd "$1" && grep -rnIF -f "$2/code-values" --exclude-dir=state --exclude-dir=__pycache__ --exclude="*.md" \
-    --exclude=SOURCES.txt --exclude=pf-channel --exclude=pf-channel-ssh .)
-  [[ -z $hits ]] || { printf "%s\n" "$hits"; exit 1; }' _ "$KIT" "$T" "${REAL_ENV_VALUES[1]}" "${REAL_ENV_VALUES[2]}" "${real[2]#https://}" "${real[3]#https://}"
+    --exclude=SOURCES.txt --exclude=pf-channel --exclude=pf-channel-ssh --exclude=run-tests.sh .)
+  [[ -z $hits ]] || { printf "%s\n" "$hits"; exit 1; }' _ "$KIT" "$T" "$PUB_USER" "${PUB_SSH_KEY##*/}" "${DL_ORIGIN#https://}" "${SITE_ORIGIN#https://}"
 ok '配置模板与 config.sh 的键一致（必需 + 可选，每个一次，没有别的）' bash -c '. "$1"
   [[ $(sed -n "s/^\(PF_RELEASE_[A-Z0-9_]*\)=.*/\1/p" "$2" | LC_ALL=C sort) == "$(printf "%s\n" "${RELEASE_CONFIG_REQUIRED[@]}" "${RELEASE_CONFIG_OPTIONAL[@]}" | LC_ALL=C sort)" ]]' \
   _ "$LIB/config.sh" "$KIT/config/release.env.example"
@@ -1850,7 +1842,7 @@ FK=$T/fk
 FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
-cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$FKK/lib/"
+cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$FKK/lib/"
 mkdir -p "$FKR/workflows/_shared/scripts" "$FKR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FKR/workflows/_shared/scripts/"
 echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
@@ -1966,7 +1958,7 @@ RK=$T/rk
 RKR=$RK/repo
 RKK=$RKR/tools/release
 mkdir -p "$RKK/lib/steps" "$RK/rc" "$RK/state" "$RK/artifacts/base" "$RKR/apps" "$RKR/.polyforge"
-cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$RKK/lib/"
+cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$RKK/lib/"
 cp "$KIT/../../.polyforge/rehearse.sh" "$RKR/.polyforge/"
 printf 'LAST_VERSION=0.3.0-dev.89\n' > "$RK/state/last-release.env"
 echo base > "$RK/artifacts/base/b"

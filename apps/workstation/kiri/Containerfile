@@ -30,14 +30,16 @@ USER root
 COPY --chmod=0444 workstation/boot/bootloader.mjs /opt/polyforge/bootstrap/bundle.mjs
 COPY --chmod=0444 workstation/boot/segfetch.mjs /opt/polyforge/bootstrap/segfetch.mjs
 COPY --chmod=0444 workstation/boot/release-order.mjs /opt/polyforge/bootstrap/release-order.mjs
+COPY --chmod=0444 workstation/boot/dev-channel-pin.mjs /opt/polyforge/bootstrap/dev-channel-pin.mjs
 COPY --chmod=0555 workstation/kiri/boot-station.sh workstation/kiri/enter-station.sh /opt/polyforge/bootstrap/
 # The engine gate (dev.31): enter-station.sh starts it as root in a privileged container; it runs Kiri's engine for
 # the launcher (engine-gate.mjs, launcher/container-engine.mjs).
 COPY --chmod=0444 workstation/kiri/engine-gate.mjs /opt/polyforge/bootstrap/engine-gate.mjs
 COPY --from=bundle-channel --chmod=0444 /channel.json /opt/polyforge/bootstrap/channel.json
-RUN --network=none set -eu; \
+RUN --network=none --mount=type=bind,from=bundle-channel,target=/channel-input set -eu; \
     umask 022; \
     b=/opt/polyforge/bootstrap; \
+    if test -e /channel-input/dev-channel.json; then install -m 0444 /channel-input/dev-channel.json "$b/dev-channel.json"; fi; \
     test -n "$PF_IMAGE_VERSION"; \
     scratch=$(mktemp -d); \
     mise=$(HOME=$scratch MISE_CONFIG_DIR=$scratch/c MISE_DATA_DIR=$scratch/d MISE_CACHE_DIR=$scratch/k \
@@ -81,7 +83,7 @@ RUN --network=none set -eu; \
     # Seedless: no pf, station, web or workflows anywhere in the image; they come from the channel (附录 B2).
     test -z "$(find / -xdev \( -path /proc -o -path /sys -o -path /dev \) -prune -o -name pf -type f -print)"; \
     test ! -e "$b/seed"; test ! -e /opt/polyforge/service; test ! -e /opt/polyforge/web; \
-    test "$(ls -A "$b" | sort | tr '\n' ' ')" = "base.json boot-station.sh bundle.mjs channel.json engine-gate.mjs enter-station.sh release-order.mjs segfetch.mjs "; \
+    test "$(ls -A "$b" | grep -vxF dev-channel.json | sort | tr '\n' ' ')" = "base.json boot-station.sh bundle.mjs channel.json dev-channel-pin.mjs engine-gate.mjs enter-station.sh release-order.mjs segfetch.mjs "; \
     # Run the packaged entry without access to the source tree.
     "$node" --disable-warning=ExperimentalWarning "$b/bundle.mjs" self-check \
       | "$node" -e 'const j = JSON.parse(require("node:fs").readFileSync(0)); if (j.status !== "ok" || j.abi !== 1 || j.stage0 !== 2 || j.seed !== null) process.exit(1)'; \

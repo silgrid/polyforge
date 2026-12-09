@@ -131,6 +131,15 @@ test('the descriptors are dev.28 task.Task minus the read-only keys (E-4): same 
   assert.ok(!marshal(Task, t).includes('read_only_tools') && !marshal(Task, t).includes('synchronous'));
 });
 
+test('an optional display title round-trips without requiring it on old task records', opts, () => {
+  const old = '{"project":"demo","max_duration_ns":1,"max_tokens":2}';
+  const spec = decode(Spec, old);
+  assert.equal(spec.title, undefined);
+  assert.equal(marshal(Spec, spec), old);
+  const withTitle = { ...spec, title: '分析 demo#42：修复登录' };
+  assert.deepEqual(decode(Spec, marshal(Spec, withTitle)), withTitle);
+});
+
 test('cloneTask shares no slice or object with the original', opts, () => {
   const t: Task = {
     id: 'task_00000000000000a1', spec: { project: 'p', candidates: ['pi:a/b'], max_duration_ns: 1, max_tokens: 1 },

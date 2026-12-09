@@ -1,7 +1,8 @@
 // carries: apps/workstation/service/dev-channel-eligibility.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { devChannelEligible, hostDevChannelEligible, type VerifyOfficialWhoami } from '../dev-channel-eligibility.ts';
+import { officialDevChannelHub } from '@polyforge/pf-station/engine';
+import { checkHostDevChannelLogin, devChannelEligible, hostDevChannelEligible, type VerifyOfficialWhoami } from '../dev-channel-eligibility.ts';
 import type { Pf } from '../station-pf.ts';
 
 const official = 'https://official.example.invalid/aihub';
@@ -79,6 +80,35 @@ test('host eligibility requests a fresh Cell registry and leaves whoami to the i
   releaseRead({ profiles: [cell('old-name', another)] });
   assert.equal(await obsolete, false);
   assert.deepEqual(calls, ['cell list', 'cell list']);
+});
+
+test('the host decision uses the in-process engine and discards a result from an engine that was replaced', { timeout }, async () => {
+  let reads = 0;
+  let replace = false;
+  const checked: string[] = [];
+  const pf: Pf = {
+    async local<R>(op: string) {
+      assert.equal(op, 'cell list');
+      reads++;
+      return { profiles: [cell('unrelated', another), cell('renamed', officialDevChannelHub)] } as R;
+    },
+    async cell() { assert.fail('not through the ordinary pf business transport'); },
+    engineDown: () => undefined,
+  };
+  const original = { async verifyDevChannelLogin(profile: string) {
+    checked.push(profile);
+    if (replace) engine = undefined;
+    return true;
+  } };
+  let engine: typeof original | undefined;
+  const check = () => checkHostDevChannelLogin(pf, '/synthetic-workspace', () => engine);
+  assert.equal(await check(), false);
+  assert.equal(reads, 0);
+  engine = original;
+  assert.equal(await check(), true);
+  replace = true;
+  assert.equal(await check(), false);
+  assert.deepEqual(checked, ['renamed', 'renamed']);
 });
 
 test('failure, timeout, and a late answer do not select dev', { timeout }, async () => {

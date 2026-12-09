@@ -119,7 +119,12 @@ function StepRow({ row, current, posture, models, override, save, readOnly, onSa
       }} /></td>
     <td className="run-muted" title={row.source}>{sourceLabel(row.source)}
       {override && row.source === 'step override' && <> · {override.by} · {dateMinute(override.at)}</>}
-      {row.effective && row.effective.length > 0 && <div className="run-chain-text" title={row.effective.join(' → ')}>下次：{row.effective.join(' → ')}</div>}
+      {row.effective && row.effective.length > 0 && <>
+        <div>下次：</div>
+        <ol className="run-chain-text" aria-label="下次派发">
+          {row.effective.map((model, index) => <li key={index}>{model}</li>)}
+        </ol>
+      </>}
     </td>
   </tr>;
 }

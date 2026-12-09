@@ -77,6 +77,14 @@ revert（§I1.18.3 在线）：
 
 owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运行的 release 再拉起它，状态目录与登录不变。
 
+## 开发 Bundle 检查
+
+开发 pin 的 `keyId` 必须是 `devbundle-<SPKI SHA256 前16位>`，公钥不能与镜像公开 pin 相同。跨端测试让原 `dev-bundle-local.sh` 签出两架构清单和索引，再将其输出原样映射到本地独立 HTTPS 根，由真实 S0/S1 下载及升级；不是两端分别生成的清单。
+
+镜像提供独立 `dev-channel.json` 时，`check` 先询问在运行的 supervisor。它用既有本机网页登录验证获取主机的资格布尔值；只有官方 HTTPS 连接通过 `whoami` 才查开发清单。无有效资格、无钉点或无可用开发清单时检查原公开频道；验签失败直接报错。`check-update` 只是既有同 UID 控制套接字上的只读检查，不给调用方任何登录会话、身份或凭据；同 UID 的步骤可看到该检查结果，但没有新增凭据访问或认证能力。
+
+仅发现新版本不会下载组件或切换。用户确认的 `upgrade <version>` 对开发号重新查资格，再从镜像钉住的独立 HTTPS 根下载并验签，沿用版本单调检查、维护租约、试运行与回退。开发包不访问旧公开 `/channels/dev`，也不使用公开发布的 origin 覆盖。资格只决定本机采用哪个频道，不是直链下载授权。
+
 ## 下载（segfetch.mjs）
 
 组件 URL 是 `<origin><root>/blobs/sha256/<sha256>`，清单是 `<origin><root>/bundle/<arch>/manifest.json`。

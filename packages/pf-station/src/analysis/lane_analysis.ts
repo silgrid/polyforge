@@ -265,7 +265,7 @@ export async function laneAnalysisStartRoute(face: AnalysisFace, req: RouteReque
     const prompt = taskProhibitedActions(dir) + '\n' + conciseRule() + '\n' + LaneAnalysisPrompt +
       '\n\n---\n\n## 数据\n\n```json\n' + facts(a, block, cases) + '\n```\n';
     try {
-      const t = await face.boundTasks().spawn({ project: parsed.project, prompt });
+      const t = await face.boundTasks().spawn({ project: parsed.project, prompt, title: `车道分析 ${parsed.lane}` });
       a.state = 'running';
       a.task_id = t.id;
     } catch (err) {

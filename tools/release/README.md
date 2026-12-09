@@ -29,6 +29,36 @@ $R/dev-release.sh full   --rehearsal --version 0.3.0-rc.3 --commit <sha>        
 - pf 不再有输入参数（`--pf-artifact`、`--pf-from-git` 已删除）：pf 与源码来自同一个提交（pf 步骤）。
 - 运行环境里的 `NODE_ENV` 一律清掉（`lib/common.sh`）：`NODE_ENV=production` 会让 `npm ci` 不装 devDependencies。
 
+## 本地识别新开发候选（还不能发布）
+
+```bash
+tools/release/dev-release.sh bundle --channel dev --version 0.3.0-rc.4.dev.1 --dry-run
+```
+
+这只用共享产品解析器确认 `0.3.0-rc.N.dev.M`，成功也只表示识别；加 `--commit SHA` 时核对 kit 所在 checkout 的 HEAD。不读发布配置、不取锁、不执行旧发布计划、不签名、不写发布状态、不联网。任何真实发布、其他模式或频道以及 `--resume`、`--until`、`--rehearsal` 等发布选项都拒绝；旧步骤也拒绝这类版本。现有 `0.3.0-rc.N`、`0.3.0-dev.N` 的旧 `dev` 发布与 `test` 演练行为不变。
+
+首发只发双架构 Bundle。真正的开发频道使用独立下载目标和签名密钥，不复用旧公开 `/channels/dev`。产品内显示用官方 HTTPS 地址与 `whoami`，与下载无关；阿里云直链不做下载鉴权，不经 AIHub 代理。真实发布入口继续拒绝，下面的闭环只操作本地文件。
+
+生产接线与一次批准表见 [DEVELOPMENT-DELIVERY.md](DEVELOPMENT-DELIVERY.md)：已有证据是阿里云 VM + Caddy，不是 OSS。草案新增 `/channels/development/` 与独立根目录；`node lib/dev-target-contract.mjs PUBLIC_APPROVAL_JSON` 只校验显式非秘密合同，不发版、不代表门禁通过。
+
+### 独立开发 Bundle 的本地分发闭环
+
+`dev-bundle-local.sh` 不加载 `release.env`，没有网络或上传动词。`W` 必须是绝对路径，位于已存在的真实目录下且自身尚不存在。不把 `W` 放到公开频道树内；只把 `W/download/development` 当成本地下载替身，不把整个工作区交给文件服务。`development` 是替身的路径名，不是正式阿里云地址；封套的逻辑频道仍是 `dev`，信任依据是独立开发公钥和 `devbundle-…` 针脚，而不是频道字符串。
+
+```bash
+R=tools/release
+V=0.3.0-rc.4.dev.1
+$R/dev-bundle-local.sh init "$W" "$DEVELOPMENT_PUBLIC_PEM" "$APPROVED_DEVELOPMENT_KEY_ID"
+$R/dev-bundle-local.sh stage "$W" "$V" "$BUNDLE_OUTPUT" < "$DEVELOPMENT_PRIVATE_PEM"
+$R/dev-bundle-local.sh promote "$W" "$V"
+$R/dev-bundle-local.sh resume "$W" "$V"    # 复用已签 stage，不需要私钥
+$R/dev-bundle-local.sh rollback "$W" "$V"  # 只回退当前版本到晋升前的指针
+```
+
+- `BUNDLE_OUTPUT` 为打包器的绝对输出目录：`amd64` 和 `arm64` 各带 `payload-$V.json` 与 `components/{pf,station,web,workflows}.zip`。两份 payload 的逻辑频道、版本、时间须一致，不能携带下载源；只接受 Bundle。工具签署原 payload，核对针脚、组件大小和哈希，再用 `stage.mjs` 生成签名索引。构建、安装冒烟和真实出包验收不由这个命令代办。
+- 本地晋升在独立代目录中复用 `pf-channel promote`，核对两架构及索引、封套验签、版本化清单和组件字节，再用一次原子重命名切换下载目录。失败不移动可见指针；续跑只重用独立 `stages/`，不使用旧发布状态或锁。若基线指针已变化，拒绝续跑；须重新准备与当前基线匹配的 stage。回退复用 `pf-channel revert --snapshot`，有上一版则恢复该版指针并保留已发布的不可变对象；没有上一版则撤下本地下载入口。
+- 正式首发前还需核定阿里云 HTTPS 下载目标与隔离前缀、开发签名钥匙及消费者针脚、云端前缀写权限与晋升/恢复方案，并验证缓存下清单和制品的一致性。本地目录原子切换不等于云端多对象原子提交。两架构真实 Bundle、同候选全量 G1–G8、安装/升级/回退、旧公开频道不动的核验以及实发授权均不可由合成测试替代。
+
 ## 发布 worktree（从提交发布，RELFLOW2，plan-repo §3 第 10 条、§4）
 
 一次发布发的是一个提交：kit 所在 checkout（`lib/common.sh` 的 `REPO` = `tools/release/../..`）的 HEAD。源码（freeze 把整个提交 `git archive` 成 `W/source`）、pf 与其中的 AIHub（pf 步骤从同一个 tar `make dev-build`）、页面（verify 的 build:web）都来自它。下文的 V 指这个提交里的 `apps/`：冻结后就是 `W/source/apps`（步骤里的 `$P`），precheck 读的是 checkout 的 `apps/`（`$APPS`）。
@@ -336,7 +366,7 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - `lib/run-desktop-smoke.sh`：Electron 冒烟，默认 test:desktop，也跑 test:local（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/client`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
 - `lib/seed-state.sh`：登记手工发布的版本。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
-- `test/run-tests.sh`：纯逻辑的单元测试，用临时目录和一次性密钥模拟频道，PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
+- `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的旧频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/dev-candidate.sh`（独立合成 checkout）、`test/channel/` 和 `envelope.test.mjs`。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
 - `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
 - `examples/`：`dry-run bundle` 和 `dry-run full` 的输出示例（0.3.0-dev.26 / 0.3.0-dev.27，上次 full 为 dev.25）。
 - 制品存档不在本目录，在频道任务目录的 `artifacts/`：`base/L<level>/<arch>/`（B）、`caddy/`（钉住的 Caddy）、`android/<版本>/`（该版本要发的 APK 与 `android.json`）。

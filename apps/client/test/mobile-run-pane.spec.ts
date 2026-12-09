@@ -30,7 +30,30 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   }
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-pane.png` });
 
-  await pane(page).getByRole('button', { name: /^polyforge#473/ }).click();
+  const cards = pane(page).getByRole('region', { name: '正在运行' });
+  const job = cards.getByRole('button', { name: /^polyforge#473/ });
+  await expect.soft(cards.getByRole('combobox', { name: '按项目筛选' })).toHaveCount(0, { timeout: 1500 });
+  await expect.soft(cards.getByRole('button', { name: /^分析 polyforge#480/ }).locator('.work-status'))
+    .toHaveCSS('white-space', 'nowrap', { timeout: 1500 });
+  const title = job.locator('.run-card-title');
+  await expect.soft(title).toHaveCSS('-webkit-line-clamp', '2');
+  expect.soft(await title.evaluate(el => el.scrollHeight > el.clientHeight)).toBe(true);
+  const strip = cards.locator('.run-strip');
+  expect((await job.boundingBox())!.width).toBeLessThanOrEqual((await strip.boundingBox())!.width);
+  const tabs = cards.getByRole('tablist', { name: '项目管家' });
+  await expect(tabs).toBeVisible({ timeout: 1500 });
+  const tabsBox = (await tabs.boundingBox())!;
+  expect(tabsBox.x + tabsBox.width).toBeLessThanOrEqual(width);
+  expect(tabsBox.y + tabsBox.height).toBeLessThanOrEqual((await strip.boundingBox())!.y);
+  await tabs.getByRole('tab', { name: /^sandbox/ }).click();
+  await expect(cards.getByRole('button', { name: /sandbox#88/ })).toBeVisible();
+  await expect(job).toHaveCount(0);
+  await expect(pane(page).getByRole('tabpanel', { name: 'sandbox 的管家' })).toBeVisible();
+  await tabs.getByRole('tab', { name: /^polyforge/ }).click();
+  await expect(cards.getByRole('button', { name: /sandbox#88/ })).toHaveCount(0);
+  await expect(pane(page).getByRole('tabpanel', { name: 'polyforge 的管家' }).getByText('#437 已合入，已领取 #473')).toBeVisible();
+
+  await job.click();
   const detail = page.getByRole('dialog', { name: '运行详情 polyforge#473' });
   await expect(detail).toBeVisible();
   const full = (await detail.boundingBox())!;
@@ -41,7 +64,14 @@ test('the panel and the run detail fill the screen; step settings read only; ans
   expect(full.y + full.height).toBeGreaterThanOrEqual(height - 1);
   await expect(detail.getByRole('img', { name: /^车道步骤图/ })).toBeVisible();
   const table = detail.getByRole('region', { name: '步骤设置' });
-  await expect(table.locator('tr[data-step="review"]').getByRole('button', { name: '选择模型' })).toBeDisabled();
+  const review = table.locator('tr[data-step="review"]');
+  await expect(review.getByRole('button', { name: '选择模型' })).toBeDisabled();
+  const models = review.getByRole('list', { name: '下次派发' }).getByRole('listitem');
+  await expect.soft(models).toHaveText(['claude:claude-opus-5-5:high', 'pi:zai/glm-5.3:medium'], { timeout: 1500 });
+  if (await models.count() === 2) {
+    const [first, second] = await Promise.all([models.first().boundingBox(), models.last().boundingBox()]);
+    expect(second!.y).toBeGreaterThanOrEqual(first!.y + first!.height);
+  }
   await expect(table.getByRole('checkbox', { name: '跳过 验证' })).toBeDisabled();
   await expect(table.getByRole('button', { name: '＋回退模型' })).toHaveCount(0);
   if (process.env.RUN_PANE_SHOTS && width === 390) await page.screenshot({ path: `${process.env.RUN_PANE_SHOTS}/phone-detail.png` });

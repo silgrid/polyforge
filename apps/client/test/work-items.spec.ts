@@ -2716,7 +2716,9 @@ test('结束状态在运行态与工单页都显示中文：工单 done、cancel
   await expect(row.locator('.work-status')).toHaveText('已完成');
   await expect(jobs.getByRole('button', { name: /sandbox#284/ }).locator('.work-status')).toHaveText('已取消');
   await row.click();
-  await expect(page.getByRole('dialog', { name: '运行详情 sandbox#285' }).locator('.run-flyout-head .work-status')).toHaveText('已完成');
+  const detail = page.getByRole('dialog', { name: '运行详情 sandbox#285' });
+  await expect(detail.locator('.run-flyout-head .work-status')).toHaveText('已完成');
+  await detail.getByRole('button', { name: '关闭运行详情' }).click();
   await subpage(page, '任务').click();
   await expect(list(page, '任务').getByRole('button', { name: /达到上限的任务/ }).locator('.work-status')).toHaveText('已达上限');
   await expect(list(page, '任务').getByRole('button', { name: /被中断的任务/ }).locator('.work-status')).toHaveText('已中断');
