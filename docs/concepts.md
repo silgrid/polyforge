@@ -438,6 +438,19 @@ The butler is one host session per mapped project: the host service only
 keeps it going (restarts, a new generation from its handover), while the
 session's background watcher (`workflows/_butler/watch.mjs`) pulls and
 watches without the model and wakes it only for what needs judging.
+Every pf call of the watcher names the project's Cell (`--profile`, from
+the opening's command or the host's `butler.json`), and `pf ops pull`
+routes by that Cell (`--profile`, else `PF_PROFILE`, else the cwd). Its
+`watch.json` `pullSeconds: 0` means it never pulls, and a failed or parked
+item last updated more than 7 days ago no longer wakes the session.
+The watcher pauses pulls while its AIHub is older than the host requires:
+the release declares the oldest AIHub it works with (`minAihubVersion` in
+`packages/shared/src/versions.ts`), the host reads the Cell's AIHub
+version at start and every 5 minutes, and while it is older, or reports
+none, the host keeps the gate file `hub-gate.json` in the project's butler
+directory and one 「待你确认」 reminder (`aihub-upgrade`); the watcher then
+neither pulls nor files tickets but still watches, and resumes by itself
+once the upgraded AIHub lifts the gate. The panes show 「等待 AIHub 升级」.
 
 polyforge#228 adds no new concept (`none`): the pi build's worker reuses the
 daemon-owned step agent directory (`agents/worker.md` plus the embedded
