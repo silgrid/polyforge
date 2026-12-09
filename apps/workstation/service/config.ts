@@ -31,8 +31,6 @@ export type Config = {
   pfCalls?: Pf;
   /** While the engine does not run, the sentence the pages show (engine-state.ts engineDownText); src.ts sets it. */
   engineDown?: () => string | undefined;
-  /** The host's live login decision, never credentials or identity. */
-  devChannelLogin?: () => Promise<boolean>;
   /** The Bundle's polyforge skill the station links into the harnesses' user-level skill directories (src.ts sets it). */
   skill?: string;
   /**

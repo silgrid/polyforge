@@ -77,19 +77,15 @@ revert（§I1.18.3 在线）：
 
 owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运行的 release 再拉起它，状态目录与登录不变。
 
-## 开发 Bundle 检查
+## 更新频道
 
-开发 pin 的 `keyId` 必须是 `devbundle-<SPKI SHA256 前16位>`，公钥不能与镜像公开 pin 相同。跨端测试让原 `dev-bundle-local.sh` 签出两架构清单和索引，再将其输出原样映射到本地独立 HTTPS 根，由真实 S0/S1 下载及升级；不是两端分别生成的清单。
-
-镜像提供独立 `dev-channel.json` 时，`check` 先询问在运行的 supervisor。它用既有本机网页登录验证获取主机的资格布尔值；只有官方 HTTPS 连接通过 `whoami` 才查开发清单。无有效资格、无钉点或无可用开发清单时检查原公开频道；验签失败直接报错。`check-update` 只是既有同 UID 控制套接字上的只读检查，不给调用方任何登录会话、身份或凭据；同 UID 的步骤可看到该检查结果，但没有新增凭据访问或认证能力。
-
-仅发现新版本不会下载组件或切换。用户确认的 `upgrade <version>` 对开发号重新查资格，再从镜像钉住的独立 HTTPS 根下载并验签，沿用版本单调检查、维护租约、试运行与回退。只有公共 pin 已改为 `/channels/rc` 的新镜像才能从精确 `/channels/dev` 取开发包，不使用公开发布的 origin 覆盖；仍指旧 `/channels/dev` 的镜像不得启用开发 pin。旧入口必须先完成单主机迁移及退休确认，不能直接换内容。正式公共渠道映射 `/channels/release`，不启用开发 pin。资格只决定本机采用哪个频道，不是直链下载授权。
+`check` 与 `upgrade` 读镜像的 `channel.json`，再套上 owner 的选择 `<c>/update-channel`（`release`、`rc` 或 `dev`，设置 › 主机「更新频道」写入，`../boot/CONTRACT.md` 附录 H）：选择只把 `channel` 换成所选频道、`root` 换成 `/channels/<所选>`，公钥、`keyId` 与源仍是镜像的；清单的 payload `channel` 必须等于所选频道。换频道不安装任何东西，`newer()` 照旧只向前：所选频道的最新版不比当前新，`check` 就答没有更新。镜像目录里有 `dev-channel-pin.mjs` 的旧镜像（它的 stage 0 只启动镜像频道签的 release）忽略选择（`channel.mjs` `imagePinsChannel`，过渡代码，所有主机换镜像后删除）。
 
 ## 下载（segfetch.mjs）
 
 组件 URL 是 `<origin><root>/blobs/sha256/<sha256>`，清单是 `<origin><root>/bundle/<arch>/manifest.json`。
 
-- **有效源**：current release 已验签 payload 里的 `origins`（只认 https）排在前，镜像 `channel.json.origins` 排在后（§I6.3）。
+- **有效源**：current release 已验签 payload 里的 `origins`（只认 https；current 可以是三个频道中任何一个签的）排在前，镜像 `channel.json.origins` 排在后（§I6.3）。
 - **连接**：先发 `Range: bytes=0-0` 探测，再开 10 条 HTTP/1.1 连接分段下载，每段可续传，最后核对整个文件的 sha256 和 size，确认无误才 rename。服务器不支持 Range 时用单流。
 - **时限与重试**：每个请求 30 s 没有字节算停滞，没有整体时限。每段最多重试 6 次，退避 1/2/4/8/16/30 s，每次重试换下一个源。重定向一律拒绝。
 - **4xx**：除 408、429 外的 4xx 不重试，立即失败（owner 12-02 裁定，`channel/segfetch.sh` 应保持一致）。

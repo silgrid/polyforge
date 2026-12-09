@@ -76,12 +76,12 @@ const roots = { pf: 'bin', station: 'station', web: 'web', workflows: 'workflows
  * A signing key and channel identity: {key (private), publicKeyPem, keyId, channel: 'test', root: '/channels/test'}.
  * `channelJson(origins)` is the image's channel.json text.
  */
-export function channelKey(channel = 'test', root = '/channels/test', keyName = 'test') {
+export function channelKey() {
   const { privateKey, publicKey } = generateKeyPairSync('ed25519');
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
-  const keyId = keyIdFor(publicKey, keyName);
-  return { key: privateKey, publicKeyPem, keyId, keyName, channel, root,
-    channelJson: origins => JSON.stringify({ channel, origins, root, keyId, publicKeyPem }) };
+  const keyId = keyIdFor(publicKey, 'test');
+  return { key: privateKey, publicKeyPem, keyId, channel: 'test', root: '/channels/test',
+    channelJson: origins => JSON.stringify({ channel: 'test', origins, root: '/channels/test', keyId, publicKeyPem }) };
 }
 
 /**
@@ -105,7 +105,7 @@ export async function publish(work, signer, version, files, { extra = {}, mutate
   const payload = { schema: 2, kind: 'bundle', channel: signer.channel, version, platform: `linux/${arch}`,
     published: '2026-12-03T00:00:00Z', requires: { base: 1 }, components, ...(origins && { origins }) };
   mutate?.(payload);
-  const envelope = createEnvelope(Buffer.from(JSON.stringify(payload)), signer.key, signer.keyName ?? 'test');
+  const envelope = createEnvelope(Buffer.from(JSON.stringify(payload)), signer.key, 'test');
   out.set('manifest.json', envelope);
   await rm(tree, { recursive: true, force: true });
   return { files: out, envelope, payload, components };
@@ -274,13 +274,6 @@ const web = createServer(async (req, res) => {
     log({ path: req.url, host: req.headers.host, origin: req.headers.origin });
     const secure = origin.protocol === 'https:' ? '; Secure' : '';
     return json(res, 200, { ok: true }, { 'set-cookie': 'pi_web_session=' + token + '; HttpOnly; SameSite=Strict; Path=/' + secure });
-  }
-  if (req.url === '/api/web-auth' && req.method === 'DELETE') return json(res, 200, { ok: true });
-  if (req.url === '/api/host/dev-channel-eligibility' && req.method === 'GET') {
-    if (!signedIn) return json(res, 401, { error: 'login' });
-    const login = mode().devLogin;
-    const eligible = (await import('./fixture-dev-login.mjs')).verify(login);
-    return json(res, 200, { eligible: await eligible });
   }
   if (req.url === '/api/workstation/maintenance' && req.method === 'POST') {
     const { action } = JSON.parse(text);
@@ -526,7 +519,6 @@ export async function makeImage(root, { seedFiles, seedVersion, level = 1, stage
   await copyFile(stage0File, join(bootstrap, 'bundle.mjs'));
   await copyFile(join(here, '..', '..', 'boot', 'segfetch.mjs'), join(bootstrap, 'segfetch.mjs'));
   await copyFile(join(here, '..', '..', 'boot', 'release-order.mjs'), join(bootstrap, 'release-order.mjs'));
-  await copyFile(join(here, '..', '..', 'boot', 'dev-channel-pin.mjs'), join(bootstrap, 'dev-channel-pin.mjs'));
   await writeFiles(join(bootstrap, 'seed'), seedFiles);
   await writeFile(join(bootstrap, 'seed-version'), `${seedVersion}\n`);
   await writeFile(join(bootstrap, 'base.json'), JSON.stringify({ level, version: seedVersion, platform: `linux/${arch}`, node: process.versions.node, mise: 'test', stage0: 2 }));

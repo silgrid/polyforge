@@ -158,7 +158,6 @@ export function image(t, { version = IMAGE, level = 1, channel, base } = {}) {
   copyFileSync(BOOTLOADER, join(bootstrap, 'bundle.mjs'));
   copyFileSync(SEGFETCH, join(bootstrap, 'segfetch.mjs'));
   copyFileSync(join(here, '..', 'release-order.mjs'), join(bootstrap, 'release-order.mjs'));
-  copyFileSync(join(here, '..', 'dev-channel-pin.mjs'), join(bootstrap, 'dev-channel-pin.mjs'));
   const channelJson = origins => ({ channel: 'test', origins, root: '/channels/test', keyId: KEY_ID, publicKeyPem: TEST_PUBLIC_KEY_PEM });
   writeFileSync(join(bootstrap, 'channel.json'), JSON.stringify(channel ?? channelJson(['http://127.0.0.1:9'])));
   writeFileSync(join(bootstrap, 'base.json'), JSON.stringify(base ?? { level, version, platform: PLATFORM, node: '24.22.2', mise: 'x', stage0: 2 }));
@@ -180,9 +179,10 @@ export function image(t, { version = IMAGE, level = 1, channel, base } = {}) {
     /**
      * Starts the local test channel and points channel.json at it. Returns ch: publish(version, options) serves a
      * bundle() (or an object from it) as bundle/<arch>/manifest.json; ch.requests lists {method, path, range};
-     * ch.status(path) may return a status code to answer instead (e.g. 404 or 503); ch.close().
+     * ch.status(path) may return a status code to answer instead (e.g. 404 or 503); ch.close(). ROOT is the directory
+     * under /channels/ it serves.
      */
-    async serve({ status } = {}) {
+    async serve({ status, root = 'test' } = {}) {
       const ch = { requests: [], blobs: new Map(), raw: null, status: status ?? (() => null) };
       const server = createServer((req, res) => {
         const path = new URL(req.url, 'http://x').pathname;
@@ -191,8 +191,8 @@ export function image(t, { version = IMAGE, level = 1, channel, base } = {}) {
         if (forced === 'hang') return;   // never answers (until the harness closes the connection)
         if (forced) return res.writeHead(forced).end();
         let body;
-        if (path === `/channels/test/bundle/${ARCH}/manifest.json`) body = ch.raw;
-        else if (path.startsWith('/channels/test/blobs/sha256/')) body = ch.blobs.get(path.split('/').pop());
+        if (path === `/channels/${root}/bundle/${ARCH}/manifest.json`) body = ch.raw;
+        else if (path.startsWith(`/channels/${root}/blobs/sha256/`)) body = ch.blobs.get(path.split('/').pop());
         if (!body) return res.writeHead(404).end();
         const range = /^bytes=(\d+)-(\d+)$/.exec(req.headers.range ?? '');
         if (range && Number(range[1]) <= Number(range[2]) && Number(range[2]) < body.length) {

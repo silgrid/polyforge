@@ -99,32 +99,6 @@ test('the brand\'s 「更新到 X」 asks first, then updates the host: progress
   expect(f.posts).toHaveLength(1);
 });
 
-test('a development offer requires confirmation and disappears on a public-only check @host30', async ({ page }) => {
-  test.setTimeout(45_000);
-  const f = await host(page, {
-    post: () => ({ status: 202, json: running('downloading', 'u1', '0.3.0-rc.4.dev.1').json }),
-    gets: [{ json: { phase: 'idle' } }],
-  });
-  let eligible = true;
-  await page.route('**/api/settings/components', route => route.fulfill({ json: {
-    kind: 'bundle', current: f.installed, latest: eligible ? '0.3.0-rc.4.dev.1' : '0.3.0-rc.4', upgradable: true,
-    ...(eligible && { channel: 'dev' }),
-  } }));
-  await signIn(page);
-  await rail(page).locator('.shell-brand-button').click();
-  const popover = panel(page);
-  const dev = popover.getByRole('button', { name: '更新到 0.3.0-rc.4.dev.1', exact: true });
-  await expect(popover.getByRole('status')).toHaveText('开发频道：可更新到 0.3.0-rc.4.dev.1');
-  await dev.click();
-  expect(f.posts).toEqual([]);
-  await popover.getByRole('button', { name: '取消', exact: true }).click();
-  eligible = false;
-  await popover.getByRole('button', { name: '检查更新', exact: true }).click();
-  await expect(popover.getByRole('status')).toHaveText('可更新到 0.3.0-rc.4');
-  await expect(dev).toHaveCount(0);
-  expect(f.posts).toEqual([]);
-});
-
 test('the Bundle update asks before it closes running terminals, and shows why the host kept its version @host30', async ({ page }, info) => {
   const f = await host(page, {
     post: body => body.closeTerminals === true ? { status: 202, json: running('downloading').json }

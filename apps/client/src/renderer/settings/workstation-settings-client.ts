@@ -207,7 +207,7 @@ async function removeCell({ id }: { id: string }): Promise<void> {
 
 /** The host's Bundle against its channel (GET /api/settings/components): the popover's check and the background one (update-watch.ts). */
 export async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
-  const { current, latest, previous, kind, channel, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
+  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
     throw new Error('主机未返回有效的组件版本。');
@@ -219,7 +219,7 @@ export async function checkComponents(signal: AbortSignal): Promise<SettingsComp
     ...(Number.isSafeInteger(requiredBase) && (requiredBase as number) > 0 && { requiredBase: requiredBase as number }),
     ...(typeof blockedMessage === 'string' && blockedMessage && blockedMessage.length <= 2000 && { blockedMessage }),
   } : {};
-  return { current, latest, previous, kind, upgradable, ...(channel === 'dev' && { channel }), ...refused };
+  return { current, latest, previous, kind, upgradable, ...refused };
 }
 
 const terminalsPath = '/api/workstation/terminals';

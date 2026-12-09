@@ -18,7 +18,7 @@ import { TEST_PUBLIC_KEY_PEM, materialize } from './test/vectors/make-vectors.mj
 import { startProxy } from '../launcher/test/proxy.mjs';
 
 const vectors = JSON.parse(readFileSync(new URL('./test/vectors/vectors.json', import.meta.url), 'utf8'));
-const ctx = { channel: 'test', keyId: KEY_ID, key: createPublicKey(TEST_PUBLIC_KEY_PEM), level: 1, platform: PLATFORM, version: IMAGE };
+const ctx = { channel: 'test', imageChannel: 'test', keyId: KEY_ID, key: createPublicKey(TEST_PUBLIC_KEY_PEM), level: 1, platform: PLATFORM, version: IMAGE };
 const V = n => `0.3.0-dev.${n}`;
 const code = fn => { try { fn(); } catch (error) { return error.code; } return 'ok'; };
 const tmp = t => { const dir = mkdtempSync(join(tmpdir(), 'pf-boot-unit-')); t.after(() => rmSync(dir, { recursive: true, force: true })); return dir; };
@@ -56,7 +56,7 @@ describe('§I2.5 test vectors and versions', concurrent, () => {
     const dir = tmp(t);
     materialize(dir, vectors.release.entries);
     writeFileSync(join(dir, '.release.json'), vectors.release.releaseJson);
-    const vctx = { channel: 'test', keyId: vectors.release.keyId, key: createPublicKey(vectors.release.publicKeyPem), level: 1, platform: 'linux/amd64' };
+    const vctx = { channel: 'test', imageChannel: 'test', keyId: vectors.release.keyId, key: createPublicKey(vectors.release.publicKeyPem), level: 1, platform: 'linux/amd64' };
     assert.deepEqual(releaseTrees(dir), vectors.release.trees);
     assert.deepEqual(verifyRelease(vctx, dir, '0.3.0-test.1').trees, vectors.release.trees);
     assert.equal(code(() => verifyRelease({ ...vctx, platform: 'linux/riscv' }, dir, '0.3.0-test.1')), 'release-manifest-invalid');
@@ -69,8 +69,6 @@ describe('§I2.5 test vectors and versions', concurrent, () => {
   test('image bootstrap ships the canonical release order and uses it without the source tree', { timeout: 15_000 }, t => {
     const canonical = readFileSync(new URL('../../../packages/shared/src/release-order.mjs', import.meta.url));
     assert.deepEqual(readFileSync(new URL('./release-order.mjs', import.meta.url)), canonical);
-    assert.deepEqual(readFileSync(new URL('./dev-channel-pin.mjs', import.meta.url)),
-      readFileSync(new URL('../launcher/dev-channel-pin.mjs', import.meta.url)));
     const container = readFileSync(new URL('../kiri/Containerfile', import.meta.url), 'utf8');
     const context = readFileSync(new URL('../kiri/Containerfile.dockerignore', import.meta.url), 'utf8');
     assert.ok(container.split('\n').includes('COPY --chmod=0444 workstation/boot/release-order.mjs /opt/polyforge/bootstrap/release-order.mjs'));
@@ -119,7 +117,7 @@ describe('§I1.7 release verification', concurrent, () => {
           writeFileSync(join(d, '.release.json'), JSON.stringify(doc)); return d; })(),
       ],
       'release-manifest-invalid': [
-        release(t, V(30), { mutate: p => { p.channel = 'dev'; } }),
+        release(t, V(30), { mutate: p => { p.channel = 'beta'; } }),
         release(t, V(30), { mutate: p => { p.platform = 'linux/s390x'; } }),
         release(t, V(31)),                                                     // version differs from R
         release(t, V(30), { mutate: p => { p.components.pop(); } }),
@@ -149,6 +147,14 @@ describe('§I1.7 release verification', concurrent, () => {
     const link = join(tmp(t), 'link');
     symlinkSync(release(t), link);
     assert.equal(code(() => verifyRelease(ctx, link, V(30))), 'release-missing');
+  });
+  test('an installed release signed for release, rc or dev boots whichever channel is chosen', t => {
+    for (const channel of ['release', 'rc', 'dev']) {
+      const dir = release(t, V(30), { mutate: p => { p.channel = channel; } });
+      for (const chosen of ['test', 'release', 'rc', 'dev']) {
+        assert.equal(code(() => verifyRelease({ ...ctx, channel: chosen }, dir, V(30))), 'ok', `${channel} under ${chosen}`);
+      }
+    }
   });
   test('Q6: an unsigned release runs only when its id is on the legacy list and bin/pf is a non-empty file', t => {
     const dir = release(t, V(25), { signed: false });
@@ -298,6 +304,32 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
       assert.equal(img.runs().length, 0, code);
       await h.stop();
     }));
+  });
+  test('the owner\'s channel choice moves the download to /channels/<choice> and expects that payload channel', async t => {
+    const img = image(t);
+    writeFileSync(join(img.c, 'update-channel'), 'rc\n');
+    const ch = await img.serve({ root: 'rc' });
+    ch.publish(V(28));                                    // signed for the image's channel, not the chosen one
+    let h = img.boot();
+    await h.until('install-failed', { code: 'release-manifest-invalid', n: 1 });
+    await h.stop();
+    ch.publish(V(28), { mutate: p => { p.channel = 'rc'; } });
+    h = img.boot();
+    await h.until('ready');
+    assert.equal(img.read('selection.json').current.version, V(28));
+    assert.ok(ch.requests.every(r => r.path.startsWith('/channels/rc/')));
+    await h.stop();
+  });
+  test('an invalid channel choice is logged and leaves the image\'s channel', async t => {
+    const img = image(t);
+    writeFileSync(join(img.c, 'update-channel'), 'beta\n');
+    const ch = await img.serve();
+    ch.publish(V(28));
+    const h = img.boot();
+    await h.until('ready');
+    assert.ok(h.events('channel-choice-invalid').length);
+    assert.ok(ch.requests.every(r => r.path.startsWith('/channels/test/')));
+    await h.stop();
   });
   test('segfetch is launcher/segfetch.mjs byte for byte; a 12 MiB component comes over several Range connections', async t => {
     assert.equal(readFileSync(SEGFETCH, 'utf8'), readFileSync(new URL('../launcher/segfetch.mjs', import.meta.url), 'utf8'));
@@ -1153,7 +1185,7 @@ describe('§I1.19 logging, §I1.21 write order', concurrent, () => {
     'release-verified', 'release-rejected', 'boot-state-invalid', 'selection-invalid', 'transition-stale', 'pending-cleared', 'prune',
     'start', 'ready', 'line-invalid', 'exit', 'stop', 'switch', 'trial-commit', 'trial-rollback', 'transition-rejected', 'crash',
     'fallback', 'hold', 'seed-offer', 'seed-rejected', 'state-write-failed', 'revert-offline', 'settle-exit', 'shutdown',
-    'stage0-internal', 'reason']);
+    'stage0-internal', 'reason', 'channel-choice-invalid']);
   test('every line is "<time> bootloader <code> k=v…" with known codes, mirrored into boot.log; boot.log rotates at 1 MiB', async t => {
     const { img } = switching(t, { previous: V(20) });
     writeFileSync(join(img.c, 'boot.log'), Buffer.alloc(1 << 20, 0x41));

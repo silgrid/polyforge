@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import { createConnection, createServer, Socket } from 'node:net';
 import { once } from 'node:events';
 import * as original from '../../channel/envelope.mjs';
-import { readChannel, bundlePayload } from '../channel.mjs';
+import { readChannel, readChoice, bundlePayload, effectiveOrigins } from '../channel.mjs';
 import { newer, writeAtomic } from '../common.mjs';
 import { idleStatus, ingress, listen, stationRetryMs } from '../components.mjs';
 import * as vendored from '../envelope.mjs';
@@ -186,8 +186,8 @@ test('the image channel.json must be the new format with a key id naming its key
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
   const good = { channel: 'dev', origins: ['https://dl.example.test', 'http://127.0.0.1:8080'], root: '/channels/dev',
     keyId: vendored.keyIdFor(publicKey, 'dev'), publicKeyPem };
-  const read = value => { writeFileSync(join(root, 'channel.json'), JSON.stringify(value)); return readChannel(root); };
-  assert.deepEqual(Object.keys(read(good)).sort(), ['arch', 'channel', 'key', 'keyId', 'origins', 'root']);
+  const read = value => { writeFileSync(join(root, 'channel.json'), JSON.stringify(value)); return readChannel(root, null); };
+  assert.deepEqual(Object.keys(read(good)).sort(), ['arch', 'channel', 'image', 'key', 'keyId', 'origins', 'root']);
   for (const bad of [{ origin: 'http://198.51.100.30:30081', path: '/bundle/dev2', publicKeyPem }, { ...good, keyId: 'dev-0000000000000000' },
     { ...good, extra: true }, { ...good, origins: ['https://dl.example.test/'] }, { ...good, origins: [] }, { ...good, root: 'channels' },
     { ...good, origins: ['ftp://dl.example.test'] }]) {
@@ -204,6 +204,40 @@ test('the image channel.json must be the new format with a key id naming its key
     { ...payload, channel: 'stable' }, { ...payload, schema: 1 }, { ...payload, components: [...payload.components.slice(1), { ...payload.components[0], tree: 'x' }] }]) {
     assert.throws(() => bundlePayload(bad, channel), /manifest-invalid/);
   }
+});
+
+test('the owner\'s channel choice moves only the root and the payload channel; a running release of any channel keeps its origins', async t => {
+  const root = await directory(t);
+  const { publicKey, privateKey } = generateKeyPairSync('ed25519');
+  const keyId = vendored.keyIdFor(publicKey, 'dev');
+  writeFileSync(join(root, 'channel.json'), JSON.stringify({ channel: 'rc', origins: ['https://dl.example.test'], root: '/channels/rc', keyId,
+    publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }) }));
+  const choice = join(root, 'update-channel');
+  assert.equal(readChoice(choice), undefined);
+  for (const [text, expected] of [['dev\n', 'dev'], ['release', 'release'], ['rc\n', 'rc'], ['stable\n', undefined], ['test\n', undefined],
+    ['dev\n\n', undefined], [' dev', undefined]]) {
+    writeFileSync(choice, text);
+    assert.equal(readChoice(choice), expected, JSON.stringify(text));
+  }
+  const image = readChannel(root, null);
+  assert.deepEqual([image.channel, image.root, image.image], ['rc', '/channels/rc', 'rc']);
+  const dev = readChannel(root, 'dev');
+  assert.deepEqual([dev.channel, dev.root, dev.image, dev.keyId, dev.origins], ['dev', '/channels/dev', 'rc', keyId, ['https://dl.example.test']]);
+  assert.equal(readChannel(root, 'rc').root, '/channels/rc');
+  const payload = { schema: 2, kind: 'bundle', channel: 'rc', version: '0.3.0-rc.4', platform: `linux/${dev.arch}`, published: '2026-12-09T00:00:00Z',
+    requires: { base: 1 }, origins: ['https://mirror.example.test'],
+    components: ['pf', 'station', 'web', 'workflows'].map(name => ({ name, sha256: 'a'.repeat(64), size: 1, expanded: 1, tree: 'b'.repeat(64) })) };
+  assert.throws(() => bundlePayload(payload, dev), /manifest-invalid/);
+  const release = join(root, 'release');
+  mkdirSync(release);
+  for (const channel of ['rc', 'release', 'beta']) {
+    const envelope = JSON.parse(original.createEnvelope(Buffer.from(JSON.stringify({ ...payload, channel })), privateKey, 'dev').toString());
+    writeFileSync(join(release, '.release.json'), JSON.stringify({ schema: 1, envelope }));
+    assert.deepEqual(effectiveOrigins(dev, release), channel === 'beta' ? ['https://dl.example.test'] : ['https://mirror.example.test', 'https://dl.example.test'], channel);
+  }
+  // An image whose stage 0 boots only its own channel keeps it whatever the choice says.
+  writeFileSync(join(root, 'dev-channel-pin.mjs'), '');
+  assert.deepEqual([readChannel(root, 'dev').channel, readChannel(root, 'dev').root], ['rc', '/channels/rc']);
 });
 
 // repairHub at each journal phase a killed container can leave: before the candidate touched the store the

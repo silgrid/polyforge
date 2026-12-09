@@ -35,6 +35,7 @@ import { createHostEnv } from './host-env.ts';
 import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
+import { createUpdateChannel } from './update-channel.ts';
 import { createHostUpdate } from './host-update.ts';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
@@ -169,8 +170,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     maintaining: () => currentMaintenance() !== undefined }).handle);
   // GET /api/host/image and /api/host/image/check (host-image.ts): the image facts (base.json, a legacy image), the
   // channel's newest image and whether it is an image update; the Bundle check's requires.base gate rides along.
+  // GET/POST /api/settings/update-channel (update-channel.ts): the channel both checks read, chosen in 设置 › 主机.
+  const updateChannel = createUpdateChannel({ state });
+  routes.push(updateChannel.handle);
   routes.push(createHostImage({ host: { stateHost: config.stateHost, workspaceHost: config.workspaceHost },
-    checkBundle: () => settings.checkComponents(() => {}) }).handle);
+    checkBundle: () => settings.checkComponents(() => {}), choice: updateChannel.selected }).handle);
   // GET/POST /api/host/aihub: the built-in AIHub's status, start and stop; a POST is admitted as a write.
   routes.push(aihub.handle);
   // GET/POST /api/host/remote (对外访问, host-remote.ts): Tailscale through the Bundle launcher; every status read sets
@@ -702,15 +706,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const token = auth.authenticated(req);
     if (!token) throw refused(401, loginRequired, { accepted: false });
     if (path === '/api/workstation/maintenance') return changeMaintenance(req, res, url, token, origin);
-    // As with other host reads, a step token cannot authorize this route.
-    if (path === '/api/host/dev-channel-eligibility') {
-      if (url.search) throw new HttpError(400, 'Host routes do not accept query parameters.');
-      if (method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      authorizeRequest(token);
-      const eligible = await config.devChannelLogin?.().catch(() => false) === true;
-      authorizeRequest(token);
-      return json(res, 200, { eligible });
-    }
     // A read for the 调试 panel: before write admission, so another method is 405 and a maintenance lease never holds it.
     if (path === debugPath) return handleDebug(req, res, url, token, debugSources, authorizeRequest);
     // The 主机资源 card's read (host-resources.ts): the host login only, so a step agent (no login) gets the 401 above.

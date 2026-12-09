@@ -284,9 +284,6 @@ test('the station admits the route as a write: a login and the workstation Origi
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: 'http://127.0.0.1', PF_STATION_STATE: f.state,
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(f.root, 'absent-pf') });
   config.bootstrap = fakeBundle;
-  let eligible = false;
-  let loginChecks = 0;
-  config.devChannelLogin = async () => { loginChecks++; return eligible; };
   const station = createStation(config, { pi: adapter, claude: adapter });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
@@ -299,14 +296,6 @@ test('the station admits the route as a write: a login and the workstation Origi
   const login = await request('/api/web-auth', 'POST', { origin }, { password });
   const cookie = login.headers.get('set-cookie')!.split(';', 1)[0];
   await f.plan({ wait: true, stdout: { status: 'upgraded', version: '0.3.0-dev.24' } });
-
-  const eligibility = '/api/host/dev-channel-eligibility';
-  assert.equal((await request(eligibility)).status, 401);
-  assert.equal(loginChecks, 0);
-  assert.deepEqual(await (await request(eligibility, 'GET', { cookie })).json(), { eligible: false });
-  eligible = true;
-  assert.deepEqual(await (await request(eligibility, 'GET', { cookie })).json(), { eligible: true });
-  assert.equal(loginChecks, 2);
 
   // No login: refused before the route, a write's refusal says it wrote nothing.
   assert.equal((await request(hostUpdateRoute)).status, 401);

@@ -34,7 +34,7 @@ export const legacySeedVersionFile = '/opt/polyforge/bootstrap/seed/bundle-versi
  * Transition code with legacy images (the delete condition of host-update.ts's old channel: every host on the owner's
  * install list on the new channel, 14 days without old-channel requests, three full releases after M): the channel a
  * dev.22–25 image moves to. Its channel.json names only the old server, so the station checks the new channel here.
- * The same identity as client/src/main/channel.ts CHANNEL and V/site.
+ * The same key and origin as client/src/main/channel.ts channelOf('dev').
  */
 export const migrationChannel: ImageChannelIdentity = {
   channel: 'dev', origins: ['https://dl.polyforge.silgrid.ai'], root: '/channels/dev', keyId: 'dev-1a312310322d2bf5',
@@ -195,7 +195,7 @@ const checkFailures: Record<string, string> = {
 type BundleCheck = { latest?: unknown; requiredBase?: unknown; blocked?: unknown } | undefined;
 
 export function createHostImage({ host = {}, baseFile, channelFile, seedVersionFile, fetchEnvelope = webFetch(),
-  checkBundle, migration = migrationChannel }: {
+  checkBundle, migration = migrationChannel, choice = () => undefined }: {
   /** PF_STATION_STATE_HOST and PF_STATION_WORKSPACE_HOST (config.ts): Linux or Mac, and the Linux data directory. */
   host?: { stateHost?: string | null; workspaceHost?: string | null };
   /** Tests point the image files at fixtures. */
@@ -205,6 +205,8 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
   checkBundle?: () => Promise<BundleCheck>;
   /** The channel a legacy image moves to (tests: a local one). */
   migration?: ImageChannelIdentity;
+  /** The owner's update channel where it applies (update-channel.ts): it moves only the root and the payload channel. */
+  choice?: () => string | undefined;
 }): { handle: RouteHandler; view: () => HostImageView; check: () => Promise<HostImageCheck> } {
   const view = (): HostImageView => {
     const { platform, dataDir } = hostKind(host);
@@ -212,7 +214,9 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
   };
 
   async function latestImage(facts: HostImageView): Promise<ChannelImage | null> {
-    const channel = facts.image.kind === 'legacy' ? migration : readChannelIdentity(channelFile);
+    const image = facts.image.kind === 'legacy' ? migration : readChannelIdentity(channelFile);
+    const chosen = choice();
+    const channel = image && chosen && chosen !== image.channel ? { ...image, channel: chosen, root: `/channels/${chosen}` } : image;
     if (!channel) throw new HttpError(502, checkFailures['channel-invalid'], { code: 'channel-invalid' });
     const platform = facts.host.platform;
     const path = platform === 'linux' ? 'installer/manifest.json' : 'base/arm64/manifest.json';

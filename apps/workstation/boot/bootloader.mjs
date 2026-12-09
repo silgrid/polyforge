@@ -10,7 +10,7 @@
 // itself at that write step), PF_BOOT_TEST_FAIL_AT (a write fails at the first step with that label).
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
-import { appendFileSync, chmodSync, closeSync, createReadStream, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync,
+import { appendFileSync, chmodSync, closeSync, createReadStream, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync,
   readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -18,7 +18,6 @@ import { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareReleaseVersions, parseReleasePayloadVersion } from './release-order.mjs';
-import { developmentVersion, readDevChannel } from './dev-channel-pin.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const bootstrap = dirname(self);
@@ -30,6 +29,8 @@ const T = Object.fromEntries(Object.entries({ watchdog: 60, readyCap: 1800, stab
 const ROOTS = { pf: 'bin', station: 'station', web: 'web', workflows: 'workflows' };
 const MAX_ARCHIVE = 256 << 20, MAX_EXPANDED = 512 << 20;   // launcher/common.mjs maxArchive, maxExpanded
 const LAUNCHER = ['supervise.mjs', 'cli.mjs', 'settle.mjs'];
+// The channels one key signs; a release installed from any of them boots whichever the owner picks next.
+const CHANNELS = ['release', 'rc', 'dev'];
 const versionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$/;
 const strictVersion = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/;
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -191,12 +192,19 @@ function loadImage() {
         channel.origins.length > 8 || new Set(channel.origins).size !== channel.origins.length || !channel.origins.every(origin) ||
         !/^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/.test(channel.root) || !name || key.asymmetricKeyType !== 'ed25519' ||
         keyIdFor(key, name) !== channel.keyId) throw 0;
-    const image = { channel: channel.channel, keyId: channel.keyId, key, level: base.level, platform: base.platform, version: base.version,
-      arch, origins: channel.origins, root: channel.root };
-    const dev = readDevChannel(bootstrap, image);
-    if (!dev && existsSync(join(bootstrap, 'dev-channel.json'))) throw 0;
-    return { ...image, dev };
+    const chosen = readChoice();
+    const selected = chosen && chosen !== channel.channel ? { channel: chosen, root: `/channels/${chosen}` } : channel;
+    return { channel: selected.channel, root: selected.root, imageChannel: channel.channel, keyId: channel.keyId, key, level: base.level,
+      platform: base.platform, version: base.version, arch, origins: channel.origins };
   } catch { fail('image-invalid', 4); }
+}
+/** The owner's update channel, <c>/update-channel (§I6.2); absent or invalid leaves the image's channel. */
+function readChoice() {
+  let bytes;
+  try { bytes = readFileSync(at('update-channel')); } catch { return; }
+  const word = bytes.length <= 16 ? /^([a-z]+)\n?$/.exec(bytes.toString('latin1'))?.[1] : undefined;
+  if (CHANNELS.includes(word)) return word;
+  log('channel-choice-invalid');
 }
 
 // ---- release verification (§I1.7, §I2) ----
@@ -249,21 +257,19 @@ function strictBase64(value) {
 }
 /** Steps 4–5b of §I1.7 on an envelope object (a .release.json's or the channel manifest's): the payload. */
 function checkEnvelope(img, envelope, version, installed = false) {
-  // Only verification of a local release can use the development pin; cold-boot downloads stay public.
-  const dev = installed && img.dev && envelope?.key === img.dev.keyId ? img.dev : null;
-  const pin = dev || img;
   // Step 4: channel/envelope.mjs verifyEnvelope semantics on the re-serialised envelope object.
   if (Buffer.byteLength(JSON.stringify(envelope) ?? '') > 64 << 10 || !keysAre(envelope, 'key', 'payload', 'signature') ||
-      envelope.key !== pin.keyId) fail('release-signature-invalid');
+      envelope.key !== img.keyId) fail('release-signature-invalid');
   const bytes = strictBase64(envelope.payload);
   const signature = strictBase64(envelope.signature);
-  if (signature.length !== 64 || !verify(null, bytes, pin.key, signature)) fail('release-signature-invalid');
+  if (signature.length !== 64 || !verify(null, bytes, img.key, signature)) fail('release-signature-invalid');
   // Step 5 (after envelope.mjs checkPayload).
   let p;
   try { p = JSON.parse(utf8.decode(bytes)); } catch { fail('release-manifest-invalid'); }
   const names = Array.isArray(p?.components) ? p.components.map(c => c?.name).sort().join() : '';
-  if (!isObj(p) || !Number.isSafeInteger(p.schema) || p.schema < 2 || p.kind !== 'bundle' || p.channel !== pin.channel ||
-      typeof p.version !== 'string' || !strictVersion.test(p.version) || ((img.dev || img.root === '/channels/dev') && developmentVersion(p.version) !== Boolean(dev)) || typeof p.published !== 'string' ||
+  if (!isObj(p) || !Number.isSafeInteger(p.schema) || p.schema < 2 || p.kind !== 'bundle' ||
+      !(installed ? [...CHANNELS, img.imageChannel] : [img.channel]).includes(p.channel) ||
+      typeof p.version !== 'string' || !strictVersion.test(p.version) || typeof p.published !== 'string' ||
       !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.published) || Number.isNaN(Date.parse(p.published)) ||
       new Date(p.published).toISOString().slice(0, 19) + 'Z' !== p.published || p.platform !== img.platform ||
       (version !== undefined && p.version !== version) || !Number.isSafeInteger(p.requires?.base) || p.requires.base < 1 ||

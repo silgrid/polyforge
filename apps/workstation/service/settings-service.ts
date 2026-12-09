@@ -567,11 +567,11 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     if (!bundle || !state) return;
     const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
       execFile(process.execPath, [bootstrap, 'check'], {
-        cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 42_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
+        cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 12_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });
     if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
-    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const, ...(result.channel === 'dev' && { channel: 'dev' as const }) };
+    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const };
     // Stage 1 always names `blocked` (null when the release fits) and `requiredBase`; the dev.22–25 launcher neither.
     const { blocked, requiredBase } = result;
     if (blocked === undefined || blocked === null) return answer;
