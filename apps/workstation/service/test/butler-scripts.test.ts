@@ -151,6 +151,55 @@ test('the watcher speaks to its own Cell', { timeout: 60_000 }, async t => {
   assert.ok(calls.every(call => !call.raw.includes('--profile')), 'with no Cell given pf resolves it itself');
 });
 
+/** Polls `ready` every 50 ms until it holds, failing after `ms`. */
+async function until(ready: () => boolean, what: string, ms = 10_000) {
+  for (const deadline = Date.now() + ms; !ready();) {
+    assert.ok(Date.now() < deadline, `waited ${ms} ms for ${what}`);
+    await new Promise(resolve => setTimeout(resolve, 50));
+  }
+}
+
+test('a hub gate stops pulling and filing until it lifts', { timeout: 60_000 }, async t => {
+  const rule = { lane: 'batch', goal: '一批落地', count: [process.execPath, '-e', 'console.log(JSON.stringify({count: 4, key: "abc"}))'], min: 1, everyMinutes: 0 };
+  const answers = { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] }, whoami: { primary_machine_id: 'm1' },
+    'file-create': { id: 'wi_new' } };
+  const { mkdirSync, unlinkSync } = process.getBuiltinModule('node:fs') as typeof import('node:fs');
+  const gated = (gate: string) => {
+    const f = fixture(t, answers, { ...quick, file: [rule] });
+    mkdirSync(f.dir, { recursive: true });
+    writeFileSync(join(f.dir, 'hub-gate.json'), gate);
+    return f;
+  };
+  const count = (calls: { args: string[] }[], verb: string) => calls.filter(call => call.args.join(' ').startsWith(verb)).length;
+  const closed = JSON.stringify({ waiting: true, cell: 'gmi', current: '0.3.0-rc.1', required: '0.3.0-rc.4' });
+
+  const f = gated(closed);
+  assert.equal((await f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.05'])).code, 75);
+  const shut = f.calls();
+  assert.equal(count(shut, 'ops pull'), 0, 'no pull while the AIHub is too old');
+  assert.equal(count(shut, 'file create'), 0, 'no ruled ticket while the AIHub is too old');
+  assert.ok(count(shut, 'queue') >= 1, 'the watcher still reads how the work runs');
+
+  // The gate is lifted while the watcher runs: it pulls again without a restart.
+  const before = shut.length;
+  const lifting = f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.1']);
+  await until(() => count(f.calls().slice(before), 'queue') >= 1, 'the second run to read the queue');
+  assert.equal(count(f.calls().slice(before), 'ops pull'), 0, 'still gated before the file goes');
+  unlinkSync(join(f.dir, 'hub-gate.json'));
+  assert.equal((await lifting).code, 75);
+  assert.ok(count(f.calls().slice(before), 'ops pull') >= 1, 'the lifted gate lets it pull');
+
+  const open = gated(JSON.stringify({ waiting: false }));
+  assert.equal((await open.node('watch.mjs', [...open.watchArgs, '--max-minutes', '0.05'])).code, 75);
+  assert.ok(count(open.calls(), 'ops pull') >= 1, 'a gate not waiting does not stop pulling');
+
+  const broken = gated('{"waiting": tr');
+  assert.equal((await broken.node('watch.mjs', [...broken.watchArgs, '--max-minutes', '0.05'])).code, 75);
+  assert.ok(count(broken.calls(), 'ops pull') >= 1, 'an unreadable gate is no gate');
+  const named = readFileSync(join(broken.dir, 'watch.log'), 'utf8').split('\n').filter(line => line.includes('hub-gate.json'));
+  assert.equal(named.length, 1, `one log line names the unreadable gate: ${named.join(' / ')}`);
+});
+
 test('a second watcher of the same project leaves at once', { timeout: 30_000 }, async t => {
   const f = fixture(t, { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] } }, quick);
   const first = f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.1']);
