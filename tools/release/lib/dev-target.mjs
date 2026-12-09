@@ -135,6 +135,7 @@ function main([verb, target, file, input, ...extra]) {
     cpSync(input,dest,{recursive:true});
     if (digest(verify(dest,c)) !== digest(sourceFiles)) fail('transfer changed candidate bytes');
     publicTree(dest);
+    chmodSync(gen, 0o755);
     save(join(gen,'receipt.json'), {version:c.version, commit:c.commit, approvalRef:c.approvalRef,
       previous:active, previousSha256:digest(inventory(activeRoot))});
     activate(next);

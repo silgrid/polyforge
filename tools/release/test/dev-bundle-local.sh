@@ -131,9 +131,13 @@ if timeout 5 bash "$kit/dev-target.sh" init "$target" "$contract" "$legacy" > "$
 [[ ! -e $target ]]
 cp "$t/old-index" "$legacy/index.json"
 timeout 5 bash "$kit/dev-target.sh" init "$target" "$contract" "$legacy"
+mkdir -p "$t/http/channels"
+ln -s "$target/current" "$t/http/channels/dev"
 cp "$ws/download/development/index.json" "$t/local-index"
 timeout 12 bash "$kit/dev-target.sh" publish "$target" "$contract" "$(readlink -f "$ws/download/development")"
 cmp "$t/local-index" "$target/current/index.json"
+[[ $(stat -c %a "$(dirname "$(readlink -f "$target/current")")") == 755 ]]
+[[ $(stat -c %a "$target/current/index.json") == 644 ]]
 timeout 12 bash "$kit/dev-target.sh" verify "$target" "$contract"
 printf 'drift' >> "$legacy/index.json"
 if timeout 12 bash "$kit/dev-target.sh" verify "$target" "$contract" > "$t/refusal" 2>&1; then exit 1; fi
@@ -167,7 +171,10 @@ printf 'invalid' > "$t/bad-delivery/index.json"
 if timeout 12 bash "$kit/dev-target.sh" publish "$target" "$t/approved2.json" "$t/bad-delivery" > "$t/refusal" 2>&1; then exit 1; fi
 cmp "$t/local-index" "$target/current/index.json"
 timeout 12 bash "$kit/dev-target.sh" publish "$target" "$t/approved2.json" "$(readlink -f "$ws/download/development")"
-cmp "$ws/download/development/index.json" "$target/current/index.json"
+cmp "$ws/download/development/index.json" "$t/http/channels/dev/index.json"
+for arch in amd64 arm64; do
+  cmp "$ws/download/development/bundle/$arch/manifest.json" "$t/http/channels/dev/bundle/$arch/manifest.json"
+done
 timeout 5 bash "$kit/dev-target.sh" rollback "$target" "$t/approved2.json"
 cmp "$t/local-index" "$target/current/index.json"
 echo 'final /channels/dev mapping: real distributor bytes, failed publish unchanged, rollback verified'
