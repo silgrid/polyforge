@@ -1470,12 +1470,6 @@
   white-space: nowrap;
 }
 
-/* Over the meta row's neighbours, for the finger's press area below. */
-.session-view .session-state {
-  position: relative;
-  z-index: 1;
-}
-
 /* 「后台 N」: the state's pill in the neutral colours whatever the session's tone, hovered too (the hover darkens it). */
 .session-background {
   padding: 2px 7px;
@@ -1486,6 +1480,12 @@
   line-height: 17px;
   white-space: nowrap;
   cursor: pointer;
+}
+
+/* Over the meta row's neighbours, for the finger's press area below. */
+.session-view .session-background {
+  position: relative;
+  z-index: 1;
 }
 
 .session-view .session-background,
@@ -1505,7 +1505,7 @@
     padding-top: 10px;
   }
 
-  .session-view .session-state::before {
+  .session-view .session-background::before {
     position: absolute;
     inset: -16px -2px -8px;
     content: '';
