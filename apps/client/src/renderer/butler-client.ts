@@ -72,6 +72,15 @@ const count = (value: unknown) => typeof value === 'number' && Number.isSafeInte
 const list = (value: unknown) => Array.isArray(value) ? value : [];
 const states: readonly ButlerState[] = ['running', 'starting', 'restarting', 'stopped', 'no-model'];
 
+/** The host writes `hub` only while it waits; anything else is not shown. A version the AIHub did not report is null. */
+function hub(value: unknown): ButlerRow['hub'] {
+  if (typeof value !== 'object' || value === null) return;
+  const gate = record(value);
+  const required = text(gate.required);
+  const current = gate.current === null ? unreported : text(gate.current);
+  return gate.waiting === true && required && current ? { waiting: true, current, required } : undefined;
+}
+
 function pending(value: unknown): ButlerPending | undefined {
   const row = record(value);
   const id = text(row.id);
@@ -100,6 +109,7 @@ export function butlerRow(value: unknown): ButlerRow | undefined {
   const used = count(context.used);
   const threshold = count(context.threshold);
   const harness = row.harness === 'pi' || row.harness === 'claude' ? row.harness : undefined;
+  const gate = hub(row.hub);
   return {
     cell, project, state, generation: count(row.generation) ?? 0, pending: list(row.pending).flatMap(item => pending(item) ?? []),
     ...(text(row.reason) ? { reason: text(row.reason) } : {}),
@@ -107,12 +117,24 @@ export function butlerRow(value: unknown): ButlerRow | undefined {
     ...(harness ? { harness } : {}), ...(text(row.model) ? { model: text(row.model) } : {}),
     ...(used !== undefined && threshold ? { context: { used, threshold } } : {}),
     ...(isoTime(row.lastHandoverAt) ? { lastHandoverAt: row.lastHandoverAt } : {}),
+    ...(gate ? { hub: gate } : {}),
   };
 }
 
-/** The status line both panes show for a row. */
-export function butlerStateLine(row: ButlerRow): string {
-  return '';
+export const butlerStateLabels: Readonly<Record<ButlerState, string>> = {
+  running: '管家运行中', starting: '管家启动中', restarting: '管家重启中', stopped: '管家已停止', 'no-model': '没有可用模型',
+};
+const unreported = '未报告';
+
+/**
+ * The status line both panes show for a row, in the pane's own words for the states. A running butler held back for its
+ * AIHub says only that: the session runs, but no work is pulled until the AIHub is upgraded.
+ */
+export function butlerStateLine(row: ButlerRow, labels: Readonly<Record<ButlerState, string>> = butlerStateLabels): string {
+  const state = `${labels[row.state]}${row.reason && (row.state === 'stopped' || row.state === 'no-model') ? `：${row.reason}` : ''}`;
+  if (!row.hub) return state;
+  const wait = `等待 AIHub 升级（当前 ${row.hub.current}，需要 ${row.hub.required}）`;
+  return row.state === 'running' ? wait : `${state} · ${wait}`;
 }
 
 export function butlerView(data: Record<string, unknown>): ButlerView {

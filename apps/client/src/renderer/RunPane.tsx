@@ -8,8 +8,8 @@ import { ListNote } from './ReadFailure.tsx';
 import { runningTask, workListing } from '../shared/jobs-wire.ts';
 import type { WorkRow } from '../shared/jobs-wire.ts';
 import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
-import { answerButler, butlerAttention, readButlers, restartButler, rowAttention } from './butler-client.ts';
-import type { ButlerPending, ButlerRow, ButlerState, ButlerView } from './butler-client.ts';
+import { answerButler, butlerAttention, butlerStateLine, readButlers, restartButler, rowAttention } from './butler-client.ts';
+import type { ButlerPending, ButlerRow, ButlerView } from './butler-client.ts';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
 import { cardKey, cardRef, RunFlyout } from './RunFlyout.tsx';
 import type { RunCard } from './RunFlyout.tsx';
@@ -46,9 +46,6 @@ export function useButlers(connected: boolean, open: boolean): ButlerRead {
 }
 export const butlerCount = (read: ButlerRead) => read.view ? butlerAttention(read.view.rows) : 0;
 
-const stateLabels: Record<ButlerState, string> = {
-  running: '管家运行中', starting: '管家启动中', restarting: '管家重启中', stopped: '管家已停止', 'no-model': '没有可用模型',
-};
 const kilo = (value: number) => value >= 1000 ? `${Math.round(value / 1000)}k` : String(value);
 const rowKey = (row: Pick<ButlerRow, 'cell' | 'project'>) => `${row.cell}/${row.project}`;
 const title = (card: RunCard) => card.kind === 'task' ? card.row.goal.split('\n').map(line => line.trim()).find(Boolean) ?? card.row.id : card.row.goal ?? '';
@@ -136,7 +133,7 @@ function Pending({ item, answered, onAnswer, onSpeak }: {
 function ButlerStatus({ row, onRestart, onHandbook }: { row: ButlerRow; onRestart: () => Promise<void>; onHandbook: () => void }) {
   const [state, setState] = useState<{ busy?: true; error?: string }>({});
   return <div className="butler-status" role="status" data-state={row.state}>
-    <span className="butler-state">● {stateLabels[row.state]}{row.reason && (row.state === 'stopped' || row.state === 'no-model') ? `：${row.reason}` : ''}</span>
+    <span className="butler-state">● {butlerStateLine(row)}</span>
     {row.context && <span>上下文 {kilo(row.context.used)} / {kilo(row.context.threshold)}</span>}
     {row.generation > 0 && <span>第 {row.generation} 个会话</span>}
     {row.lastHandoverAt && <span>上次交接 {clockTime.format(new Date(row.lastHandoverAt))}</span>}

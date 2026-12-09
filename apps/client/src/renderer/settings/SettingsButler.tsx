@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../../shared/contract.ts';
 import { dateMinute } from '../format.ts';
-import { openQuestions, readButlers, restartButler, saveHandoverThreshold } from '../butler-client.ts';
+import { butlerStateLine, openQuestions, readButlers, restartButler, saveHandoverThreshold } from '../butler-client.ts';
 import type { ButlerRow, ButlerState, ButlerView } from '../butler-client.ts';
 import { InlineField } from './inline.tsx';
 import { Button, Empty, Help, Row, Section } from './ui.tsx';
@@ -17,7 +17,7 @@ function ButlerLine({ row, onRestarted }: { row: ButlerRow; onRestarted: (row?: 
     row.lastHandoverAt && `最近交接 ${dateMinute(row.lastHandoverAt)}`, openQuestions(row).length > 0 && `待你确认 ${openQuestions(row).length} 件`].filter(Boolean);
   return <Row label={row.project}>
     <span className="pf-settings-grow pf-butler-line" data-state={row.state}>
-      <span className="pf-butler-state">● {states[row.state]}{row.reason && (row.state === 'stopped' || row.state === 'no-model') ? `：${row.reason}` : ''}</span>
+      <span className="pf-butler-state">● {butlerStateLine(row, states)}</span>
       {facts.length > 0 && <small>{facts.join(' · ')}</small>}
       {state.error && <small className="pf-settings-error" role="alert">{state.error}</small>}
     </span>
