@@ -39,6 +39,8 @@ tools/release/dev-release.sh bundle --channel dev --version 0.3.0-rc.4.dev.1 --d
 
 首发只发双架构 Bundle。真正的开发频道使用独立下载目标和签名密钥，不复用旧公开 `/channels/dev`。产品内显示用官方 HTTPS 地址与 `whoami`，与下载无关；阿里云直链不做下载鉴权，不经 AIHub 代理。真实发布入口继续拒绝，下面的闭环只操作本地文件。
 
+生产接线与一次批准表见 [DEVELOPMENT-DELIVERY.md](DEVELOPMENT-DELIVERY.md)：已有证据是阿里云 VM + Caddy，不是 OSS。草案新增 `/channels/development/` 与独立根目录；`node lib/dev-target-contract.mjs PUBLIC_APPROVAL_JSON` 只校验显式非秘密合同，不发版、不代表门禁通过。
+
 ### 独立开发 Bundle 的本地分发闭环
 
 `dev-bundle-local.sh` 不加载 `release.env`，没有网络或上传动词。`W` 必须是绝对路径，位于已存在的真实目录下且自身尚不存在。不把 `W` 放到公开频道树内；只把 `W/download/development` 当成本地下载替身，不把整个工作区交给文件服务。`development` 是替身的路径名，不是正式阿里云地址；封套的逻辑频道仍是 `dev`，信任依据是独立开发公钥和 `devbundle-…` 针脚，而不是频道字符串。

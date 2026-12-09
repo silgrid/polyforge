@@ -65,7 +65,10 @@ WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/se
 WS_KIRI_BUNDLE_TESTS=('apps/workstation/kiri/*.test.mjs' 'apps/workstation/bundle/*.test.mjs')
 WS_BOOT_TESTS=('apps/workstation/boot/*.test.mjs')   # boot/*.test.mjs and boot/test/vectors/*.test.mjs
 WS_LAUNCHER_TESTS=('apps/workstation/launcher/test/*.test.mjs')
-WS_LAUNCHER_READS=(apps/workstation/kiri/engine-gate.mjs apps/workstation/bundle/station-src.ts apps/workstation/test-host.mjs)
+# The delivery fixture runs the distributor and its signer, version parser, stager and promoter.
+WS_LAUNCHER_READS=(apps/workstation/kiri/engine-gate.mjs apps/workstation/bundle/station-src.ts apps/workstation/test-host.mjs
+  tools/release/dev-bundle-local.sh tools/release/lib/entry.sh tools/release/lib/dev-bundle-local.mjs
+  tools/release/vm/lib/stage.mjs tools/release/vm/files/pf-channel packages/shared/src/release-order.mjs)
 WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/channel/test/run-tests.sh)
 WS_MIGRATE_TESTS=('apps/workstation/migrate-v02/test/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}"
