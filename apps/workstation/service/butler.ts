@@ -337,7 +337,7 @@ export function createButler(deps: ButlerDeps) {
   function scripts(dir: string, pair: Pair, harness: Harness) {
     const state = dirOf(pair);
     const limit = harness === 'claude' ? ` --max-minutes ${claudeScriptMinutes}` : '';
-    const watch = `node ${quote(join(dir, 'watch.mjs'))} --dir ${quote(state)} --project ${quote(pair.project)} --handbook ${quote(join(dir, 'handbook.md'))}${limit}`;
+    const watch = `node ${quote(join(dir, 'watch.mjs'))} --dir ${quote(state)} --profile ${quote(pair.profile)} --project ${quote(pair.project)} --handbook ${quote(join(dir, 'handbook.md'))}${limit}`;
     const pending = `node ${quote(join(dir, 'pending.mjs'))}`;
     const how = harness === 'claude' ? '用 Bash 工具的 run_in_background 在后台运行（timeout 填 1800000）' : '用 bg_run 在后台运行';
     return { watch, pending, how, state };
@@ -546,6 +546,9 @@ export function createButler(deps: ButlerDeps) {
     if (row.starting) return row.starting;
     row.starting = (async () => {
       if (closed) return;
+      // The Cell beside the script: a generation opened before the command carried --profile restarts it without one.
+      mkdirSync(dirOf(row.pair), { recursive: true, mode: 0o700 });
+      writeFileAtomic(join(dirOf(row.pair), 'butler.json'), `${JSON.stringify({ cell: row.pair.profile, project: row.pair.project })}\n`, { mode: 0o600 });
       await keepHub(row);
       const picked = await model(row.pair);
       if (typeof picked === 'string') {
@@ -566,7 +569,6 @@ export function createButler(deps: ButlerDeps) {
         }
         if (latest) deps.sessions.stop(latest.id);
         text = await opening(row, picked.harness, generation);
-        mkdirSync(dirOf(row.pair), { recursive: true, mode: 0o700 });
         session = deps.sessions.create(picked.harness, row.pair.workspace, picked.requested,
           { cell: row.pair.profile, project: row.pair.project, generation });
       }
