@@ -22,6 +22,7 @@ import { appendFileSync, mkdirSync, readFileSync, renameSync, statSync, unlinkSy
 import { join } from 'node:path';
 
 const defaults = {
+  /** 0 (or less) turns pulling off: the project's ready work is pulled by hand or by another host. */
   pullSeconds: 5,
   statusSeconds: 15,
   heartbeatSeconds: 30,
@@ -291,7 +292,7 @@ let nextBeat = Date.now() + config.heartbeatSeconds * 1000;
 let nextRules = Date.now();
 while (!stopping) {
   const now = Date.now();
-  if (now >= nextPull) { nextPull = now + config.pullSeconds * 1000; await pull(); }
+  if (config.pullSeconds > 0 && now >= nextPull) { nextPull = now + config.pullSeconds * 1000; await pull(); }
   if (now >= nextLook) { nextLook = now + config.statusSeconds * 1000; await look(); }
   if (now >= nextRules) { nextRules = now + 60_000; await rules(); }
   if (Date.now() >= nextBeat) { nextBeat = Date.now() + config.heartbeatSeconds * 1000; beat(); }
