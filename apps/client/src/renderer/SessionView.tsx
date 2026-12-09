@@ -30,7 +30,7 @@ import { emptyToolRuns, reduceToolRuns } from './tool-runs.ts';
 import { HistoryImageSession } from './HistoryImages.tsx';
 import type { MessageLook } from './SessionTools.tsx';
 import type { ToolRun } from './tool-runs.ts';
-import { SessionStatus } from './SessionRunningList.tsx';
+import { SessionBackground, SessionState } from './SessionRunningList.tsx';
 import { SessionRunningDetail } from './SessionRunningDetail.tsx';
 import { WorktreeActionsContext } from './SubagentWorktree.tsx';
 import type { WorktreeActions } from './SubagentWorktree.tsx';
@@ -416,6 +416,7 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
     };
   }, []);
   const summaryId = useId();
+  const summaryToggle = useRef<HTMLButtonElement>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const feedback = useContext(FeedbackContext);
   const [turnTarget, setTurnTarget] = useState<string>();
@@ -1941,11 +1942,12 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
           <span title={place.title}>{place.text}</span>
           <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>
         </span> : <span className="session-sr-only">{ready ? '实时事件已连接' : '主机 API'}</span>}
-        <SessionStatus word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone}
-          items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
-          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))} />
+        <SessionState word={unavailable ? '只读' : needsConfirmation ? '待你确认' : state} tone={tone} />
+        <SessionBackground items={runningWork(tools, history.tools, tasks)} onOpen={key => setReveal({ key })}
+          onDetail={taskId => setDetail(tasks.find(task => task.taskId === taskId))}
+          onGone={() => (input.current ?? summaryToggle.current)?.focus({ preventScroll: true })} />
         {needsConfirmation && showStop && !session.archived && stopButton}
-        <button className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
+        <button ref={summaryToggle} className="session-plain" type="button" aria-expanded={summaryOpen} aria-controls={summaryId}
           onClick={() => setSummaryOpen(open => !open)}>{summaryOpen ? '收起总结' : '总结'}</button>
         {feedback && <button className="session-plain" type="button" onClick={() => feedback({ workspace: session.workspace ?? undefined,
           chat: () => recentConversation(messages) })}>反馈</button>}
