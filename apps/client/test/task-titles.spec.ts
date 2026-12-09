@@ -10,7 +10,8 @@ const tasks = [
 
 for (const width of [1440, 390]) test.describe(`task titles at ${width}px`, () => {
   test.use({ viewport: { width, height: 800 }, isMobile: width === 390, hasTouch: width === 390 });
-  test('the running task cards and flyout use the titles projected by the host', { timeout: 60_000 }, async ({ page }) => {
+  test.describe.configure({ timeout: 60_000 });
+  test('the running task cards and flyout use the titles projected by the host', async ({ page }) => {
     expect((await page.request.post('/__fixture/reset', { data: { butler: { rows: [], cards: [], analyses: [] } } })).ok()).toBe(true);
     await page.route(url => url.pathname === '/api/polyforge/tasks', route => route.fulfill({ json: { tasks, pairs: [] } }));
     await page.goto('/');
