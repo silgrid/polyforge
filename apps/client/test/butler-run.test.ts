@@ -1,8 +1,8 @@
-// carries: apps/client/src/renderer/lane-graph.ts, apps/client/src/renderer/butler-client.ts
+// carries: apps/client/src/renderer/lane-graph.ts, apps/client/src/renderer/butler-client.ts, apps/client/src/renderer/RunPane.tsx, apps/client/src/renderer/settings/SettingsButler.tsx, apps/client/test/butler-run.test.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { laneGraph } from '../src/renderer/lane-graph.ts';
-import { butlerAttention, butlerView, openQuestions, runView } from '../src/renderer/butler-client.ts';
+import { butlerAttention, butlerRow, butlerStateLine, butlerView, openQuestions, runView } from '../src/renderer/butler-client.ts';
 import type { RunLaneStep } from '../src/renderer/butler-client.ts';
 
 const step = (id: string, extra: Partial<RunLaneStep> = {}): RunLaneStep =>
@@ -94,4 +94,27 @@ test('a butler row takes the cell and project names the host takes, and drops th
   const row = (cell: string, project: string) => ({ cell, project, state: 'running', generation: 1, pending: [] });
   const view = butlerView({ rows: [row('default', 'Shop_v2.web'), row('Default', 'x'), row('default', '.hidden'), row('default', 'a b')] });
   assert.deepEqual(view.rows.map(item => `${item.cell}/${item.project}`), ['default/Shop_v2.web']);
+});
+
+test('a butler waiting for its AIHub says so', { timeout: 5000 }, () => {
+  const plain = { cell: 'gmi', project: 'shop', state: 'running', generation: 1, pending: [] };
+  const gated = butlerRow({ ...plain, hub: { waiting: true, current: '0.3.0-rc.1', required: '0.3.0-rc.4' } });
+  assert.deepEqual(gated?.hub, { waiting: true, current: '0.3.0-rc.1', required: '0.3.0-rc.4' });
+  const line = butlerStateLine(gated!);
+  assert.ok(line.includes('等待 AIHub 升级'), line);
+  assert.ok(line.includes('0.3.0-rc.1') && line.includes('0.3.0-rc.4'), line);
+
+  // An AIHub that reports no version is shown as such, not as an empty version.
+  const silent = butlerRow({ ...plain, hub: { waiting: true, current: null, required: '0.3.0-rc.4' } });
+  const quiet = butlerStateLine(silent!);
+  assert.ok(quiet.includes('等待 AIHub 升级') && quiet.includes('未报告') && quiet.includes('0.3.0-rc.4'), quiet);
+
+  // No hub, or one the host did not write, leaves the ordinary label.
+  for (const hub of [undefined, { waiting: false, current: '0.3.0-rc.1', required: '0.3.0-rc.4' }, { waiting: true, current: '0.3.0-rc.1' }, 'waiting']) {
+    const row = butlerRow(hub === undefined ? plain : { ...plain, hub });
+    assert.equal(row?.hub, undefined, JSON.stringify(hub));
+    const text = butlerStateLine(row!);
+    assert.ok(!text.includes('等待 AIHub 升级'), text);
+    assert.ok(text.includes('管家运行中'), text);
+  }
 });
