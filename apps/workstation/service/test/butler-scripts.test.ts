@@ -18,11 +18,13 @@ const fakePf = `#!/usr/bin/env node
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 const dir = process.env.FAKE_PF_DIR;
-// As pf: --json is a global flag, before the verb.
+// As pf: --json and --profile <Cell> are global flags, before the verb.
 const raw = process.argv.slice(2);
-if (raw.indexOf('--json') > 0) { process.stderr.write('pf: unexpected argument "--json"\\n'); process.exit(2); }
-const args = raw.filter(arg => arg !== '--json');
-appendFileSync(join(dir, 'calls.log'), JSON.stringify({ args, actor: process.env.PF_ACTOR ?? null }) + '\\n');
+const args = [...raw];
+while (args[0] === '--json' || args[0] === '--profile') args.splice(0, args[0] === '--profile' ? 2 : 1);
+const late = args.find(arg => arg === '--json' || arg === '--profile');
+if (late) { process.stderr.write('pf: unexpected argument "' + late + '"\\n'); process.exit(2); }
+appendFileSync(join(dir, 'calls.log'), JSON.stringify({ raw, args, actor: process.env.PF_ACTOR ?? null }) + '\\n');
 const name = args[0] === 'ops' ? 'ops-' + args[1] : args[0] === 'file' ? 'file-' + args[1] : args[0];
 try { process.stdout.write(readFileSync(join(dir, name + '.json'), 'utf8')); }
 catch { process.stderr.write('pf: no answer for ' + name + '\\n'); process.exit(1); }
@@ -55,11 +57,11 @@ function fixture(t: TestContext, answers: Record<string, unknown>, watch: Record
     mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'watch.json'), JSON.stringify(watch));
   }
-  const calls = () => readFileSync(join(root, 'calls.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as { args: string[]; actor: string });
+  const calls = () => readFileSync(join(root, 'calls.log'), 'utf8').trim().split('\n').map(line => JSON.parse(line) as { raw: string[]; args: string[]; actor: string });
   return { root, dir, write, node, watchArgs, calls };
 }
 
-const quick = { pullSeconds: 0, statusSeconds: 0, settleSeconds: 0, heartbeatSeconds: 0 };
+const quick = { pullSeconds: 1, statusSeconds: 0, settleSeconds: 0, heartbeatSeconds: 0 };
 const running = { machine_id: 'm1', jobs: [{ work_item_id: 'wi_1', slug: 'alpha#1', status: 'running', last_work_ago_sec: 10 },
   { work_item_id: 'wi_9', slug: 'other#9', status: 'parked' }] };
 
@@ -113,6 +115,40 @@ test('a filing rule files its ticket ready with its idempotency key, only on the
   await f.node('watch.mjs', [...f.watchArgs, '--max-minutes', '0.05']);
   const filed = f.calls().filter(call => call.args[0] === 'file');
   assert.deepEqual(filed[0]?.args, ['file', 'create', '--project', 'alpha', '--bundle', 'batch', '--goal', '一批落地', '--ready', '--idem', 'butler:batch:abc']);
+});
+
+test('the watcher speaks to its own Cell', { timeout: 60_000 }, async t => {
+  const rule = { lane: 'batch', goal: '一批落地', count: [process.execPath, '-e', 'console.log(JSON.stringify({count: 4, key: "abc"}))'], min: 1, everyMinutes: 0 };
+  const answers = { 'ops-pull': { enqueued: [], held: [] }, 'ops-status': running, queue: { items: [] }, whoami: { primary_machine_id: 'm1' },
+    'file-create': { id: 'wi_new' } };
+  const { mkdirSync } = process.getBuiltinModule('node:fs') as typeof import('node:fs');
+  // Every call the watcher makes — the reads, the pull, whoami and the filing — goes to the Cell gmi, --json still before the verb.
+  const toGmi = (f: ReturnType<typeof fixture>) => {
+    const calls = f.calls();
+    for (const verb of ['ops pull', 'ops status', 'queue', 'whoami', 'file create']) {
+      assert.ok(calls.some(call => call.args.join(' ').startsWith(verb)), `the watcher called pf ${verb}`);
+    }
+    for (const call of calls) {
+      const prefix = call.args[0] === 'file' ? ['--profile', 'gmi'] : ['--profile', 'gmi', '--json'];
+      assert.deepEqual(call.raw, [...prefix, ...call.args], `pf ${call.args.join(' ')} speaks to gmi`);
+    }
+  };
+
+  const flagged = fixture(t, answers, { ...quick, file: [rule] });
+  assert.equal((await flagged.node('watch.mjs', [...flagged.watchArgs, '--profile', 'gmi', '--max-minutes', '0.05'])).code, 75);
+  toGmi(flagged);
+
+  const recorded = fixture(t, answers, { ...quick, file: [rule] });
+  mkdirSync(recorded.dir, { recursive: true });
+  writeFileSync(join(recorded.dir, 'butler.json'), JSON.stringify({ cell: 'gmi', project: 'alpha' }));
+  assert.equal((await recorded.node('watch.mjs', [...recorded.watchArgs, '--max-minutes', '0.05'])).code, 75);
+  toGmi(recorded);
+
+  const neither = fixture(t, answers, { ...quick, file: [rule] });
+  assert.equal((await neither.node('watch.mjs', [...neither.watchArgs, '--max-minutes', '0.05'])).code, 75);
+  const calls = neither.calls();
+  assert.ok(calls.some(call => call.args.join(' ') === 'ops pull --project alpha'));
+  assert.ok(calls.every(call => !call.raw.includes('--profile')), 'with no Cell given pf resolves it itself');
 });
 
 test('a second watcher of the same project leaves at once', { timeout: 30_000 }, async t => {
