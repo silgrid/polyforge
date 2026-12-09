@@ -53,6 +53,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/shared/src/release-order.mjs';
 
 export const KEEP_VERSIONS = 5;
 export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base', 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
@@ -72,12 +73,23 @@ function sha256File(path) {
   return hash.digest('hex');
 }
 
-// ------------------------------------------------------------------ versions (SemVer precedence, as pf-channel)
+// ------------------------------------------------------------------ version order (not admission)
 export function versionCmp(a, b) {
+  for (const version of [a, b]) {
+    if (!versionPattern.test(version)) fail(`invalid version ${JSON.stringify(version)}`);
+  }
+  const left = parseReleasePayloadVersion(a), right = parseReleasePayloadVersion(b);
+  if (left && right) return compareReleaseVersions(a, b);
+
+  // Compare a development anchor against compatibility spellings before breaking a tie.
+  return compareSemVer(left?.anchor ?? a, right?.anchor ?? b)
+    || (left?.development ? -1 : right?.development ? 1 : 0);
+}
+
+function compareSemVer(a, b) {
   const parse = v => {
-    const m = versionPattern.exec(v);
-    if (!m) fail(`invalid version ${JSON.stringify(v)}`);
-    return { core: [Number(m[1]), Number(m[2]), Number(m[3])], pre: m[4] ? m[4].slice(1).split('.') : null };
+    const [, major, minor, patch, pre] = versionPattern.exec(v);
+    return { core: [major, minor, patch].map(BigInt), pre: pre ? pre.slice(1).split('.') : null };
   };
   const x = parse(a), y = parse(b);
   for (let i = 0; i < 3; i++) if (x.core[i] !== y.core[i]) return x.core[i] < y.core[i] ? -1 : 1;
@@ -86,7 +98,7 @@ export function versionCmp(a, b) {
     if (i >= x.pre.length) return -1;
     if (i >= y.pre.length) return 1;
     const p = x.pre[i], q = y.pre[i], pn = /^[0-9]+$/.test(p), qn = /^[0-9]+$/.test(q);
-    if (pn && qn) { if (Number(p) !== Number(q)) return Number(p) < Number(q) ? -1 : 1; }
+    if (pn && qn) { if (BigInt(p) !== BigInt(q)) return BigInt(p) < BigInt(q) ? -1 : 1; }
     else if (pn !== qn) return pn ? -1 : 1;
     else if (p !== q) return p < q ? -1 : 1;
   }

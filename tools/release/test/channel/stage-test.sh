@@ -166,6 +166,54 @@ ok 'retain（prune-vm 的独立实现）与 pf-channel prune 对 base/arm64 的�
   node "$1" retain --root "$2" --channel test > "$3/retain.json" && PF_CHANNEL_ROOT=$2 python3 -I "$4" prune test --dry-run > "$3/prune.json" &&
   jq -e ".retained[\"base/arm64\"] == [\"0.3.0-dev.26\"] and (.keep | index(\"dl/channels/test/base/arm64/polyforge-base-0.3.0-dev.26-arm64.tar.zst\"))" "$3/retain.json" &&
   [[ $(jq -S .retained "$3/retain.json") == "$(jq -S .retained "$3/prune.json")" ]]' _ "$STAGE_MJS" "$M" "$T" "$PF_CHANNEL"
+ok 'versionCmp：共用版本向量，保持 stage 的既有版本语法' node --input-type=module -e '
+  import assert from "node:assert/strict";
+  import { readFileSync } from "node:fs";
+  const [, , stage, vectors] = process.argv;
+  const { retainedSet, versionCmp } = await import(stage);
+  const { ordered } = JSON.parse(readFileSync(vectors, "utf8"));
+  const versions = ordered.map(([v, tag]) => { assert.throws(() => versionCmp(tag, "0.3.0")); return v; });
+  const admitted = versions.filter(v => v.includes("-") || !v.includes(".dev."));
+  for (const v of versions.filter(v => !admitted.includes(v))) assert.throws(() => versionCmp(v, "0.3.0"));
+  for (const [i, a] of admitted.entries()) for (const [j, b] of admitted.entries()) {
+    assert.equal(versionCmp(a, b), Math.sign(i - j), `${a} vs ${b}`);
+  }
+  const mixed = ["0.3.0-alpha", "0.3.0-rc.4.dev.2", "0.3.0-rc.4", "0.3.0-rc.4.alpha", "0.3.0-rc.4.dev.0"];
+  assert.deepEqual([...mixed].reverse().sort(versionCmp), mixed);
+  const rc = [1, 2, 3, 8, 9, 10, 11].map(n => `0.3.0-rc.${n}`);
+  const manifests = { mac: Object.fromEntries(rc.map(v => [v, { file: `${v}.zip` }])) };
+  const ordinary = retainedSet("test", manifests, { mac: rc[0] }, { mac: [rc[1], rc[0]] });
+  assert.deepEqual(ordinary.retained.mac, [...rc].reverse());
+' _ "$STAGE_MJS" "$REPO/conformance/tables/release-versions.json"
+
+stage_order() (   # stage_order VERSION LIVE SERIES: mock only the locally mirrored signed pointer or index
+  local version=$1 live=$2 series=$3
+  local root=$T/order/$series-$version dir kind pointer
+  if [[ $series == index ]]; then dir=$root/dl/channels/test; kind=channel-index; pointer=index.json
+  else dir=$root/dl/channels/test/mac; kind=mac-app; pointer=manifest.json; fi
+  mkdir -p "$dir" || return
+  jq -cn --arg v "$live" --arg k "$kind" '{schema:2, kind:$k, channel:"test", version:$v, published:"2026-12-02T00:00:00Z"}' > "$root/payload.json" || return
+  node "$ENV" sign --name test "$root/payload.json" "$dir/$pointer" < "$T/key.pem" > /dev/null || return
+  jq -n --arg v "$version" --arg f "$T/mac.zip" '{channel:"test",version:$v,items:[{kind:"mac-app",file:$f,name:"Polyforge-\($v)-arm64.zip",payload:{arch:"arm64"}}]}' > "$root/items.json" || return
+  node "$STAGE_MJS" build --input "$root/items.json" --mirror "$root" --out "$T/order-out-$series-$version" \
+    --run 20261202T000000Z-test-order --envelope "$ENV" --key-name test --public-key "$T/pub.pem" \
+    --published 2026-12-02T00:00:00Z < "$T/key.pem"
+)
+ok 'stage：普通 RC 可前进' stage_order 0.3.0-rc.10 0.3.0-rc.9 mac
+refuses 'stage：普通 RC 防降级' 'mac: live is 0.3.0-rc.10, 0.3.0-rc.9 is not newer' stage_order 0.3.0-rc.9 0.3.0-rc.10 mac
+ok 'stage：RC 可替换开发版指针（仅合成 test）' stage_order 0.3.0-rc.4 0.3.0-rc.4.dev.2 mac
+refuses 'stage：index 拒绝从 RC 退回开发号' 'index: live is 0.3.0-rc.4, 0.3.0-rc.4.dev.2 is not newer' stage_order 0.3.0-rc.4.dev.2 0.3.0-rc.4 index
+ok 'retain：普通 RC 和开发号均按预期保留，且与 Python promoter 一致' bash -c '
+  set -e
+  root=$1; mkdir -p "$root/dl/channels/test/mac"
+  for v in 0.3.0-rc.3 0.3.0-rc.3.1 0.3.0-rc.4.dev.1 0.3.0-rc.4.dev.2 0.3.0-rc.4.dev.10 0.3.0-rc.4 0.3.0-rc.10; do
+    jq -cn --arg v "$v" '\''{schema:2,kind:"mac-app",channel:"test",version:$v,published:"2026-12-02T00:00:00Z",file:"fixture.zip",size:1,sha256:("a"*64)}'\'' > "$root/payload.json"
+    node "$3" sign --name test "$root/payload.json" "$root/dl/channels/test/mac/manifest-$v.json" < "$4" > /dev/null
+  done
+  node "$2" retain --root "$root" --channel test > "$root/retain.json"
+  PF_CHANNEL_ROOT=$root python3 -I "$5" prune test --dry-run > "$root/prune.json"
+  jq -e '\''.retained.mac == ["0.3.0-rc.10","0.3.0-rc.4","0.3.0-rc.4.dev.10","0.3.0-rc.4.dev.2","0.3.0-rc.4.dev.1"]'\'' "$root/retain.json"
+  [[ $(jq -S .retained "$root/retain.json") == "$(jq -S .retained "$root/prune.json")" ]]' _ "$T/rc-retain" "$STAGE_MJS" "$ENV" "$T/key.pem" "$PF_CHANNEL"
 SV=$T/sv
 mkdir -p "$SV/workstation/channel"
 cp -a "$APPS/site" "$SV/site"
