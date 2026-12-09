@@ -160,8 +160,8 @@ verify_item() {
     # the launcher's tests also start the image's engine gate (hub-run), put the bundle's station placeholder in a
     # fake release (fixtures) and keep the machine's own host out (test-host.mjs)
     launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
-        "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
-        --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
+        'apps/workstation/service/*' 'packages/*' "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
+        --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub launcher-test "$apps" bash -c 'node --test --test-concurrency=$(( $(getconf _NPROCESSORS_ONLN) < 8 ? 1 : 3 )) workstation/launcher/test/*.test.mjs' ;;
     channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
       sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;

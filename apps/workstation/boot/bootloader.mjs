@@ -10,7 +10,7 @@
 // itself at that write step), PF_BOOT_TEST_FAIL_AT (a write fails at the first step with that label).
 import { execFile, spawn, spawnSync } from 'node:child_process';
 import { createHash, createPublicKey, randomUUID, verify } from 'node:crypto';
-import { appendFileSync, chmodSync, closeSync, createReadStream, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync,
+import { appendFileSync, chmodSync, closeSync, createReadStream, existsSync, fsyncSync, lstatSync, mkdirSync, mkdtempSync, openSync,
   readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, unlinkSync, writeSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
@@ -18,6 +18,7 @@ import { Socket } from 'node:net';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareReleaseVersions, parseReleasePayloadVersion } from './release-order.mjs';
+import { developmentVersion, readDevChannel } from './dev-channel-pin.mjs';
 
 const self = fileURLToPath(import.meta.url);
 const bootstrap = dirname(self);
@@ -190,8 +191,11 @@ function loadImage() {
         channel.origins.length > 8 || new Set(channel.origins).size !== channel.origins.length || !channel.origins.every(origin) ||
         !/^\/(?:[a-z0-9_-]+\/)*[a-z0-9_-]+$/.test(channel.root) || !name || key.asymmetricKeyType !== 'ed25519' ||
         keyIdFor(key, name) !== channel.keyId) throw 0;
-    return { channel: channel.channel, keyId: channel.keyId, key, level: base.level, platform: base.platform, version: base.version,
+    const image = { channel: channel.channel, keyId: channel.keyId, key, level: base.level, platform: base.platform, version: base.version,
       arch, origins: channel.origins, root: channel.root };
+    const dev = readDevChannel(bootstrap, image);
+    if (!dev && existsSync(join(bootstrap, 'dev-channel.json'))) throw 0;
+    return { ...image, dev };
   } catch { fail('image-invalid', 4); }
 }
 
@@ -244,19 +248,22 @@ function strictBase64(value) {
   return bytes;
 }
 /** Steps 4–5b of §I1.7 on an envelope object (a .release.json's or the channel manifest's): the payload. */
-function checkEnvelope(img, envelope, version) {
+function checkEnvelope(img, envelope, version, installed = false) {
+  // Only verification of a local release can use the development pin; cold-boot downloads stay public.
+  const dev = installed && img.dev && envelope?.key === img.dev.keyId ? img.dev : null;
+  const pin = dev || img;
   // Step 4: channel/envelope.mjs verifyEnvelope semantics on the re-serialised envelope object.
   if (Buffer.byteLength(JSON.stringify(envelope) ?? '') > 64 << 10 || !keysAre(envelope, 'key', 'payload', 'signature') ||
-      envelope.key !== img.keyId) fail('release-signature-invalid');
+      envelope.key !== pin.keyId) fail('release-signature-invalid');
   const bytes = strictBase64(envelope.payload);
   const signature = strictBase64(envelope.signature);
-  if (signature.length !== 64 || !verify(null, bytes, img.key, signature)) fail('release-signature-invalid');
+  if (signature.length !== 64 || !verify(null, bytes, pin.key, signature)) fail('release-signature-invalid');
   // Step 5 (after envelope.mjs checkPayload).
   let p;
   try { p = JSON.parse(utf8.decode(bytes)); } catch { fail('release-manifest-invalid'); }
   const names = Array.isArray(p?.components) ? p.components.map(c => c?.name).sort().join() : '';
-  if (!isObj(p) || !Number.isSafeInteger(p.schema) || p.schema < 2 || p.kind !== 'bundle' || p.channel !== img.channel ||
-      typeof p.version !== 'string' || !strictVersion.test(p.version) || typeof p.published !== 'string' ||
+  if (!isObj(p) || !Number.isSafeInteger(p.schema) || p.schema < 2 || p.kind !== 'bundle' || p.channel !== pin.channel ||
+      typeof p.version !== 'string' || !strictVersion.test(p.version) || ((img.dev || img.root === '/channels/dev') && developmentVersion(p.version) !== Boolean(dev)) || typeof p.published !== 'string' ||
       !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.published) || Number.isNaN(Date.parse(p.published)) ||
       new Date(p.published).toISOString().slice(0, 19) + 'Z' !== p.published || p.platform !== img.platform ||
       (version !== undefined && p.version !== version) || !Number.isSafeInteger(p.requires?.base) || p.requires.base < 1 ||
@@ -285,7 +292,7 @@ export function verifyRelease(img, dir, version, { full = true, legacy = [], id 
   let doc;
   try { doc = JSON.parse(utf8.decode(readFileSync(file))); } catch { fail('release-manifest-invalid'); }
   if (!keysAre(doc, 'schema', 'envelope') || doc.schema !== 1) fail('release-manifest-invalid');
-  const p = checkEnvelope(img, doc.envelope, version);
+  const p = checkEnvelope(img, doc.envelope, version, true);
   const signed = Object.fromEntries(p.components.map(c => [c.name, c.tree]));
   if (full) {
     if (readdirSync(dir).length !== 5) fail('release-layout-invalid');

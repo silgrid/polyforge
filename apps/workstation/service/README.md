@@ -458,10 +458,15 @@ the result if the engine or the connection was replaced, the key changed, or
 the request was canceled. An unavailable engine leaves the public behavior in
 place; a registry row alone does not establish a login.
 
-The next launcher integration needs only this host-derived boolean. Neither
-the launcher nor step agents get the verifier, connection credentials or
-identity payload. This adds no UI, HTTP or launcher route and does not change
-download authorization, signing, or paths.
+`GET /api/host/dev-channel-eligibility` returns only `{eligible: boolean}`;
+it requires the existing host login and does not accept query parameters.
+Step agents do not hold that login and cannot use this HTTP route. The local
+supervisor uses its existing loopback host login to read the boolean, ending
+that session after the check. It does not get the AIHub credential or identity.
+Only a successful development offer sets `channel: 'dev'` in
+`GET /api/settings/components`; the same confirmation flow submits the
+version, and the supervisor rechecks eligibility before fetching a development
+candidate. None of this authorizes or proxies downloads.
 
 ## Type checking
 

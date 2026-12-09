@@ -47,7 +47,7 @@ function readStored(): Stored | undefined {
     const value = JSON.parse(storage()?.getItem(storageKey) ?? 'null') as Stored | null;
     if (!value || typeof value.checkedAt !== 'number' || !Number.isFinite(value.checkedAt)) return undefined;
     const report = value.report;
-    const valid = report && typeof report.current === 'string' && typeof report.latest === 'string' && typeof report.upgradable === 'boolean';
+    const valid = report && report.channel !== 'dev' && typeof report.current === 'string' && typeof report.latest === 'string' && typeof report.upgradable === 'boolean';
     return { checkedAt: value.checkedAt, ...(valid && { report }) };
   } catch { return undefined; }
 }
@@ -57,7 +57,8 @@ function store(value: Stored) {
 
 /** A check's answer, from the background or the popover: the mark follows it, and so do the host's other tabs. */
 export function recordBundleCheck(report: SettingsComponentsCheck) {
-  store({ checkedAt: Date.now(), report });
+  // Eligibility is live; do not restore a development offer from another page or session.
+  store({ checkedAt: Date.now(), ...(report.channel !== 'dev' && { report }) });
   set({ report });
   return report;
 }

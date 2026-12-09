@@ -17,13 +17,18 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, writeFileSync } from 'node:fs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
+import { createServer as createHttpsServer } from 'node:https';
 import { createConnection } from 'node:net';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startProxy } from './proxy.mjs';
 
 const [bootstrap, files, state, plan] = process.argv.slice(2);
+const base = JSON.parse(await readFile(join(files, 'channel-base.json'), 'utf8'));
+const publicRequests = [], devRequests = [];
 const channel = createServer(async (req, res) => {
+  publicRequests.push(req.url);
+  if (!req.url.startsWith(base.root + '/')) return res.writeHead(404).end();
   let name = req.url.split('/').pop();
   // The seedless stage 0's first boot (no selection yet) gets the first release, when the run has one (hub-run.mjs).
   if (name === 'manifest.json' && existsSync(join(files, 'manifest-first.json')) && !existsSync(join(state, 'components/selection.json'))) name = 'manifest-first.json';
@@ -32,9 +37,23 @@ const channel = createServer(async (req, res) => {
 });
 await new Promise(resolve => channel.listen(0, '127.0.0.1', resolve));
 const proxy = process.env.FIXTURE_PROXY === '1' ? await startProxy(undefined, { hosts: { 'channel.invalid': '127.0.0.1' } }) : null;
-const base = JSON.parse(await readFile(join(files, 'channel-base.json'), 'utf8'));
 await writeFile(join(bootstrap, 'channel.json'), JSON.stringify({ ...base,
   origins: [`http://${proxy ? 'channel.invalid' : '127.0.0.1'}:${channel.address().port}`] }));
+let development;
+if (existsSync(join(files, 'development.json'))) {
+  const pin = JSON.parse(await readFile(join(files, 'development.json'), 'utf8'));
+  development = createHttpsServer({ key: await readFile(join(files, 'fixture-key.pem')), cert: await readFile(join(files, 'fixture-cert.pem')) }, async (req, res) => {
+    devRequests.push(req.url);
+    if (!req.url.startsWith(pin.root + '/') || req.headers.authorization || req.headers.cookie) return res.writeHead(404).end();
+    const name = req.url.split('/').pop().replace(/[^\w.-]/g, '');
+    try { res.writeHead(200).end(await readFile(join(files, 'development', name))); }
+    catch { res.writeHead(404).end(); }
+  });
+  await new Promise(resolve => development.listen(0, '127.0.0.1', resolve));
+  if (process.env.FIXTURE_OMIT_DEV_PIN !== '1') {
+    await writeFile(join(bootstrap, 'dev-channel.json'), JSON.stringify({ ...pin, origins: [`https://127.0.0.1:${development.address().port}`] }));
+  }
+}
 const env = { ...process.env, ...(proxy && { HTTP_PROXY: proxy.url }), PF_STATION_STATE: state, POLYFORGE_DATA_DIR: join(state, 'polyforge-data'),
   XDG_CONFIG_HOME: join(state, 'polyforge-config'), PF_STATION_ORIGIN: process.env.FIXTURE_ORIGIN ?? 'https://station.example.test:8443/',
   PF_STATION_PASSWORD: 'fixture password', PF_LAUNCHER_TEST_BOOTSTRAP: bootstrap };
@@ -164,6 +183,14 @@ for (const step of JSON.parse(plan)) {
       res.resume();
       res.once('end', () => resolve(res.statusCode === 200 ? res.headers['x-fixture-station'] : undefined));
     }).once('error', () => resolve()).end()) });
+  } else if (step.do === 'download-counts') {
+    out.push({ step: 'download-counts', public: publicRequests.length, dev: devRequests.length,
+      blobs: devRequests.filter(path => path.includes('/blobs/sha256/')).length });
+  } else if (step.do === 'public-manifest') {
+    const response = await fetch(`http://127.0.0.1:${channel.address().port}${base.root}/bundle/${process.arch === 'arm64' ? 'arm64' : 'amd64'}/manifest.json`);
+    const envelope = await response.json();
+    const payload = JSON.parse(Buffer.from(envelope.payload, 'base64').toString('utf8'));
+    out.push({ step: 'public-manifest', version: payload.version, keyId: envelope.key });
   } else if (step.do === 'boot-state') {
     out.push({ step: 'boot-state', value: JSON.parse(readFileSync(join(state, 'components/boot-state.json'), 'utf8')) });
   } else if (step.do === 'procs') {
@@ -260,9 +287,10 @@ for (const step of JSON.parse(plan)) {
   else out.push({ step: step.args.join(' '), ...(await cli(step.args)) });
 }
 channel.close();
+development?.close();
 await proxy?.close();
 if (gate) {
   gate.kill('SIGTERM');
   await gate.exited;
 }
-process.stdout.write(JSON.stringify({ out, diagnostics, ...(proxy && { proxied: proxy.log }) }));
+process.stdout.write(JSON.stringify({ out, diagnostics, ...(development && { publicRequests, devRequests }), ...(proxy && { proxied: proxy.log }) }));
