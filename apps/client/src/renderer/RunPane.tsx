@@ -5,9 +5,10 @@ import type { JobRow, ListFailure, Session, TaskRow, Transport } from '../shared
 import { useAfterOutage } from './after-outage.ts';
 import { connectionLost, hostJson } from './host-login.ts';
 import { ListNote } from './ReadFailure.tsx';
-import { runningTask, workListing } from '../shared/jobs-wire.ts';
+import { runningTask, taskElapsed, workListing } from '../shared/jobs-wire.ts';
 import type { WorkRow } from '../shared/jobs-wire.ts';
 import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
+import { formatDuration } from './format.ts';
 import { answerButler, butlerAttention, readButlers, restartButler, rowAttention } from './butler-client.ts';
 import type { ButlerPending, ButlerRow, ButlerState, ButlerView } from './butler-client.ts';
 import { ButlerHandbook } from './ButlerHandbook.tsx';
@@ -190,8 +191,7 @@ type Props = {
 };
 
 /**
- * 「运行态」: the running cards on top (they scroll sideways; a click opens the run detail beside the panel) and below a
- * tab per project's butler — its state, its questions for the owner and its conversation.
+ * 「运行态」: the project tabs sit above the running cards and the selected butler's conversation.
  */
 export function RunPane({ connectionKey, transport, open, onClose, butlers, focusRequest, onFocusDone, onOpenWorkItem, onOpenTask, modelScope,
   closeIcon, workspaceRevision = 0, onOpenAIHubSettings, workspaces = [], renderButler }: Props) {
@@ -210,7 +210,6 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
   // Answered questions stay on screen greyed; the host's next read no longer lists them.
   const [answered, setAnswered] = useState<readonly { row: string; item: ButlerPending; label: string }[]>([]);
   const consumed = useRef<Props['focusRequest']>(undefined);
-  const projects = [...new Set(cards.map(projectOf).filter(Boolean))].sort();
   const shown = project ? cards.filter(card => projectOf(card) === project) : cards;
   const card = cards.find(item => cardKey(item) === selected);
   const rows = useMemo(() => [...butlers.view?.rows ?? []].sort((a, b) => a.project.localeCompare(b.project) || a.cell.localeCompare(b.cell)), [butlers.view]);
@@ -239,9 +238,24 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
       {!connectionKey ? <p className="jobs-note">未连接主机</p> : <>
         <section className="run-cards" aria-label="正在运行">
           <div className="run-cards-head">
-            <b>正在运行</b>{!loading && !error && <span className="run-muted">{shown.length} 张</span>}
-            {projects.length > 1 && <select aria-label="按项目筛选" value={project} onChange={event => setProject(event.target.value)}>
-              <option value="">全部项目</option>{projects.map(name => <option key={name} value={name}>{name}</option>)}</select>}
+            <span className="run-cards-count"><b>正在运行</b>{!loading && !error && <span className="run-muted">{shown.length} 张</span>}</span>
+            {(rows.length > 0 || project) && <div className="run-project-controls">
+              <button type="button" className="run-butler-tab" aria-pressed={!project} onClick={() => setProject('')}>全部卡片</button>
+              {rows.length > 0 && <div className="run-butler-tabs" role="tablist" aria-label="项目管家">
+                {rows.map(row => {
+                  const count = rowAttention(row);
+                  return <button type="button" role="tab" key={rowKey(row)} aria-selected={row === active} className="run-butler-tab"
+                    onClick={() => {
+                      setTab(rowKey(row));
+                      setProject(row.project);
+                      if (card && projectOf(card) !== row.project) setSelected(undefined);
+                    }} aria-label={`${row.project}${ambiguous(row) ? ` · ${row.cell}` : ''}${count ? `，${count} 件待处理` : ''}`}>
+                    {row.project}{ambiguous(row) && <small> · {row.cell}</small>}
+                    {count > 0 && <span className="run-badge" aria-hidden="true">{count}</span>}
+                  </button>;
+                })}
+              </div>}
+            </div>}
           </div>
           {loading ? <ListNote className="jobs-note" kind="loading">正在读取工单列表…</ListNote>
             : error ? <ListNote className="jobs-note" kind="error" failure={failure}>{error}</ListNote>
@@ -253,14 +267,21 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
             : <ul className="run-strip">{shown.map(item => {
               const key = cardKey(item);
               const parked = item.row.status === 'parked' || item.row.status === 'blocked';
+              const step = item.kind === 'job' && item.row.currentStep ? stepLabel(item.row.currentStep) : undefined;
+              const elapsed = item.kind === 'task' ? taskElapsed(item.row) : undefined;
               return <li key={key}><button type="button" className="run-card" aria-pressed={key === selected} data-parked={parked || undefined}
                 aria-label={`${cardLabel(item)} ${title(item)}`.trim()} data-kind={item.kind}
                 onClick={() => setSelected(key === selected ? undefined : key)}>
-                <span className="run-card-head"><b>{ref(item)}</b>
-                  {item.kind === 'analysis' ? <small className="run-card-tag">分析</small>
-                    : <small>{item.kind === 'job' && item.row.currentStep ? stepLabel(item.row.currentStep) : ''}</small>}</span>
+                <span className="run-card-head">
+                  {item.kind !== 'task' && <b title={ref(item)}>{ref(item)}</b>}
+                  <small className="run-card-tag">{item.kind === 'analysis' ? '分析' : item.kind === 'task' ? '任务' : '工单'}</small>
+                </span>
                 <span className="run-card-title">{title(item)}</span>
-                <WorkStatus value={item.row.status} />
+                <span className="run-card-meta">
+                  <WorkStatus value={item.row.status} />
+                  {step && <small title={step}>{step}</small>}
+                  {elapsed !== undefined && <small>{formatDuration(elapsed)}</small>}
+                </span>
               </button></li>;
             })}</ul>}</>}
         </section>
@@ -269,16 +290,6 @@ export function RunPane({ connectionKey, transport, open, onClose, butlers, focu
             : !butlers.view ? <p className="run-muted run-butler-note" role="status">正在读取管家…</p>
             : !rows.length ? <p className="run-muted run-butler-note">没有映射的项目，管家未启动。</p>
             : <>
-              <div className="run-butler-tabs" role="tablist" aria-label="项目管家">
-                {rows.map(row => {
-                  const count = rowAttention(row);
-                  return <button type="button" role="tab" key={rowKey(row)} aria-selected={row === active} className="run-butler-tab"
-                    onClick={() => setTab(rowKey(row))} aria-label={`${row.project}${ambiguous(row) ? ` · ${row.cell}` : ''}${count ? `，${count} 件待处理` : ''}`}>
-                    {row.project}{ambiguous(row) && <small> · {row.cell}</small>}
-                    {count > 0 && <span className="run-badge" aria-hidden="true">{count}</span>}
-                  </button>;
-                })}
-              </div>
               {active && <div className="run-butler" role="tabpanel" aria-label={`${active.project} 的管家`}>
                 <ButlerStatus key={rowKey(active)} row={active} onHandbook={() => setHandbook(active)}
                   onRestart={async () => {
