@@ -4,7 +4,10 @@
 // when something needs judging — printing the handbooks, the events and a short snapshot. The harness wakes the
 // session when a background command ends; the session handles the events and starts this script again.
 //
-//   node watch.mjs --dir <state dir> --project <project> --handbook <general handbook> [--max-minutes N]
+//   node watch.mjs --dir <state dir> --project <project> --handbook <general handbook> [--profile <Cell>] [--max-minutes N]
+//
+// Every pf call goes to the project's Cell: --profile, else the `cell` the butler program records in <dir>/butler.json;
+// with neither, pf resolves the Cell itself.
 //
 // Exit 0: events to judge. Exit 75: the run limit came with nothing to judge — just start it again. Exit 2: bad use.
 // Thresholds, rules and periods come from <dir>/watch.json (every key optional, see `defaults`); what it already woke
@@ -75,6 +78,9 @@ function writeJson(name, value) {
 }
 
 const config = { ...defaults, ...readJson('watch.json', {}) };
+const cell = [flags.profile, readJson('butler.json', {})?.cell].find(value => typeof value === 'string' && value !== '');
+// --profile, like --json, is pf's global flag: it goes before the verb.
+const pfArgv = args => [pfBin, ...(cell ? ['--profile', cell] : []), ...args];
 const maxMinutes = Number(flags['max-minutes'] ?? config.maxMinutes ?? 0);
 const logFile = join(dir, 'watch.log');
 
@@ -102,8 +108,7 @@ function run(argv, timeoutMs = 60_000) {
 }
 
 async function pfJson(args) {
-  // --json is pf's global flag: it goes before the verb.
-  const result = await run([pfBin, '--json', ...args]);
+  const result = await run(pfArgv(['--json', ...args]));
   if (result.code !== 0) throw new Error(`pf ${args.join(' ')}: exit ${result.code}: ${result.err.trim().split('\n').at(-1) ?? ''}`);
   return JSON.parse(result.out);
 }
@@ -226,8 +231,8 @@ async function rules() {
     try { const doc = JSON.parse(result.out); count = Number(doc.count); key = String(doc.key ?? ''); } catch { /* a bare number */ }
     if (result.code !== 0 || !Number.isFinite(count) || count < (rule.min ?? 1)) continue;
     const idem = `butler:${rule.lane}:${key || new Date(now).toISOString().slice(0, 10)}`;
-    const filed = await run([pfBin, 'file', 'create', '--project', project, '--bundle', rule.lane, '--goal', rule.goal ?? `${rule.lane}（${count}）`,
-      '--ready', '--idem', idem]);
+    const filed = await run(pfArgv(['file', 'create', '--project', project, '--bundle', rule.lane, '--goal', rule.goal ?? `${rule.lane}（${count}）`,
+      '--ready', '--idem', idem]));
     log(`file ${rule.lane} (${count}, ${idem}): exit ${filed.code} ${filed.out.trim()} ${filed.err.trim()}`);
     if (filed.code !== 0) event(`file:${rule.lane}:${idem}`, `按规则建 ${rule.lane} 票没成功：${filed.err.trim().split('\n').at(-1) ?? ''}`);
   }
