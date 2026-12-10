@@ -63,6 +63,7 @@ export const KNOWN_EXPORTER_SHAS = Object.freeze([
   'b06a09adf9214ee509195ca5cdb54ccda2c50e6f31eb769858190300d2e14d9a', // dev.31
   '948c1446754565e320cc3e82d0b521027e9994d047ff2b948a9d9681f376fa0d', // rc.1
   '5f14d7fb9f2a4e590bd83a2c59976be23ef744256542d131c031cd035121b3bf', // rc.2
+  '8efca66f724be8987eacc976db0da6ceacf2379b914afc2d4632d4a598cba7c5', // rc.3, rc.4.dev.1–dev.3
 ]);
 const MAX_RATIO = 50;
 const RATIO_FLOOR = 64 * 1024 * 1024;

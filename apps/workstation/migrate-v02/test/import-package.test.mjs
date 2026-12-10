@@ -164,13 +164,15 @@ test('topoOrder puts related items first and reports the edge that closes a cycl
 test('the exporter registry holds the released export kits (MIG-EXP increment 5 build)', () => {
   // registered, so packages from these kits still import once a later Bundle ships another export-v02.mjs:
   // 452bef50… is the dev.28 kit, 82dde525… the one dev.29 and dev.30 shipped (dev.31 changed export-v02.mjs), b06a09ad… dev.31's
-  // (rc.1's package v2 changed export-v02.mjs), 948c1446… rc.1's (rc.2 changed export-v02.mjs), 5f14d7fb… rc.2's (rc.3 changed export-v02.mjs)
+  // (rc.1's package v2 changed export-v02.mjs), 948c1446… rc.1's (rc.2 changed export-v02.mjs), 5f14d7fb… rc.2's (rc.3 changed export-v02.mjs),
+  // 8efca66f… the one rc.3 and rc.4.dev.1–dev.3 shipped (rc.4.dev.4 changed export-v02.mjs)
   assert.deepEqual(KNOWN_EXPORTER_SHAS, [
     '452bef50c5a81a5c69a227ba364ca656e2aa9559c86f086bfc0ce2b43cf6cf72',
     '82dde5254e8a7a7826045054d9782c0b48afcaa1f07881f5606a6c022bd07aac',
     'b06a09adf9214ee509195ca5cdb54ccda2c50e6f31eb769858190300d2e14d9a',
     '948c1446754565e320cc3e82d0b521027e9994d047ff2b948a9d9681f376fa0d',
     '5f14d7fb9f2a4e590bd83a2c59976be23ef744256542d131c031cd035121b3bf',
+    '8efca66f724be8987eacc976db0da6ceacf2379b914afc2d4632d4a598cba7c5',
   ]);
   for (const sha of KNOWN_EXPORTER_SHAS) assert.ok(acceptedExporters().has(sha));
 });
