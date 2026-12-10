@@ -56,7 +56,7 @@ test('健康检查 follows 此主机 in 主机\'s list; only 需要处理 and �
   await headAction(page, '开始检查').click();
   await expect(healthPage(page).getByRole('status', { name: '检查结果' })).toHaveText('2 项需要处理 · 2 项提醒 · 1 项正常 · 0 项未检查');
   const shown = healthPage(page).getByRole('list', { name: '需要处理和提醒', exact: true });
-  await expect(shown.locator(':scope > li')).toHaveText([/Git 身份/, /项目要求的主机工具/, /仓库声明的系统软件包/, /临时目录/]);
+  await expect(shown.locator(':scope > li')).toHaveText([/临时目录/, /Git 身份/, /项目要求的主机工具/, /仓库声明的系统软件包/]);
   // A repository's missing package shows, its 加入主机清单 stays on the desktop.
   await expect(healthPage(page).getByRole('group', { name: 'a/ieops', exact: true })).toContainText('缺少：protobuf-compiler。');
   await expect(healthPage(page).getByRole('group', { name: 'Git 身份', exact: true }).getByRole('button', { name: '去设置' })).toBeVisible();

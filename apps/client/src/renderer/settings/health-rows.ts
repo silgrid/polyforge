@@ -116,13 +116,13 @@ export const doctorTable: Record<string, Entry> = {
     fix: { fail: '有项目要求的工具在此主机上没装好，各项目给的安装提示见原文。', warn: '有项目的主机要求读不出来，见原文。' } },
   'environment declarations': { title: '环境声明', group: 'workspace',
     fix: { warn: '有仓库的环境声明里写了地址，见原文。', fail: '有仓库的环境声明不合格，不会部署它，逐个原因见原文。' } },
-  'workspace scratch': { title: '临时目录', group: 'workspace', fix: { warn: '临时目录里有过期或放错位置的内容。' },
+  'workspace scratch': { title: '临时目录', group: 'host', fix: { warn: '临时目录里有过期或放错位置的内容。' },
     action: prune('scratch', '删除各工作空间 scratch/ 里过期的批次（raw 超过 3 天，tasks、sessions 超过 14 天）；放错位置的内容只列出、不删。') },
   'capsule retention': { title: '胶囊保留', group: 'workspace', fix: { warn: '有可以精简的旧胶囊。' },
     action: prune('capsules', '精简已收尾超过 14 天的胶囊（只留 artifacts/ 和 capsule.json），删除已失败或取消的旧现场和它们的 git 目录；有未推送改动的保留。') },
   'rebuildable artifacts': { title: '可重建产物', group: 'workspace', fix: { warn: '已结束的工单里有可以删掉的构建产物。' },
     action: prune('rebuildables', '删除已结束工单的胶囊里、仓库声明可重建的构建产物目录；产物、提交和 git 状态不动。') },
-  'disk watermark': { title: '磁盘用量', group: 'workspace', fix: { warn: '磁盘用量超过 70%，或有目录读不出来，见原文。' } },
+  'disk watermark': { title: '磁盘用量', group: 'host', fix: { warn: '磁盘用量超过 70%，或有目录读不出来，见原文。' } },
 };
 
 const statusOrder: Record<HealthStatus, number> = { fail: 0, warn: 1, pass: 2, skip: 3 };

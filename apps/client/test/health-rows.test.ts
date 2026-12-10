@@ -61,7 +61,7 @@ test('doctor rows: a title and class of their own, the default connection unname
   assert.deepEqual([future.title, future.group, future.summary], ['a future row', 'host', '正常']);
 });
 
-/** Every row the page can show and its block: 主机 what the host itself has, 工作空间 what each workspace or its repositories hold. */
+/** Every row the page can show and its block: 主机 what the host itself has (scratch and the disk too), 工作空间 what each workspace or its repositories hold. */
 const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:pf build:', 'host'], ['doctor:daemon socket:', 'host'], ['doctor:config reload:', 'host'], ['doctor:config:', 'host'],
   ['doctor:python3:', 'host'], ['doctor:null device:', 'host'], ['doctor:audit tools:', 'host'], ['doctor:daemon command path:', 'host'],
@@ -70,8 +70,8 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:workspace yaml:', 'workspace'], ['doctor:workflow lanes:', 'workspace'], ['doctor:lanes available:', 'workspace'],
   ['doctor:workspace layout:', 'workspace'], ['doctor:workspace memory policy:', 'workspace'], ['doctor:workspace repo clones:', 'workspace'],
   ['doctor:light verification fallbacks:', 'workspace'], ['doctor:host prerequisites:', 'workspace'], ['doctor:environment declarations:', 'workspace'],
-  ['doctor:workspace scratch:', 'workspace'], ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
-  ['doctor:disk watermark:', 'workspace'],
+  ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
+  ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
   ['system-packages', 'host'], ['system-packages-unlisted', 'host'], ['system-packages-gh', 'host'], ['declared-packages', 'workspace'],
   ['image', 'host'], ['aihub', 'host'], ['containers', 'host'], ['remote', 'host'], ['state-disk', 'host'], ['umask', 'host'],
@@ -186,11 +186,11 @@ test('2 blocks in order, 主机 then 工作空间, each with its counts; a block
   const rows = healthRows({ doctor: structuredClone(doctor) as never, origins: [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }] });
   const sections = healthSections(rows);
   assert.deepEqual(sections.map(section => [section.title, section.open, section.counts]), [
-    ['主机', true, { fail: 1, warn: 2, pass: 5, skip: 0 }],
-    ['工作空间', true, { fail: 1, warn: 2, pass: 0, skip: 1 }],
+    ['主机', true, { fail: 1, warn: 3, pass: 5, skip: 0 }],
+    ['工作空间', true, { fail: 1, warn: 1, pass: 0, skip: 1 }],
   ]);
   const well = healthSections(healthRows({ doctor: { ok: true, checks: [{ name: 'pf build', status: 'pass', detail: 'v' },
-    { name: 'workspace scratch', status: 'warn', detail: 'stale' }] } }));
+    { name: 'workspace layout', status: 'warn', detail: 'stray file' }] } }));
   assert.deepEqual(well.map(section => [section.group, section.open]), [['host', false], ['workspace', true]]);
   // Within a block: 需要处理, 提醒, 正常, 未检查, as given within each.
   const order = { fail: 0, warn: 1, pass: 2, skip: 3 };

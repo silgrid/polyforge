@@ -99,10 +99,10 @@ test('开始检查 runs the check; 2 blocks, 主机 and 工作空间, those with
     { timeout: 15_000 });
   expect(posts).toEqual(['health:run']);
   await expect(healthPage(page).locator('.pf-settings-health-group > summary')).toHaveText([
-    /^主机.*2 项需要处理 · 4 项提醒 · 6 项正常$/, /^工作空间.*1 项需要处理 · 1 项提醒 · 1 项未检查$/]);
+    /^主机.*2 项需要处理 · 5 项提醒 · 6 项正常$/, /^工作空间.*1 项需要处理 · 1 项未检查$/]);
   // 主机: 需要处理 first, then 提醒; its 正常 rows folded to one line.
   await expect(group(page, '主机').getByRole('list', { name: '主机', exact: true }).locator(':scope > li'))
-    .toHaveText([/系统软件包/, /容器网络/, /Git 身份/, /清单外的包/, /状态卷磁盘/, /GitHub/]);
+    .toHaveText([/系统软件包/, /容器网络/, /Git 身份/, /临时目录/, /清单外的包/, /状态卷磁盘/, /GitHub/]);
   await expect(row(page, 'Polyforge 版本')).toBeHidden();
   await group(page, '主机').getByText('6 项正常', { exact: true }).click();
   await expect(row(page, 'Polyforge 版本')).toContainText('0.3.0-dev.31');
@@ -115,7 +115,7 @@ test('开始检查 runs the check; 2 blocks, 主机 and 工作空间, those with
   await expect(part(page, '默认列表').getByRole('button', { name: '全部重装', exact: true })).toBeVisible();
   // 工作空间: the tools a project requires, one part each with its own fix.
   await expect(group(page, '工作空间').getByRole('list', { name: '工作空间', exact: true }).locator(':scope > li'))
-    .toHaveText([/项目要求的主机工具/, /临时目录/]);
+    .toHaveText([/项目要求的主机工具/]);
   const tools = row(page, '项目要求的主机工具');
   await expect(tools).toContainText('有 3 个工具没装好，逐项见下。');
   await expect(part(page, 'go（ieops）')).toContainText('ieops 要求的 go 没装好。提示：Go 1.24+');
