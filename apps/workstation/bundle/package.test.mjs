@@ -9,6 +9,7 @@ import { createServer, request } from 'node:http';
 import { join, relative } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
+import { extractZip } from '../launcher/zip.mjs';
 import { fileURLToPath } from 'node:url';
 import { keyIdFor, verifyEnvelope } from '../channel/envelope.mjs';
 import { materialize } from '../boot/test/vectors/make-vectors.mjs';
@@ -35,9 +36,6 @@ const officialHash = files => `sha256:${digest(Buffer.concat(files.flatMap(([pat
 })))}`;
 const roots = Object.fromEntries(COMPONENTS);
 
-// Stage 1's ZIP extractor (launcher/release.mjs extractZip, a Python program it runs per component): each component
-// must pass it under its own root.
-const stageOneExtractZip = /const extractZip = String\.raw`([\s\S]*?)`;/.exec(readFileSync(new URL('../launcher/release.mjs', import.meta.url), 'utf8'))[1];
 
 /** Every file of the service's pi-extensions tree outside its test/ directories, named as the ZIP should. */
 async function piExtensionSources(dir = join(source, 'pi-extensions'), parent = 'station/pi-extensions') {
@@ -252,7 +250,8 @@ for (const arch of ['arm64', 'amd64']) {
       const sizes = execFileSync('python3', ['-I', '-c', 'import sys, zipfile; print(sum(i.file_size for i in zipfile.ZipFile(sys.argv[1]).infolist()))', zipPath], { encoding: 'utf8' });
       assert.equal(component.expanded, Number(sizes));
       execFileSync('unzip', ['-tq', zipPath]);
-      execFileSync('python3', ['-I', '-c', stageOneExtractZip, zipPath, extracted, String(512 * 1024 * 1024), roots[component.name]]);
+      // Stage 1's extractor (launcher/zip.mjs; stage 0 answers its vectors alike): each component passes it under its own root.
+      await extractZip(zipPath, extracted, roots[component.name], 512 * 1024 * 1024);
     }
     assert.deepEqual(zipNames(join(out, 'components', 'pf.zip')), ['bin/pf', 'bin/pf.mjs']);
     assert.deepEqual(zipNames(join(out, 'components', 'runtime.zip')), ['runtime/LICENSE', 'runtime/bin/node']);
