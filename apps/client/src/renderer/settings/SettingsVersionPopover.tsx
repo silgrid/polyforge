@@ -313,7 +313,9 @@ function UpdateChannelPicker({ disabled, onChanged }: { disabled: boolean; onCha
     <label htmlFor={id}>更新频道</label>
     <select id={id} className="pf-inline-select" value={state.channel} disabled={disabled || action.pending || state.choices.length < 2}
       onChange={event => choose(event.target.value)}>
-      {state.choices.map(choice => <option key={choice} value={choice}>{channelNames[choice] ?? choice}</option>)}
+      {/* The channel in use stays shown even when it is no longer offered (dev on a host that lost its login). */}
+      {[...state.choices, ...(state.choices.includes(state.channel) ? [] : [state.channel])]
+        .map(choice => <option key={choice} value={choice} disabled={!state.choices.includes(choice)}>{channelNames[choice] ?? choice}</option>)}
     </select>
     {action.error && <p role="alert">{action.error}</p>}
   </div>;

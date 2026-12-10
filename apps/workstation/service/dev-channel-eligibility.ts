@@ -1,4 +1,4 @@
-import { officialDevChannelHub, type EngineHost } from '@polyforge/pf-station/engine';
+import { officialDevChannelHub, sameHub, type EngineHost } from '@polyforge/pf-station/engine';
 import { readRegistry } from './cells.ts';
 import { profileName } from './data-scope.ts';
 import { record } from './http.ts';
@@ -35,7 +35,7 @@ function matchingProfiles(doc: unknown, official: string): string[] {
     const profile = row?.profile;
     if (typeof profile !== 'string' || !profileName.test(profile)) continue;
     // An ambiguous profile must not resolve to a different connection during verification.
-    matches.set(profile, !matches.has(profile) && row?.server === official);
+    matches.set(profile, !matches.has(profile) && typeof row?.server === 'string' && sameHub(row.server, official));
   }
   return [...matches].flatMap(([profile, match]) => match ? [profile] : []);
 }
