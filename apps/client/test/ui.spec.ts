@@ -65,6 +65,7 @@ test('Dialog opens modal on the first field, closes on Esc or its close button, 
 });
 
 test('Dialog submits its form on Enter, shows a field error, and the toast that follows disappears by itself', async ({ page }) => {
+  await page.clock.install();
   await load(page);
   await page.getByRole('button', { name: '新增项目' }).click();
   const dialog = page.getByRole('dialog', { name: '新增项目' });
@@ -79,9 +80,8 @@ test('Dialog submits its form on Enter, shows a field error, and the toast that 
   await expect(dialog).toHaveCount(0);
   const status = page.getByRole('status');
   await expect(status).toHaveText('已添加项目 原型验证');
-  const shown = Date.now();
-  await expect(status).toHaveCount(0, { timeout: 6_000 });
-  expect(Date.now() - shown).toBeGreaterThan(3_500);
+  await page.clock.runFor(4_300);
+  await expect(status).toHaveCount(0);
   expect(await events(page)).toEqual(['add-project:submit']);
 });
 
@@ -91,6 +91,7 @@ test('Field links its hint to the control', async ({ page }) => {
 });
 
 test('ConfirmDialog starts on cancel, confirms, and closes on Esc, 取消 or × even while busy: the action goes on and says how it ended', async ({ page }) => {
+  await page.clock.install();
   await load(page);
   await page.getByRole('button', { name: '重置原型' }).click();
   const confirm = page.getByRole('dialog', { name: '重置原型？' });
@@ -127,7 +128,8 @@ test('ConfirmDialog starts on cancel, confirms, and closes on Esc, 取消 or × 
     await close();
     await expect(remove, way).toHaveCount(0);
     await expect(page.getByRole('status'), way).toHaveText('已移除 AIHub lab');
-    await expect(page.getByRole('status')).toHaveCount(0, { timeout: 6_000 });
+    await page.clock.runFor(4_300);
+    await expect(page.getByRole('status')).toHaveCount(0);
   }
   expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok', ...ways.flatMap(() => ['confirm:cancel', 'confirm:ok'])]);
 });

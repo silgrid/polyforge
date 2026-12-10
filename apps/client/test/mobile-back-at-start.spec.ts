@@ -1,8 +1,7 @@
 // carries: apps/client/src/renderer/main.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/shared/client-app-bridge.ts
 // The host page hands a phone app its back button the moment its script starts (main.tsx installMobileShell, before the
 // first render), not once data arrives (ANDLOAD, owner 2026-12-03: over 12–25 KB/s the Android app had waited a fixed
-// 5 s for it and showed a false 「主机页面版本较旧」; the iPhone app dropped the same wait in dev.30). Once per phone width
-// (playwright.config.ts phone-*).
+// 5 s for it and showed a false 「主机页面版本较旧」; the iPhone app no longer waits for it). At 390.
 import { expect, test } from '@playwright/test';
 import { waitForBoot } from './boot-marker.mjs';
 

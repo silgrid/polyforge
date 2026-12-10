@@ -684,10 +684,13 @@ ok 'ssh-e2e：real.ts 在第一次安装之前把 Caddy 镜像载入服务器（
 VF=$(VERIFY_PARALLEL=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 # two lanes (owner 12-05): test-browser beside the other 13, one hold of the heavy lock; serial above the load limit
 VFP=$(VERIFY_PARALLEL_MAX_LOAD=100000 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-ok 'verify（dry-run，两路）：test-browser 一路（Playwright workers 2）、其余 13 项另一路，一次拿重任务锁，各项不再各自 flock' bash -c '
-  [[ $1 == *"两路并行"*"一次拿重任务锁 $2"*"test-browser（Playwright workers 2）| typecheck test-unit test-e2e-workstation"* &&
-     $1 == *"CLIENT_BROWSER_WORKERS=2 npm run test:browser"* && $1 == *"(cd /w/source/apps/client && npm run typecheck)"* &&
+ok 'verify（dry-run，两路）：test-browser 一路（Playwright workers 4）、其余 13 项另一路，一次拿重任务锁，各项不再各自 flock' bash -c '
+  [[ $1 == *"两路并行"*"一次拿重任务锁 $2"*"test-browser（Playwright workers 4）| typecheck test-unit test-e2e-workstation"* &&
+     $1 == *"CLIENT_BROWSER_WORKERS=4 npm run test:browser"* && $1 == *"(cd /w/source/apps/client && npm run typecheck)"* &&
      $1 != *"flock $2 unshare"* ]]' _ "$VFP" "$HEAVY_LOCK"
+VFPO=$(VERIFY_PARALLEL_MAX_LOAD=100000 VERIFY_BROWSER_WORKERS=3 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
+ok 'verify（dry-run，两路）：VERIFY_BROWSER_WORKERS 可覆盖默认值' bash -c '
+  [[ $1 == *"test-browser（Playwright workers 3）"* && $1 == *"CLIENT_BROWSER_WORKERS=3 npm run test:browser"* ]]' _ "$VFPO"
 VFS=$(VERIFY_PARALLEL_MAX_LOAD=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 ok 'verify（dry-run）：负载超过上限 → 串行，每项各自 flock，不加 Playwright workers' bash -c '
   [[ $1 == *"串行跑"* && $1 == *"flock $2 unshare -n sh -c "*"npm run test:browser"* && $1 != *CLIENT_BROWSER_WORKERS* ]]' _ "$VFS" "$HEAVY_LOCK"

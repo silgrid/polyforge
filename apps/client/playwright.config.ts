@@ -11,7 +11,7 @@ import { defineConfig } from '@playwright/test';
 // pool-hint +14 and +15, session-activity +16, host-cookie-ports +17 and +18;
 // test/playwright-slots.test.ts keeps every offset below SLOT_PORTS), so a slot
 // owns a block of SLOT_PORTS ports. The worker count is CLIENT_BROWSER_WORKERS, by default a quarter of the
-// cores the 1-minute load leaves free, 1 to 6 (a conservative share of a shared machine); `--workers N` can only lower
+// cores the 1-minute load leaves free, 1 to 8 (a conservative share of a shared machine); `--workers N` can only lower
 // it, as there are only that many servers. Each worker runs this file once more with TEST_PARALLEL_INDEX set (its slot)
 // and sees CLIENT_FIXTURE_PORT as its own server's port from then on, as do the specs it loads and what they spawn.
 // Chromium under a non-UTF-8 locale (a shell or container without LANG) saves a non-ASCII download name as
@@ -25,7 +25,7 @@ if (!utf8(process.env.LC_ALL || process.env.LC_CTYPE || process.env.LANG)) {
 const SLOT_PORTS = 20;
 const basePort = Number(process.env.CLIENT_FIXTURE_PORT || 31866);
 const workers = Number(process.env.CLIENT_BROWSER_WORKERS)
-  || Math.max(1, Math.min(6, Math.floor((availableParallelism() - loadavg()[0]) / 4)));
+  || Math.max(1, Math.min(8, Math.floor((availableParallelism() - loadavg()[0]) / 4)));
 process.env.CLIENT_BROWSER_WORKERS = String(workers);
 const slotPorts = Array.from({ length: workers }, (_, slot) => basePort + SLOT_PORTS * slot);
 const slot = process.env.TEST_PARALLEL_INDEX === undefined ? undefined : Number(process.env.TEST_PARALLEL_INDEX);
@@ -34,12 +34,14 @@ if (slot !== undefined && slot >= workers) {
 }
 const port = slotPorts[slot ?? 0];
 if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);
-// The phone specs (the Android app's shell, plan-android §8 S3) run once per phone width, touch on, as a Pixel-class
-// Chrome; every other spec runs once in the desktop project.
+// Viewport-dependent phone tests run at all three widths; state-only cases run at 390. A spec that sets its own
+// viewport sizes also runs in one project. The list test pins both file and individual-test assignments.
 const phoneSpecs = '**/mobile-*.spec.ts';
+const phoneOnceSpecs = ['mobile-back-at-start', 'mobile-boot', 'mobile-edit-refusal', 'mobile-ios-shell', 'mobile-session-long-turn'];
+const phoneOnce = new RegExp(`(?:mobile-(?:${phoneOnceSpecs.map(name => name.slice('mobile-'.length)).join('|')})\\.spec\\.ts|@phone-390-only)`);
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 const phone = (width: number) => ({
-  name: `phone-${width}`, testMatch: phoneSpecs,
+  name: `phone-${width}`, testMatch: phoneSpecs, ...(width === 390 ? {} : { grepInvert: phoneOnce }),
   use: { viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: phoneAgent },
 });
 // A failed test keeps its evidence in its output directory (README「失败证据」; --output picks the root, test-results/ by

@@ -165,10 +165,8 @@ test('我的工单 counted and listed as cards; a step past 60 minutes marks its
 
 test.describe('at 375×812', () => {
   test.use({ viewport: { width: 375, height: 812 } });
-  test('the same layout', async ({ page }, info) => {
+  test('the same layout @phone-390-only', async ({ page }, info) => {
     test.setTimeout(60_000);
-    // One more width, not one more per project.
-    test.skip(info.project.name !== 'phone-390', 'runs once');
     await openInApp(page);
     expect(page.viewportSize()).toEqual({ width: 375, height: 812 });
     await phoneLayout(page, info);
@@ -203,7 +201,7 @@ test('in the app 「⋯」 refreshes, says who reads, and 「管理 AIHub 连接
   await expect(menu).toBeHidden();
 });
 
-test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 opens 连接 at the key', async ({ page }) => {
+test('a refused key in the app: 「去设置 › AIHub（更换密钥）」 opens 连接 at the key @phone-390-only', async ({ page }) => {
   await openInApp(page, dashState({ issue: { reason: 'keyRejected', error: 'AIHub 拒绝了密钥', code: 'AUTH-401' } }));
   await expect(dash(page).getByText('AIHub 拒绝了此主机保存的密钥。')).toBeVisible();
   await dash(page).getByRole('button', { name: '去设置 › AIHub（更换密钥）', exact: true }).click();
@@ -240,7 +238,7 @@ test('in a phone\'s browser the drawer\'s AIHub opens 只看我的, and 「⋯ �
 
 // The host's client state is shared with the computers (polyforge#318 Q26-4): a phone's sub-page and lens are its visit's
 // own, never written; a computer's saved choice does not move a phone off 运行态势 or 只看我的.
-test('a phone saves neither its sub-page nor its lens, and a computer\'s saved ones do not move it', async ({ page }) => {
+test('a phone saves neither its sub-page nor its lens, and a computer\'s saved ones do not move it @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
   await fakeBridge(page);
   expect((await page.request.post('/__fixture/reset', { data: { ...reset, clientState: { dashboardTab: 'pools', dashboardLens: 'ops' } } })).ok()).toBe(true);

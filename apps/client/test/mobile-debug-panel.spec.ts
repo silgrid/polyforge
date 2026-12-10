@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/debug/*, apps/client/src/shared/page-debug*, apps/client/src/renderer/settings/nav.tsx
-// The 调试 panel on a phone (each phone width): no icon in the top bar; 设置 › 主机 › 调试 shows the same panel in one
+// The 调试 panel on a phone: its column geometry runs at each width, the state-only saved-panel case at 390. No icon in the top bar; 设置 › 主机 › 调试 shows the same panel in one
 // column, without 主机资源 (a desktop's only), and going there writes no client state (it is not remembered as the page
 // to open on); a desktop's saved 调试 side panel is no panel at a phone's width.
 import { expect, test } from '@playwright/test';
@@ -40,7 +40,7 @@ test('no icon in the top bar; 设置 › 主机 › 调试 shows the panel in on
   expect(writes.filter(body => body.includes('settingsPage')), 'the 调试 page is not remembered').toEqual([]);
 });
 
-test("a desktop's saved 调试 side panel is no panel here, and reads no resources", async ({ page }) => {
+test("a desktop's saved 调试 side panel is no panel here, and reads no resources @phone-390-only", async ({ page }) => {
   const reads: string[] = [];
   page.on('request', (request: Request) => { if (new URL(request.url()).pathname === '/api/workstation/resources') reads.push(request.url()); });
   await signedIn(page, { clientState: { conversationPanel: 'debug' } });

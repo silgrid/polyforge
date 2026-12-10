@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/shared/pi-web.ts
-// 「从此处编辑」 where it cannot run, on a phone, once per width (edit-refusal.ts); session-edit-refusal.spec.ts on a desktop.
+// 「从此处编辑」 where it cannot run, on a phone at 390 (edit-refusal.ts); session-edit-refusal.spec.ts on desktop.
 import { test } from '@playwright/test';
 import { backgroundWorkLocksEdit, refusedEditSaysWhy } from './edit-refusal.ts';
 

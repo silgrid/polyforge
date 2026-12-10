@@ -220,12 +220,14 @@ test('a delete that finishes after its confirmation closed (Esc, owner 12-03) re
 });
 
 test('a running session shows a spinner before its title and cannot be archived, only renamed or deleted; its new messages show a green dot until viewed', async ({ page, request }) => {
+  await page.clock.install();
   await start(page, request);
   const patches = sessionPatches(page);
   const claude = item(page, 'Claude 历史 Claude Code');
   await expect(claude.locator('[data-activity]')).toHaveCount(0);
   // Another window starts a run: the sidebar's list read picks it up.
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-claude', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="running"]')).toBeVisible({ timeout: 12_000 });
   await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('运行中');
   const options = await menu(page, 'Claude 历史');
@@ -237,6 +239,7 @@ test('a running session shows a spinner before its title and cannot be archived,
 
   // The run ends with a reply nobody has seen: a green dot, and the time line moves to it.
   expect((await request.post('/__fixture/release', { data: { id: 'seed-claude' } })).ok()).toBe(true);
+  await page.clock.runFor(5_000);
   await expect(claude.locator('[data-activity="unread"]')).toBeVisible({ timeout: 12_000 });
   await expect(row(page, 'Claude 历史 Claude Code')).toHaveAccessibleDescription('有新消息');
   await expect(claude.locator('time')).toHaveText('刚刚');
@@ -255,8 +258,10 @@ test('a running session shows a spinner before its title and cannot be archived,
   // A session in view gets no dot: its new messages are seen as they arrive.
   await row(page, 'Pi 历史 Pi').click();
   expect((await request.post('/__fixture/emit', { data: { id: 'seed-pi', event: { type: 'agent_start' } } })).ok()).toBe(true);
+  await page.clock.runFor(5_000);
   await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="running"]')).toBeVisible({ timeout: 12_000 });
   expect((await request.post('/__fixture/release', { data: { id: 'seed-pi' } })).ok()).toBe(true);
+  await page.clock.runFor(5_000);
   await expect(item(page, 'Pi 历史 Pi').locator('[data-activity="running"]')).toHaveCount(0, { timeout: 12_000 });
   await expect(item(page, 'Pi 历史 Pi').locator('[data-activity]')).toHaveCount(0);
   await expect.poll(() => patches.filter(entry => entry.path === '/api/sessions/seed-pi').length, { timeout: 12_000 }).toBe(1);

@@ -43,6 +43,7 @@ async function shows(page: Page, info: TestInfo, name: string, activity: 'runnin
 
 test('on a phone a session tab shows a spinner while it runs, amber while it waits, a green dot after it ends out of view', async ({ page, request }, info) => {
   test.setTimeout(90_000);
+  await page.clock.install();
   await fixture(request, 'reset', {});
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();
@@ -53,13 +54,16 @@ test('on a phone a session tab shows a spinner while it runs, amber while it wai
   await expect(mark(page, 'Pi 历史')).toHaveCount(0);
 
   await fixture(request, 'emit', { id: 'seed-pi', event: { type: 'agent_start' } });
+  await page.clock.runFor(5_000);
   await shows(page, info, 'Pi 历史', 'running');
   await fixture(request, 'dialog', { id: 'seed-pi', dialog: { id: 'pi-confirm', method: 'confirm', title: '继续吗？', message: '确认后继续。' } });
+  await page.clock.runFor(5_000);
   await shows(page, info, 'Pi 历史', 'awaiting');
 
   // Another tab is shown when the run ends: the green dot; opening the tab again clears it.
   await open(page, 'Claude 历史');
   await fixture(request, 'release', { id: 'seed-pi' });
+  await page.clock.runFor(5_000);
   await shows(page, info, 'Pi 历史', 'unread');
   await expect(mark(page, 'Claude 历史')).toHaveCount(0);
   await tab(page, 'Pi 历史').click();

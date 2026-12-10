@@ -2021,6 +2021,7 @@ test('步骤对话按类型显示：思考与工具默认折叠，截断有标�
 });
 
 test('运行中的步骤每 3 秒增量读取对话，步骤结束后停止', async ({ page }) => {
+  await page.clock.install();
   const { transcripts, appendTranscript, finishTranscript } = await mock(page, { transcript: 'running' });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#286/ }).click();
@@ -2029,12 +2030,13 @@ test('运行中的步骤每 3 秒增量读取对话，步骤结束后停止', as
   // Five entries, the tool call and its result on one row.
   await expect(chat.getByRole('listitem')).toHaveCount(4, { timeout: 8_000 });
   appendTranscript('新的进展。');
+  await page.clock.runFor(3_000);
   await expect(chat.getByText('新的进展。')).toBeVisible({ timeout: 8_000 });
   expect(transcripts).toContain(transcriptQuery({ step: 'review', after: '5' }));
   finishTranscript();
   await expect(chat.getByText('运行中 · 自动刷新')).toHaveCount(0, { timeout: 8_000 });
   const reads = transcripts.length;
-  await page.waitForTimeout(4_000);
+  await page.clock.runFor(4_000);
   expect(transcripts).toHaveLength(reads);
   await expect(chat.getByRole('listitem')).toHaveCount(5);
 });
@@ -2067,6 +2069,7 @@ test('未记录轮次的派发按派发编号读取，不发 round=0', async ({ 
 });
 
 test('打开时尚未开始的步骤，开始运行后自动读取对话', async ({ page }) => {
+  await page.clock.install();
   const { transcripts, startSync } = await mock(page, { transcript: 'starting' });
   await page.goto(url);
   await list(page).getByRole('button', { name: /#286/ }).click();
@@ -2075,6 +2078,7 @@ test('打开时尚未开始的步骤，开始运行后自动读取对话', async
   await expect(chat.getByText('暂无对话记录', { exact: true })).toBeVisible();
   await expect(chat.getByText('等待步骤开始 · 自动刷新')).toBeVisible();
   startSync();
+  await page.clock.runFor(10_000);
   await expect(chat.getByText('同步开始。')).toBeVisible({ timeout: 15_000 });
   await expect(chat.getByText('运行中 · 自动刷新')).toBeVisible();
   expect(transcripts.filter(query => query.includes('step=sync')).length).toBeGreaterThanOrEqual(2);

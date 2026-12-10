@@ -98,9 +98,8 @@ async function insideSafeArea(page: Page, selector: string) {
   expect(box!.y + box!.height, selector).toBeLessThanOrEqual(page.viewportSize()!.height - safeArea.bottom + 0.5);
 }
 
-// The phone-* projects run each mobile spec once per Android width; this one sets its own iPhone sizes, so once is enough.
-test.beforeEach(async ({ request }, info) => {
-  test.skip(info.project.name !== 'phone-390', 'iPhone sizes are set by this spec itself');
+// This spec sets both iPhone sizes itself; only the phone-390 project selects it.
+test.beforeEach(async ({ request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'public', projects: ['polyforge'] }] }],
     cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],

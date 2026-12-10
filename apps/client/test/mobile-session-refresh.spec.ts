@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/pull-refresh.ts, apps/client/test/fixture.mjs
-// A session's refresh on a phone, once per phone width (playwright.config.ts phone-*): a phone may come back from sleep,
+// The pull's fit is checked at each width; recovery state tests run at 390 (playwright.config.ts). A phone may come back from sleep,
 // the background or another network with no visibility change, its watch dead though it looks connected
 // (/__fixture/mute: the host stops sending the session's events, the page stream says nothing). The newest end is the
 // history's bottom (its top loads older rows), so a finger pulling up there, released past 64 px, watches again, reads
@@ -78,7 +78,7 @@ test('a pull up past the history\'s bottom watches a dead watch again: the reply
   await expect(page.locator('.session-thread > .shell-pull')).toHaveCount(0);
 });
 
-test('an up-pull during recovery shows the connection state without starting a second watch', async ({ page, request }) => {
+test('an up-pull during recovery shows the connection state without starting a second watch @phone-390-only', async ({ page, request }) => {
   await streamingReply(page, request);
   const cdp = await page.context().newCDPSession(page);
   const watch = /\/api\/stream\/[\w-]+\/watch$/;
@@ -114,7 +114,7 @@ test('an up-pull during recovery shows the connection state without starting a s
   } finally { release.resolve(); }
 });
 
-test('a failed history refresh clears its indicator and the next up-pull reads again', async ({ page, request }) => {
+test('a failed history refresh clears its indicator and the next up-pull reads again @phone-390-only', async ({ page, request }) => {
   await streamingReply(page, request);
   const cdp = await page.context().newCDPSession(page);
   const history = /\/api\/sessions\/seed-pi\?tail=\d+$/;
@@ -145,7 +145,7 @@ test('a failed history refresh clears its indicator and the next up-pull reads a
   } finally { closeRelease.resolve(); }
 });
 
-test('back online, or shown again from the back-forward cache, the page watches again by itself', async ({ page, request }) => {
+test('back online, or shown again from the back-forward cache, the page watches again by itself @phone-390-only', async ({ page, request }) => {
   await streamingReply(page, request);
   await fixture(request, 'mute', { id: 'seed-pi' });
   await fixture(request, 'emit', { id: 'seed-pi', event: delta('（离线时）') });
