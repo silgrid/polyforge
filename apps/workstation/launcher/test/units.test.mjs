@@ -235,9 +235,6 @@ test('the owner\'s channel choice moves only the root and the payload channel; a
     writeFileSync(join(release, '.release.json'), JSON.stringify({ schema: 1, envelope }));
     assert.deepEqual(effectiveOrigins(dev, release), channel === 'beta' ? ['https://dl.example.test'] : ['https://mirror.example.test', 'https://dl.example.test'], channel);
   }
-  // An image whose stage 0 boots only its own channel keeps it whatever the choice says.
-  writeFileSync(join(root, 'dev-channel-pin.mjs'), '');
-  assert.deepEqual([readChannel(root, 'dev').channel, readChannel(root, 'dev').root], ['rc', '/channels/rc']);
 });
 
 // repairHub at each journal phase a killed container can leave: before the candidate touched the store the

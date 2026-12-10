@@ -1,4 +1,4 @@
-import { existsSync, lstatSync } from 'node:fs';
+import { lstatSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
@@ -22,10 +22,7 @@ export type UpdateChannelView = {
   channel: string | null;
   /** The image's own channel (channel.json), what an absent choice means; null without a host image. */
   image: string | null;
-  /**
-   * What the owner may pick here: release and rc, dev too when the host is eligible; only the image's on an image pinned
-   * to it; none without an image.
-   */
+  /** What the owner may pick: release and rc, dev too when eligible; none without an image. */
   choices: string[];
 };
 
@@ -35,9 +32,6 @@ export function createUpdateChannel({ state, channelFile = imageChannelFile, dev
   devEligible: () => Promise<boolean>;
 }): { handle: RouteHandler; view: () => Promise<UpdateChannelView>; selected: () => Promise<UpdateChannel | undefined> } {
   const file = join(state, 'components', 'update-channel');
-  // As launcher/channel.mjs imagePinsChannel (transition code, deleted with it): that image's stage 0 boots only its own channel.
-  const pinned = () => existsSync(join(dirname(channelFile), 'dev-channel-pin.mjs'));
-
   function readChoice(): UpdateChannel | undefined {
     const found = readSmallFile(file, 16);
     const word = found.kind === 'file' ? /^([a-z]+)\n?$/.exec(found.bytes.toString('latin1'))?.[1] : undefined;
@@ -47,7 +41,6 @@ export function createUpdateChannel({ state, channelFile = imageChannelFile, dev
   async function view(): Promise<UpdateChannelView> {
     const image = readImageChannel(channelFile);
     if (image?.format !== 'current') return { channel: null, image: null, choices: [] };
-    if (pinned()) return { channel: image.channel, image: image.channel, choices: [image.channel] };
     const choices: string[] = await devEligible().catch(() => false) === true ? [...updateChannels] : ['release', 'rc'];
     const choice = readChoice();
     return { channel: choice && choices.includes(choice) ? choice : image.channel, image: image.channel, choices };
@@ -56,7 +49,7 @@ export function createUpdateChannel({ state, channelFile = imageChannelFile, dev
   /** The owner's choice where it applies, else undefined (the image's channel holds). */
   const selected = async () => {
     const { channel, image, choices } = await view();
-    return choices.length > 1 && channel !== image && isUpdateChannel(channel) ? channel : undefined;
+    return channel !== image && isUpdateChannel(channel) ? channel : undefined;
   };
 
   async function write(input: Data): Promise<UpdateChannelView> {
@@ -66,9 +59,6 @@ export function createUpdateChannel({ state, channelFile = imageChannelFile, dev
     let components = false;
     try { components = lstatSync(dirname(file)).isDirectory(); } catch { /* no Bundle state */ }
     if (!current.choices.length || !components) throw new HttpError(409, '此主机没有主机镜像，无法选择更新频道。');
-    if (current.choices.length === 1 && channel !== current.image) {
-      throw new HttpError(409, `此主机的镜像只支持 ${current.image} 频道，请先在「镜像版本」更新主机镜像。`);
-    }
     if (!current.choices.includes(channel)) throw new HttpError(409, '开发版只对已登录官方 AIHub 的主机开放。');
     writeFileAtomic(file, `${channel}\n`);
     return await view();
