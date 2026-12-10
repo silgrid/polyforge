@@ -334,7 +334,8 @@ VERIFY_LANES=(test-browser launcher-test channel-test 'kiri-bundle-test boot-tes
 # (tools/test-station.sh runs the same commands at once); test-desktop and test-local build copies of the client under
 # WORK; the e2e's build:web writes its own directory; Xvfb (desktop, local) picks a free display. Serial instead when
 # VERIFY_PARALLEL=0, when only one lane has checks, or when the 1-minute load average is above
-# VERIFY_PARALLEL_MAX_LOAD (default 3/4 of the CPUs). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS
+# VERIFY_PARALLEL_MAX_LOAD (default 3/4 of the CPUs) still after up to 2 minutes of waiting for it to drop (the load a
+# gate's previous group leaves decays within that; a machine busy with other work stays above it). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS
 # (default 4 beside the other lanes).
 verify_items_run() {
   local src=$1 work=$2 name load max lock lane picked
@@ -349,6 +350,13 @@ verify_items_run() {
   (( ! ${#rest[@]} )) || lanes+=("${rest[*]}")
   max=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 4 ))}
   load=$(cut -d ' ' -f1 /proc/loadavg)
+  if (( ${#lanes[@]} > 1 )) && [[ ${VERIFY_PARALLEL:-1} != 0 ]] && ! dry; then
+    local until=$((SECONDS + 120))
+    while (( SECONDS < until )) && ! awk -v l="$load" -v m="$max" 'BEGIN { exit !(l <= m) }'; do
+      sleep 5
+      load=$(cut -d ' ' -f1 /proc/loadavg)
+    done
+  fi
   if (( ${#lanes[@]} < 2 )) || [[ ${VERIFY_PARALLEL:-1} == 0 ]] || ! awk -v l="$load" -v m="$max" 'BEGIN { exit !(l <= m) }'; then
     note "串行跑 $*（分路并行要两路以上有项、VERIFY_PARALLEL≠0、负载 ≤ $max）"
     dry || say "核心验证串行：$*（负载 $load，并行上限 $max$( [[ ${VERIFY_PARALLEL:-1} == 0 ]] && printf '，VERIFY_PARALLEL=0')）"
