@@ -7,7 +7,7 @@ import { useReadAgain } from '../after-outage.ts';
 import type { Method } from '../../shared/pi-web.ts';
 import type { PermissionChoice, PermissionPreset } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
-import { recordBundleCheck } from '../update-watch.ts';
+import { recordBundleCheck, storageKey } from '../update-watch.ts';
 
 /**
  * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
@@ -205,9 +205,13 @@ async function removeCell({ id }: { id: string }): Promise<void> {
   if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
 }
 
+let channelRevision = 0;
+
 /** The host's Bundle against its channel (GET /api/settings/components): the popover's check and the background one (update-watch.ts). */
 export async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
+  const revision = channelRevision;
   const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
+  if (revision !== channelRevision) throw new Error('更新频道已变更，请重新检查。');
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
     throw new Error('主机未返回有效的组件版本。');
@@ -231,14 +235,22 @@ function updateChannelFrom(value: unknown): SettingsUpdateChannel {
   return { channel: channel as string | null, image: image as string | null, choices: choices as string[] };
 }
 
-/** The host's update channel (设置 › 主机, the version popover). */
+/** The host's update channel (设置 › 主机 › 此主机). */
 export async function readUpdateChannel(signal?: AbortSignal): Promise<SettingsUpdateChannel> {
   return updateChannelFrom(await request('/api/settings/update-channel', signal));
 }
 
 /** Chooses the channel the host's next check reads; it installs nothing. */
 export async function saveUpdateChannel(channel: string): Promise<SettingsUpdateChannel> {
-  return updateChannelFrom(await request('/api/settings/update-channel', undefined, 'POST', { channel }));
+  const saved = updateChannelFrom(await request('/api/settings/update-channel', undefined, 'POST', { channel }));
+  // A successful change makes the old channel's background answer stale in this tab and its sibling tabs.
+  channelRevision++;
+  try { localStorage.removeItem(storageKey); } catch { /* storage may be unavailable */ }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new StorageEvent('storage', { key: storageKey }));
+    window.dispatchEvent(new CustomEvent('pf-host-update-channel-changed', { detail: saved.channel }));
+  }
+  return saved;
 }
 
 const terminalsPath = '/api/workstation/terminals';

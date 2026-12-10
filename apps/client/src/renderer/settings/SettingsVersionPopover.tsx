@@ -7,9 +7,10 @@ import { clientApp } from '../client-workstations.ts';
 import { cancelHostUpdate, confirmHostUpdate, hostUpdateText, probeHostUpdate, startHostUpdate, useHostUpdate } from '../host-update.ts';
 import { localBridge } from '../LocalUpdateStatus.tsx';
 import { installAppUpdate, useUpdateNews } from '../update-watch.ts';
-import type { SettingsComponentsCheck, SettingsSnapshot, SettingsUpdateChannel } from './types.ts';
+import type { SettingsComponentsCheck, SettingsSnapshot } from './types.ts';
 import { Button, Icon, useSettingsAction } from './ui.tsx';
-import { closeTerminals, readUpdateChannel, runningTerminals, saveUpdateChannel } from './workstation-settings-client.ts';
+import { closeTerminals, readUpdateChannel, runningTerminals } from './workstation-settings-client.ts';
+import { channelNames } from './SettingsHostUpdateChannel.tsx';
 import './settings-version.css';
 
 // The Bundle layer of the two-layer update (owner 2026-12-03): the rail's version is the Bundle, checked and updated in
@@ -193,7 +194,25 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   const request = useRef<AbortController>(null);
   const checked = useRef(false);
   const [report, setReport] = useState<SettingsComponentsCheck>();
-  useEffect(() => () => request.current?.abort(), []);
+  const [channelName, setChannelName] = useState<string | null>();
+  useEffect(() => {
+    const controller = new AbortController();
+    let saved = false;
+    readUpdateChannel(controller.signal).then(state => { if (!saved) setChannelName(state.channel); }, () => {});
+    const changed = (event: Event) => {
+      saved = true;
+      controller.abort();
+      request.current?.abort();
+      setReport(undefined);
+      setAsking(false);
+      setChannelName((event as CustomEvent<string | null>).detail);
+    };
+    window.addEventListener('pf-host-update-channel-changed', changed);
+    return () => {
+      controller.abort(); request.current?.abort();
+      window.removeEventListener('pf-host-update-channel-changed', changed);
+    };
+  }, []);
   // A host update another window started shows from the first opening on.
   useEffect(() => { update.probe?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening checks at once, as soon as the workstation's settings are read.
@@ -257,7 +276,7 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
       <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
         {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>
       {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{line.text}</p>}
-      {onCheck && <UpdateChannelPicker disabled={pending || update.pending} onChanged={check} />}
+      {channelName && <p className="pf-version-channel">更新频道：{channelNames[channelName] ?? channelName}</p>}
       {channel && 'blocked' in channel && !update.pending && channel.message && <p className="pf-version-blocked" role="note">{channel.message}</p>}
       {channel && 'blocked' in channel && channel.image && !update.pending && <>
         <p className="pf-version-blocked" role="note">{channel.image.level
@@ -285,40 +304,6 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
       <p>通过主机安装渠道执行回退。</p>
     </details>
   </>;
-}
-
-const channelNames: Record<string, string> = { release: '正式版', rc: '预览版', dev: '开发版' };
-
-/**
- * 「更新频道」: which channel the host's checks read (GET/POST /api/settings/update-channel). Choosing one installs
- * nothing; the check that follows offers its newest release only when it is newer than what runs. The host lists 开发版
- * only when logged in to the official AIHub. Hidden on a host with no image; an image pinned to its channel shows that
- * one alone.
- */
-function UpdateChannelPicker({ disabled, onChanged }: { disabled: boolean; onChanged: () => void }) {
-  const id = useId();
-  const action = useSettingsAction();
-  const [state, setState] = useState<SettingsUpdateChannel>();
-  useEffect(() => {
-    const controller = new AbortController();
-    readUpdateChannel(controller.signal).then(setState, () => {});
-    return () => controller.abort();
-  }, []);
-  if (!state?.channel || !state.choices.length) return null;
-  const choose = (channel: string) => void action.run(async () => {
-    setState(await saveUpdateChannel(channel));
-    onChanged();
-  });
-  return <div className="pf-version-channel">
-    <label htmlFor={id}>更新频道</label>
-    <select id={id} className="pf-inline-select" value={state.channel} disabled={disabled || action.pending || state.choices.length < 2}
-      onChange={event => choose(event.target.value)}>
-      {/* The channel in use stays shown even when it is no longer offered (dev on a host that lost its login). */}
-      {[...state.choices, ...(state.choices.includes(state.channel) ? [] : [state.channel])]
-        .map(choice => <option key={choice} value={choice} disabled={!state.choices.includes(choice)}>{channelNames[choice] ?? choice}</option>)}
-    </select>
-    {action.error && <p role="alert">{action.error}</p>}
-  </div>;
 }
 
 /** GitHub's mark (Primer octicon mark-github, 16px), in the text colour. */
