@@ -79,7 +79,7 @@ owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运�
 
 ## 更新频道
 
-`check` 与 `upgrade` 读镜像的 `channel.json`，再套上 owner 的选择 `<c>/update-channel`（`release`、`rc` 或 `dev`，设置 › 主机「更新频道」写入，`../boot/CONTRACT.md` 附录 H）：选择只把 `channel` 换成所选频道、`root` 换成 `/channels/<所选>`，公钥、`keyId` 与源仍是镜像的；清单的 payload `channel` 必须等于所选频道。选择为 `dev` 时 `check` 交给在运行的 supervisor（控制套接字的 `check-update`，只回答检查结果），supervisor 与 `upgrade` 先用本机网页登录读 station 的 `GET /api/host/dev-channel-eligibility`（读完即注销），只有 `{eligible: true}` 才用 `/channels/dev`；不合格、station 未就绪或 supervisor 不在 → 镜像频道，选择文件不变。资格只决定用哪个频道，三个频道都公开可下载。换频道不安装任何东西，`newer()` 照旧只向前：所选频道的最新版不比当前新，`check` 就答没有更新。镜像目录里有 `dev-channel-pin.mjs` 的旧镜像（它的 stage 0 只启动镜像频道签的 release）忽略选择（`channel.mjs` `imagePinsChannel`，过渡代码，所有主机换镜像后删除）。
+`check` 与 `upgrade` 读镜像的 `channel.json`，再套上 owner 的选择 `<c>/update-channel`（`release`、`rc` 或 `dev`，设置 › 主机「更新频道」写入，`../boot/CONTRACT.md` 附录 H）：选择只把 `channel` 换成所选频道、`root` 换成 `/channels/<所选>`，公钥、`keyId` 与源仍是镜像的；清单的 payload `channel` 必须等于所选频道。选择为 `dev` 时 `check` 交给在运行的 supervisor（控制套接字的 `check-update`，只回答检查结果），supervisor 与 `upgrade` 先用本机网页登录读 station 的 `GET /api/host/dev-channel-eligibility`（读完即注销），只有 `{eligible: true}` 才用 `/channels/dev`；不合格、station 未就绪或 supervisor 不在 → 镜像频道，选择文件不变。资格只决定用哪个频道，三个频道都公开可下载。换频道不安装任何东西，`newer()` 照旧只向前：所选频道的最新版不比当前新，`check` 就答没有更新。
 
 ## 下载（segfetch.mjs）
 

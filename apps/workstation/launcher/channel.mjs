@@ -1,7 +1,7 @@
 // The image's channel (boot/CONTRACT.md §I6.2, new format only), the effective download origins (§I6.3) and the
 // signed Bundle manifest (plan-v2 §4.2; payload schema 2 as bundle/package.mjs writes it).
 import { createPublicKey } from 'node:crypto';
-import { existsSync, readFileSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';
 import { join } from 'node:path';
@@ -41,18 +41,12 @@ export function readChoice(file = join(paths().root, 'update-channel')) {
 }
 
 /**
- * Transition code until no host runs an image whose stage 0 accepts only the image's own channel (one built with
- * dev-channel-pin.mjs, before the channel choice): there a release of another channel would not boot.
- */
-export const imagePinsChannel = (dir = bootstrapDir) => existsSync(join(dir, 'dev-channel-pin.mjs'));
-
-/**
  * The image's channel.json (new format, exactly 5 keys) with the owner's choice applied: {channel, origins, root, keyId,
  * key, arch, image}. The choice changes only `channel` and `root` (`/channels/<choice>`); key and origins stay the image's.
  */
 export function readChannel(dir = bootstrapDir, choice = readChoice()) {
   const image = readImageChannel(dir);
-  if (!choice || choice === image.channel || imagePinsChannel(dir)) return image;
+  if (!choice || choice === image.channel) return image;
   return { ...image, channel: choice, root: `/channels/${choice}` };
 }
 

@@ -87,15 +87,7 @@ test('only release, rc or dev; nothing else is accepted or written', async t => 
   await assert.rejects(readFile(f.file), { code: 'ENOENT' });
 });
 
-test('an image pinned to its channel offers only that one; no image offers none', async t => {
-  const f = await fixture(t);
-  await writeFile(join(f.root, 'bootstrap', 'dev-channel-pin.mjs'), '');
-  await writeFile(f.file, 'dev\n');
-  assert.deepEqual((await f.call()).body, { channel: 'rc', image: 'rc', choices: ['rc'] });
-  assert.equal(await f.channel.selected(), undefined);
-  assert.equal((await f.call('POST', { channel: 'release' })).status, 409);
-  assert.equal(await readFile(f.file, 'utf8'), 'dev\n');
-
+test('a host without an image offers no channel', async t => {
   const none = await fixture(t, null);
   assert.deepEqual((await none.call()).body, { channel: null, image: null, choices: [] });
   assert.equal((await none.call('POST', { channel: 'dev' })).status, 409);

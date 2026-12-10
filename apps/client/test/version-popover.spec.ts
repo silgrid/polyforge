@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsVersionPopover.tsx, apps/client/src/renderer/update-watch.ts, apps/client/src/renderer/BrandVersion.tsx
+// carries: apps/client/src/renderer/settings/SettingsVersionPopover.tsx, apps/client/src/renderer/settings/SettingsHostUpdateChannel.tsx, apps/client/src/renderer/update-watch.ts, apps/client/src/renderer/BrandVersion.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -132,6 +132,106 @@ test('Settings → 主机\'s version popover closes on a click outside, its butt
   await page.evaluate(() => window.dispatchEvent(new Event('blur')));
   await closed(page, trigger);
   await expect(settings(page)).toBeVisible();
+});
+
+test('the Bundle popover reads the host channel but never edits it; this host owns the independent selector @host30', async ({ page }) => {
+  let channel = 'rc';
+  const writes: string[] = [];
+  await page.route('**/api/settings/update-channel', async route => {
+    if (route.request().method() === 'POST') {
+      channel = (route.request().postDataJSON() as { channel: string }).channel;
+      writes.push(channel);
+    }
+    await route.fulfill({ json: { channel, image: 'rc', choices: ['release', 'rc', 'dev'] } });
+  });
+  await signIn(page);
+  await rail(page).locator('.shell-brand-button').click();
+  await expect(panel(page).getByText('更新频道：预览版')).toBeVisible();
+  await expect(panel(page).getByRole('combobox')).toHaveCount(0);
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
+  await expect(selector).toHaveValue('rc');
+  await selector.selectOption('dev');
+  await expect(selector).toHaveValue('dev');
+  expect(writes).toEqual(['dev']);
+  await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
+  await expect(panel(page).getByText('更新频道：开发版')).toBeVisible();
+  await expect(panel(page).getByRole('combobox')).toHaveCount(0);
+});
+
+test('saving the host channel clears the old background answer and the next check reads the new channel @host30', async ({ page }) => {
+  let channel = 'rc';
+  const checks: string[] = [];
+  await page.route('**/api/settings/update-channel', async route => {
+    if (route.request().method() === 'POST') channel = (route.request().postDataJSON() as { channel: string }).channel;
+    await route.fulfill({ json: { channel, image: 'rc', choices: ['release', 'rc'] } });
+  });
+  await page.route('**/api/settings/components', async route => {
+    checks.push(channel);
+    await route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.19', latest: channel === 'rc' ? '0.3.0-dev.20' : '0.3.0-dev.19',
+      upgradable: channel === 'rc' } });
+  });
+  await signIn(page);
+  await expect(rail(page).locator('.shell-brand-news')).toBeVisible();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  await settings(page).getByRole('combobox', { name: '更新频道' }).selectOption('release');
+  await expect(rail(page).locator('.shell-brand-news')).toHaveCount(0);
+  await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
+  await expect(panel(page).getByText('更新频道：正式版')).toBeVisible();
+  await expect(panel(page).getByRole('status')).toHaveText('已是最新版本');
+  expect(checks).toContain('release');
+});
+
+test('host channel refuses a failed save and keeps an ineligible dev visible but disabled @host30', async ({ page }) => {
+  let view: { channel: string | null; image: string | null; choices: string[] } =
+    { channel: 'dev', image: 'rc', choices: ['release', 'rc'] };
+  let fail = true;
+  await page.route('**/api/settings/update-channel', async route => {
+    if (route.request().method() === 'POST') {
+      if (fail) return route.fulfill({ status: 409, json: { message: '频道保存失败' } });
+      view = { ...view, channel: (route.request().postDataJSON() as { channel: string }).channel };
+    }
+    return route.fulfill({ json: view });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
+  await expect(selector).toHaveValue('dev');
+  await expect(selector.locator('option[value="dev"]')).toBeDisabled();
+  await selector.selectOption('release');
+  await expect(settings(page).getByRole('alert').filter({ hasText: /HTTP 409/ })).toBeVisible();
+  await expect(selector).toHaveValue('dev');
+  fail = false;
+  await selector.selectOption('rc');
+  await expect(selector).toHaveValue('rc');
+  await page.reload();
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveValue('rc');
+});
+
+test('a channel-pinned image shows its only channel without offering another @host30', async ({ page }) => {
+  await page.route('**/api/settings/update-channel', route => route.fulfill({ json: { channel: 'rc', image: 'rc', choices: ['rc'] } }));
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
+  await expect(selector).toHaveValue('rc');
+  await expect(selector).toBeDisabled();
+});
+
+test('a host without an update image has no channel selector or popover channel @host30', async ({ page }) => {
+  await page.route('**/api/settings/update-channel', route => route.fulfill({ json: { channel: null, image: null, choices: [] } }));
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveCount(0);
+  await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
+  await expect(panel(page).getByText(/更新频道/)).toHaveCount(0);
 });
 
 test('a newer release that needs a newer host image (blocked: base-required) offers no 更新: 「需要先更新镜像」 and the way to the image row @host30', async ({ page }) => {

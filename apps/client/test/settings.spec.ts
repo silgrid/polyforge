@@ -951,7 +951,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   // Two layers (owner 2026-12-03): 镜像版本 (the real GET /api/host/image on an M image's base.json) and the Bundle's
   // version with its popover, each with a check of its own name (K9).
   const environment = versions(page);
-  await expect(environment.locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', 'Harness']);
+  await expect(environment.locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', '更新频道', 'Harness']);
   await expect(row('版本', '镜像版本').locator('code')).toHaveText('0.3.0-dev.26 · base level 1 · 启动器 v1');
   // Its check reaches the real route too: an image whose channel.json is unreadable cannot be checked, and says so.
   await row('版本', '镜像版本').getByRole('button', { name: '检查镜像更新', exact: true }).click();
@@ -967,7 +967,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   await expect(settings(page).getByRole('region', { name: 'Harness', exact: true })).toHaveCount(0);
   await expect(row('版本', 'Harness')).toContainText('安装状态、更新与模型都在 Harness 页。');
   // The Bundle is named once, as 「Bundle 版本」 (the two layers); pf and the runtime are not listed on their own.
-  await expect(settings(page).getByRole('region', { name: '此主机设置' }).getByText(/Bundle/)).toHaveText(['Bundle 版本', '检查 Bundle 更新']);
+  await expect(row('版本', 'Bundle 版本').getByText(/Bundle/)).toHaveText(['Bundle 版本', '检查 Bundle 更新']);
   await expect(settings(page).getByRole('region', { name: '此主机设置' }).getByText(/pf 版本|运行时/)).toHaveCount(0);
   // Every label stays on one line.
   for (const label of await settings(page).locator('.pf-settings-page:not([hidden]) .pf-settings-row-label').all()) {
