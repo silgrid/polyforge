@@ -11,10 +11,11 @@ import { Button, failureDetail, Icon, LearnMore, ReadState, Section, StatusBadge
 import { useReadAgain } from '../after-outage.ts';
 
 /*
- * 设置 › 主机 › 开发环境 › 系统软件包 (dev.31 HEALTH): Ubuntu packages apt installs into the shown host's container, from
- * GET/POST /api/host/system-packages (workstation/service/system-packages.ts). Their names stay on the host: after the
- * container is rebuilt (an image upgrade, a reinstall) 全部重装 brings them back, and with 「主机启动后自动重装」 on (the
- * default) the host does so itself once it is up. Only a host that runs as root installs; another says how to switch.
+ * 设置 › 主机 › 开发环境 › 系统软件包: Ubuntu packages apt installs into the shown host's container, from GET/POST
+ * /api/host/system-packages (workstation/service/system-packages.ts). The host wants the default list (git, python3, …,
+ * and gh), the owner's list and what its workspaces' repositories declare; each row says which. After the container is
+ * rebuilt (an image upgrade, a reinstall) 全部重装 brings them back, and with 「主机启动后自动重装」 on (the default) the
+ * host does so itself once it is up; until the default list is there it claims no work (「组件未装好」). Only a host that runs as root installs; another says how to switch.
  * 清单外的包 lists what a terminal or an agent installed with apt that the list lacks; 「加入清单」 puts them on it (no apt
  * runs). The job's panel is InstallJobPanel.tsx (folds when done, × closes it). Polled while a job runs; a host without
  * the route (404) predates it and shows nothing.
@@ -22,6 +23,13 @@ import { useReadAgain } from '../after-outage.ts';
 
 const stepText: Record<SystemPackagesJob['step'], string> = { configure: '修复上次中断的安装', update: '更新 Ubuntu 软件源', install: '安装' };
 const maxNames = 32;
+
+/** Where a row comes from: the default list, the owner's list, or the repositories that declare it. */
+function sourceText(row: SystemPackagesView['packages'][number]): string {
+  if (row.source === 'default') return '默认';
+  const repos = row.repos?.length ? `仓库 ${row.repos.join('、')} 声明` : '';
+  return row.source === 'list' ? `清单${repos ? `；${repos}` : ''}` : repos;
+}
 
 function jobTitle(job: SystemPackagesJob): string {
   const names = job.names.join('、');
@@ -89,13 +97,17 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
     {view && readError && <p className="pf-settings-error" role="status">无法读取系统软件包状态，正在重试。</p>}
     {view && view.support !== 'ok' && view.message && <p className="pf-settings-env-issue" role="note">{view.message}</p>}
     {view?.queryError && <p className="pf-settings-error" role="alert">{view.queryError}</p>}
+    {view?.components && <p className="pf-settings-error" role="alert">{view.components.message}主机装好之前不领取工单。</p>}
+    {view?.gh && !view.gh.ready && <p className="pf-settings-env-issue" role="note">默认列表里的 gh 没有装好：{view.gh.error ?? '原因见主机日志。'}</p>}
+    {view?.declared?.filter(entry => 'error' in entry).map(entry => <p key={entry.repo} className="pf-settings-env-issue" role="note">
+      {`仓库 ${entry.repo} 声明的系统软件包读不出来：${'error' in entry ? entry.error : ''}`}</p>)}
     {installs && <div className="pf-settings-row" role="group" aria-label="自动重装">
       <span className="pf-settings-row-label">主机启动后自动重装</span>
       <span className="pf-settings-row-control">
         <input className="pf-settings-switch" type="checkbox" role="switch" aria-label="主机启动后自动重装" checked={view.auto}
           disabled={Boolean(pending)} onChange={event => void run({ action: 'auto', on: event.target.checked }, 'auto')} />
       </span>
-      <small className="pf-settings-help">容器重建后，主机启动时在后台装回清单里缺的软件包；装不上会在健康检查里提示。</small>
+      <small className="pf-settings-help">主机启动后在后台装上默认列表、清单和仓库声明里缺的软件包；装不上会在健康检查里提示。</small>
     </div>}
     {installs && <div className="pf-settings-env-install">
       <label htmlFor="pf-system-packages-names" className="pf-settings-sr">软件包名</label>
@@ -110,14 +122,15 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
       {`${invalid.join('、')} 不是有效的软件包名：只能含小写字母、数字和 + - .，至少两个字符。`}</small>}
     {installs && names.length > maxNames && <small className="pf-settings-error">{`每次最多 ${maxNames} 个。`}</small>}
     {view && view.packages.length > 0 && <ul className="pf-settings-env-installed pf-settings-env-packages-list" aria-label="系统软件包清单">
-      {view.packages.map(row => <li key={row.name}>
+      {view.packages.map(row => <li key={row.name} data-source={row.source}>
         <code>{row.name}</code>
         <span role="status"><StatusBadge label={row.installed ? `已装${row.version ? ` ${row.version}` : ''}` : '缺失'}
           tone={row.installed ? 'green' : 'amber'} /></span>
-        <span className="pf-settings-env-row-actions">
+        <span className="pf-settings-muted">{sourceText(row)}</span>
+        {row.source === 'list' && <span className="pf-settings-env-row-actions">
           <Button size="small" kind="plain" disabled={running || Boolean(pending)} aria-label={`把 ${row.name} 移出清单`}
             onClick={() => void run({ action: 'forget', name: row.name }, `forget:${row.name}`)}>移出清单</Button>
-        </span>
+        </span>}
       </li>)}
     </ul>}
     {installs && view.unlisted && view.unlisted.length > 0 && <div className="pf-settings-panel pf-settings-env-unlisted" role="group" aria-label="清单外的包">
@@ -136,6 +149,7 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
       failure={job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>} />}
     {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
     <LearnMore>软件源跟随上面的「下载源」：国内镜像用中科大（USTC），官方源用 archive.ubuntu.com（arm64 为 ports.ubuntu.com），由 apt 按 Ubuntu 的签名校验。
+      默认列表在主机程序里（git、openssh-client、curl、python3、unzip、build-essential、libatomic1，gh 由「Git 与 GitHub」的安装器装到 ~/.local/bin），仓库在 .polyforge/environment.json 的 systemPackages 里声明。
       只有以 root 运行的主机能安装；移出清单不会卸载，容器重建后就不再装回。</LearnMore>
   </Section>;
 }

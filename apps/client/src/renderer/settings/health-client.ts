@@ -33,7 +33,8 @@ export type HealthRun = {
   error?: string; detail?: string;
 };
 
-export type PackageRow = { name: string; installed: boolean; version?: string };
+/** `source`: the default list, the owner's list or a repository's declaration (`repos` the declaring ones). */
+export type PackageRow = { name: string; installed: boolean; version?: string; source: 'default' | 'list' | 'repo'; repos?: string[] };
 export type SystemPackagesJob = {
   id: string; action: 'install' | 'reinstall'; names: string[]; trigger: 'page' | 'start'; step: 'configure' | 'update' | 'install';
   state: 'running' | 'done' | 'failed' | 'cancelled'; elapsedMs: number; error?: string; detail?: string; log: string[];
@@ -41,6 +42,12 @@ export type SystemPackagesJob = {
 export type SystemPackagesView = {
   support: 'ok' | 'not-root' | 'unsupported'; reason?: string; message?: string; auto: boolean; mirror: 'china' | 'official';
   packages: PackageRow[]; missing: string[]; queryError?: string;
+  /** Each enabled workspace's repository that declares systemPackages, or why it could not be read. */
+  declared?: ({ repo: string; names: string[] } | { repo: string; error: string })[];
+  /** gh, the default list's one install outside apt. */
+  gh?: { ready: boolean; error?: string };
+  /** 「组件未装好」: the default list's apt part the container lacks (the host's engine waits for it). */
+  components?: { missing: string[]; message: string };
   /** 清单外的包: what a terminal or an agent installed with apt and the list lacks (root hosts). */
   unlisted?: string[];
   startup?: { state: 'waiting' | 'checking' | 'running' | 'done' | 'failed' | 'skipped'; reason?: string; message?: string };
@@ -147,9 +154,19 @@ export function systemPackagesOf(value: unknown): SystemPackagesView {
   }
   const packages = doc.packages.flatMap(item => {
     const row = object(item);
+    const source = row?.source === 'default' || row?.source === 'repo' ? row.source : 'list';
+    const repos = Array.isArray(row?.repos) ? row.repos.filter(text) : [];
     return row && text(row.name) && typeof row.installed === 'boolean'
-      ? [{ name: row.name, installed: row.installed, ...optional(row, 'version') }] : [];
+      ? [{ name: row.name, installed: row.installed, ...optional(row, 'version'), source, ...(repos.length ? { repos } : {}) } as PackageRow] : [];
   });
+  const declared = Array.isArray(doc.declared) ? doc.declared.flatMap((item): NonNullable<SystemPackagesView['declared']> => {
+    const entry = object(item);
+    if (!entry || !text(entry.repo)) return [];
+    if (text(entry.error)) return [{ repo: entry.repo, error: entry.error }];
+    return Array.isArray(entry.names) ? [{ repo: entry.repo, names: entry.names.filter(text) }] : [];
+  }) : [];
+  const gh = object(doc.gh);
+  const components = object(doc.components);
   const job = jobOf(doc.job);
   const pending = object(doc.startup);
   const startup = pending && ['waiting', 'checking', 'running', 'done', 'failed', 'skipped'].includes(pending.state as string)
@@ -157,6 +174,10 @@ export function systemPackagesOf(value: unknown): SystemPackagesView {
   const unlisted = Array.isArray(doc.unlisted) ? doc.unlisted.filter(text) : [];
   return { support: doc.support as SystemPackagesView['support'], ...optional(doc, 'reason', 'message', 'queryError'), auto: doc.auto,
     mirror: doc.mirror, packages, missing: doc.missing.filter(text), ...(unlisted.length ? { unlisted } : {}),
+    ...(declared.length ? { declared } : {}),
+    ...(gh && typeof gh.ready === 'boolean' ? { gh: { ready: gh.ready, ...optional(gh, 'error') } } : {}),
+    ...(components && Array.isArray(components.missing) && text(components.message)
+      ? { components: { missing: components.missing.filter(text), message: components.message } } : {}),
     ...(startup ? { startup } : {}), ...(job ? { job } : {}) };
 }
 

@@ -61,13 +61,18 @@ function readRecord(path: string, limit: number): Record<string, unknown> | unde
   } catch { return; }
 }
 
-export function createHostUpdate({ state, terminals, maintaining, bootstrap = bundleBootstrap,
+export function createHostUpdate({ state, terminals, maintaining, components, bootstrap = bundleBootstrap,
   stationStartedAt = performance.timeOrigin }: {
   /** The station's state directory (PF_STATION_STATE), the bootstrap's too: <state>/components holds its control socket. */
   state: string;
   terminals: Terminals;
   /** Whether a maintenance lease is held or being taken (station.ts): the update has reached its switch. */
   maintaining: () => boolean;
+  /**
+   * 「组件未装好」 while the default system packages are missing (system-packages.ts components): a candidate's engine
+   * would refuse to start without them and its trial would roll back, so the update is refused first.
+   */
+  components?: () => Promise<string | undefined>;
   /** The bootstrap to run; tests point it at a fake. */
   bootstrap?: string;
   /** When this station started (epoch ms): one that started after the update began is the restarted one. */
@@ -173,6 +178,9 @@ export function createHostUpdate({ state, terminals, maintaining, bootstrap = bu
     }
     verify();
     if (!bundleSupervised(bootstrap, state)) throw new HttpError(409, '此主机不由 Bundle 引导程序运行，不能在应用内更新。');
+    const missing = await components?.();
+    if (missing) throw new HttpError(409, missing, { code: 'components-missing' });
+    verify();
     const current = status();
     if (starting || current.phase === 'running') throw new HttpError(409, '主机正在更新，请等这次更新结束。', { update: current });
     starting = true;

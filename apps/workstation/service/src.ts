@@ -7,7 +7,7 @@ import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
 import { piVariables } from './harness-env.ts';
 import { withMiseShims } from './mise-shims.ts';
-import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
+import { componentsMissingPrefix, engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
 import { stationPreflight } from './station-preflight.ts';
@@ -107,6 +107,7 @@ async function main(): Promise<void> {
   try { station = createStation(config, adapters, harnesses); }
   catch { throw new Error('Could not open workstation session state.'); }
   const { server, close } = station;
+  station.onComponentsSettled(() => { if (down?.startsWith(componentsMissingPrefix)) schedule(engineRetrySoonMs); });
   // One stop: the engine first refuses new work and drains in its W72 order, the pages close beside it.
   const stop = async (cause: string) => {
     if (stopping) return;
@@ -124,6 +125,16 @@ async function main(): Promise<void> {
     if (!launch || engine || attempting || stopping) return;
     attempting = true;
     retry = undefined;
+    // Without the default system packages (git, python3, …) the engine would claim work it cannot do: it waits for
+    // them, and an install that ends tries again at once.
+    const missing = await station.components().catch(() => undefined);
+    if (missing) {
+      attempting = false;
+      down = missing;
+      failures += 1;
+      schedule(engineRetryMs(failures));
+      return;
+    }
     const started = await startEngine(launch, harnesses, config.state, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;

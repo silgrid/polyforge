@@ -22,9 +22,14 @@ export function engineRetryMs(failures: number): number {
 /** How every engine sentence below begins: a registry row's closed execution plane says it is the engine's (settings-service.ts). */
 export const engineTextPrefix = '执行引擎';
 
+/** How the station's own reason begins while the default system packages are missing (system-packages.ts components). */
+export const componentsMissingPrefix = '组件未装好';
+
 /** The sentence a page shows for an engine that does not run, its reason (pf's own text) with each Cell an AIHub. */
 export function engineDownText(reason: string | undefined): string {
   if (reason === undefined || reason === 'starting') return `${engineTextPrefix}正在启动，请稍后再试。`;
+  // Not a configuration the owner fixes: the station installs them and starts the engine once they are there.
+  if (reason.startsWith(componentsMissingPrefix)) return `${engineTextPrefix}未运行：${reason}装好后会自动启动。`;
   const why = reason.replace(/\bCells?\b/g, 'AIHub').replace(/\s+/g, ' ').trim().replace(/[。.]$/, '');
   return `${engineTextPrefix}未运行：${why}。修正配置后会自动恢复。`;
 }

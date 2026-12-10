@@ -65,9 +65,10 @@ async function until<T>(read: () => Promise<T>, done: (value: T) => boolean, tim
 }
 
 /** The route alone behind a server that authorizes every request, with terminals and maintenance the test controls. */
-async function serveRoute(t: TestContext, state: string, terminals = { running: 0, closed: 0 }, maintaining = { held: false }) {
+async function serveRoute(t: TestContext, state: string, terminals = { running: 0, closed: 0 }, maintaining = { held: false },
+  components: { missing?: string } = {}) {
   const origin = new URL('http://127.0.0.1');
-  const update = createHostUpdate({ state, bootstrap: fakeBundle, maintaining: () => maintaining.held, terminals: {
+  const update = createHostUpdate({ state, bootstrap: fakeBundle, maintaining: () => maintaining.held, components: async () => components.missing, terminals: {
     get running() { return terminals.running; },
     async closeAll() {
       await delay(50);
@@ -385,4 +386,18 @@ test('the update outlives its station: a kill of the station\'s process group sp
   const finished = await until(status, done);
   assert.deepEqual(finished.phase === 'done' && finished.result, { status: 'upgraded', version: '0.3.0-dev.24' });
   assert.equal(existsSync(join(f.state, 'host-update', 'update.log')), true);
+});
+
+test('a host without its default system packages refuses an update (components-missing): the candidate\'s engine could not start', linux, async t => {
+  const f = await supervisedState(t);
+  const components: { missing?: string } = { missing: '组件未装好：缺 git、python3（正在后台安装）。' };
+  const route = await serveRoute(t, f.state, undefined, undefined, components);
+  await f.plan({ stdout: { status: 'upgraded', version: '0.3.0-dev.24' } });
+  const refused = await route.post({ version: '0.3.0-dev.24' });
+  assert.equal(refused.status, 409);
+  assert.deepEqual(await refused.json(), { error: '组件未装好：缺 git、python3（正在后台安装）。', code: 'components-missing' });
+  assert.deepEqual(await f.calls(), []);
+  delete components.missing;
+  assert.equal((await route.post({ version: '0.3.0-dev.24' })).status, 202);
+  await until(route.get, done);
 });

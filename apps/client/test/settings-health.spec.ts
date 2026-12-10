@@ -203,7 +203,7 @@ test('全部重装 reinstalls what the container lacks; 加入清单 puts what a
   await row(page, '系统软件包').getByRole('button', { name: '全部重装', exact: true }).click();
   // Done, the row is 正常 and folds with the class's other 正常 rows.
   await group(page, '开发工具').getByText('1 项正常', { exact: true }).click({ timeout: 15_000 });
-  await expect(row(page, '系统软件包')).toContainText('清单里的 1 个都已装好。');
+  await expect(row(page, '系统软件包')).toContainText('1 个都已装好（默认列表、清单和仓库声明的）。');
   expect(posts).toEqual(['packages:adopt:sl', 'packages:reinstall']);
 });
 

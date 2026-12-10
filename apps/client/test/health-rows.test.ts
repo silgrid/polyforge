@@ -187,7 +187,7 @@ test('system packages: what a rebuilt container lacks is 需要处理 with 全�
     trigger: 'page', step: 'install', state: 'running', elapsedMs: 10, log: [] } } as never }), 'system-packages')!;
   assert.deepEqual([working.status, working.summary, working.action], ['warn', '正在重装：build-essential。', undefined]);
   const all = byId(healthRows({ packages: { ...structuredClone(packages), missing: [], packages: [{ name: 'jq', installed: true }] } as never }), 'system-packages')!;
-  assert.deepEqual([all.status, all.summary], ['pass', '清单里的 1 个都已装好。']);
+  assert.deepEqual([all.status, all.summary], ['pass', '1 个都已装好（默认列表、清单和仓库声明的）。']);
   const notRoot = byId(healthRows({ packages: { ...structuredClone(packages), support: 'not-root', reason: 'not-root',
     message: '装系统软件包需要以 root 运行的主机。…' } as never }), 'system-packages')!;
   assert.deepEqual([notRoot.status, notRoot.summary, notRoot.action], ['warn', '装系统软件包需要以 root 运行的主机。…', undefined]);
@@ -352,4 +352,23 @@ test('Harness 用的 Node.js: met is 正常; below an installed harness\'s engin
   const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-10T00:00:00Z', elapsedMs: 1,
     harnessNode: { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }, { harness: 'other', range: '1' }] } } });
   assert.deepEqual(run?.harnessNode, { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }] });
+});
+
+test('system packages: the default list missing is 「组件未装好」 (需要处理, 全部重装; 提醒 while it installs); gh not installed is its own 提醒', () => {
+  const base = { support: 'ok', auto: true, mirror: 'china', packages: [{ name: 'git', installed: false, source: 'default' }], missing: ['git'],
+    components: { missing: ['git'], message: '组件未装好：缺 git（去健康检查安装）。' } };
+  const gate = byId(healthRows({ packages: base as never }), 'system-packages')!;
+  assert.deepEqual([gate.status, gate.summary, gate.action], ['fail', '组件未装好：缺 git（去健康检查安装）。', { kind: 'reinstall', label: '全部重装' }]);
+  const installing = byId(healthRows({ packages: { ...base, job: { id: 'j', action: 'reinstall', names: ['git'], trigger: 'start', step: 'install',
+    state: 'running', elapsedMs: 1, log: [] } } as never }), 'system-packages')!;
+  assert.deepEqual([installing.status, installing.action], ['warn', undefined]);
+  const gh = byId(healthRows({ packages: { ...base, components: undefined, missing: [], packages: [], gh: { ready: false, error: '连不上 github.com。' } } as never }),
+    'system-packages-gh')!;
+  assert.deepEqual([gh.status, gh.summary, gh.action], ['warn', '默认列表里的 gh 没有装好：连不上 github.com。', { kind: 'open', label: '去装 gh', page: 'github' }]);
+  // The reader keeps each row's source, the declarations and the gate.
+  const read = systemPackagesOf({ ...base, packages: [{ name: 'git', installed: false, source: 'default' }, { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }],
+    declared: [{ repo: 'w/app', names: ['jq'] }, { repo: 'w/bad', error: '不是有效的 JSON。' }], gh: { ready: true } });
+  assert.deepEqual([read.packages, read.declared, read.gh, read.components], [[{ name: 'git', installed: false, source: 'default' },
+    { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }], [{ repo: 'w/app', names: ['jq'] }, { repo: 'w/bad', error: '不是有效的 JSON。' }],
+    { ready: true }, base.components]);
 });

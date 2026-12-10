@@ -166,7 +166,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
   // The Bundle layer of the page's two-layer update; the image layer is the next route.
   routes.push(createHostUpdate({ state, terminals: workspaceShell, bootstrap: config.bootstrap,
-    maintaining: () => currentMaintenance() !== undefined }).handle);
+    maintaining: () => currentMaintenance() !== undefined, components: () => systemPackages.components() }).handle);
   // GET/POST /api/settings/host-info (host-info.ts): 开发版 and the update channel, chosen in 设置 › 主机; a change has
   // stage 1 check again at once.
   const hostInfo = createHostInfo({ state, changed: () => void settings.checkComponents(() => {}, { now: true }).catch(() => {}) });
@@ -193,7 +193,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // GET/POST /api/host/system-packages (开发环境 › 系统软件包, system-packages.ts): Ubuntu packages with apt-get into this
   // container, by a station that runs as root; their names on the state volume. Host login cookie only (no step agent);
   // a POST is admitted as a write. Its startup() below reinstalls, once and in the background, what a rebuilt container lacks.
-  const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap });
+  const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap, gh: github,
+    workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path) });
   routes.push(systemPackages.handle);
   // GET/POST /api/host/health (健康检查, host-health.ts): the Bundle's pf --json doctor in a child process, with the
   // station pf's environment and mise's directories, the download origins asked once, the state volume's disk and,
@@ -1301,5 +1302,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 主机启动后自动重装 (system-packages.ts): never awaited, never on the start's path.
   systemPackages.startup();
   void butler.reconcile();
-  return { server, close, origins };
+  return { server, close, origins, components: () => systemPackages.components(),
+    onComponentsSettled: (listener: () => void) => systemPackages.onSettled(listener) };
 }

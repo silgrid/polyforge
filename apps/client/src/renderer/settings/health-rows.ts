@@ -244,6 +244,10 @@ function packagesRows(packages: SystemPackagesView): HealthRow[] {
       summary: `终端里用 apt 装过、清单里没有：${packages.unlisted.join('、')}。容器重建后它们会没有；加入清单后会自动装回。`,
       action: { kind: 'adopt', label: '加入清单', names: [...packages.unlisted] } });
   }
+  if (packages.gh && !packages.gh.ready) {
+    rows.push({ id: 'system-packages-gh', group: 'tools', title: 'gh（GitHub 命令行）', status: 'warn',
+      summary: `默认列表里的 gh 没有装好：${packages.gh.error ?? '原因见主机日志。'}`, action: open('去装 gh', 'github') });
+  }
   if (!packages.packages.length && !packages.startup) return rows;
   const base = { id: 'system-packages', group: 'tools' as const, title: '系统软件包' };
   const startup = packages.startup;
@@ -259,6 +263,12 @@ function packagesRows(packages: SystemPackagesView): HealthRow[] {
     'query-failed': '无法确认清单中缺少哪些系统软件包，未执行自动重装。',
   };
   const reason = startup?.reason ? reasonText[startup.reason] : undefined;
+  // The default list's apt part missing keeps the host's engine from starting: no work is claimed until it is there.
+  if (packages.components) {
+    return [{ ...base, status: packages.job?.state === 'running' ? 'warn' : 'fail', summary: packages.components.message,
+      ...(packages.job?.state === 'failed' && packages.job.detail ? { detail: packages.job.detail } : {}),
+      ...(packages.support === 'ok' && packages.job?.state !== 'running' ? { action: { kind: 'reinstall', label: '全部重装' } as const } : {}) }, ...rows];
+  }
   if (packages.job?.state === 'running') return [{ ...base, status: 'warn', summary: `正在重装：${packages.job.names.join('、')}。` }, ...rows];
   if (packages.job?.state === 'failed' && packages.job.trigger === 'start' && startup?.state === 'failed') {
     return [{ ...base, status: 'fail', summary: `启动后的自动重装没有成功：${packages.job.error ?? '请到开发环境查看安装记录。'}`,
@@ -275,7 +285,7 @@ function packagesRows(packages: SystemPackagesView): HealthRow[] {
   if (packages.support === 'not-root') return [{ ...base, status: 'warn', summary: packages.message ?? reasonText['not-root']! }, ...rows];
   if (packages.support === 'unsupported') return [{ ...base, status: 'warn',
     summary: `自动重装未执行：${reasonText[packages.reason ?? ''] ?? '此主机暂不能安装系统软件包。'}` }, ...rows];
-  if (!packages.missing.length) return [{ ...base, status: 'pass', summary: `清单里的 ${packages.packages.length} 个都已装好。` }, ...rows];
+  if (!packages.missing.length) return [{ ...base, status: 'pass', summary: `${packages.packages.length} 个都已装好（默认列表、清单和仓库声明的）。` }, ...rows];
   const failed = packages.job?.state === 'failed' && packages.job.error
     ? `${packages.job.trigger === 'start' ? '启动后的自动重装' : '上次安装'}没有成功：${packages.job.error}` : '';
   return [{ ...base, status: 'fail', summary: `容器里缺少：${packages.missing.join('、')}。${failed}`,
