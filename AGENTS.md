@@ -60,8 +60,10 @@ below as a blocking finding.
   in `schema.json` it does not embed; a change outside a version reaches
   that AIHub unannounced. The default branch takes pull requests only,
   as merge commits, and their titles name a work item (pf CI's
-  `ticket-ref`, a required check); a maintainer's direct push, which the
-  branch rules let through, names one in its subject in a form
+  `ticket-ref`, a required check); every commit of it carries the local
+  gate's signed result (`tools/gate/`), which pf CI's `gate-verify`
+  checks. A maintainer's direct push, which the branch rules let
+  through, names a work item in its subject in a form
   `.polyforge/landings.conf` reads.
 - **Comments.** A comment says why (a reason the code does not show) and
   the constraints (compatibility, what must agree across files, a security
@@ -159,8 +161,8 @@ keeps one row per rule and every path and test a row names real.
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | some checks' rows in `skills/polyforge/verbs/doctor.md` are pinned (`packages/pf-cli/test/verbs-doctor/host.test.ts`); the rest: review |
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestPF344TicketRefCIJob` pins its name); a maintainer's direct push: review |
-| Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, pf CI's comment-lint job: a work item number or ruling date fails, a version warns |
-| Hand-kept lists | test | `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `apps/workstation/kiri/in-image-skip.test.mjs` (the in-image skip list); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs) |
+| Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, the local gate's `Q.comment-lint` item (`tools/gate/groups.tsv`): a work item number or ruling date fails, a version warns |
+| Hand-kept lists | test | `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `apps/workstation/kiri/in-image-skip.test.mjs` (the in-image skip list); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs); `internal/contracttest/gate_ci_coverage_contract_test.go` (`tools/gate/ci-coverage.tsv` against the gate's items and the CI); `tools/gate/release-suites.py` (`tools/gate/release-suites.tsv` against the release kit's suites) |
 | Second occurrence | the wrap step, review | an item the follow-up ledger already holds, reported again by a lane's wrap step, files a work item to encode it as a check (`packages/pf-station/src/step/stepfollowup.ts`, its test `packages/pf-station/test/step/followup.test.ts`); turning a review finding into a check: review |
 | Coupled obligations | review; the upgrade notes by test | `TestW254UpgradeAppendOnly`, `TestPF123UpgradeSectionsAfterTheLatestTagShareTheNextPatchVersion`, `TestUpgradeFragmentsWaitBesideTheReleasedFile`; the release kit's freeze (`tools/release/lib/steps/freeze.sh`) |
 | Carries | the scope engine | a malformed declaration fails closed (docs/contributing.md, "Carries") |

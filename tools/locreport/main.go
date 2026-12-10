@@ -1,7 +1,7 @@
 // Command locreport prints, as a markdown table, the code lines per package
 // of two commits — base, head and the change — non-test and test code in
-// separate columns. pf CI's loc-report job writes it into every pull
-// request's job summary; locally:
+// separate columns. The local gate's Q.loc-report item writes it into the
+// gate's log for the change from the gate's base; by hand:
 //
 //	go run ./tools/locreport $(git merge-base origin/main HEAD) HEAD
 //

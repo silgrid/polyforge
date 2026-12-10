@@ -1,8 +1,8 @@
 package test
 
 // Repository-root helpers shared by the acceptance tests that read the
-// tree's own files (the merge, CI-gate, blocked-kinds, loc-report,
-// release-lane, doc-impact and mypy acceptance tests). They live in
+// tree's own files (the merge, blocked-kinds, release-lane, doc-impact
+// and mypy acceptance tests). They live in
 // their own file so that every file using them compiles wherever the
 // test package does, whichever of those test files a copy of this
 // repository carries — including after the whole-repo contract tests

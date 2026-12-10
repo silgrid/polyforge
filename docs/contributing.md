@@ -201,8 +201,9 @@ ruling date (`owner <m>-<d>`, 裁定) fails, a version (`dev.<n>`, `rc.<n>`,
 `v<x>.<y>.<z>`) is reported as a warning, a URL is allowed; docs,
 conformance goldens, test data and fixtures are not judged. A comment line
 that must keep such a reference carries `provenance-ok: <reason>`; the
-marker without a reason fails. pf CI's comment-lint job runs it on every
-pull request; locally, against the branch's base:
+marker without a reason fails. The local gate's `Q.comment-lint` item
+(`tools/gate/`, below) runs it against the change's base; by hand, against
+the branch's base:
 `go run ./tools/commentlint $(git merge-base origin/main HEAD) HEAD`.
 `go run ./tools/commentlint -all HEAD` counts the provenance already in
 the tree (a backlog, cleaned as the code around it is touched; exit 0).
@@ -417,7 +418,7 @@ landed.
   required — without it the gate fails loudly, it is never skipped), and
   the workflow step scripts' type check
   `cd workflows/_shared/scripts && python3 -m mypy --strict --python-version
-  3.9 pfstep tests *.py` (pf CI's python-types job, the same
+  3.12 pfstep tests *.py` (the local gate's `Q.mypy` item, the same
   command, so the light and full tiers catch a type error before a merge;
   mypy `>=1.20,<2` is required — without it the gate fails loudly, it is
   never skipped; the verification image ships it); plus the named fast
@@ -532,46 +533,51 @@ landed.
   Dockerfile is a change to what a green tag means. `make test` is a developer
   subset and gates nothing. The contract is in
   [docs/reference/release.md](reference/release.md#the-test-gate).
-- **CI.** Two GitHub workflows. `.github/workflows/pf-ci.yml`, reachable
-  by any push to `main` and any pull request, runs the Go/console fast gates
-  (`make build vet fmt xrefs`) and the npm workspaces' `ts-gates` job (the
-  root `npm ci`, `npm run typecheck`, `npm run test:unit`,
-  `npm run test:station`) for every pull request and every push to `main`.
-  `.github/workflows/pf-ticket-ref.yml` runs one job, `ticket-ref`, on
-  every pull request's opening, title edit, push and reopening (the
-  section below). Neither releases anything: `.polyforge/release.sh` is
-  the only release entry.
+- **The local gate.** The repository's full verification runs on a gate
+  host the maintainers control, never in GitHub CI: `tools/gate/gate.sh`,
+  run in a clean checkout of the commit, runs the groups of
+  `tools/gate/groups.tsv` — the quick checks (`Q`, comment-lint and
+  loc-report among them), the Go and Python units and the fast gates
+  (`G0`, every `full_command=` line of the root conf), the dependency
+  audit (`AU`), the CLI replays (`G1`), the Go acceptance harness (`G2`),
+  the production-entry kill -9 and black-box suites (`G3`, `G6`), the
+  two-stage launcher (`G5`), the release's own verify checks (`G8`) and,
+  for a release, cross-implementation resume against the rollback target
+  (`G4`) — reusing a group an earlier passing run of the same tree and
+  toolchain already holds. It writes one record per commit and signs a
+  result of it with the release signing key; `tools/gate/post.sh` puts
+  that result on the pushed commit (a commit comment and the `pf-gate`
+  status). `tools/gate/README.md` has the groups, the record and the
+  result. Every check the CI used to run is in `tools/gate/ci-coverage.tsv`
+  with the gate item that runs it now, or why it is gone
+  (`internal/contracttest/gate_ci_coverage_contract_test.go` keeps it so).
+- **CI.** Two GitHub workflows, neither of which runs a test.
+  `.github/workflows/pf-ci.yml`'s one job, `gate-verify`, on every push to
+  `main` and every pull request, waits for the commit's signed gate
+  result and is red unless it verifies with the pinned key
+  (`tools/gate/release-public.pem`), is that commit's, holds every group
+  and has every item 0 (a pull request's verifier comes from its base
+  commit). `.github/workflows/pf-ticket-ref.yml` runs one job,
+  `ticket-ref`, on every pull request's opening, title edit, push and
+  reopening (the section below). Neither releases anything:
+  `.polyforge/release.sh` is the only release entry.
 - **The default branch's rules.** `main` cannot be deleted or force-pushed,
   takes changes through pull requests only, merges them as merge commits
-  (squash and rebase are off), and requires the `ticket-ref` check; the
-  organization's admins (the maintainers) may bypass the rules, as a
-  fast-forward of `main` to an already verified commit does. A
-  maintainer's direct push still
-  names a work item in its subject, in a form `.polyforge/landings.conf`
-  reads (`polyforge#<n>`, or a session lane's `(#<n> LANE-TAG)`), so the
-  landing is attributed.
-- **Code size on every pull request.** `pf-ci.yml`'s
-  `loc-report` job writes `tools/locreport`'s per-package table of code
-  lines — Go and `workflows/**/scripts/**/*.py`, non-test and test code
-  apart, comments, docstrings and blank lines left out; its header states
-  the rule — into the job summary of every pull request. A repository
-  non-test net change beyond the threshold
-  (`defaultThreshold` in `tools/locreport/main.go`, the one place it is set)
-  is a `::warning` annotation; the check stays green. Locally:
-  `go run ./tools/locreport $(git merge-base origin/main HEAD) HEAD`.
-- **The full bar after the merge.** Every push to `main` —
-  each merge, whatever paths it touches — runs this repository's full bar in
-  CI: the `full-bar` and `full-audit` jobs of `pf-ci.yml` run
-  every `full_command=` line of the root conf verbatim and in its order
-  (the Go unit packages, then the Go acceptance harness) plus the engine's
-  dependency-audit gate, never on a pull request (the bar's steps as root,
-  like the hosts verification runs on); a manual dispatch runs
-  them on any ref. Each merge keeps its own run (a later push never cancels
-  it), and `test/w375_main_full_bar_ci_test.go` fails when the jobs drift
-  from the engine's full-tier report. A red `full-bar` on
-  `main` is filed as a bug work item for the merge it ran on; a red
-  `full-audit` is usually a newly published advisory or an expired
-  exemption rather than that merge. Nothing reverts automatically.
+  (squash and rebase are off), and requires the `ticket-ref` and
+  `gate-verify` checks; the organization's admins (the maintainers) may
+  bypass the rules, as a fast-forward of `main` to an already gated
+  commit does. A maintainer's direct push still names a work item in its
+  subject, in a form `.polyforge/landings.conf` reads (`polyforge#<n>`, or
+  a session lane's `(#<n> LANE-TAG)`), so the landing is attributed.
+- **A contributed pull request.** An outside contributor's pull request
+  gets no green check from CI by itself. A maintainer reviews it, makes
+  the merge commit locally (`git merge --no-ff` of its head onto `main`),
+  runs `tools/gate/gate.sh` on that merge commit, pushes it to `main` and
+  posts the result (`tools/gate/post.sh <commit>`); GitHub marks the pull
+  request merged when its head is on `main`. GitHub's merge button is not
+  used: the merge commit it makes was never gated. A maintainer who wants
+  the pull request's own check green gates its head the same way and
+  posts the result on it.
 - **Go scoped selection.** The engine adds, after the fast gates: `go test` of
   the changed packages plus their reverse dependencies; a changed path maps to
   its nearest ancestor `go list` package directory, so a file under
