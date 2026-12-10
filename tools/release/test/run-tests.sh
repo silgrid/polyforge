@@ -2570,6 +2570,8 @@ ok 'verify_hits：apps/client/src 的文件是全部 6 个客户端项的输入'
 ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 14 && $(wc -w <<< "$2") == 14 ]]' _ \
   "$(vh package-lock.json)" "$(vh tools/release/lib/verify-items.sh)"
 eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题），kit 的别的文件不是任何项的输入' 'site-test -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
+eq 'verify_hits：site 测试读取的 VM stage 和 Caddy 模板只触发 site-test' 'site-test site-test' bash -c 'echo "$1 $2"' _ \
+  "$(vh tools/release/vm/lib/stage.mjs)" "$(vh tools/release/vm/files/Caddyfile.tmpl)"
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
 eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/store.test.ts
 eq 'verify_hits：migrate 测试引到的 service 模块算 migrate-test 的输入' yes bash -c '[[ " $1 " == *" migrate-test "* ]] && echo yes' _ "$(vh apps/workstation/service/import-v02-sessions.ts)"
@@ -2689,6 +2691,13 @@ ok 'test-station.sh：两路时整组被 SIGKILL → 两路的进程都不剩，
     { echo "rc=$rc left=$left dir=$dir"; echo "$out"; exit 1; }
   rm -rf "$dir"' _ "$TS/run.sh" "$TS/station.log"
 ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
+ok 'inputs-reach.mjs：拿掉 site-test 的两个 VM 文件输入会逐一报出漏项' bash -c '
+  grep -vE "^site-test[[:space:]]tools/release/vm/(lib/stage.mjs|files/Caddyfile.tmpl)\$" "$2" > "$3"
+  (( $(wc -l < "$2") - $(wc -l < "$3") == 2 )) || exit 3
+  out=$(node "$1" "$4" "$3"); rc=$?
+  [[ $rc == 1 && $out == *"site-test: tools/release/vm/lib/stage.mjs (named in apps/site/test/build.test.mjs)"* &&
+    $out == *"site-test: tools/release/vm/files/Caddyfile.tmpl (named in apps/site/test/build.test.mjs)"* ]]' \
+  _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-site-missing.tsv" "$REPO"
 no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
   grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
 no 'inputs-reach.mjs：输入表里多一个守护不认识的项（VERIFY_ITEMS 加了项、守护没跟上）就报出来' bash -c '

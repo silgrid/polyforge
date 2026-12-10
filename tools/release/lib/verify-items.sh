@@ -172,8 +172,9 @@ verify_item() {
         --not "${WS_SERVICE_TESTS[@]}" &&
       sub migrate-test "$apps" "${netns[@]}" bash -c 'node --conditions=source --test --test-timeout=120000 workstation/migrate-v02/test/*.test.mjs' ;;
     # build.mjs inlines channel/segfetch.sh and verifies with channel/envelope.mjs; its test reads the brand master (the
-    # page accent) and the docs/ headings the page links to
-    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/brand/*' 'docs/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
+    # page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
+    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/brand/*' 'docs/*' \
+        tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${WS_CHANNEL_TESTS[@]}" &&
       sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
