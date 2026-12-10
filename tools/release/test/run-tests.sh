@@ -307,7 +307,9 @@ ok 'publish-vm：rsync 之前核对 VM 容量（vm_room vm-before.json 与本次
   room=$(grep -n "vm_room \"\$CW/vm-before.json\" \"\$CW/upload\"" "$1" | cut -d: -f1); up=$(grep -n "^pub_rsync " "$1" | cut -d: -f1)
   [[ -n $room && -n $up ]] && (( room < up ))' _ "$LIB/steps/publish-vm.sh"
 eq 'Bundle requires.base 仍是 1（level-1 主机照常收到）' 1 echo "$BUNDLE_REQUIRES_BASE"
-eq '镜像 level 4（dev.31：build-essential）、stage0 2、8 道镜像门禁' '4 2 8' echo "$BASE_LEVEL $STAGE0 $IMAGE_GATES"
+eq '镜像 level 4（dev.31：build-essential）、stage0 2、9 道镜像门禁' '4 2 9' echo "$BASE_LEVEL $STAGE0 $IMAGE_GATES"
+eq 'IMAGE_GATES 就是 test-in-image.sh --host 的门禁道数（脚本里 gate 调用的行数）' "$IMAGE_GATES" \
+  grep -c '^  gate ' "$APPS/workstation/kiri/base/test-in-image.sh"
 ok 'package（dry-run）：--requires-base 1 --stage0 2 --security false，不再产出 release.json' bash -c '
   out=$(DRY=1 MODE=bundle DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$2 DIST_KEY=$3 W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x PUBLISHED=2026-12-03T00:00:00Z \
     bash "$1/steps/package.sh" 2>&1); [[ $out == *"--requires-base 1 --stage0 2 --security false"* && $out == *"--aihub-sha256 "*amd64/aihub* && $out != *pf-sha256* ]]' _ "$LIB" "$PUBKEY" "$T/test-private.pem"
@@ -734,12 +736,19 @@ IM=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l D
 ok 'images（dry-run）：FROM B（L4）的 OCI 布局（按 digest），无种子（无 bundle 上下文、PF_IMAGE_VERSION），自己的 builder，test-in-image --host 不带 --key-id、TMPDIR 在 W，amd64 导出 zstd' bash -c '
   [[ $1 == *"--build-context base=oci-layout://"*"/base/L4/amd64/oci@"* && $1 == *"buildx build --builder pf286-dev26-builder"* &&
      $1 != *"build-context bundle="* && $1 != *PF_ARTIFACT_* && $1 == *"--build-arg PF_IMAGE_VERSION=0.3.0-dev.26 --build-arg PF_BASE_LEVEL=4"* &&
-     $1 == *"env TMPDIR=/w/tmp bash /w/source/apps/workstation/kiri/base/test-in-image.sh polyforge-workstation-kiri:286-dev26-amd64 --host >"* && $1 != *"--key-id"* &&
+     $1 == *"env TMPDIR=/w/tmp bash /w/source/apps/workstation/kiri/base/test-in-image.sh polyforge-workstation-kiri:286-dev26-amd64 --host --bundle /w/bundle/amd64/components >"* && $1 != *"--key-id"* &&
      $1 != *PF_CHANNEL_KEY_ID* && $1 == *"polyforge-base-0.3.0-dev.26-amd64.tar.zst"* && $1 == *"docker buildx rm pf286-dev26-builder"* ]]' _ "$IM"
 ok 'images（dry-run）：存档由 BuildKit 在同一次构建里导出（载入 + type=docker,dest=W/image-<arch>/image.tar，层不压缩），不用 docker save（Kiri 的不带 index.json）' bash -c '
   [[ $1 == *"--platform linux/amd64 --provenance=false --progress plain --output type=docker --output type=docker"*"dest=/w/image-amd64/image.tar"*"compression=uncompressed"*"force-compression=true"* &&
      $1 == *"--platform linux/arm64 --provenance=false --progress plain --output type=docker --output type=docker"*"dest=/w/image-arm64/image.tar"*"compression=uncompressed"*"force-compression=true"* &&
      $1 != *"--load"* && $1 != *"docker save"* && $1 == *"rm -f /w/image-amd64/image.tar /w/image-arm64/image.tar"* ]]' _ "$IM"
+ok 'images（dry-run）：两架构的门禁带上本架构的 Bundle（原生冒烟），任何门禁或测试失败都停，不再记 QEMU 下的测试失败' bash -c '
+  for a in amd64 arm64; do
+    [[ $1 == *"test-in-image.sh polyforge-workstation-kiri:286-dev26-$a --host --bundle /w/bundle/$a/components > /l/image-gates-$a.log"* ]] || exit 1
+  done
+  ! grep -q "emulated-test-failures\|dpkg --print-architecture" "$2"' _ "$IM" "$LIB/steps/images.sh"
+ok 'images：两个导出都用多线程 zstd（-19 -T0），amd64 在本步骤、arm64 在 export-base.mjs' bash -c '
+  grep -q "zstd -q -19 -T0 -o " "$1" && grep -q "const zstdLevel = .-19.;" "$2" && grep -q "zstdLevel, .-T0.," "$2"' _ "$LIB/steps/images.sh" "$APPS/workstation/kiri/export-base.mjs"
 ok 'images（dry-run，MACSPLIT）：arm64 也导出为频道文件（export-base：BuildKit 的存档核对镜像 ID + zstd，Node 解压核对）→ W/host 的 arm64 tar.zst 与描述' bash -c '
   [[ $1 == *"export-base.mjs "*" 0.3.0-dev.26 /w/image-arm64/image.tar /w/host-arm64) > /l/images-export-arm64.log"* && $1 == *"polyforge-base-0.3.0-dev.26-arm64.tar.zst"* &&
      $1 == *"polyforge-base-0.3.0-dev.26-arm64.json"* && $1 == *manifestDigest* ]]' _ "$IM"

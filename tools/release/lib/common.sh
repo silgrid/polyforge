@@ -79,7 +79,7 @@ ARTIFACTS=${RELEASE_ARTIFACTS:-$CH/artifacts}
 BASE_LEVEL=4                                     # the level of B (O4: M = 1; dev.27 = 2, apt security refresh; dev.29 = 3, curl + govulncheck; dev.31 = 4, build-essential)
 BUNDLE_REQUIRES_BASE=1                           # requires.base of every Bundle: level-1 (dev.26) hosts still take them
 STAGE0=2                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 B)
-IMAGE_GATES=8                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)
+IMAGE_GATES=9                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)
 DEV_KEY_ID=dev-1a312310322d2bf5                # the one key id of release, rc and dev (envelope.mjs key-id --name dev)
 # Test and packaging fixtures, copied (cp -a, sha256 checked; originals kept) into the channel task's deps/:
 # deps/SHA256SUMS + SYMLINKS.txt cover them, deps/SOURCES.tsv names where each came from. preflight checks the sums.
@@ -256,7 +256,7 @@ step_title() {   # step_title STEP [MODE]
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
     migrate-e2e) echo 'v0.2 → v0.3 迁移端到端：v0.2.4 工作站（内置、外部 AIHub）导出 → 本版本主机「数据迁移」经 SSH 从旧容器取包 → 导入 → 续聊、文件、recall、续跑 → 撤销 → 重导；v0.3 → v0.3；两台容器「机器」之间的传输（续传、断网、取消、拒钥、IPv6、同机直写与命名卷退回）；面板四步的浏览器 e2e（真 station）' ;;
     base) echo "基础镜像 B（level $BASE_LEVEL）：已存档就核对复用，没有才构建（ARTIFACTS/base/L$BASE_LEVEL/<arch>/oci）" ;;
-    images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，8 道含本地测试频道首启），Env 对比，amd64 导出 zstd' ;;
+    images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，9 道含本地测试频道首启与本次 Bundle 的原生冒烟；QEMU 下只跑门禁），Env 对比，两架构导出 zstd -19 -T0' ;;
     caddy) echo 'Caddy 镜像：zstd docker save 存档（不可变），核对镜像 ID 与来源 digest' ;;
     installer) echo 'Linux 主机安装包：package-installer.sh --base --caddy --caddy-source --channel' ;;
     mac) echo 'Mac 包（不带主机镜像：首次启动从频道下载 base/arm64，再联网下载 Bundle）：配对的 arm64 base 在 image/full 是本次 images 的导出，在 app 是频道上线的 base/arm64（验签）；package:mac、verify-mac、test:desktop、交付目录' ;;

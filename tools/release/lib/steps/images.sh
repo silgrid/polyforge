@@ -12,13 +12,16 @@
 # blobs/). The channel's files are made from that archive, never from `docker save`: an engine's save need not carry
 # index.json (Kiri's own CLI does not; a host's wrapper completes it, polyforge#323), and the manifest digest is
 # read there. Then, per arch:
-#  - workstation/kiri/base/test-in-image.sh IMAGE --host (no --key-id: the real dev key), every gate (8, the first boot
-#    from its own local test channel among them; TMPDIR under W: the Docker daemon must see the bind mounts) and test group;
+#  - workstation/kiri/base/test-in-image.sh IMAGE --host --bundle W/bundle/<arch>/components (no --key-id: the real dev
+#    key): every gate must pass (IMAGE_GATES: the first boot from its own local test channel and the native smoke of
+#    this run's Bundle among them; TMPDIR under W: the Docker daemon must see the bind mounts); on this host's arch
+#    every in-image test group too, under emulation (arm64 through QEMU) the script runs none;
 #  - the image's layers are B's plus two (COPY, RUN); labels base=1, level BASE_LEVEL, stage0 STAGE0; channel.json =
 #    W/channel-config;
 #  - Env = B's Env with NODE_ENV, XDG_CONFIG_HOME, POLYFORGE_DATA_DIR set (C risk 4: never against the last full image);
 #  - User node, entrypoint enter-station.sh, cmd boot-station.sh;
 #  - W/image-<arch>/image-id.txt "<id> linux/<arch>".
+# Both archives are compressed with `zstd -19 -T0` (level 19 on one core takes about ten times as long).
 # amd64 is exported for Linux: its archive `| zstd -19` → W/host/polyforge-base-<v>-amd64.tar.zst (the channel's
 # base/amd64/ file the installer pins; name as package-installer.sh requires). arm64 is exported for the Mac (MACSPLIT,
 # dev.31: the app carries no image and downloads this one): kiri/export-base.mjs (its archive checked against the image
@@ -75,28 +78,15 @@ for arch in "${ARCHES[@]}"; do
     --build-context "bundle-channel=$W/channel-config" --build-arg "PF_IMAGE_VERSION=$VERSION" \
     --build-arg "PF_BASE_LEVEL=$BASE_LEVEL" --build-arg "PF_REVISION=$TAG" "${key_arg[@]}" \
     -f workstation/kiri/Containerfile -t "$tag" . || die "主机镜像 $arch 构建失败（见 $L/image-$arch.log）"
-  # The release gates, with the run's key id (none given: the dev key's): labels, base.json, channel.json, no seed, self-check,
-  # offline status, offline first boot (backoff), first boot from a local test channel to READY and a clean stop, then
-  # the in-image test groups as node.
-  # Under emulation (arm64 through QEMU on this x86 host) the in-image test groups are not conclusive (MIMG §4: /proc
-  # sid, timers, Landlock, the 15 s npm lookup): there the seven gates must pass and the test failures are recorded
-  # (W/image-arm64/emulated-test-failures.txt) for the owner's real-Mac run; on the host's own arch everything must pass.
+  # The release gates, with the run's key id (none given: the dev key's), then the in-image test groups as node; a gate
+  # that did not run is a failure as much as one that failed.
   run mkdir -p "$W/tmp"
-  run rm -f "$image/emulated-test-failures.txt"
-  if ! run_to "$L/image-gates-$arch.log" flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" bash "$P/workstation/kiri/base/test-in-image.sh" "$tag" --host "${gate_key[@]}"; then
-    gates_ok=$(grep -c '^gate .*: ok$' "$L/image-gates-$arch.log")
-    if [[ $arch == "$(dpkg --print-architecture 2> /dev/null || echo amd64)" || $gates_ok != "$IMAGE_GATES" ]] ||
-       ! grep -qx 'test-in-image: FAILED: tests' "$L/image-gates-$arch.log"; then
-      die "test-in-image.sh $tag --host 失败：$(grep -E '^(test-in-image: FAILED|gate .*: FAIL)' "$L/image-gates-$arch.log" | tr '\n' ' ')（门禁通过 $gates_ok/$IMAGE_GATES；见 $L/image-gates-$arch.log）"
-    fi
-    # What is recorded: the failed test groups (-- FAILED: <group>) and cases (✖). No such line is a crash before any
-    # group (an import, an unreadable mount): nothing QEMU-inconclusive to leave for the Mac, so the step fails.
-    failures=$(grep -E '^(-- FAILED|✖ )' "$L/image-gates-$arch.log" | LC_ALL=C sort -u) || true
-    [[ -n $failures ]] ||
-      die "test-in-image.sh $tag --host：镜像内测试在任何测试组之前就失败了（没有「-- FAILED」或「✖」行可记，不是 QEMU 下不作数的测试失败；见 $L/image-gates-$arch.log）"
-    printf '%s\n' "$failures" > "$image/emulated-test-failures.txt"
-    say "注意：$tag（QEMU）$IMAGE_GATES/$IMAGE_GATES 门禁通过；镜像内测试有失败（$(grep -c '^-- FAILED' <<< "$failures" || true) 个测试组、$(grep -c '^✖ ' <<< "$failures" || true) 条用例，$image/emulated-test-failures.txt），留给真 arm64（owner 的 Mac）补测"
-  fi
+  log=$L/image-gates-$arch.log
+  run_to "$log" flock "$HEAVY_LOCK" env TMPDIR="$W/tmp" bash "$P/workstation/kiri/base/test-in-image.sh" "$tag" --host \
+    "${gate_key[@]}" --bundle "$W/bundle/$arch/components" ||
+    die "test-in-image.sh $tag --host 失败：$(grep -E '^(test-in-image: FAILED|gate .*: FAIL)' "$log" | tr '\n' ' ')（见 $log）"
+  dry || [[ $(grep -c '^gate .*: ok$' "$log") == "$IMAGE_GATES" ]] ||
+    die "test-in-image.sh $tag --host：通过的门禁 $(grep -c '^gate .*: ok$' "$log") 道，应为 $IMAGE_GATES 道（见 $log）"
   note "核对 $tag：层 = B 的层 + 2；label base=1、level=$BASE_LEVEL、stage0=$STAGE0；channel.json = W/channel-config；Env = B 的 Env + ${expected_env[*]}；User node、入口 enter-station.sh、CMD boot-station.sh"
   dry && continue
   docker image inspect "$tag" > "$image/inspect.json"
@@ -116,7 +106,7 @@ for arch in "${ARCHES[@]}"; do
      '["node",["/opt/polyforge/bootstrap/enter-station.sh"],["/opt/polyforge/bootstrap/boot-station.sh"]]' ]] ||
     die "$tag 的 User/Entrypoint/Cmd 不对"
   printf '%s %s\n' "$(jq -r '.[0].Id' "$image/inspect.json")" "linux/$arch" > "$image/image-id.txt"
-  say "image $tag $(cat "$image/image-id.txt")（B $digest + 2 层；$IMAGE_GATES/$IMAGE_GATES 门禁通过；镜像内测试$( [[ -s $image/emulated-test-failures.txt ]] && echo '有 QEMU 下的失败，见上' || echo 通过)）"
+  say "image $tag $(cat "$image/image-id.txt")（B $digest + 2 层；$IMAGE_GATES/$IMAGE_GATES 门禁通过；镜像内测试$(grep -q '^test-in-image: ok (gates only, emulated)$' "$log" && echo '在 QEMU 下不跑' || echo 通过)）"
 done
 # Linux: the amd64 host image as the channel's base/amd64 file (installer image.json pins it).
 id=$(dryval '<amd64 镜像 ID>' cut -d ' ' -f1 "$W/image-amd64/image-id.txt")
