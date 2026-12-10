@@ -2,11 +2,12 @@
 import { strict as assert } from 'node:assert';
 import { execFileSync } from 'node:child_process';
 import { createHash, generateKeyPairSync } from 'node:crypto';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { build, BuildError, DOCS, PRIMARY } from '../build.mjs';
+import { exportKit, KIT_DIR, KIT_SITE_ORIGIN, kitPath, kitUrl } from '../../workstation/migrate-v02/kit.mjs';
 import { androidPayload, envelope, macPayload, makeKey } from './fixture.mjs';
 
 const key = makeKey();
@@ -58,6 +59,29 @@ test('builds every page with values from the envelope', () => {
     const [sum, name] = line.split('  ');
     assert.equal(createHash('sha256').update(readFileSync(join(out, name))).digest('hex'), sum, name);
   }
+  rmSync(dir, { recursive: true });
+});
+
+test('publishes the export skill the hosts of this tree name: its bytes at export-v02/<sha256>.tar under the public site', () => {
+  const { dir, result } = run();
+  const out = join(dir, 'out');
+  const kit = exportKit(new URL('../../workstation/migrate-v02', import.meta.url).pathname);
+  const path = kitPath(kit.sha256);
+  assert.equal(path, `export-v02/${kit.sha256}.tar`);
+  assert.deepEqual(result.files.filter(name => name.startsWith(`${KIT_DIR}/`)), [path]);
+  const published = readFileSync(join(out, path));
+  assert.ok(published.equals(kit.bytes));
+  assert.equal(createHash('sha256').update(published).digest('hex'), kit.sha256);
+  assert.ok(readFileSync(join(out, 'SHA256SUMS'), 'utf8').includes(`${kit.sha256}  ${path}\n`));
+  // The address a host's 「数据迁移」 prompt names (import-v02-upload.ts kitInfo) is this file on the public site.
+  const source = readFileSync(new URL('../build.mjs', import.meta.url), 'utf8');
+  assert.ok(source.includes(`site = '${KIT_SITE_ORIGIN}'`), 'the build\'s default site origin is the one the hosts name');
+  assert.equal(kitUrl(kit.sha256), `${KIT_SITE_ORIGIN}/${path}`);
+  // GNU tar unpacks the skill directory a skills directory takes.
+  const unpacked = join(dir, 'unpacked');
+  mkdirSync(unpacked);
+  execFileSync('tar', ['-xf', join(out, path), '-C', unpacked]);
+  assert.deepEqual(readdirSync(join(unpacked, 'export-v02')).sort(), ['SKILL.md', 'export-v02.mjs']);
   rmSync(dir, { recursive: true });
 });
 

@@ -181,9 +181,11 @@ ok '镜像目录同样 revert（与 VM 一致）' bash -c 'PF_CHANNEL_ROOT=$1/ro
 # it from SITE_V instead of the commit) from the fake channel's live mac envelope (v6).
 # DIST_KEY names a file that does not exist: a site run that tried to read the private key would fail.
 SV=$T/sv
-mkdir -p "$SV/workstation/channel"
+mkdir -p "$SV/workstation/channel" "$SV/workstation/migrate-v02/skills/export-v02"
 cp -a "$APPS/site" "$SV/site"
 cp "$APPS/workstation/channel/envelope.mjs" "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+cp "$APPS/workstation/migrate-v02/kit.mjs" "$APPS/workstation/migrate-v02/export-v02.mjs" "$SV/workstation/migrate-v02/"
+cp "$APPS/workstation/migrate-v02/skills/export-v02/SKILL.md" "$SV/workstation/migrate-v02/skills/export-v02/"
 mkdir -p "$T/sessions" "$T/raw"
 site_rel() {   # site_rel ARGS...: dev-release.sh site --channel test ARGS with the test's sessions, lock, sources, no key
   env -u ENVELOPE_MJS -u W -u L -u VERSION RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \

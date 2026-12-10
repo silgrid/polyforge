@@ -1,201 +1,77 @@
 // Every sentence of the 「数据迁移」 page (renderer/migration/), in one place so the forbidden-word test
-// (test/migration-copy.test.ts) reads them all. The old environment's own steps live in the export kit's 使用说明.txt
-// (workstation/migrate-v02/export-guide.json), the manual fallback. Hosts are named through TERM, as everywhere else on the page.
+// (test/migration-copy.test.ts) reads them all, and the two things the page builds from the host's answer: the prompt
+// for the old environment's AI and where on this host the package goes. Hosts are named through TERM.
 import { TERM } from './workstation-copy.ts';
 
-/** A job's status as the panel names it (design appendix A.1 `status`). */
-export const MIGRATION_STATUS = {
-  login: '待登录',
-  ready: '已登录',
-  transferring: '传输中',
-  reconnecting: '重连中',
-  'waiting-pump': '等待 Mac 应用',
-  verifying: '校验中',
-  importable: '可导入',
-  imported: '已导入',
-  canceled: '已取消',
-  failed: '失败',
-  'needs-auth': '需重新登录',
-} as const;
+/** The Mac app's own host: the Kiri container whose workspace directory Finder shows under ~/Kiri/ (main/local-data.ts). */
+export const LOCAL_CONTAINER = 'polyforge-kiri-workstation';
+/** The directory of a workspace the owner drops a package into (workstation/service/import-v02-upload.ts importDirName). */
+export const DROP_DIR = 'v02-import';
+
+/** The published export skill (GET /api/import-v02/kit `kit`). */
+export type ExportKit = { url: string; sha256: string; size: number };
 
 export const MIGRATION_COPY = {
   title: '数据迁移',
-  intro: '把旧环境里的数据搬到这个工作空间：选好数据从哪里来（导出工具可以从这里直接装进去），传完后导入。',
-  restart: '重新开始',
-  history: {
-    toggle: '历史',
-    heading: '迁移历史',
-    empty: '还没有迁移记录。',
-    reading: '正在读取…',
-    unreachable: (name: string) => `连不上 ${name}`,
-    view: '查看',
-    remove: '删除',
-    row: (host: string, workspace: string) => `${host} · ${workspace}`,
-  },
-  // 「迁到」 is the entry's (a workspace's 「⋯ → 导入」, or 添加工作空间's 「从旧环境导入数据」): shown, not chosen, so not numbered.
-  // No export step of its own (polyforge#319): the export tool goes in from ①.
+  intro: (workspace: string) => `把旧环境（v0.2.4、裸机 pf 或另一台 v0.3 ${TERM.host}）里的数据迁到这台${TERM.host}的工作空间 ${workspace}：三步。`,
   steps: {
-    target: '迁到',
-    source: '① 数据从哪里来',
-    transfer: '② 传输',
+    export: '① 在旧环境里导出',
+    drop: '② 把数据包拷到这台主机',
     import: '③ 导入',
   },
-  target: {
-    current: `本${TERM.host}`,
-    free: (size: string) => `可用空间 ${size}`,
-    noSpace: (need: string, free: string) => `磁盘空间不足：传输并导入这个包约需 ${need}，这个工作空间只剩 ${free}。`,
-    pick: '请从左侧工作空间行的「⋯ → 导入」打开这一页，选定迁到哪个工作空间。',
-    noWorkspace: '还没有工作空间：在左侧添加工作空间时勾选「从旧环境导入数据」。',
-    chosen: (host: string, workspace: string) => `${host} · 工作空间 ${workspace}`,
-    // The workspace service's own sentence for 409 workspace-dir-missing (import-v02-upload.ts workspaceDirMissing).
-    missingDir: (name: string, path: string) => `工作空间 ${name} 的目录 ${path} 不在了。请在这台${TERM.host}的终端执行 mkdir -p '${path}' 重新建好它，`
-      + '或在「设置 → 工作空间」移除这个工作空间后重新添加。',
+  export: {
+    lead: '复制下面这段话，在旧环境里新开一个会话发给 AI（v0.2.4：在 Pi Web 里给要导出的工作空间新建会话；裸机 pf：在要导出的工作空间目录里开会话）。AI 会下载导出 skill、核对 sha256、逐类问你要带哪些数据，最后给出数据包的完整路径。',
+    copy: '复制提示词',
+    copied: '已复制提示词',
+    copyFailed: '复制失败，请手动选中复制。',
+    reading: '正在读取导出 skill…',
+    missing: `这台${TERM.host}没有可发布的导出 skill（从源码运行），无法给出下载地址。`,
+    unreadable: (error: string) => `读不到导出 skill：${error}`,
+    v03: `另一台 v0.3 ${TERM.host}不用下载：在那台${TERM.host}的工作空间行点「⋯ → 导出」。`,
+    keep: '裸机 pf 和 v0.3 上，包放在工作空间的 scratch/raw/ 下，只保留 3 天，请尽快拷走。',
   },
-  source: {
-    label: '来源',
-    choose: '请选择来源',
-    saved: (name: string, login: string) => `已连接的${TERM.host}：${name}（${login}）`,
-    thisMachine: `本${TERM.host}所在的机器`,
-    macLocal: '本机 Docker 里的旧容器',
-    other: '添加其他机器（SSH）…',
-    macLocalRemote: `本机的旧容器只能迁到本机${TERM.host}。`,
-    address: '地址',
-    port: '端口',
-    user: '用户',
-    connect: '连接',
-    connecting: '正在连接…',
-    firstConnect: (address: string, fingerprint: string) => `第一次连接 ${address}，它的指纹是 ${fingerprint}。确认是这台机器再继续。`,
-    confirmHost: '是这台机器',
-    login: '登录方式',
-    auto: '自动',
-    password: '密码（只用一次，不保存）',
-    oneLiner: '在那台机器上执行这一行命令',
-    passwordField: '密码',
-    copy: '复制',
-    copied: '已复制。',
-    copyFailed: '无法访问剪贴板，请手动复制。',
-    executed: '已执行，继续',
-    signIn: '登录',
-    signedIn: (label: string) => `已登录 ${label}`,
-    passwordWrong: '密码不对，或这台机器不允许密码登录。可以改用「执行一行命令」。',
-    unreachable: (address: string, port: number) => `目标${TERM.host}连不上 ${address}:${port}。请确认它能访问那台机器。`,
-    dockerDenied: '这个账号不能使用 docker。请改用 root 登录，或把账号加入 docker 组；数据包如果就在机器的目录里，也可以选「机器本身的目录」。',
-    dockerAbsent: '那台机器上没有 docker，请选「机器本身的目录」。',
-    containerStopped: '这个容器没有运行，列不出数据包。可以先在旧环境启动它，或直接输入数据包路径。',
-    notFound: '没有找到数据包。请确认已在旧环境完成导出，或输入导出时给出的路径。',
-    notPackage: '这个文件不是导出的数据包（读不到 manifest.json）。',
-    noSha: '这个数据包旁边没有 .sha256 校验文件，传完无法核对。请在旧环境重新导出，或选择带校验文件的数据包。',
-    container: '容器',
-    machineDir: '机器本身的目录',
-    containerOption: (name: string, running: boolean, candidate: boolean) =>
-      `${name}（${running ? '运行中' : '已停止'}${candidate ? '，像旧环境' : ''}）`,
-    engine: 'Docker 引擎',
-    engines: { 'docker-desktop': 'Docker Desktop', docker: 'Docker', orbstack: 'OrbStack', colima: 'Colima' },
-    noEngine: '这台 Mac 上没有找到在运行的 Docker。',
-    macDir: '这台 Mac 本身的目录',
-    packages: '数据包',
-    // Where a package was exported (its manifest's source.environment).
-    environments: { 'v0.2-workstation': 'v0.2 旧容器', 'v0.3-host': 'v0.3 主机', 'bare-metal': '裸机' } as Record<string, string>,
-    // A package's row: where it was exported, then its file; one sha256 found in several places is one row.
-    unknownSource: '来源未知',
-    exportedAt: (time: string) => `导出于 ${time}`,
-    places: (count: number) => `${count} 处`,
-    importedMark: '已导入',
-    testMark: '测试',
-    testsHidden: (count: number) => `另有 ${count} 个测试数据包`,
-    showTests: '显示',
-    hideTests: '隐藏',
-    searching: '正在查找数据包…',
-    manual: '手动输入路径…',
-    path: '数据包路径',
-    check: '检查',
-    start: '开始传输',
-    starting: '正在开始…',
-  },
-  // ① The export tool: the target host's kit straight into the chosen old container or the machine itself, worded per
-  // source; on a failure its reason and the manual download (the kit with its 使用说明.txt).
-  kit: {
-    install: '把导出工具装进这个容器',
-    installMachine: '把导出工具装进这台机器',
-    installMac: '把导出工具装进这台 Mac',
-    installing: '正在装入…',
-    hint: '直接装进这个容器的 skills 目录，不用下载和拷贝。',
-    hintMachine: (user: string) => `pf 直接装在这台机器上时用这个：装进登录用户 ${user} 自己的 skills 目录（~/.pi/agent/skills 和 ~/.claude/skills）。`,
-    hintMac: 'pf 直接装在这台 Mac 上时用这个：装进当前用户自己的 skills 目录（~/.pi/agent/skills 和 ~/.claude/skills）。',
-    thisMac: '这台 Mac',
-    installed: (name: string, paths: string) => `已装进 ${name}：${paths}。`,
-    nextContainer: '在旧环境里给要导出的那个工作空间新建一个会话，说「用 export-v02 skill 导出」；导出完成后点「重新查找」。',
-    nextMachine: '在那台机器上进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑），说「用 export-v02 skill 导出」；导出完成后点「重新查找」。',
-    // This Mac's own files are a typed path only (no search of its home): the next step ends at that path.
-    nextMac: '在这台 Mac 上进入要导出的工作空间目录开一个会话（pf 的 daemon 要在跑），说「用 export-v02 skill 导出」；导出完成后把 AI 给出的数据包路径填进下面的「数据包路径」，点「检查」。',
-    v03: (name: string) => `${name} 是 v0.3 ${TERM.host}，不用装导出工具：在它的页面上，从要导出的工作空间的「⋯ → 导出」开始。`,
-    keep: '导出的数据包只保留 3 天，请在这之内传过来。',
-    research: '重新查找',
-    stopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
-    cannot: (reason: string) => `装不进这个容器：${reason}`,
-    cannotMac: (reason: string) => `装不进这台 Mac：${reason}`,
-    unsupported: (name: string) => `目标${TERM.host} ${name} 的版本还不能直接装进去。`,
-    appOld: '这个 Mac 应用的版本还不能把导出工具装进这台 Mac，请先升级应用。',
-    missing: `目标${TERM.host}没有导出工具，请先升级它。`,
-    manual: '下载导出工具，手动装',
-    downloading: '正在下载…',
-    downloaded: (file: string, sha256: string) => `已下载 ${file}（sha256 ${sha256}）。压缩包里的「使用说明.txt」写了每种旧环境怎么装、怎么导出。`,
-    saved: (file: string, sha256: string) => `已保存到 ${file}（sha256 ${sha256}）。压缩包里的「使用说明.txt」写了每种旧环境怎么装、怎么导出。`,
-  },
-  transfer: {
-    idle: '选好来源和数据包后在这里显示进度。',
-    sameHost: '同一台机器：直接在机器上复制（中断需从头再来）。',
-    fallback: (reason: string) => `目标工作空间不在机器的普通目录里（${reason}），改用网络传输，可断点续传。`,
-    stream: '经网络传输，可断点续传。',
-    macLocal: '由 Mac 应用在本机搬运，可断点续传。',
-    reconnecting: (seconds: number, done: string, attempt: number) => `连接中断，${seconds} 秒后从 ${done} 处接着传（第 ${attempt} 次重试）。`,
-    stalled: '连接中断，正在重连…',
-    sameHostRestart: '复制中断，已清掉半截文件，正在从头重来。',
-    needsAuth: '那台机器拒绝了临时钥匙（可能已过期或被删除），请重新登录。',
-    sourceChanged: '数据包在传输中被改动，已从头重新传。',
-    shaMismatch: '传完的文件与原包不一致，已删除。请重新传输。',
-    canceled: '已取消，传了一半的文件和那台机器上的临时钥匙已删除。',
-    keyLeft: '那台机器上的临时钥匙还没删掉（连不上），24 小时后会自动失效。',
-    waitingPump: '等待 Mac 应用继续搬运（重新打开应用后会自动继续）。',
-    verifying: '已传完，正在核对 sha256…',
-    done: '已传完并核对 sha256。',
-    rate: (rate: string) => `${rate}/s`,
-    eta: (eta: string) => `约 ${eta}`,
-    progress: '传输进度',
-    cancel: '取消',
-    canceling: '正在取消…',
-    retry: '重新传输',
-    relogin: '重新登录',
-    resume: '继续',
-    busy: `这台${TERM.host}正在进行另一个传输，请等它结束后再开始。`,
-    failed: (reason: string) => `传输失败：${reason}`,
-    pollFailed: (reason: string) => `读不到进度：${reason}`,
+  drop: {
+    lead: `把导出的 .tar.gz 拷进这个工作空间的 ${DROP_DIR}/ 目录（没有就新建），一次只放一个包：`,
+    mac: `Mac 应用自带的${TERM.local}${TERM.host}（在访达里拷进去）`,
+    linux: `Linux ${TERM.host}（安装时的工作空间目录，用 scp 等拷过去）`,
+    current: `这台${TERM.host}`,
+    copy: '复制路径',
+    copied: '已复制路径',
   },
   import: {
-    run: '导入',
-    running: '正在导入…',
-    waiting: '传完并核对后才能导入。',
-    opened: (host: string, title: string) => `已在 ${host} 新建对话「${title}」`,
-    open: '打开对话',
-    noHarness: `${TERM.host}上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。`,
+    lead: `放好后点「导入」：${TERM.host}核对数据包，新建导入会话并打开，在会话里按 AI 的提问继续。`,
+    start: '导入',
+    busy: '正在核对数据包…',
+    noHarness: '主机上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。',
+    opened: (title: string) => `已打开导入会话「${title}」。`,
   },
   failure: {
-    unreachable: (name: string) => `连不上 ${name}，请确认它在运行、网络可达。`,
-    keyRejected: (name: string) => `${name} 拒绝了保存的密钥，请在 设置 → ${TERM.host} 更新密钥。`,
-    refused: `只有当前显示的页面能做这一步，请回到这个页面再试。`,
-    network: `无法连接${TERM.host}。`,
-    unknown: (status: number) => `${TERM.host}请求失败（HTTP ${status}）。`,
-    unreadable: `${TERM.host}的回答无法识别。`,
-    kitCorrupt: `下载的导出工具与${TERM.host}给出的 sha256 不一致，请重新下载。`,
-    noLocalHost: `这台 Mac 上没有本机${TERM.host}。`,
-    containerMissing: '这个容器已经不在了，请重新选择。',
-    docker: (detail: string) => `本机 Docker 出错：${detail}`,
-    state: '这个任务现在不能这样做，请刷新后再试。',
+    network: `连不上${TERM.host}，请检查网络后重试。`,
+    unreadable: `${TERM.host}的回答读不懂，请刷新页面后重试。`,
+    unknown: (status: number) => `${TERM.host}拒绝了这个操作（HTTP ${status}）。`,
   },
-  time: {
-    seconds: (n: number) => `${n} 秒`,
-    minutes: (n: number) => `${n} 分钟`,
-    hours: (h: number, m: number) => m ? `${h} 小时 ${m} 分钟` : `${h} 小时`,
-  },
-  status: MIGRATION_STATUS,
 } as const;
+
+/** The prompt for the old environment's AI: where to get the export skill, its sha256, where it goes and the contract. */
+export function exportPrompt(kit: ExportKit, contract: string): string {
+  return [
+    `请把这个旧环境里的一个工作空间导出成 Polyforge v0.3 的迁移包（契约 ${contract}）：`,
+    `1. 下载导出 skill：${kit.url}`,
+    `2. 核对它的 sha256 应为 ${kit.sha256}；不一致就停下告诉我，不要继续。`,
+    '3. 用 tar -xf 解到 skills 目录：Pi 用 ~/.pi/agent/skills/，Claude Code 用 ~/.claude/skills/（应得到 export-v02/SKILL.md 和 export-v02/export-v02.mjs），再删掉下载的文件。',
+    '4. 读刚解出的 export-v02/SKILL.md，按它导出要迁移的工作空间：逐类问我要带哪些数据，打包后告诉我数据包（.tar.gz）的完整路径。',
+  ].join('\n');
+}
+
+/**
+ * Where the package goes on this host, one full path for each kind of host: the Mac app's own one (its workspace
+ * directory in Finder) and a Linux one (the installer's workspace directory, `hostRoot`; unknown, it is named).
+ */
+export function dropPaths({ root, hostRoot, workspace }: { root: string; hostRoot: string | null; workspace: string }): { mac: string; linux: string } {
+  const prefix = root === '/' ? '/' : `${root}/`;
+  const rel = workspace.startsWith(prefix) ? workspace.slice(prefix.length) : workspace.replace(/^\/+/, '');
+  return {
+    mac: `~/Kiri/${LOCAL_CONTAINER}/workspace/${rel}/${DROP_DIR}/`,
+    linux: `${hostRoot ?? '<工作空间目录>'}/${rel}/${DROP_DIR}/`,
+  };
+}

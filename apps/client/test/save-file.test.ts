@@ -54,9 +54,9 @@ test('with the app\'s saveFile the app gets the source, name and type, and no li
   const bridge = { saveFile: async (source: AppFileSource, name: string, mime: string) => { calls.push([source, name, mime]); return answer; } };
   const { container, events } = fakeContainer();
   const bytes = new Blob(['x']);
-  assert.deepEqual(await saveFile({ url: '/api/migrations/kit' }, 'kit.tar.gz', 'application/gzip', { container, bridge }), { ok: true, via: 'app' });
+  assert.deepEqual(await saveFile({ url: '/api/sessions/x/file-download?path=a.tar.gz' }, 'a.tar.gz', 'application/gzip', { container, bridge }), { ok: true, via: 'app' });
   assert.deepEqual(await saveFile({ bytes }, 'p.png', 'image/png', { container, bridge }), { ok: true, via: 'app' });
-  assert.deepEqual(calls, [[{ url: '/api/migrations/kit' }, 'kit.tar.gz', 'application/gzip'], [{ bytes }, 'p.png', 'image/png']]);
+  assert.deepEqual(calls, [[{ url: '/api/sessions/x/file-download?path=a.tar.gz' }, 'a.tar.gz', 'application/gzip'], [{ bytes }, 'p.png', 'image/png']]);
   assert.deepEqual(events, []);
   // The app's failure comes back as it said it, its status included; a closed share sheet is 'cancelled'.
   answer = { ok: false, code: 'failed', message: '主机拒绝了下载（HTTP 404）。', status: 404 };

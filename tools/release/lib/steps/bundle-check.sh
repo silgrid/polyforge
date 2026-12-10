@@ -16,7 +16,7 @@
 #                    station/skills holds exactly polyforge, output-format and import-v02; station/launcher = the snapshot's
 #                    launcher's shipped files (*.mjs, *.md; no test/, fixtures/, *.test.mjs) and nothing else;
 #                    station/migrate-v02 + station/skills/import-v02 = the snapshot's migrate-v02 shipped files (*.mjs,
-#                    *.md, *.json; no test/, e2e/, *.test.mjs; skills/import-v02 moved up) and nothing else; every other
+#                    *.md, *.json; no test/, *.test.mjs; skills/import-v02 moved up) and nothing else; every other
 #                    station file (package.json, adapters/*.mjs|py, the Pi extensions) = the snapshot's service file
 #                    and no service/*.ts beside them; station/pi-extensions = the snapshot's without tests
 #                    (workflow-author/index.ts among them) and workflows/_authoring/SKILL.md present (WFS);
@@ -48,10 +48,10 @@ if dry; then exit 0; fi
   ! -name '*.test.mjs' -printf '%P\n' | LC_ALL=C sort) > "$W/launcher-source.txt"
 grep -qx supervise.mjs "$W/launcher-source.txt" || die '快照的 launcher 没有 supervise.mjs'
 # The migration tools as package.mjs ships them: skills/import-v02/ under station/skills/, the rest under station/migrate-v02/.
-(cd "$migrate" && find . \( -name test -o -name e2e \) -prune -o -type f \( -name '*.mjs' -o -name '*.md' -o -name '*.json' \) \
+(cd "$migrate" && find . -name test -prune -o -type f \( -name '*.mjs' -o -name '*.md' -o -name '*.json' \) \
   ! -name '*.test.mjs' -printf '%P\n' | awk '{ if (index($0, "skills/import-v02/") == 1) print; else print "migrate-v02/" $0 }' \
   | LC_ALL=C sort) > "$W/migrate-source.txt"
-for f in migrate-v02/export-v02.mjs migrate-v02/import-v02.mjs migrate-v02/manifest.schema.json migrate-v02/export-guide.json \
+for f in migrate-v02/export-v02.mjs migrate-v02/import-v02.mjs migrate-v02/kit.mjs migrate-v02/manifest.schema.json \
     migrate-v02/skills/export-v02/SKILL.md skills/import-v02/SKILL.md; do
   grep -qx "$f" "$W/migrate-source.txt" || die "快照的迁移工具缺 $f"
 done

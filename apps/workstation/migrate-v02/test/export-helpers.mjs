@@ -593,14 +593,14 @@ process.on('exit', () => rmSync(GIT_ONLY, { recursive: true, force: true }));
 symlinkSync(spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim(), join(GIT_ONLY, 'git'));
 
 /** Runs the exporter as the AI would: a child process; answers the exit code, the parsed stdout JSON and the raw streams. */
-export function runExport(f, args, { env: extra = {}, cwd = f.root } = {}) {
+export function runExport(f, args, { env: extra = {}, cwd = f.root, script = SCRIPT } = {}) {
   const env = gitEnv({ HOME: f.home, PATH: `${FAKE_TOOLS}:${process.env.PATH}` });
   delete env.PI_CODING_AGENT_DIR;
   delete env.CLAUDE_CONFIG_DIR;
   delete env.POLYFORGE_DATA_DIR;
   delete env.PF_STATION_STATE;
   Object.assign(env, extra);
-  const result = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8', env, cwd, maxBuffer: 256 * 1024 * 1024 });
+  const result = spawnSync(process.execPath, [script, ...args], { encoding: 'utf8', env, cwd, maxBuffer: 256 * 1024 * 1024 });
   let json = null;
   try { json = JSON.parse(result.stdout); } catch { /* reported by the caller */ }
   return { status: result.status, json, stdout: result.stdout, stderr: result.stderr };

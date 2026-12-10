@@ -210,7 +210,6 @@ verdict 'Docker 可用' docker info --format '{{.ServerVersion}}'
 verdict "$CADDY_IMAGE 在本机，ID 与来源 digest 是钉值" caddy_pinned
 verdict '起点镜像在本机且 ID 与记录一致' images_recorded
 ! builds_with_qemu "$MODE" || verdict "arm64 容器能运行：$FULL_IMAGE_arm64 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$FULL_IMAGE_arm64"
-! in_plan "$MODE" migrate-e2e || verdict "migrate-e2e 外部模式的团队 AIHub 镜像 $MIGE_TEAM_HUB_IMAGE 在本机且 ID 是钉值" mige_hub_image_ok
 ! in_plan "$MODE" smoke-bundle || verdict "smoke-bundle 的 M 起点镜像 $M_IMAGE_amd64 在本机且 ID 一致" m_image_ok
 ! builds_with_qemu "$MODE" || verdict 'docker buildx 可用' docker buildx version
 if builds_images "$MODE"; then

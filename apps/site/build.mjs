@@ -14,13 +14,17 @@
 // the mac envelope names one (the VM answers 302 to the versioned file the live signed pointer names, R/vm/PROVISION.md);
 // /verify/ links the primary channel's versioned files. Nothing is fetched at build time. Writes DIR/{index.html,
 // verify/index.html, 404.html, style.css, copy.js, favicon.svg, install-mac.sh (the primary channel's),
-// install-mac-<channel>.sh (one per channel with a mac envelope), SHA256SUMS}; DIR must not exist or be empty.
+// install-mac-<channel>.sh (one per channel with a mac envelope), export-v02/<sha256>.tar, SHA256SUMS}; DIR must not
+// exist or be empty. export-v02/<sha256>.tar is the migration's export skill (../workstation/migrate-v02/kit.mjs, from
+// the migrate-v02 directory beside this file in every tree that builds the page): the hosts of this release name that
+// address and sha256 in their 「数据迁移」 prompt, and the stage keeps every one once published.
 import { createHash, createPublicKey } from 'node:crypto';
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { EnvelopeError, verifyEnvelope } from '../workstation/channel/envelope.mjs';
+import { exportKit, kitPath } from '../workstation/migrate-v02/kit.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GiB = 1024 ** 3;
@@ -341,6 +345,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     macSigning: adhoc ? 'ad-hoc，还没有 Apple 公证' : 'Developer ID，已经 Apple 公证',
   };
   const page = name => fill(src(name), values);
+  const kit = exportKit(join(here, '..', 'workstation', 'migrate-v02'));
   const files = {
     'index.html': page('index.html'),
     'verify/index.html': page('verify.html'),
@@ -351,6 +356,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     'favicon.svg': src('favicon.svg'),
     'install-mac.sh': installer,
     ...Object.fromEntries(Object.entries(installers).map(([ch, body]) => [`install-mac-${ch}.sh`, body])),
+    [kitPath(kit.sha256)]: kit.bytes,
   };
   mkdirSync(out, { recursive: true });
   const sums = [];

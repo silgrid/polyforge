@@ -33,7 +33,7 @@ test('a host page downloads only its own host\'s session files and the pictures 
     ['http://host.example.ts.net/api/sessions/x/file-download?path=a'],
     ['https://host.example.ts.net:8443/api/sessions/x/file-download?path=a'],
     ['https://user:pw@host.example.ts.net/api/sessions/x/file-download?path=a'],
-    // dev.28's 「导入」 dialog offered the export kit as a page download; the route is gone and so is the exception.
+    // The export skill's route names its published address as JSON; it is never a host download.
     [`${origin}/api/import-v02/kit`],
     [`${origin}/api/sessions/x/file-preview?path=a`],
     [`${origin}/api/sessions/x/file-download/extra`],

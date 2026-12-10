@@ -24,7 +24,7 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
 
 - 首条消息里写了 `v02-import/<包8>/import.json`（相对当前工作空间），直接用。
 - 用户说「导入」或「撤销」但没给路径：列出 `<工作空间>/v02-import/*/import.json`。只有一个就用它；有多个就按 `package.name` 和 `createdAt` 让用户选。
-- `v02-import/` 下有包文件（`*.tar.gz`）却没有对应的 `import.json`：这个包主机没有登记过。请用户在新主机打开「数据迁移」，把这个包迁到当前工作空间，传完点「导入」；主机会新开一个导入对话，在那个对话里继续。不要自己登记、不要自己写 `import.json`：导入会话用的令牌只能由主机发。
+- `v02-import/` 下有包文件（`*.tar.gz`）却没有对应的 `import.json`：这个包主机还没有登记过。请用户在这个工作空间的「⋯ → 导入」打开「数据迁移」，确认 `v02-import/` 里只有这一个包，点「导入」；主机会新开一个导入对话，在那个对话里继续。不要自己登记、不要自己写 `import.json`：导入会话用的令牌只能由主机发。
 
 ## 步骤
 
@@ -89,17 +89,17 @@ description: Imports a migration package (pf-v02-export/2, or /1 from an older e
 
 | code | 怎么办 |
 |---|---|
-| `pkg-format` / `pkg-exporter` | 包是别的版本的导出脚本写的（这个版本只认 `pf-v02-export/1` 和 `/2`）：请用户用这个 v0.3 附带的导出 kit 在旧环境上重新导出 |
+| `pkg-format` / `pkg-exporter` | 包是别的版本的导出脚本写的（这个版本只认 `pf-v02-export/1` 和 `/2`）：请用户按这台主机「数据迁移」页给出的提示词，在旧环境上用它的导出 skill 重新导出 |
 | `pkg-corrupt` / `pkg-truncated` / `pkg-digest-mismatch` / `pkg-missing-member` / `pkg-unlisted-member` / `pkg-no-manifest` / `pkg-bad-manifest` | 包损坏或不完整：请用户重新推送；不要尝试修包 |
 | `pkg-unsafe-member` / `pkg-ratio` | 包里有不允许的内容，已整包拒绝：请用户重新导出，并告诉维护者 |
 | `no-space` | 磁盘不够：告诉用户需要的空间，腾出后重跑 |
-| `pkg-records-format` | 包里工单、记忆记录的格式这个版本不认：请用户用这个 v0.3 附带的导出工具重新导出 |
+| `pkg-records-format` | 包里工单、记忆记录的格式这个版本不认：请用户按这台主机「数据迁移」页给出的提示词重新导出 |
 | `pkg-bad-records` | 某条记录不符合包里的 `records/schema.json`（缺必需字段或类型不对，`detail` 点名文件、行与字段），或文件条数与 `records.counts` 不符：包损坏，请用户重新导出 |
 | `binding-required` / `target-required` | 回到第 2 步：先绑定项目，或问用户选目标 |
 | `decisions-missing` / `decisions` | 回到第 3 步，补问 `extra.conflicts` 里的路径 |
 | `pf-missing` | 本机找不到 pf：请用户检查主机安装 |
 | `pf-failed` | 把 `detail` 告诉用户（含 pf 的错误码）；修好后原样重跑同一条命令 |
-| `token` / `host-refused` / `host-unreachable` | 主机的导入接口不可用或令牌已失效：请用户在「数据迁移」里对这个包再点一次「导入」（主机会发新令牌，并新开一个导入对话），在新对话里重跑 |
+| `token` / `host-refused` / `host-unreachable` | 主机的导入接口不可用或令牌已失效：请用户把 `v02-import/<包8>/package/` 里的包拷一份到 `v02-import/`，在「数据迁移」里再点一次「导入」（同一个包主机只留一份，发新令牌，并新开一个导入对话），在新对话里重跑 |
 | `repos-missing` | 目标项目缺 capsule 需要的仓库（`extra.missing`）：把 `extra.command` 讲给用户，由项目维护者或管理员执行后，再运行一次 resume |
 | `adopt-lane-unfit` | 本机装的 lane 续跑不了这条链（`extra.missing_steps` 或 `extra.contract`）：这张票保持登记工单，不再重试 |
 | `adopt-chain-not-empty` | 这张票在 AIHub 上的链已有别的历史，脚本绝不覆盖：点名告诉用户，它已进 blocked，只能 `pf cancel` |

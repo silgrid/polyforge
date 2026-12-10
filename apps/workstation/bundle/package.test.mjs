@@ -500,14 +500,14 @@ test('rejects a missing or incomplete stage 1 launcher and launcher modules the 
   assert.equal(run().status, 0);
 });
 
-/** Every file below the repository's migrate-v02/ outside test/ and e2e/, as {source path: Bundle name}. */
+/** Every file below the repository's migrate-v02/ outside test/ but type declarations, as {source path: Bundle name}. */
 async function migrateSources(dir = realMigrate, rel = '') {
   const found = {};
   for (const item of await readdir(join(dir, rel), { withFileTypes: true })) {
     const path = rel ? `${rel}/${item.name}` : item.name;
     if (item.isDirectory()) {
-      if (item.name !== 'test' && item.name !== 'e2e') Object.assign(found, await migrateSources(dir, path));
-    } else {
+      if (item.name !== 'test') Object.assign(found, await migrateSources(dir, path));
+    } else if (!item.name.endsWith('.d.mts')) {
       found[join(dir, path)] = path.startsWith('skills/import-v02/') ? `station/skills/import-v02/${path.slice('skills/import-v02/'.length)}` : `station/migrate-v02/${path}`;
     }
   }
@@ -524,10 +524,10 @@ test('ships the v0.2 migration tools: station/migrate-v02 and the import skill a
   const shipped = names.filter(name => name.startsWith('station/migrate-v02/') || name.startsWith('station/skills/import-v02/'));
   assert.deepEqual(shipped, Object.values(sources).sort());
   for (const name of ['station/migrate-v02/export-v02.mjs', 'station/migrate-v02/import-v02.mjs', 'station/migrate-v02/manifest.schema.json',
-    'station/migrate-v02/export-guide.json', 'station/migrate-v02/skills/export-v02/SKILL.md', 'station/skills/import-v02/SKILL.md', 'station/pi-extensions/workflow-author/index.ts']) {
+    'station/migrate-v02/kit.mjs', 'station/migrate-v02/skills/export-v02/SKILL.md', 'station/skills/import-v02/SKILL.md', 'station/pi-extensions/workflow-author/index.ts']) {
     assert.ok(names.includes(name), name);
   }
-  assert.ok(names.every(name => !/^station\/(?:migrate-v02|skills\/import-v02)\/(?:.*\/)?(?:test|e2e)\//.test(name)));
+  assert.ok(names.every(name => !/^station\/(?:migrate-v02|skills\/import-v02)\/(?:.*\/)?test\//.test(name) && !name.endsWith('.d.mts')));
   const extracted = join(root, 'migrate-extracted');
   execFileSync('unzip', ['-q', zip, '-d', extracted]);
   for (const [path, name] of Object.entries(sources)) {
@@ -544,7 +544,7 @@ test('ships the v0.2 migration tools: station/migrate-v02 and the import skill a
   assert.equal(JSON.parse(exportUsage.stdout).error.code, 'usage', exportUsage.stderr);
 });
 
-test('rejects migration inputs the Bundle could not carry; test/ and e2e/ stay out', async t => {
+test('rejects migration inputs the Bundle could not carry; test/ and type declarations stay out', async t => {
   const { root, output, run } = await fixture(t);
   const migrate = join(root, 'migrate');
   for (const [path, name] of Object.entries(await migrateSources())) {
@@ -554,12 +554,11 @@ test('rejects migration inputs the Bundle could not carry; test/ and e2e/ stay o
   }
   await mkdir(join(migrate, 'test', 'fixtures'), { recursive: true });
   await writeFile(join(migrate, 'test', 'fixtures', 'v024-ddl.sql'), 'create table x(y);\n');
-  await mkdir(join(migrate, 'e2e'), { recursive: true });
-  await writeFile(join(migrate, 'e2e', 'run.sh'), '#!/bin/sh\n', { mode: 0o755 });
+  await writeFile(join(migrate, 'kit.d.mts'), 'export const KIT_DIR: string;\n');
   let result = run({ migrate: join(root, 'no-migrate') });
   assert.equal(result.status, 1);
   assert.match(result.stderr, /Missing the v0\.2 migration directory/);
-  for (const name of ['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'export-guide.json', 'skills/export-v02/SKILL.md', 'skills/import-v02/SKILL.md']) {
+  for (const name of ['export-v02.mjs', 'import-v02.mjs', 'kit.mjs', 'manifest.schema.json', 'skills/export-v02/SKILL.md', 'skills/import-v02/SKILL.md']) {
     const moved = join(root, 'moved');
     await writeFile(moved, await readFile(join(migrate, name)));
     await rm(join(migrate, name));
@@ -589,7 +588,7 @@ test('rejects migration inputs the Bundle could not carry; test/ and e2e/ stay o
   result = run({ migrate });
   assert.equal(result.status, 0, result.stderr);
   const names = zipNames(join(output, 'arm64', 'components', 'station.zip'));
-  assert.ok(names.every(name => !/(?:\/test\/|\/e2e\/|\.sql$|run\.sh$)/.test(name)));
+  assert.ok(names.every(name => !/(?:\/test\/|\.sql$|\.d\.mts$)/.test(name)));
 });
 
 test('checkEntries refuses extra roots, extra bin files, duplicates and a missing component or stage 1', () => {

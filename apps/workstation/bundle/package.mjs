@@ -54,7 +54,7 @@ export const COMPONENTS = Object.freeze([['pf', 'bin'], ['station', 'station'], 
 /** Stage 1 entry points stage 0 requires (CONTRACT.md §I1.7 step 7). */
 export const LAUNCHER_REQUIRED = Object.freeze(['supervise.mjs', 'cli.mjs', 'settle.mjs']);
 /** The v0.2 migration files the station and the two skills use (migrateEntries). */
-export const MIGRATE_REQUIRED = Object.freeze(['export-v02.mjs', 'import-v02.mjs', 'manifest.schema.json', 'export-guide.json', 'skills/export-v02/SKILL.md',
+export const MIGRATE_REQUIRED = Object.freeze(['export-v02.mjs', 'import-v02.mjs', 'kit.mjs', 'manifest.schema.json', 'skills/export-v02/SKILL.md',
   'skills/import-v02/SKILL.md']);
 // Limits of the dev.22–25 extractor (runtime.mjs maxArchive/maxExpanded, 20000 members, 512-byte names, 32 parts),
 // also the new launcher's totals (plan-v2 §4.2): a Bundle over them would be refused by somebody.
@@ -340,9 +340,10 @@ async function checkImports(entries, names, what) {
  *   - skills/import-v02/** → station/skills/import-v02/** (the station links skills/<name>, session-skills.ts; the
  *     SKILL finds the script at ../../migrate-v02/import-v02.mjs);
  *   - everything else → station/migrate-v02/** (the export skill stays beside its script: the station links
- *     migrate-v02/skills/export-v02 and serves export-v02.mjs + that SKILL.md + export-guide.json's text as the export kit,
- *     import-v02-upload.ts);
- *   - `*.mjs`, `*.md`, `*.json` at any depth, mode 0644; directories `test` and `e2e` and `*.test.mjs` left out;
+ *     migrate-v02/skills/export-v02 and names the published export skill kit.mjs builds from export-v02.mjs + that
+ *     SKILL.md, import-v02-upload.ts);
+ *   - `*.mjs`, `*.md`, `*.json` at any depth, mode 0644; directories `test`, `*.test.mjs` and the type declarations
+ *     `*.d.mts` left out;
  *     anything else (or a symlink) is refused;
  *   - MIGRATE_REQUIRED must exist; a module imports only node: modules or another shipped migration file.
  */
@@ -359,8 +360,8 @@ export async function migrateEntries(migrateDir) {
       const child = rel ? `${rel}/${item.name}` : item.name;
       if (!entryName.test(item.name)) throw new Error(`Unexpected migration input: ${path}`);
       if (item.isDirectory()) {
-        if (item.name !== 'test' && item.name !== 'e2e') await walk(path, child);
-      } else if (/\.test\.mjs$/.test(item.name)) {
+        if (item.name !== 'test') await walk(path, child);
+      } else if (/\.(?:test\.mjs|d\.mts)$/.test(item.name)) {
         continue;
       } else if (/\.(?:mjs|md|json)$/.test(item.name)) {
         const name = child.startsWith('skills/import-v02/') ? `station/skills/import-v02/${child.slice('skills/import-v02/'.length)}` : `station/migrate-v02/${child}`;

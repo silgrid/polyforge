@@ -496,17 +496,10 @@ try {
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
   // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update, 设置, the app's newer release
-  // (the rail's mark reads it; installing stays the app menu's 「检查更新…」), the update channel and the data migration.
+  // (the rail's mark reads it; installing stays the app menu's 「检查更新…」) and the update channel.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
-    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'appUpdate', 'updateChannel', 'migration']);
+    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'appUpdate', 'updateChannel']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.migration).sort()), ['cancelLocal', 'connectSaved',
-    'installKit', 'localContainers', 'localEngines', 'localPackages', 'pumpLocal', 'relay', 'removeKey', 'saveKit']);
-  // The migration relay answers through the main process: a host not saved is not found, a route outside
-  // /api/migrations is refused before anything is sent.
-  assert.equal((await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/migrations' }))).code, 'not-found');
-  assert.match(await remote.evaluate(() => window.polyforgeClient.migration.relay('r-00000000000000ff', { method: 'GET', path: '/api/web-auth' })
-    .then(() => 'sent', error => error.message)), /此页面无权管理主机/);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
     'cancel', 'checkAihubUpgrade', 'close', 'connect', 'connectExisting', 'dismissAihubUpgrade', 'dismissImageUpgrade', 'fetchHostCa',
     'forgetAihubTarget', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade',

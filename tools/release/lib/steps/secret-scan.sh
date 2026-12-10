@@ -23,7 +23,7 @@ if dry; then exit 0; fi
 find "$W" "$L" \( -path '*/test-results/*' -o -path '*/desktop-smoke/*' -o -path "$W/tmp/*" \) \( -name key.pem -o -name ca-key.pem \) -delete
 key_body() { grep -v -- '-----' "$DIST_KEY"; }
 key_patterns() { key_body; echo 'PRIVATE KEY-----'; }
-# Unpacked copies of what ships are skipped like bundle/ and host/: station/ (android-smoke's and migrate-e2e's copy of
+# Unpacked copies of what ships are skipped like bundle/ and host/: station/ (android-smoke's copy of
 # the station component, byte for byte the Bundle's, whose code carries the PEM armor as a regex; the artifact pass
 # scans the component itself), and Playwright's raw trace resources (.playwright-artifacts-*: the page tests' fixture
 # passwords). dev.30: both appeared once android-smoke ran for real and a failed page test kept its trace.

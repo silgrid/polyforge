@@ -33,7 +33,7 @@
 #                       run's last result of every other one; verify passes when all are 0
 #   --until STEP        stop after STEP (e.g. rehearse: everything built, checked and rehearsed, nothing published;
 #                       the owner approves, then --resume publish-vm)
-#   --keep-going        a failed smoke (keep_going_step: migrate-e2e, smoke-*, ssh-e2e, drill, android-smoke) is
+#   --keep-going        a failed smoke (keep_going_step: smoke-*, ssh-e2e, drill, android-smoke) is
 #                       recorded and the following smokes still run; the run stops before the next other step with
 #                       every failure listed; the smokes themselves report all their failed checks (SMOKE_KEEP_GOING=1)
 #   --dry-run           print every step's commands and arguments; nothing runs, nothing is written

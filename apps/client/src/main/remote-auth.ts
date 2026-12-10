@@ -101,13 +101,12 @@ export function netCall(net: Pick<Net, 'request'>, profile: Session, origin: str
 }
 
 /**
- * An AuthRequest to `${origin}${path}` through netCall: the body as text, the host's retry-after. A body over `maxBody`
- * bytes fails as unreachable (64 KiB; the migration relay reads up to 1 MiB, main/migration.ts).
+ * An AuthRequest to `${origin}${path}` through netCall: the body as text, the host's retry-after. A body over 64 KiB
+ * fails as unreachable.
  */
-export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal,
-  maxBody = defaultMaxBody): AuthRequest {
+export function netRequest(net: Pick<Net, 'request'>, profile: Session, origin: string, path = '/api/web-auth', signal?: AbortSignal): AuthRequest {
   return async ({ method, body, credentials, timeout }) => {
-    const answer = await netCall(net, profile, origin, path, { method, body, credentials, timeout, maxBody, signal });
+    const answer = await netCall(net, profile, origin, path, { method, body, credentials, timeout, maxBody: defaultMaxBody, signal });
     const retryAfter = answer.headers['retry-after'];
     return { status: answer.status, body: answer.body.toString('utf8'), ...(retryAfter && { retryAfter }) };
   };
