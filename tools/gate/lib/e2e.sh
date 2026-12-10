@@ -30,7 +30,7 @@ case $mode in
     rc=$?
     cat "$log"
     (( rc == 0 )) || exit "$rc"
-    got=$(grep -E '^ok[[:space:]]+e2e' "$log" | tail -n 1 | sed -En 's/^ok[[:space:]]+e2e ([0-9]+) tests.*/\1/p')
+    got=$(grep -E '^ok[[:space:]]+e2e' "$log" | tail -n 1 | sed -En 's/^ok[[:space:]]+e2e[[:space:]]+([0-9]+) tests.*/\1/p')
     [ "$got" = "$want" ] || { echo "e2e.sh: $dir lists $want tests, the run ran ${got:-?}"; exit 1; }
     echo "e2e.sh: $dir: all $want ran" ;;
   *) echo 'usage: e2e.sh dev|network|list <suite dir>' >&2; exit 2 ;;
