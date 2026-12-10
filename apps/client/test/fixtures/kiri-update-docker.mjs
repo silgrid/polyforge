@@ -93,9 +93,11 @@ if (command === 'image' && verb === 'ls') {
   // Kept and restarted unless stopped, privileged, root (dev.31, kiri/start.mjs: the Mac's host user is root).
   assert.deepEqual(args.slice(0, 8), ['run', '--detach', '--restart', 'unless-stopped', '--init', '--privileged', '--user', '0:0']);
   assert.deepEqual(values('--env'), ['PF_STATION_ORIGIN=http://127.0.0.1:30143', 'PF_STATION_PREVIEW_ORIGIN=http://127.0.0.1:30144', 'PF_STATION_USER=0:0', 'IS_SANDBOX=1',
-    'HOME=/root', 'PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']);
+    'HOME=/root', 'PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT', 'PF_STATION_DEV']);
   const [, config] = /^ai\.silgrid\.polyforge\.config=([0-9a-f]{64})$/.exec(values('--label')[1]);
   assert.equal(process.env.PF_STATION_AIHUB_DEFAULT, 'on');
+  // The update smoke's package is a 开发版 one (its release.json dev): its host is a 开发版 host.
+  assert.equal(process.env.PF_STATION_DEV, '1');
   assert.ok(process.env.PF_STATION_OWNER_LOGIN && process.env.PF_STATION_OWNER_NAME);
   // The two volumes, and the state volume's home bound to /root (HOME).
   assert.equal(values('--mount').at(-1), `type=bind,src=${stateDir}/home,dst=/root`);
@@ -136,7 +138,7 @@ if (command === 'image' && verb === 'ls') {
     } else console.log(JSON.stringify({ current, latest, upgradable: current !== latest }));
   } else {
     assert.equal(action, 'upgrade');
-    assert.deepEqual(args.slice(5), [latest]);
+    assert.deepEqual(args.slice(4), [latest]);
     const status = f.bundle.status ?? 'upgraded';
     if (status === 'upgraded') {
       db.bundleVersion = latest;

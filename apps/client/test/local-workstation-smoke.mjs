@@ -13,6 +13,8 @@ import { _electron as playwrightElectron, expect } from '@playwright/test';
 import { expectBooted } from './boot-marker.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
 import { credentialName, fakeAppleRuntime, kiriEndpoint, sessionCookie, writeRuntimeFixture } from './fixtures/kiri-runtime-fixture.mjs';
+// The stored host image is at the app's lowest base level: a lower one asks to upgrade first (host-base.ts).
+import { MIN_BASE_LEVEL } from '../src/main/kiri-pin.mjs';
 
 const scratch = await mkdtemp(join(process.env.CLIENT_SESSION_SCRATCH ?? tmpdir(), 'kiri desktop '));
 // A failure leaves screenshots and logs in evidence/local-workstation-smoke/ (smoke-evidence.mjs, README「失败证据」).
@@ -47,12 +49,12 @@ const baseArchive = zstdCompressSync(baseRaw);
 const baseSha = createHash('sha256').update(baseArchive).digest('hex');
 const archive = join(hostBaseDir, `${baseSha}.tar.zst`);
 async function writeBase() {
-  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: 1 }));
+  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: MIN_BASE_LEVEL }));
   await mkdir(hostBaseDir, { recursive: true });
   await writeFile(archive, baseArchive);
   await writeFile(join(hostBaseDir, 'base.json'), JSON.stringify({
-    schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.30', level: 1, imageId, sha256: baseSha, size: baseArchive.length,
-    rawSize: baseRaw.length, stage0: 2,
+    schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.30', level: MIN_BASE_LEVEL, imageId, sha256: baseSha, size: baseArchive.length,
+    rawSize: baseRaw.length, stage0: 3,
   }));
 }
 // The channel the app downloads its host image from, as files under FIXTURE_CHANNEL (fixture.cjs serves them for
@@ -1035,7 +1037,7 @@ try {
     await mkdir(dir, { recursive: true });
     await writeFile(join(dir, 'polyforge-base-0.3.0-dev.31-arm64.tar.zst'), nextArchive);
     const payload = Buffer.from(JSON.stringify({ schema: 2, kind: 'base', channel: 'rc', version: '0.3.0-dev.31', published: '2026-12-05T00:00:00Z',
-      platform: 'linux/arm64', level: 1, stage0: 2, security: false, imageId: nextImage, rawSize: nextRaw.length,
+      platform: 'linux/arm64', level: MIN_BASE_LEVEL, stage0: 3, security: false, imageId: nextImage, rawSize: nextRaw.length,
       file: 'polyforge-base-0.3.0-dev.31-arm64.tar.zst', size: nextArchive.length, sha256: nextSha }));
     await writeFile(join(dir, 'manifest.json'), JSON.stringify({ key: 'dev-1a312310322d2bf5', payload: payload.toString('base64'),
       signature: sign(null, payload, channelKey.privateKey).toString('base64') }));
@@ -1065,7 +1067,7 @@ try {
     assert.equal(upgradeCalls.find(call => call.args[0] === 'load').hash, createHash('sha256').update(nextRaw).digest('hex'));
     assert.equal(upgradeCalls.filter(call => call.args[0] === 'run' && call.args[1] === '--detach').at(-1).args.at(-1), nextImage);
     assert.deepEqual(JSON.parse(await readFile(join(hostBaseDir, 'base.json'), 'utf8')), { schema: 1, platform: 'linux/arm64',
-      version: '0.3.0-dev.31', level: 1, imageId: nextImage, sha256: nextSha, size: nextArchive.length, rawSize: nextRaw.length, stage0: 2 });
+      version: '0.3.0-dev.31', level: MIN_BASE_LEVEL, imageId: nextImage, sha256: nextSha, size: nextArchive.length, rawSize: nextRaw.length, stage0: 3 });
     assert.deepEqual((await (await import('node:fs/promises')).readdir(hostBaseDir)).sort(), ['base.json', `${nextSha}.tar.zst`].sort());
     await quit();
 
