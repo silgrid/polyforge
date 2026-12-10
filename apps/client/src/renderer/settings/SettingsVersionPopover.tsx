@@ -9,7 +9,7 @@ import { localBridge } from '../LocalUpdateStatus.tsx';
 import { installAppUpdate, useUpdateNews } from '../update-watch.ts';
 import type { SettingsComponentsCheck, SettingsSnapshot } from './types.ts';
 import { Button, Icon, useSettingsAction } from './ui.tsx';
-import { closeTerminals, readUpdateChannel, runningTerminals } from './workstation-settings-client.ts';
+import { closeTerminals, readHostInfo, runningTerminals } from './workstation-settings-client.ts';
 import { channelNames } from './SettingsHostUpdateChannel.tsx';
 import './settings-version.css';
 
@@ -198,7 +198,7 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   useEffect(() => {
     const controller = new AbortController();
     let saved = false;
-    readUpdateChannel(controller.signal).then(state => { if (!saved) setChannelName(state.channel); }, () => {});
+    readHostInfo(controller.signal).then(state => { if (!saved) setChannelName(state.channel); }, () => {});
     const changed = (event: Event) => {
       saved = true;
       controller.abort();
@@ -251,7 +251,9 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   else if (action.error) line = { text: action.error, error: true };
   else if (loading) line = { text: '正在读取主机版本…' };
   else if (upToDate) line = { text: '已是最新版本' };
-  else if (updateTo) line = { text: `可更新到 ${updateTo}` };
+  // The host downloads a newer release in the background: once it is in, 「更新到 X」 goes straight to the switch.
+  else if (updateTo) line = { text: bundleReport?.staged === 'ready' ? `${updateTo} 已下载，可更新`
+    : bundleReport?.staged === 'downloading' ? `可更新到 ${updateTo}（正在后台下载）` : `可更新到 ${updateTo}` };
   else if (channel && 'note' in channel) line = { text: channel.note };
   else if (channel && 'blocked' in channel) line = { text: channel.blocked };
   else if (!onCheck) line = { text: '无法检查更新' };

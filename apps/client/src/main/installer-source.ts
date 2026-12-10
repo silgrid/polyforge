@@ -1,5 +1,6 @@
 // Where 「新建 Docker 主机」 downloads the Linux host installer from: the installer of this app's own release (appRelease,
-// channel.ts) on the chosen channel, as the channel's signed installer manifest names it
+// channel.ts) on the first of the app's channels that has it (an app updated from a steadier channel's newest), as
+// that channel's signed installer manifest names it
 // (<root>/installer/manifest-<version>.json, plan-distribution v2 §4.2). The sha256 goes into the install command, so
 // the server checks the bundle it downloads; the bundle pins the host and Caddy images by sha256 in turn (image.json).
 import type { ChannelPayload } from '@polyforge/shared';
@@ -15,14 +16,17 @@ const maxInstaller = 64 * 1024 * 1024;
 
 /**
  * The installer for `version` (this app's release): null without a release, for a version the
- * installer does not take (hostVersion) or when the channel has no manifest for it (pruned, or another channel's). Throws for a
- * manifest that does not verify or does not describe that installer, or when the channel cannot be read.
+ * installer does not take (hostVersion) or when none of `channels` has a manifest for it (pruned). Throws for a
+ * manifest that does not verify or does not describe that installer, or when a channel cannot be read.
  */
 export async function installerSource(fetch: ChannelFetch, version: string | undefined,
-  channel: Channel): Promise<InstallerSource | null> {
+  channels: Channel[]): Promise<InstallerSource | null> {
   if (!version || !hostVersion(`v${version}`)) return null;
-  const payload = await fetchEnvelope(fetch, `installer/manifest-${version}.json`, { kind: 'installer', version }, channel);
-  return payload && described(payload, channel);
+  for (const channel of channels) {
+    const payload = await fetchEnvelope(fetch, `installer/manifest-${version}.json`, { kind: 'installer', version }, channel);
+    if (payload) return described(payload, channel);
+  }
+  return null;
 }
 
 /**

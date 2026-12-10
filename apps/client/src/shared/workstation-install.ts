@@ -39,7 +39,7 @@ export type InstallCommandInput = InstallPlan & {
    * which the command checks before unpacking it (installerSource(), the channel's signed installer manifest). The
    * bundle pins the host image itself (image.json): the installer has no --version.
    */
-  installer: { url: string; sha256: string };
+  installer: { url: string; sha256: string; dev?: true };
   /**
    * The installer's --aihub-owner: the built-in AIHub administrator's name, this Mac's account for the SSH install
    * (main/remote-install.ts). Absent (the copied command) = the host user's login name.
@@ -311,6 +311,8 @@ function installArguments(input: Omit<InstallCommandInput, 'key'>) {
     // Absent: the built-in AIHub stays started or stopped as it is.
     ...input.aihub === true ? ['--aihub'] : [],
     ...input.aihubOwner === undefined ? [] : [`--aihub-owner ${shellQuote(input.aihubOwner)}`],
+    // A 开发版 app's hosts are 开发版 hosts; the host reads the flag on its first start only.
+    ...input.installer.dev === true ? ['--dev'] : [],
     '--key-stdin',
   ].join(' ');
 }

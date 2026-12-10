@@ -28,7 +28,7 @@ function fixture(options: { release?: string; live?: (envelope: Envelope) => Buf
     openExternal(url) { calls.push(['open', url]); },
     async runInstall(script) { calls.push(['install', script]); },
     changed() { calls.push('changed'); },
-  }, () => channel);
+  }, () => [channel]);
   return { update, calls, hold: () => { hold = true; }, release: () => release() };
 }
 
@@ -77,6 +77,35 @@ test('versions order as releases do: X.dev.N before X, the bridge rc.3.1 between
   }
 });
 
+test('the newest of the chosen channel and every steadier one is offered, with that channel\'s install command', async () => {
+  const keys = testChannel();
+  const at = (name: string) => ({ ...keys.channel, name, root: `/channels/${name}` });
+  const run = async (live: Record<string, string | number>, current = '0.3.0-rc.4.dev.2') => {
+    const calls: unknown[] = [];
+    const update = createAppUpdate(current, '/Applications', {
+      async fetch(url) {
+        const name = /channels\/([a-z]+)\//.exec(url)![1];
+        const found = live[name];
+        if (found === undefined) return { status: 404, body: Buffer.alloc(0) };
+        if (typeof found === 'number') return { status: found, body: Buffer.alloc(0) };
+        return { status: 200, body: keys.envelope(macPayload(found, { channel: name })) };
+      },
+      async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
+      async runInstall() {}, changed() {},
+    }, () => ['dev', 'rc', 'release'].map(at));
+    return { result: await update.check(), calls };
+  };
+  // The steadier rc was published after the dev channel's newest: it is the offer.
+  let { result, calls } = await run({ dev: '0.3.0-rc.4.dev.3', rc: '0.3.0-rc.4', release: '0.2.4' });
+  assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4.dev.2', version: '0.3.0-rc.4' });
+  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh');
+  ({ result, calls } = await run({ dev: '0.3.0-rc.5.dev.1', rc: '0.3.0-rc.4' }));
+  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-dev.sh | sh');
+  // A channel with no mac app is passed over; one that cannot be read fails the check (no half answer).
+  assert.equal((await run({ rc: '0.3.0-rc.4' })).result.status, 'offered');
+  assert.equal((await run({ dev: 503, rc: '0.3.0-rc.4' })).result.status, 'failed');
+});
+
 test('the channel is read at each check: a switch applies to the next one', async () => {
   const keys = testChannel();
   let channel = keys.channel;
@@ -84,7 +113,7 @@ test('the channel is read at each check: a switch applies to the next one', asyn
   const update = createAppUpdate('0.3.0-rc.4', '/Applications', {
     async fetch(url) { asked.push(url); return { status: 404, body: Buffer.alloc(0) }; },
     async ask() { return 'later'; }, notice() {}, copy() {}, openExternal() {}, async runInstall() {}, changed() {},
-  }, () => channel);
+  }, () => [channel]);
   await update.peek();
   channel = { ...keys.channel, name: 'dev', root: '/channels/dev' };
   await update.peek();

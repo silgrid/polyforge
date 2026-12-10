@@ -1,35 +1,31 @@
-// 「更新频道」 of the Mac app (polyforgeClient.updateChannel): which distribution channel the app follows for its own
+// 「更新频道」 of the Mac app (polyforgeClient.updateChannel): which distribution channels the app follows for its own
 // update, new hosts' installer, host images and shared AIHubs. Saved in the app on this Mac, whichever host shows;
-// absent outside the Mac app. The host's own channel is the host's setting, not this one. 开发版 is listed only while the
-// shown host is eligible (app-channel-eligibility.ts); a saved 开发版 reads and shows as 预览版 otherwise.
+// absent outside the Mac app. The host's own channel is the host's setting, not this one. 开发版 is listed only in a
+// 开发版 app.
 import { useEffect, useState } from 'react';
-import { UPDATE_CHANNEL_LABELS, UPDATE_CHANNELS } from '../../shared/client-app-bridge.ts';
+import { UPDATE_CHANNEL_LABELS } from '../../shared/client-app-bridge.ts';
 import type { UpdateChannel } from '../../shared/client-app-bridge.ts';
-import { checkDevEligible, useDevEligible } from '../app-channel-eligibility.ts';
 import { clientApp } from '../client-workstations.ts';
 import { InlineRadio } from './inline.tsx';
 import { Section } from './ui.tsx';
 
-const options = (dev: boolean) => UPDATE_CHANNELS.filter(value => dev || value !== 'dev').map(value => ({ value, label: UPDATE_CHANNEL_LABELS[value] }));
-
 export function SettingsUpdateChannel() {
   const bridge = clientApp()?.updateChannel;
-  const [channel, setChannel] = useState<UpdateChannel>();
-  const dev = useDevEligible();
+  const [state, setState] = useState<{ channel: UpdateChannel; choices: UpdateChannel[] }>();
   useEffect(() => {
     let live = true;
-    void bridge?.get().then(value => { if (live) setChannel(value); }).catch(() => {});
-    void checkDevEligible();
+    void bridge?.get().then(value => { if (live) setState(value); }).catch(() => {});
     return () => { live = false; };
   }, [bridge]);
   if (!bridge) return null;
+  const options = (state?.choices ?? []).map(value => ({ value, label: UPDATE_CHANNEL_LABELS[value] }));
   return <Section title="Mac 应用" scope="device">
-    <InlineRadio label="更新频道" className="pf-settings-row" value={channel === 'dev' && !dev ? 'rc' : channel} options={options(dev)}
-      description="应用更新、新建主机的安装包、主机镜像和 AIHub 升级都从这个频道取。只往新版本升级：换到较旧的频道时，等它发布更新的版本。"
-      onChange={channel === undefined ? undefined : async value => {
+    <InlineRadio label="更新频道" className="pf-settings-row" value={state?.channel} options={options}
+      description="应用更新取这个频道和比它稳定的频道里最新的版本；新建主机的安装包、主机镜像和 AIHub 升级从这个频道取。只往新版本升级，不降级。"
+      onChange={state === undefined ? undefined : async value => {
         const result = await bridge.set(value as UpdateChannel);
         if (!result.ok) throw new Error(result.message);
-        setChannel(value as UpdateChannel);
+        setState({ ...state, channel: value as UpdateChannel });
       }} />
   </Section>;
 }

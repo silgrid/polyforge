@@ -138,12 +138,13 @@ function liveId(value: unknown) {
 /**
  * startLocal's options (workstation/kiri/start.mjs): the downloaded base image (host-base.ts: its trusted base.json
  * and archive), this Mac's host-image.json, the Kiri runtime, the password and the owner. The built-in AIHub starts by
- * default on the Mac (plan P2); a state volume that already has its aihub/state.json keeps what it says.
+ * default on the Mac (plan P2); a state volume that already has its aihub/state.json keeps what it says. `dev`: a
+ * 开发版 app's host is a 开发版 host (PF_STATION_DEV=1, read by the host on its first start only).
  */
 export function localStartOptions(base: { base: string; archive: string }, userData: string, runtime: Runtime, password: string,
-  owner: MacOwner | undefined) {
+  owner: MacOwner | undefined, dev: boolean) {
   return { base: base.base, archive: base.archive, hostImage: join(userData, 'host-image.json'), ...runtime, password, owner,
-    aihubDefault: true };
+    aihubDefault: true, dev };
 }
 
 /** 「正在下载主机镜像 <v>：12 MB / 480 MB」 */
@@ -244,12 +245,15 @@ export class LocalWorkstation {
   private readonly directory: string;
   /** What the last start reported about the host image (null before one finished). */
   private image: LocalImageOutcome | null = null;
+  /** A 开发版 app: its host is a 开发版 host (localStartOptions). */
+  private readonly dev: boolean;
   private readonly userData: string;
   private readonly home: string;
   private readonly supported: boolean;
   private readonly hostBase: HostBase;
 
-  constructor(resourcesPath: string, userData: string, home: string, supported: boolean, hostBase: HostBase) {
+  constructor(resourcesPath: string, userData: string, home: string, supported: boolean, hostBase: HostBase, dev = false) {
+    this.dev = dev;
     this.userData = userData;
     this.home = home;
     this.supported = supported;
@@ -328,7 +332,7 @@ export class LocalWorkstation {
       // Once Docker starts, wait for the owned container ID so close() can stop it safely. The owner names the
       // built-in AIHub's administrator; it rides the Docker CLI's environment like the password.
       const live = liveId(await startKiri(this.directory,
-        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner),
+        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner, this.dev),
         line => step('container', line)));
       launch.id = live.id;
       this.image = live.image;
@@ -423,7 +427,7 @@ export class LocalWorkstation {
       if (!base) throw new Error('The stored host image is gone.');
       signal.throwIfAborted();
       const live = liveId(await startKiri(this.directory,
-        localStartOptions(this.hostBase.files(base), this.userData, next, launch.password, owner)));
+        localStartOptions(this.hostBase.files(base), this.userData, next, launch.password, owner, this.dev)));
       launch.id = live.id;
       this.image = live.image;
     })();
@@ -553,7 +557,7 @@ export class LocalWorkstation {
     try {
       const owner = await macOwner();
       const live = liveId(await startKiri(this.directory,
-        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner)));
+        localStartOptions(this.hostBase.files(base), this.userData, runtime, launch.password, owner, this.dev)));
       launch.id = live.id;
       this.image = live.image;
     } catch {

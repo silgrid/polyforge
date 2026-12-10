@@ -190,10 +190,10 @@ export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'cap
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
 /**
- * The host's update channel (GET/POST /api/settings/update-channel): the one both checks read, the image's own (an absent
- * choice), and what may be picked here — none without a host image, one on an image pinned to its channel.
+ * The host's 开发版 and update channel (GET/POST /api/settings/host-info): the channel its checks start from and what may
+ * be picked here — 开发版 only on a 开发版 host; all null and none on a host the Bundle does not run.
  */
-export type SettingsUpdateChannel = { channel: string | null; image: string | null; choices: string[] };
+export type SettingsHostInfo = { dev: boolean | null; channel: string | null; choices: string[] };
 /** The host's Bundle against its channel (GET /api/settings/components); a host not run by the Bundle has no check. */
 export type SettingsComponentsCheck = SettingsComponentVersions & {
   kind: 'bundle'; upgradable: boolean;
@@ -202,6 +202,10 @@ export type SettingsComponentsCheck = SettingsComponentVersions & {
    * image, level `requiredBase`), and the host's sentence saying how to get it (a new Mac app or the installer's --upgrade).
    */
   blocked?: string; requiredBase?: number; blockedMessage?: string;
+  /** The channel `latest` is on (the host checks its channel and every steadier one). */
+  channel?: string;
+  /** The host's background download of `latest`: going on, or installed and waiting for 「更新到 X」. */
+  staged?: 'downloading' | 'ready';
 };
 export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {

@@ -57,12 +57,44 @@ export function readChannelChoice(userData: string): UpdateChannel {
   } catch { return DEFAULT_UPDATE_CHANNEL; }
 }
 
+/** The channels an app may pick: 开发版 only in a 开发版 app. */
+export const channelChoices = (dev: boolean): UpdateChannel[] => dev ? ['release', 'rc', 'dev'] : ['release', 'rc'];
+
+/** The channel the app reads: the saved one where it may pick it, else rc. */
+export function effectiveChannel(saved: UpdateChannel, dev: boolean): UpdateChannel {
+  return channelChoices(dev).includes(saved) ? saved : 'rc';
+}
+
 /**
- * The channel the app reads: the saved one, but dev only while the shown host is eligible for it (its
- * GET /api/host/dev-channel-eligibility answered true); otherwise rc. The saved choice stays for the next eligible host.
+ * The channels a check of `name` reads: it and every steadier one, so a release published on a steadier channel after
+ * the chosen one's newest is still offered. Their newest in the release order wins.
  */
-export function effectiveChannel(saved: UpdateChannel, devEligible: boolean): UpdateChannel {
-  return saved === 'dev' && !devEligible ? 'rc' : saved;
+export function channelsFrom(name: UpdateChannel): UpdateChannel[] {
+  return { dev: ['dev', 'rc', 'release'], rc: ['rc', 'release'], release: ['release'] }[name] as UpdateChannel[];
+}
+
+/** `{"schema":1,"dev":<bool>}` in userData, mode 0600: whether this is a 开发版 app. */
+export const EDITION_FILE = 'app-edition.json';
+
+/**
+ * Whether this is a 开发版 app. Read once at start: userData's app-edition.json when it is valid, else the package's
+ * release.json `dev` (scripts/package-mac.mjs; absent = false), which is then written there. So the package decides
+ * once, on its first start, and an app updated to a steadier channel's package stays what it was.
+ */
+export function readAppEdition(userData: string, resources: string): boolean {
+  const path = join(userData, EDITION_FILE);
+  try {
+    const info = lstatSync(path, { throwIfNoEntry: false });
+    if (info?.isFile() && info.size <= 1024) {
+      const value = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> | null;
+      if (value && typeof value === 'object' && Object.keys(value).sort().join() === 'dev,schema' && value.schema === 1 &&
+          typeof value.dev === 'boolean') return value.dev;
+    }
+  } catch { /* unreadable: the package decides */ }
+  const dev = appReleaseInfo(resources)?.dev === true;
+  // A failed write leaves the next start to decide again, from the same package.
+  void writePrivateAtomic(fsPromises, path, Buffer.from(`${JSON.stringify({ schema: 1, dev })}\n`, 'utf8')).catch(() => {});
+  return dev;
 }
 
 export async function saveChannelChoice(userData: string, channel: UpdateChannel): Promise<void> {
@@ -120,11 +152,16 @@ export async function fetchEnvelope(fetch: ChannelFetch, path: string, expect: {
  * package without one (no local host).
  */
 export function appRelease(resources: string): string | undefined {
+  const version = appReleaseInfo(resources)?.version;
+  return typeof version === 'string' && releaseVersion.test(version) ? version : undefined;
+}
+
+function appReleaseInfo(resources: string): Record<string, unknown> | undefined {
   try {
     const path = join(resources, 'kiri', 'release.json');
     const info = lstatSync(path, { throwIfNoEntry: false });
     if (!info?.isFile() || info.size > 4096) return undefined;
-    const version = (JSON.parse(readFileSync(path, 'utf8')) as { version?: unknown } | null)?.version;
-    return typeof version === 'string' && releaseVersion.test(version) ? version : undefined;
+    const value = JSON.parse(readFileSync(path, 'utf8')) as unknown;
+    return value && typeof value === 'object' ? value as Record<string, unknown> : undefined;
   } catch { return undefined; }
 }

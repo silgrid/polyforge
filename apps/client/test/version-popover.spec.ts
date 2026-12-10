@@ -135,14 +135,15 @@ test('Settings → 主机\'s version popover closes on a click outside, its butt
 });
 
 test('the Bundle popover reads the host channel but never edits it; this host owns the independent selector @host30', async ({ page }) => {
-  let channel = 'rc';
-  const writes: string[] = [];
-  await page.route('**/api/settings/update-channel', async route => {
+  let view = { dev: true, channel: 'rc', choices: ['release', 'rc', 'dev'] };
+  const writes: unknown[] = [];
+  await page.route('**/api/settings/host-info', async route => {
     if (route.request().method() === 'POST') {
-      channel = (route.request().postDataJSON() as { channel: string }).channel;
-      writes.push(channel);
+      const change = route.request().postDataJSON() as { channel: string };
+      writes.push(change);
+      view = { ...view, ...change };
     }
-    await route.fulfill({ json: { channel, image: 'rc', choices: ['release', 'rc', 'dev'] } });
+    await route.fulfill({ json: view });
   });
   await signIn(page);
   await rail(page).locator('.shell-brand-button').click();
@@ -153,20 +154,41 @@ test('the Bundle popover reads the host channel but never edits it; this host ow
   await goToSettings(page, '此主机');
   const selector = settings(page).getByRole('combobox', { name: '更新频道' });
   await expect(selector).toHaveValue('rc');
+  await expect(settings(page).getByRole('switch', { name: '开发版' })).toBeChecked();
   await selector.selectOption('dev');
   await expect(selector).toHaveValue('dev');
-  expect(writes).toEqual(['dev']);
+  expect(writes).toEqual([{ channel: 'dev' }]);
   await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
   await expect(panel(page).getByText('更新频道：开发版')).toBeVisible();
   await expect(panel(page).getByRole('combobox')).toHaveCount(0);
 });
 
+test('a 开发版 host lists three channels, any other two; turning 开发版 off is the host\'s answer @host30', async ({ page }) => {
+  let view = { dev: true, channel: 'dev', choices: ['release', 'rc', 'dev'] };
+  await page.route('**/api/settings/host-info', async route => {
+    if (route.request().method() === 'POST' && (route.request().postDataJSON() as { dev?: boolean }).dev === false) {
+      view = { dev: false, channel: 'rc', choices: ['release', 'rc'] };
+    }
+    await route.fulfill({ json: view });
+  });
+  await signIn(page);
+  await page.getByRole('button', { name: '设置', exact: true }).click();
+  await goToSettings(page, '此主机');
+  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
+  await expect(selector.locator('option')).toHaveText(['正式版', '预览版', '开发版']);
+  // The switch shows what the host saved: it turns off once the host answered.
+  await settings(page).getByRole('switch', { name: '开发版' }).click();
+  await expect(selector).toHaveValue('rc');
+  await expect(selector.locator('option')).toHaveText(['正式版', '预览版']);
+  await expect(settings(page).getByRole('switch', { name: '开发版' })).not.toBeChecked();
+});
+
 test('saving the host channel clears the old background answer and the next check reads the new channel @host30', async ({ page }) => {
   let channel = 'rc';
   const checks: string[] = [];
-  await page.route('**/api/settings/update-channel', async route => {
+  await page.route('**/api/settings/host-info', async route => {
     if (route.request().method() === 'POST') channel = (route.request().postDataJSON() as { channel: string }).channel;
-    await route.fulfill({ json: { channel, image: 'rc', choices: ['release', 'rc'] } });
+    await route.fulfill({ json: { dev: false, channel, choices: ['release', 'rc'] } });
   });
   await page.route('**/api/settings/components', async route => {
     checks.push(channel);
@@ -185,11 +207,10 @@ test('saving the host channel clears the old background answer and the next chec
   expect(checks).toContain('release');
 });
 
-test('host channel refuses a failed save and keeps an ineligible dev visible but disabled @host30', async ({ page }) => {
-  let view: { channel: string | null; image: string | null; choices: string[] } =
-    { channel: 'dev', image: 'rc', choices: ['release', 'rc'] };
+test('host channel refuses a failed save and keeps what the host holds @host30', async ({ page }) => {
+  let view = { dev: false, channel: 'rc', choices: ['release', 'rc'] };
   let fail = true;
-  await page.route('**/api/settings/update-channel', async route => {
+  await page.route('**/api/settings/host-info', async route => {
     if (route.request().method() === 'POST') {
       if (fail) return route.fulfill({ status: 409, json: { message: '频道保存失败' } });
       view = { ...view, channel: (route.request().postDataJSON() as { channel: string }).channel };
@@ -200,36 +221,39 @@ test('host channel refuses a failed save and keeps an ineligible dev visible but
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '此主机');
   const selector = settings(page).getByRole('combobox', { name: '更新频道' });
-  await expect(selector).toHaveValue('dev');
-  await expect(selector.locator('option[value="dev"]')).toBeDisabled();
+  await expect(selector).toHaveValue('rc');
   await selector.selectOption('release');
   await expect(settings(page).getByRole('alert').filter({ hasText: /HTTP 409/ })).toBeVisible();
-  await expect(selector).toHaveValue('dev');
-  fail = false;
-  await selector.selectOption('rc');
   await expect(selector).toHaveValue('rc');
+  fail = false;
+  await selector.selectOption('release');
+  await expect(selector).toHaveValue('release');
   await page.reload();
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '此主机');
-  await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveValue('rc');
+  await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveValue('release');
 });
 
-test('a channel-pinned image shows its only channel without offering another @host30', async ({ page }) => {
-  await page.route('**/api/settings/update-channel', route => route.fulfill({ json: { channel: 'rc', image: 'rc', choices: ['rc'] } }));
+test('a release the host already downloaded in the background reads 「X 已下载，可更新」 @host30', async ({ page }) => {
+  let staged = 'downloading';
+  await page.route('**/api/settings/components', route => route.fulfill({ json: {
+    kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.20', upgradable: true, channel: 'rc', staged } }));
   await signIn(page);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '此主机');
-  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
-  await expect(selector).toHaveValue('rc');
-  await expect(selector).toBeDisabled();
+  await rail(page).locator('.shell-brand-button').click();
+  await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.20（正在后台下载）');
+  staged = 'ready';
+  await panel(page).getByRole('button', { name: '检查更新' }).click();
+  await expect(panel(page).getByRole('status')).toHaveText('0.3.0-dev.20 已下载，可更新');
+  await expect(panel(page).getByRole('button', { name: '更新到 0.3.0-dev.20' })).toBeVisible();
 });
 
 test('a host without an update image has no channel selector or popover channel @host30', async ({ page }) => {
-  await page.route('**/api/settings/update-channel', route => route.fulfill({ json: { channel: null, image: null, choices: [] } }));
+  await page.route('**/api/settings/host-info', route => route.fulfill({ json: { dev: null, channel: null, choices: [] } }));
   await signIn(page);
   await page.getByRole('button', { name: '设置', exact: true }).click();
   await goToSettings(page, '此主机');
   await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveCount(0);
+  await expect(settings(page).getByRole('switch', { name: '开发版' })).toHaveCount(0);
   await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
   await expect(panel(page).getByText(/更新频道/)).toHaveCount(0);
 });

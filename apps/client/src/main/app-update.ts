@@ -1,10 +1,12 @@
-// The Mac app's 「检查更新…」: reads the chosen channel's live signed mac manifest (<root>/mac/manifest.json, channel.ts),
-// verifies it with the embedded key and compares its version with this app's release (appRelease) in the release order.
-// Only a newer one is offered: switching to a channel whose newest is older waits for it to catch up. A newer app is
+// The Mac app's 「检查更新…」: reads the live signed mac manifest (<root>/mac/manifest.json, channel.ts) of the chosen
+// channel and every steadier one (channelsFrom), verifies each with the embedded key and compares the newest with this
+// app's release (appRelease) in the release order. Only a newer one is offered: switching to a channel whose newest is
+// older waits for it to catch up. A newer app is
 // offered the way the home page installs it: install-mac.sh (in Terminal, or its command copied), or the home page.
 // install-mac.sh checks the same signed manifest, downloads, verifies, quits this app and replaces it. No Squirrel:
 // an ad-hoc signed app cannot update itself that way.
 import { newerRelease } from '@polyforge/shared';
+import type { ChannelPayload } from '@polyforge/shared';
 import { fetchEnvelope } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
 import type { AppUpdateCheck } from '../shared/local-workstation-bridge.ts';
@@ -49,9 +51,9 @@ export function installScript(command: string): string {
  * The update check of an app of release `release` (undefined: a package without the local host, which has no release
  * and no check) installed in `appDir`. One check at a time. The menu's 「检查更新…」 and Settings → 主机 →「镜像版本」
  * (on this Mac the host image ships inside the app) run it alike; it resolves with its outcome once its dialogs end.
- * `channel` is read at each check: the user's choice may change between two.
+ * `channels` is read at each check: the user's choice may change between two.
  */
-export function createAppUpdate(release: string | undefined, appDir: string, host: AppUpdateHost, channel: () => Channel) {
+export function createAppUpdate(release: string | undefined, appDir: string, host: AppUpdateHost, channels: () => Channel[]) {
   let busy = false;
   return {
     get available() { return release !== undefined; },
@@ -63,8 +65,7 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
     async peek(): Promise<string | null | undefined> {
       if (release === undefined) return undefined;
       try {
-        const payload = await fetchEnvelope(host.fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel());
-        if (!payload || payload.arch !== 'arm64') return undefined;
+        const { payload } = await newestApp(host.fetch, channels());
         return newerRelease(payload.version, release) ? payload.version : null;
       } catch {
         return undefined;
@@ -77,9 +78,7 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
       host.changed();
       let offer: AppUpdateOffer | undefined;
       try {
-        const from = channel();
-        const payload = await fetchEnvelope(host.fetch, 'mac/manifest.json', { kind: 'mac-app' }, from);
-        if (!payload || payload.arch !== 'arm64') throw new Error('No mac app for this Mac on the channel.');
+        const { payload, channel: from } = await newestApp(host.fetch, channels());
         if (!newerRelease(payload.version, release)) {
           host.notice(`已是最新版本（${release}）`);
           return { status: 'latest', current: release };
@@ -108,6 +107,21 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
       return { status: 'offered', current: release, version: offer.version };
     },
   };
+}
+
+/**
+ * The newest mac app for this Mac among `channels` and the channel it is on. A channel without one (404, another
+ * architecture) is passed over; any other failure throws, and so does finding none.
+ */
+async function newestApp(fetch: ChannelFetch, channels: Channel[]): Promise<{ payload: ChannelPayload; channel: Channel }> {
+  let newest: { payload: ChannelPayload; channel: Channel } | undefined;
+  for (const channel of channels) {
+    const payload = await fetchEnvelope(fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel);
+    if (!payload || payload.arch !== 'arm64') continue;
+    if (!newest || newerRelease(payload.version, newest.payload.version)) newest = { payload, channel };
+  }
+  if (!newest) throw new Error('No mac app for this Mac on the channels.');
+  return newest;
 }
 
 /** How often the background watch looks for a newer app (owner 12-06, polyforge#313), and again after a failed look. */
