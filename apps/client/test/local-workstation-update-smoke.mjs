@@ -2,7 +2,7 @@
 // Run from client/ after npm run build. Linux CI can use xvfb-run and OpenSSL.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { zstdCompressSync } from 'node:zlib';
 import { once } from 'node:events';
 import { cp, mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
@@ -45,6 +45,15 @@ let logins = 0;
 // The local host's terminals (station.ts GET/DELETE /api/workstation/terminals); `status` other than 200 fails the count.
 const terminals = { running: 0, status: 200, requests: [] };
 const readJson = async path => JSON.parse(await readFile(path, 'utf8'));
+const writeDb = async state => {
+  const temp = `${db}.${randomUUID()}.tmp`;
+  try {
+    await writeFile(temp, JSON.stringify(state));
+    await rename(temp, db);
+  } finally {
+    await rm(temp, { force: true });
+  }
+};
 const events = async () => (await readFile(eventsFile, 'utf8')).trim().split('\n').filter(Boolean).map(JSON.parse);
 const stops = async () => (await events()).filter(x => x.args?.slice(0, 2).join(' ') === 'container stop').map(x => x.args.at(-1));
 const json = (res, status, body, headers) => res.writeHead(status, { 'content-type': 'application/json', ...headers }).end(JSON.stringify(body));
@@ -158,7 +167,7 @@ async function prepare(name, docker = {}) {
   await writeFile(join(hostBase, `${seedHash}.tar.zst`), seed);
   await writeFile(join(hostBase, 'base.json'), JSON.stringify({ schema: 1, platform: 'linux/arm64', version: release, level: 1,
     imageId: previousId, sha256: seedHash, size: seed.length, rawSize: seedRaw.length }));
-  await writeFile(db, JSON.stringify({ containers: {} }));
+  await writeDb({ containers: {} });
   await writeFile(eventsFile, '');
   await writeFile(dockerConfig, JSON.stringify({ dir: scenario, db, events: eventsFile, previousId, seedHash, volumes, old, password,
     overrides, endpoint: kiriEndpoint, ...docker }));
@@ -299,7 +308,7 @@ try {
   const foreignId = '1'.repeat(64);
   const state = await readJson(db);
   state.containers[foreignId] = { role: 'foreign' };
-  await writeFile(db, JSON.stringify(state));
+  await writeDb(state);
   const baseline = (await events()).length;
 
   const probeWindow = (preload) => app.evaluate(async ({ BrowserWindow, webContents }, { url, preload }) => {
