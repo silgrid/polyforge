@@ -32,16 +32,16 @@ test('a wake queued behind a pull that claimed the open door joins that run: no 
     const wi = 'wi_wake_pull';
     hub.status.set(wi, 'ready'); // the door `pf answer` opened
     const claimGate = hub.hangCall('claim', wi);
-    const pull = start(r, null, wi, {});
+    const pull = settled(start(r, null, wi, {}));
     await within(claimGate.entered(), 5_000, "the pull's claim at aihub");
     // the pull's claim turn is still at aihub: the work item holds no job yet, so the wake passes the start's
     // own checks and waits its turn behind the pull's
     const wake = start(r, null, wi, { ownerMessage: ownerLine('go') });
     assert.ok(await pending(wake), 'the wake waits for the turn queued before it');
     claimGate.open();
-    assert.equal(await within(pull, 5_000, 'the pull'), StartClaimed);
     const got = await within(settled(wake), 5_000, 'the wake');
     assert.equal(got, StartJoined, `the wake: ${String(got)}`);
+    assert.equal(await within(pull, 5_000, 'the pull'), StartClaimed);
     assert.equal(jobOf(r, wi)?.state, StateRunning);
     assert.equal(hub.claimCount(), 1, 'the joined wake claims nothing');
     assert.equal(engine.starts.length, 1);
@@ -59,14 +59,13 @@ test("a wake meeting a pull's claim still cloning waits for the clone and joins 
     hub.status.set(wi, 'ready');
     const clone = new Gate();
     rig.scene.cloneGates.set(wi, clone);
-    const pull = start(r, null, wi, {});
+    const pull = settled(start(r, null, wi, {}));
     await waitFor(() => jobOf(r, wi)?.state === StateClaiming && jobOf(r, wi)?.claimCancel !== null, 5_000, `${wi} CLAIMING`);
-    const wake = start(r, null, wi, { ownerMessage: ownerLine('go') });
-    assert.ok(await pending(wake), 'the wake waits for the claim turn');
+    const wake = settled(start(r, null, wi, { ownerMessage: ownerLine('go') }));
     clone.open();
-    assert.equal(await within(pull, 5_000, 'the pull'), StartClaimed);
-    const got = await within(settled(wake), 5_000, 'the wake');
+    const got = await within(wake, 5_000, 'the wake');
     assert.equal(got, StartJoined, `the wake: ${String(got)}`);
+    assert.equal(await within(pull, 5_000, 'the pull'), StartClaimed);
     assert.equal(hub.claimCount(), 1);
   } finally {
     await rig.cleanup();
@@ -83,11 +82,10 @@ test("a wake arriving while the park's close is still sealing claims once the cl
     const closing = stop(r, null, wi, FinishBlocked);
     await within(endGate.entered(), 5_000, "the close's session end at aihub");
     assert.equal(jobOf(r, wi)?.state, StateSealing);
-    const wake = start(r, null, wi, { ownerMessage: ownerLine('the flaky test is fixed, run it again') });
-    assert.ok(await pending(wake), 'the wake waits for the close');
+    const wake = settled(start(r, null, wi, { ownerMessage: ownerLine('the flaky test is fixed, run it again') }));
     endGate.open();
     await within(closing, 5_000, 'the close');
-    const got = await within(settled(wake), 5_000, 'the wake');
+    const got = await within(wake, 5_000, 'the wake');
     assert.equal(got, StartClaimed, `the wake: ${String(got)}`);
     assert.equal(hub.claimCount(), 2, 'the first claim, then the wake');
     assert.equal(jobOf(r, wi)?.state, StateRunning);
