@@ -1,4 +1,4 @@
-// TEST DOUBLE of stage 0 for the launcher's own tests (copied into a temporary image as bootstrap/bundle.mjs). It
+// TEST DOUBLE of stage 0 for the launcher's own tests (copied into a temporary image beside its bootloader wrapper). It
 // implements only the parts of boot/CONTRACT.md that stage 1 sees: first-boot seed install, the seed offer, starting
 // stage 1 with the §I1.8 environment and an fd 3 socketpair, the switch on exit 75 (X2–X8: pending → trial → READY +
 // stable → commit with COMMITTED, or roll back and start `from` in rollback mode), REASON notes, a crash restart,

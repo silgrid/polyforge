@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { Failure } from './common.mjs';
 
 /** Component name → release root directory (frozen, CONTRACT §I2.1). */
-export const COMPONENT_ROOTS = Object.freeze({ pf: 'bin', station: 'station', web: 'web', workflows: 'workflows' });
+export const COMPONENT_ROOTS = Object.freeze({ pf: 'bin', runtime: 'runtime', station: 'station', web: 'web', workflows: 'workflows' });
 export const LAUNCHER_ENTRIES = Object.freeze(['supervise.mjs', 'cli.mjs', 'settle.mjs']);
 const utf8 = new TextDecoder('utf-8', { fatal: true });
 const invalid = () => new Failure('release-layout-invalid');
@@ -64,9 +64,10 @@ export async function treeDigest(dir, root) {
 }
 
 /**
- * The four trees of a release directory after the layout rules of §I2.1 and §I1.7 step 7: the top level holds exactly
- * bin/ station/ web/ workflows/ (and .release.json when `withRelease`), bin/ exactly the regular file pf, and the
- * stage 1 entries exist. Throws Failure('release-layout-invalid').
+ * The five trees of a release directory after the layout rules of §I2.1 and §I1.7 step 7: the top level holds exactly
+ * bin/ runtime/ station/ web/ workflows/ (and .release.json when `withRelease`), bin/ exactly the regular files pf and
+ * pf.mjs, runtime/bin/node is an executable regular file and the stage 1 entries exist. Throws
+ * Failure('release-layout-invalid').
  */
 export async function releaseTrees(dir, { withRelease = false } = {}) {
   const expected = [...Object.values(COMPONENT_ROOTS), ...(withRelease ? ['.release.json'] : [])].sort();
@@ -74,8 +75,12 @@ export async function releaseTrees(dir, { withRelease = false } = {}) {
   if (withRelease && !(await lstat(join(dir, '.release.json'))).isFile()) throw invalid();
   const trees = {};
   for (const [component, root] of Object.entries(COMPONENT_ROOTS)) trees[component] = await treeDigest(dir, root);
-  const bin = await readdir(join(dir, 'bin'));
-  if (bin.length !== 1 || bin[0] !== 'pf' || !(await lstat(join(dir, 'bin/pf'))).isFile()) throw invalid();
+  const bin = (await readdir(join(dir, 'bin'))).sort();
+  if (bin.join() !== 'pf,pf.mjs') throw invalid();
+  for (const name of bin) if (!(await lstat(join(dir, 'bin', name))).isFile()) throw invalid();
+  let node;
+  try { node = await lstat(join(dir, 'runtime/bin/node')); } catch { throw invalid(); }
+  if (!node.isFile() || !(node.mode & 0o100)) throw invalid();
   for (const name of LAUNCHER_ENTRIES) {
     let info;
     try { info = await lstat(join(dir, 'station/launcher', name)); } catch { throw invalid(); }

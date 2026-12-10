@@ -67,14 +67,17 @@ function readImageChannel(dir) {
 /**
  * Checks a verified Bundle payload (schema ≥ 2) for this channel and architecture. Returns
  * {version, requiredBase, components: [{name, root, sha256, size, expanded, tree}], origins?}. Throws manifest-invalid.
+ * With `level` (the image's), a payload that requires a higher level is answered before its components are read: a
+ * newer layout needs a newer image, which `check` reports as base-required instead of manifest-invalid.
  */
-export function bundlePayload(payload, channel) {
-  const components = payload.components;
-  const names = Array.isArray(components) ? components.map(item => item?.name).sort().join() : '';
+export function bundlePayload(payload, channel, level) {
   if (!Number.isSafeInteger(payload.schema) || payload.schema < 2 || payload.kind !== 'bundle' ||
       payload.channel !== channel.channel || payload.platform !== `linux/${channel.arch}` || !versionParts(payload.version) ||
-      !Number.isSafeInteger(payload.requires?.base) || payload.requires.base < 1 ||
-      names !== Object.keys(COMPONENT_ROOTS).sort().join() ||
+      !Number.isSafeInteger(payload.requires?.base) || payload.requires.base < 1) throw new Failure('manifest-invalid');
+  if (level !== undefined && payload.requires.base > level) return { version: payload.version, requiredBase: payload.requires.base, components: [] };
+  const components = payload.components;
+  const names = Array.isArray(components) ? components.map(item => item?.name).sort().join() : '';
+  if (names !== Object.keys(COMPONENT_ROOTS).sort().join() ||
       !components.every(item => hex64.test(item.sha256 ?? '') && hex64.test(item.tree ?? '') &&
         Number.isSafeInteger(item.size) && item.size >= 1 && Number.isSafeInteger(item.expanded) && item.expanded >= 0) ||
       components.reduce((sum, item) => sum + item.size, 0) > maxArchive ||
@@ -134,9 +137,10 @@ function getSmall(url, limit, ms) {
 
 /**
  * The channel's current Bundle manifest for this architecture: `<origin><root>/bundle/<arch>/manifest.json`, tried
- * on each origin in turn. Returns {envelope (the parsed object, kept verbatim for .release.json), ...bundlePayload}.
+ * on each origin in turn. Returns {envelope (the parsed object, kept verbatim for .release.json), ...bundlePayload}
+ * (`level` as there).
  */
-export async function manifest(channel, origins = channel.origins) {
+export async function manifest(channel, origins = channel.origins, level) {
   let raw;
   for (const origin of origins) {
     try {
@@ -153,7 +157,7 @@ export async function manifest(channel, origins = channel.origins) {
   } catch (error) {
     throw new Failure(/signature|key/i.test(error.message) ? 'signature-invalid' : 'manifest-invalid');
   }
-  return { envelope: JSON.parse(raw.toString('utf8')), ...bundlePayload(verified.payload, channel) };
+  return { envelope: JSON.parse(raw.toString('utf8')), ...bundlePayload(verified.payload, channel, level) };
 }
 
 /**
@@ -161,7 +165,7 @@ export async function manifest(channel, origins = channel.origins) {
  * Forward only: a channel whose newest release is not newer offers nothing.
  */
 export async function check(self, { dir = bootstrapDir, channel = readChannel(dir) } = {}) {
-  const info = await manifest(channel, effectiveOrigins(channel, self.dir));
+  const info = await manifest(channel, effectiveOrigins(channel, self.dir), self.baseLevel);
   const blocked = self.baseLevel !== undefined && info.requiredBase > self.baseLevel ? 'base-required' : null;
   const current = self.version;
   return { current, latest: info.version, upgradable: !blocked && !!versionParts(current) && newer(info.version, current), blocked,

@@ -1,5 +1,5 @@
 // carries: apps/workstation/launcher/supervise.mjs
-// The resident stage 1 end to end: a temporary image whose bundle.mjs is the stage 0 stand-in (test/stage0.mjs),
+// The resident stage 1 end to end: a temporary image whose stage 0 is the stand-in (test/stage0.mjs),
 // releases that carry this launcher, the fake pf / AIHub / station / tailscaled (one station with its engine, CONTRACT
 // 附录 D), a signed channel, all inside a private network and mount namespace (test/driver.mjs, hub-run.mjs). Stage 1
 // records a switch and exits 75; the stand-in runs the trial and starts the old release in rollback mode on failure.
@@ -93,13 +93,13 @@ test('stage 1 talks on fd 3 at once and at least every 5 s, and keeps fd 3 and P
   assert.equal(seen.station.launcher, 'm1');
 });
 
-test('check and upgrade refuse a Bundle that needs a newer base image (requires.base > level)', async t => {
-  const run = await hubRun(t, { nextMutate: payload => { payload.requires.base = 2; }, plan: [
+test('check and upgrade refuse a Bundle that needs a newer base image (requires.base > level), whatever its components', async t => {
+  const run = await hubRun(t, { nextMutate: payload => { payload.requires.base = 6; payload.components.push({ name: 'later' }); }, plan: [
     { do: 'start' }, { do: 'cli', args: ['check'] }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'stop' },
   ] });
   const [checked, upgrade] = run.out;
   assert.deepEqual(checked.stdout, { current: '0.3.0-dev.2', latest: '0.3.0-dev.3', upgradable: false, blocked: 'base-required',
-    requiredBase: 2, baseLevel: 1 }, run.diagnostics);
+    requiredBase: 6, baseLevel: 5 }, run.diagnostics);
   assert.deepEqual(upgrade.stdout, { status: 'unchanged', version: '0.3.0-dev.2', reason: 'base-required' });
   assert.equal(run.selection.current.version, '0.3.0-dev.2');
   assert.deepEqual(await readdir(join(run.state, 'components/releases')), [run.selection.current.id]);

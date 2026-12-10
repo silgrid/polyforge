@@ -1,5 +1,5 @@
 // Stage 1's one-shot commands (interface I4, launcher/README.md). Stage 0 forwards every subcommand it does not own
-// here by execve with PF_BOOT_MODE=cli (boot/CONTRACT.md §I1.18.4): `bundle.mjs check` runs `cli.mjs check`.
+// here by execve with PF_BOOT_MODE=cli (boot/CONTRACT.md §I1.18.4): `bootloader check` runs `cli.mjs check`.
 //   check                                        the channel's version and the base level gate (no supervisor needed)
 //   upgrade <version>                            asks the supervisor; after its switch, polls boot-state's lastOutcome
 //   revert --expect-current <uuid> --to <uuid>   online revert (§I1.18.3 output and exit codes 0/3/5)
@@ -12,7 +12,7 @@ import { bootRelease, bootstrapDir, Failure, paths, reasonOf, ref, uuidPattern, 
 import { ask } from './control.mjs';
 import { upgradeAnswer, waitOutcome } from './switch.mjs';
 
-const usage = 'usage: bundle.mjs check | upgrade <version> | revert --expect-current <uuid> --to <uuid> | ' +
+const usage = 'usage: bootloader check | upgrade <version> | revert --expect-current <uuid> --to <uuid> | ' +
   'aihub status|start|stop|delete | aihub restore <snapshot> | aihub purge <name>... | tailscale status|start [hostname]|stop|restart | ' +
   'launcher-status';
 

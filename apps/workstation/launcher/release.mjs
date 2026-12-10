@@ -1,12 +1,12 @@
 // Installing a downloaded release (boot/CONTRACT.md §I2.4, plan-v2 §3.2 steps 3–4): a component whose signed tree an
-// installed release already has is copied from it; the other signed component ZIPs are fetched with segfetch into
+// installed release already has is hard-linked from it (one copy of an unchanged Node on the volume); the other signed component ZIPs are fetched with segfetch into
 // <c>/downloads/ (resumable across restarts), each is extracted under its own root by the dev.25 extractor rules plus
 // `unzip -tq`, the trees are recomputed and compared with the signed payload, the envelope is written as
 // .release.json, and the tree is fsynced and renamed to <c>/releases/<uuid>.
 import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
-import { chmod, copyFile, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
+import { chmod, copyFile, link, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { diagnostic, Failure, maxArchive, maxExpanded, syncPath, uuidPattern } from './common.mjs';
@@ -34,7 +34,7 @@ with zipfile.ZipFile(archive) as bundle:
                 or any(ord(c) < 32 or ord(c) == 127 or c in '\\:' for c in name)
                 or parts[0] != component
                 or len(parts) == 1 and not directory
-                or parts[0] == 'bin' and len(parts) > 1 and (parts != ['bin', 'pf'] or directory)
+                or parts[0] == 'bin' and len(parts) > 1 and (parts not in (['bin', 'pf'], ['bin', 'pf.mjs']) or directory)
                 or stat.S_IFMT(mode) not in (0, stat.S_IFDIR if directory else stat.S_IFREG)
                 or item.flag_bits & 1 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
                 or directory and item.file_size != 0 or tuple(parts) in seen):
@@ -73,7 +73,7 @@ export async function syncTree(path) {
 // The members a download must have before it is installed: station/station.mjs is the station since dev.29 (CONTRACT
 // 附录 D); a stage 1 up to dev.28 asks for station/src.ts here instead, which dev.29 Bundles keep as a placeholder.
 async function verifyLayout(path) {
-  for (const member of ['bin/pf', 'station/station.mjs', 'web/index.html']) {
+  for (const member of ['bin/pf', 'bin/pf.mjs', 'runtime/bin/node', 'station/station.mjs', 'web/index.html']) {
     const info = await lstat(join(path, member));
     if (!info.isFile() || info.size === 0) throw new Failure('archive-layout-invalid');
   }
@@ -107,8 +107,8 @@ async function findStaged(location, info, exclude) {
   }
 }
 
-// A4 (plan-v2 S8, owner O5): an installed release directory whose component has this signed tree, the source of a
-// copy instead of a download. Its .release.json only names the candidates (unverified, so never trusted): the tree is
+// An installed release directory whose component has this signed tree, the source of hard links instead of a
+// download. Its .release.json only names the candidates (unverified, so never trusted): the tree is
 // recomputed here, and the staged copy is checked against the signed payload like an extracted ZIP. An edited or
 // unreadable copy is no source, and the component is downloaded.
 async function installedComponent(location, component) {
@@ -126,16 +126,22 @@ async function installedComponent(location, component) {
   }
 }
 
-// Copies one component's root: directories 0700, regular files 0700 when the source has an exec bit, else 0600
-// (CONTRACT §I2.4 step 2, the extractor's modes); anything else is archive-layout-invalid.
-async function copyTree(from, to) {
+// Links one component's root: directories 0700, each regular file a hard link of the installed one (a copy only
+// across file systems), 0700 when it has an exec bit, else 0600 (CONTRACT §I2.4 step 2, the extractor's modes; an
+// installed release has these already, so the shared inode keeps them); anything else is archive-layout-invalid.
+// Installed releases are never written, which is what makes sharing their files safe.
+async function linkTree(from, to) {
   await mkdir(to, { mode: 0o700 });
   for (const entry of await readdir(from, { withFileTypes: true })) {
     const source = join(from, entry.name);
     const target = join(to, entry.name);
-    if (entry.isDirectory()) await copyTree(source, target);
+    if (entry.isDirectory()) await linkTree(source, target);
     else if (entry.isFile()) {
-      await copyFile(source, target, constants.COPYFILE_EXCL);
+      try { await link(source, target); }
+      catch (error) {
+        if (error.code !== 'EXDEV') throw error;
+        await copyFile(source, target, constants.COPYFILE_EXCL);
+      }
       await chmod(target, (await lstat(source)).mode & 0o111 ? 0o700 : 0o600);
     } else throw new Failure('archive-layout-invalid');
   }
@@ -184,7 +190,7 @@ export async function stage(location, channel, info, origins, { signal, exclude 
     for (const [component, { installed, file }] of sources) {
       try {
         if (installed) {
-          await copyTree(join(installed, component.root), join(tree, component.root));
+          await linkTree(join(installed, component.root), join(tree, component.root));
           continue;
         }
         // The parser rejects non-product entries before execution. Info-ZIP's read-only check also rejects

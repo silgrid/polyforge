@@ -1,4 +1,4 @@
-// carries: apps/workstation/launcher/container-engine.mjs, apps/workstation/launcher/supervise.mjs, apps/workstation/kiri/engine-gate.mjs
+// carries: apps/workstation/launcher/container-engine.mjs, apps/workstation/launcher/supervise.mjs, internal/bootloader/gate.go
 // Kiri, the fifth supervised component (polyforge#286 dev.31), end to end through stage 0's stand-in, this launcher
 // and the image's real engine gate (test/driver.mjs starts it as root of a private namespace, bound over /run) with a
 // fake kiri (test/fixtures.mjs): the switch and its persistence, crash restarts with backoff, the stop with the
@@ -56,14 +56,6 @@ test('the engine starts and stops through the gate, keeps its switch across laun
 
 test('a host that cannot run the engine says why and keeps the switch; a version that is not installed is refused',
   { timeout: 120_000 }, async t => {
-    const outdated = await hubRun(t, { engine: { versions: ['0.3.0'], current: '0.3.0', enabled: true, gate: 'absent' }, plan: [
-      { do: 'start' }, { do: 'containers', action: 'status' }, { do: 'containers', action: 'start' }, { do: 'engine-pids' }, { do: 'stop' },
-    ] });
-    assert.deepEqual(outdated.out.slice(0, 3).map(step => step.answer), [
-      { value: { enabled: true, state: 'unsupported', support: 'image-outdated', version: '0.3.0' } },
-      { error: 'engine-image-outdated' }, undefined], outdated.diagnostics);
-    assert.deepEqual(outdated.out[2].pids, []);
-    assert.match(outdated.diagnostics, /launcher engine-image-outdated\n/);
     const unprivileged = await hubRun(t, { engine: { versions: ['0.3.0'], current: '0.3.0', enabled: true, gate: 'stopped' }, plan: [
       { do: 'start' }, { do: 'containers', action: 'status' }, { do: 'containers', action: 'start' }, { do: 'stop' },
     ] });

@@ -47,7 +47,7 @@ function location(root) {
 }
 
 function suite() {
-  test('checks the signed manifest envelope and binds channel, platform and the four components', async t => {
+  test('checks the signed manifest envelope and binds channel, platform and the five components', async t => {
     const work = await directory(t);
     const signer = channelKey();
     const server = await serve(t);
@@ -56,7 +56,7 @@ function suite() {
     const good = await publish(work, signer, '0.3.0-dev.3', files);
     server.files.set('manifest.json', good.envelope);
     const info = await manifest(channel);
-    assert.deepEqual([info.version, info.requiredBase, info.components.map(item => item.name)], ['0.3.0-dev.3', 1, ['pf', 'station', 'web', 'workflows']]);
+    assert.deepEqual([info.version, info.requiredBase, info.components.map(item => item.name)], ['0.3.0-dev.3', 5, ['pf', 'runtime', 'station', 'web', 'workflows']]);
     assert.deepEqual(info.envelope, JSON.parse(good.envelope));
     assert.deepEqual(server.requests, [`/channels/test/bundle/${channel.arch}/manifest.json`]);
     // Another key signed it, or the payload was edited after signing.
@@ -82,13 +82,13 @@ function suite() {
     const server = await serve(t);
     const { dir, channel } = await image(t, signer, [server.origin]);
     const files = await releaseTree('new', fixturePf('v0.2.5'));
-    const self = { version: '0.3.0-dev.2', dir: join(work, 'no-release'), baseLevel: 1 };
+    const self = { version: '0.3.0-dev.2', dir: join(work, 'no-release'), baseLevel: 5 };
     server.files.set('manifest.json', (await publish(work, signer, '0.3.0-dev.3', files)).envelope);
     assert.deepEqual(await check(self, { dir }), { current: '0.3.0-dev.2', latest: '0.3.0-dev.3', upgradable: true, blocked: null,
-      requiredBase: 1, baseLevel: 1 });
-    server.files.set('manifest.json', (await publish(work, signer, '0.3.0-dev.3', files, { mutate: payload => { payload.requires.base = 2; } })).envelope);
+      requiredBase: 5, baseLevel: 5 });
+    server.files.set('manifest.json', (await publish(work, signer, '0.3.0-dev.3', files, { mutate: payload => { payload.requires.base = 6; } })).envelope);
     assert.deepEqual(await check(self, { dir }), { current: '0.3.0-dev.2', latest: '0.3.0-dev.3', upgradable: false,
-      blocked: 'base-required', requiredBase: 2, baseLevel: 1 });
+      blocked: 'base-required', requiredBase: 6, baseLevel: 5 });
     assert.equal((await check({ ...self, version: '0.3.0-dev.3' }, { dir })).upgradable, false);
     // The running release's signed payload names an origin: it is asked first. Only https ever overrides (Q2), so the
     // test's http mirror is ignored and the image's origin answers.
@@ -125,14 +125,15 @@ function suite() {
     assert.equal((await stat(join(dir, 'bin/pf'))).mode & 0o777, 0o700);
     assert.equal((await stat(join(dir, 'station/src.ts'))).mode & 0o777, 0o600);
     assert.deepEqual(JSON.parse(await readFile(join(dir, '.release.json'), 'utf8')), { schema: 1, envelope: JSON.parse(good.envelope) });
-    assert.deepEqual((await readdir(dir)).sort(), ['.release.json', 'bin', 'station', 'web', 'workflows']);
+    assert.deepEqual((await readdir(dir)).sort(), ['.release.json', 'bin', 'runtime', 'station', 'web', 'workflows']);
+    assert.equal((await stat(join(dir, 'runtime/bin/node'))).mode & 0o777, 0o700);
     // The same signed release again: the installed directory is reused, nothing is downloaded.
     const requests = server.requests.length;
     assert.deepEqual(await install(good), installed);
     assert.equal(server.requests.length, requests + 1);
 
     // The unsafe ZIPs go to a volume with nothing installed: there every component is downloaded and extracted (a
-    // component whose signed tree an installed release already has is copied instead, see the A4 case below).
+    // component whose signed tree an installed release already has is linked instead, see the A4 case below).
     const fresh = location(await directory(t));
     await mkdir(fresh.releases, { recursive: true });
     const installFresh = async published => {
@@ -147,6 +148,7 @@ function suite() {
       // A member outside its own component's root.
       ['web', ['station/extra.mjs', 'smuggled', 0o100644]],
       ['pf', ['bin/tailscaled', 'extra binary', 0o100755]],
+      ['runtime', ['station/node', 'a Node outside runtime/', 0o100755]],
     ]) {
       await assert.rejects(installFresh(await publish(work, signer, '0.3.0-dev.3', files, { extra: { [component]: [entry] } })),
         /archive-layout-invalid/, entry[0]);
@@ -179,9 +181,9 @@ function suite() {
     assert.equal(typeof randomUUID(), 'string');
   });
 
-  // A4 (plan-v2 S8, owner O5): the ZIPs of the four components are fetched only for components whose signed tree no
-  // installed release has; the others are copied from the installed release directory.
-  test('A4: a component whose signed tree is installed is copied, not downloaded; a changed one is downloaded', async t => {
+  // The ZIPs of the five components are fetched only for components whose signed tree no installed release has; the
+  // others are hard-linked from the installed release directory (an unchanged Node is on the volume once).
+  test('A4: a component whose signed tree is installed is linked, not downloaded; a changed one is downloaded', async t => {
     const work = await directory(t);
     const paths = location(await directory(t));
     await mkdir(paths.releases, { recursive: true });
@@ -195,9 +197,10 @@ function suite() {
     };
     const files = await releaseTree('new', fixturePf('v0.2.5'));
     const first = await install(await publish(work, signer, '0.3.0-dev.3', files));
-    assert.equal(blobs().length, 4);
+    assert.equal(blobs().length, 5);
 
-    // The same four trees in a newer release: no ZIP is downloaded (count 0); the copies carry §I2.4's permissions.
+    // The same five trees in a newer release: no ZIP is downloaded (count 0); the links carry §I2.4's permissions and
+    // share the installed files' inodes.
     let seen = blobs().length;
     const same = await publish(work, signer, '0.3.0-dev.4', files);
     const copied = await install(same);
@@ -209,6 +212,9 @@ function suite() {
     assert.equal((await stat(join(dir, 'bin/pf'))).mode & 0o777, 0o700);
     assert.equal((await stat(join(dir, 'station/src.ts'))).mode & 0o777, 0o600);
     assert.equal((await stat(join(dir, 'station/launcher'))).mode & 0o777, 0o700);
+    for (const file of ['runtime/bin/node', 'web/index.html']) {
+      assert.equal((await stat(join(dir, file))).ino, (await stat(join(paths.releases, first.id, file))).ino, file);
+    }
     await assert.rejects(stat(paths.downloads), { code: 'ENOENT' });
 
     // Only pf changes: only pf's ZIP is downloaded.
@@ -218,12 +224,13 @@ function suite() {
     assert.deepEqual(blobs().slice(seen), [changed.components[0].sha256]);
 
     // An installed copy that no longer matches its signed tree is no source: web/ is edited in every release, so web
-    // is downloaded again; pf (v0.2.5, still intact in the first two releases), station and workflows are copied.
+    // is downloaded again (the edit reached every release through the shared inode); pf (v0.2.5, still intact in the
+    // first two releases), runtime, station and workflows are linked.
     for (const id of await readdir(paths.releases)) await appendFile(join(paths.releases, id, 'web/index.html'), 'edited');
     seen = blobs().length;
     const again = await publish(work, signer, '0.3.0-dev.6', files);
     const repaired = await install(again);
-    assert.deepEqual(blobs().slice(seen), [again.components[2].sha256]);
+    assert.deepEqual(blobs().slice(seen), [again.components.find(item => item.name === 'web').sha256]);
     assert.deepEqual(await releaseTrees(join(paths.releases, repaired.id), { withRelease: true }),
       Object.fromEntries(again.components.map(item => [item.name, item.tree])));
     assert.equal((await readdir(paths.root)).some(name => name.startsWith('.stage-')), false);
@@ -301,7 +308,7 @@ await stage({ root: c, releases: c + '/releases', downloads: c + '/downloads' },
     const { dir, channel } = await image(t, signer, [server.origin.replace('127.0.0.1', 'channel.invalid')]);
     const published = await publish(work, signer, '0.3.0-dev.3', await releaseTree('new', fixturePf('v0.2.5')));
     for (const [name, bytes] of published.files) server.files.set(name, bytes);
-    const self = { version: '0.3.0-dev.2', dir: join(work, 'no-release'), baseLevel: 1 };
+    const self = { version: '0.3.0-dev.2', dir: join(work, 'no-release'), baseLevel: 5 };
     await assert.rejects(check(self, { dir }), /channel-unavailable/);
     assert.deepEqual(server.requests, [], 'without the variables the channel is out of reach');
     process.env.HTTP_PROXY = proxy.url;
@@ -310,13 +317,13 @@ await stage({ root: c, releases: c + '/releases', downloads: c + '/downloads' },
     assert.equal(installed.version, '0.3.0-dev.3');
     assert.deepEqual(proxy.log.map(entry => `${entry.method} ${entry.target.split('/').pop()}`),
       ['GET manifest.json', 'GET manifest.json', ...published.components.map(item => `GET ${item.sha256}`)]);
-    assert.equal(server.requests.length, 6);
+    assert.equal(server.requests.length, 7);
     // NO_PROXY names the origin: asked directly (the proxy variable points at a closed port).
     process.env.HTTP_PROXY = 'http://127.0.0.1:1';
     process.env.NO_PROXY = '127.0.0.1';
     const direct = await image(t, signer, [server.origin]);
     assert.equal((await check(self, { dir: direct.dir })).latest, '0.3.0-dev.3');
-    assert.equal(proxy.log.length, 6);
+    assert.equal(proxy.log.length, 7);
     // A proxy URL Node cannot parse: channel-unavailable, the code alone.
     delete process.env.NO_PROXY;
     process.env.HTTP_PROXY = 'http://user:s3cret@[bad';
