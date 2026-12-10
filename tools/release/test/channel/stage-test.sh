@@ -253,7 +253,7 @@ site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdi
 }
 ok 'site：线上主页与重建相同 → stage 成功' site_only "$T/s1"
 ok 'site：无变化 → noop（plan.noop、没有 upload/）' bash -c '
-  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 8" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
+  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 9" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
 printf '\n/* siteonly test */\n' >> "$SV/site/src/style.css"
 mkdir -p "$M/site/old"; printf 'x\n' > "$M/site/old/gone.html"
 ok 'site：改了 style.css → stage 成功' site_only "$T/s2"
