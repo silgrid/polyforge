@@ -392,3 +392,62 @@ test('a parked driver (ErrParked) hands the message to the park\'s wake; a runni
   const parked = await b.call('POST', '/jobs/wi_run/answer', { answer_text: 'go' });
   assert.match(json(parked).detail, /^no live driver for work item wi_run: the workflow is between derivations, or its park is still closing/);
 });
+
+// --- the wake against the other turns of the work item's queue: a pull that took the open door first, a close
+// still sealing the park
+
+test('a wake whose door a claim of this station took first (StartJoined) relays the words to that run; it names the park woken', T, async (t) => {
+  const { cell, dir } = await seedBlocked(t, 'wi_wake_joined', 'x');
+  const engine = fakeEngine();
+  engine.wakes.set(dir, { kind: 'step', step: 's', spawn: 2, why: '' });
+  const aa = answerAgent();
+  cell.rt.startImpl = async (wi) => {
+    // the pull's run is the one the start met on its turn
+    cell.rt.jobs.set(wi, jobInfo({ workItem: wi, state: 'running' }));
+    cell.rt.answerHandles.set(wi, aa);
+    return 'joined';
+  };
+  const b = bench(cell, engine);
+  const r = await b.call('POST', '/jobs/wi_wake_joined/answer', { answer_text: 'go on', answered_by: 'alice', wake: 'parked' });
+  assert.equal(r.status, 200);
+  assert.deepEqual(json(r), { ...relayed, park: 'parked' });
+  assert.deepEqual(aa.messages, [{ text: 'go on', by: 'alice' }]);
+  // the relay records the line and its event in the run; the wake writes neither
+  assert.deepEqual(await asks(dir), []);
+  assert.equal(cell.obs.appended.length, 0);
+  // the pull's run already holds the work item when the wake arrives: the words go to it, no start
+  const starts = cell.rt.called('start').length;
+  const held = await b.call('POST', '/jobs/wi_wake_joined/answer', { answer_text: 'and this', answered_by: 'alice', wake: 'parked' });
+  assert.deepEqual(json(held), { ...relayed, park: 'parked' });
+  assert.equal(cell.rt.called('start').length, starts);
+  assert.deepEqual(aa.messages.at(-1), { text: 'and this', by: 'alice' });
+  // the run stopped before the words reached it: nothing recorded, said plainly
+  cell.rt.jobs.delete('wi_wake_joined');
+  cell.rt.answerHandles.delete('wi_wake_joined');
+  cell.rt.startImpl = async (wi) => {
+    cell.rt.jobs.delete(wi);
+    cell.rt.answerHandles.delete(wi);
+    return 'joined';
+  };
+  const gone = await b.call('POST', '/jobs/wi_wake_joined/answer', { answer_text: 'go on', answered_by: 'alice', wake: 'parked' });
+  assert.deepEqual(json(gone), {
+    code: 'DAEMON-409',
+    detail:
+      'another claim on this daemon continued wi_wake_joined through its open door, and that run stopped before the message reached it: nothing was recorded — `pf answer wi_wake_joined` again',
+  });
+});
+
+test("an answer while the park's close is still sealing waits for the close's turn, then reads the park", T, async (t) => {
+  const { cell, dir } = await seedBlocked(t, 'wi_wake_sealing', 'x');
+  const engine = fakeEngine();
+  engine.wakes.set(dir, { kind: 'step', step: 's', spawn: 2, why: '' });
+  cell.rt.jobs.set('wi_wake_sealing', jobInfo({ workItem: 'wi_wake_sealing', state: 'sealing' }));
+  cell.rt.settledImpl = async (wi) => {
+    cell.rt.jobs.delete(wi); // the close's turn ends with the record dropped
+  };
+  const b = bench(cell, engine);
+  const r = await b.call('POST', '/jobs/wi_wake_sealing/answer', { answer_text: 'go', answered_by: 'alice' });
+  assert.equal(r.status, 200, JSON.stringify(json(r)));
+  assert.deepEqual(json(r), { status: 'parked', at: '', kind: '', step: 's', spawn_n: 2, delivered: false, park: 'parked', wake: 'step' });
+  assert.deepEqual(cell.rt.called('settled').map((a) => a[1]), ['wi_wake_sealing']);
+});

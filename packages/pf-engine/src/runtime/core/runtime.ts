@@ -361,15 +361,25 @@ export interface StartOpts extends seams.StartOpts {
   lane?: laneStage | null;
 }
 
+/** What a start came to: its own claim, or — a wake only — the run another claim of this station started first. */
+export const StartClaimed: seams.StartOutcome = 'claimed';
+export const StartJoined: seams.StartOutcome = 'joined';
+
 /**
  * Runtime.Start (runtime.go:804): the read-only probe and the pre-claim checks on the caller's turn, then the
  * claim as one turn of the canonical id's actor. Settles once the claim settled; a shutdown answers the
  * DAEMON-410 deferral (claimDeferredError).
+ *
+ * A wake (opts.ownerMessage) is decided on its turn only: the park's door is open at aihub until its claim lands,
+ * so a close still sealing the park, or another claim of this station (a pull) taking the open door, is a turn
+ * queued before it. After a close it claims; after such a claim it answers StartJoined and claims nothing — the
+ * caller hands the message to that run.
  */
-export async function start(r: Runtime, signal: AbortSignal | null, wi: string, opts: StartOpts): Promise<void> {
+export async function start(r: Runtime, signal: AbortSignal | null, wi: string, opts: StartOpts): Promise<seams.StartOutcome> {
   if (stopped(r, signal)) throw claimDeferredError(wi);
+  const wake = (opts.ownerMessage ?? null) !== null;
   const ex = resolveJob(r, wi);
-  if (ex !== null) {
+  if (ex !== null && !wake) {
     // a paused record is re-claimable, and a restart's journal placeholder (CLAIMING, no clone under way) may be
     // dropped by its replay — the claim re-checks once it is its turn
     const st = ex.state;
@@ -386,12 +396,21 @@ export async function start(r: Runtime, signal: AbortSignal | null, wi: string, 
   }
   if (stopped(r, signal)) throw claimDeferredError(wi); // the shutdown came while the checks ran
   try {
-    await call(r, signal, probe.id, () => claim(r, signal, wi, probe.id, o));
+    return await call(r, signal, probe.id, async () => {
+      if (wake && joinable(r, probe.id)) return StartJoined;
+      await claim(r, signal, wi, probe.id, o);
+      return StartClaimed;
+    });
   } catch (err) {
     // the shutdown came while it waited its turn, or before it was queued
     if (err === errAbandoned || err === errStopped) throw claimDeferredError(wi);
     throw err;
   }
+}
+
+/** A run of id that takes owner messages: RUNNING, its agent a driver answer face. */
+function joinable(r: Runtime, id: string): boolean {
+  return jobOf(r, id)?.state === StateRunning && driverAnswerHandle(r, id) !== null;
 }
 
 /** Runtime.probeWorkItem (runtime.go:847): the canonical id and project; a hub refusal is final, a transport loss DAEMON-503. */

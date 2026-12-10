@@ -14,9 +14,9 @@ import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import type { capsule } from '@polyforge/pf-core';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { EvOwnerMessage, OwnerMessageError, WakeCannotStart, WakePaused, type Wake } from '@polyforge/pf-engine/driver/interact';
-import { ErrClaimClosed } from '@polyforge/pf-engine/runtime/core';
+import { ErrClaimClosed, StartJoined } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
-import { StatePaused } from '@polyforge/pf-engine/runtime/state';
+import { StatePaused, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { shuttingDownText } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
@@ -87,29 +87,52 @@ export function answerRoute(deps: JobsDeps): RouteHandler {
     // the message continues a run: a disabled Cell refuses it
     const disabled = cell.execDisabledRefusal();
     if (disabled !== null) return answerErrorOf(disabled);
-    const ji = cell.rt.info(wi);
-    const live = ji !== null;
-    if ((p.wake ?? '') === '' && !(live && ji.state === StatePaused)) {
+    let ji = cell.rt.info(wi);
+    if (ji !== null && ji.state === StateSealing) {
+      // a close is under way (aihub may already show the park): the answer is read once its turn has settled
+      try {
+        await cell.rt.settled(req.signal, wi);
+      } catch {
+        // the caller gave up while it waited: the record is read as it stands
+      }
+      ji = cell.rt.info(wi);
+    }
+    const wake = p.wake ?? '';
+    // a wake of a parked work item that a live run holds: another claim of this station took the door the caller
+    // opened, and the words go to that run like any others
+    if ((wake === '' || wake === ParkParked) && ji?.state !== StatePaused) {
       const h = cell.rt.driverAnswerHandle(wi);
       if (h !== null) {
         // the owner-message relay (workflow contract v2 §5.2): the words go to the current step's agent
-        try {
-          return ack(200, await h.ownerMessage(req.signal, text, by));
-        } catch (err) {
-          if (engine.isInvalidOwnerMessage(err)) return answerError(ERROR_CODES.ErrDaemonBadInput, errorText(err));
-          if (!engine.isParked(err)) {
-            const got = err instanceof OwnerMessageError ? err.ack : null;
-            // nothing recorded: no step agent to talk to
-            if (got === null || (got.at ?? '') === '') return answerError(ERROR_CODES.ErrDaemonConflict, errorText(err));
-            // recorded, not delivered to the live process: the next dispatch carries it
-            return ack(200, { ...got, disposition: 'resume', note: errorText(err) });
-          }
-          // the driver parked the workflow and the close is under way: the park's wake below answers it
-        }
+        const relayed = await relay(engine, h, req.signal, text, by, wake === '' ? {} : { park: wake });
+        if (relayed !== null) return relayed;
+        // the driver parked the workflow and the close is under way: the park's wake below answers it
       }
     }
-    return answerParked(ctx, wi, item, ji, p, text, by);
+    return answerParked(ctx, req.signal, wi, item, ji, p, text, by);
   };
+}
+
+/** The owner-message relay through a live driver: its answer (an ack with woke added), or null when the driver parked. */
+async function relay(
+  engine: JobsCtx['engine'],
+  h: runtime.DriverAnswerFace,
+  signal: AbortSignal,
+  text: string,
+  by: string,
+  woke: Partial<protocol.OwnerMessageAck> = {},
+): Promise<EngineResponse | null> {
+  try {
+    return ack(200, { ...(await h.ownerMessage(signal, text, by)), ...woke });
+  } catch (err) {
+    if (engine.isInvalidOwnerMessage(err)) return answerError(ERROR_CODES.ErrDaemonBadInput, errorText(err));
+    if (engine.isParked(err)) return null;
+    const got = err instanceof OwnerMessageError ? err.ack : null;
+    // nothing recorded: no step agent to talk to
+    if (got === null || (got.at ?? '') === '') return answerError(ERROR_CODES.ErrDaemonConflict, errorText(err));
+    // recorded, not delivered to the live process: the next dispatch carries it
+    return ack(200, { ...got, disposition: 'resume', note: errorText(err), ...woke });
+  }
 }
 
 /** Go refuseCannotStart: a message to a park whose agent cannot start. */
@@ -121,6 +144,7 @@ function refuseCannotStart(ctx: JobsCtx, wi: string, wk: Wake): EngineResponse {
 /** Go answerParked: the answer to a work item without a live driver that takes it — the classification or the wake. */
 async function answerParked(
   ctx: JobsCtx,
+  signal: AbortSignal,
   wi: string,
   item: api.WorkItem | null,
   ji: runtime.JobInfo | null,
@@ -202,7 +226,7 @@ async function answerParked(
   // resume; a blocked one's rides the claim and lands in the claimed scene before the engine starts
   const at = formatRFC3339NanoUTC(BigInt(ctx.now().getTime()) * 1_000_000n);
   const line = engine.ownerMessageLine(wk.step, wk.spawn, text, by, at);
-  await wakePark(ctx, wi, park, dir, line, originOf(p.origin));
+  if ((await wakePark(ctx, wi, park, dir, line, originOf(p.origin))) === StartJoined) return relayJoined(ctx, signal, wi, park, text, by);
   const body = engine.ownerMessageEvent(line);
   body['park'] = park;
   body['wake'] = wk.kind;
@@ -222,12 +246,27 @@ async function answerParked(
 }
 
 /**
- * Go wake: records the owner's line and continues the parked work item once its door is open — a paused one's line
- * lands in its retained scene, then the session resumes in place; a blocked one is claimed with the line. The Cell's
- * run signal, never the request's. A rejection means the message is not recorded — except a paused session that
- * did not resume, whose line stays in the scene for the next resume (the error says so).
+ * The wake of a park whose open door another claim of this station took first (a pull): the words go to that run
+ * as to any live step, and the answer names the park.
  */
-async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, line: capsule.AskLine, origin: protocol.Origin): Promise<void> {
+async function relayJoined(ctx: JobsCtx, signal: AbortSignal, wi: string, park: string, text: string, by: string): Promise<EngineResponse> {
+  const h = ctx.cell.rt.driverAnswerHandle(wi);
+  const relayed = h === null ? null : await relay(ctx.engine, h, signal, text, by, { park });
+  if (relayed !== null) return relayed;
+  return answerError(
+    ERROR_CODES.ErrDaemonConflict,
+    `another claim on this daemon continued ${wi} through its open door, and that run stopped before the message reached it: nothing was recorded — \`pf answer ${wi}\` again`,
+  );
+}
+
+/**
+ * Go wake: records the owner's line and continues the parked work item once its door is open — a paused one's line
+ * lands in its retained scene, then the session resumes in place; a blocked one is claimed with the line, unless
+ * another claim of this station took the open door first (StartJoined: nothing recorded, the caller relays). The
+ * Cell's run signal, never the request's. A rejection means the message is not recorded — except a paused session
+ * that did not resume, whose line stays in the scene for the next resume (the error says so).
+ */
+async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, line: capsule.AskLine, origin: protocol.Origin): Promise<runtime.StartOutcome | null> {
   const { rt } = ctx.cell;
   if (park === ParkPaused) {
     try {
@@ -250,10 +289,10 @@ async function wakePark(ctx: JobsCtx, wi: string, park: string, dir: string, lin
         `the message is recorded, but the paused session's resume answered ${outcome}: \`pf answer ${wi}\` again continues it with the message`,
       );
     }
-    return;
+    return null;
   }
   try {
-    await rt.start(ctx.cell.runSignal(), wi, { origin, ownerMessage: line });
+    return await rt.start(ctx.cell.runSignal(), wi, { origin, ownerMessage: line });
   } catch (err) {
     let detail = errorText(err);
     if (isError(err, ErrClaimClosed)) detail = 'a pf wrap/pause landed while the claim was materializing: ' + detail;

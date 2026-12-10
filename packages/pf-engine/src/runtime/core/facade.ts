@@ -31,6 +31,7 @@ export function runtimeFacade(r: Runtime): seams.RuntimeFacade {
     resolve: (id) => resolve(r, id),
     canonicalID: (wi) => canonicalID(r, wi),
     start: (signal, wi, opts) => start(r, signal, wi, opts),
+    settled: (signal, wi) => call(r, signal, canonicalID(r, wi), async () => {}),
     loadWorkspace: (project) => loadWorkspace(r, project),
     checkBundle: (wi, project, bundle, pin) => checkBundle(r, wi, project, bundle, pin ?? null),
     refusedBundles: (pairs) => refusedBundles(r, pairs),
