@@ -108,7 +108,7 @@ test('release vector: trees, .release.json envelope and payload trees agree', ()
     assert.equal(keyId, release.keyId);
     assert.equal(payloadBytes.toString('utf8'), release.payloadText);
     assert.deepEqual(Object.fromEntries(payload.components.map(c => [c.name, c.tree])), release.trees);
-    assert.deepEqual(payload.components.map(c => c.name), ['pf', 'station', 'web', 'workflows']);
+    assert.deepEqual(payload.components.map(c => c.name), ['pf', 'runtime', 'station', 'web', 'workflows']);
     // a one-byte change in any file of a component changes exactly that component's tree
     writeFileSync(join(base, 'web', 'index.html'), '<!doctype html>!\n');
     const changed = releaseTrees(base);

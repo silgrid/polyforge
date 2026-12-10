@@ -1,6 +1,6 @@
 # 两级启动器契约（stage 0 ABI 1，迁移版 M 冻结）
 
-本文是镜像内 stage 0（`/opt/polyforge/bootstrap/bundle.mjs`）与 Bundle 内 stage 1（`station/launcher/`）之间、以及它们与 Mac 应用、Linux 安装器、station、发布工具之间的**冻结契约**。M = `0.3.0-dev.26`，ABI = `1`。实现：stage 0 = `V/workstation/boot/bootloader.mjs`（下一路），stage 1 = `V/workstation/launcher/`（S1 路），打包 = `bundle/package.mjs`（PK 路）。树摘要的参考实现与测试向量在本目录 `test/vectors/`（§I2.5）。
+本文是镜像内 stage 0（`/opt/polyforge/bootstrap/bundle.mjs`；stage 0 第 3 版起为 `/opt/polyforge/bootstrap/bootloader`，见附录 I）与 Bundle 内 stage 1（`station/launcher/`）之间、以及它们与 Mac 应用、Linux 安装器、station、发布工具之间的**冻结契约**。M = `0.3.0-dev.26`，ABI = `1`。实现：stage 0 = Go 静态程序 `cmd/bootloader` + `internal/bootloader`（第 3 版，附录 I；第 1、2 版是已删除的 `bootloader.mjs`），stage 1 = `V/workstation/launcher/`（S1 路），打包 = `bundle/package.mjs`（PK 路）。树摘要的参考实现与测试向量在本目录 `test/vectors/`（§I2.5）。
 
 用语：**必须** = MUST，**不得** = MUST NOT，**应当** = SHOULD，**可以** = MAY。「S0」= stage 0，「S1」= stage 1。`<state>` = `$PF_STATION_STATE`（缺省 `/var/lib/polyforge/station`），`<c>` = `<state>/components`。「R」= release 引用 `{"version":"<版本>","id":"<uuid>"}`。原因码一律是 `[a-z][a-z0-9-]{0,63}` 的固定字符串，不含用户数据。
 
@@ -14,6 +14,8 @@
 ---
 
 ## I1 stage 0 契约
+
+> stage 0 第 3 版（附录 I）取代本章的镜像文件、Node 路径、种子、legacy 接管与代管、`boot-station.sh` 取锁各条；协议（状态文件、fd 3、时限、退出码、子命令输出）不变。与本章冲突时以附录 I 为准。
 
 ### I1.1 镜像内文件（`/opt/polyforge/bootstrap/`，只读层）
 
@@ -558,15 +560,17 @@ S0 收到 SIGTERM 或 SIGINT：`state = stopping`；对运行中的进程组执�
 
 ```text
 <c>/releases/<uuid>/
-├── .release.json            §I2.2（legacy release 没有）
-├── bin/pf                   唯一条目，普通文件，可执行
+├── .release.json            §I2.2
+├── bin/pf                   sh 包装，普通文件，可执行（附录 I4）
+├── bin/pf.mjs               TS pf，普通文件
+├── runtime/bin/node         本 release 的 Node，普通文件，可执行；runtime/LICENSE
 ├── station/                 station 生产文件；station/launcher/{supervise,cli,settle}.mjs 为 stage 1
 ├── web/                     Web 入口与资源
 └── workflows/               内置 Workflow
 ```
 
-- 顶层**正好**这 5 项（legacy 为前 4 项之外加无 `.release.json`），多一项或少一项 → `release-layout-invalid`。
-- 组件名与根目录的对应（冻结）：`pf → bin`，`station → station`，`web → web`，`workflows → workflows`。
+- 顶层**正好**这 6 项，多一项或少一项 → `release-layout-invalid`。`bin/` 正好是普通文件 `pf` 与 `pf.mjs`。
+- 组件名与根目录的对应：`pf → bin`，`runtime → runtime`，`station → station`，`web → web`，`workflows → workflows`（stage 0 第 3 版起五个，附录 I3；此前四个，没有 `runtime`）。
 - 整棵树只允许目录和普通文件；符号链接、FIFO、socket、设备一律 `release-layout-invalid`。硬链接视为普通文件。
 - 条目名必须是合法 UTF-8，不是 `.`/`..`，不含 0x00–0x1F 与 0x7F 字节。
 - 空目录允许，不影响树摘要。
@@ -578,18 +582,18 @@ S0 收到 SIGTERM 或 SIGINT：`state = stopping`；对运行中的进程组执�
 ```
 
 - 键正好 `schema`（整数 `1`）与 `envelope`。`envelope` = 该版本、该架构 Bundle 清单信封（`bundle/<arch>/manifest-<v>.json`）的**原文对象**，不得改动 `payload` 与 `signature` 字符串。文件以 `\n` 结尾，≤ 80 KiB。
-- payload = Bundle 清单 payload（I3，PK 路所有）。本契约要求它至少含：`schema`（≥ 2）、`kind:"bundle"`、`channel`、`version`、`published`、`platform`、`requires.base`、正好 4 项的 `components`，每项含 `name` 与 `tree`。其余字段（`sha256`、`size`、`expanded`、`origins`）由 I3/I6 定义。
+- payload = Bundle 清单 payload（I3，PK 路所有）。本契约要求它至少含：`schema`（≥ 2）、`kind:"bundle"`、`channel`、`version`、`published`、`platform`、`requires.base`、正好 5 项的 `components`（附录 I3），每项含 `name` 与 `tree`。其余字段（`sha256`、`size`、`expanded`、`origins`）由 I3/I6 定义。
 - 示例（测试密钥，见 `test/vectors/vectors.json` 的 `release`）：
 
 ```json
-{"schema":2,"kind":"bundle","channel":"test","version":"0.3.0-test.1","platform":"linux/amd64","published":"2026-12-03T00:00:00Z","requires":{"base":1},"components":[{"name":"pf","sha256":"aaaa…","size":1002,"expanded":2002,"tree":"bb4991450f5ddf59e8268b71694fc3bfae776aedb51a3d355fbab345a2142481"},{"name":"station","sha256":"bbbb…","size":1007,"expanded":2007,"tree":"bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49"},{"name":"web","sha256":"cccc…","size":1003,"expanded":2003,"tree":"2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc"},{"name":"workflows","sha256":"dddd…","size":1009,"expanded":2009,"tree":"ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1"}]}
+{"schema":2,"kind":"bundle","channel":"test","version":"0.3.0-test.1","platform":"linux/amd64","published":"2026-12-03T00:00:00Z","requires":{"base":5},"components":[{"name":"pf","sha256":"aaaa…","size":1002,"expanded":2002,"tree":"1b10ad76c44526ae93e028d18a9d5d69bd626cdbde5d79d1eb0e2836c4a358df"},{"name":"runtime","sha256":"eeee…","size":1007,"expanded":2007,"tree":"59b4efedac2701a8e3c8ac36762dcfc1d5c12e8c8cc679b32297a28e2b0a3630"},{"name":"station","sha256":"bbbb…","size":1007,"expanded":2007,"tree":"bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49"},{"name":"web","sha256":"cccc…","size":1003,"expanded":2003,"tree":"2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc"},{"name":"workflows","sha256":"dddd…","size":1009,"expanded":2009,"tree":"ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1"}]}
 ```
 
-- **签名覆盖什么**：签名只覆盖 payload 字节；payload 通过 `tree` 覆盖四个根目录下每个普通文件的路径、内容、大小与可执行位。`.release.json` 本身、空目录、目录权限、文件时间戳、属主不受保护（也不影响运行）。
+- **签名覆盖什么**：签名只覆盖 payload 字节；payload 通过 `tree` 覆盖五个根目录下每个普通文件的路径、内容、大小与可执行位。`.release.json` 本身、空目录、目录权限、文件时间戳、属主不受保护（也不影响运行）。
 
 ### I2.3 树摘要 `pf-tree-v1`
 
-对 release 目录 `D` 与根目录名 `r`（`bin`/`station`/`web`/`workflows`）：
+对 release 目录 `D` 与根目录名 `r`（`bin`/`runtime`/`station`/`web`/`workflows`）：
 
 1. `D/r` 必须 `lstat` 为目录，否则 `release-layout-invalid`。
 2. 递归遍历 `D/r`（用 `lstat`，不跟随符号链接）。目录：继续遍历，不产生行。普通文件：产生一行。其他类型：`release-layout-invalid`。名字不合 §I2.1：`release-layout-invalid`。
@@ -618,8 +622,8 @@ tree     = 58dfed8af51c19fa92ce6a17657dc32cea0ad8974c77965dd0483a8ee3712b6e
 
 | 文件 | 作用 |
 |---|---|
-| `test/vectors/tree-digest.mjs` | 参考实现（无依赖）。`node tree-digest.mjs <release-dir>` 输出四个 tree 的 JSON；`--manifest <dir> <root>` 输出 manifest 字节；树无效 exit 1，用法错误 exit 2 |
-| `test/vectors/vectors.json` | 自包含向量：`tree[]`（条目清单、期望 manifest 原文、期望 tree）、`treeErrors[]`、`release`（完整 release 条目、四个 tree、测试公钥、payload 原文、`.release.json` 原文）、`releaseErrors[]` |
+| `test/vectors/tree-digest.mjs` | 参考实现（无依赖）。`node tree-digest.mjs <release-dir>` 输出五个 tree 的 JSON；`--manifest <dir> <root>` 输出 manifest 字节；树无效 exit 1，用法错误 exit 2 |
+| `test/vectors/vectors.json` | 自包含向量：`tree[]`（条目清单、期望 manifest 原文、期望 tree）、`treeErrors[]`、`release`（完整 release 条目、五个 tree、测试公钥、payload 原文、`.release.json` 原文）、`releaseErrors[]` |
 | `test/vectors/make-vectors.mjs` | 生成 `vectors.json`；`--check` 检查漂移。其中的 Ed25519 私钥**仅用于测试向量**，不得出现在任何镜像的 channel.json 中 |
 | `test/vectors/tree-digest.test.mjs` | `node --test workstation/boot/test/vectors/tree-digest.test.mjs`：参考实现 vs 向量；不走文件系统的第二实现 vs 向量；coreutils `sha256sum` 交叉核对；信封用 `channel/envelope.mjs` 验签 |
 
@@ -632,9 +636,9 @@ tree     = 58dfed8af51c19fa92ce6a17657dc32cea0ad8974c77965dd0483a8ee3712b6e
 | `empty-root` | `e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855` |
 | `exec-bit-off` | `2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc` |
 | `exec-bit-on` | `1a726d7fc1608d3b1bc19398c3b382dfeba428e30be75eb610b05a19c66fd2b4` |
-| `release`（pf / station / web / workflows） | `bb499145…2142481` / `bc4cffcb…b7a5a49` / `2ee98dd2…3939ddc` / `ad10c021…e7ba9f1` |
+| `release`（pf / runtime / station / web / workflows） | `1b10ad76…4a358df` / `59b4efed…b0a3630` / `bc4cffcb…b7a5a49` / `2ee98dd2…3939ddc` / `ad10c021…e7ba9f1` |
 
-**一致性要求**：`bootloader.mjs`、`package.mjs`、stage 1 各自的实现都必须在自己的测试里加载 `vectors.json`，对每个 `tree`/`release` 向量得到相同的 manifest 与 tree，对每个 `treeErrors`/`releaseErrors` 向量报 `release-layout-invalid`。
+**一致性要求**：stage 0（`internal/bootloader`，`bootloader_test.go`）、`package.mjs`、stage 1 各自的实现都必须在自己的测试里加载 `vectors.json`，对每个 `tree`/`release` 向量得到相同的 manifest 与 tree，对每个 `treeErrors`/`releaseErrors` 向量报 `release-layout-invalid`。
 
 ---
 
@@ -792,3 +796,27 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 - **H3b（开发版的资格）**：只有已登录官方 AIHub 的主机能选 `dev`（station 的 `GET /api/host/dev-channel-eligibility` 只回答 `{eligible}`）。S1 的 `check`/`upgrade` 在选择为 `dev` 时经 supervisor 用本机网页登录问 station；不合格或问不到 → 用镜像频道，不改选择文件。S0 不登录：它只在空卷首启（附录 B2）时用选择下载。资格只决定提供哪些频道，不是下载授权：三个频道都公开可下载。
 - **H4（只向前）**：换频道不安装任何东西；`check` 仍用 `newer()`，所选频道的最新版不比当前新就没有更新，从不降级。
 - 测试：`boot/bootloader.test.mjs`（选择改变首启下载的根与 payload 频道、无效选择记日志、三个频道签的已安装 release 都通过）、`launcher/test/units.test.mjs`（选择文件、根与有效源）、`service/test/update-channel.test.ts`。
+
+## 附录 I：stage 0 第 3 版——Go 静态程序 `bootloader`，Bundle 自带 Node（rc.4，polyforge#529）
+
+适用于 `base.json` 为 `level` 5、`stage0` 3 的镜像（`internal/bootloader` 的 `Level`、`Stage0`）。stage 0 ↔ stage 1 的协议仍是 ABI 1：`PF_BOOT_ABI` 为 `1`、`PF_STATION_LAUNCHER` 为 `m1`，状态文件的格式与 W/D 写入顺序、fd 3 行协议、时限、stage 1 退出码 0/75/76、切换/回滚/fallback/hold、子命令的退出码与「stderr 最后一行是原因码」都不变。本附录**有意不兼容**旧镜像与旧 Bundle，是变更策略第 1、4 条的例外（v0.3.0 GA 之前只有一个使用者，owner 裁定不做兼容）：第 3 版只运行五个组件的 Bundle，旧镜像以 `base-too-old` 拒绝新 Bundle；一个主机从旧镜像换到本版要按 `docs/upgrade.md` 手工切换一次。与正文和附录 A–H 冲突时以本附录为准。
+
+- **I1（镜像文件，取代 §I1.1 的表与 Node 一段）**：`/opt/polyforge/bootstrap/` 正好四个文件：`bootloader`（0555，Go 静态 ELF，`CGO_ENABLED=0`，没有程序解释器）、`enter-station.sh`（ENTRYPOINT；特权容器里以 root 进入时先 `setsid -f /opt/polyforge/bootstrap/bootloader engine-gate --state <state> --owner 0:0`）、`channel.json`（§I6.2 新格式）、`base.json` = `{"level":5,"version":"<镜像版本>","platform":"linux/<arch>","stage0":3}`（`printf` 写出，不用解释器）。容器 CMD 是 `["/opt/polyforge/bootstrap/bootloader","boot"]`；`/usr/local/bin/pf` 是指向 `bootloader` 的符号链接，以 `pf` 为 argv[0] 的 basename 调用时等于 `run-pf`。没有 `bundle.mjs`、`segfetch.mjs`、`release-order.mjs`、`boot-station.sh`、`engine-gate.mjs`、`seed/`。stage 0 不调用镜像里的任何解释器或工具（Node、Python、unzip、flock、setpriv）。镜像检查（每个子命令开始时，`engine-gate` 除外）：`level` 必须**等于** 5、`stage0` 必须等于 3、`platform`、`version` 合法，`channel.json` 合法，否则 exit 4 `image-invalid`。stage 0 不读 `<c>/update-channel`：首启只用镜像 `channel.json` 的频道（附录 H1、H2 中 S0 的部分作废；H3 的「三个频道签的已安装 release 都能启动」不变）。
+- **I2（每个 release 自带 Node）**：§I1.8 的三种 argv 里的 `process.execPath` 改为**被启动的 release 自己的** `<D>/runtime/bin/node`：常驻 `[<D>/runtime/bin/node, "--disable-warning=ExperimentalWarning", "<L>/supervise.mjs"]`，settle、CLI 转发同理。候选的 stage 1 跑在候选的 Node 上，回滚后的 from 跑在 from 的 Node 上；stage 1 与 station 再起的 Node 子进程用 `process.execPath`，就是这个 Node。附录 D5「Node 跟镜像走」作废：换 Node 只是发一个新 Bundle。
+- **I3（release 布局与校验，取代 §I1.7 第 2、5、6、7 步中的对应部分）**：payload 的 `components` 正好 5 项，`name` 集合正好 `{pf, runtime, station, web, workflows}`；`requires.base` ≥ 5（打包器写 5）。顶层正好 `.release.json bin/ runtime/ station/ web/ workflows/`；`bin/` 正好普通文件 `pf`、`pf.mjs`；第 7 步加 `runtime/bin/node` 是有执行位的普通文件（否则 `release-layout-invalid`）。第 2 步不再有 legacy：没有 `.release.json` 一律 `release-unsigned`。四个组件的旧 Bundle 在第 5 步得到 `release-manifest-invalid`。
+- **I4（`bin/pf` 是 sh 包装，取代附录 D1）**：`bin/pf` 的字节固定（`bundle/package.mjs` 的 `PF_WRAPPER`）：
+
+  ```sh
+  #!/bin/sh
+  case $0 in /*/bin/pf) ;; *) echo "pf: run by an absolute path ending in /bin/pf, not $0" >&2; exit 70 ;; esac
+  exec "${0%/bin/pf}/runtime/bin/node" "${0%/pf}/pf.mjs" "$@"
+  ```
+
+  `bin/pf.mjs` 是 TS pf（`pf --json version` 照旧盖戳）。`run-pf` 照旧 `execve <D>/bin/pf`（argv `["pf", args…]`，内核把绝对路径交给 sh 作 `$0`），不 fork，pid 不变；附录 D2 的 `pf aihub` → `station/aihub/aihub` 不变。
+- **I5（取锁与 HOME，取代 §I1.12 B1 与 `boot-station.sh`）**：`boot` 自己用 flock(2) 非阻塞排他地取 `<c>/supervisor.lock`（`O_CLOEXEC`，stage 1 拿不到这个 fd），拿不到 → 日志 `lock-held`、exit 3 `lock-held`（不再有 `lock-not-held`）。取锁前建 `<c>`（0700）和 `HOME`（绝对路径时，0700）。离线 revert 同样自己取锁（锁被占时照 §I1.18.3 转发给在线的 stage 1），不再 execve `/usr/bin/flock`。umask 022（附录 G）由 stage 0 自己设。
+- **I6（删除种子与 legacy，取代 §I1.16.2、§I1.17、附录 B3、B4、B6 的候选部分）**：stage 0 不接管 dev.22–25 的卷、不代管 legacy release、不提供种子：boot-state 不再有 `legacy`、`seedCandidate`、`seedRejected`；`running` 不再有 `foster`；`PF_BOOT_FOSTER` 恒为 `0`；`PF_BOOT_SEED_RELEASE`、`PF_BOOT_SEED_VERSION` 不再设置；transition 的 kind 只有 `upgrade`、`revert`、`fallback`：kind=`seed` 的记录按 §I1.5 判为不一致，移成 `transition.stale.json`。§I1.18.4 转发：目标 = 运行中的 release，否则 `selection.current`；没有 selection → exit 4 `no-release`；轻校验失败 → exit 4，最后一行是校验失败码（不再改用候选或种子）。`status` 输出键正好 `abi stage0 image live state running selection transition lastOutcome crash install error`，`image` 为 `{version, level}`；`self-check` 只检查镜像，输出 `{"status":"ok","abi":1,"stage0":3,"image":{"version":…,"level":5}}`。B9 修剪的保留集合是 {current, previous, pending, transition.from, transition.to}。
+- **I7（首启下载，附录 B2 的实现）**：B2 的步骤与上限不变，stage 0 自己完成：清单与分段下载用 Go 的 HTTP 客户端，代理规则照附录 E1/E4 重新实现（Node `proxyEnv` 的规则，小写优先，`NO_PROXY` 的 `*`、主机、`主机:端口`、`.后缀`、`*.后缀`、IPv4 区间）；ZIP 用 Go 的 `archive/zip` 解开，成员规则与 stage 1 `launcher/release.mjs` 的解包器相同（含 `bin/` 只能是 `pf`、`pf.mjs`），CRC 由读取器核对，不再跑 `unzip -tq`。版本比较用与 stage 1 同一个生成器产出的 `internal/bootloader/releaseorder_gen.go`（`tools/release/gen-release-order.mjs --check` 查漂移）。
+- **I8（容器引擎启动门）**：`bootloader engine-gate --state DIR --owner UID:GID [--root DIR]` 取代 `engine-gate.mjs`，请求、回答、套接字（`/run/polyforge/engine.sock`，0600，属 `--owner`）与停止规则（SIGTERM，140 s 后 SIGKILL 进程组）不变；它不做镜像检查，用法错误 exit 2。
+- **I9（日志码）**：新增 `lock-held`、`exec-failed`（execve 失败，字段 `code` 为 errno 名）。`release-adopted` 与种子、代管相关的码不再出现。
+- **I10（新旧组合）**：level ≤ 4 的镜像（stage 0 第 1、2 版）遇到本版 Bundle 判 `base-too-old`；本版 Bundle 的 stage 1 的 `check` 在别的检查之前先比 `requires.base`，所以以后再提高 level 时旧主机得到 `base-required`。dev.3 及更早的 stage 1 看到五个组件的清单报 `manifest-invalid`（只在这一次切换时出现）。本版镜像遇到旧卷（selection 指向四个组件的 release）时 current 校验失败，按 §I1.15 进入 hold，卷上什么都不改；所以切换前要把旧的 `<c>` 移开，让本版把卷当空卷首装（`docs/upgrade.md`）。
+- 测试：`internal/bootloader/bootloader_test.go`（向量、release 校验、版本顺序表、代理规则、ZIP 成员规则与 CRC）；`boot/bootloader.test.mjs` 与 `bootloader.powerloss.test.mjs` 驱动编好的 `bootloader`（`boot/test/build.mjs`），新增「另一个 Node 的 release 能提交」「Node 坏了的候选回滚到 from」「没有 python3、unzip、flock 与 Node 的镜像能首装到 READY」「boot 自己取锁、HOME 0700」「以 pf 名调用」；`boot/test/mutate.mjs`（`go build -overlay` 对 Go 源码做 18 项变异，必须全部变红）；`kiri/engine-gate.test.mjs`；`launcher/test/two-stage.test.mjs`（真 `bootloader` 加真 stage 1）；`launcher/test/release.test.mjs`（五个组件，硬链接复用：inode 相同、0 次下载）。

@@ -1,8 +1,11 @@
-// carries: apps/workstation/kiri/engine-gate.mjs
-// The engine gate with a fake kiri (a Node script on the gate's fixed PATH, by its absolute shebang): its one request,
-// the installed engine it runs and nothing else, its fixed environment and data places, one engine at a time, the
-// engine's end with its connection's, and the gate's own stop. The system paths live under a temporary --root.
+// carries: internal/bootloader/gate.go (`bootloader engine-gate`)
+// The engine gate with a fake kiri (a Node script on the gate's fixed PATH, by its absolute shebang): its command line,
+// its one request, the installed engine it runs and nothing else, its fixed environment and data places, one engine at
+// a time, the engine's end with its connection's, and the gate's own stop. The system paths live under a temporary
+// --root.
 import assert from 'node:assert/strict';
+import { spawn, spawnSync } from 'node:child_process';
+import { existsSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, readFile, readlink, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import { createConnection } from 'node:net';
@@ -10,7 +13,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { parseArgs, requestedVersion, serveGate } from './engine-gate.mjs';
+import { bootloaderBinary } from '../boot/test/build.mjs';
+
+const bootloader = bootloaderBinary();
 
 const fakeKiri = String.raw`#!${process.execPath}
 const { appendFileSync, readFileSync, rmSync } = require('node:fs');
@@ -52,10 +57,16 @@ async function install(containers, version = '0.3.0') {
   return dir;
 }
 
-async function gate(t, setup, options) {
-  const served = await serveGate({ state: setup.state, uid: process.getuid(), gid: process.getgid(), root: setup.root }, options);
-  t.after(() => served.close());
-  return served;
+/** The gate as enter-station.sh starts it, but with --root; close() is its SIGTERM, resolved once it exited. */
+async function gate(t, setup, { stopMs } = {}) {
+  const paths = { socket: join(setup.root, 'run/polyforge/engine.sock'), engineSocket: join(setup.root, 'run/kiri/docker.sock') };
+  const child = spawn(bootloader, ['engine-gate', '--state', setup.state, '--owner', `${process.getuid()}:${process.getgid()}`,
+    '--root', setup.root], { stdio: ['ignore', 'ignore', 'inherit'], env: { ...process.env, ...(stopMs && { PF_GATE_TEST_STOP_MS: String(stopMs) }) } });
+  const exited = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
+  for (let i = 0; i < 100 && !existsSync(paths.socket); i++) await delay(50);
+  const close = () => { child.kill('SIGTERM'); return exited; };
+  t.after(() => { child.kill('SIGKILL'); });
+  return { paths, close };
 }
 
 /** One connection: sends `line`, collects the answers; end() half-closes, destroy() drops it. */
@@ -96,18 +107,24 @@ const ping = socket => new Promise(resolve => request({ socketPath: socket, path
 const events = async containers => (await readFile(join(containers, 'events.jsonl'), 'utf8').catch(() => ''))
   .split('\n').filter(Boolean).map(line => JSON.parse(line));
 
-test('the command line is --state, --owner and (tests only) --root; the request is exactly {"run":"<x.y.z>"}', { timeout: 5000 }, () => {
-  assert.deepEqual(parseArgs(['--state', '/s', '--owner', '0:0']), { state: '/s', uid: 0, gid: 0, root: '/' });
-  assert.deepEqual(parseArgs(['--owner', '1000:1001', '--state', '/s', '--root', '/r']), { state: '/s', uid: 1000, gid: 1001, root: '/r' });
+test('the command line is --state, --owner and (tests only) --root; the request is exactly {"run":"<x.y.z>"}', { timeout: 20_000 }, async t => {
   for (const argv of [[], ['--state', 's', '--owner', '0:0'], ['--state', '/s'], ['--state', '/s', '--owner', 'node'],
-    ['--state', '/s', '--owner', '0:0', '--env', 'X=1'], ['--state', '/s', '--state', '/t', '--owner', '0:0']]) {
-    assert.throws(() => parseArgs(argv), /usage/, JSON.stringify(argv));
+    ['--state', '/s', '--owner', '0:0', '--env', 'X=1'], ['--state', '/s', '--state', '/t', '--owner', '0:0'],
+    ['--state', '/s', '--owner', '0:0', '--root', 'r']]) {
+    const r = spawnSync(bootloader, ['engine-gate', ...argv], { encoding: 'utf8' });
+    assert.deepEqual([r.status, r.stderr.trim()], [2, 'usage: bootloader engine-gate --state DIR --owner UID:GID [--root DIR]'], JSON.stringify(argv));
   }
-  assert.equal(requestedVersion('{"run":"0.3.0"}'), '0.3.0');
-  assert.equal(requestedVersion('{"run":"10.0.123456"}'), '10.0.123456');
+  const s = await setup(t);
+  const served = await gate(t, s);
+  const answer = async line => {
+    const run = connect(served.paths.socket, line);
+    await run.closed;
+    return run.answers;
+  };
+  for (const version of ['0.3.0', '10.0.123456']) assert.deepEqual(await answer(`{"run":"${version}"}\n`), [{ error: 'engine-not-installed' }], version);
   for (const line of ['{"run":"../0.3.0"}', '{"run":"0.3.0/.."}', '{"run":"0.3"}', '{"run":"01.2.3"}', '{"run":"0.3.0-rc1"}',
     '{"run":"0.3.0","env":{"PATH":"/tmp"}}', '{"run":"0.3.0","args":["--x"]}', '{"run":0}', '["0.3.0"]', 'null', 'run 0.3.0', '']) {
-    assert.equal(requestedVersion(line), undefined, line);
+    assert.deepEqual(await answer(`${line}\n`), [{ error: 'request-invalid' }], line);
   }
 });
 
@@ -195,7 +212,7 @@ test('a crash is answered with its exit, a stuck engine is killed with its group
   { timeout: 30_000 }, async t => {
     const s = await setup(t);
     await install(s.containers);
-    const served = await gate(t, s, { killAfterMs: 500 });
+    const served = await gate(t, s, { stopMs: 500 });
     await writeFile(join(s.containers, 'fake.json'), '{"crash":3}');
     const crashed = connect(served.paths.socket, '{"run":"0.3.0"}\n');
     assert.deepEqual(await crashed.until(answer => answer.exit), { exit: { code: 3, signal: null } });

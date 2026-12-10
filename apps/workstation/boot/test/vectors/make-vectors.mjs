@@ -74,7 +74,10 @@ const errorCases = [
 ];
 
 const releaseEntries = [
-  file('bin/pf', '\u007fELF fake pf\n', '0700'),
+  file('bin/pf', '#!/bin/sh\nexec fake\n', '0700'),
+  file('bin/pf.mjs', '// pf\n'),
+  file('runtime/bin/node', '\u007fELF fake node\n', '0700'),
+  file('runtime/LICENSE', 'license\n'),
   file('station/package.json', '{"type":"module"}\n'),
   file('station/src.ts', 'export {};\n'),
   file('station/launcher/supervise.mjs', '// stage 1\n'),
@@ -90,6 +93,8 @@ const releaseErrorCases = [
   { name: 'bin-pf-is-directory', entries: [...releaseEntries.filter(e => e.path !== 'bin/pf'), dir('bin/pf'), file('bin/pf/x', 'x\n')] },
   { name: 'release-json-is-directory', entries: [...releaseEntries, dir('.release.json')] },
   { name: 'component-root-missing', entries: releaseEntries.filter(e => !e.path.startsWith('workflows/')) },
+  { name: 'runtime-root-missing', entries: releaseEntries.filter(e => !e.path.startsWith('runtime/')) },
+  { name: 'bin-pf-mjs-missing', entries: releaseEntries.filter(e => e.path !== 'bin/pf.mjs') },
 ];
 
 /** Creates ENTRIES (paths relative to DIR) with their exact modes; directories get 0700. */
@@ -136,8 +141,8 @@ export function buildVectors() {
   // sha256/size/expanded are illustrative here (they describe the component zips, which the tree check ignores).
   const payload = {
     schema: 2, kind: 'bundle', channel: 'test', version: '0.3.0-test.1', platform: 'linux/amd64',
-    published: '2026-12-03T00:00:00Z', requires: { base: 1 },
-    components: [['pf', 'a'], ['station', 'b'], ['web', 'c'], ['workflows', 'd']]
+    published: '2026-12-03T00:00:00Z', requires: { base: 5 },
+    components: [['pf', 'a'], ['runtime', 'e'], ['station', 'b'], ['web', 'c'], ['workflows', 'd']]
       .map(([name, n]) => ({ name, ...fake(name, n), tree: trees[name] })),
   };
   const payloadText = JSON.stringify(payload);
