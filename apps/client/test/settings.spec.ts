@@ -134,7 +134,7 @@ test.beforeAll(async ({}, info) => {
   const assets = fixtureAssets();
   server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
   // The real image route (workstation/service/host-image.ts) on an M image's base.json: GET /api/host/image end to end.
-  writeFileSync(join(root, 'base.json'), JSON.stringify({ level: 1, version: '0.3.0-dev.26', platform: 'linux/amd64', node: '24.22.2', mise: '2026.12.0' }));
+  writeFileSync(join(root, 'base.json'), JSON.stringify({ level: 1, version: '0.3.0-dev.26', platform: 'linux/amd64' }));
   const hostImage = createHostImage({ baseFile: join(root, 'base.json'), channelFile: join(root, 'no-channel.json'),
     host: {} });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;

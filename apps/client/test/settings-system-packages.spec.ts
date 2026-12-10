@@ -5,7 +5,7 @@ import { goToSettings } from './settings-nav.ts';
 
 // 设置 › 主机 › 开发环境 › 系统软件包 against a scripted GET/POST /api/host/system-packages (the route's shapes,
 // workstation/service/system-packages.ts): a root host installs the names typed (checked first), shows the job with its
-// log and failure, the switch 主机启动后自动重装 and 移出清单; a host not running as root says how to switch and has no form;
+// log and failure, the switch 主机启动后自动重装, 下载源 and 移出清单; a host not running as root says how to switch and has no form;
 // a host without the route shows no section.
 
 type Json = Record<string, unknown>;
@@ -107,6 +107,26 @@ test('清单外的包: what apt installed outside the list, and 加入清单 put
   await expect.poll(() => posts).toEqual([{ action: 'adopt', names: ['net-tools', 'sl'] }]);
   await expect(unlisted).toHaveCount(0);
   await expect(section(page).getByRole('list', { name: '系统软件包清单' })).toContainText('已装 5.02');
+});
+
+test('下载源 applies on change with {action:mirror}; a refusal puts the choice back and says why', async ({ page }) => {
+  const views = [view(), view({ mirror: 'official' })];
+  const posts = await script(page, { views });
+  await open(page);
+  const mirror = section(page).getByRole('group', { name: '下载源' });
+  await expect(mirror.getByRole('radio', { name: '国内镜像' })).toBeChecked();
+  await expect(section(page)).toContainText('国内镜像：Ubuntu 用中科大（USTC），Node.js 用 npmmirror。');
+  await mirror.getByRole('radio', { name: '官方源' }).check();
+  await expect.poll(() => posts).toEqual([{ action: 'mirror', mirror: 'official' }]);
+  await expect(mirror.getByRole('radio', { name: '官方源' })).toBeChecked();
+  await expect(section(page)).toContainText('官方源：archive.ubuntu.com');
+  await page.unrouteAll();
+  await page.route('**/api/host/system-packages', route => route.request().method() === 'POST'
+    ? route.fulfill({ status: 409, json: { error: '主机正在装系统软件包，请等它完成或取消。' } })
+    : route.fulfill({ json: view({ mirror: 'official' }) }));
+  await mirror.getByRole('radio', { name: '国内镜像' }).check();
+  await expect(mirror).toContainText('主机正在装系统软件包，请等它完成或取消。');
+  await expect(mirror.getByRole('radio', { name: '官方源' })).toBeChecked();
 });
 
 test('a host that does not run as root says how to switch and has no form; a host without the route shows no section', async ({ page }) => {

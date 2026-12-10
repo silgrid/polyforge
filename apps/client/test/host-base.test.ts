@@ -20,7 +20,7 @@ function basePayload(version: string, archive: Buffer, extra: object = {}) {
   return {
     schema: 2, kind: 'base', channel: 'rc', version, published: '2026-12-05T00:00:00Z', platform: 'linux/arm64',
     level: 5, stage0: 3, security: false, rawSize: archive.length * 3, imageId: `sha256:${sha(Buffer.from(version))}`,
-    manifestDigest: `sha256:${'d'.repeat(64)}`, node: '24', mise: '1', file: `polyforge-base-${version}-arm64.tar.zst`,
+    manifestDigest: `sha256:${'d'.repeat(64)}`, file: `polyforge-base-${version}-arm64.tar.zst`,
     size: archive.length, sha256: sha(archive), ...extra,
   };
 }

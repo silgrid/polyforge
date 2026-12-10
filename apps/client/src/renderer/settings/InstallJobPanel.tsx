@@ -1,7 +1,6 @@
-// 开发环境's install logs (rc.1 #310, owner 12-06): one panel for 工具链 (SettingsEnvironment.tsx) and 系统软件包
-// (SettingsSystemPackages.tsx). A running job shows its log open and follows its end (unless scrolled up); a job that
-// went through folds to its one line with 「日志 ▸」; a failed or cancelled one stays open. × hides the job's panel
-// for good: its id is kept in the host's saved UI state (/api/client-state, workstation/service/client-state.ts: opaque
+// 开发环境's install log: the panel of 系统软件包 (SettingsSystemPackages.tsx). A running job shows its log open and
+// follows its end (unless scrolled up); a job that went through folds to its one line with 「日志 ▸」; a failed or
+// cancelled one stays open. × hides the job's panel for good: its id is kept in the host's saved UI state (/api/client-state, workstation/service/client-state.ts: opaque
 // values per key, merged per key; the page's own store in client-state.ts leaves this key alone), so every window
 // sees it closed, and the next job shows again. The host keeps the job as it was: 健康检查 still reads a failure.
 // 开发环境 is a computer's or a tablet's (polyforge#318): a phone never shows this panel.
@@ -10,8 +9,8 @@ import type { ReactNode } from 'react';
 import { hostJson } from '../host-login.ts';
 import { Button, Icon } from './ui.tsx';
 
-export type InstallLogKind = 'systemPackages' | 'toolchain';
-/** The host's saved UI state key: `{ systemPackages?: <job id>, toolchain?: <job id> }`, the job each panel's × closed. */
+export type InstallLogKind = 'systemPackages';
+/** The host's saved UI state key: `{ systemPackages?: <job id> }`, the job the panel's × closed. */
 export const installLogKey = 'installLogDismissed';
 const clientStatePath = '/api/client-state';
 type Dismissed = Partial<Record<InstallLogKind, string>>;
@@ -19,8 +18,8 @@ type Dismissed = Partial<Record<InstallLogKind, string>>;
 function dismissedOf(state: unknown): Dismissed {
   const saved = state && typeof state === 'object' ? (state as Record<string, unknown>)[installLogKey] : undefined;
   if (!saved || typeof saved !== 'object') return {};
-  const { systemPackages, toolchain } = saved as Record<string, unknown>;
-  return { ...(typeof systemPackages === 'string' ? { systemPackages } : {}), ...(typeof toolchain === 'string' ? { toolchain } : {}) };
+  const { systemPackages } = saved as Record<string, unknown>;
+  return typeof systemPackages === 'string' ? { systemPackages } : {};
 }
 
 /** The job id this host's × closed for `kind` (undefined while unread or unreadable), and × itself. */
@@ -35,8 +34,8 @@ export function useInstallLogDismissed(connected: boolean, kind: InstallLogKind)
   }, [connected, kind]);
   async function dismiss(id: string) {
     setClosed(id);
-    // The key holds both panels' ids: read it again just before writing so the other panel's × stays. A save that fails
-    // leaves it closed here; the next open may show it once more.
+    // Read the key again just before writing, so what another window saved meanwhile stays. A save that fails leaves it
+    // closed here; the next open may show it once more.
     try {
       const current = dismissedOf((await hostJson(clientStatePath)).state);
       await hostJson(clientStatePath, { method: 'PATCH', body: { [installLogKey]: { ...current, [kind]: id } } });

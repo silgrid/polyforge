@@ -118,7 +118,7 @@ export function RebuildPanel({ workspace, name, visible }: { workspace: string; 
     {view?.projectsError && <p className="rebuild-error">{view.projectsError}</p>}
     {repoErrors.map(repo => <p key={repo.name} className="rebuild-error">{repo.name}：{repo.error}</p>)}
     {view?.snapshot && <p className="rebuild-muted">旧主机快照：导入包 {view.snapshot.package}{view.snapshot.takenAt ? `（${view.snapshot.takenAt.slice(0, 16).replace('T', ' ')}）` : ''}</p>}
-    {empty && <p className="rebuild-muted" role="status">这个工作空间的仓库都没有声明环境（.polyforge/environment.json 或 .mise.toml），没有要重建的。</p>}
+    {empty && <p className="rebuild-muted" role="status">这个工作空间的仓库都没有声明环境（.polyforge/environment.json），没有要重建的。</p>}
     {job && job.state !== 'running' && <section className="rebuild-card rebuild-outcome" aria-label="结果">
       <h2>{job.state === 'done' ? '重建完成' : job.state === 'cancelled' ? '重建已取消' : '有没成功的项'}</h2>
       {job.cloned.length > 0 && <p className="rebuild-muted">新克隆了 {job.cloned.join('、')}：它们自己的声明这次没有执行，已列在下面，请再看一遍后执行。</p>}

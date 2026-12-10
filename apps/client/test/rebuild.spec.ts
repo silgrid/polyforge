@@ -57,7 +57,7 @@ test('「⋯ → 重建环境」 lists what the repositories declare; the ticked
   const list = rebuildList('/fixture/work');
   const results = [{ id: 'clone:docs', label: '克隆 docs', group: 'clone', state: 'done' },
     { id: 'package:zstd', label: 'zstd', group: 'packages', state: 'skipped', message: '没有勾选。' },
-    { id: 'tool:node@24', label: 'node 24', group: 'tools', state: 'failed', message: '安装 Node.js 24 失败（mise 退出码 1）：download failed' }];
+    { id: 'skill:team-skill', label: 'skill team-skill', group: 'skills', state: 'failed', message: '复制 skills/team-skill 失败：EACCES' }];
   const health = { id: 'h', state: 'done', startedAt: '2026-12-06T09:00:02.000Z', elapsedMs: 10, doctor: { ok: false, checks: [
     { name: 'host prerequisites', status: 'fail', detail: 'unmet: gcc', cell: 'default' }, { name: 'pf build', status: 'pass', detail: '0.3.0' }] } };
   // The list until 执行; then the run going, until the test lets it end.
@@ -71,7 +71,7 @@ test('「⋯ → 重建环境」 lists what the repositories declare; the ticked
   expect(gets[0]).toBe(`?workspace=${encodeURIComponent('/fixture/work')}`);
   // The groups in the run's order, each entry with its state.
   await expect(panel(page).getByRole('region')).toHaveCount(8);
-  await expect(panel(page).locator('.rebuild-card > h2')).toHaveText(['项目仓库', '系统软件包', '工具链', '准备命令', '容器镜像', 'Harness',
+  await expect(panel(page).locator('.rebuild-card > h2')).toHaveText(['项目仓库', '系统软件包', '准备命令', '容器镜像', 'Harness', 'Skill',
     '要手工完成的', '要自己登录或搬运的凭据']);
   await expect(item(page, 'jq').locator('.rebuild-state')).toHaveText('已有，跳过');
   await expect(item(page, 'jq').getByRole('checkbox')).toBeDisabled();
@@ -91,15 +91,15 @@ test('「⋯ → 重建环境」 lists what the repositories declare; the ticked
   await runButton.click();
   expect(posts).toEqual([{ action: 'run', workspace: '/fixture/work', plan: list.plan, skip: ['package:zstd'] }]);
   await expect(panel(page).getByRole('button', { name: '取消', exact: true })).toBeVisible();
-  await expect(item(page, 'node 24').locator('.rebuild-result')).toHaveText('进行中');
+  await expect(item(page, 'skill team-skill').locator('.rebuild-result')).toHaveText('进行中');
   answers.splice(0, answers.length, { ...list, job: job('failed', results, { health, cloned: ['docs'] }) });
   // Read again every second until it ends: the entries that failed, the health rows to handle, the clones' note, the log.
   const outcome = panel(page).getByRole('region', { name: '结果' });
   await expect(outcome.getByRole('heading')).toHaveText('有没成功的项', { timeout: 10_000 });
-  await expect(outcome).toContainText('node 24：安装 Node.js 24 失败（mise 退出码 1）：download failed');
+  await expect(outcome).toContainText('skill team-skill：复制 skills/team-skill 失败：EACCES');
   await expect(outcome.getByRole('list', { name: '健康检查需要处理的行' }).getByRole('listitem')).toHaveCount(1);
   await expect(outcome).toContainText('新克隆了 docs');
-  await expect(item(page, 'node 24').locator('.rebuild-result')).toHaveText('失败');
+  await expect(item(page, 'skill team-skill').locator('.rebuild-result')).toHaveText('失败');
   await panel(page).getByText('日志', { exact: true }).click();
   await expect(panel(page).locator('.rebuild-log pre')).toContainText('E: Unable to locate package zstd');
 });
@@ -132,7 +132,7 @@ test('a workspace whose repositories declare nothing says so, with nothing to ru
   await start(page);
   await script(page, [{ workspace: '/fixture/work', plan: 'c'.repeat(64), repos: [], items: [], credentials: [] }], () => ({ json: {} }));
   await openPanel(page);
-  await expect(panel(page).getByRole('status')).toHaveText('这个工作空间的仓库都没有声明环境（.polyforge/environment.json 或 .mise.toml），没有要重建的。');
+  await expect(panel(page).getByRole('status')).toHaveText('这个工作空间的仓库都没有声明环境（.polyforge/environment.json），没有要重建的。');
   await expect(panel(page).getByRole('button', { name: /^执行/ })).toBeDisabled();
 });
 
