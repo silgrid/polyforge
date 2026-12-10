@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # e2e.sh dev|network|list <suite dir>: the Go acceptance harness (test/e2e-parallel.sh) against this tree's binaries
 # (GATE_BIN).
-#   dev       every test, the development entry (this tree's TS station from source), E2E_JOBS (default 8); the two
+#   dev       every test, the development entry (this tree's TS station from source), the harness's E2E_JOBS; the two
 #             tests that read the live npm registry and vuln.go.dev left to `network`
 #   network   those two, outside the network namespace
 #   list D    the names of test/suites/D/ (one empty file per test) against the release entry, one at a time; a pass
@@ -15,7 +15,7 @@ net='^(TestW320E2EAC1|TestW320E2EAC6)$'
 mode=${1:-}
 env=(XDG_CACHE_HOME="$GATE_OUT/cache" PF_UNDER_TEST="$GATE_BIN/pf" FAKEPI_BIN="$GATE_BIN/fakepi" AIHUB_UNDER_TEST="$GATE_BIN/aihub" GOWORK=off)
 case $mode in
-  dev) exec env "${env[@]}" E2E_JOBS="${E2E_JOBS:-8}" E2E_LOGS="$GATE_OUT/e2e-dev.d" E2E_SKIP="$net" sh test/e2e-parallel.sh ;;
+  dev) exec env "${env[@]}" E2E_LOGS="$GATE_OUT/e2e-dev.d" E2E_SKIP="$net" sh test/e2e-parallel.sh ;;
   network) exec env "${env[@]}" E2E_JOBS=2 E2E_LOGS="$GATE_OUT/e2e-network.d" E2E_RUN="$net" sh test/e2e-parallel.sh ;;
   list)
     dir=test/suites/${2:?usage: e2e.sh list <suite dir>}
