@@ -1,45 +1,23 @@
-# The repository's GitHub CI. Read-only token.
+# The repository's GitHub CI. Read-only token. It runs no test: the full
+# verification is the local gate (tools/gate/gate.sh), run on a gate host
+# the maintainers control, which signs its result with the release signing
+# key and posts it on the commit (tools/gate/post.sh: a commit comment and
+# the pf-gate status). This workflow only checks that result.
 #
-# fast-gates: the Go/console fast gates (console SPA build,
-# go build, go vet, gofmt over tracked files, the design-doc xref check) for
-# every pull request and every push to main.
+# gate-verify: on every push to main and every pull request, the commit's
+# newest signed gate result (tools/gate/ci-verify.mjs) must verify with the
+# pinned key (tools/gate/release-public.pem), be that commit's, hold every
+# group tools/gate/groups.tsv lists and have every item 0; none, a changed
+# one, another commit's or one with a failure is red. The gate host posts
+# after the push, so the job waits for it (GATE_WAIT seconds); post.sh
+# re-runs a job that gave up before a late result arrived. A pull
+# request's commit is its head, and the verifier, the key and the group
+# list come from its base commit: a pull request cannot loosen the check
+# it is judged by. The job id is the check-run name the branch rules
+# require: keep it stable (internal/contracttest/gate_ci_coverage_contract_test.go
+# pins the job).
 #
-# ts-gates: the npm workspaces' gates (package.json: apps/client,
-# apps/workstation/service, packages/*) — the root lockfile's install, the
-# type check, the unit tests and the station-side suites — for the same events.
-#
-# python-unit, python-types: the workflow step scripts and their shared
-# library — unittest under 3.12 and 3.9, mypy --strict for 3.9 — for the
-# same events.
-#
-# loc-report: every pull request gets
-# tools/locreport's per-package code-line table (Go and the workflow step
-# scripts' Python, non-test and test code apart) in its job summary, the
-# pull request's test-merge commit against its first parent. A repository
-# non-test net change beyond the tool's threshold (defaultThreshold in
-# tools/locreport/main.go) is a ::warning annotation; the job stays green.
-#
-# comment-lint: every pull request's comment lines it adds or edits, the
-# test-merge commit against its first parent, judged by tools/commentlint
-# under .polyforge/comment-lint.conf: a work item number or a ruling date
-# fails the job, a version is a ::warning annotation.
-#
-# full-bar, full-audit: the repository's full
-# verification bar after a merge — every full_command= line of
-# .polyforge/verify-scope.conf, verbatim and in the conf's order, plus the
-# dependency-audit gate workflows/_shared/scripts/verify-scope appends to every full-tier
-# report — on every push to main and on a manual dispatch, never on a pull
-# request. Two jobs, two runners, two check-runs: full-bar (the Go
-# unit packages, the Go acceptance harness against the TS pf and station)
-# and full-audit (the audit
-# gate, whose red is usually a newly published advisory or an expired
-# exemption rather than the merge itself). full-bar runs its
-# steps as root, as the hosts that run verification do. A red full-bar
-# on main is filed as a bug work item for that merge; nothing
-# reverts automatically. The job ids are the check-run names
-# test/w375_main_full_bar_ci_test.go names: keep them stable, and keep the
-# run: lines equal to the conf's commands (that test fails when they
-# drift).
+# ticket-ref is .github/workflows/pf-ticket-ref.yml's.
 name: pf CI
 
 on:
@@ -47,261 +25,28 @@ on:
     branches: [main]
   # Every pull request (the event with no filter).
   pull_request: {}
-  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # A pull request's newer push supersedes its older run. A push to main
-  # or a dispatch is grouped by its commit, so a later merge never cancels
-  # the full bar of an earlier one: each merge keeps its own verdict.
   group: pf-ci-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  fast-gates:
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: webui/package-lock.json
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - run: make build vet fmt xrefs
-
-  # ts-gates: see the header. The install runs no install scripts, as the
-  # release kit installs the client (tools/release/lib/steps/deps.sh). The
-  # steps run as root, as on the hosts the kit runs these suites on: the
-  # station suites' local-HTTP ones run in a loopback-only network namespace
-  # (tools/netns-run.sh needs root), and two of them refuse to run beside
-  # the runner's default route. Hence no npm cache restore into the runner's
-  # home.
-  ts-gates:
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: pf-as-root {0}
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - name: Run the gates' steps as root (the pf-as-root shell)
-        shell: bash
-        run: |
-          # The image's sudo (sudo-rs) ignores -E, so the step's whole
-          # environment travels through a file; HOME and the identity are
-          # root's.
-          sudo tee /usr/local/bin/pf-as-root >/dev/null <<'EOF'
-          #!/bin/sh
-          env_file=$(mktemp)
-          export -p >"$env_file"
-          exec sudo /bin/bash --noprofile --norc -c '. "$1"; rm -f "$1"; export HOME=/root USER=root LOGNAME=root; exec /bin/bash --noprofile --norc -eo pipefail "$2"' pf-as-root "$env_file" "$1"
-          EOF
-          sudo chmod 0755 /usr/local/bin/pf-as-root
-      - name: The workspaces' locked dependencies
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      - name: Type check
-        run: npm run typecheck
-      - name: Unit tests
-        run: npm run test:unit
-      - name: Station-side suites
-        run: npm run test:station
-
-  # python-unit, python-types: the workflow step scripts' shared library
-  # (workflows/_shared/scripts: pfstep and its unittest suite) on every pull
-  # request and every push to main. The scripts are Python
-  # 3.9+ and the standard library only, so the suite runs on 3.12 (the
-  # hosts' and the verification image's) and on 3.9 (the floor: a
-  # 3.10-only construct turns that run red), each in the official python
-  # image (setup-python ships no 3.9 for the current ubuntu-latest); mypy
-  # checks the code against 3.9's typing rules (installed here only: mypy 2
-  # dropped 3.9 as a target, so it is pinned below 2). Steps run only in
-  # the Linux station of a host since polyforge#286 dev.29 (no bare-metal
-  # macOS), so no macOS job.
-  python-unit:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        python: ["3.12", "3.9"]
-    container: python:${{ matrix.python }}-slim
-    steps:
-      - name: git (the hardened-git tests drive a real one)
-        run: apt-get update -q && apt-get install -y -q git
-      - uses: actions/checkout@v4
-      # The runner creates the workspace as its own user, the container runs
-      # as root: git refuses a repository another user owns, and the tests
-      # that read this repository's HEAD keep the host's git config out, so
-      # a safe.directory entry would not reach them.
-      - name: The checkout owned by the container's user
-        run: chown -R "$(id -u):$(id -g)" .
-      - name: The step scripts' unit tests
-        run: |
-          python3 --version
-          python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts -v
-
-  python-types:
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: mypy --strict against Python 3.9
-        run: |
-          python3 -m pip install --quiet "mypy>=1.20,<2"
-          cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.9 pfstep tests *.py
-
-  # loc-report: see the header. On a pull_request event
-  # the checkout is the test merge, whose first parent is the base branch
-  # tip, so the table is the change this pull request brings.
-  loc-report:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Code lines per package into the job summary
-        run: GOWORK=off go run ./tools/locreport HEAD^1 HEAD >> "$GITHUB_STEP_SUMMARY"
-
-  comment-lint:
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 2
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      - name: Provenance in the comment lines the pull request adds or edits
-        run: GOWORK=off go run ./tools/commentlint HEAD^1 HEAD
-
-  full-bar:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 240
-    # The bar runs as root with root's HOME, as on the hosts verification
-    # runs it on: as the runner user ~90 Go tests fail only because capsule
-    # directories they leave read-only cannot be cleaned up, and tests that
-    # look up the account's real home (user.Current) must find $HOME
-    # (the dispatch runs). Hence no npm/Go cache restore into
-    # the runner's home, and a full clone (tests read history and tags).
-    defaults:
-      run:
-        shell: pf-as-root {0}
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # One node for the whole bar: the repository pin (.nvmrc), as on the
-      # hosts verification runs the bar on.
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.x"
-      - name: Run the bar's steps as root (the pf-as-root shell)
-        shell: bash
-        run: |
-          # The image's sudo (sudo-rs) ignores -E, so the step's whole
-          # environment travels through a file; HOME and the identity are
-          # root's.
-          sudo tee /usr/local/bin/pf-as-root >/dev/null <<'EOF'
-          #!/bin/sh
-          env_file=$(mktemp)
-          export -p >"$env_file"
-          exec sudo /bin/bash --noprofile --norc -c '. "$1"; rm -f "$1"; export HOME=/root USER=root LOGNAME=root; exec /bin/bash --noprofile --norc -eo pipefail "$2"' pf-as-root "$env_file" "$1"
-          EOF
-          sudo chmod 0755 /usr/local/bin/pf-as-root
-      # pf doctor's healthy machine has the audit tool (a cli unit test
-      # asserts its doctor passes).
-      - name: govulncheck, at the version pf doctor and docs/install.md pin
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Host tools the tests drive (tmux, a git identity) and the runner's size
-        run: |
-          command -v tmux >/dev/null || { sudo apt-get update -q && sudo apt-get install -y -q tmux; }
-          git config --global user.name "pf CI"
-          git config --global user.email "pf-ci@users.noreply.github.com"
-          echo "uid=$(id -u) cpus=$(nproc) $(free -g | awk '/^Mem:/ { print "mem_gib=" $2 }')"
-          tmux -V; git --version; go version; node --version; python3 --version
-      - name: Console SPA build (the go:embed tree every Go build below needs)
-        run: cd webui && npm ci && npm run build
-      # The Go harness's console browser suite (w105/w135) drives webui's
-      # own playwright.
-      - name: Playwright Chromium for the console browser suite
-        run: cd webui && npx playwright install --with-deps chromium
-      # The conf's check=fragments-composed, first in the full tier's order:
-      # the internal packages and the upgrade notes' pins on HEAD with its
-      # fragments assembled (the full clone above carries the tags it needs,
-      # the step above the webui/dist tree it copies in).
-      - name: Internal packages and upgrade-note pins on the assembled tree
-        run: |
-          GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestPF123.*|TestPF49.*|TestW254Upgrade.*|TestW36DocsTeachTheThreeMergeRoutes)$'"
-      - name: Go unit packages
-        run: |
-          # The package list is split into arguments on purpose.
-          # shellcheck disable=SC2046
-          GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
-      # The acceptance harness drives this tree's TS pf (bundled from
-      # packages/pf-cli) and TS station (packages/pf-station): the root
-      # lockfile's install, as ts-gates installs it.
-      - name: The workspaces' locked dependencies (the harness's TS pf and station)
-        run: npm ci --ignore-scripts --no-audit --no-fund
-      # The harness's production subagent lifecycle proof drives the real pi,
-      # at the release the verify image pins (.polyforge/Dockerfile.verify;
-      # test/pi_pin_test.go keeps the two equal).
-      - name: pi, at the release the verify image pins
-        run: npm install -g @earendil-works/pi-coding-agent@1.4.0
-      - name: Go acceptance harness
-        run: GOWORK=off sh test/e2e-parallel.sh
-
-  full-audit:
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+  gate-verify:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
-          cache: npm
-          cache-dependency-path: webui/package-lock.json
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-      # govulncheck loads every package, so the go:embed tree must exist.
-      - name: Console SPA build (the go:embed tree govulncheck loads)
-        run: cd webui && npm ci && npm run build
-      - name: govulncheck, at the version pf doctor and docs/install.md pin
-        run: |
-          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
-          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
-      - name: Dependency-audit gate (the engine's full-tier audit command)
-        run: sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate
+      - name: The commit's signed local gate result
+        env:
+          GATE_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+          GATE_TOKEN: ${{ github.token }}
+          GATE_WAIT: "900"
+        run: printf '%s' "$GATE_TOKEN" | node tools/gate/ci-verify.mjs --repo "$GITHUB_REPOSITORY" --commit "$GATE_SHA" --wait "$GATE_WAIT"

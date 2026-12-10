@@ -7,8 +7,7 @@
 # session import (service/import-v02-sessions.ts), whose imports reach the workspace packages, which a checkout runs
 # from source (their "source" export condition, as the service's own tests do; there is no dist/).
 # test-station.sh [SUITE...]: the suites named (kiri-bundle boot launcher channel migrate site), or all six; an unknown
-# name exits 2 before any runs (a dev session's gates name the ones their per-check reuse leaves to run,
-# tools/release/lib/item-hits.sh). Two lanes: launcher (the longest) in one, the others in order in the other; each
+# name exits 2 before any runs. Two lanes: launcher (the longest) in one, the others in order in the other; each
 # suite's output goes to its own log as it runs (the directory is printed first) and is printed whole when the suite
 # ends, headed by its name. TEST_STATION_SERIAL=1, a machine with fewer than 8 CPUs, or a lane with nothing to run,
 # runs them one after another in the order above with their output as it comes. Launcher runs its test files three at

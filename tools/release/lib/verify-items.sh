@@ -1,12 +1,11 @@
 # shellcheck shell=bash
-# lib/verify-items.sh: the core verification's checks (VERIFY_ITEMS), defined once (owner 12-04): the verify
-# step runs them on the frozen commit, precheck.sh --gates runs the very same commands on an archive of HEAD (INTEG) and
-# records the result (common.sh gate_record_write). common.sh sources it (precheck.sh and steps/verify.sh source it
-# again: definitions only); its commands call common.sh's runners, its lists and the input judgement (verify_inputs,
-# verify_hits, verify_diff_hits) need nothing else, so lib/item-hits.sh sources it alone, without a release config.
-#  - each check's command, and next to it its inputs (owner 12-05): the paths whose change can change its result;
+# lib/verify-items.sh: the core verification's checks (VERIFY_ITEMS), defined once: the verify step runs them on the
+# frozen commit, the local gate's G8 (tools/gate/lib/g8.sh) runs the very same commands on an archive of HEAD and
+# records the result (GATE_RECORDS/<commit>.txt, items GATE_VERIFY_GROUP.<name>). common.sh sources it (steps/verify.sh
+# sources it again: definitions only); its commands call common.sh's runners.
+#  - each check's command, and next to it its inputs: the paths whose change can change its result;
 #  - verify_plan: which checks an earlier gate record's result still holds for (reused, 「复用自 <提交>」), which run;
-#  - verify_items_run: the checks to run, test-browser in a lane of its own beside the others (owner 12-05) unless the
+#  - verify_items_run: the checks to run, test-browser in a lane of its own beside the others unless the
 #    machine is loaded.
 
 # sub NAME DIR CMD...: CMD in DIR under the heavy lock (not taken again while VERIFY_LOCK_HELD=1: verify_items_run holds
@@ -26,8 +25,7 @@ sub() {
   return 0
 }
 
-# The checks, in the order verify runs and reports them (common.sh sources this file; a dev session's gates read the
-# list through lib/item-hits.sh, which needs no release config).
+# The checks, in the order verify runs and reports them.
 VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test
   kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test)
 
@@ -72,8 +70,7 @@ WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/ch
 WS_MIGRATE_TESTS=('apps/workstation/migrate-v02/test/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}"
   "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}")
-# A dev session's gates run some checks through the root's scripts (npm run test:station, test:browser, test:e2e) and
-# reuse their results by these same inputs (lib/item-hits.sh): the runners count for the checks they run.
+# The root's runners some checks share with `npm run test:station` and the netns runs: they count for the checks they run.
 GATE_STATION=(tools/test-station.sh)
 GATE_NETNS=(tools/netns-run.sh)
 # Paths no check reads (README「按项复用」has the evidence) but the files the inputs above name in them (docs/ for
@@ -229,7 +226,7 @@ verify_hits() {
 # verify_diff_hits REPO A B: the checks some file of `git diff --no-renames --name-only A B` in REPO is an input of (a
 # move counts both its paths), on one line, each name between spaces; or "?FILE" for the first changed file that cannot
 # be judged (verify_hits "?"; an unreadable diff is "?unreadable diff", unreadable inputs "?(the inputs of NAME …)").
-# Readers: verify_plan, lib/item-hits.sh; each takes an answer that is neither (empty: this failed) as "?" too.
+# Reader: verify_plan; it takes an answer that is neither (empty: this failed) as "?" too.
 verify_diff_hits() {
   local f hit hits=' '
   verify_globs_load   # once here: each verify_hits below runs in a subshell
@@ -316,7 +313,7 @@ verify_plan_apply() {
   VERIFY_TO_RUN=()
   while IFS=$'\t' read -r name what rec a; do
     if [[ $what == reuse ]]; then
-      awk -F '\t' -v s="$name" -v rec="$rec" '$1 == "item" && $2 == s { printf "%s\t%s\t-\t-\t%s\t%s\n", $2, $3, $4, rec }' "$rec" \
+      awk -F '\t' -v s="$name" -v g="$GATE_VERIFY_GROUP" -v rec="$rec" '$1 == "item" && $2 == g "." s { printf "%s\t%s\t-\t-\t%s\t%s\n", s, $3, $4, rec }' "$rec" \
         >> "$VERIFY_OUT/exit-codes.tsv"
       printf '%-22s 0（复用自 %s，记录 %s）\n' "$name" "${a:0:12}" "$rec"
     else

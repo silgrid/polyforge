@@ -2,8 +2,9 @@
 # precheck.sh (RELFLOW C, RELFLOW2): the release kit's own checks run against this checkout before the freeze (INTEG),
 # so a check or smoke gone stale against the product fails there, all at once, and not as a stop-fix-resume cycle in the
 # release run (dev.27: ui-check's renamed button and popover title, verify-mac's markers). Reads the product tree (the
-# checkout's apps/, or --product-root); writes only --work and, with --gates, the gate record. Every check runs whatever
-# the others did; one report, WORK/report.txt; exit 1 when any check failed.
+# checkout's apps/, or --product-root); writes only --work. Every check runs whatever
+# the others did; one report, WORK/report.txt; exit 1 when any check failed. The local gate's G8 runs it on an archive
+# of HEAD (tools/gate/lib/g8.sh), beside the verify step's checks.
 #  1. verify-mac 静态   lib/smoke/verify-mac.py --static on the client build (--client-out, default ROOT/client/out) and
 #                       ROOT/client/package.json; a build older than ROOT/client/src fails as stale (run npm run build first)
 #  2. 界面字面量       lib/smoke/ui-literals.py: every UI word ui-check.mjs looks for is in ROOT/client/src as a whole
@@ -23,16 +24,9 @@
 #  7. 迁移导出器登记   bundle-check's exporter check (common.sh exporter_registered) against the last release recorded in
 #                       STATE_DIR/last-release.env: a changed export-v02.mjs must list the released one's sha in
 #                       import-v02.mjs's KNOWN_EXPORTER_SHAS
-#  8. 集成门禁         only with --gates (owner 12-04): the verify step's 14 checks (lib/verify-items.sh, the very same
-#                       commands) on an archive of HEAD (the checkout must be clean), dependencies installed as the deps
-#                       step does (common.sh snapshot_deps); a check an earlier record's result still holds for is
-#                       reused (owner 12-05, verify_plan: same toolchain, 0 there, none of its inputs changed since;
-#                       VERIFY_REUSE=0 runs all), the others run (test-browser beside the rest, verify_items_run); the
-#                       record GATE_RECORDS/<commit>.txt (fingerprint: commit and toolchain; each check's exit code, log
-#                       and where it came from) is written whatever the result; the verify step reuses it per check
-# Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR] [--gates]
+# Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR]
 #                    [--ui-host ORIGIN --ui-session ID --ui-version VERSION < password]
-#   --product-root  default this checkout's apps/ (lib/common.sh APPS); --gates always uses this checkout's HEAD
+#   --product-root  default this checkout's apps/ (lib/common.sh APPS)
 #   --work          default SCRATCH/sessions/<UTC>-286-precheck-<hex>
 set -uo pipefail
 # A session Pi Web 0.1.14 started carries NODE_ENV=production: npm ci then leaves out devDependencies and the client's
@@ -47,11 +41,9 @@ unset NODE_ENV
 # shellcheck source=lib/common.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/common.sh"
 
-# shellcheck source=lib/verify-items.sh
-. "$LIB/verify-items.sh"
 
-usage() { sed -n '2,34p' "$KIT/precheck.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
-root=$APPS client_out='' work='' ui_host='' ui_session='' ui_version='' gates=0
+usage() { sed -n '2,30p' "$KIT/precheck.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+root=$APPS client_out='' work='' ui_host='' ui_session='' ui_version=''
 while (( $# )); do
   case $1 in
     --product-root) root=${2:-}; shift 2 ;;
@@ -60,7 +52,6 @@ while (( $# )); do
     --ui-host) ui_host=${2:-}; shift 2 ;;
     --ui-session) ui_session=${2:-}; shift 2 ;;
     --ui-version) ui_version=${2:-}; shift 2 ;;
-    --gates) gates=1; shift ;;
     -h|--help) usage ;;
     *) die "未知参数：$1" ;;
   esac
@@ -130,33 +121,6 @@ exporter() {
   exporter_registered "$root/workstation/migrate-v02" "$LAST_RUN"
 }
 item 7 '迁移导出器登记（与 bundle-check 同一检查，对上次发布）' exporter
-gate_run() {   # the verify step's 14 checks on an archive of HEAD; writes the record whatever they return
-  local g=$work/gates commit name failed=()
-  commit=$(release_head) || return 1
-  checkout_clean || { echo '门禁记录只为干净的提交写：先提交或清掉改动'; return 1; }
-  rm -rf "$g" && mkdir -p "$g/source" "$g/verify" || return 1
-  git -C "$REPO" archive --format=tar -o "$g/source.tar" "$commit" && tar -x -C "$g/source" -f "$g/source.tar" || return 1
-  echo "提交 $commit（$(git -C "$REPO" log -1 --format=%s "$commit")）→ $g/source"
-  snapshot_deps "$g/source" "$g/deps" || { echo "依赖安装失败（$g/deps-*.log）"; return 1; }
-  VERIFY_OUT=$g/verify
-  : > "$VERIFY_OUT/exit-codes.tsv"
-  verify_plan "$commit" "$g/source" "$g/plan.tsv"
-  verify_plan_apply "$g/plan.tsv"
-  (( ${#VERIFY_TO_RUN[@]} == 0 )) || verify_items_run "$g/source" "$g" "${VERIFY_TO_RUN[@]}"
-  [[ $(release_head) == "$commit" ]] || { echo "HEAD 在门禁运行中变了（$commit → $(release_head)）：不写记录"; return 1; }
-  gate_fingerprint "$commit" "$g/source" > "$g/fingerprint.txt"
-  gate_record_write "$GATE_RECORDS/$commit.txt" "$g/fingerprint.txt" "$VERIFY_OUT/exit-codes.tsv" "$g" || return 1
-  echo "门禁记录：$GATE_RECORDS/$commit.txt"
-  while IFS=$'\t' read -r name rc _; do (( rc == 0 )) || failed+=("$name=$rc"); done < "$VERIFY_OUT/exit-codes.tsv"
-  (( ${#failed[@]} == 0 )) || { echo "失败：${failed[*]}（发布不会复用这份记录）"; return 1; }
-  echo "14 项全 0（$(grep -c $'\treuse\t' "$g/plan.tsv") 项复用）：发布时 verify 按项复用这份记录"
-}
-if (( gates )); then
-  item 8 '集成门禁（verify 的 14 项，记录供发布复用）' gate_run
-else
-  lines+=("SKIP  8 集成门禁（没给 --gates）")
-  printf '%s\n' "${lines[-1]}"
-fi
 {
   printf '# precheck %s（产品树 %s，提交 %s）\n' "$(utc)" "$root" "$(release_head 2> /dev/null || echo '?')"
   printf '%s\n' "${lines[@]}"

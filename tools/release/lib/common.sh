@@ -97,11 +97,13 @@ TS_E2E_HEADSCALE=$DEPS/tailscale-e2e/headscale/headscale_0.29.8_linux_amd64
 # client's electron-builder output; a tracked directory may be called release, tools/release and workflows/release are).
 PRUNE_NAMES=(node_modules out .cache test-results .build .swiftpm)
 PRUNE_PATHS=(apps/client/release)
-# The release integration gate (owner 12-04): precheck.sh --gates runs the verify step's checks (VERIFY_ITEMS,
-# lib/verify-items.sh) on an archive of HEAD and records the result here, GATE_RECORDS/<commit>.txt; the verify step
-# reuses a check of a record whose fingerprint (root lockfile, Node, npm, Go, Playwright, the environment) is its own,
-# where it ended 0 and none of its inputs changed since (lib/verify-items.sh verify_plan), else it runs it.
+# The local gate (tools/gate/gate.sh) records every run here, GATE_RECORDS/<commit>.txt, and signs a result of it,
+# <commit>.result; its group GATE_VERIFY_GROUP runs the verify step's checks (VERIFY_ITEMS, lib/verify-items.sh) on an
+# archive of HEAD. The verify step reuses a check of a record whose fingerprint (root lockfile, Node, npm, Go,
+# Playwright, the environment) is its own, where it ended 0 and none of its inputs changed since (lib/verify-items.sh
+# verify_plan), else it runs it; preflight refuses a commit without a valid signed result (gate_result_check).
 GATE_RECORDS=${RELEASE_GATE_RECORDS:-$CH/gate-records}
+GATE_VERIFY_GROUP=G8
 # VERIFY_ITEMS, the checks' commands and inputs: lib/verify-items.sh (it needs no release config: lib/item-hits.sh
 # sources it alone)
 # shellcheck source=verify-items.sh
@@ -1023,7 +1025,7 @@ resume_source_ok() {
 # traversable parent. A clean install: npm ci empties node_modules but keeps the
 # directory, so a deps re-run over a tree installed under 077 kept its 0700 root; SRC/node_modules and every workspace's
 # node_modules (package-lock.json's workspaces; the client's, with the electron link, among them) are removed first.
-# Dry-run aware: the deps step, precheck --gates.
+# Dry-run aware: the deps step, the local gate's G8 (tools/gate/lib/g8.sh).
 snapshot_deps() {
   local src=$1 log=$2 client=$1/apps/client ws list=''
   local -a workspaces=()
@@ -1072,28 +1074,31 @@ exporter_registered() {
   fi
   echo "export-v02.mjs：上次 ${last:-（没有）}，本次 $now（相同或已登记）"
 }
-# ---------------------------------------------------------------- the integration gate record (owner 12-04, 12-05)
+# ---------------------------------------------------------------- the gate record and its signed result
 # gate_fingerprint COMMIT SRC: what a gate result holds for, one "key<TAB>value" line each: the commit, then the
 # toolchain (lib/toolchain-fingerprint.sh, its one definition: root lockfile, Node, npm, Go, Playwright and its
-# browsers under PLAYWRIGHT_BROWSERS_PATH) and the environment (its env.* lines). SRC is the installed snapshot's root. precheck.sh --gates records it; the
-# verify step computes its own; a check's earlier result is reused per check (lib/verify-items.sh verify_plan).
+# browsers under PLAYWRIGHT_BROWSERS_PATH) and the environment (its env.* lines). SRC is an installed tree's root. The
+# local gate (tools/gate/gate.sh) records it; the verify step computes its own; a check's earlier result is reused per
+# check (lib/verify-items.sh verify_plan).
 gate_fingerprint() {
   printf 'commit\t%s\n' "$1"
   bash "$LIB/toolchain-fingerprint.sh" "$2"
 }
-# gate_record_write RECORD FINGERPRINT_FILE CODES WORK: RECORD, written whole (tmp + rename): the fingerprint lines,
-# recorded <UTC>, work <WORK>, then "item<TAB>name<TAB>rc<TAB>log<TAB>from" per line of CODES (exit-codes.tsv; from:
-# run, or the record the result was reused from).
-gate_record_write() {
-  local rec=$1 tmp
-  mkdir -p "$(dirname -- "$rec")" || return 1
-  tmp=$(dirname -- "$rec")/.$(basename -- "$rec").tmp
-  { cat "$2"; printf 'recorded\t%s\nwork\t%s\n' "$(utc)" "$4"
-    awk -F '\t' '{ printf "item\t%s\t%s\t%s\t%s\n", $1, $2, $5, ($6 == "" ? "run" : $6) }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
-}
-# gate_record_rc RECORD NAME: NAME's exit code in RECORD when it is there exactly once, else nothing.
+# gate_record_rc RECORD NAME: the exit code of the verify check NAME (GATE_VERIFY_GROUP.NAME in the record) when it is
+# there exactly once, else nothing.
 gate_record_rc() {
-  awk -F '\t' -v s="$2" '$1 == "item" && $2 == s { n++; rc = $3 } END { if (n == 1) print rc }' "$1" 2> /dev/null
+  awk -F '\t' -v s="$GATE_VERIFY_GROUP.$2" '$1 == "item" && $2 == s { n++; rc = $3 } END { if (n == 1) print rc }' "$1" 2> /dev/null
+}
+# GATE_PUBKEY: the release signing key's public half as the repository pins it (the local gate's results verify with
+# it; preflight checks its key id under the name dev is DEV_KEY_ID, the key every channel is signed with).
+GATE_PUBKEY=$REPO/tools/gate/release-public.pem
+# gate_result_check COMMIT PUBKEY: the local gate's signed result of COMMIT (GATE_RECORDS/<commit>.result) verifies
+# with PUBKEY, is COMMIT's, has every group a release needs (the --release ones too) and every item 0. Prints why not.
+gate_result_check() {
+  [[ -f $GATE_RECORDS/$1.result ]] ||
+    { echo "提交 ${1:0:12} 没有本地门禁的签名结果（$GATE_RECORDS/$1.result）：先在它的 worktree 里跑 tools/gate/gate.sh --release"; return 1; }
+  node "$REPO/tools/gate/result.mjs" verify --public-key "$2" --commit "$1" --groups "$REPO/tools/gate/groups.tsv" --release \
+    "$GATE_RECORDS/$1.result"
 }
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,

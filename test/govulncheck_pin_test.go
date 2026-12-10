@@ -11,8 +11,8 @@ package test
 //     file: the install command pf doctor's `audit tools` row prints
 //     (packages/pf-cli/src/verbs/doctor/host.ts), the gate's tool-missing hint
 //     (workflows/_shared/scripts/audit-deps), docs/install.md, the skill's
-//     doctor page, the verify image (.polyforge/Dockerfile.verify), CI
-//     (.github/workflows/pf-ci.yml) and the tests asserting them.
+//     doctor page, the verify image (.polyforge/Dockerfile.verify; the local
+//     gate's AU.govulncheck-pin reads it there) and the tests asserting them.
 //
 // The places in mustName carry the pin today and must keep carrying it, so
 // dropping one is caught as well as a stale one. conformance/golden/ is the Go
@@ -35,7 +35,6 @@ var (
 	govulnBasePin  = regexp.MustCompile(`(?m)^ARG PF_GOVULNCHECK_VERSION=(v\d+\.\d+\.\d+)$`)
 	govulnNamed    = regexp.MustCompile(`(?:govulncheck|golang\.org/x/vuln)@(v\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)`)
 	govulnMustName = []string{
-		".github/workflows/pf-ci.yml",
 		".polyforge/Dockerfile.verify",
 		"docs/install.md",
 		"packages/pf-cli/src/verbs/doctor/host.ts",

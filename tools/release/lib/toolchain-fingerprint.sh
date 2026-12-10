@@ -6,8 +6,8 @@
 # Then the environment: the env.* lines of workflows/_shared/scripts/env-fingerprint (beside this kit) for ROOT's
 # declaration — umask, user, HOME, container engine, the declared tools' paths — so a result recorded under
 # another environment is never reused; a script that cannot answer prints "env.error" (never equal to a good record).
-# Readers: lib/common.sh gate_fingerprint (the release verify step's and precheck --gates' records, per-check reuse in
-# lib/verify-items.sh) and, for the gates of a dev session, their run-g.sh (it calls this file, README「复用」).
+# Readers: lib/common.sh gate_fingerprint (the local gate's records, tools/gate/gate.sh, and the verify step's per-check
+# reuse of them, lib/verify-items.sh).
 # No release config is read: it runs anywhere a checkout is.
 set -uo pipefail
 root=${1:?usage: toolchain-fingerprint.sh ROOT}

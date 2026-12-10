@@ -1,0 +1,34 @@
+# ci-coverage.tsv: every check the GitHub CI ran before the local gate took the full verification, and the gate item
+# that runs it now, or why it is gone. internal/contracttest/gate_ci_coverage_contract_test.go keeps it true: each
+# gate item exists in groups.tsv and its command (or the tools/gate/lib script it runs) holds the needle; a row with
+# no item states its reason. Columns (tab-separated): CI job · what it ran · gate item (- for none) · needle · reason.
+fast-gates	make build vet fmt xrefs	G0.make-fast	make build vet fmt xrefs	—
+ts-gates	npm ci --ignore-scripts --no-audit --no-fund	G8.verify	snapshot_deps	the release's install, in an archive of HEAD
+ts-gates	npm run typecheck	G8.typecheck-all	npm run typecheck	—
+ts-gates	npm run test:unit (apps/client)	G8.verify	VERIFY_ITEMS	verify's test-unit
+ts-gates	npm run test:unit (apps/workstation/service)	G8.verify	VERIFY_ITEMS	verify's service-test
+ts-gates	npm run test:unit (packages/pf-core)	G8.unit-pf-core	npm run test:unit -w packages/pf-core	—
+ts-gates	npm run test:unit (packages/shared)	G8.unit-shared	npm run test:unit -w packages/shared	—
+ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-pf-cli	npm run test:unit -w packages/pf-cli	—
+ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-pf-engine	npm run test:unit -w packages/pf-engine	—
+ts-gates	npm run test:unit (packages/pf-station)	G8.unit-pf-station	npm run test:unit -w packages/pf-station	—
+ts-gates	npm run test:unit (packages/harness)	G8.unit-harness	npm run test:unit -w packages/harness	—
+ts-gates	npm run test:station	G8.verify	VERIFY_ITEMS	verify's kiri-bundle-test, boot-test, launcher-test, channel-test, migrate-test, site-test: the same commands
+python-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts (3.12)	G0.py-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts	—
+python-unit	the same under Python 3.9	-	-	the step scripts' floor is Python 3.12 (the daemon refuses an older interpreter)
+python-types	python3 -m mypy --strict pfstep tests *.py	Q.mypy	python3 -m mypy --strict --python-version 3.12 pfstep tests *.py	the 3.12 floor's rules
+loc-report	GOWORK=off go run ./tools/locreport HEAD^1 HEAD	Q.loc-report	go run ./tools/locreport	the table goes into the gate's log; a warning never fails it
+comment-lint	GOWORK=off go run ./tools/commentlint HEAD^1 HEAD	Q.comment-lint	go run ./tools/commentlint	—
+full-bar	go install golang.org/x/vuln/cmd/govulncheck	AU.govulncheck-pin	govulncheck	the gate host has it at the pinned version
+full-bar	tmux and a git identity on the runner	-	-	the gate host's own setup; the tests that need them fail without them
+full-bar	cd webui && npm ci && npm run build	prep.webui	npm run build	—
+full-bar	cd webui && npx playwright install --with-deps chromium	-	-	the gate host's own setup; the console browser tests fail without the browser
+full-bar	fragments-composed	G0.fragments-composed	go run ./tools/fragments composed	—
+full-bar	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1	G0.go-units	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1	—
+full-bar	npm ci --ignore-scripts --no-audit --no-fund	prep.npm	npm ci	—
+full-bar	npm install -g @earendil-works/pi-coding-agent	G2.pi-pin	pi-coding-agent	the gate host's pi, not older than the pin
+full-bar	GOWORK=off sh test/e2e-parallel.sh	G2.e2e	sh test/e2e-parallel.sh	—
+full-bar	GOWORK=off sh test/e2e-parallel.sh (the two tests that read the live npm registry and vuln.go.dev)	G2.e2e-network	sh test/e2e-parallel.sh	outside the network namespace
+full-audit	cd webui && npm ci && npm run build	prep.webui	npm run build	—
+full-audit	go install golang.org/x/vuln/cmd/govulncheck	AU.govulncheck-pin	govulncheck	—
+full-audit	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate	AU.audit	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate	—

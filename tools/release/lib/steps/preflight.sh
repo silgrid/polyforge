@@ -2,6 +2,9 @@
 # preflight: everything this run relies on, checked before anything is built or published.
 #  - the release worktree: this kit's checkout (common.sh REPO) clean (no change, no untracked file), HEAD detached
 #    (README: 发布 worktree), HEAD = --commit when given: the commit the freeze archives (plan-repo §3 10, §4);
+#  - the local gate: the repository's pinned public key (tools/gate/release-public.pem) is the release signing key's,
+#    and HEAD has a signed gate result that verifies with it, with every group a release needs and every item 0
+#    (common.sh gate_result_check); a rehearsal only reports it;
 #  - tools; xtrace off; the signing key a regular 0600 file (its mode only: the key is not read here); the public key's
 #    key id under the key name dev is DEV_KEY_ID (the keyId every host image's channel.json carries, M-design §3.3);
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
@@ -37,6 +40,10 @@ verdict() {   # verdict WHAT CMD...: a dry run reports, a real run stops at the 
 has_tools() { local t; for t in "$@"; do command -v "$t" > /dev/null || { echo "缺少 $t"; return 1; }; done; }
 key_safe() { [[ -f $DIST_KEY && ! -L $DIST_KEY && $(stat -c %a "$DIST_KEY") == 600 ]] || { echo "$DIST_KEY 必须是 0600 普通文件"; return 1; }; }
 exists_all() { local p; for p in "$@"; do [[ -e $p ]] || { echo "缺 $p"; return 1; }; done; }
+pinned_gate_key() {
+  local got
+  got=$(key_id "$GATE_PUBKEY" dev) && [[ $got == "$DEV_KEY_ID" ]] || { echo "$GATE_PUBKEY 的 key id 是 ${got:-读不出}"; return 1; }
+}
 key_is_dev() {
   local got want
   got=$(key_id "$DIST_PUBKEY" "$DIST_KEY_NAME") want=$(dist_key_id)
@@ -163,6 +170,13 @@ verdict '发布 worktree 干净（没有改动、没有未跟踪文件）' check
 verdict 'HEAD 是 detached（专用发布 worktree，README：发布 worktree）' checkout_detached
 verdict '没有等待拼接的片段（.polyforge/fragments.conf；README：发版前拼接）' fragments_assembled "$REPO" HEAD
 [[ -z $WANT_COMMIT ]] || verdict "HEAD = --commit $WANT_COMMIT" head_is "$WANT_COMMIT"
+verdict "钉住的门禁公钥是发版签名公钥（tools/gate/release-public.pem，key id $DEV_KEY_ID）" pinned_gate_key
+if (( REHEARSAL )); then
+  # a rehearsal publishes nothing: it reports a missing or bad gate result and goes on
+  gate_result_check "$(release_head)" "$GATE_PUBKEY" > /dev/null 2>&1 || say '演练：这个提交还没有有效的本地门禁签名结果（正式发布会拒绝）'
+else
+  verdict '提交有本地门禁的有效签名结果（tools/gate/gate.sh --release：全部项为 0）' gate_result_check "$(release_head)" "$GATE_PUBKEY"
+fi
 verdict '工具齐全' has_tools jq openssl node npm flock rsync unzip curl python3 sha256sum git tar xvfb-run docker unshare ip ssh zstd
 ! in_plan "$MODE" pf || verdict '工具齐全（pf 从提交编译）' has_tools go make
 verdict 'xtrace 关闭' test "${-//[^x]/}" = ''
