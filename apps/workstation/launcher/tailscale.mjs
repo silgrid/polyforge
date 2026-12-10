@@ -8,12 +8,12 @@ import { execFile } from 'node:child_process';
 import { closeSync, fstatSync, lstatSync, openSync, readFileSync, renameSync, writeSync } from 'node:fs';
 import { chmod, mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { diagnostic, readJson } from './common.mjs';
+import { diagnostic, readJson, readyMs } from './common.mjs';
 import { child } from './components.mjs';
 
 export const tsVersionPattern = /^\d{1,6}\.\d{1,6}\.\d{1,6}$/;
 export const tsHostnamePattern = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-export const tsReadyMs = 20_000;
+export const tsReadyMs = readyMs(20_000);
 export const tsStopMs = 10_000;
 export const tsProbeMs = 5_000;
 export const tsLogLimit = 10 * 1024 * 1024;

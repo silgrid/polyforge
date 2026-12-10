@@ -256,7 +256,7 @@ for dir in packages node_modules workflows test/fixtures/transcripts; do workspa
 # in them runs in a namespace; a new launcher test file runs here unless it is added), the cases of the files that
 # also hold others by name (netns_cases). kiri/in-image-skip.test.mjs fails when a case of the files run here calls
 # needRoot (itself or through a helper) and is not left out.
-netns_files='container-engine|release|segfetch|supervise|two-stage'
+netns_files='container-engine|release|segfetch|supervise|supervise-hub|supervise-switch|supervise-tailscale|two-stage'
 netns_cases=('^aihub restore: the snapshot comes back' '^aihub delete: busy refused' '^a delete whose init fails afterwards'
   '^a delete that cannot finish holds the hub' '^aihub purge removes the named quarantine entries' '^a hub that did not exit cleanly'
   '^a key the hub refuses \(401\)' '^an upgrade needs room beside the hub store' '^as root with PF_STATION_USER=0:0 in a privileged container'

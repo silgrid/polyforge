@@ -168,7 +168,7 @@ test('HTTPS: the host\'s internal CA is read from its own Caddy front and goes w
     // Read-only: docker exec … cat, never the key beside it.
     assert.ok(!caScripts(server)[0].script.includes('root.key'));
   } finally { await server.close(); }
-  // HTTP (only on a loopback host since dev.31: another is refused before anything runs): no front, nothing read, nothing trusted.
+  // HTTP (only on a loopback host: another is refused before anything runs): no front, nothing read, nothing trusted.
   server = await sshServer({ env: { FAKE_ORIGIN: 'http://localhost:8080' } });
   made = installer();
   try {
