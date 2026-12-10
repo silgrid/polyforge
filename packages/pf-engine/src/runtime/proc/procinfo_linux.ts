@@ -57,13 +57,16 @@ export async function readBootTime(): Promise<number> {
 /**
  * The pids (> 1) of every listed process: the walker behind the L1 snapshot, the L2 group proofs and the
  * L4/L5 sweeps. A read error rejects (the callers fail closed).
+ *
+ * Names only: the numeric entries of /proc are the process directories. With file types, an entry procfs lists
+ * as DT_UNKNOWN (a process exiting while the list is read) makes Node lstat it, and the lstat of the vanished
+ * entry rejects the whole listing, so a busy machine read as an empty process list.
  */
 export async function procListAll(): Promise<number[]> {
-  const entries = await readdir(procRoot, { withFileTypes: true });
   const out: number[] = [];
-  for (const e of entries) {
-    if (!e.isDirectory() || !/^\d+$/.test(e.name)) continue;
-    const pid = Number(e.name);
+  for (const name of await readdir(procRoot)) {
+    if (!/^\d+$/.test(name)) continue;
+    const pid = Number(name);
     if (pid > 1) out.push(pid);
   }
   return out;
