@@ -95,7 +95,8 @@ export interface StartOpts {
   models?: string[] | null;
   /**
    * The owner message that wakes a parked work item (workflow contract 4): appended to the claimed scene's
-   * asks.jsonl once the scene is ready and before the engine starts. null = none.
+   * asks.jsonl once the scene is ready and before the engine starts; never written when the start joins another
+   * claim's run (the caller relays it there). null = none.
    */
   ownerMessage?: capsule.AskLine | null;
   /**
@@ -104,6 +105,9 @@ export interface StartOpts {
    */
   onClaimed?: (() => void) | null;
 }
+
+/** What a start came to: 'claimed' (its own claim), or 'joined' (a wake met a run another claim of this station started). */
+export type StartOutcome = 'claimed' | 'joined';
 
 /**
  * DriverAnswerFace is the owner's way to speak to a driver-driven work item's step: the owner-message relay into
@@ -239,8 +243,13 @@ export interface RuntimeFacade {
   resolve(id: string): string;
   /** Any WI spelling (id or slug) → the canonical id, wi itself when unknown. */
   canonicalID(wi: string): string;
-  /** Claims wi and runs it to a live agent, settling once the claim settled. */
-  start(signal: AbortSignal, wi: string, opts: StartOpts): Promise<void>;
+  /**
+   * Claims wi and runs it to a live agent, settling once the claim settled. A wake (opts.ownerMessage) waits for the
+   * turns queued before it and answers 'joined', claiming nothing, when one of them was a claim of this station.
+   */
+  start(signal: AbortSignal, wi: string, opts: StartOpts): Promise<StartOutcome>;
+  /** Settles once every turn queued on wi's queue before it has settled. */
+  settled(signal: AbortSignal, wi: string): Promise<void>;
   /** The project's workspace yaml (null = the workspace carries none); an unmapped project or a refused yaml is a typed error. */
   loadWorkspace(project: string): Promise<config.WorkspaceConfig | null>;
   /**

@@ -64,7 +64,8 @@ export class FakeRuntime implements runtime.RuntimeFacade {
   aliases = new Map<string, string>();
   busySet = new Set<string>();
   calls: { name: string; args: unknown[] }[] = [];
-  startImpl: (wi: string, opts: runtime.StartOpts) => Promise<void> = async () => {};
+  startImpl: (wi: string, opts: runtime.StartOpts) => Promise<runtime.StartOutcome | void> = async () => {};
+  settledImpl: (wi: string) => Promise<void> = async () => {};
   stopImpl: (wi: string, reason: string) => Promise<void> = async () => {};
   resumePausedImpl: (wi: string) => Promise<string> = async () => 'attached';
   stageAdoptImpl: (item: api.WorkItem, bundle: string) => Promise<runtime.AdoptInfo> = async () => {
@@ -120,9 +121,13 @@ export class FakeRuntime implements runtime.RuntimeFacade {
   canonicalID(wi: string): string {
     return this.resolve(wi) || wi;
   }
-  start(signal: AbortSignal, wi: string, opts: runtime.StartOpts): Promise<void> {
+  async start(signal: AbortSignal, wi: string, opts: runtime.StartOpts): Promise<runtime.StartOutcome> {
     this.#note('start', signal, wi, opts);
-    return this.startImpl(wi, opts);
+    return (await this.startImpl(wi, opts)) ?? 'claimed';
+  }
+  settled(signal: AbortSignal, wi: string): Promise<void> {
+    this.#note('settled', signal, wi);
+    return this.settledImpl(wi);
   }
   loadWorkspace(project: string) {
     this.#note('loadWorkspace', project);
