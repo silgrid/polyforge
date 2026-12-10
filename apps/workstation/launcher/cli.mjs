@@ -1,18 +1,19 @@
 // Stage 1's one-shot commands (interface I4, launcher/README.md). Stage 0 forwards every subcommand it does not own
 // here by execve with PF_BOOT_MODE=cli (boot/CONTRACT.md §I1.18.4): `bootloader check` runs `cli.mjs check`.
-//   check                                        the channel's version and the base level gate (no supervisor needed)
+//   check [--now]                                the newest release of the host's channels, the base level gate and the
+//                                                background download (the supervisor's; without one, read here now)
 //   upgrade <version>                            asks the supervisor; after its switch, polls boot-state's lastOutcome
 //   revert --expect-current <uuid> --to <uuid>   online revert (§I1.18.3 output and exit codes 0/3/5)
 //   aihub status|start|stop|delete | aihub restore <snapshot> | aihub purge <name>...
 //   tailscale status|start [hostname]|stop|restart
 //   launcher-status
 // One JSON line on stdout; a failure's reason code is the last stderr line.
-import { check, readChannel, readChoice } from './channel.mjs';
-import { bootRelease, bootstrapDir, Failure, paths, reasonOf, ref, uuidPattern, versionParts } from './common.mjs';
+import { check } from './channel.mjs';
+import { bootRelease, Failure, paths, reasonOf, ref, uuidPattern, versionParts } from './common.mjs';
 import { ask } from './control.mjs';
 import { upgradeAnswer, waitOutcome } from './switch.mjs';
 
-const usage = 'usage: bootloader check | upgrade <version> | revert --expect-current <uuid> --to <uuid> | ' +
+const usage = 'usage: bootloader check [--now] | upgrade <version> | revert --expect-current <uuid> --to <uuid> | ' +
   'aihub status|start|stop|delete | aihub restore <snapshot> | aihub purge <name>... | tailscale status|start [hostname]|stop|restart | ' +
   'launcher-status';
 
@@ -65,14 +66,12 @@ async function main(argv) {
   const location = paths();
   const self = bootRelease();
   const [command, ...args] = argv;
-  if (command === 'check' && args.length === 0) {
-    if (readChoice() !== 'dev') return print(await check(self));
-    // Only the supervisor can confirm 开发版 (supervise.mjs updateChannel); without it the image's channel holds.
-    try { return print(await ask(location, { command: 'check-update' }, 40_000)); }
+  if (command === 'check' && (args.length === 0 || args.length === 1 && args[0] === '--now')) {
+    try { return print(await ask(location, { command: 'check-update', now: args[0] === '--now' }, 40_000)); }
     catch (error) {
-      if (!(error instanceof Failure) || !['supervisor-unavailable', 'invalid-command'].includes(error.message)) throw error;
+      if (!(error instanceof Failure) || error.message !== 'supervisor-unavailable') throw error;
     }
-    return print(await check(self, { channel: readChannel(bootstrapDir, null) }));
+    return print(await check(self));
   }
   if (command === 'upgrade' && args.length === 1 && versionParts(args[0])) return upgrade(location, self, args[0]);
   if (command === 'revert') {

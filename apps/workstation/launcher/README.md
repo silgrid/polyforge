@@ -27,6 +27,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `envelope.mjs` | 从 `channel/envelope.mjs` 复制来的验签部分。打包规则只允许 import `node:` 内置模块和本目录文件，所以复制一份；`test/units.test.mjs` 交叉核对两份实现，改动时两边一起改 |
 | `tree.mjs` | stage 1 自己的 `pf-tree-v1` 实现（异步，不阻塞心跳），用 CONTRACT 向量测试 |
 | `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接硬链接（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
+| `prefetch.mjs` | 主机自己的更新检查与后台预下载（见「更新频道与后台预下载」）：计时、`check-update` 的回答、在后台装好新版本并写 `staged.json`、交给 upgrade |
 | `release-order.mjs` | Polyforge 裸制品版本排序；Bundle 携带共享源的逐字节副本，兼容版本仍由 `common.mjs` 按原规则比较。 |
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
 | `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json`；dev.31 加唯一的 aside 名 `asideName`、删除 `deleteHub`、清空 `purgeQuarantine`/`sweepTrash`、启动前续做 `settleQuarantine`、非正常停止后的检查 `checkStore`、401 重发策略 `keyVerdict` |
@@ -62,7 +63,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 
 ## 切换（在线 upgrade / revert）
 
-1. upgrade 依次执行（与 dev.25 相同）：`check`、`requires.base` 门、下载安装、引擎空闲、上次恢复已完成、快照空间、维护租约、drain、续租。引擎在 station 的 pf 套接字（`<data>/daemon.sock`）上答 `/status`、`/ops/drain`，路由、键名和原因码（`daemon-busy` 等）都与 dev.28 的 daemon 相同。
+1. upgrade 依次执行（与 dev.25 相同）：`check`、`requires.base` 门、下载安装、引擎空闲、上次恢复已完成、快照空间、维护租约、drain、续租。要升级的版本已在后台装好（`staged.json`）时直接用它，不再读频道；还在下载就等它下完（接着下，不重来）。引擎在 station 的 pf 套接字（`<data>/daemon.sock`）上答 `/status`、`/ops/drain`，路由、键名和原因码（`daemon-busy` 等）都与 dev.28 的 daemon 相同。
    「引擎空闲」：计数（queue、tasks、后台模型调用、每个 Cell 的 running/pending）全为 0，且 `jobs` 为空或全是**已落定的暂停**（`status: paused` 且 `pause_settled: true`：`pf pause` 已经完成收尾，即 SessionEnd(paused) 已送达 AIHub，没有挂起或 park 的 close，也没有正在进行的 resume）。这样的工单保留记录，但不占 agent 和槽位，所以不挡升级。暂停还没收尾完的工单，以及其余状态（running、claiming 等），仍回答 `daemon-busy`。随后的 drain 由引擎按同一条件再判一次（pf `upgradeIdle`）。
 2. 之后**停掉全部组件**（hub、station、tailscaled、容器引擎），用当前 pf 拍快照（`aihub/upgrade.json`，格式不变）。
 3. 写 `transition.json`（`requested`，`payload {hubRan, snapshot}`），回答 `{status:'switching', transition, to}`，然后 **exit 75**。这一步不写 `selection.json`：指针只有 stage 0 写。
@@ -77,9 +78,11 @@ revert（§I1.18.3 在线）：
 
 owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运行的 release 再拉起它，状态目录与登录不变。
 
-## 更新频道
+## 更新频道与后台预下载
 
-`check` 与 `upgrade` 读镜像的 `channel.json`，再套上 owner 的选择 `<c>/update-channel`（`release`、`rc` 或 `dev`，设置 › 主机「更新频道」写入，`../boot/CONTRACT.md` 附录 H）：选择只把 `channel` 换成所选频道、`root` 换成 `/channels/<所选>`，公钥、`keyId` 与源仍是镜像的；清单的 payload `channel` 必须等于所选频道。选择为 `dev` 时 `check` 交给在运行的 supervisor（控制套接字的 `check-update`，只回答检查结果），supervisor 与 `upgrade` 先用本机网页登录读 station 的 `GET /api/host/dev-channel-eligibility`（读完即注销），只有 `{eligible: true}` 才用 `/channels/dev`；不合格、station 未就绪或 supervisor 不在 → 镜像频道，选择文件不变。资格只决定用哪个频道，三个频道都公开可下载。换频道不安装任何东西，`newer()` 照旧只向前：所选频道的最新版不比当前新，`check` 就答没有更新。
+`check`、后台检查与 `upgrade` 读镜像的 `channel.json`，再按主机信息文件 `<c>/host-info.json`（`{"schema":1,"dev":…,"channel":…}`，station 写，设置 › 主机「开发版」「更新频道」，`../boot/CONTRACT.md` 附录 H）读所选频道和比它稳定的频道：`dev` → `dev`、`rc`、`release`；`rc` → `rc`、`release`；`release` 只读自己。每个频道只把 `channel` 换成它、`root` 换成 `/channels/<它>`，公钥、`keyId` 与源仍是镜像的；各自清单的 payload `channel` 必须等于它。清单 404 的频道跳过，其余任何失败使整次检查失败（没有半套结果）；取发布顺序最新的一个（`channel.mjs` `latest`），回答里带上它所在的 `channel`。没有可读的 `host-info.json`，或镜像频道不是三个之一（演练的 test 频道）时，只读镜像频道。改身份或频道不安装任何东西，`newer()` 照旧只向前；最新版需要更高的镜像等级时回答 `blocked: base-required`，不退而选较旧的。
+
+后台预下载（`prefetch.mjs`）：没有切换进行中的 supervisor 自己检查——启动时（候选在 COMMITTED 之后）、之后每 6 小时，失败（断网、频道不可达）30 分钟后重试，只记诊断行 `launcher update-check-<码>`，不提示、不报错，保留上一次的回答。发现可装的新版本、且没有别的操作（upgrade、revert、hub 操作）占着时，在后台按「下载」的规则装成 `releases/<uuid>`（组件去重照旧），不切换，然后写 `<c>/staged.json` = `{version, id}`（stage 0 的 B9 保留它，容器重启不删）。最多一个：更新的版本装好后改写 `staged.json`、删掉上一个预装且没被 selection 与 transition 引用的目录；正在下载的旧版本先停下。`staged.json` 指向的版本不比本 release 新时，启动时删掉该文件。控制套接字的 `check-update` 回答上一次的结果，`{now:true}` 时立即检查（设置页「检查更新」、`host-info.json` 改动后 station 发起），重叠的检查合并；有预下载时回答带 `staged`（`downloading` 或 `ready`）。revert 前先停下正在进行的下载。测试旋钮 `PF_LAUNCHER_TEST_UPDATE_PERIOD_MS`、`PF_LAUNCHER_TEST_UPDATE_RETRY_MS`。
 
 ## 下载（segfetch.mjs）
 
@@ -100,7 +103,7 @@ owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运�
 
 | 命令 | 输出 | 退出码 |
 |---|---|---|
-| `check` | `{current, latest, upgradable, blocked, requiredBase, baseLevel}`。`blocked` 为 `null` 或 `'base-required'`（payload 的 `requires.base` 大于镜像的 `base.json.level`）；被阻止时 `upgradable:false`。`requiredBase` 恒为 payload 的整数；`baseLevel` 是 `PF_BOOT_BASE_LEVEL`（stage 0 总会给）。`current` 是 `PF_BOOT_VERSION`：stage 0 把 `check` 转发给正在运行的 release，试运行期间即候选，所以这段时间 `current` 是候选版本（CONTRACT 附录 A7）。**不经过监管进程**：直接读频道 | 0；失败 1，最后一行 stderr 为 `channel-invalid` / `channel-unavailable` / `signature-invalid` / `manifest-invalid` |
+| `check [--now]` | `{current, latest, upgradable, blocked, requiredBase, baseLevel, channel, staged?}`。`latest` 是主机频道集合里最新的版本，`channel` 是它所在的频道（见「更新频道与后台预下载」）。`blocked` 为 `null` 或 `'base-required'`（payload 的 `requires.base` 大于镜像的 `base.json.level`）；被阻止时 `upgradable:false`。`requiredBase` 恒为 payload 的整数；`baseLevel` 是 `PF_BOOT_BASE_LEVEL`（stage 0 总会给）。`staged` 只在 `upgradable` 且后台正在下载（`downloading`）或已装好（`ready`）这个版本时出现。`current` 是 `PF_BOOT_VERSION`：stage 0 把 `check` 转发给正在运行的 release，试运行期间即候选，所以这段时间 `current` 是候选版本（CONTRACT 附录 A7）。问在运行的 supervisor（`check-update`；`--now` 时立即检查，否则回答上一次的结果）；supervisor 不在时直接读频道 | 0；失败 1，最后一行 stderr 为 `channel-invalid` / `channel-unavailable` / `signature-invalid` / `manifest-invalid` |
 | `upgrade <版本>` | `{status, version, reason?, detail?}`（`detail` 只随 `maintenance-busy`：station 拒绝维护租约时 409 的 `busy` 列表，逗号分隔，每项是挡住它的项名如 `containers`，或 `session:<会话 id>:<原因>+<原因>`；其余内容丢弃，最多 8 项），`status` 仍只有 `upgraded`、`rolled-back`、`unchanged`、`recovery-required` 四种（没有新的 status）。切换期间 CLI 一直等待，从 `boot-state.json` 的 `lastOutcome` 读结果；回退时还要等旧 release 再次 READY，再把 `lastOutcome.notes` 里的 `aihub-restore-required` 作为 reason | 0；请求发出后连接出错：输出 `recovery-required`，exit 1 |
 | `revert --expect-current <uuid> --to <uuid>` | §I1.18.3：`{status:'reverted'\|'refused'\|'failed', mode:'online', reason, detail?, current}`（`detail` 同 upgrade） | 0 / 3 / 5；参数错误 2 |
 | `aihub status\|start\|stop`、`aihub restore <快照>` | 与 dev.25 相同（见下文） | 0 / 1 |
@@ -120,7 +123,7 @@ upgrade 的 reason 比 dev.25 多出的固定码（客户端文案表应补上�
 | `version-not-newer`、`release-*`、`base-too-old`、`state-write-failed` 等 | `rolled-back` | stage 0 拒绝了候选（`rejected`，候选从未启动） |
 | `switch-outcome-unknown` | `recovery-required` | 等待 2100 s 仍没有 `lastOutcome` |
 
-控制套接字 `components/control.sock`（一行 JSON 请求，回答 `{value}` 或 `{error}`）：`upgrade`、`revert {expectCurrent, to}`、`launcher {action:'status'}`、`aihub …`、`tailscale …`、`containers …`（只走套接字，没有 CLI 子命令）。`check` 不再走套接字。切换已记录之后，任何请求都回答 `{error:'switching'}`。
+控制套接字 `components/control.sock`（一行 JSON 请求，回答 `{value}` 或 `{error}`）：`check-update {now?}`、`upgrade`、`revert {expectCurrent, to}`、`launcher {action:'status'}`、`aihub …`、`tailscale …`、`containers …`（只走套接字，没有 CLI 子命令）。`check` 先走套接字的 `check-update`。切换已记录之后，任何请求都回答 `{error:'switching'}`。
 
 ## 接口 I6 的消费
 
@@ -351,6 +354,7 @@ node --test workstation/launcher/test/container-engine.test.mjs   # 真启动门
 | `units.test.mjs` | 版本；空闲检查；`pf-tree-v1` 对照 CONTRACT 向量；复制的验签与原件一致；`channel.json` 与 payload；每个日志 phase 的 `repairHub`；候选建库的隔离；空间门槛（200 MiB tmpfs）；种子拒绝；`revertHub`（表驱动：`--check` 0/3/applying、newer/applying 未知版本、无 `schema.json`、读不出 × 有无快照、指定快照）与隔离区列表；transition 的写权限；切换结果映射；随测试冻结的 dev.28 stage 1 的校验和；Harness 配置迁移 |
 | `cli.test.mjs` | `upgrade` 连不上监管进程时回答 unchanged；CLI 时限；切换后等 `lastOutcome`（upgraded / rolled-back / hub 停住）；dev.25 的 status 原样透传；revert 输出与退出码 0/3/5/2；`settle.mjs`（pf 不接受时恢复、接受时保留）；没有 stage 0 时不运行 |
 | `release.test.mjs` | 信封、签名与 payload 绑定；`check` 的 base 门与有效源；组件安装：越界、符号链接、重名、反斜杠、跨根成员、多余 `bin/` 文件、树摘要不符、过大、摘要不符、404 立即失败、同一 release 复用；组件去重：树相同不下载（计数为 0）、只下载变了的组件、已装副本被改过就重新下载、下载中和复制中被杀后再次升级收敛；代理：只有代理能到的频道，`check` 与安装都经 `HTTP_PROXY`，`NO_PROXY` 命中直连 |
+| `prefetch.test.mjs` | 频道集合与取最新（开发版读三个、预览版读两个，`X.dev.N` 在 `X` 前，404 的频道跳过，不可达整次失败）；base 门不下载；后台安装、`staged.json`、不切换；upgrade 接手下载中的版本、离线也接手已装好的；更新的版本替换并删掉旧目录；旧的 `staged.json` 启动时删除；别的操作占着时不下载；先离线、稍后自己重试并装好 |
 | `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测）；代理（`test/proxy.mjs`：netns 里的最小代理，`channel.invalid` 只有它能解析）：http 源经 `HTTP_PROXY` 分段下载、代理后面停滞仍超时，https 源经 `HTTPS_PROXY` 的 CONNECT（仍只 `http/1.1`，user:pass 只给代理，隧道 407 报 `download-proxy-refused`、只请求一次），`NO_PROXY` 命中直连、小写优先、绝对 URL 请求的 407 报 `download-proxy-refused`、只请求一次，解析不了的代理地址报 `download-proxy-invalid` 且不出现地址原文（含 CLI） |
 | `supervise-*.test.mjs`、`supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加 dev.29 形态的假件（`bin/pf` 把 `aihub` execve 给假 `station/aihub/aihub`；假 `station/station.mjs` 带引擎的 pf 套接字；假 `station/hub-key.mjs`）和假 tailscaled，按主题分四个文件。`supervise-hub`：内置 AIHub 各例（升级、快照与恢复、首启中的停止）。`supervise-switch`：引擎拒绝启动时已提交的 release 降级（页面照开、READY、不重启、`launcher-status` 写明、引擎起来后转 running），候选因此试运行失败，以及重试间隔；HTTPS 下的维护租约；镜像种子。`supervise-tailscale`：tailscaled 各例（含跨切换、可选的真 tailscaled）。`supervise`：恢复被打断后续完与没有日志时停住；station 的启动参数与环境；fd 3 时序与子进程环境；station 只收到一次 SIGTERM；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）。经 stage 0 替身运行时，`hub-run.mjs` 用 `PF_LAUNCHER_TEST_READY_MS`（5 s）缩短 station 与 tailscaled 的就绪时限（产品默认 20 s；真 stage 0 按 CONTRACT 附录 B8 删掉 `PF_*TEST*` 变量，release 不会带上它），等不到就绪的用例因此只等 5 s |
 | `two-stage.test.mjs` | 真 Go stage 0（`bootloader`，测试时 `go build` 一次，或用 `PF_BOOTLOADER_BIN` 指定的程序）加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、root 下 bootloader 与 pf 都以 root 运行、经代理（`../boot/CONTRACT.md` 附录 E：频道只有代理能到时，首启、`check`、`upgrade` 都经 `HTTP_PROXY`，升级只下载树变了的组件） |

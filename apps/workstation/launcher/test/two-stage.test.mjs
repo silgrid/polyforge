@@ -66,12 +66,15 @@ test('behind a proxy (附录 E): the first boot, check and an upgrade reach a ch
   assert.equal(after.station, 'new');
   assert.ok(run.proxied.every(entry => entry.method === 'GET' && /^http:\/\/channel\.invalid:\d+\/channels\/test\//.test(entry.target)),
     JSON.stringify(run.proxied));
-  // stage 0's first boot: the manifest and five ZIPs; stage 1: the manifest for check, the manifest for upgrade and the
-  // ZIPs of the components whose tree changed: pf, station and web (runtime and workflows, unchanged, are linked).
+  // stage 0's first boot: the manifest and five ZIPs; stage 1's own check in the background: the manifest and the ZIPs
+  // of the components whose tree changed, pf, station and web (runtime and workflows, unchanged, are linked), each
+  // once: `check` answers that check and the upgrade switches to what it installed. The new release checks once more.
   const names = run.proxied.map(entry => entry.target.split('/').pop());
-  assert.equal(names.filter(name => name === 'manifest.json').length, 3, names.join());
+  assert.equal(names[0], 'manifest.json', names.join());
+  const manifests = names.filter(name => name === 'manifest.json').length;
+  assert.ok(manifests >= 2 && manifests <= 3, names.join());
   const first = new Set(names.slice(1, names.indexOf('manifest.json', 1)));
-  const upgradeBlobs = names.slice(names.lastIndexOf('manifest.json') + 1);
+  const upgradeBlobs = names.slice(names.indexOf('manifest.json', 1) + 1).filter(name => name !== 'manifest.json');
   assert.equal(first.size, 5, names.join());
   assert.ok(upgradeBlobs.length === 3 && upgradeBlobs.every(sha => !first.has(sha)), names.join());
 });

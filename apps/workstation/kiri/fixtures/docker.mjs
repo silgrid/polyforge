@@ -6,7 +6,7 @@ const fixture = JSON.parse(readFileSync(process.env.KIRI_FIXTURE, 'utf8'));
 const [contextFlag, context, ...args] = process.argv.slice(2);
 const call = { contextFlag, context, args, passwordPresent: 'PF_STATION_PASSWORD' in process.env,
   overridesPresent: fixture.overrides.some(key => key in process.env),
-  station: Object.fromEntries(['PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT']
+  station: Object.fromEntries(['PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT', 'PF_STATION_DEV']
     .filter(key => key in process.env).map(key => [key, process.env[key]])) };
 if (args[0] === 'load') {
   const staged = args[2];

@@ -745,6 +745,19 @@ test('the app\'s startLocal({ owner, aihubDefault: true }) turns the built-in AI
   assert.ok(run.args.includes('PF_STATION_AIHUB_DEFAULT'));
 });
 
+test('a 开发版 app\'s host gets PF_STATION_DEV=1 from the Docker CLI\'s environment (never argv); any other host none', async t => {
+  const dev = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }] });
+  await dev.start({ owner: { login: 'alice' }, dev: true });
+  const run = (await dev.log()).find(c => c.args[1] === '--detach');
+  assert.equal(run.station.PF_STATION_DEV, '1');
+  assert.ok(run.args.includes('PF_STATION_DEV') && !run.args.includes('PF_STATION_DEV=1'));
+  const plain = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }], env: { PF_STATION_DEV: 'yes' } });
+  await plain.run();
+  const other = (await plain.log()).find(c => c.args[1] === '--detach');
+  assert.equal(other.station.PF_STATION_DEV, undefined);
+  assert.ok(!other.args.includes('PF_STATION_DEV'));
+});
+
 test('leaves out an owner value with a control character and a default other than on', async t => {
   const f = await fixture(t, { hostImage: recorded(NEW), images: [{ id: NEW }],
     env: { PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'bad\nname', PF_STATION_AIHUB_DEFAULT: 'yes' } });

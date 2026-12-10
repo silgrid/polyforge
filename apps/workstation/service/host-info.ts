@@ -24,7 +24,7 @@ export const channelChoices = (dev: boolean): UpdateChannel[] => dev ? [...updat
 
 export type HostInfoView =
   | (HostInfo & { choices: UpdateChannel[] })
-  /** A station the Bundle does not run (no <state>/components, no image channel): nothing to choose. */
+  /** A station the Bundle does not run, or an image on another channel than the three: nothing to choose. */
   | { dev: null; channel: null; choices: [] };
 
 /** The file's record, or undefined when absent or not exactly {schema: 1, dev, channel} with a channel `dev` may pick. */
@@ -52,8 +52,9 @@ export function createHostInfo({ state, channelFile = imageChannelFile, env = pr
     return found?.format === 'current' ? found.channel : undefined;
   }
 
+  /** A Bundle host on a public channel; an image of another one (a rehearsal's test channel) follows that one alone. */
   function bundleHost(): boolean {
-    try { return image() !== undefined && lstatSync(components).isDirectory(); } catch { return false; }
+    try { return isUpdateChannel(image()) && lstatSync(components).isDirectory(); } catch { return false; }
   }
 
   /** What an absent file means: the container's parameter, and the image's channel where this host may pick it. */

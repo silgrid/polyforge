@@ -39,9 +39,11 @@ const aihub = ['invalid-command', 'operation-in-progress', 'operation-failed', '
 const recoveryOnly = ['restart-required', 'rollback-unavailable', 'selection-repair-required', 'supervisor-stopping',
   'daemon-drained-busy', 'daemon-drain-unconfirmed', 'supervisor-unavailable', 'switch-outcome-unknown'];
 // The supervisor's own start (selection and seed repair) and its diagnostics: no page asks then. station-engine-down is
-// launcher-status's verdict on a station whose engine refused its start (the page says why itself, issues.engine).
+// launcher-status's verdict on a station whose engine refused its start (the page says why itself, issues.engine). The
+// update watch's own (prefetch.mjs): manifest-missing, a channel without a Bundle, which a check passes over;
+// update-replaced, a background download a newer release stopped.
 const internal = ['selection-invalid', 'selection-repair-failed', 'seed-selection-repair-required', 'seed-version-invalid',
-  'seed-stage-failed', 'transition-invalid', 'station-engine-down'];
+  'seed-stage-failed', 'transition-invalid', 'station-engine-down', 'manifest-missing', 'update-replaced'];
 // 设置 → 常规 → 对外访问: a refused `tailscale start|stop|restart` (the control socket's {error}) or a failed tailscaled's
 // status reason (tailscale-start-failed, tailscale-not-ready), through the host's /api/host/remote; the sentence is
 // remoteReason's (renderer/settings/remote-client.ts). invalid-command is an old launcher: the page's unsupported.

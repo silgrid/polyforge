@@ -110,3 +110,10 @@ test('a station the Bundle does not run has nothing to choose and writes no file
   assert.deepEqual((await f.call()).body, { dev: null, channel: null, choices: [] });
   assert.equal((await f.call('POST', { channel: 'rc' })).status, 409);
 });
+
+test('an image on another channel than the three (a rehearsal\'s test channel) gets no file and offers no choice', async t => {
+  const f = await fixture(t, { image: 'test', env: { PF_STATION_DEV: '1' } });
+  f.info.ensure();
+  await assert.rejects(readFile(f.file), { code: 'ENOENT' });
+  assert.deepEqual((await f.call()).body, { dev: null, channel: null, choices: [] });
+});

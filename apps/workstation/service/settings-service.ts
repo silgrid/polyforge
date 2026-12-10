@@ -556,6 +556,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   // is checked per caller after the shared subprocesses finish.
   let reading: ReturnType<typeof read> | undefined;
   let checking: ReturnType<typeof readComponents> | undefined;
+  let checkingNow: ReturnType<typeof readComponents> | undefined;
 
   /**
    * The Bundle channel's newest version (`bootloader check`); undefined on a host the Bundle does not run. From M stage 1
@@ -563,11 +564,11 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
    * it needs a newer base image than this one (`requiredBase`, its level), which no Bundle update brings: the image
    * layer does (host-image.ts; the Mac's new app, a Linux host's installer --upgrade). `blockedMessage` says where.
    */
-  async function readComponents() {
+  async function readComponents(now: boolean) {
     const bundle = await installedBundle(state, bin);
     if (!bundle || !state) return;
     const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
-      execFile(bootstrap, ['check'], {
+      execFile(bootstrap, now ? ['check', '--now'] : ['check'], {
         cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 42_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });
@@ -868,9 +869,16 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       verify();
       return result;
     },
-    async checkComponents(verify: () => void) {
-      checking ??= readComponents().finally(() => { checking = undefined; });
-      const result = await checking;
+    /** `now`: stage 1 checks the channels now instead of answering its last check (the page's 「检查更新」, a changed channel). */
+    async checkComponents(verify: () => void, { now = false }: { now?: boolean } = {}) {
+      let result;
+      if (now) {
+        checkingNow ??= readComponents(true).finally(() => { checkingNow = undefined; });
+        result = await checkingNow;
+      } else {
+        checking ??= readComponents(false).finally(() => { checking = undefined; });
+        result = await checking;
+      }
       verify();
       if (!result) throw new HttpError(502, '无法读取主机版本或频道。');
       return result;

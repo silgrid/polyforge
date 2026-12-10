@@ -99,29 +99,21 @@ test('check and upgrade refuse a Bundle that needs a newer base image (requires.
   ] });
   const [checked, upgrade] = run.out;
   assert.deepEqual(checked.stdout, { current: '0.3.0-dev.2', latest: '0.3.0-dev.3', upgradable: false, blocked: 'base-required',
-    requiredBase: 6, baseLevel: 5 }, run.diagnostics);
+    requiredBase: 6, baseLevel: 5, channel: 'test' }, run.diagnostics);
   assert.deepEqual(upgrade.stdout, { status: 'unchanged', version: '0.3.0-dev.2', reason: 'base-required' });
   assert.equal(run.selection.current.version, '0.3.0-dev.2');
   assert.deepEqual(await readdir(join(run.state, 'components/releases')), [run.selection.current.id]);
 });
 
-test('a dev choice applies only while the station confirms the official AIHub login; otherwise the image\'s channel holds', async t => {
-  const plan = eligible => [{ do: 'start' }, { do: 'write', path: 'components/update-channel', value: 'dev\n' },
-    { do: 'write', path: 'fixture.json', value: JSON.stringify({ devEligible: eligible }) },
-    { do: 'cli', args: ['check'] }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'stop' }];
-  // The channel offers a release signed for dev: it fits /channels/dev, and is refused under the image's test channel.
-  const dev = payload => { payload.channel = 'dev'; };
-  const yes = await hubRun(t, { env: owner, nextMutate: dev, plan: plan(true) });
-  assert.deepEqual([yes.out[0].stdout.latest, yes.out[0].stdout.upgradable], ['0.3.0-dev.3', true], yes.diagnostics);
-  assert.deepEqual(yes.out[1].stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, yes.diagnostics);
-  const asked = run => run.entries.filter(entry => entry.path === '/api/host/dev-channel-eligibility');
-  assert.ok(asked(yes).length >= 2 && asked(yes).every(entry => entry.signedIn), JSON.stringify(asked(yes)));
-  assert.equal(yes.entries.filter(entry => entry.path === '/api/web-auth' && entry.method === 'DELETE').length, asked(yes).length);
-
-  const no = await hubRun(t, { env: owner, nextMutate: dev, plan: plan(false) });
-  assert.equal(no.out[0].stderr.at(-1), 'manifest-invalid', no.diagnostics);
-  assert.deepEqual(no.out[1].stdout, { status: 'unchanged', version: '0.3.0-dev.2', reason: 'manifest-invalid' }, no.diagnostics);
-  assert.equal(no.selection.current.version, '0.3.0-dev.2');
+test('the supervisor checks by itself and downloads the newer release in the background; 「更新到 X」 switches to that one', async t => {
+  const run = await hubRun(t, { env: owner, plan: [{ do: 'start' }, { do: 'cli', args: ['check', '--now'] }, { do: 'sleep', ms: 4000 },
+    { do: 'cli', args: ['check'] }, { do: 'cli', args: ['upgrade', '0.3.0-dev.3'] }, { do: 'stop' }] });
+  const [first, later, upgrade] = run.out;
+  assert.deepEqual([first.stdout.latest, first.stdout.upgradable, first.stdout.channel], ['0.3.0-dev.3', true, 'test'], run.diagnostics);
+  assert.equal(later.stdout.staged, 'ready', run.diagnostics);
+  assert.match(run.diagnostics, /launcher update-staged/);
+  assert.deepEqual(upgrade.stdout, { status: 'upgraded', version: '0.3.0-dev.3' }, run.diagnostics);
+  assert.equal(run.selection.current.version, '0.3.0-dev.3');
 });
 
 test('a candidate whose stage 1 cannot even load is rolled back, and the old release drops the untouched snapshot', async t => {

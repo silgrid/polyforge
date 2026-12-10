@@ -280,7 +280,8 @@ export type SettingsViewProps = {
   /** The installed Bundle's previous version; null when it has none. */
   bundlePreviousVersion?: string | null;
   /** Asks the workstation's channel for its newest version (此主机's 「检查 Bundle 更新」). */
-  checkComponents?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
+  /** `now`: the host checks its channels now instead of answering its last check. */
+  checkComponents?: (signal: AbortSignal, now?: boolean) => Promise<SettingsComponentsCheck>;
   /** 「退出此浏览器」 at the end of 此主机; App gives it to a browser only: the Mac app signs each host in by itself. */
   onSignOut?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;

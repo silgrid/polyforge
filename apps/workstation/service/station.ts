@@ -169,7 +169,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     maintaining: () => currentMaintenance() !== undefined }).handle);
   // GET/POST /api/settings/host-info (host-info.ts): 开发版 and the update channel, chosen in 设置 › 主机; a change has
   // stage 1 check again at once.
-  const hostInfo = createHostInfo({ state, changed: () => void settings.checkComponents(() => {}).catch(() => {}) });
+  const hostInfo = createHostInfo({ state, changed: () => void settings.checkComponents(() => {}, { now: true }).catch(() => {}) });
   hostInfo.ensure();
   routes.push(hostInfo.handle);
   // GET /api/host/image and /api/host/image/check (host-image.ts): the image facts (base.json, a legacy image), the
@@ -871,6 +871,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
       if (path === '/api/settings' && method === 'GET') return json(res, 200, await settings.read(verify));
       if (path === '/api/settings/components' && method === 'GET') return json(res, 200, await settings.checkComponents(verify));
+      // The same answer from a check of the channels made now; like every settings route, the host login only.
+      if (path === '/api/settings/components' && method === 'POST') return json(res, 200, await settings.checkComponents(verify, { now: true }));
       if (path === '/api/settings/config' && method === 'POST') {
         const input = await readJson(req, 24 * 1024);
         if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {

@@ -19,7 +19,8 @@ import './settings-version.css';
 // 「更新到 X」 names the version and asks first (K6): the update restarts the host's service.
 type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> & {
   loading: boolean;
-  onCheck?: (signal: AbortSignal) => Promise<SettingsComponentsCheck>;
+  /** `now`: the host checks its channels now (the 「检查更新」 button); else its last answer (opening). */
+  onCheck?: (signal: AbortSignal, now?: boolean) => Promise<SettingsComponentsCheck>;
   /**
    * Another trigger than the 「检查 Bundle 更新」 button (the rail's brand): its class, accessible name, description (the
    * newer-version mark's words, update-watch.ts), tooltip (the folded rail shows no name) and content. The popover then
@@ -258,14 +259,14 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   else if (channel && 'blocked' in channel) line = { text: channel.blocked };
   else if (!onCheck) line = { text: '无法检查更新' };
 
-  function check() {
+  function check(now = false) {
     if (!onCheck || pending) return;
     void action.run(async () => {
       const controller = new AbortController();
       request.current = controller;
       setAsking(false);
       setReport(undefined);
-      try { setReport(await onCheck(controller.signal)); }
+      try { setReport(await onCheck(controller.signal, now)); }
       finally { request.current = null; }
     });
   }
@@ -273,7 +274,7 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   return <>
     <header className="pf-version-head"><h2 id={titleId}>Bundle 版本</h2>
       <Button icon={<Icon name="refresh" />} kind="icon" size="small" aria-label="检查更新" title="检查更新"
-        disabled={!onCheck || pending} onClick={check} /></header>
+        disabled={!onCheck || pending} onClick={() => check(true)} /></header>
     <div className="pf-version-body">
       <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
         {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>

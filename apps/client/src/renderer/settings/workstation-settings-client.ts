@@ -207,11 +207,14 @@ async function removeCell({ id }: { id: string }): Promise<void> {
 
 let channelRevision = 0;
 
-/** The host's Bundle against its channel (GET /api/settings/components): the popover's check and the background one (update-watch.ts). */
-export async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
+/**
+ * The host's Bundle against its channels: GET /api/settings/components answers the host's last check (the background
+ * read, update-watch.ts; the popover opening), POST has it check now (`now`, the popover's 「检查更新」).
+ */
+export async function checkComponents(signal: AbortSignal, now = false): Promise<SettingsComponentsCheck> {
   const revision = channelRevision;
   const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage, channel, staged } =
-    await request('/api/settings/components', signal);
+    await request('/api/settings/components', signal, now ? 'POST' : 'GET', now ? {} : undefined);
   if (revision !== channelRevision) throw new Error('更新频道已变更，请重新检查。');
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
@@ -463,10 +466,10 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     ...snapshot,
     // The whole settings are read again after a check only when it found other installed versions than the snapshot's
     // (or failed, so it found none): that read spawns 5+N pf processes, and the popover waits for it.
-    checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal) => {
+    checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal, now?: boolean) => {
       let report: SettingsComponentsCheck | undefined;
       // The brand's newer-version mark follows each answer (update-watch.ts).
-      try { return report = recordBundleCheck(await checkComponents(signal)); }
+      try { return report = recordBundleCheck(await checkComponents(signal, now)); }
       finally {
         const same = report && report.current === snapshot.bundleVersion &&
           (report.previous === undefined || report.previous === snapshot.bundlePreviousVersion);

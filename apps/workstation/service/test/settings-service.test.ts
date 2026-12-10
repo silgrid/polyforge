@@ -682,6 +682,13 @@ process.stdout.write(readFileSync(state + '/check.json'));
     await answer(odd);
     await assert.rejects(check(), { status: 502, message: '无法读取主机版本或频道。' }, JSON.stringify(odd));
   }
+  // The channel the newest release is on and its background download pass on; a staged release only with an update.
+  const service = createSettingsService({ pf: offlinePf(), bin, cwd: root, selectPi: () => undefined, state, bootstrap });
+  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, channel: 'rc', staged: 'ready' });
+  assert.deepEqual(await service.checkComponents(() => {}, { now: true }), { ...base, latest: '0.3.0-dev.27', upgradable: true, channel: 'rc', staged: 'ready' });
+  assert.deepEqual(JSON.parse((await readFile(join(state, 'argv.jsonl'), 'utf8')).trim().split('\n').at(-1)!), ['check', '--now']);
+  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.26', upgradable: false, blocked: null, requiredBase: 1, channel: 'beta', staged: 'ready' });
+  assert.deepEqual(await service.checkComponents(() => {}), { ...base, latest: '0.3.0-dev.26', upgradable: false });
 });
 
 test('the image layer\'s own description names the settings path the blocked sentence sends the page to', async () => {

@@ -350,8 +350,9 @@ test('under the brand it starts at the brand\'s left edge and keeps 8 px inside 
   }
 });
 
-// The newer-version mark (owner 12-06, polyforge#313): in the background, without the popover, the page checks the Bundle
-// once it is connected, then every 6 hours while it shows (a failed check again after 30 minutes); the answer is shared
+// The newer-version mark: in the background, without the popover, the page reads the host's
+// last Bundle check once it is connected, then every 10 minutes while it shows (a failed read again after 10 minutes); the
+// host checks its channels by itself (launcher/prefetch.mjs). The answer is shared
 // by the host's other tabs (localStorage). A newer Bundle marks the brand's version line 「A · B ↑」 in amber (B without
 // the base version they share), only 「A ↑」 where the rail is too narrow; a failed check, offline or a channel out of
 // reach, marks nothing and says nothing.
@@ -401,7 +402,7 @@ test('a newer Bundle marks the brand without opening it: 「A · B ↑」 in amb
   await expect(version).toHaveText('0.3.0-dev.19');
 });
 
-test('the background check comes again after 6 hours, a second tab takes the first one\'s answer, and a failed check marks nothing', async ({ page, context }) => {
+test('the background read comes again after 10 minutes, a second tab takes the first one\'s answer, and a failed read marks nothing', async ({ page, context }) => {
   await page.unrouteAll();
   await context.clock.install();
   const checks: string[] = [];
@@ -415,14 +416,14 @@ test('the background check comes again after 6 hours, a second tab takes the fir
   await signIn(page);
   await expect.poll(() => checks.length).toBe(1);
   await expect(mark(page)).toHaveCount(0);
-  // Five hours on: not yet.
+  // Nine minutes on: not yet.
   answer = 'newer';
-  await context.clock.fastForward('05:00:00');
+  await context.clock.fastForward('00:09:00');
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await page.waitForTimeout(200);
   expect(checks).toHaveLength(1);
-  // Six: once more, and the mark shows.
-  await context.clock.fastForward('01:00:01');
+  // Ten: once more, and the mark shows.
+  await context.clock.fastForward('00:01:01');
   await expect(mark(page)).toBeVisible();
   expect(checks).toHaveLength(2);
   const stored = await page.evaluate(key => JSON.parse(localStorage.getItem(key) ?? 'null'), watchKey);
@@ -433,21 +434,21 @@ test('the background check comes again after 6 hours, a second tab takes the fir
   await expect(mark(other)).toBeVisible();
   expect(checks).toHaveLength(2);
   await other.close();
-  // The channel out of reach six hours later: no mark and no message.
+  // The host without an answer ten minutes later: no mark and no message.
   answer = 'down';
-  await context.clock.fastForward('06:00:01');
+  await context.clock.fastForward('00:10:01');
   await expect.poll(() => checks.length).toBe(3);
   await expect(mark(page)).toHaveCount(0);
   await expect(page.getByRole('alert')).toHaveCount(0);
   await expect(page.locator('.pf-toast, [role="status"].toast')).toHaveCount(0);
-  // A failed check comes again after 30 minutes.
+  // A failed read comes again after 10 minutes.
   answer = 'newer';
-  await context.clock.fastForward('00:30:01');
+  await context.clock.fastForward('00:10:01');
   await expect(mark(page)).toBeVisible();
   expect(checks).toHaveLength(4);
 });
 
-test('an answer for another installed version (the host was just updated) waits 30 minutes, it never checks in a loop', async ({ page, context }) => {
+test('an answer for another installed version (the host was just updated) waits 10 minutes, it never reads in a loop', async ({ page, context }) => {
   await context.clock.install();
   const checks: string[] = [];
   page.on('request', request => { if (new URL(request.url()).pathname === '/api/settings/components') checks.push(request.method()); });

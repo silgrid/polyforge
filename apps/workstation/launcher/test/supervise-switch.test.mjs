@@ -38,7 +38,9 @@ test('an engine that refuses its start: the pages stay up (degraded, READY), lau
   assert.deepEqual([stopped.exit, stopped.left], [0, 0]);
   assert.deepEqual(run.entries.filter(entry => entry.event === 'start').map(entry => entry.engine), ['refused']);
   // READY went to stage 0 while degraded; the station ran on from that start until the stop.
-  assert.match(run.diagnostics, /launcher station-engine-down\nlauncher ready-degraded\nstage0 ready id=\S+\nlauncher engine-up\nstage0 exit /);
+  // (The host's own update check may log between them: launcher/prefetch.mjs.)
+  assert.match(run.diagnostics.replace(/^launcher update-[a-z-]+\n/gm, ''),
+    /launcher station-engine-down\nlauncher ready-degraded\nstage0 ready id=\S+\nlauncher engine-up\nstage0 exit /);
 });
 
 // A candidate: the same verdict fails its trial (the reason the client knows, component-health-failed; the specific

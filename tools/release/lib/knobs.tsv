@@ -22,6 +22,8 @@ PF_BOOT_TEST_FAIL_AT	env	test	env	bootloader/bootloader.go	the first write with 
 PF_GATE_TEST_STOP_MS	env	test	env	bootloader/gate.go	the engine gate's wait before it SIGKILLs a stopping engine's group (default 140 s)
 PF_LAUNCHER_TEST_BOOTSTRAP	env	bypass	env	workstation/launcher/common.mjs	replaces /opt/polyforge/bootstrap, i.e. channel.json (the channel's public key: the Bundle signature anchor) and base.json; stage 0 strips only PF_BOOT_*, so it reaches stage 1 if the container environment has it
 PF_LAUNCHER_TEST_READY_MS	env	test	env	workstation/launcher/common.mjs	shortens the station's and tailscaled's readiness bound (default 20 s) for the launcher's own tests (test/hub-run.mjs); a positive number of ms, anything else keeps the default
+PF_LAUNCHER_TEST_UPDATE_PERIOD_MS	env	test	env	workstation/launcher/prefetch.mjs	shortens the host's own update check period (default 6 h) for the launcher's tests; a positive number of ms, anything else keeps the default
+PF_LAUNCHER_TEST_UPDATE_RETRY_MS	env	test	env	workstation/launcher/prefetch.mjs	shortens the retry after a failed update check (default 30 min) for the launcher's tests (test/prefetch.test.mjs); a positive number of ms, anything else keeps the default
 PF_INSTALL_TEST_GATE	env	test	env	workstation/install-workstation.sh	health-gate seconds "GATE TRIAL POLL"; unset right after reading
 PF_INSTALL_TEST_NAME_PREFIX	env	test	env	workstation/install-workstation.sh	Compose project and image repository prefix; unset right after reading
 PF_INSTALL_TEST_KMOD_ROOT	env	test	env	workstation/install-workstation.sh	a directory standing for / for proc/modules, lib/modules and etc/modules-load.d (the kernel modules check); unset right after reading
