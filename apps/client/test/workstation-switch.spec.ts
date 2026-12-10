@@ -417,7 +417,7 @@ test('此主机 edits the shown host in place; the host menu\'s 「管理…」 
   // Its tabs (dev.31): 连接 first, then 资源与安装 with the two layers and the install; a remote host keeps no 数据 here.
   await expect(dialog.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab')).toHaveText(['连接', '资源与安装']);
   await hostTab(page, '资源与安装').click();
-  await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', 'Harness']);
+  await expect(dialog.getByRole('region', { name: '版本', exact: true }).locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', '更新频道', 'Harness']);
   await expect(dialog.getByRole('button', { name: /修改|编辑/ })).toHaveCount(0);
   // 此主机 lists no other host: each is reached from its row of the host menu (「管理…」).
   await expect(dialog.getByText('实验室')).toHaveCount(0);
