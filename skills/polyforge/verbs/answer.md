@@ -27,7 +27,11 @@ process sweep re-runs first and the lane continues the way the park's
 reason says (a kept hand-off settles without re-running the step, a
 failed dispatch retries with the words). The command opens the work item's door with your own
 key first (aihub's resume-parked door; a paused one's `clean_pause`
-cleared), then the daemon records the words and claims the work item. A
+cleared), then the daemon records the words and claims the work item.
+Between the door and that claim the work item is ready at aihub: when this
+machine's own pull (the butler's watcher) claims it first, the words go to
+that run like an interjection, and an answer that arrives while the park's
+close is still sealing waits for the close — neither is refused. A
 work item this machine holds no scene of — parked on another machine,
 paused with no session here, paused before its workflow started — is
 continued by a claim first (the same door, then this machine's claim, or
