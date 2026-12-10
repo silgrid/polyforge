@@ -7,7 +7,8 @@
 # PF_STATION_MACHINE_NAME (对外访问's default tailnet name polyforge-<name>),
 # PF_STATION_PREVIEW_ORIGIN (the preview origin on --preview-port, published beside the host's port: the station's
 # 30141 over HTTP, Caddy's 8443 over HTTPS),
-# PF_STATION_USER 0:0 (the host runs as root) with IS_SANDBOX, the proxy variables of the installer's shell, and
+# PF_STATION_USER 0:0 (the host runs as root) with IS_SANDBOX, PF_STATION_DEV=1 for --dev, the proxy variables of the
+# installer's shell, and
 # for HTTPS the Caddy image's ID)
 # and supplies the project name, WORKSTATION_IMAGE (the host image's ID),
 # PF_STATION_ORIGIN, WORKSTATION_HTTPS_HOST, WORKSTATION_PREVIEW_SITE (Caddyfile.linux) and the password. A host published on

@@ -20,6 +20,7 @@ import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
+import { updateChannels } from './host-info.ts';
 import { bundleBootstrap } from './supervisor.ts';
 
 const maxBytes = 4 * 1024 * 1024;
@@ -555,6 +556,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   // is checked per caller after the shared subprocesses finish.
   let reading: ReturnType<typeof read> | undefined;
   let checking: ReturnType<typeof readComponents> | undefined;
+  let checkingNow: ReturnType<typeof readComponents> | undefined;
 
   /**
    * The Bundle channel's newest version (`bootloader check`); undefined on a host the Bundle does not run. From M stage 1
@@ -562,16 +564,19 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
    * it needs a newer base image than this one (`requiredBase`, its level), which no Bundle update brings: the image
    * layer does (host-image.ts; the Mac's new app, a Linux host's installer --upgrade). `blockedMessage` says where.
    */
-  async function readComponents() {
+  async function readComponents(now: boolean) {
     const bundle = await installedBundle(state, bin);
     if (!bundle || !state) return;
     const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
-      execFile(bootstrap, ['check'], {
+      execFile(bootstrap, now ? ['check', '--now'] : ['check'], {
         cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 42_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });
     if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
-    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const };
+    // `channel`: the one `latest` is on; `staged`: stage 1's background download of it (going on, or installed).
+    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const,
+      ...(typeof result.channel === 'string' && (updateChannels as readonly string[]).includes(result.channel) && { channel: result.channel }),
+      ...(result.upgradable === true && (result.staged === 'downloading' || result.staged === 'ready') && { staged: result.staged }) };
     // Stage 1 always names `blocked` (null when the release fits) and `requiredBase`; the dev.22–25 launcher neither.
     const { blocked, requiredBase } = result;
     if (blocked === undefined || blocked === null) return answer;
@@ -864,9 +869,16 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       verify();
       return result;
     },
-    async checkComponents(verify: () => void) {
-      checking ??= readComponents().finally(() => { checking = undefined; });
-      const result = await checking;
+    /** `now`: stage 1 checks the channels now instead of answering its last check (the page's 「检查更新」, a changed channel). */
+    async checkComponents(verify: () => void, { now = false }: { now?: boolean } = {}) {
+      let result;
+      if (now) {
+        checkingNow ??= readComponents(true).finally(() => { checkingNow = undefined; });
+        result = await checkingNow;
+      } else {
+        checking ??= readComponents(false).finally(() => { checking = undefined; });
+        result = await checking;
+      }
       verify();
       if (!result) throw new HttpError(502, '无法读取主机版本或频道。');
       return result;

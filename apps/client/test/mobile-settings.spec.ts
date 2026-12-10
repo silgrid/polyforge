@@ -173,8 +173,8 @@ test.describe('in the page, a phone browser', () => {
   });
 
   test('此主机 shows a separate host channel selector on a phone, not inside the Bundle popover', async ({ page }) => {
-    await page.route('**/api/settings/update-channel', route => route.fulfill({ json: {
-      channel: 'rc', image: 'rc', choices: ['release', 'rc'],
+    await page.route('**/api/settings/host-info', route => route.fulfill({ json: {
+      dev: false, channel: 'rc', choices: ['release', 'rc'],
     } }));
     await signIn(page);
     await open(page);

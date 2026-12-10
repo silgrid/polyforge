@@ -26,7 +26,7 @@ usage() {
   printf '%s\n' 'Usage: install-workstation.sh --scheme https|http --host HOST --port PORT' \
     '       --data-dir /PATH --workspace-dir /PATH (--key KEY | --key-stdin)' \
     '       [--bind IP] [--preview-port PORT] [--image REF] [--offline]' \
-    '       [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
+    '       [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME] [--dev]' \
     '   or: install-workstation.sh --upgrade --data-dir /PATH (--key KEY | --key-stdin)' \
     '       [--offline] [--preview-port PORT] [--cpus N] [--memory MIB | Nm | Ng] [--aihub] [--aihub-owner NAME]' \
     'HOST is a DNS name, an IPv4 literal or an IPv6 literal (brackets optional); --bind an IPv4 or IPv6 literal.' \
@@ -49,7 +49,9 @@ usage() {
     '  station/home (README: 主机用户).' \
     '--aihub starts the built-in AIHub after the install; without it the AIHub stays started or stopped as it is.' \
     '--aihub-owner names its administrator when it first starts (default: root;' \
-    '  a rerun without it keeps the name an earlier run was given).'
+    '  a rerun without it keeps the name an earlier run was given).' \
+    '--dev makes a new host a 开发版 host (PF_STATION_DEV=1): it may pick the 开发版 update channel. The host reads it' \
+    '  on its first start only; later it is changed in 设置 › 主机 › 版本, so --upgrade does not take it.'
 }
 
 die() { printf 'install-workstation: %s\n' "$1" >&2; exit 1; }
@@ -58,14 +60,14 @@ unset key PF_STATION_PASSWORD PF_STATION_ORIGIN WORKSTATION_IMAGE WORKSTATION_HT
 for var in ${!COMPOSE_@}; do unset "$var"; done
 
 key='' scheme='' host='' port='' data_dir='' workspace_dir='' image='' offline=0 bind_override='' upgrade=0 preview_arg=''
-cpus_arg='' memory_arg='' aihub=0 aihub_owner=''
+cpus_arg='' memory_arg='' aihub=0 aihub_owner='' dev=0
 declare -A seen=()
 while (($#)); do
   case $1 in
     -h|--help) usage; exit 0 ;;
     # Part of the volume migration's transition code below: deleted with it.
     --mount) die '--mount was removed: put each directory under --workspace-dir (README: 迁移)' ;;
-    --offline|--key-stdin|--aihub|--upgrade) ;;
+    --offline|--key-stdin|--aihub|--upgrade|--dev) ;;
     --scheme|--host|--port|--data-dir|--workspace-dir|--key|--image|--bind|--cpus|--memory|--aihub-owner|--preview-port)
       if (($# < 2)) || [[ $2 == --* ]]; then die "missing value for $1"; fi
       ;;
@@ -77,6 +79,7 @@ while (($#)); do
     --offline) offline=1; shift; continue ;;
     --key-stdin) shift; continue ;;
     --aihub) aihub=1; shift; continue ;;
+    --dev) dev=1; shift; continue ;;
     --upgrade) upgrade=1; shift; continue ;;
     --aihub-owner) aihub_owner=$2 ;;
     --scheme) scheme=$2 ;;
@@ -213,6 +216,7 @@ if ((upgrade)); then
   for option in --scheme --host --port --bind --workspace-dir --image; do
     [[ ! ${seen[$option]+yes} ]] || die "--upgrade takes $option from the earlier install; leave it out"
   done
+  ((!dev)) || die '--dev is for a new host only: an installed host is made 开发版 in 设置 › 主机 › 版本'
   canonical --data-dir "$data_dir"
   earlier=$REPLY/.pf-station
   [[ ! -L $earlier && -f $earlier/install.override.yaml && ! -L $earlier/install.override.yaml ]] ||
@@ -734,6 +738,8 @@ local home_binds=1
   # permissions as root unless IS_SANDBOX is set; the host's Claude sessions do.
   printf '      PF_STATION_USER: "%s"\n' "$target"
   printf '      IS_SANDBOX: "1"\n'
+  # A 开发版 host: the station writes it into components/host-info.json on its first start and reads the file after.
+  if ((dev)); then printf '      PF_STATION_DEV: "1"\n'; fi
   # HOME is root's own /root, bound below to station/home: the same directory the image's HOME names
   # (/var/lib/polyforge/station/home), so paths written either way keep working. Only home is bound there, not all of
   # station/ (the AIHub's data, the container engine's, the host's components stay out of ~).

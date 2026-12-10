@@ -112,20 +112,22 @@ async function stageBase(archive, staged, base) {
 }
 
 // The container's values that never ride argv: `docker run --env NAME` reads each from the Docker CLI's environment.
-const stationKeys = ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT'];
+const stationKeys = ['PF_STATION_PASSWORD', 'PF_STATION_OWNER_LOGIN', 'PF_STATION_OWNER_NAME', 'PF_STATION_AIHUB_DEFAULT', 'PF_STATION_DEV'];
 
 const ownerText = value => typeof value === 'string' && /\S/.test(value) && !/\p{Cc}/u.test(value) &&
   Buffer.byteLength(value) <= 256 ? value : undefined;
 
 /**
  * The station environment of `docker run`: the password; the host owner (login and full name) the built-in AIHub
- * names its administrator after; PF_STATION_AIHUB_DEFAULT=on when the hub should start before it was ever switched.
+ * names its administrator after; PF_STATION_AIHUB_DEFAULT=on when the hub should start before it was ever switched;
+ * PF_STATION_DEV=1 for a 开发版 app's host, which the station reads on its first start only (service/host-info.ts).
  */
-export function stationEnv(password, owner, aihubDefault) {
+export function stationEnv(password, owner, aihubDefault, dev) {
   const login = ownerText(owner?.login);
   const name = ownerText(owner?.name);
   return { PF_STATION_PASSWORD: password, ...(login && { PF_STATION_OWNER_LOGIN: login }),
-    ...(name && { PF_STATION_OWNER_NAME: name }), ...(aihubDefault === true && { PF_STATION_AIHUB_DEFAULT: 'on' }) };
+    ...(name && { PF_STATION_OWNER_NAME: name }), ...(aihubDefault === true && { PF_STATION_AIHUB_DEFAULT: 'on' }),
+    ...(dev === true && { PF_STATION_DEV: '1' }) };
 }
 
 /**
@@ -512,7 +514,7 @@ async function findLocal(docker) {
  * `options.previous` (going back after a failed upgrade, reverted or held): no HOME=/root and no /root bind (runArgs).
  */
 async function hostContainer(docker, options) {
-  const station = stationEnv(options.password, options.owner, options.aihubDefault);
+  const station = stationEnv(options.password, options.owner, options.aihubDefault, options.dev);
   const { config } = runArgs({ ...options, home: options.previous ? undefined : 'pending' }, station);
   const found = await findLocal(docker);
   if (found?.config === config) {
@@ -653,7 +655,7 @@ const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
  * `upgraded`, `reverted` (the new image failed, the previous one runs) or `held` (the app's image failed before and the
  * previous one runs).
  */
-export async function startLocal({ base: basePath, archive, hostImage, password, owner, aihubDefault, port = 30143,
+export async function startLocal({ base: basePath, archive, hostImage, password, owner, aihubDefault, dev, port = 30143,
   healthTimeoutMs = 300_000, trialTimeoutMs = 2_000_000, statusIntervalMs = 5_000, dockerPath, endpoint }) {
   const origin = localOrigin(port, password);
   if (typeof hostImage !== 'string' || !isAbsolute(hostImage)) throw new Error('Expected an absolute host-image.json path.');
@@ -663,7 +665,7 @@ export async function startLocal({ base: basePath, archive, hostImage, password,
   const recorded = await readHostImage(hostImage);
   const state = recorded ?? { ...emptyHostImage(), current: await legacyPrevious(docker) };
   const target = base.imageId;
-  const options = { origin, port, password, owner, aihubDefault };
+  const options = { origin, port, password, owner, aihubDefault, dev };
   const gate = { healthMs: healthTimeoutMs, trialCapMs: Math.max(healthTimeoutMs, trialTimeoutMs), statusMs: statusIntervalMs };
   const result = (container, image) => ({ container, origin, url: `${origin}/app/`, image });
   const save = async next => {
@@ -727,13 +729,14 @@ if (import.meta.main) {
   const password = process.env.PF_STATION_PASSWORD;
   const owner = { login: process.env.PF_STATION_OWNER_LOGIN, name: process.env.PF_STATION_OWNER_NAME };
   const aihubDefault = process.env.PF_STATION_AIHUB_DEFAULT === 'on';
+  const dev = process.env.PF_STATION_DEV === '1';
   delete process.env.PF_STATION_PASSWORD;
   if (!base || !archive || !hostImage || extra.length || (port !== undefined && !/^\d{4,5}$/.test(port))) {
     process.stderr.write('Usage: node start.mjs TRUSTED_BASE_JSON BASE_ARCHIVE HOST_IMAGE_JSON [PORT]\n');
     process.exitCode = 2;
   } else {
     try {
-      const result = await startLocal({ base, archive, hostImage: resolve(hostImage), password, owner, aihubDefault,
+      const result = await startLocal({ base, archive, hostImage: resolve(hostImage), password, owner, aihubDefault, dev,
         port: port === undefined ? undefined : Number(port) });
       process.stdout.write(`${JSON.stringify(result)}\n`);
     } catch (error) {

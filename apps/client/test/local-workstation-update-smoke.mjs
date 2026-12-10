@@ -222,7 +222,8 @@ try {
   channel = `https://127.0.0.1:${secure.address().port}`;
   for (const name of ['main', 'preload', 'renderer']) await cp(resolve(`out/${name}`), join(appPath, `out/${name}`), { recursive: true });
   await cp(resolve('../workstation/kiri/start.mjs'), join(kiri, 'start.mjs'));
-  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: 1 }));
+  // A 开发版 package: the saved dev channel applies (main/channel.ts readAppEdition).
+  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: 1, dev: true }));
   await writeFile(join(appPath, 'package.json'), JSON.stringify({ name: 'kiri-update-fixture', main: 'fixture.cjs' }));
   await writeFile(join(appPath, 'fixture.cjs'), `
     ${fakeAppleRuntime}
@@ -342,12 +343,7 @@ try {
   assert.equal(await menu(appMenu), true);
   // This package is 0.3.0-dev.24 (its base.json); the channel's verified manifest names 0.3.0-dev.25: offered with
   // the home page's install command, 「稍后」 (the stand-in dialog's answer) changes nothing.
-  // The saved dev channel is read only while the shown host is eligible: the fixture host has no such route, so the page
-  // reports eligibility itself, as its check would on an eligible host.
-  await expect.poll(() => ownedPage.evaluate(() => typeof window.polyforgeClient?.updateChannel?.eligible)).toBe('function');
-  await ownedPage.evaluate(() => window.polyforgeClient.updateChannel.eligible(true));
-  // The channel in use turned from rc to dev, so the app re-checks once on its own; the menu's checks are counted after it.
-  await expect.poll(() => app.evaluate(() => globalThis.fixtureChannel.length)).toBeGreaterThan(0);
+  // The menu's checks are counted from here.
   await app.evaluate(() => { globalThis.fixtureChannel.length = 0; });
   const confirming = await app.evaluate(() => globalThis.fixtureConfirm);
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
@@ -355,7 +351,7 @@ try {
   await asked('Polyforge 0.3.0-dev.25 可以安装了');
   assert.deepEqual(await app.evaluate(() => globalThis.fixtureButtons.at(-1)), ['稍后', '打开主页', '复制安装命令', '在终端中安装']);
   assert.match(await app.evaluate(() => globalThis.fixtureDetails.at(-1)), /^当前是 0\.3\.0-dev\.24。[^]*curl -fsSL https:\/\/polyforge\.silgrid\.ai\/install-mac-dev\.sh \| /);
-  assert.deepEqual(await app.evaluate(() => [globalThis.fixtureChannel, globalThis.fixtureOpened]), [['/channels/dev/mac/manifest.json'], []]);
+  assert.deepEqual(await app.evaluate(() => [globalThis.fixtureChannel, globalThis.fixtureOpened]), [['/channels/dev/mac/manifest.json', '/channels/rc/mac/manifest.json', '/channels/release/mac/manifest.json'], []]);
   await expect.poll(() => menu(appMenu)).toBe(true);
   // Opening the home page instead.
   await app.evaluate(() => { globalThis.fixtureConfirm = true; });
@@ -368,7 +364,8 @@ try {
   assert.deepEqual(await ownedPage.evaluate(() => window.polyforgeLocalWorkstation.checkAppUpdate()),
     { status: 'offered', current: '0.3.0-dev.24', version: '0.3.0-dev.25' });
   assert.equal(await app.evaluate(() => globalThis.fixtureDialogs.at(-1)), 'Polyforge 0.3.0-dev.25 可以安装了');
-  assert.deepEqual(await app.evaluate(() => globalThis.fixtureChannel.length), 3);
+  // Three checks, each reading dev and the two steadier channels.
+  assert.deepEqual(await app.evaluate(() => globalThis.fixtureChannel.length), 9);
   await app.evaluate(value => { globalThis.fixtureConfirm = value; }, confirming);
 
   await configureBundle({}, 'unix:///unexpected/kiri.sock');

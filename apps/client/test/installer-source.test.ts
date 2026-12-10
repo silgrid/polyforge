@@ -29,7 +29,7 @@ test('the installer of the app\'s own release comes from the channel\'s signed i
   const { fetch, asked } = serve({
     'https://dl.example.test/channels/rc/installer/manifest-0.3.0-dev.26.json': envelope(installerPayload('0.3.0-dev.26')),
   });
-  assert.deepEqual(await installerSource(fetch, '0.3.0-dev.26', channel), {
+  assert.deepEqual(await installerSource(fetch, '0.3.0-dev.26', [channel]), {
     url: 'https://dl.example.test/channels/rc/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz',
     version: 'v0.3.0-dev.26', sha256: sha, size: 15000,
   });
@@ -41,7 +41,7 @@ test('an rc release (0.3.0-rc.1, the beta) has its installer like a dev one', as
   const { fetch } = serve({
     'https://dl.example.test/channels/rc/installer/manifest-0.3.0-rc.1.json': envelope(installerPayload('0.3.0-rc.1')),
   });
-  assert.deepEqual(await installerSource(fetch, '0.3.0-rc.1', channel), {
+  assert.deepEqual(await installerSource(fetch, '0.3.0-rc.1', [channel]), {
     url: 'https://dl.example.test/channels/rc/installer/polyforge-host-installer-v0.3.0-rc.1.tar.gz',
     version: 'v0.3.0-rc.1', sha256: sha, size: 15000,
   });
@@ -50,11 +50,23 @@ test('an rc release (0.3.0-rc.1, the beta) has its installer like a dev one', as
 test('no installer without a release, for a version the installer cannot take, or a manifest that is missing', async () => {
   const { channel, envelope } = testChannel();
   const { fetch, asked } = serve({});
-  assert.equal(await installerSource(fetch, undefined, channel), null);
-  assert.equal(await installerSource(fetch, '0.3.0-beta.1', channel), null);
-  assert.equal(await installerSource(fetch, '0.3.0-dev.26', channel), null);
+  assert.equal(await installerSource(fetch, undefined, [channel]), null);
+  assert.equal(await installerSource(fetch, '0.3.0-beta.1', [channel]), null);
+  assert.equal(await installerSource(fetch, '0.3.0-dev.26', [channel]), null);
   assert.deepEqual(asked, ['https://dl.example.test/channels/rc/installer/manifest-0.3.0-dev.26.json']);
   void envelope;
+});
+
+test('a release published on a steadier channel than the chosen one: its installer is found there', async () => {
+  const { channel, envelope } = testChannel();
+  const dev = { ...channel, name: 'dev', root: '/channels/dev' };
+  const { fetch, asked } = serve({
+    'https://dl.example.test/channels/rc/installer/manifest-0.3.0-rc.4.json': envelope(installerPayload('0.3.0-rc.4')),
+  });
+  assert.equal((await installerSource(fetch, '0.3.0-rc.4', [dev, channel]))?.url,
+    'https://dl.example.test/channels/rc/installer/polyforge-host-installer-v0.3.0-rc.4.tar.gz');
+  assert.deepEqual(asked, ['https://dl.example.test/channels/dev/installer/manifest-0.3.0-rc.4.json',
+    'https://dl.example.test/channels/rc/installer/manifest-0.3.0-rc.4.json']);
 });
 
 test('a manifest that does not verify, names another version, file or a bad sha256 or size is refused', async () => {
@@ -71,9 +83,9 @@ test('a manifest that does not verify, names another version, file or a bad sha2
     ['a size of 0', envelope(installerPayload('0.3.0-dev.26', { size: 0 }))],
     ['a huge size', envelope(installerPayload('0.3.0-dev.26', { size: 2 ** 40 }))],
   ] as const) {
-    await assert.rejects(installerSource(serve({ [url]: body }).fetch, '0.3.0-dev.26', channel), Error, what);
+    await assert.rejects(installerSource(serve({ [url]: body }).fetch, '0.3.0-dev.26', [channel]), Error, what);
   }
-  await assert.rejects(installerSource(serve({ [url]: 503 }).fetch, '0.3.0-dev.26', channel));
+  await assert.rejects(installerSource(serve({ [url]: 503 }).fetch, '0.3.0-dev.26', [channel]));
 });
 
 test('the image upgrade takes the channel\'s newest installer (installer/manifest.json), verified the same way', async () => {

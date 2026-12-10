@@ -4,11 +4,11 @@ the pinned Kiri runtime and release.json = this release and the app's lowest bas
 pairs with, W/mac-base.json, meets); app.asar carries W/source's build (package.json name polyforge-client, no top-level
 productName: userData stays polyforge-client); Info.plist names Polyforge (Dock); blockmap against the ZIP bytes;
 ad-hoc signature. Feature needles are dev.24's: update them here when a feature changes.
-Usage: verify-mac.py W ZIP_NAME VERSION   (W: the run directory with W/mac-base.json; it writes W/mac-verify and
-W/mac-verify-asar)
+Usage: verify-mac.py W ZIP_NAME VERSION DEV   (W: the run directory with W/mac-base.json; it writes W/mac-verify and
+W/mac-verify-asar; DEV is 1 for the dev channel's 开发版 package, else 0)
        verify-mac.py --static CLIENT_OUT PACKAGE_JSON   (RELFLOW C, INTEG before the freeze: only the checks of the client
 build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)
-       verify-mac.py --kiri KIRI_DIR APPS VERSION MAC_BASE_JSON   (kiri_checks alone, on a package's Resources/kiri;
+       verify-mac.py --kiri KIRI_DIR APPS VERSION MAC_BASE_JSON DEV   (kiri_checks alone, on a package's Resources/kiri;
 every failure listed, exit 1 on any)"""
 import base64, gzip, hashlib, json, os, plistlib, re, stat, subprocess, zipfile, zlib
 import sys
@@ -167,9 +167,9 @@ def client_build_checks(out_dir, package_json):
 # --- end client build checks
 
 
-def kiri_checks(kiri, apps, version, pair):
+def kiri_checks(kiri, apps, version, pair, dev):
     """The package's Resources/kiri (MACSPLIT): start.mjs = APPS', runtime.json and its archive, release.json = {version,
-    minBaseLevel = kiri-pin.mjs MIN_BASE_LEVEL}, no host image; the paired arm64 base (PAIR, W/mac-base.json) reaches
+    minBaseLevel = kiri-pin.mjs MIN_BASE_LEVEL, dev}, no host image; the paired arm64 base (PAIR, W/mac-base.json) reaches
     that level. Returns (passed lines, failures)."""
     passed, failures = [], []
 
@@ -187,7 +187,8 @@ def kiri_checks(kiri, apps, version, pair):
     minimum = int(pin.group(1)) if pin else None
     need(minimum is not None, f'kiri-pin.mjs names MIN_BASE_LEVEL: {minimum}')
     release = json.load(open(f'{kiri}/release.json')) if 'release.json' in names else None
-    need(release == {'version': version, 'minBaseLevel': minimum}, f'release.json = version {version}, minBaseLevel {minimum}: {release}')
+    need(release == {'version': version, 'minBaseLevel': minimum, 'dev': dev},
+         f'release.json = version {version}, minBaseLevel {minimum}, dev {dev}: {release}')
     level = pair.get('level')
     need(isinstance(level, int) and minimum is not None and level >= minimum,
          f'the paired arm64 base {pair.get("version")} (level {level}) reaches the app\'s lowest base level {minimum}')
@@ -197,7 +198,7 @@ def kiri_checks(kiri, apps, version, pair):
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 
 if sys.argv[1:2] == ['--kiri']:
-    ok_lines, bad = kiri_checks(sys.argv[2], sys.argv[3], sys.argv[4], json.load(open(sys.argv[5])))
+    ok_lines, bad = kiri_checks(sys.argv[2], sys.argv[3], sys.argv[4], json.load(open(sys.argv[5])), {'0': False, '1': True}[sys.argv[6]])
     for line in ok_lines:
         print(f'PASS {line}')
     for line in bad:
@@ -213,7 +214,7 @@ if sys.argv[1:2] == ['--static']:
     print(f'verify-mac static: {len(ok_lines)} PASS, {len(bad)} FAIL')
     sys.exit(1 if bad else 0)
 
-W, ZIP_NAME, VERSION = sys.argv[1:4]
+W, ZIP_NAME, VERSION, DEV = sys.argv[1:5]
 APPS = f'{W}/source/apps'  # the frozen commit's product tree (W/source is the whole checkout, its install at the root)
 rel = f'{APPS}/client/release'
 zip_path = f'{rel}/{ZIP_NAME}'
@@ -233,7 +234,7 @@ print(f'PASS one top-level Polyforge.app; Info.plist CFBundleName {info["CFBundl
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
 kiri = f'{app}/Contents/Resources/kiri'
 pair = json.load(open(f'{W}/mac-base.json'))
-ok_lines, bad = kiri_checks(kiri, APPS, VERSION, pair)
+ok_lines, bad = kiri_checks(kiri, APPS, VERSION, pair, {'0': False, '1': True}[DEV])
 for line in bad:
     print(f'FAIL {line}')
 assert not bad, f'{len(bad)} Resources/kiri check(s) failed (FAIL lines above)'

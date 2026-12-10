@@ -660,9 +660,9 @@ ok 'verify（dry-run）：test:local 在只有 lo 的网络命名空间里跑（
   [[ $1 == *"flock $2 unshare -n -p -f --mount-proc sh -c "*" netns bash "*"run-desktop-smoke.sh source /w/source/apps/client /w/local test:local)"* ]]' _ "$VF" "$HEAVY_LOCK"
 MC=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev bash "$LIB/steps/mac.sh" 2>&1)
 ok 'mac（dry-run）：应用不带镜像（MACSPLIT：没有 export-base、PF_KIRI_BASE_DIR），PF_APP_RELEASE 是本版本，配对的 arm64 base 是本次的导出，没有 seed 与 feed 残留' bash -c '
-  [[ $1 != *export-base.mjs* && $1 != *PF_KIRI_BASE_DIR* && $1 != *kiri-base* && $1 == *"PF_APP_RELEASE=0.3.0-dev.26"* &&
+  [[ $1 != *export-base.mjs* && $1 != *PF_KIRI_BASE_DIR* && $1 != *kiri-base* && $1 == *"PF_APP_RELEASE=0.3.0-dev.26 PF_APP_DEV=1"* &&
      $1 == *"W/mac-base.json ← W/host/polyforge-base-0.3.0-dev.26-arm64.json"* &&
-     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.26"* &&
+     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.26 1"* &&
      $1 != *PF_KIRI_UPDATE_CONFIG* && $1 != *PF_CLIENT_UPDATE_FEED_URL* && $1 != *export-seed* && $1 != *PF_KIRI_SEED_DIR* &&
      $1 != *rollback-to-previous* && $1 == *"Polyforge-0.3.0-dev.26-arm64.zip"* && $1 != *"/image/0.3.0-dev.26/arm64"* ]]' _ "$MC"
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
@@ -671,7 +671,10 @@ MA=$(DRY=1 MODE=app VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W=/w L=/l DI
 ok 'mac（dry-run，app）：不 export、不用镜像存档，配对的 arm64 base 是频道上线的 base/arm64（验签）' bash -c '
   [[ $1 != *export-base.mjs* && $1 != *link_into* && $1 != *"/image/0.3.0-dev.27/arm64"* && $1 != *PF_KIRI_BASE_DIR* &&
      $1 == *"W/mac-base.json ← 频道 dev 上线的 base/arm64"* && $1 == *"PF_APP_RELEASE=0.3.0-dev.29"* &&
-     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.29"* ]]' _ "$MA"
+     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.29 1"* ]]' _ "$MA"
+MR=$(DRY=1 MODE=app VERSION=0.3.0-rc.4 TAG=rc4 PFX=pf286-rc4- W=/w L=/l DIST_CHANNEL=rc FULL_VERSION=0.3.0-dev.27 FULL_IMAGE_arm64=img:27 bash "$LIB/steps/mac.sh" 2>&1)
+ok 'mac（dry-run）：只有 dev 频道的包是开发版应用（PF_APP_DEV=1），rc 的不是' bash -c '
+  [[ $1 == *"PF_APP_RELEASE=0.3.0-rc.4 PF_APP_DEV=0"* && $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-rc.4 0"* ]]' _ "$MR"
 # live_mac_base (an app run's base, MACSPLIT): the mirror's live base/arm64 pointer, verified
 LB=$T/lb-root/dl/channels/dev/base/arm64
 mkdir -p "$LB"
@@ -2299,15 +2302,16 @@ cp "$APPS/workstation/kiri/start.mjs" "$VK/kiri/start.mjs"
 printf 'kiri archive' > "$VK/kiri/K.tar.gz"
 printf '{"version":"0","archive":"K.tar.gz","sha256":"%s"}\n' "$(sha256sum < "$VK/kiri/K.tar.gz" | cut -c1-64)" > "$VK/kiri/runtime.json"
 VK_MIN=$(node --input-type=module -e 'process.stdout.write(String((await import(process.argv[1])).MIN_BASE_LEVEL))' "$APPS/client/src/main/kiri-pin.mjs")
-printf '{"version":"0.3.0-dev.31","minBaseLevel":%s}\n' "$VK_MIN" > "$VK/kiri/release.json"
+printf '{"version":"0.3.0-dev.31","minBaseLevel":%s,"dev":true}\n' "$VK_MIN" > "$VK/kiri/release.json"
 printf '{"version":"0.3.0-dev.31","level":%s,"imageId":"sha256:%s","stage0":2}\n' "$VK_MIN" "$(printf 'a%.0s' {1..64})" > "$VK/mac-base.json"
 ok 'verify-mac.py --kiri：只有 start.mjs、Kiri 运行时与 release.json（本版本、最低 base level = kiri-pin.mjs），配对的 arm64 base 不低于它 → 0' \
-  python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json"
-no 'verify-mac.py --kiri：release.json 的版本不是本次 → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.32 "$VK/mac-base.json"
+  python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 1
+no 'verify-mac.py --kiri：release.json 的版本不是本次 → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.32 "$VK/mac-base.json" 1
+no 'verify-mac.py --kiri：release.json 的 dev 与频道不符（rc 的包却是开发版）→ 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 0
 printf '{"version":"0.3.0-dev.31","level":%s}\n' "$((VK_MIN - 1))" > "$VK/low-base.json"
-no 'verify-mac.py --kiri：配对的 arm64 base 低于应用要求的最低 base level → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/low-base.json"
+no 'verify-mac.py --kiri：配对的 arm64 base 低于应用要求的最低 base level → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/low-base.json" 1
 mkdir -p "$VK/kiri/base" && printf '{}' > "$VK/kiri/base/base.json"
-VK_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 2>&1)
+VK_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 1 2>&1)
 VK_RC=$?
 ok 'verify-mac.py --kiri：应用里还有 base/（主机镜像）→ 失败并说出来' bash -c '[[ $1 == 1 && $2 == *"FAIL"*"base"* ]]' _ "$VK_RC" "$VK_OUT"
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
@@ -2415,7 +2419,8 @@ echo "export const KNOWN_EXPORTER_SHAS = [];" > "$FR/apps/workstation/migrate-v0
 echo "// exporter v1" > "$FR/apps/workstation/migrate-v02/export-v02.mjs"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/workstation/channel/test/run-tests.sh"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/install-mac.test.sh"
-chmod +x "$FR/apps/workstation/channel/test/run-tests.sh" "$FR/apps/site/test/install-mac.test.sh"
+printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/install-linux.test.sh"
+chmod +x "$FR/apps/workstation/channel/test/run-tests.sh" "$FR/apps/site/test/install-mac.test.sh" "$FR/apps/site/test/install-linux.test.sh"
 echo 'name: release' > "$FR/workflows/release/workflow.yaml"
 mkdir -p "$FR/workflows/_shared/scripts" "$FR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FR/workflows/_shared/scripts/"
 printf 'env_umask=022\nenv_tool=bash\n' > "$FR/.polyforge/verify-scope.conf"
@@ -2634,6 +2639,7 @@ cp "$REPO/tools/test-station.sh" "$TS/tools/"
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$TS/tools/netns-run.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/workstation/channel/test/run-tests.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/site/test/install-mac.test.sh"
+printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/site/test/install-linux.test.sh"
 printf '#!/usr/bin/env bash\necho "${TS_CPUS:-16}"\n' > "$TS/bin/getconf"
 cat > "$TS/bin/node" <<'EOF_NODE'
 #!/usr/bin/env bash
@@ -2648,7 +2654,7 @@ echo "output of $s, end"; echo "end $s" >> "$TS_LOG"
 [[ " ${TS_FAIL:-} " != *" $s "* ]]
 EOF_NODE
 chmod +x "$TS/tools/test-station.sh" "$TS/tools/netns-run.sh" "$TS/apps/workstation/channel/test/run-tests.sh" \
-  "$TS/apps/site/test/install-mac.test.sh" "$TS/bin/node" "$TS/bin/getconf"
+  "$TS/apps/site/test/install-mac.test.sh" "$TS/apps/site/test/install-linux.test.sh" "$TS/bin/node" "$TS/bin/getconf"
 # $TS/run.sh ARGS...: the fake tree's test-station.sh (stdout and stderr), TMPDIR $TS/tmp; its log in $TS/station.log.
 # Its timeout runs in the foreground (no process group of its own), so a timeout around run.sh reaches every process.
 mkdir -p "$TS/tmp"

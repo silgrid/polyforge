@@ -771,6 +771,27 @@ describe('§I1.12 B7 recovery of a transition found at boot', concurrent, () => 
   });
 });
 
+describe('附录 H the staged release (staged.json, written by stage 1)', concurrent, () => {
+  test('B9 keeps the release staged.json names and prunes every other unreferenced one; an unreadable staged.json names none', async t => {
+    for (const [what, content, kept] of [['valid', null, true], ['not JSON', '{', false], ['another key', 'extra', false],
+      ['not a uuid', 'bad-id', false]]) {
+      const img = image(t);
+      const cur = img.release(V(27));
+      const staged = img.release(V(28));
+      const stray = img.release(V(26));
+      img.write('selection.json', { current: cur, previous: null, pending: null });
+      const doc = content === 'extra' ? { ...staged, extra: 1 } : content === 'bad-id' ? { ...staged, id: 'x' } : staged;
+      writeFileSync(join(img.c, 'staged.json'), content === '{' ? '{' : JSON.stringify(doc));
+      const h = img.boot();
+      await h.until('start', { id: cur.id });
+      assert.equal(existsSync(join(img.c, 'releases', staged.id)), kept, what);
+      assert.equal(existsSync(join(img.c, 'releases', stray.id)), false, what);
+      assert.equal(existsSync(join(img.c, 'releases', cur.id)), true, what);
+      await h.stop();
+    }
+  });
+});
+
 describe('§I1.18 subcommands', concurrent, () => {
   const volume = t => {
     const img = image(t);

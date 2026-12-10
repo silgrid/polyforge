@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import { createConnection, createServer, Socket } from 'node:net';
 import { once } from 'node:events';
 import * as original from '../../channel/envelope.mjs';
-import { readChannel, readChoice, bundlePayload, effectiveOrigins } from '../channel.mjs';
+import { bundlePayload, channelsFrom, effectiveOrigins, readChannels, readHostInfo } from '../channel.mjs';
 import { newer, writeAtomic } from '../common.mjs';
 import { idleStatus, ingress, listen, stationRetryMs } from '../components.mjs';
 import * as vendored from '../envelope.mjs';
@@ -186,7 +186,7 @@ test('the image channel.json must be the new format with a key id naming its key
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
   const good = { channel: 'dev', origins: ['https://dl.example.test', 'http://127.0.0.1:8080'], root: '/channels/dev',
     keyId: vendored.keyIdFor(publicKey, 'dev'), publicKeyPem };
-  const read = value => { writeFileSync(join(root, 'channel.json'), JSON.stringify(value)); return readChannel(root, null); };
+  const read = value => { writeFileSync(join(root, 'channel.json'), JSON.stringify(value)); return readChannels(root, undefined)[0]; };
   assert.deepEqual(Object.keys(read(good)).sort(), ['arch', 'channel', 'image', 'key', 'keyId', 'origins', 'root']);
   for (const bad of [{ origin: 'http://198.51.100.30:30081', path: '/bundle/dev2', publicKeyPem }, { ...good, keyId: 'dev-0000000000000000' },
     { ...good, extra: true }, { ...good, origins: ['https://dl.example.test/'] }, { ...good, origins: [] }, { ...good, root: 'channels' },
@@ -212,24 +212,30 @@ test('the image channel.json must be the new format with a key id naming its key
   assert.throws(() => bundlePayload(later, channel, 9), /manifest-invalid/);
 });
 
-test('the owner\'s channel choice moves only the root and the payload channel; a running release of any channel keeps its origins', async t => {
+test('the host\'s channel and every steadier one are read, moving only the root and the payload channel; a running release of any channel keeps its origins', async t => {
   const root = await directory(t);
   const { publicKey, privateKey } = generateKeyPairSync('ed25519');
   const keyId = vendored.keyIdFor(publicKey, 'dev');
   writeFileSync(join(root, 'channel.json'), JSON.stringify({ channel: 'rc', origins: ['https://dl.example.test'], root: '/channels/rc', keyId,
     publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }) }));
-  const choice = join(root, 'update-channel');
-  assert.equal(readChoice(choice), undefined);
-  for (const [text, expected] of [['dev\n', 'dev'], ['release', 'release'], ['rc\n', 'rc'], ['stable\n', undefined], ['test\n', undefined],
-    ['dev\n\n', undefined], [' dev', undefined]]) {
-    writeFileSync(choice, text);
-    assert.equal(readChoice(choice), expected, JSON.stringify(text));
+  // host-info.json: exactly {schema 1, dev, channel}, 开发版 only on a dev host (service/host-info.ts writes the same).
+  const info = join(root, 'host-info.json');
+  assert.equal(readHostInfo(info), undefined);
+  for (const [text, expected] of [['{"schema":1,"dev":true,"channel":"dev"}', { dev: true, channel: 'dev' }],
+    ['{"schema":1,"dev":false,"channel":"release"}\n', { dev: false, channel: 'release' }], ['{"schema":1,"dev":false,"channel":"dev"}', undefined],
+    ['{"schema":2,"dev":true,"channel":"rc"}', undefined], ['{"schema":1,"dev":"no","channel":"rc"}', undefined],
+    ['{"schema":1,"dev":true,"channel":"rc","x":1}', undefined], ['{"schema":1,"dev":true,"channel":"stable"}', undefined], ['dev\n', undefined]]) {
+    writeFileSync(info, text);
+    assert.deepEqual(readHostInfo(info), expected, text);
   }
-  const image = readChannel(root, null);
+  assert.deepEqual(['release', 'rc', 'dev'].map(channelsFrom), [['release'], ['rc', 'release'], ['dev', 'rc', 'release']]);
+  const [image] = readChannels(root, undefined);
   assert.deepEqual([image.channel, image.root, image.image], ['rc', '/channels/rc', 'rc']);
-  const dev = readChannel(root, 'dev');
-  assert.deepEqual([dev.channel, dev.root, dev.image, dev.keyId, dev.origins], ['dev', '/channels/dev', 'rc', keyId, ['https://dl.example.test']]);
-  assert.equal(readChannel(root, 'rc').root, '/channels/rc');
+  const all = readChannels(root, { dev: true, channel: 'dev' });
+  assert.deepEqual(all.map(c => [c.channel, c.root, c.image, c.keyId, c.origins]), [['dev', '/channels/dev', 'rc', keyId, ['https://dl.example.test']],
+    ['rc', '/channels/rc', 'rc', keyId, ['https://dl.example.test']], ['release', '/channels/release', 'rc', keyId, ['https://dl.example.test']]]);
+  assert.deepEqual(readChannels(root, { dev: false, channel: 'release' }).map(c => c.root), ['/channels/release']);
+  const dev = all[0];
   const payload = { schema: 2, kind: 'bundle', channel: 'rc', version: '0.3.0-rc.4', platform: `linux/${dev.arch}`, published: '2026-12-09T00:00:00Z',
     requires: { base: 1 }, origins: ['https://mirror.example.test'],
     components: ['pf', 'runtime', 'station', 'web', 'workflows'].map(name => ({ name, sha256: 'a'.repeat(64), size: 1, expanded: 1, tree: 'b'.repeat(64) })) };

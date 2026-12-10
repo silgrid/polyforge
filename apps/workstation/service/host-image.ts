@@ -1,6 +1,7 @@
 import { createPublicKey, verify } from 'node:crypto';
 import { constants, closeSync, fstatSync, openSync, readFileSync } from 'node:fs';
 import { compareVersions, EnvelopeError, maxEnvelopeBytes, openEnvelope, releaseVersion } from '@polyforge/shared';
+import { updateChannels } from './host-info.ts';
 import { HttpError, json, record } from './http.ts';
 import type { Data } from './http.ts';
 import { hostKind, imageChannelFile, readImageChannel } from './supervisor.ts';
@@ -192,30 +193,31 @@ const checkFailures: Record<string, string> = {
   'channel-invalid': '主机镜像的频道文件（channel.json）缺失或无效，无法检查镜像更新。',
 };
 
-type BundleCheck = { latest?: unknown; requiredBase?: unknown; blocked?: unknown } | undefined;
+type BundleCheck = { latest?: unknown; requiredBase?: unknown; blocked?: unknown; channel?: unknown } | undefined;
 
 export function createHostImage({ host = {}, baseFile, channelFile, seedVersionFile, fetchEnvelope = webFetch(),
-  checkBundle, migration = migrationChannel, choice = async () => undefined }: {
+  checkBundle, migration = migrationChannel }: {
   /** PF_STATION_STATE_HOST and PF_STATION_WORKSPACE_HOST (config.ts): Linux or Mac, and the Linux data directory. */
   host?: { stateHost?: string | null; workspaceHost?: string | null };
   /** Tests point the image files at fixtures. */
   baseFile?: string; channelFile?: string; seedVersionFile?: string;
   fetchEnvelope?: EnvelopeFetch;
-  /** The settings check of the Bundle channel (settings-service.ts checkComponents); a failure is no answer. */
+  /**
+   * The settings check of the Bundle channels (settings-service.ts checkComponents); a failure is no answer. Its
+   * `channel`, the one its newest release came from, is where a newer image is looked for.
+   */
   checkBundle?: () => Promise<BundleCheck>;
   /** The channel a legacy image moves to (tests: a local one). */
   migration?: ImageChannelIdentity;
-  /** The owner's update channel where it applies (update-channel.ts): it moves only the root and the payload channel. */
-  choice?: () => Promise<string | undefined>;
 }): { handle: RouteHandler; view: () => HostImageView; check: () => Promise<HostImageCheck> } {
   const view = (): HostImageView => {
     const { platform, dataDir } = hostKind(host);
     return { image: readImageFacts({ baseFile, channelFile, seedVersionFile }), host: { platform, dataDir } };
   };
 
-  async function latestImage(facts: HostImageView): Promise<ChannelImage | null> {
+  async function latestImage(facts: HostImageView, chosen: string | undefined): Promise<ChannelImage | null> {
     const image = facts.image.kind === 'legacy' ? migration : readChannelIdentity(channelFile);
-    const chosen = await choice().catch(() => undefined);
+    // The choice moves only the root and the payload channel: the key and origins stay the image's.
     const channel = image && chosen && chosen !== image.channel ? { ...image, channel: chosen, root: `/channels/${chosen}` } : image;
     if (!channel) throw new HttpError(502, checkFailures['channel-invalid'], { code: 'channel-invalid' });
     const platform = facts.host.platform;
@@ -242,22 +244,24 @@ export function createHostImage({ host = {}, baseFile, channelFile, seedVersionF
     throw new HttpError(502, checkFailures[failure], { code: failure });
   }
 
-  async function bundleGate(): Promise<HostImageCheck['bundle']> {
+  async function bundleGate(): Promise<{ gate: HostImageCheck['bundle']; channel?: string }> {
     const answer = await checkBundle?.().catch(() => undefined);
-    if (!answer || typeof answer.latest !== 'string' || !releaseVersion.test(answer.latest)) return null;
-    return { latest: answer.latest, requiredBase: positive(answer.requiredBase) ? answer.requiredBase : null,
-      blocked: typeof answer.blocked === 'string' ? answer.blocked : null };
+    if (!answer || typeof answer.latest !== 'string' || !releaseVersion.test(answer.latest)) return { gate: null };
+    return { gate: { latest: answer.latest, requiredBase: positive(answer.requiredBase) ? answer.requiredBase : null,
+      blocked: typeof answer.blocked === 'string' ? answer.blocked : null },
+    ...(typeof answer.channel === 'string' && (updateChannels as readonly string[]).includes(answer.channel) && { channel: answer.channel }) };
   }
 
   async function check(): Promise<HostImageCheck> {
     const facts = view();
     if (facts.image.kind === 'none') throw new HttpError(502, checkFailures['no-image'], { code: 'no-image' });
     let channelError: HostImageCheck['channelError'];
-    const [latest, bundle] = await Promise.all([latestImage(facts).catch(error => {
+    const { gate: bundle, channel } = await bundleGate();
+    const latest = await latestImage(facts, channel).catch(error => {
       if (facts.image.kind !== 'legacy' || !(error instanceof HttpError)) throw error;
       channelError = { code: String(error.extra.code), message: error.message };
       return null;
-    }), bundleGate()]);
+    });
     const reasons = imageUpdateReasons(facts.image, latest);
     return { ...facts, latest, update: { available: reasons.length > 0, reasons }, bundle, ...(channelError && { channelError }) };
   }

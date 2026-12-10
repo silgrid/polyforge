@@ -6,9 +6,9 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { build, BuildError, DOCS, PRIMARY } from '../build.mjs';
+import { build, BuildError, DOCS, linuxCommand, PRIMARY } from '../build.mjs';
 import { exportKit, KIT_DIR, KIT_SITE_ORIGIN, kitPath, kitUrl } from '../../workstation/migrate-v02/kit.mjs';
-import { androidPayload, envelope, macPayload, makeKey } from './fixture.mjs';
+import { androidPayload, envelope, installerPayload, macPayload, makeKey } from './fixture.mjs';
 
 const key = makeKey();
 const tmp = () => mkdtempSync(join(tmpdir(), 'pf-site-build-'));
@@ -605,5 +605,65 @@ test('accent blue is the app icon blue; accent text and buttons keep AA contrast
       ['accent-text', 'accent-soft'], ['link', 'bg'], ['link', 'bg-alt']]) {
       assert.ok(contrast(t[fg], t[bg]) >= 4.5, `${scheme} --${fg} on --${bg}: ${contrast(t[fg], t[bg]).toFixed(2)}`);
     }
+  }
+});
+
+test('Linux host command: the 开发版 entry\'s carries --dev, every other section\'s none; each pins its channel\'s installer', () => {
+  const dir = tmp();
+  const mac = ch => envelope(key, macPayload({ channel: ch, version: ch === 'dev' ? '0.3.0-rc.5.dev.1' : '0.3.0-rc.4' }));
+  const linux = (ch, extra = {}) => envelope(key, installerPayload({ channel: ch, ...extra }));
+  const channels = {
+    rc: { envelopeText: mac('rc'), installerEnvelopeText: linux('rc') },
+    dev: { envelopeText: mac('dev'), installerEnvelopeText: linux('dev', { version: '0.3.0-rc.5.dev.1', sha256: 'd5'.repeat(32) }) },
+    release: { envelopeText: mac('release') },
+  };
+  const result = build({ channels, primary: 'rc', publicKeyPem: key.publicPem, out: join(dir, 'out') });
+  const out = join(dir, 'out');
+  const index = readFileSync(join(out, 'index.html'), 'utf8');
+  const section = ch => index.split(`<section id="${ch}"`)[1].split('</section>')[0];
+  const site = 'https://polyforge.silgrid.ai';
+  assert.equal(linuxCommand(site, 'dev'), `curl -fsSL ${site}/install-linux-dev.sh | sudo bash -s -- --dev --scheme https --host HOST --port 443 ` +
+    '--data-dir /srv/polyforge/data --workspace-dir /srv/polyforge/workspace');
+  // The 开发版 entry: shown only for the developer list (data-dev-channel), its Mac app the dev channel's, its host --dev.
+  assert.match(index, /<section id="dev" data-dev-channel hidden class="panel panel-dev"/);
+  assert.ok(section('dev').includes(`<code id="install-cmd-linux-dev">${linuxCommand(site, 'dev')}</code>`));
+  assert.ok(section('dev').includes('https://dl.polyforge.silgrid.ai/channels/dev/mac/latest'));
+  assert.ok(section('dev').includes(`curl -fsSL ${site}/install-mac-dev.sh | sh`));
+  // The other entries: the same command without --dev; a channel without an installer envelope has none.
+  assert.ok(section('rc').includes(`<code id="install-cmd-linux-rc">${linuxCommand(site, 'rc')}</code>`));
+  assert.ok(!linuxCommand(site, 'rc').includes('--dev') && !linuxCommand(site, 'release').includes('--dev'));
+  assert.ok(!section('release').includes('install-linux'));
+  assert.equal(index.split('--dev').length - 1, 1, 'only the dev entry\'s command carries --dev');
+  // The scripts pin each channel's installer package and run install-workstation.sh with the arguments given.
+  assert.ok(result.files.includes('install-linux-rc.sh') && result.files.includes('install-linux-dev.sh') && !result.files.includes('install-linux-release.sh'));
+  const dev = readFileSync(join(out, 'install-linux-dev.sh'), 'utf8');
+  for (const pin of ["PF_VERSION='0.3.0-rc.5.dev.1'", "PF_FILE='polyforge-host-installer-v0.3.0-rc.5.dev.1.tar.gz'", "PF_SIZE='15000'",
+    `PF_SHA256='${'d5'.repeat(32)}'`, "PF_DL='https://dl.polyforge.silgrid.ai'", "PF_CHANNEL='dev'"]) assert.ok(dev.includes(pin), pin);
+  assert.ok(!dev.includes('@@') && dev.endsWith('main "$@"\n'));
+  const sums = readFileSync(join(out, 'SHA256SUMS'), 'utf8');
+  assert.ok(sums.includes(`${createHash('sha256').update(dev).digest('hex')}  install-linux-dev.sh`));
+  rmSync(dir, { recursive: true });
+});
+
+test('an installer envelope that does not verify or does not describe its channel\'s installer package is refused', () => {
+  const mac = envelope(key, macPayload({ channel: 'rc', version: '0.3.0-rc.4' }));
+  for (const [what, text] of [
+    ['kind', envelope(key, installerPayload({ kind: 'mac-app' }))],
+    ['channel', envelope(key, installerPayload({ channel: 'dev' }))],
+    ['file', envelope(key, installerPayload({ file: 'other.tar.gz' }))],
+    ['size', envelope(key, installerPayload({ size: 2 ** 30 }))],
+    ['sha256', envelope(key, installerPayload({ sha256: 'x' }))],
+  ]) {
+    const dir = tmp();
+    assert.throws(() => build({ channels: { rc: { envelopeText: mac, installerEnvelopeText: text } }, primary: 'rc', publicKeyPem: key.publicPem,
+      out: join(dir, 'out') }), error => error instanceof BuildError && error.message === `installer payload: bad ${what}`, what);
+    rmSync(dir, { recursive: true, force: true });
+  }
+  // Another key, or a version the envelope reader refuses: the envelope itself is refused.
+  for (const text of [envelope(makeKey(), installerPayload()), envelope(key, installerPayload({ version: 'v1', file: 'polyforge-host-installer-vv1.tar.gz' }))]) {
+    const dir = tmp();
+    assert.throws(() => build({ channels: { rc: { envelopeText: mac, installerEnvelopeText: text } }, primary: 'rc',
+      publicKeyPem: key.publicPem, out: join(dir, 'out') }), error => error instanceof BuildError && /^installer envelope:/.test(error.message));
+    rmSync(dir, { recursive: true, force: true });
   }
 });

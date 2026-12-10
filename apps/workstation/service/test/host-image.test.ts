@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host-image.ts apps/workstation/service/station.ts apps/workstation/service/update-channel.ts
+// carries: apps/workstation/service/host-image.ts apps/workstation/service/station.ts apps/workstation/service/host-info.ts
 import assert from 'node:assert/strict';
 import { generateKeyPairSync, sign } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -16,7 +16,7 @@ import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { HttpError, json } from '../http.ts';
 import { createStation } from '../station.ts';
-import { updateChannelRoute } from '../update-channel.ts';
+import { hostInfoRoute } from '../host-info.ts';
 
 const { publicKey, privateKey } = generateKeyPairSync('ed25519');
 const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' }) as string;
@@ -201,10 +201,11 @@ test('check on an M Linux host: the signed installer envelope, the verdict, and 
   assert.equal(answer.body.bundle, null);
 });
 
-test('check reads the owner\'s update channel: its root and payload channel, the image\'s key and origins', async t => {
+test('check reads the channel the Bundle check named: its root and payload channel, the image\'s key and origins', async t => {
   const f = await fixture(t);
   await f.mImage(1);
-  const get = await serve(t, createHostImage({ ...f.paths, host: linuxHost, choice: async () => 'rc' }));
+  const get = await serve(t, createHostImage({ ...f.paths, host: linuxHost,
+    checkBundle: async () => ({ latest: '0.3.0-rc.3', upgradable: true, blocked: null, requiredBase: 1, channel: 'rc' }) }));
   const check = async () => { const response = await get(hostImageCheckRoute); return { status: response.status, body: await response.json() as Record<string, any> }; };
   f.publish('installer/manifest.json', envelope(installer('0.3.0-rc.3')));
   f.publish('installer/manifest.json', envelope(installer('0.3.0-rc.3')), 200, 'rc');
@@ -334,14 +335,14 @@ test('the station mounts both routes behind its login: 401 without it, the facts
   const check = await fetch(origin + hostImageCheckRoute, { headers: { cookie } });
   assert.equal(check.status, 502);
   assert.equal((await check.json() as Record<string, unknown>).code, 'no-image');
-  // The update channel: the host login only (a step agent holds none); a POST is admitted as a write; no image, no choice.
-  assert.equal((await fetch(origin + updateChannelRoute)).status, 401);
-  assert.deepEqual(await (await fetch(origin + updateChannelRoute, { headers: { cookie } })).json(), { channel: null, image: null, choices: [] });
-  const post = (body: unknown, headers: Record<string, string> = { cookie, origin }) => fetch(origin + updateChannelRoute,
+  // 开发版 and the channel: the host login only (a step agent holds none); a POST is admitted as a write; no image, no choice.
+  assert.equal((await fetch(origin + hostInfoRoute)).status, 401);
+  assert.deepEqual(await (await fetch(origin + hostInfoRoute, { headers: { cookie } })).json(), { dev: null, channel: null, choices: [] });
+  const post = (body: unknown, headers: Record<string, string> = { cookie, origin }) => fetch(origin + hostInfoRoute,
     { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(body) });
-  assert.equal((await post({ channel: 'dev' }, { origin })).status, 401);
-  assert.equal((await post({ channel: 'dev' }, { cookie, origin: 'http://evil.test' })).status, 403);
+  assert.equal((await post({ channel: 'rc' }, { origin })).status, 401);
+  assert.equal((await post({ channel: 'rc' }, { cookie, origin: 'http://evil.test' })).status, 403);
   assert.equal((await post({ channel: 'stable' })).status, 400);
-  assert.equal((await post({ channel: 'dev' })).status, 409);
-  assert.equal(existsSync(join(root, 'state', 'components', 'update-channel')), false);
+  assert.equal((await post({ dev: true })).status, 409);
+  assert.equal(existsSync(join(root, 'state', 'components', 'host-info.json')), false);
 });

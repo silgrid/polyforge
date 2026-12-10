@@ -148,8 +148,11 @@ export type ClientWorkstations = {
   installerSource(): Promise<InstallerSource | null>;
 };
 
-/** The installer bundle of an app's release: `version` is vX.Y.Z[-dev.N|-rc.N]; `sha256` and `size` are the bundle's. */
-export type InstallerSource = { url: string; version: string; sha256: string; size: number };
+/**
+ * The installer bundle of an app's release: `version` is vX.Y.Z[-dev.N|-rc.N]; `sha256` and `size` are the bundle's.
+ * `dev` in a 开发版 app's answer: the hosts it installs are 开发版 hosts (the installer's --dev).
+ */
+export type InstallerSource = { url: string; version: string; sha256: string; size: number; dev?: true };
 
 // ---- Installing a remote host over SSH (Mac app) ----
 // The page sends structured values only; the main process builds every remote script from the pure functions in
@@ -631,22 +634,19 @@ export const UPDATE_CHANNEL_LABELS: Readonly<Record<UpdateChannel, string>> = { 
 export const isUpdateChannel = (value: unknown): value is UpdateChannel => UPDATE_CHANNELS.includes(value as UpdateChannel);
 
 /**
- * polyforgeClient.updateChannel: the saved choice, and saving another. A switch only moves forward: what runs is
- * updated once the chosen channel's newest is newer than it, never downgraded. dev is offered and read only while the
- * shown host is eligible (`eligible`, its GET /api/host/dev-channel-eligibility answer); a saved dev reads rc otherwise.
+ * polyforgeClient.updateChannel: the channel the app reads and what it may pick, and saving another. A switch only
+ * moves forward: the app updates once the newest of the chosen channel and every steadier one is newer than it, never
+ * downgraded. dev is offered only in a 开发版 app; a saved dev reads rc in any other.
  */
 export type ClientUpdateChannel = {
-  get(): Promise<UpdateChannel>;
+  get(): Promise<{ channel: UpdateChannel; choices: UpdateChannel[] }>;
   set(channel: UpdateChannel): Promise<{ ok: true } | { ok: false; message: string }>;
-  /** This page's host's dev channel eligibility, after each check. */
-  eligible(eligible: boolean): void;
 };
 
 /** polyforgeClient.updateChannel's channels (page → main). Electron IPC of the Mac app: a step agent cannot reach it. */
 export const CLIENT_UPDATE_CHANNEL = {
   get: 'client-update-channel:get',
   set: 'client-update-channel:set',
-  eligible: 'client-update-channel:eligible',
 } as const;
 
 /** The host page's IPC channels, for the host preload and the main process only; the launcher has its own. */

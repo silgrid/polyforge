@@ -22,7 +22,7 @@ Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）
 
 在目标 Linux amd64 机器上，从安装包解开的目录 `polyforge-host-installer/` 运行（`package-installer.sh` 生成，见下文「安装包」）：其中有 `install-workstation.sh`、`compose.linux.yaml`、`Caddyfile.linux`、`segfetch.sh`、`image.json` 和 `channel.json`。需要 Bash、GNU Coreutils、`flock`、`curl`、能访问本机 `/var/run/docker.sock` 的 Docker CLI（Docker Engine 23 或更新）和 Docker Compose v2。以 root 运行（或经 `sudo`）：主机只以 root 运行，见「[主机用户](#主机用户)」。主机镜像由安装包的 `image.json` 按 sha256 钉住，见「[主机镜像](#主机镜像)」。
 
-主页只提供应用，不给主机安装命令。手工安装时从下载站的 installer 目录取安装包，先按同目录频道签名清单 `installer/manifest.json`（base64 的 `payload` 是含 `file`、`sha256` 的 JSON）核对 sha256，再解包运行（plan-distribution v2 §3.1、§4.2）：
+主页每个频道一栏有一行 Linux 主机安装命令（`curl -fsSL https://polyforge.silgrid.ai/install-linux-<频道>.sh | sudo bash -s -- …`，`../site/README.md`）：脚本钉住该频道安装包的 sha256，下载、核对、解包后用同样的参数运行 `install-workstation.sh`，没给密钥时在终端询问；开发版入口的命令带 `--dev`。手工安装时也可以从下载站的 installer 目录取安装包，先按同目录频道签名清单 `installer/manifest.json`（base64 的 `payload` 是含 `file`、`sha256` 的 JSON）核对 sha256，再解包运行（plan-distribution v2 §3.1、§4.2）：
 
 ```bash
 curl -fsSLo pfi.tgz https://dl.polyforge.silgrid.ai/channels/dev/installer/polyforge-host-installer-v0.3.0-dev.26.tar.gz \
@@ -58,6 +58,7 @@ printf '%s\n' "$ws_key" | ./install-workstation.sh --upgrade --data-dir ~/polyfo
 | `--memory MIB` | 主机容器的内存上限，单位 MiB，也可写 `6144m`、`6g`；不小于 `2048` MiB，不超过服务器内存。不传时见下文「资源上限」。 |
 | `--aihub` | 不带值。主机启动后同时启动内置 AIHub（见下文「内置 AIHub」）。不传时保持现状：已启动的继续运行，未启动的不启动，和 `--cpus`、`--memory` 不传即沿用一样。 |
 | `--aihub-owner NAME` | 内置 AIHub 第一次启动时建的管理员的显示名：不能为空白，不含控制字符，最多 256 字节。默认是 `root`（主机的登录名）。SSH 安装传这台 Mac 的账户全名。重跑时不传，就沿用上次安装给过的显示名（与上次的登录名不同才算给过），override 不变，Compose 不会因此重建容器、打断会话。 |
+| `--dev` | 新主机是**开发版主机**：容器环境带 `PF_STATION_DEV=1`，主机第一次启动时写进 `<state>/components/host-info.json`（`{"schema":1,"dev":true,"channel":"dev"}`），之后以这个文件为准，在 设置 › 主机 › 版本 里改（开发版开关与更新频道），不用重建容器；所以 `--upgrade` 不接受它。开发版主机可选开发版频道。不带它是非开发版主机（频道取镜像的 `release`，否则 `rc`）。Mac 开发版应用的「添加远程主机」和「手动安装」命令都带它。 |
 
 `--mount` 已删除，出现时安装器报错并指向下文「迁移」。`--version` 随 ghcr 一起删除，镜像由安装包的 `image.json` 决定。
 

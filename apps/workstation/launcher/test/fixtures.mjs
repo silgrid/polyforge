@@ -276,10 +276,6 @@ const web = createServer(async (req, res) => {
     log({ path: req.url, method: 'DELETE', signedIn });
     return json(res, 200, { ok: true });
   }
-  if (req.url === '/api/host/dev-channel-eligibility' && req.method === 'GET') {
-    log({ path: req.url, signedIn });
-    return signedIn ? json(res, 200, { eligible: mode().devEligible === true }) : json(res, 401, { error: 'login' });
-  }
   if (req.url === '/api/workstation/maintenance' && req.method === 'POST') {
     const { action } = JSON.parse(text);
     log({ path: req.url, action, host: req.headers.host, origin: req.headers.origin, signedIn });

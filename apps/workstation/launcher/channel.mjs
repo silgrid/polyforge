@@ -31,23 +31,34 @@ function validOrigins(list, schemes) {
 /** The channels the image key signs and the owner may choose (boot/CONTRACT.md §I6.2). */
 export const CHANNELS = ['release', 'rc', 'dev'];
 
-/** The owner's choice in <c>/update-channel (`release`, `rc` or `dev`, one line), or undefined when absent or invalid. */
-export function readChoice(file = join(paths().root, 'update-channel')) {
+/**
+ * The owner's choices in <c>/host-info.json, `{"schema":1,"dev":<bool>,"channel":"release"|"rc"|"dev"}` (the station
+ * writes it, service/host-info.ts; the format must agree): {dev, channel}, or undefined when absent or unreadable.
+ */
+export function readHostInfo(file = join(paths().root, 'host-info.json')) {
   try {
     const bytes = readFileSync(file);
-    const word = bytes.length <= 16 ? /^([a-z]+)\n?$/.exec(bytes.toString('latin1'))?.[1] : undefined;
-    return CHANNELS.includes(word) ? word : undefined;
+    if (bytes.length > 256) return;
+    const value = JSON.parse(bytes.toString('utf8'));
+    if (!value || typeof value !== 'object' || Object.keys(value).sort().join() !== 'channel,dev,schema' || value.schema !== 1 ||
+        typeof value.dev !== 'boolean' || !CHANNELS.includes(value.channel) || (!value.dev && value.channel === 'dev')) return;
+    return { dev: value.dev, channel: value.channel };
   } catch { return; }
 }
 
+/** A channel and every steadier one: a release published on a steadier channel after the chosen one's newest counts. */
+export const channelsFrom = name => ({ dev: ['dev', 'rc', 'release'], rc: ['rc', 'release'], release: ['release'] })[name];
+
 /**
- * The image's channel.json (new format, exactly 5 keys) with the owner's choice applied: {channel, origins, root, keyId,
- * key, arch, image}. The choice changes only `channel` and `root` (`/channels/<choice>`); key and origins stay the image's.
+ * The channels a check reads (boot/CONTRACT.md 附录 H): the image's channel.json (new format, exactly 5 keys) moved to
+ * the host's channel and every steadier one, each {channel, origins, root, keyId, key, arch, image}; only `channel` and
+ * `root` (`/channels/<name>`) move, key and origins stay the image's. Without a readable host-info.json, or on an
+ * image of another channel (a rehearsal's test channel), the image's channel alone.
  */
-export function readChannel(dir = bootstrapDir, choice = readChoice()) {
+export function readChannels(dir = bootstrapDir, info = readHostInfo()) {
   const image = readImageChannel(dir);
-  if (!choice || choice === image.channel) return image;
-  return { ...image, channel: choice, root: `/channels/${choice}` };
+  if (!info || !CHANNELS.includes(image.channel)) return [image];
+  return channelsFrom(info.channel).map(name => name === image.channel ? image : { ...image, channel: name, root: `/channels/${name}` });
 }
 
 function readImageChannel(dir) {
@@ -118,7 +129,7 @@ function getSmall(url, limit, ms) {
       try {
         if (response.statusCode !== 200) {
           response.resume();
-          throw new Failure('channel-unavailable');
+          throw new Failure(response.statusCode === 404 ? 'manifest-missing' : 'channel-unavailable');
         }
         const chunks = [];
         let length = 0;
@@ -138,19 +149,21 @@ function getSmall(url, limit, ms) {
 /**
  * The channel's current Bundle manifest for this architecture: `<origin><root>/bundle/<arch>/manifest.json`, tried
  * on each origin in turn. Returns {envelope (the parsed object, kept verbatim for .release.json), ...bundlePayload}
- * (`level` as there).
+ * (`level` as there). Every origin answering 404 is manifest-missing: the channel has no Bundle yet.
  */
 export async function manifest(channel, origins = channel.origins, level) {
   let raw;
+  let missing = 0;
   for (const origin of origins) {
     try {
       raw = await getSmall(`${origin}${channel.root}/bundle/${channel.arch}/manifest.json`, MAX_ENVELOPE_BYTES, 10_000);
       break;
     } catch (error) {
       if (error instanceof Failure && error.message === 'manifest-invalid') throw error;
+      if (error instanceof Failure && error.message === 'manifest-missing') missing++;
     }
   }
-  if (!raw) throw new Failure('channel-unavailable');
+  if (!raw) throw new Failure(missing && missing === origins.length ? 'manifest-missing' : 'channel-unavailable');
   let verified;
   try {
     verified = verifyEnvelope(raw, channel.key, { keyId: channel.keyId });
@@ -161,13 +174,34 @@ export async function manifest(channel, origins = channel.origins, level) {
 }
 
 /**
- * `check` (I4): the chosen channel's version against the running one, and the base level gate (plan-v2 §3.2 step 2).
- * Forward only: a channel whose newest release is not newer offers nothing.
+ * The newest Bundle of `channels` (readChannels) in the release order: {channel, info} (manifest's answer). A channel
+ * without a Bundle is passed over; any other failure fails the whole read, so no half answer picks a release. None
+ * at all is channel-unavailable.
  */
-export async function check(self, { dir = bootstrapDir, channel = readChannel(dir) } = {}) {
-  const info = await manifest(channel, effectiveOrigins(channel, self.dir), self.baseLevel);
+export async function latest(self, { dir = bootstrapDir, channels = readChannels(dir) } = {}) {
+  let found;
+  for (const channel of channels) {
+    let info;
+    try { info = await manifest(channel, effectiveOrigins(channel, self.dir), self.baseLevel); }
+    catch (error) {
+      if (error instanceof Failure && error.message === 'manifest-missing') continue;
+      throw error;
+    }
+    if (!found || newer(info.version, found.info.version)) found = { channel, info };
+  }
+  if (!found) throw new Failure('channel-unavailable');
+  return found;
+}
+
+/** The answer of `check` (I4) for the newest release `info` of `channel`: the base level gate (plan-v2 §3.2 step 2), forward only. */
+export function checkAnswer(self, { channel, info }) {
   const blocked = self.baseLevel !== undefined && info.requiredBase > self.baseLevel ? 'base-required' : null;
   const current = self.version;
   return { current, latest: info.version, upgradable: !blocked && !!versionParts(current) && newer(info.version, current), blocked,
-    requiredBase: info.requiredBase, ...(self.baseLevel !== undefined && { baseLevel: self.baseLevel }) };
+    requiredBase: info.requiredBase, ...(self.baseLevel !== undefined && { baseLevel: self.baseLevel }), channel: channel.channel };
+}
+
+/** `check` (I4) read now: the newest release of the host's channels against the running one. */
+export async function check(self, options) {
+  return checkAnswer(self, await latest(self, options));
 }

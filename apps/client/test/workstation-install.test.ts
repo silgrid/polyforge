@@ -397,6 +397,19 @@ test('--aihub only for aihub: true and --aihub-owner only when given, quoted, af
   }
 });
 
+test('a 开发版 app\'s installer runs with --dev, just before --key-stdin; any other app\'s never', () => {
+  const dev = { ...input.installer, dev: true as const };
+  assert.ok(command({ installer: dev, aihub: true }).endsWith(`--aihub --dev --key-stdin`));
+  assert.ok(!command().includes('--dev'));
+  for (const odd of [false, 'true', 1]) {
+    assert.ok(!command({ installer: { ...input.installer, dev: odd } } as unknown as Partial<InstallCommandInput>).includes('--dev'), String(odd));
+  }
+  const reinstall = reinstallCommand({ ...input, key: undefined, installer: dev } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(reinstall.ok && reinstall.command.endsWith('--dev --key-stdin; unset pf_key'));
+  const script = sshInstallScript({ ...input, key: undefined, installer: dev } as Omit<InstallCommandInput, 'key'>);
+  assert.ok(script.ok && script.script.includes(`--workspace-dir '/srv/pf/workspace' --dev --key-stdin`));
+});
+
 test('validAihubOwner takes what install-workstation.sh takes as --aihub-owner', () => {
   const longest = `${'名'.repeat(85)}x`;
   assert.equal(new TextEncoder().encode(longest).length, 256);

@@ -1376,7 +1376,8 @@ export class RemoteInstaller {
     if (!source) return failure('remote-failed', { message: installerCopy.noSource });
     const aihubOwner = await (this.deps.aihubOwner ?? macOwnerName)().catch(() => undefined);
     const script = sshInstallScript({
-      ...plan, installer: { url: source.url, sha256: source.sha256 }, ...(validAihubOwner(aihubOwner) && { aihubOwner }),
+      ...plan, installer: { url: source.url, sha256: source.sha256, ...(source.dev && { dev: true as const }) },
+      ...(validAihubOwner(aihubOwner) && { aihubOwner }),
     });
     if (!script.ok) return remoteIssueFailure(script);
     return this.request(owner, id, async session => {

@@ -8,8 +8,8 @@ import { existsSync } from 'node:fs';
 import { mkdir, open, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { check, readChannel, readChoice, effectiveOrigins, manifest } from './channel.mjs';
-import { bootRelease, bootstrapDir, busyDetail, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
+import { effectiveOrigins, latest } from './channel.mjs';
+import { bootRelease, busyDetail, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
   writeAtomic } from './common.mjs';
 import { engineIdentity, engineRequest, engineWatchMs, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs,
   statusReady, stopStation, terminate, untilReady } from './components.mjs';
@@ -22,6 +22,7 @@ import { checkTimeout, commitHub, deleteHub, hubAddress, hubLogLine, hubPaths, h
   settleQuarantine, snapshotForUpgrade, snapshotPattern, startHub, storeVerdict, sweepTrash, bindHubKey, upgradeSnapshot,
   writeHubFile, pfEnv } from './hub.mjs';
 import { adoptLegacyHome } from './legacy-home.mjs';
+import { updateWatch } from './prefetch.mjs';
 import { stage } from './release.mjs';
 import { seedRefusal } from './switch.mjs';
 import { backendState, readRemote, spawnTailscaled, tailscaleDirs, tailscalePaths, tailscaleRelease, tsHostnamePattern,
@@ -99,10 +100,13 @@ async function supervise() {
   const halted = () => stopping || !!switching;
   // Kiri, the container engine (container-engine.mjs): tailscaled's rules, through the image's engine gate.
   const engine = containerEngine(location, { halted });
+  // The host's own update check and background download (prefetch.mjs): never while this release's switch is open.
+  const updates = updateWatch({ location, self, ready: () => !mine && !halted() && !recovering, busy: () => !!operation });
 
   function shutdown() {
     if (stopping) return;
     stopping = true;
+    updates.stop();
     frontend.hide();
     frontend.proxy.close();
     control?.close();
@@ -388,6 +392,7 @@ async function supervise() {
   async function leave(code, fail) {
     if (leaving) return leaving;
     leaving = new Promise(() => {});
+    updates.stop();
     frontend.hide();
     frontend.proxy.close();
     control?.close();
@@ -480,30 +485,6 @@ async function supervise() {
     return hubRan;
   }
 
-  // 开发版 applies only while the station confirms the host's official AIHub login (its dev-channel-eligibility route,
-  // read with the loopback host login, which ends after the read); otherwise, or when the station does not answer, the
-  // image's channel holds.
-  async function updateChannel() {
-    if (readChoice() !== 'dev') return readChannel();
-    const fallback = () => readChannel(bootstrapDir, null);
-    if (!engineServing()) return fallback();
-    let cookie;
-    try {
-      const login = await stationRequest(origin, '/api/web-auth', { password: process.env.PF_STATION_PASSWORD });
-      cookie = login.headers['set-cookie']?.[0]?.split(';', 1)[0];
-      if (login.status !== 200 || login.data?.ok !== true || !/^pi_web_session=[a-zA-Z0-9_-]{43}$/.test(cookie ?? '')) return fallback();
-      const answer = await stationRequest(origin, '/api/host/dev-channel-eligibility', undefined, cookie, 'GET', 12_500);
-      return answer.status === 200 && answer.data?.eligible === true ? readChannel(bootstrapDir, 'dev') : fallback();
-    } catch { return fallback(); }
-    finally {
-      if (/^pi_web_session=[a-zA-Z0-9_-]{43}$/.test(cookie ?? '')) {
-        await stationRequest(origin, '/api/web-auth', undefined, cookie, 'DELETE').catch(() => {});
-      }
-    }
-  }
-
-  let checkingUpdate;
-
   async function upgrade(requested) {
     if (recovering) return result('recovery-required', 'restart-required');
     if (!engineServing()) return result('unchanged', 'components-not-ready');
@@ -513,12 +494,14 @@ async function supervise() {
     let restartStarted = false;
     let journal;
     try {
-      const channel = await updateChannel();
-      const origins = effectiveOrigins(channel, self.dir);
-      const info = await manifest(channel, origins, self.baseLevel);
-      if (info.version !== requested) return result('unchanged', 'channel-version-changed');
-      if (self.baseLevel !== undefined && info.requiredBase > self.baseLevel) return result('unchanged', 'base-required');
-      const candidate = await stage(location, channel, info, origins, { exclude: new Set([self.id]) });
+      // The release downloaded in the background is switched to as it is: no second download, no channel read.
+      let candidate = (await updates.take(requested))?.candidate;
+      if (!candidate) {
+        const { channel, info } = await latest(self);
+        if (info.version !== requested) return result('unchanged', 'channel-version-changed');
+        if (self.baseLevel !== undefined && info.requiredBase > self.baseLevel) return result('unchanged', 'base-required');
+        candidate = await stage(location, channel, info, effectiveOrigins(channel, self.dir), { exclude: new Set([self.id]) });
+      }
       if (halted()) throw new Failure('supervisor-stopping');
       await quiesce(q);
       restartStarted = true;
@@ -568,6 +551,8 @@ async function supervise() {
     if (!selection.previous) return refused('revert-no-previous');
     if (selection.current.id !== self.id || selection.previous.id !== to) return refused('revert-target-invalid');
     if (!engineServing()) return refused('components-not-ready');
+    // A background download stops before the components do.
+    await updates.take();
     const hubStore = readHubState(location).enabled && existsSync(hubFiles.db);
     const snapshot = hubStore ? await upgradeSnapshot(location, selection.previous, self) : null;
     const q = {};
@@ -974,11 +959,8 @@ async function supervise() {
 
   async function dispatch(input) {
     if (switching) throw new Failure('switching');
-    if (input.command === 'check-update') {
-      // Same-UID callers get the offer only, never the loopback login.
-      checkingUpdate ??= updateChannel().then(channel => check(self, { channel })).finally(() => { checkingUpdate = undefined; });
-      return checkingUpdate;
-    }
+    // The last answer, or a check now: `now` from 设置's check and a changed host-info.json (the station asks).
+    if (input.command === 'check-update') return updates.check({ now: input.now === true });
     if (input.command === 'upgrade' && versionParts(input.version)) {
       if (operation) return result('unchanged', 'operation-in-progress');
       operation = upgrade(input.version).finally(finishOperation);
@@ -1030,6 +1012,7 @@ async function supervise() {
       await settleTransition(location, id, self);
       diagnostic('switch-committed');
       mine = null;
+      updates.start();
     } catch { diagnostic('switch-commit-cleanup-failed'); }
   }
   health.onCommitted(id => void committed(id));
@@ -1128,7 +1111,10 @@ async function supervise() {
   })().finally(finishOperation);
   await operation;
   if (failed) return leave(1, failed);
-  if (!stopping) await listen(control, location.control);
+  if (stopping) return;
+  await listen(control, location.control);
+  // A candidate starts it once its switch commits (committed).
+  if (!mine) updates.start();
 }
 
 async function main() {

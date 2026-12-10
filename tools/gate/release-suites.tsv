@@ -31,6 +31,7 @@ workstation/channel/test/run-tests.sh	step	verify-items.sh（channel-test）	G8.
 workstation/migrate-v02/test/*.test.mjs	step	verify-items.sh（migrate-test）	G8.verify（migrate）	—
 site/test/build.test.mjs	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-mac.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
+site/test/install-linux.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
 tools/release/lib/verify-items.sh	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）；G8.release-selftest 覆盖其纯逻辑	—
 tools/release/lib/run-desktop-smoke.sh	step	verify-items.sh（test-desktop、test-local），mac（packaged 模式）	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）（source 模式）	packaged 模式要本次发版 package:mac 打出的应用：只在发版跑
 apps/client/test/desktop-smoke.mjs	nested	run-desktop-smoke.sh → test:desktop	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	同 verify:test-desktop

@@ -1696,6 +1696,18 @@ refute_line 'AIHub' "$work/output"
 refute_line 'exec ' "$MOCK_TRACE"
 printf 'PASS: built-in AIHub: override lines, --aihub after the health check, --aihub-owner quoting, failures keep the install\n'
 
+# --dev (README: 开发版主机): a new host's container gets PF_STATION_DEV=1, which the station reads on its first start
+# only; without it there is no such line, and --upgrade refuses it (an installed host changes it in its settings).
+dev_data=$work/dev-data
+dev=(--scheme http --host localhost --port 3071 --data-dir "$dev_data" --workspace-dir "$work/dev-ws" --offline)
+run_ok "${dev[@]}"
+refute_line 'PF_STATION_DEV' "$dev_data/.pf-station/install.override.yaml"
+run_ok "${dev[@]}" --dev
+assert_line '      PF_STATION_DEV: "1"' "$dev_data/.pf-station/install.override.yaml"
+run_bad 'repeated option: --dev' "${dev[@]}" --dev --dev
+run_bad 'install-workstation: --dev is for a new host only' --upgrade --data-dir "$dev_data" --offline --dev
+printf 'PASS: --dev: PF_STATION_DEV=1 in a new host'"'"'s environment only with it, refused with --upgrade\n'
+
 # 对外访问's default machine name (README: 对外访问): the server name's first label made a tailnet name, or no line.
 MOCK_UNAME_N='-- My_Server --.corp.example' run_ok "${ai[@]}"
 [[ $(machine_lines "$ai_override") == "      PF_STATION_MACHINE_NAME: 'my-server'" ]] || fail "machine name: $(machine_lines "$ai_override")"

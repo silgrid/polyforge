@@ -56,12 +56,24 @@ func uuidDirs() []string {
 
 var tempName = regexp.MustCompile(`^\.(stage|selection|transition|boot-state|release)-`)
 
+// stagedRef is the release stage 1 installed ahead of a switch, <c>/staged.json
+// {version, id} (appendix H). Absent or unreadable names none.
+func stagedRef() *Ref {
+	b, err := readState("staged", 4096)
+	if err != nil || b == nil {
+		return nil
+	}
+	r, _ := refOf(b)
+	return r
+}
+
 // prune is B9: release directories nothing references and leftover temporary
-// files go, only while no stage 1 runs.
+// files go, only while no stage 1 runs. The staged release stays: the owner has
+// not switched to it yet, and a restart must not cost its download again.
 func prune(p *plan) {
 	t := readTransition(sel, false)
 	keep := map[string]bool{}
-	for _, r := range []*Ref{sel.Current, sel.Previous, sel.Pending, refOrNil(t, true), refOrNil(t, false)} {
+	for _, r := range []*Ref{sel.Current, sel.Previous, sel.Pending, refOrNil(t, true), refOrNil(t, false), stagedRef()} {
 		if r != nil {
 			keep[r.ID] = true
 		}

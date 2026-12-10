@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
-  SettingsUpdateChannel, SettingsViewProps } from './types.ts';
+  SettingsHostInfo, SettingsViewProps } from './types.ts';
 import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
 import { useReadAgain } from '../after-outage.ts';
 import type { Method } from '../../shared/pi-web.ts';
@@ -207,10 +207,14 @@ async function removeCell({ id }: { id: string }): Promise<void> {
 
 let channelRevision = 0;
 
-/** The host's Bundle against its channel (GET /api/settings/components): the popover's check and the background one (update-watch.ts). */
-export async function checkComponents(signal: AbortSignal): Promise<SettingsComponentsCheck> {
+/**
+ * The host's Bundle against its channels: GET /api/settings/components answers the host's last check (the background
+ * read, update-watch.ts; the popover opening), POST has it check now (`now`, the popover's 「检查更新」).
+ */
+export async function checkComponents(signal: AbortSignal, now = false): Promise<SettingsComponentsCheck> {
   const revision = channelRevision;
-  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage } = await request('/api/settings/components', signal);
+  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage, channel, staged } =
+    await request('/api/settings/components', signal, now ? 'POST' : 'GET', now ? {} : undefined);
   if (revision !== channelRevision) throw new Error('更新频道已变更，请重新检查。');
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
       (previous !== undefined && previous !== null && typeof previous !== 'string')) {
@@ -223,26 +227,28 @@ export async function checkComponents(signal: AbortSignal): Promise<SettingsComp
     ...(Number.isSafeInteger(requiredBase) && (requiredBase as number) > 0 && { requiredBase: requiredBase as number }),
     ...(typeof blockedMessage === 'string' && blockedMessage && blockedMessage.length <= 2000 && { blockedMessage }),
   } : {};
-  return { current, latest, previous, kind, upgradable, ...refused };
+  return { current, latest, previous, kind, upgradable, ...refused,
+    ...(typeof channel === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(channel) && { channel }),
+    ...(upgradable && (staged === 'downloading' || staged === 'ready') && { staged }) };
 }
 
-function updateChannelFrom(value: unknown): SettingsUpdateChannel {
-  const { channel, image, choices } = object(value) ?? {};
+function hostInfoFrom(value: unknown): SettingsHostInfo {
+  const { dev, channel, choices } = object(value) ?? {};
   const name = (item: unknown) => typeof item === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(item);
-  if (!(channel === null || name(channel)) || !(image === null || name(image)) || !Array.isArray(choices) || !choices.every(name)) {
+  if (!(dev === null || typeof dev === 'boolean') || !(channel === null || name(channel)) || !Array.isArray(choices) || !choices.every(name)) {
     throw new Error('主机返回了无效的更新频道。');
   }
-  return { channel: channel as string | null, image: image as string | null, choices: choices as string[] };
+  return { dev: dev as boolean | null, channel: channel as string | null, choices: choices as string[] };
 }
 
-/** The host's update channel (设置 › 主机 › 此主机). */
-export async function readUpdateChannel(signal?: AbortSignal): Promise<SettingsUpdateChannel> {
-  return updateChannelFrom(await request('/api/settings/update-channel', signal));
+/** The host's 开发版 and update channel (设置 › 主机 › 此主机). */
+export async function readHostInfo(signal?: AbortSignal): Promise<SettingsHostInfo> {
+  return hostInfoFrom(await request('/api/settings/host-info', signal));
 }
 
-/** Chooses the channel the host's next check reads; it installs nothing. */
-export async function saveUpdateChannel(channel: string): Promise<SettingsUpdateChannel> {
-  const saved = updateChannelFrom(await request('/api/settings/update-channel', undefined, 'POST', { channel }));
+/** Changes 开发版 or the channel the host's checks start from; it installs nothing, the host checks again at once. */
+export async function saveHostInfo(change: { dev?: boolean; channel?: string }): Promise<SettingsHostInfo> {
+  const saved = hostInfoFrom(await request('/api/settings/host-info', undefined, 'POST', change));
   // A successful change makes the old channel's background answer stale in this tab and its sibling tabs.
   channelRevision++;
   try { localStorage.removeItem(storageKey); } catch { /* storage may be unavailable */ }
@@ -460,10 +466,10 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
     ...snapshot,
     // The whole settings are read again after a check only when it found other installed versions than the snapshot's
     // (or failed, so it found none): that read spawns 5+N pf processes, and the popover waits for it.
-    checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal) => {
+    checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal, now?: boolean) => {
       let report: SettingsComponentsCheck | undefined;
       // The brand's newer-version mark follows each answer (update-watch.ts).
-      try { return report = recordBundleCheck(await checkComponents(signal)); }
+      try { return report = recordBundleCheck(await checkComponents(signal, now)); }
       finally {
         const same = report && report.current === snapshot.bundleVersion &&
           (report.previous === undefined || report.previous === snapshot.bundlePreviousVersion);

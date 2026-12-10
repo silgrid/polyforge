@@ -37,7 +37,6 @@ import { lookPath } from '@polyforge/pf-core/exec';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
-import { officialDevChannelHub, verifyPinnedLogin } from './dev-channel-login.ts';
 import { InstalledLanesDir, isFactorySource, syncInstalled } from '@polyforge/pf-core/workflow';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
@@ -175,14 +174,6 @@ class Station implements EngineHost {
     });
     this.router = new Router({ cells: this.#registry });
     this.#register();
-  }
-
-  verifyDevChannelLogin(profile: string, signal: AbortSignal): Promise<boolean> {
-    return verifyPinnedLogin(officialDevChannelHub, () => {
-      if (this.#shutdown !== null) return;
-      const entry = this.#registry.entry(profile);
-      return entry?.cell && !entry.removed ? engineOf(entry.cell).hub : undefined;
-    }, signal);
   }
 
   #now(): Date {

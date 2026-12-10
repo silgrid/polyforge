@@ -2,8 +2,11 @@
 // when given, their android envelopes. The page has one download section per channel (release, rc, dev); the primary
 // channel's section carries the full platform grid and the hero's buttons, the others a compact Mac/Android card, or a
 // "not released yet" note when that channel has no mac envelope.
+// A channel given its Linux installer envelope also gets install-linux-<channel>.sh and a one-line Linux host command
+// under its grid: with --dev in the dev section (the 开发版 entry), without it elsewhere.
 // Node 24 stdlib only. Usage:
 //   node site/build.mjs --mac-envelope CH=manifest-<v>.json ... [--android-envelope CH=android-manifest-<v>.json ...]
+//        [--installer-envelope CH=installer-manifest-<v>.json ...]
 //        --public-key dev.pem --out DIR [--primary rc] [--dl-origin https://dl.polyforge.silgrid.ai]
 //        [--site-origin https://polyforge.silgrid.ai]
 // Every envelope ({key, payload, signature}) is verified with the public key under the one key name (dev; a test-channel
@@ -14,10 +17,11 @@
 // the mac envelope names one (the VM answers 302 to the versioned file the live signed pointer names, R/vm/PROVISION.md);
 // /verify/ links the primary channel's versioned files. Nothing is fetched at build time. Writes DIR/{index.html,
 // verify/index.html, 404.html, style.css, copy.js, favicon.svg, install-mac.sh (the primary channel's),
-// install-mac-<channel>.sh (one per channel with a mac envelope), export-v02/<sha256>.tar, SHA256SUMS}; DIR must not
-// exist or be empty. export-v02/<sha256>.tar is the migration's export skill (../workstation/migrate-v02/kit.mjs, from
-// the migrate-v02 directory beside this file in every tree that builds the page): the hosts of this release name that
-// address and sha256 in their 「数据迁移」 prompt, and the stage keeps every one once published.
+// install-mac-<channel>.sh (one per channel with a mac envelope), install-linux-<channel>.sh (one per channel with an
+// installer envelope), export-v02/<sha256>.tar, SHA256SUMS}; DIR must not exist or be empty. export-v02/<sha256>.tar
+// is the migration's export skill (../workstation/migrate-v02/kit.mjs, from the migrate-v02 directory beside this file
+// in every tree that builds the page): the hosts of this release name that address and sha256 in their 「数据迁移」
+// prompt, and the stage keeps every one once published.
 import { createHash, createPublicKey } from 'node:crypto';
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -113,6 +117,20 @@ export function readAndroidEnvelope(text, keys, channel) {
   return p;
 }
 
+/** Verify a signed envelope and return its parsed installer payload (the Linux host installer package). */
+export function readInstallerEnvelope(text, keys, channel) {
+  const p = readEnvelope(text, keys, 'installer ');
+  const want = (cond, field) => { if (!cond) fail(`installer payload: bad ${field}`); };
+  want(p.schema === 2, 'schema');
+  want(p.kind === 'installer', 'kind');
+  want(p.channel === channel, 'channel');
+  want(typeof p.version === 'string' && VERSION.test(p.version), 'version');
+  want(p.file === `polyforge-host-installer-v${p.version}.tar.gz`, 'file');
+  want(Number.isSafeInteger(p.size) && p.size > 0 && p.size <= 64 * 1024 ** 2, 'size');
+  want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
+  return p;
+}
+
 const esc = value => String(value).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 const fill = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (_, name) => {
   if (!(name in values)) fail(`template: unknown placeholder ${name}`);
@@ -131,6 +149,35 @@ export function renderInstaller({ mac, keys, dl, channel }) {
   out = out.replace(/@@([A-Z0-9_]+)@@/g, (_, name) => pins[name] ?? fail(`install-mac.sh: unknown pin ${name}`));
   if (out.includes('@@')) fail('install-mac.sh: unreplaced marker');
   return out;
+}
+
+/** install-linux.sh with the installer package of `channel` pinned. */
+export function renderLinuxInstaller({ installer, dl, channel }) {
+  const pins = { VERSION: installer.version, FILE: installer.file, SIZE: String(installer.size), SHA256: installer.sha256, DL: dl, CHANNEL: channel };
+  const out = readFileSync(join(here, 'install-linux.sh'), 'utf8').replace(/@@([A-Z0-9_]+)@@/g, (_, name) => pins[name] ?? fail(`install-linux.sh: unknown pin ${name}`));
+  if (out.includes('@@')) fail('install-linux.sh: unreplaced marker');
+  return out;
+}
+
+/**
+ * The one-line Linux host command of a channel's section; the dev section's makes a 开发版 host (--dev), which the
+ * host reads on its first start only.
+ */
+export const linuxCommand = (site, ch) => `curl -fsSL ${site}/install-linux-${ch}.sh | sudo bash -s --${ch === 'dev' ? ' --dev' : ''} ` +
+  '--scheme https --host HOST --port 443 --data-dir /srv/polyforge/data --workspace-dir /srv/polyforge/workspace';
+
+function linuxBlock(ch, installer, site) {
+  if (!installer) return '';
+  const id = `install-cmd-linux-${ch}`;
+  return `
+        <div class="host-cmd" id="${ch}-linux-host">
+          <p class="step-label">在 Linux 服务器上装主机</p>
+          <div class="cmd">
+            <code id="${id}">${esc(linuxCommand(site, ch))}</code>
+            <button type="button" class="copy" data-copy="${id}" aria-live="polite">复制</button>
+          </div>
+          <p class="note">把 HOST 换成服务器的域名或 IP，运行时输入主机密钥</p>
+        </div>`;
 }
 
 const mb = size => (size / 1e6).toFixed(1);
@@ -239,7 +286,7 @@ function channelPanel(ch, entry, { dl, site, primary }) {
           </article>` : '';
   return `${open}        <div class="platforms">
 ${macCard}${androidCard}
-        </div>
+        </div>${linuxBlock(ch, entry.installer, site)}
       </section>`;
 }
 
@@ -261,6 +308,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
   const read = Object.fromEntries(Object.entries(channels).map(([ch, given]) => [ch, {
     mac: readMacEnvelope(given.envelopeText, keys, ch),
     android: given.androidEnvelopeText === undefined ? null : readAndroidEnvelope(given.androidEnvelopeText, keys, ch),
+    installer: given.installerEnvelopeText === undefined ? null : readInstallerEnvelope(given.installerEnvelopeText, keys, ch),
   }]));
   const channel = primary;
   const { mac, android } = read[primary];
@@ -270,6 +318,8 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
 
   const installers = Object.fromEntries(Object.entries(read).map(([ch, r]) => [ch, renderInstaller({ mac: r.mac, keys, dl, channel: ch })]));
   const installerShas = Object.fromEntries(Object.entries(installers).map(([ch, body]) => [ch, createHash('sha256').update(body).digest('hex')]));
+  const linuxInstallers = Object.fromEntries(Object.entries(read).filter(([, r]) => r.installer)
+    .map(([ch, r]) => [ch, renderLinuxInstaller({ installer: r.installer, dl, channel: ch })]));
   const installer = installers[primary];
   const installerSha = installerShas[primary];
   const macBase = `${dl}/channels/${channel}/mac`;
@@ -330,6 +380,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     githubLink: `<a class="gh" href="${GITHUB}" target="_blank" rel="noopener noreferrer" aria-label="GitHub 上的 Polyforge 源码" title="GitHub 上的 Polyforge 源码"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="${GITHUB_MARK}"/></svg></a>`,
     docs: DOCS,
     androidBlock: blocks.index,
+    linuxHost: linuxBlock(primary, read[primary].installer, site),
     androidVerifyBlock: blocks.verify,
     // Browser downloads carry the quarantine flag: an ad-hoc app is blocked on first open, so say how right here.
     browserHint: dmg ? `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`
@@ -357,6 +408,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     'install-mac.sh': installer,
     ...Object.fromEntries(Object.entries(installers).map(([ch, body]) => [`install-mac-${ch}.sh`, body])),
     [kitPath(kit.sha256)]: kit.bytes,
+    ...Object.fromEntries(Object.entries(linuxInstallers).map(([ch, body]) => [`install-linux-${ch}.sh`, body])),
   };
   mkdirSync(out, { recursive: true });
   const sums = [];
@@ -365,16 +417,17 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     writeFileSync(join(out, name), body, { flag: 'wx' });
     sums.push(`${createHash('sha256').update(body).digest('hex')}  ${name}`);
   }
-  for (const name of Object.keys(files)) if (name.startsWith('install-mac')) chmodSync(join(out, name), 0o644);
+  for (const name of Object.keys(files)) if (name.startsWith('install-')) chmodSync(join(out, name), 0o644);
   writeFileSync(join(out, 'SHA256SUMS'), `${sums.sort((a, b) => a.slice(66).localeCompare(b.slice(66))).join('\n')}\n`, { flag: 'wx' });
   return { mac, android, channels: read, keyId: keys.keyId, fingerprint: keys.fingerprint, installerSha, installerShas, files: Object.keys(files) };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const usage = 'Usage: node site/build.mjs --mac-envelope CH=FILE ... [--android-envelope CH=FILE ...] --public-key PEM --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]';
+  const usage = 'Usage: node site/build.mjs --mac-envelope CH=FILE ... [--android-envelope CH=FILE ...] [--installer-envelope CH=FILE ...] --public-key PEM --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]';
   let values;
   try {
     ({ values } = parseArgs({ options: { 'mac-envelope': { type: 'string', multiple: true }, 'android-envelope': { type: 'string', multiple: true },
+      'installer-envelope': { type: 'string', multiple: true },
       'public-key': { type: 'string' }, out: { type: 'string' }, primary: { type: 'string', default: PRIMARY },
       'dl-origin': { type: 'string', default: 'https://dl.polyforge.silgrid.ai' },
       'site-origin': { type: 'string', default: 'https://polyforge.silgrid.ai' } } }));
@@ -392,8 +445,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   };
   try {
     const macs = pairs(values['mac-envelope'], 'mac'), androids = pairs(values['android-envelope'], 'android');
+    const linuxes = pairs(values['installer-envelope'], 'installer');
     for (const ch of Object.keys(androids)) if (!(ch in macs)) throw new BuildError(`android envelope of ${ch} without its mac envelope`);
-    const channels = Object.fromEntries(Object.entries(macs).map(([ch, envelopeText]) => [ch, { envelopeText, androidEnvelopeText: androids[ch] }]));
+    for (const ch of Object.keys(linuxes)) if (!(ch in macs)) throw new BuildError(`installer envelope of ${ch} without its mac envelope`);
+    const channels = Object.fromEntries(Object.entries(macs).map(([ch, envelopeText]) => [ch,
+      { envelopeText, androidEnvelopeText: androids[ch], installerEnvelopeText: linuxes[ch] }]));
     const result = build({ channels, primary: values.primary, publicKeyPem: readFileSync(values['public-key'], 'utf8'),
       out: values.out, dl: values['dl-origin'], site: values['site-origin'] });
     console.log(JSON.stringify({ version: result.mac.version, file: result.mac.file, android: result.android?.file ?? null, keyId: result.keyId,

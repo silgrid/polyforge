@@ -6,7 +6,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { maxEnvelopeBytes } from '@polyforge/shared';
-import { appRelease, CHANNEL_FILE, channelOf, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice, saveChannelChoice, webFetch } from '../src/main/channel.ts';
+import { appRelease, CHANNEL_FILE, channelChoices, channelOf, channelsFrom, EDITION_FILE, effectiveChannel, fetchEnvelope, openEnvelope, readAppEdition,
+  readChannelChoice, saveChannelChoice, webFetch } from '../src/main/channel.ts';
 import { DEFAULT_UPDATE_CHANNEL, UPDATE_CHANNELS } from '../src/shared/client-app-bridge.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
@@ -27,9 +28,48 @@ test('release, rc and dev are directories of dl.polyforge.silgrid.ai, all signed
   }
 });
 
-test('a saved dev channel is read only while the shown host is eligible, else rc; release and rc always as saved', () => {
+test('a saved dev channel is read only in a 开发版 app, else rc; release and rc always as saved', () => {
   assert.deepEqual(UPDATE_CHANNELS.map(name => [effectiveChannel(name, true), effectiveChannel(name, false)]),
     [['release', 'release'], ['rc', 'rc'], ['dev', 'rc']]);
+  assert.deepEqual(channelChoices(true), ['release', 'rc', 'dev']);
+  assert.deepEqual(channelChoices(false), ['release', 'rc']);
+});
+
+test('a check reads the chosen channel and every steadier one', () => {
+  assert.deepEqual(UPDATE_CHANNELS.map(channelsFrom), [['release'], ['rc', 'release'], ['dev', 'rc', 'release']]);
+});
+
+test('the package decides 开发版 once, on its first start: userData keeps it over a later package', async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-app-edition-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const pack = async (name: string, release: object | undefined) => {
+    const resources = join(root, name);
+    await mkdir(join(resources, 'kiri'), { recursive: true });
+    if (release) await writeFile(join(resources, 'kiri', 'release.json'), JSON.stringify(release));
+    return resources;
+  };
+  const dev = await pack('dev', { version: '0.3.0-rc.4.dev.5', minBaseLevel: 4, dev: true });
+  const rc = await pack('rc', { version: '0.3.0-rc.4', minBaseLevel: 4, dev: false });
+  const none = await pack('none', undefined);
+  const userData = join(root, 'user');
+  await mkdir(userData);
+  const file = join(userData, EDITION_FILE);
+  const written = async () => {
+    for (let i = 0; i < 100; i++) { try { return await readFile(file, 'utf8'); } catch { await new Promise(resolve => setTimeout(resolve, 10)); } }
+    throw new Error('app-edition.json was not written');
+  };
+  assert.equal(readAppEdition(userData, dev), true);
+  assert.equal(await written(), '{"schema":1,"dev":true}\n');
+  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  // Updated to a steadier channel's package: still a 开发版 app.
+  assert.equal(readAppEdition(userData, rc), true);
+  await rm(file);
+  assert.equal(readAppEdition(userData, rc), false);
+  assert.equal(await written(), '{"schema":1,"dev":false}\n');
+  assert.equal(readAppEdition(userData, dev), false);
+  // A damaged file is no decision; a package without release.json (no local host) is not 开发版.
+  await writeFile(file, '{"schema":1,"dev":"yes"}');
+  assert.equal(readAppEdition(userData, none), false);
 });
 
 test('the channel choice is saved in userData (mode 0600); none, a damaged or another file reads as rc', async t => {

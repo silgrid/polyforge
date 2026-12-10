@@ -10,7 +10,7 @@ import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { check, manifest, readChannel } from '../channel.mjs';
+import { check, manifest, readChannels } from '../channel.mjs';
 import { stage } from '../release.mjs';
 import { releaseTrees } from '../tree.mjs';
 import { channelKey, directory, publish, reexecInNamespace, releaseTree, fixturePf } from './fixtures.mjs';
@@ -38,7 +38,7 @@ async function serve(t, files = new Map(), status = () => 0) {
 async function image(t, signer, origins) {
   const dir = await directory(t);
   await writeFile(join(dir, 'channel.json'), signer.channelJson(origins));
-  return { dir, channel: readChannel(dir) };
+  return { dir, channel: readChannels(dir)[0] };
 }
 
 function location(root) {
@@ -71,8 +71,9 @@ function suite() {
       server.files.set('manifest.json', (await publish(work, signer, '0.3.0-dev.3', files, { mutate })).envelope);
       await assert.rejects(manifest(channel), /manifest-invalid/);
     }
+    // No Bundle on the channel (404 from every origin) is told apart from a channel out of reach.
     server.files.delete('manifest.json');
-    await assert.rejects(manifest(channel), /channel-unavailable/);
+    await assert.rejects(manifest(channel), /manifest-missing/);
   });
 
   test('check answers the base level gate (I4: blocked, requiredBase) and tries the release\'s https origins first', async t => {
@@ -85,10 +86,10 @@ function suite() {
     const self = { version: '0.3.0-dev.2', dir: join(work, 'no-release'), baseLevel: 5 };
     server.files.set('manifest.json', (await publish(work, signer, '0.3.0-dev.3', files)).envelope);
     assert.deepEqual(await check(self, { dir }), { current: '0.3.0-dev.2', latest: '0.3.0-dev.3', upgradable: true, blocked: null,
-      requiredBase: 5, baseLevel: 5 });
+      requiredBase: 5, baseLevel: 5, channel: 'test' });
     server.files.set('manifest.json', (await publish(work, signer, '0.3.0-dev.3', files, { mutate: payload => { payload.requires.base = 6; } })).envelope);
     assert.deepEqual(await check(self, { dir }), { current: '0.3.0-dev.2', latest: '0.3.0-dev.3', upgradable: false,
-      blocked: 'base-required', requiredBase: 6, baseLevel: 5 });
+      blocked: 'base-required', requiredBase: 6, baseLevel: 5, channel: 'test' });
     assert.equal((await check({ ...self, version: '0.3.0-dev.3' }, { dir })).upgradable, false);
     // The running release's signed payload names an origin: it is asked first. Only https ever overrides (Q2), so the
     // test's http mirror is ignored and the image's origin answers.
@@ -260,8 +261,8 @@ function suite() {
     const child = () => {
       const code = `const [release, channelModule, root, imageDir] = process.argv.slice(1);
 const { stage } = await import(release);
-const { manifest, readChannel } = await import(channelModule);
-const channel = readChannel(imageDir);
+const { manifest, readChannels } = await import(channelModule);
+const [channel] = readChannels(imageDir);
 const c = root + '/components';
 await stage({ root: c, releases: c + '/releases', downloads: c + '/downloads' }, channel, await manifest(channel), channel.origins);`;
       const proc = spawn(process.execPath, ['--input-type=module', '-e', code, new URL('../release.mjs', import.meta.url).href,

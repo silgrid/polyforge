@@ -16,14 +16,16 @@ test('the Mac host starts the base it downloaded (userData/host-base) with host-
   const runtime = { dockerPath: '/app/Kiri.app/Contents/Resources/bin/docker', endpoint: 'unix:///Users/me/.kiri/docker.sock' };
   const data = '/Users/me/Library/Application Support/polyforge-client';
   const files = { base: `${data}/host-base/base.json`, archive: `${data}/host-base/${'a'.repeat(64)}.tar.zst` };
-  assert.deepEqual(localStartOptions(files, data, runtime, 'secret', { login: 'alice', name: 'Alice' }), {
+  assert.deepEqual(localStartOptions(files, data, runtime, 'secret', { login: 'alice', name: 'Alice' }, false), {
     base: `${data}/host-base/base.json`,
     archive: `${data}/host-base/${'a'.repeat(64)}.tar.zst`,
     hostImage: '/Users/me/Library/Application Support/polyforge-client/host-image.json',
     dockerPath: runtime.dockerPath, endpoint: runtime.endpoint,
-    password: 'secret', owner: { login: 'alice', name: 'Alice' }, aihubDefault: true,
+    password: 'secret', owner: { login: 'alice', name: 'Alice' }, aihubDefault: true, dev: false,
   });
-  assert.equal(localStartOptions(files, '/u', runtime, 'secret', undefined).aihubDefault, true);
+  assert.equal(localStartOptions(files, '/u', runtime, 'secret', undefined, false).aihubDefault, true);
+  // A 开发版 app's host is a 开发版 host: start.mjs gives its container PF_STATION_DEV=1.
+  assert.equal(localStartOptions(files, '/u', runtime, 'secret', undefined, true).dev, true);
 });
 
 test('the local host needs start.mjs, release.json and the Kiri runtime; no host image (it comes from the channel)', async t => {

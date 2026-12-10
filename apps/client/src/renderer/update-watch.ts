@@ -2,11 +2,11 @@
 // has a newer release, or (Mac app) the app itself has one. It only finds and marks; updating is the version popover's
 // 「更新到 X」 and, for the app, the menu's 「检查更新…」 (install-mac.sh, in Terminal) — the app never replaces itself.
 //
-// Bundle: the page checks in the background (GET /api/settings/components, the popover's own check) once it is connected,
-// then every 6 hours while it shows; a failed check — offline, a channel out of reach — marks nothing, says nothing, and
-// comes again after 30 minutes. The host's other tabs share the answer through this origin's localStorage (`storageKey`):
-// a tab whose stored answer is fresh does not check, so the host is asked once per period, not once per window. Two
-// tabs due at the same moment may both ask: the host joins checks that overlap (settings-service.ts).
+// Bundle: the host checks its channels by itself (its supervisor, launcher/prefetch.mjs) and downloads a newer release
+// in the background; the page only reads the host's last answer (GET /api/settings/components) once it is connected,
+// then every UPDATE_CHECK_PERIOD_MS while it shows. A read that fails — the host has no answer yet, or is out of reach —
+// marks nothing, says nothing, and comes again after UPDATE_RETRY_MS. The host's other tabs share the answer through
+// this origin's localStorage (`storageKey`): a tab whose stored answer is fresh does not read.
 // The Mac app: its main process checks its own channel every 6 hours, once for all its pages (main/app-update.ts
 // watchAppUpdate), and tells each host page through polyforgeClient.appUpdate.
 import { useEffect, useSyncExternalStore } from 'react';
@@ -14,9 +14,9 @@ import { clientApp } from './client-workstations.ts';
 import type { ClientAppUpdate } from '../shared/client-app-bridge.ts';
 import type { SettingsComponentsCheck } from './settings/types.ts';
 
-export const UPDATE_CHECK_PERIOD_MS = 6 * 60 * 60 * 1000;
-/** A failed check comes again sooner. */
-export const UPDATE_RETRY_MS = 30 * 60 * 1000;
+/** The read is of the host's last answer, not of the channels: it may be frequent, so a finished download shows soon. */
+export const UPDATE_CHECK_PERIOD_MS = 10 * 60 * 1000;
+export const UPDATE_RETRY_MS = 10 * 60 * 1000;
 /** This origin's last check: when it started or ended, and its answer (none while it runs, or when it failed). */
 export const storageKey = 'pf.updateWatch.bundle';
 
@@ -88,7 +88,6 @@ export function useBundleWatch(check: ((signal: AbortSignal) => Promise<Settings
     };
     const schedule = (ms: number) => {
       clearTimeout(timer);
-      // setTimeout's limit is about 24.8 days; 6 hours is well inside it.
       timer = setTimeout(run, Math.max(1000, ms));
     };
     function run() {

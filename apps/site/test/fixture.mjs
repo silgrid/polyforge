@@ -32,6 +32,12 @@ export function androidPayload(overrides = {}) {
     sha256: '8cec47169a2e7cc3d46d4a3faa92bd5d54aa9bb60cb89b943f12b69c748e2a43', ...overrides };
 }
 
+export function installerPayload(overrides = {}) {
+  const version = overrides.version ?? '0.3.0-rc.4';
+  return { schema: 2, kind: 'installer', channel: 'rc', version, published: '2026-12-10T03:00:00Z',
+    file: `polyforge-host-installer-v${version}.tar.gz`, size: 15000, sha256: 'c4'.repeat(32), ...overrides };
+}
+
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const [dir, file, size, sha256, version] = process.argv.slice(2);
   mkdirSync(dir, { recursive: true });
