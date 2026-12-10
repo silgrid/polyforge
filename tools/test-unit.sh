@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # test-unit.sh (npm run test:unit): every workspace's test:unit at once. The workspaces are the root package.json's
-# that declare a test:unit script (npm query); each one's output goes to its own log as it runs (the directory is
+# that declare a test:unit script (npm query); test-unit.sh WORKSPACE... runs only those (their paths, as npm query
+# names them; one that declares no test:unit exits 2 before any runs). Each one's output goes to its own log as it runs (the directory is
 # printed first) and is printed whole when it ends, headed by its name. TEST_UNIT_SERIAL=1 or a machine with fewer
 # than 8 CPUs runs them one after another, their output as it comes. Every workspace runs; the summary names each
 # one's exit code and seconds, and the script exits 1 when any failed.
@@ -18,6 +19,10 @@ mapfile -t all < <(npm query .workspace | node -e '
     for (const w of JSON.parse(text)) if (w.scripts?.["test:unit"]) console.log(w.location);
   });')
 (( ${#all[@]} )) || { echo 'test-unit.sh: no workspace declares test:unit' >&2; exit 1; }
+for ws; do
+  [[ " ${all[*]} " == *" $ws "* ]] || { echo "test-unit.sh: $ws is no workspace with a test:unit script (${all[*]})" >&2; exit 2; }
+done
+(( $# == 0 )) || all=("$@")
 together=1
 [[ ${TEST_UNIT_SERIAL:-0} == 1 || $(getconf _NPROCESSORS_ONLN) -lt 8 ]] && together=0
 out=$(mktemp -d "${TMPDIR:-/tmp}/test-unit-XXXXXX") || exit

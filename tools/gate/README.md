@@ -30,7 +30,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | G3 | 正式入口 kill -9 集（`test/suites/kill9.d/`，一次一个；跑到的个数必须等于名单） | 去掉 docs、tools/release、apps/android、apps/ios |
 | G5 | 真 station 探针（degraded、owner）、安装器（real compose） | 同 G3 |
 | G6 | 正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
-| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 14 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用）；另有全部 typecheck、6 个包的单测（netns）、发布自测（真配置） | 整棵树相同（14 项另按各自输入复用） |
+| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 14 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、launcher、channel、其余 station 四项、其余各项）；另有全部 typecheck、6 个包的单测（netns，`tools/test-unit.sh` 同时跑）、发布自测（真配置） | 整棵树相同（14 项另按各自输入复用） |
 | G4 | 只在 `--release`：与 `g4-target` 写的回退目标做跨实现续跑（`test/g4_crossimpl_test.go`，build tag `g4crossimpl`）；目标按提交构建一次，存在数据目录 `gate-impl/<提交>` | 同 G3 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
