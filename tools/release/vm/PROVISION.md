@@ -39,11 +39,36 @@ on the VM is replaced. The hand-added `handle_path /channels/rc/*` route serving
 served from `/srv/polyforge/dl/channels/rc` like the other channels: provision only after the channel's content has
 been published there through pf-channel, or the `rc` hosts see 404 until it is.
 
-## Dev entry list (operator prerequisite)
+## Developer list (the site's dev entry)
 
-Provision the changed Caddyfile **before** publishing a site with `dev-channel.js`; validate the config and reload Caddy through the normal provision procedure (this change does not provision or contact the VM). Provision creates `/etc/polyforge/site/` root-owned, mode 0755, outside `/srv/polyforge/{site,dl}`; it never creates or modifies `/etc/polyforge/site/dev-channel-hashes`. Caddy serves only the exact same-origin GET/HEAD path `/dev-channel-hashes`, `text/plain`, `Cache-Control: no-store`. Missing file → 404 → dev hidden. The publishing account cannot write this directory; site staging, promote, revert and prune never own it.
+The home page shows the dev channel's entry only to a visitor whose `#key=<AIHub key>` hashes (SHA-256, lowercase hex)
+to a line of `/etc/polyforge/site/dev-channel-hashes` (apps/site/README.md). Caddy serves that file only at the exact
+same-origin GET/HEAD path `/dev-channel-hashes`, `text/plain`, `Cache-Control: no-store`, read on each request (no
+reload, no republish); a missing file answers 404 and hides the entry. The list is anonymously readable metadata,
+**not authorization**: downloads on `dl` stay public.
 
-An authorized VM operator must supply `/etc/polyforge/site/dev-channel-hashes` separately: root-owned regular file readable by Caddy (mode 0644), UTF-8 ASCII only, **one lowercase SHA-256 hex digest of the exact UTF-8 bytes of each AIHub key per line**, newline after each entry; empty file means no developers. No key plaintext or hash list belongs in a repo, release upload, `/srv/polyforge/site`, `/srv/polyforge/dl`, or logs. Prepare new contents in a root-owned temporary file in that directory, check format and permissions, then atomically rename over the list; for revocation remove the digest and replace the file the same way (or remove the file). Caddy reads it for each request without restart or republish; browser rechecks on each visit/refresh or hash change. Do not pass the key in query parameters, send it to the server, or share a URL containing its fragment. The list is anonymously readable metadata, **not authorization**: downloads on `dl` remain public.
+- **Source.** The members of the `polyforge` project on the public AIHub: the `key_hash` of every unrevoked api key of
+  every member (`GET /api/v1/projects/polyforge/key-hashes`, admin only; the AIHub stores only these hashes, so no key
+  is ever asked for or handled). Adding a member, removing one or revoking a key changes the list at the next refresh.
+- **Refresh.** `vm/refresh-dev-list.sh` exports the list with the admin key of the release config and writes it through
+  `pf-dev-hashes` (below). `publish-vm` runs it once at the end of every publish to `release`, `rc` or `dev` (site-only
+  runs included, never `test`); run it by hand right after a membership change or a revocation. A failed refresh fails
+  `publish-vm` loudly but does not undo the publish: fix the cause, then `--resume publish-vm` retries only the refresh
+  (`W/channel/published` marks the finished publish), or run the script by hand. Release config:
+  `PF_RELEASE_AIHUB_ORIGIN`, `PF_RELEASE_AIHUB_ADMIN_KEY` (a 0600 file holding an admin's api key, sent only as the
+  Authorization header on curl's stdin, never printed), `PF_RELEASE_VM_DEVLIST_KEY`; `DEVLIST_PROJECT` overrides the
+  project (default `polyforge`). It prints the line count and the list's sha256 prefix, never the list or a key.
+- **Writer.** `/usr/local/bin/pf-dev-hashes` (root-owned 0755, the kit's bytes) is the forced command of the
+  developer-list key in root's `authorized_keys`: `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,
+  command="/usr/local/bin/pf-dev-hashes"`. The key can do nothing else: the one accepted command is `write`; stdin is
+  the list, every line exactly 64 lowercase hex digits ending in a newline, at most 262144 bytes (empty = no
+  developers). It writes a temp file in `/etc/polyforge/site/`, makes it root:root 0644, syncs it and renames it over
+  the list, then answers `ok <lines> <sha256>`, which the refresh compares with what it sent. Any other command and any
+  format or size violation exits 2; every failure leaves the installed list as it was.
+- **Boundaries.** The publishing account cannot write `/etc/polyforge/site/` (root-owned 0755, outside
+  `/srv/polyforge/{site,dl}`); site staging, promote, revert and prune never touch it; provisioning creates the
+  directory and installs the writer and its key line, never the list. No key plaintext or hash list belongs in a repo,
+  a release upload, `/srv/polyforge/site`, `/srv/polyforge/dl` or a log.
 
 ## Owner steps (console)
 
@@ -62,12 +87,15 @@ vm/provision.sh            # idempotent; rerun after any change in vm/files or v
 vm/vm-check.sh             # read-only; exit 0 = no FAIL (WARN allowed)
 vm/channel-e2e.sh          # the S1 proof on the real VM, channel `test` only (see below)
 vm/restore-from-mirror.sh  # a new VM's channel from the mirror (dev.31, below: Rebuild from the mirror)
+vm/refresh-dev-list.sh     # the site's developer list from the public AIHub (above: Developer list); --dry-run prints
 ```
 
 All of them read the VM, its host key, the hosts, the publishing account and the keys from the release config outside the
 kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST`, `PF_RELEASE_VM_HOSTKEY`,
-`PF_RELEASE_VM_PUB_USER`, `PF_RELEASE_VM_PUB_KEY`, `PF_RELEASE_VM_ROOT_KEY`, `PF_RELEASE_VM_SSH_ALLOW_FROM`, the origins);
-`provision.sh` passes the account name to `remote-provision.sh` (`PUB_USER`). Root's ssh in `provision.sh` and
+`PF_RELEASE_VM_PUB_USER`, `PF_RELEASE_VM_PUB_KEY`, `PF_RELEASE_VM_ROOT_KEY`, `PF_RELEASE_VM_SSH_ALLOW_FROM`,
+`PF_RELEASE_VM_DEVLIST_KEY`, the origins; the refresh also `PF_RELEASE_AIHUB_ORIGIN`, `PF_RELEASE_AIHUB_ADMIN_KEY`);
+`provision.sh` passes the account name to `remote-provision.sh` (`PUB_USER`) and the developer-list key's public half
+(`DEVLIST_KEY`), generating that key first when its file is missing. Root's ssh in `provision.sh` and
 `restore-from-mirror.sh` (`vm/lib/root-ssh.sh`, dev.31) trusts only the pinned host key: ssh-keyscan's key must have
 `PF_RELEASE_VM_HOSTKEY`'s fingerprint and goes into a known_hosts file of that run; no user ssh config, no agent identity
 (the user's ~/.ssh is not read or written).
@@ -82,7 +110,11 @@ out (`dl enabled: 0`). It then refuses a changed host key, then on the VM:
   restricted to `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,command=/usr/local/bin/pf-channel-ssh`;
 - channel tooling: `/usr/local/bin/pf-channel` and `/usr/local/bin/pf-channel-ssh` (root-owned 0755, the kit's bytes:
   provision compares the installed sha256 with `files/`), `/usr/bin/rrsync` (from the rsync package);
-- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by the publishing account, read-only for Caddy; `/etc/polyforge/site/` root-owned for the separately managed dev hash list; `incoming/` 0700; published files 0444;
+- the developer list's writer (above): `/usr/local/bin/pf-dev-hashes` (the kit's bytes, compared like the helpers) and one
+  line in root's `authorized_keys`, `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,command="/usr/local/bin/pf-dev-hashes"`
+  with the public half of `<PF_RELEASE_VM_DEVLIST_KEY>`; the file is rewritten through a temp file and a rename, every
+  other line (the provisioning key's among them) kept byte for byte, an earlier line with that command replaced;
+- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by the publishing account, read-only for Caddy; `/etc/polyforge/site/` root-owned 0755 for the developer list; `incoming/` 0700; published files 0444;
 - `/srv/polyforge/ledger.tsv` created once (header line) and made append-only with `chattr +a`: the publishing account can only append,
   not truncate, rewrite or delete it; only root can lift the flag;
 - the placeholder `site/index.html` only when the site has none (a site published through pf-channel is never overwritten);

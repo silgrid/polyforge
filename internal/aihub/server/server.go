@@ -305,6 +305,9 @@ func (s *Server) routes() {
 	// step (cli/stepctx.go) — so no project deletion is reachable from
 	// a capsule.
 	m.HandleFunc("DELETE /api/v1/projects/{id}", s.authAdmin(s.hDeleteProject))
+	// The members' key hashes, the release machine's input for the
+	// distribution site's developer list (keyhashes.go).
+	m.HandleFunc("GET /api/v1/projects/{id}/key-hashes", s.authAdmin(s.hProjectKeyHashes))
 	m.HandleFunc("POST /api/v1/admin/backup", s.authAdmin(s.hBackup))
 
 	// Git proxy (own auth: session-scoped Basic credential).

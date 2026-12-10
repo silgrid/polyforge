@@ -1046,6 +1046,30 @@ func (m *AdminManager) ListProjectMemberContacts(projectID, callerID string, inc
 	return out, rows.Err()
 }
 
+// ProjectMemberKeyHashes returns the key_hash of every unrevoked api key
+// whose user is a member of the project (any role, any user kind, any key
+// scope), sorted and deduplicated. Only the stored sha256 leaves: a
+// plaintext key is never stored.
+func (m *AdminManager) ProjectMemberKeyHashes(projectID string) ([]string, error) {
+	rows, err := m.db.Query(`SELECT DISTINCT k.key_hash
+		FROM project_members pm JOIN api_keys k ON k.user_id=pm.user_id
+		WHERE pm.project_id=?1 AND k.revoked_at IS NULL
+		ORDER BY k.key_hash`, projectID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []string{}
+	for rows.Next() {
+		var h string
+		if err := rows.Scan(&h); err != nil {
+			return nil, err
+		}
+		out = append(out, h)
+	}
+	return out, rows.Err()
+}
+
 // ListProjects returns the oldest listProjectsCap projects of the
 // readable set and that set's total project count. readable is the
 // server's readable-project set (Server.readableProjects): nil = every

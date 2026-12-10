@@ -1,8 +1,9 @@
 #!/bin/bash
 # Runs on the VM as root (uploaded by vm/provision.sh). Idempotent: safe to rerun.
-# Inputs (env): SITE_HOST DL_HOST DL_ENABLED(0|1) SSH_ALLOW_FROM PUB_USER (the publishing account) PUB_KEY STAGE_DIR
+# Inputs (env): SITE_HOST DL_HOST DL_ENABLED(0|1) SSH_ALLOW_FROM PUB_USER (the publishing account) PUB_KEY
+#   DEVLIST_KEY (the developer-list key's public half) STAGE_DIR
 set -euo pipefail
-: "${SITE_HOST:?}" "${DL_HOST:?}" "${DL_ENABLED:?}" "${SSH_ALLOW_FROM:?}" "${PUB_USER:?}" "${PUB_KEY:?}" "${STAGE_DIR:?}"
+: "${SITE_HOST:?}" "${DL_HOST:?}" "${DL_ENABLED:?}" "${SSH_ALLOW_FROM:?}" "${PUB_USER:?}" "${PUB_KEY:?}" "${DEVLIST_KEY:?}" "${STAGE_DIR:?}"
 case $PUB_USER in [a-z_]*) ;; *) echo "bad PUB_USER" >&2; exit 1 ;; esac
 case $PUB_USER in *[!a-z0-9_-]*) echo "bad PUB_USER" >&2; exit 1 ;; esac
 export DEBIAN_FRONTEND=noninteractive
@@ -44,7 +45,7 @@ chown "$PUB_USER:$PUB_USER" "$ssh_dir/authorized_keys"
 chmod 0600 "$ssh_dir/authorized_keys"
 
 log "directories"
-# The operator owns the optional hash file; publishing and provisioning never write it.
+# The developer list's directory; only pf-dev-hashes writes the list in it, provisioning never does.
 install -d -m 0755 -o root -g root /etc/polyforge /etc/polyforge/site
 install -d -m 0755 -o "$PUB_USER" -g "$PUB_USER" /srv/polyforge /srv/polyforge/dl /srv/polyforge/site /srv/polyforge/dl/speedtest
 install -d -m 0700 -o "$PUB_USER" -g "$PUB_USER" /srv/polyforge/incoming
@@ -66,6 +67,24 @@ if [ ! -f /srv/polyforge/dl/speedtest/test-100m.bin ]; then
   chown "$PUB_USER:$PUB_USER" /srv/polyforge/dl/speedtest/test-100m.bin
   chmod 0444 /srv/polyforge/dl/speedtest/test-100m.bin
 fi
+
+log "developer list writer (root's forced command pf-dev-hashes, its own key)"
+case $DEVLIST_KEY in ssh-ed25519\ *) ;; *) echo "bad DEVLIST_KEY" >&2; exit 1 ;; esac
+case $DEVLIST_KEY in *[!A-Za-z0-9+/=@._\ -]*) echo "bad DEVLIST_KEY" >&2; exit 1 ;; esac
+install -m 0755 "$STAGE_DIR/pf-dev-hashes" /usr/local/bin/pf-dev-hashes
+sha256sum /usr/local/bin/pf-dev-hashes
+# Root's other keys (the provisioning key among them) stay byte for byte: only the line naming this forced command
+# is replaced, through a temp file renamed over the original.
+devlist_cmd='command="/usr/local/bin/pf-dev-hashes"'
+root_ssh=$(getent passwd root | cut -d: -f6)/.ssh
+install -d -m 0700 -o root -g root "$root_ssh"
+touch "$root_ssh/authorized_keys"
+ak_tmp=$(mktemp "$root_ssh/.authorized_keys.XXXXXX")
+rc=0; grep -vF "$devlist_cmd" "$root_ssh/authorized_keys" > "$ak_tmp" || rc=$?
+[ "$rc" -le 1 ] || { rm -f "$ak_tmp"; echo "could not read root's authorized_keys" >&2; exit 1; }
+printf 'from="%s",restrict,%s %s\n' "$SSH_ALLOW_FROM" "$devlist_cmd" "$DEVLIST_KEY" >> "$ak_tmp"
+chmod 0600 "$ak_tmp"
+mv -f "$ak_tmp" "$root_ssh/authorized_keys"
 
 log "Caddyfile"
 if [ "$DL_ENABLED" = 1 ]; then

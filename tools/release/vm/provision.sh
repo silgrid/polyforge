@@ -12,7 +12,9 @@ DL_HOST=${DL_HOST:-${PF_RELEASE_DL_ORIGIN#https://}}
 SSH_ALLOW_FROM=${SSH_ALLOW_FROM:-${PF_RELEASE_VM_SSH_ALLOW_FROM:-}}
 PUB_USER=${PUB_USER:-$PF_RELEASE_VM_PUB_USER}
 PUB_KEY_FILE=${PUB_KEY_FILE:-$PF_RELEASE_VM_PUB_KEY}
+DEVLIST_KEY_FILE=${DEVLIST_KEY_FILE:-${PF_RELEASE_VM_DEVLIST_KEY:-}}
 [ -n "$SSH_ALLOW_FROM" ] || { echo "provision needs SSH_ALLOW_FROM (release config PF_RELEASE_VM_SSH_ALLOW_FROM)" >&2; exit 1; }
+[ -n "$DEVLIST_KEY_FILE" ] || { echo "provision needs DEVLIST_KEY_FILE (release config PF_RELEASE_VM_DEVLIST_KEY)" >&2; exit 1; }
 # dl is only configured once its DNS record points at this VM (avoids failing ACME retries). Only an answer that is not
 # VM_IP turns it off: no dig, a failed query or no answer stops here, before anything reaches the VM (else dl would
 # silently drop out of the Caddyfile and every download would break).
@@ -30,10 +32,11 @@ echo "dl enabled: $DL_ENABLED ($DL_HOST -> $dl_answer)"
 vm_root_ssh
 
 [ -f "$PUB_KEY_FILE" ] || ssh-keygen -q -t ed25519 -N '' -C "$PUB_USER@polyforge-publish" -f "$PUB_KEY_FILE"
+[ -f "$DEVLIST_KEY_FILE" ] || ssh-keygen -q -t ed25519 -N '' -C "root@polyforge-devlist" -f "$DEVLIST_KEY_FILE"
 
 
 echo "kit helpers (compare with the sha256 the VM prints below):"
-(cd "$here/files" && sha256sum pf-channel pf-channel-ssh pf-vm-selfcheck)
+(cd "$here/files" && sha256sum pf-channel pf-channel-ssh pf-vm-selfcheck pf-dev-hashes)
 
 vm_root_home=/root   # root's home on the VM (the VM's path, not this machine's): provisioning stages its files there
 stage=$vm_root_home/pf-provision
@@ -41,12 +44,13 @@ stage=$vm_root_home/pf-provision
 tar -C "$here/files" -cf - . | "${ssh_root[@]}" "tar -C $stage -xf -"
 tar -C "$here/site" -cf - . | "${ssh_root[@]}" "tar -C $stage/site -xf -"
 "${ssh_root[@]}" "SITE_HOST=$SITE_HOST DL_HOST=$DL_HOST DL_ENABLED=$DL_ENABLED SSH_ALLOW_FROM=$SSH_ALLOW_FROM \
-  PUB_USER=$PUB_USER PUB_KEY='$(cat "$PUB_KEY_FILE.pub")' STAGE_DIR=$stage bash $stage/remote-provision.sh"
+  PUB_USER=$PUB_USER PUB_KEY='$(cat "$PUB_KEY_FILE.pub")' DEVLIST_KEY='$(cut -d ' ' -f1,2 "$DEVLIST_KEY_FILE.pub")' \
+  STAGE_DIR=$stage bash $stage/remote-provision.sh"
 
 # A fresh session must still get in after the sshd/ufw changes.
 "${ssh_root[@]}" true && echo "root ssh: new session ok"
 # The installed helpers are the kit's, byte for byte.
-for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do
+for f in pf-channel pf-channel-ssh pf-vm-selfcheck pf-dev-hashes; do
   want=$(sha256sum "$here/files/$f" | cut -d ' ' -f1)
   got=$("${ssh_root[@]}" "sha256sum /usr/local/bin/$f" | cut -d ' ' -f1)
   [ "$got" = "$want" ] || { echo "installed $f differs from the kit" >&2; exit 1; }
