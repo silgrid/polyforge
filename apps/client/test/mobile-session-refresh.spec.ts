@@ -7,7 +7,7 @@
 // nothing lost or doubled. A pull let go short does nothing. A network back online, or a page shown again from the
 // back-forward cache, watches again by itself.
 import { expect, test } from '@playwright/test';
-import type { APIRequestContext, CDPSession, Page } from '@playwright/test';
+import type { APIRequestContext, CDPSession, Page, Route } from '@playwright/test';
 
 test.describe.configure({ timeout: 90_000 });
 
@@ -131,15 +131,18 @@ test('a failed history refresh clears its indicator and the next up-pull reads a
     await closeReached.promise;
     await expect(indicator(page)).toBeVisible();
     await expect(indicator(page)).toHaveText('正在刷新…');
-    await page.route(history, route => route.fulfill({ status: 500, json: { error: '读取历史失败。' } }), { times: 1 });
+    // The new watch can read history alongside the refresh; fail both reads so the refresh itself sees the 500.
+    const failHistory = (route: Route) => route.fulfill({ status: 500, json: { error: '读取历史失败。' } });
+    await page.route(history, failHistory);
+    closeRelease.resolve();
+    await failedRead;
+    await expect(indicator(page)).not.toHaveAttribute('data-refreshing');
+    await expect(indicator(page)).toBeHidden();
+    await page.unroute(history, failHistory);
     const nextRead = page.waitForResponse(response => history.test(response.url()) && response.ok());
     await pullUp(page, cdp, 120, async () => {
       await expect(indicator(page)).toHaveText('松开刷新', { timeout: 1_000 });
       await expect(indicator(page)).toBeVisible();
-    }, async () => {
-      closeRelease.resolve();
-      await failedRead;
-      await expect(indicator(page)).toBeHidden();
     });
     await nextRead;
   } finally { closeRelease.resolve(); }
