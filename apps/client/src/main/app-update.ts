@@ -32,11 +32,12 @@ const shellWord = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
 /**
  * The home page's one-line install of `channel`'s app, for an app in `appDir` (it installs into /Applications by
- * default). The site serves install-mac-<channel>.sh per channel, and install-mac.sh for rc.
+ * default). The site serves install-mac-<channel>.sh per channel; its install-mac.sh follows whichever channel the page
+ * currently leads with, so the app always names its channel.
  */
 export function installCommand(appDir: string, channel: Pick<Channel, 'home' | 'name'>): string {
   const where = appDir === '/Applications' ? '' : `PF_APP_DIR=${shellWord(appDir)} `;
-  return `curl -fsSL ${channel.home}/${channel.name === 'rc' ? 'install-mac.sh' : `install-mac-${channel.name}.sh`} | ${where}sh`;
+  return `curl -fsSL ${channel.home}/install-mac-${channel.name}.sh | ${where}sh`;
 }
 
 /** A .command file for Terminal: runs `command`, then keeps the window until Return so its output can be read. */
