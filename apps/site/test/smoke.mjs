@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from '../build.mjs';
-import { androidPayload, envelope, macPayload, makeKey } from './fixture.mjs';
+import { androidPayload, envelope, installerPayload, macPayload, makeKey } from './fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, '..', '..', 'client', 'package.json'))('playwright');
@@ -48,8 +48,10 @@ const key = makeKey();
 const mac = macPayload({ channel: 'rc', dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
 const out = join(work, 'out');
 const result = build({ channels: {
-  rc: { envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload({ channel: 'rc', minHost: '0.3.0-dev.26' })) },
-  dev: { envelopeText: envelope(key, macPayload({ version: '0.3.0-rc.5.dev.1', file: 'Polyforge-0.3.0-rc.5.dev.1-arm64.zip' })) },
+  rc: { envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload({ channel: 'rc', minHost: '0.3.0-dev.26' })),
+    installerEnvelopeText: envelope(key, installerPayload()) },
+  dev: { envelopeText: envelope(key, macPayload({ version: '0.3.0-rc.5.dev.1', file: 'Polyforge-0.3.0-rc.5.dev.1-arm64.zip' })),
+    installerEnvelopeText: envelope(key, installerPayload({ channel: 'dev', version: '0.3.0-rc.5.dev.1' })) },
 }, publicKeyPem: key.publicPem, out, dl: DL, site: SITE });
 
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
@@ -201,9 +203,10 @@ try {
                 dashed: getComputedStyle(c).borderTopStyle, headColour: getComputedStyle(h).color, height: Math.round(r.height) };
             }), fg: getComputedStyle(document.body).color,
             hint: [...document.querySelectorAll('#rc .hosts-note')].map(e => e.checkVisibility() && e.textContent),
-            hostSteps: /新建 Docker 主机|添加远程主机|polyforge\/data/.test(document.getElementById('download').textContent) };
+            hostSteps: /新建 Docker 主机|添加远程主机/.test(document.getElementById('download').textContent),
+            linux: [...document.querySelectorAll('#rc .host-cmd code')].map(e => e.checkVisibility() && e.textContent) };
           });
-          check(`${label}: five client cards; Windows/Linux muted 「即将推出」 with no link or button; one remote-host hint, no host install steps`, () => {
+          check(`${label}: five client cards; Windows/Linux muted 「即将推出」 with no link or button; one remote-host hint and one Linux host command`, () => {
             assert.deepEqual(clients.ids, ['mac', 'windows', 'linux', 'android', 'iphone']);
             assert.deepEqual(clients.soon.map(s => [s.id, s.heading]), [['windows', 'Windows 即将推出'], ['linux', 'Linux 即将推出']]);
             for (const s of clients.soon) {
@@ -211,6 +214,8 @@ try {
             }
             assert.deepEqual(clients.hint, ['Linux 服务器可在应用里用向导添加为远程主机。']);
             assert.equal(clients.hostSteps, false);
+            assert.deepEqual(clients.linux, [`curl -fsSL ${SITE}/install-linux-rc.sh | sudo bash -s -- --scheme https --host HOST --port 443 ` +
+              '--data-dir /srv/polyforge/data --workspace-dir /srv/polyforge/workspace']);
           });
           // Owner 12-05: 「三种用法」 — three mode cards shown whole (no clipped text), side by side on desktop, stacked on a
           // phone; every 「怎么开始」 page link lands on an element of the page.
@@ -315,6 +320,15 @@ try {
     check('matching SHA256 shows dev; fragment is never sent', () => {
       assert.equal(listRequests.length >= 2, true);
       assert.ok(listRequests.every(url => !url.includes(keyText) && !url.includes('#')));
+    });
+    await page.click('label.ch-tab:has(#ch-dev)');
+    const devEntry = await page.evaluate(() => ({
+      links: [...document.querySelectorAll('#dev a[download]')].filter(a => a.checkVisibility()).map(a => a.getAttribute('href')),
+      linux: [...document.querySelectorAll('#dev .host-cmd code')].filter(e => e.checkVisibility()).map(e => e.textContent) }));
+    check('the 开发版 entry: the dev channel\'s Mac app and the Linux host command with --dev', () => {
+      assert.deepEqual(devEntry.links, [`${DL}/channels/dev/mac/latest`]);
+      assert.deepEqual(devEntry.linux, [`curl -fsSL ${SITE}/install-linux-dev.sh | sudo bash -s -- --dev --scheme https --host HOST --port 443 ` +
+        '--data-dir /srv/polyforge/data --workspace-dir /srv/polyforge/workspace']);
     });
     hashes = 'bad-format';
     await page.reload();

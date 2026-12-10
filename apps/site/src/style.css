@@ -219,6 +219,8 @@ h2 { font-size: clamp(1.6rem, 3.4vw, 2.3rem); letter-spacing: -0.02em; margin-bo
 .platform-soon h4 { color: var(--muted); font-weight: 600; }
 .soon { display: inline-block; vertical-align: 0.12em; margin-left: 0.35rem; font-size: 0.72rem; font-weight: 600; line-height: 1.5; color: var(--muted); border: 1px solid var(--line-strong); border-radius: 999px; padding: 0 0.55rem; }
 .hosts-note { margin-top: 1rem; }
+.host-cmd { margin-top: 1rem; }
+.host-cmd .cmd { max-width: none; margin-bottom: 0.5rem; }
 .placeholder { border: 1px dashed var(--line-strong); border-radius: var(--radius-sm); padding: 0.8rem 1rem; color: var(--muted); }
 .verify-note { display: flex; gap: 1rem; align-items: flex-start; margin-top: 1.5rem; padding: 1.2rem 1.4rem; border-radius: var(--radius); border: 1px solid var(--line); background: var(--card); }
 .verify-note svg { flex: none; width: 1.8rem; height: 1.8rem; fill: none; stroke: var(--ok); stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }

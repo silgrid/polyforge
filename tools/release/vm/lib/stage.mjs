@@ -31,7 +31,7 @@
 //   {"kind":"site","file":"/abs/path","path":"install-mac.sh"}   (home page file, replaced last)
 //   {"kind":"key","file":"/abs/public.pem","name":"dev.pem"}      (dl/keys/dev.pem, the one key of release, rc, dev; immutable)
 // --site-builder: after every envelope is signed (and before anything is written), the home page is built from them by
-// V/site/build.mjs (siteBuilderArgv: for each of release, rc and dev its mac and android envelope, this upload's for
+// V/site/build.mjs (siteBuilderArgv: for each of release, rc and dev its mac, android and installer envelope, this upload's for
 // the channel it publishes, else the mirror's live one, when there is one; the test channel's page shows only test) and
 // every file it writes but SHA256SUMS joins the upload as site/<path> (replaced last). One
 // process, one signing: the page and install-mac.sh pin the very envelope that goes up with them (PUB's two passes).
@@ -40,7 +40,7 @@
 // Output DIR: upload/PROMOTE.json + upload/files/<root-relative path>, payloads/, plan.json.
 //
 // site (home page only; replaces PUBREL's site-only.sh): no key, no signing, no envelope, no index. The page is built
-// by BUILD_MJS from the mirror's live mac and android envelopes (siteBuilderArgv), which BUILD_MJS verifies with PEM;
+// by BUILD_MJS from the mirror's live mac, android and installer envelopes (siteBuilderArgv), which BUILD_MJS verifies with PEM;
 // every built file is compared with the mirror's live site/<path> and only the changed and new ones are uploaded. The
 // run's version is the live index's (pf-channel needs one; site files carry none and promote checks no version for
 // them). plan.json: {run, channel, version, siteOnly: true, noop, pointers: {site/<path>: sha256}, files: {},
@@ -460,7 +460,7 @@ async function build(args) {
 
 // ------------------------------------------------------------------ site (home page only)
 // siteBuilderArgv(BUILD_MJS, PEM, MIRROR, CHANNEL, TEMP, OWN): build.mjs's arguments, its output TEMP/site. Each page
-// channel's mac and android envelope is OWN(channel, series) (this upload's) or the mirror's live pointer; envelopes are
+// channel's mac, android and installer envelope is OWN(channel, series) (this upload's) or the mirror's live pointer; envelopes are
 // copied into TEMP; the primary is the first of SITE_PRIMARY_ORDER with a mac envelope. A test-channel run builds a page
 // of the test channel only (its throwaway key verifies nothing else).
 export function siteBuilderArgv(builder, pem, mirror, channel, temp, own) {
@@ -468,10 +468,14 @@ export function siteBuilderArgv(builder, pem, mirror, channel, temp, own) {
   const argv = [builder, '--public-key', pem, '--out', join(temp, 'site')];
   const withMac = [];
   for (const ch of channels) {
-    for (const series of ['mac', 'android']) {   // a channel without a mac envelope has no section to show its APK in
+    // A channel without a mac envelope has no section to show its APK or its Linux host command in.
+    for (const series of ['mac', 'android', 'installer']) {
       const path = join(mirror, 'dl', 'channels', ch, series, 'manifest.json');
       const bytes = own(ch, series) ?? (existsSync(path) ? readFileSync(path) : null);
-      if (!bytes) break;
+      if (!bytes) {
+        if (series === 'mac') break;
+        continue;
+      }
       if (series === 'mac') withMac.push(ch);
       const file = join(temp, `${ch}-${series}.json`);
       writeFileSync(file, bytes);

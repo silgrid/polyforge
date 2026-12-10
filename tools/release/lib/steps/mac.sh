@@ -55,8 +55,11 @@ check "配对的 arm64 base 的 level 不低于应用要求的最低 base level 
 # 2. The package.
 check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.json" 2> /dev/null || echo Polyforge)" = Polyforge
 run rm -rf "$client/release" "$client/out"
+# The dev channel's package is the 开发版 app (release.json dev: true); every other channel's is not.
+app_dev=0
+[[ $DIST_CHANNEL == dev ]] && app_dev=1
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
-  "PF_APP_RELEASE=$VERSION" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
+  "PF_APP_RELEASE=$VERSION" "PF_APP_DEV=$app_dev" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
 # Under the kit's umask 022 (dev-release.sh): a shell's 077 gave the ZIP 0700 directories and 0600 files (app.asar,
 # CodeResources, Resources/kiri; dev.31's are 0755/0644). verify-mac.py checks every entry.
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
@@ -67,7 +70,7 @@ check "$built_dmg 已生成，sha256 与 .sha256 一致" bash -c 'cd "$1" && sha
 
 # 3. Checks on the package.
 run rm -rf "$W/mac-verify" "$W/mac-verify-asar"
-run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION"
+run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION" "$app_dev"
 run_to "$L/mac-test-desktop.log" flock "$HEAVY_LOCK" bash "$LIB/run-desktop-smoke.sh" packaged "$client" "$W/desktop-mac"
 
 # 4. The delivery directory.
