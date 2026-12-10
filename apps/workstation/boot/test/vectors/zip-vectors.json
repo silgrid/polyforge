@@ -1,0 +1,209 @@
+{
+ "contract": "boot/CONTRACT.md §I2.4",
+ "limit": 536870912,
+ "generatedBy": "boot/test/vectors/make-zip-vectors.mjs",
+ "cases": [
+  {
+   "name": "plain members: a directory entry, files with and without an exec bit, an empty stored file, a file without Unix bits, a UTF-8 name",
+   "root": "station",
+   "ok": true,
+   "zip": "UEsDBBQAAAAAAAAAIQAAAAAAAAAAAAAAAAAIAAAAc3RhdGlvbi9QSwMEFAAAAAgAAAAhAOxuYJ8IAAAABgAAAA0AAABzdGF0aW9uL2EubWpzS8wpyEjkAgBQSwMEFAAAAAgAAAAhAB2d+wQMAAAACgAAAAsAAABzdGF0aW9uL3J1blNW1E/KzNMvzuACAFBLAwQUAAAAAAAAACEAAAAAAAAAAAAAAAAAEQAAAHN0YXRpb24vc3ViL2VtcHR5UEsDBBQAAAAIAAAAIQCJ1nolDgAAAAwAAAANAAAAc3RhdGlvbi9wbGFpbsvLVyjNy6xQSMosKQYAUEsDBBQAAAgIAAAAIQBXU+0/CAAAAAYAAAASAAAAc3RhdGlvbi/lkI3lrZcudHh0Ky1J07XgAgBQSwECFAMUAAAAAAAAACEAAAAAAAAAAAAAAAAACAAAAAAAAAAAAAAAwEEAAAAAc3RhdGlvbi9QSwECFAMUAAAACAAAACEA7G5gnwgAAAAGAAAADQAAAAAAAAAAAAAApIEmAAAAc3RhdGlvbi9hLm1qc1BLAQIUAxQAAAAIAAAAIQAdnfsEDAAAAAoAAAALAAAAAAAAAAAAAADtgVkAAABzdGF0aW9uL3J1blBLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAARAAAAAAAAAAAAAACkgY4AAABzdGF0aW9uL3N1Yi9lbXB0eVBLAQIUAxQAAAAIAAAAIQCJ1nolDgAAAAwAAAANAAAAAAAAAAAAAAAAAL0AAABzdGF0aW9uL3BsYWluUEsBAhQDFAAACAgAAAAhAFdT7T8IAAAABgAAABIAAAAAAAAAAAAAAKSB9gAAAHN0YXRpb24v5ZCN5a2XLnR4dFBLBQYAAAAABgAGAGQBAAAuAQAAAAA=",
+   "files": [
+    {
+     "path": "station/a.mjs",
+     "mode": 384,
+     "text": "alpha\n"
+    },
+    {
+     "path": "station/run",
+     "mode": 448,
+     "text": "#!/bin/sh\n"
+    },
+    {
+     "path": "station/sub/empty",
+     "mode": 384,
+     "text": ""
+    },
+    {
+     "path": "station/plain",
+     "mode": 384,
+     "text": "no unix bits"
+    },
+    {
+     "path": "station/名字.txt",
+     "mode": 384,
+     "text": "utf-8\n"
+    }
+   ]
+  },
+  {
+   "name": "bin/ holds pf (0700 whatever its bits) and pf.mjs",
+   "root": "bin",
+   "ok": true,
+   "zip": "UEsDBBQAAAAIAAAAIQAdnfsEDAAAAAoAAAAGAAAAYmluL3BmU1bUT8rM0y/O4AIAUEsDBBQAAAAIAAAAIQC8CZk+BQAAAAMAAAAKAAAAYmluL3BmLm1qc9PX5wIAUEsBAhQDFAAAAAgAAAAhAB2d+wQMAAAACgAAAAYAAAAAAAAAAAAAAKSBAAAAAGJpbi9wZlBLAQIUAxQAAAAIAAAAIQC8CZk+BQAAAAMAAAAKAAAAAAAAAAAAAACkgTAAAABiaW4vcGYubWpzUEsFBgAAAAACAAIAbAAAAF0AAAAAAA==",
+   "files": [
+    {
+     "path": "bin/pf",
+     "mode": 448,
+     "text": "#!/bin/sh\n"
+    },
+    {
+     "path": "bin/pf.mjs",
+     "mode": 384,
+     "text": "//\n"
+    }
+   ]
+  },
+  {
+   "name": "a member outside the root",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAFAAAAd2ViL3irAABQSwECFAMUAAAACAAAACEAgxbcjAMAAAABAAAABQAAAAAAAAAAAAAApIEAAAAAd2ViL3hQSwUGAAAAAAEAAQAzAAAAJgAAAAAA"
+  },
+  {
+   "name": "a .. part",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAMAAAAc3RhdGlvbi8uLi94qwAAUEsBAhQDFAAAAAgAAAAhAIMW3IwDAAAAAQAAAAwAAAAAAAAAAAAAAKSBAAAAAHN0YXRpb24vLi4veFBLBQYAAAAAAQABADoAAAAtAAAAAAA="
+  },
+  {
+   "name": "a . part",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAALAAAAc3RhdGlvbi8uL3irAABQSwECFAMUAAAACAAAACEAgxbcjAMAAAABAAAACwAAAAAAAAAAAAAApIEAAAAAc3RhdGlvbi8uL3hQSwUGAAAAAAEAAQA5AAAALAAAAAAA"
+  },
+  {
+   "name": "an empty part",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAKAAAAc3RhdGlvbi8vYasAAFBLAQIUAxQAAAAIAAAAIQCDFtyMAwAAAAEAAAAKAAAAAAAAAAAAAACkgQAAAABzdGF0aW9uLy9hUEsFBgAAAAABAAEAOAAAACsAAAAAAA=="
+  },
+  {
+   "name": "a backslash",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAALAAAAc3RhdGlvbi9hXGKrAABQSwECFAMUAAAACAAAACEAgxbcjAMAAAABAAAACwAAAAAAAAAAAAAApIEAAAAAc3RhdGlvbi9hXGJQSwUGAAAAAAEAAQA5AAAALAAAAAAA"
+  },
+  {
+   "name": "a colon",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAALAAAAc3RhdGlvbi9hOmKrAABQSwECFAMUAAAACAAAACEAgxbcjAMAAAABAAAACwAAAAAAAAAAAAAApIEAAAAAc3RhdGlvbi9hOmJQSwUGAAAAAAEAAQA5AAAALAAAAAAA"
+  },
+  {
+   "name": "a control byte",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAKAAAAc3RhdGlvbi9hAasAAFBLAQIUAxQAAAAIAAAAIQCDFtyMAwAAAAEAAAAKAAAAAAAAAAAAAACkgQAAAABzdGF0aW9uL2EBUEsFBgAAAAABAAEAOAAAACsAAAAAAA=="
+  },
+  {
+   "name": "DEL",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAKAAAAc3RhdGlvbi9hf6sAAFBLAQIUAxQAAAAIAAAAIQCDFtyMAwAAAAEAAAAKAAAAAAAAAAAAAACkgQAAAABzdGF0aW9uL2F/UEsFBgAAAAABAAEAOAAAACsAAAAAAA=="
+  },
+  {
+   "name": "a symlink",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQAKuR8pDQAAAAsAAAAJAAAAc3RhdGlvbi9s008tSdYvSCwuLk8BAFBLAQIUAxQAAAAIAAAAIQAKuR8pDQAAAAsAAAAJAAAAAAAAAAAAAAD/oQAAAABzdGF0aW9uL2xQSwUGAAAAAAEAAQA3AAAANAAAAAAA"
+  },
+  {
+   "name": "a character device",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQAAAAAAAgAAAAAAAAAJAAAAc3RhdGlvbi9kAwBQSwECFAMUAAAACAAAACEAAAAAAAIAAAAAAAAACQAAAAAAAAAAAAAApCEAAAAAc3RhdGlvbi9kUEsFBgAAAAABAAEANwAAACkAAAAAAA=="
+  },
+  {
+   "name": "a directory mode on a file name",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAJAAAAc3RhdGlvbi9mqwAAUEsBAhQDFAAAAAgAAAAhAIMW3IwDAAAAAQAAAAkAAAAAAAAAAAAAAO1BAAAAAHN0YXRpb24vZlBLBQYAAAAAAQABADcAAAAqAAAAAAA="
+  },
+  {
+   "name": "the bare root as a file",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAHAAAAc3RhdGlvbqsAAFBLAQIUAxQAAAAIAAAAIQCDFtyMAwAAAAEAAAAHAAAAAAAAAAAAAACkgQAAAABzdGF0aW9uUEsFBgAAAAABAAEANQAAACgAAAAAAA=="
+  },
+  {
+   "name": "another file in bin/",
+   "root": "bin",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAHAAAAYmluL3BmMqsAAFBLAQIUAxQAAAAIAAAAIQCDFtyMAwAAAAEAAAAHAAAAAAAAAAAAAADtgQAAAABiaW4vcGYyUEsFBgAAAAABAAEANQAAACgAAAAAAA=="
+  },
+  {
+   "name": "a directory in bin/",
+   "root": "bin",
+   "ok": false,
+   "zip": "UEsDBBQAAAAAAAAAIQAAAAAAAAAAAAAAAAAHAAAAYmluL3BmL1BLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAAHAAAAAAAAAAAAAADAQQAAAABiaW4vcGYvUEsFBgAAAAABAAEANQAAACUAAAAAAA=="
+  },
+  {
+   "name": "a nested bin/ member",
+   "root": "bin",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAIAAAAYmluL3gvcGarAABQSwECFAMUAAAACAAAACEAgxbcjAMAAAABAAAACAAAAAAAAAAAAAAApIEAAAAAYmluL3gvcGZQSwUGAAAAAAEAAQA2AAAAKQAAAAAA"
+  },
+  {
+   "name": "a duplicate name",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAJAAAAc3RhdGlvbi9hqwAAUEsDBBQAAAAIAAAAIQAVJtv7AwAAAAEAAAAJAAAAc3RhdGlvbi9hqwQAUEsBAhQDFAAAAAgAAAAhAIMW3IwDAAAAAQAAAAkAAAAAAAAAAAAAAKSBAAAAAHN0YXRpb24vYVBLAQIUAxQAAAAIAAAAIQAVJtv7AwAAAAEAAAAJAAAAAAAAAAAAAACkgSoAAABzdGF0aW9uL2FQSwUGAAAAAAIAAgBuAAAAVAAAAAAA"
+  },
+  {
+   "name": "a directory and a file of one name",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAAAAAAIQAAAAAAAAAAAAAAAAAKAAAAc3RhdGlvbi9hL1BLAwQUAAAACAAAACEAgxbcjAMAAAABAAAACQAAAHN0YXRpb24vYasAAFBLAQIUAxQAAAAAAAAAIQAAAAAAAAAAAAAAAAAKAAAAAAAAAAAAAADAQQAAAABzdGF0aW9uL2EvUEsBAhQDFAAAAAgAAAAhAIMW3IwDAAAAAQAAAAkAAAAAAAAAAAAAAKSBKAAAAHN0YXRpb24vYVBLBQYAAAAAAgACAG8AAABSAAAAAAA="
+  },
+  {
+   "name": "a name over 512 bytes",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAAAGAgAAc3RhdGlvbi9ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm6rAABQSwECFAMUAAAACAAAACEAgxbcjAMAAAABAAAABgIAAAAAAAAAAAAApIEAAAAAc3RhdGlvbi9ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5ubm5QSwUGAAAAAAEAAQA0AgAAJwIAAAAA"
+  },
+  {
+   "name": "more than 32 parts",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCDFtyMAwAAAAEAAABHAAAAc3RhdGlvbi9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3CrAABQSwECFAMUAAAACAAAACEAgxbcjAMAAAABAAAARwAAAAAAAAAAAAAApIEAAAAAc3RhdGlvbi9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3AvcC9wL3BQSwUGAAAAAAEAAQB1AAAAaAAAAAAA"
+  },
+  {
+   "name": "an encrypted member",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAQAIAAAAIQCDFtyMAwAAAAEAAAAJAAAAc3RhdGlvbi9hqwAAUEsBAhQDFAABAAgAAAAhAIMW3IwDAAAAAQAAAAkAAAAAAAAAAAAAAKSBAAAAAHN0YXRpb24vYVBLBQYAAAAAAQABADcAAAAqAAAAAAA="
+  },
+  {
+   "name": "a compression method other than store or deflate",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAMAAAAIQCDFtyMAQAAAAEAAAAJAAAAc3RhdGlvbi9heFBLAQIUAxQAAAAMAAAAIQCDFtyMAQAAAAEAAAAJAAAAAAAAAAAAAACkgQAAAABzdGF0aW9uL2FQSwUGAAAAAAEAAQA3AAAAKAAAAAAA"
+  },
+  {
+   "name": "a directory entry with a size",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAAAAAAIQCDFtyMAQAAAAEAAAAKAAAAc3RhdGlvbi9kL3hQSwECFAMUAAAAAAAAACEAgxbcjAEAAAABAAAACgAAAAAAAAAAAAAAwEEAAAAAc3RhdGlvbi9kL1BLBQYAAAAAAQABADgAAAApAAAAAAA="
+  },
+  {
+   "name": "a CRC that does not match",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQABAAAADQAAAAsAAAAJAAAAc3RhdGlvbi9hy0jNyclXKM8vykkBAFBLAQIUAxQAAAAIAAAAIQABAAAADQAAAAsAAAAJAAAAAAAAAAAAAACkgQAAAABzdGF0aW9uL2FQSwUGAAAAAAEAAQA3AAAANAAAAAAA"
+  },
+  {
+   "name": "a size larger than the data",
+   "root": "station",
+   "ok": false,
+   "zip": "UEsDBBQAAAAIAAAAIQCGphA2BwAAAAYAAAAJAAAAc3RhdGlvbi9hy0jNyckHAFBLAQIUAxQAAAAIAAAAIQCGphA2BwAAAAYAAAAJAAAAAAAAAAAAAACkgQAAAABzdGF0aW9uL2FQSwUGAAAAAAEAAQA3AAAALgAAAAAA"
+  },
+  {
+   "name": "more than the expanded limit (10 bytes)",
+   "root": "station",
+   "ok": false,
+   "limit": 10,
+   "zip": "UEsDBBQAAAAIAAAAIQClsq+tBgAAAGQAAAALAAAAc3RhdGlvbi9iaWerqqI9AABQSwECFAMUAAAACAAAACEApbKvrQYAAABkAAAACwAAAAAAAAAAAAAApIEAAAAAc3RhdGlvbi9iaWdQSwUGAAAAAAEAAQA5AAAALwAAAAAA"
+  }
+ ]
+}

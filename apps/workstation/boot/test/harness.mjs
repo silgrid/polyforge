@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync,
-  writeFileSync } from 'node:fs';
+  statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -18,6 +18,7 @@ import { createEnvelope, keyIdFor } from '../../channel/envelope.mjs';
 import { TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM } from './vectors/make-vectors.mjs';
 import { releaseTrees } from './vectors/tree-digest.mjs';
 import { bootloaderBinary } from './build.mjs';
+import { zipBytes } from './zip-writer.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = join(here, 'fixtures');
@@ -86,30 +87,26 @@ export function sign(dir, version, options = {}) {
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const ROOTS = { pf: 'bin', runtime: 'runtime', station: 'station', web: 'web', workflows: 'workflows' };
 // One component ZIP of SRC/ROOT as package.mjs writes them: directory entries, files with their mode bits.
-const zipScript = String.raw`
-import os, sys, zipfile
-src, root, out = sys.argv[1:]
-with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
-    for base, dirs, files in os.walk(os.path.join(src, root)):
-        dirs.sort()
-        rel = os.path.relpath(base, src)
-        info = zipfile.ZipInfo(rel + '/')
-        info.external_attr = 0o40700 << 16
-        z.writestr(info, b'')
-        for name in sorted(files):
-            path = os.path.join(base, name)
-            info = zipfile.ZipInfo(os.path.relpath(path, src))
-            info.external_attr = (0o100000 | (os.stat(path).st_mode & 0o777)) << 16
-            info.compress_type = zipfile.ZIP_DEFLATED
-            with open(path, 'rb') as f:
-                z.writestr(info, f.read())
-`;
+function componentZip(src, root) {
+  const members = [];
+  const walk = rel => {
+    members.push({ name: `${rel}/`, mode: 0o40700, method: 'store' });
+    const entries = readdirSync(join(src, rel), { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries.filter(e => !e.isDirectory())) {
+      const path = join(src, rel, entry.name);
+      members.push({ name: `${rel}/${entry.name}`, mode: 0o100000 | (statSync(path).mode & 0o777), data: readFileSync(path) });
+    }
+    for (const entry of entries.filter(e => e.isDirectory())) walk(`${rel}/${entry.name}`);
+  };
+  walk(root);
+  return zipBytes(members);
+}
 /**
  * A channel release of VERSION: the fake-stage-1 tree (TREE as writeTree), its five ZIPs and the signed envelope.
  * AFTER_TREES(dir) may change the tree once its digests were taken (a tree mismatch); ZIPS(name, bytes, work) may
  * swap a ZIP (its sha256 is then the signed one); the rest as envelopeFor.
  */
-const plainBundle = { components: null, blobs: null };   // the default tree's ZIPs, made once per process (python3 is slow under QEMU)
+const plainBundle = { components: null, blobs: null };   // the default tree's ZIPs, made once per process (slow under QEMU)
 export function bundle(version, { tree = {}, afterTrees, zips, ...options } = {}) {
   const plain = !Object.keys(tree).length && !afterTrees && !zips;
   if (plain && plainBundle.components) {
@@ -123,10 +120,7 @@ export function bundle(version, { tree = {}, afterTrees, zips, ...options } = {}
     afterTrees?.(join(work, 'tree'));
     const blobs = new Map();
     const components = Object.entries(ROOTS).map(([name, root]) => {
-      const out = join(work, `${name}.zip`);
-      const r = spawnSync('python3', ['-I', '-c', zipScript, join(work, 'tree'), root, out], { encoding: 'utf8' });
-      assert.equal(r.status, 0, r.stderr);
-      let bytes = readFileSync(out);
+      let bytes = componentZip(join(work, 'tree'), root);
       bytes = zips?.(name, bytes, work) ?? bytes;
       blobs.set(sha256(bytes), bytes);
       const expanded = readdirSync(join(work, 'tree', root), { recursive: true, withFileTypes: true })

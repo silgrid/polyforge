@@ -14,6 +14,7 @@ import { IMAGE, KEY_ID, LEVEL, NODE_ARGS, PLATFORM, STAGE0, delay, events, holdL
   waitFor } from './test/harness.mjs';
 import { TEST_PUBLIC_KEY_PEM } from './test/vectors/make-vectors.mjs';
 import { startProxy } from '../launcher/test/proxy.mjs';
+import { zipBytes } from './test/zip-writer.mjs';
 
 const V = n => `0.3.0-dev.${n}`;
 const concurrent = { concurrency: 8 };
@@ -243,12 +244,7 @@ describe('§I1.8 starting stage 1, 附录 B2 first boot of an empty volume (the 
   });
   test('refused downloads install nothing: other key or key id, other channel, platform or kind, base too old, tree or ZIP mismatch, bad member', async t => {
     const other = generateKeyPairSync('ed25519').privateKey;
-    const badZip = (name, bytes, work) => {
-      if (name !== 'web') return bytes;
-      const out = join(work, 'bad.zip');
-      spawnSync('python3', ['-I', '-c', `import zipfile\nwith zipfile.ZipFile('${out}', 'w') as z: z.writestr('web/../x', 'x')`]);
-      return readFileSync(out);
-    };
+    const badZip = (name, bytes) => name === 'web' ? zipBytes([{ name: 'web/../x', data: 'x' }]) : bytes;
     const cases = [
       ['release-signature-invalid', { key: other, name: 'test' }],
       ['release-signature-invalid', { key: other, name: 'dev' }],

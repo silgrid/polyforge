@@ -2,7 +2,7 @@
 // the hub-key library call) and of tailscaled, release trees that carry this launcher as their station/launcher/, signed channels in the new format (CONTRACT
 // §I6.2; Bundle envelopes with per-component ZIPs as bundle/package.mjs publishes them), and a temporary image whose
 // stage 0 is the stand-in test/stage0.mjs (or the real Go bootloader, boot/test/build.mjs).
-import { execFileSync, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { chmod, copyFile, mkdir, mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
@@ -12,6 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor } from '../../channel/envelope.mjs';
 import { releaseTrees as referenceTrees } from '../../boot/test/vectors/tree-digest.mjs';
 import { bootloaderBinary } from '../../boot/test/build.mjs';
+import { zipBytes } from '../../boot/test/zip-writer.mjs';
 import { proxyVariables } from './proxy.mjs';
 import { hostFreeEnv, needRoot } from '../../test-host.mjs';
 
@@ -51,19 +52,9 @@ export async function writeFiles(dir, files) {
   }
 }
 
-export async function makeZip(root, entries) {
-  const filename = join(root, `${randomUUID()}.zip`);
-  execFileSync('python3', ['-I', '-c', `
-import json, sys, warnings, zipfile
-warnings.filterwarnings('ignore', message='Duplicate name:')
-with zipfile.ZipFile(sys.argv[1], 'x') as bundle:
-    for name, contents, mode in json.load(sys.stdin):
-        entry = zipfile.ZipInfo(name)
-        entry.create_system = 3
-        entry.external_attr = mode << 16
-        bundle.writestr(entry, contents, zipfile.ZIP_DEFLATED)
-`, filename], { input: JSON.stringify(entries) });
-  return readFile(filename);
+/** A component ZIP of [name, text, mode] entries, deflated, as package.mjs writes them. */
+export async function makeZip(_root, entries) {
+  return zipBytes(entries.map(([name, data, mode]) => ({ name, data, mode })));
 }
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
