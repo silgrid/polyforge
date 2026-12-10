@@ -445,16 +445,13 @@ A Claude session runs its point as `compileClaudeSession` compiles it. 全部放
 `GET /api/settings/update-channel` answers `{channel, image, choices}`: the
 channel the host's checks read, the image's own (`channel.json`, what an absent
 choice means) and what may be picked — `release` and `rc`, and `dev` only on a
-host eligible for it (below); only the
-image's channel on an image whose stage 0 boots no other (one carrying
-`dev-channel-pin.mjs`); none without a host image. `POST {channel}` writes the
+host eligible for it (below); none without a host image. `POST {channel}` writes the
 choice as one line to `<state>/components/update-channel`, the file stage 0 and
 stage 1 read (`../boot/CONTRACT.md` 附录 H); it installs nothing — the next
 Bundle check (`bundle.mjs check`) and image check (`/api/host/image/check`) read
 `/channels/<choice>` with the image's key and origins, and both only move
-forward. A value outside the three is 400; a choice the image cannot boot,
-`dev` on a host that is not eligible, or a host without an image, is 409. A host
-that chose `dev` and is no longer eligible reads its image's channel (the file
+forward. A value outside the three is 400; `dev` on a host that is not eligible,
+or a host without an image, is 409. A host that chose `dev` and is no longer eligible reads its image's channel (the file
 keeps the choice, and `dev` applies again once the host is eligible). Like every settings route it needs the host
 login cookie, which step agents never hold, so a step agent can neither read
 nor change the channel; a POST is admitted as a write.
