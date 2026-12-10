@@ -496,8 +496,7 @@ try {
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
   // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update, 设置, the app's newer release
-  // (polyforge#313: the rail's mark reads it; installing stays the app menu's 「检查更新…」), the update channel and the
-  // data migration.
+  // (the rail's mark reads it; installing stays the app menu's 「检查更新…」), the update channel and the data migration.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
     ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'appUpdate', 'updateChannel', 'migration']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
