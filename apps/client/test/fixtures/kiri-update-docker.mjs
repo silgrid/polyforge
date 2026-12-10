@@ -5,8 +5,8 @@
 // `handed`), the state volume's home is made (homeScript) and bound to /root, and the host container is kept when it
 // stops (dev.31: no --rm), until `container rm`.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { createHash, randomUUID } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -22,7 +22,16 @@ assert.ok(f.overrides.every(key => !(key in process.env)));
 assert.equal(passwordPresent, command === 'run' && verb === '--detach');
 assert.ok(!args.some(arg => arg.includes(f.password)));
 const entry = changes => appendFileSync(f.events, `${JSON.stringify({ args, passwordPresent, ...changes })}\n`);
-const save = () => writeFileSync(f.db, JSON.stringify(db));
+const save = () => {
+  // The HTTP fixture reads this path from another process; publish complete snapshots only.
+  const temp = `${f.db}.${randomUUID()}.tmp`;
+  try {
+    writeFileSync(temp, JSON.stringify(db));
+    renameSync(temp, f.db);
+  } finally {
+    rmSync(temp, { force: true });
+  }
+};
 const fail = () => {
   entry();
   process.stderr.write(`private diagnostic ${f.password}\n`);
