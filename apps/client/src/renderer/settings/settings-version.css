@@ -62,6 +62,5 @@
 .pf-version-app { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 0 12px 10px; padding: 6px 8px;
   border-radius: 6px; background: var(--amber-bg); }
 .pf-version-app > p { min-width: 0; color: var(--amber); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-/* 「更新频道」 under the version line: the label and its select on one line, a refusal below. */
-.pf-version-channel { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin-top: 4px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-version-channel > p { flex-basis: 100%; color: var(--red); }
+/* The host channel is read-only here; the selector lives on 此主机. */
+.pf-version-channel { color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }

@@ -172,6 +172,21 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
+  test('此主机 shows a separate host channel selector on a phone, not inside the Bundle popover', async ({ page }) => {
+    await page.route('**/api/settings/update-channel', route => route.fulfill({ json: {
+      channel: 'rc', image: 'rc', choices: ['release', 'rc'],
+    } }));
+    await signIn(page);
+    await open(page);
+    await go(page, '此主机');
+    const select = settings(page).getByRole('combobox', { name: '更新频道' });
+    await expect(select).toHaveValue('rc');
+    expect((await box(select)).height).toBeGreaterThanOrEqual(44);
+    await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
+    await expect(page.getByRole('dialog', { name: 'Bundle 版本' }).getByRole('combobox')).toHaveCount(0);
+    await fitsWidth(page);
+  });
+
   test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px', async ({ page }) => {
     await signIn(page);
     await open(page);

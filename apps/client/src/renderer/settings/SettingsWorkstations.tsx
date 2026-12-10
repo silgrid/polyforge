@@ -23,6 +23,7 @@ import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRadio, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
 import { HostImageStatus, hostImageHelp, HostImageValue, useHostImage, useImageJob } from './SettingsHostImage.tsx';
 import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
+import { SettingsHostUpdateChannel } from './SettingsHostUpdateChannel.tsx';
 import { HostCapacity } from './SettingsCapacity.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, DangerZone, Empty, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, StatusBadge, usePageTab, useSettingsAction } from './ui.tsx';
@@ -142,6 +143,7 @@ function ShownHost({ props, target, navigate, hosts }: {
               imageButton.current?.focus({ preventScroll: true });
             }} />}</span>
       </Row>
+      {connected && <SettingsHostUpdateChannel />}
       {navigate && <Row label={copy.harness} help={copy.harnessHelp}>
         <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>
       </Row>}
