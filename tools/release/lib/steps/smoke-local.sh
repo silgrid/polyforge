@@ -46,9 +46,12 @@ record() {   # record MODE RC NOTE
   fi
 }
 msmoke=(python3 -I "$LIB/smoke/msmoke.py")
+# The package step packaged against the channel's live workflows table when it had one (W/official-history-<arch>.json).
+official_history=()
+[[ ! -f $W/official-history-amd64.json ]] || official_history=(--official-history "$W/official-history-amd64.json")
 if run_to "$L/smoke-local-prepare.log" flock "$HEAVY_LOCK" "${msmoke[@]}" prepare --work "$W/testchan" --source "$P" \
     --bundle "$W/bundle/amd64" --pf-artifact "$W/pf-artifact/amd64" --web "$W/web" --image "$image" --version "$VERSION" \
-    --arch amd64 --tag "${PFX}tchan"; then prepared=0; else prepared=$?; fi
+    --arch amd64 --tag "${PFX}tchan" ${official_history[@]+"${official_history[@]}"}; then prepared=0; else prepared=$?; fi
 record prepare "$prepared" '本地测试频道（一次性密钥）与测试镜像'
 lchan=${PFX}lchan
 if (( prepared == 0 )); then

@@ -9,7 +9,7 @@ manifest.json, atomically), so the first boot installs V and a later `check` see
       package). Its private key is DIR/secrets/test.pem (0600), removed by the caller with DIR.
       - first:  package.mjs again for V with the test key: the four component ZIPs must be the real ones byte for byte
                 (same inputs, reproducible), only the envelope differs (what a new volume's first boot installs);
-      - next:   V.1, the same inputs (a good M+1);
+      - next:   V.1 (a development build: its next .dev.N), the same inputs (a good M+1);
       - broken: V.2, its station/launcher/supervise.mjs made unparsable (a candidate that never comes up);
       - badseed: V with the AIHub (station/aihub/aihub, CONTRACT 附录 D2) cut to 4 KiB (its ELF header stays; it cannot
                 run), test key: a legacy volume's candidate whose hub, running before the switch, fails its seed trial;
@@ -61,6 +61,7 @@ import hashlib
 import ipaddress
 import json
 import os
+import re
 import shlex
 import shutil
 import socket
@@ -106,9 +107,20 @@ def package(a, key, version, out, pf_artifact=None, launcher=None):
            '--pf-artifact', pf_dir, '--aihub-sha256', sha(f'{pf_dir}/aihub'), '--web', a.web, '--out', out,
            '--published', '2026-12-01T00:00:00Z', '--requires-base', '1', '--key-name', 'test',
            '--launcher', launcher or f'{a.source}/workstation/launcher']
+    # The release packaged its workflows table against the channel's live one; the same history gives the same ZIP.
+    if a.official_history:
+        cmd += ['--official-history', a.official_history]
     with open(key, 'rb') as stdin:
         run(cmd, stdin=stdin)
     return f'{out}/{a.arch}'
+
+
+def later_versions(version):
+    """Two versions after VERSION in the release order: the next development build, else VERSION.1 and VERSION.2."""
+    m = re.fullmatch(r'(.+\.dev\.)([1-9][0-9]*)', version)
+    if m:
+        return f'{m[1]}{int(m[2]) + 1}', f'{m[1]}{int(m[2]) + 2}'
+    return f'{version}.1', f'{version}.2'
 
 
 def payload(out, version):
@@ -192,7 +204,7 @@ def prepare(a):
     os.chmod(key, 0o600)
     with open(pub, 'w') as handle:
         handle.write(run(['openssl', 'pkey', '-in', key, '-pubout']))
-    v, nxt, broken_v = a.version, f'{a.version}.1', f'{a.version}.2'
+    v, (nxt, broken_v) = a.version, later_versions(a.version)
     seed = package(a, key, v, f'{work}/pkg/first')
     real = payload(a.bundle, v)
     test = payload(seed, v)
@@ -678,7 +690,8 @@ def main():
                                          'revert', 'channel-upgrade'])
     parser.add_argument('--work', required=True)
     for name in ('source', 'bundle', 'pf-artifact', 'web', 'image', 'version', 'arch', 'tag', 'prefix', 'platform',
-                 'old-image', 'old-version', 'release', 'public-key', 'key-id', 'channel', 'seed-version', 'subnet'):
+                 'old-image', 'old-version', 'release', 'public-key', 'key-id', 'channel', 'seed-version', 'subnet',
+                 'official-history'):
         parser.add_argument(f'--{name}')
     parser.add_argument('--no-reject', action='store_true')
     parser.add_argument('--resign-seed', action='store_true')
