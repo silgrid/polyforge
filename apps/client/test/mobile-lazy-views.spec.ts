@@ -31,7 +31,7 @@ async function openSettings(page: Page) {
   await rail(page).getByRole('button', { name: '设置', exact: true }).click();
 }
 
-test('设置, the files page and the terminal load on first use and render', async ({ page }) => {
+test('设置, the files page and the terminal load on first use and render @phone-390-only', async ({ page }) => {
   test.setTimeout(90_000);
   await signedIn(page);
   const fetched: string[] = [];

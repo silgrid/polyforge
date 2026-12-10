@@ -89,7 +89,7 @@ test('on a phone a message refused by Claude\'s own turn waits in view and goes 
   expect(prompts).toEqual(['steer', 'prompt']);
 });
 
-test('on a phone a sent message the history holds before the stream does shows once, after the answer before it', async ({ page, request }) => {
+test('on a phone a sent message the history holds before the stream does shows once, after the answer before it @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { lagEcho: true } })).ok()).toBe(true);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();

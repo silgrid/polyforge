@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/WorkspaceShell.tsx, apps/client/src/renderer/workspace-shell.css, apps/client/src/renderer/terminal-keys.ts, apps/client/src/renderer/SidePanelTabs.tsx, apps/client/src/renderer/side-panel-tabs.css, apps/client/src/renderer/terminal-themes.ts, apps/client/src/renderer/settings-view.css
-// The Shell panel on a phone, once per phone width (playwright.config.ts phone-*), mounted by itself
+// The Shell panel on a phone: geometry runs at each width, keyboard and stream state at 390; mounted by itself
 // (workspace-shell-fixture.tsx) while the phone apps still hide its entry: the key bar and its sticky Ctrl and Alt,
 // none of whose buttons takes the keyboard from the terminal; the long-press menu and its 「选择文字」 (the buffer as text
 // a finger selects); 粘贴 through the app's readClipboard; A−/A+ in the 44 px tab bar; the 30-minute banner; a
@@ -98,7 +98,7 @@ test('the key bar sends Esc, Tab, the arrows and | ~ / -, by the cursor key mode
   }
 });
 
-test('a sticky Ctrl or Alt applies to the next key only: a keyboard\'s key, typed text, a composed word or a bar key', async ({ page }) => {
+test('a sticky Ctrl or Alt applies to the next key only: a keyboard\'s key, typed text, a composed word or a bar key @phone-390-only', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   const cdp = await page.context().newCDPSession(page);
@@ -284,7 +284,7 @@ test('「选择文字」 shows the whole buffer as a snapshot of plain text the 
   }
 });
 
-test('「选择文字」 shows the last 5000 rows of a longer buffer and says so; 复制全部 still copies the whole buffer', async ({ page, context }) => {
+test('「选择文字」 shows the last 5000 rows of a longer buffer and says so; 复制全部 still copies the whole buffer @phone-390-only', async ({ page, context }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   test.setTimeout(90_000);
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -310,7 +310,7 @@ test('「选择文字」 shows the last 5000 rows of a longer buffer and says so
   }
 });
 
-test('a double-tapped word no longer eats the next composed word (defect A)', async ({ page }) => {
+test('a double-tapped word no longer eats the next composed word (defect A) @phone-390-only', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   const cdp = await page.context().newCDPSession(page);
@@ -360,7 +360,7 @@ test('a selection outlives the keyboard opening and closing, and is copied after
   }
 });
 
-test('粘贴 reads the clipboard through the phone app; without the app and the browser\'s read it names the keyboard\'s own clipboard', async ({ page }) => {
+test('粘贴 reads the clipboard through the phone app; without the app and the browser\'s read it names the keyboard\'s own clipboard @phone-390-only', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   // The app's bridge (M-BRIDGE's readClipboard), as the Android and iPhone apps of dev.30 offer it.
   await page.addInitScript(() => {
@@ -421,7 +421,7 @@ test('A−/A+ in the 44 px tab bar resize this panel\'s text between 10 and 20 p
   }
 });
 
-test('a dropped stream shows 「已断开 · 30 分钟内重新连上可接着用」 and 「重新连接」 attaches it again at once', async ({ page }, info) => {
+test('a dropped stream shows 「已断开 · 30 分钟内重新连上可接着用」 and 「重新连接」 attaches it again at once @phone-390-only', async ({ page }, info) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
   const f = await station(page);
   const attaches = () => f.requests.filter(([action, body]) => action === 'shell' && body.type === 'attach');

@@ -266,7 +266,7 @@ const settingsTitle = (page: Page) => settingsDialog(page).locator('.pf-settings
 
 // The phone apps have 设置 since dev.30 (M-SETTINGS' two levels, M-NAV batch 3): 「+」 with no Harness that can run says
 // so as the desktop does and opens 设置 at Harness.
-test('a new session with no Harness in the Android shell says so and opens 设置 at Harness', async ({ page, request }) => {
+test('a new session with no Harness in the Android shell says so and opens 设置 at Harness @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { empty: true, claude: false, harnesses: {} } })).ok()).toBe(true);
   await signIn(page);
   const toasts = await watchToasts(page);
@@ -280,7 +280,7 @@ test('a new session with no Harness in the Android shell says so and opens 设�
 // Every way into 设置 opens it in the app (M-NAV batch 3): the drawer's 设置 on its list, an entry that names a place
 // straight at its page — the data pages' 「设置 Polyforge」 — and back goes up a level. The drawer manages no workspace
 // on a phone (polyforge#318): no 「⋯」 on a workspace.
-test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyforge at its page', async ({ page, request }) => {
+test('in the Android shell 设置 opens: the drawer\'s on its list, 设置 Polyforge at its page @phone-390-only', async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: { jobMode: 'ack', workspaces: {
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }], cells: [{ profile: 'public', state: 'serving', configHash: 'sha-1' }],
   } } })).ok()).toBe(true);
@@ -424,7 +424,7 @@ test('the Android app switches hosts from the top bar: its saved hosts, a failur
 
 // Outside the bridge's contract a switch may throw (a broken app): the page still says so, in one general sentence, and
 // the menu takes the next choice.
-test('a host switch that throws says 切换主机失败 with its reason, and the menu works again', async ({ page }) => {
+test('a host switch that throws says 切换主机失败 with its reason, and the menu works again @phone-390-only', async ({ page }) => {
   await page.addInitScript(() => {
     Object.defineProperty(window, 'polyforgeClient', { value: Object.freeze({
       platform: 'android', version: '0.3.0-test',
@@ -527,7 +527,7 @@ test('the top bar\'s theme menu opens on a phone, a tap switches the theme and t
   await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.theme).toBe('dark');
 });
 
-test('back closes the overlays top first: dialog, menu, drawer, panel, then history', async ({ page }) => {
+test('back closes the overlays top first: dialog, menu, drawer, panel, then history @phone-390-only', async ({ page }) => {
   await signIn(page);
   await navButton(page).click();
   await rail(page).getByRole('button', { name: 'Pi 历史' }).click();

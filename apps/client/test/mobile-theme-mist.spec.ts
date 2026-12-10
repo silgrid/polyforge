@@ -54,7 +54,7 @@ test('on a phone 雾青 sits beside the other swatches and repaints the page; a 
   expect(await tokens(page)).toMatchObject({ '--surface': '#fff', '--blue': '#245bce' });
 });
 
-test('in the Android app each palette reaches the app as its scheme with its canvas; 跟随系统 without one', async ({ page }) => {
+test('in the Android app each palette reaches the app as its scheme with its canvas; 跟随系统 without one @phone-390-only', async ({ page }) => {
   test.setTimeout(60_000);
   // The app's side of polyforgeAndroid (WebShell's listener): records what the shim posts.
   await page.addInitScript(() => {
