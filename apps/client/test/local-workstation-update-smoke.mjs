@@ -14,6 +14,8 @@ import { promisify } from 'node:util';
 import { _electron as playwrightElectron, expect } from '@playwright/test';
 import { smokeEvidence } from './smoke-evidence.mjs';
 import { credentialName, fakeAppleRuntime, kiriEndpoint, sessionCookie, writeRuntimeFixture } from './fixtures/kiri-runtime-fixture.mjs';
+// The stored host image is at the app's lowest base level: a lower one asks to upgrade first (host-base.ts).
+import { MIN_BASE_LEVEL } from '../src/main/kiri-pin.mjs';
 
 const scratch = await mkdtemp(join(process.env.CLIENT_SESSION_SCRATCH ?? tmpdir(), 'kiri update '));
 // A failure leaves screenshots and logs in evidence/local-workstation-update-smoke/ (smoke-evidence.mjs, README「失败证据」).
@@ -165,7 +167,7 @@ async function prepare(name, docker = {}) {
   const hostBase = join(profile, 'host-base');
   await mkdir(hostBase);
   await writeFile(join(hostBase, `${seedHash}.tar.zst`), seed);
-  await writeFile(join(hostBase, 'base.json'), JSON.stringify({ schema: 1, platform: 'linux/arm64', version: release, level: 1,
+  await writeFile(join(hostBase, 'base.json'), JSON.stringify({ schema: 1, platform: 'linux/arm64', version: release, level: MIN_BASE_LEVEL,
     imageId: previousId, sha256: seedHash, size: seed.length, rawSize: seedRaw.length }));
   await writeDb({ containers: {} });
   await writeFile(eventsFile, '');
@@ -223,7 +225,7 @@ try {
   for (const name of ['main', 'preload', 'renderer']) await cp(resolve(`out/${name}`), join(appPath, `out/${name}`), { recursive: true });
   await cp(resolve('../workstation/kiri/start.mjs'), join(kiri, 'start.mjs'));
   // A 开发版 package: the saved dev channel applies (main/channel.ts readAppEdition).
-  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: 1, dev: true }));
+  await writeFile(join(kiri, 'release.json'), JSON.stringify({ version: release, minBaseLevel: MIN_BASE_LEVEL, dev: true }));
   await writeFile(join(appPath, 'package.json'), JSON.stringify({ name: 'kiri-update-fixture', main: 'fixture.cjs' }));
   await writeFile(join(appPath, 'fixture.cjs'), `
     ${fakeAppleRuntime}
@@ -303,7 +305,7 @@ try {
   }), 'undefined');
   const originalConfig = await readJson(dockerConfig);
   const configureBundle = (bundle, endpoint = kiriEndpoint) => writeFile(dockerConfig, JSON.stringify({ ...originalConfig, endpoint, bundle }));
-  const execs = async (action) => (await events()).filter(({ args }) => args?.[0] === 'exec' && args[4] === action);
+  const execs = async (action) => (await events()).filter(({ args }) => args?.[0] === 'exec' && args[3] === action);
   const appMenu = 'update-mac-client';
   const cancelMenu = 'cancel-local-update';
   const foreignId = '1'.repeat(64);
