@@ -175,10 +175,10 @@ verify_item() {
       sub migrate-test "$apps" "${netns[@]}" bash -c 'node --conditions=source --test --test-timeout=120000 workstation/migrate-v02/test/*.test.mjs' ;;
     # build.mjs inlines channel/segfetch.sh and verifies with channel/envelope.mjs; its test reads the brand master (the
     # page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules; build.mjs also
-    # publishes the export skill (EXPORT_KIT).
-    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' "${EXPORT_KIT[@]}" 'apps/brand/*' 'docs/*' \
+    # publishes the export skill it builds from the migrate-v02 directory.
+    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/workstation/migrate-v02/*' 'apps/brand/*' 'docs/*' \
         tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
-        --not "${WS_CHANNEL_TESTS[@]}" &&
+        --not "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}" &&
       sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac
