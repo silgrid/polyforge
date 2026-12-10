@@ -7,12 +7,12 @@ ts-gates	npm ci --ignore-scripts --no-audit --no-fund	G8.verify	snapshot_deps	th
 ts-gates	npm run typecheck	G8.typecheck-all	npm run typecheck	—
 ts-gates	npm run test:unit (apps/client)	G8.verify	VERIFY_ITEMS	verify's test-unit
 ts-gates	npm run test:unit (apps/workstation/service)	G8.verify	VERIFY_ITEMS	verify's service-test
-ts-gates	npm run test:unit (packages/pf-core)	G8.unit-pf-core	npm run test:unit -w packages/pf-core	—
-ts-gates	npm run test:unit (packages/shared)	G8.unit-shared	npm run test:unit -w packages/shared	—
-ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-pf-cli	npm run test:unit -w packages/pf-cli	—
-ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-pf-engine	npm run test:unit -w packages/pf-engine	—
-ts-gates	npm run test:unit (packages/pf-station)	G8.unit-pf-station	npm run test:unit -w packages/pf-station	—
-ts-gates	npm run test:unit (packages/harness)	G8.unit-harness	npm run test:unit -w packages/harness	—
+ts-gates	npm run test:unit (packages/pf-core)	G8.unit-packages	packages/pf-core	the six packages at once (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/shared)	G8.unit-packages	packages/shared	the six packages at once (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-packages	packages/pf-cli	the six packages at once (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-packages	packages/pf-engine	the six packages at once (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/pf-station)	G8.unit-packages	packages/pf-station	the six packages at once (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/harness)	G8.unit-packages	packages/harness	the six packages at once (tools/test-unit.sh)
 ts-gates	npm run test:station	G8.verify	VERIFY_ITEMS	verify's kiri-bundle-test, boot-test, launcher-test, channel-test, migrate-test, site-test: the same commands
 python-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts (3.12)	G0.py-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts	—
 python-unit	the same under Python 3.9	-	-	the step scripts' floor is Python 3.12 (the daemon refuses an older interpreter)

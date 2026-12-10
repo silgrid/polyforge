@@ -639,14 +639,15 @@ ok 'ssh-e2e：real.ts 在第一次安装之前把 Caddy 镜像载入服务器（
 
 # ---------------------------------------------------------------- verify and mac (dry-run)
 VF=$(VERIFY_PARALLEL=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-# two lanes (owner 12-05): test-browser beside the other 13, one hold of the heavy lock; serial above the load limit
+# the lanes of VERIFY_LANES (test-browser, launcher-test, channel-test, the other station checks, the rest) side by
+# side, one hold of the heavy lock; serial above the load limit
 VFP=$(VERIFY_PARALLEL_MAX_LOAD=100000 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-ok 'verify（dry-run，两路）：test-browser 一路（Playwright workers 4）、其余 13 项另一路，一次拿重任务锁，各项不再各自 flock' bash -c '
-  [[ $1 == *"两路并行"*"一次拿重任务锁 $2"*"test-browser（Playwright workers 4）| typecheck test-unit test-e2e-workstation"* &&
+ok 'verify（dry-run，分路）：test-browser（Playwright workers 4）、launcher-test、channel-test、其余 station 四项、其余 7 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
+  [[ $1 == *"5 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 4） | launcher-test | channel-test | kiri-bundle-test boot-test migrate-test site-test | typecheck test-unit test-e2e-workstation test-desktop test-local service-typecheck service-test"* &&
      $1 == *"CLIENT_BROWSER_WORKERS=4 npm run test:browser"* && $1 == *"(cd /w/source/apps/client && npm run typecheck)"* &&
      $1 != *"flock $2 unshare"* ]]' _ "$VFP" "$HEAVY_LOCK"
 VFPO=$(VERIFY_PARALLEL_MAX_LOAD=100000 VERIFY_BROWSER_WORKERS=3 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-ok 'verify（dry-run，两路）：VERIFY_BROWSER_WORKERS 可覆盖默认值' bash -c '
+ok 'verify（dry-run，分路）：VERIFY_BROWSER_WORKERS 可覆盖默认值' bash -c '
   [[ $1 == *"test-browser（Playwright workers 3）"* && $1 == *"CLIENT_BROWSER_WORKERS=3 npm run test:browser"* ]]' _ "$VFPO"
 VFS=$(VERIFY_PARALLEL_MAX_LOAD=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 ok 'verify（dry-run）：负载超过上限 → 串行，每项各自 flock，不加 Playwright workers' bash -c '
@@ -2535,16 +2536,16 @@ chmod +x "$VS/bin/"*
 # the frozen snapshot installed as the deps step leaves it (snapshot_deps with the stub npm)
 (cd "$FW/w/source" && env VS="$VS" "$VS/bin/npm" ci > /dev/null)
 mkdir -p "$FW/w/source/apps/client/node_modules" && ln -s ../../../node_modules/electron "$FW/w/source/apps/client/node_modules/electron"
-vrf() {   # vrf [VAR=value...]: the real verify step on FW/w with the stubs (two lanes whatever the load); its output on stdout
+vrf() {   # vrf [VAR=value...]: the real verify step on FW/w with the stubs (its lanes whatever the load); its output on stdout
   env PATH="$VS/bin:$PATH" VS="$VS" DRY=0 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W="$FW/w" L="$FW/l" \
     VERIFY_PARALLEL_MAX_LOAD=100000 "$@" bash "$FRK/lib/steps/verify.sh"
 }
 VRF_OUT=$(vrf 2>&1)
-ok 'verify：没有门禁记录 → 14 项与 build:web 全跑（两路并行），全 0' bash -c '[[ $1 == *"核心验证两路并行"*"核心验证全部 0"* ]]' _ "$VRF_OUT"
+ok 'verify：没有门禁记录 → 14 项与 build:web 全跑（分路并行），全 0' bash -c '[[ $1 == *"核心验证 5 路并行"*"核心验证全部 0"* ]]' _ "$VRF_OUT"
 ok 'verify：exit-codes 有 15 项，都是本次运行（run）' bash -c '[[ $(wc -l < "$1/exit-codes.tsv") == 15 && $(cut -f6 "$1/exit-codes.tsv" | sort -u) == run ]] && test -s "$2/web/index.html"' _ "$FW/l/verify" "$FW/w"
 cut -f1,2 "$FW/l/verify/exit-codes.tsv" | sort > "$T/codes-parallel"
 VRF_OUT=$(vrf VERIFY_PARALLEL=0 2>&1)
-ok 'verify：VERIFY_PARALLEL=0 → 串行，各项与退出码同两路并行时一样' bash -c '
+ok 'verify：VERIFY_PARALLEL=0 → 串行，各项与退出码同分路并行时一样' bash -c '
   [[ $1 == *"核心验证串行"* ]] && cmp -s "$2" <(cut -f1,2 "$3/exit-codes.tsv" | sort)' _ "$VRF_OUT" "$T/codes-parallel" "$FW/l/verify"
 eq 'verify：本次的门禁指纹（提交、锁文件、Node、npm、Go、Playwright、环境）' "commit lock node npm go playwright env.umask env.user env.home env.engine env.tool.bash" bash -c 'cut -f1 "$1" | tr "\n" " " | sed "s/ $//"' _ "$FW/l/verify/fingerprint.txt"
 echo test:browser > "$VS/fail"
@@ -2629,7 +2630,7 @@ vi_cmds() {   # vi_cmds: the same for verify-items.sh's six station checks (name
 ok 'test-station.sh：六段的命令（含是否经 netns）与 verify-items.sh 的 station 六项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 6 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
 ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
   out=$(timeout 20 bash "$1" kiri-bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
-# test-station.sh's two lanes on a fake tree (TS): the script, a netns-run.sh that only runs its command, the scripts the
+# test-station.sh's three lanes on a fake tree (TS): the script, a netns-run.sh that only runs its command, the scripts the
 # suites run, a getconf that says TS_CPUS CPUs (16 unless set), and a node on PATH that logs "start/end <suite>" and
 # "pid <suite> <its pid>" to TS_LOG and sleeps (launcher TS_LAUNCHER_SECS, 2 unless set; the others 0.3 s; the sleep's
 # argument ends in .0<its pid>, to find it later); TS_FAIL names suites whose node fails
@@ -2671,17 +2672,20 @@ ts_alive() {
   return 0
 }
 export -f ts_alive
-ok 'test-station.sh：两路——launcher 与其余五段同时跑，launcher 开跑时 kiri-bundle 还没跑完' bash -c '
-  "$1" > /dev/null || exit 1; (( $(grep "^start " "$2" | grep -n "^start launcher$" | cut -d: -f1) <= 2 ))' _ "$TS/run.sh" "$TS/station.log"
-eq 'test-station.sh：两路时汇总仍按固定顺序列六段' 'kiri-bundle boot launcher channel migrate site' bash -c '
+ok 'test-station.sh：三路——launcher、channel 与其余四段同时跑，两者开跑时 kiri-bundle 还没跑完' bash -c '
+  "$1" > /dev/null || exit 1
+  first=$(grep "^start \|^end " "$2" | grep -n "^end kiri-bundle$" | cut -d: -f1)
+  for s in launcher channel; do (( $(grep "^start \|^end " "$2" | grep -n "^start $s$" | cut -d: -f1) < first )) || exit 1; done' \
+  _ "$TS/run.sh" "$TS/station.log"
+eq 'test-station.sh：三路时汇总仍按固定顺序列六段' 'kiri-bundle boot launcher channel migrate site' bash -c '
   tsr_out=$("$1"); sed -n "/^== test:station exit codes$/,\$p" <<< "$tsr_out" | tail -n +2 | cut -d" " -f1 | tr "\n" " " | sed "s/ $//"' _ "$TS/run.sh" "$TS/station.log"
-ok 'test-station.sh：两路时先说日志目录，每段跑完才整段打印，段头写退出码和秒数，两路的输出不交错' bash -c '
+ok 'test-station.sh：三路时先说日志目录，每段跑完才整段打印，段头写退出码和秒数，各路的输出不交错' bash -c '
   out=$("$1") || exit 1
   [[ $(head -n 1 <<< "$out") == "== test:station: each suite'"'"'s output also goes to "*"/<suite>.log as it runs" ]] || exit 1
   for s in kiri-bundle boot launcher channel migrate site; do
     grep -A2 "^== test:station $s (exit 0, [0-9]*s)$" <<< "$out" | tail -n 2 | tr "\n" "|" | grep -qx "output of $s|output of $s, end|" || exit 1
   done' _ "$TS/run.sh" "$TS/station.log"
-ok 'test-station.sh：两路时某段失败（boot）→ 退出码 1，汇总里它是 1，其余各段照跑' bash -c '
+ok 'test-station.sh：三路时某段失败（boot）→ 退出码 1，汇总里它是 1，其余各段照跑' bash -c '
   out=$(TS_FAIL=boot "$1"); rc=$?
   [[ $rc == 1 && $out == *$'"'"'\nboot         1   '"'"'* && $(grep -c "^end " "$2") == 6 ]]' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：TEST_STATION_SERIAL=1 → 依次跑，顺序同六段' bash -c '
@@ -2691,17 +2695,17 @@ ok 'test-station.sh：TEST_STATION_SERIAL=1 → 依次跑，顺序同六段' bas
 ok 'test-station.sh：不到 8 个 CPU → 依次跑' bash -c '
   TS_CPUS=4 "$1" > /dev/null || exit 1
   [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle boot launcher channel migrate site " ]]' _ "$TS/run.sh" "$TS/station.log"
-ok 'test-station.sh：只要 launcher → 不分两路，输出照常实时打印' bash -c '
+ok 'test-station.sh：只要 launcher → 不分路，输出照常实时打印' bash -c '
   out=$("$1" launcher) || exit 1; [[ $(head -n 2 <<< "$out" | tr "\n" "|") == "== test:station launcher|output of launcher|" ]]' _ "$TS/run.sh" "$TS/station.log"
 for sig in TERM INT; do
-  ok "test-station.sh：两路时被超时（$sig）结束 → 没跑完的 launcher 的输出照样打出（interrupted），没有遗留进程和临时目录" bash -c '
+  ok "test-station.sh：三路时被超时（$sig）结束 → 没跑完的 launcher 的输出照样打出（interrupted），没有遗留进程和临时目录" bash -c '
     out=$(TS_LAUNCHER_SECS=30 timeout -s "$3" 3 "$1"); rc=$?; sleep 1.5
     left=$(ts_alive "$2")
     [[ $rc == 124 && -z $left && $out == *"== test:station launcher (interrupted)"$'"'"'\n'"'"'"output of launcher"* &&
       $out != *"output of launcher, end"* && -z $(ls "$4") ]] || { echo "rc=$rc left=$left"; echo "$out"; ls "$4"; exit 1; }' \
     _ "$TS/run.sh" "$TS/station.log" "$sig" "$TS/tmp"
 done
-ok 'test-station.sh：两路时整组被 SIGKILL → 两路的进程都不剩，日志留在开头说的目录里' bash -c '
+ok 'test-station.sh：三路时整组被 SIGKILL → 各路的进程都不剩，日志留在开头说的目录里' bash -c '
   out=$(TS_LAUNCHER_SECS=30 timeout -s KILL 3 "$1"); rc=$?; sleep 1.5
   left=$(ts_alive "$2") dir=$(sed -n "1s|^== test:station: each suite.s output also goes to \(.*\)/<suite>.log as it runs\$|\1|p" <<< "$out")
   [[ $rc == 137 && -z $left && -n $dir ]] && grep -qx "output of launcher" "$dir/launcher.log" ||

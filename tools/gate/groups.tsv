@@ -51,12 +51,7 @@ item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry.d
 group	G8	tree	always
 item	G8	verify	items	host	bash tools/gate/lib/g8.sh
 item	G8	typecheck-all	cmd	host	npm run typecheck
-item	G8	unit-pf-core	cmd	netns	npm run test:unit -w packages/pf-core
-item	G8	unit-shared	cmd	netns	npm run test:unit -w packages/shared
-item	G8	unit-pf-cli	cmd	netns	npm run test:unit -w packages/pf-cli
-item	G8	unit-pf-engine	cmd	netns	npm run test:unit -w packages/pf-engine
-item	G8	unit-pf-station	cmd	netns	npm run test:unit -w packages/pf-station
-item	G8	unit-harness	cmd	netns	npm run test:unit -w packages/harness
+item	G8	unit-packages	cmd	netns	bash tools/test-unit.sh packages/pf-core packages/shared packages/pf-cli packages/pf-engine packages/pf-station packages/harness
 item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
 group	G4	tree-except:^(docs|tools/release|apps/android|apps/ios)/	release
 item	G4	crossimpl	cmd	host	bash tools/gate/lib/g4.sh

@@ -47,6 +47,7 @@ for a in "$@"; do
     if grep -qx "$a" "$D/unknown" 2>/dev/null; then echo "E: Unable to locate package $a" >&2; exit 100; fi
   elif [ "$a" = -- ]; then seen=1; fi
 done
+while [ -e "$D/hold-install" ]; do sleep 0.02; done
 seen=0
 for a in "$@"; do
   if [ "$seen" = 1 ]; then echo "$a" >> "$D/installed"; echo "Setting up $a (1.0) ..."; elif [ "$a" = -- ]; then seen=1; fi
@@ -56,6 +57,7 @@ exit 0
   writeFileSync(at('dpkg'), `#!/bin/sh\nprintf 'dpkg %s\\n' "$*" >> '${dir}/calls'\nexit 0\n`);
   writeFileSync(at('dpkg-query'), `#!/bin/sh
 D='${dir}'
+if rm "$D/hold-query" 2>/dev/null; then while [ ! -e "$D/release-query" ]; do sleep 0.02; done; fi
 missing=0
 shift; shift
 for name in "$@"; do
@@ -72,8 +74,9 @@ exit $missing
     calls: () => readFileSync(at('calls'), 'utf8').split('\n').filter(Boolean),
     installed: () => readFileSync(at('installed'), 'utf8').split('\n').filter(Boolean),
     sources: () => readFileSync(at('sources.list'), 'utf8'),
-    set: (name: 'offline' | 'stall' | 'unknown' | 'image' | 'manual' | 'defaults', content = '') => writeFileSync(at(name), content),
-    clear: (name: 'offline' | 'stall') => rm(at(name), { force: true }),
+    set: (name: 'offline' | 'stall' | 'unknown' | 'image' | 'manual' | 'defaults' | 'hold-install' | 'hold-query' | 'release-query',
+      content = '') => writeFileSync(at(name), content),
+    clear: (name: 'offline' | 'stall' | 'hold-install') => rm(at(name), { force: true }),
     wipe: () => writeFileSync(at('installed'), ''),
   };
 }
@@ -139,6 +142,24 @@ const listed = (view: SystemPackagesView) => view.packages.filter(row => row.sou
   .map(({ source: _source, repos: _repos, ...row }) => row);
 const settled = (view: SystemPackagesView) => view.job !== undefined && view.job.state !== 'running';
 const savedList = (state: string) => JSON.parse(readFileSync(join(state, listFile), 'utf8'));
+
+// A view reads the list, then asks dpkg; a job that ends in between must not show as done beside the rows from before it.
+test('a job that ends while a view asks dpkg shows as done only in a view that reads the list after it', linux, async t => {
+  const { fake, packages } = await fixture(t);
+  fake.set('hold-install');
+  await packages.act({ action: 'install', names: ['gfortran'] }, verify);
+  // the next dpkg-query, this view's, waits until the job has ended
+  fake.set('hold-query');
+  const during = packages.view();
+  await fake.clear('hold-install');
+  const done = await until(() => packages.view(), settled);
+  assert.equal(done.job?.state, 'done', JSON.stringify(done.job));
+  assert.deepEqual(listed(done), [{ name: 'gfortran', installed: true, version: '1.0' }]);
+  fake.set('release-query');
+  const early = await during;
+  assert.equal(early.job?.state, 'running', JSON.stringify(early.job));
+  assert.deepEqual(listed(early), []);
+});
 
 test('a root host installs the names a page gives with apt-get, then records the names (not their dependencies)', linux, async t => {
   const { state, fake, packages } = await fixture(t);

@@ -389,6 +389,10 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   }
 
   async function view(): Promise<SystemPackagesView> {
+    // The job and the startup as they stood when the list was read: a job that ends while dpkg-query runs shows in the
+    // next view, never as done beside the rows of the list from before it.
+    const current = job ? jobView(job) : undefined;
+    const startup = startupState;
     const { support: verdict, reason } = support();
     const list = readList();
     const repos = declared();
@@ -406,7 +410,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
       ...('error' in read && read.error ? { queryError: read.error } : {}), ...(offered.length ? { unlisted: offered } : {}),
       ...(repos.length ? { declared: repos } : {}), ...(ghState ? { gh: ghState } : {}),
       ...(lacking.length ? { components: { missing: lacking, message: componentsText(lacking) } } : {}),
-      ...(startupState ? { startup: startupState } : {}), ...(job ? { job: jobView(job) } : {}),
+      ...(startup ? { startup } : {}), ...(current ? { job: current } : {}),
     };
   }
 

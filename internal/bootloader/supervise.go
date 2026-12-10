@@ -353,7 +353,6 @@ func tryFallback(reason string) *plan {
 	return &plan{r: t.To, mode: "fallback", t: t, trial: t}
 }
 
-
 // sleepUntil waits for a deadline taken before the event that announces the wait
 // was logged: a test moves the clock as soon as it reads that event.
 func sleepUntil(end float64) {

@@ -1,6 +1,6 @@
 // hubRun: one plan of driver steps against a temporary image and state volume inside a private network and mount
 // namespace (supervise*.test.mjs, recovery.test.mjs and container-engine.test.mjs with the stage 0 stand-in,
-// two-stage.test.mjs with the real bootloader).
+// two-stage*.test.mjs with the real bootloader).
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootloader, channelKey, committedVolume, directory, fixturePf, here, inNamespace, installEngine, installTailscale, jsonl,
@@ -9,9 +9,10 @@ import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
 
 /**
  * The station's and tailscaled's readiness bound under the stage 0 stand-in (PF_LAUNCHER_TEST_READY_MS; the real
- * stage 0 drops it): the cases whose component never gets ready wait it out, a healthy fixture is ready well within it.
+ * stage 0 drops it): the cases whose component never gets ready wait it out; a healthy fixture must be ready within it
+ * on a loaded machine too, starting node included.
  */
-export const testReadyMs = 5000;
+export const testReadyMs = 10_000;
 
 /** The image's built-in AIHub switched on by default for its owner (login and display name). */
 export const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'Alice Example' };
