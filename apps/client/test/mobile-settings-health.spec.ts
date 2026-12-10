@@ -3,9 +3,9 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 // 设置 › 主机 › 健康检查 on a phone, once per phone width: the page sits in 主机's list after 此主机, opens a level deeper
-// under ←, and 开始检查 (in the head, polyforge#318 ST-B1) lists only 需要处理 and 提醒, each with a page to go to (owner
-// 12-06: no classes, no 正常 rows, no 原文, no command to copy, no 清理 on a phone) — but none to a page a phone does not
-// show (开发环境, 工作空间: polyforge#318); they fit the screen (scripted /api/host/health, the other routes 404).
+// under ←, and 开始检查 (in the head) lists only 需要处理 and 提醒, each with a page to go to (no blocks, no 正常 rows,
+// no 原文, no command to copy, no 清理, no 加入主机清单 on a phone) — but none to a page a phone does not show (开发环境,
+// 工作空间); they fit the screen (scripted /api/host/health and /api/host/system-packages, the other routes 404).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const nav = (page: Page) => settings(page).getByRole('navigation', { name: '设置分类', exact: true });
@@ -14,7 +14,7 @@ const healthPage = (page: Page) => settings(page).getByRole('region', { name: '�
 const headAction = (page: Page, name: string) => settings(page).locator('.pf-settings-head').getByRole('button', { name, exact: true });
 const report = { ok: false, checks: [
   { name: 'host prerequisites', status: 'fail', detail: 'repo ieops: gcc — exited 127 — a long line of doctor words that has to wrap on a narrow screen without overflowing it', cell: 'default',
-    items: [{ subject: 'ieops (/workspace/a)', name: 'go', status: 'fail', detail: 'No version is set for shim: go' },
+    items: [{ subject: 'ieops (/workspace/a)', name: 'go', status: 'fail', detail: 'probe `go version` exited 127' },
       { subject: 'ieops (/workspace/a)', name: 'golangci-lint', status: 'fail', detail: 'exited 127', hint: 'run `make golangci-lint`' },
       { subject: 'ieops (/workspace/a)', name: 'git', status: 'pass', detail: 'git version 2.43.0' }] },
   { name: 'workspace scratch', status: 'warn', detail: '2 stale batches' },
@@ -36,7 +36,10 @@ async function openSettings(page: Page) {
 test('健康检查 follows 此主机 in 主机\'s list; only 需要处理 and 提醒 show, with the pages to go to, and fit the phone', async ({ page }) => {
   const health: Record<string, unknown>[] = [{}];
   await page.route('**/api/host/health', route => route.fulfill({ json: health.length > 1 ? health.shift()! : health[0] }));
-  for (const path of ['**/api/host/system-packages', '**/api/host/image/check', '**/api/host/aihub', '**/api/host/containers', '**/api/host/remote']) {
+  await page.route('**/api/host/system-packages', route => route.fulfill({ json: { support: 'ok', auto: true, mirror: 'china',
+    packages: [{ name: 'protobuf-compiler', installed: false, source: 'repo', repos: ['a/ieops'] }], missing: ['protobuf-compiler'],
+    declared: [{ repo: 'a/ieops', names: ['protobuf-compiler'] }] } }));
+  for (const path of ['**/api/host/image/check', '**/api/host/aihub', '**/api/host/containers', '**/api/host/remote']) {
     await page.route(path, route => route.fulfill({ status: 404, json: { error: 'Not found.' } }));
   }
   await openSettings(page);
@@ -51,16 +54,18 @@ test('健康检查 follows 此主机 in 主机\'s list; only 需要处理 and �
   await expect(settings(page).locator('.pf-settings-head small')).toHaveText('设置 › 主机');
   health.splice(0, 1, { run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 3000, doctor: report } });
   await headAction(page, '开始检查').click();
-  await expect(healthPage(page).getByRole('status', { name: '检查结果' })).toHaveText('1 项需要处理 · 2 项提醒 · 1 项正常 · 0 项未检查');
+  await expect(healthPage(page).getByRole('status', { name: '检查结果' })).toHaveText('2 项需要处理 · 2 项提醒 · 1 项正常 · 0 项未检查');
   const shown = healthPage(page).getByRole('list', { name: '需要处理和提醒', exact: true });
-  await expect(shown.locator(':scope > li')).toHaveText([/项目要求的主机工具/, /Git 身份/, /临时目录/]);
+  await expect(shown.locator(':scope > li')).toHaveText([/临时目录/, /Git 身份/, /项目要求的主机工具/, /仓库声明的系统软件包/]);
+  // A repository's missing package shows, its 加入主机清单 stays on the desktop.
+  await expect(healthPage(page).getByRole('group', { name: 'a/ieops', exact: true })).toContainText('缺少：protobuf-compiler。');
   await expect(healthPage(page).getByRole('group', { name: 'Git 身份', exact: true }).getByRole('button', { name: '去设置' })).toBeVisible();
   // A row's parts that need care, each with its page; nothing to copy, prune or read raw here.
   await expect(healthPage(page).getByRole('group', { name: 'go（ieops）', exact: true })).toBeVisible();
-  await expect(healthPage(page).getByRole('button', { name: /^去开发环境|^打开开发环境/ })).toHaveCount(0);
+  await expect(healthPage(page).getByRole('button', { name: /^去开发环境|^打开开发/ })).toHaveCount(0);
   await expect(healthPage(page).getByRole('group', { name: 'golangci-lint（ieops）', exact: true })).toContainText('没装好');
   await expect(healthPage(page).getByRole('group', { name: 'git（ieops）', exact: true })).toHaveCount(0);
-  for (const name of ['复制命令', '清理']) await expect(healthPage(page).getByRole('button', { name, exact: true })).toHaveCount(0);
+  for (const name of ['复制命令', '清理', '加入主机清单']) await expect(healthPage(page).getByRole('button', { name, exact: true })).toHaveCount(0);
   await expect(healthPage(page).getByText('原文', { exact: true })).toHaveCount(0);
   await expect(healthPage(page)).not.toContainText('Polyforge 版本');
   await expect(healthPage(page).locator('.pf-settings-health-group')).toHaveCount(0);

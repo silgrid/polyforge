@@ -1,6 +1,6 @@
-/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): the 5 classes as folding groups (title and counts on the summary line), one
+/* 设置 › 主机 › 健康检查 (SettingsHealth.tsx): the 2 blocks as folding groups (title and counts on the summary line), one
    card per row — its state, title and connection on one line with its fix at the right, its sentence under it, its
-   tools' parts listed under that, doctor's own words folded under 「原文」. Colors are the client's tokens. */
+   parts listed under that, doctor's own words folded under 「原文」. Colors are the client's tokens. */
 .pf-settings-health { min-width: 0; }
 .pf-settings-health-counts { margin: 0; }
 .pf-settings-health-group { display: grid; gap: 8px; min-width: 0; margin-top: 16px; }
