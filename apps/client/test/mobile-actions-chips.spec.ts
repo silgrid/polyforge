@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-model-controls.css
-// On a phone (owner 2026-12-04, actions-chips.ts), once per phone width (playwright.config.ts phone-*), in the browser and
+// On a phone (actions-chips.ts), picker geometry, quiet row height and hidden button hit position run at each width, in the browser and
 // in the Android and iPhone apps' shells: a message's actions are hidden as on the desktop; a tap on the message shows
 // them, a second tap or a tap elsewhere hides them, keyboard focus still shows them. A time within ten minutes of the
 // last one shown is quiet: its row takes no line at rest and the tap shows it (polyforge#318). The pickers carry no chevron.
@@ -13,7 +13,7 @@ const elsewhere = (page: Page) => ({ tap: () => page.locator('.session-meta').ta
 const touch = { height: 30, width: 44 };
 
 for (const shell of ['browser', 'android', 'ios'] as const) {
-  test(`${shell}: a tap on a message shows its actions, a second tap or a tap elsewhere hides them`, async ({ page, request }, info) => {
+  test(`${shell}: a tap on a message shows its actions, a second tap or a tap elsewhere hides them @phone-390-only`, async ({ page, request }, info) => {
     const forks: unknown[] = [];
     await page.route(/\/api\/agent\/seed-pi$/, route => {
       if (route.request().postDataJSON()?.type === 'fork') forks.push(route.request().postDataJSON());
@@ -52,8 +52,7 @@ for (const shell of ['browser', 'android', 'ios'] as const) {
     await elsewhere(page).tap();
     await expectShown(page, '先查一下', false, true);
 
-    // A tap where the hidden 新会话 sits (第一问's row keeps its line for its time; a quiet row takes none) shows the row
-    // and presses nothing; the shown buttons work on the next tap.
+    // A tap where the hidden 新会话 sits shows its row and presses nothing; the shown buttons work on the next tap.
     const fork = actions(page, '第一问').getByRole('button', { name: '新会话', exact: true });
     const at = (await fork.boundingBox())!;
     await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
@@ -72,6 +71,22 @@ for (const shell of ['browser', 'android', 'ios'] as const) {
     await elsewhere(page).tap();
     await expect.poll(() => buttons(page, '第二问').first().evaluate(el => el === document.activeElement)).toBe(false);
     await expectShown(page, '第二问', false, true);
+  });
+
+  test(`${shell}: the hidden action's position takes a finger, not a tap on its button`, async ({ page, request }) => {
+    const forks: unknown[] = [];
+    await page.route(/\/api\/agent\/seed-pi$/, route => {
+      if (route.request().postDataJSON()?.type === 'fork') forks.push(route.request().postDataJSON());
+      return route.fallback();
+    });
+    if (shell !== 'browser') await phoneApp(page, shell);
+    await openThread(page, request);
+    await expectTimes(page, true);
+    const fork = actions(page, '第一问').getByRole('button', { name: '新会话', exact: true });
+    const at = (await fork.boundingBox())!;
+    await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
+    await expectShown(page, '第一问', true);
+    expect(forks).toEqual([]);
   });
 
   test(`${shell}: the Harness, model and Effort pickers are text without a chevron`, async ({ page, request }, info) => {

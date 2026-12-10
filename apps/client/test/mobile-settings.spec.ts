@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/ui.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/settings/inline.tsx, apps/client/src/renderer/settings/inline.css, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/test/settings-place-fixture.tsx, apps/client/src/renderer/settings/terms.ts, apps/client/src/renderer/settings/SettingsRemote.tsx, apps/client/src/renderer/settings/SettingsDevices.tsx, apps/client/src/renderer/settings/SettingsWorkstations.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/ui/Dialog.tsx
-// 设置 on a phone: geometry tests run at each width, the state-only compact-list copy at 390 (playwright.config.ts); two levels on the whole
+// 设置 on a phone: geometry tests run at each width, state-only assertions at 390 (playwright.config.ts); two levels on the whole
 // screen, from the desktop's one navigation table (settings/nav.tsx) — its groups listed, then one page under ← with its
 // title and path. ←, Esc and the phone app's back go up one level and close 设置 from the list; opened at a page, it
 // shows that page. A row keeps a narrow control on its label's line and puts a wide one under the label. An action that
@@ -471,7 +471,7 @@ test.describe('opened at a place, the phone app', () => {
     await expect(page.getByRole('status')).toHaveText('设置已关闭');
   });
 
-  test('removing this phone says 「这台手机会断开」; 此主机 has no 「退出此浏览器」: the app signs in itself', async ({ page }) => {
+  test('removing this phone says 「这台手机会断开」; 此主机 has no 「退出此浏览器」: the app signs in itself @phone-390-only', async ({ page }) => {
     test.setTimeout(90_000);
     const at = Date.parse('2026-12-02T09:30:00');
     await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: false, devices: [

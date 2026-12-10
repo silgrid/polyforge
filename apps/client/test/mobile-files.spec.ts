@@ -220,7 +220,7 @@ test('in the phone app 「⋯ → 下载」 hands the app the host route, which 
   expect(downloads).toBe(0);
 });
 
-test('in a phone\'s browser 「⋯ → 下载」 hands the file to the browser\'s downloads', async ({ page }) => {
+test('in a phone\'s browser 「⋯ → 下载」 hands the file to the browser\'s downloads @phone-390-only', async ({ page }) => {
   const files = hostFiles();
   await editableHost(page, files);
   await routeDownloads(page, files);

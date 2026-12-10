@@ -45,6 +45,33 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
     ['mobile-chrome-height', "the drawer's rows:"],
     ['mobile-chrome-height', 'a session tab is at most 140 px'],
     ['mobile-actions-chips', 'browser: the Harness, model and Effort pickers'],
+    ['mobile-actions-chips', 'android: the Harness, model and Effort pickers'],
+    ['mobile-actions-chips', 'ios: the Harness, model and Effort pickers'],
+    ['mobile-actions-chips', "browser: the hidden action's position"],
+    ['mobile-actions-chips', "android: the hidden action's position"],
+    ['mobile-actions-chips', "ios: the hidden action's position"],
+    ['mobile-terminal', '「选择文字」 shows the whole buffer'],
+    ['mobile-terminal', 'a selection outlives the keyboard'],
+    ['mobile-shell', 'the Android shell walks through memory:'],
+    ['mobile-shell', 'the soft keyboard keeps the composer in view'],
+    ['mobile-lazy-views', 'a chunk the host no longer has:'],
+    ['mobile-settings', 'opened at a desktop page it says where to do that'],
+    ['mobile-settings-detail', 'opened at a section of Harness with no Harness'],
+    ['mobile-terminal', 'the key bar sends Esc, Tab'],
+    ['mobile-terminal', 'a long press opens the terminal menu'],
+    ['mobile-terminal', 'A−/A+ in the 44 px tab bar'],
+    ['mobile-terminal', '设置 › 终端 › 主题 on a phone'],
+    ['mobile-connection-bar', 'in the Android app the shell reports'],
+    ['mobile-settings-detail', 'Harness lists Pi and Claude Code'],
+    ['mobile-shell', 'the Android shell walks through sessions:'],
+    ['mobile-shell', 'the Android shell walks through work items:'],
+    ['mobile-shell', "the Android shell's top bar holds"],
+    ['mobile-shell', 'at a tailnet address the top bar'],
+    ['mobile-journey', 'the Android app: one walk through'],
+    ['mobile-journey', 'one walk through hosts,'],
+    ['mobile-theme-mist', 'on a phone 雾青 sits beside'],
+    ['mobile-send-fast', 'on a phone the sent message shows at once'],
+    ['mobile-send-fast', "on a phone a message refused by Claude's own turn"],
     ['mobile-composer-menus', 'on a phone / opens the command palette'],
     ['mobile-composer-menus', 'on a phone @ opens the file menu'],
     ['mobile-connection-bar', 'the HTTP/1.1 hint on a phone:'],
@@ -55,14 +82,27 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
     ['mobile-settings', "every page fits the phone's width"],
     ['mobile-settings', "a row keeps a switch on its label's line"],
     ['mobile-settings', '此主机 shows a separate host channel selector'],
+    ['mobile-settings', '关闭对外访问 and 退出 Tailscale first say'],
+    ['mobile-settings', '对外访问 off with a kept login offers'],
+    ['mobile-settings', '「前往镜像设置」 opens its page with its place in view'],
+    ['mobile-settings-detail', '连接: a row goes in to its object'],
+    ['mobile-settings-detail', "the list's rows say their page's value"],
     ['mobile-session-history-open', 'opening a session shows its shape at once'],
   ];
   for (const [file, title] of geometry) {
     const matches = [...projects.entries()].filter(([key]) => key.startsWith(`${file}.spec.ts › `)
-      && key.split(' › ').at(-1)!.startsWith(title));
+      && key.includes(` › ${title}`));
     assert.equal(matches.length, 1, `${file}: ${title} must name one listed test`);
     assert.deepEqual([...matches[0][1]].sort(), ['phone-360', 'phone-390', 'phone-412'], `${file}: ${title}`);
   }
+  // Width coverage alone is not enough: the quiet row must still assert zero height in the three-width case.
+  const actions = readFileSync(join(root, 'test', 'mobile-actions-chips.spec.ts'), 'utf8');
+  const touchCase = /test\(`\$\{shell\}: the hidden action's position[^]*?(?=\n  test\(|\n\})/.exec(actions)?.[0];
+  assert.ok(touchCase, 'three-width hidden-action case must exist');
+  assert.match(touchCase, /await expectTimes\(page, true\)/, 'quiet row height must be checked at all three widths');
+  const times = readFileSync(join(root, 'test', 'actions-chips.ts'), 'utf8');
+  assert.match(times, /export async function expectTimes\([^]*?actions\(page, value\)\.boundingBox\(\)\)\?\.height\s*\?\?\s*0[^]*?\.toBe\(0\)/,
+    'expectTimes must still check quiet row height is zero');
   for (const file of readdirSync(join(root, 'test')).filter(file => /^mobile-.*\.spec\.ts$/.test(file))) {
     const source = readFileSync(join(root, 'test', file), 'utf8');
     for (const line of source.split('\n').filter(line => line.includes('@phone-390-only'))) {

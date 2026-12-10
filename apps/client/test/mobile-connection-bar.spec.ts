@@ -58,18 +58,20 @@ async function openSession(page: Page) {
 
 test('in the Android app the shell reports its reconnecting to the page: a short one shows nothing, a long one the one bar', async ({ page }) => {
   await androidShell(page);
+  await page.clock.install();
   await openSession(page);
   const width = page.viewportSize()!.width;
   const shell = (down: boolean) => page.evaluate(value => (window as Shell).__pfConn!(value), down);
 
   await shell(true);
-  await page.waitForTimeout(1_000);
+  await page.clock.runFor(1_000);
   await shell(false);
-  await page.waitForTimeout(2_500);
+  await page.clock.runFor(2_500);
   expect(await page.evaluate(() => (window as Shell).__pfBarSeen ?? null), 'a 1 s outage shows nothing').toBeNull();
 
   const started = await page.evaluate(() => performance.now());
   await shell(true);
+  await page.clock.runFor(2_000);
   await expect(bar(page)).toHaveText(new RegExp(`^${barText}`));
   expect(await page.evaluate(() => (window as Shell).__pfBarSeen!) - started).toBeGreaterThanOrEqual(1_900);
   await expect(bar(page)).toHaveAttribute('data-sources', 'shell');
@@ -88,6 +90,7 @@ test('in the Android app the shell reports its reconnecting to the page: a short
   await shell(false);
   await expect(bar(page)).toHaveText('已重新连接');
   if (shots && width === 390) await page.screenshot({ path: `${shots}/after-phone-390-android-restored.png` });
+  await page.clock.runFor(3_000);
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
 });
 
