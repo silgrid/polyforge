@@ -23,6 +23,11 @@
 // after the run, because a regular file there breaks every `2>/dev/null`
 // and any git that reads it as config.
 //
+// The machine's own station settings never reach a test either: every
+// PF_STATION_* entry is dropped and PF_STATION_STATE names a directory under
+// the throwaway HOME, so a station a test starts (the workstation service,
+// the boot loader) never writes the live station's state directory.
+//
 // TMPDIR is private to the run (GOTMPDIR is unset, so t.TempDir() uses it
 // too) and must be empty again at its end: temp files and dirs the tests —
 // or the processes they start with the inherited environment — make land
@@ -187,6 +192,19 @@ func run(m *testing.M, atExit []func() error) (int, error) {
 	for _, k := range []string{"PF_DAEMON_SOCKET", "PF_WI_ID", "PF_DAEMON_ID", "POLYFORGE_MACHINE_ID", "TMUX", "TMUX_PANE", "PI_CODING_AGENT_DIR", "GOTMPDIR", "PF_CELL", "PF_CELL_SERVER", "PF_DEPLOY_ENV", "PF_CELL_TARGETS", "PF_CAPSULE"} {
 		os.Unsetenv(k)
 	}
+	// The machine's own station: a polyforge host runs the tests too, and
+	// its settings (PF_STATION_*: state directory, pf, web, origin, ...)
+	// would point every station a test starts at the live one — the
+	// workstation service writes components/host-info.json into its state
+	// directory when it starts, and an unset one means the default under
+	// /var/lib (the boot loader). The run gets a state directory of its own
+	// under the throwaway HOME, and none of the other settings.
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "PF_STATION_") {
+			os.Unsetenv(k)
+		}
+	}
+	os.Setenv("PF_STATION_STATE", filepath.Join(home, "station-state"))
 	code := m.Run()
 	for _, check := range atExit {
 		if cerr := check(); cerr != nil {

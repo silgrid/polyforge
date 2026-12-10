@@ -120,6 +120,13 @@ func TestNullDeviceGuard(t *testing.T) {
 // runs in a fresh process whose Main has isolated the environment.
 const capsuleChild = "TESTENV_CAPSULE_CHILD"
 
+// stationChild marks TestMainIsolatesStationState's fresh process; stationLive
+// carries the state directory it was started with.
+const (
+	stationChild = "TESTENV_STATION_CHILD"
+	stationLive  = "TESTENV_STATION_LIVE"
+)
+
 // A step process always carries PF_CAPSULE, its capsule root, and the
 // verify-scope engine reads it to resolve the default diff base from the
 // capsule's runtime-state/target-branch.json (polyforge#216): a test that
@@ -143,6 +150,38 @@ func TestMainIsolatesPFCapsule(t *testing.T) {
 	cmd.Env = append(envWithout(os.Environ(), activeEnv), capsuleChild+"=1", "PF_CAPSULE="+t.TempDir())
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("a test binary started with PF_CAPSULE set: %v\n%s", err, out)
+	}
+}
+
+// TestMainIsolatesStationState: a polyforge host runs the tests with its
+// own station's settings in the environment (PF_STATION_STATE naming the
+// live state directory, PF_STATION_PF its pf, ...); a station a test starts
+// with the inherited environment would write that state. Proven on a fresh
+// process started with them set, as TestMainIsolatesPFCapsule does.
+func TestMainIsolatesStationState(t *testing.T) {
+	if os.Getenv(stationChild) == "1" {
+		live := os.Getenv(stationLive)
+		state := os.Getenv("PF_STATION_STATE")
+		if state == "" || state == live || !strings.HasPrefix(state, os.Getenv("HOME")+string(os.PathSeparator)) {
+			t.Fatalf("PF_STATION_STATE=%q after Main, want a directory under the throwaway HOME %q (the machine's was %q)", state, os.Getenv("HOME"), live)
+		}
+		for _, kv := range os.Environ() {
+			if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "PF_STATION_") && k != "PF_STATION_STATE" {
+				t.Errorf("%s survived Main's isolation", kv)
+			}
+		}
+		return
+	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	live := t.TempDir()
+	cmd := exec.Command(exe, "-test.run=^TestMainIsolatesStationState$")
+	cmd.Env = append(envWithout(os.Environ(), activeEnv), stationChild+"=1", stationLive+"="+live,
+		"PF_STATION_STATE="+live, "PF_STATION_PF="+filepath.Join(live, "pf"), "PF_STATION_WEB="+live)
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("a test binary started with the machine's station settings: %v\n%s", err, out)
 	}
 }
 

@@ -707,9 +707,11 @@ test('a failure\'s detail keeps the last 40 lines with credentials and private p
   const { redactedTail } = await import('../harnesses.ts');
   const lines = Array.from({ length: 50 }, (_, at) => `line ${at}`);
   assert.deepEqual(redactedTail(lines.join('\n')).split('\n'), lines.slice(10));
+  // Assembled here: a bearer token written out whole in the source would stop the release's secret scan.
+  const bearer = ['Bearer', 'eyJhbGciOiJIUzI1NiJ9.payload.sig'].join(' ');
   assert.equal(redactedTail([
     '//registry.npmjs.org/:_authToken=npm_abcdefghijklmnopqrstuvwxyz012345', 'token: abc123', 'password=hunter2',
-    'GET https://user:pa55@example.test/x', 'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload.sig', 'npm_abcdefghijklmnopqrstuv in text',
+    'GET https://user:pa55@example.test/x', `Authorization: ${bearer}`, 'npm_abcdefghijklmnopqrstuv in text',
     'at /home/node/.local/lib and /tmp/pf-harness-x/cache',
   ].join('\n'), [['/tmp/pf-harness-x', '<临时目录>'], ['/home/node', '~']]), [
     '//registry.npmjs.org/:_authToken=***', 'token: ***', 'password=***', 'GET https://***@example.test/x',

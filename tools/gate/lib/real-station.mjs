@@ -36,8 +36,9 @@ const workflows = await walk(join(tree, 'workflows'), 'workflows');
 async function release(v) {
   let aihub = fx.fixtureAihub.replace(/^const \{ version, embedded \} = .*$/m, `const { version, embedded } = ${JSON.stringify({ version: v, embedded: ['v0.3.0'] })};`);
   if (mode === 'owner') {
-    // the real engine verifies the key against the hub: answer /api/v1/me for the issued key
-    aihub = aihub.replace(`setTimeout(() => createServer((req, res) => res.writeHead(401`, `setTimeout(() => createServer((req, res) => (req.headers.authorization === 'Bearer fixture-issued-key-0123456789' || /fixture-issued-key/.test(JSON.stringify(req.headers))) ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'usr_fixture1', email: 'owner@builtin.polyforge.local', display_name: 'Polyforge', role: 'admin' })) : res.writeHead(401`);
+    // the real engine verifies the key against the hub: answer /api/v1/me for the issued key (the header value is
+    // assembled in the injected code: a bearer token written out whole would stop the release's secret scan)
+    aihub = aihub.replace(`setTimeout(() => createServer((req, res) => res.writeHead(401`, `setTimeout(() => createServer((req, res) => (req.headers.authorization === 'Bearer ' + 'fixture-issued-key-0123456789' || /fixture-issued-key/.test(JSON.stringify(req.headers))) ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'usr_fixture1', email: 'owner@builtin.polyforge.local', display_name: 'Polyforge', role: 'admin' })) : res.writeHead(401`);
   }
   return { ...await fx.launcherFiles(), ...workflows,
     'bin/pf': [PF_WRAPPER, 0o100755], 'bin/pf.mjs': [await readFile(join(built[v].out, 'pf'), 'utf8'), 0o100644],

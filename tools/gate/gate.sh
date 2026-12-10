@@ -46,6 +46,14 @@ out=${out:-$SESSIONS/$(date -u +%Y%m%dT%H%M%SZ)-gate-${commit:0:12}}
 install -d -m 0700 "$out" || exit 2
 out=$(cd "$out" && pwd -P)
 
+# The gate host is a polyforge host itself: its station's settings (PF_STATION_*, the daemon socket) never reach a
+# test. PF_STATION_STATE names an empty directory of this run instead, so a station a suite starts with the inherited
+# environment writes there and not into the live state; anything found in it at the end fails the run.
+while IFS= read -r name; do unset "$name"; done < <(compgen -e | grep -E '^(PF_STATION_.*|PF_DAEMON_SOCKET)$')
+inherited_state=$out/inherited-station-state
+install -d -m 0700 "$inherited_state" || exit 2
+export PF_STATION_STATE=$inherited_state
+
 mapfile -t all < <(gate_groups)
 groups=()
 for g in "${all[@]}"; do
@@ -89,6 +97,10 @@ done
 
 if [[ $(git rev-parse HEAD) != "$commit" ]] || ! checkout_clean > /dev/null; then
   echo "gate.sh: HEAD or the tree changed during the run: no record" >&2
+  exit 1
+fi
+if [[ -n $(find "$inherited_state" -mindepth 1 -print -quit) ]]; then
+  echo "gate.sh: a test wrote the station state it inherited ($inherited_state: $(find "$inherited_state" -mindepth 1 | head -n 5 | tr '\n' ' ')): no record" >&2
   exit 1
 fi
 failed=$(awk -F '\t' '$2 != 0 { printf "%s=%s ", $1, $2 }' "$codes")
