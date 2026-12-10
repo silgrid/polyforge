@@ -100,10 +100,13 @@ export function devNullCheck(path: string): DoctorCheck {
 
 /** auditToolOrder keeps the report's tool list stable. */
 const auditToolOrder = ['npm', 'govulncheck'];
-/** how a missing audit tool is installed (the govulncheck pin matches docs/install.md) */
+/**
+ * How a missing audit tool is installed (the govulncheck pin matches docs/install.md). A host's image carries neither:
+ * ~/.local/bin is on its PATH and on the state volume.
+ */
 const auditToolHints: Record<string, string> = {
-  npm: 'install Node.js with npm (macOS: brew install node  |  Linux: apt install nodejs npm)',
-  govulncheck: 'go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 (then put $(go env GOPATH)/bin on PATH)',
+  npm: 'install Node.js with npm (a host: Settings › Harness › Install Node.js  |  macOS: brew install node  |  Linux: apt install nodejs npm)',
+  govulncheck: 'GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0 (needs Go; ~/.local/bin on PATH)',
 };
 
 /** Go auditToolsCheck: the audit tools' presence on PATH, warn at most. */

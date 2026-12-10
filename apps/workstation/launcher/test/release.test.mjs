@@ -1,7 +1,6 @@
 // carries: apps/workstation/launcher/{channel,release}.mjs
 // The signed Bundle manifest, `check` with the base level gate and the origins override, and installing a release
-// from its four component ZIPs (ported from the dev.25 'checks signed raw manifest bytes…' and 'stages a signed product
-// tree…' cases). The file re-runs itself in a private network namespace: every case talks to a local HTTP server.
+// from its five component ZIPs. The file re-runs itself in a private network namespace: every case talks to a local HTTP server.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
@@ -180,6 +179,24 @@ function suite() {
     assert.equal((await readdir(paths.root)).some(name => name.startsWith('.stage-')), false);
     await assert.rejects(stat(join(root, 'out')), { code: 'ENOENT' });
     assert.equal(typeof randomUUID(), 'string');
+  });
+
+  test('stages with nothing on PATH: no python3, unzip or any other program extracts or checks the ZIPs', async t => {
+    const work = await directory(t);
+    const paths = location(await directory(t));
+    await mkdir(paths.releases, { recursive: true });
+    const signer = channelKey();
+    const server = await serve(t);
+    const { channel } = await image(t, signer, [server.origin]);
+    const files = await releaseTree('new', fixturePf('v0.2.5'));
+    const published = await publish(work, signer, '0.3.0-dev.3', files);
+    for (const [name, bytes] of published.files) server.files.set(name, bytes);
+    const info = await manifest(channel);
+    const saved = process.env.PATH;
+    process.env.PATH = await directory(t);
+    let installed;
+    try { installed = await stage(paths, channel, info, channel.origins); } finally { process.env.PATH = saved; }
+    assert.equal(await readFile(join(paths.releases, installed.id, 'bin/pf'), 'utf8'), files['bin/pf'][0]);
   });
 
   // The ZIPs of the five components are fetched only for components whose signed tree no installed release has; the

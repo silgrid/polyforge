@@ -26,8 +26,9 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `channel.mjs` | 读镜像 `channel.json`（只认新格式，§I6.2）；计算有效源（§I6.3）；Bundle 信封与 payload 校验；`check` |
 | `envelope.mjs` | 从 `channel/envelope.mjs` 复制来的验签部分。打包规则只允许 import `node:` 内置模块和本目录文件，所以复制一份；`test/units.test.mjs` 交叉核对两份实现，改动时两边一起改 |
 | `tree.mjs` | stage 1 自己的 `pf-tree-v1` 实现（异步，不阻塞心跳），用 CONTRACT 向量测试 |
-| `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接硬链接（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
+| `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接硬链接（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录（`zip.mjs`，只用 Node，不调用 python3 或 unzip）→ 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
 | `prefetch.mjs` | 主机自己的更新检查与后台预下载（见「更新频道与后台预下载」）：计时、`check-update` 的回答、在后台装好新版本并写 `staged.json`、交给 upgrade |
+| `zip.mjs` | 组件 ZIP 的解包器（CONTRACT 附录 I11），只用 Node 标准库：成员规则与 stage 0 相同，另查本地头与中央目录一致、成员不重叠、CRC32；与 stage 0 共用 `boot/test/vectors/zip-vectors.json` |
 | `release-order.mjs` | Polyforge 裸制品版本排序；Bundle 携带共享源的逐字节副本，兼容版本仍由 `common.mjs` 按原规则比较。 |
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
 | `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json`；dev.31 加唯一的 aside 名 `asideName`、删除 `deleteHub`、清空 `purgeQuarantine`/`sweepTrash`、启动前续做 `settleQuarantine`、非正常停止后的检查 `checkStore`、401 重发策略 `keyVerdict` |

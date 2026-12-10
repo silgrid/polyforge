@@ -541,3 +541,34 @@ test('「已复制」 stays with the failure it copied: the other harness\'s fai
   await expect(claude.getByRole('alert').locator('> p')).toHaveText('Claude Code 安装失败。');
   await expect(claude.getByText('已复制', { exact: true })).toHaveCount(0);
 });
+
+test('a Pi install refused for the harnesses\' Node offers 「安装 Node.js」, which shows its progress and its result', async ({ page }) => {
+  await page.request.post('/__fixture/reset', { data: { harnesses: {} } });
+  const refused = { id: 'pi', state: 'failed', offerNode: true,
+    error: 'PATH 上的 Node.js 是 18.19.1（/usr/bin/node），Pi 要 Node.js >=22.19.0。可以点「安装 Node.js」装新的 LTS，或自己换一个版本。' };
+  const rows = [refused, { id: 'claude', state: 'missing' }];
+  const registry = { choice: 'npmmirror', url: 'https://registry.npmmirror.com/' };
+  let node: Record<string, unknown> = { node: '/usr/bin/node', version: '18.19.1', npm: '/usr/bin/npm' };
+  const posts: unknown[] = [];
+  await page.route('**/api/harnesses', async route => {
+    if (route.request().method() === 'POST') {
+      posts.push(route.request().postDataJSON());
+      node = { ...node, install: { state: 'running' } };
+    } else if ((node.install as { state?: string } | undefined)?.state === 'running') {
+      node = { node: '/h/.local/bin/node', version: '24.12.0', npm: '/h/.local/bin/npm', install: { state: 'done', version: 'v24.12.0' } };
+    }
+    await route.fulfill({ json: { harnesses: rows, registry, node } });
+  });
+  await page.goto('/');
+  await signIn(page);
+  await openHarnessSettings(page);
+  const pi = installation(page, 'pi');
+  await expect(pi.getByRole('alert').locator('> p')).toHaveText(refused.error);
+  const group = pi.getByRole('group', { name: 'Harness 用的 Node.js', exact: true });
+  await expect(group).toContainText('PATH 上的 Node.js：18.19.1（/usr/bin/node）。');
+  await expect(group).toContainText('作为默认版本；要换版本请自己用 nvm 等');
+  await group.getByRole('button', { name: '安装 Node.js', exact: true }).click();
+  expect(posts).toEqual([{ node: 'install' }]);
+  await expect(group.getByRole('status')).toHaveText('已安装 Node.js v24.12.0，可以重试安装。');
+  await expect(pi.getByRole('button', { name: '重试安装 Pi', exact: true })).toBeVisible();
+});

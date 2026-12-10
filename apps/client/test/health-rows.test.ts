@@ -187,7 +187,7 @@ test('system packages: what a rebuilt container lacks is 需要处理 with 全�
     trigger: 'page', step: 'install', state: 'running', elapsedMs: 10, log: [] } } as never }), 'system-packages')!;
   assert.deepEqual([working.status, working.summary, working.action], ['warn', '正在重装：build-essential。', undefined]);
   const all = byId(healthRows({ packages: { ...structuredClone(packages), missing: [], packages: [{ name: 'jq', installed: true }] } as never }), 'system-packages')!;
-  assert.deepEqual([all.status, all.summary], ['pass', '清单里的 1 个都已装好。']);
+  assert.deepEqual([all.status, all.summary], ['pass', '1 个都已装好（默认列表、清单和仓库声明的）。']);
   const notRoot = byId(healthRows({ packages: { ...structuredClone(packages), support: 'not-root', reason: 'not-root',
     message: '装系统软件包需要以 root 运行的主机。…' } as never }), 'system-packages')!;
   assert.deepEqual([notRoot.status, notRoot.summary, notRoot.action], ['warn', '装系统软件包需要以 root 运行的主机。…', undefined]);
@@ -333,4 +333,42 @@ test('lanes available: a project with no lane warns and says where a lane is add
   assert.deepEqual([row.title, row.group, row.status, row.action], ['可用的工作流', 'aihub', 'warn', undefined]);
   assert.match(row.summary, /「工作流」页新建/);
   assert.doesNotMatch(row.summary, /初始化车道|工作流市场/);
+});
+
+test('Harness 用的 Node.js: met is 正常; below an installed harness\'s engines or missing is 需要处理; no node and no harness yet 提醒', () => {
+  const row = (harnessNode: Parameters<typeof healthRows>[0]['harnessNode']) => healthRows({ harnessNode }).find(item => item.id === 'harness-node')!;
+  const pi = { harness: 'pi' as const, range: '>=22.19.0' };
+  const met = row({ node: '/h/.local/bin/node', version: '24.12.0', npm: '/h/.local/bin/npm', requirements: [{ ...pi, ok: true }] });
+  assert.deepEqual([met.status, met.summary, met.action], ['pass', 'Node.js 24.12.0（/h/.local/bin/node），满足 Pi 要 >=22.19.0。', undefined]);
+  const old = row({ node: '/usr/bin/node', version: '18.19.1', npm: '/usr/bin/npm', requirements: [{ ...pi, ok: false }] });
+  assert.deepEqual([old.status, old.summary], ['fail', 'PATH 上的 Node.js 是 18.19.1（/usr/bin/node），Pi 要 >=22.19.0。']);
+  assert.deepEqual(old.action, { kind: 'open', label: '去 Harness', page: 'models', target: { section: 'install' } });
+  assert.equal(row({ requirements: [pi] }).status, 'fail');
+  const none = row({ requirements: [] });
+  assert.deepEqual([none.status, none.summary], ['warn', 'PATH 上没有 Node.js。Pi 和 Claude Code 要用 PATH 上的 node 和 npm 安装和运行。']);
+  assert.equal(row({ node: '/x/node', version: '24.1.0', requirements: [] }).status, 'warn');
+  assert.equal(row({ node: '/x/node', version: '24.1.0', npm: '/x/npm', requirements: [{ harness: 'pi', range: 'odd' }] }).status, 'warn');
+  // The reader takes the host's field and leaves out a requirement it cannot use.
+  const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-10T00:00:00Z', elapsedMs: 1,
+    harnessNode: { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }, { harness: 'other', range: '1' }] } } });
+  assert.deepEqual(run?.harnessNode, { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }] });
+});
+
+test('system packages: the default list missing is 「组件未装好」 (需要处理, 全部重装; 提醒 while it installs); gh not installed is its own 提醒', () => {
+  const base = { support: 'ok', auto: true, mirror: 'china', packages: [{ name: 'git', installed: false, source: 'default' }], missing: ['git'],
+    components: { missing: ['git'], message: '组件未装好：缺 git（去健康检查安装）。' } };
+  const gate = byId(healthRows({ packages: base as never }), 'system-packages')!;
+  assert.deepEqual([gate.status, gate.summary, gate.action], ['fail', '组件未装好：缺 git（去健康检查安装）。', { kind: 'reinstall', label: '全部重装' }]);
+  const installing = byId(healthRows({ packages: { ...base, job: { id: 'j', action: 'reinstall', names: ['git'], trigger: 'start', step: 'install',
+    state: 'running', elapsedMs: 1, log: [] } } as never }), 'system-packages')!;
+  assert.deepEqual([installing.status, installing.action], ['warn', undefined]);
+  const gh = byId(healthRows({ packages: { ...base, components: undefined, missing: [], packages: [], gh: { ready: false, error: '连不上 github.com。' } } as never }),
+    'system-packages-gh')!;
+  assert.deepEqual([gh.status, gh.summary, gh.action], ['warn', '默认列表里的 gh 没有装好：连不上 github.com。', { kind: 'open', label: '去装 gh', page: 'github' }]);
+  // The reader keeps each row's source, the declarations and the gate.
+  const read = systemPackagesOf({ ...base, packages: [{ name: 'git', installed: false, source: 'default' }, { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }],
+    declared: [{ repo: 'w/app', names: ['jq'] }, { repo: 'w/bad', error: '不是有效的 JSON。' }], gh: { ready: true } });
+  assert.deepEqual([read.packages, read.declared, read.gh, read.components], [[{ name: 'git', installed: false, source: 'default' },
+    { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }], [{ repo: 'w/app', names: ['jq'] }, { repo: 'w/bad', error: '不是有效的 JSON。' }],
+    { ready: true }, base.components]);
 });

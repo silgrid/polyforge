@@ -1,13 +1,14 @@
 # 基础镜像 B
 
-分发方案 v2 §6 的基础镜像：Ubuntu 24.04 + Polyforge 私有 Node 24 + python3 + git + ssh + curl + build-essential（gcc、g++、make）+ mise + govulncheck。B 只含运行环境和用户布局，**不含** pf、Bundle 种子、stage 0、`channel.json`；这些由主机镜像 `../Containerfile` 叠在 B 上（见「上层」）。迁移版 M（dev.26）起主机镜像就是 B 加上层；dev.25 及以前的 `workstation/Containerfile`（node 官方镜像 + 服务 + Web 构建）已删除。
+主机镜像的下层：Ubuntu 24.04 + `ca-certificates` + 用户与状态目录，**没有**产品的任何解释器或工具。stage 0（Go 静态程序 `bootloader`）与 `channel.json` 由主机镜像 `../Containerfile` 叠在 B 上（见「上层」）；Node 随每个 Bundle 分发（`runtime` 组件，只给 stage 1、station 和 pf 按 release 内路径用，不在 PATH 上）；git、python3、build-essential 等由 station 起来后在后台按默认系统软件包列表装（`../../service/system-packages.ts` 的 `defaultAptPackages`，见 service README「系统软件包」）；Harness 用的 Node 是用户自己的（`~/.local`，设置 › Harness 的「安装 Node.js」）。所以 B 只随 Ubuntu 变。
 
 | 文件 | 作用 |
 |---|---|
 | `Containerfile` | 构建 B。上下文是 `apps/`，`Containerfile.dockerignore` 只放行 `selfcheck.sh` |
-| `native-smoke.mjs` | `test-in-image.sh --host` 的原生冒烟门禁，在镜像里由 stage 0 的 Node 运行（测试：`../native-smoke.test.mjs`） |
+| `native-smoke.mjs` | `test-in-image.sh --host` 的原生冒烟门禁，在镜像里由 Bundle 自己的 Node 运行（测试：`../native-smoke.test.mjs`） |
 | `selfcheck.sh` | B 的自检。构建的最后一步以 root、`--network=none`、`--build` 运行；`test-in-image.sh` 在容器里以 node 和 root 再跑一次 |
-| `test-in-image.sh` | 在镜像里跑便宜的运行时检查。`--base`（B）：自检、`enter-station.sh` 换用户、mise 目录。`--host`（无种子主机镜像）：label（含 stage0）、`base.json`、`channel.json` 的 `keyId`、无种子、`bundle.mjs self-check`、离线 `status`、断网首启 backoff、本地测试频道（`test-channel.mjs`）首启到 READY、原生冒烟（`native-smoke.mjs`：`--bundle DIR` 给出的 Bundle 组件 ZIP 里的全部 `.node` 逐个 `require`，`git --version`、`ssh -V`、`node -e`）。总是（QEMU 下除外，只跑上面的门禁）：adapter 导入、python3 的用户（终端 pty helper、受限 worker）、Harness 的 npm 查找，以及以 `node` 身份跑的 stage 0（bootloader、断电矩阵、向量）、stage 1（`launcher/test/`）、boot/enter-station 测试；`--full` 跑整套 service 测试 |
+| `test-channel.mjs` | `test-in-image.sh` 的本地测试频道（造与供一个假 stage 1 的 Bundle） |
+| `test-in-image.sh` | 在镜像里跑便宜的运行时检查。镜像里没有 Node：要跑 Node 的检查用 `--bundle DIR` 给出的 Bundle 的 Node（解开 `runtime` 组件），本机架构且不给 `--bundle` 时用本机的 node，只读挂到 `/opt/pf-test-node`。`--base`（B）：自检、`enter-station.sh` 换用户。`--host`（主机镜像）：label（含 stage0）、`base.json`、`channel.json` 的 `keyId`、无种子、`bootloader self-check`、离线 `status`、断网首启 backoff、本地测试频道首启到 READY、原生冒烟（Bundle 里全部 `.node` 逐个 `require`，`node -e`）。总是（QEMU 下除外，只跑上面的门禁）：在**裸镜像**里跑 stage 0（bootloader、断电矩阵、向量）、stage 1（`launcher/test/`，含 ZIP 解包）和 enter-station 测试，并先确认镜像里没有 python3、unzip、git；在**镜像 + 默认系统软件包**（`docker build` 联网派生一个镜像，跑完删除，即主机首启后的样子）里跑 adapter 导入、python3 的用户（终端 pty helper、受限 worker）与 Harness 测试；`--full` 跑整套 service 测试。Docker 名字前缀默认 `pf286-tii`，`TII_PREFIX` 可改 |
 
 ## 构建与检查
 
@@ -16,13 +17,12 @@ cd apps
 docker buildx build --platform linux/amd64 --load -f workstation/kiri/base/Containerfile -t polyforge-base:dev-amd64 .
 docker buildx build --platform linux/arm64 --load -f workstation/kiri/base/Containerfile -t polyforge-base:dev-arm64 .
 workstation/kiri/base/test-in-image.sh polyforge-base:dev-amd64 --base          # 加 --full 跑整套 service 测试
-workstation/kiri/base/test-in-image.sh polyforge-host:dev-amd64 --host          # 主机镜像（../Containerfile）
-workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           # 不带选项：对照旧镜像
+workstation/kiri/base/test-in-image.sh polyforge-host:dev-amd64 --host --bundle W/bundle/amd64/components
 ```
 
-镜像内的 service 测试从源码加载 TS workspace 包（`@polyforge/*`）：`test-in-image.sh` 把仓库根的 `packages/`、`node_modules/` 和 `workflows/` 只读挂进容器，跑之前先在仓库根 `npm ci`。
+镜像内的测试从源码加载 TS workspace 包（`@polyforge/*`）：`test-in-image.sh` 把仓库根的 `packages/`、`node_modules/` 和 `workflows/` 只读挂进容器，跑之前先在仓库根 `npm ci`；派生镜像那一步要联网（apt）。
 
-构建要联网（拉 ubuntu、apt、三个下载、Go 模块代理）；自检那一步不联网。govulncheck 在构建机本架构的一次性阶段里交叉编译（`FROM --platform=$BUILDPLATFORM`），arm64 的 B 也不在 QEMU 里编译 Go。arm64 在 x86 机器上靠 QEMU binfmt；QEMU 下 `test-in-image.sh` 只跑门禁、不跑镜像内测试组（`/proc`、计时、Landlock 与真机不同，结果不作数），arm64 的测试组以真机（Mac）为准。
+构建要联网（拉 ubuntu、apt）；自检那一步不联网。arm64 在 x86 机器上靠 QEMU binfmt；QEMU 下 `test-in-image.sh` 只跑门禁、不跑镜像内测试组（`/proc`、计时、Landlock 与真机不同，结果不作数），arm64 的测试组以真机（Mac）为准。
 
 主机镜像要按 digest 引用 B：用 buildx 的 `docker-container` builder 时，B 构建再加一个 `--output type=oci,dest=<目录>,tar=false`，主机镜像用 `--build-context base=oci-layout://<目录>@<digest>`（见 [../README.md「构建」](../README.md#构建)）。
 
@@ -30,93 +30,63 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 
 | 项 | 位置 | 说明 |
 |---|---|---|
-| `ubuntu:24.04` | 按 index digest 钉住 | 自带 bash、util-linux（`flock`、`setpriv`）、bsdutils（`script`）、tar、gzip、mawk、findutils |
-| apt（`--no-install-recommends`） | `build-essential ca-certificates curl git libatomic1 openssh-client python3 unzip` | `build-essential`（level 4，owner 2026-12-05）：gcc、g++（13）、make、libc6-dev 与 dpkg-dev，项目的检查或原生模块要编译 C/C++ 时用（项目的 doctor 要 gcc、make；带 C 扩展的 pip 包、cgo、Rust 的链接器 `cc`），不装它的 recommends。git 带 perl。`curl`（level 3，owner 2026-12-04）：终端与 agent 的 shell 里发 HTTP 请求用，链接 OpenSSL 的 `libcurl4t64`（git 用的是另一份 `libcurl3t64-gnutls`）。`libatomic1`：用户经 mise 装的 Node 26 及以后版本链接 `libatomic.so.1`，ubuntu:24.04 默认没有（dev.26 ENV 路发现）。用到其余包的代码见下表 |
-| 私有 Node 24.22.2 | `/opt/polyforge/node` | nodejs.org 官方 tarball，sha256 钉住。删 `include/`、`share/`、corepack（也就没有 yarn）、CHANGELOG/README，留 LICENSE 和完整 npm。`/usr/local/bin/{node,npm,npx}` 是指向它的 root 符号链接 |
-| npm 全局配置 | `/opt/polyforge/node/etc/npmrc` = `prefix=${HOME}/.local` | npm 读 `$PREFIX/etc/npmrc`，PREFIX 是私有 Node 目录，不再是 `/usr/local` |
-| mise 2026.12.0 | `/usr/local/bin/mise` | 官方 `linux-<arch>-musl` 单文件，sha256 钉住，构建时 strip（182→138 MiB）。`/usr/local/lib/mise/.disable-self-update` 让 `mise self-update` 直接拒绝：mise 只随新 B 更新 |
-| govulncheck v1.10.0 | `/usr/local/bin/govulncheck` | 依赖审计门的 Go 扫描器（`docs/contributing.md`「Dependency-audit gate」）。一次性阶段用钉住的 Go（官方 tarball，sha256 钉住）`go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`（`CGO_ENABLED=0 -trimpath -ldflags=-s -w`；模块经 proxy.golang.org 下载、go 命令按 sum.golang.org 校验），只拷二进制（amd64 10.4 MB），B 里没有 Go。审计门还要 `go` 命令，项目经 mise 装 |
-| 用户 | `node` 1000:1000，shell `/bin/bash`，passwd 家目录 = `HOME` | 与 `node:24.22.2-bookworm-slim` + dev.25 运行时镜像相同。Ubuntu 自带的 uid 1000 `ubuntu` 用户和 `/home/ubuntu` 已删除 |
-| 目录 | `/var/lib/polyforge/station`（0700）、`HOME`（0700）、`/workspace`（0750），均属 node | 同现在 |
-| label | `ai.silgrid.polyforge.base=1`、`…base.level=5`、`…base.node`、`…base.mise`、`…base.govulncheck` | level 对应 Bundle 清单的 `requires.base`（O4，M = 1；dev.27 = 2：构建时 `apt-get upgrade` 带上 updates/security 源；dev.29 = 3：加 curl 与 govulncheck；dev.31 = 4：加 build-essential；5：上层的 stage 0 换成 Go 静态程序 `bootloader`，Bundle 自带 Node，Bundle 声明 `requires.base` 5） |
+| `ubuntu:24.04` | 按 index digest 钉住 | 自带 bash、util-linux（`setsid`、`flock`、`setpriv`）、bsdutils（`script`）、tar、gzip、coreutils、mawk、findutils、apt/dpkg 与 Ubuntu 软件源的签名密钥（`/usr/share/keyrings/ubuntu-archive-keyring.gpg`，系统软件包的 `signed-by`） |
+| apt（`--no-install-recommends`） | `ca-certificates` | stage 0 与 Bundle 的 HTTPS（频道、npm、nodejs.org、GitHub）和 apt 的 https 镜像。构建时 `apt-get upgrade`，带上构建当天的 updates/security 源 |
+| 用户 | `node` 1000:1000，shell `/bin/bash`，passwd 家目录 = `HOME` | Ubuntu 自带的 uid 1000 `ubuntu` 用户和 `/home/ubuntu` 已删除。两种主机都以 root 运行镜像（`../enter-station.sh`），这个用户留给一次性运行 |
+| 目录 | `/var/lib/polyforge/station`（0700）、`HOME`（0700）、`/workspace`（0750），均属 node | |
+| label | `ai.silgrid.polyforge.base=1`、`…base.level=5` | level 是 B 的存档编号（`tools/release/lib/common.sh` 的 `BASE_LEVEL`），等于上层 stage 0 检查的 level（CONTRACT 附录 I） |
+
+没有的（自检逐个核对）：Node、npm、npx、corepack、python3、git、unzip、ssh、curl、gcc/make、mise、govulncheck、go、pf、pi、claude、gh；`/opt/polyforge`、`/usr/local/go`、任何 npmrc；`NPM_CONFIG_PREFIX`、`npm_config_prefix`、`PREFIX`（nvm 遇到它们会拒绝工作）和 `MISE_*` 变量。
 
 ### 环境变量
 
 | 变量 | 值 | 原因 |
 |---|---|---|
-| `PF_STATION_STATE`、`PF_STATION_WORKSPACE`、`HOME`、`PATH`、`DISABLE_AUTOUPDATER` | 与 dev.25 运行时镜像相同 | HOME 在状态卷上；PATH 末尾是 `$HOME/.local/bin`（Harness、gh） |
-| `MISE_CONFIG_DIR` | `$HOME/.config/mise` | 全局配置 `config.toml`。必须显式写：上层设了 `XDG_CONFIG_HOME=<state>/polyforge-config`（`../Containerfile`），mise 默认会跟着它走 |
-| `MISE_DATA_DIR` | `$HOME/.local/share/mise` | 装好的工具和 shims（`…/shims`）。在状态卷上，换镜像不丢 |
-| `MISE_CACHE_DIR` | `$HOME/.cache/mise` | 下载缓存 |
-| `MISE_STATE_DIR` | `$HOME/.local/state/mise` | trust 记录、历史 |
-| `MISE_DISABLE_UPDATE_WARNING` | `1` | 用户没法自己升级 mise，「有新版本」提示没有意义 |
+| `PF_STATION_STATE`、`PF_STATION_WORKSPACE` | `/var/lib/polyforge/station`、`/workspace` | 状态卷与工作空间 |
+| `HOME` | `/var/lib/polyforge/station/home` | 在状态卷上：`~/.local`（用户的 Node、Harness、gh）、Harness 配置、git 与 ssh 状态换镜像不丢。主机长期运行时 `HOME` 被启动参数改成 `/root`，那里绑定的正是这个目录（见[主机用户](../../README.md#主机用户)） |
+| `PATH` | `$HOME/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin` | `~/.local/bin` 在最前：用户装在那里的 Node、gh 不会被 `/usr/bin` 里的同名命令（如 apt 装的旧版）盖住 |
+| `DISABLE_AUTOUPDATER` | `1` | Claude Code 不自更新，由设置 › Harness 更新 |
 
-四个目录变量写的是字面路径（`HOME` 固定为 `/var/lib/polyforge/station/home`，自检核对）。主机长期运行时 `HOME` 被启动参数改成 `/root`，那里绑定的正是这个目录（polyforge#321，见[主机用户](../../README.md#主机用户)），所以这些字面路径照样指向 `~` 下：镜像不用改。镜像 PATH **不**含 mise shims：启动器、station、pf 不进 shims（方案 §7.1），shims 由 station 只拼进用户终端、会话 agent 的 PATH，以及交给执行引擎的环境：未设 `[daemon] command_path` 时，工作流步骤和 station 为步骤跑的 git/gh 也走这份 PATH，步骤还继承四个 `MISE_*_DIR` 和 `MISE_TRUSTED_CONFIG_PATHS`。
+### 首启之后才有的命令与用到它们的代码
 
-不再有的变量：`NODE_VERSION`、`YARN_VERSION`（node 官方镜像的）。不再有的文件：`/usr/local/bin/{corepack,yarn,yarnpkg,nodejs,docker-entrypoint.sh}`、`/opt/yarn-*`。
+| 命令 | 从哪来 | 用处 |
+|---|---|---|
+| `node`（Bundle 的 `runtime/bin/node`） | 每个 Bundle | stage 1、station、`bin/pf`（按 release 内路径，`process.execPath`）；不在 PATH 上 |
+| `/usr/bin/python3`、`git`、`ssh`、`curl`、`unzip`、gcc/make、`libatomic.so.1` | 默认系统软件包（后台安装） | 终端 pty helper `service/workspace-shell.ts`、受限文件 worker `service/adapters/workspace-worker.py`、执行引擎的步骤脚本（没装齐时引擎不启动，「组件未装好」）；git over ssh；项目的检查 |
+| `gh` | 默认列表，`service/github.ts` 的安装器装到 `~/.local/bin` | GitHub 登录与推送 |
+| `node`、`npm`（用户的） | 设置 › Harness 的「安装 Node.js」（nodejs.org LTS 装到 `~/.local`）或用户自己（nvm 等，链接到 `~/.local/bin/node`） | Pi、Claude Code 的安装与运行（`service/harnesses.ts`、`service/node-install.ts`） |
 
-### 镜像里的命令与用到它们的代码
-
-| 命令 | 用处 |
-|---|---|
-| `/usr/bin/python3`（3.12，完整包：ctypes、pty、zipfile） | 终端 pty helper `service/workspace-shell.ts:21,27`；受限文件 worker `service/adapters/workspace-worker.py:3,20`（调用点 `adapters/pi-restricted.ts:26`、`adapters/claude-restricted.ts:20`、`adapters/pi-restricted-extension.mjs:33`、`adapters/claude-workspace-mcp.mjs:48`）；stage 1 的 ZIP 解压 `launcher/release.mjs:146` |
-| `unzip` | `launcher/release.mjs:147`（stage 0 自己解压，不用它） |
-| `/usr/local/bin/npm`（root 所有、整条路径不可被他人写） | `service/harnesses.ts:296`（查找）、`:266-275`（root 所有检查） |
-| `/bin/bash` | `service/workspace-shell.ts:22,93`；`kiri/enter-station.sh:1` |
-| `flock` | `kiri/start.mjs` 的交接脚本（在镜像里跑，与 stage 0 的 `supervisor.lock` 互斥；stage 0 自己用 flock(2) 系统调用） |
-| `/usr/bin/setpriv` | 产品代码不用（B 的 `selfcheck.sh` 仍要求它在） |
-| `/usr/bin/script` | `service/claude-account.ts:181` |
-| `git`、`ssh` | `service/github.ts:273`；git over ssh |
-| `tar`（+gzip） | `service/github.ts:469`（gh 安装） |
-| `du` | `launcher/supervise.mjs:429` |
-| `gcc`、`g++`、`cc`、`c++`、`make` | 产品自己不用；给终端、agent 与工单步骤里的项目用（level 4） |
-| `awk`、`getent`、`find`、`chown` | `kiri/enter-station.sh:88-107` |
-| `/bin/sh` | `service/pi-extensions/bg-tasks/supervisor.ts:100` |
+B 自己就有、产品直接用的：`/bin/bash`（`service/workspace-shell.ts`、`kiri/enter-station.sh`）、`setsid`（`enter-station.sh`）、`script`（`service/claude-account.ts`）、`tar`+`gzip`（gh 与 Node 的安装）、`du`（`launcher/supervise.mjs`）、`awk`、`getent`、`find`、`chown`（`enter-station.sh`）、`apt-get`/`dpkg`/`dpkg-query`（`service/system-packages.ts`）、`/bin/sh`。
 
 ## 自检（`selfcheck.sh`）
 
-任何一项不满足就以 `selfcheck: FAIL …` 退出 1，并逐行打印测得的版本：
+任何一项不满足就以 `selfcheck: FAIL …` 退出 1，并逐行打印测得的事实：
 
 - Ubuntu 24.04、`uname -m` 与目标架构一致；
-- 环境变量（上表）；没有 `PI_CODING_AGENT_DIR`、`CLAUDE_CONFIG_DIR`、`NODE_VERSION`、`YARN_VERSION`、`NODE_OPTIONS`、`NPM_CONFIG_PREFIX`；
+- 环境变量（上表，PATH 逐字比较）；没有 `PI_CODING_AGENT_DIR`、`CLAUDE_CONFIG_DIR`、`NODE_VERSION`、`YARN_VERSION`、`NODE_OPTIONS`、`NPM_CONFIG_PREFIX`、`npm_config_prefix`、`PREFIX`、`MISE_*`；
 - passwd/group 条目、无 `ubuntu` 用户、三个目录的属主和权限；`--build` 时 `HOME`、`/tmp`、`/var/tmp` 必须为空（命名卷第一次挂载时会把镜像里的 HOME 复制进卷）；
-- `node --version` = 钉住的版本；三个符号链接；corepack、yarn、`include/`、`share/` 不存在；PATH 上没有 corepack、yarn、nodejs、pf、pi、claude；
-- npm：版本、真实路径到 `/` 的每一级都是 root 所有且不可被组和他人写（与 `harnesses.ts:266-275` 同一规则）、全局前缀 = `$HOME/.local`；
-- python3 是 3.12，`-I -S` 下导入 worker 和 helper 用到的全部标准库模块（含 ctypes、pty、zipfile、termios、selectors）；
-- git、ssh、unzip、curl、flock、setpriv、script 等命令存在；`curl --version` 支持 https；CA 证书包存在；`libatomic.so.1` 存在；
-- gcc、g++、cc、c++、make 存在；在临时目录里由 make 用 `cc` 和 `c++` 各编译、链接一个 C 和一个 C++ 程序并运行（不留文件）；
-- mise：root 所有 0755、`--version` = 钉住的版本、self-update 已禁用；
-- govulncheck：root 所有 0755、`-version` 报 `Scanner: govulncheck@<钉住的版本>`（断网时不报数据库日期，不算失败）；PATH 上没有 `go`、`gofmt`，没有 `/usr/local/go`；
-- root 下：setuid/setgid 文件正好是 ubuntu:24.04 自带的 12 个加 openssh-client 的 `ssh-keysign`、`ssh-agent`（与现在的镜像相同，多一个就失败）；`/tmp`、`/var/tmp` 之外没有全局可写的文件或目录。
-
-npm、mise 和 govulncheck 在自检里用临时 HOME、临时 TMPDIR 运行，镜像里不留任何状态（npm 会在 `os.tmpdir()` 下开 Node 的编译缓存；govulncheck 用临时配置目录里的 telemetry `mode` 文件关掉 golang.org/x/telemetry，它就既不写计数文件也不起旁路子进程）。
+- 上面「没有的」命令都不在 PATH 上，那些路径都不存在；
+- CA 证书包、Ubuntu 软件源密钥存在；`bash`、`setsid`、`flock`、`setpriv`、`script`、`tar`、`gzip`、`apt-get`、`dpkg` 等存在；
+- root 下：setuid/setgid 文件正好是 ubuntu:24.04 自带的 12 个（多一个就失败）；`/tmp`、`/var/tmp` 之外没有全局可写的文件或目录；打印包的个数。
 
 ## 上层（`../Containerfile`）
 
 主机镜像在 B 之上只加两层（构建命令与输入见 [../README.md「构建」](../README.md#构建)）：
 
-1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0 `bootloader`（Go 静态程序，由构建上下文 `bootloader` 给出，`make bootloader-build` 构建）、`enter-station.sh`、新格式 `channel.json`、`base.json`（level 5、stage0 3，用 `printf` 写出，不用解释器）。镜像不带种子 Bundle：空卷首启时 stage 0 从频道下载并验签最新 Bundle（`../../boot/CONTRACT.md` 附录 B）。
-2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` → `bootloader` 的链接）：`channel.json` 的 `keyId`（默认 dev key）、没有 pf 与种子、bootstrap 目录正好四个文件、`bootloader self-check` 的输出逐字节等于预期（abi 1、stage0 3、本版本与 level），清单见 `../README.md`。B 已经保证的（ssh、HOME 与 PATH）不再重复。
+1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0 `bootloader`（Go 静态程序，由构建上下文 `bootloader` 给出，`make bootloader-build` 构建）、`enter-station.sh`、新格式 `channel.json`、`base.json`（level 5、stage0 3，用 `printf` 写出，不用解释器）。镜像不带种子 Bundle：空卷首启时 stage 0 从频道下载并验签最新 Bundle（`../../boot/CONTRACT.md` 附录 B、I）。
+2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` → `bootloader` 的链接）：没有 node、python3、unzip，`channel.json` 的 `keyId`（默认 dev key）、没有 pf 与种子、bootstrap 目录正好四个文件、`bootloader self-check` 的输出逐字节等于预期（abi 1、stage0 3、本版本与 level），清单见 `../README.md`。
 
-`ENV` 只加 `NODE_ENV=production`、`XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`；`USER node`、`ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]`、`CMD ["/opt/polyforge/bootstrap/bootloader","boot"]`。不设 `WORKDIR`。label 继承自 B（`ai.silgrid.polyforge.base=1`、`…base.node/mise`），`…base.level` 设为本镜像的 level，另加 `…stage0=3` 与 `org.opencontainers.image.revision`。
+`ENV` 只加 `NODE_ENV=production`、`XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`；`USER node`、`ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]`、`CMD ["/opt/polyforge/bootstrap/bootloader","boot"]`。不设 `WORKDIR`。label 继承自 B（`ai.silgrid.polyforge.base=1`），`…base.level` 设为本镜像的 level，另加 `…stage0=3` 与 `org.opencontainers.image.revision`。
 
-level 4（dev.31 BASEDEV 实测，amd64，对照 dev.30 主机镜像里的 L3）：apt 层由 131.3 MB 增到 377.6 MB（+246.2 MB），`zstd -19` 由 29.3 MB 增到 96.4 MB（+67.1 MB）；`build-essential` 带进 49 个包，安装大小 240.3 MiB，最大的是 gcc-13（61 MB）、g++-13（34 MB）、cpp-13（31 MB）、libstdc++-13-dev（22 MB）。arm64 未实测，同一组包，估计相近。
+## 体积
 
-level 3（dev.29 BASETOOLS 实测，amd64，同一天构建的 L2 对照）：B 的 `docker save` / `zstd -19` 由 473.5 / 117.6 MiB 增到 484.5 / 121.3 MiB（+11.1 / +3.7 MiB）：apt 层 +1.2 MB（curl 及其库），govulncheck 一层 10.4 MB。
-
-实测（dev.26 MIMG，一次性测试密钥签的 Bundle，dev.25 pf）：上层 COPY amd64 40.9 MB / arm64 39.0 MB；主机镜像 `docker save` tar / `zstd -19` 为 amd64 508.7 / 132.7 MiB、arm64 528.2 / 135.2 MiB（B 为 469.3 / 116.6、490.6 / 120.1 MiB）。
+level 5（本版实测，2026-12-10 构建）：94 个 Debian 包（ubuntu:24.04 自带的加 `ca-certificates`、`openssl`），文件系统 amd64 86.4 MB / arm64 108.9 MB，`zstd -19` 后 22.2 MB / 21.0 MB；`docker save`（层已 gzip）41.3 MB / 40.1 MB。对照 level 4：约 190 MB/架构（Node、mise、govulncheck、python3、git、build-essential 都在 B 里）。默认系统软件包首启时联网下载约 250 MB 的 apt 包（build-essential 是大头），之后只在换容器（换镜像、重装）时再装。
 
 ## 升级钉值
-
-所有钉值都是 `Containerfile` 顶部的 `ARG` 默认值，自检的期望版本从同一组 ARG 传入，镜像 label 也来自它们。
 
 | 钉值 | 怎么取新值 |
 |---|---|
 | `UBUNTU` | `docker buildx imagetools inspect ubuntu:24.04` 的 index `Digest` |
-| `PF_NODE_VERSION`、`NODE_SHA256_{AMD64,ARM64}` | `https://nodejs.org/dist/v<ver>/SHASUMS256.txt` 中 `node-v<ver>-linux-{x64,arm64}.tar.xz` 两行。保持 Node 24（`service/package.json` 的 engines） |
-| `PF_MISE_VERSION`、`MISE_SHA256_{AMD64,ARM64}` | GitHub API `repos/jdx/mise/releases/tags/v<ver>` 里资产 `mise-v<ver>-linux-{x64,arm64}-musl` 的 `digest`（裸二进制，不是 tar 包） |
-| `PF_GOVULNCHECK_VERSION` | `https://proxy.golang.org/golang.org/x/vuln/@latest` 的 `Version`。仓库里其余写版本的地方（`pf doctor` 的安装提示、`audit-deps`、`docs/install.md`、skill、`.polyforge/Dockerfile.verify`、CI）一起改，`test/govulncheck_pin_test.go` 核对它们相同 |
-| `PF_GO_VERSION`、`GO_SHA256_{AMD64,ARM64}` | `https://go.dev/dl/?mode=json` 中 `go<ver>.linux-{amd64,arm64}.tar.gz` 的 `sha256`。不低于 `proxy.golang.org/golang.org/x/vuln/@v/<govulncheck 版本>.mod` 的 `go` 行；取 go.mod `toolchain` 同一补丁版（只编译 govulncheck，不进 B） |
-| `PF_BASE_LEVEL` | B 的能力变化（加减命令、换 Node 等）时加一，`tools/release/lib/common.sh` 的 `BASE_LEVEL` 与 `../Containerfile` 的默认值一起改：R 按 level 归档 B（`ARTIFACTS/base/L<level>/`），源码变了而 level 不变会在 base 步骤停下；level 高于主机现有镜像时，主机的「镜像版本」提示更新（`service/host-image.ts` 的 `base-level`）。Bundle 用 `requires.base` 声明它需要的最低 level |
+| `PF_BASE_LEVEL` | B 的内容变化（换 Ubuntu 快照、加减包）就是新的存档：R 按 level 归档 B（`ARTIFACTS/base/L<level>/`），源码变了而 level 不变会在 base 步骤停下。level 也是 stage 0 检查的值，提高它要同时改 `internal/bootloader` 的 `Level`、`tools/release/lib/common.sh` 的 `BASE_LEVEL` 与 `../Containerfile` 的默认值（CONTRACT 附录 I10） |
 
-BuildKit 的 `ADD --checksum` 在下载时核对 sha256，不符直接失败。改完后两种架构各构建一次，再跑 `test-in-image.sh … --base`。若 Ubuntu 的 setuid 集合变了，自检会列出差异，确认后更新 `selfcheck.sh` 里的清单。apt 包版本不钉（跟随构建当天的 Ubuntu 源，安全更新随之进入）。
+改完后两种架构各构建一次，再跑 `test-in-image.sh … --base`。若 Ubuntu 的 setuid 集合变了，自检会列出差异，确认后更新 `selfcheck.sh` 里的清单。apt 包版本不钉（跟随构建当天的 Ubuntu 源，安全更新随之进入）；默认系统软件包也只锁到 Ubuntu 发行版，装上的版本在健康检查里看。

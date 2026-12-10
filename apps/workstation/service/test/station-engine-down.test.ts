@@ -51,6 +51,8 @@ test('the engine retries after 30 s, doubling to 5 min; the page sentence names 
   assert.equal(said, '执行引擎未运行：default AIHub (/h/cli.toml): workspace /w/demo: stat /w/demo: no such file or directory (config /h/cli.toml)。修正配置后会自动恢复。');
   assert.doesNotMatch(said, banned);
   assert.equal(engineDownText('starting'), '执行引擎正在启动，请稍后再试。');
+  // The default system packages missing is no configuration to fix: the station installs them and starts the engine then.
+  assert.equal(engineDownText('组件未装好：缺 git、python3（正在后台安装）。'), '执行引擎未运行：组件未装好：缺 git、python3（正在后台安装）。装好后会自动启动。');
 });
 
 test('an engine refused by a gone workspace: pages up, Settings says why and unbinds it, the engine starts a second later', T, async t => {

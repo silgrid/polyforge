@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HttpError } from '../http.ts';
-import { createSystemPackages, listFile } from '../system-packages.ts';
+import { createSystemPackages, defaultAptPackages, listFile } from '../system-packages.ts';
 import type { SystemPackagesView } from '../system-packages.ts';
 
 const linux = { skip: process.platform !== 'linux' && 'needs Linux (unix sockets, sh)', timeout: 30_000 };
@@ -59,7 +59,7 @@ D='${dir}'
 missing=0
 shift; shift
 for name in "$@"; do
-  if grep -qx "$name" "$D/installed" "$D/image" 2>/dev/null; then printf '%s|ii |1.0\\n' "$name"
+  if grep -qx "$name" "$D/installed" "$D/image" "$D/defaults" 2>/dev/null; then printf '%s|ii |1.0\\n' "$name"
   else echo "dpkg-query: no packages found matching $name" >&2; missing=1; fi
 done
 exit $missing
@@ -72,14 +72,19 @@ exit $missing
     calls: () => readFileSync(at('calls'), 'utf8').split('\n').filter(Boolean),
     installed: () => readFileSync(at('installed'), 'utf8').split('\n').filter(Boolean),
     sources: () => readFileSync(at('sources.list'), 'utf8'),
-    set: (name: 'offline' | 'stall' | 'unknown' | 'image' | 'manual', content = '') => writeFileSync(at(name), content),
+    set: (name: 'offline' | 'stall' | 'unknown' | 'image' | 'manual' | 'defaults', content = '') => writeFileSync(at(name), content),
     clear: (name: 'offline' | 'stall') => rm(at(name), { force: true }),
     wipe: () => writeFileSync(at('installed'), ''),
   };
 }
 
-async function fixture(t: TestContext, { uid = 0, supervised = true, list, arch = 'x64', ubuntu = true, mirror }:
-  { uid?: number; supervised?: boolean; list?: object; arch?: string; ubuntu?: boolean; mirror?: 'official' | 'china' } = {}) {
+/**
+ * `defaults`: whether the image already has the default list's apt part (as a host past its first start), so a case
+ * about the owner's list sees only that; `workspaces` the enabled workspaces, `gh` gh's installer.
+ */
+async function fixture(t: TestContext, { uid = 0, supervised = true, list, arch = 'x64', ubuntu = true, mirror, defaults = true, workspaces, gh }:
+  { uid?: number; supervised?: boolean; list?: object; arch?: string; ubuntu?: boolean; mirror?: 'official' | 'china'; defaults?: boolean;
+    workspaces?: () => string[]; gh?: { ensureGh: () => Promise<{ ready: boolean; error?: string }> } } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-system-packages-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const state = join(root, 'state');
@@ -101,11 +106,12 @@ async function fixture(t: TestContext, { uid = 0, supervised = true, list, arch 
   if (list) await writeFile(join(state, listFile), `${JSON.stringify(list)}\n`);
   if (mirror) await writeFile(join(state, 'host-env.json'), `${JSON.stringify({ mirror })}\n`);
   const fake = fakeTools(tools);
+  if (defaults) fake.set('defaults', defaultAptPackages.noble!.join('\n'));
   const aptLog = join(root, 'apt-log');
   mkdirSync(aptLog);
   const packages = createSystemPackages({ state, bootstrap, uid, platform: 'linux', arch, osRelease, keyring, bin: fake.bin, aptLog,
     env: { PATH: '/usr/bin:/bin', HOME: '/root', HTTPS_PROXY: 'http://proxy.test:3128', PF_STATION_PASSWORD: 'secret',
-      ANTHROPIC_API_KEY: 'sk-test' }, tmp: root });
+      ANTHROPIC_API_KEY: 'sk-test' }, tmp: root, ...(workspaces ? { workspaces } : {}), ...(gh ? { gh } : {}) });
   t.after(() => packages.close());
   return { root, state, fake, packages, aptLog };
 }
@@ -128,29 +134,32 @@ async function refused(promise: Promise<unknown>): Promise<HttpError> {
   throw new Error('not refused');
 }
 
+/** The view's rows other than the default list's, in the shape of the owner's list. */
+const listed = (view: SystemPackagesView) => view.packages.filter(row => row.source !== 'default')
+  .map(({ source: _source, repos: _repos, ...row }) => row);
 const settled = (view: SystemPackagesView) => view.job !== undefined && view.job.state !== 'running';
 const savedList = (state: string) => JSON.parse(readFileSync(join(state, listFile), 'utf8'));
 
 test('a root host installs the names a page gives with apt-get, then records the names (not their dependencies)', linux, async t => {
   const { state, fake, packages } = await fixture(t);
   const empty = await packages.view();
-  assert.deepEqual([empty.support, empty.auto, empty.mirror, empty.packages, empty.missing, empty.job],
+  assert.deepEqual([empty.support, empty.auto, empty.mirror, listed(empty), empty.missing, empty.job],
     ['ok', true, 'china', [], [], undefined]);
-  const started = await packages.act({ action: 'install', names: ['build-essential', 'libssl-dev'] }, verify);
+  const started = await packages.act({ action: 'install', names: ['gfortran', 'libssl-dev'] }, verify);
   assert.deepEqual([started.job?.state, started.job?.action, started.job?.trigger, started.job?.names],
-    ['running', 'install', 'page', ['build-essential', 'libssl-dev']]);
+    ['running', 'install', 'page', ['gfortran', 'libssl-dev']]);
   const done = await until(() => packages.view(), settled);
   assert.equal(done.job?.state, 'done', JSON.stringify(done.job));
-  assert.deepEqual(done.packages, [{ name: 'build-essential', installed: true, version: '1.0' },
+  assert.deepEqual(listed(done), [{ name: 'gfortran', installed: true, version: '1.0' },
     { name: 'libssl-dev', installed: true, version: '1.0' }]);
   assert.deepEqual(done.missing, []);
   assert.ok(done.job?.log.includes('Setting up libssl-dev (1.0) ...'), JSON.stringify(done.job?.log));
-  assert.deepEqual(savedList(state), { schema: 1, auto: true, packages: ['build-essential', 'libssl-dev'] });
+  assert.deepEqual(savedList(state), { schema: 1, auto: true, packages: ['gfortran', 'libssl-dev'] });
   // dpkg repairs an interrupted run first, then apt-get update fails on any fetch error, then install after `--`.
   const calls = fake.calls().filter(line => !line.startsWith('env '));
   assert.equal(calls[0], 'dpkg --configure -a');
   assert.match(calls[1], /^apt-get -o Dir::Etc::SourceList=\S+ -o Dir::Etc::SourceParts=\S+ update --error-on=any$/);
-  assert.match(calls[2], /^apt-get -o Dir::Etc::SourceList=\S+ -o Dir::Etc::SourceParts=\S+ install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- build-essential libssl-dev$/);
+  assert.match(calls[2], /^apt-get -o Dir::Etc::SourceList=\S+ -o Dir::Etc::SourceParts=\S+ install -y --no-install-recommends -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold -- gfortran libssl-dev$/);
   assert.equal(calls.length, 3);
   // The sources the station writes: 国内镜像 (host-env.json's default) for amd64, three suites, Ubuntu's keyring.
   const sources = fake.sources();
@@ -167,7 +176,7 @@ test('a root host installs the names a page gives with apt-get, then records the
   // A name already on the list is not listed twice.
   await packages.act({ action: 'install', names: ['libssl-dev', 'pkg-config'] }, verify);
   await until(() => packages.view(), view => settled(view) && view.job?.names.includes('pkg-config') === true);
-  assert.deepEqual(savedList(state).packages, ['build-essential', 'libssl-dev', 'pkg-config']);
+  assert.deepEqual(savedList(state).packages, ['gfortran', 'libssl-dev', 'pkg-config']);
   assert.equal(packages.busy, false);
 });
 
@@ -189,15 +198,15 @@ test('official sources: archive and security for amd64, ports for arm64', linux,
 });
 
 test('a rebuilt container lists what is missing; the start reinstalls it once in the background, and 全部重装 does the same', linux, async t => {
-  const { state, fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['build-essential', 'jq'] } });
+  const { state, fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['gfortran', 'jq'] } });
   fake.set('image', 'jq\n');
   const before = await packages.view();
-  assert.deepEqual(before.missing, ['build-essential']);
-  assert.deepEqual(before.packages.map(row => [row.name, row.installed]), [['build-essential', false], ['jq', true]]);
+  assert.deepEqual(before.missing, ['gfortran']);
+  assert.deepEqual(listed(before).map(row => [row.name, row.installed]), [['gfortran', false], ['jq', true]]);
   packages.startup();
   const reinstalled = await until(() => packages.view(), settled);
   assert.deepEqual([reinstalled.job?.state, reinstalled.job?.action, reinstalled.job?.trigger, reinstalled.job?.names],
-    ['done', 'reinstall', 'start', ['build-essential']]);
+    ['done', 'reinstall', 'start', ['gfortran']]);
   assert.deepEqual(reinstalled.missing, []);
   assert.equal(reinstalled.startup?.state, 'done');
   // Once per station: a second call does nothing.
@@ -206,11 +215,11 @@ test('a rebuilt container lists what is missing; the start reinstalls it once in
   await delay(100);
   assert.equal(fake.calls().filter(line => / install /.test(line)).length, installs);
   // The list keeps what the page asked for; a reinstall adds nothing.
-  assert.deepEqual(savedList(state).packages, ['build-essential', 'jq']);
+  assert.deepEqual(savedList(state).packages, ['gfortran', 'jq']);
   // 全部重装 after another rebuild; with nothing missing it runs nothing.
   fake.wipe();
   const again = await packages.act({ action: 'reinstall' }, verify);
-  assert.deepEqual([again.job?.trigger, again.job?.names], ['page', ['build-essential']]);
+  assert.deepEqual([again.job?.trigger, again.job?.names], ['page', ['gfortran']]);
   await until(() => packages.view(), view => settled(view) && view.missing.length === 0);
   const count = fake.calls().length;
   const nothing = await packages.act({ action: 'reinstall' }, verify);
@@ -243,7 +252,9 @@ test('station starts before the supervisor opens control.sock: waits, installs o
 test('startup reports why no automatic install ran and does not install on unsupported hosts', linux, async t => {
   for (const options of [
     { list: { auto: false, packages: ['jq'] }, reason: 'auto-off' },
-    { list: { auto: true, packages: [] }, reason: 'empty-list' },
+    // On Ubuntu the default list is never empty: an empty owner's list with the defaults present is all installed.
+    { list: { auto: true, packages: [] }, reason: 'already-installed' },
+    { list: { auto: true, packages: [] }, ubuntu: false, reason: 'empty-list' },
     { list: { auto: true, packages: ['jq'] }, uid: 1000, reason: 'not-root' },
     { list: { auto: true, packages: ['jq'] }, ubuntu: false, reason: 'not-ubuntu' },
   ]) {
@@ -287,7 +298,7 @@ test('startup skips an unreadable dpkg verdict rather than treating every packag
 });
 
 test('offline: the update fails (--error-on=any) with the page\'s sentence, nothing is installed and the start does not retry', linux, async t => {
-  const { fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['build-essential'] } });
+  const { fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['gfortran'] } });
   fake.set('offline');
   packages.startup();
   const failed = await until(() => packages.view(), settled);
@@ -296,7 +307,7 @@ test('offline: the update fails (--error-on=any) with the page\'s sentence, noth
   assert.equal(failed.job?.step, 'update');
   assert.equal(failed.job?.error, '主机解析不了 mirrors.ustc.edu.cn 的地址（DNS），没能更新 Ubuntu 软件源。请检查主机网络或代理后重试。');
   assert.match(failed.job?.detail ?? '', /Temporary failure resolving 'mirrors\.ustc\.edu\.cn'/);
-  assert.deepEqual(failed.missing, ['build-essential']);
+  assert.deepEqual(failed.missing, ['gfortran']);
   assert.equal(fake.calls().filter(line => / update /.test(line)).length, 1);
   assert.equal(fake.calls().some(line => / install /.test(line)), false);
   packages.startup();
@@ -341,7 +352,7 @@ test('a host that does not run as root lists its packages but installs nothing, 
   assert.deepEqual(fake.calls().filter(line => !line.startsWith('dpkg-query')), []);
   // The list itself may still be edited.
   const forgot = await packages.act({ action: 'forget', name: 'jq' }, verify);
-  assert.deepEqual(forgot.packages, []);
+  assert.deepEqual(listed(forgot), []);
 });
 
 test('outside the host container, or on a system that is not Ubuntu, nothing is run', linux, async t => {
@@ -369,7 +380,7 @@ test('cancel stops apt-get; one job at a time; forget and the switch edit the li
   assert.deepEqual((await refused(packages.act({ action: 'cancel' }, verify))).extra.code, 'no-job');
   await fake.clear('stall');
   const forgot = await packages.act({ action: 'forget', name: 'jq' }, verify);
-  assert.deepEqual(forgot.packages.map(row => row.name), ['make']);
+  assert.deepEqual(listed(forgot).map(row => row.name), ['make']);
   const off = await packages.act({ action: 'auto', on: false }, verify);
   assert.equal(off.auto, false);
   assert.deepEqual(savedList(state), { schema: 1, auto: false, packages: ['make'] });
@@ -380,9 +391,9 @@ test('an unreadable list counts as empty with the switch on, and is replaced by 
   const { state, packages } = await fixture(t);
   await writeFile(join(state, listFile), '{not json');
   const view = await packages.view();
-  assert.deepEqual([view.packages, view.auto], [[], true]);
+  assert.deepEqual([listed(view), view.auto], [[], true]);
   await writeFile(join(state, listFile), JSON.stringify({ schema: 1, auto: true, packages: ['ok-name', '--bad', 'BAD', 7] }));
-  assert.deepEqual((await packages.view()).packages.map(row => row.name), ['ok-name']);
+  assert.deepEqual(listed(await packages.view()).map(row => row.name), ['ok-name']);
   await packages.act({ action: 'auto', on: false }, verify);
   assert.deepEqual(savedList(state), { schema: 1, auto: false, packages: ['ok-name'] });
 });
@@ -443,7 +454,7 @@ test('what a terminal or an agent installed with apt and the list lacks is offer
   const view = await packages.view();
   assert.deepEqual(view.unlisted, ['net-tools', 'shellcheck']);
   const adopted = await packages.act({ action: 'adopt', names: ['shellcheck'] }, verify);
-  assert.deepEqual(adopted.packages.map(row => row.name), ['jq', 'shellcheck']);
+  assert.deepEqual(listed(adopted).map(row => row.name), ['jq', 'shellcheck']);
   assert.deepEqual(adopted.unlisted, ['net-tools']);
   assert.deepEqual(JSON.parse(readFileSync(join(state, listFile), 'utf8')), { schema: 1, auto: true, packages: ['jq', 'shellcheck'] });
   assert.equal(fake.calls().filter(call => call.startsWith('apt-get')).length, 0);
@@ -465,4 +476,67 @@ test('a host that does not run as root is offered nothing (it could not reinstal
   const empty = await fixture(t);
   empty.fake.set('manual', 'net-tools\n');
   assert.equal((await empty.packages.view()).unlisted, undefined);
+});
+
+test('the default list, the owner\'s list and the repositories\' declarations install together after the start; each row says where it comes from', linux, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'pf-system-packages-ws-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const workspace = join(root, 'work');
+  await mkdir(join(workspace, '.repo', 'app', '.polyforge'), { recursive: true });
+  await writeFile(join(workspace, '.repo', 'app', '.polyforge', 'environment.json'),
+    JSON.stringify({ format: 'pf-environment/1', systemPackages: ['protobuf-compiler', 'jq'] }));
+  await mkdir(join(workspace, '.repo', 'broken', '.polyforge'), { recursive: true });
+  await writeFile(join(workspace, '.repo', 'broken', '.polyforge', 'environment.json'), '{ not json');
+  await mkdir(join(workspace, '.repo', 'plain'), { recursive: true });
+  const ensured: string[] = [];
+  const { packages, fake, state } = await fixture(t, { defaults: false, list: { auto: true, packages: ['jq'] }, workspaces: () => [workspace],
+    gh: { ensureGh: async () => { ensured.push('gh'); return { ready: true }; } } });
+  const before = await packages.view();
+  const defaults = defaultAptPackages.noble!;
+  assert.deepEqual(before.packages.map(row => [row.name, row.source, row.repos]), [...defaults.map(name => [name, 'default', undefined]),
+    ['jq', 'list', ['work/app']], ['protobuf-compiler', 'repo', ['work/app']]]);
+  assert.deepEqual(before.declared, [{ repo: 'work/app', names: ['protobuf-compiler', 'jq'] },
+    { repo: 'work/broken', error: '.polyforge/environment.json 不是有效的 JSON。' }]);
+  // Until the default list is there the engine waits: 「组件未装好」, with what is missing.
+  assert.equal(before.components?.missing.join(' '), defaults.join(' '));
+  assert.equal(await packages.components(), `组件未装好：缺 ${defaults.join('、')}（去健康检查安装）。`);
+  let ended = 0;
+  packages.onSettled(() => { ended += 1; });
+  packages.startup();
+  const done = await until(() => packages.view(), view => settled(view) && view.gh !== undefined);
+  assert.deepEqual([done.job?.trigger, done.job?.state, done.missing, done.components, done.gh], ['start', 'done', [], undefined, { ready: true }]);
+  // One apt job for the whole union, the owner's list unchanged (nothing written for a reinstall).
+  const install = fake.calls().filter(line => / install /.test(line));
+  assert.equal(install.length, 1);
+  assert.match(install[0]!, new RegExp(`-- ${[...defaults, 'jq', 'protobuf-compiler'].join(' ')}$`));
+  assert.deepEqual(savedList(state).packages, ['jq']);
+  assert.equal(await packages.components(), undefined);
+  assert.deepEqual([ended, ensured], [1, ['gh']]);
+});
+
+test('offline first start: the defaults cannot be installed, the engine is told 「组件未装好」 with the failure, and 全部重装 retries', linux, async t => {
+  const { packages, fake } = await fixture(t, { defaults: false, list: { auto: true, packages: [] },
+    gh: { ensureGh: async () => ({ ready: false, error: 'gh 没有装好。' }) } });
+  t.mock.method(console, 'error', () => {});
+  fake.set('offline');
+  packages.startup();
+  const failed = await until(() => packages.view(), view => settled(view) && view.gh !== undefined);
+  assert.equal(failed.job?.state, 'failed');
+  assert.match(await packages.components() ?? '', /^组件未装好：缺 git、.*（安装失败：主机解析不了 mirrors\.ustc\.edu\.cn 的地址（DNS）.*，去健康检查重试）。$/);
+  assert.deepEqual(failed.gh, { ready: false, error: 'gh 没有装好。' });
+  await fake.clear('offline');
+  await packages.act({ action: 'reinstall' }, verify);
+  const retried = await until(() => packages.view(), view => settled(view) && view.job?.trigger === 'page');
+  assert.deepEqual([retried.job?.state, retried.missing, retried.components], ['done', [], undefined]);
+  assert.equal(await packages.components(), undefined);
+});
+
+test('the gate holds before the launcher opens its control socket, and never where this station installs nothing', linux, async t => {
+  const early = await fixture(t, { defaults: false, supervised: false });
+  assert.match(await early.packages.components() ?? '', /^组件未装好：缺 git、/);
+  const user = await fixture(t, { defaults: false, uid: 1000 });
+  assert.equal(await user.packages.components(), undefined);
+  const outside = await fixture(t, { defaults: false, supervised: false });
+  await rm(join(outside.root, 'bundle.mjs'));
+  assert.equal(await outside.packages.components(), undefined);
 });

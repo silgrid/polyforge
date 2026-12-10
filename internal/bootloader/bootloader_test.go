@@ -1,15 +1,12 @@
 package bootloader
 
 import (
-	"archive/zip"
-	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"syscall"
 	"testing"
 )
@@ -220,83 +217,66 @@ func TestProxyRulesAreNodes(t *testing.T) {
 	}
 }
 
-type member struct {
-	name   string
-	mode   uint32
-	body   string
-	method uint16
-}
-
-func zipOf(t *testing.T, members []member) string {
-	t.Helper()
-	var b bytes.Buffer
-	w := zip.NewWriter(&b)
-	for _, m := range members {
-		h := &zip.FileHeader{Name: m.name, Method: m.method}
-		h.ExternalAttrs = m.mode << 16
-		f, err := w.CreateHeader(h)
+// TestZipVectors runs the ZIP cases stage 1's extractor (launcher/zip.mjs) also
+// passes: each is accepted with exactly its files and modes, or refused.
+func TestZipVectors(t *testing.T) {
+	var v struct {
+		Limit int64
+		Cases []struct {
+			Name, Root, Zip string
+			Ok              bool
+			Limit           int64
+			Files           []struct {
+				Path, Text string
+				Mode       os.FileMode
+			}
+		}
+	}
+	if err := json.Unmarshal(repoFile(t, "apps/workstation/boot/test/vectors/zip-vectors.json"), &v); err != nil {
+		t.Fatal(err)
+	}
+	if len(v.Cases) == 0 {
+		t.Fatal("no ZIP vectors")
+	}
+	for _, c := range v.Cases {
+		raw, err := base64.StdEncoding.DecodeString(c.Zip)
 		if err != nil {
-			t.Fatal(err)
+			t.Fatal(c.Name, err)
 		}
-		f.Write([]byte(m.body))
-	}
-	w.Close()
-	path := filepath.Join(t.TempDir(), "c.zip")
-	os.WriteFile(path, b.Bytes(), 0o600)
-	return path
-}
-
-func TestZipMembers(t *testing.T) {
-	ok := []member{{"station/", 0o40700, "", zip.Store}, {"station/a.mjs", 0o100644, "x", zip.Deflate},
-		{"station/run", 0o100755, "y", zip.Deflate}}
-	tree := t.TempDir()
-	if err := extractZip(zipOf(t, ok), tree, "station", maxExpanded); err != nil {
-		t.Fatal(err)
-	}
-	if info, _ := os.Stat(filepath.Join(tree, "station/run")); info.Mode().Perm() != 0o700 {
-		t.Errorf("run mode %v", info.Mode())
-	}
-	if info, _ := os.Stat(filepath.Join(tree, "station/a.mjs")); info.Mode().Perm() != 0o600 {
-		t.Errorf("a.mjs mode %v", info.Mode())
-	}
-	bin := []member{{"bin/pf", 0o100755, "#!/bin/sh\n", zip.Deflate}, {"bin/pf.mjs", 0o100644, "//\n", zip.Deflate}}
-	if err := extractZip(zipOf(t, bin), t.TempDir(), "bin", maxExpanded); err != nil {
-		t.Fatal(err)
-	}
-	for name, members := range map[string][]member{
-		"other root":     {{"web/x", 0o100644, "x", zip.Deflate}},
-		"dot-dot":        {{"station/../x", 0o100644, "x", zip.Deflate}},
-		"backslash":      {{"station/a\\b", 0o100644, "x", zip.Deflate}},
-		"colon":          {{"station/a:b", 0o100644, "x", zip.Deflate}},
-		"symlink":        {{"station/l", 0o120777, "target", zip.Deflate}},
-		"bare root file": {{"station", 0o100644, "x", zip.Deflate}},
-		"bin other":      {{"bin/pf2", 0o100755, "x", zip.Deflate}},
-		"bin directory":  {{"bin/pf/", 0o40700, "", zip.Store}},
-		"duplicate":      {{"station/a", 0o100644, "x", zip.Deflate}, {"station/a", 0o100644, "y", zip.Deflate}},
-		"control byte":   {{"station/a\x01", 0o100644, "x", zip.Deflate}},
-		"empty part":     {{"station//a", 0o100644, "x", zip.Deflate}},
-		"over the limit": {{"station/big", 0o100644, strings.Repeat("z", 100), zip.Deflate}},
-	} {
-		root := strings.SplitN(members[0].name, "/", 2)[0]
-		if name == "other root" {
-			root = "station"
+		path := filepath.Join(t.TempDir(), "c.zip")
+		os.WriteFile(path, raw, 0o600)
+		limit := v.Limit
+		if c.Limit != 0 {
+			limit = c.Limit
 		}
-		limit := int64(maxExpanded)
-		if name == "over the limit" {
-			limit = 10
+		tree := t.TempDir()
+		err = extractZip(path, tree, c.Root, limit)
+		if !c.Ok {
+			if err == nil {
+				t.Errorf("%s: extracted", c.Name)
+			}
+			continue
 		}
-		if err := extractZip(zipOf(t, members), t.TempDir(), root, limit); err == nil {
-			t.Errorf("%s: extracted", name)
+		if err != nil {
+			t.Errorf("%s: %v", c.Name, err)
+			continue
 		}
-	}
-}
-
-func TestZipCRCIsChecked(t *testing.T) {
-	path := zipOf(t, []member{{"station/a", 0o100644, "hello world", zip.Store}})
-	b, _ := os.ReadFile(path)
-	b = bytes.Replace(b, []byte("hello world"), []byte("hello WORLD"), 1)
-	os.WriteFile(path, b, 0o600)
-	if err := extractZip(path, t.TempDir(), "station", maxExpanded); err == nil {
-		t.Error("a member whose CRC does not match was extracted")
+		files := 0
+		filepath.WalkDir(tree, func(_ string, d os.DirEntry, _ error) error {
+			if d != nil && d.Type().IsRegular() {
+				files++
+			}
+			return nil
+		})
+		if files != len(c.Files) {
+			t.Errorf("%s: %d files, want %d", c.Name, files, len(c.Files))
+		}
+		for _, f := range c.Files {
+			got, err := os.ReadFile(filepath.Join(tree, f.Path))
+			info, _ := os.Stat(filepath.Join(tree, f.Path))
+			if err != nil || string(got) != f.Text || info.Mode().Perm() != f.Mode {
+				t.Errorf("%s: %s = %q (%v), want %q (%v)", c.Name, f.Path, got, info.Mode(), f.Text, f.Mode)
+			}
+		}
 	}
 }

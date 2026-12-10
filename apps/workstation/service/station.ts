@@ -166,7 +166,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
   // The Bundle layer of the page's two-layer update; the image layer is the next route.
   routes.push(createHostUpdate({ state, terminals: workspaceShell, bootstrap: config.bootstrap,
-    maintaining: () => currentMaintenance() !== undefined }).handle);
+    maintaining: () => currentMaintenance() !== undefined, components: () => systemPackages.components() }).handle);
   // GET/POST /api/settings/host-info (host-info.ts): 开发版 and the update channel, chosen in 设置 › 主机; a change has
   // stage 1 check again at once.
   const hostInfo = createHostInfo({ state, changed: () => void settings.checkComponents(() => {}, { now: true }).catch(() => {}) });
@@ -193,14 +193,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // GET/POST /api/host/system-packages (开发环境 › 系统软件包, system-packages.ts): Ubuntu packages with apt-get into this
   // container, by a station that runs as root; their names on the state volume. Host login cookie only (no step agent);
   // a POST is admitted as a write. Its startup() below reinstalls, once and in the background, what a rebuilt container lacks.
-  const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap });
+  const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap, gh: github,
+    workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path) });
   routes.push(systemPackages.handle);
   // GET/POST /api/host/health (健康检查, host-health.ts): the Bundle's pf --json doctor in a child process, with the
   // station pf's environment and mise's directories, the download origins asked once, the state volume's disk and,
   // while the container engine runs, one try of its network (container-network.ts); 清理 is the check with one of
   // doctor's prunes. Host login cookie only (no step agent).
   const hostPlatform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
-  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), containerNetwork: async signal => {
+  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(), containerNetwork: async signal => {
     if ((await containers.view()).state !== 'running') return;
     return probeContainerNetwork({ call: dockerApi(dockerSocket), platform: hostPlatform, signal });
   } });
@@ -755,6 +756,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
         const refused = await harnesses.setRegistry(input.registry, () => authorizeRequest(token));
         if (refused) throw new HttpError(400, refused);
+      } else if (input && Object.hasOwn(input, 'node')) {
+        // `{node:'install'}` (「安装 Node.js」, node-install.ts): nodejs.org's LTS into ~/.local, the harnesses' default Node.
+        if (Object.keys(input).length !== 1 || input.node !== 'install') throw new HttpError(400, 'Expected only node: install.');
+        if (stationIssue) throw new HttpError(409, stationIssue);
+        harnesses.installNode(() => authorizeRequest(token));
       } else if (input) {
         const { harness, action } = input;
         const count = Object.keys(input).length;
@@ -1296,5 +1302,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // 主机启动后自动重装 (system-packages.ts): never awaited, never on the start's path.
   systemPackages.startup();
   void butler.reconcile();
-  return { server, close, origins };
+  return { server, close, origins, components: () => systemPackages.components(),
+    onComponentsSettled: (listener: () => void) => systemPackages.onSettled(listener) };
 }

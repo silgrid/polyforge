@@ -22,7 +22,7 @@ import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } fro
 import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing, restrictedPiProfile } from './pi-restricted.ts';
 import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
-import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { withMiseShims } from '../mise-shims.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
@@ -42,7 +42,7 @@ const executable = () => {
   return /[\\/]/.test(name) ? resolve(name) : name;
 };
 const childEnv = () => {
-  // Pi's bash tool finds the owner's mise toolchains first (mise-shims.ts); Pi itself runs on the station's Node (harnessLaunch).
+  // Pi's bash tool finds the owner's mise toolchains first (mise-shims.ts); Pi itself runs on the Node its PATH finds.
   // `pf` there starts from the compile cache (compile-cache.ts).
   const env: NodeJS.ProcessEnv = { ...withMiseShims(process.env), ...nodeCompileCacheEnv() };
   // Pi reads the operator's configuration from its default ~/.pi/agent only. A session's access policy is its launch's
@@ -197,12 +197,12 @@ class PiRuntime implements Runtime {
     this.hosted = hosted;
     this.policy = restricted || hosted ? undefined : policy;
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
-    const launch = harnessLaunch(restricted?.bin ?? binary, [
+    const launch = { command: restricted?.bin ?? binary, args: [
       '--mode', 'rpc', '--session-dir', stateDir,
       ...(restricted ? [] : ['--session-id', input.id]),
       '--offline', '--no-approve', '--no-mcp', ...(restricted ? ['--no-skills'] : []), '--no-prompt-templates',
       ...(restricted?.args ?? (hosted ? hostedArgs(hosted) : native)),
-    ]);
+    ] };
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
     // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables
     // over them, and last the session's marker (preview.ts sessionMarker), by which 端口 names this session for a server
@@ -753,8 +753,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
     async available() {
       const binary = select();
       return !!binary && new Promise<boolean>(resolve => {
-        const launch = harnessLaunch(binary, ['--offline', '--version']);
-        execFile(launch.command, launch.args, {
+        execFile(binary, ['--offline', '--version'], {
           env: childEnv(), timeout: 5_000, killSignal: 'SIGKILL', windowsHide: true,
         }, error => resolve(!error));
       });

@@ -529,11 +529,28 @@ export function createGitHub({ state, workspace, stationIssue, home = homedir(),
     return job?.state === 'running' || quick !== undefined;
   }
 
+  /**
+   * 系统软件包's default list names gh: installs it as 安装 gh does when ~/.local/bin/gh is not a working one (an install
+   * already running is waited for) and answers whether it is ready now, with the install's reason when not.
+   */
+  async function ensureGh(): Promise<{ ready: boolean; error?: string }> {
+    if ((await ghState()).state === 'ready') return { ready: true };
+    const refused = issue();
+    if (refused) return { ready: false, error: refused };
+    if (quick) await quick.catch(() => {});
+    // A page's install may have started meanwhile: that one is waited for.
+    if (!busy()) launch('install', install);
+    const current = job!;
+    await current.done;
+    if ((await ghState()).state === 'ready') return { ready: true };
+    return { ready: false, error: current.kind === 'install' && current.error ? current.error : 'gh 没有装好。' };
+  }
+
   async function close(): Promise<void> {
     closing.abort();
     job?.abort.abort();
     await Promise.allSettled([job?.done, quick]);
   }
 
-  return { handle, status, act, close, get busy() { return busy(); } };
+  return { handle, status, act, close, ensureGh, get busy() { return busy(); } };
 }

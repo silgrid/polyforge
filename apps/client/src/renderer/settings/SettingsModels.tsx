@@ -93,7 +93,7 @@ export function installationState(setup: SettingsViewProps['harnessSetup'], harn
   const updating = Boolean(setup?.updating?.includes(harness));
   const state = setup?.pending?.includes(harness) ? 'installing' : error ? 'failed' : updating ? 'ready' : row?.state;
   return { state, updating, version: row?.version, error: error ?? row?.error, detail: error ? undefined : row?.detail,
-    startedAt: row?.state === 'installing' ? row.startedAt : undefined };
+    startedAt: row?.state === 'installing' ? row.startedAt : undefined, offerNode: !error && row?.offerNode === true };
 }
 
 /**
@@ -454,7 +454,7 @@ function HarnessInstallation({ harness, setup, connected, extensions }: {
   harness: Harness; setup: SettingsViewProps['harnessSetup']; connected: boolean; extensions?: PiExtensionsState;
 }) {
   const label = harnessLabel(harness);
-  const { state, updating, version, error, detail, startedAt } = installationState(setup, harness);
+  const { state, updating, version, error, detail, startedAt, offerNode } = installationState(setup, harness);
   const elapsed = useElapsed(startedAt);
   const update = state === 'ready' ? setup?.update : undefined;
   const feedback = setup?.updateFeedback?.[harness];
@@ -507,7 +507,33 @@ function HarnessInstallation({ harness, setup, connected, extensions }: {
       {feedback?.kind === 'up-to-date' && <p className="pf-settings-muted">没有可用更新。</p>}
     </div>
     {state === 'failed' && feedback?.kind !== 'failed' && <InstallFailure reason={error} detail={detail} alert />}
+    {offerNode && <NodeInstall setup={setup} connected={connected} />}
   </>;
+}
+
+/**
+ * 「安装 Node.js」 under a refusal that is the harnesses' Node: the host puts nodejs.org's LTS into ~/.local (first on its
+ * PATH). It is the default; another version is the owner's own (nvm or another manager, linked as ~/.local/bin/node).
+ */
+function NodeInstall({ setup, connected }: { setup: SettingsViewProps['harnessSetup']; connected: boolean }) {
+  const [refused, setRefused] = useState<string>();
+  const job = setup?.node?.install;
+  const running = job?.state === 'running';
+  return <div className="pf-settings-node-install" role="group" aria-label="Harness 用的 Node.js">
+    <p className="pf-settings-muted">
+      {setup?.node?.version ? `PATH 上的 Node.js：${setup.node.version}（${setup.node.node}）。` : 'PATH 上没有 Node.js。'}
+      「安装 Node.js」装 nodejs.org 的当前 LTS 到 ~/.local（在状态卷上），作为默认版本；要换版本请自己用 nvm 等，并把选定的 node 链接到 ~/.local/bin/node。
+    </p>
+    <div className="pf-settings-actions">
+      <Button kind="primary" disabled={!connected || running || !setup?.installNode} onClick={() => {
+        setRefused(undefined);
+        void setup?.installNode?.().catch((error: unknown) => setRefused(error instanceof Error ? error.message : String(error)));
+      }}>{running ? '正在安装 Node.js…' : '安装 Node.js'}</Button>
+    </div>
+    {job?.state === 'done' && <p className="pf-settings-muted" role="status">已安装 Node.js {job.version}，可以重试安装。</p>}
+    {job?.state === 'failed' && <InstallFailure reason={job.error} detail={job.detail} alert />}
+    {refused && <p className="pf-settings-error" role="alert">{refused}</p>}
+  </div>;
 }
 
 /** Pi's own authorizations, a row each: a stored API key is replaced in place (a new value and Enter); OAuth stays in Pi. */

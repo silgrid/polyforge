@@ -1,24 +1,30 @@
 import { randomUUID } from 'node:crypto';
-import { readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { mkdtemp, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { readMirrorChoice } from './host-env.ts';
 import type { MirrorChoice } from './host-env.ts';
+import { componentsMissingPrefix } from './engine-state.ts';
+import { readDeclaration } from './env-declaration.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { bundleBootstrap, bundleSupervised, hostRoute } from './supervisor.ts';
 import { messageOf, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds, urlCredentials } from './tool-install.ts';
 
-// 设置 → 主机 → 开发环境 → 系统软件包 (polyforge#286 dev.31 HEALTH, owner 12-05): Ubuntu packages (gcc, libssl-dev, …)
-// installed with apt-get into the host container itself, where a rebuilt container (an image upgrade, a reinstall)
-// no longer has them. Only the names the owner asked for persist: <state>/system-packages.json
-// `{"schema":1,"auto":true,"packages":[…]}`, the switch 「主机启动后自动重装」 beside them. With the switch on (the
-// default) the station, once it is up, reinstalls in the background what the list names and the container lacks: not
+// 设置 → 主机 → 开发环境 → 系统软件包: Ubuntu packages installed with apt-get into the host container itself, where a
+// rebuilt container (an image upgrade, a reinstall) no longer has them. The image carries only Ubuntu and stage 0, so
+// what the host wants is the union of three sources, joined only here and never stored together: the default list
+// (defaultAptPackages, by Ubuntu codename, plus gh through 设置 › Git 与 GitHub's installer into ~/.local/bin, since
+// Ubuntu's gh is old and /usr/bin would shadow a newer one), the owner's list (<state>/system-packages.json
+// `{"schema":1,"auto":true,"packages":[…]}`, the switch 「主机启动后自动重装」 beside it) and the systemPackages each
+// enabled workspace's repositories declare (.repo/<repo>/.polyforge/environment.json). With the switch on (the
+// default) the station, once it is up, installs in the background what the union names and the container lacks: not
 // on the start's path, no part of the launcher's health gate, one attempt per station — a failure only shows here and
-// in 健康检查. apt-get needs root: only a station that runs as root installs (the Mac's own host, a Linux host installed
+// in 健康检查, whose 全部重装 retries. Until the default list's apt part is installed the station does not start its
+// engine (components(): 「组件未装好」), so a host without git or python3 claims no work and refuses an upgrade. apt-get needs root: only a station that runs as root installs (the Mac's own host, a Linux host installed
 // by root); any other says how to switch and installs nothing (owner 12-05: no privilege helper). Only inside the host
 // container (under the Bundle launcher), never on a development machine.
 // A job: `dpkg --configure -a` (an interrupted one finishes), `apt-get update --error-on=any` (an offline update fails
@@ -44,6 +50,13 @@ const pidFileName = 'system-packages.pid';
 /** A Debian package name (policy §5.6.1): lowercase letters, digits, `+ - .`, two or more, starting with a letter or digit. */
 export const packageNamePattern = /^[a-z0-9][a-z0-9+.-]{1,63}$/;
 const maxNames = 32;
+/**
+ * The default list's apt part by Ubuntu codename (versions follow the release's archive, which drops old patch
+ * releases; 健康检查 shows what is installed). gh is the default list's too, installed apart (github.ts).
+ */
+export const defaultAptPackages: Readonly<Record<string, readonly string[]>> = {
+  noble: ['git', 'openssh-client', 'curl', 'python3', 'unzip', 'build-essential', 'libatomic1'],
+};
 const maxLogLines = 2000;
 const maxLineChars = 500;
 const actions = new Set(['install', 'reinstall', 'forget', 'auto', 'cancel', 'adopt']);
@@ -57,6 +70,10 @@ type Support = 'ok' | 'not-root' | 'unsupported';
 type Step = 'configure' | 'update' | 'install';
 type JobState = 'running' | 'done' | 'failed' | 'cancelled';
 export type PackageRow = { name: string; installed: boolean; version?: string };
+/** `source`: the first of the default list, the owner's list and a repository's declaration that names it; `repos` the declaring ones. */
+export type WantedRow = PackageRow & { source: 'default' | 'list' | 'repo'; repos?: string[] };
+/** A repository's declared systemPackages (`<workspace name>/<repo>`), or why they could not be read. */
+export type DeclaredPackages = { repo: string; names: string[] } | { repo: string; error: string };
 export type SystemPackagesJob = {
   id: string; action: 'install' | 'reinstall'; names: string[]; trigger: 'page' | 'start'; step: Step; state: JobState;
   elapsedMs: number; error?: string; detail?: string; log: string[];
@@ -69,9 +86,15 @@ export type SystemPackagesView = {
   /** 主机启动后自动重装. */
   auto: boolean;
   mirror: MirrorChoice;
-  /** The list, each name with dpkg's verdict in this container. */
-  packages: PackageRow[];
+  /** The union (default list, the owner's list, the repositories' declarations), each name with dpkg's verdict here. */
+  packages: WantedRow[];
   missing: string[];
+  /** Each enabled workspace's repository that declares systemPackages, or why it could not be read. */
+  declared?: DeclaredPackages[];
+  /** gh, the default list's one install outside apt: ready, or why not (absent where this host does not install). */
+  gh?: { ready: boolean; error?: string };
+  /** 「组件未装好」: the default list's apt part this container lacks (the engine waits for it); absent when complete. */
+  components?: { missing: string[]; message: string };
   queryError?: string;
   /** 清单外的包: what a terminal or an agent installed with apt and the list lacks (root hosts; absent when none). */
   unlisted?: string[];
@@ -208,6 +231,10 @@ export type SystemPackagesOptions = {
   env?: NodeJS.ProcessEnv;
   /** Where a job's sources list is written (a fresh directory, removed after the job). */
   tmp?: string;
+  /** The enabled workspaces' directories (their .repo/<repo>/.polyforge/environment.json declare systemPackages). */
+  workspaces?: () => readonly string[] | undefined;
+  /** gh's installer (github.ts ensureGh); none: gh is not this module's. */
+  gh?: { ensureGh: () => Promise<{ ready: boolean; error?: string }> };
   timeouts?: Partial<SystemPackagesTimeouts>;
 };
 
@@ -215,7 +242,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   platform = process.platform, arch = process.arch, osRelease = '/etc/os-release',
   keyring = '/usr/share/keyrings/ubuntu-archive-keyring.gpg',
   bin = { aptGet: '/usr/bin/apt-get', dpkg: '/usr/bin/dpkg', dpkgQuery: '/usr/bin/dpkg-query', aptMark: '/usr/bin/apt-mark' },
-  aptLog = '/var/log/apt', env: baseEnv = process.env, tmp = tmpdir(), timeouts: overrides = {} }: SystemPackagesOptions) {
+  aptLog = '/var/log/apt', env: baseEnv = process.env, tmp = tmpdir(), workspaces = () => [], gh, timeouts: overrides = {} }: SystemPackagesOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const listPath = join(state, listFile);
   const pidFile = join(state, pidFileName);
@@ -225,6 +252,8 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   let startupTimer: ReturnType<typeof setTimeout> | undefined;
   let startupState: SystemPackagesView['startup'];
   let quick: Promise<unknown> | undefined;
+  let ghState: { ready: boolean; error?: string } | undefined;
+  const settled = new Set<() => void>();
   const now = () => performance.now();
 
   // A station that died during a job left apt-get or dpkg running: stop it; the next job's dpkg --configure -a repairs.
@@ -267,6 +296,44 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     } finally { await rm(pending, { force: true }); }
   }
 
+  /** What the default list's apt part names on this Ubuntu (none on another system). */
+  function defaults(): string[] {
+    return [...(defaultAptPackages[codename() ?? ''] ?? [])];
+  }
+
+  /** The enabled workspaces' repositories' systemPackages, each repository once per workspace. */
+  function declared(): DeclaredPackages[] {
+    const out: DeclaredPackages[] = [];
+    for (const workspace of workspaces() ?? []) {
+      let repos: string[];
+      try { repos = readdirSync(join(workspace, '.repo'), { withFileTypes: true }).filter(entry => entry.isDirectory()).map(entry => entry.name).sort(); }
+      catch { continue; }
+      for (const repo of repos) {
+        const read = readDeclaration(join(workspace, '.repo', repo));
+        const name = `${basename(workspace)}/${repo}`;
+        if (!read) continue;
+        if ('error' in read) out.push({ repo: name, error: read.error });
+        else if (read.declaration.systemPackages.length) out.push({ repo: name, names: read.declaration.systemPackages });
+      }
+    }
+    return out;
+  }
+
+  /** The union in order — the default list, the owner's list, the declarations — each name once with its first source. */
+  function wanted(list: List, repos: DeclaredPackages[]): Omit<WantedRow, 'installed' | 'version'>[] {
+    const rows = new Map<string, Omit<WantedRow, 'installed' | 'version'>>();
+    for (const name of defaults()) rows.set(name, { name, source: 'default' });
+    for (const name of list.packages) if (!rows.has(name)) rows.set(name, { name, source: 'list' });
+    for (const entry of repos) {
+      if ('error' in entry) continue;
+      for (const name of entry.names) {
+        const row = rows.get(name) ?? { name, source: 'repo' as const };
+        rows.set(name, { ...row, repos: [...row.repos ?? [], entry.repo] });
+      }
+    }
+    return [...rows.values()];
+  }
+
   /** dpkg's verdict for each of `names` in this container (dpkg-query needs no root). */
   async function query(names: string[]): Promise<{ rows: PackageRow[]; error?: string }> {
     if (!names.length) return { rows: [] };
@@ -305,14 +372,51 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   async function view(): Promise<SystemPackagesView> {
     const { support: verdict, reason } = support();
     const list = readList();
-    const [read, offered] = await Promise.all([platform === 'linux' && verdict !== 'unsupported' ? query(list.packages)
-      : { rows: list.packages.map(name => ({ name, installed: false })) }, verdict === 'ok' ? unlisted(list.packages) : []]);
+    const repos = declared();
+    const rows = wanted(list, repos);
+    const names = rows.map(row => row.name);
+    const [read, offered] = await Promise.all([platform === 'linux' && verdict !== 'unsupported' ? query(names)
+      : { rows: names.map(name => ({ name, installed: false })) },
+      verdict === 'ok' ? unlisted([...names]) : []]);
+    const packages = rows.map((row, index) => ({ ...row, ...read.rows[index]!, name: row.name }));
+    const lacking = gated() && !('error' in read && read.error)
+      ? packages.filter(row => row.source === 'default' && !row.installed).map(row => row.name) : [];
     return {
       support: verdict, ...(reason ? { reason, message: sentence(reason) } : {}), auto: list.auto, mirror: readMirrorChoice(state),
-      packages: read.rows, missing: read.rows.filter(row => !row.installed).map(row => row.name),
+      packages, missing: packages.filter(row => !row.installed).map(row => row.name),
       ...('error' in read && read.error ? { queryError: read.error } : {}), ...(offered.length ? { unlisted: offered } : {}),
+      ...(repos.length ? { declared: repos } : {}), ...(ghState ? { gh: ghState } : {}),
+      ...(lacking.length ? { components: { missing: lacking, message: componentsText(lacking) } } : {}),
       ...(startupState ? { startup: startupState } : {}), ...(job ? { job: jobView(job) } : {}),
     };
+  }
+
+  /** Whether the engine waits for the default list here: a host container (its bootstrap) that installs, run as root. */
+  function gated(): boolean {
+    const { support: verdict, reason } = support();
+    return verdict === 'ok' || (reason === 'not-supervised' && statIsFile(bootstrap) && uid === 0 && Boolean(codename()));
+  }
+
+  /** 「组件未装好」 with what is missing and what happens about it now. */
+  function componentsText(lacking: string[]): string {
+    const state = running() ? '正在后台安装' : job?.state === 'failed' && job.error ? `安装失败：${job.error.replace(/[。.]$/, '')}，去健康检查重试`
+      : '去健康检查安装';
+    return `${componentsMissingPrefix}：缺 ${lacking.join('、')}（${state}）。`;
+  }
+
+  /**
+   * What keeps the engine from starting here: 「组件未装好」 while the default list's apt part is not installed in this
+   * container; undefined when it is, or where this station installs nothing (a development machine, a host not root).
+   * A host container counts by its bootstrap alone: at the station's first start the launcher's control socket is not
+   * open yet, and the gate must hold then too.
+   */
+  async function components(): Promise<string | undefined> {
+    if (!gated()) return;
+    const names = defaults();
+    const read = await query(names);
+    if (read.error) return;
+    const lacking = read.rows.filter(row => !row.installed).map(row => row.name);
+    return lacking.length ? componentsText(lacking) : undefined;
   }
 
   /** One line of apt's output for the log: escapes gone, a URL's credentials masked, at most maxLineChars. */
@@ -384,7 +488,10 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
       const detail = (error as { detail?: string }).detail;
       if (detail) current.detail = detail;
       console.error(`[system-packages] ${trigger === 'start' ? '启动后自动重装' : '安装'}失败：${current.error}${detail ? `\n${detail}` : ''}`);
-    }).finally(() => { current.ended = now(); });
+    }).finally(() => {
+      current.ended = now();
+      for (const listener of settled) listener();
+    });
     return current;
   }
 
@@ -426,7 +533,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     }
     if (action === 'reinstall') {
       requireOk();
-      const missing = (await query(readList().packages)).rows.filter(row => !row.installed).map(row => row.name);
+      const missing = (await query(wanted(readList(), declared()).map(row => row.name))).rows.filter(row => !row.installed).map(row => row.name);
       verify();
       if (running()) throw busyRefusal();
       if (missing.length) launch('reinstall', missing, 'page');
@@ -478,7 +585,8 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
       if (closing.signal.aborted) return;
       try {
         const list = readList();
-        if (!list.auto || !list.packages.length) {
+        const names = wanted(list, declared()).map(row => row.name);
+        if (!list.auto || !names.length) {
           startupStatus('skipped', !list.auto ? 'auto-off' : 'empty-list');
           return;
         }
@@ -492,7 +600,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
         }
         if (running() || quick) { retry(); return; }
         startupStatus('checking');
-        const read = await query(list.packages);
+        const read = await query(names);
         if (closing.signal.aborted) return;
         if (read.error) { startupStatus('skipped', 'query-failed'); return; }
         if (running() || quick) { retry(); return; }
@@ -505,14 +613,19 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
           return;
         }
         const missing = read.rows.filter(row => !row.installed).map(row => row.name);
-        if (!missing.length) { startupStatus('skipped', 'already-installed'); return; }
-        console.log(`[system-packages] 容器里缺少清单中的 ${missing.join('、')}，开始自动重装。`);
+        if (!missing.length) {
+          startupStatus('skipped', 'already-installed');
+          void ensureGh();
+          return;
+        }
+        console.log(`[system-packages] 容器里缺少 ${missing.join('、')}，开始自动安装。`);
         startupStatus('running');
         const current = launch('reinstall', missing, 'start');
         void current.done.then(() => {
           if (closing.signal.aborted) return;
           startupStatus(current.state === 'done' ? 'done' : 'failed');
-          if (current.state === 'done') console.log(`[system-packages] 启动后自动重装完成：${missing.join('、')}。`);
+          if (current.state === 'done') console.log(`[system-packages] 启动后自动安装完成：${missing.join('、')}。`);
+          void ensureGh();
         });
       } catch (error) {
         startupStatus('failed', 'query-failed');
@@ -520,6 +633,14 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
       }
     };
     void check();
+  }
+
+  /** gh after the apt part (its installer needs tar and the network, no apt): its outcome shows in the view. */
+  async function ensureGh(): Promise<void> {
+    if (!gh || closing.signal.aborted) return;
+    try { ghState = await gh.ensureGh(); }
+    catch (error) { ghState = { ready: false, error: messageOf(error) }; }
+    if (!ghState.ready) console.error(`[system-packages] gh 没有装好：${ghState.error ?? '未知原因'}`);
   }
 
   function statIsFile(path: string): boolean {
@@ -569,5 +690,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     return jobView(current);
   }
 
-  return { handle, view, act, inspect, install, startup, close, get busy() { return running() || quick !== undefined; } };
+  /** `listener` runs whenever an apt job has ended, whatever its outcome (the engine's gate retries then). */
+  const onSettled = (listener: () => void) => { settled.add(listener); };
+  return { handle, view, act, inspect, install, startup, close, components, onSettled, get busy() { return running() || quick !== undefined; } };
 }

@@ -107,11 +107,11 @@ function untimed(event: ReturnType<typeof agentEvent>) {
   return { ...event, message };
 }
 
-test('Claude runs on the station\'s own Node when its command is a Node script; its tools see mise\'s shims first', testOptions, async t => {
+test('a Node script in Claude\'s place runs on the node PATH finds (the owner\'s), not the station\'s; its tools see mise\'s shims first', testOptions, async t => {
   const h = await environment(t);
   const shimmed = join(h.root, 'other-node');
   await mkdir(shimmed);
-  await writeFile(join(shimmed, 'node'), '#!/bin/sh\necho not the station node >&2\nexit 3\n', { mode: 0o700 });
+  await writeFile(join(shimmed, 'node'), `#!/bin/sh\nPF_TEST_OWNER_NODE=1 exec ${process.execPath} "$@"\n`, { mode: 0o700 });
   const data = join(h.root, 'mise data');
   const previous = [process.env.PATH, process.env.MISE_DATA_DIR, process.env.PF_STATION_WORKSPACE, process.env.POLYFORGE_DATA_DIR] as const;
   process.env.PATH = `${shimmed}${delimiter}${process.env.PATH}`;
@@ -131,7 +131,7 @@ test('Claude runs on the station\'s own Node when its command is a Node script; 
   await native.runtime.prompt('hello');
   await native.event('agent_settled');
   const [launch] = (await h.records()).filter(row => row.kind === 'launch');
-  assert.equal(launch.execPath, process.execPath);
+  assert.equal(launch.owner, '1');
   assert.equal(launch.path, `${join(data, 'shims')}${delimiter}${process.env.PATH}`);
   assert.equal(launch.miseData, data);
   assert.equal(launch.miseTrusted, join(h.root, 'work space'));

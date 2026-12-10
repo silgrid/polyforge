@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
+import { rmSync } from 'node:fs';
 import { lstat, mkdir, mkdtemp, readFile, readlink, rm, symlink, writeFile } from 'node:fs/promises';
 import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -49,7 +50,7 @@ const integrityOf = (bytes: Buffer) => `sha512-${createHash('sha512').update(byt
  * HTTP status to answer with; each listed version carries a dist as a real one does, its tarball served from the same
  * origin (through `tamper`). `seen` collects `<host> <package>` for each metadata lookup.
  */
-function fakeRegistry(answer: (name: string, origin: string) => { latest: string; versions: string[] } | number,
+function fakeRegistry(answer: (name: string, origin: string) => { latest: string; versions: string[]; engines?: string } | number,
   seen: string[] = [], tamper = (bytes: Buffer, _origin: string) => bytes): typeof fetch {
   return async url => {
     const target = new URL(String(url));
@@ -61,10 +62,19 @@ function fakeRegistry(answer: (name: string, origin: string) => { latest: string
     const answered = answer(name, target.origin);
     if (typeof answered === 'number') return new Response('', { status: answered });
     return Response.json({ name, 'dist-tags': { latest: answered.latest }, versions: Object.fromEntries(answered.versions.map(version =>
-      [version, { dist: { tarball: `${target.origin}${target.pathname}/-/${version}`, integrity: integrityOf(tarballBytes(version)) } }])) });
+      [version, { dist: { tarball: `${target.origin}${target.pathname}/-/${version}`, integrity: integrityOf(tarballBytes(version)) },
+        ...(answered.engines ? { engines: { node: answered.engines } } : {}) }])) });
   };
 }
 const noLookup: typeof fetch = async () => assert.fail('a harness the workstation does not manage is never looked up on npm');
+
+// The harnesses run on the owner's Node, the node and npm PATH finds (node-install.ts): this file's own Node and an npm
+// stand-in come first on PATH for every case (the installs themselves are fakes).
+const ownerBin = await mkdtemp(join(tmpdir(), 'station-harness-node-'));
+await symlink(process.execPath, join(ownerBin, 'node'));
+await writeFile(join(ownerBin, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+process.env.PATH = `${ownerBin}:${process.env.PATH ?? ''}`;
+process.once('exit', () => rmSync(ownerBin, { recursive: true, force: true }));
 
 function restoreEnv(keys: string[]) {
   const original = new Map(keys.map(key => [key, process.env[key]]));
@@ -782,4 +792,60 @@ test('重建环境\'s cancel stops the install its ensure started, leaving no fa
   assert.equal(signals.length, 2);
   release();
   assert.deepEqual(await page, { id: 'pi', state: 'ready', version: '1.7.0' });
+});
+
+test('Pi runs on the owner\'s Node: none on PATH or one below its engines is refused with 「安装 Node.js」, which installs one Pi then runs on', { timeout: 60_000 }, async t => {
+  const root = await mkdtemp(join(tmpdir(), 'station-harness-owner-node-'));
+  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
+  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
+  delete process.env.PF_STATION_PI;
+  delete process.env.PF_STATION_CLAUDE;
+  t.mock.method(console, 'error', () => {});
+  t.mock.method(console, 'warn', () => {});
+  const workspace = join(root, 'workspace');
+  const home = join(root, 'home');
+  const old = join(root, 'node18');
+  await mkdir(workspace, { recursive: true });
+  await mkdir(old, { recursive: true });
+  await writeFile(join(old, 'node'), '#!/bin/sh\necho v18.19.1\n', { mode: 0o755 });
+  await writeFile(join(old, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  const { nodeDist, officialDist, mirrorDist } = await import('./fixtures/node-dist.ts');
+  const dist = await nodeDist();
+  const registry = fakeRegistry(() => ({ latest: '1.8.0', versions: ['1.8.0'], engines: '>=22.19.0' }));
+  const request: typeof fetch = async (url, init) => String(url).startsWith(officialDist) ? dist(url, init) : registry(url, init);
+  const env: NodeJS.ProcessEnv = { PATH: join(root, 'empty') };
+  const harnesses = createHarnesses({ workspace }, undefined, request, home, { env, nodeDist: { official: officialDist, mirror: mirrorDist } });
+  t.after(() => harnesses.close());
+  const initialize = async () => {
+    const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
+    await harnesses.initialize('pi', () => {});
+    if (harnesses.busy) await settled;
+    return (await harnesses.snapshot()).harnesses[0];
+  };
+
+  // No Node at all: refused before the registry is asked, with the offer.
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', offerNode: true,
+    error: 'PATH 上没有 Node.js（node）。可以点「安装 Node.js」，或自己装好后把 node 放到 PATH 上。' });
+  // Ubuntu's Node 18: Pi 1.8.0 asks for >=22.19.0.
+  env.PATH = old;
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', offerNode: true,
+    error: `PATH 上的 Node.js 是 18.19.1（${join(old, 'node')}），Pi 要 Node.js >=22.19.0。可以点「安装 Node.js」装新的 LTS，或自己换一个版本。` });
+  assert.equal((await harnesses.snapshot()).node.version, '18.19.1');
+
+  // 「安装 Node.js」: the LTS lands in ~/.local/bin, first on the image's PATH.
+  harnesses.installNode(() => {});
+  while ((await harnesses.snapshot()).node.install?.state === 'running') await delay(20);
+  assert.equal((await harnesses.snapshot()).node.install?.state, 'done');
+  env.PATH = `${join(home, '.local/bin')}:${old}`;
+  // Now npm (the installed one, by PATH) installs Pi, and Pi answers its version on that Node.
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'ready', version: '1.8.0' });
+  const npm = JSON.parse(await readFile(join(home, '.local/npm-args.json'), 'utf8')) as { args: string[]; env: string[] };
+  assert.equal(npm.args[npm.args.indexOf('--prefix') + 1], join(home, '.local'));
+  assert.ok(npm.args.some(arg => arg.startsWith('--userconfig=')) && npm.args.some(arg => arg.startsWith('--globalconfig=')), npm.args.join(' '));
+  assert.deepEqual(npm.env.filter(name => /^(npm_config_prefix|NPM_CONFIG_PREFIX|PREFIX)$/i.test(name)), []);
+  await assert.rejects(lstat(join(home, '.npmrc')), { code: 'ENOENT' });
+  // 健康检查's row: this Node, and Pi's own engines met.
+  const node = await harnesses.nodeView();
+  assert.deepEqual({ node: node.node, version: node.version, requirements: node.requirements },
+    { node: join(home, '.local/bin/node'), version: '24.99.0', requirements: [{ harness: 'pi', range: '>=22.19.0', ok: true }] });
 });

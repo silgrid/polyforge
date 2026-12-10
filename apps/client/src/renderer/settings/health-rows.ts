@@ -11,7 +11,7 @@
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import type { HostAihub } from '@polyforge/shared';
 import { formatBytes } from '../format.ts';
-import type { ContainerNetwork, DoctorItem, DoctorStatus, HealthDisk, HealthOrigin, HealthReport, PruneTarget, SystemPackagesView } from './health-client.ts';
+import type { ContainerNetwork, DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, PruneTarget, SystemPackagesView } from './health-client.ts';
 import type { HostImageCheck } from './host-image-client.ts';
 import type { SettingsPage, SettingsTarget } from './types.ts';
 
@@ -57,6 +57,8 @@ export type HealthInputs = {
   remote?: { state: string; enabled: boolean; reason?: string };
   /** Each AIHub connection's name by its profile (设置 › AIHub › 连接). */
   connections?: ReadonlyMap<string, string>;
+  /** The harnesses' Node (host-health.ts). */
+  harnessNode?: HarnessNodeHealth;
 };
 
 type Entry = {
@@ -209,12 +211,42 @@ function harnessRows(report: HealthReport): HealthRow[] {
   });
 }
 
+/**
+ * The Node the harnesses run on (PATH's node, the owner's): 需要处理 when an installed harness asks for a version it is not
+ * (or there is none), 提醒 with no node and no harness yet or a range the host could not read; each offers the Harness page,
+ * whose 「安装 Node.js」 installs the default LTS.
+ */
+function harnessNodeRow(found: HarnessNodeHealth): HealthRow {
+  const base = { id: 'harness-node', group: 'components' as const, title: 'Harness 用的 Node.js',
+    action: open('去 Harness', 'models', { section: 'install' }) };
+  const wants = found.requirements.map(item => `${harnessNames[item.harness] ?? item.harness} 要 ${item.range}`).join('，');
+  if (!found.node || !found.version) {
+    const why = found.node ? found.error ?? `${found.node} 不能运行。` : 'PATH 上没有 Node.js。';
+    return { ...base, status: found.requirements.length ? 'fail' : 'warn',
+      summary: `${why}${wants ? `${wants}。` : 'Pi 和 Claude Code 要用 PATH 上的 node 和 npm 安装和运行。'}` };
+  }
+  const where = `${found.version}（${found.node}）${found.npm ? '' : '，没有 npm'}`;
+  const unmet = found.requirements.filter(item => item.ok === false);
+  if (unmet.length) {
+    return { ...base, status: 'fail', summary: `PATH 上的 Node.js 是 ${where}，${unmet.map(item =>
+      `${harnessNames[item.harness] ?? item.harness} 要 ${item.range}`).join('，')}。` };
+  }
+  if (found.requirements.some(item => item.ok === undefined)) return { ...base, status: 'warn', summary: `Node.js ${where}；${wants}，有的范围读不懂。` };
+  if (!found.npm) return { ...base, status: 'warn', summary: `Node.js ${where}：装或更新 Harness 要用 npm。` };
+  const { action: _action, ...pass } = base;
+  return { ...pass, status: 'pass', summary: `Node.js ${where}${wants ? `，满足 ${wants}` : ''}。` };
+}
+
 function packagesRows(packages: SystemPackagesView): HealthRow[] {
   const rows: HealthRow[] = [];
   if (packages.unlisted?.length) {
     rows.push({ id: 'system-packages-unlisted', group: 'tools', title: '清单外的包', status: 'warn',
       summary: `终端里用 apt 装过、清单里没有：${packages.unlisted.join('、')}。容器重建后它们会没有；加入清单后会自动装回。`,
       action: { kind: 'adopt', label: '加入清单', names: [...packages.unlisted] } });
+  }
+  if (packages.gh && !packages.gh.ready) {
+    rows.push({ id: 'system-packages-gh', group: 'tools', title: 'gh（GitHub 命令行）', status: 'warn',
+      summary: `默认列表里的 gh 没有装好：${packages.gh.error ?? '原因见主机日志。'}`, action: open('去装 gh', 'github') });
   }
   if (!packages.packages.length && !packages.startup) return rows;
   const base = { id: 'system-packages', group: 'tools' as const, title: '系统软件包' };
@@ -231,6 +263,12 @@ function packagesRows(packages: SystemPackagesView): HealthRow[] {
     'query-failed': '无法确认清单中缺少哪些系统软件包，未执行自动重装。',
   };
   const reason = startup?.reason ? reasonText[startup.reason] : undefined;
+  // The default list's apt part missing keeps the host's engine from starting: no work is claimed until it is there.
+  if (packages.components) {
+    return [{ ...base, status: packages.job?.state === 'running' ? 'warn' : 'fail', summary: packages.components.message,
+      ...(packages.job?.state === 'failed' && packages.job.detail ? { detail: packages.job.detail } : {}),
+      ...(packages.support === 'ok' && packages.job?.state !== 'running' ? { action: { kind: 'reinstall', label: '全部重装' } as const } : {}) }, ...rows];
+  }
   if (packages.job?.state === 'running') return [{ ...base, status: 'warn', summary: `正在重装：${packages.job.names.join('、')}。` }, ...rows];
   if (packages.job?.state === 'failed' && packages.job.trigger === 'start' && startup?.state === 'failed') {
     return [{ ...base, status: 'fail', summary: `启动后的自动重装没有成功：${packages.job.error ?? '请到开发环境查看安装记录。'}`,
@@ -247,7 +285,7 @@ function packagesRows(packages: SystemPackagesView): HealthRow[] {
   if (packages.support === 'not-root') return [{ ...base, status: 'warn', summary: packages.message ?? reasonText['not-root']! }, ...rows];
   if (packages.support === 'unsupported') return [{ ...base, status: 'warn',
     summary: `自动重装未执行：${reasonText[packages.reason ?? ''] ?? '此主机暂不能安装系统软件包。'}` }, ...rows];
-  if (!packages.missing.length) return [{ ...base, status: 'pass', summary: `清单里的 ${packages.packages.length} 个都已装好。` }, ...rows];
+  if (!packages.missing.length) return [{ ...base, status: 'pass', summary: `${packages.packages.length} 个都已装好（默认列表、清单和仓库声明的）。` }, ...rows];
   const failed = packages.job?.state === 'failed' && packages.job.error
     ? `${packages.job.trigger === 'start' ? '启动后的自动重装' : '上次安装'}没有成功：${packages.job.error}` : '';
   return [{ ...base, status: 'fail', summary: `容器里缺少：${packages.missing.join('、')}。${failed}`,
@@ -316,6 +354,7 @@ function componentRows(input: HealthInputs): HealthRow[] {
 export function healthRows(input: HealthInputs): HealthRow[] {
   const rows: HealthRow[] = [];
   if (input.doctor) rows.push(...doctorRows(input.doctor, input), ...harnessRows(input.doctor));
+  if (input.harnessNode) rows.push(harnessNodeRow(input.harnessNode));
   if (input.packages) rows.push(...packagesRows(input.packages));
   rows.push(...componentRows(input));
   if (input.disk) rows.push(diskRow(input.disk));

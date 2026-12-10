@@ -8,7 +8,7 @@
 
 | 层 | 文件 | 内容 |
 |---|---|---|
-| 基础镜像 B | `base/Containerfile` | Ubuntu 24.04、私有 Node、python3、git、ssh、curl、mise、govulncheck，用户 `node`，label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
+| 基础镜像 B | `base/Containerfile` | Ubuntu 24.04 与 `ca-certificates`，用户 `node` 与状态目录，没有产品的解释器或工具（Node 随 Bundle，git、python3 等是 station 首启后后台装的默认系统软件包），label `ai.silgrid.polyforge.base=1`、`…base.level`（见 [基础镜像 B](base/README.md)）。每个 level 只构建一次，之后按镜像 ID 复用 |
 | 主机镜像 | `Containerfile` | `FROM` B，加 `/opt/polyforge/bootstrap/`：stage 0 `bootloader`（Go 静态程序，`cmd/bootloader`；也是容器引擎的启动门 `bootloader engine-gate`）、`enter-station.sh`、新格式 `channel.json`、`base.json`（level 5、stage0 3）；不带种子，也不带产品自己的 Node（[两级启动器契约 §I1.1 与附录 B、I](../boot/CONTRACT.md#i11-镜像内文件optpolyforgebootstrap只读层)） |
 
 Mac（Kiri）用 `linux/arm64`，Linux 安装用 `linux/amd64`，是同一个 `Containerfile`。B 的 label 由主机镜像继承：`export-base.mjs` 只导出带这两个 label 的镜像，`start.mjs` 也只回收带 label 的镜像。
@@ -43,7 +43,7 @@ TMPDIR=/abs/shared-tmp workstation/kiri/base/test-in-image.sh polyforge-host:0.3
 镜像从 stage 0 第 2 版起**不带种子 Bundle**（[契约附录 B](../boot/CONTRACT.md#附录-b-stage-0-第-2-版无种子的单一引导2026-12-03owner-批准去种子单一引导)）：空卷首启时 stage 0 从 `channel.json` 的频道下载并验签最新 Bundle（与在线更新同样的校验），装好再启动；已有卷离线照常启动。构建分两个阶段：
 
 1. `bootstrap` 阶段（不进最终镜像）：复制 `bootloader`（构建上下文 `bootloader`：发布工具 pf 步骤编出的本架构静态程序）、`enter-station.sh`、`channel.json`，用 `printf` 写 `base.json`（`level`、`version` = 构建它的发布、`platform`、`stage0: 3`；不靠任何解释器）。
-2. 最终镜像只加两层：一条 `COPY` 把整个 `/opt/polyforge/bootstrap/` 复制进来，一条不联网的 `RUN` 自检：架构；stage 1 解压要的 python3、unzip 在；`channel.json` 的 `keyId`；环境里没有 `PF_BOOT_*`；建 `/usr/local/bin/pf` → `bootloader`；镜像里**没有**名为 `pf` 的普通文件、没有 `seed/`、`/opt/polyforge/service`、`/opt/polyforge/web`；bootstrap 正好 4 个文件；`bootloader self-check` 的输出逐字节是预期的（它自己核对 `base.json` 的 level 与 stage0 是它自己的）；PATH 上没有 `pi`、`claude`；状态目录与 `HOME`、`/tmp` 为空。label `ai.silgrid.polyforge.base.level` 写镜像的 level（`PF_BASE_LEVEL`），另加 `ai.silgrid.polyforge.stage0=3`。
+2. 最终镜像只加两层：一条 `COPY` 把整个 `/opt/polyforge/bootstrap/` 复制进来，一条不联网的 `RUN` 自检：架构；没有 node、python3、unzip（stage 0 与首装都不需要）；`channel.json` 的 `keyId`；环境里没有 `PF_BOOT_*`；建 `/usr/local/bin/pf` → `bootloader`；镜像里**没有**名为 `pf` 的普通文件、没有 `seed/`、`/opt/polyforge/service`、`/opt/polyforge/web`；bootstrap 正好 4 个文件；`bootloader self-check` 的输出逐字节是预期的（它自己核对 `base.json` 的 level 与 stage0 是它自己的）；PATH 上没有 `pi`、`claude`；状态目录与 `HOME`、`/tmp` 为空。label `ai.silgrid.polyforge.base.level` 写镜像的 level（`PF_BASE_LEVEL`），另加 `ai.silgrid.polyforge.stage0=3`。
 
 最终镜像设置 `NODE_ENV=production`、`XDG_CONFIG_HOME=<state>/polyforge-config`、`POLYFORGE_DATA_DIR=<state>/polyforge-data`；`PF_STATION_HOST/PORT/WEB` 由 stage 1 传给 station（`launcher/components.mjs`），镜像不再设置。Web 页面在发布端构建（`client/` 的 `npm run build:web`），只以签名的 `web` 组件进入镜像，镜像构建不再编译 client。npm 的全局配置在 B 的私有 Node 目录（`base/README.md`）；产品自己不再用它：stage 0 是 Go 程序，pf 与 station 跑在各自 release 的 `runtime/bin/node` 上。Pi 和 Claude Code 不预装，由工作站设置页按需安装到 `$HOME/.local`；Polyforge skill 与 Pi 扩展只在 Bundle 的 `station/` 里。
 

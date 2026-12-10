@@ -7,11 +7,13 @@ import { basename, delimiter, dirname, isAbsolute, join, resolve } from 'node:pa
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import type { Access } from '@polyforge/harness/access';
+import { lookPathSync } from '@polyforge/pf-core/exec';
 import { sameModel } from '@polyforge/shared';
 import type { HarnessPicks, ModelRef } from '@polyforge/shared';
 import { contains } from '../config.ts';
 import { HttpError, record } from '../http.ts';
 import type { PermissionProfile } from '../permissions.ts';
+import { harnessPath } from '../node-install.ts';
 import { parsePiSession } from './pi-fork.ts';
 import type { AccessCapability, RuntimeInput } from './types.ts';
 
@@ -28,10 +30,12 @@ const extension = fileURLToPath(new URL('./pi-restricted-extension.mjs', import.
 const worker = fileURLToPath(new URL('./workspace-worker.py', import.meta.url));
 const python = '/usr/bin/python3';
 const path = '/usr/local/bin:/usr/bin:/bin';
-const env = { PATH: path, LC_ALL: 'C.UTF-8', PI_OFFLINE: '1', PI_TELEMETRY: '0' };
+/** A restricted Pi's fixed environment: PATH's node directory first, for Pi's `#!/usr/bin/env node`. */
+const env = () => ({ PATH: harnessPath({ node: lookPathSync('node', process.env.PATH ?? '') ?? undefined }), LC_ALL: 'C.UTF-8',
+  PI_OFFLINE: '1', PI_TELEMETRY: '0' });
 const run = promisify(execFile);
-const probeOptions = { env, cwd: dirname(worker), encoding: 'utf8' as const, timeout: 5000,
-  killSignal: 'SIGKILL' as const, maxBuffer: 4096 };
+const probeOptions = () => ({ env: env(), cwd: dirname(worker), encoding: 'utf8' as const, timeout: 5000,
+  killSignal: 'SIGKILL' as const, maxBuffer: 4096 });
 const restrictedPiProfiles = ['confirm', 'workspace', 'read-only'] as const;
 const uuidPattern = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const configLimit = 4 * 1024 * 1024;
@@ -229,7 +233,7 @@ async function reportedVersion(bin: string): Promise<string | undefined> {
   const info = await stat(bin, { bigint: true });
   const identity = `${bin}:${info.dev}:${info.ino}:${info.size}:${info.mtimeNs}:${info.ctimeNs}`;
   if (piVersion?.identity !== identity) {
-    const reported = run(bin, ['--version'], probeOptions).then(({ stdout }) => stdout.trim(), () => undefined);
+    const reported = run(bin, ['--version'], probeOptions()).then(({ stdout }) => stdout.trim(), () => undefined);
     piVersion = { identity, reported };
     void reported.then(value => { if (value === undefined && piVersion?.reported === reported) piVersion = undefined; });
   }
@@ -238,7 +242,7 @@ async function reportedVersion(bin: string): Promise<string | undefined> {
 
 function workerAvailable(cwd: string): Promise<boolean> {
   if (workerProbe) return workerProbe;
-  const probe = run(python, ['-I', '-S', worker, '--probe'], { ...probeOptions, cwd }).then(({ stdout }) => {
+  const probe = run(python, ['-I', '-S', worker, '--probe'], { ...probeOptions(), cwd }).then(({ stdout }) => {
     try {
       const result = record(JSON.parse(stdout));
       return result?.ok === true && result.text === 'available';
@@ -329,7 +333,7 @@ export async function prepareRestrictedPi(input: RuntimeInput, stateDir: string,
     const tools = ['workspace_read', 'workspace_list', ...(profile === 'read-only' ? [] : ['workspace_write'])];
     const nonce = randomUUID();
     return { cwd: config, bin, cleanup, nonce, tools, models: snapshot.models, selected, profile, sessionFile, prepareSession,
-      env: { ...env, ...snapshot.keys, HOME: config, XDG_CACHE_HOME: config, XDG_CONFIG_HOME: config, XDG_DATA_HOME: config,
+      env: { ...env(), ...snapshot.keys, HOME: config, XDG_CACHE_HOME: config, XDG_CONFIG_HOME: config, XDG_DATA_HOME: config,
         PI_CODING_AGENT_DIR: config, PF_PI_RESTRICTED_ROOT: cwd, PF_PI_RESTRICTED_PROFILE: profile, PF_PI_RESTRICTED_NONCE: nonce },
       args: ['--session', sessionFile, '--no-extensions', '--no-context-files', '--no-themes', '--no-tools', '--tools', tools.join(','),
         '--system-prompt', systemPrompt, '--append-system-prompt', appendPrompt,

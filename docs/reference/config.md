@@ -1689,7 +1689,7 @@ optional:
 
 | Key | Value | What 重建环境 does |
 |---|---|---|
-| `systemPackages` | Debian package names (`jq`, `openssh-server`) | installs the missing ones through 系统软件包 and adds them to its list, so 「主机启动后自动重装」 covers them |
+| `systemPackages` | Debian package names (`jq`, `openssh-server`) | installs the missing ones through 系统软件包 and adds them to its list. Apart from 重建环境, the station also installs every enabled workspace's declared names in the background after it starts (with the default list and the owner's list, while 「主机启动后自动重装」 is on), without writing them to the list |
 | `images` | `{ref, purpose}` plus exactly one of `pull: "<repo>@sha256:<digest>"`, `build: {context, file}` (paths in the repository) or `carry: true` with `id: "sha256:<id>"` | pulls by digest and tags `ref` (skipped when `ref` already has that digest); builds `ref` (skipped when it exists); a carried image is only checked by ID — one that is missing or differs is listed as 「需从旧主机搬」, never fetched |
 | `harnesses` | `"pi"`, `"claude"` | installs a missing harness as 设置 › Harness does |
 | `skills` | `{name, path}`, `path` a directory of the repository (not its root `.`) | copies it to `~/.claude/skills/<name>` and `~/.pi/agent/skills/<name>`; skipped when the content is the same; one whose files cannot be read is listed as a manual step with why |

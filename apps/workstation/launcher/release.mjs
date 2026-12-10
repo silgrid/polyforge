@@ -1,58 +1,16 @@
 // Installing a downloaded release (boot/CONTRACT.md §I2.4, plan-v2 §3.2 steps 3–4): a component whose signed tree an
 // installed release already has is hard-linked from it (one copy of an unchanged Node on the volume); the other signed component ZIPs are fetched with segfetch into
-// <c>/downloads/ (resumable across restarts), each is extracted under its own root by the dev.25 extractor rules plus
-// `unzip -tq`, the trees are recomputed and compared with the signed payload, the envelope is written as
+// <c>/downloads/ (resumable across restarts), each is extracted under its own root by zip.mjs (no python3 or unzip:
+// the host image has neither), the trees are recomputed and compared with the signed payload, the envelope is written as
 // .release.json, and the tree is fsynced and renamed to <c>/releases/<uuid>.
-import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, createReadStream } from 'node:fs';
 import { chmod, copyFile, link, lstat, mkdir, mkdtemp, open, readdir, readFile, rename, rm, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { promisify } from 'node:util';
 import { diagnostic, Failure, maxArchive, maxExpanded, syncPath, uuidPattern } from './common.mjs';
 import { segfetch } from './segfetch.mjs';
 import { releaseTrees, treeDigest } from './tree.mjs';
-
-const run = promisify(execFile);
-
-// Use one parser for both validating ZIP names and writing them. Never give an archive permission to create a
-// symlink, device, or file outside staging, or outside the component's own root (argv[4]).
-const extractZip = String.raw`
-import os, shutil, stat, sys, zipfile
-archive, root, limit, component = sys.argv[1:]
-with zipfile.ZipFile(archive) as bundle:
-    entries = bundle.infolist()
-    if len(entries) > 20000 or sum(item.file_size for item in entries) > int(limit):
-        raise ValueError('archive limits')
-    seen = set()
-    for item in entries:
-        name = item.orig_filename
-        directory = item.is_dir()
-        parts = name.removesuffix('/').split('/')
-        mode = item.external_attr >> 16
-        if (len(name.encode()) > 512 or len(parts) > 32 or any(p in ('', '.', '..') for p in parts)
-                or any(ord(c) < 32 or ord(c) == 127 or c in '\\:' for c in name)
-                or parts[0] != component
-                or len(parts) == 1 and not directory
-                or parts[0] == 'bin' and len(parts) > 1 and (parts not in (['bin', 'pf'], ['bin', 'pf.mjs']) or directory)
-                or stat.S_IFMT(mode) not in (0, stat.S_IFDIR if directory else stat.S_IFREG)
-                or item.flag_bits & 1 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or directory and item.file_size != 0 or tuple(parts) in seen):
-            raise ValueError('invalid member')
-        seen.add(tuple(parts))
-        dest = os.path.join(root, *parts)
-        if directory:
-            os.makedirs(dest, mode=0o700, exist_ok=True)
-        else:
-            os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
-        with bundle.open(item) as src:
-            if not directory:
-                with open(dest, 'xb') as out:
-                    shutil.copyfileobj(src, out)
-                    if out.tell() != item.file_size:
-                        raise ValueError('invalid member size')
-                os.chmod(dest, 0o700 if name == 'bin/pf' or mode & 0o111 else 0o600)
-`;
+import { extractZip } from './zip.mjs';
 
 // segfetch's codes → the reasons an upgrade has always answered (client copy, host-update.ts); the detail goes to
 // the diagnostic line.
@@ -183,20 +141,13 @@ export async function stage(location, channel, info, origins, { signal, exclude 
   const tree = join(work, 'tree');
   try {
     await mkdir(tree, { mode: 0o700 });
-    const env = { ...process.env };
-    delete env.PF_STATION_PASSWORD;
-    delete env.UNZIP;
-    delete env.UNZIPOPT;
     for (const [component, { installed, file }] of sources) {
       try {
         if (installed) {
           await linkTree(join(installed, component.root), join(tree, component.root));
           continue;
         }
-        // The parser rejects non-product entries before execution. Info-ZIP's read-only check also rejects
-        // inconsistent ZIP headers or bad CRCs.
-        await run('python3', ['-I', '-c', extractZip, file, tree, String(maxExpanded), component.root], { env, timeout: 90_000 });
-        await run('unzip', ['-tq', file], { env, timeout: 30_000 });
+        await extractZip(file, tree, component.root, maxExpanded);
       } catch { throw new Failure('archive-layout-invalid'); }
     }
     try { await verifyLayout(tree); } catch { throw new Failure('archive-layout-invalid'); }

@@ -12,14 +12,25 @@ type HarnessUpdateStatus = 'updating' | 'updated' | 'up-to-date' | 'failed';
  */
 export type HarnessInstallation = {
   id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; error?: string; detail?: string;
+  /** The failure is the harnesses' Node (none on PATH, or below the harness's engines): 「安装 Node.js」 would fix it. */
+  offerNode?: boolean;
   updateStatus?: HarnessUpdateStatus; startedAt?: number;
+};
+/**
+ * The harnesses' Node (workstation/service/node-install.ts): the `node` and `npm` PATH finds, node's version, and the
+ * running or last 「安装 Node.js」.
+ */
+export type HarnessNodeState = {
+  node?: string; version?: string; npm?: string; error?: string;
+  install?: { state: 'running' | 'done' | 'failed'; version?: string; error?: string; detail?: string };
 };
 /** The npm registry the host installs and updates the harnesses from. */
 export type HarnessRegistry = { choice: 'npmmirror' | 'npmjs' | 'custom'; url: string };
 /** Whether Pi's native sessions load the host's bundled extensions (`enabled`, `pending` before the first check, `degraded`). */
 export type PiExtensionsState = { state: 'enabled' | 'pending' } | { state: 'degraded'; reason: string };
 export type HarnessInstallations =
-  | { kind: 'snapshot'; harnesses: readonly HarnessInstallation[]; registry?: HarnessRegistry; piExtensions?: PiExtensionsState }
+  | { kind: 'snapshot'; harnesses: readonly HarnessInstallation[]; registry?: HarnessRegistry; piExtensions?: PiExtensionsState;
+    node?: HarnessNodeState }
   | { kind: 'expired' };
 /**
  * A session's authorization point as the host sends it (@polyforge/harness/access, normalized): autonomy × files ×
@@ -399,6 +410,8 @@ export interface Transport {
   harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
   /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
   setHarnessRegistry(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
+  /** 「安装 Node.js」: the host installs nodejs.org's LTS into ~/.local for the harnesses. */
+  installHarnessNode(key: string, signal: AbortSignal): Promise<HarnessInstallations>;
   /** What deleting a workspace would do, and why it cannot now: a read `signal` aborts (its dialog closed, owner 12-03). */
   workspaceDeletePlan(key: string, signal: AbortSignal, path: string): Promise<WorkspaceDeletePlan>;
 }

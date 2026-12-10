@@ -91,6 +91,13 @@ first chat session. The model
 connection is a real prerequisite of running a work item (step 5) — every
 workflow step is a harness session on the host.
 
+Pi and Claude Code are installed with the host's own Node.js — the `node` and
+`npm` its PATH finds, not the one Polyforge runs on. A new host has none: when
+Settings › Harness says so, **Install Node.js** puts nodejs.org's current LTS
+into `~/.local` (on the state volume) as the default; to use another version,
+install it yourself (nvm or another manager) and link it as
+`~/.local/bin/node`.
+
 ## 3. Optional: add a Linux remote host
 
 Skip this step to keep everything on the Mac. To run work on a Linux server

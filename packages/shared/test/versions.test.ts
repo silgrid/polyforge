@@ -1,7 +1,7 @@
 // carries: packages/shared/src/versions.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { compareVersions, newerRelease, releaseVersion } from '../src/versions.ts';
+import { compareVersions, newerRelease, releaseVersion, satisfiesRange } from '../src/versions.ts';
 
 test('versions compare as numbers, a release after its pre-releases', { timeout: 10_000 }, () => {
   const order = ['0.2.9', '0.3.0-dev.2', '0.3.0-dev.10', '0.3.0-dev.26', '0.3.0-gmi.1', '0.3.0', '0.3.1-dev.1', '0.10.0', '1.99.9', '1.104.7',
@@ -46,4 +46,20 @@ test('newerRelease: the release order (X.dev.N before X, the bridge rc.3.1), fal
   // compareVersions (SemVer) puts X.dev.N after X: releases never use it.
   assert.ok(compareVersions('0.3.0-rc.4.dev.1', '0.3.0-rc.4') > 0);
   for (const [a, b] of [['0.3.0-beta.1', '0.2.9'], ['0.3.1', 'v0.3.0'], ['0.3.0-rc.3.2', '0.3.0']]) assert.equal(newerRelease(a, b), false, `${a} ${b}`);
+});
+
+test('engines ranges: comparators, caret, tilde, x-ranges, hyphen and ||; an unknown form is undefined', { timeout: 10_000 }, () => {
+  const cases: [string, string, boolean | undefined][] = [
+    ['22.19.0', '>=22.19.0', true], ['22.18.9', '>=22.19.0', false], ['v24.12.0', '>=22.19.0', true], ['18.19.1', '>=20', false],
+    ['20.0.0', '>= 20', true], ['20.1.0', '>20', false], ['21.0.0', '>20', true], ['20.9.9', '<=20', true], ['21.0.0', '<=20', false],
+    ['19.9.9', '<20', true], ['20.0.0', '<20', false], ['18.0.0', '=18.0.0', true], ['18.0.1', '18.0.0', false],
+    ['18.5.0', '18', true], ['19.0.0', '18.x', false], ['18.5.0', '18.x', true], ['1.0.0', '*', true], ['1.0.0', '', true],
+    ['1.9.9', '^1.2.3', true], ['2.0.0', '^1.2.3', false], ['1.2.2', '^1.2.3', false], ['0.2.9', '^0.2.3', true], ['0.3.0', '^0.2.3', false],
+    ['0.0.3', '^0.0.3', true], ['0.0.4', '^0.0.3', false], ['0.0.9', '^0.0', true], ['0.1.0', '^0.0', false], ['0.9.0', '^0', true],
+    ['1.2.9', '~1.2.3', true], ['1.3.0', '~1.2.3', false], ['1.9.0', '~1', true], ['2.0.0', '~1', false],
+    ['20.5.0', '^18 || ^20', true], ['19.0.0', '^18 || ^20', false], ['22.0.0', '>=18 <21 || >=22', true], ['21.5.0', '>=18 <21 || >=22', false],
+    ['20.5.0', '18 - 20', true], ['21.0.0', '18 - 20.4.0', false],
+    ['20.0.0', '>=20.0.0-rc.1', undefined], ['20.0.0', 'latest', undefined], ['20.0.0', '1.x.3', undefined], ['nope', '>=1', undefined],
+  ];
+  for (const [version, range, want] of cases) assert.equal(satisfiesRange(version, range), want, `${version} ${range}`);
 });

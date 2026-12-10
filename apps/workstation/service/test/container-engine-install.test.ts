@@ -162,10 +162,15 @@ test('the docker CLI and buildx are linked where nothing else is, moved with the
       fixup: join(bin(state), '0.3.0', 'oci-fixup.mjs') }));
     assert.ok(readFileSync(join(bin(state), '0.3.0', 'oci-fixup.mjs')).equals(readFileSync(fixup)));
     assert.ok(!readFileSync(wrapper, 'utf8').includes(home), 'no HOME path in the wrapper');
-    // A refresh (create: false) of a link that is ours rewrites the wrapper and the fixup.
+    // A refresh (create: false) of a link that is ours rewrites the wrapper and the fixup: every station start, so the
+    // wrapper runs the running release's Node, not a pruned release's.
     await writeFile(join(bin(state), '0.3.0', 'oci-fixup.mjs'), 'stale');
+    await writeFile(wrapper, dockerWrapper({ docker: join(bin(state), '0.3.0', 'docker'), node: '/pruned/release/runtime/bin/node',
+      fixup: join(bin(state), '0.3.0', 'oci-fixup.mjs') }));
     assert.deepEqual(await linkCli(state, home, '0.3.0', { fixup, create: false }), { docker: true, buildx: true });
     assert.notEqual(readFileSync(join(bin(state), '0.3.0', 'oci-fixup.mjs'), 'utf8'), 'stale');
+    assert.equal(readFileSync(wrapper, 'utf8'), dockerWrapper({ docker: join(bin(state), '0.3.0', 'docker'), node: process.execPath,
+      fixup: join(bin(state), '0.3.0', 'oci-fixup.mjs') }));
     assert.deepEqual(readdirSync(join(bin(state), '0.3.0')).sort(), ['docker-pf', 'oci-fixup.mjs']);
     assert.deepEqual(await linkCli(state, home, '0.4.0', { fixup }), { docker: true, buildx: true });
     assert.equal(readlinkSync(join(home, '.local/bin/docker')), join(bin(state), '0.4.0', 'docker-pf'));

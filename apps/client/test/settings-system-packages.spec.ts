@@ -126,3 +126,22 @@ test('a host that does not run as root says how to switch and has no form; a hos
   await expect(settings(page).getByRole('region', { name: '开发环境', exact: true })).toBeVisible();
   await expect(section(page)).toHaveCount(0);
 });
+
+test('the default list and the repositories\' declarations show their source and cannot be moved off the list; 组件未装好 says no work is claimed', async ({ page }) => {
+  await script(page, { views: [view({
+    packages: [{ name: 'git', installed: false, source: 'default' }, { name: 'jq', installed: true, version: '1.7', source: 'list', repos: ['w/app'] },
+      { name: 'protobuf-compiler', installed: true, version: '3.21', source: 'repo', repos: ['w/app'] }],
+    missing: ['git'], components: { missing: ['git'], message: '组件未装好：缺 git（正在后台安装）。' },
+    declared: [{ repo: 'w/app', names: ['protobuf-compiler', 'jq'] }, { repo: 'w/bad', error: '.polyforge/environment.json 不是有效的 JSON。' }],
+    gh: { ready: false, error: '连不上 github.com。' } })] });
+  await open(page);
+  await expect(section(page).getByRole('alert').first()).toHaveText('组件未装好：缺 git（正在后台安装）。主机装好之前不领取工单。');
+  await expect(section(page)).toContainText('默认列表里的 gh 没有装好：连不上 github.com。');
+  await expect(section(page)).toContainText('仓库 w/bad 声明的系统软件包读不出来：.polyforge/environment.json 不是有效的 JSON。');
+  const list = section(page).getByRole('list', { name: '系统软件包清单', exact: true });
+  await expect(list.locator('li[data-source="default"]')).toContainText('默认');
+  await expect(list.locator('li[data-source="list"]')).toContainText('清单；仓库 w/app 声明');
+  await expect(list.locator('li[data-source="repo"]')).toContainText('仓库 w/app 声明');
+  await expect(list.getByRole('button', { name: /移出清单/ })).toHaveCount(1);
+  await expect(list.getByRole('button', { name: '把 jq 移出清单', exact: true })).toBeVisible();
+});

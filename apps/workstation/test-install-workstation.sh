@@ -134,10 +134,10 @@ case $1 in
   *) echo unknown-command >&2; exit 2 ;;
 esac
 SH
-  cat > "$ctx/node" <<'SH'
+  cat > "$ctx/bash" <<'SH'
 #!/bin/sh
-# Stand-in node: `node -e …` is Compose's health check (GET /api/web-auth).
-case $1 in -e) exec wget -q -O /dev/null http://127.0.0.1:30141/api/web-auth ;; esac
+# Stand-in bash: `bash -c …` is Compose's health check (GET /api/web-auth).
+case $1 in -c) exec wget -q -O /dev/null http://127.0.0.1:30141/api/web-auth ;; esac
 exit 2
 SH
   cat > "$ctx/Dockerfile" <<'DOCKERFILE'
@@ -148,9 +148,9 @@ ARG BEHAVIOUR
 ARG TEST_LABEL
 LABEL ai.silgrid.polyforge.base=1 ai.silgrid.polyforge.base.level=1 ai.silgrid.polyforge.test=$TEST_LABEL
 COPY bootstrap/ /opt/polyforge/bootstrap/
-COPY node /usr/local/bin/node
+COPY bash /usr/local/bin/bash
 RUN printf 'RELEASE_ID=%s\nRELEASE_VERSION=%s\nBEHAVIOUR=%s\n' "$RELEASE_ID" "$RELEASE_VERSION" "$BEHAVIOUR" > /opt/polyforge/bootstrap/fake.env && \
-    chmod 755 /opt/polyforge/bootstrap/enter-station.sh /opt/polyforge/bootstrap/bootloader /usr/local/bin/node && \
+    chmod 755 /opt/polyforge/bootstrap/enter-station.sh /opt/polyforge/bootstrap/bootloader /usr/local/bin/bash && \
     head -c 12582912 /dev/urandom > /opt/polyforge/filler
 ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]
 CMD ["/opt/polyforge/bootstrap/bootloader", "boot"]
@@ -1245,7 +1245,7 @@ assert station['environment'] == {'PF_STATION_ORIGIN': 'https://office.example.c
                                   'HOME': '/root', 'PF_STATION_PREVIEW_ORIGIN': 'https://office.example.com:9444'}, station['environment']
 assert station['init'] is True and station['stop_grace_period'] == '1m30s', station
 assert station['privileged'] is True and station['user'] == '0:0', station
-assert station['healthcheck']['test'][:3] == ['CMD', 'node', '-e'], station['healthcheck']
+assert station['healthcheck']['test'][:3] == ['CMD', 'bash', '-c'], station['healthcheck']
 assert {(v['type'], v['source'], v['target']) for v in station['volumes']} == {
     ('bind', sys.argv[2] + '/station', '/var/lib/polyforge/station'), ('bind', sys.argv[2] + '/station/home', '/root'),
     ('bind', sys.argv[3], '/workspace')}, station['volumes']

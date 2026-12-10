@@ -225,7 +225,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
 
   const connections = new Map((cells ?? []).map(cell => [cell.id, cell.name]));
   const rows = run ? healthRows({ doctor: run.doctor, origins: run.origins, disk: run.disk, containerNetwork: run.containerNetwork,
-    umask: run.umask, connections, ...components }) : [];
+    umask: run.umask, harnessNode: run.harnessNode, connections, ...components }) : [];
   const counts = healthCounts(rows);
   const busy = Boolean(pending) || reinstalling || running;
   const pruned = run?.prune && run.state === 'done' ? pruneRows[run.prune] : undefined;
