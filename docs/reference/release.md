@@ -40,8 +40,13 @@ the channel") use the same module. The distribution VM's standalone
 `pf-channel` uses a separate Python runtime key generated from the same rule
 source as JS (`tools/release/gen-release-order.mjs`). The shared vectors
 verify versions its existing grammar already admits; they do not generate
-the rule. The deployment SQL version range and third-party comparisons are
-separate.
+the rule. `.polyforge/release.sh --channel dev` admits and ranks its
+`--version` by calling this module with node; `.polyforge/deploy.sh`, which
+also runs on the AIHub's server where there is no node, carries an awk port
+(`VORD_AWK`) that orders every comparison it makes — target against the
+running version, the downgrade refusal and which `deploy/sql/<version>`
+directories are candidates — and is tested against the shared vectors.
+Third-party comparisons are separate.
 
 ## Release flow
 
@@ -381,7 +386,7 @@ failure. Every run, one target or several, refuses a target running a
 foreign version line — a running version with a pre-release suffix this
 repo has no tag for (another fork's build): its schema and rollback are
 unknown here, so it is handled by hand (`not_changed`). A development
-version (`vX.Y.Z-dev.N`, this repository's own channel) is no exception: a
+build (`vX.Y.Z-rc.N.dev.M`, this repository's own channel) is no exception: a
 dev release carries its tag, so it passes like any release, and a dev
 build deployed by hand without a release record is handled by hand too.
 
@@ -570,17 +575,21 @@ architecture around the same `aihub` the Bundle's built-in AIHub ships
 the image archive and the deploy package under one signed envelope — for
 the Mac app's 「升级…」 above. The GHCR release of the shared AIHub stays
 the command line's source: `.polyforge/release.sh --channel dev --version
-vX.Y.Z-dev.N --commit <sha>` releases it (a beta, `vX.Y.Z-rc.N`, the same
-way: SemVer ranks rc.N above every dev.N of its X.Y.Z), and `.polyforge/deploy.sh`
-deploys it like any release — still the only two entry points. The dev
+<version> --commit <sha>` releases it — an rc `vX.Y.Z-rc.N` or a
+development build `vX.Y.Z-rc.N.dev.M` (`vX.Y.Z.dev.M` before a stable
+`vX.Y.Z`), tagged, imaged and released under that exact name, e.g.
+`v0.3.0-rc.4.dev.1`; the retired `vX.Y.Z-dev.N` line takes no new
+release — and `.polyforge/deploy.sh` deploys it like any release, both
+ordering versions by the release order above (a development build below
+its anchor) — still the only two entry points. The dev
 release publishes what a formal release does (the annotated tag, the image
 `ghcr.io/silgrid/polyforge-aihub:<tag>`, a GitHub release with the same
 three assets, marked a pre-release) and runs the same checks, except three
 that belong to the formal main line: it reads no green-batch pins (its notes
 say its test evidence is the dev channel's own release gates), it runs no
 PR-only check (the dev line's first parents are lane merges), and its
-version is `--version`, which must rank above every other dev tag and every
-plain release tag on origin. Its release object is `--commit`:
+version is `--version`, which must rank above every other release tag on
+origin. Its release object is `--commit`:
 a clean release worktree detached at that commit, the commit already on a
 branch of origin (a tag push would publish it otherwise); the binary is
 built from `git archive` of the commit. Publishing is public and cannot be

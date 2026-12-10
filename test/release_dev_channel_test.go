@@ -2,11 +2,11 @@
 
 package test
 
-// Fake-env tests for .polyforge/release.sh's dev channel (polyforge#286
-// dev.30, D30-DEPLOYFIX): `--channel dev --version vX.Y.Z-dev.N --commit
-// <sha>` with --dry-run (nothing published) or --confirm <version>. Same
-// world as release_script_test.go: a local bare origin, stubs for
-// git push/docker/gh/npm on PATH; nothing real is touched.
+// Fake-env tests for .polyforge/release.sh's dev channel: `--channel dev
+// --version vX.Y.Z-rc.N.dev.M --commit <sha>` with --dry-run (nothing
+// published) or --confirm <version>. Same world as release_script_test.go:
+// a local bare origin, stubs for git push/docker/gh/npm on PATH; nothing
+// real is touched.
 
 import (
 	"os"
@@ -15,7 +15,7 @@ import (
 	"testing"
 )
 
-const devVer = "v0.3.0-dev.30"
+const devVer = "v0.3.0-rc.4.dev.1"
 
 // newDevWorld is a release world whose origin carries the release tag
 // v0.2.4 and whose clone is a release worktree detached at origin/main's
@@ -194,12 +194,15 @@ func TestReleaseDevRefusals(t *testing.T) {
 		{"--dry-run and --confirm", func(w *relWorld, c string) []string { return dev(c, "--dry-run", "--confirm", devVer) }, "exclude each other", nil},
 		{"not a dev version", func(w *relWorld, c string) []string {
 			return []string{"--channel", "dev", "--version", "v0.3.0-beta.1", "--commit", c, "--dry-run"}
-		}, "is not vX.Y.Z-dev.N", nil},
+		}, "is not vX.Y.Z-rc.N, vX.Y.Z-rc.N.dev.M", nil},
 		{"a plain version", func(w *relWorld, c string) []string {
 			return []string{"--channel", "dev", "--version", "v0.3.0", "--commit", c, "--dry-run"}
-		}, "is not vX.Y.Z-dev.N", nil},
+		}, "is not vX.Y.Z-rc.N, vX.Y.Z-rc.N.dev.M", nil},
+		{"the retired dev line", func(w *relWorld, c string) []string {
+			return []string{"--channel", "dev", "--version", "v0.3.0-dev.32", "--commit", c, "--dry-run"}
+		}, "is not vX.Y.Z-rc.N, vX.Y.Z-rc.N.dev.M", nil},
 		{"below the latest release", func(w *relWorld, c string) []string {
-			return []string{"--channel", "dev", "--version", "v0.1.0-dev.1", "--commit", c, "--dry-run"}
+			return []string{"--channel", "dev", "--version", "v0.1.0-rc.1.dev.1", "--commit", c, "--dry-run"}
 		}, "is not above every release tag on", nil},
 		{"another channel", func(w *relWorld, c string) []string {
 			return []string{"--channel", "beta", "--version", devVer, "--commit", c, "--dry-run"}
@@ -232,7 +235,8 @@ func TestReleaseDevRefusals(t *testing.T) {
 			return dev(relGit(w.t, w.work, "rev-parse", "HEAD"), "--dry-run")
 		}, "is on no branch of origin", nil},
 		{"a formal release above it", func(w *relWorld, c string) []string { return dev(c, "--dry-run") }, "not above every release tag", []string{"v0.2.4", "v0.3.0"}},
-		{"a newer dev tag", func(w *relWorld, c string) []string { return dev(c, "--dry-run") }, "not above every release tag", []string{"v0.2.4", "v0.3.0-dev.31"}},
+		{"its anchor's rc tag", func(w *relWorld, c string) []string { return dev(c, "--dry-run") }, "not above every release tag", []string{"v0.2.4", "v0.3.0-rc.4"}},
+		{"a newer development build", func(w *relWorld, c string) []string { return dev(c, "--dry-run") }, "not above every release tag", []string{"v0.2.4", "v0.3.0-rc.4.dev.2"}},
 		{"its tag on another commit", func(w *relWorld, c string) []string { return dev(c, "--dry-run") }, "already exists on origin on another commit", []string{"v0.2.4", devVer}},
 		{"the commit released as another version", func(w *relWorld, c string) []string {
 			relGit(w.t, w.work, "tag", "-a", "-m", "x", "v0.3.0-dev.29", c)
