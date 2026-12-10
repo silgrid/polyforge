@@ -92,17 +92,21 @@ test('TestReapOrphansWalksTheProcessListOncePerWI', { timeout: 30_000 }, () => o
   lines.push({ pid: livePID, started_at: startedAt, spawn_n: 13 });
   await writeJournal(capsuleDir, lines);
   const orig = seams.procListAll;
-  let walks = 0;
+  const origEmpty = seams.groupEmpty;
+  let walks = 0, polls = 0;
   seams.procListAll = () => { walks++; return orig(); };
+  seams.groupEmpty = (pgid) => { polls++; return origEmpty(pgid); };
   try {
     await reapOrphans({ wi, capsuleDir, daemonID: '', ...quiet });
   } finally {
     seams.procListAll = orig;
+    seams.groupEmpty = origEmpty;
   }
   assert.ok(await until(async () => !await alive(livePID)));
-  // 1 liveness walk + the live tree's own cleanup (L1 snapshot, L2 group-empty polls) + the WI sweep (L4, its
-  // re-scan, L5) — bounded independently of the dead pids
-  assert.ok(walks <= 8, `reap walked the process list ${walks} times for 13 journal pids (12 dead)`);
+  // 1 liveness walk + the live tree's own cleanup (L1 snapshot) + the WI sweep (L4, its re-scan, L5) — bounded
+  // independently of the dead pids; the L2 group-empty polls (one walk each) follow how fast the killed tree goes
+  assert.ok(polls >= 1, 'the live tree\'s group was never proven empty');
+  assert.ok(walks - polls <= 6, `reap walked the process list ${walks - polls} times beside ${polls} group polls for 13 journal pids (12 dead)`);
 }));
 
 test('TestCleanupPollIsCoarse', { timeout: 10_000 }, () => {

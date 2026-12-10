@@ -23,10 +23,11 @@ import {
 } from './procinfo_linux.ts';
 
 /**
- * The process-list walk every layer uses, behind a seam only so a test can count the walks (Go's
- * procListAllFn variable).
+ * The process-list walk every layer uses and the group-empty proof the bounded waits poll, behind seams only so a test
+ * can count the walks and tell the polls among them (their number follows how fast a killed group goes, not the
+ * pids asked about) (Go's procListAllFn variable).
  */
-export const seams = { procListAll };
+export const seams = { procListAll, groupEmpty };
 
 /**
  * The inter-poll pause of the bounded waits: each poll re-reads process state (a group-empty proof walks the
@@ -423,7 +424,7 @@ export async function groupEmpty(pgid: number): Promise<boolean> {
 export async function waitGroupEmpty(pgid: number, boundMs: number): Promise<boolean> {
   const deadline = performance.now() + boundMs;
   for (;;) {
-    if (await groupEmpty(pgid)) return true;
+    if (await seams.groupEmpty(pgid)) return true;
     if (performance.now() > deadline) return false;
     await sleep(cleanupPollMs);
   }
