@@ -1,15 +1,27 @@
 // carries: apps/client/playwright.config.ts, apps/client/test/mobile-*.spec.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { readFileSync, readdirSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 
 // The list is Playwright's actual project selection, not an approximation of testMatch or test titles.
-test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412', { timeout: 30_000 }, () => {
+test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412', { timeout: 30_000 }, t => {
   const root = join(import.meta.dirname, '..');
-  const listed = execFileSync(process.execPath, [join(root, '..', '..', 'node_modules', 'playwright', 'cli.js'), 'test', '--list'],
-    { cwd: root, encoding: 'utf8', env: { ...process.env, CLIENT_BROWSER_WORKERS: '2' } });
+  // Into a file, not a pipe: Playwright ends with process.exit, which drops what a slow pipe reader has not taken yet
+  // (a busy host lost the list's tail), while Node writes a file synchronously.
+  const dir = mkdtempSync(join(tmpdir(), 'phone-widths-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const out = openSync(join(dir, 'list.txt'), 'w');
+  try {
+    execFileSync(process.execPath, [join(root, '..', '..', 'node_modules', 'playwright', 'cli.js'), 'test', '--list'],
+      { cwd: root, stdio: ['ignore', out, 'inherit'], env: { ...process.env, CLIENT_BROWSER_WORKERS: '2' } });
+  } finally {
+    closeSync(out);
+  }
+  const listed = readFileSync(join(dir, 'list.txt'), 'utf8');
+  assert.match(listed, /^Total: \d+ tests? in \d+ files?$/m, 'the whole list was read');
   const projects = new Map<string, Set<string>>();
   const unparsed: string[] = [];
   for (const line of listed.split('\n')) {

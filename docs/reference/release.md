@@ -864,8 +864,13 @@ npm run test:e2e      # client workstation-e2e, in the same namespace
 ```
 
 The root `package.json` scripts run the workspaces' own scripts and the
-station-side suites (`tools/test-station.sh`, the same commands as the
-release kit's verify step; `tools/test-station.sh launcher channel` runs
+station-side suites. `npm run test:unit` (`tools/test-unit.sh`) runs every
+workspace's `test:unit` at once on 8 CPUs or more, each one's output
+printed whole when it ends and a summary of each one's exit code and
+seconds; `TEST_UNIT_SERIAL=1`, or fewer than 8 CPUs, runs them one after
+another. `npm run test:station` runs the station-side suites
+(`tools/test-station.sh`, the same commands as the release kit's verify
+step; `tools/test-station.sh launcher channel` runs
 only the suites named, and its summary gives each suite's exit code and
 seconds). On 8 CPUs or more it runs launcher (its test files three at a
 time) beside the other suites; each suite's output goes to a log as it
@@ -885,8 +890,9 @@ verification bar is the Go bar ([contributing](../contributing.md)).
 
 `make test` runs the `./test` e2e package through
 `test/e2e-parallel.sh`: one process per test, `E2E_JOBS` at a time
-(default: the CPU count, at most 8), slowest first; `E2E_RUN=<regexp>`
-narrows it to matching tests.
+(default: three quarters of the CPU count, at least 1, at most 24),
+slowest first by the durations every run merges into its cache;
+`E2E_RUN=<regexp>` narrows it to matching tests.
 
 `make xrefs` checks the cross-references and section anchors of
 `docs/design/polyforge-vnext/` (archived docs excluded); it skips with a
