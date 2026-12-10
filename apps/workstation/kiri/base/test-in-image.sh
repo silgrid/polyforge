@@ -2,7 +2,7 @@
 # Runs the cheap runtime checks inside an image: B (polyforge-base:… or a pf286-… build), an M host image
 # (kiri/Containerfile on B) or, for a baseline, a released Kiri image. Host side: Docker and Node; no network inside
 # the containers.
-#   workstation/kiri/base/test-in-image.sh IMAGE [--base] [--host [--key-id ID]] [--full]
+#   workstation/kiri/base/test-in-image.sh IMAGE [--base] [--host [--key-id ID] [--bundle DIR]] [--full]
 # --base: the image is B; run selfcheck.sh in it (as node and as root) with the versions from its labels, then the
 #   enter-station.sh as root (HOME /root or the image's; another PF_STATION_USER refused) and mise's directories.
 # --host: the image is a seedless host image (stage 0 version 2, boot/CONTRACT.md §I1.1 and 附录 B):
@@ -21,7 +21,10 @@
 #   - first boot against a local test channel (test-channel.mjs: a fake-stage-1 Bundle signed with the TEST-ONLY
 #     vector key, served from a sidecar container whose network namespace the host container joins; that channel.json
 #     is mounted over the image's for this one container): stage 0 downloads, verifies and installs it
-#     (selection.current = its version), stage 1 reaches READY within 120 s, and `docker stop --time 90` exits 0.
+#     (selection.current = its version), stage 1 reaches READY within 120 s, and `docker stop --time 90` exits 0;
+#   - native smoke (native-smoke.mjs, by the image's Node as node, no network): every native module (*.node) of the
+#     Bundle given with --bundle DIR (its component ZIPs, DIR/*.zip, unpacked) is required, and `git --version`,
+#     `ssh -V` and `node -e` run; without --bundle only the three commands.
 # Always, as the image's user (node) on a copy of workstation/ and client/src/shared/ (the tests import the
 # shared wire types), with the repository's packages/, node_modules/ (npm ci's workspace links) and workflows/ mounted
 # read-only beside the copy, under /tmp: the service and its tests import the TS workspace packages (@polyforge/*),
@@ -37,31 +40,31 @@
 # namespaces, which need root (polyforge#299: they fail as any other user, never skip). They run as root on the host
 # (test:station, G8/G5); this unprivileged container as node runs the rest. Tests that only need root (another uid's files) skip as node.
 # --full: the whole service suite (npm test) instead of its three files.
-# Under emulation (an image for another architecture than the host's, i.e. arm64 through QEMU on x86) the power-loss
-# matrix (boot/bootloader.powerloss.test.mjs) is left out: it shrinks stage 0's timers 100-fold
-# (PF_BOOT_TEST_SCALE=0.01) and QEMU's slower process start trips them; run it on real arm64 (the Mac). Every test
-# group is bounded to 20 minutes.
+# Under emulation (an image for another architecture than the host's, i.e. arm64 through QEMU on x86) the test groups
+# do not run, only the checks above: emulated, /proc, timers and Landlock differ from the real machine, so their
+# results decide nothing there; the image's own architecture (the Mac for arm64) runs them. Every test group is
+# bounded to 20 minutes.
 # Exit status: 0 when every step passed; every gate and test group runs, and any failure makes it 1. 2: usage.
 set -euo pipefail
 here=$(cd "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 v=$(cd "$here/../../.." && pwd)
 image=${1:?IMAGE}
 shift
-base=0 host=0 full=0 key_id=dev-1a312310322d2bf5
+base=0 host=0 full=0 key_id=dev-1a312310322d2bf5 bundle=''
 while (($#)); do
   case $1 in
     --base) base=1 ;;
     --host) host=1 ;;
     --full) full=1 ;;
     --key-id) key_id=${2:?--key-id ID}; shift ;;
+    --bundle) bundle=${2:?--bundle DIR}; shift ;;
     *) printf 'unknown option %s\n' "$1" >&2; exit 2 ;;
   esac
   shift
 done
+if [[ -n $bundle ]] && ! compgen -G "$bundle/*.zip" > /dev/null; then printf -- '--bundle %s: no component ZIP (*.zip)\n' "$bundle" >&2; exit 2; fi
 platform=$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")
 case "$(uname -m)" in x86_64) host_arch=amd64 ;; aarch64) host_arch=arm64 ;; *) host_arch=$(uname -m) ;; esac
-boot_tests='bootloader.test.mjs bootloader.powerloss.test.mjs test/vectors/tree-digest.test.mjs'
-[[ ${platform#linux/} == "$host_arch" ]] || boot_tests='bootloader.test.mjs test/vectors/tree-digest.test.mjs'
 run() { docker run --rm --pull=never --network none --platform "$platform" "$@"; }
 step() { printf '\n== %s\n' "$*"; }
 label() { docker image inspect --format "{{index .Config.Labels \"ai.silgrid.polyforge.base$1\"}}" "$image"; }
@@ -238,11 +241,31 @@ if ((host)); then
   gate 'bundle.mjs self-check' g_self_check
   gate 'status offline (node; root + PF_STATION_USER=0:0)' g_status_offline
   gate 'offline first boot: backoff download-network, nothing selected' g_offline_first_boot
+  g_native() {
+    local dir=$chandir/native zip
+    mkdir -p "$dir"
+    if [[ -n $bundle ]]; then
+      for zip in "$bundle"/*.zip; do unzip -q "$zip" -d "$dir/$(basename "$zip" .zip)" || return 1; done
+    fi
+    chmod -R a+rX "$dir"
+    run -v "$v:/v:ro" -v "$dir:/bundle:ro" --entrypoint "$node" "$image" /v/workstation/kiri/base/native-smoke.mjs "${platform#linux/}" /bundle
+  }
   gate 'first boot from a local test channel: downloaded, READY, stop exits 0' g_first_boot
+  gate "native smoke: ${bundle:+every *.node of the Bundle required, }git, ssh, node run" g_native
 fi
 
+boot_tests='bootloader.test.mjs bootloader.powerloss.test.mjs test/vectors/tree-digest.test.mjs'
 service_tests='test/workspace-shell.test.ts test/workspace-worker.test.ts test/harnesses.test.ts'
 ((full)) && service_tests='test/*.test.ts adapters/*.test.ts pi-extensions/test/*.test.ts'
+if [[ ${platform#linux/} != "$host_arch" ]]; then
+  step "tests in $image ($platform): not run under emulation on $host_arch (only the gates count; run them on $platform)"
+  if ((${#failed[@]})); then
+    printf '\ntest-in-image: FAILED: %s\n' "${failed[*]}" >&2
+    exit 1
+  fi
+  printf '\ntest-in-image: ok (gates only, emulated)\n'
+  exit 0
+fi
 step "tests in $image ($platform)"
 # /tmp/v is apps/, so /tmp stands for the repository's root: packages/ (the TS workspace packages), node_modules/ (npm
 # ci's links to them: node_modules/@polyforge/<name> -> ../../packages/<name>, real paths outside node_modules, where

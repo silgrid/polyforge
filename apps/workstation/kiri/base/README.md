@@ -5,8 +5,9 @@
 | 文件 | 作用 |
 |---|---|
 | `Containerfile` | 构建 B。上下文是 `apps/`，`Containerfile.dockerignore` 只放行 `selfcheck.sh` |
+| `native-smoke.mjs` | `test-in-image.sh --host` 的原生冒烟门禁，在镜像里由 stage 0 的 Node 运行（测试：`../native-smoke.test.mjs`） |
 | `selfcheck.sh` | B 的自检。构建的最后一步以 root、`--network=none`、`--build` 运行；`test-in-image.sh` 在容器里以 node 和 root 再跑一次 |
-| `test-in-image.sh` | 在镜像里跑便宜的运行时检查。`--base`（B）：自检、`enter-station.sh` 换用户、mise 目录。`--host`（无种子主机镜像）：label（含 stage0）、`base.json`、`channel.json` 的 `keyId`、无种子、`bundle.mjs self-check`、离线 `status`、断网首启 backoff、本地测试频道（`test-channel.mjs`）首启到 READY。总是：adapter 导入、python3 的用户（终端 pty helper、受限 worker）、Harness 的 npm 查找，以及以 `node` 身份跑的 stage 0（bootloader、断电矩阵、向量）、stage 1（`launcher/test/`）、boot/enter-station 测试；`--full` 跑整套 service 测试 |
+| `test-in-image.sh` | 在镜像里跑便宜的运行时检查。`--base`（B）：自检、`enter-station.sh` 换用户、mise 目录。`--host`（无种子主机镜像）：label（含 stage0）、`base.json`、`channel.json` 的 `keyId`、无种子、`bundle.mjs self-check`、离线 `status`、断网首启 backoff、本地测试频道（`test-channel.mjs`）首启到 READY、原生冒烟（`native-smoke.mjs`：`--bundle DIR` 给出的 Bundle 组件 ZIP 里的全部 `.node` 逐个 `require`，`git --version`、`ssh -V`、`node -e`）。总是（QEMU 下除外，只跑上面的门禁）：adapter 导入、python3 的用户（终端 pty helper、受限 worker）、Harness 的 npm 查找，以及以 `node` 身份跑的 stage 0（bootloader、断电矩阵、向量）、stage 1（`launcher/test/`）、boot/enter-station 测试；`--full` 跑整套 service 测试 |
 
 ## 构建与检查
 
@@ -21,7 +22,7 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 
 镜像内的 service 测试从源码加载 TS workspace 包（`@polyforge/*`）：`test-in-image.sh` 把仓库根的 `packages/`、`node_modules/` 和 `workflows/` 只读挂进容器，跑之前先在仓库根 `npm ci`。
 
-构建要联网（拉 ubuntu、apt、三个下载、Go 模块代理）；自检那一步不联网。govulncheck 在构建机本架构的一次性阶段里交叉编译（`FROM --platform=$BUILDPLATFORM`），arm64 的 B 也不在 QEMU 里编译 Go。arm64 在 x86 机器上靠 QEMU binfmt；QEMU 下 `test-in-image.sh` 不跑断电矩阵（计时缩小 100 倍，QEMU 进程启动太慢），另有几项与 `/proc` 和计时有关的用例在 QEMU 下失败，arm64 的结论以真机（Mac）为准。
+构建要联网（拉 ubuntu、apt、三个下载、Go 模块代理）；自检那一步不联网。govulncheck 在构建机本架构的一次性阶段里交叉编译（`FROM --platform=$BUILDPLATFORM`），arm64 的 B 也不在 QEMU 里编译 Go。arm64 在 x86 机器上靠 QEMU binfmt；QEMU 下 `test-in-image.sh` 只跑门禁、不跑镜像内测试组（`/proc`、计时、Landlock 与真机不同，结果不作数），arm64 的测试组以真机（Mac）为准。
 
 主机镜像要按 digest 引用 B：用 buildx 的 `docker-container` builder 时，B 构建再加一个 `--output type=oci,dest=<目录>,tar=false`，主机镜像用 `--build-context base=oci-layout://<目录>@<digest>`（见 [../README.md「构建」](../README.md#构建)）。
 
