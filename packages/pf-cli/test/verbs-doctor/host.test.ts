@@ -107,7 +107,7 @@ test('TestDoctorAuditToolsCheck', T, () => {
   assert.deepEqual(auditToolsCheck(look('npm', 'govulncheck')), { name: 'audit tools', status: 'pass', detail: "the dependency-audit gate's tools are on PATH: npm, govulncheck" });
   const c = auditToolsCheck(look('npm'));
   assert.equal(c.status, 'warn');
-  assert.ok(c.detail.includes('govulncheck — go install golang.org/x/vuln/cmd/govulncheck@v1.10.0') && !c.detail.includes('npm —'), c.detail);
+  assert.ok(c.detail.includes('govulncheck — GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0') && !c.detail.includes('npm —'), c.detail);
   const none = auditToolsCheck(look());
   assert.equal(none.status, 'warn');
   assert.ok(none.detail.includes('npm — install Node.js with npm') && none.detail.includes('govulncheck —'), none.detail);

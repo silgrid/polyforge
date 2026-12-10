@@ -59,11 +59,11 @@ ENV NODE_ENV=production \
 COPY --from=bootstrap /opt/polyforge/bootstrap/ /opt/polyforge/bootstrap/
 USER root
 # Checks the image as built, with no network, as root. No `! cmd` here: sh -e ignores the status of a negated command.
-# python3 and unzip are stage 1's (its ZIP extraction), not stage 0's.
+# B brings no interpreter: neither stage 0 nor the first Bundle's install needs one (the Bundle brings its Node).
 RUN --network=none set -eu; \
     case "$(uname -m):$TARGETARCH" in aarch64:arm64|x86_64:amd64) ;; *) exit 1 ;; esac; \
     b=/opt/polyforge/bootstrap; \
-    test -x /usr/bin/python3; test -x /usr/bin/unzip; \
+    if command -v node || command -v python3 || command -v unzip; then exit 1; fi; \
     grep -Eq '"keyId" *: *"'"$PF_CHANNEL_KEY_ID"'"' "$b/channel.json"; \
     if env | grep '^PF_BOOT_'; then exit 1; fi; \
     ln -s "$b/bootloader" /usr/local/bin/pf; \

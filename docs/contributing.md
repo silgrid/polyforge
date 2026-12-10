@@ -694,8 +694,9 @@ landed.
   the mechanical bar's skip relaxation (a declared prerequisite) and
   pre-existing classification (a test unit that fails on the base) never
   reach the `audit` command, which declares no prerequisite and reports no
-  test unit. The host needs `npm` and the pinned `govulncheck` ([install](install.md#dependency-audit-tools));
-  `pf doctor`'s `audit tools` row warns when either is missing.
+  test unit. The verify container (`.polyforge/Dockerfile.verify`) carries `npm` and the pinned `govulncheck`;
+  a host that runs the bar outside it needs both on `PATH` ([install](install.md#dependency-audit-tools)) — a
+  host's image carries neither — and `pf doctor`'s `audit tools` row warns when either is missing.
 - **Execution.** The engine's report is the bar: the verification step's
   mechanical bar (below) runs its commands and nothing beside them — a
   repository whose bar the report misses declares it in its conf.

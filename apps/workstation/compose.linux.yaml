@@ -37,16 +37,17 @@ services:
     healthcheck:
       # Ready once the bootstrap exposes the station on 30141: GET
       # /api/web-auth with the origin's Host answers 200 and enabled:true.
+      # bash's /dev/tcp: the image has no Node, curl or wget of its own.
       test:
         - CMD
-        - node
-        - -e
+        - bash
+        - -c
         - >-
-          const host = new URL(process.env.PF_STATION_ORIGIN).host;
-          require('node:http').get({ host: '127.0.0.1', port: 30141, path: '/api/web-auth', headers: { host }, timeout: 4000 }, res => {
-          let body = ''; res.on('data', chunk => { body += chunk; });
-          res.on('end', () => { try { process.exit(res.statusCode === 200 && JSON.parse(body).enabled === true ? 0 : 1); } catch { process.exit(1); } });
-          }).on('timeout', function () { this.destroy(); }).on('error', () => process.exit(1));
+          host=$${PF_STATION_ORIGIN#*://}; host=$${host%%/*};
+          exec 3<>/dev/tcp/127.0.0.1/30141 &&
+          printf 'GET /api/web-auth HTTP/1.0\r\nHost: %s\r\nConnection: close\r\n\r\n' "$$host" >&3 &&
+          reply=$$(timeout 4 cat <&3) &&
+          [[ $${reply%%$$'\r'*} == 'HTTP/1.'?' 200'* && $$reply == *'"enabled":true'* ]]
       interval: 5s
       timeout: 6s
       retries: 3

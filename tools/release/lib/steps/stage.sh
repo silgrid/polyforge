@@ -9,7 +9,7 @@
 #     key, mac; full → all), every image/app envelope with stage0 and security (SECURITY), as IMGUPD reads them:
 #       base ×2    arch amd64: W/host/polyforge-base-<v>-amd64.tar.zst (the Linux seedless host image) and arch arm64:
 #                  W/host/polyforge-base-<v>-arm64.tar.zst (the Mac's, which the app downloads since MACSPLIT), each
-#                  with level, stage0, security, rawSize, imageId, manifestDigest, node, mise (no seedBundle: the image
+#                  with level, stage0, security, rawSize, imageId, manifestDigest (no seedBundle: the image
 #                  carries none); amd64's from the installer manifest, arm64's from images.sh's arm64 .json
 #       deps       W/caddy/<caddy file> (deps/amd64/, pinned by the installer)
 #       installer  W/installer/polyforge-host-installer-v<v>.tar.gz with its base (+ stage0) and caddy pins
@@ -191,19 +191,16 @@ if (( release_run )) && ! dry; then
     labels=$(jq -c '.[0].Config.Labels' "$W/image-amd64/inspect.json")
     stage0=$(jq -r '.["ai.silgrid.polyforge.stage0"] // empty' <<< "$labels")
     [[ $stage0 == "$STAGE0" ]] || die "amd64 镜像的 label ai.silgrid.polyforge.stage0 是 '${stage0}'，应为 $STAGE0"
-    items+=("$(jq -cn --arg f "$W/host/polyforge-base-$VERSION-amd64.tar.zst" --slurpfile m "$manifest" --argjson l "$labels" \
+    items+=("$(jq -cn --arg f "$W/host/polyforge-base-$VERSION-amd64.tar.zst" --slurpfile m "$manifest" \
       --argjson s0 "$STAGE0" --argjson sec "$security" \
       '{kind: "base", arch: "amd64", file: $f, payload: {level: $m[0].base.level, stage0: $s0, security: $sec, rawSize: $m[0].base.rawSize,
-        imageId: $m[0].base.imageId, manifestDigest: $m[0].base.manifestDigest, node: $l["ai.silgrid.polyforge.base.node"],
-        mise: $l["ai.silgrid.polyforge.base.mise"]}}')")
-    # The Mac's (MACSPLIT): images.sh's arm64 export; its labels from the arm64 image.
+        imageId: $m[0].base.imageId, manifestDigest: $m[0].base.manifestDigest}}')")
+    # The Mac's (MACSPLIT): images.sh's arm64 export.
     arm=$W/host/polyforge-base-$VERSION-arm64
-    labels_arm=$(jq -c '.[0].Config.Labels' "$W/image-arm64/inspect.json")
     [[ $(jq -r '.stage0' "$arm.json") == "$STAGE0" ]] || die "arm64 镜像的 stage0 不是 $STAGE0（$arm.json）"
-    items+=("$(jq -cn --arg f "$arm.tar.zst" --slurpfile b "$arm.json" --argjson l "$labels_arm" --argjson s0 "$STAGE0" --argjson sec "$security" \
+    items+=("$(jq -cn --arg f "$arm.tar.zst" --slurpfile b "$arm.json" --argjson s0 "$STAGE0" --argjson sec "$security" \
       '{kind: "base", arch: "arm64", file: $f, payload: {level: $b[0].level, stage0: $s0, security: $sec, rawSize: $b[0].rawSize,
-        imageId: $b[0].imageId, manifestDigest: $b[0].manifestDigest, node: $l["ai.silgrid.polyforge.base.node"],
-        mise: $l["ai.silgrid.polyforge.base.mise"]}}')")
+        imageId: $b[0].imageId, manifestDigest: $b[0].manifestDigest}}')")
     items+=("$(jq -cn --arg f "$W/caddy/$(jq -r .file "$W/caddy/caddy.json")" '{kind: "deps", file: $f}')")
     items+=("$(jq -cn --arg f "$W/installer/$(jq -r .file "$manifest")" --slurpfile m "$manifest" --argjson s0 "$STAGE0" --argjson sec "$security" \
       '{kind: "installer", file: $f, payload: {base: ($m[0].base + {stage0: $s0}), caddy: $m[0].caddy, security: $sec}}')")

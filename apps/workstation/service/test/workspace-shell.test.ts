@@ -304,7 +304,7 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   // the host's Cells there; so does a root host's IS_SANDBOX, for Claude Code's root check.
   const pf = { XDG_CONFIG_HOME: `${f.home}/.config-fixture`, POLYFORGE_DATA_DIR: `${f.home}/.pf-data-fixture`,
     PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock', IS_SANDBOX: '1', MISE_DATA_DIR: `${f.home}/.mise-data-fixture` };
-  // An image sets all four MISE_*_DIR (kiri/base/Containerfile); this test names one and leaves the others to HOME.
+  // This test names one of mise's directories and leaves the others to HOME's XDG places.
   const unset = ['MISE_CONFIG_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
   const original = [...names, ...Object.keys(pf), ...unset].map(name => process.env[name]);
   names.forEach(name => { process.env[name] = 'synthetic-fixture-secret'; });

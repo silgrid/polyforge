@@ -192,7 +192,7 @@ SEVERITIES = {"high": ("high", "critical")}
 HINT = {
     "npm": "install Node.js with npm",
     "go": "install the Go toolchain",
-    "govulncheck": "go install golang.org/x/vuln/cmd/govulncheck@v1.10.0",
+    "govulncheck": "GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0",
 }
 # Network and advisory-service failures as the tools themselves word them.
 UNREACHABLE = re.compile(

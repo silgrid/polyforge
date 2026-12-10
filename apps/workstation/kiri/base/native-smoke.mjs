@@ -1,7 +1,7 @@
 // The native smoke of a host image (test-in-image.sh's native gate), run inside the image by the Bundle's own Node
 // (runtime/bin/node, the one its station runs on): every native module (*.node) under DIR (an unpacked Bundle) is
-// required, and git, ssh and node itself are run.
-// These are the binaries an architecture mix-up breaks; the rest of the image is the same on both architectures.
+// required, and node itself is run. These are the binaries an architecture mix-up breaks; the image itself carries none of
+// its own (git, ssh and the rest come from the default system packages after the start).
 //   node native-smoke.mjs ARCH DIR      ARCH: the image's Docker architecture (amd64, arm64)
 // Prints one line per check; exit status 0 when every check passed, 1 when one failed, 2: usage.
 import { spawnSync } from 'node:child_process';
@@ -19,7 +19,7 @@ export function nativeModules(dir) {
     .sort();
 }
 
-/** Runs FILE ARGS (PATH lookup, 30 s); its exit status and both outputs. */
+/** Runs FILE ARGS (30 s); its exit status and both outputs. */
 function exec(file, args) {
   const r = spawnSync(file, args, { encoding: 'utf8', timeout: 30_000 });
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() || String(r.error?.message ?? r.signal ?? '') };
@@ -37,11 +37,6 @@ export function smoke(arch, dir) {
       rows.push([`require ${relative(dir, file)}`, false, error instanceof Error ? error.message.split('\n')[0] : String(error)]);
     }
   }
-  const git = exec('git', ['--version']);
-  rows.push(['git --version', git.ok && /^git version \d/.test(git.out), git.out]);
-  // ssh -V prints its version on stderr.
-  const ssh = exec('ssh', ['-V']);
-  rows.push(['ssh -V', ssh.ok && /^OpenSSH_\d/.test(ssh.out), ssh.out]);
   const node = exec(process.execPath, ['-e', 'process.stdout.write(process.arch)']);
   rows.push(['node -e', node.ok && node.out === nodeArch[arch], `process.arch ${node.out}, want ${nodeArch[arch]}`]);
   return rows;

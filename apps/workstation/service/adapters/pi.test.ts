@@ -98,7 +98,7 @@ test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; i
   const data = join(dir, 'mise data');
   const env = { PATH: `${shimmed}:${process.env.PATH}`, MISE_DATA_DIR: data, MISE_CONFIG_DIR: join(dir, 'mise config'),
     XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space') };
-  // An image sets all four MISE_*_DIR (kiri/base/Containerfile); this test names two and leaves the others to HOME.
+  // This test names two of mise's directories and leaves the others to HOME's XDG places.
   const unset = ['MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
   const old = [...Object.keys(env), ...unset].map(key => [key, process.env[key]] as const);
   Object.assign(process.env, env);
