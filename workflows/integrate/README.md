@@ -101,7 +101,7 @@ later step's command needs travels in files, never in a body: `batch.json`, `lan
   A gated repo needs only `.polyforge/verify-scope.conf` and
   `.polyforge/Dockerfile.verify` (or, when the full-gate step's `image`
   parameter names a prepared image, no Dockerfile at all): the scope engine and the gate id each
-  come from the lane when the tree lacks its own, and the image must carry `python3` (≥ 3.9), `git`, `bash` and `sh`
+  come from the lane when the tree lacks its own, and the image must carry `python3` (≥ 3.12), `git`, `bash` and `sh`
   beside the repo's own toolchain (a Go repo also `govulncheck`, one with
   an npm lockfile also `npm`, the container reaching the vulnerability
   databases — docs/reference/release.md, "The test gate"); which source

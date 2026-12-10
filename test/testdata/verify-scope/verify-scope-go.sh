@@ -30,8 +30,8 @@
 #   4. test -z "$(gofmt -l $(git ls-files '*.go'))"
 #      (tracked files only: an untracked tree is never walked)
 #   5. python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py
-#   6. cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.9 pfstep tests *.py
-#      (pf CI's python-types job)
+#   6. cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.12 pfstep tests *.py
+#      (the local gate's Q.mypy item)
 #   7. GOWORK=off go test ./internal/contracttest/ -count=1
 #      (the conf's named contract-scan fast check: the contract package's
 #       tests that scan repository files run in every tier, the package
@@ -386,7 +386,7 @@ add_cmd "GOWORK=off go build ./..."
 add_cmd "GOWORK=off go vet ./..."
 add_cmd 'test -z "$(gofmt -l $(git ls-files '"'"'*.go'"'"'))"'
 add_cmd "python3 -I docs/design/polyforge-vnext/tools/check-xrefs.py"
-add_cmd "cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.9 pfstep tests *.py"
+add_cmd "cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.12 pfstep tests *.py"
 add_cmd "GOWORK=off go test ./internal/contracttest/ -count=1"
 if [ "$mode" = "full" ]; then
 	add_cmd 'GOWORK=off go test $(GOWORK=off go list ./... | grep -v '"'"'/test$'"'"') -count=1'

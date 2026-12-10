@@ -466,7 +466,7 @@ and `--help` is its full reference: a skill does not repeat it.
 | `PF_CAPSULE` | the capsule root |
 | `PF_LANE_DIR` | `<capsule>/workflows/<lane>`: the lane snapshot the step runs |
 | `PF_SHARED_DIR` | `<capsule>/workflows/_shared`: the shared tree beside it |
-| `PF_PYTHON` | the interpreter's absolute path: `[daemon] python` ([config.md](config.md)), else `python3` on the daemon's `PATH`, resolved once at the daemon's start; a missing one or one older than 3.9 refuses the start, naming why (`pf doctor`'s `python3` row judges the same rule) |
+| `PF_PYTHON` | the interpreter's absolute path: `[daemon] python` ([config.md](config.md)), else `python3` on the daemon's `PATH`, resolved once at the daemon's start; a missing one or one older than 3.12 refuses the start, naming why (`pf doctor`'s `python3` row judges the same rule) |
 | `PF_CONTAINER_ENGINE` | the container backend a verification container runs on: the daemon-resolved `[daemon] container_engine` ([config.md](config.md)), `docker` or `podman`; a step's scripts pick their container backend by it, an unset variable meaning their docker default (polyforge#159) |
 | `PF_PARAM_<NAME>` | one per parameter the step declares (`params`, [Step keys](#step-keys)): its final value of this dispatch, the name upper-cased (`image` → `PF_PARAM_IMAGE`) |
 | `PF_CELL` | the Cell the work item belongs to: `default`, else the named Cell's profile |
@@ -478,7 +478,7 @@ and `--help` is its full reference: a skill does not repeat it.
 
 A step's `TMPDIR` is daemon-owned for the process it starts. The daemon does not fall back to the host's shared `/tmp` when creation fails; spawn fails instead. A tool or configuration that explicitly overwrites `TMPDIR` is outside this guarantee. Shell background processes end with their tool call, so a later tool call must never wait for one; long commands run in the foreground and use `$TMPDIR` or `artifacts/downloads/` for temporary files.
 
-**Python.** A script is Python 3.9 or newer and the standard library
+**Python.** A script is Python 3.12 or newer and the standard library
 only: no third-party package, no virtual environment. An entry script
 opens with
 
@@ -591,9 +591,9 @@ section asks for no mapping section; the rule reads the ticket's own
 writing only and names no project.
 Its unit tests are
 `_shared/scripts/tests/` (`python3 -m unittest discover -s
-workflows/_shared/scripts -t workflows/_shared/scripts`); CI runs them
-under Python 3.12 and 3.9, on Linux and macOS, with `mypy --strict
---python-version 3.9`.
+workflows/_shared/scripts -t workflows/_shared/scripts`); the local gate
+(`tools/gate/`) runs them under Python 3.12, with `mypy --strict
+--python-version 3.12`.
 
 **A pattern a lane file hands a script** is a Python regular expression
 compiled with `re.ASCII` and searched in each line: units.json's `marker`,

@@ -690,7 +690,7 @@ and the release:
   come from the lane when the tree lacks its own (which served recorded
   in the result and the green tag as
   `engine_source` / `gate_id_source`, `tree` or `lane`). The image must
-  carry the gate's own needs — `python3` (≥ 3.9), `git`, `bash` and `sh` —
+  carry the gate's own needs — `python3` (≥ 3.12), `git`, `bash` and `sh` —
   beside the repository's own toolchain; a Go repository also needs
   `govulncheck` (the engine-appended dependency audit runs it), a
   repository with an npm lockfile also `npm`, and the container must reach
@@ -717,7 +717,7 @@ and the release:
   reference; `--image`, beside a step dispatch's `PF_PARAM_IMAGE`, is the
   hand run's way to name a prepared image). Exit 0:
   every command passed; 1: a command failed (its log tail is printed); 2:
-  not judged. It needs python3 (≥ 3.9) and no build. `--plan-only` runs no command
+  not judged. It needs python3 (≥ 3.12) and no build. `--plan-only` runs no command
   and prints the plan the gate would run — computed in the container as a
   run computes it — with its digest and the runner identity, as JSON.
 - **The gate id.** `tools/gate-id [--show] [--image <digest>] [<rev>]`

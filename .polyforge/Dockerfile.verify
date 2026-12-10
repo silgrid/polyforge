@@ -48,8 +48,8 @@ RUN GOBIN=/usr/local/bin GOPATH=/tmp/gopath GOCACHE=/tmp/gocache \
  && rm -rf /tmp/gopath /tmp/gocache
 
 # mypy for the step scripts' type-check fast gate (.polyforge/verify-scope.conf):
-# pf CI's python-types job installs "mypy>=1.20,<2" (mypy 2
-# dropped 3.9 as a target); this pin lies in that range. The system python3 is
+# the range the conf's host_requires= mypy line installs ("mypy>=1.20,<2");
+# this pin lies in it. The system python3 is
 # externally managed (PEP 668), and this image is single-purpose.
 RUN python3 -m pip install --break-system-packages --no-cache-dir mypy==1.20.2
 

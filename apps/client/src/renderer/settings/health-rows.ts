@@ -82,7 +82,7 @@ export const doctorTable: Record<string, Entry> = {
   'pf build': { title: 'Polyforge 版本', group: 'components' },
   'daemon socket': { title: '执行引擎', group: 'components', fix: { fail: '执行引擎没有回答。主机的引导程序会自动重启它，稍后再检查。' } },
   'config reload': { title: '配置热加载', group: 'components', fix: { warn: '配置文件的改动没有生效，见原文。' } },
-  python3: { title: 'Python 3（步骤脚本用）', group: 'tools', fix: { fail: '步骤脚本要 Python 3.9 或更新版本，修法见原文。' } },
+  python3: { title: 'Python 3（步骤脚本用）', group: 'tools', fix: { fail: '步骤脚本要 Python 3.12 或更新版本，修法见原文。' } },
   'null device': { title: '/dev/null', group: 'tools', fix: { fail: '/dev/null 不再是空设备。重建主机容器即可恢复，原地修复的命令见原文。' } },
   'audit tools': { title: '依赖审计工具', group: 'tools', fix: { warn: '缺少依赖审计用的 npm 或 govulncheck，完整门禁的依赖审计会失败。' },
     action: environment },

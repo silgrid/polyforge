@@ -21,7 +21,7 @@ export function isLanguage(v: string): boolean {
 }
 
 /** The oldest interpreter the step scripts support (cli.MinPython). */
-export const MinPython: readonly [number, number] = [3, 9];
+export const MinPython: readonly [number, number] = [3, 12];
 export function minPythonString(): string {
   return `${MinPython[0]}.${MinPython[1]}`;
 }

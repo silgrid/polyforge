@@ -2120,7 +2120,7 @@
    "path": "/tmp/cli.toml",
    "text": "server = \"http://127.0.0.1:1\"\n\n[workspace.\"/ws/alpha\"]\nprojects = [\"alpha\", \"beta\"]\n\n[daemon]\npython = /p\n",
    "go": {
-    "error": "\"config /tmp/cli.toml: line 7: [daemon] python: must be a quoted absolute path to a Python >= 3.9 interpreter\"",
+    "error": "\"config /tmp/cli.toml: line 7: [daemon] python: must be a quoted absolute path to a Python >= 3.12 interpreter\"",
     "ok": false,
     "types": [
      "DaemonKeyError"

@@ -1108,7 +1108,7 @@ fi
 #   - tools: git gh docker npm node sha256sum, plus make and go for the
 #     default build, and python3 always (the green batch's pins file is
 #     parsed with it; the default xrefs gate and the default dependency
-#     audit's scope engine need it too - python3 >= 3.9, an older one is a
+#     audit's scope engine need it too - python3 >= 3.12, an older one is a
 #     preflight problem, never a gate verdict), and, for the default
 #     dependency audit's Go surface (a root go.mod gives the engine's audit
 #     command its --go flag: govulncheck loads every Go package), go and
@@ -1139,8 +1139,8 @@ _miss=""
 for _c in $_need; do command -v "$_c" >/dev/null 2>&1 || _miss="$_miss $_c"; done
 [ -z "$_miss" ] || pf_problem "tool(s) not on PATH:$_miss"
 if command -v python3 >/dev/null 2>&1 \
-  && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 9))' >/dev/null 2>&1; then
-  pf_problem "python3 $(python3 -c 'import platform; print(platform.python_version())' 2>/dev/null || echo '(version unreadable)') is older than 3.9: the green batch's pins file (the --pins JSON) is parsed with it, and so are the default xrefs gate and the dependency audit's scope engine - install a newer one first"
+  && ! python3 -c 'import sys; sys.exit(sys.version_info < (3, 12))' >/dev/null 2>&1; then
+  pf_problem "python3 $(python3 -c 'import platform; print(platform.python_version())' 2>/dev/null || echo '(version unreadable)') is older than 3.12: the green batch's pins file (the --pins JSON) is parsed with it, and so are the default xrefs gate and the dependency audit's scope engine - install a newer one first"
 fi
 if [ -f .nvmrc ] && command -v node >/dev/null 2>&1; then
   _want=$(sed -n '1{s/^[[:space:]]*v\{0,1\}//; s/[.[:space:]].*$//; p;}' .nvmrc)
