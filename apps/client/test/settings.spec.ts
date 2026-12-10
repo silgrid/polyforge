@@ -169,6 +169,9 @@ test.beforeAll(async ({}, info) => {
         ] });
       }
       if (pathname === '/api/settings/components' && request.method === 'GET') return json(response, await service.checkComponents(verify));
+      if (pathname === '/api/settings/components' && request.method === 'POST') {
+        return json(response, await service.checkComponents(verify, { now: true }));
+      }
       if (pathname === '/api/settings/config' && request.method === 'POST') {
         const input = await readJson(request, 24 * 1024);
         if (['cell-add', 'cell-rotate-key', 'cell-remove'].includes(input.kind as string) && request.headers.origin !== origin) {
@@ -512,9 +515,11 @@ test('checks the workstation channel and refreshes installed versions @host30', 
     requests.push('settings');
     await route.fulfill({ json: installed });
   });
+  // GET answers the host's last check (the background read, the popover opening); POST has the host check its
+  // channels now (the popover's 「检查更新」).
   await page.route(`${origin}/api/settings/components`, async route => {
-    expect(route.request().method()).toBe('GET');
-    requests.push('components');
+    const method = route.request().method();
+    requests.push(method === 'POST' ? 'check-now' : 'components');
     if (checkFailure) {
       await checkFailure;
       return route.fulfill({ status: 503, json: { error: '更新检查暂不可用。' } });
@@ -547,7 +552,7 @@ test('checks the workstation channel and refreshes installed versions @host30', 
   await expect(previous('0.3.0-dev.2')).toBeHidden();
   await panel.getByText('版本回退', { exact: true }).click();
   await expect(previous('0.3.0-dev.2')).toBeVisible();
-  expect(requests).toEqual(['settings', 'components', 'components', 'settings', 'components', 'settings']);
+  expect(requests).toEqual(['settings', 'components', 'components', 'settings', 'check-now', 'settings']);
   await expect(page.locator('.shell-brand small')).toHaveText('0.3.0-dev.3 · dev.4 ↑');
 
   installed = { bundleVersion: '0.3.0-dev.4', bundlePreviousVersion: null };
