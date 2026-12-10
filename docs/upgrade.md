@@ -9368,3 +9368,20 @@ The development pin is gone: there is no image `dev-channel.json` or separate de
 
 - 主机判断能否看到「开发版」时，官方 AIHub 地址写不写默认端口 `:443` 视为同一个地址（路径、斜杠、查询串等其他差异仍不算）。此前配置为 `https://aihub.polyforge.silgrid.ai` 的主机永远看不到开发版。
 - 主机「更新频道」在当前频道已不在可选列表里时（例如失去官方登录的开发版主机），仍显示当前频道，不再误显示为正式版。
+## v0.3.0, Developer channel visibility on the download site (polyforge#507, rc.4)
+
+Before publishing the updated homepage, provision the distribution VM with the updated Caddyfile. Separately manage the optional root-owned, Caddy-readable `/etc/polyforge/site/dev-channel-hashes` outside the published site: one lowercase SHA-256 hex digest of the exact UTF-8 AIHub key per line, each ending in a newline. Replace atomically to grant/revoke without republishing. No file means the dev entry stays hidden. Do not store keys or the list in source, uploads, or release artifacts. Users visit with `#key=<URL-encoded key>`; the fragment is not sent to the server, but must not be shared. The list is publicly readable and hides UI only: direct dev downloads remain public.
+## v0.3.0, 系统软件包启动后自动重装 (polyforge#511, rc.4)
+
+开启「主机启动后自动重装」并在清单中保存系统软件包后，容器重建时 station 会等待 Bundle 启动器完成健康探测、开放控制 socket，再在后台重装缺少的包。等待不影响主机启动和健康门；每轮 station 只尝试一次，安装失败后仍需在开发环境手动重试。
+
+主机日志会记录启动自动重装的等待或跳过原因码、开始与完成或失败。`GET /api/host/system-packages` 新增 `startup` 状态（`waiting`、`checking`、`running`、`done`、`failed` 或 `skipped`）与可选的 `reason`、`message`，可用来查看本轮未执行自动重装的原因。「健康检查」中的系统软件包行也会显示等待、跳过或失败的原因，即使当前安装支持状态为 `unsupported`。
+## v0.3.0, remove retired development release and channel-pin paths (polyforge#513, rc.4)
+
+The shared AIHub no longer carries the unused development-release authorization fixture. Hosts running the replaced image no longer need the old image-channel pin transition: update-channel choices now apply directly to Bundle checks and upgrades. The live development release script and historical version ordering remain unchanged.
+## v0.3.0, 主机更新频道移至此主机设置 (polyforge#516, rc.4)
+
+主机的「更新频道」现在位于 设置 › 主机 › 此主机 › 版本，独立于 Bundle 版本弹层；弹层只显示当前频道并按主机设置检查更新。Mac 应用自身的频道仍位于 设置 › 界面 › 使用偏好，不受影响。更换主机频道后旧频道的更新提示失效，下次检查按新频道读取；此操作不会安装或降级 Bundle。
+## v0.3.0, 桌面页浏览器验证提速 (polyforge#517, rc.4)
+
+浏览器测试在空闲机器上默认最多使用 8 个 Playwright worker（此前最多 6 个）；发版验证的并行 browser 车道默认使用 4 个 worker（此前为 2 个，仍可用 `VERIFY_BROWSER_WORKERS` 覆盖）。手机视口相关断言仍覆盖 360／390／412；与视口无关的测试只在 390 跑。
