@@ -2908,6 +2908,7 @@ gr_record "$FR_C2" 1 && gr_sign "$FR_C2"
 no 'gate_result_check：签名对，但有失败项 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
 ok 'preflight：发布（非演练）要求本地门禁的签名结果，钉住的公钥是发版签名公钥' bash -c '
   grep -q "verdict .提交有本地门禁的有效签名结果" "$1" && grep -q "pinned_gate_key" "$1"' _ "$LIB/steps/preflight.sh"
+eq '只发主页（stage --site-only）：实跑与 dry-run 都核对本地门禁的签名结果' 2 grep -cF 'gate_result_check "$(release_head)" "$GATE_PUBKEY"' "$LIB/steps/stage.sh"
 eq 'tools/gate/release-public.pem 的 key id 是 DEV_KEY_ID' "$DEV_KEY_ID" key_id "$REPO/tools/gate/release-public.pem" dev
 mkdir -p "$T/lastrun"
 printf '%s  ./workstation/migrate-v02/export-v02.mjs\n' "$(printf 'old exporter' | sha256sum | cut -d ' ' -f1)" > "$T/lastrun/source-files.sha256"

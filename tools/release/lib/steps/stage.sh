@@ -35,10 +35,11 @@
 # stage.sh --site-only (dev-release.sh site; replaces PUBREL's site-only.sh): only the home page, nothing signed, the
 # private key never read. VERSION is the mirror's live index version (dev-release.sh reads it).
 #  1. W/source/apps/{site/, workstation/channel/{envelope.mjs,segfetch.sh}, workstation/migrate-v02/{kit.mjs,
-#     export-v02.mjs,skills/export-v02/SKILL.md}} ← the commit (HEAD of this checkout, clean, detached, = --commit; git
-#     archive of those paths, W/source-commit.txt; the pipeline test gives a product tree in SITE_V instead) and its
-#     fingerprint (W/source-files.sha256); rehearse/publish-vm verify with that envelope.mjs. The migrate-v02 files are
-#     the export skill build.mjs publishes (export-v02/<sha256>.tar).
+#     export-v02.mjs,skills/export-v02/SKILL.md}} ← the commit (HEAD of this checkout, clean, detached, = --commit, with
+#     the local gate's valid signed result, common.sh gate_result_check; git archive of those paths, W/source-commit.txt;
+#     the pipeline test gives a product tree in SITE_V instead) and its fingerprint (W/source-files.sha256);
+#     rehearse/publish-vm verify with that envelope.mjs. The migrate-v02 files are the export skill build.mjs publishes
+#     (export-v02/<sha256>.tar).
 #  2. The VM's site files (`status --json`) must equal the mirror's (an out-of-band page change stops the run).
 #  3. stage.mjs site: build.mjs builds the page from the mirror's live mac/android envelopes (it verifies them with
 #     DIST_PUBKEY); only built files whose bytes differ from the mirror's site/ go up (W/channel/upload); plan.json
@@ -99,6 +100,7 @@ if [[ ${1:-} == --site-only ]]; then
   if dry; then
     note "W/source/apps ← 发布提交（HEAD）的 site/ 与 ${SITE_FILES[*]}（git archive）；实跑要求工作树干净、detached$( [[ -z ${WANT_COMMIT:-} ]] || printf '、HEAD = --commit')"
     for c in checkout_clean checkout_detached; do why=$("$c") || note "实跑会停下：$why"; done
+    why=$(gate_result_check "$(release_head)" "$GATE_PUBKEY" 2>&1) || note "实跑会停下：$why"
     note "VM 的主页文件须与镜像目录相同（pub_ssh status --json）；不签名、不读私钥；下面是用该提交的 site/build.mjs 与镜像目录线上信封现在 build 出的主页对线上的 diff"
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
@@ -118,6 +120,7 @@ if [[ ${1:-} == --site-only ]]; then
   if [[ -z ${SITE_V:-} ]]; then
     for c in checkout_clean checkout_detached; do why=$("$c") || die "只发主页：$why"; done
     why=$(head_is "${WANT_COMMIT:-}") || die "只发主页：$why"
+    why=$(gate_result_check "$(release_head)" "$GATE_PUBKEY" 2>&1) || die "只发主页：$why"
   fi
   rm -rf "$W/source" "$CW"
   mkdir -p "$MIRROR/snapshots"

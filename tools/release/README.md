@@ -268,7 +268,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 
 - 计划 `stage rehearse publish-vm`（`plan_for site`）。主页只有一个，`--channel`（续跑也要给）只决定版本取哪个频道：镜像目录里该频道线上 `index.json` 的版本（`live_index_version`），只用来给 run 命名和 `promote --confirm`；给了 `--version` 就必须等于它。运行目录 `sessions/<UTC>-286-site-<频道>-<版本>-<hex>`，日志 `raw/` 同名；不更新 `state/`。
 - **stage --site-only**（`lib/steps/stage.sh`）：
-  1. `W/source/apps/` ← 发布提交（HEAD，要求干净、detached、= `--commit`）的 `site/`、`workstation/channel/{envelope.mjs,segfetch.sh}` 与导出 skill 的三个文件（`git archive` 这几个路径；build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），提交写 `W/source-commit.txt`，指纹写 `W/source-files.sha256`。`SITE_V` 可换成一个产品树（测试用）。
+  1. `W/source/apps/` ← 发布提交（HEAD，要求干净、detached、= `--commit`、有本地门禁的有效签名结果）的 `site/`、`workstation/channel/{envelope.mjs,segfetch.sh}` 与导出 skill 的三个文件（`git archive` 这几个路径；build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），提交写 `W/source-commit.txt`，指纹写 `W/source-files.sha256`。`SITE_V` 可换成一个产品树（测试用）。
   2. VM 的主页文件（`pub_ssh status --json` 的 `.site`）必须与镜像目录相同，否则停（publish-vm 只比较频道，不比较主页）。
   3. `stage.mjs site`：build.mjs 用镜像目录里 release、rc、dev 的线上 mac（及 android）信封 build（build.mjs 用 `DIST_PUBKEY` 验签；rc 没有线上 mac 信封就拒绝），逐个与线上 `site/<path>` 比较，**只把变了的和新增的**放进 `W/channel/upload`；`plan.json` 写 `siteOnly`、`changed/added/unchanged/remove/liveOnly`：线上有、这次不再生成的文件里，pf-channel 发布过的（镜像目录 ledger 里该路径最后一行是磁盘上这份字节的写入）进 `remove`（`export-v02/` 下以 sha256 命名的导出 skill 除外：老版本主机的「数据迁移」提示词还指着它，一律留在线上，算 `liveOnly`），由本次 promote 最后删除（PROMOTE.json 的 `remove`；内容留在 `pointers/`，`revert --snapshot` 能还原；dev.31 起）；其余（provision 的占位页、手放的文件）是 `liveOnly`，不删。只删不传也是一次发布。
   4. `site_only_guard`（lib/common.sh）、`W/channel/site.diff`（`diff -u` 线上 → 新）。没有变化：写 `W/channel/noop`，运行在 stage 之后以 0 结束，不上传、不 promote、不存快照。
