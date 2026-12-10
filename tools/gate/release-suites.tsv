@@ -58,7 +58,4 @@ tools/release/lib/smoke/ssh/real.ts	step	ssh-e2e	只在发版跑	要本次的安
 tools/release/lib/smoke/ssh/docker-install.ts	step	ssh-e2e	只在发版跑	在没有 Docker 的服务器上走「自动安装 Docker」，要 DinD 镜像
 tools/release/lib/smoke/ssh/dind	step	ssh-e2e	只在发版跑	ssh-e2e 的 DinD 服务器镜像目录
 tools/release/lib/smoke/ssh/dind/Dockerfile	step	preflight	只在发版跑	preflight 核对 DinD 镜像的构建文件
-apps/workstation/migrate-v02/e2e/run.sh	step	migrate-e2e	只在发版跑	要本次的 pf 制品、页面和 v0.2.4 主机镜像
-apps/workstation/migrate-v02/e2e/migx/run.sh	step	migrate-e2e	只在发版跑	两台 Docker「机器」之间的迁移传输与面板：发版的 migrate-e2e 步跑
-apps/workstation/migrate-v02/e2e/migx/browser.sh	step	migrate-e2e	只在发版跑	两台 Docker「机器」之间的迁移传输与面板：发版的 migrate-e2e 步跑
 test-install-workstation.sh	step	verify-installer（WORKSTATION_TEST_REAL_COMPOSE=1）	G5.installer（同一命令）	—

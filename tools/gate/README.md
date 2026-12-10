@@ -34,7 +34,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | G4 | 只在 `--release`：与 `g4-target` 写的回退目标做跨实现续跑（`test/g4_crossimpl_test.go`，build tag `g4crossimpl`）；目标按提交构建一次，存在数据目录 `gate-impl/<提交>` | 同 G3 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
-- 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）；迁移的两台机器 e2e（只在发版的 migrate-e2e 步）。
+- 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
 - 并行：组按顺序跑，组内按项顺序跑；`gate_run_item` 是一项的唯一入口。
 
 ## 记录与签名结果

@@ -13,7 +13,7 @@ skipped. An entry is
                                  ./test-install-workstation.sh in apps/workstation, workstation/kiri/*.test.mjs in apps/)
   npm:<script>                   an `npm run test…` / `npm test` invocation
 Test-ish: the path (directories included) holds test, smoke, e2e, check, verify, audit, scan, literals or envelopes, or
-is run.sh / browser.sh / real.ts / docker-install.ts under an e2e, smoke, migx or ssh directory.
+is run.sh / browser.sh / real.ts / docker-install.ts under an e2e, smoke or ssh directory.
 
 The inventory (release-suites.tsv beside this script, tab-separated, # comments) has one row per entry: entry, kind (step: read
 from the kit, checked both ways; nested: a test a step's script runs in turn, checked only to exist), the release
@@ -27,7 +27,7 @@ import re
 import sys
 
 TESTISH = re.compile(r'(test|smoke|e2e|check|verify|audit|scan|literals|envelopes)', re.I)
-E2E_RUNNERS = re.compile(r'(^|/)(e2e|smoke|migx|ssh)/(.*/)?(run\.sh|browser\.sh|real\.ts|docker-install\.ts)$')
+E2E_RUNNERS = re.compile(r'(^|/)(e2e|smoke|ssh)/(.*/)?(run\.sh|browser\.sh|real\.ts|docker-install\.ts)$')
 TOKEN = re.compile(r'''(\$\{?(?:P|LIB|VM_KIT)\}?/[A-Za-z0-9_./*{}-]+|(?<![\w$/-])(?:\./)?[A-Za-z0-9_][A-Za-z0-9_./*-]*\.(?:sh|mjs|py|ts|tsx))''')
 # what is not an invocation: a trailing comment, a message (note/say/die/echo/printf …), a check's input globs
 # (verify-items.sh: `inputs GLOB… &&`, and the upper-case arrays of globs they are built from)
