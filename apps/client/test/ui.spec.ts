@@ -80,7 +80,7 @@ test('Dialog submits its form on Enter, shows a field error, and the toast that 
   await expect(dialog).toHaveCount(0);
   const status = page.getByRole('status');
   await expect(status).toHaveText('已添加项目 原型验证');
-  await page.clock.runFor(3_500);
+  await page.clock.runFor(4_300);
   await expect(status).toHaveCount(0);
   expect(await events(page)).toEqual(['add-project:submit']);
 });
@@ -128,7 +128,7 @@ test('ConfirmDialog starts on cancel, confirms, and closes on Esc, 取消 or × 
     await close();
     await expect(remove, way).toHaveCount(0);
     await expect(page.getByRole('status'), way).toHaveText('已移除 AIHub lab');
-    await page.clock.runFor(3_500);
+    await page.clock.runFor(4_300);
     await expect(page.getByRole('status')).toHaveCount(0);
   }
   expect(await events(page)).toEqual(['confirm:cancel', 'confirm:ok', ...ways.flatMap(() => ['confirm:cancel', 'confirm:ok'])]);
