@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
-import { Failure, internalHost, stationPort } from './common.mjs';
+import { Failure, internalHost, readyMs, stationPort } from './common.mjs';
 import { pfEnv } from './hub.mjs';
 import { legacyDaemonArgs, pairTask, withMiseShims } from './legacy.mjs';
 
@@ -122,7 +122,7 @@ export async function untilReady(test, alive, deadline) {
 /** The station's entry in a release (CONTRACT 附录 D: bundle/build-station.mjs builds it). */
 export const stationEntry = 'station/station.mjs';
 /** How long one start of the station may take to serve its pages and its pf socket. */
-export const stationReadyMs = 20_000;
+export const stationReadyMs = readyMs(20_000);
 /** How often the launcher looks at a degraded station's pf socket (its engine retries on its own, F1). */
 export const engineWatchMs = 5000;
 /** The delay before a committed release starts its station again after FAILURES failed starts in a row: 1 s, doubling, 60 s at most. */

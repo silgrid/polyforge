@@ -11,10 +11,13 @@
 # through PFV1_PREBUILT_BINS (test/v1_harness_test.go); the station under
 # test is this tree's TS station unless ENGINE_UNDER_TEST names another
 # (test/engine_host_test.go). Tests start
-# slowest-first by the previous full run's durations, kept in
-# $XDG_CACHE_HOME/polyforge/e2e-durations (tests it does not know go first).
+# slowest-first by the durations kept in
+# $XDG_CACHE_HOME/polyforge/e2e-durations (tests it does not know go first);
+# every run, narrowed or not, merges the durations it measured into it and
+# drops the names the package no longer has.
 #
-#   E2E_JOBS   concurrent test processes (default: the CPU count, at most 8)
+#   E2E_JOBS   concurrent test processes (default: three quarters of the CPU
+#              count, at least 1, at most 24)
 #   E2E_RUN    a Go regexp (RE2, matched by the test binary's -test.list)
 #              over top-level test names (default: all)
 #   E2E_TAGS   go build tags of the test binary (default: none)
@@ -50,7 +53,10 @@ trap 'exit 130' INT TERM
 cd "$root"
 
 cpus=$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
-jobs=${E2E_JOBS:-$((cpus < 8 ? cpus : 8))}
+jobs=$((cpus * 3 / 4))
+[ "$jobs" -ge 1 ] || jobs=1
+[ "$jobs" -le 24 ] || jobs=24
+jobs=${E2E_JOBS:-$jobs}
 cache=${XDG_CACHE_HOME:-${HOME:-$work}/.cache}/polyforge/e2e-durations
 
 export GOWORK=off
@@ -112,9 +118,19 @@ failed=$(awk -v times="$work/times" 'FILENAME == times { if ($3 != "FAIL") ok[$1
 skipped=$(awk '$3 == "SKIP"' "$work/times" | wc -l | tr -d ' ')
 ran=$(wc -l <"$work/rc" | tr -d ' ')
 
-if [ -z "${E2E_RUN:-}" ] && [ -z "${E2E_SKIP:-}" ] && [ "$ran" -eq "$total" ]; then
-	{ mkdir -p "$(dirname "$cache")" && cut -d' ' -f1,2 "$work/times" >"$cache.$$" && mv "$cache.$$" "$cache"; } || true
+if [ -n "${E2E_RUN:-}" ]; then
+	(cd test && "$work/e2e.test" -test.list .) | grep '^Test' >"$work/all" || true
+else
+	cp "$work/listed" "$work/all"
 fi
+{
+	mkdir -p "$(dirname "$cache")" &&
+		awk -v times="$work/times" -v known="$known" '
+			FILENAME == times { d[$1] = $2; next }
+			FILENAME == known { if (!($1 in d)) d[$1] = $2; next }
+			$1 in d { print $1, d[$1] }' "$work/times" "$known" "$work/all" >"$cache.$$" &&
+		mv "$cache.$$" "$cache"
+} || true
 
 if [ -n "${E2E_LOGS:-}" ]; then
 	mkdir -p "$E2E_LOGS" && cp "$work"/logs/*.log "$work/times" "$E2E_LOGS"/ 2>/dev/null || true

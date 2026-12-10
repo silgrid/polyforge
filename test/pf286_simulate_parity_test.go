@@ -45,7 +45,10 @@ package test
 // model goes into pf286ParityExpected with its reason; any other is a
 // defect of one of the two.
 //
-// Run (targeted, one lane): GOWORK=off go test ./test/ -run '^TestPF286SimulateParity(Develop|Epic|Integrate|Micro|Release|CoversShippedLanes)$' -count=1 -v -timeout 40m
+// The longest lanes run as one test per part of their scenario kinds
+// (pf286ParityParts), so test/e2e-parallel.sh runs the parts side by side.
+//
+// Run (targeted): GOWORK=off go test ./test/ -run '^TestPF286SimulateParity' -count=1 -v -timeout 40m
 
 import (
 	"encoding/json"
@@ -67,6 +70,27 @@ import (
 // pf286ParityLanes are the lanes the parity tests run — every lane the
 // repository ships (TestPF286SimulateParityCoversShippedLanes).
 var pf286ParityLanes = []string{"develop", "epic", "integrate", "micro", "rehearse", "release"}
+
+// pf286ParityKinds are the scenario kinds simulate --auto generates
+// (pf286Plan translates each).
+var pf286ParityKinds = []string{"all-green", "gate-fail", "rewinds-exhausted", "skip", "human"}
+
+// pf286ParityParts split a lane's scenarios by kind, one top-level test per
+// part: TestPF286SimulateParity<Lane><Part> runs pf286Parity(t, lane,
+// part). Together the parts cover every kind of pf286ParityKinds once.
+var pf286ParityParts = []struct {
+	name  string
+	kinds []string
+}{
+	{"Gates", []string{"all-green", "gate-fail"}},
+	{"Rewinds", []string{"rewinds-exhausted"}},
+	// each on a daemon of its own, one after another
+	{"Switches", []string{"skip", "human"}},
+}
+
+// pf286SplitLanes run as their parts; every other lane runs whole
+// (part "").
+var pf286SplitLanes = []string{"develop", "epic"}
 
 // pf286ParityExpected names the known, accepted differences between the
 // simulator and the real run: "<lane> <scenario>" → the reason. Empty: the
@@ -516,8 +540,9 @@ func pf286ProjectSwitch(t *testing.T, inst *v1Install, d *v1Daemon, sc *pf286Sce
 	}
 }
 
-// pf286Parity runs the parity of one shipped lane.
-func pf286Parity(t *testing.T, laneName string) {
+// pf286Parity runs the parity of one shipped lane: the scenarios of the
+// part's kinds (pf286ParityParts), every scenario when part is "".
+func pf286Parity(t *testing.T, laneName, part string) {
 	// one local task repository (file:// behind a forge-shaped URL): the
 	// landing lock names the repository whose default branch it guards
 	remote := newTaskRemote(t)
@@ -535,6 +560,26 @@ func pf286Parity(t *testing.T, laneName string) {
 	}
 	doc := pf286Simulate(t, inst, laneDir)
 	scenarios := pf286Scenarios(t, lane, doc)
+	if part != "" {
+		var kinds []string
+		for _, p := range pf286ParityParts {
+			if p.name == part {
+				kinds = p.kinds
+			}
+		}
+		if kinds == nil {
+			t.Fatalf("no parity part %q", part)
+		}
+		for _, sc := range scenarios {
+			if !slices.Contains(pf286ParityKinds, sc.kind) {
+				t.Fatalf("SYMPTOM: scenario %s is of the kind %q, which no parity part runs: add it to pf286ParityKinds and a part", sc.sim.Name, sc.kind)
+			}
+		}
+		scenarios = slices.DeleteFunc(scenarios, func(sc *pf286Scenario) bool { return !slices.Contains(kinds, sc.kind) })
+		if len(scenarios) == 0 {
+			t.Fatalf("SYMPTOM: lane %s generates no scenario of the part %s (%v): drop the part's test or the lane's split", laneName, part, kinds)
+		}
+	}
 
 	var runs []*pf286Live
 	start := func(d *v1Daemon, sc *pf286Scenario) *pf286Live {
@@ -623,7 +668,7 @@ func pf286Parity(t *testing.T, laneName string) {
 	if len(bad) > 0 {
 		t.Fatalf("SYMPTOM: the real run and simulate --auto disagree on %d scenario(s) of lane %s:\n%s", len(bad), laneName, strings.Join(bad, "\n"))
 	}
-	fmt.Printf("PASS lane %s: %d generated scenario(s), the real runs agree with simulate --auto\n", laneName, len(runs))
+	fmt.Printf("PASS lane %s %s: %d generated scenario(s), the real runs agree with simulate --auto\n", laneName, part, len(runs))
 }
 
 // TestPF286SimulateParityCoversShippedLanes: the parity tests run every lane
@@ -641,39 +686,78 @@ func TestPF286SimulateParityCoversShippedLanes(t *testing.T) {
 	if !slices.Equal(shipped, pf286ParityLanes) {
 		t.Fatalf("SYMPTOM: the shipped lanes are %v, the parity tests run %v: add a TestPF286SimulateParity<Lane> for each new lane", shipped, pf286ParityLanes)
 	}
-	// every parity test is declared in this file
+	// the parts cover every kind once
+	var kinds []string
+	for _, p := range pf286ParityParts {
+		kinds = append(kinds, p.kinds...)
+	}
+	if !slices.Equal(kinds, pf286ParityKinds) {
+		t.Errorf("SYMPTOM: the parity parts run the kinds %v, simulate --auto generates %v", kinds, pf286ParityKinds)
+	}
+	// every parity test is declared in this file: a lane whole, or a split
+	// lane as each of its parts
 	src, err := os.ReadFile("pf286_simulate_parity_test.go")
 	if err != nil {
 		t.Fatal(err)
 	}
+	declared := func(name, lane, part string) bool {
+		return regexp.MustCompile(`(?m)^func ` + name + `\(t \*testing\.T\) \{\n\tpf286Parity\(t, "` + lane + `", "` + part + `"\)\n\}$`).Match(src)
+	}
 	for _, l := range pf286ParityLanes {
 		name := "TestPF286SimulateParity" + strings.ToUpper(l[:1]) + l[1:]
-		if !regexp.MustCompile(`(?m)^func ` + name + `\(t \*testing\.T\) \{\n\tpf286Parity\(t, "` + l + `"\)\n\}$`).Match(src) {
-			t.Errorf("SYMPTOM: no %s running pf286Parity(t, %q)", name, l)
+		if !slices.Contains(pf286SplitLanes, l) {
+			if !declared(name, l, "") {
+				t.Errorf("SYMPTOM: no %s running pf286Parity(t, %q, \"\")", name, l)
+			}
+			continue
+		}
+		if regexp.MustCompile(`(?m)^func ` + name + `\(`).Match(src) {
+			t.Errorf("SYMPTOM: %s runs the split lane %s whole beside its parts", name, l)
+		}
+		for _, p := range pf286ParityParts {
+			if !declared(name+p.name, l, p.name) {
+				t.Errorf("SYMPTOM: no %s running pf286Parity(t, %q, %q)", name+p.name, l, p.name)
+			}
 		}
 	}
 }
 
-func TestPF286SimulateParityDevelop(t *testing.T) {
-	pf286Parity(t, "develop")
+func TestPF286SimulateParityDevelopGates(t *testing.T) {
+	pf286Parity(t, "develop", "Gates")
 }
 
-func TestPF286SimulateParityEpic(t *testing.T) {
-	pf286Parity(t, "epic")
+func TestPF286SimulateParityDevelopRewinds(t *testing.T) {
+	pf286Parity(t, "develop", "Rewinds")
+}
+
+func TestPF286SimulateParityDevelopSwitches(t *testing.T) {
+	pf286Parity(t, "develop", "Switches")
+}
+
+func TestPF286SimulateParityEpicGates(t *testing.T) {
+	pf286Parity(t, "epic", "Gates")
+}
+
+func TestPF286SimulateParityEpicRewinds(t *testing.T) {
+	pf286Parity(t, "epic", "Rewinds")
+}
+
+func TestPF286SimulateParityEpicSwitches(t *testing.T) {
+	pf286Parity(t, "epic", "Switches")
 }
 
 func TestPF286SimulateParityIntegrate(t *testing.T) {
-	pf286Parity(t, "integrate")
+	pf286Parity(t, "integrate", "")
 }
 
 func TestPF286SimulateParityMicro(t *testing.T) {
-	pf286Parity(t, "micro")
+	pf286Parity(t, "micro", "")
 }
 
 func TestPF286SimulateParityRehearse(t *testing.T) {
-	pf286Parity(t, "rehearse")
+	pf286Parity(t, "rehearse", "")
 }
 
 func TestPF286SimulateParityRelease(t *testing.T) {
-	pf286Parity(t, "release")
+	pf286Parity(t, "release", "")
 }

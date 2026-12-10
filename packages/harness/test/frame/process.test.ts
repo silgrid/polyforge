@@ -111,13 +111,20 @@ test('the exit is reported while a grandchild still holds the pipes (Go #92, Tes
 });
 
 test('a descendant that keeps writing holds the report up to the bound, then the exit is marked incomplete', T, async t => {
+  // The flood never pauses (yes blocks only on a full pipe, so every read finds more), and the harness exits only
+  // once the flood has reached the reader: no quiet stretch as long as the catch-up's probe, however loaded the host.
   const child = node(t, `
-    require('node:child_process').spawn('sh', ['-c', 'while :; do echo flood; sleep 0.005; done'], { stdio: ['ignore', 'inherit', 'inherit'] });
-    setTimeout(() => process.exit(0), 50);`);
+    require('node:child_process').spawn('yes', ['flood'], { stdio: ['ignore', 'inherit', 'inherit'] });
+    process.stdin.once('data', () => process.exit(0));`);
   const { log, lines } = logLines();
-  const started = Date.now();
-  const info = await attachStdio(child, () => {}, { stdoutDrainMs: 300, stderrDrainMs: 300, log }).exited;
-  const waited = Date.now() - started;
+  let asked = 0;
+  const stdio = attachStdio(child, () => {
+    if (asked) return;
+    asked = Date.now();
+    void stdio.writeLine('exit');
+  }, { stdoutDrainMs: 300, stderrDrainMs: 300, log });
+  const info = await stdio.exited;
+  const waited = Date.now() - asked;
   assert.ok(waited >= 300 && waited < 3000, `waited ${waited}ms`);
   assert.equal(info.stdoutIncomplete, true);
   assert.match(lines.join('\n'), /stdout reader had not caught up 300ms later/);

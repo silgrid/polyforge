@@ -659,6 +659,24 @@ test('the station retry delay doubles from 1 s to 60 s', () => {
   assert.deepEqual([1, 2, 3, 4, 5, 6, 7, 8, 30].map(stationRetryMs), [1000, 2000, 4000, 8000, 16_000, 32_000, 60_000, 60_000, 60_000]);
 });
 
+// The bounds a release runs with; the launcher's own tests shorten both through PF_LAUNCHER_TEST_READY_MS (hub-run.mjs).
+test('the station and tailscaled get 20 s to be ready unless PF_LAUNCHER_TEST_READY_MS names a positive bound', () => {
+  const bounds = value => {
+    const env = { ...process.env };
+    delete env.PF_LAUNCHER_TEST_READY_MS;
+    if (value !== undefined) env.PF_LAUNCHER_TEST_READY_MS = value;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', `
+      const { stationReadyMs } = await import(${JSON.stringify(new URL('../components.mjs', import.meta.url).href)});
+      const { tsReadyMs } = await import(${JSON.stringify(new URL('../tailscale.mjs', import.meta.url).href)});
+      process.stdout.write(JSON.stringify([stationReadyMs, tsReadyMs]));`], { env, encoding: 'utf8' });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+  assert.deepEqual(bounds(undefined), [20_000, 20_000]);
+  assert.deepEqual(bounds('3000'), [3000, 3000]);
+  for (const ignored of ['', '0', '-5', 'soon']) assert.deepEqual(bounds(ignored), [20_000, 20_000], ignored);
+});
+
 test('stage 1\'s state files (selection, transition, AIHub state) are 0600 under its umask 022', { timeout: 10_000 }, async t => {
   const dir = await directory(t);
   const previous = process.umask(0o022);

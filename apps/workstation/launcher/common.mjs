@@ -17,6 +17,9 @@ export const codePattern = /^[a-z][a-z0-9-]{0,63}$/;
 // The image's stage 0 directory: channel.json, base.json, seed/. PF_LAUNCHER_TEST_BOOTSTRAP points tests at a
 // temporary image; images never set it.
 export const bootstrapDir = process.env.PF_LAUNCHER_TEST_BOOTSTRAP || '/opt/polyforge/bootstrap';
+// A component's readiness bound: `fallback` ms, or PF_LAUNCHER_TEST_READY_MS for the launcher's own tests. Stage 0 drops
+// every PF_*TEST* variable before it starts stage 1 (boot/CONTRACT.md 附录 B8), so a release always runs with `fallback`.
+export const readyMs = fallback => Number(process.env.PF_LAUNCHER_TEST_READY_MS) > 0 ? Number(process.env.PF_LAUNCHER_TEST_READY_MS) : fallback;
 
 // A fixed reason code, never user data. `extra` carries the numbers of a refusal (aihub-busy's counts).
 export class Failure extends Error {

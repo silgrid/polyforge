@@ -19,7 +19,7 @@
   ],
   "scripts": {
     "typecheck": "npm run typecheck --workspaces --if-present",
-    "test:unit": "npm run test:unit --workspaces --if-present",
+    "test:unit": "tools/test-unit.sh",
     "test:station": "tools/test-station.sh",
     "test:browser": "tools/netns-run.sh npm run test:browser -w apps/client --",
     "test:e2e": "tools/netns-run.sh npm run test:e2e:workstation -w apps/client",

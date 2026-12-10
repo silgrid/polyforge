@@ -1,5 +1,5 @@
-// Runs inside a private network (and mount) namespace for supervise.test.mjs (the dev.25 fixtureHubDriver, adapted
-// to two stages): serves the signed channel, writes the image's channel.json (new format) for its port, then the
+// Runs inside a private network (and mount) namespace for hub-run.mjs, the stage 1 end-to-end tests over two stages:
+// serves the signed channel, writes the image's channel.json (new format) for its port, then the
 // plan's steps — start `bundle.mjs boot` (until a launcher is ready, or with wait 'station' until a delayed fixture
 // station is up and waiting) or stop it (how long it took to exit, how many hub processes and processes of any release
 // outlived it: those are killed), write or read a file under the state directory, mount a 16 MiB tmpfs on

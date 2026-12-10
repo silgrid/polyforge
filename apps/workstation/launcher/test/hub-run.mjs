@@ -1,10 +1,20 @@
 // hubRun: one plan of driver steps against a temporary image and state volume inside a private network and mount
-// namespace (shared by supervise.test.mjs with the stage 0 stand-in and two-stage.test.mjs with the real bootloader).
+// namespace (supervise*.test.mjs, recovery.test.mjs and container-engine.test.mjs with the stage 0 stand-in,
+// two-stage.test.mjs with the real bootloader).
 import { copyFile, readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { channelKey, committedVolume, dev30LauncherDir, directory, fixturePf, here, inNamespace, installEngine, installTailscale, jsonl,
   makeImage, publish, readSelection, releaseTree, writeChannel } from './fixtures.mjs';
 import { fixturePf28, releaseTree28 } from './fixtures-dev28.mjs';
+
+/**
+ * The station's and tailscaled's readiness bound under the stage 0 stand-in (PF_LAUNCHER_TEST_READY_MS; the real
+ * stage 0 drops it): the cases whose component never gets ready wait it out, a healthy fixture is ready well within it.
+ */
+export const testReadyMs = 5000;
+
+/** The image's built-in AIHub switched on by default for its owner (login and display name). */
+export const owner = { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice', PF_STATION_OWNER_NAME: 'Alice Example' };
 
 /**
  * A volume seeded with 0.3.0-dev.2 (pf v0.2.4, schema v0.3.0) and a channel offering 0.3.0-dev.3 (pf v0.2.5, which
@@ -46,7 +56,7 @@ export async function hubRun(t, { plan, env = {}, nextHealthy = true, nextSchema
     publicKeyPem: signer.publicKeyPem }));
   const log = join(root, 'requests.jsonl');
   const output = await inNamespace(join(here, 'driver.mjs'), [bootstrap, files, state, JSON.stringify(plan)],
-    { FIXTURE_LOG: log, ...(stage0File && { DRIVER_LOCK: '1', PF_BOOT_TEST_SCALE: '0.2' }),
+    { FIXTURE_LOG: log, ...(stage0File ? { DRIVER_LOCK: '1', PF_BOOT_TEST_SCALE: '0.2' } : { PF_LAUNCHER_TEST_READY_MS: String(testReadyMs) }),
       ...(engine && !engine.gate && { DRIVER_GATE: join(root, 'gate') }), ...env }, { mount: true });
   const entries = await jsonl(log);
   // Stage 0 stops the whole process group (CONTRACT §I1.20): a station signalled once more ends its engine's shutdown.
