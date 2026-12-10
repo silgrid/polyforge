@@ -7,7 +7,7 @@
 // reference tree-digest.mjs (an independent implementation). The binary: test/build.mjs.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, createPrivateKey, createPublicKey, randomUUID } from 'node:crypto';
+import { createHash, createPublicKey, randomUUID } from 'node:crypto';
 import { chmodSync, closeSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, rmSync,
   statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor } from '../../channel/envelope.mjs';
-import { TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM } from './vectors/make-vectors.mjs';
+import { TEST_PRIVATE_KEY, TEST_PUBLIC_KEY_PEM } from './vectors/make-vectors.mjs';
 import { releaseTrees } from './vectors/tree-digest.mjs';
 import { bootloaderBinary } from './build.mjs';
 import { zipBytes } from './zip-writer.mjs';
@@ -23,7 +23,7 @@ import { zipBytes } from './zip-writer.mjs';
 const here = dirname(fileURLToPath(import.meta.url));
 export const FIXTURES = join(here, 'fixtures');
 export const PLATFORM = `linux/${{ x64: 'amd64', arm64: 'arm64' }[process.arch]}`;
-export const KEY = createPrivateKey(TEST_PRIVATE_KEY_PEM);
+export const KEY = TEST_PRIVATE_KEY;
 export const KEY_ID = keyIdFor(createPublicKey(KEY), 'test');
 export const ARCH = { x64: 'amd64', arm64: 'arm64' }[process.arch];
 export const IMAGE = '0.3.0-dev.27';   // the image's base.json version (the release that built it), not a Bundle's

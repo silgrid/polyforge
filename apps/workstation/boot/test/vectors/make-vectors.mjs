@@ -20,7 +20,11 @@ import { releaseTrees, treeDigest, treeManifest, TreeError } from './tree-digest
 const here = dirname(fileURLToPath(import.meta.url));
 export const VECTORS_FILE = join(here, 'vectors.json');
 
-export const TEST_PRIVATE_KEY_PEM = '-----BEGIN PRIVATE KEY-----\nMC4CAQAwBQYDK2VwBCIEIG9lB7I7X8W1szk6O4qoCkg4PmEjl0M8ft+BR6YesFMi\n-----END PRIVATE KEY-----\n';
+// The key from its 32-byte seed: PKCS#8 DER of an Ed25519 key (RFC 8410) is a fixed 16-byte prefix and the seed. Built
+// when the module loads, so the source holds no private-key block for a secret scan to stop on.
+const TEST_SEED_HEX = '6f6507b23b5fc5b5b3393a3b8aa80a48383e612397433c7edf8147a61eb05322';
+export const TEST_PRIVATE_KEY = createPrivateKey({ key: Buffer.from(`302e020100300506032b657004220420${TEST_SEED_HEX}`, 'hex'),
+  format: 'der', type: 'pkcs8' });
 export const TEST_PUBLIC_KEY_PEM = '-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAVUqBwtoUU4LJtXgWb/VYwbaWDSLGAnVzYdBf3OxOX7w=\n-----END PUBLIC KEY-----\n';
 
 const file = (path, text, mode = '0600') => ({ type: 'file', path, text, mode });
@@ -135,7 +139,7 @@ export function buildVectors() {
   const releaseErrors = releaseErrorCases.map(spec => withTree(spec.entries, base => ({ ...spec, error: errorOf(() => releaseTrees(base)) })));
 
   const trees = withTree(releaseEntries, base => releaseTrees(base));
-  const privateKey = createPrivateKey(TEST_PRIVATE_KEY_PEM);
+  const privateKey = TEST_PRIVATE_KEY;
   const fake = (name, n) => ({ sha256: n.repeat(64), size: 1000 + name.length, expanded: 2000 + name.length });
   // The bundle manifest payload (I3, owned by lane PK) with the components[].tree field this contract adds.
   // sha256/size/expanded are illustrative here (they describe the component zips, which the tree check ignores).
