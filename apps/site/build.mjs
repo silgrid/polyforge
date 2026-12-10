@@ -207,6 +207,8 @@ function channelPanel(ch, entry, { dl, site, primary }) {
         <h3 id="${ch}-title" class="panel-title">${esc(channelLabel(ch))}${channelBadge(ch)}</h3>
 `;
   if (!entry) {
+    if (primary === 'dev') return `${open}        <div class="empty"><p><strong>${LABELS[ch]}尚未发布。</strong></p></div>
+      </section>`;
     return `${open}        <div class="empty">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
           <p><strong>${LABELS[ch]}尚未发布，可先使用${LABELS[primary]}。</strong></p>
@@ -279,10 +281,13 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     workflowSvg: src('workflow.html').trimEnd(),
     version: esc(mac.version),
     channel: esc(channel),
+    primaryGate: primary === 'dev' ? ' data-dev-channel hidden' : '',
+    heroChannel: primary === 'dev' ? '选择频道查看下载' : `<span class="dot" aria-hidden="true"></span>${esc(channelLabel(channel))} ${esc(mac.version)}<span class="eb-date"> · ${esc(mac.published.slice(0, 10))}</span>`,
+    footerChannel: primary === 'dev' ? 'Polyforge' : `${esc(channelLabel(channel))} ${esc(mac.version)}`,
     channelLabel: esc(channelLabel(channel)),
     channelBadge: channelBadge(channel),
-    channelTabs: sections.map(ch => `        <label class="ch-tab"><input type="radio" name="channel" id="ch-${ch}" value="${ch}"${ch === primary ? ' checked' : ''}><span>${LABELS[ch] ?? ch}<small>${ch}</small></span></label>`).join('\n'),
-    otherPanels: sections.filter(ch => ch !== primary).map(ch => channelPanel(ch, read[ch], { dl, site, primary })).join('\n'),
+    channelTabs: sections.map(ch => `        <label class="ch-tab"${ch === 'dev' ? ' data-dev-channel hidden' : ''}><input type="radio" name="channel" id="ch-${ch}" value="${ch}"${ch === (primary === 'dev' ? 'rc' : primary) ? ' checked' : ''}><span>${LABELS[ch] ?? ch}<small>${ch}</small></span></label>`).join('\n'),
+    otherPanels: sections.filter(ch => ch !== primary).map(ch => channelPanel(ch, read[ch], { dl, site, primary }).replace(`id="${ch}" class="panel`, `id="${ch}"${ch === 'dev' ? ' data-dev-channel hidden' : ''} class="panel`)).join('\n'),
     channelInstallerRows: Object.keys(read).filter(ch => sections.includes(ch)).sort((a, b) => sections.indexOf(a) - sections.indexOf(b))
       .map(ch => `\n  <tr><th>${esc(channelLabel(ch))}</th><td><a href="/install-mac-${ch}.sh">${esc(`${site}/install-mac-${ch}.sh`)}</a><br><code class="fp">${installerShas[ch]}</code></td></tr>`).join(''),
     published: esc(mac.published.slice(0, 10)),
@@ -342,6 +347,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     '404.html': page('404.html'),
     'style.css': src('style.css'),
     'copy.js': src('copy.js'),
+    'dev-channel.js': src('dev-channel.js'),
     'favicon.svg': src('favicon.svg'),
     'install-mac.sh': installer,
     ...Object.fromEntries(Object.entries(installers).map(([ch, body]) => [`install-mac-${ch}.sh`, body])),

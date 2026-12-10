@@ -34,6 +34,10 @@ test('builds every page with values from the envelope', () => {
   assert.ok(index.includes('<a class="button primary" href="https://dl.polyforge.silgrid.ai/channels/dev/mac/latest" download>'), 'Mac button → latest');
   assert.ok(!index.includes(`href="https://dl.polyforge.silgrid.ai/channels/dev/mac/${mac.file}"`), 'no versioned link on the home page');
   assert.ok(index.includes(mac.file), 'the file name is still shown');
+  assert.match(index, /<div class="actions" data-dev-channel hidden>/);
+  assert.match(index, /<section id="dev" class="panel panel-dev" data-dev-channel hidden/);
+  assert.ok(!index.includes('id="ch-dev" value="dev" checked'), 'no hidden dev default selection');
+  assert.ok(!index.includes('可先使用开发版'), 'no prompt to pick hidden dev');
   assert.ok(index.includes(mac.sha256) && index.includes('344.1 MB') && index.includes('0.3.0-dev.25'));
   assert.ok(index.includes('curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh'));
   assert.ok(!/\{\{|https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge(?:"|\/blob\/))/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no unfilled placeholder, no foreign URL');
@@ -48,11 +52,24 @@ test('builds every page with values from the envelope', () => {
   assert.ok(installer.includes(key.publicPem.trim()));
   assert.ok(installer.includes('sf_fetch()'), 'segfetch library inlined');
   assert.ok(!installer.includes('@@'));
+  assert.ok(result.files.includes('dev-channel.js'));
+  assert.ok(!result.files.includes('dev-channel-hashes'), 'VM list is not a build artifact');
   for (const line of readFileSync(join(out, 'SHA256SUMS'), 'utf8').trim().split('\n')) {
     const [sum, name] = line.split('  ');
     assert.equal(createHash('sha256').update(readFileSync(join(out, name))).digest('hex'), sum, name);
   }
   rmSync(dir, { recursive: true });
+});
+
+test('VM list is outside the published site tree and the stage only publishes built files', () => {
+  const stage = readFileSync(new URL('../../../tools/release/vm/lib/stage.mjs', import.meta.url), 'utf8');
+  const caddy = readFileSync(new URL('../../../tools/release/vm/files/Caddyfile.tmpl', import.meta.url), 'utf8');
+  assert.match(stage, /for \(const full of listFiles\(join\(temp, 'site'\)\)\)/);
+  assert.match(stage, /const gone = Object\.keys\(live\)\.filter\(p => !\(p in built\)\)/);
+  assert.match(stage, /`site\/\$\{path\}`/);
+  assert.match(caddy, /root \* \/etc\/polyforge\/site/);
+  assert.match(caddy, /@dev_hashes path \/dev-channel-hashes/);
+  assert.ok(!caddy.includes('root * /srv/polyforge/site/dev-channel-hashes'));
 });
 
 test('refuses envelopes that do not verify or do not describe a mac app', () => {
@@ -112,7 +129,7 @@ test('channels without a mac envelope say they are not out yet; the primary sect
   const index = readFileSync(join(out, 'index.html'), 'utf8');
   for (const [ch, label] of [['release', '正式版'], ['rc', '预览版']]) {
     const panel = index.split(`<section id="${ch}"`)[1].split('</section>')[0];
-    assert.ok(panel.includes(`${label}尚未发布，可先使用开发版`) && panel.includes('for="ch-dev"'), panel);
+    assert.ok(panel.includes(`${label}尚未发布。`) && !panel.includes('for="ch-dev"'), panel);
   }
   const dev = index.split('id="dev"')[1].split('<section id="release"')[0];
   assert.ok(dev.includes(macPayload().sha256) && dev.includes('curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh'));
@@ -152,6 +169,9 @@ test('one section per channel: rc is the primary one by default; every channel w
   const index = readFileSync(join(out, 'index.html'), 'utf8');
   // The switch lists release, rc, dev in that order with rc checked; the hero and the full grid follow rc.
   assert.deepEqual([...index.matchAll(/<input type="radio" name="channel" id="ch-(\w+)" value="\w+"( checked)?>/g)].map(m => m[1] + (m[2] ? '*' : '')), ['release', 'rc*', 'dev']);
+  assert.match(index, /<label class="ch-tab" data-dev-channel hidden><input[^>]+id="ch-dev"/);
+  assert.match(index, /<section id="dev" data-dev-channel hidden/);
+  assert.ok(!index.includes('dev-channel-hashes') && !index.includes('#key='));
   assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/rc\/mac\/latest" download>/);
   assert.ok(index.includes('预览版（rc 频道） 0.3.0-rc.4'), 'eyebrow names the primary channel and its version');
   const panel = ch => index.split(`<section id="${ch}"`)[1].split('</section>')[0];
@@ -215,7 +235,7 @@ test('home page: structure, concise copy (owner 12-03), secondary download detai
   assert.ok(!index.includes('data-design'), 'one design only');
   for (const page of [index, readFileSync(join(out, 'verify/index.html'), 'utf8'), readFileSync(join(out, '404.html'), 'utf8')]) assert.ok(!/\{\{/.test(page), 'no unfilled placeholder');
   assert.ok(!/https?:\/\/(?!dl\.polyforge|polyforge\.silgrid|github\.com\/silgrid\/polyforge(?:"|\/blob\/))/.test(index.replace(/xmlns="http:\/\/www\.w3\.org\/2000\/svg"/g, '')), 'no foreign URL');
-  assert.ok(!/<script(?![^>]*src="\/copy\.js")/.test(index) && !/\son[a-z]+=/.test(index), 'no inline script or handler (CSP)');
+  assert.ok(!/<script(?![^>]*src="\/(?:copy|dev-channel)\.js")/.test(index) && !/\son[a-z]+=/.test(index), 'no inline script or handler (CSP)');
   assert.ok(readFileSync(join(out, 'favicon.svg'), 'utf8').startsWith('<svg xmlns="http://www.w3.org/2000/svg"'));
   // The first download link is the hero 「下载 Mac 版」 → stable latest URL; both install commands are copyable.
   assert.match(index, /<a class="button primary big" href="https:\/\/dl\.polyforge\.silgrid\.ai\/channels\/dev\/mac\/latest" download>/);

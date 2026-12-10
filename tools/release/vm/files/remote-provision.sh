@@ -44,6 +44,8 @@ chown "$PUB_USER:$PUB_USER" "$ssh_dir/authorized_keys"
 chmod 0600 "$ssh_dir/authorized_keys"
 
 log "directories"
+# The operator owns the optional hash file; publishing and provisioning never write it.
+install -d -m 0755 -o root -g root /etc/polyforge /etc/polyforge/site
 install -d -m 0755 -o "$PUB_USER" -g "$PUB_USER" /srv/polyforge /srv/polyforge/dl /srv/polyforge/site /srv/polyforge/dl/speedtest
 install -d -m 0700 -o "$PUB_USER" -g "$PUB_USER" /srv/polyforge/incoming
 install -d -m 0755 -o "$PUB_USER" -g "$PUB_USER" /srv/polyforge/dl/channels /srv/polyforge/pointers
