@@ -1109,7 +1109,8 @@ assert 'caddy' not in rendered['services'], rendered['services']
 # entered as root, privileged: the image's entrypoint starts the container engine's gate and stays root
 assert station['user'] == '0:0', station
 assert station['privileged'] is True, station
-assert [(v['type'], v['source'], v['target'], v['bind']['create_host_path']) for v in station['volumes']] == [
+# Compose 2.40 leaves a false create_host_path out of its rendered config.
+assert [(v['type'], v['source'], v['target'], v['bind'].get('create_host_path', False)) for v in station['volumes']] == [
     ('bind', data + '/station', '/var/lib/polyforge/station', False), ('bind', data + '/station/home', '/root', False),
     ('bind', ws, '/workspace', False)], station['volumes']
 assert [(port['host_ip'], str(port['published']), port['target']) for port in station['ports']] == [

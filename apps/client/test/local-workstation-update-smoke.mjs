@@ -337,6 +337,9 @@ try {
   // reports eligibility itself, as its check would on an eligible host.
   await expect.poll(() => ownedPage.evaluate(() => typeof window.polyforgeClient?.updateChannel?.eligible)).toBe('function');
   await ownedPage.evaluate(() => window.polyforgeClient.updateChannel.eligible(true));
+  // The channel in use turned from rc to dev, so the app re-checks once on its own; the menu's checks are counted after it.
+  await expect.poll(() => app.evaluate(() => globalThis.fixtureChannel.length)).toBeGreaterThan(0);
+  await app.evaluate(() => { globalThis.fixtureChannel.length = 0; });
   const confirming = await app.evaluate(() => globalThis.fixtureConfirm);
   await app.evaluate(() => { globalThis.fixtureConfirm = false; });
   await click(appMenu);
