@@ -84,12 +84,14 @@ real_fixtures() {
 # Stand-in entrypoint: the real one starts the engine gate and gives root the passwd home HOME; these tests run as root.
 exec "$@"
 SH
-  cat > "$ctx/bootstrap/boot-station.sh" <<'SH'
+  cat > "$ctx/bootstrap/bootloader" <<'SH'
 #!/bin/sh
-# Stand-in stage 0 boot: this image's release becomes current (the one before previous), then the Bundle serves
-# (good) or ends in hold (hold).
+# Stand-in stage 0. `boot`: this image's release becomes current (the one before previous), then the Bundle serves
+# (good) or ends in hold (hold). `status`, `revert`, `aihub`: its subcommands.
 . /opt/polyforge/bootstrap/fake.env
 c=/var/lib/polyforge/station/components
+refuse() { printf '{"status":"refused","mode":"offline","reason":"%s","current":null}\n' "$1"; echo "$1" >&2; exit 3; }
+if [ "$1" = boot ]; then
 mkdir -p "$c"
 cur=$(sed -n 's/.*"current":\({[^}]*}\).*/\1/p' "$c/selection.json" 2>/dev/null)
 case $cur in
@@ -109,15 +111,7 @@ else
   echo hold > "$c/fake-state"
 fi
 while :; do sleep 1; done
-SH
-  cat > "$ctx/node" <<'SH'
-#!/bin/sh
-# Stand-in node: `node -e …` is Compose's health check (GET /api/web-auth); `node bundle.mjs CMD` is stage 0.
-case $1 in -e) exec wget -q -O /dev/null http://127.0.0.1:30141/api/web-auth ;; esac
-shift
-. /opt/polyforge/bootstrap/fake.env
-c=/var/lib/polyforge/station/components
-refuse() { printf '{"status":"refused","mode":"offline","reason":"%s","current":null}\n' "$1"; echo "$1" >&2; exit 3; }
+fi
 case $1 in
   status)
     state=$(cat "$c/fake-state" 2>/dev/null || echo stopped)
@@ -140,6 +134,12 @@ case $1 in
   *) echo unknown-command >&2; exit 2 ;;
 esac
 SH
+  cat > "$ctx/node" <<'SH'
+#!/bin/sh
+# Stand-in node: `node -e …` is Compose's health check (GET /api/web-auth).
+case $1 in -e) exec wget -q -O /dev/null http://127.0.0.1:30141/api/web-auth ;; esac
+exit 2
+SH
   cat > "$ctx/Dockerfile" <<'DOCKERFILE'
 FROM busybox:1.37
 ARG RELEASE_ID
@@ -148,13 +148,12 @@ ARG BEHAVIOUR
 ARG TEST_LABEL
 LABEL ai.silgrid.polyforge.base=1 ai.silgrid.polyforge.base.level=1 ai.silgrid.polyforge.test=$TEST_LABEL
 COPY bootstrap/ /opt/polyforge/bootstrap/
-COPY node /opt/polyforge/node/bin/node
+COPY node /usr/local/bin/node
 RUN printf 'RELEASE_ID=%s\nRELEASE_VERSION=%s\nBEHAVIOUR=%s\n' "$RELEASE_ID" "$RELEASE_VERSION" "$BEHAVIOUR" > /opt/polyforge/bootstrap/fake.env && \
-    chmod 755 /opt/polyforge/bootstrap/enter-station.sh /opt/polyforge/bootstrap/boot-station.sh /opt/polyforge/node/bin/node && \
-    mkdir -p /usr/local/bin && ln -s /opt/polyforge/node/bin/node /usr/local/bin/node && \
+    chmod 755 /opt/polyforge/bootstrap/enter-station.sh /opt/polyforge/bootstrap/bootloader /usr/local/bin/node && \
     head -c 12582912 /dev/urandom > /opt/polyforge/filler
 ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]
-CMD ["/opt/polyforge/bootstrap/boot-station.sh"]
+CMD ["/opt/polyforge/bootstrap/bootloader", "boot"]
 DOCKERFILE
   for n in 1 2 3; do
     release=$(printf '%08d-0000-4000-8000-%012d' "$n" "$n") behaviour=good
@@ -761,14 +760,14 @@ case $1 in
       /opt/polyforge/bootstrap/enter-station.sh)
         # The offline revert of stage 0 in the new image, as the host user, on station/ (CONTRACT.md I1.18.3).
         [[ ${#maps[@]} == 1 && ${maps[0]} == *:/var/lib/polyforge/station && ${envs[0]} =~ ^PF_STATION_USER=[0-9]+:[0-9]+$ &&
-           ${args[0]} == /opt/polyforge/node/bin/node && ${args[1]} == /opt/polyforge/bootstrap/bundle.mjs && ${args[2]} == revert &&
-           ${args[3]} == --expect-current && ${args[5]} == --to && ${#args[@]} == 7 ]]
-        printf '%s %s %s\n' "${envs[0]}" "${args[4]}" "${args[6]}" >> "$MOCK_STATE.reverted"
+           ${args[0]} == /opt/polyforge/bootstrap/bootloader && ${args[1]} == revert &&
+           ${args[2]} == --expect-current && ${args[4]} == --to && ${#args[@]} == 6 ]]
+        printf '%s %s %s\n' "${envs[0]}" "${args[3]}" "${args[5]}" >> "$MOCK_STATE.reverted"
         station=${maps[0]%:/var/lib/polyforge/station}
         case ${MOCK_REVERT:-reverted} in
           reverted)
-            write_selection "$station" "${args[6]}" ''
-            printf '{"status":"reverted","mode":"offline","reason":null,"current":{"version":"0.3.0-dev.25","id":"%s"}}\n' "${args[6]}"
+            write_selection "$station" "${args[5]}" ''
+            printf '{"status":"reverted","mode":"offline","reason":null,"current":{"version":"0.3.0-dev.25","id":"%s"}}\n' "${args[5]}"
             ;;
           *)
             printf '{"status":"%s","mode":"offline","reason":"%s","current":null}\n' "${MOCK_REVERT%% *}" "${MOCK_REVERT#* }"
@@ -856,7 +855,7 @@ case $1 in
     ;;
   exec)
     [[ -z ${PF_STATION_PASSWORD+x} && $2 == --user && $3 =~ ^[0-9]+:[0-9]+$ && $4 == station-*pf-station-* ]]
-    if [[ ${*:5} == '/opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status' ]]; then
+    if [[ ${*:5} == '/opt/polyforge/bootstrap/bootloader status' ]]; then
       # stage 0 `status` (CONTRACT.md I1.18.1). MOCK_STATUS: one state per call (the last one repeats): running,
       # trial, starting, hold, installing (the seedless first boot downloads the channel's Bundle, 附录 B2), offline
       # (backoff with no selection and install.reason download-network: that download keeps failing), proxyrefused
@@ -873,17 +872,17 @@ case $1 in
         install=null reason=download-network
         [[ $state != proxyrefused ]] || reason=download-proxy-refused
         [[ $state == installing ]] || { state=backoff install='{"reason":"'$reason'","attempts":3,"at":"2026-12-03T01:00:09.000Z"}'; }
-        printf '{"abi":1,"stage0":2,"image":{"version":"0.3.0-dev.27","level":2,"seed":null},"live":true,"state":"%s","running":null,"selection":null,"transition":null,"lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"install":%s,"error":null}\n' \
+        printf '{"abi":1,"stage0":3,"image":{"version":"0.3.0-dev.27","level":5},"live":true,"state":"%s","running":null,"selection":null,"transition":null,"lastOutcome":null,"crash":null,"install":%s,"error":null}\n' \
           "$state" "$install"
         exit 0
       fi
-      printf '{"abi":1,"stage0":2,"image":{"version":"0.3.0-dev.27","level":2,"seed":null},"live":true,"state":"%s","running":{"id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71","version":"%s","mode":"normal","foster":false,"pid":31,"since":"2026-12-03T01:00:01.000Z","ready":%s,"readyAt":null,"transition":null},"selection":null,"transition":null,"lastOutcome":null,"seedRejected":[],"legacy":[],"crash":null,"install":null,"error":null}\n' \
+      printf '{"abi":1,"stage0":3,"image":{"version":"0.3.0-dev.27","level":5},"live":true,"state":"%s","running":{"id":"5f0c6a2e-1b7d-4c3e-9a51-0d8e2f4b6c71","version":"%s","mode":"normal","foster":false,"pid":31,"since":"2026-12-03T01:00:01.000Z","ready":%s,"readyAt":null,"transition":null},"selection":null,"transition":null,"lastOutcome":null,"crash":null,"install":null,"error":null}\n' \
         "$state" "${MOCK_BUNDLE:-0.3.0-dev.26}" "$ready"
       exit 0
     fi
     # --aihub: the Bundle supervisor's CLI, as the host user, without the key.
     # MOCK_AIHUB is its failure: the last stderr line, exit 1.
-    [[ ${*:5} == 'node /opt/polyforge/bootstrap/bundle.mjs aihub start' ]]
+    [[ ${*:5} == '/opt/polyforge/bootstrap/bootloader aihub start' ]]
     case ${MOCK_AIHUB:-running} in
       running) printf '{"enabled":true,"state":"running"}\n' ;;
       *) printf 'mock supervisor diagnostic\n%s\n' "$MOCK_AIHUB" >&2; exit 1 ;;
@@ -1047,7 +1046,7 @@ assert_line "image tag $MOCK_ID polyforge-base:0.3.0-dev.26" "$MOCK_TRACE"
 refute_line 'image load' "$MOCK_TRACE"
 refute_line "image tag $MOCK_CADDY_ID" "$MOCK_TRACE"
 [[ ! -e $MOCK_STATE.segfetch ]] || fail 'downloaded an image Docker has'
-assert_line "exec --user $(id -u):$(id -g) station-$project /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status" "$MOCK_TRACE"
+assert_line "exec --user $(id -u):$(id -g) station-$project /opt/polyforge/bootstrap/bootloader status" "$MOCK_TRACE"
 [[ $(< "$MOCK_STATE.env") == 'http://127.0.0.1:3027 127.0.0.1' ]] || fail 'origin and HTTPS host passed to Compose'
 config=$(< "$MOCK_STATE.$project")
 [[ $config == "$data/.pf-station" ]] || fail "unexpected config directory $config"
@@ -1632,7 +1631,7 @@ run_ok "${ai[@]}" --aihub
 [[ $(last_lines) == $'AIHub: running\nResources: cpus=5 memory=11468m' ]] || fail "--aihub result lines: $(last_lines)"
 assert_line 'Starting the built-in AIHub...' "$work/output"
 assert_line "compose --project-name $ai_project --project-directory $ai_data/.pf-station --env-file /dev/null -f $ai_data/.pf-station/compose.linux.yaml -f $ai_override ps -q station" "$MOCK_TRACE"
-assert_line "exec --user $me station-$ai_project node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+assert_line "exec --user $me station-$ai_project /opt/polyforge/bootstrap/bootloader aihub start" "$MOCK_TRACE"
 up_line=$(grep -n ' up -d ' "$MOCK_TRACE" | cut -d: -f1)
 exec_line=$(grep -n '^exec .* aihub start$' "$MOCK_TRACE" | cut -d: -f1)
 ((up_line < exec_line)) || fail 'started the AIHub before the host was up'
@@ -2121,7 +2120,7 @@ for sudo in no yes; do
   [[ $(owner_mode "$uws") == '1000:1000 755' && $(stat -c %u:%g "$uws/repo/file") == 1000:1000 ]] || fail 'the workspace changed'
   : > "$MOCK_TRACE"
   run_ok --scheme http --host localhost --port 3060 --data-dir "$udata" --workspace-dir "$uws" --offline --aihub
-  assert_line "exec --user 0:0 station-pf-station-$(hash_of "$udata") node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+  assert_line "exec --user 0:0 station-pf-station-$(hash_of "$udata") /opt/polyforge/bootstrap/bootloader aihub start" "$MOCK_TRACE"
   [[ $(tail -n2 "$work/output" | head -n1) == 'AIHub: running' ]] || fail '--aihub as root'
 done
 # station/ of another owner (the copy of old volumes) goes to root with all its content (a link itself, not what it
@@ -2314,7 +2313,7 @@ run_ok --scheme http --host localhost --port 3042 --data-dir "$hdata" --workspac
 [[ -z $(find "$hdata/station" "$hws/ws-a" \( ! -user 0 -o ! -group 0 \) -print -quit) ]] ||
   fail "migrated content is not root's"
 assert_line "Handed $hdata/station and its content to root (it belonged to uid 1000 gid 1000)." "$work/output"
-assert_line "exec --user 0:0 station-$hproject node /opt/polyforge/bootstrap/bundle.mjs aihub start" "$MOCK_TRACE"
+assert_line "exec --user 0:0 station-$hproject /opt/polyforge/bootstrap/bootloader aihub start" "$MOCK_TRACE"
 printf 'PASS: volume migration: bind checks, conflicts, free space, copy, verification, resume, idempotent rerun, volumes kept, copies made root'"'"'s\n'
 
 # The published port (README: 同一台服务器上的多台主机): before anything changes, a --port another container publishes is refused — a

@@ -86,7 +86,7 @@ lane 的专项检查单（例如 `AND3/phone-checklist.md`）只需要在表后�
 | 主机页「调试」 | 桌面顶栏「调试」图标，或手机「设置 › 主机 › 调试」→「复制 JSON」，直接粘贴到消息里；不含会话内容、路径、地址和凭据。顺带记下「本页面 › 协议」一栏（iPhone 应用、Android 应用、经 tailnet 打开的手机浏览器各一次），用来确认是 http/1.1（每个源 6 个连接）还是 h2 |
 | 主机页「页面无法启动」 | 页面上的信息和「错误代码」（`asset-load`、`boot-error`、`render`）。代码含义见 client/README「页面启动标记」 |
 | Mac 应用 | 在终端里启动应用，让它的输出写进文件：`/Applications/Polyforge.app/Contents/MacOS/Polyforge > ~/polyforge-app.log 2>&1`（复现问题后退出应用）。崩溃报告在 `~/Library/Logs/DiagnosticReports/` 里以 `Polyforge` 开头的文件。安装问题发 `install-mac.sh` 的终端完整输出 |
-| Mac 本机主机 | `D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"`，然后执行 `"$D" --context kiri logs --tail 500 polyforge-kiri-workstation > ~/polyforge-host.log 2>&1`；需要 Bundle 状态时再执行 `"$D" --context kiri exec polyforge-kiri-workstation node /opt/polyforge/bootstrap/bundle.mjs check` |
+| Mac 本机主机 | `D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"`，然后执行 `"$D" --context kiri logs --tail 500 polyforge-kiri-workstation > ~/polyforge-host.log 2>&1`；需要 Bundle 状态时再执行 `"$D" --context kiri exec polyforge-kiri-workstation /opt/polyforge/bootstrap/bootloader check` |
 | 远程 Linux 主机 | `station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)`，然后执行 `docker logs --tail 500 "$station" > polyforge-host.log 2>&1`；`$project` 的取法见 [workstation/README.md](workstation/README.md)「重装、停机与故障」 |
 | 浏览器（电脑） | 开发者工具 → Console 截图，或在 Console 里右键「Save as…」导出 |
 

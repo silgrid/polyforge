@@ -14,13 +14,13 @@ const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
 // The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER=0:0, the host user
 // (the host runs as root only): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs (`--user 0:0`).
-// A `docker exec` into either is root's: the Mac app's `docker exec ID node bundle.mjs check|upgrade`
+// A `docker exec` into either is root's: the Mac app's `docker exec ID bootloader check|upgrade`
 // (client/src/main/local-workstation.ts), its migration pump (--user 0:0). start.mjs's one-shot stage 0 runs
 // (`docker run --user 0:0`, PF_STATION_USER=0:0) are root as well.
 test('the image runs as node; the Linux installer and the Mac start enter it as root with PF_STATION_USER', async () => {
   const lines = (await read('./Containerfile')).split('\n').filter(line => /^(USER|ENTRYPOINT|CMD) /.test(line));
   assert.deepEqual(lines.slice(-3), ['USER node', 'ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]',
-    'CMD ["/opt/polyforge/bootstrap/boot-station.sh"]']);
+    'CMD ["/opt/polyforge/bootstrap/bootloader", "boot"]']);
   assert.doesNotMatch(await read('../compose.linux.yaml'), /^\s*user:/m);
   assert.match(await read('../install-workstation.sh'), /printf '%s\\n' '    user: "0:0"'/);
   const start = await read('./start.mjs');
@@ -87,10 +87,10 @@ test('without PF_STATION_USER, or started by another user than root, the command
   }
 });
 
-// The engine gate (engine-gate.mjs) starts from the root branch only, in a privileged container: here inside
+// The engine gate (`bootloader engine-gate`) starts from the root branch only, in a privileged container: here inside
 // `unshare --mount` as root (holding every capability, as a privileged container's root does), with a tmpfs on /opt
-// carrying the image's Node (this Node, bound to a file outside /opt first: on a polyforge host it lives under
-// /opt/polyforge itself) and a stand-in gate that records how it was started. HOME is root's home here, as both
+// carrying a stand-in bootloader that records how it was started (it runs this Node, bound to a file outside /opt
+// first: on a polyforge host it may live under /opt). HOME is root's home here, as both
 // long-running starts set it (/root), so there is no passwd rewrite and it runs on this machine.
 test('as root with PF_STATION_USER=0:0 in a privileged container the gate starts in its own session before the command; not privileged, or without PF_STATION_USER, it does not',
   { timeout: 20_000 }, async t => {
@@ -110,9 +110,10 @@ renameSync(state + '/gate.tmp', state + '/gate.json');`;
 : > "$SCRATCH/node"
 mount --bind "$NODE" "$SCRATCH/node"
 mount -t tmpfs tmpfs /opt
-mkdir -p /opt/polyforge/node/bin /opt/polyforge/bootstrap
-ln -s "$SCRATCH/node" /opt/polyforge/node/bin/node
-printf '%s' "$GATE" > /opt/polyforge/bootstrap/engine-gate.mjs
+mkdir -p /opt/polyforge/bootstrap
+printf '%s' "$GATE" > /opt/polyforge/bootstrap/gate.mjs
+printf '#!/bin/sh\nexec "%s" /opt/polyforge/bootstrap/gate.mjs "$@"\n' "$SCRATCH/node" > /opt/polyforge/bootstrap/bootloader
+chmod 0755 /opt/polyforge/bootstrap/bootloader
 mkdir -p "$STATE"
 run() { env -i PATH="$PATH" HOME="$(getent passwd 0 | cut -d: -f6)" PF_STATION_STATE="$STATE" "$@" bash "$SCRIPT" sh -c 'for i in $(seq 50); do [ -e "$PF_STATION_STATE/gate.json" ] && break; sleep 0.1; done; cat "$PF_STATION_STATE/gate.json" 2>/dev/null || printf none; echo " $$"'; }
 run PF_STATION_USER=0:0
@@ -129,7 +130,7 @@ run
       const [json, pid] = line.split(' ').length > 1 ? [line.slice(0, line.lastIndexOf(' ')), line.slice(line.lastIndexOf(' ') + 1)] : [line, ''];
       return { gate: json === 'none' ? null : JSON.parse(json), pid: Number(pid) };
     });
-    assert.deepEqual(privileged.gate.argv, ['--state', state, '--owner', '0:0']);
+    assert.deepEqual(privileged.gate.argv, ['engine-gate', '--state', state, '--owner', '0:0']);
     assert.equal(privileged.gate.uid, 0);
     // setsid -f: its own session and group, apart from the entrypoint's process (now the command, same pid).
     assert.equal(privileged.gate.sid, privileged.gate.pid);

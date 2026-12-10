@@ -145,7 +145,7 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
   await mkdir(join(proc, '123', 'fd'), { recursive: true });
   await symlink('socket:[901]', join(proc, '123', 'fd', '4'));
   await symlink('pipe:[5]', join(proc, '123', 'fd', '5'));
-  await writeFile(join(proc, '123', 'cmdline'), ['/opt/polyforge/node/bin/node', '/work/demo/node_modules/.bin/vite', '--base', '/preview/5173/', ''].join('\0'));
+  await writeFile(join(proc, '123', 'cmdline'), ['/usr/local/bin/node', '/work/demo/node_modules/.bin/vite', '--base', '/preview/5173/', ''].join('\0'));
   await mkdir(join(workspace, 'demo', 'app'), { recursive: true });
   await symlink(join(workspace, 'demo', 'app'), join(proc, '123', 'cwd'));
   await mkdir(join(proc, '456', 'fd'), { recursive: true });

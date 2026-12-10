@@ -15,7 +15,7 @@ import { errorText } from '@polyforge/pf-core/errors';
 // ships at /usr/local/bin/mise (V/workstation/kiri/base/README.md). Each install runs `mise use --global --pin
 // <tool>@<version>` as the station user, so the version lands in mise's data directory on the state volume and the
 // global config `$MISE_CONFIG_DIR/config.toml` (B: ~/.config/mise/config.toml) names it; terminals and agents reach it
-// through mise's shims. The private Node at /opt/polyforge/node is never touched: mise installs its own Node.
+// through mise's shims. The Bundle's own Node (runtime/bin/node of the release) is never touched: mise installs its own Node.
 // One operation runs per host at a time, with a fixed environment (no service secrets, no pf XDG_CONFIG_HOME); its
 // output streams to every open page as `{type:'host-env'}` frames (event-stream.ts broadcast) and stays readable through
 // GET /api/host/env. 「国内镜像」 points Node at npmmirror, Go at USTC (whose .sha256 files redirect to dl.google.com, so

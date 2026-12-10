@@ -115,7 +115,7 @@ test("test-in-image.sh leaves out every case of its files that needs root, and o
   const launcher = readdirSync(join(workstation, 'launcher/test')).filter(n => n.endsWith('.test.mjs') && !files.test(basename(n, '.test.mjs')))
     .map(n => join(workstation, 'launcher/test', n));
   const unskipped = [...expand(join(workstation, 'service'), assigned('service_tests')), ...expand(join(workstation, 'boot'), assigned('boot_tests'))];
-  assert.ok(kiri.length === 2 && launcher.length > 0 && unskipped.length > 3, 'the file lists came out empty');
+  assert.ok(kiri.length === 1 && launcher.length > 0 && unskipped.length > 3, 'the file lists came out empty');
   const problems = [];
   const matched = new Set();
   for (const file of [...kiri, ...launcher]) {

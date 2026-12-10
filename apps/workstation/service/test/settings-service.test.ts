@@ -644,12 +644,13 @@ test('the update check passes on stage 1\'s base-required refusal (blocked, requ
   await writeFile(join(state, 'components', 'selection.json'), JSON.stringify({
     current: { version: '0.3.0-dev.26', id }, previous: null, pending: null }));
   // The bootstrap (stage 0, which hands `check` to stage 1's cli.mjs) prints <state>/check.json and logs its argv.
-  const bootstrap = join(root, 'bundle.mjs');
-  await writeFile(bootstrap, `import { appendFileSync, readFileSync } from 'node:fs';
+  const bootstrap = join(root, 'bootloader.mjs');
+  await writeFile(bootstrap, `#!${process.execPath}
+import { appendFileSync, readFileSync } from 'node:fs';
 const state = process.env.PF_STATION_STATE;
 appendFileSync(state + '/argv.jsonl', JSON.stringify(process.argv.slice(2)) + '\\n');
 process.stdout.write(readFileSync(state + '/check.json'));
-`);
+`, { mode: 0o755 });
   const answer = (value: unknown) => writeFile(join(state, 'check.json'), `${JSON.stringify(value)}\n`);
   const check = () => createSettingsService({ pf: offlinePf(), bin, cwd: root, selectPi: () => undefined, state, bootstrap }).checkComponents(() => {});
   const base = { current: '0.3.0-dev.26', previous: null, kind: 'bundle' };

@@ -8,7 +8,7 @@
 # and ready; works before anything is published to the channel), a repeat install,
 # the resource limits (70 % default, kept after docker update, given values), the
 # privileged station with the image's engine gate listening (dev.31; the image must
-# carry kiri/engine-gate.mjs) and the recreation of the container with its data kept.
+# carry the bootloader's engine gate) and the recreation of the container with its data kept.
 #   --https        HTTPS front on workstation.localhost
 #   --http-remote  HTTP on a host name that is not loopback (published on
 #                  127.0.0.1 with --bind); needs a station that accepts HTTP
@@ -211,7 +211,7 @@ verify_container() {
     grep -q " /root " /proc/self/mountinfo
   ' smoke "$ws" || fail "$1: HOME, binds, PF_STATION_WORKSPACE_HOST or sockets in the container"
 }
-# verify_owned PHASE: every entry in station/ is root's, also after a `docker exec` of bundle.mjs and pf.
+# verify_owned PHASE: every entry in station/ is root's, also after a `docker exec` of the bootloader and pf.
 verify_owned() {
   local stray
   stray=$(find "$data/station" \( ! -user "${owner%:*}" -o ! -group "${owner#*:}" \) -print -quit)
@@ -228,7 +228,7 @@ verify_user() {
     grep -Eqx "(docker|kiri)-init" /proc/1/comm
     boot=
     for p in /proc/[0-9]*; do
-      if [[ $(tr "\0" " " < "$p/cmdline" 2>/dev/null) == "/opt/polyforge/node/bin/node --disable-warning=ExperimentalWarning /opt/polyforge/bootstrap/bundle.mjs boot " ]]; then boot=$p; break; fi
+      if [[ $(tr "\0" " " < "$p/cmdline" 2>/dev/null) == "/opt/polyforge/bootstrap/bootloader boot " ]]; then boot=$p; break; fi
     done
     p=${boot:?no bootstrap process}
     # The entrypoint ran it in its own place: a child of tini.
@@ -296,21 +296,21 @@ verify_user initial "$id"
 [[ -f $data/station/home/smoke-home && -f $ws/smoke-workspace && -d $ws/smoke-ws ]] || fail 'container writes did not reach the host'
 printf 'from the host\n' > "$ws/smoke-ws/host-file"
 "${engine[@]}" exec "$id" grep -qx 'from the host' /workspace/smoke-ws/host-file || fail 'a host write did not reach the container'
-# `bundle.mjs status` (boot/CONTRACT.md §I1.18.1) reads only the state volume; `check` asks the channel (I4), which has
+# `bootloader status` (boot/CONTRACT.md §I1.18.1) reads only the state volume; `check` asks the channel (I4), which has
 # nothing for a release that is not published yet.
-bundle=$("${engine[@]}" exec "$id" node /opt/polyforge/bootstrap/bundle.mjs status) || fail 'Bundle status failed'
+bundle=$("${engine[@]}" exec "$id" /opt/polyforge/bootstrap/bootloader status) || fail 'Bundle status failed'
 python3 -c 'import json, sys; info = json.loads(sys.argv[1]); assert info["live"] and info["state"] == "running" and info["running"]["ready"], info' "$bundle" ||
   fail "unexpected Bundle status: $bundle"
 printf 'PASS: HOME 0700, two host directories, sockets on the data directory, Bundle status %s\n' "$bundle"
-# Both ran as root (docker exec's default here); pf too: the image links it to boot-station.sh, which runs bundle.mjs.
+# Both ran as root (docker exec's default here); pf too: the image links it to the bootloader, which runs the release's pf.
 "${engine[@]}" exec "$id" pf --json version > /dev/null || fail 'pf through a root docker exec'
-verify_owned 'root docker exec of bundle.mjs status and pf'
+verify_owned 'root docker exec of bootloader status and pf'
 if [[ -n ${SMOKE_UPGRADE:-} ]]; then
-  upgrade=$("${engine[@]}" exec "$id" node /opt/polyforge/bootstrap/bundle.mjs upgrade "$SMOKE_UPGRADE") ||
+  upgrade=$("${engine[@]}" exec "$id" /opt/polyforge/bootstrap/bootloader upgrade "$SMOKE_UPGRADE") ||
     fail "Bundle upgrade to $SMOKE_UPGRADE: $upgrade"
   python3 -c 'import json, sys; info = json.loads(sys.argv[1]); assert info["status"] == "upgraded", info' "$upgrade" ||
     fail "unexpected Bundle upgrade result: $upgrade"
-  verify_owned "root docker exec of bundle.mjs upgrade $SMOKE_UPGRADE"
+  verify_owned "root docker exec of bootloader upgrade $SMOKE_UPGRADE"
   printf 'PASS: Bundle upgrade through a root docker exec %s; station/ is root'"'"'s\n' "$upgrade"
 fi
 install > "$work/install.out"

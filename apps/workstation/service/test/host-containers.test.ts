@@ -142,18 +142,15 @@ test('enable installs the pinned package, links docker and buildx, then has the 
 });
 
 test('a host that cannot run the engine says why, and enable is refused before anything is downloaded', linux, async t => {
-  const outdated = await fixture(t, { support: 'image-outdated' });
-  const view = await outdated.containers.view();
-  assert.deepEqual([view.state, view.reason, view.message], ['unsupported', 'image-outdated', '主机镜像太旧，没有运行容器引擎所需的组件。请先更新主机镜像。']);
-  const refusal = await refused(outdated.containers.act({ action: 'enable' }, verify));
-  assert.deepEqual([refusal.status, refusal.extra.code], [409, 'image-outdated']);
   const privileged = await fixture(t, { support: 'not-privileged' });
-  assert.match((await privileged.containers.view()).message ?? '', /^主机容器没有以特权方式启动/);
+  const view = await privileged.containers.view();
+  assert.deepEqual([view.state, view.reason], ['unsupported', 'not-privileged']);
+  assert.match(view.message ?? '', /^主机容器没有以特权方式启动/);
   assert.deepEqual((await refused(privileged.containers.act({ action: 'enable' }, verify))).extra.code, 'not-privileged');
   const unsupervised = await fixture(t, {}, { supervised: false });
   assert.deepEqual([(await unsupervised.containers.view()).state, (await unsupervised.containers.view()).reason], ['unsupported', 'not-supervised']);
   assert.deepEqual((await refused(unsupervised.containers.act({ action: 'enable' }, verify))).extra.code, 'not-supervised');
-  for (const run of [outdated, privileged, unsupervised]) {
+  for (const run of [privileged, unsupervised]) {
     assert.deepEqual(run.calls, []);
     assert.equal(existsSync(join(run.state, 'containers', 'bin')), false);
   }

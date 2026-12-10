@@ -24,7 +24,7 @@ if (!['install', 'rebuilt', 'nonroot', 'unlisted', 'adopted'].includes(phase) ||
 // history names unminimize).
 if (phase === 'unlisted' || phase === 'adopted') rmSync('/var/log/apt', { recursive: true, force: true });
 mkdirSync(join(state, 'components'), { recursive: true });
-const bootstrap = join(state, '..', 'bundle.mjs');
+const bootstrap = join(state, '..', 'bootloader');
 writeFileSync(bootstrap, '');
 const control = createServer();
 control.listen(join(state, 'components', 'control.sock'));

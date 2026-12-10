@@ -444,7 +444,7 @@ try {
     assert.equal((await stat(exported.result.file)).mode & 0o777, 0o600);
     // start.mjs's one-shot stage 0 `status` and its volume handover check are --rm runs too, not the export's.
     const exportCalls = (await calls()).filter(call => ['pause', 'unpause'].includes(call.args[0]) ||
-      (call.args[1] === '--rm' && !call.args.includes('/opt/polyforge/bootstrap/bundle.mjs') && !call.args.includes('/bin/sh')));
+      (call.args[1] === '--rm' && !call.args.includes('/opt/polyforge/bootstrap/bootloader') && !call.args.includes('/bin/sh')));
     assert.deepEqual(exportCalls.map(call => call.args[0] === 'run' ? call.args.at(-2) : call.args.join(' ')),
       ['check', `pause ${container}`, 'copy', `unpause ${container}`]);
     assert.ok(exportCalls.every(call => !call.passwordPresent));

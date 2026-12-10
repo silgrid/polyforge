@@ -14,7 +14,7 @@ import { fail, messageOf, StepFailure } from './tool-install.ts';
 // 设置 → 主机 → 开发环境 → 容器引擎 (polyforge#286 dev.31): Kiri on this host, for its terminals and agents (`docker`
 // on PATH, /var/run/docker.sock). The engine is the Bundle launcher's fifth component (launcher/container-engine.mjs:
 // start, stop, crash restarts, the switch <state>/containers/engine.json, which only it writes), run as root by the
-// image's engine gate (kiri/engine-gate.mjs) in a privileged container. This station installs it on demand
+// image's engine gate (bootloader engine-gate) in a privileged container. This station installs it on demand
 // (container-engine-install.ts: the pinned package, ~/.local/bin/docker and the buildx plugin) and asks the launcher
 // over its control socket (`{command:'containers', action}`).
 // GET /api/host/containers reports one state (ContainersView) and POST {action: enable|disable|cancel} changes it; both
@@ -76,9 +76,7 @@ const actions = new Set(['enable', 'disable', 'cancel']);
 export const codeText: Record<string, string> = {
   'not-supervised': '此主机不由 Bundle 引导程序运行，不能在应用内开启容器引擎。',
   platform: '此主机的平台没有可安装的 Kiri（只支持 Linux amd64 与 arm64）。',
-  'image-outdated': '主机镜像太旧，没有运行容器引擎所需的组件。请先更新主机镜像。',
   'not-privileged': '主机容器没有以特权方式启动，不能运行容器引擎。Linux 主机需要重新运行安装器，Mac 需要更新应用后重启本机主机。',
-  'engine-image-outdated': '主机镜像太旧，没有运行容器引擎所需的组件。请先更新主机镜像。',
   'engine-not-privileged': '主机容器没有以特权方式启动，不能运行容器引擎。',
   'engine-not-installed': '容器引擎尚未安装。',
   'engine-start-failed': '容器引擎没能启动。',

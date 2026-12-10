@@ -10,7 +10,7 @@
 # .pf-station/, the host's data in station/, the container's /var/lib/polyforge/station) and --workspace-dir (the
 # container's /workspace). The host runs as root, and so does the installer (sudo is root as well), whoever owns the
 # workspace directory; its HOME is /root, station/home bound there. A host that does not report healthy on a new image (stage 0 `status`,
-# boot/CONTRACT.md I1.18.1) goes back to its previous image: an offline `bundle.mjs revert` in the new image when
+# boot/CONTRACT.md I1.18.1) goes back to its previous image: an offline `bootloader revert` in the new image when
 # its Bundle was switched, then the previous image again (exit 10). The package pins only the image (+ Caddy): the
 # image carries no Bundle (seedless stage 0, boot/CONTRACT.md 附录 B), so a new host's first start downloads the
 # channel's latest signed Bundle and needs the network; later starts and --upgrade keep the volume's releases.
@@ -137,7 +137,7 @@ kmod_root=${PF_INSTALL_TEST_KMOD_ROOT:-}
 unset PF_INSTALL_TEST_KMOD_ROOT
 
 # The proxy (README: 代理): the proxy variables of this shell, each in both cases as it is set, go into the host's
-# environment (stage 0 and stage 1 download through it, kiri/engine-gate.mjs hands it to the container engine). The
+# environment (stage 0 and stage 1 download through it, the engine gate hands it to the container engine). The
 # override quotes each value; the output names them, never their values (a user:pass in one stays out of every line).
 proxy_names=()
 for name in http_proxy HTTP_PROXY https_proxy HTTPS_PROXY no_proxy NO_PROXY; do
@@ -678,7 +678,7 @@ fi
 [[ $REPLY =~ ^(sha256:[a-f0-9]{64})\ linux/amd64$ ]] || die 'workstation image must be Linux amd64'
 image_id=${BASH_REMATCH[1]}
 # Its entrypoint gives root the passwd home HOME (/root) and starts the container engine's gate; an image without it
-# would run boot-station.sh straight away. (Docker 29 fails this template for an image without an entrypoint, which
+# would run `bootloader boot` straight away. (Docker 29 fails this template for an image without an entrypoint, which
 # then reads as none.)
 entrypoint=$("${docker_cli[@]}" image inspect --format '{{json .Config.Entrypoint}}' "$image_id" 2>/dev/null) || entrypoint=null
 [[ $entrypoint == '["/opt/polyforge/bootstrap/enter-station.sh"]' ]] ||
@@ -807,7 +807,7 @@ as_root() {
 # else (the copy of old volumes) is handed over with its content, once: later
 # runs find it root's and leave its content alone. The container engine's
 # data (containers/home and containers/lib: root's, image layers with their own
-# owners, kiri/engine-gate.mjs) is left as it is.
+# owners, the engine gate's) is left as it is.
 hand_station() {
   local was empty=1
   chmod 0700 -- "$station_dir" 2>/dev/null || true
@@ -1306,8 +1306,8 @@ gate() {
       station=$(PF_STATION_PASSWORD=config-check-only compose "$config" ps -q station 2>/dev/null) || station=''
       [[ $station =~ ^[0-9a-zA-Z_.-]+$ ]] || station=''
     fi
-    if [[ -n $station ]] && status=$("${docker_cli[@]}" exec --user "$target" "$station" /opt/polyforge/node/bin/node \
-         /opt/polyforge/bootstrap/bundle.mjs status 2>/dev/null); then
+    if [[ -n $station ]] && status=$("${docker_cli[@]}" exec --user "$target" "$station" \
+         /opt/polyforge/bootstrap/bootloader status 2>/dev/null); then
       state=''
       if [[ $status =~ \"state\":\"([a-z-]{1,32})\" ]]; then state=${BASH_REMATCH[1]}; fi
       if [[ $status == *'"live":true'* && $state == running && $status =~ \"running\":\{[^{}]*\"ready\":true ]]; then
@@ -1362,7 +1362,7 @@ roll_back() {
   if [[ -n $bundle_before && -n $now && $now != "$bundle_before" ]]; then
     printf 'Reverting the Bundle to the release before (%s) with the new image, offline...\n' "$bundle_before"
     revert_out=$(as_root --entrypoint /opt/polyforge/bootstrap/enter-station.sh -e "PF_STATION_USER=$target" \
-      -v "$station_dir:/var/lib/polyforge/station" -- /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs \
+      -v "$station_dir:/var/lib/polyforge/station" -- /opt/polyforge/bootstrap/bootloader \
       revert --expect-current "$now" --to "$bundle_before" 2>/dev/null) || true
     revert_status=failed revert_reason=''
     if [[ $revert_out =~ \"status\":\"(reverted|refused|failed)\" ]]; then revert_status=${BASH_REMATCH[1]}; fi
@@ -1438,7 +1438,7 @@ if ((aihub)); then
   aihub_code='aihub-start-failed'
   # The station container the health gate found.
   if [[ -n $station ]]; then
-    if aihub_error=$("${docker_cli[@]}" exec --user "$target" "$station" node /opt/polyforge/bootstrap/bundle.mjs aihub start 2>&1 >/dev/null); then
+    if aihub_error=$("${docker_cli[@]}" exec --user "$target" "$station" /opt/polyforge/bootstrap/bootloader aihub start 2>&1 >/dev/null); then
       aihub_code=''
     elif [[ ${aihub_error##*$'\n'} =~ ^[a-z0-9-]{1,64}$ ]]; then
       aihub_code=${aihub_error##*$'\n'}

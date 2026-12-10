@@ -12,8 +12,8 @@
 #                 not their dependencies); 加入清单 records it;
 #   5 adopted   — a new container: the start reinstalls jq and sl from the list.
 #   system-packages-image.sh IMAGE        (PF_E2E_PREFIX names the containers, default pf-system-packages-e2e-;
-#                                          PF_E2E_NODE a Node directory to bind at /opt/polyforge/node, for an image
-#                                          without the host's Node)
+#                                          PF_E2E_NODE a Node directory to bind at /usr/local/lib/pf-e2e-node, for an
+#                                          image without a Node on PATH)
 # The checkout and TMPDIR are bound by path: both must be paths the Docker daemon sees too (a daemon on another host or
 # in another mount namespace sees its own /tmp; point TMPDIR at a directory both sides share).
 set -euo pipefail
@@ -25,10 +25,9 @@ work=$(mktemp -d "${TMPDIR:-/tmp}/pf-system-packages-e2e.XXXXXX")
 phases=${PF_E2E_PHASES:-install}
 trap 'docker rm -f "${prefix}install" "${prefix}rebuilt" "${prefix}nonroot" "${prefix}unlisted" "${prefix}adopted" > /dev/null 2>&1 || true
   rm -rf "$work"' EXIT
-nodebind=()
-[ -n "${PF_E2E_NODE:-}" ] && nodebind=(-v "$PF_E2E_NODE:/opt/polyforge/node:ro")
+nodebind=() node=node
+[ -n "${PF_E2E_NODE:-}" ] && nodebind=(-v "$PF_E2E_NODE:/usr/local/lib/pf-e2e-node:ro") node=/usr/local/lib/pf-e2e-node/bin/node
 mkdir -p "$work/state"
-node=/opt/polyforge/node/bin/node
 run() { # run NAME USER [ARGS…]: the driver in a new container
   local name=$1 user=$2
   shift 2

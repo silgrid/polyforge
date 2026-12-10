@@ -61,7 +61,7 @@ rc=0
   install -d -m 0700 "$HOME"
   mkdir -p /tmp/v/client/src && cp -a /v/workstation /tmp/v/ && cp -a /v/client/src/shared /tmp/v/client/src/
   rm -rf /tmp/v/workstation/service/node_modules
-  exec /opt/polyforge/node/bin/node --disable-warning=ExperimentalWarning --conditions=source \
+  exec node --disable-warning=ExperimentalWarning --conditions=source \
     /tmp/v/workstation/kiri/smoke-root-harness.mjs --apps /tmp/v --fixture /fixture --out /out' || rc=$?
 if [[ -f $out/checks.json ]]; then
   # shellcheck disable=SC2016 # a JavaScript template literal
