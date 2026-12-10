@@ -198,6 +198,19 @@ DOCKERFILE
   for file in polyforge-host-installer-v0.3.0-dev.901.tar.gz polyforge-host-installer-v0.3.0-dev.901.manifest.json; do
     cmp -s "$dir/out/$file" "$dir/again/$file" || real_fail "package-installer.sh is not reproducible: $file"
   done
+  # A development build and a bridge version package like any other; a misspelled one is refused.
+  for v in v0.3.0-rc.4.dev.1 v0.3.0-rc.3.1; do
+    SOURCE_DATE_EPOCH=0 bash "$here/package-installer.sh" "$v" "$dir/spell-$v" --base "$dir/files/polyforge-base-0.3.0-test.1-amd64.tar.zst" \
+      --caddy "$dir/files/caddy-2.10.2-alpine-fixture-amd64.tar.zst" \
+      --caddy-source docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d \
+      --channel "$dir/channel.json" > /dev/null || real_fail "package $v"
+    [[ $(node -p 'require(process.argv[1]).version' "$dir/spell-$v/polyforge-host-installer-$v.manifest.json") == "${v#v}" ]] ||
+      real_fail "installer manifest version for $v"
+  done
+  ! SOURCE_DATE_EPOCH=0 bash "$here/package-installer.sh" v0.3.0-rc.4.dev "$dir/spell-bad" --base "$dir/files/polyforge-base-0.3.0-test.1-amd64.tar.zst" \
+    --caddy "$dir/files/caddy-2.10.2-alpine-fixture-amd64.tar.zst" \
+    --caddy-source docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d \
+    --channel "$dir/channel.json" > /dev/null 2>&1 || real_fail 'package-installer.sh took v0.3.0-rc.4.dev'
   # shellcheck disable=SC2016 # JavaScript
   node -e 'const fs = require("fs"), crypto = require("crypto"); const [m, a, i] = process.argv.slice(1);
     const manifest = JSON.parse(fs.readFileSync(m)), image = JSON.parse(fs.readFileSync(i)), bytes = fs.readFileSync(a);

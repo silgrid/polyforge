@@ -43,7 +43,9 @@ while (($#)); do
   shift 2
 done
 [[ -n $base && -n $caddy && -n $caddy_source && -n $channel ]] || usage
-[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(dev|rc|gmi)\.[0-9]+)?$ ]] || die 'VERSION must look like vX.Y.Z[-dev.N|-rc.N]'
+# The release order's spellings (packages/shared/src/release-order.mjs): a bridge rc.N.M and a development build .dev.M.
+[[ $version =~ ^v[0-9]+\.[0-9]+\.[0-9]+((-(dev|gmi)\.[0-9]+)|(-rc\.[0-9]+(\.[0-9]+)?)?(\.dev\.[0-9]+)?)$ ]] ||
+  die 'VERSION must look like vX.Y.Z[-rc.N[.M]][.dev.M] or vX.Y.Z-dev.N'
 epoch=${SOURCE_DATE_EPOCH:-0}
 [[ $epoch =~ ^[0-9]+$ ]] || die 'SOURCE_DATE_EPOCH must be a number of seconds'
 tar --version 2>/dev/null | grep -q 'GNU tar' || die 'GNU tar is required'
