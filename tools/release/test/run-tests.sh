@@ -216,9 +216,13 @@ ok '没有 lanes 步：每种模式的计划与演练都没有' bash -c '. "$1"
   [[ " $(rehearsal_plan full) " != *" lanes "* ]]' _ "$LIB/common.sh"
 LC=$T/lanes-cfg
 mkdir -p "$LC"
-ok '发布配置照收 PF_RELEASE_AIHUB_ORIGIN、PF_RELEASE_AIHUB_ADMIN_KEY（退役的 lanes 步的键），不检查、不读进变量' bash -c '
-  cp "$PF_RELEASE_CONFIG" "$2/release.env" && printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org/api\nPF_RELEASE_AIHUB_ADMIN_KEY=relative\n" >> "$2/release.env" &&
-  chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"; [[ -z \${PF_RELEASE_AIHUB_ORIGIN:-} && -z \${PF_RELEASE_AIHUB_ADMIN_KEY:-} ]]" _ "$1"' _ "$LIB/common.sh" "$LC"
+ok '发布配置读开发者名单刷新的三个可选键 PF_RELEASE_AIHUB_ORIGIN、PF_RELEASE_AIHUB_ADMIN_KEY、PF_RELEASE_VM_DEVLIST_KEY' bash -c '
+  cp "$PF_RELEASE_CONFIG" "$2/release.env" &&
+  printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org\nPF_RELEASE_AIHUB_ADMIN_KEY=%s/k\nPF_RELEASE_VM_DEVLIST_KEY=%s/d\n" "$2" "$2" >> "$2/release.env" &&
+  chmod 600 "$2/release.env" && PF_RELEASE_CONFIG=$2/release.env bash -c ". \"\$1\"; [[ \$PF_RELEASE_AIHUB_ORIGIN == https://hub.example.org && \$PF_RELEASE_AIHUB_ADMIN_KEY == \$2/k && \$PF_RELEASE_VM_DEVLIST_KEY == \$2/d ]]" _ "$1" "$2"' _ "$LIB/common.sh" "$LC"
+no '发布配置：PF_RELEASE_AIHUB_ORIGIN 带路径、PF_RELEASE_AIHUB_ADMIN_KEY 不是绝对路径 → 拒绝' bash -c '
+  cp "$PF_RELEASE_CONFIG" "$2/bad.env" && printf "PF_RELEASE_AIHUB_ORIGIN=https://hub.example.org/api\nPF_RELEASE_AIHUB_ADMIN_KEY=relative\n" >> "$2/bad.env" &&
+  chmod 600 "$2/bad.env" && PF_RELEASE_CONFIG=$2/bad.env bash -c ". \"\$1\"" _ "$1"' _ "$LIB/common.sh" "$LC"
 # live_official: the channel's live Bundle's official set (package passes it as --official-history).
 LO=$T/live-official
 mkdir -p "$LO/mroot"
@@ -1105,6 +1109,49 @@ ok '频道步骤（dry-run）：私钥只以 stdin 交给 stage.mjs，只打印�
   [[ $1 == *"stage.mjs build "*"< $2 >> /l/stage.log"* && $1 != *PRIVATE* ]]' _ "$CHD" "$T/test-private.pem"
 ok '频道步骤（dry-run）：promote --confirm 版本、prune --confirm 清单 sha256' bash -c '
   [[ $1 == *"pub_ssh promote "*" --confirm 0.3.0-dev.26"* && $1 == *"pub_ssh prune test --confirm"* ]]' _ "$CHD"
+# The developer list refresh: publish-vm's last action on a public channel, never on test; a failed refresh fails the
+# step without undoing the publish, and the rerun of a finished publish (W/channel/published) only retries the refresh.
+ok 'publish-vm（dry-run）：test 频道不刷新开发者名单' bash -c '[[ $1 != *refresh-dev-list.sh* ]]' _ "$CHD"
+CHDV=$(DRY=1 DIST_CHANNEL=dev DIST_KEY_NAME=dev DIST_PUBKEY=$PUBKEY W=/w L=/l VERSION=0.3.0-dev.26 bash "$LIB/steps/publish-vm.sh" 2>&1)
+ok 'publish-vm（dry-run）：公开频道最后刷新开发者名单' bash -c '[[ ${1##*pfc_at} == *"bash $2/refresh-dev-list.sh"* ]]' _ "$CHDV" "$VM_KIT"
+DLW=$T/devlist-w
+mkdir -p "$DLW/channel" "$DLW/l"
+printf '20261210T000000Z-dev-0-3-0-dev-26\n' > "$DLW/channel/run"
+printf '{"files":{}}\n' > "$DLW/channel/plan.json"
+printf '20261210T000000Z-dev-0-3-0-dev-26 %s\n' "$(sha256sum < "$DLW/channel/plan.json" | cut -d ' ' -f1)" > "$DLW/channel/published"
+printf '#!/bin/sh\necho refreshed >> %s/refresh-calls\nexit "${FAKE_REFRESH_RC:-0}"\n' "$DLW" > "$DLW/refresh"
+printf '#!/bin/sh\necho "ssh $*" >> %s/ssh-calls\nexit 255\n' "$DLW" > "$T/fakebin/ssh"
+chmod +x "$DLW/refresh" "$T/fakebin/ssh"
+dl_publish() {   # dl_publish CHANNEL: publish-vm of the finished run in DLW
+  local key=dev pub=$PUBKEY
+  [[ $1 != test ]] || { key=test pub=$T/test-public.pem; }
+  DRY=0 DIST_CHANNEL=$1 DIST_KEY_NAME=$key DIST_PUBKEY=$pub W=$DLW L=$DLW/l VERSION=0.3.0-dev.26 DEVLIST_REFRESH=$DLW/refresh \
+    bash "$LIB/steps/publish-vm.sh"
+}
+dl_only_refresh() {   # the finished run's rerun on a public channel: the refresh once, no VM contact
+  rm -f "$DLW/refresh-calls" "$DLW/ssh-calls"
+  dl_publish dev && [[ $(cat "$DLW/refresh-calls") == refreshed && ! -e $DLW/ssh-calls ]]
+}
+dl_refresh_fails() {   # a failed refresh fails the step and says the publish stays
+  rm -f "$DLW/refresh-calls"
+  ! FAKE_REFRESH_RC=1 dl_publish rc > "$DLW/out" 2>&1 && grep -q '不回退.*--resume publish-vm 只重试刷新' "$DLW/out"
+}
+dl_test_no_refresh() {
+  rm -f "$DLW/refresh-calls"
+  dl_publish test && [[ ! -e $DLW/refresh-calls ]]
+}
+dl_other_marker() {   # a marker of another run or plan: the publish runs (and fails here at the VM), no lone refresh
+  rm -f "$DLW/refresh-calls" "$DLW/ssh-calls"
+  printf 'x\n' > "$DLW/channel/published"
+  ! dl_publish dev && [[ ! -e $DLW/refresh-calls && -s $DLW/ssh-calls ]]
+}
+ok 'publish-vm 已发布过本次：只刷新开发者名单，不连 VM' dl_only_refresh
+ok 'publish-vm 已发布过本次、开发者名单刷新失败 → 本步失败，提示发布不回退、续跑只重试刷新' dl_refresh_fails
+ok 'publish-vm 已发布过本次（test 频道）：不刷新' dl_test_no_refresh
+ok 'publish-vm：published 标记不是本次（run 或 plan 不同）→ 照常发布，不只刷新' dl_other_marker
+rm -f "$T/fakebin/ssh"
+ok '开发者名单：VM 写入工具 pf-dev-hashes（格式、上限、原子替换、失败不动原文件）与 vm/refresh-dev-list.sh（AIHub 导出 → VM）' \
+  bash "$HERE/channel/dev-list-test.sh"
 # Site-only runs (SITEONLY): the plan, the stage script, the guard that keeps everything but site/ files off the VM.
 eq 'site 计划' 'stage rehearse publish-vm' plan_for site
 eq 'site 的 stage 脚本带 --site-only' 'stage.sh --site-only' step_script stage site
@@ -1193,9 +1240,9 @@ ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest dig
   bash "$HERE/channel/aihub-trust-test.sh"
 ok '频道流水线：stage → rehearse → publish-vm → prune-vm（fake VM：强制命令、覆盖拒绝、后检查失败回退 exit 10、续跑、revert、ledger）；只发主页（dry-run diff、发布、无变化、快照回退、拒绝非主页）' \
   bash "$HERE/channel/pipeline-test.sh"
-ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、pf-channel-ssh）' bash -c '
-  for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/channel-e2e.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done
-  sh -n "$1/files/pf-channel-ssh" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel"
+ok 'vm/ 的脚本语法（provision、vm-check、remote-provision、refresh-dev-list、pf-channel-ssh、pf-dev-hashes）' bash -c '
+  for f in "$1"/provision.sh "$1"/vm-check.sh "$1"/channel-e2e.sh "$1"/refresh-dev-list.sh "$1"/files/remote-provision.sh "$1"/lib/dummy-items.sh; do bash -n "$f" || exit 1; done
+  sh -n "$1/files/pf-channel-ssh" && sh -n "$1/files/pf-dev-hashes" && python3 -I -c "import ast,sys; ast.parse(open(sys.argv[1]).read())" "$1/files/pf-channel"
   node --check "$1/lib/stage.mjs"' _ "$VM_KIT"
 
 # ---------------------------------------------------------------- the release's Android APK (ARTIFACTS/android/<version>/)
@@ -1579,7 +1626,7 @@ ok 'systemd：pf-vm-check.service 以发布账号只读跑 pf-vm-selfcheck（Sta
 ok 'remote-provision.sh：装 pf-vm-selfcheck、按发布账号渲染 unit、写 env、enable --now timer、立即跑一次（失败不中断 provision）' bash -c '
   grep -q "install -m 0755 \"\$STAGE_DIR/pf-vm-selfcheck\" /usr/local/bin/pf-vm-selfcheck" "$1" && grep -q "s/__PUB_USER__/\$PUB_USER/" "$1" &&
   grep -q "/etc/pf-vm-check.env" "$1" && grep -q "systemctl enable --now pf-vm-check.timer" "$1" && grep -q "systemctl start pf-vm-check.service ||" "$1"' _ "$VM_KIT/files/remote-provision.sh"
-ok 'provision.sh：三个 helper（含 pf-vm-selfcheck）装好后与 kit 逐字节比对' grep -q '^for f in pf-channel pf-channel-ssh pf-vm-selfcheck; do' "$VM_KIT/provision.sh"
+ok 'provision.sh：四个 helper（含 pf-vm-selfcheck、pf-dev-hashes）装好后与 kit 逐字节比对' grep -q '^for f in pf-channel pf-channel-ssh pf-vm-selfcheck pf-dev-hashes; do' "$VM_KIT/provision.sh"
 # can_hardlink (rehearse's choice between cp -al and a full copy, polyforge#337, rc.1): a probe link, not st_dev; two
 # mounts of one filesystem (a bind mount) share st_dev and still refuse link() with EXDEV.
 HL=$T/hardlink
@@ -1603,11 +1650,12 @@ printf '#!/bin/sh\necho "256 SHA256:pvtest x (ED25519)"\n' > "$PV/fake/ssh-keyge
 printf '#!/bin/sh\necho "ssh $*" >> "%s/ssh-calls"\nexit 1\n' "$PV" > "$PV/fake/ssh"
 chmod +x "$PV/fake/"*
 : > "$PV/pub-key"
+: > "$PV/devlist-key"
 pv() {   # pv DIG-SCRIPT|-: provision.sh's output (rc on the last line); - = no dig on PATH
   rm -rf "$PV/dig" "$PV/ssh-calls"; mkdir -p "$PV/dig"
   [[ $1 == - ]] || { printf '#!/bin/sh\n%s\n' "$1" > "$PV/dig/dig"; chmod +x "$PV/dig/dig"; }
   env -i PATH="$PV/fake:$PV/dig:$PV/sys" HOME="$PV" PF_RELEASE_CONFIG="$PF_RELEASE_CONFIG" SSH_ALLOW_FROM=198.51.100.0/24 \
-    VM_HOSTKEY=SHA256:pvtest ROOT_KEY_FILE="$PV/root-key" PUB_KEY_FILE="$PV/pub-key" DL_HOST=dl.example.test \
+    VM_HOSTKEY=SHA256:pvtest ROOT_KEY_FILE="$PV/root-key" PUB_KEY_FILE="$PV/pub-key" DEVLIST_KEY_FILE="$PV/devlist-key" DL_HOST=dl.example.test \
     bash "$VM_KIT/provision.sh" 2>&1
   echo "rc=$?"
 }

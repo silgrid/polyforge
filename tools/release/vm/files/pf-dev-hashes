@@ -1,0 +1,37 @@
+#!/bin/sh
+# Forced command of the developer-list key in root's authorized_keys (provision writes
+# from=…,restrict,command="/usr/local/bin/pf-dev-hashes"): the key's one power is replacing the site's developer list.
+#   write    stdin: the list, one lowercase sha256 hex digest per line, each line ending in a newline, at most
+#            MAX_BYTES bytes in all; empty = no developers. Prints "ok <lines> <sha256 of the list>".
+# Anything else, and any input that breaks the format, exits 2; any other failure exits non-zero too, and in every
+# case the installed list stays as it was. The list is written to a temp file beside it and renamed over it
+# (root:root 0644): a reader sees the old or the new list.
+# SSH_ORIGINAL_COMMAND is compared whole and never evaluated.
+set -eu
+LIST=/etc/polyforge/site/dev-channel-hashes
+MAX_BYTES=262144
+cmd=${SSH_ORIGINAL_COMMAND:-}
+
+refuse() { echo "pf-dev-hashes: $1; the list is unchanged" >&2; exit 2; }
+
+[ "$cmd" = write ] || refuse 'command not allowed (only: write)'
+dir=${LIST%/*}
+[ -d "$dir" ] || refuse "$dir is missing (provision creates it)"
+umask 022
+tmp=$(mktemp "$dir/.dev-channel-hashes.XXXXXX")
+trap 'rm -f "$tmp"' EXIT
+head -c $((MAX_BYTES + 1)) > "$tmp"
+size=$(wc -c < "$tmp")
+[ "$size" -le "$MAX_BYTES" ] || refuse "more than $MAX_BYTES bytes"
+if [ "$size" -gt 0 ]; then
+  [ "$(tail -c 1 "$tmp" | od -An -c | tr -d ' ')" = '\n' ] || refuse 'the last line has no newline'
+  bad=$(LC_ALL=C grep -a -c -v -x -E '[0-9a-f]{64}' "$tmp" || true)
+  [ "$bad" = 0 ] || refuse "$bad line(s) are not 64 lowercase hex digits"
+fi
+chown 0:0 "$tmp"
+chmod 0644 "$tmp"
+sync "$tmp"
+mv -f "$tmp" "$LIST"
+trap - EXIT
+sync "$dir"
+printf 'ok %s %s\n' "$(wc -l < "$LIST" | tr -d ' ')" "$(sha256sum "$LIST" | cut -d ' ' -f1)"

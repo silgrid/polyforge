@@ -124,6 +124,7 @@ MIRROR=${MIRROR:-$PF_RELEASE_MIRROR}             # root/ (pf-channel root = VM /
 MIRROR_ROOT=$MIRROR/root                         # the mirror's pf-channel root (the VM's /srv/polyforge)
 PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the VM, the mirror and the rehearsal
 STAGE_MJS=$VM_KIT/lib/stage.mjs
+DEVLIST_REFRESH=${DEVLIST_REFRESH:-$VM_KIT/refresh-dev-list.sh}   # publish-vm's last action on a public channel
 # The channel steps publish DIST_CHANNEL (no default: dev-release.sh --channel or the caller names it), signed with
 # DIST_KEY under key name DIST_KEY_NAME and checked with DIST_PUBKEY. release, rc and dev share the one key, named dev
 # (DEV_KEY_ID: every host image's channel.json pins it); test signs with a throwaway key named test.

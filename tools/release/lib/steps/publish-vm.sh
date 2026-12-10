@@ -14,6 +14,9 @@
 #     A failure reverts to vm-before.json, exit 10 (as deploy.sh's rollback).
 #  5. The mirror promotes the same upload; VM and mirror must then agree; vm-before.json is kept as
 #     mirror/snapshots/<run>.json (a later `revert --snapshot` target); incoming/<run> is dropped on both.
+#  6. A public channel (not test): the site's developer list is refreshed from the public AIHub (vm/refresh-dev-list.sh).
+#     Its failure fails this step without undoing the publish; W/channel/published (the run and plan.json's sha256,
+#     written after 5) makes the rerun retry only the refresh.
 # Resuming is safe: identical bytes are skipped by pf-channel.
 set -euo pipefail
 # shellcheck source=../common.sh
@@ -23,6 +26,12 @@ ENVELOPE_MJS=${ENVELOPE_MJS:-$P/workstation/channel/envelope.mjs}
 run_name=$(dryval '<run>' cat "$CW/run")
 ch=$DIST_CHANNEL
 
+devlist_refresh() {
+  [[ " ${PUBLIC_CHANNELS[*]} " == *" $ch "* ]] || return 0
+  run bash "$DEVLIST_REFRESH" ||
+    die "已发布 $ch $VERSION（不回退）；开发者名单刷新失败：修好后 --resume publish-vm 只重试刷新，或手动跑 $DEVLIST_REFRESH"
+}
+
 if dry; then
   run pub_ssh status --json --verify
   note "核对 VM 的 pf-channel / pf-channel-ssh 与 $VM_KIT/files 的 sha256 相同、无锁、ledger 只追加、磁盘 < 85% 且剩余 ≥ 2×上传量＋1 GiB、VM 与镜像目录的 $ch 一致"
@@ -31,6 +40,14 @@ if dry; then
   run pub_ssh promote "$run_name" --confirm "$VERSION"
   note "公网 HTTPS 后检查：$DL_ORIGIN 上每个新指针与 stage 逐字节相同并验签、mac/android/installer/base 的 …/latest 302 到该指针的文件、每个新文件 sha256 相符；失败即 revert --snapshot，exit 10"
   run pfc_at "$MIRROR_ROOT" promote "$run_name" --confirm "$VERSION"
+  devlist_refresh
+  exit 0
+fi
+
+published="$run_name $(sha256sum < "$CW/plan.json" | cut -d ' ' -f1)"
+if [[ -f $CW/published && $(cat "$CW/published") == "$published" ]]; then
+  say "本次已发布（$CW/published）：只重试开发者名单刷新"
+  devlist_refresh
   exit 0
 fi
 
@@ -154,3 +171,5 @@ pfc_at "$MIRROR_ROOT" status --json --verify > "$CW/mirror-after.json"
 pub_ssh drop-incoming "$run_name" > /dev/null
 pfc_at "$MIRROR_ROOT" drop-incoming "$run_name" > /dev/null
 say "已发布 $ch $VERSION（run $run_name）；VM 与镜像目录一致；快照 $MIRROR/snapshots/$run_name.json"
+printf '%s\n' "$published" > "$CW/published"
+devlist_refresh
