@@ -448,311 +448,52 @@ function createProjectsHub(options = {}, aihub, created) {
   return { route, usersRoute, mutate };
 }
 
-// 数据迁移 (workstation/service/migrations.ts, lanes/D29/MIGX-SVC/interface.md): each host's jobs.
-// 'self' is the page's own host (GET/POST/DELETE /api/migrations…, behind the login); any other key is a host the faked
-// Mac bridge relays to (/__fixture/relay/<key>/api/migrations…: the main process signed in there itself). `reset({
-// migrations })` takes `{ hosts?: { <key>: { name, workspaces? ({ path, name, free }), kit?, kitRoute?, imported? } }, source?, refuse?, advance?,
-// noHarness?, placed? }`:
-// `source` the old machine (its password, whether the one-line command ran, host key, docker access, containers,
-// packages, the transport a start picks); `refuse` `{ <action>: { status, code, error?, ...fields } }` each answered once
-// (create, login, containers, packages, start, import, cancel, retry, kit) — a 409 `auth-failed` after the login moves the job
-// to needs-auth, as the service does when the source refuses its key; `advance` the bytes a transfer gains per read of its
-// job (default a third of the package; 0 holds it), after which it is verified at the next read and becomes importable;
-// `placed` the package is already in place (a start or a mac-local job is importable at once); `kitRoute: false` a host of
-// dev.29 without POST <id>/kit, `kitRoute: 'container'` one of dev.30–dev.31 whose POST <id>/kit takes a container only; a
-// workspace `missing: true` has lost its directory (polyforge#319 e). POST /__fixture/migrations
-// `{ host?, id?, patch?, refuse?, advance?, source? }` merges `patch` into a job (the newest without `id`), as the host's own
-// progress would, and `source` into the old machine (an export that ran there); GET answers every host's jobs and the
-// requests the routes took. Like the service (MIGX-SVC handoff §3):
-// GET /api/migrations names the host's workspaces and the sha256 of the packages it imported (`imported`, none by default),
-// times are epoch ms, its sentences are the service's own.
-const migrationPackage = '/workspace/pf-v02-export-20261204T010203Z-1a2b3c4d.tar.gz';
-const migrationSha = '1a2b3c4d'.repeat(8);
-// The service's sentences (workstation/service/migrations.ts `copy`) for the refusals the fixture answers itself.
-const migrationCopy = {
-  password: '密码不对，或这台机器不允许密码登录。可以改用「执行一行命令」。',
-  notInstalled: '那台机器还没有装上临时钥匙。请在那台机器上执行那一行命令，再点继续。',
-  keyRejected: '那台机器拒绝了临时钥匙（可能已过期或被删除），请重新登录。',
-  dockerDenied: '这个账号不能使用 docker。请改用 root 登录，或把账号加入 docker 组；数据包如果就在机器的目录里，也可以选「机器本身的目录」。',
-  dockerAbsent: '那台机器上没有 docker。数据包如果就在机器的目录里，请选「机器本身的目录」。',
-  stopped: '这个容器没有运行，列不出数据包。可以先在旧环境启动它，或直接输入数据包路径。',
-  notPackage: '这个文件不是导出的数据包（读不到 manifest.json）。',
-  kitStopped: '这个容器没有运行，装不进去。请先在旧环境启动它。',
-  dirMissing: ({ name, path }) => `工作空间 ${name} 的目录 ${path} 不在了。请在这台主机的终端执行 mkdir -p '${path}' 重新建好它，或在「设置 → 工作空间」移除这个工作空间后重新添加。`,
-};
-function migrationSource(options = {}) {
-  return {
-    password: 'old-secret', installed: true, fingerprint: 'SHA256:ZmFrZS1ob3N0LWtleS1mb3ItdGhlLWZpeHR1cmU', docker: 'direct', sameMachine: true,
-    transport: 'samehost', fallbackReason: undefined, keyRemoved: true,
-    containers: [
-      { id: 'c0ffee0000000001', name: 'workstation-1', image: 'ghcr.io/silgrid/polyforge-workstation:v0.2.4', state: 'running', candidate: true },
-      { id: 'c0ffee0000000002', name: 'postgres', image: 'postgres:16', state: 'running', candidate: false },
-      { id: 'c0ffee0000000003', name: 'workstation-old', image: 'ghcr.io/silgrid/polyforge-workstation:v0.2.1', state: 'exited', candidate: true },
-    ],
-    // Candidates per container id; `machine` for the machine's own directories.
-    packages: {
-      c0ffee0000000001: [{ path: migrationPackage, size: 1_288_490_188, mtime: Date.parse('2026-12-04T01:02:03Z'), sha256: migrationSha,
-        manifest: { exporter: 'export-v02', createdAt: '2026-12-04T01:02:03Z' } }],
-      c0ffee0000000002: [],
-      machine: [],
-    },
-    // Paths a typed path finds (anything else is not a package).
-    manual: { '/root/pf-v02-export-20261201T000000Z-9f8e7d6c.tar.gz': { size: 52_428_800, mtime: Date.parse('2026-12-01T00:00:00Z'),
-      sha256: '9f8e7d6c'.repeat(8) } },
-    ...structuredClone(options),
-  };
-}
-function createMigrations(options = {}, startSession) {
-  const hosts = new Map(Object.entries({ self: { name: 'fixture-host' }, ...(options.hosts ?? {}) }).map(([key, host]) => [key, {
-    name: host.name ?? key,
-    workspaces: structuredClone(host.workspaces ?? [{ path: '/fixture/work', name: 'work', free: 871_878_361_088 }]),
-    kit: host.kit === null ? null : { file: 'export-v02-kit.tar.gz', size: 20, sha256: '3e43dcb3'.repeat(8), ...(host.kit ?? {}) },
-    kitRoute: host.kitRoute === undefined ? true : host.kitRoute,
-    imported: [...(host.imported ?? [])],
-    jobs: new Map(),
-  }]));
-  const source = migrationSource(options.source);
-  const refuse = structuredClone(options.refuse ?? {});
-  let advance = options.advance;
+// 数据迁移 (workstation/service/import-v02-upload.ts): `reset({ migration })` takes `{ kit?: null | {url, sha256, size},
+// dropped?: { <workspace path>: [package names] }, noHarness? }`. GET /api/import-v02/kit answers the published export
+// skill (null: none) and the contract; POST /api/import-v02/import takes the one package dropped into the workspace's
+// v02-import/ (none or several refused with the service's codes and sentences) and opens the import conversation as the
+// host does. POST /__fixture/migration `{ dropped }` replaces what lies in the workspaces' v02-import/ (the owner copied a
+// package there); GET answers the requests the routes took.
+const migrationSha = '3e43dcb3'.repeat(8);
+function createMigration(options = {}, spaces, startSession) {
+  const kit = options.kit === null ? null
+    : { url: `https://polyforge.silgrid.ai/export-v02/${migrationSha}.tar`, sha256: migrationSha, size: 107_520, ...(options.kit ?? {}) };
+  let dropped = structuredClone(options.dropped ?? {});
   const requests = [];
-  let serial = 0;
-  // The service's rules: what DELETE and cancel take.
-  const deletable = new Set(['importable', 'imported', 'canceled', 'failed', 'needs-auth']);
-  const cancelable = new Set(['login', 'ready', 'transferring', 'reconnecting', 'waiting-pump', 'verifying', 'failed', 'needs-auth']);
-  const view = (host, { knownHostGiven, ...job }) => structuredClone({ ...job, host: host.name });
   const send = (response, value, status = 200) => {
     response.writeHead(status, { 'content-type': 'application/json' });
     response.end(JSON.stringify(value));
     return true;
   };
-  const refusal = (response, action, job) => {
-    const given = refuse[action];
-    if (!given) return false;
-    delete refuse[action];
-    const { status, ...body } = given;
-    // The source refused the job's key after its login: the service moves the job to needs-auth and answers 409.
-    if (job && body.code === 'auth-failed') Object.assign(job, { status: 'needs-auth', error: { code: 'auth-failed', message: migrationCopy.keyRejected } });
-    return send(response, { ok: false, error: body.error ?? `refused ${action}`, ...body }, status);
-  };
-  const progress = (job, received) => {
-    const size = job.package?.size ?? 0;
-    const rate = received ? 440_401_920 : 0;
-    job.progress = { received, size, rate, eta: rate ? Math.ceil((size - received) / rate) : null, stalledFor: 0, attempt: job.progress?.attempt ?? 0 };
-  };
-  const keyLine = (id) => `ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIFixtureKey${id.slice(-4)} pf-migx:${id}`;
-  // The service's checks of a new job's source (migrations.ts create), its sentences.
-  const invalidSource = (input) => {
-    if (input?.kind === 'mac-local') {
-      const { container, path, size, sha256 } = input;
-      return (container !== undefined && !/^[0-9a-f]{12,64}$/.test(container)) || typeof path !== 'string' || !path.startsWith('/')
-        || !Number.isSafeInteger(size) || size < 0 || typeof sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(sha256) ? 'mac-local 的参数无效。' : undefined;
+  function route(response, method, pathname, input) {
+    if (pathname !== '/api/import-v02/kit' && pathname !== '/api/import-v02/import') return false;
+    requests.push({ method, path: pathname, body: input ?? null });
+    if (pathname === '/api/import-v02/kit') {
+      if (method !== 'GET') return send(response, { error: 'Method not allowed.' }, 405);
+      return send(response, { contract: 'pf-v02-export/2', kit });
     }
-    const { host, port, user, label } = input ?? {};
-    if (typeof host !== 'string' || !/^(?!-)[A-Za-z0-9._:%-]{1,253}$/.test(host)) return '机器地址无效。';
-    if (!Number.isSafeInteger(port) || port < 1 || port > 65535) return '端口无效。';
-    if (typeof user !== 'string' || !/^[A-Za-z_][A-Za-z0-9._-]{0,31}$/.test(user)) return '用户名无效。';
-    if (typeof label !== 'string' || !label.length || label.length > 255) return '名称无效。';
-  };
-  const findPackage = (path) => Object.values(source.packages).flat().find(item => item.path === path)
-    ?? (source.manual[path] && { path, ...source.manual[path] });
-  // One read of a job moves a transfer on, as the host's own copy would between two polls.
-  function step(job) {
-    if (job.status === 'transferring' && job.package) {
-      const by = advance ?? Math.ceil(job.package.size / 3);
-      if (!by) return;
-      const received = Math.min(job.package.size, (job.progress?.received ?? 0) + by);
-      progress(job, received);
-      if (received >= job.package.size) job.status = 'verifying';
-    } else if (job.status === 'verifying') job.status = 'importable';
-  }
-  function route(key, request, response, method, pathname, searchParams, input) {
-    const host = hosts.get(key);
-    if (!host) return send(response, { error: 'Not found.' }, 404);
-    requests.push({ host: key, method, path: `${pathname}${searchParams.size ? `?${searchParams}` : ''}`, body: input });
-    const parts = pathname.slice('/api/migrations'.length).split('/').filter(Boolean);
-    if (parts[0] === 'kit' && method === 'GET') {
-      if (!host.kit) return send(response, { ok: false, error: '这台主机没有导出工具。', code: 'kit-missing' }, 404);
-      response.writeHead(200, { 'content-type': 'application/gzip', 'x-kit-sha256': host.kit.sha256,
-        'content-disposition': `attachment; filename="${host.kit.file}"` });
-      response.end(Buffer.from([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 3, 3, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
-      return true;
+    if (method !== 'POST') return send(response, { error: 'Method not allowed.' }, 405);
+    const workspace = spaces.list.find(item => item.path === input?.workspace);
+    if (!workspace) return send(response, { error: '工作空间未登记。', code: 'workspace-missing' }, 404);
+    const names = dropped[workspace.path] ?? [];
+    if (!names.length) return send(response, { error: 'v02-import/ 里没有数据包：请把导出的 .tar.gz 放进去再点「导入」。', code: 'no-package' }, 409);
+    if (names.length > 1) {
+      return send(response, { error: `v02-import/ 里有 ${names.length} 个数据包（${names.join('、')}），请只留要导入的那一个。`, code: 'several-packages',
+        packages: names }, 409);
     }
-    if (!parts.length && method === 'GET') {
-      const asked = searchParams.get('workspace');
-      const workspace = asked !== null && host.workspaces.find(item => item.path === asked);
-      if (asked !== null && !workspace) return send(response, { ok: false, error: 'Workspace not found.', code: 'workspace-missing' }, 404);
-      return send(response, { jobs: [...host.jobs.values()].reverse().map(job => view(host, job)),
-        kit: host.kit && { file: host.kit.file, size: host.kit.size, sha256: host.kit.sha256 },
-        workspaces: host.workspaces.map(({ path, name, missing }) => ({ path, name, ...(missing ? { missing } : {}) })), imported: host.imported,
-        ...(workspace && !workspace.missing ? { free: workspace.free } : {}) });
-    }
-    if (!parts.length && method === 'POST') {
-      if (refusal(response, 'create')) return true;
-      const workspace = host.workspaces.find(item => item.path === input?.workspace);
-      if (!workspace) return send(response, { ok: false, error: 'Workspace not found.', code: 'workspace-missing' }, 404);
-      if (workspace.missing) return send(response, { ok: false, error: migrationCopy.dirMissing(workspace), code: 'workspace-dir-missing' }, 409);
-      const invalid = invalidSource(input?.source);
-      if (invalid) return send(response, { ok: false, error: invalid, code: 'invalid' }, 400);
-      const id = (++serial).toString(16).padStart(16, '0').replace(/^0/, 'a');
-      const base = { id, createdAt: Date.now() + serial, workspace: { path: workspace.path, name: workspace.name },
-        keyRemoved: false };
-      let job;
-      if (input.source.kind === 'mac-local') {
-        const { container, path, size, sha256 } = input.source;
-        job = { ...base, source: { kind: 'mac-local', label: container ?? path, ...(container ? { container } : {}), path },
-          status: options.placed ? 'importable' : 'transferring', transport: 'mac-local', package: { name: path.split('/').at(-1), size, sha256 },
-          partPath: `${workspace.path}/v02-import/.part-${id}`, received: options.placed ? size : 0, keyRemoved: true };
-        if (!options.placed) progress(job, 0);
-      } else {
-        const { host: address, port, user, label, knownHost } = input.source;
-        const line = `${keyLine(id)}:${host.name}`;
-        job = { ...base, source: { kind: 'ssh', label, host: address, port, user }, status: 'login', knownHostGiven: Boolean(knownHost), publicKey: line,
-          oneLiner: `umask 077; mkdir -p ~/.ssh && printf '%s\\n' 'restrict,expiry-time="202612050102Z" ${line}' >> ~/.ssh/authorized_keys`,
-          ...(knownHost ? {} : { hostKey: { line: `${address} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKey`, fingerprint: source.fingerprint } }) };
-      }
-      host.jobs.set(id, job);
-      return send(response, { job: view(host, job) });
-    }
-    const job = host.jobs.get(parts[0]);
-    if (!job) return send(response, { ok: false, error: 'Migration not found.', code: 'not-found' }, 404);
-    const action = parts[1];
-    if (!action && method === 'GET') {
-      step(job);
-      return send(response, { job: view(host, job) });
-    }
-    if (!action && method === 'DELETE') {
-      if (!deletable.has(job.status)) return send(response, { ok: false, error: 'Only an ended migration can be deleted.', code: 'state' }, 409);
-      host.jobs.delete(job.id);
-      return send(response, { ok: true });
-    }
-    if (action === 'login' && method === 'POST') {
-      if (refusal(response, 'login')) return true;
-      if (input?.confirmHostKey !== true) return send(response, { ok: false, error: '请先确认那台机器的指纹。', code: 'invalid' }, 400);
-      if (job.status !== 'login') return send(response, { ok: false, error: '这个任务不在等待登录。', code: 'state' }, 409);
-      if (input?.method === 'password' && input.password !== source.password) {
-        return send(response, { ok: false, error: migrationCopy.password, code: 'auth-failed' }, 401);
-      }
-      if (input?.method === 'installed' && !source.installed) {
-        return send(response, { ok: false, error: migrationCopy.notInstalled, code: 'auth-failed' }, 401);
-      }
-      Object.assign(job, { status: 'ready', sameMachine: source.sameMachine, docker: source.docker });
-      delete job.publicKey; delete job.oneLiner; delete job.hostKey;
-      return send(response, { job: view(host, job) });
-    }
-    if (action === 'containers' && method === 'GET') {
-      if (refusal(response, 'containers', job)) return true;
-      if (source.docker === 'denied') return send(response, { ok: false, error: migrationCopy.dockerDenied, code: 'docker-denied' }, 403);
-      if (source.docker === 'absent') return send(response, { ok: false, error: migrationCopy.dockerAbsent, code: 'docker-absent' }, 404);
-      return send(response, { containers: source.containers });
-    }
-    if (action === 'packages' && method === 'GET') {
-      if (refusal(response, 'packages', job)) return true;
-      const container = searchParams.get('container');
-      const path = searchParams.get('path');
-      if (path) {
-        const found = findPackage(path);
-        return found ? send(response, { packages: [found] }) : send(response, { ok: false, error: migrationCopy.notPackage, code: 'not-package' }, 422);
-      }
-      if (container && source.containers.find(item => item.id === container)?.state !== 'running') {
-        return send(response, { ok: false, error: migrationCopy.stopped, code: 'container-stopped' }, 409);
-      }
-      return send(response, { packages: source.packages[container ?? 'machine'] ?? [] });
-    }
-    if (action === 'start' && method === 'POST') {
-      if (refusal(response, 'start', job)) return true;
-      if (job.status !== 'ready') return send(response, { ok: false, error: '请先登录那台机器。', code: 'state' }, 409);
-      const found = findPackage(input?.path);
-      if (!found) return send(response, { ok: false, error: migrationCopy.notPackage, code: 'not-package' }, 422);
-      Object.assign(job, { status: options.placed ? 'importable' : 'transferring', package: { name: found.path.split('/').at(-1), size: found.size,
-        sha256: found.sha256 }, source: { ...job.source, ...(input.container ? { container: input.container } : {}), path: found.path } });
-      // A package already in place is importable at once, without a transport (MIGX-SVC handoff §3 #7).
-      if (!options.placed) {
-        job.transport = source.transport;
-        if (source.fallbackReason) job.fallbackReason = source.fallbackReason;
-        progress(job, 0);
-      }
-      return send(response, { job: view(host, job) });
-    }
-    if (action === 'cancel' && method === 'POST') {
-      if (refusal(response, 'cancel')) return true;
-      if (!cancelable.has(job.status)) return send(response, { ok: false, error: 'Already ended.', code: 'state' }, 409);
-      Object.assign(job, { status: 'canceled', keyRemoved: source.keyRemoved });
-      return send(response, { job: view(host, job) });
-    }
-    if (action === 'retry' && method === 'POST') {
-      if (refusal(response, 'retry')) return true;
-      if (job.status === 'needs-auth' && job.source.kind === 'ssh') {
-        // A new key, and the host key to confirm again when the job was not given one.
-        const line = `${keyLine(job.id).replace('FixtureKey', 'FixtureKeyAgain')}:${host.name}`;
-        Object.assign(job, { status: 'login', publicKey: line, keyRemoved: false,
-          oneLiner: `umask 077; mkdir -p ~/.ssh && printf '%s\\n' 'restrict,expiry-time="202612060102Z" ${line}' >> ~/.ssh/authorized_keys`,
-          ...(job.knownHostGiven ? {} : { hostKey: { line: `${job.source.host} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHostKey`, fingerprint: source.fingerprint } }) });
-        delete job.error;
-      } else if (job.status === 'failed') {
-        job.status = 'transferring';
-        delete job.error;
-        progress(job, 0);
-      } else return send(response, { ok: false, error: '只有失败或需重新登录的任务可以重试。', code: 'state' }, 409);
-      return send(response, { job: view(host, job) });
-    }
-    if (action === 'pumped' && method === 'POST') {
-      if (job.source.kind !== 'mac-local' || input?.size !== job.package?.size) {
-        return send(response, { ok: false, error: '文件还没有搬完。', code: 'incomplete', received: job.progress?.received ?? 0 }, 409);
-      }
-      progress(job, job.package.size);
-      job.status = 'verifying';
-      return send(response, { job: view(host, job) });
-    }
-    if (action === 'kit' && method === 'POST') {
-      // 「把导出工具装进这个容器」 (dev.30): a host of dev.29 (`kitRoute: false`) has no such route, its station's bare 404.
-      if (!host.kitRoute) return send(response, { error: 'Not found.' }, 404);
-      if (refusal(response, 'kit', job)) return true;
-      if (job.status !== 'ready') return send(response, { ok: false, error: '请先登录那台机器。', code: 'state' }, 409);
-      if (!host.kit) return send(response, { ok: false, error: '目标主机没有导出工具，请先升级它。', code: 'kit-missing' }, 404);
-      // No container: the login user's own skills directories (polyforge#319 a); a host of dev.31 wants a container.
-      if (input?.container === undefined) {
-        if (host.kitRoute === 'container') return send(response, { ok: false, error: '缺少字段：container', code: 'invalid' }, 400);
-        const home = job.source.user === 'root' ? '/root' : `/home/${job.source.user}`;
-        return send(response, { installed: [`${home}/.pi/agent/skills/export-v02`, `${home}/.claude/skills/export-v02`] });
-      }
-      const container = source.containers.find(item => item.id === input?.container);
-      if (!container) return send(response, { ok: false, error: '那台机器上没有这个容器。', code: 'container-missing' }, 404);
-      if (container.state !== 'running') return send(response, { ok: false, error: migrationCopy.kitStopped, code: 'container-stopped' }, 409);
-      return send(response, { installed: ['/root/.pi/agent/skills/export-v02', '/root/.claude/skills/export-v02'] });
-    }
-    if (action === 'import' && method === 'POST') {
-      if (refusal(response, 'import')) return true;
-      if (job.status !== 'importable' && job.status !== 'imported') return send(response, { ok: false, error: 'Not importable.', code: 'state' }, 409);
-      const title = `导入 v0.2 数据 · ${job.package.sha256.slice(0, 8)}`;
-      const importId = `imp-${job.id}`;
-      const dir = `${job.workspace.path}/v02-import/${job.package.sha256.slice(0, 8)}`;
-      if (options.noHarness) {
-        const sessionError = '主机上没有可用的 Harness（Pi 或 Claude Code）。';
-        Object.assign(job, { status: 'imported', import: { importId, dir, sessionError } });
-        return send(response, { job: view(host, job), session: { error: sessionError } });
-      }
-      const sessionId = key === 'self' ? startSession(job.workspace.path, title) : `remote-session-${job.id}`;
-      Object.assign(job, { status: 'imported', import: { importId, dir, sessionId, title } });
-      return send(response, { job: view(host, job), session: { id: sessionId, title, harness: 'pi' } });
-    }
-    return send(response, { error: 'Unsupported fixture migration endpoint' }, 404);
+    const importId = createHash('sha256').update(names[0]).digest('hex');
+    const pkg8 = importId.slice(0, 8);
+    dropped[workspace.path] = [];
+    const landed = { importId, dir: `v02-import/${pkg8}`, importJson: `v02-import/${pkg8}/import.json`,
+      package: { path: `v02-import/${pkg8}/package/${names[0]}`, name: names[0], size: 2_048, sha256: importId } };
+    if (options.noHarness) return send(response, { import: landed, duplicate: false, session: { error: '主机上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。' } });
+    const title = `导入 v0.2 数据 · ${pkg8}`;
+    return send(response, { import: landed, duplicate: false, session: { id: startSession(workspace.path, title, pkg8), title, harness: 'pi' } });
   }
   function control(input) {
-    const host = hosts.get(input?.host ?? 'self');
-    if (input?.refuse) Object.assign(refuse, structuredClone(input.refuse));
-    if (input && 'advance' in input) advance = input.advance;
-    // The old machine changed meanwhile (an export ran there: its new packages).
-    if (input?.source) Object.assign(source, structuredClone(input.source));
-    if (!host || !input?.patch) return;
-    const job = input.id ? host.jobs.get(input.id) : [...host.jobs.values()].at(-1);
-    if (!job) return;
-    for (const [field, value] of Object.entries(input.patch)) {
-      if (value === null) delete job[field];
-      else job[field] = structuredClone(value);
-    }
+    if (input?.dropped) dropped = structuredClone(input.dropped);
   }
-  const read = () => ({ requests, hosts: Object.fromEntries([...hosts].map(([key, host]) => [key, [...host.jobs.values()].map(job => view(host, job))])) });
-  return { route, control, read };
+  return { route, control, read: () => ({ requests: structuredClone(requests) }) };
 }
 
 /**
@@ -770,7 +511,7 @@ export function createFixture({ tls, assets } = {}) {
   let projectsHub; // 设置 → 项目 (createProjectsHub)
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
-  let migrations; // 数据迁移 (createMigrations)
+  let migration; // 数据迁移 (createMigration)
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
@@ -829,11 +570,11 @@ export function createFixture({ tls, assets } = {}) {
     settingsRead = structuredClone(options.settings ?? { cells: [] });
     aihub = createAihub(options.aihub, settingsRead);
     remote = createRemote(options.remote);
-    // An import starts its conversation as the host does: a session in the job's workspace, listed with its first message.
-    migrations = createMigrations(options.migrations, (cwd, title) => {
+    // An import starts its conversation as the host does: a session in the workspace, listed with its first message.
+    migration = createMigration(options.migration, spaces, (cwd, title, pkg8) => {
       const id = `fixture-${++next}`;
       const now = Date.now();
-      rows.set(id, { id, harness: 'pi', name: title, cwd, context: [user(`用 import-v02 skill 导入 ${cwd}/v02-import`)], running: false,
+      rows.set(id, { id, harness: 'pi', name: title, cwd, context: [user(`用 import-v02 skill 导入 v02-import/${pkg8}/import.json`)], running: false,
         lastMessageAt: now, counted: 1, seenAt: now, archived: false });
       return id;
     });
@@ -1426,11 +1167,8 @@ export function createFixture({ tls, assets } = {}) {
         projectsHub.mutate(input ?? {});
         return json(response, { ok: true });
       }
-      if (pathname === '/__fixture/migrations' && method === 'POST') { migrations.control(input); return json(response, { ok: true }); }
-      if (pathname === '/__fixture/migrations' && method === 'GET') return json(response, migrations.read());
-      // A host the faked Mac bridge relays to (CLIENT_MIGRATION.relay): the main process signed in there with its saved key.
-      const relayed = /^\/__fixture\/relay\/([\w-]+)(\/api\/migrations(?:\/.*)?)$/.exec(pathname);
-      if (relayed) return migrations.route(relayed[1], request, response, method, relayed[2], searchParams, input);
+      if (pathname === '/__fixture/migration' && method === 'POST') { migration.control(input); return json(response, { ok: true }); }
+      if (pathname === '/__fixture/migration' && method === 'GET') return json(response, migration.read());
       if (pathname === '/__fixture/outage' && method === 'POST') {
         offline = input.offline;
         if (input.missedText) rows.get(input.id).context.push(assistant(input.missedText));
@@ -1540,17 +1278,15 @@ export function createFixture({ tls, assets } = {}) {
             steps: [{ name: 'build', status: 'in_progress' }, { name: 'review', status: 'queued' }],
           } });
         }
-        if (pathname === '/api/migrations' || pathname.startsWith('/api/migrations/')) {
-          return migrations.route('self', request, response, method, pathname, searchParams, input);
-        }
+        if (migration.route(response, method, pathname, input)) return;
         // 「⋯ → 导出」 (workstation/service/import-v02-upload.ts): the host opens the export conversation in the workspace.
         if (pathname === '/api/import-v02/export' && method === 'POST') {
           const workspace = spaces.list.find(item => item.path === input?.workspace);
           if (!workspace) return json(response, { ok: false, error: 'Workspace not found.' }, 404);
           const id = `fixture-${++next}`;
           const now = Date.now();
-          const title = `导出 v0.2 数据 · ${workspace.name}`;
-          rows.set(id, { id, harness: 'pi', name: title, cwd: workspace.path, context: [user('用 export-v02 skill 导出这个工作空间')], running: false,
+          const title = `导出数据 · ${workspace.name}`;
+          rows.set(id, { id, harness: 'pi', name: title, cwd: workspace.path, context: [user(`用 export-v02 skill 导出当前工作空间 ${workspace.path}`)], running: false,
             lastMessageAt: now, counted: 1, seenAt: now, archived: false });
           return json(response, { session: { id, title, harness: 'pi' } });
         }

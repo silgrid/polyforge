@@ -1,5 +1,5 @@
-// The page's one way to save a file (owner Q3, dev.30 M-BRIDGE): the files panel's 「下载」, an image's 「下载」, a
-// diagram's 「SVG」 and the migration kit all come here. In a phone app that offers saveFile the app saves it (Android:
+// The page's one way to save a file (owner Q3, dev.30 M-BRIDGE): the files panel's 「下载」, an image's 「下载」 and a
+// diagram's 「SVG」 all come here. In a phone app that offers saveFile the app saves it (Android:
 // 「下载」 and its 「打开」; iPhone: the share sheet); everywhere else — a browser, a Mac app (its save panel,
 // main/host-downloads.ts), a phone app before dev.30 — an <a download> hands it to the browser's downloads as before.
 // Also the clipboard read behind the terminal's 「粘贴」: the phone app's readClipboard, else the browser's own.

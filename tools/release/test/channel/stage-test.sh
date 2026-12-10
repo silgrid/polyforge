@@ -244,16 +244,18 @@ ok 'retain：普通 RC 和开发号均按预期保留，且与 Python promoter �
   jq -e '\''.retained.mac == ["0.3.0-rc.10","0.3.0-rc.4","0.3.0-rc.4.dev.10","0.3.0-rc.4.dev.2","0.3.0-rc.4.dev.1"]'\'' "$root/retain.json"
   [[ $(jq -S .retained "$root/retain.json") == "$(jq -S .retained "$root/prune.json")" ]]' _ "$T/rc-retain" "$STAGE_MJS" "$ENV" "$T/key.pem" "$PF_CHANNEL"
 SV=$T/sv
-mkdir -p "$SV/workstation/channel"
+mkdir -p "$SV/workstation/channel" "$SV/workstation/migrate-v02/skills/export-v02"
 cp -a "$APPS/site" "$SV/site"
 cp "$APPS/workstation/channel/envelope.mjs" "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+cp "$APPS/workstation/migrate-v02/kit.mjs" "$APPS/workstation/migrate-v02/export-v02.mjs" "$SV/workstation/migrate-v02/"
+cp "$APPS/workstation/migrate-v02/skills/export-v02/SKILL.md" "$SV/workstation/migrate-v02/skills/export-v02/"
 site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
   node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
 }
 ok 'site：线上主页与重建相同 → stage 成功' site_only "$T/s1"
 ok 'site：无变化 → noop（plan.noop、没有 upload/）' bash -c '
-  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 9" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
+  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 10" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
 printf '\n/* siteonly test */\n' >> "$SV/site/src/style.css"
 mkdir -p "$M/site/old"; printf 'x\n' > "$M/site/old/gone.html"
 ok 'site：改了 style.css → stage 成功' site_only "$T/s2"
@@ -270,24 +272,28 @@ ok 'site：pf-channel 接受这个 run（dry-run 只有 replace site/style.css�
   [[ $(jq -c "[.actions[] | [.action, .path]]" "$1") == "[[\"replace\",\"site/style.css\"]]" ]]' _ "$T/s2-dry.json"
 no 'site：输出目录已存在 → 拒绝' site_only "$T/s2"
 # b8 (dev.31): a site file pf-channel published that the build no longer writes is removed (PROMOTE.json remove, the
-# plan's site.remove); one it never published (old/gone.html, put there by hand) stays live only. legacy.html is
-# published through pf-channel first, as an older page build would have.
-mkdir -p "$M/incoming/20261202T000002Z-test-legacy/files/site"
+# plan's site.remove); one it never published (old/gone.html, put there by hand) stays live only, and so does an export
+# skill an older page build published (export-v02/<sha256>.tar: older hosts still name it). legacy.html and that kit
+# are published through pf-channel first, as an older page build would have.
+OLD_KIT=export-v02/$(printf 'old kit\n' | sha256sum | cut -c1-64).tar
+mkdir -p "$M/incoming/20261202T000002Z-test-legacy/files/site/export-v02"
 printf 'legacy\n' > "$M/incoming/20261202T000002Z-test-legacy/files/site/legacy.html"
-jq -n --arg s "$(printf 'legacy\n' | sha256sum | cut -c1-64)" '{schema: 1, run: "20261202T000002Z-test-legacy", channel: "test",
-  version: "0.3.0-dev.26", items: [{path: "site/legacy.html", sha256: $s, size: 7}]}' > "$M/incoming/20261202T000002Z-test-legacy/PROMOTE.json"
+printf 'old kit\n' > "$M/incoming/20261202T000002Z-test-legacy/files/site/$OLD_KIT"
+jq -n --arg s "$(printf 'legacy\n' | sha256sum | cut -c1-64)" --arg k "$(printf 'old kit\n' | sha256sum | cut -c1-64)" --arg kp "site/$OLD_KIT" \
+  '{schema: 1, run: "20261202T000002Z-test-legacy", channel: "test", version: "0.3.0-dev.26",
+  items: [{path: "site/legacy.html", sha256: $s, size: 7}, {path: $kp, sha256: $k, size: 8}]}' > "$M/incoming/20261202T000002Z-test-legacy/PROMOTE.json"
 pfc_at "$M" promote 20261202T000002Z-test-legacy --confirm 0.3.0-dev.26 > /dev/null
-ok 'site：发布过而这次不再生成的 legacy.html → remove；手放的 old/gone.html 只在线上（保留）' bash -c '
+ok 'site：发布过而这次不再生成的 legacy.html → remove；手放的 old/gone.html 与旧的导出 skill 只在线上（保留）' bash -c '
   node "$1" site --mirror "$2" --channel test --out "$3" --run 20261202T000003Z-test-site-0-3-0-dev-26 --site-builder "$4" \
     --public-key "$5" < /dev/null &&
-  jq -e ".noop == false and .site.remove == [\"legacy.html\"] and .site.liveOnly == [\"old/gone.html\"]" "$3/plan.json" &&
-  jq -e ".remove == [\"site/legacy.html\"]" "$3/upload/PROMOTE.json"' _ "$STAGE_MJS" "$M" "$T/s5" "$SV/site/build.mjs" "$T/pub.pem"
+  jq -e --arg k "$6" ".noop == false and .site.remove == [\"legacy.html\"] and .site.liveOnly == [\$k, \"old/gone.html\"]" "$3/plan.json" &&
+  jq -e ".remove == [\"site/legacy.html\"]" "$3/upload/PROMOTE.json"' _ "$STAGE_MJS" "$M" "$T/s5" "$SV/site/build.mjs" "$T/pub.pem" "$OLD_KIT"
 cp -a "$T/s5/upload" "$M/incoming/20261202T000003Z-test-site-0-3-0-dev-26"
-ok 'site：pf-channel 的 dry-run 列出 remove site/legacy.html（最后一步），promote 后它不在了，old/gone.html 还在' bash -c '
+ok 'site：pf-channel 的 dry-run 列出 remove site/legacy.html（最后一步），promote 后它不在了，old/gone.html 与旧的导出 skill 还在' bash -c '
   PF_CHANNEL_ROOT=$1 python3 -I "$2" promote 20261202T000003Z-test-site-0-3-0-dev-26 --dry-run > "$3" &&
   [[ $(jq -r ".actions[-1] | \"\(.action) \(.path)\"" "$3") == "remove site/legacy.html" ]] &&
   PF_CHANNEL_ROOT=$1 python3 -I "$2" promote 20261202T000003Z-test-site-0-3-0-dev-26 --confirm 0.3.0-dev.26 > /dev/null &&
-  test ! -e "$1/site/legacy.html" -a -f "$1/site/old/gone.html"' _ "$M" "$PF_CHANNEL" "$T/s5-dry.json"
+  test ! -e "$1/site/legacy.html" -a -f "$1/site/old/gone.html" -a -f "$1/site/$4"' _ "$M" "$PF_CHANNEL" "$T/s5-dry.json" "$OLD_KIT"
 ok 'site：删完再跑 → 没有可删的，noop' bash -c '
   node "$1" site --mirror "$2" --channel test --out "$3" --run 20261202T000004Z-test-site-0-3-0-dev-26 --site-builder "$4" \
     --public-key "$5" < /dev/null && jq -e ".noop == true and .site.remove == []" "$3/plan.json" && test ! -e "$3/upload"' \

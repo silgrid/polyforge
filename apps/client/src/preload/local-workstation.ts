@@ -1,7 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import { CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
-import { CLIENT_MIGRATION } from '../shared/client-app-bridge.ts';
-import type { ClientMigration } from '../shared/client-app-bridge.ts';
 import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import type {
   ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
@@ -107,20 +105,6 @@ if (process.isMainFrame) {
       if (!settingsListeners.size) ipcRenderer.send(CLIENT_SETTINGS.ready, false);
     };
   };
-  // The data migration panel: the main process forwards only B's /api/migrations routes and builds every command.
-  const migrationChannel = CLIENT_MIGRATION;
-  const migration: ClientMigration = {
-    relay: (host, request) => ipcRenderer.invoke(migrationChannel.relay, host, request),
-    connectSaved: input => ipcRenderer.invoke(migrationChannel.connectSaved, input),
-    removeKey: input => ipcRenderer.invoke(migrationChannel.removeKey, input),
-    saveKit: host => ipcRenderer.invoke(migrationChannel.saveKit, host),
-    localEngines: () => ipcRenderer.invoke(migrationChannel.localEngines),
-    localContainers: engine => ipcRenderer.invoke(migrationChannel.localContainers, engine),
-    localPackages: input => ipcRenderer.invoke(migrationChannel.localPackages, input),
-    pumpLocal: input => ipcRenderer.invoke(migrationChannel.pumpLocal, input),
-    cancelLocal: jobId => ipcRenderer.invoke(migrationChannel.cancelLocal, jobId),
-    installKit: input => ipcRenderer.invoke(migrationChannel.installKit, input),
-  };
   // The app's own newer release (polyforge#313): the main process's one watch; installing is the menu's own check.
   const appUpdate: ClientAppUpdate = {
     state: () => ipcRenderer.invoke(CLIENT_APP_UPDATE.state),
@@ -145,7 +129,6 @@ if (process.isMainFrame) {
     onSettingsRequest,
     appUpdate,
     updateChannel,
-    migration,
   };
   contextBridge.exposeInMainWorld('polyforgeClient', client);
 }

@@ -127,7 +127,9 @@ export function ledgerRows(root) {
 
 // managedSite(ROOT): the site files pf-channel published and still serves in a pf-channel root (the mirror): the last
 // ledger.tsv row of the path is a write (pruned '-') and the file on disk has that row's sha256, as {path under site/:
-// sha256}. Only these may be removed when a page build stops writing them; pf-channel checks the same again.
+// sha256}. Only these may be removed when a page build stops writing them; pf-channel checks the same again. A published
+// export skill (export-v02/<sha256>.tar, site/build.mjs) is not among them: hosts of older releases still name it.
+export const KEPT_SITE_DIR = 'export-v02/';
 function managedSite(root) {
   let text;
   try { text = readFileSync(join(root, 'ledger.tsv'), 'utf8'); } catch { return {}; }
@@ -135,7 +137,7 @@ function managedSite(root) {
   for (const line of text.split('\n')) {
     if (!line || line.startsWith('#')) continue;
     const [path, sha, , , , pruned] = line.split('\t');
-    if (path.startsWith('site/')) last[path] = pruned === '-' ? sha : null;
+    if (path.startsWith('site/') && !path.startsWith(`site/${KEPT_SITE_DIR}`)) last[path] = pruned === '-' ? sha : null;
   }
   const out = {};
   for (const [path, sha] of Object.entries(last)) {

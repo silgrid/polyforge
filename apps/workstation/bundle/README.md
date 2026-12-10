@@ -97,9 +97,9 @@ node workstation/bundle/package.mjs --version 0.3.0-dev.29 --channel dev --arch 
 
 **v0.2 迁移工具（`workstation/migrate-v02/`）的收录规则**（`migrateEntries`）：
 
-- `skills/import-v02/**` → `station/skills/import-v02/**`（工作站把它链接成 `import-v02` skill；SKILL 按 `../../migrate-v02/import-v02.mjs` 找脚本）；其余 → `station/migrate-v02/**`（导出 skill 留在脚本旁：工作站链接 `migrate-v02/skills/export-v02`，导出工具（直接装进旧环境，或「下载导出工具，手动装」）取 `export-v02.mjs` 与这份 SKILL.md）。
-- 收录任意深度的 `*.mjs`、`*.md`、`*.json`，模式 0644；跳过名为 `test`、`e2e` 的目录和 `*.test.mjs`；其他文件、符号链接或不合规的文件名，打包失败。
-- 必须有 `export-v02.mjs`、`import-v02.mjs`、`manifest.schema.json`、`skills/export-v02/SKILL.md`、`skills/import-v02/SKILL.md`。
+- `skills/import-v02/**` → `station/skills/import-v02/**`（工作站把它链接成 `import-v02` skill；SKILL 按 `../../migrate-v02/import-v02.mjs` 找脚本）；其余 → `station/migrate-v02/**`（导出 skill 留在脚本旁：工作站链接 `migrate-v02/skills/export-v02`；「数据迁移」页给出的导出 skill 地址与 sha256 由 `kit.mjs` 从 `export-v02.mjs` 与这份 SKILL.md 算出，与主页发布的是同一份字节）。
+- 收录任意深度的 `*.mjs`、`*.md`、`*.json`，模式 0644；跳过名为 `test` 的目录、`*.test.mjs` 和类型声明 `*.d.mts`；其他文件、符号链接或不合规的文件名，打包失败。
+- 必须有 `export-v02.mjs`、`import-v02.mjs`、`kit.mjs`、`manifest.schema.json`、`skills/export-v02/SKILL.md`、`skills/import-v02/SKILL.md`。
 - import 规则同 launcher：只能是 `node:` 内置模块或另一个收录的迁移文件。
 
 pf 的 skill（polyforge、output-format）和 Pi 扩展（两个 Bundle 扩展，加上授权点不是「全部放行」时才加载的访问策略扩展 `policy`）只在 Bundle 里，镜像不带。工作站每次启动时，把 `station/skills/<名字>` 链接到 `~/.claude/skills/<名字>` 和 `~/.pi/agent/skills/<名字>`：目标已经是运维自己的目录，或者是指向别处的链接时，不替换，并在设置 → Polyforge → Cells 给出提示；新 Bundle 不再带某个 skill 时，工作站删掉自己为它建的链接，运维自己的不动。Pi 扩展只在原生 Pi 会话里用 `pi -e station/pi-extensions/<id>/index.ts` 加载，随 Bundle 一起切换和回退。`station/package.json` 的 `type: module` 让 `station/src.ts` 按 ESM 加载。
@@ -133,7 +133,7 @@ node --test workstation/bundle/build-station.test.mjs workstation/bundle/package
 - 可复现。
 - origins 校验。
 - launcher 缺失、缺入口、多余文件、越界或 npm import、符号链接都被拒；多余根目录和 `bin/` 多余文件被拒。
-- 迁移工具：真实 `migrate-v02/` 逐字节进 `station/migrate-v02/` 与 `station/skills/import-v02/`，不带 `test/`、`e2e/`，两个脚本能从 Bundle 加载；缺必需文件、多余类型、越界或 npm import、符号链接都被拒。
+- 迁移工具：真实 `migrate-v02/` 逐字节进 `station/migrate-v02/` 与 `station/skills/import-v02/`，不带 `test/` 和 `*.d.mts`，两个脚本能从 Bundle 加载；缺必需文件、多余类型、越界或 npm import、符号链接都被拒。
 - 参数、私钥和 pf 制品校验。
 - 生产 ESM 导入（`hub-key.mjs`、两个 Pi 扩展和 launcher），以及 station 只靠解出的 Bundle 启动并应答（launcher 的启动参数）。
 - `workstation/launcher/` 存在时，用真实目录打包一次；不存在时跳过。

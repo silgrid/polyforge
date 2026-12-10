@@ -1750,9 +1750,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
             renderPage={(pane, tab, shown) => <div className="pane-page" hidden={!shown}>{tab.page === 'migration'
-              ? <MigrationPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} hosts={hosts} station={station} localStation={localStation}
-                origin={origin} workspaces={registered.filter(item => !item.disabled)} hostRoot={workspaceIndex?.hostRoot ?? null}
-                workspace={tab.workspace} visible={shown && onConversationPage} blocked={dataBlocked}
+              ? <MigrationPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} localStation={localStation}
+                root={workspaceIndex?.root ?? root} hostRoot={workspaceIndex?.hostRoot ?? null}
+                workspace={tab.workspace} name={workspaceName(tab.workspace)} visible={shown && onConversationPage} blocked={dataBlocked}
                 onOpenSession={started => openImport(started, tab, pane)} />
               : <RebuildPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} workspace={tab.workspace}
                 name={workspaceName(tab.workspace)} visible={shown && onConversationPage} />}</div>}

@@ -6,6 +6,7 @@ import { access, chmod, lstat, realpath, rename, rm, stat } from 'node:fs/promis
 import { isAbsolute, join, sep } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { LocalExportPhase, LocalExportResult } from '../shared/local-workstation-bridge.ts';
+import { LOCAL_CONTAINER } from '../shared/migration-copy.ts';
 
 /** Runs `docker --context kiri ARGS` and resolves its trimmed stdout. */
 export type Docker = (args: string[], options?: { signal?: AbortSignal; timeout?: number }) => Promise<string>;
@@ -15,7 +16,7 @@ const platform = 'linux/arm64';
 const targets = { state: '/var/lib/polyforge/station', workspace: '/workspace' } as const;
 // workstation/kiri/start.mjs mounts these two named volumes, in its container of this fixed name.
 const volumeNames = { state: 'polyforge-kiri-state', workspace: 'polyforge-kiri-workspace' } as const;
-const containerName = 'polyforge-kiri-workstation';
+const containerName = LOCAL_CONTAINER;
 const containerNames = /^\/([A-Za-z0-9][A-Za-z0-9_.-]{0,127})$/;
 const inspectFormat = '[{{json .Name}},{{json .Image}},{{json .State.Running}},{{json .State.Paused}},{{json .Mounts}}]';
 const exportLabel = 'io.polyforge.kiri.export';

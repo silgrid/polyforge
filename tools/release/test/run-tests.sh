@@ -145,7 +145,7 @@ no '未知步骤' resume_check "$S" nope "${BP[@]}"
 # ---------------------------------------------------------------- plans
 read -r -a FP <<< "$(plan_for full)"
 idx() { local i=0 s; for s in "${@:2}"; do [[ $s == "$1" ]] && { echo "$i"; return 0; }; i=$((i + 1)); done; echo -1; }
-eq 'bundle 计划（dev2 冻结：没有 smoke-amd64、publish-legacy）' 'preflight baseline freeze deps verify pf aihub package bundle-check migrate-e2e smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for bundle
+eq 'bundle 计划（dev2 冻结：没有 smoke-amd64、publish-legacy）' 'preflight baseline freeze deps verify pf aihub package bundle-check smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for bundle
 no '未知模式' plan_for quick
 ok 'full 含 bundle 的全部步骤' bash -c 'for s in '"${BP[*]}"'; do [[ " '"${FP[*]}"' " == *" $s "* ]] || exit 1; done'
 for s in base images caddy installer mac drill verify-installer ssh-e2e smoke-local; do
@@ -159,11 +159,10 @@ for plan in BP FP; do
   declare -n p=$plan
   ok "$plan：先冻结后验证" test "$(idx freeze "${p[@]}")" -lt "$(idx verify "${p[@]}")"
   ok "$plan：签名在核对之前" test "$(idx package "${p[@]}")" -lt "$(idx bundle-check "${p[@]}")"
-  ok "$plan：Bundle 核对之后跑迁移端到端" test "$(idx bundle-check "${p[@]}")" -lt "$(idx migrate-e2e "${p[@]}")"
   ok "$plan：stage → gates → rehearse → publish-vm → prune-vm（dev2 冻结：没有 publish-legacy、老格式冒烟）" bash -c '
     [[ $1 == *" stage gates rehearse publish-vm prune-vm "* && $1 != *" publish-legacy "* && $1 != *" smoke-amd64 "* && $1 != *" smoke-arm64 "* ]]' _ " ${p[*]} "
   # Every check runs before anything is published: a failed smoke or test leaves the channel and /bundle/dev2 untouched.
-  for s in verify verify-installer bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse; do
+  for s in verify verify-installer bundle-check base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse; do
     [[ $(idx "$s" "${p[@]}") -ge 0 ]] || continue
     ok "$plan：$s 在任何发布之前" test "$(idx "$s" "${p[@]}")" -lt "$(idx publish-vm "${p[@]}")"
   done
@@ -173,18 +172,18 @@ for plan in BP FP; do
 done
 ok 'full：B 在主机镜像之前，镜像在 caddy、安装包、Mac 包之前' bash -c '[[ $1 == *" base images caddy installer mac "* ]]' _ " ${FP[*]} "
 ok 'full：Mac 包（mac 信封）在 stage 之前' test "$(idx mac "${FP[@]}")" -lt "$(idx stage "${FP[@]}")"
-eq 'full 计划（dev2 冻结：没有 smoke-amd64、smoke-arm64、publish-legacy）' 'preflight baseline freeze deps verify verify-installer pf aihub package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
+eq 'full 计划（dev2 冻结：没有 smoke-amd64、smoke-arm64、publish-legacy）' 'preflight baseline freeze deps verify verify-installer pf aihub package bundle-check base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for full
 # SEEDLESS: three release types (bundle frequent, app clients, image rare) and full = all three once (dev.27).
 eq 'app 计划' 'preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for app
-eq 'image 计划' 'preflight baseline freeze deps verify verify-installer pf package bundle-check migrate-e2e base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for image
+eq 'image 计划' 'preflight baseline freeze deps verify verify-installer pf package bundle-check base images caddy installer mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff' plan_for image
 read -r -a APL <<< "$(plan_for app)"
 read -r -a IPL <<< "$(plan_for image)"
 ok 'full = image ∪ bundle ∪ app（每一步都在 full 里）' bash -c 'for s in $1; do [[ " $2 " == *" $s "* ]] || { echo "full 缺 $s"; exit 1; }; done' _ "${IPL[*]} ${BP[*]} ${APL[*]}" "${FP[*]}"
-for s in pf package bundle-check migrate-e2e base images caddy installer smoke-bundle; do
+for s in pf package bundle-check base images caddy installer smoke-bundle; do
   ok "app 没有 $s（只发客户端）" test "$(idx "$s" "${APL[@]}")" -lt 0
 done
 ok "image 没有 android-smoke（客户端 APK 不随镜像发）" test "$(idx android-smoke "${IPL[@]}")" -lt 0
-for s in publish-legacy smoke-amd64 smoke-arm64; do
+for s in publish-legacy smoke-amd64 smoke-arm64 migrate-e2e; do
   no "不再是步骤：$s（没有超时上限）" step_limits "$s"
   ok "不再是步骤：$s（没有标题）" test "$(step_title "$s")" = '?'
 done
@@ -315,11 +314,11 @@ ok 'bundle-check：拒绝 release.json，核对 stage0 与 security' bash -c 'gr
 # The migration files bundle-check requires in the snapshot are exactly the ones package.mjs requires to pack a Bundle
 # (MIGRATE_REQUIRED; skills/import-v02/ ships under station/skills/, the rest under station/migrate-v02/). The "-"
 # keeps package.mjs's own main guard (process.argv[1]) from taking the import for a run.
-ok 'bundle-check：迁移工具必需文件与 package.mjs 的 MIGRATE_REQUIRED 一致（含 export-guide.json）' bash -c '
+ok 'bundle-check：迁移工具必需文件与 package.mjs 的 MIGRATE_REQUIRED 一致（含 kit.mjs）' bash -c '
   want=$(node --input-type=module -e "const { MIGRATE_REQUIRED } = await import(process.argv[2]);
     console.log(MIGRATE_REQUIRED.map(f => f.startsWith(\"skills/import-v02/\") ? f : \"migrate-v02/\" + f).sort().join(\" \"))" - "$2") || exit 1
   got=$(sed -n "/^for f in migrate-v02\//,/; do\$/p" "$1" | tr -s " ;\\\\\n" "\n" | grep -E "^(migrate-v02|skills)/" | LC_ALL=C sort | tr "\n" " ")
-  [[ ${got% } == "$want" && $want == *migrate-v02/export-guide.json* ]] || { echo "bundle-check: ${got% }"; echo "package.mjs: $want"; exit 1; }' \
+  [[ ${got% } == "$want" && $want == *migrate-v02/kit.mjs* ]] || { echo "bundle-check: ${got% }"; echo "package.mjs: $want"; exit 1; }' \
   _ "$LIB/steps/bundle-check.sh" "$APPS/workstation/bundle/package.mjs"
 # CONTRACT 附录 D: the station is the esbuild bundle package.mjs builds, the AIHub the pf artifact's; bundle-check builds
 # the station again from the snapshot with bin/pf's stamp and compares bytes.
@@ -477,25 +476,6 @@ ok 'stage（MACSPLIT）：两个 base 条目各写 arch，arm64 的来自 W/host
 SB=$(DRY=1 MODE=bundle DIST_CHANNEL=dev W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x FULL_IMAGE_amd64=img:seedless bash "$LIB/steps/smoke-bundle.sh" 2>&1)
 ok 'smoke-bundle（dry-run）：M 镜像带 --seed-version，真实信封、真 dev key id、本地频道副本' bash -c '
   [[ $1 == *"msmoke.py channel-upgrade"*"--image $2"*"--release /w/bundle/amd64"*"--key-id $3"*"--version 0.3.0-dev.27 --seed-version $4"* ]]' _ "$SB" "$M_IMAGE_amd64" "$DEV_KEY_ID" "$M_VERSION"
-# The external mode's team AIHub is the last one a v0.2.4 workstation still works with, declared and pinned in common.sh
-# (an environment override swaps it without editing a script); run.sh itself has no default.
-mige_dry() { DRY=1 MODE=bundle DIST_CHANNEL=dev W=/w L=/l VERSION=0.3.0-dev.27 TAG=dev27 PFX=x "$@" bash "$LIB/steps/migrate-e2e.sh" 2>&1; }
-ok 'migrate-e2e（dry-run）：外部模式的团队 AIHub 镜像由发版工具传入（common.sh 的钉值）' bash -c '
-  [[ $1 == *"--team-hub-image $2 "* && $2 == *":v0.3.0-rc.1" ]] || { printf "%s\n" "$1"; exit 1; }' _ "$(mige_dry env)" "${MIGE_TEAM_HUB_IMAGE:-}"
-ok 'migrate-e2e（dry-run）：RELEASE_MIGE_TEAM_HUB_IMAGE 换镜像不改脚本' bash -c '
-  [[ $1 == *"--team-hub-image example.invalid/hub:other "* ]] || { printf "%s\n" "$1"; exit 1; }' _ \
-  "$(mige_dry env RELEASE_MIGE_TEAM_HUB_IMAGE=example.invalid/hub:other RELEASE_MIGE_TEAM_HUB_IMAGE_ID=sha256:0)"
-eq 'migrate-e2e run.sh：选了 external 却没给 --team-hub-image → 退出 2' 2 bash -c '
-  bash "$1" --g-repo "$2/no-repo" --work "$2/mige-noimage" --only external > "$2/mige-noimage.err" 2>&1; echo $?' _ \
-  "$REPO/apps/workstation/migrate-v02/e2e/run.sh" "$T"
-ok 'migrate-e2e run.sh：退出 2 时说明要 --team-hub-image，且没建工作目录' bash -c '
-  grep -q -- "--team-hub-image" "$1/mige-noimage.err" && [[ ! -e $1/mige-noimage ]]' _ "$T"
-ok 'mige_hub_image_ok：镜像在本机且 ID 是钉值' bash -c '. "$1"; docker() { echo "$MIGE_TEAM_HUB_IMAGE_ID"; }; mige_hub_image_ok' _ "$LIB/common.sh"
-ok 'mige_hub_image_ok：ID 不同 → 失败并说出镜像、钉值与覆盖用的变量' bash -c '. "$1"; docker() { echo sha256:other; }
-  out=$(mige_hub_image_ok) && exit 1; [[ $out == *"$MIGE_TEAM_HUB_IMAGE"*"$MIGE_TEAM_HUB_IMAGE_ID"*RELEASE_MIGE_TEAM_HUB_IMAGE_ID* ]]' _ "$LIB/common.sh"
-ok 'mige_hub_image_ok：镜像不在 → 失败' bash -c '. "$1"; docker() { return 1; }; ! mige_hub_image_ok > /dev/null' _ "$LIB/common.sh"
-ok 'preflight 与 migrate-e2e 都核对团队 AIHub 镜像（计划里有 migrate-e2e 时）' bash -c '
-  grep -q "in_plan \"\$MODE\" migrate-e2e || verdict .*mige_hub_image_ok" "$1/steps/preflight.sh" && grep -q "mige_hub_image_ok" "$1/steps/migrate-e2e.sh"' _ "$LIB"
 # A rehearsal signs with a throwaway key on the test channel, so the M image's seed (dev key, dev channel) cannot verify
 # there: the m case runs on a derived image whose seed is re-signed with the run's key. A release never re-signs.
 ok 'smoke-bundle（dry-run，发布）：m 例不重签种子，不读私钥' bash -c '[[ $1 != *"--resign-seed"* && $1 != *"< "* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$SB"
@@ -1873,7 +1853,7 @@ no 'trust-chain.py：Mac 应用里还有 kiri/base（MACSPLIT 后不该带镜像
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --stage0 2 --mac-zip "$GT/mac-base.zip"
 
 # ---------------------------------------------------------------- RELFLOW C: keep-going and the pre-freeze checks
-for s in migrate-e2e smoke-local ssh-e2e drill smoke-bundle android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
+for s in smoke-local ssh-e2e drill smoke-bundle android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
 for s in preflight verify package bundle-check images mac knob-audit stage gates rehearse publish-vm handoff; do no "keep-going：$s 失败就停" keep_going_step "$s"; done
 # dev-release.sh itself on a fake kit: the real dev-release.sh, common.sh, config.sh and verify-items.sh at tools/release of a git
 # checkout of its own (FKR: a release ships its kit's checkout's HEAD), every step a stub whose exit code (FK/rc/<step>)
@@ -1888,7 +1868,7 @@ mkdir -p "$FKR/packages/shared/src" && cp "$REPO/packages/shared/src/release-ord
 mkdir -p "$FKR/workflows/_shared/scripts" "$FKR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FKR/workflows/_shared/scripts/"
 echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
-for s in $(plan_for bundle) handoff; do   # one stub per script
+for s in $(plan_for bundle) $(plan_for image) handoff; do   # one stub per script
   read -r script _ <<< "$(step_script "$s")"
   printf '#!/usr/bin/env bash\nstep=%s\necho "stub $step keep=${SMOKE_KEEP_GOING:-unset} only=${VERIFY_ONLY:-} umask=$(umask)"\n[[ $step != freeze ]] || git -C %s rev-parse HEAD > "$W/source-commit.txt"\n[[ ! -f %s/sleep/$step ]] || sleep 30\nexit "$(cat %s/rc/$step 2> /dev/null || echo 0)"\n' \
     "${script%.sh}" "$FKR" "$FK" "$FK" > "$FKK/lib/steps/$script"
@@ -1896,22 +1876,22 @@ done
 echo one > "$FKR/apps/x"
 fk_git() { git -C "$FKR" -c user.name=t -c user.email=t@example.invalid "$@"; }
 fk_git init -q && fk_git add -A && fk_git commit -qm one
-fk_run() {   # fk_run NAME ARGS...: the fake kit's dev-release.sh bundle 0.3.0-dev.90; output FK/NAME.out, rc echoed
+fk_run() {   # fk_run NAME ARGS...: the fake kit's dev-release.sh ${FK_MODE:-bundle} 0.3.0-dev.90; output FK/NAME.out, rc echoed
   env RELEASE_SESSIONS="$FK/s-$1" RELEASE_RAW="$FK/r-$1" RELEASE_STATE_DIR="$FK/state" RELEASE_RUN_LOCK="$FK/lock" RELEASE_WATCH_TICK=0.1 \
-    RELEASE_WATCH_GRACE=1 bash "$FKK/dev-release.sh" bundle --version 0.3.0-dev.90 --channel dev "${@:2}" > "$FK/$1.out" 2>&1
+    RELEASE_WATCH_GRACE=1 bash "$FKK/dev-release.sh" "${FK_MODE:-bundle}" --version 0.3.0-dev.90 --channel dev "${@:2}" > "$FK/$1.out" 2>&1
   echo $?
 }
-echo 1 > "$FK/rc/migrate-e2e"; echo 1 > "$FK/rc/smoke-bundle"   # two adjacent checks of the bundle plan
-FK_RC=$(fk_run stop)
-ok 'dev-release.sh（假 kit）：没有 --keep-going 时第一个失败的检查就停' bash -c '[[ $1 == 1 ]] && grep -q "stub migrate-e2e" "$2"/r-stop/*/steps/*-migrate-e2e.log &&
-  ! ls "$2"/r-stop/*/steps/*-smoke-bundle.log > /dev/null 2>&1' _ "$FK_RC" "$FK"
-FK_RC=$(fk_run kg --keep-going)
+echo 1 > "$FK/rc/smoke-local"; echo 1 > "$FK/rc/ssh-e2e"   # two adjacent checks of the image plan
+FK_RC=$(FK_MODE=image fk_run stop)
+ok 'dev-release.sh（假 kit）：没有 --keep-going 时第一个失败的检查就停' bash -c '[[ $1 == 1 ]] && grep -q "stub smoke-local" "$2"/r-stop/*/steps/*-smoke-local.log &&
+  ! ls "$2"/r-stop/*/steps/*-ssh-e2e.log > /dev/null 2>&1' _ "$FK_RC" "$FK"
+FK_RC=$(FK_MODE=image fk_run kg --keep-going)
 ok 'dev-release.sh --keep-going：失败的检查记下，接着跑后面相连的检查，到 knob-audit 前停，一次列出全部失败' bash -c '
-  [[ $1 == 1 ]] && grep -q "migrate-e2e" "$2/kg.out" && grep -q "smoke-bundle" "$2/kg.out" && grep -q "keep-going" "$2/kg.out" &&
+  [[ $1 == 1 ]] && grep -q "smoke-local" "$2/kg.out" && grep -q "ssh-e2e" "$2/kg.out" && grep -q "keep-going" "$2/kg.out" &&
   ls "$2"/r-kg/*/steps/*-smoke-bundle.log > /dev/null && ! ls "$2"/r-kg/*/steps/*-knob-audit.log > /dev/null 2>&1 &&
-  grep -q -- "--resume migrate-e2e" "$2/kg.out" && [[ $(grep -cE "^(migrate-e2e|smoke-bundle)[[:space:]]" "$2"/s-kg/*/steps.tsv) == 2 ]]' _ "$FK_RC" "$FK"
+  grep -q -- "--resume smoke-local" "$2/kg.out" && [[ $(grep -cE "^(smoke-local|ssh-e2e)[[:space:]]" "$2"/s-kg/*/steps.tsv) == 2 ]]' _ "$FK_RC" "$FK"
 ok 'dev-release.sh --keep-going：步骤拿到 SMOKE_KEEP_GOING=1（没有该参数时为 0）' bash -c '
-  grep -q "keep=1" "$1"/r-kg/*/steps/*-migrate-e2e.log && grep -q "keep=0" "$1"/r-stop/*/steps/*-migrate-e2e.log' _ "$FK"
+  grep -q "keep=1" "$1"/r-kg/*/steps/*-smoke-local.log && grep -q "keep=0" "$1"/r-stop/*/steps/*-smoke-local.log' _ "$FK"
 rm -f "$FK/rc/"*
 touch "$FK/sleep/smoke-bundle"
 FK_RC=$(FK_LIMITS='smoke-bundle 30 1' fk_run wd)
@@ -2586,9 +2566,9 @@ eq 'verify_hits：iOS 的 Bridge.swift 是 test-browser 的输入（ios-shim.ts�
 eq 'verify_hits：boot/bootloader.mjs 是 test-unit 的输入（bundle-update-reasons.test.ts 跑它）' yes has "$(vh apps/workstation/boot/bootloader.mjs)" test-unit
 eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 的输入' 'yes yes yes' bash -c 'echo $(for n in test-unit test-browser site-test; do [[ " $1 " == *" $n "* ]] && echo yes; done)' \
   _ "$(vh apps/brand/icon-master.svg)"
-ok 'verify_hits：客户端 import 的 migrate-v02/export-guide.json 是 6 个客户端项与 service 两项的输入' bash -c '
-  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test; do [[ " $1 " == *" $n "* ]] || exit 1; done' \
-  _ "$(vh apps/workstation/migrate-v02/export-guide.json)"
+ok 'verify_hits：service import 的 migrate-v02/kit.mjs 是 6 个客户端项、service 两项、migrate 与主页的输入' bash -c '
+  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test migrate-test site-test; do [[ " $1 " == *" $n "* ]] || exit 1; done' \
+  _ "$(vh apps/workstation/migrate-v02/kit.mjs)"
 eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl
 eq 'verify_hits：tools/test-station.sh 是 station 六项的输入（门禁的 G8 用它跑这六项）' \
   'kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test' vh tools/test-station.sh
@@ -2698,8 +2678,8 @@ ok 'inputs-reach.mjs：拿掉 site-test 的两个 VM 文件输入会逐一报出
   [[ $rc == 1 && $out == *"site-test: tools/release/vm/lib/stage.mjs (named in apps/site/test/build.test.mjs)"* &&
     $out == *"site-test: tools/release/vm/files/Caddyfile.tmpl (named in apps/site/test/build.test.mjs)"* ]]' \
   _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-site-missing.tsv" "$REPO"
-no 'inputs-reach.mjs：少一条输入（客户端不再读 export-guide.json 的来源）就报出来' bash -c '
-  grep -v "export-guide.json" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
+no 'inputs-reach.mjs：少一条输入（service 测试读的导出 skill 来源 kit.mjs）就报出来' bash -c '
+  grep -v "^service-test[[:space:]].*kit.mjs" "$2" > "$3" && node "$1" "$4" "$3"' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-short.tsv" "$REPO"
 no 'inputs-reach.mjs：输入表里多一个守护不认识的项（VERIFY_ITEMS 加了项、守护没跟上）就报出来' bash -c '
   { cat "$2"; printf "new-check\tapps/new/*\n"; } > "$3"; out=$(node "$1" "$4" "$3"); rc=$?
   [[ $rc == 1 && $out == *"new-check: a check of"* ]] || exit 0; exit 1' _ "$HERE/inputs-reach.mjs" "$T/inputs.tsv" "$T/inputs-extra.tsv" "$REPO"

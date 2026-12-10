@@ -37,11 +37,13 @@ VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop
 # there and nothing here reads them). Every check also has VERIFY_KIT_IN: its command and runner (this file,
 # common.sh), the workspaces' package.json and the lockfile (also in the toolchain fingerprint). Shared groups:
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh package.json package-lock.json)
+# the export skill's builder (and the two files it packs), which the host service imports to name the published kit
+EXPORT_KIT=(apps/workstation/migrate-v02/kit.mjs apps/workstation/migrate-v02/kit.d.mts apps/workstation/migrate-v02/export-v02.mjs
+  'apps/workstation/migrate-v02/skills/export-v02/*')
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
-# (apps/workstation/service/), the export guide its src/ imports (migrate-v02/export-guide.json), the shared tsconfig;
-# its fixtures and e2e also read the repo's workflows/ and skills/
-EXPORT_GUIDE=apps/workstation/migrate-v02/export-guide.json
-CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' "$EXPORT_GUIDE" tsconfig.base.json)
+# (apps/workstation/service/) and what they import (EXPORT_KIT), the shared tsconfig; its fixtures and e2e also read the
+# repo's workflows/ and skills/
+CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' "${EXPORT_KIT[@]}" tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
 # the client's test files, each the one check's whose command runs it (no other file imports them)
 CLIENT_UNIT=('apps/client/test/*.test.ts')
@@ -138,10 +140,10 @@ verify_item() {
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
-    service-typecheck) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "$EXPORT_GUIDE" tsconfig.base.json &&
+    service-typecheck) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "${EXPORT_KIT[@]}" tsconfig.base.json &&
       sub service-typecheck "$apps/workstation/service" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
-    service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "$EXPORT_GUIDE" 'workflows/*' 'skills/*' \
+    service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "${EXPORT_KIT[@]}" 'workflows/*' 'skills/*' \
         'test/fixtures/transcripts/*' &&
       sub service-test "$apps/workstation/service" npm test ;;
     # M (two-stage launcher): the image's stage 0 (boot/, with its power-loss matrix and the frozen vectors), stage 1
@@ -172,8 +174,9 @@ verify_item() {
         --not "${WS_SERVICE_TESTS[@]}" &&
       sub migrate-test "$apps" "${netns[@]}" bash -c 'node --conditions=source --test --test-timeout=120000 workstation/migrate-v02/test/*.test.mjs' ;;
     # build.mjs inlines channel/segfetch.sh and verifies with channel/envelope.mjs; its test reads the brand master (the
-    # page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
-    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/brand/*' 'docs/*' \
+    # page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules; build.mjs also
+    # publishes the export skill (EXPORT_KIT).
+    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' "${EXPORT_KIT[@]}" 'apps/brand/*' 'docs/*' \
         tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${WS_CHANNEL_TESTS[@]}" &&
       sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;

@@ -27,8 +27,8 @@ import (
 	"time"
 )
 
-// migScripts are the migration scripts the Bundle runs (station-side
-// `migration-scripts.ts` resolves them from this directory).
+// migScripts are the migration scripts the Bundle runs (bundle/package.mjs
+// ships them from this directory).
 var migScripts = []string{
 	"apps/workstation/migrate-v02/import-v02.mjs",
 	"apps/workstation/migrate-v02/export-v02.mjs",

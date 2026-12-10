@@ -11,7 +11,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
 
 - 只运行 `node <脚本> probe|build …` 和第 5 步列出的 pf 命令。不要自己读、拷贝、打包、cat、grep 用户数据（会话、工作区、数据库）；不要打开 `aihub.db`（不跑 sqlite3、python）。
 - 不要读、也不要打印凭据文件（`~/.pi/agent/auth.json`、`~/.claude/.credentials.json`、`~/.config/polyforge/cli*.toml`、`~/.ssh/` 等）。包里本来就不会有它们。
-- 不要改 `export-v02.mjs`，也不要用别处的副本。脚本报 `sha-mismatch` 时停下，请用户重新获取导出工具。
+- 不要改 `export-v02.mjs`，也不要用别处的副本。脚本报 `sha-mismatch` 时停下，请用户从新主机的「数据迁移」页重新复制提示词、重新下载导出 skill。
 - 没有默认集合：每一类数据、每一个 scratch 条目都要问用户，不要替用户决定。用户没答完，就不执行 build。
 - 能重建的内容（依赖、构建产物、缓存、镜像和归档、测试临时目录、日志、仓库声明的 `rebuild_dir`）脚本一律排除，用户说「全部带」也一样；不要想办法把它们塞进包里。
 - 不要加 `--allow-running`，除非用户明确同意「这些在跑的工单不带进度」。
@@ -29,7 +29,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
 
 ## 脚本位置
 
-- v0.2 和裸机：`export-v02.mjs` 和本 SKILL.md 在同一目录（导出工具的布局，装在 `~/.pi/agent/skills/export-v02/` 或 `~/.claude/skills/export-v02/`）。
+- v0.2 和裸机：`export-v02.mjs` 和本 SKILL.md 在同一目录（下载的导出 skill 的布局，解在 `~/.pi/agent/skills/export-v02/` 或 `~/.claude/skills/export-v02/`）。
 - v0.3：在 Bundle 的 `station/migrate-v02/export-v02.mjs`，即本 SKILL.md 所在目录的 `../../migrate-v02/export-v02.mjs`。
 - 源码树：`../../export-v02.mjs`。
 
@@ -96,7 +96,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    | `scratch-unchosen` / `scratch-unknown` | 回到第 3 步（id 原样来自 probe） |
    | `scratch-mode` | 带法只能是 `:full` 或 `:docs`：回到第 3 步 |
    | `harness-unchosen` / `harness-unknown` | 回到第 3 步问本地记忆与规则（id 原样来自 probe 的 `harness[]`） |
-   | `sha-mismatch` | 停止：脚本被改过，或者不是同一版本，请用户重新获取导出工具 |
+   | `sha-mismatch` | 停止：脚本被改过，或者不是同一版本，请用户从新主机的「数据迁移」页重新下载导出 skill |
    | `no-space` | 告诉用户需要多少空间，问一个空间够的目录，加 `--out <目录>` 重跑 |
    | `source-changed` | 导出过程中有文件变短了，直接重跑 build |
    | `verify-failed` | 回读核对不一致，重跑一次；再失败就停下报告 |
@@ -105,11 +105,10 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    - 说明选了哪些类别、包的路径 `package`、大小 `bytes`、`sha256`、计数 `counts` 和 `records`、排除摘要 `excluded` 和能重建、没带的 `rebuildable`。
    - 回答里的 `offBranchTags` 每项照第 2 步那句单列一行（仓库 `path`、条数 `count`、大小 `bytes`）。
    - 把第 2 步的凭据名单再说一遍：凭据不进包，到新主机要重新登录或另行搬运。
-   - 告诉用户包和旁边的 `.sha256` 文件都在 `package` 那个目录里，并把 `package` 的**完整路径**给用户（新主机的「数据迁移」会列出找到的数据包；列不出时，用户输入这个路径）。包留在原处，不用下载、不用拷走：
-     - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里。不要加 `--out` 把包放到别处（「数据迁移」在容器的 `/workspace`、`/root`、`/home` 下，机器本身则在登录用户的家目录和这三处下，往下找十层，跳过 `node_modules`、`.git`、`.cache`）。
-     - v0.3：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里。
-     - 裸机：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里。`scratch/raw/` 只保留 3 天（`pf doctor --prune-scratch` 会清），请尽快迁移。
-   - 迁移与导入：在新主机要迁到的工作空间行点「⋯ → 导入」打开「数据迁移」，来源选这台机器（v0.2 工作站或 v0.3 主机再选它的容器），选中这个包开始传输；传完点「导入」，会话列表里会出现导入对话，在那里继续。
+   - 告诉用户包和旁边的 `.sha256` 文件都在 `package` 那个目录里，并把 `package` 的**完整路径**给用户：
+     - v0.2：包在**本会话工作目录**下的 `pf-v02-export/<时间>-<8位>/` 里；
+     - v0.3、裸机：包在工作空间的 `scratch/raw/<时间>-v02-export-<8位>/` 里。`scratch/raw/` 只保留 3 天（`pf doctor --prune-scratch` 会清），请尽快拷走。
+   - 迁移与导入：请用户把这个 `.tar.gz` 拷到新主机「数据迁移」页第 ② 步给出的目录（要迁到的那个工作空间下的 `v02-import/`），再点第 ③ 步的「导入」；会话列表里会出现导入对话，在那里继续。
    - 提醒用户：
      - 包里有聊天记录和工作区文件，请当作私密文件保管；
      - 导入完成前，不要在原机器上恢复这些工单。
