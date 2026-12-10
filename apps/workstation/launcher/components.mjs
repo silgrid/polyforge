@@ -12,7 +12,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { Failure, internalHost, readyMs, stationPort } from './common.mjs';
 import { pfEnv } from './hub.mjs';
-import { legacyDaemonArgs, pairTask, withMiseShims } from './legacy.mjs';
+import { legacyDaemonArgs, pairTask } from './legacy.mjs';
 
 const run = promisify(execFile);
 
@@ -156,7 +156,7 @@ export async function startStation(st, location, selected, origin) {
   if (selected.foster) {
     // Transition (附录 B3, legacy.mjs): a fostered dev.22–25 release, its daemon first, then station/src.ts.
     st.phase = 'daemon-readiness';
-    const daemon = child(pf, legacyDaemonArgs(location, source), { env: withMiseShims(env) });
+    const daemon = child(pf, legacyDaemonArgs(location, source), { env });
     st.task = pairTask(daemon);
     try {
       await untilReady(async () => statusReady(await engineRequest((await engineIdentity(location, st.task)).socket, '/status'), st.pfVersion),

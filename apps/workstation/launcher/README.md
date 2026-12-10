@@ -36,7 +36,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |
 | `container-engine.mjs` | 容器引擎 Kiri（dev.31）：开关 `engine.json`、经 `/run/polyforge/engine.sock` 请镜像的启动门（`bootloader engine-gate`）以 root 运行已安装版本、就绪探测、退避重启、`containers` 控制命令；`supervise.mjs` 只有挂钩行（见下文「运行时：容器引擎」） |
 | `components.mjs` | station（含引擎）、ingress（两端关闭 Nagle：会话事件流是许多小帧，要立即发出）、本机请求、空闲检查（照搬 dev.25） |
-| `legacy.mjs` | 过渡代码（附录 B3）：代管 dev.22–25 的 legacy release 时，按 dev.28 的做法起它的组件——Go pf 的 `pf supervise`（daemon 环境加 mise shims）和 `station/src.ts`，两个进程对 launcher 算一个任务。删除条件：没有 dev.22–25 的卷还要接管 |
+| `legacy.mjs` | 过渡代码（附录 B3）：代管 dev.22–25 的 legacy release 时，按 dev.28 的做法起它的组件——Go pf 的 `pf supervise` 和 `station/src.ts`，两个进程对 launcher 算一个任务。删除条件：没有 dev.22–25 的卷还要接管 |
 | `control.mjs` | 控制套接字的服务端和客户端（一行请求最多 8 KiB：`aihub purge` 最多 20 个名字） |
 | `legacy-home.mjs` | 过渡代码：Harness 配置迁移。删除条件：第一个正式 v0.3.0 tag 发布之后 |
 
@@ -131,7 +131,7 @@ upgrade 的 reason 比 dev.25 多出的固定码（客户端文案表应补上�
 
 - stage 0 把 `PF_STATION_LAUNCHER=m1` 放进 stage 1 的环境。stage 1 原样传给 station 和 hub（附录 D3），不传任何 `PF_BOOT_*`（`productEnv`）。fd 3 也不会传给子进程（测试核对 `/proc/<pid>/fd/3` 和 environ）。
 - `channel.json` 只认新格式（5 个键，`keyId` 必须是该公钥的 key id）。老格式报 `channel-invalid`：老镜像从不运行 stage 1，station 读老格式由 MST 负责。
-- station 的 PATH 不加 mise shims（`service/mise-shims.ts`：station 自己用镜像的 PATH）；step agent 要的 mise 环境，dev.28 由 launcher 给 daemon，dev.29 起由 station 交给它的引擎，不经 launcher。
+- station 自己用镜像的 PATH（release 的 `bin/` 在前）；步骤的 PATH 由 station 交给它的引擎（`~/.local/bin` 在最前，`service/user-bin.ts`），不经 launcher。
 
 ## 运行时：工作站服务（station）
 

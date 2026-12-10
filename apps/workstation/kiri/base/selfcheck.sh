@@ -4,7 +4,7 @@
 # The Containerfile runs it as root with --build (last RUN, no network); test-in-image.sh runs it again in a
 # container of the built image, as node and as root. ARCH is amd64 or arm64 (uname -m must match).
 # B is Ubuntu, its CA certificates, the user and the state layout: no interpreter or tool of the product's (no Node,
-# npm, python3, git, unzip, compiler, mise, govulncheck — they come after the start), no npm prefix setting (nvm
+# npm, python3, git, unzip, compiler, govulncheck — they come after the start), no npm prefix setting (nvm
 # refuses to work under one). With --build, HOME must be empty (the first mount of an empty named volume copies the
 # image's HOME into it).
 # Prints one `key=value` line per measured fact on stdout; any failed check exits 1 with `selfcheck: FAIL …`.
@@ -33,7 +33,6 @@ printf 'os=%s\narch=%s\n' "$PRETTY_NAME" "$(uname -m)"
 for var in PI_CODING_AGENT_DIR CLAUDE_CONFIG_DIR NODE_VERSION YARN_VERSION NODE_OPTIONS NPM_CONFIG_PREFIX npm_config_prefix PREFIX; do
   [[ -z ${!var+set} ]] || fail "env $var is set"
 done
-if env | grep -q '^MISE_'; then fail "env MISE_* is set: $(env | grep '^MISE_' | cut -d= -f1 | tr '\n' ' ')"; fi
 [[ $(getent passwd node) == "node:x:1000:1000::$home:/bin/bash" ]] || fail "passwd node: $(getent passwd node)"
 [[ $(getent group node) == node:x:1000: ]] || fail "group node: $(getent group node)"
 ! getent passwd ubuntu > /dev/null || fail 'user ubuntu exists'
@@ -48,10 +47,10 @@ if ((build)); then
 fi
 
 # --- what B leaves to the start: none of these anywhere on PATH or in the usual places
-for tool in node nodejs npm npx corepack yarn python3 python git unzip ssh curl gcc cc make mise govulncheck go pf pi claude gh; do
+for tool in node nodejs npm npx corepack yarn python3 python git unzip ssh curl gcc cc make govulncheck go pf pi claude gh; do
   ! command -v "$tool" > /dev/null || fail "$tool on PATH ($(command -v "$tool"))"
 done
-absent /opt/polyforge /usr/local/go /usr/local/lib/mise /etc/npmrc /usr/etc/npmrc "$home/.npmrc"
+absent /opt/polyforge /usr/local/go /etc/npmrc /usr/etc/npmrc "$home/.npmrc"
 
 # --- what B carries: the CA bundle, and the tools stage 0's entrypoint and the station's own installers use
 test -s /etc/ssl/certs/ca-certificates.crt || fail 'CA bundle'

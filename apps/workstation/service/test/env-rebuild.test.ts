@@ -1,26 +1,23 @@
 // carries: apps/workstation/service/env-rebuild.ts, apps/workstation/service/station.ts
-// 重建环境 against fakes only — git, docker and pi are shell scripts that keep what they did in their directory, mise is
-// the scripted fixtures/mise-fake.mjs behind the real host-env module, and system packages, harnesses and the health
-// check are stand-ins with the same calls (each module's own call is tested beside it). Nothing reaches the network,
+// 重建环境 against fakes only — git, docker and pi are shell scripts that keep what they did in their directory, and
+// system packages, harnesses and the health check are stand-ins with the same calls (each module's own call is tested beside it). Nothing reaches the network,
 // apt, a real docker or this host's harnesses.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmodSync, existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { chmod, copyFile, mkdir, mkdtemp, readdir, rm, truncate, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readdir, rm, truncate, writeFile } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { fileURLToPath } from 'node:url';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { environmentFile, environmentFormat, snapshotFormat } from '../env-declaration.ts';
 import { createEnvRebuild, treeDigest } from '../env-rebuild.ts';
 import type { RebuildView } from '../env-rebuild.ts';
-import { createHostEnv } from '../host-env.ts';
 import type { HealthRunView } from '../host-health.ts';
 import { HttpError } from '../http.ts';
 import type { Data } from '../http.ts';
@@ -29,7 +26,6 @@ import type { PackageRow, SystemPackagesJob } from '../system-packages.ts';
 
 const unix = { skip: process.platform !== 'linux' && 'needs Linux (sh)', timeout: 60_000 };
 const verify = () => {};
-const fakeMise = fileURLToPath(new URL('./fixtures/mise-fake.mjs', import.meta.url));
 const pulled = `sha256:${'1'.repeat(64)}`;
 const other = `sha256:${'2'.repeat(64)}`;
 const carried = `sha256:${'3'.repeat(64)}`;
@@ -133,14 +129,9 @@ async function fixture(t: TestContext, { projects = [] as { name: string; url: s
   const state = join(root, 'state');
   const workspace = join(root, 'ws');
   const fakes = join(root, 'fakes');
-  await Promise.all([mkdir(join(home, '.fake-mise'), { recursive: true }), mkdir(state), mkdir(workspace), mkdir(join(fakes, 'images'), { recursive: true }),
+  await Promise.all([mkdir(home), mkdir(state), mkdir(workspace), mkdir(join(fakes, 'images'), { recursive: true }),
     mkdir(join(fakes, 'templates'), { recursive: true })]);
   const fake = fakeBins(fakes);
-  const mise = join(root, 'mise');
-  await copyFile(fakeMise, mise);
-  await chmod(mise, 0o755);
-  const hostEnv = createHostEnv({ state, home, env: { PATH: '/usr/bin:/bin' }, mise, platform: 'linux', arch: 'x64' });
-  t.after(() => hostEnv.close());
   // System packages: dpkg's verdict from a set; install adds to it (or fails a name in `unknown`).
   const installed = new Set(['jq']);
   const unknown = new Set<string>();
@@ -192,9 +183,9 @@ async function fixture(t: TestContext, { projects = [] as { name: string; url: s
   const registered = [workspace];
   const rebuild = createEnvRebuild({ state, home, env: { PATH: '/usr/bin:/bin', HTTPS_PROXY: 'http://proxy.test:3128', PF_STATION_PASSWORD: 'x' },
     workspaces: () => registered, projectRepos: async () => ({ repos: projects, ...(projectsError ? { error: projectsError } : {}) }),
-    systemPackages, hostEnv, harnesses, health, bin: fake.bin });
+    systemPackages, harnesses, health, bin: fake.bin });
   t.after(() => rebuild.close());
-  return { root, home, state, workspace, fakes, fake, rebuild, hostEnv, installed, unknown, packageCalls, ready, harnessCalls,
+  return { root, home, state, workspace, fakes, fake, rebuild, installed, unknown, packageCalls, ready, harnessCalls,
     checks: () => checks, registered, stopped, inspects: () => inspects };
 }
 
@@ -218,11 +209,10 @@ async function refused(promise: Promise<unknown>): Promise<HttpError> {
 
 const states = (view: RebuildView) => Object.fromEntries(view.items.map(item => [item.id, item.state]));
 
-/** A repository under .repo/ with the full declaration, a .mise.toml and the skill directory. */
+/** A repository under .repo/ with the full declaration and the skill directory. */
 async function declaredRepo(workspace: string, name = 'app') {
   await repoFiles(join(workspace, '.repo', name), {
     [environmentFile]: JSON.stringify(declaration),
-    '.mise.toml': '[tools]\nnode = "24"\ngo = ["1.26", "1.27.4"]\n',
     'skills/team-skill/SKILL.md': '# team skill\n',
     'tools/sshd/Dockerfile': 'FROM scratch\n',
   });
@@ -238,20 +228,18 @@ test('a repository declaring every kind lists each entry against this host, with
     format: snapshotFormat, takenAt: '2026-12-06T08:00:00Z', tools: { node: ['24.22.2'] }, systemPackages: { zstd: '1.5.5' },
     images: [{ ref: 'old-host:1', id: carried, repoDigests: [] }], harnesses: { pi: '1.5.0' } }) });
   const view = await rebuild.view(workspace);
-  assert.deepEqual(view.repos, [{ name: 'app', declared: true, tools: true }]);
+  assert.deepEqual(view.repos, [{ name: 'app', declared: true }]);
   assert.deepEqual(states(view), {
     'package:jq': 'present', 'package:zstd': 'missing',
-    'tool:node@24': 'missing', 'tool:go@1.26': 'missing', 'tool:go@1.27.4': 'missing',
     'setup:app/marker': 'check',
     'image:caddy:2.10.2-alpine': 'present', 'image:redroid/redroid:15': 'different', 'image:lane-sshd:1': 'missing', 'image:old-host:1': 'manual',
     'harness:pi': 'missing', 'skill:team-skill': 'missing', 'skill:polyforge': 'manual', 'pi:npm:@team/pi-tool@1.2.3': 'missing',
     'plugin:helper@team': 'manual',
   });
   // Grouped in the run's order.
-  assert.deepEqual([...new Set(view.items.map(item => item.group))], ['packages', 'tools', 'setup', 'images', 'harnesses', 'skills', 'pi', 'manual']);
+  assert.deepEqual([...new Set(view.items.map(item => item.group))], ['packages', 'setup', 'images', 'harnesses', 'skills', 'pi', 'manual']);
   const item = (id: string) => view.items.find(entry => entry.id === id)!;
   assert.equal(item('package:zstd').old, '1.5.5');
-  assert.equal(item('tool:node@24').old, '24.22.2');
   assert.equal(item('harness:pi').old, '1.5.0');
   assert.equal(item('setup:app/marker').command, '# 检查\ntest -f "$HOME/marker"\n# 执行\nenv > "$HOME/setup-env"; touch "$HOME/marker"; echo made');
   assert.match(item('image:old-host:1').detail ?? '', /^需从旧主机搬/);
@@ -271,7 +259,7 @@ test('a run installs what is missing in order, skips what is there and what is u
   await declaredRepo(workspace);
   fake.image('redroid/redroid:15', other, [`redroid/redroid@${other}`]);
   const listed = await rebuild.view(workspace);
-  const started = await rebuild.act({ action: 'run', workspace, plan: listed.plan, skip: ['tool:go@1.26'] }, verify);
+  const started = await rebuild.act({ action: 'run', workspace, plan: listed.plan, skip: ['package:zstd'] }, verify);
   assert.equal((started as RebuildView).job?.state, 'running');
   await assert.rejects(rebuild.act({ action: 'run', workspace, plan: listed.plan, skip: [] }, verify),
     (error: unknown) => error instanceof HttpError && error.status === 409 && error.extra.code === 'operation-in-progress');
@@ -280,13 +268,11 @@ test('a run installs what is missing in order, skips what is there and what is u
   assert.equal(job.state, 'done', JSON.stringify(job, null, 1));
   const result = Object.fromEntries(job.results.map(row => [row.id, [row.state, row.message]]));
   assert.deepEqual(result['package:jq'], ['skipped', '已有，跳过。']);
-  assert.deepEqual(result['package:zstd'], ['done', undefined]);
-  assert.deepEqual(result['tool:go@1.26'], ['skipped', '没有勾选。']);
-  assert.deepEqual(result['tool:node@24'], ['done', undefined]);
+  assert.deepEqual(result['package:zstd'], ['skipped', '没有勾选。']);
   assert.equal(result['image:old-host:1'][0], 'skipped');
   assert.match(result['image:old-host:1'][1] ?? '', /^需从旧主机搬/);
   assert.equal(result['harness:pi'][0], 'done');
-  assert.deepEqual(packageCalls, [['zstd']]);
+  assert.deepEqual(packageCalls, []);
   assert.deepEqual(harnessCalls, ['pi']);
   assert.equal(checks(), 1);
   assert.equal(job.health?.doctor?.checks[0].name, 'git identity');
@@ -303,19 +289,17 @@ test('a run installs what is missing in order, skips what is there and what is u
     assert.equal(treeDigest(target), treeDigest(skill));
   }
   assert.ok(!existsSync(join(home, '.claude', 'skills', 'polyforge')));
-  // The mise toolchains were installed without the global config.
-  assert.ok(!existsSync(join(home, '.config', 'mise', 'config.toml')));
-  // A second look: everything the run did is there now; the unticked toolchain still is not.
+  // A second look: everything the run did is there now; the unticked package still is not.
   const after = await rebuild.view(workspace);
   const missing = after.items.filter(item => item.state === 'missing' || item.state === 'different').map(item => item.id);
-  assert.deepEqual(missing, ['tool:go@1.26']);
+  assert.deepEqual(missing, ['package:zstd']);
   const again = await rebuild.act({ action: 'run', workspace, plan: after.plan, skip: [] }, verify);
   assert.ok('job' in again);
   const second = (await settle(rebuild, workspace)).job!;
   assert.equal(second.state, 'done');
   const marker = second.results.find(row => row.id === 'setup:app/marker')!;
   assert.deepEqual([marker.state, marker.message], ['done', '检查通过，已有，跳过。']);
-  assert.ok(second.results.filter(row => row.id !== 'tool:go@1.26' && row.id !== 'setup:app/marker')
+  assert.ok(second.results.filter(row => row.id !== 'package:zstd' && row.id !== 'setup:app/marker')
     .every(row => row.state === 'skipped'), JSON.stringify(second.results));
   assert.equal(fake.calls().filter(line => line.startsWith('docker pull')).length, 2);
   // The station's password reached no command: not the setup, not git, docker or pi (the fixture's env carries it).
@@ -460,23 +444,7 @@ test('cancel stops the running setup command and the rest; the next run starts o
   assert.throws(() => process.kill(pid, 0));
 });
 
-test('cancel reaches the steps other modules run: a toolchain install, the apt run and a harness install stop at once', unix, async t => {
-  // A toolchain: the real host-env, its fake mise holding the download until killed.
-  const tools = await fixture(t);
-  await repoFiles(join(tools.workspace, '.repo', 'app'), { '.mise.toml': '[tools]\nnode = "24"\n' });
-  await writeFile(join(tools.home, '.fake-mise', 'hold'), '');
-  const listed = await tools.rebuild.view(tools.workspace);
-  await tools.rebuild.act({ action: 'run', workspace: tools.workspace, plan: listed.plan, skip: [] }, verify);
-  for (let i = 0; i < 400 && !existsSync(join(tools.home, '.fake-mise', 'child.pid')); i++) await delay(25);
-  assert.ok(existsSync(join(tools.home, '.fake-mise', 'child.pid')), 'mise never started its download');
-  const started = Date.now();
-  const cancelled = await tools.rebuild.act({ action: 'cancel' }, verify) as { job: { state: string; results: { state: string }[] } };
-  assert.ok(Date.now() - started < 5000, `cancel took ${Date.now() - started} ms`);
-  assert.deepEqual([cancelled.job.state, cancelled.job.results.map(row => row.state)], ['cancelled', ['cancelled']]);
-  // The job the rebuild started was cancelled as its page's 取消 would; nothing else ran after it.
-  assert.equal((await tools.hostEnv.status()).job?.state, 'cancelled');
-  assert.equal(tools.checks(), 0);
-
+test('cancel reaches the steps other modules run: the apt run and a harness install stop at once', unix, async t => {
   // The apt run and a harness install, each held until the rebuild's cancel reaches it.
   for (const [declared, which] of [[{ systemPackages: ['zstd'] }, 'packages'], [{ harnesses: ['pi'] }, 'harness pi']] as const) {
     const held = await fixture(t, { hold: true });

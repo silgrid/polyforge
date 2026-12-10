@@ -303,17 +303,14 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   // pf's configuration reaches the terminal as it reaches the service's own pf calls (station-pf.ts), so `pf --profile` finds
   // the host's Cells there; so does a root host's IS_SANDBOX, for Claude Code's root check.
   const pf = { XDG_CONFIG_HOME: `${f.home}/.config-fixture`, POLYFORGE_DATA_DIR: `${f.home}/.pf-data-fixture`,
-    PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock', IS_SANDBOX: '1', MISE_DATA_DIR: `${f.home}/.mise-data-fixture` };
-  // This test names one of mise's directories and leaves the others to HOME's XDG places.
-  const unset = ['MISE_CONFIG_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
-  const original = [...names, ...Object.keys(pf), ...unset].map(name => process.env[name]);
+    PF_DAEMON_SOCKET: '/run/polyforge/fixture.sock', IS_SANDBOX: '1' };
+  const original = [...names, ...Object.keys(pf)].map(name => process.env[name]);
   names.forEach(name => { process.env[name] = 'synthetic-fixture-secret'; });
   Object.assign(process.env, pf);
-  unset.forEach(name => { delete process.env[name]; });
   let terminal: Awaited<ReturnType<typeof f.open>>;
   try { terminal = await f.open(owner); }
   finally {
-    [...names, ...Object.keys(pf), ...unset].forEach((name, i) => {
+    [...names, ...Object.keys(pf)].forEach((name, i) => {
       if (original[i] === undefined) delete process.env[name];
       else process.env[name] = original[i];
     });
@@ -330,19 +327,13 @@ test('interactive PTY resizes, handles Ctrl-C and starts without service credent
   for (const name of names) assert.doesNotMatch(environment, new RegExp(`^${name}=`, 'm'));
   assert.doesNotMatch(environment, /synthetic-fixture-secret/);
   assert.equal(environment.match(/^HOME=([^\r\n]+?)\r?$/m)?.[1], f.home);
-  // mise's shims come first (plan-v2 F11); mise finds its own directories, not under pf's XDG_CONFIG_HOME.
-  assert.equal(environment.match(/^PATH=([^\r\n]+?)\r?$/m)?.[1],
-    `${f.home}/.mise-data-fixture/shims:${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
-  for (const [name, value] of [['MISE_CONFIG_DIR', '.config/mise'], ['MISE_CACHE_DIR', '.cache/mise'], ['MISE_STATE_DIR', '.local/state/mise']]) {
-    assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], `${f.home}/${value}`, name);
-  }
+  // The owner's ~/.local/bin comes first, then the system's.
+  assert.equal(environment.match(/^PATH=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
   // Colours: xterm's 24-bit palette is announced; ls and grep get dircolors' colours (the service's rcfile).
   assert.match(environment, /^COLORTERM=truecolor\r?$/m);
   // 端口 (PORTS): a server started here is named the terminal's (preview.ts sessionMarker).
   assert.match(environment, /^PF_STATION_SESSION=terminal\r?$/m);
   assert.match(environment, /^LS_COLORS=.+$/m);
-  // mise trusts the workspaces' own .mise.toml: the workspace root, the directory the station serves.
-  assert.equal(environment.match(/^MISE_TRUSTED_CONFIG_PATHS=([^\r\n]+?)\r?$/m)?.[1], f.workspace);
   for (const [name, value] of Object.entries(pf)) assert.equal(environment.match(new RegExp(`^${name}=([^\\r\\n]+?)\\r?$`, 'm'))?.[1], value, name);
   // `pf` in the terminal starts from Node's compile cache: the default Cell's, which the station's step agents use too.
   assert.equal(environment.match(/^NODE_COMPILE_CACHE=([^\r\n]+?)\r?$/m)?.[1], `${f.home}/.pf-data-fixture/cells/default/node-compile-cache`);
@@ -370,21 +361,17 @@ test('terminals share the service HOME, so dotfiles persist from one terminal to
   await second.until(new RegExp(`\\r\\nkept\\|${f.home.replaceAll('/', '\\/')}\\r\\n`));
 });
 
-test('the terminal reads the owner\'s ~/.bashrc, keeps the service\'s PATH and mise variables, colours ls and grep, and keeps history in HOME', options, async t => {
+test('the terminal reads the owner\'s ~/.bashrc, keeps the service\'s PATH, colours ls and grep, and keeps history in HOME', options, async t => {
   const f = await fixture(t);
-  // The owner's rc moves PATH and mise's data and sets an alias and a prompt of its own: the alias and the prompt stay,
-  // PATH and the mise variable the service passes go back to the service's values.
-  const rc = 'export PATH=/owner-path:$PATH\nexport MISE_DATA_DIR=/owner-mise\nalias hello=\'printf "OWNER-%s\\n" ALIAS\'\n';
+  // The owner's rc moves PATH and sets an alias and a prompt of its own: the alias and the prompt stay, PATH goes back
+  // to the service's value.
+  const rc = 'export PATH=/owner-path:$PATH\nalias hello=\'printf "OWNER-%s\\n" ALIAS\'\n';
   await writeFile(join(f.home, '.bashrc'), rc);
-  const previous = process.env.MISE_DATA_DIR;
-  process.env.MISE_DATA_DIR = `${f.home}/.mise-data-fixture`;
-  t.after(() => { if (previous === undefined) delete process.env.MISE_DATA_DIR; else process.env.MISE_DATA_DIR = previous; });
   const terminal = await f.open(await f.login());
-  await terminal.input('hello; printf "P=%s|M=%s\\n" "$PATH" "$MISE_DATA_DIR"; alias ls grep; printf "H=%s\\n" "$HISTFILE"\r');
+  await terminal.input('hello; printf "P=%s|\\n" "$PATH"; alias ls grep; printf "H=%s\\n" "$HISTFILE"\r');
   await terminal.until(/\r\nOWNER-ALIAS\r\n/);
-  const [, path, mise] = await terminal.until(/\r\nP=([^|\r\n]*)\|M=([^\r\n]*)\r\n/);
-  assert.equal(path, `${f.home}/.mise-data-fixture/shims:${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
-  assert.equal(mise, `${f.home}/.mise-data-fixture`);
+  const [, path] = await terminal.until(/\r\nP=([^|\r\n]*)\|\r\n/);
+  assert.equal(path, `${f.home}/.local/bin:/usr/local/bin:/usr/bin:/bin`);
   await terminal.until(/alias ls='ls --color=auto'\r\nalias grep='grep --color=auto'\r\n/);
   await terminal.until(new RegExp(`\\r\\nH=${f.home.replaceAll('/', '\\/')}\\/\\.bash_history\\r\\n`));
   // The prompt is coloured and names the git branch in a repository.
@@ -420,19 +407,6 @@ async function gone(pid: string) {
 // $! would be the setsid wrapper, which exits at once; the job reports its own PID from its new session.
 // It prints in the background, so the line may follow the next prompt on the same row.
 const job = 'setsid sh -c \'printf "JOB=%s\\n" "$$"; exec sleep 60\' &\r';
-
-test('the terminal runs the owner\'s mise toolchains through its shims, before the harness commands and system ones', options, async t => {
-  const f = await fixture(t);
-  for (const dir of [join(f.home, '.local', 'share', 'mise', 'shims'), join(f.home, '.local', 'bin')]) await mkdir(dir, { recursive: true });
-  await writeFile(join(f.home, '.local', 'share', 'mise', 'shims', 'node'), '#!/bin/sh\nprintf "SHIM-%s\\n" NODE\n', { mode: 0o700 });
-  await writeFile(join(f.home, '.local', 'bin', 'node'), '#!/bin/sh\nprintf "LOCAL-%s\\n" NODE\n', { mode: 0o700 });
-  const previous = process.env.MISE_DATA_DIR;
-  delete process.env.MISE_DATA_DIR;
-  t.after(() => { if (previous !== undefined) process.env.MISE_DATA_DIR = previous; });
-  const terminal = await f.open(await f.login());
-  await terminal.input('node\r');
-  await terminal.until(/\r\nSHIM-NODE\r\n/);
-});
 
 test('closing the channel stops the terminal and its jobs; the channel is gone', options, async t => {
   const f = await fixture(t);

@@ -22,7 +22,7 @@ import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } fro
 import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing, restrictedPiProfile } from './pi-restricted.ts';
 import type { RestrictedPi } from './pi-restricted.ts';
 import { record } from '../http.ts';
-import { withMiseShims } from '../mise-shims.ts';
+import { withUserBin } from '../user-bin.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
@@ -42,9 +42,9 @@ const executable = () => {
   return /[\\/]/.test(name) ? resolve(name) : name;
 };
 const childEnv = () => {
-  // Pi's bash tool finds the owner's mise toolchains first (mise-shims.ts); Pi itself runs on the Node its PATH finds.
+  // Pi's bash tool finds the owner's tools in ~/.local/bin first; Pi itself runs on the Node its PATH finds.
   // `pf` there starts from the compile cache (compile-cache.ts).
-  const env: NodeJS.ProcessEnv = { ...withMiseShims(process.env), ...nodeCompileCacheEnv() };
+  const env: NodeJS.ProcessEnv = { ...withUserBin(process.env), ...nodeCompileCacheEnv() };
   // Pi reads the operator's configuration from its default ~/.pi/agent only. A session's access policy is its launch's
   // alone (PolicyLaunch): an inherited one never reaches a Pi, nor through it a sub-agent.
   for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR', POLICY_ENV, POLICY_NONCE_ENV]) {

@@ -6,14 +6,12 @@
 // workspace's .repo clone is a Go repo for the engine that runs on the host
 // (a clone carrying .polyforge/Dockerfile.verify verifies in its container,
 // whose image provides go). A tool that does not resolve warns; the row
-// never fails and is skipped while the station does not answer. A missing
-// tool mise has installed is named as mise's, with the fix that keeps
-// working across mise's versions: its shims directory first on the PATH.
+// never fails and is skipped while the station does not answer.
 // Each tool is also one of the row's items: where it resolves, or why not
 // and the fix the row names for it.
 
-import { existsSync, readFileSync, statSync } from 'node:fs';
-import { isAbsolute, join } from 'node:path';
+import { readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { lookPathSync } from '@polyforge/pf-core/exec';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
 import { goQuote } from '@polyforge/pf-core/gostd';
@@ -29,29 +27,7 @@ export function commandPathCheck(r: DoctorRun): Row {
   const host: string[] = [];
   const boxed: string[] = [];
   for (const clone of goEngineClones(r.present)) (carriesVerifyDockerfile(clone) ? boxed : host).push(clone);
-  return row(daemonCommandPathCheck(r.sockOK, r.status.step_path, host, boxed, miseOf(r.env), r.cfg.daemon.commandPath));
-}
-
-/**
- * mise as the doctor's environment places it (the workstation's terminals carry MISE_DATA_DIR; else HOME's XDG
- * place, as mise itself): `has` answers where it keeps a tool — its installs directory or its shim — or "".
- */
-export interface MiseFacts {
-  shims: string;
-  has(tool: string): string;
-}
-
-/** The mise of env; null when neither MISE_DATA_DIR nor HOME places it. */
-export function miseOf(env: Readonly<Record<string, string | undefined>>): MiseFacts | null {
-  const set = env.MISE_DATA_DIR ?? '';
-  const home = env.HOME ?? '';
-  const data = set !== '' && isAbsolute(set) ? set : home !== '' && isAbsolute(home) ? join(home, '.local', 'share', 'mise') : '';
-  if (data === '') return null;
-  const shims = join(data, 'shims');
-  return {
-    shims,
-    has: (tool) => [join(data, 'installs', tool), join(shims, tool)].find((p) => existsSync(p)) ?? '',
-  };
+  return row(daemonCommandPathCheck(r.sockOK, r.status.step_path, host, boxed));
 }
 
 /** Go goEngineClones: the .repo clones the engine analyzes as Go (a `stack=go` pin, or no pin and go.mod the one manifest). */
@@ -75,12 +51,8 @@ export function goEngineClones(workspaces: readonly string[]): string[] {
   return out;
 }
 
-/**
- * Go daemonCommandPathCheck: pf and every engine tool resolve under the step PATH. `mise` and `commandPath` (the
- * configured `[daemon] command_path`, "" = unset) shape the fix for a missing tool mise has installed.
- */
-export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos: readonly string[], boxedGoRepos: readonly string[],
-  mise: MiseFacts | null = null, commandPath = ''): DoctorCheck {
+/** Go daemonCommandPathCheck: pf and every engine tool resolve under the step PATH. */
+export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos: readonly string[], boxedGoRepos: readonly string[]): DoctorCheck {
   const c: DoctorCheck = { name: docChCommandPath, status: '', detail: '' };
   if (!daemonUp) {
     c.status = 'skip';
@@ -95,9 +67,7 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   }
   const found: string[] = [];
   const missing: string[] = [];
-  const items: (DoctorCheckItem & { fix?: 'mise' | 'others' })[] = [];
-  let others = false;
-  let mised = false;
+  const items: (DoctorCheckItem & { unresolved?: true })[] = [];
   for (const tool of tools) {
     const p = lookPathSync(tool, path);
     if (p !== null) {
@@ -105,18 +75,9 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
       items.push({ name: tool, status: 'pass', detail: p });
       continue;
     }
-    const kept = mise?.has(tool) ?? '';
     const unresolved = `does not resolve (needed by ${why[tool]})`;
-    if (kept === '') {
-      others = true;
-      missing.push(`\`${tool}\` ${unresolved}`);
-      items.push({ name: tool, status: 'warn', detail: unresolved, fix: 'others' });
-    } else {
-      mised = true;
-      const more = `: mise has \`${tool}\` installed (${kept}) but its shims directory ${mise!.shims} is not on that PATH`;
-      missing.push(`\`${tool}\` ${unresolved}${more}`);
-      items.push({ name: tool, status: 'warn', detail: unresolved + more, fix: 'mise' });
-    }
+    missing.push(`\`${tool}\` ${unresolved}`);
+    items.push({ name: tool, status: 'warn', detail: unresolved, unresolved: true });
   }
   let head = `the PATH a step runs under (its scripts, the verification's scope engine and its \`pf step …\`; the harness binary's directory goes in front) is ${goQuote(path)}`;
   if (boxedGoRepos.length > 0) {
@@ -124,29 +85,15 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   }
   if (missing.length > 0) {
     c.status = 'warn';
-    const fixes: string[] = [];
-    const fixOf: Record<'mise' | 'others', string> = { mise: '', others: '' };
-    if (mised) {
-      // the shims directory survives mise's next version; a tool's own version directory does not
-      let fix = `put mise's shims directory first in \`[daemon] command_path\`: \`pf config set command_path '${mise!.shims}:${commandPath !== '' ? commandPath : path}'\``;
-      fix += commandPath !== ''
-        ? ', or remove the key (`pf config unset command_path`): unset, a step runs under the PATH the station hands its engine, mise\'s shims first'
-        : ' (unset, a step runs under the PATH the station hands its engine, which has mise\'s shims first when the workstation starts the station; this one\'s has not)';
-      fixOf.mise = fix + ' — never a tool\'s own version directory, which mise\'s next version leaves behind (docs/reference/config.md)';
-      fixes.push(fixOf.mise);
-    }
-    if (others) {
-      fixOf.others = 'set `[daemon] command_path` (`pf config set command_path <dir:dir:...>`) to a PATH that holds them — the daemon puts its own pf\'s directory in front of it — or start the daemon with them on its PATH (docs/reference/config.md)';
-      fixes.push(fixOf.others);
-    }
-    c.detail = `${head}: ${missing.join('; ')} — a step's commands exit 127 (a missing tool of the engine's makes it fall back to the full tier); ${fixes.join('; ')}`;
+    const fix = 'set `[daemon] command_path` (`pf config set command_path <dir:dir:...>`) to a PATH that holds them — the daemon puts its own pf\'s directory in front of it — or start the daemon with them on its PATH (docs/reference/config.md)';
+    c.detail = `${head}: ${missing.join('; ')} — a step's commands exit 127 (a missing tool of the engine's makes it fall back to the full tier); ${fix}`;
     if (found.length > 0) c.detail += '; resolves: ' + found.join(', ');
-    c.items = items.map(({ fix, ...item }) => (fix ? { ...item, hint: fixOf[fix] } : item));
+    c.items = items.map(({ unresolved, ...item }) => (unresolved ? { ...item, hint: fix } : item));
     return c;
   }
   c.status = 'pass';
   c.detail = head + '; resolves: ' + found.join(', ');
-  c.items = items.map(({ fix: _fix, ...item }) => item);
+  c.items = items.map(({ unresolved: _unresolved, ...item }) => item);
   return c;
 }
 

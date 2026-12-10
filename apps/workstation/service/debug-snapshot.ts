@@ -70,7 +70,7 @@ function holdsOf(holds: DebugHolds | undefined): DebugHolds {
   return {
     writes: { count: holds?.writes.count ?? 0, oldest: oldest ? { route: oldest.route, since: oldest.since } : null },
     harnesses: holds?.harnesses ?? false, terminals: holds?.terminals ?? false, claudeAccount: holds?.claudeAccount ?? false,
-    github: holds?.github ?? false, remote: holds?.remote ?? false, hostEnv: holds?.hostEnv ?? false,
+    github: holds?.github ?? false, remote: holds?.remote ?? false,
     containers: holds?.containers ?? false, systemPackages: holds?.systemPackages ?? false, rebuild: holds?.rebuild ?? false,
   };
 }

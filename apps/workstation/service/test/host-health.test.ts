@@ -1,11 +1,11 @@
 // carries: apps/workstation/service/host-health.ts, apps/workstation/service/system-packages.ts, apps/workstation/service/station.ts
 // 设置 › 主机 › 健康检查: a check runs the Bundle's `pf --json doctor` (a fake pf here) with the environment the station's pf
-// gets plus mise's directories, keeps its report (its rows' items too), reads the state volume's disk, asks the container
+// gets, keeps its report (its rows' items too), reads the state volume's disk, asks the container
 // network once, reports the station's umask (what terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
 // the page's sentence; one check at a time; cancel; 清理 runs the check with one of doctor's three prunes.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmodSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { request as httpRequest } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -45,9 +45,6 @@ function fakePf(dir: string) {
 D='${dir}'
 printf '%s\\n' "$*" > "$D/seen"
 env | cut -d= -f1 | sort >> "$D/seen"
-for v in MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR MISE_STATE_DIR MISE_TRUSTED_CONFIG_PATHS; do
-  eval "x=\\\${$v-}"; [ -n "$x" ] && printf '%s=%s\\n' "$v" "$x" >> "$D/mise"
-done
 case "$(cat "$D/mode")" in
   report) cat "$D/report.json"; exit 1;;
   garbage) echo 'doctor: something broke' >&2; echo 'not json'; exit 1;;
@@ -56,8 +53,7 @@ case "$(cat "$D/mode")" in
 esac
 `);
   chmodSync(pf, 0o755);
-  return { pf, mode: (mode: string) => writeFileSync(join(dir, 'mode'), mode), seen: () => readFileSync(join(dir, 'seen'), 'utf8'),
-    mise: () => { try { return readFileSync(join(dir, 'mise'), 'utf8'); } finally { rmSync(join(dir, 'mise'), { force: true }); } } };
+  return { pf, mode: (mode: string) => writeFileSync(join(dir, 'mode'), mode), seen: () => readFileSync(join(dir, 'seen'), 'utf8') };
 }
 
 async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000,
@@ -74,8 +70,6 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
   }) as typeof fetch;
   const health = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
     env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, containerNetwork, ...(umask && { umask }),
-    // The station's own environment names mise's directories (base image B); pf's does not carry them.
-    miseFrom: { HOME: root, MISE_CONFIG_DIR: join(root, 'mise-config'), MISE_DATA_DIR: join(root, 'mise-data'), PF_STATION_WORKSPACE: '/ws' },
     origins: () => [{ id: 'ubuntu', url: 'https://mirrors.ustc.edu.cn/ubuntu/' }, { id: 'npm', url: 'https://registry.npmmirror.com/' },
       { id: 'github', url: 'https://github.com/' }] });
   t.after(() => health.close());
@@ -115,12 +109,8 @@ test('a check runs pf --json doctor with the station pf\'s environment, keeps th
   const [argv, ...names] = fake.seen().trim().split('\n');
   assert.equal(argv, '--json doctor');
   for (const name of names) {
-    assert.ok(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'PWD', 'SHLVL', '_', 'OLDPWD'].includes(name) || name.startsWith('MISE_'), name);
+    assert.ok(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'PWD', 'SHLVL', '_', 'OLDPWD'].includes(name), name);
   }
-  // mise's directories go along (mise-shims.ts miseEnv): pf's XDG_CONFIG_HOME would otherwise move mise's configuration, and
-  // a probe of a tool 开发环境 set as default would answer "No version is set for shim" (dev.31, owner 12-06).
-  assert.deepEqual(fake.mise().trim().split('\n'), [`MISE_CONFIG_DIR=${join(root, 'mise-config')}`, `MISE_DATA_DIR=${join(root, 'mise-data')}`,
-    `MISE_CACHE_DIR=${join(root, '.cache', 'mise')}`, `MISE_STATE_DIR=${join(root, '.local', 'state', 'mise')}`, 'MISE_TRUSTED_CONFIG_PATHS=/ws']);
   // The state volume's disk: the host resources' disk that holds the state directory.
   assert.ok(run.disk && root.startsWith(run.disk.path) && run.disk.totalBytes > 0 && run.disk.usedBytes <= run.disk.totalBytes,
     JSON.stringify(run.disk));

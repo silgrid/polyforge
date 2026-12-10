@@ -10,7 +10,7 @@ import { relativeNames } from './files.ts';
 import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
 import { nodeCompileCacheEnv } from './compile-cache.ts';
-import { miseEnv, shimmedPath } from './mise-shims.ts';
+import { withUserBin } from './user-bin.ts';
 import { pfConfigEnvironment } from './station-pf.ts';
 import { sessionMarker } from './preview.ts';
 
@@ -44,10 +44,10 @@ const bash = '/bin/bash';
  * The terminal's rcfile, in place of ~/.bashrc (Bash runs with --rcfile; Debian's and Ubuntu's Bash read
  * /etc/bash.bashrc before it). Its own defaults first — a coloured prompt with the git branch, dircolors' colours for ls
  * and grep, history appended to ~/.bash_history — then the owner's ~/.bashrc, whose prompt and aliases win; last, PATH
- * and the mise variables the service set go back to the service's values (the shims first, mise-shims.ts). A hook the
- * owner's rc installs (mise activate's PROMPT_COMMAND) may still change PATH later; that is theirs.
+ * goes back to the service's value (~/.local/bin first), so a terminal finds the same tools a step and an agent do. A
+ * hook the owner's rc installs (a PROMPT_COMMAND) may still change PATH later; that is theirs.
  */
-export const terminalRc = String.raw`__pf_service=$(declare -p PATH MISE_CONFIG_DIR MISE_DATA_DIR MISE_CACHE_DIR MISE_STATE_DIR MISE_TRUSTED_CONFIG_PATHS 2>/dev/null)
+export const terminalRc = String.raw`__pf_service=$(declare -p PATH 2>/dev/null)
 __pf_branch() { local b; b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null); case $? in 0) ;; 1) b=$(git rev-parse --short HEAD 2>/dev/null) || return 0 ;; *) return 0 ;; esac; printf ' (%s)' "$b"; }
 PS1='\[\e[1;34m\]\w\[\e[0;33m\]$(__pf_branch)\[\e[0m\] \$ '
 command -v dircolors >/dev/null 2>&1 && eval "$(dircolors -b)"
@@ -118,16 +118,14 @@ def run(home, path, rcfile):
             os.fchdir(3)
             os.close(3)
             resize(0, cols, rows)
-            # PATH (built by the service): mise's shims, then the harness commands (pi, claude), user installs in
-            # $HOME/.local/bin as on the image's PATH, then the system's. pf's configuration variables, mise's
-            # directories and trusted workspace root, Node's compile cache for pf, and IS_SANDBOX (set on a host that runs as root, for Claude Code's bypass-permissions root
+            # PATH (built by the service): $HOME/.local/bin (the owner's tools and the harness commands, pi and
+            # claude), then the system's. pf's configuration variables, Node's compile cache for pf, and IS_SANDBOX (set on a host that runs as root, for Claude Code's bypass-permissions root
             # check) and PF_STATION_SESSION (the ports list's marker, terminal) pass through from this helper's environment.
             env = {
                 'PATH': path, 'LANG': 'C.UTF-8', 'TERM': 'xterm-256color', 'COLORTERM': 'truecolor',
                 'HOME': home, 'SHELL': '/bin/bash',
             }
-            for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'MISE_CONFIG_DIR',
-                        'MISE_DATA_DIR', 'MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS', 'NODE_COMPILE_CACHE',
+            for key in ('XDG_CONFIG_HOME', 'POLYFORGE_DATA_DIR', 'PF_DAEMON_SOCKET', 'IS_SANDBOX', 'NODE_COMPILE_CACHE',
                         'PF_STATION_SESSION'):
                 if key in os.environ:
                     env[key] = os.environ[key]
@@ -342,8 +340,7 @@ function deliver(sink: ShellSink, data: Buffer): boolean {
  * OS permissions, including access outside the initial cwd, and the service's
  * own HOME (on the state volume in the image), so dotfiles, git and ssh
  * configuration persist across terminals, and so does history (~/.bash_history, terminalRc). PATH
- * starts with mise's shims (the owner's toolchains, mise-shims.ts), then
- * ~/.local/bin, where the workstation installs pi and claude. */
+ * starts with ~/.local/bin, where the owner's tools and the workstation's pi and claude live. */
 export class WorkspaceShell {
   private readonly shells = new Map<string, Shell>();
   private closing = false;
@@ -487,15 +484,12 @@ export class WorkspaceShell {
       // auth tokens and agent sockets stay out. pf's own configuration comes in with the values the service's pf calls
       // use (station-pf.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does. A host that runs
       // as root has IS_SANDBOX=1 in its container environment; the terminal keeps it, as Claude Code's root check needs it.
-      // mise's shims lead the PATH, its directories named so that pf's XDG_CONFIG_HOME does not move them, and the
-      // workspace root is trusted so a workspace's .mise.toml applies (mise-shims.ts).
       const passed = Object.fromEntries([...pfConfigEnvironment, 'IS_SANDBOX'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
-      const mise = miseEnv(process.env, home, this.workspace);
-      const path = shimmedPath(`${home}/.local/bin:/usr/local/bin:/usr/bin:/bin`, join(mise.MISE_DATA_DIR, 'shims'));
+      const path = withUserBin({ PATH: '/usr/local/bin:/usr/bin:/bin' }, home).PATH!;
       // `pf` in the terminal starts from Node's compile cache, the one the station's step agents use (compile-cache.ts).
       // PF_STATION_SESSION=terminal (preview.ts sessionMarker): 端口 names the terminal for a server started there.
       child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home, path, terminalRc], {
-        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...mise, ...nodeCompileCacheEnv(), [sessionMarker]: 'terminal' },
+        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...nodeCompileCacheEnv(), [sessionMarker]: 'terminal' },
         stdio: ['pipe', 'pipe', 'ignore', cwd],
       }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {

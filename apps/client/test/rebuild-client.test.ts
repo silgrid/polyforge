@@ -11,7 +11,7 @@ test('a full list reads field for field; only missing, different and setup entri
   const read = rebuildOf({ ...list, items: [...list.items, { id: 'x', group: 'nope', label: 'x', state: 'missing', repos: [] }] });
   assert.deepEqual(read, list);
   assert.deepEqual(read.items.filter(runnable).map(item => item.id),
-    ['clone:docs', 'package:zstd', 'tool:node@24', 'setup:app/marker', 'image:redroid/redroid:15']);
+    ['clone:docs', 'package:zstd', 'setup:app/marker', 'image:redroid/redroid:15', 'skill:team-skill']);
 });
 
 test('a finished job keeps its results, log, clones and health run; a broken health run is dropped, a broken job refused', { timeout: 10_000 }, () => {

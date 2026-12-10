@@ -346,7 +346,7 @@ and their defaults:
 | `model_error_patterns` | — | none (no additional rules) | The same list for model-class texts (polyforge#51): a match classifies the failure `exit_model_class`, switching the candidate at once — on a live error turn too, like the allowance row. The same shape, the same quoting rules and the same live behavior as `transient_error_patterns`. |
 | `slow_model_median_latency` | — | `60s` | The slow-model judgement's single-call median bound (polyforge#51): a cumulative-T expiry is `step_timeout_slow_model` only when the dying dispatch itself ran at least half of T AND at least 5 of its completed model calls were individually slow — the median over this bound or the p90 over `slow_model_p90_latency`. The call in progress counts nowhere; a dispatch of many fast calls (median under the bound) stays `step_timeout_long_task` however long it waited (the polyforge#25 misjudgement). A quoted Go duration > 0; live: every tick replays the live bounds, so a reload reaches an in-flight dispatch. |
 | `slow_model_p90_latency` | — | `180s` | The slow-model judgement's single-call p90 bound (polyforge#51); the same rules as `slow_model_median_latency`. |
-| `command_path` | — | the `PATH` the station hands its engine | The `PATH` of the git and gh the daemon runs in-process, and the heart of every step process's `PATH` — so the scripts a step runs (`verify.py`, `run.py`, `facts.py`, `gate.py`, …) run their commands and the scope engine `workflows/_shared/scripts/verify-scope` (the engine's `go list` included) under it, and so do the step agent's own commands and the harness itself. Set, a step's `PATH` is, each entry once in this order: the directory of the daemon's own `pf` executable (symlinks resolved), so the step's `pf step …` resolves; the directory of the step's harness binary (`pi`, or `claude_bin`) as the daemon resolves it on its own `PATH`, so a harness that is a `#!/usr/bin/env node` script finds the `node` an npm or nvm install keeps beside it; then the key's entries — a value that lacks either directory (such as the example above) costs a step neither. Unset, the step and the in-process commands inherit the `PATH` the station hands its engine: the station process's own with mise's shims directory (`$MISE_DATA_DIR/shims`) first, so a toolchain installed with mise (设置 › 开发环境, or `mise use -g`) resolves through its shim — a step also inherits mise's directories (`MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`, `MISE_STATE_DIR`) and its trusted workspace root (`MISE_TRUSTED_CONFIG_PATHS`), which a shim needs to find its version. It is the launcher's environment, not an interactive shell's, so a toolchain only a shell profile (`.zshrc`, `.bashrc`) puts on `PATH` is not found there (`go: command not found`, exit 127, and the engine falls back to the full tier). A quoted value of `:`-separated entries, each an absolute directory (no empty entry, no `~` or `$HOME` expansion); it replaces the rest of `PATH` whole, so keep the system directories (`/usr/local/bin:/usr/bin:/bin`) in it — the engine itself is a python3 program that needs `git` (its `bash -c`-run commands and its audit helper are shell). It applies only to a repository whose bar runs on the host: one whose merged tree carries `.polyforge/Dockerfile.verify` runs its engine and bar in a container whose `PATH` is the image's (docs/concepts.md, "The light verification"); a script finds its `docker` client on this `PATH` first. `GET /status` reports it as `command_path` and the step `PATH` it composes (before the harness's directory) as `step_path`; `pf doctor`'s `daemon command path` row shows `step_path` and whether `pf` and the engine's tools (`git`, and `go` for a Go repo verified on the host — not for one verified in its container, whose image provides it) resolve under it. A tool that does not resolve but mise has installed is named as mise's, and the row's fix is mise's shims directory (`$MISE_DATA_DIR/shims`) first in this key, or removing the key — not a tool's own version directory, which mise's next version leaves behind. Live: the next run uses a changed value. |
+| `command_path` | — | the `PATH` the station hands its engine | The `PATH` of the git and gh the daemon runs in-process, and the heart of every step process's `PATH` — so the scripts a step runs (`verify.py`, `run.py`, `facts.py`, `gate.py`, …) run their commands and the scope engine `workflows/_shared/scripts/verify-scope` (the engine's `go list` included) under it, and so do the step agent's own commands and the harness itself. Set, a step's `PATH` is, each entry once in this order: the directory of the daemon's own `pf` executable (symlinks resolved), so the step's `pf step …` resolves; the directory of the step's harness binary (`pi`, or `claude_bin`) as the daemon resolves it on its own `PATH`, so a harness that is a `#!/usr/bin/env node` script finds the `node` an npm or nvm install keeps beside it; then the key's entries — a value that lacks either directory (such as the example above) costs a step neither. Unset, the step and the in-process commands inherit the `PATH` the station hands its engine: the station process's own with `$HOME/.local/bin` first, so a tool the owner installed into `~/.local` (on the state volume, kept across a container rebuild) resolves there. It is the launcher's environment, not an interactive shell's, so a toolchain only a shell profile (`.zshrc`, `.bashrc`) puts on `PATH` is not found there (`go: command not found`, exit 127, and the engine falls back to the full tier). A quoted value of `:`-separated entries, each an absolute directory (no empty entry, no `~` or `$HOME` expansion); it replaces the rest of `PATH` whole, so keep the system directories (`/usr/local/bin:/usr/bin:/bin`) in it — the engine itself is a python3 program that needs `git` (its `bash -c`-run commands and its audit helper are shell). It applies only to a repository whose bar runs on the host: one whose merged tree carries `.polyforge/Dockerfile.verify` runs its engine and bar in a container whose `PATH` is the image's (docs/concepts.md, "The light verification"); a script finds its `docker` client on this `PATH` first. `GET /status` reports it as `command_path` and the step `PATH` it composes (before the harness's directory) as `step_path`; `pf doctor`'s `daemon command path` row shows `step_path` and whether `pf` and the engine's tools (`git`, and `go` for a Go repo verified on the host — not for one verified in its container, whose image provides it) resolve under it. Live: the next run uses a changed value. |
 | `agent_language` | — | `en` | The language of the daemon's step agents: prompt instruction, hand-off headings and stamps; fixed per dispatch. Exactly `"en"` or `"zh-CN"`, quoted; any other spelling is refused naming the key. A named Cell that leaves this key unset follows the default Cell's live value; when both are unset the effective value is `en`. Live: a dispatch that starts a new conversation after the change takes the new value; a running dispatch, and one that resumes its previous conversation, keeps the language it started with. |
 
 A bad value, an unknown key or a duplicate is refused naming the file,
@@ -432,8 +432,8 @@ Every step also carries the daemon's own command environment, so a
 command a step runs resolves what the daemon's in-process commands
 resolve: with `[daemon] command_path` set, its `PATH` is the daemon's
 own `pf` directory, its harness binary's directory and the key's value,
-each entry once (unset: the `PATH` the station hands its engine — mise's
-shims first — inherited; a reload moves it for the next dispatch), `PF_PYTHON` is the interpreter the daemon resolved at its
+each entry once (unset: the `PATH` the station hands its engine —
+`$HOME/.local/bin` first — inherited; a reload moves it for the next dispatch), `PF_PYTHON` is the interpreter the daemon resolved at its
 start (`[daemon] python`, else `python3` on its `PATH`), and
 `PF_CONTAINER_ENGINE` is the container backend the daemon resolved at
 its start (`[daemon] container_engine`, `docker` or `podman`; unset
@@ -1672,17 +1672,13 @@ the workspace's `.repo/`, skips what the host already has, and installs the
 rest the owner ticked. A fresh host and an imported one (polyforge#319) use
 the same declaration; a migration package carries only data.
 
-Toolchains are not in this file: they stay in the repository's root
-`.mise.toml`, which mise reads (`mise ls --current --json` in the
-repository; the host never parses TOML). mise reads it untrusted, so
-plain tool versions are listed while a file that needs trust (a template,
-`[env]`, a hook: each could run a command) is refused and shown as that
-repository's error; an earlier `mise trust` of the file does not count,
-and reading it records none. 重建环境 installs each version it
-names with `mise install` — the repository's directory selects it, the
-host's global default (设置 › 开发环境) is left as it is. A repository
-with neither file has nothing to rebuild; one with only `.mise.toml` gets
-its toolchains.
+Developer toolchains (Go, Node.js versions, Rust, Java…) are not in this
+file and no host installs them: the owner installs them into `~/.local`
+(设置 › 开发环境 › 开发工具 has the prompt to give an AI agent). A tool a
+repository's commands need on the host is a `host_requires=` line of its
+`.polyforge/verify-scope.conf`, which `pf doctor` (健康检查) probes. A
+`tools` key here is refused like any other unknown key. A repository
+without this file has nothing to rebuild.
 
 The file is JSON, `"format": "pf-environment/1"`; every other key is
 optional:
@@ -1705,8 +1701,8 @@ only when the owner starts the rebuild, and only for the entries ticked.
 
 An import of a migration package may leave the old host's snapshot,
 `v02-import/<package>/environment-snapshot.json`
-(`"format": "pf-environment-snapshot/1"`: `takenAt`, `tools` — versions by
-mise tool, `systemPackages` — Debian name to version, `images` — `ref`,
+(`"format": "pf-environment-snapshot/1"`: `takenAt`, `systemPackages` —
+Debian name to version, `images` — `ref`,
 `id`, `repoDigests`, `harnesses` — version by harness). 重建环境 shows its
 versions beside each entry for comparison; another format reads as no
 snapshot.

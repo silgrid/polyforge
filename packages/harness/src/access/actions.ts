@@ -23,7 +23,7 @@ import type { Action, ActionClass, ActionHit, ExpandedAction } from './types.ts'
 /** The action table's version: a change to any list below is a new version (the Pi policy and PF_STEP_ACCESS carry it). */
 export const actionsVersion = 1;
 
-/** Appendix A v1. Soft by nature: an indirect run (a script, bash -c, npx, mise exec) is not seen. */
+/** Appendix A v1. Soft by nature: an indirect run (a script, bash -c, npx, env) is not seen. */
 export const actionGlobs: Readonly<Record<ActionClass, readonly string[]>> = Object.freeze({
   push: Object.freeze(['git push', 'git push *', 'gh pr create *', 'gh pr merge *', 'gh release create *']),
   destructive: Object.freeze([

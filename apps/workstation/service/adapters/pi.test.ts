@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
@@ -89,20 +89,15 @@ test('端口 (PORTS): a native Pi carries its session id in PF_STATION_SESSION f
   assert.equal((await readFile(marker, 'utf8')).trim().split('\n').at(-1), input.id);
 });
 
-test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; its tools see mise\'s shims first and mise\'s own directories', { timeout: 5_000 }, async t => {
+test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; its tools see ~/.local/bin first', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
-  // The owner's node first on PATH (a link to an nvm Node, say), which marks what it runs, and the image's mise variables.
+  // The owner's node first on PATH (a link to an nvm Node, say), which marks what it runs.
   const shimmed = join(dir, 'other-node');
   await mkdir(shimmed);
   await writeFile(join(shimmed, 'node'), `#!/bin/sh\nPF_TEST_OWNER_NODE=1 exec ${process.execPath} "$@"\n`, { mode: 0o700 });
-  const data = join(dir, 'mise data');
-  const env = { PATH: `${shimmed}:${process.env.PATH}`, MISE_DATA_DIR: data, MISE_CONFIG_DIR: join(dir, 'mise config'),
-    XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space') };
-  // This test names two of mise's directories and leaves the others to HOME's XDG places.
-  const unset = ['MISE_CACHE_DIR', 'MISE_STATE_DIR', 'MISE_TRUSTED_CONFIG_PATHS'];
-  const old = [...Object.keys(env), ...unset].map(key => [key, process.env[key]] as const);
+  const env = { PATH: `${shimmed}:${process.env.PATH}`, XDG_CONFIG_HOME: join(dir, 'pf config') };
+  const old = Object.keys(env).map(key => [key, process.env[key]] as const);
   Object.assign(process.env, env);
-  for (const key of unset) delete process.env[key];
   later(t, () => {
     for (const [key, value] of old) {
       if (value === undefined) delete process.env[key];
@@ -110,9 +105,7 @@ test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; i
     }
   });
   const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(join(dir, 'runtime.jsonl'))}, JSON.stringify({
-  owner: process.env.PF_TEST_OWNER_NODE, PATH: process.env.PATH, MISE_DATA_DIR: process.env.MISE_DATA_DIR,
-  MISE_CONFIG_DIR: process.env.MISE_CONFIG_DIR, MISE_CACHE_DIR: process.env.MISE_CACHE_DIR, MISE_STATE_DIR: process.env.MISE_STATE_DIR,
-  MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS, NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }) + '\\n');`);
+  owner: process.env.PF_TEST_OWNER_NODE, PATH: process.env.PATH, NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }) + '\\n');`);
   // No extension self-check: the session's own launch is the only one.
   const runtime = await createPiAdapter(undefined, { launch: async () => undefined, startFailed: async () => false,
     status: async () => ({ state: 'enabled' }) }).start(input);
@@ -121,13 +114,8 @@ test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; i
   assert.equal((await launches()).length, 1);
   const [seen] = (await readFile(join(dir, 'runtime.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.equal(seen.owner, '1');
-  assert.equal(seen.PATH, `${join(data, 'shims')}:${process.env.PATH}`);
-  // mise's directories stay where the image put them, not under pf's XDG_CONFIG_HOME.
-  const home = process.env.HOME!;
-  assert.deepEqual([seen.MISE_DATA_DIR, seen.MISE_CONFIG_DIR, seen.MISE_CACHE_DIR, seen.MISE_STATE_DIR],
-    [data, join(dir, 'mise config'), join(home, '.cache', 'mise'), join(home, '.local', 'state', 'mise')]);
-  // mise trusts the workspaces' own .mise.toml (no `mise trust` prompt in a tool call).
-  assert.equal(seen.MISE_TRUSTED_CONFIG_PATHS, join(dir, 'work space'));
+  const userBin = join(process.env.HOME || homedir(), '.local', 'bin');
+  assert.equal(seen.PATH, [userBin, ...process.env.PATH!.split(':').filter(entry => entry && entry !== userBin)].join(':'));
   // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
   assert.equal(seen.NODE_COMPILE_CACHE, join(dir, 'pf data', 'cells', 'default', 'node-compile-cache'));
 });

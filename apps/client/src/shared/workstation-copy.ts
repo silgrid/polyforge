@@ -656,7 +656,7 @@ export const WORKSTATION_COPY = {
     ],
     confirmMore: (version: string) => [
       `经 SSH 在服务器上下载安装包 ${version}，核对 sha256 后运行 install-workstation.sh --upgrade。`,
-      '保留（都在数据目录里）：已装的 Bundle、AIHub 数据、会话、凭据、$HOME/.local 下的 Harness、mise 工具链、Tailscale 登录。',
+      '保留（都在数据目录里）：已装的 Bundle、AIHub 数据、会话、凭据、$HOME/.local 下的 Harness 和自己装的开发工具、Tailscale 登录。',
     ],
     confirm: '升级镜像',
     steps: ['下载并核对安装包', '下载并载入新镜像', '重启主机并等待健康检查'],
@@ -706,7 +706,7 @@ export const WORKSTATION_COPY = {
     /** This Mac's own host since MACSPLIT (dev.31): the image comes from the channel, the app downloads and loads it. */
     localConfirmMore: (version: string) => [
       `从分发频道下载主机镜像 ${version}（arm64），按签名清单核对 sha256 后载入本机的 Kiri，再用它重启${TERM.local}。`,
-      '保留（都在数据卷里）：已装的 Bundle、AIHub 数据、会话、凭据、$HOME/.local 下的 Harness、mise 工具链、Tailscale 登录。',
+      '保留（都在数据卷里）：已装的 Bundle、AIHub 数据、会话、凭据、$HOME/.local 下的 Harness 和自己装的开发工具、Tailscale 登录。',
     ],
     /** The main process took the upgrade: its steps show in the page's update strip, its outcome as a toast. */
     localStarted: `正在升级${TERM.local}镜像，进度显示在页面顶部；${TERM.local}重启后页面会自动刷新。`,

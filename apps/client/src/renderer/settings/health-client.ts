@@ -54,7 +54,7 @@ export type SystemPackagesView = {
   job?: SystemPackagesJob;
 };
 export type SystemPackagesRequest = { action: 'install' | 'adopt'; names: string[] } | { action: 'reinstall' } | { action: 'forget'; name: string }
-  | { action: 'auto'; on: boolean } | { action: 'cancel' };
+  | { action: 'auto'; on: boolean } | { action: 'mirror'; mirror: 'china' | 'official' } | { action: 'cancel' };
 export type HealthRequest = { action: 'run' | 'cancel' } | { action: 'prune'; target: PruneTarget };
 
 export const healthPath = '/api/host/health';

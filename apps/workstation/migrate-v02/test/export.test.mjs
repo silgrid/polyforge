@@ -181,7 +181,7 @@ describe('local mode (built-in AIHub)', () => {
       ['scratch/sessions/20261203T000000Z-s2/proj-copy', 'scratch', 'unpushed', '.repo/proj'], ['tools/sub', 'nested', 'no-remote', null]]);
     assert.deepEqual(p.credentials.filter(c => c.source === 'declared'), [{ name: 'github-ssh', purpose: 'push to the git host', source: 'declared' }]);
     for (const name of ['pi-provider', 'claude', 'aihub', 'ssh']) assert.ok(p.credentials.some(c => c.name === name && c.source === 'found'), name);
-    assert.deepEqual(p.environment, { tools: 5, systemPackages: 2, images: 1, harnesses: ['claude', 'pi'], unavailable: [] });
+    assert.deepEqual(p.environment, { systemPackages: 2, images: 1, harnesses: ['claude', 'pi'], unavailable: [] });
     assertNoSecrets(r.stdout + r.stderr, 'probe output');
     assert.ok(!r.stdout.includes('hello pi') && !r.stdout.includes('paused goal'), 'probe prints no content');
     assert.deepEqual([...new Set(pfCalls(f))].sort(), ['--json ops status', '--json version']);
@@ -521,12 +521,12 @@ describe('local mode (built-in AIHub)', () => {
       const snap = JSON.parse(member.data);
       assert.equal(snap.format, 'pf-environment-snapshot/1');
       // the shape the host's rebuild page reads (service/env-declaration.ts parseSnapshot): it drops nothing of it
-      assert.deepEqual(snap.tools, { node: ['24.22.2'], go: ['1.26.11', '1.27.4'], python: ['3.12.3'], rust: ['1.98.0'], java: ['21.0.5'] });
+      assert.equal('tools' in snap, false);
       assert.deepEqual(snap.systemPackages, { jq: '1.7.1-3', zstd: '1.5.6+dfsg-1' });
       assert.deepEqual(snap.images, [{ ref: 'caddy:2.10.2-alpine', id: FAKE_IMAGE, repoDigests: [`caddy@sha256:${'b'.repeat(64)}`] }]);
       assert.deepEqual(snap.harnesses, { pi: '0.70.0', claude: '2.1.0' });
       assert.deepEqual(snap.unavailable, []);
-      assert.deepEqual(parseSnapshot(snap), { takenAt: snap.takenAt, tools: snap.tools, systemPackages: snap.systemPackages, images: snap.images, harnesses: snap.harnesses });
+      assert.deepEqual(parseSnapshot(snap), { takenAt: snap.takenAt, systemPackages: snap.systemPackages, images: snap.images, harnesses: snap.harnesses });
       assert.ok(!member.data.includes('SECRET'), 'of an image only its id, tags and digests');
       assert.deepEqual(manifest.credentials.filter(c => c.source === 'declared'), [{ name: 'github-ssh', purpose: 'push to the git host', source: 'declared' }]);
       for (const name of ['pi-provider', 'claude', 'aihub', 'ssh', 'gh']) assert.ok(manifest.credentials.some(c => c.name === name && c.source === 'found'), name);
@@ -561,9 +561,9 @@ describe('external mode (team AIHub)', () => {
     assert.equal(bare.status, 0, bare.stdout + bare.stderr);
     const members = readPackage(bare.json.package).members;
     const snap = JSON.parse(members.find(m => m.path === 'environment/snapshot.json').data);
-    assert.deepEqual([snap.tools, snap.systemPackages, snap.images, snap.harnesses], [{}, {}, [], {}]);
-    assert.deepEqual(snap.unavailable, ['claude', 'docker', 'dpkg-query', 'go', 'java', 'mise', 'node', 'pi', 'python3', 'rustc']);
-    assert.deepEqual(parseSnapshot(snap), { takenAt: snap.takenAt, tools: {}, systemPackages: {}, images: [], harnesses: {} });
+    assert.deepEqual([snap.systemPackages, snap.images, snap.harnesses], [{}, [], {}]);
+    assert.deepEqual(snap.unavailable, ['claude', 'docker', 'dpkg-query', 'pi']);
+    assert.deepEqual(parseSnapshot(snap), { takenAt: snap.takenAt, systemPackages: {}, images: [], harnesses: {} });
   });
 
   it('carries no AIHub record and no capsule, even with an AIHub database on disk', () => {

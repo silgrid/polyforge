@@ -6,6 +6,7 @@ import { usePoll } from '../poll.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { packageNamePattern, systemPackagesCall } from './health-client.ts';
 import type { SystemPackagesJob, SystemPackagesRequest, SystemPackagesView } from './health-client.ts';
+import { InlineRadio } from './inline.tsx';
 import { InstallJobPanel, useInstallLogDismissed } from './InstallJobPanel.tsx';
 import { Button, failureDetail, Icon, LearnMore, ReadState, Section, StatusBadge } from './ui.tsx';
 import { useReadAgain } from '../after-outage.ts';
@@ -18,11 +19,13 @@ import { useReadAgain } from '../after-outage.ts';
  * host does so itself once it is up; until the default list is there it claims no work (「组件未装好」). Only a host that runs as root installs; another says how to switch.
  * 清单外的包 lists what a terminal or an agent installed with apt that the list lacks; 「加入清单」 puts them on it (no apt
  * runs). The job's panel is InstallJobPanel.tsx (folds when done, × closes it). Polled while a job runs; a host without
- * the route (404) predates it and shows nothing.
+ * the route (404) predates it and shows nothing. 下载源 (国内镜像 or 官方源) applies on change and is also where 安装 Node.js
+ * (设置 › Harness) downloads from.
  */
 
 const stepText: Record<SystemPackagesJob['step'], string> = { configure: '修复上次中断的安装', update: '更新 Ubuntu 软件源', install: '安装' };
 const maxNames = 32;
+const mirrorChoices = [{ value: 'china', label: '国内镜像' }, { value: 'official', label: '官方源' }];
 
 /** Where a row comes from: the default list, the owner's list, or the repositories that declare it. */
 function sourceText(row: SystemPackagesView['packages'][number]): string {
@@ -83,6 +86,12 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
     }
   }
 
+  /** 下载源 applies on change (InlineRadio): a refusal throws, so the choice goes back and the reason shows under it. */
+  async function setMirror(mirror: 'china' | 'official') {
+    setFailure(undefined);
+    setView(await systemPackagesCall({ action: 'mirror', mirror }));
+  }
+
   if (absent || !connected) return null;
   const names = [...new Set(input.trim().split(/\s+/).filter(Boolean))];
   const invalid = names.filter(name => !packageNamePattern.test(name));
@@ -109,6 +118,9 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
       </span>
       <small className="pf-settings-help">主机启动后在后台装上默认列表、清单和仓库声明里缺的软件包；装不上会在健康检查里提示。</small>
     </div>}
+    {view && <InlineRadio label="下载源" className="pf-settings-row" value={view.mirror} options={mirrorChoices}
+      disabled={running || Boolean(pending)} onChange={value => setMirror(value as 'china' | 'official')}
+      description={view.mirror === 'china' ? '国内镜像：Ubuntu 用中科大（USTC），Node.js 用 npmmirror。' : '官方源：archive.ubuntu.com（arm64 为 ports.ubuntu.com）与 nodejs.org。'} />}
     {installs && <div className="pf-settings-env-install">
       <label htmlFor="pf-system-packages-names" className="pf-settings-sr">软件包名</label>
       <input id="pf-system-packages-names" className="pf-settings-env-custom pf-settings-env-packages" value={input} maxLength={2048}
@@ -148,7 +160,7 @@ export function SettingsSystemPackages({ connected }: { connected: boolean }) {
       actions={running && <Button size="small" disabled={pending === 'cancel'} onClick={() => void run({ action: 'cancel' }, 'cancel')}>取消</Button>}
       failure={job.state === 'failed' && job.error && <ErrorDetail className="pf-settings-error" detail={job.detail}>{job.error}</ErrorDetail>} />}
     {failure && <ErrorDetail className="pf-settings-error" detail={failure.detail}>{failure.reason}</ErrorDetail>}
-    <LearnMore>软件源跟随上面的「下载源」：国内镜像用中科大（USTC），官方源用 archive.ubuntu.com（arm64 为 ports.ubuntu.com），由 apt 按 Ubuntu 的签名校验。
+    <LearnMore>Ubuntu 软件源跟随「下载源」，由 apt 按 Ubuntu 的签名校验；「安装 Node.js」从同一个下载源取包，按 nodejs.org 的校验和核对。
       默认列表在主机程序里（git、openssh-client、curl、python3、unzip、build-essential、libatomic1，gh 由「Git 与 GitHub」的安装器装到 ~/.local/bin），仓库在 .polyforge/environment.json 的 systemPackages 里声明。
       只有以 root 运行的主机能安装；移出清单不会卸载，容器重建后就不再装回。</LearnMore>
   </Section>;

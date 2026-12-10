@@ -31,7 +31,6 @@ import { createHostAihub } from './host-aihub.ts';
 import { createHostContainers, dockerSocket } from './host-containers.ts';
 import { dockerApi, probeContainerNetwork } from './container-network.ts';
 import { hostKind } from './supervisor.ts';
-import { createHostEnv } from './host-env.ts';
 import { createHostHealth } from './host-health.ts';
 import { createHostRemote } from './host-remote.ts';
 import { createHostImage } from './host-image.ts';
@@ -183,9 +182,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // or clears the remote origin. A POST is admitted as a write.
   const remote = createHostRemote({ state, origins, serveHttp: config.remoteHttp, bootstrap: config.bootstrap });
   routes.push(remote.handle);
-  // GET/POST /api/host/env (开发环境, host-env.ts): language toolchains through mise; progress goes to every open page.
-  const hostEnv = createHostEnv({ state, stationIssue: config.stationIssue, broadcast: frame => events.broadcast(frame) });
-  routes.push(hostEnv.handle);
   // GET/POST /api/host/containers (开发环境 › 容器引擎, host-containers.ts): Kiri installed on demand, run by the Bundle
   // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
   const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue, fixup: config.ociFixup });
@@ -197,7 +193,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path) });
   routes.push(systemPackages.handle);
   // GET/POST /api/host/health (健康检查, host-health.ts): the Bundle's pf --json doctor in a child process, with the
-  // station pf's environment and mise's directories, the download origins asked once, the state volume's disk and,
+  // station pf's environment, the download origins asked once, the state volume's disk and,
   // while the container engine runs, one try of its network (container-network.ts); 清理 is the check with one of
   // doctor's prunes. Host login cookie only (no step agent).
   const hostPlatform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
@@ -209,7 +205,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // GET/POST /api/host/rebuild (重建环境, env-rebuild.ts): a workspace's environment rebuilt from its repositories'
   // declarations, each step through the module above that owns it. Host login cookie only (a step agent never holds one,
   // so it cannot reach this route); a POST is admitted as a write.
-  const rebuild = createEnvRebuild({ state, systemPackages, hostEnv, harnesses, health,
+  const rebuild = createEnvRebuild({ state, systemPackages, harnesses, health,
     workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path),
     projectRepos: async path => {
       const pairs = await workspaces.scope.pairs(path).catch(() => undefined);
@@ -368,7 +364,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     return {
       writes: { count: writes.size, oldest: oldest && { ...oldest } },
       harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, github: github.busy,
-      remote: remote.busy, hostEnv: hostEnv.busy, containers: containers.busy, systemPackages: systemPackages.busy,
+      remote: remote.busy, containers: containers.busy, systemPackages: systemPackages.busy,
       rebuild: rebuild.busy,
     };
   }
@@ -1275,7 +1271,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const githubClosed = github.close();
     // A login's or serve's CLI ends with the station; tailscaled is the launcher's and stays.
     const remoteClosed = remote.close();
-    const envClosed = hostEnv.close();
     // An install stops (its scratch directory goes); the engine is the launcher's and stays.
     const containersClosed = containers.close();
     // An apt job and a check stop with the station (the next one's dpkg --configure -a finishes an interrupted install).
@@ -1296,7 +1291,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       server.close(() => resolve());
       server.closeAllConnections();
     });
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, envClosed, containersClosed, packagesClosed, healthClosed, rebuildClosed, shellClosed, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, containersClosed, packagesClosed, healthClosed, rebuildClosed, shellClosed, ...forks]);
   }
 
   // 主机启动后自动重装 (system-packages.ts): never awaited, never on the start's path.

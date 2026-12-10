@@ -26,7 +26,7 @@ import type { RouteHandler } from './workspace-index.ts';
 
 export const hostImageRoute = '/api/host/image';
 export const hostImageCheckRoute = '/api/host/image/check';
-/** The image's base.json (CONTRACT §I1.1): `{level, version, platform, node, mise}`; absent on dev.22–25 images. */
+/** The image's base.json (CONTRACT §I1.1): `{level, version, platform}`; absent on dev.22–25 images. */
 export const imageBaseFile = '/opt/polyforge/bootstrap/base.json';
 /** The seed Bundle's version file of a dev.22–25 image: what that image calls its version. */
 export const legacySeedVersionFile = '/opt/polyforge/bootstrap/seed/bundle-version';

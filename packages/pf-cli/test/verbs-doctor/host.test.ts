@@ -270,19 +270,28 @@ test('TestDoctorHostRequiresOwnConf', T, async () => {
   const conf = readFileSync(join(repoRoot, '.polyforge', 'verify-scope.conf'), 'utf8');
   const ws = join(t.dir(), 'ws');
   hostReqClone(ws, 'self', conf);
-  const out = execFileSync(engine, ['--json', '--base', 'HEAD'], { cwd: join(ws, '.repo', 'self'), encoding: 'utf8' });
-  const rep = JSON.parse(out) as { host_requires?: { name: string; probe: string; hint: string }[] };
-  const decl = (rep.host_requires ?? []).find((h) => h.probe === probe);
-  assert.ok(decl, `this repo's conf declares no host_requires= whose probe is ${probe}`);
-  let probeOK = true;
-  try {
-    execFileSync('bash', ['-c', probe], { cwd: join(ws, '.repo', 'self'), stdio: 'ignore' });
-  } catch {
-    probeOK = false;
+  const clone = join(ws, '.repo', 'self');
+  // The files this repo's probes read their pins from.
+  for (const rel of ['.nvmrc', '.polyforge/Dockerfile.verify', 'tools/gate/lib/pin.sh']) {
+    mkdirSync(join(clone, rel, '..'), { recursive: true });
+    writeFileSync(join(clone, rel), readFileSync(join(repoRoot, rel)));
   }
+  const out = execFileSync(engine, ['--json', '--base', 'HEAD'], { cwd: clone, encoding: 'utf8' });
+  const rep = JSON.parse(out) as { host_requires?: { name: string; probe: string; hint: string }[] };
+  const decls = rep.host_requires ?? [];
+  const decl = decls.find((h) => h.probe === probe);
+  assert.ok(decl, `this repo's conf declares no host_requires= whose probe is ${probe}`);
+  const unmet = decls.filter((h) => {
+    try {
+      execFileSync('bash', ['-c', h.probe], { cwd: clone, stdio: 'ignore' });
+      return false;
+    } catch {
+      return true;
+    }
+  });
   const c = await hostRequiresRow([ws], engine, process.env.PATH ?? '', 30_000, process.env);
-  assert.equal(c.status, probeOK ? 'pass' : 'fail', c.detail);
-  for (const w of ['`self`', decl.name, ...(probeOK ? [] : [decl.hint])]) assert.ok(c.detail.includes(w), w);
+  assert.equal(c.status, unmet.length === 0 ? 'pass' : 'fail', c.detail);
+  for (const w of ['`self`', ...decls.map((h) => h.name), ...unmet.map((h) => h.hint)]) assert.ok(c.detail.includes(w), w);
 });
 
 /** Go w386ToolDir / w386Workspace. */
@@ -335,7 +344,7 @@ test('TestW386DoctorCommandPath', T, () => {
 test('the command path row lists each tool it resolves as one item of --json, a missing one with its fix', T, () => {
   const goRepo = goWorkspace({ 'go.mod': 'module x.test/app\n' });
   const dir = toolDir('pf', 'git');
-  const c = daemonCommandPathCheck(true, dir, [goRepo], [], null, '');
+  const c = daemonCommandPathCheck(true, dir, [goRepo], []);
   assert.equal(c.status, 'warn');
   assert.deepEqual(c.items?.map(({ hint, ...rest }) => rest), [
     { name: 'pf', status: 'pass', detail: join(dir, 'pf') },
@@ -364,42 +373,6 @@ test('--json carries a row\'s items after its cell and omits them when there are
   const once = onceRow(() => ['fail', 'd', items]);
   assert.deepEqual(await once(run({ present: [ws, '/elsewhere'], firstCell: new Map([[ws, 'default'], ['/elsewhere', 'other']]) })),
     ['fail', "d; a workspace several Cells map is judged once, in the first Cell's rows: /elsewhere (Cell other)", items]);
-});
-
-test('the command path row names mise when mise holds a tool the step PATH misses, and never asks for a version directory', T, () => {
-  const goRepo = goWorkspace({ 'go.mod': 'module x.test/app\n' });
-  const stepPath = toolDir('pf', 'git');
-  const mise = t.dir();
-  const shims = join(mise, 'shims');
-  mkdirSync(join(mise, 'installs', 'go', '1.26.11', 'bin'), { recursive: true });
-  const check = (env: Record<string, string>, commandPath: string) => {
-    const st = zeroStatus();
-    st.step_path = commandPath === '' ? stepPath : `/station/pf/bin:${commandPath}`;
-    return commandPathCheck(run({ present: [goRepo], status: st, env, cfg: { daemon: { commandPath } } as DoctorRun['cfg'] }));
-  };
-  // unset: the station's engine PATH lacks the shims (a station the workstation does not start)
-  let [st, detail] = check({ HOME: t.dir(), MISE_DATA_DIR: mise }, '');
-  assert.equal(st, 'warn');
-  assert.ok(detail.includes(`mise has \`go\` installed (${join(mise, 'installs', 'go')}) but its shims directory ${shims} is not on that PATH`), detail);
-  assert.ok(detail.includes(`put mise's shims directory first in \`[daemon] command_path\`: \`pf config set command_path '${shims}:${stepPath}'\``), detail);
-  assert.ok(detail.includes('never a tool\'s own version directory'), detail);
-  assert.ok(!detail.includes('to a PATH that holds them'), `the generic advice invites a version directory: ${detail}`);
-  // set: the shims go first in the key, or the key goes and the engine's PATH (shims first) applies; the key names a
-  // directory of the test's own, as this host's /usr/bin may hold a go
-  const keyed = toolDir('git');
-  [st, detail] = check({ HOME: t.dir(), MISE_DATA_DIR: mise }, keyed);
-  assert.equal(st, 'warn');
-  assert.ok(detail.includes(`\`pf config set command_path '${shims}:${keyed}'\``), detail);
-  assert.ok(detail.includes('or remove the key (`pf config unset command_path`)'), detail);
-  // a shim alone is mise's too; mise's place defaults to HOME's
-  const home = t.dir();
-  mkdirSync(join(home, '.local', 'share', 'mise', 'shims'), { recursive: true });
-  writeFileSync(join(home, '.local', 'share', 'mise', 'shims', 'go'), '#!/bin/sh\n', { mode: 0o755 });
-  [st, detail] = check({ HOME: home }, '');
-  assert.ok(detail.includes(`mise has \`go\` installed (${join(home, '.local', 'share', 'mise', 'shims', 'go')})`), detail);
-  // no mise: the advice is as before
-  [st, detail] = check({ HOME: t.dir() }, '');
-  assert.ok(detail.includes('to a PATH that holds them') && !detail.includes('mise'), detail);
 });
 
 /** Go fakePython / lookIn. */

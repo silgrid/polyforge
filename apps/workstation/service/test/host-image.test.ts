@@ -61,7 +61,7 @@ async function fixture(t: TestContext) {
   const channel: ImageChannelIdentity = { channel: 'test', origins: [origin], root: '/channels/test', keyId, publicKeyPem };
   const paths = { baseFile: join(root, 'base.json'), channelFile: join(root, 'channel.json'), seedVersionFile: join(root, 'seed', 'bundle-version') };
   const mImage = async (level = 1, version = '0.3.0-dev.26') => {
-    await writeFile(paths.baseFile, JSON.stringify({ level, version, platform: 'linux/amd64', node: '24.22.2', mise: '2026.12.0' }));
+    await writeFile(paths.baseFile, JSON.stringify({ level, version, platform: 'linux/amd64' }));
     await writeFile(paths.channelFile, JSON.stringify(channel));
   };
   const legacyImage = async (seed = '0.3.0-dev.25') => {

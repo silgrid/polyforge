@@ -6,7 +6,7 @@ import type { HostHold, SessionHold } from '@polyforge/shared';
 
 export const hostHoldLabels: Record<HostHold, string> = {
   writes: '有请求正在写入', harnesses: 'Harness 正在安装或更新', terminals: '终端在运行', claudeAccount: 'Claude 登录在进行',
-  github: 'GitHub 操作在进行', remote: '对外访问的操作在进行', hostEnv: '主机环境在安装', containers: '容器引擎的操作在进行',
+  github: 'GitHub 操作在进行', remote: '对外访问的操作在进行', containers: '容器引擎的操作在进行',
   systemPackages: '系统软件包在安装', rebuild: '重建环境在运行',
 };
 

@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
 import { lookPathSync } from '@polyforge/pf-core/exec';
 import { satisfiesRange } from '@polyforge/shared';
-import { readMirrorChoice } from './host-env.ts';
+import { readMirrorChoice } from './system-packages.ts';
 import { record } from './http.ts';
 import { download, fail, fetchBytes, messageOf, runFile, StepFailure } from './tool-install.ts';
 import type { Origin } from './tool-install.ts';
@@ -15,7 +15,7 @@ import type { Origin } from './tool-install.ts';
 // 「安装 Node.js」 puts nodejs.org's newest LTS into ~/.local (on the state volume): bin/node, bin/npm, bin/npx,
 // lib/node_modules/npm and include/node, so `npm i -g` lands in ~/.local without any npmrc. The version comes from
 // nodejs.org's index.json and its sha256 from that release's SHASUMS256.txt, both from nodejs.org itself; the tarball
-// from 开发环境 › 下载源 (nodejs.org, or npmmirror's copy). The .tar.gz, not .tar.xz: the image has no xz.
+// from 系统软件包 › 下载源 (nodejs.org, or npmmirror's copy). The .tar.gz, not .tar.xz: the image has no xz.
 
 const officialDist = 'https://nodejs.org/dist';
 const mirrorDist = 'https://npmmirror.com/mirrors/node';
@@ -90,7 +90,7 @@ export function newestLts(index: unknown, arch: 'x64' | 'arm64'): string | undef
 
 export type NodeInstallOptions = {
   home: string;
-  /** The station's state directory: 下载源 (host-env.json). */
+  /** The station's state directory: 下载源 (system-packages.ts readMirrorChoice). */
   state?: string;
   request?: typeof fetch;
   arch?: string;

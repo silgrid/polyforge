@@ -15,7 +15,7 @@ import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './cla
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { claudeAccessCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
-import { withMiseShims } from '../mise-shims.ts';
+import { withUserBin } from '../user-bin.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
@@ -244,8 +244,8 @@ export function withPermissionRules(args: readonly string[], permissions: Claude
 }
 
 function childEnv(): NodeJS.ProcessEnv {
-  // Claude's tools find the owner's mise toolchains first (mise-shims.ts); `pf` there starts from the compile cache.
-  const env: NodeJS.ProcessEnv = { ...withMiseShims(process.env), ...nodeCompileCacheEnv() };
+  // Claude's tools find the owner's tools in ~/.local/bin first; `pf` there starts from the compile cache.
+  const env: NodeJS.ProcessEnv = { ...withUserBin(process.env), ...nodeCompileCacheEnv() };
   // Keep the operator's native Claude settings and login in the default ~/.claude. Service credentials stay in the service.
   for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'CLAUDECODE', 'NODE_ENV', 'TMUX', 'TMUX_PANE',
     'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']) delete env[name];

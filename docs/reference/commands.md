@@ -2228,7 +2228,7 @@ stdout — `command` (the script's file name), `version`, `argv`, `round`
 the exit code alone: 0 `pass`, 1 `fail`, 2 `error`, 3 `partial`. Their
 commands run under the step's own `PATH` (with `[daemon] command_path`
 set, the daemon's `pf` directory, the harness binary's and the key's
-value; else the PATH the station hands its engine, mise's shims first),
+value; else the PATH the station hands its engine, `$HOME/.local/bin` first),
 their deadline is derived two
 minutes under the step's tool window (`--deadline` overrides), and their
 containers carry the script's owner label and a fresh boot, a
@@ -3387,10 +3387,7 @@ docker client runs — a step command's own docker calls, and the
 verification container's engine when the daemon selected the docker
 backend (`[daemon] container_engine`; the rootful podman backend needs
 none of them) — it reaches the same engine the operator's shell, and
-`pf doctor`, do), `BUILDAH_ISOLATION`, and mise's directories and trusted
-workspace root (`MISE_DATA_DIR`, `MISE_CONFIG_DIR`, `MISE_CACHE_DIR`,
-`MISE_STATE_DIR`, `MISE_TRUSTED_CONFIG_PATHS`: a mise shim on the step's
-`PATH` finds its version through them); then the step's own `PF_*`
+`pf doctor`, do) and `BUILDAH_ISOLATION`; then the step's own `PF_*`
 names ([workflow contract](workflow-contract.md#environment)) and its
 token. Nothing else gets through: no `ANTHROPIC_*`, no other `PF_*` or
 `POLYFORGE_*`, no stale API key, never the station's own secrets. A proxy

@@ -9,7 +9,7 @@ import type { HealthRun } from '../settings/health-client.ts';
 
 export const rebuildPath = '/api/host/rebuild';
 
-export type RebuildGroup = 'clone' | 'packages' | 'tools' | 'setup' | 'images' | 'harnesses' | 'skills' | 'pi' | 'manual';
+export type RebuildGroup = 'clone' | 'packages' | 'setup' | 'images' | 'harnesses' | 'skills' | 'pi' | 'manual';
 export type ItemState = 'present' | 'missing' | 'different' | 'manual' | 'check';
 export type RebuildItem = {
   id: string; group: RebuildGroup; label: string; state: ItemState; repos: string[]; detail?: string; command?: string; old?: string;
@@ -20,7 +20,7 @@ export type RebuildJob = {
   id: string; workspace: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   results: RebuildResult[]; log: string[]; cloned: string[]; health?: HealthRun; healthError?: string;
 };
-export type RebuildRepo = { name: string; declared: boolean; tools: boolean; error?: string };
+export type RebuildRepo = { name: string; declared: boolean; error?: string };
 export type RebuildView = {
   workspace: string; repos: RebuildRepo[]; items: RebuildItem[]; credentials: { name: string; purpose: string; repos: string[] }[];
   plan: string; projectsError?: string; snapshot?: { package: string; takenAt?: string }; job?: RebuildJob;
@@ -28,7 +28,7 @@ export type RebuildView = {
 
 /** The groups in the run's order, with the page's titles. */
 export const rebuildGroups: [RebuildGroup, string][] = [
-  ['clone', '项目仓库'], ['packages', '系统软件包'], ['tools', '工具链'], ['setup', '准备命令'], ['images', '容器镜像'],
+  ['clone', '项目仓库'], ['packages', '系统软件包'], ['setup', '准备命令'], ['images', '容器镜像'],
   ['harnesses', 'Harness'], ['skills', 'Skill'], ['pi', 'Pi 包'], ['manual', '要手工完成的'],
 ];
 export const itemStateText: Record<ItemState, string> = {
@@ -73,8 +73,8 @@ export function rebuildOf(value: unknown): RebuildView {
       !text(doc.plan)) throw invalid();
   const repos = doc.repos.flatMap(item => {
     const row = object(item);
-    return row && text(row.name) && typeof row.declared === 'boolean' && typeof row.tools === 'boolean'
-      ? [{ name: row.name, declared: row.declared, tools: row.tools, ...optional(row, 'error') }] : [];
+    return row && text(row.name) && typeof row.declared === 'boolean'
+      ? [{ name: row.name, declared: row.declared, ...optional(row, 'error') }] : [];
   });
   const items = doc.items.flatMap(item => {
     const row = object(item);

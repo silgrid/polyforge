@@ -36,7 +36,7 @@ workstation/kiri/base/test-in-image.sh polyforge-host:dev-amd64 --host --bundle 
 | 目录 | `/var/lib/polyforge/station`（0700）、`HOME`（0700）、`/workspace`（0750），均属 node | |
 | label | `ai.silgrid.polyforge.base=1`、`…base.level=5` | level 是 B 的存档编号（`tools/release/lib/common.sh` 的 `BASE_LEVEL`），等于上层 stage 0 检查的 level（CONTRACT 附录 I） |
 
-没有的（自检逐个核对）：Node、npm、npx、corepack、python3、git、unzip、ssh、curl、gcc/make、mise、govulncheck、go、pf、pi、claude、gh；`/opt/polyforge`、`/usr/local/go`、任何 npmrc；`NPM_CONFIG_PREFIX`、`npm_config_prefix`、`PREFIX`（nvm 遇到它们会拒绝工作）和 `MISE_*` 变量。
+没有的（自检逐个核对）：Node、npm、npx、corepack、python3、git、unzip、ssh、curl、gcc/make、govulncheck、go、pf、pi、claude、gh；`/opt/polyforge`、`/usr/local/go`、任何 npmrc；`NPM_CONFIG_PREFIX`、`npm_config_prefix`、`PREFIX`（nvm 遇到它们会拒绝工作）。
 
 ### 环境变量
 
@@ -63,7 +63,7 @@ B 自己就有、产品直接用的：`/bin/bash`（`service/workspace-shell.ts`
 任何一项不满足就以 `selfcheck: FAIL …` 退出 1，并逐行打印测得的事实：
 
 - Ubuntu 24.04、`uname -m` 与目标架构一致；
-- 环境变量（上表，PATH 逐字比较）；没有 `PI_CODING_AGENT_DIR`、`CLAUDE_CONFIG_DIR`、`NODE_VERSION`、`YARN_VERSION`、`NODE_OPTIONS`、`NPM_CONFIG_PREFIX`、`npm_config_prefix`、`PREFIX`、`MISE_*`；
+- 环境变量（上表，PATH 逐字比较）；没有 `PI_CODING_AGENT_DIR`、`CLAUDE_CONFIG_DIR`、`NODE_VERSION`、`YARN_VERSION`、`NODE_OPTIONS`、`NPM_CONFIG_PREFIX`、`npm_config_prefix`、`PREFIX`；
 - passwd/group 条目、无 `ubuntu` 用户、三个目录的属主和权限；`--build` 时 `HOME`、`/tmp`、`/var/tmp` 必须为空（命名卷第一次挂载时会把镜像里的 HOME 复制进卷）；
 - 上面「没有的」命令都不在 PATH 上，那些路径都不存在；
 - CA 证书包、Ubuntu 软件源密钥存在；`bash`、`setsid`、`flock`、`setpriv`、`script`、`tar`、`gzip`、`apt-get`、`dpkg` 等存在；
@@ -80,7 +80,7 @@ B 自己就有、产品直接用的：`/bin/bash`（`service/workspace-shell.ts`
 
 ## 体积
 
-level 5（本版实测，2026-12-10 构建）：94 个 Debian 包（ubuntu:24.04 自带的加 `ca-certificates`、`openssl`），文件系统 amd64 86.4 MB / arm64 108.9 MB，`zstd -19` 后 22.2 MB / 21.0 MB；`docker save`（层已 gzip）41.3 MB / 40.1 MB。对照 level 4：约 190 MB/架构（Node、mise、govulncheck、python3、git、build-essential 都在 B 里）。默认系统软件包首启时联网下载约 250 MB 的 apt 包（build-essential 是大头），之后只在换容器（换镜像、重装）时再装。
+level 5（本版实测，2026-12-10 构建）：94 个 Debian 包（ubuntu:24.04 自带的加 `ca-certificates`、`openssl`），文件系统 amd64 86.4 MB / arm64 108.9 MB，`zstd -19` 后 22.2 MB / 21.0 MB；`docker save`（层已 gzip）41.3 MB / 40.1 MB。对照 level 4：约 190 MB/架构（Node、govulncheck、python3、git、build-essential 等都在 B 里）。默认系统软件包首启时联网下载约 250 MB 的 apt 包（build-essential 是大头），之后只在换容器（换镜像、重装）时再装。
 
 ## 升级钉值
 

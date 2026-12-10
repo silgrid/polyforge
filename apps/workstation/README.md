@@ -216,9 +216,13 @@ Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习�
 
 卷（具名卷按镜像内容预填）、容器里的 umask（0022）、`--add-host …:host-gateway`、`docker build`、`-p` 和出网都和 Docker 一致。
 
+### 开发工具
+
+主机不安装语言工具链。Go、Node.js 的其他版本、Rust、Java 等由用户自己或让 AI 装到 `~/.local`：HOME 在状态卷上，容器重建后还在；`~/.local/bin` 排在终端、会话和工单步骤的 PATH 最前面（`service/user-bin.ts`），同名工具以这里的为准。设置 › 主机 › 开发环境的「开发工具」卡片给出一段可复制给 AI 的提示（装到 `~/.local`、不用 apt 装语言工具链、不在 `~/.npmrc` 写 `prefix`）。仓库构建和测试要的主机工具写在仓库的 `.polyforge/verify-scope.conf`（`host_requires=<名字>|<探测命令>|<安装提示>`），健康检查逐项核对。
+
 ### 系统软件包
 
-设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台检查清单，等启动器完成健康门并开放控制 socket 后把缺的包装回去一次；等待不阻塞健康门，装不上不自动重试。主机日志记录等待原因码、开始与完成（或失败）；开发环境接口的 `startup` 状态和「健康检查」可以查看未执行的原因及安装结果；也可以随时点「全部重装」。下载源跟随开发环境的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
+设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台检查清单，等启动器完成健康门并开放控制 socket 后把缺的包装回去一次；等待不阻塞健康门，装不上不自动重试。主机日志记录等待原因码、开始与完成（或失败）；开发环境接口的 `startup` 状态和「健康检查」可以查看未执行的原因及安装结果；也可以随时点「全部重装」。下载源是这一节的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
 
 只有以 root 运行的主机能装；主机都以 root 运行（见「[主机用户](#主机用户)」）。station 不是 root 时（rc.1 之前以别的用户装的 Linux 主机），页面只说明怎样切换：在服务器上以 root（或经 `sudo`）用同一个 `--data-dir` 重跑 `install-workstation.sh --upgrade`，主机改以 root 运行，`station/` 改属一次，会话和数据都保留。不提供提权助手。基础镜像（level 4 起）自带 build-essential，清单里不需要它。接口与实现见 [service/README.md](service/README.md#系统软件包)。
 
@@ -226,11 +230,11 @@ Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习�
 
 ### 重建环境
 
-工作空间行的「⋯ → 重建环境」（polyforge#319）按这个工作空间里各仓库自己的环境声明把开发环境装齐：从 0 新建一个工作空间、绑定项目之后，和导入数据之后，走的是同一步。声明写在仓库里：工具链用仓库根目录的 `.mise.toml`，其余（系统软件包、测试和发版用的容器镜像、Harness、skill、Pi 包、Claude 插件、自由的 setup 命令、需要的凭据名单）写在 `.polyforge/environment.json`，格式见 [docs/reference/config.md](../../docs/reference/config.md#polyforgeenvironmentjson--the-environment-declaration)。
+工作空间行的「⋯ → 重建环境」（polyforge#319）按这个工作空间里各仓库自己的环境声明把开发环境装齐：从 0 新建一个工作空间、绑定项目之后，和导入数据之后，走的是同一步。声明写在仓库的 `.polyforge/environment.json` 里（系统软件包、测试和发版用的容器镜像、Harness、skill、Pi 包、Claude 插件、自由的 setup 命令、需要的凭据名单），格式见 [docs/reference/config.md](../../docs/reference/config.md#polyforgeenvironmentjson--the-environment-declaration)。
 
-打开时页面列出清单：先是工作空间绑定的 AIHub 项目里、`.repo/` 下还没有的仓库（用主机自己的 git 凭据克隆；`.repo/<名>` 已在但 origin 不对的只提示，不覆盖），再按 系统软件包 → 工具链 → setup → 镜像 → Harness → skill → Pi 包 的顺序列出各仓库声明的每一项，逐项写明「已有，跳过」「要装」「版本不同」或「不能自动」及原因（按 ID 钉死的 carry 镜像要从旧主机原样搬；Claude 插件在 Claude Code 里用 `/plugin` 装；不以 root 运行的主机装不了系统软件包；容器引擎没开时镜像这一组都不能做）。导入过数据包时，每项旁边还显示旧主机快照里的版本。默认全选，可以取消单项；setup 的检查命令和执行命令原样显示，列清单时不运行任何声明里的命令：`.mise.toml` 按不信任读，要信任才能读的内容（模板、`[env]`、钩子）不读，这个仓库显示一条原因；以前 `mise trust` 过也一样。克隆地址里的用户名和口令显示为 `***`。凭据只列名字和用途，要自己登录或另行搬运。
+打开时页面列出清单：先是工作空间绑定的 AIHub 项目里、`.repo/` 下还没有的仓库（用主机自己的 git 凭据克隆；`.repo/<名>` 已在但 origin 不对的只提示，不覆盖），再按 系统软件包 → setup → 镜像 → Harness → skill → Pi 包 的顺序列出各仓库声明的每一项，逐项写明「已有，跳过」「要装」「版本不同」或「不能自动」及原因（按 ID 钉死的 carry 镜像要从旧主机原样搬；Claude 插件在 Claude Code 里用 `/plugin` 装；不以 root 运行的主机装不了系统软件包；容器引擎没开时镜像这一组都不能做）。导入过数据包时，每项旁边还显示旧主机快照里的版本。默认全选，可以取消单项；setup 的检查命令和执行命令原样显示，列清单时不运行任何声明里的命令。克隆地址里的用户名和口令显示为 `***`。凭据只列名字和用途，要自己登录或另行搬运。
 
-点「执行」后主机按上面的顺序一次做一项（setup 排在镜像前面，因为构建镜像可能要用 setup 建好的 buildx builder），每一步都交给原本管它的模块：系统软件包走「系统软件包」的同一个安装任务（名字会加进它的清单，「主机启动后自动重装」也覆盖它们）；工具链用 `mise install` 只装不设全局（仓库目录里由 `.mise.toml` 选中版本，全局默认仍归「开发环境」管）；Harness 走「Harness」的安装。克隆、`docker pull`/`tag`/`build`、复制 skill（到 `~/.claude/skills/<名>` 和 `~/.pi/agent/skills/<名>`，不覆盖主机自带的同名 skill）、`pi install` 和 setup 命令由重建自己以主机用户在仓库目录里运行，环境变量是固定的一组（不带主机的密钥）。克隆先进隐藏的临时目录、完成后再改名，中途被杀不会留下半个仓库。做完自动跑一次健康检查，没成功的重建项和检查里需要处理的行都逐条列出。这次新克隆的仓库里的声明不会在同一次里执行，页面会提示再看一遍清单。SSH 克隆时主机还不认识对方服务器的主机密钥，这一项失败并写明服务器和命令：先在终端里执行一次 `ssh -T git@<服务器>`，核对、确认密钥后再执行；重建自己不接受新的主机密钥。重建可以随时取消：正在做的那一步马上停下，交给系统软件包、工具链、Harness 的那一步也一样，但只停重建自己发起的任务，你在设置页里自己点的安装照常进行；后面的项都标为已取消，再执行时已有的会跳过。重建中途被杀留下的克隆和 skill 临时目录，下次执行时先清掉。一台主机同时只跑一次重建。
+点「执行」后主机按上面的顺序一次做一项（setup 排在镜像前面，因为构建镜像可能要用 setup 建好的 buildx builder），每一步都交给原本管它的模块：系统软件包走「系统软件包」的同一个安装任务（名字会加进它的清单，「主机启动后自动重装」也覆盖它们）；Harness 走「Harness」的安装。克隆、`docker pull`/`tag`/`build`、复制 skill（到 `~/.claude/skills/<名>` 和 `~/.pi/agent/skills/<名>`，不覆盖主机自带的同名 skill）、`pi install` 和 setup 命令由重建自己以主机用户在仓库目录里运行，环境变量是固定的一组（不带主机的密钥）。克隆先进隐藏的临时目录、完成后再改名，中途被杀不会留下半个仓库。做完自动跑一次健康检查，没成功的重建项和检查里需要处理的行都逐条列出。这次新克隆的仓库里的声明不会在同一次里执行，页面会提示再看一遍清单。SSH 克隆时主机还不认识对方服务器的主机密钥，这一项失败并写明服务器和命令：先在终端里执行一次 `ssh -T git@<服务器>`，核对、确认密钥后再执行；重建自己不接受新的主机密钥。重建可以随时取消：正在做的那一步马上停下，交给系统软件包、工具链、Harness 的那一步也一样，但只停重建自己发起的任务，你在设置页里自己点的安装照常进行；后面的项都标为已取消，再执行时已有的会跳过。重建中途被杀留下的克隆和 skill 临时目录，下次执行时先清掉。一台主机同时只跑一次重建。
 
 接口是 `GET /api/host/rebuild?workspace=<路径>`（清单）和 `POST /api/host/rebuild`（`{action:'run', workspace, plan, skip}`，`plan` 是页面看到的清单摘要，清单之后变了就拒绝执行，409 `plan-changed`；`{action:'cancel'}`）。只认主机登录 cookie，步骤 agent 拿不到，所以访问不了；POST 还要求本主机的 Origin，算一次写入。运行中的命令的 pid 记在 `station/rebuild/rebuild.pid`，主机被杀后下一次启动会结束它。
 
@@ -277,7 +281,7 @@ Mac 应用可以经 SSH 登录远程 Linux 服务器，自动完成本安装。�
 - **umask 022**：主机里的进程（终端、会话、工单步骤、工具安装、内置 AIHub）都在 umask 022 下运行，新建文件 644、文件夹 755，构建镜像、打包、交给容器的文件别的用户读得到。启动器自己设这个值（`boot/CONTRACT.md` 附录 G），更新 Bundle 即生效；放凭据和主机状态的地方不靠 umask，自己显式设权限：状态目录和家目录 0700，station 与启动器的状态文件、模型连接的密钥、pf 的配置文件和套接字 0600。设置 › 主机 › 健康检查的「新建文件的权限」一行报当前的 umask。以前建的文件权限不变。
 - `docker exec` 默认就是 root（容器以 root 启动），`/opt/polyforge/bootstrap/bootloader check|upgrade`、`pf` 和其他命令都不用加 `--user`。
 - 老主机自动加上 `/root` 挂载：Linux 上重跑安装器或 `--upgrade`（含设置页的「升级镜像」）时整份重写 `install.override.yaml`，Compose 随之重建 station；Mac 更新应用后下一次启动时，`start.mjs` 的启动参数变了，旧容器被替换。家目录里的东西原样都在（同一个目录）。
-- `/root/…` 和 `/var/lib/polyforge/station/home/…` 是同一批文件，但是两个挂载点：在两种前缀之间 `rename` 会报 `EXDEV`。同一次操作里只用一种前缀（镜像的 `PATH`、`MISE_*_DIR` 用旧前缀，`~` 是 `/root`）；station 的启动前提和 stage 1 搬旧 Harness 配置时按「同一个目录」（设备号加 inode）认出 `/root`。
+- `/root/…` 和 `/var/lib/polyforge/station/home/…` 是同一批文件，但是两个挂载点：在两种前缀之间 `rename` 会报 `EXDEV`。同一次操作里只用一种前缀（镜像的 `PATH` 用旧前缀，`~` 是 `/root`）；station 的启动前提和 stage 1 搬旧 Harness 配置时按「同一个目录」（设备号加 inode）认出 `/root`。
 - 经 `sudo` 运行安装器时，`sudo` 默认清掉 `http_proxy` 等代理变量，安装器会输出 `Dropping the proxy settings …` 并把它们从 override 去掉；要保留就用 `sudo -E` 或 `sudo --preserve-env=https_proxy,no_proxy`。
 - 安装器要求镜像带这个入口；更早的镜像报 `the workstation image has no enter-station.sh entrypoint`，请用与安装器同版本的镜像。
 
@@ -428,7 +432,7 @@ v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸�
 
 - **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`；远端前进了而旧主机没有新提交的分支，停在远端更新的提交上，导入结果写明两边的提交号。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。「原路径」里以 `.` 开头的段改成 `_`：`.repo/app` 的 `main` 是 `refs/heads/v02/_repo/app/main`。指向不在任何分支上的提交的 tag 无法离线判断是否已推送，一律随包带上，AI 会报出条数和大小。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
 - **scratch** 每项可选全带、只带文档（md、html、svg、图片、pdf、txt、csv、json、yaml、toml、drawio）或不带，`raw/` 下的批次建议只带文档。能重建的一律不带，选「全部带」也一样：依赖（`node_modules`、`.venv`）、构建产物（`dist`、`build`、`target`、`.next`、`go-build`）、缓存（`.cache`、`__pycache__`、`.gradle`、`ms-playwright`）、镜像和归档、测试临时目录、日志（`*.log`，`logs/` 里除报告类文档 md、html、图片、pdf 之外的文件）、scratch 里的仓库目录、仓库 `.polyforge/capsule-gc.conf` 声明的 `rebuild_dir`；AI 会报出按原因排除了多少。
-- **环境快照**：旧主机实际装了什么（mise 管的工具版本，node、go、python、rust、java 和 Harness 的版本，系统软件包，镜像的标签、ID 和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。导入的最后一步是「⋯ → 重建环境」（见上文「重建环境」）：环境按仓库的声明重建，页面在各项旁边显示快照里旧主机的版本，只作对照。
+- **环境快照**：旧主机实际装了什么（Harness 的版本，系统软件包，镜像的标签、ID 和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。导入的最后一步是「⋯ → 重建环境」（见上文「重建环境」）：环境按仓库的声明重建，页面在各项旁边显示快照里旧主机的版本，只作对照。
 - **凭据**只带名字和用途：仓库 `.polyforge/environment.json` 声明的，加上旧机器上找到的凭据文件种类。`RESUME.md` 末尾列出要在新主机重新登录的。
 - 打包前 AI 先用 `build --dry-run` 报预计大小（未压缩，和按抽样估的压缩后大小），用户同意才打包。
 

@@ -26,7 +26,7 @@
 | `enter-station.sh` | ENTRYPOINT，root → `PF_STATION_USER`（与 dev.25 相同）；dev.31 起，特权容器里以 root 进入且设了 `PF_STATION_USER`（含 `0:0`）时，降权前先在独立会话里起 `engine-gate.mjs` | — |
 | `engine-gate.mjs` | dev.31 起：容器引擎 Kiri 的 root 启动门（`/run/polyforge/engine.sock`，属 station 用户、0600），只为 stage 1 的 `launcher/container-engine.mjs` 运行状态卷上已安装的 `kiri daemon` | —（S0 不用） |
 | `channel.json` | 新格式（§I6.2） | 只读 `channel`、`keyId`、`publicKeyPem` |
-| `base.json` | `{"level":1,"version":"0.3.0-dev.26","platform":"linux/arm64","node":"24.22.2","mise":"2026.12.0"}` | 读 `level`（正整数）、`version`、`platform` |
+| `base.json` | `{"level":1,"version":"0.3.0-dev.26","platform":"linux/arm64"}` | 读 `level`（正整数）、`version`、`platform` |
 | `seed/` | 一个完整 release 树（§I2.1），含 `.release.json` | 首启安装、种子候选、foster、兜底 CLI |
 
 Node 固定在 `/opt/polyforge/node/bin/node`。S0 启动任何子进程时必须用 `process.execPath`（镜像里即上面的路径），不得依赖 `PATH`。
@@ -776,7 +776,7 @@ station 判断能力时只能用 `PF_STATION_LAUNCHER` 与 stage 1 的 CLI（I4�
 
 - **F1（只有 root）**：主机只以 root 运行（Linux 安装器与 Mac 的 `kiri/start.mjs` 都给 `PF_STATION_USER=0:0`）。`enter-station.sh` 以 root 进入、设了 `PF_STATION_USER` 时，值不是 `0:0` 就报错退出（`the host runs as root only: …`，退出 1），不再改写 `node` 的 UID/GID，也不降权；是 `0:0` 时照旧（特权容器先起 `engine-gate.mjs --owner 0:0`，root 的 passwd 家目录改为 `HOME`，然后以同一进程运行命令）；没有 `PF_STATION_USER` 或不是 root 进入时原样运行命令。
 - **F2（stage 0 不再降权）**：§I1.18 开头的 `setpriv` 降权从 stage 0 去掉：`PF_STATION_USER` 为 `0:0` 时它本来就不发生；入口拒绝其他值以后，它只剩手工 `docker exec -e PF_STATION_USER=…` 这一种触发，那时 stage 0 照样以 root 运行。umask 077 与镜像检查照旧。
-- **F3（HOME）**：长期运行的主机容器设 `HOME=/root`，并把 `<state>/home` 绑定到 `/root`（Linux：`install.override.yaml`；Mac：`start.mjs` 对状态卷 `home/` 的 bind），所以 `/root` 与 `<state>/home` 是同一个目录。镜像里 `HOME`、`PATH`、`MISE_*_DIR` 的字面值不变（base 不变）；§I6.1 的 `HOME` 「含义不变」：它仍是主机用户的家目录，经 S0、S1 继承。
+- **F3（HOME）**：长期运行的主机容器设 `HOME=/root`，并把 `<state>/home` 绑定到 `/root`（Linux：`install.override.yaml`；Mac：`start.mjs` 对状态卷 `home/` 的 bind），所以 `/root` 与 `<state>/home` 是同一个目录。镜像里 `HOME`、`PATH` 的字面值不变（base 不变）；§I6.1 的 `HOME` 「含义不变」：它仍是主机用户的家目录，经 S0、S1 继承。
 - **F4（新旧组合）**：本附录之前的镜像遇到 `PF_STATION_USER=0:0` 的行为与本附录相同；本附录的镜像遇到 dev.31 的 override（没有 `HOME` 与 `/root` 绑定）时，`HOME` 是镜像的字面值，照常运行。退回 dev.31 的安装器或应用时容器按它们的参数重建，家目录里的文件都在 `<state>/home`，旧路径照样可见。失败的升级自动退回上一个镜像时（Linux 安装器的 `roll_back`，Mac 的 `reverted`、`held`），启动参数不带 `HOME=/root` 和 `/root` 绑定，`PF_STATION_USER=0:0`、`IS_SANDBOX=1` 照带：上一个镜像可能是 dev.31 的，它的 station 启动前提只认状态目录里的 `HOME`。
 - **F5（同一个目录，两个前缀）**：`/root` 与 `<state>/home` 是两个挂载点上的同一个目录，二者之间 `rename` 报 `EXDEV`；同一次操作只用一种前缀。station 的启动前提（`service/station-preflight.ts`）与 stage 1 的旧 Harness 配置搬迁（`launcher/legacy-home.mjs`）按设备号加 inode 认出这个 `HOME`。
 - 测试：`kiri/enter-station.test.mjs`（root 才接受、其他值拒绝且什么都不输出到 stdout）、`launcher/test/two-stage.test.mjs`「run as root, bundle.mjs stays root and runs pf as root」（`PF_STATION_USER` 未设、`0:0`、`1001:1002`、`node` 时 stage 0 与 `run-pf` 都是 root）、`kiri/start.test.mjs`「HOME: …」与退回用例（`reverted`、`held` 不带两项）、`test-install-workstation.sh`（override 的 `HOME` 与 `/root` 绑定，老主机 `--upgrade` 后加上，退回上一个镜像时去掉）、`service/test/station-preflight.test.ts`（绑定别名不报镜像过旧）、`launcher/test/units.test.mjs`（绑定别名下的搬迁不跨挂载点）。

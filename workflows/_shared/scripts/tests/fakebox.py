@@ -19,7 +19,7 @@ from pfstep.container import ContainerError, ContainerSpec, ImageIdentity, Image
 def image_path_with_go() -> str:
     """The host PATH with the real go toolchain's bin directory first, for
     a fake image whose commands call go. The fake runs them under env -i
-    with HOME=/root, where a version manager's shim (mise, asdf) on PATH
+    with HOME=/root, where a version manager's shim (asdf, say) on PATH
     cannot find its installs and fails; the toolchain's own binary needs
     no HOME. Raises unittest.SkipTest, saying why, when the host has no
     usable go."""
