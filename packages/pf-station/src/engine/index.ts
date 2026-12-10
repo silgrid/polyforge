@@ -4,4 +4,3 @@
 
 export * from './launch.ts';
 export * from './host.ts';
-export { officialDevChannelHub, sameHub } from './dev-channel-login.ts';

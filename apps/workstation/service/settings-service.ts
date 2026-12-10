@@ -20,6 +20,7 @@ import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
+import { updateChannels } from './host-info.ts';
 import { bundleBootstrap } from './supervisor.ts';
 
 const maxBytes = 4 * 1024 * 1024;
@@ -571,7 +572,10 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });
     if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
-    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const };
+    // `channel`: the one `latest` is on; `staged`: stage 1's background download of it (going on, or installed).
+    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const,
+      ...(typeof result.channel === 'string' && (updateChannels as readonly string[]).includes(result.channel) && { channel: result.channel }),
+      ...(result.upgradable === true && (result.staged === 'downloading' || result.staged === 'ready') && { staged: result.staged }) };
     // Stage 1 always names `blocked` (null when the release fits) and `requiredBase`; the dev.22–25 launcher neither.
     const { blocked, requiredBase } = result;
     if (blocked === undefined || blocked === null) return answer;

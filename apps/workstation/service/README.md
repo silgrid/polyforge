@@ -438,48 +438,29 @@ A Claude session runs its point as `compileClaudeSession` compiles it. 全部放
 
 `npm test` runs service and adapter fixtures. `PF_STATION_PI_TEST_REAL=1 npm test` also runs the native Pi tests against local synthetic providers (the adapter tests use `PF_STATION_PI`, the restricted test `PF_STATION_PI_TEST_BIN`, default the `pi` on `PATH`, else in `$HOME/.local/bin`; run them once per tested Pi version), and `PF_STATION_CLAUDE_TEST_REAL=1 PF_STATION_CLAUDE=<claude binary>` the native Claude tests (an in-session rewind through `--resume-session-at`; 防误操作 putting `git push` to the host dialog under bypassPermissions, a refused Write outside the working directory, a read-only point started without Edit and Write) against a local synthetic Messages API. Tests run the TypeScript as production does, with Node's type stripping and no transformation.
 
-## Update channel (设置 › 主机)
+## 开发版 and update channel (设置 › 主机)
 
-`GET /api/settings/update-channel` answers `{channel, image, choices}`: the
-channel the host's checks read, the image's own (`channel.json`, what an absent
-choice means) and what may be picked — `release` and `rc`, and `dev` only on a
-host eligible for it (below); none without a host image. `POST {channel}` writes the
-choice as one line to `<state>/components/update-channel`, the file stage 0 and
-stage 1 read (`../boot/CONTRACT.md` 附录 H); it installs nothing — the next
-Bundle check (`bootloader check`) and image check (`/api/host/image/check`) read
-`/channels/<choice>` with the image's key and origins, and both only move
-forward. A value outside the three is 400; `dev` on a host that is not eligible,
-or a host without an image, is 409. A host that chose `dev` and is no longer eligible reads its image's channel (the file
-keeps the choice, and `dev` applies again once the host is eligible). Like every settings route it needs the host
-login cookie, which step agents never hold, so a step agent can neither read
-nor change the channel; a POST is admitted as a write.
-
-### Development channel eligibility (host-internal)
-
-Only eligibility offers `dev`. It does not pick a key or a pin: one key signs
-every channel, and all of them are publicly downloadable.
-`hostDevChannelEligible` reads a fresh Cell registry. It asks the injected
-`VerifyOfficialWhoami` only about connections whose configured address exactly
-matches the official HTTPS address. The connection name only says which
-connection to check; its name, state and workspace mapping do not make a host
-eligible. One matching connection with a verified login is enough. A missing
-address, an error or a timeout means not eligible.
-
-`checkHostDevChannelLogin` is the host's in-process entry. It supplies the
-pinned official address `https://aihub.polyforge.silgrid.ai:443` and asks the
-current engine for `verifyDevChannelLogin`. The engine checks the live
-connection's exact base URL again, then uses its effective credential for one
-`GET /api/v1/me`. It refuses redirects without following them. It discards the
-result if the engine or the connection was replaced, the key changed or the
-request was canceled. An unavailable engine means not eligible; a registry row
-alone does not prove a login.
-
-`GET /api/host/dev-channel-eligibility` returns only `{eligible: boolean}`. It
-requires the existing host login and takes no query parameters. Step agents do
-not hold that login, so they cannot reach this route. The supervisor reads the
-boolean with its existing loopback host login before it checks or upgrades on
-`dev`, and ends that session after the read. It never gets the AIHub credential
-or identity.
+`GET /api/settings/host-info` answers `{dev, channel, choices}`: whether this is
+a 开发版 host, the channel it picked and what it may pick — `release` and `rc`,
+and `dev` too on a 开发版 host; `{dev: null, channel: null, choices: []}` on a
+station the Bundle does not run. Both live in
+`<state>/components/host-info.json` (`{"schema":1,"dev":<bool>,"channel":"<name>"}`,
+`../boot/CONTRACT.md` 附录 H), which only this route and the station's start
+write. At its start the station writes the file when it is absent or
+unreadable: `dev` is the container's `PF_STATION_DEV=1` (the Mac 开发版 app and
+`install-workstation.sh --dev` set it), the channel `dev` on a 开发版 host,
+else the image's channel when it is `release`, else `rc`. After that the file
+holds; a changed container parameter changes nothing. `POST {dev?, channel?}`
+replaces the file whole (atomic rename); `dev` on a host that is not 开发版 is
+409, a 开发版 host turned off moves from `dev` to `rc`, anything else is 400, a
+station without a Bundle 409. It installs nothing: it has stage 1 check again at
+once (`bootloader check`). Stage 1 checks the picked channel and every steadier
+one (`dev` → `dev`, `rc`, `release`; `rc` → `rc`, `release`; `release` alone),
+takes the newest Bundle in the release order and names its channel in the
+check's answer; the image check (`/api/host/image/check`) reads that channel.
+Like every settings route it needs the host login cookie, which step agents
+never hold, so a step agent can neither read nor change these choices; a POST is
+admitted as a write.
 
 ## Type checking
 
