@@ -410,7 +410,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   if (input.disk) rows.push(diskRow(input.disk));
   const room = input.bundle?.space;
   if (room && input.bundle) {
-    rows.push({ id: 'update-space', group: 'storage', title: '新版本下载', status: 'warn',
+    rows.push({ id: 'update-space', group: 'host', title: '新版本下载', status: 'warn',
       summary: `${input.bundle.latest} 没有下载：状态卷剩 ${formatBytes(room.availableBytes)}，安装最多要 ${formatBytes(room.needBytes)}。` +
         '清理磁盘后，主机下次检查时会下载。' });
   }

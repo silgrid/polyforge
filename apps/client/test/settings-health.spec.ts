@@ -41,8 +41,6 @@ const packages = (missing: boolean, job?: Json, unlisted?: string[], declared?: 
     ...(declared ? [{ name: 'protobuf-compiler', installed: declared.installed, source: declared.installed ? 'list' : 'repo', repos: ['a/ieops'] }] : [])],
   missing: [...missing ? ['build-essential'] : [], ...declared && !declared.installed ? ['protobuf-compiler'] : []],
   ...(declared ? { declared: [{ repo: 'a/ieops', names: ['protobuf-compiler'] }] } : {}), ...(job ? { job } : {}), ...(unlisted ? { unlisted } : {}) });
-const tools = ['node', 'python', 'go', 'java', 'rust'].map(id => ({ id, label: { node: 'Node.js', python: 'Python', go: 'Go', java: 'Java', rust: 'Rust' }[id],
-  choices: [{ version: '1', label: '1', recommended: true }], installed: [] }));
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const healthPage = (page: Page) => settings(page).getByRole('region', { name: '健康检查', exact: true });
@@ -51,7 +49,7 @@ const group = (page: Page, title: string) => healthPage(page).getByRole('group',
 const row = group;
 const part = group;
 
-/** The two routes as scripts, 开发环境's with five tools, the other pages' routes answering 404 (their rows then do not show). */
+/** The two routes as scripts, the other pages' routes answering 404 (their rows then do not show). */
 async function script(page: Page, { health, packageViews, healthStatus = 200 }:
   { health: Json[]; packageViews: Json[]; healthStatus?: number }) {
   const posts: string[] = [];
@@ -67,8 +65,6 @@ async function script(page: Page, { health, packageViews, healthStatus = 200 }:
     if (body) posts.push(`packages:${body.action}${body.names ? `:${body.names.join(',')}` : ''}`);
     return route.fulfill({ json: next(packageViews) });
   });
-  await page.route('**/api/host/env', route => route.fulfill({ json: { available: true, mirror: 'china', config: '~/.config/mise/config.toml',
-    shims: '~/.local/share/mise/shims', tools } }));
   for (const path of ['**/api/host/image/check', '**/api/host/aihub', '**/api/host/containers', '**/api/host/remote']) {
     await page.route(path, route => route.fulfill({ status: 404, json: { error: 'Not found.' } }));
   }
@@ -119,7 +115,7 @@ test('开始检查 runs the check; 2 blocks, 主机 and 工作空间, those with
   const tools = row(page, '项目要求的主机工具');
   await expect(tools).toContainText('有 3 个工具没装好，逐项见下。');
   await expect(part(page, 'go（ieops）')).toContainText('ieops 要求的 go 没装好。提示：Go 1.24+');
-  await expect(healthPage(page)).not.toContainText('mise');
+  await expect(healthPage(page).getByRole('button', { name: /^去开发环境(装|设默认)/ })).toHaveCount(0);
   await expect(part(page, 'gcc（ieops）').getByRole('button', { name: '去装系统软件包', exact: true })).toBeVisible();
   await part(page, 'golangci-lint（ieops）').getByRole('button', { name: '复制命令', exact: true }).click();
   await expect(part(page, 'golangci-lint（ieops）')).toContainText('已复制');
@@ -145,10 +141,11 @@ test('开始检查 runs the check; 2 blocks, 主机 and 工作空间, those with
   await row(page, 'Git 身份').getByRole('button', { name: '去设置', exact: true }).click();
   await expectSettingsPage(page, 'Git 与 GitHub');
   await expect(settings(page).locator('[data-settings-section="identity"]')).toBeInViewport();
-  // A language toolchain: 打开开发工具 opens 开发环境.
+  // A language toolchain: 打开开发工具 lands on 开发环境's 开发工具 section.
   await goToSettings(page, '健康检查');
   await part(page, 'go（ieops）').getByRole('button', { name: '打开开发工具', exact: true }).click();
   await expectSettingsPage(page, '开发环境');
+  await expect(settings(page).locator('[data-settings-section="dev-tools"]')).toBeInViewport();
 });
 
 test('清理 asks first and says it cannot be undone; confirmed, the host prunes as a new check and the row shows what went', async ({ page }) => {

@@ -74,7 +74,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
   ['system-packages', 'host'], ['system-packages-unlisted', 'host'], ['system-packages-gh', 'host'], ['declared-packages', 'workspace'],
-  ['image', 'host'], ['aihub', 'host'], ['containers', 'host'], ['remote', 'host'], ['state-disk', 'host'], ['umask', 'host'],
+  ['image', 'host'], ['aihub', 'host'], ['containers', 'host'], ['remote', 'host'], ['state-disk', 'host'], ['update-space', 'host'], ['umask', 'host'],
   ['origin:ubuntu', 'host'], ['origin:npm', 'host'], ['origin:github', 'host'], ['origin:channel', 'host'], ['container-network', 'host'],
 ];
 
@@ -91,6 +91,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
       latest: null, update: { available: false, reasons: [] }, bundle: null },
     aihub: { supported: true, enabled: true, state: 'running', dataPath: null, snapshots: [] } as never,
     containers: { state: 'error', enabled: true }, remote: { state: 'failed', enabled: true },
+    bundle: { kind: 'bundle', current: '1', latest: '2', upgradable: true, space: { needBytes: 2, availableBytes: 1 } },
     disk: { path: '/s', totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
     origins: (['ubuntu', 'npm', 'github', 'channel'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     containerNetwork: { status: 'pass', summary: 'ok' },
@@ -153,8 +154,8 @@ test('a project\'s tools, one part each: a hint\'s command is copied, a language
   assert.equal(row.parts![4]!.summary, 'kv 要求的 buf 没装好。提示：see https://buf.build/docs/installation');
   assert.equal(row.parts![2]!.summary, 'ieops-datachain 要求的 golangci-lint 没装好。');
   assert.equal(row.parts![5]!.summary, '已装好：gcc (Ubuntu 13.3.0) 13.3.0');
-  // No mise toolchain rows any more: nothing offers to install or set a default in 开发环境.
-  for (const part of row.parts!) assert.doesNotMatch(`${part.summary} ${part.action?.label ?? ''}`, /mise|去开发环境装|设默认/);
+  // No toolchain rows any more: nothing offers to install or set a default in 开发环境.
+  for (const part of row.parts!) assert.doesNotMatch(`${part.summary} ${part.action?.label ?? ''}`, /去开发环境装|设默认/);
   // Where this host installs no system package, a tool that is no toolchain and names no command has no button.
   const notRoot = byId(healthRows({ doctor: { ok: false, checks: [structuredClone(prerequisites) as never] },
     packages: { ...structuredClone(packages), support: 'not-root', message: '装系统软件包需要以 root 运行的主机。' } as never }),
@@ -163,12 +164,12 @@ test('a project\'s tools, one part each: a hint\'s command is copied, a language
   // The step PATH's tools: a missing one copies the command its fix names.
   const path = byId(healthRows({ doctor: { ok: true, checks: [{ name: 'daemon command path', status: 'warn', detail: 'the PATH …', cell: 'default', items: [
     { name: 'pf', status: 'pass', detail: '/opt/pf/bin/pf' },
-    { name: 'go', status: 'warn', detail: 'does not resolve: mise has `go` installed',
-      hint: "put mise's shims directory first in `[daemon] command_path`: `pf config set command_path '/m/shims:/usr/bin'` (unset, …)" },
+    { name: 'go', status: 'warn', detail: 'does not resolve: ~/.local/bin has `go`',
+      hint: "put its directory first in `[daemon] command_path`: `pf config set command_path '/h/.local/bin:/usr/bin'` (unset, …)" },
   ] }] } }), 'doctor:daemon command path:default')!;
   assert.deepEqual(path.parts?.map(part => [part.title, part.summary, part.action]), [
     ['pf', '找得到：/opt/pf/bin/pf', undefined],
-    ['go', '步骤的 PATH 上找不到 go。', { kind: 'copy', label: '复制命令', text: "pf config set command_path '/m/shims:/usr/bin'" }],
+    ['go', '步骤的 PATH 上找不到 go。', { kind: 'copy', label: '复制命令', text: "pf config set command_path '/h/.local/bin:/usr/bin'" }],
   ]);
 });
 
@@ -488,7 +489,7 @@ test('a newer release the state volume has no room for: 新版本下载 warns wi
   const row = healthRows({ bundle: { ...base, space: { needBytes: 900 * 1024 ** 2, availableBytes: 100 * 1024 ** 2 } } })
     .find(item => item.id === 'update-space');
   assert.equal(row?.status, 'warn');
-  assert.equal(row?.group, 'storage');
+  assert.equal(row?.group, 'host');
   assert.match(row?.summary ?? '', /^0\.3\.0-rc\.5 没有下载：状态卷剩 100 MB，安装最多要 900 MB。/);
   for (const word of banned) assert.ok(!row?.summary.includes(word), word);
   assert.equal(healthRows({ bundle: { ...base, staged: 'ready' } }).some(item => item.id === 'update-space'), false);
