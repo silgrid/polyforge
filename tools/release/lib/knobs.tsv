@@ -14,11 +14,12 @@
 #          comma-separated
 # The release gate (lib/steps/knob-audit.sh) fails on a knob read in the product that is not listed here, on any env
 # knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.
-PF_BOOT_TEST_SCALE	env	test	env	workstation/boot/bootloader.mjs	multiplies every bootloader duration; stage 0 strips PF_BOOT_* before stage 1 (bootloader.mjs:366)
-PF_BOOT_TEST_WARP_FD	env	test	env	workstation/boot/bootloader.mjs	an fd whose "<ms>" lines move the bootloader clock forward
-PF_BOOT_TEST_TRACE	env	test	env	workstation/boot/bootloader.mjs	appends the durable-write steps to a file
-PF_BOOT_TEST_CRASH_AT	env	test	env	workstation/boot/bootloader.mjs	SIGKILLs the bootloader at that write step (power-loss matrix)
-PF_BOOT_TEST_FAIL_AT	env	test	env	workstation/boot/bootloader.mjs	the first write with that label fails
+PF_BOOT_TEST_SCALE	env	test	env	bootloader/bootloader.go	multiplies every bootloader duration; stage 0 strips PF_BOOT_* and PF_*TEST* before stage 1 (proc.go childEnv)
+PF_BOOT_TEST_WARP_FD	env	test	env	bootloader/bootloader.go	an fd whose "<ms>" lines move the bootloader clock forward
+PF_BOOT_TEST_TRACE	env	test	env	bootloader/bootloader.go	appends the durable-write steps to a file
+PF_BOOT_TEST_CRASH_AT	env	test	env	bootloader/bootloader.go	SIGKILLs the bootloader at that write step (power-loss matrix)
+PF_BOOT_TEST_FAIL_AT	env	test	env	bootloader/bootloader.go	the first write with that label fails
+PF_GATE_TEST_STOP_MS	env	test	env	bootloader/gate.go	the engine gate's wait before it SIGKILLs a stopping engine's group (default 140 s)
 PF_LAUNCHER_TEST_BOOTSTRAP	env	bypass	env	workstation/launcher/common.mjs	replaces /opt/polyforge/bootstrap, i.e. channel.json (the channel's public key: the Bundle signature anchor) and base.json; stage 0 strips only PF_BOOT_*, so it reaches stage 1 if the container environment has it
 PF_LAUNCHER_TEST_READY_MS	env	test	env	workstation/launcher/common.mjs	shortens the station's and tailscaled's readiness bound (default 20 s) for the launcher's own tests (test/hub-run.mjs); a positive number of ms, anything else keeps the default
 PF_INSTALL_TEST_GATE	env	test	env	workstation/install-workstation.sh	health-gate seconds "GATE TRIAL POLL"; unset right after reading
@@ -56,4 +57,4 @@ ClaudeBackgroundTools	marker	test	none	packages/pf-engine/src/runtime/spawn/clau
 autoAnswerBeforeCommit	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook inside the automatic reply's serialized section; code only (tests pass a function, the station never sets it)
 autoAnswerChecked	marker	test	none	packages/pf-engine/src/seams/driver.ts	driver option: a test hook at every automatic-reply check; code only (tests pass a function, the station never sets it)
 PreviewOptions.proc	marker	test	none	workstation/service/preview.ts	createPreview options proc (a stand-in for /proc) and uid (the user whose listeners are forwarded): code only; the station (service/station.ts) passes neither, no environment or config reaches them (tests pass a temp directory)
-engine-gate --root	marker	test	none	workstation/kiri/engine-gate.mjs	moves the gate's fixed system paths (/run, /var/lib/kiri, /var/run/docker.sock, /etc/group) under a directory for its own tests and the launcher's; enter-station.sh never passes it (only root's own command line reaches it)
+engine-gate --root	marker	test	none	bootloader/gate.go	moves the gate's fixed system paths (/run, /var/lib/kiri, /var/run/docker.sock, /etc/group) under a directory for its own tests and the launcher's; enter-station.sh never passes it (only root's own command line reaches it)

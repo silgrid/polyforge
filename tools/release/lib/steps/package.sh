@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # package: the snapshot's workstation/bundle/package.mjs (MPK, interface I3), once per arch, from W/web (the page), the
-# snapshot's service (package.mjs builds the station bundle from it, CONTRACT 附录 D) + launcher and W/pf-artifact/<arch>
-# (pf, the AIHub whose digest it pins, skills, workflows):
+# snapshot's service (package.mjs builds the station bundle from it, CONTRACT 附录 D) + launcher, W/pf-artifact/<arch>
+# (pf, the AIHub whose digest it pins, skills, workflows) and the runtime component (common.sh runtime_dir: the Node
+# the snapshot's bundle/runtime.json pins, checked against its sha256):
 #   W/bundle/<arch>/manifest-<v>.json   the signed Bundle envelope (payload schema 2, requires.base, components[].tree);
 #                                       stage uploads it as is, never re-signed
 #   W/bundle/<arch>/payload-<v>.json    its signed bytes (requires.base BUNDLE_REQUIRES_BASE, stage0 STAGE0, security
 #                                       SECURITY: the fields the host's image check reads). No release.json: the
 #                                       images are seedless (boot/CONTRACT.md 附录 B)
-#   W/bundle/<arch>/components/{pf,station,web,workflows}.zip   blobs/sha256/<sha256> on the channel
+#   W/bundle/<arch>/components/{pf,runtime,station,web,workflows}.zip   blobs/sha256/<sha256> on the channel
 # One --published for the whole run (PUBLISHED): the same inputs sign the same bytes on a rerun. The signing key reaches
 # package.mjs on its stdin only (sign_bundle); --expect-key-id makes it refuse any other key before writing anything.
 # The snapshot must still have its freeze fingerprint (no test or build changed it).
@@ -45,8 +46,9 @@ fi
 for arch in "${ARCHES[@]}"; do
   digest=$(dryval "<W/pf-artifact/SHA256SUMS 里 $arch/aihub 的 sha256>" aihub_digest "$W/pf-artifact" "$arch")
   dry || [[ ${#digest} == 64 ]] || die "取不到 $arch/aihub 的 sha256"
+  runtime=$(dryval "<ARTIFACTS/node/<runtime.json 的版本>/$arch>" runtime_dir "$arch") || die "准备不了 $arch 的 Node（runtime.json 钉值，见上）"
   sign_bundle "$L/package.log" "$P/workstation/bundle/package.mjs" --version "$VERSION" --channel "$DIST_CHANNEL" \
-    --arch "$arch" --pf-artifact "$W/pf-artifact/$arch" --aihub-sha256 "$digest" --web "$W/web" --out "$W/bundle" \
+    --arch "$arch" --pf-artifact "$W/pf-artifact/$arch" --aihub-sha256 "$digest" --runtime "$runtime" --web "$W/web" --out "$W/bundle" \
     --published "$PUBLISHED" --requires-base "$BUNDLE_REQUIRES_BASE" --stage0 "$STAGE0" --security "$SECURITY" --key-name "$DIST_KEY_NAME" --expect-key-id "$DIST_KEY_ID" \
     --launcher "$P/workstation/launcher" "${history[@]}" || die "package.mjs $arch 失败（见 $L/package.log）"
   out=$W/bundle/$arch

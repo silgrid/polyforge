@@ -1,15 +1,17 @@
 #!/usr/bin/env bash
 # pf: this release's pf artifact in W/pf-artifact, the one every later step uses, built from the frozen commit itself
 # (boot/CONTRACT.md 附录 D):
-#   <arch>/pf      the TS pf, one JavaScript file whose first line is the image's node, the same bytes for both
-#                  architectures: packages/pf-cli/scripts/build.mjs of the snapshot W/source (its dependencies are the
-#                  deps step's npm ci), stamped v<version> and the commit;
+#   <arch>/pf      the TS pf, one JavaScript file (the Bundle's bin/pf.mjs, run by bin/pf on the release's own Node),
+#                  the same bytes for both architectures: packages/pf-cli/scripts/build.mjs of the snapshot W/source
+#                  (its dependencies are the deps step's npm ci), stamped v<version> and the commit;
 #   <arch>/aihub   the built-in AIHub (station/aihub/aihub in the Bundle; `pf aihub` hands over to it): the freeze's
 #                  W/source.tar unpacked into W/pf-src (W/source stays the snapshot), then per arch
 #                  `make dev-build VERSION=v<version> COMMIT=<commit>` — the Go executable of cmd/aihub (GS);
+#   <arch>/bootloader  the host image's stage 0 (images.sh builds it in): `make bootloader-build` per arch in W/pf-src,
+#                  a static Linux ELF for the arch (no program interpreter);
 #   <arch>/workflows, <arch>/skills/polyforge, <arch>/skills/output-format   from the same tar (package.mjs puts the
 #                  skills under station/skills/);
-#   SHA256SUMS (pf and aihub per arch: package.mjs pins the AIHub's), BUILD-INFO (version=, commit=).
+#   SHA256SUMS (pf, aihub and bootloader per arch: package.mjs pins the AIHub's), BUILD-INFO (version=, commit=).
 # package.mjs builds the station itself from the snapshot and stamps it with pf's own version.
 set -euo pipefail
 # shellcheck source=../common.sh
@@ -28,16 +30,19 @@ for arch in "${ARCHES[@]}"; do
   run cp "$dest/pf.js" "$dest/$arch/pf"
   run_to "$L/aihub-build-$arch.log" flock "$HEAVY_LOCK" env CGO_ENABLED=0 GOOS=linux GOARCH="$arch" \
     make -C "$W/pf-src" dev-build VERSION="v$VERSION" COMMIT="$commit" OUT="$dest/$arch/aihub" || die "aihub $arch 编译失败（见 $L/aihub-build-$arch.log）"
+  run_to "$L/bootloader-build-$arch.log" flock "$HEAVY_LOCK" env GOARCH="$arch" \
+    make -C "$W/pf-src" bootloader-build OUT="$dest/$arch/bootloader" || die "bootloader $arch 编译失败（见 $L/bootloader-build-$arch.log）"
+  check "$arch/bootloader 是 $arch 的静态 ELF（没有程序解释器）" static_elf "$dest/$arch/bootloader" "$arch"
   run tar -x -C "$dest/$arch" -f "$W/source.tar" workflows skills/polyforge skills/output-format
   check "$arch/skills/polyforge/SKILL.md 就位" test -s "$dest/$arch/skills/polyforge/SKILL.md"
   check "$arch/skills/output-format/SKILL.md 就位" test -s "$dest/$arch/skills/output-format/SKILL.md"
 done
 run rm -f "$dest/pf.js"
 if dry; then
-  note "写 W/pf-artifact/SHA256SUMS（两种架构的 pf、aihub）、BUILD-INFO（version=v$VERSION commit=$commit），node amd64/pf --json version 核对，amd64/aihub --version 能答"
+  note "写 W/pf-artifact/SHA256SUMS（两种架构的 pf、aihub、bootloader）、BUILD-INFO（version=v$VERSION commit=$commit），node amd64/pf --json version 核对，amd64/aihub --version 能答"
   exit 0
 fi
-(cd "$dest" && sha256sum arm64/pf amd64/pf arm64/aihub amd64/aihub > SHA256SUMS)
+(cd "$dest" && sha256sum arm64/pf amd64/pf arm64/aihub amd64/aihub arm64/bootloader amd64/bootloader > SHA256SUMS)
 {
   echo "version=v$VERSION"
   echo "commit=$commit"
@@ -50,7 +55,6 @@ fi
   echo "source-fingerprint=$(cat "$W/source-fingerprint.txt")"
   echo "built=$(utc)"
 } > "$dest/BUILD-INFO"
-# The TS pf's first line names the image's node, which this machine may not have: run it with this node.
 node "$dest/amd64/pf" --json version > "$dest/version-amd64.json"
 [[ $(jq -r .version "$dest/version-amd64.json") == "v$VERSION" && $(jq -r .commit "$dest/version-amd64.json") == "$commit" ]] ||
   die "amd64/pf 的 version/commit 不是 v$VERSION/$commit"

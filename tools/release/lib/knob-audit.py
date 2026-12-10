@@ -12,7 +12,7 @@ release artefacts leave every knob inert.
   knob-audit.py image-inspect --registry R --label L JSON    docker image inspect output: Env, Cmd and Entrypoint.
   knob-audit.py image-tar --registry R --label L TAR.ZST     a docker-save/OCI tar (zstd): its config's Env/Cmd/Entrypoint.
   knob-audit.py launch --registry R --label L FILE [--own PATH]  a shipped launch file (compose, Caddyfile, start.mjs,
-        boot-station.sh, enter-station.sh, install-workstation.sh). FAIL: it names a knob, except the knobs whose
+        enter-station.sh, install-workstation.sh). FAIL: it names a knob, except the knobs whose
         registry `where` is PATH (the file's own knobs, read only: never passed on with --env/-e/environment).
   knob-audit.py apk --registry R APK                         the release APK: debuggable, signing, ABI, exported
         components, network security config trust anchors, embedded CAs, debug hooks in the dex. FAIL only when a
@@ -513,7 +513,7 @@ def self_test():
         expect("bundle: harness name and test file fail", bundle(reg, "t", [zp]) == 3)
         pz = os.path.join(d, "pf.zip")
         with zipfile.ZipFile(pz, "w") as zz:
-            zz.writestr("bin/pf", "#!/opt/polyforge/node/bin/node\nconst k = process.env.PF_NEW_TEST_KNOB;\n")
+            zz.writestr("bin/pf", "#!/usr/bin/env node\nconst k = process.env.PF_NEW_TEST_KNOB;\n")
             zz.writestr("bin/README", "PF_OTHER_TEST_KNOB in a text file\n")
         expect("bundle: an extensionless node script (bin/pf) is scanned, other extensionless files are not",
                bundle(reg, "t", [pz]) == 1 and any("bin/pf" in w and "PF_NEW_TEST_KNOB" in w for _, w in findings))

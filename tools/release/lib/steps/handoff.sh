@@ -167,7 +167,7 @@ done
     echo "## 只能在 Mac 上验收"
     echo
     echo "1. **安装**：\`curl -fsSL $SITE_ORIGIN/install-mac.sh | sh\`（在 ${FULL_VERSION:-上一版} 应用上）；首启（空卷）从分发频道下载并验签最新 Bundle（需联网；断网时启动失败提示「首次启动需要联网」），设置 → 主机显示 \`$VERSION\`，会话、凭据、工作空间、内置 AIHub 数据都在；\`host-image.json\` 的 current/previous 正确。"
-    echo "2. **第二次启动不再 load**（日志计时 < 5 s）；\`docker --context kiri exec polyforge-kiri-workstation /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status\` 为 running/ready。"
+    echo "2. **第二次启动不再 load**（日志计时 < 5 s）；\`docker --context kiri exec polyforge-kiri-workstation /opt/polyforge/bootstrap/bootloader status\` 为 running/ready。"
     echo "3. **菜单「检查更新…」**：已是最新版本 $VERSION；断网时给出无法检查的提示。"
     echo "4. **新建 Docker 主机**：安装命令指向 \`$DL_ORIGIN/channels/$DIST_CHANNEL/installer/$installer\`，带 sha256sum -c、没有 --version。"
     echo "5. **Landlock / 受限模式、arm64 断电矩阵**：QEMU 下验不了，真 Mac 上用一次文件工具；退出应用（红色按钮、⌘W、⌘Q）时「正在保存本机现场…」，90 s 内完全退出。"

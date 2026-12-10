@@ -3,15 +3,16 @@
 # snapshot's workstation/launcher, the rest of station with the snapshot's service):
 #  channel envelope  verifies with the public key (key id DIST_KEY_ID, kind bundle, channel, version); payload = the signed
 #                    bytes in payload-<v>.json; platform, published = PUBLISHED, requires.base = BUNDLE_REQUIRES_BASE,
-#                    stage0 = STAGE0, security = SECURITY; exactly the components pf station web workflows; each ZIP's
+#                    stage0 = STAGE0, security = SECURITY; exactly the components pf runtime station web workflows; each ZIP's
 #                    sha256 and size;
 #  components        each unpacked alone into W/bundle-check/<arch>/x (members only under its own root); every tree
-#                    recomputed with stage 1's own pf-tree-v1 (launcher/tree.mjs) equals the payload's; bin/pf,
-#                    station/aihub/aihub (its aihub), station/skills/polyforge, station/skills/output-format,
+#                    recomputed with stage 1's own pf-tree-v1 (launcher/tree.mjs) equals the payload's; bin/pf =
+#                    package.mjs PF_WRAPPER, bin/pf.mjs (its pf), runtime/ = runtime_dir's (the pinned Node and its
+#                    LICENSE), station/aihub/aihub (its aihub), station/skills/polyforge, station/skills/output-format,
 #                    workflows = W/pf-artifact/<arch>/workflows file for file (the factory lanes and the `_` trees)
 #                    but workflows/_official.json, the packer's official set, whose
 #                    release and lanes equal pf-core's buildOfficialSet over W/pf-artifact/<arch>/workflows; station/station.mjs and station/hub-key.mjs = the snapshot's
-#                    bundle/build-station.mjs built again, stamped with bin/pf's own --json version (CONTRACT 附录 D);
+#                    bundle/build-station.mjs built again, stamped with bin/pf.mjs's own --json version (CONTRACT 附录 D);
 #                    station/src.ts = the snapshot's bundle/station-src.ts (the transition placeholder);
 #                    station/skills holds exactly polyforge, output-format and import-v02; station/launcher = the snapshot's
 #                    launcher's shipped files (*.mjs, *.md; no test/, fixtures/, *.test.mjs) and nothing else;
@@ -78,9 +79,9 @@ for arch in "${ARCHES[@]}"; do
   [[ ! -e $out/legacy ]] || die "$arch 有 legacy/：老格式止于 dev.28，package.mjs 不再写它"
   [[ $(jq -r '[.schema, .kind, .channel, .version, .platform, .published, .requires.base, .stage0, .security] | map(tostring) | join(" ")' "$payload") == \
      "2 bundle $DIST_CHANNEL $VERSION linux/$arch $PUBLISHED $BUNDLE_REQUIRES_BASE $STAGE0 $SECURITY" ]] || die "$arch payload 字段不对：$(head -c 300 "$payload")"
-  [[ $(jq -r '[.components[].name] | join(" ")' "$payload") == 'pf station web workflows' ]] || die "$arch 组件不是 pf station web workflows"
+  [[ $(jq -r '[.components[].name] | join(" ")' "$payload") == 'pf runtime station web workflows' ]] || die "$arch 组件不是 pf runtime station web workflows"
   mkdir -p "$x"
-  for c in pf station web workflows; do
+  for c in pf runtime station web workflows; do
     zip=$out/components/$c.zip
     [[ $(sha256sum "$zip" | cut -d ' ' -f1) == "$(jq -r --arg c "$c" '.components[] | select(.name == $c) | .sha256' "$payload")" ]] || die "$arch $c.zip sha256"
     [[ $(stat -c %s "$zip") == "$(jq -r --arg c "$c" '.components[] | select(.name == $c) | .size' "$payload")" ]] || die "$arch $c.zip size"
@@ -97,12 +98,17 @@ for arch in "${ARCHES[@]}"; do
   [[ $trees == "$(jq -c '[.components[] | {key: .name, value: .tree}] | from_entries' "$payload")" ]] ||
     die "$arch 树摘要与 payload 不同：$trees"
   top=$(cd "$x" && find . -mindepth 1 -maxdepth 1 -printf '%f\n' | LC_ALL=C sort | tr '\n' ' ')
-  [[ $top == 'bin station web workflows ' ]] || die "$arch 顶层目录是 '$top'"
-  cmp "$x/bin/pf" "$W/pf-artifact/$arch/pf" || die "$arch bin/pf 不是 pf 制品"
+  [[ $top == 'bin runtime station web workflows ' ]] || die "$arch 顶层目录是 '$top'"
+  cmp "$x/bin/pf.mjs" "$W/pf-artifact/$arch/pf" || die "$arch bin/pf.mjs 不是 pf 制品"
+  cmp -s "$x/bin/pf" <(node --input-type=module -e 'process.stdout.write((await import(process.argv[1])).PF_WRAPPER)' "$bundle/package.mjs") ||
+    die "$arch bin/pf 不是 package.mjs 的 PF_WRAPPER"
+  runtime=$(runtime_dir "$arch") || die "准备不了 $arch 的 Node"
+  [[ $(cd "$x/runtime" && find . -type f -printf '%P\n' | LC_ALL=C sort | tr '\n' ' ') == 'LICENSE bin/node ' ]] || die "$arch runtime/ 不只是 bin/node 与 LICENSE"
+  for f in bin/node LICENSE; do cmp -s "$x/runtime/$f" "$runtime/$f" || die "$arch runtime/$f 不是 runtime.json 钉住的 Node 的"; done
   cmp "$x/station/aihub/aihub" "$W/pf-artifact/$arch/aihub" || die "$arch station/aihub/aihub 不是 pf 制品的 aihub"
   [[ $(stat -c %a "$x/station/aihub/aihub") == *[1357]* ]] || die "$arch station/aihub/aihub 没有执行位"
-  # The station bundle again from the snapshot, with the stamp package.mjs took from bin/pf (附录 D1): the same bytes.
-  stamp=$(node "$x/bin/pf" --json version) || die "$arch bin/pf --json version 失败"
+  # The station bundle again from the snapshot, with the stamp package.mjs took from bin/pf.mjs: the same bytes.
+  stamp=$(node "$x/bin/pf.mjs" --json version) || die "$arch bin/pf.mjs --json version 失败"
   node "$bundle/build-station.mjs" --out "$W/bundle-check/$arch/station-build" --version "$(jq -r .version <<< "$stamp")" \
     --commit "$(jq -r '.commit // ""' <<< "$stamp")" > /dev/null || die "$arch 重建 station 失败"
   for f in station.mjs hub-key.mjs; do cmp -s "$x/station/$f" "$W/bundle-check/$arch/station-build/$f" || die "$arch station/$f 与快照重建的不同"; done

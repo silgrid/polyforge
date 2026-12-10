@@ -15,6 +15,7 @@ const mode = process.env.MODE ?? 'degraded';
 const T = join(tree, 'apps/workstation/launcher/test');
 const fx = await import(join(T, 'fixtures.mjs'));
 const { buildStation } = await import(join(tree, 'apps/workstation/bundle/build-station.mjs'));
+const { PF_WRAPPER } = await import(join(tree, 'apps/workstation/bundle/package.mjs'));
 const root = await fx.directory({ after() {} }, 'T1-g5-');
 const built = {};
 for (const v of ['v0.2.4', 'v0.2.5']) {
@@ -39,7 +40,8 @@ async function release(v) {
     aihub = aihub.replace(`setTimeout(() => createServer((req, res) => res.writeHead(401`, `setTimeout(() => createServer((req, res) => (req.headers.authorization === 'Bearer fixture-issued-key-0123456789' || /fixture-issued-key/.test(JSON.stringify(req.headers))) ? res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ id: 'usr_fixture1', email: 'owner@builtin.polyforge.local', display_name: 'Polyforge', role: 'admin' })) : res.writeHead(401`);
   }
   return { ...await fx.launcherFiles(), ...workflows,
-    'bin/pf': [await readFile(join(built[v].out, 'pf'), 'utf8'), 0o100755],
+    'bin/pf': [PF_WRAPPER, 0o100755], 'bin/pf.mjs': [await readFile(join(built[v].out, 'pf'), 'utf8'), 0o100644],
+    'runtime/bin/node': [fx.runtimeNode, 0o100755],
     'station/station.mjs': [await readFile(join(built[v].out, 'station.mjs'), 'utf8'), 0o100644],
     'station/hub-key.mjs': [await readFile(join(built[v].out, 'hub-key.mjs'), 'utf8'), 0o100644],
     'station/aihub/aihub': [aihub, 0o100755],
@@ -47,7 +49,7 @@ async function release(v) {
     'station/package.json': ['{"type":"module"}\n', 0o100644], 'web/index.html': [`<title>${v}</title>`, 0o100644] };
 }
 const oldFiles = await release('v0.2.4');
-const image = await fx.makeImage(root, { seedFiles: oldFiles, seedVersion: '0.3.0-dev.2', stage0File: fx.bootloader });
+const image = await fx.makeImage(root, { seedFiles: oldFiles, seedVersion: '0.3.0-dev.2', stage0File: fx.bootloader() });
 const signer = fx.channelKey();
 const files = join(root, 'channel');
 await fx.writeChannel(files, await fx.publish(root, signer, '0.3.0-dev.2', oldFiles));
@@ -72,7 +74,7 @@ const plan = mode === 'owner' ? [
   { do: 'stop' }, revert, { do: 'cli', args: ['status'] },
 ];
 const log = join(root, 'requests.jsonl');
-const env = { FIXTURE_LOG: log, DRIVER_LOCK: '1', PF_BOOT_TEST_SCALE: '0.2', PF_STATION_WORKSPACE: join(root, 'ws'),
+const env = { FIXTURE_LOG: log, PF_BOOT_TEST_SCALE: '0.2', PF_STATION_WORKSPACE: join(root, 'ws'),
   ...(mode === 'owner' && { PF_STATION_AIHUB_DEFAULT: 'on', PF_STATION_OWNER_LOGIN: 'alice' }) };
 let output;
 try { output = await fx.inNamespace(join(T, 'driver.mjs'), [image.bootstrap, files, image.state, JSON.stringify(plan)], env, { mount: true }); }

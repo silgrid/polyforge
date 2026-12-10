@@ -40,17 +40,6 @@ SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
 # The old /bundle/dev and /bundle/dev2 channel is retired (polyforge#337): no step reads, checks or writes it; a release
 # goes to the distribution channel only (DL_ORIGIN, the VM, the mirror).
-# The last dev.22–25 image, as the dev.25 run recorded it: the start of smoke-local's and drill's legacy-adopt (a
-# dev.22–25 volume taken over by this release's image through the local test channel).
-LEGACY_VERSION=0.3.0-dev.25
-LEGACY_IMAGE_amd64=polyforge-workstation-kiri:286-dev25-amd64
-LEGACY_IMAGE_arm64=polyforge-workstation-kiri:286-dev25-arm64
-# The M image (dev.26: stage 0 version 1 with its seed, level 1), as the dev.26 run recorded it: smoke-bundle upgrades a
-# host of it to this release's real envelope through a local copy of the distribution channel (SEEDLESS). Delete when
-# no M host is left (the owner says so).
-M_VERSION=0.3.0-dev.26
-M_IMAGE_amd64=polyforge-workstation-kiri:286-dev26-amd64
-M_IMAGE_ID_amd64=sha256:3a13413d188b3905645572ac3ec35ece1307ece3bf35027e8efa37ed284aaabe
 BUNDLE_HTTP=pf286-dev-bundle-http                # the retired old channel's server: cleanup_prefix never removes it, should it still run
 # Caddy for the Linux HTTPS front: pinned by image ID and source digest (plan-v2 §4.2 installer.caddy), shipped as a
 # zstd docker save under deps/amd64/ and kept for good in ARTIFACTS/caddy (one file, its name never takes other bytes).
@@ -71,9 +60,9 @@ ARCHES=(arm64 amd64)
 # Base image B (kiri/base/Containerfile; plan-v2 §6, M-design §6 R row): built once per level and reused by ID.
 # ARTIFACTS/base/L<level>/<arch>/{oci/ (OCI layout: the build context the host image is built FROM), base.json}.
 ARTIFACTS=${RELEASE_ARTIFACTS:-$CH/artifacts}
-BASE_LEVEL=4                                     # the level of B (O4: M = 1; dev.27 = 2, apt security refresh; dev.29 = 3, curl + govulncheck; dev.31 = 4, build-essential)
-BUNDLE_REQUIRES_BASE=1                           # requires.base of every Bundle: level-1 (dev.26) hosts still take them
-STAGE0=2                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 B)
+BASE_LEVEL=5                                     # the host image's level, the Go bootloader's (internal/bootloader Level; CONTRACT 附录 I); B's archive key
+BUNDLE_REQUIRES_BASE=$BASE_LEVEL                 # requires.base of every Bundle: the stage 0 level that runs a release's own Node
+STAGE0=3                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 I)
 IMAGE_GATES=9                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)
 DEV_KEY_ID=dev-1a312310322d2bf5                # the one key id of release, rc and dev (envelope.mjs key-id --name dev)
 # Test and packaging fixtures, copied (cp -a, sha256 checked; originals kept) into the channel task's deps/:
@@ -146,8 +135,8 @@ utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 # site: only the home page (SITEONLY): stage --site-only builds it from the channel's live envelopes, then the same
 # rehearse and publish-vm; no build, no signing, no envelope, no index, no handoff state.
 # Release types (SEEDLESS, owner 12-03): images carry no Bundle, so the three artefacts go out on their own rhythm:
-#   bundle  frequent: the signed Bundles only. Smoked against the images hosts run: smoke-bundle (the M image and the
-#           last seedless image take this release's real envelope from a local copy of the channel). Never publishes a
+#   bundle  frequent: the signed Bundles only. Smoked against the image hosts run: smoke-bundle (the last image
+#           release's image takes this release's real envelope from a local copy of the channel). Never publishes a
 #           client app or an APK.
 #   app     the Mac app (on the last image release's image) and the Android APK, each behind its gate (mac's checks,
 #           android-smoke, knob-audit). No Bundle, no image.
@@ -248,19 +237,19 @@ step_title() {   # step_title STEP [MODE]
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
     verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
-    pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）与每架构的 AIHub（W/source.tar 的 make dev-build），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
+    pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）、每架构的 AIHub（W/source.tar 的 make dev-build）与 stage 0（make bootloader-build，静态 ELF），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
     aihub) echo '共享 AIHub 的频道文件（两个架构，polyforge#302）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
-    package) echo "package.mjs：每架构 4 个组件 + 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
+    package) echo "package.mjs：每架构 5 个组件（含 runtime：apps/workstation/bundle/runtime.json 钉住的 Node）+ 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
     bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
     base) echo "基础镜像 B（level $BASE_LEVEL）：已存档就核对复用，没有才构建（ARTIFACTS/base/L$BASE_LEVEL/<arch>/oci）" ;;
-    images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（stage0 2），门禁 test-in-image.sh --host（真 dev key，9 道含本地测试频道首启与本次 Bundle 的原生冒烟；QEMU 下只跑门禁），Env 对比，两架构导出 zstd -19 -T0' ;;
+    images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（Go bootloader，stage0 3），门禁 test-in-image.sh --host（真 dev key，9 道含本地测试频道首启与本次 Bundle 的原生冒烟；QEMU 下只跑门禁），Env 对比，两架构导出 zstd -19 -T0' ;;
     caddy) echo 'Caddy 镜像：zstd docker save 存档（不可变），核对镜像 ID 与来源 digest' ;;
     installer) echo 'Linux 主机安装包：package-installer.sh --base --caddy --caddy-source --channel' ;;
     mac) echo 'Mac 包（不带主机镜像：首次启动从频道下载 base/arm64，再联网下载 Bundle）：配对的 arm64 base 在 image/full 是本次 images 的导出，在 app 是频道上线的 base/arm64（验签）；package:mac、verify-mac、test:desktop、交付目录' ;;
-    smoke-local) echo 'smoke-local：安装包里的 http/https/http-remote、aihub（本地频道装本版本 Bundle）、upgrade、rollback-broken、legacy-adopt（dev.25 起点）、revert，对外访问 e2e（amd64，本地测试频道）' ;;
+    smoke-local) echo 'smoke-local：安装包里的 http/https/http-remote、aihub（本地频道装本版本 Bundle）、upgrade、rollback-broken、revert，对外访问 e2e（amd64，本地测试频道）' ;;
     ssh-e2e) echo 'SSH e2e：DinD 真装主机（本次安装器与镜像，本地频道装本版本 Bundle）与自动安装 Docker' ;;
-    drill) echo 'arm64 演练（QEMU）：dev.25 镜像的卷被本版本镜像接管（从本地测试频道取 Bundle），离线 revert 后 dev.25 镜像照常启动' ;;
-    smoke-bundle) echo "Bundle 冒烟：本次真实签名信封放进本地频道副本；M 镜像（$M_VERSION）主机在线升级到本版本，现有无种子镜像空卷首启直接装本版本（amd64）" ;;
+    drill) echo 'arm64 演练（QEMU）：本版本镜像从本地测试频道首启，在线升级与在线、离线 revert（Mac 的路径）' ;;
+    smoke-bundle) echo "Bundle 冒烟：本次真实签名信封放进本地频道副本；主机镜像（image/full 为本次的，bundle 为上次镜像发布的，stage0 $STAGE0）空卷首启直接装本版本（amd64）" ;;
     stage) echo '分发频道：items.json → 签信封（私钥只走 stdin）→ 用签好的 mac 信封 build 主页 → 一次上传（PROMOTE.json + 文件）' ;;
     gates) echo "安全门（上传的字节）：密钥扫描（签名私钥只走 stdin、嵌套压缩包、按 sha256 缓存）、信任链与信封、knob-audit、APK、vm-check（只读）、无种子镜像（stage0 $STAGE0）" ;;
     rehearse) echo '分发频道：在镜像目录的一次性副本上用同一个 pf-channel 完整 promote、验签、修剪 dry-run、回退演练' ;;
@@ -826,6 +815,41 @@ status_problems() {
 # ---------------------------------------------------------------- M: host images, base image B, channel.json
 host_tag() { printf '%s:286-%s-%s\n' "$KIRI_REPO" "$TAG" "$1"; }    # host_tag ARCH: this run's host image tag
 base_dir() { printf '%s/base/L%s/%s\n' "$ARTIFACTS" "$BASE_LEVEL" "$1"; }   # base_dir ARCH: B's archive directory
+# static_elf FILE ARCH: FILE is a 64-bit Linux ELF executable for ARCH with no program interpreter (PT_INTERP): it
+# runs where no dynamic loader or library is (the host image's stage 0).
+static_elf() {
+  python3 -I -c '
+import struct, sys
+b = open(sys.argv[1], "rb").read()
+machine = {"amd64": 62, "arm64": 183}[sys.argv[2]]
+ok = b[:7] == b"\x7fELF\x02\x01\x01" and struct.unpack_from("<HH", b, 16) == (2, machine)
+phoff, (size, count) = struct.unpack_from("<Q", b, 32)[0], struct.unpack_from("<HH", b, 54)
+sys.exit(0 if ok and all(struct.unpack_from("<I", b, phoff + i * size)[0] != 3 for i in range(count)) else 1)' "$1" "$2"
+}
+# runtime_dir ARCH: the Bundle's runtime component for ARCH (bin/node and LICENSE of the nodejs.org release that
+# apps/workstation/bundle/runtime.json pins, from the snapshot), prepared once under ARTIFACTS/node/<version>/ and
+# reused: the tarball is checked against the pinned sha256 before anything is taken from it. Prints the directory.
+runtime_dir() {
+  local arch=$1 pins=$P/workstation/bundle/runtime.json version sha node_arch dir tarball
+  version=$(jq -r .version "$pins") sha=$(jq -r --arg a "$arch" '.sha256[$a]' "$pins")
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]] || { echo "runtime.json 没有 $arch 的 Node 钉值" >&2; return 1; }
+  node_arch=$(case $arch in amd64) echo x64 ;; *) echo "$arch" ;; esac)
+  dir=$ARTIFACTS/node/$version/$arch
+  if [[ ! -x $dir/bin/node || ! -s $dir/LICENSE ]]; then
+    tarball=$ARTIFACTS/node/$version/node-v$version-linux-$node_arch.tar.xz
+    mkdir -p "$ARTIFACTS/node/$version" || return 1
+    if [[ $(sha256sum "$tarball" 2> /dev/null | cut -d ' ' -f1) != "$sha" ]]; then
+      curl -fsSL -o "$tarball.part" "https://nodejs.org/dist/v$version/node-v$version-linux-$node_arch.tar.xz" || return 1
+      [[ $(sha256sum "$tarball.part" | cut -d ' ' -f1) == "$sha" ]] || { echo "Node $version $arch 的 sha256 不是钉值" >&2; rm -f "$tarball.part"; return 1; }
+      mv -f "$tarball.part" "$tarball" || return 1
+    fi
+    rm -rf "$dir.part" && mkdir -p "$dir.part/bin" || return 1
+    tar -xJf "$tarball" -C "$dir.part" --strip-components=1 --no-same-owner "node-v$version-linux-$node_arch/bin/node" \
+      "node-v$version-linux-$node_arch/LICENSE" || return 1
+    chmod 0755 "$dir.part/bin/node" && chmod 0644 "$dir.part/LICENSE" && rm -rf "$dir" && mv "$dir.part" "$dir" || return 1
+  fi
+  printf '%s\n' "$dir"
+}
 # The Android APK a release publishes (the channel's android series, plan-v2 §4.2), archived per release version:
 # ARTIFACTS/android/<version>/{<file>, android.json {file, sha256, size, versionCode, versionName, minSdk, abi,
 # signing, certSha256, source[, minHost, sourceSha256, sourceTree]}} (lib/android-pin.sh writes it from aapt2 and

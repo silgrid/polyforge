@@ -7,7 +7,7 @@ import time
 
 STATE = '/var/lib/polyforge/station'
 HOME = STATE + '/home'
-UPDATER = '/opt/polyforge/bootstrap/bundle.mjs'
+UPDATER = '/opt/polyforge/bootstrap/bootloader'
 ORIGIN = 'http://127.0.0.1:30143'
 
 
@@ -123,7 +123,7 @@ class Station:
         raise RuntimeError(f'Workstation did not accept login: {last}')
 
     def bundle(self, *segments, timeout=600):
-        return json.loads(docker('exec', self.name, 'node', UPDATER, *segments, timeout=timeout))
+        return json.loads(docker('exec', self.name, UPDATER, *segments, timeout=timeout))
 
     def settings(self, cookie):
         code, _, data = self.api('/api/settings', cookie=cookie, timeout=30)

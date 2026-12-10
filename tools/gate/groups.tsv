@@ -15,7 +15,7 @@ item	prep	webui	cmd	host	cd webui && npm ci --prefer-offline --no-audit --no-fun
 item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
 group	Q	never	always
 item	Q	ui-literals	cmd	host	python3 -I tools/release/lib/smoke/ui-literals.py --root apps/client/src tools/release/lib/smoke/ui-check.mjs
-item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/client workstation=apps/workstation site=apps/site android=apps/android ios=apps/ios packages=packages
+item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/client workstation=apps/workstation site=apps/site android=apps/android ios=apps/ios packages=packages bootloader=internal/bootloader
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
 item	Q	local-literals	cmd	host	python3 -I tools/gate/test-literals.py --root .
 item	Q	release-suites	cmd	host	python3 -I tools/gate/release-suites.py --root .
@@ -43,7 +43,6 @@ item	G2	e2e-network	cmd	host	bash tools/gate/lib/e2e.sh network
 group	G3	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
 item	G3	kill9	cmd	netns	bash tools/gate/lib/e2e.sh list kill9.d
 group	G5	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
-item	G5	two-stage	cmd	host	cd apps && "$GATE_NODE" --test --test-concurrency=1 --test-name-pattern='^G5' workstation/launcher/test/two-stage.test.mjs
 item	G5	real-station-degraded	cmd	host	MODE=degraded "$GATE_NODE" tools/gate/lib/real-station.mjs "$GATE_REPO" "$GATE_OUT/G5.real-station-degraded.json"
 item	G5	real-station-owner	cmd	host	MODE=owner "$GATE_NODE" tools/gate/lib/real-station.mjs "$GATE_REPO" "$GATE_OUT/G5.real-station-owner.json"
 item	G5	installer	cmd	host	mkdir -p "$GATE_OUT/tmp" && cd apps/workstation && TMPDIR="$GATE_OUT/tmp" WORKSTATION_TEST_REAL_COMPOSE=1 bash ./test-install-workstation.sh

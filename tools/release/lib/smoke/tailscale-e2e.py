@@ -74,7 +74,7 @@ from msmoke import serve  # noqa: E402  (the test channel's switch: which releas
 HEADSCALE_SHA256 = '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b'   # headscale_0.29.8_linux_amd64
 STATE = '/var/lib/polyforge/station'
 TS_DIR = STATE + '/tailscale'
-BOOTSTRAP = '/opt/polyforge/bootstrap/bundle.mjs'
+BOOTSTRAP = '/opt/polyforge/bootstrap/bootloader'
 PRIMARY_HOST = '127.0.0.1:30141'
 PRIMARY = 'http://' + PRIMARY_HOST   # run_host's default; the host's primary origin is its HTTPS front's
 # How the Linux installer starts a host (compose privileged, user 0:0, PF_STATION_USER=0:0: the host runs as root only,
@@ -774,7 +774,7 @@ class Run:
         return sorted(int(pid) for pid in out.split())
 
     def launcher(self):
-        return json.loads(docker('exec', self.host, 'node', BOOTSTRAP, 'tailscale', 'status'))
+        return json.loads(docker('exec', self.host, BOOTSTRAP, 'tailscale', 'status'))
 
     def remote(self, via=None, cookie=None):
         reply = (via or self.primary).request('GET', '/api/host/remote', cookie=cookie or self.cookie, origin=None, timeout=30)
@@ -971,7 +971,7 @@ class Run:
         # (stage 0's trial); tailscaled restarts with it (Q4); the HTTPS page and phone-a on the tailnet both watch it.
         pids = self.tailscaled_pids()
         serve(f'{self.srv}/good', self.arch, self.next)
-        discovered = json.loads(docker('exec', self.host, 'node', BOOTSTRAP, 'check', timeout=60))
+        discovered = json.loads(docker('exec', self.host, BOOTSTRAP, 'check', timeout=60))
         started = self.primary.request('POST', '/api/host/update', {'version': self.next}, cookie=self.cookie, timeout=60)
         if started.status != 202:
             raise Failed(f'POST /api/host/update over HTTPS ({self.primary.origin}): {describe(started)}')

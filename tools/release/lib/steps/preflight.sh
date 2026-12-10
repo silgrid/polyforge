@@ -148,9 +148,6 @@ apk_source_ok() {   # app/full: a pinned APK carries its source archive (android
   fi
   echo "APK 带源码存档（sourceSha256 $(jq -r '.sourceSha256[0:12]' "$rec")…）"
 }
-m_image_ok() {   # smoke-bundle's M start image (common.sh M_*) is here with its recorded ID
-  [[ $(docker image inspect --format '{{.Id}}' "$M_IMAGE_amd64" 2> /dev/null) == "$M_IMAGE_ID_amd64" ]] || { echo "$M_IMAGE_amd64 不在或 ID 不是 $M_IMAGE_ID_amd64"; return 1; }
-}
 # mac_base_live: app: the channel's live base/arm64 in the mirror verifies (key id, channel, kind base, linux/arm64): the
 # arm64 host image the Mac app pairs with (MACSPLIT; the mac step reads it again). Read with the checkout's envelope.mjs:
 # the freeze has not run yet.
@@ -186,14 +183,14 @@ verdict "分发频道已给出（--channel）：${DIST_CHANNEL:-无}" dist_check
 verdict "公钥的 key id 是 $(dist_key_id)（镜像 channel.json 的 keyId）" key_is_dev
 verdict "版本 $VERSION 属于 $LINE 线" version_in_line "$VERSION"
 verdict "提交的产品树（apps/）有 client/、workstation/、site/ 与根锁文件" exists_all "$REPO/package-lock.json" "$APPS/client/package.json" \
-  "$APPS/workstation/bundle/package.mjs" "$APPS/workstation/launcher/supervise.mjs" "$APPS/workstation/boot/bootloader.mjs" \
+  "$APPS/workstation/bundle/package.mjs" "$APPS/workstation/launcher/supervise.mjs" "$REPO/cmd/bootloader/main.go" \
   "$APPS/workstation/channel/envelope.mjs" "$APPS/site/build.mjs" "$APPS/workstation/kiri/base/Containerfile" \
   "$APPS/workstation/kiri/export-base.mjs"
 verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil、对外访问 e2e 的 Tailscale 镜像与 Headscale）" deps_intact
 [[ $MODE == bundle ]] || verdict 'full 夹具：DinD Dockerfile' exists_all "$LIB/smoke/ssh/dind/Dockerfile"
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict "频道 $( (( REHEARSAL )) && echo "${LAST_CHANNEL:-?}（上次发布的频道）" || echo "$DIST_CHANNEL") 上次 full 发布的状态（冒烟起点镜像）" state_full
-verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL（level-1 主机照常收到）" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
+verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
 [[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok
 # shellcheck disable=SC2046 # one shipped revision per word
@@ -224,7 +221,6 @@ verdict 'Docker 可用' docker info --format '{{.ServerVersion}}'
 verdict "$CADDY_IMAGE 在本机，ID 与来源 digest 是钉值" caddy_pinned
 verdict '起点镜像在本机且 ID 与记录一致' images_recorded
 ! builds_with_qemu "$MODE" || verdict "arm64 容器能运行：$FULL_IMAGE_arm64 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$FULL_IMAGE_arm64"
-! in_plan "$MODE" smoke-bundle || verdict "smoke-bundle 的 M 起点镜像 $M_IMAGE_amd64 在本机且 ID 一致" m_image_ok
 ! builds_with_qemu "$MODE" || verdict 'docker buildx 可用' docker buildx version
 if builds_images "$MODE"; then
   verdict "$SSHD_IMAGE 在本机" docker image inspect "$SSHD_IMAGE"

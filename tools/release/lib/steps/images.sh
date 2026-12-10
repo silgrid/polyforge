@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 # images (image, full): the seedless host image per arch from the snapshot's workstation/kiri/Containerfile (SEEDLESS,
 # boot/CONTRACT.md 附录 B; README.md 「构建」 there): FROM base image B by manifest digest
-# (--build-context base=oci-layout://ARTIFACTS/base/…/oci@digest), stage 0 (bundle.mjs + segfetch.mjs) + boot-station.sh
-# + enter-station.sh + channel.json (the new format, the dev key) + base.json (level, version = this release, stage0),
-# label ai.silgrid.polyforge.stage0, one COPY and an offline self-check RUN. No Bundle: a new volume's first boot
+# (--build-context base=oci-layout://ARTIFACTS/base/…/oci@digest), stage 0 (the Go bootloader W/pf-artifact/<arch>/bootloader,
+# --build-context bootloader=…) + enter-station.sh + channel.json (the new format, the dev key) + base.json (level,
+# version = this release, stage0), labels …base.level and ai.silgrid.polyforge.stage0, one COPY and an offline
+# self-check RUN (the bootloader's own self-check). No Bundle: a new volume's first boot
 # downloads the channel's. PF_CHANNEL_KEY_ID is passed only when the run's key is not the dev key (a rehearsal's test
 # images): otherwise the Containerfile's default (DEV_KEY_ID) is asserted.
 # Built by this run's own docker-container builder (the only kind that reads an OCI layout; removed at the end),
@@ -19,7 +20,7 @@
 #  - the image's layers are B's plus two (COPY, RUN); labels base=1, level BASE_LEVEL, stage0 STAGE0; channel.json =
 #    W/channel-config;
 #  - Env = B's Env with NODE_ENV, XDG_CONFIG_HOME, POLYFORGE_DATA_DIR set (C risk 4: never against the last full image);
-#  - User node, entrypoint enter-station.sh, cmd boot-station.sh;
+#  - User node, entrypoint enter-station.sh, cmd `bootloader boot`;
 #  - W/image-<arch>/image-id.txt "<id> linux/<arch>".
 # Both archives are compressed with `zstd -19 -T0` (level 19 on one core takes about ten times as long).
 # amd64 is exported for Linux: its archive `| zstd -19` → W/host/polyforge-base-<v>-amd64.tar.zst (the channel's
@@ -75,7 +76,7 @@ for arch in "${ARCHES[@]}"; do
     --platform "linux/$arch" --provenance=false --progress plain \
     --output type=docker --output "type=docker,dest=$image/image.tar,compression=uncompressed,force-compression=true" \
     --build-context "base=oci-layout://$bdir/oci@$digest" \
-    --build-context "bundle-channel=$W/channel-config" --build-arg "PF_IMAGE_VERSION=$VERSION" \
+    --build-context "bootloader=$W/pf-artifact/$arch" --build-context "bundle-channel=$W/channel-config" --build-arg "PF_IMAGE_VERSION=$VERSION" \
     --build-arg "PF_BASE_LEVEL=$BASE_LEVEL" --build-arg "PF_REVISION=$TAG" "${key_arg[@]}" \
     -f workstation/kiri/Containerfile -t "$tag" . || die "主机镜像 $arch 构建失败（见 $L/image-$arch.log）"
   # The release gates, with the run's key id (none given: the dev key's), then the in-image test groups as node; a gate
@@ -87,7 +88,7 @@ for arch in "${ARCHES[@]}"; do
     die "test-in-image.sh $tag --host 失败：$(grep -E '^(test-in-image: FAILED|gate .*: FAIL)' "$log" | tr '\n' ' ')（见 $log）"
   dry || [[ $(grep -c '^gate .*: ok$' "$log") == "$IMAGE_GATES" ]] ||
     die "test-in-image.sh $tag --host：通过的门禁 $(grep -c '^gate .*: ok$' "$log") 道，应为 $IMAGE_GATES 道（见 $log）"
-  note "核对 $tag：层 = B 的层 + 2；label base=1、level=$BASE_LEVEL、stage0=$STAGE0；channel.json = W/channel-config；Env = B 的 Env + ${expected_env[*]}；User node、入口 enter-station.sh、CMD boot-station.sh"
+  note "核对 $tag：层 = B 的层 + 2；label base=1、level=$BASE_LEVEL、stage0=$STAGE0；channel.json = W/channel-config；Env = B 的 Env + ${expected_env[*]}；User node、入口 enter-station.sh、CMD bootloader boot"
   dry && continue
   docker image inspect "$tag" > "$image/inspect.json"
   config=$bdir/oci/blobs/sha256/$(jq -r .config.digest "$bdir/oci/blobs/sha256/${digest#sha256:}" | cut -d : -f2)
@@ -103,7 +104,7 @@ for arch in "${ARCHES[@]}"; do
   got=$(jq -r '.[0].Config.Env[]' "$image/inspect.json" | LC_ALL=C sort)
   [[ $got == "$want" ]] || { diff <(printf '%s\n' "$want") <(printf '%s\n' "$got") > "$image/env-diff.txt" || true; die "$tag 的 Env 不是 B 的 Env + 预期集合（$image/env-diff.txt）"; }
   [[ $(jq -c '[.[0].Config.User, .[0].Config.Entrypoint, .[0].Config.Cmd]' "$image/inspect.json") == \
-     '["node",["/opt/polyforge/bootstrap/enter-station.sh"],["/opt/polyforge/bootstrap/boot-station.sh"]]' ]] ||
+     '["node",["/opt/polyforge/bootstrap/enter-station.sh"],["/opt/polyforge/bootstrap/bootloader","boot"]]' ]] ||
     die "$tag 的 User/Entrypoint/Cmd 不对"
   printf '%s %s\n' "$(jq -r '.[0].Id' "$image/inspect.json")" "linux/$arch" > "$image/image-id.txt"
   say "image $tag $(cat "$image/image-id.txt")（B $digest + 2 层；$IMAGE_GATES/$IMAGE_GATES 门禁通过；镜像内测试$(grep -q '^test-in-image: ok (gates only, emulated)$' "$log" && echo '在 QEMU 下不跑' || echo 通过)）"
