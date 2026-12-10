@@ -11,6 +11,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - 在要验证的提交的**干净 checkout** 里跑（HEAD 就是被验证的提交；有改动或未跟踪文件就拒绝）。跑的是这个提交自己的 `tools/gate/`。
 - 读发布配置（`PF_RELEASE_CONFIG`，默认 `~/.config/polyforge-release/release.env`，同发布工具）：记录与签名结果写在它的数据目录 `gate-records/`，签名用 `PF_RELEASE_SIGNING_KEY`。
 - 要 root：每一项都在私有挂载命名空间里跑，签名私钥那个文件被 `/dev/null` 盖住，测试读不到；`netns` 的项另外只有 lo。签名是全部项跑完后单独的一步，私钥只走 stdin（`lib/record.sh` 的 `gate_sign`）。这只防事故：外部贡献的代码先审再跑。
+- 门禁主机本身就是 polyforge 主机：开跑前去掉本机 station 的设置（全部 `PF_STATION_*` 与 `PF_DAEMON_SOCKET`），`PF_STATION_STATE` 指向本次 `--out` 下的空目录 `inherited-station-state/`。测试起的 station 若用了继承来的状态目录，只会写到那里；跑完它不空就失败、不写记录（Go 测试另有 `internal/testenv` 给每个测试进程自己的状态目录）。
 - 退出码：这次跑的每一项都是 0 时为 0。日志在 `--out`（默认 `<发布 scratch>/sessions/<UTC>-gate-<提交>`），每项一份 `<组>.<项>.log`，终端每项一行。
 - `--groups` 只跑列出的组（prep 总在最前）：部分运行，不写记录、不签名。合入后的快检就是 `--groups Q`。
 - `--base`：comment-lint、`git diff --check`、loc-report 的基准，默认与 `origin/main` 的 merge-base（没有就是 `HEAD^1`）。
