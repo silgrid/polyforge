@@ -5,9 +5,11 @@
 import { Failure } from './common.mjs';
 import { stage } from './release.mjs';
 
-// SIGTERM (the supervisor stops the download) ends the install through its own cleanup: no half tree stays behind.
+// SIGTERM (the supervisor stops the download) ends the install through its own cleanup: no half tree stays behind. It
+// comes more than once on a stop — stage 0's to the whole process group, then the supervisor's own — and every one is
+// taken here: a second must not end the process before its cleanup (the supervisor kills it after a grace).
 const stop = new AbortController();
-process.once('SIGTERM', () => stop.abort());
+process.on('SIGTERM', () => stop.abort());
 let text = '';
 for await (const chunk of process.stdin) text += chunk;
 try {

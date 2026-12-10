@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -281,5 +281,34 @@ async function suite() {
     assert.ok(!ch.requests.some(url => url.includes('/blobs/')));
     assert.equal(readStaged(tight), undefined);
     watch.stop();
+  });
+
+  test('a stopped install ends through its own cleanup, however many SIGTERMs come (stage 0\'s to the group, then the supervisor\'s)', async t => {
+    const ch = await serve(t);
+    await useImage(ch, { dev: false, channel: 'rc' });
+    // Its own web tree: no component an installed release could lend, so the install has to download.
+    const published = await publish(work, signer, '0.3.0-rc.13', { ...files, 'web/index.html': ['<title>rc.13</title>', 0o100644] },
+      { mutate: payload => { payload.channel = 'rc'; } });
+    for (const [name, bytes] of published.files) if (name !== 'manifest.json') ch.blobs.set(name, bytes);
+    const held = Promise.withResolvers();
+    ch.hold = held.promise;
+    t.after(() => held.resolve());
+    const [command, ...args] = stageCommand();
+    const child = spawn(command, args, { stdio: ['pipe', 'pipe', 'pipe'] });
+    let err = '';
+    child.stderr.on('data', chunk => { err += chunk; });
+    const closed = new Promise(resolve => child.once('close', (code, signal) => resolve({ code, signal })));
+    const info = { version: '0.3.0-rc.13', envelope: JSON.parse(published.envelope),
+      components: published.components.map(item => ({ ...item, root: { pf: 'bin' }[item.name] ?? item.name })) };
+    // Two SIGTERMs apart, each taken: the child is still there to clean up, and then stops without installing.
+    await delay(300);
+    child.kill('SIGTERM');
+    await delay(300);
+    child.kill('SIGTERM');
+    await delay(300);
+    assert.equal(child.exitCode, null, 'a second SIGTERM did not end it');
+    child.stdin.end(`${JSON.stringify({ location, root: '/channels/rc', info, origins: [ch.origin], exclude: [self.id] })}\n`);
+    assert.deepEqual(await closed, { code: 1, signal: null }, err);
+        assert.equal((await readdir(c)).some(name => name.startsWith('.stage-')), false);
   });
 }
