@@ -329,7 +329,7 @@ verify_plan_apply() {
 # client's .cache/browser-fixture-4490*; test-desktop and test-local build copies of the client under WORK; the e2e's
 # build:web writes its own directory; Xvfb (desktop, local) picks a free display. Serial instead when VERIFY_PARALLEL=0,
 # when only one lane has checks, or when the 1-minute load average is above VERIFY_PARALLEL_MAX_LOAD (default 3/4 of
-# the CPUs). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS (default 2 beside the other lane).
+# the CPUs). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS (default 4 beside the other lane).
 verify_items_run() {
   local src=$1 work=$2 name load max lock pid browser=0
   shift 2
@@ -344,15 +344,15 @@ verify_items_run() {
     return 0
   fi
   if dry; then
-    note "两路并行（负载 $load ≤ $max），一次拿重任务锁 $HEAVY_LOCK：test-browser（Playwright workers ${VERIFY_BROWSER_WORKERS:-2}）| ${rest[*]}"
-    VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-2} verify_item test-browser "$src" "$work"
+    note "两路并行（负载 $load ≤ $max），一次拿重任务锁 $HEAVY_LOCK：test-browser（Playwright workers ${VERIFY_BROWSER_WORKERS:-4}）| ${rest[*]}"
+    VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item test-browser "$src" "$work"
     for name in "${rest[@]}"; do VERIFY_LOCK_HELD=1 verify_item "$name" "$src" "$work"; done
     return 0
   fi
   say "核心验证两路并行（负载 $load ≤ $max）：test-browser | ${rest[*]}"
   exec {lock}>> "$HEAVY_LOCK"
   flock "$lock"
-  ( VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-2} verify_item test-browser "$src" "$work" ) &
+  ( VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item test-browser "$src" "$work" ) &
   pid=$!
   for name in "${rest[@]}"; do VERIFY_LOCK_HELD=1 verify_item "$name" "$src" "$work"; done
   wait "$pid"

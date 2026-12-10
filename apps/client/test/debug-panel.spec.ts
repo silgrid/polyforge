@@ -61,18 +61,19 @@ async function hide(page: Page, hidden: boolean) {
 }
 
 test('opening only reads: GET /api/workstation/debug every 2 s, no write but the panel choice, no lease; the layout stays; closed, nothing', async ({ page }) => {
+  await page.clock.install();
   await reset(page);
   // A quiet page (a running turn's own lease renewals and read marks would blur what the panel does): settled first.
   await opened(page);
   await expect(page.getByText('Pi 历史回答')).toBeVisible();
-  await page.waitForTimeout(2_000);
+  await page.clock.runFor(2_000);
   const conversations = page.locator('.shell-conversations');
   const before = await conversations.boundingBox();
   const log = recorder(page);
   await icon(page).click();
   await expect(panel(page)).toBeVisible();
   await expect(icon(page)).toHaveAttribute('aria-expanded', 'true');
-  await page.waitForTimeout(7_000);
+  await page.clock.runFor(7_000);
   const open = [...log.seen];
   expect(await conversations.boundingBox()).toEqual(before);
   // The side panel's choice is kept like the other four's (client state); nothing else is written.
@@ -86,12 +87,13 @@ test('opening only reads: GET /api/workstation/debug every 2 s, no write but the
   await expect(panel(page)).toHaveCount(0);
   await expect(icon(page)).toHaveAttribute('aria-expanded', 'false');
   const closedAt = log.seen.length;
-  await page.waitForTimeout(5_000);
+  await page.clock.runFor(5_000);
   expect(debugReads(log.seen.slice(closedAt)), 'closed: no read').toEqual([]);
   log.stop();
 });
 
 test('a hidden page pauses: no read and 已暂停; shown again, it reads at once', async ({ page }) => {
+  await page.clock.install();
   await reset(page);
   await watching(page);
   await icon(page).click();
@@ -100,7 +102,7 @@ test('a hidden page pauses: no read and 已暂停; shown again, it reads at once
   await hide(page, true);
   await expect(verdict(page)).toHaveText('已暂停（页面隐藏）');
   const hiddenAt = log.seen.length;
-  await page.waitForTimeout(4_500);
+  await page.clock.runFor(4_500);
   expect(debugReads(log.seen.slice(hiddenAt))).toEqual([]);
   const read = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workstation/debug', { timeout: 1_500 });
   await hide(page, false);

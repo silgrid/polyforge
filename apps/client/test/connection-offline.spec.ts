@@ -142,6 +142,7 @@ test('a stream cut mid-reply catches up with what it missed, without reading the
 
 test('a reply streaming through a 20 s outage keeps what it showed, catches up from where it stood, and never reads the history again', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const { id } = await control(page, 'session', { name: '断网续传' }) as { id: string };
   await signIn(page);
   const pane = await open(page, '断网续传');
@@ -168,7 +169,7 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
   await control(page, 'blackhole', { on: true });
   for (const text of ['乙', '丙', '丁']) {
     await control(page, 'emit', { id, text });
-    await page.waitForTimeout(6_700);
+    await page.clock.runFor(6_700);
   }
   await control(page, 'blackhole', { on: false });
   await control(page, 'emit', { id, text: '戊' });
@@ -183,6 +184,7 @@ test('a reply streaming through a 20 s outage keeps what it showed, catches up f
 
 test('a reply that ends during a 20 s outage stays on screen, then shows whole and once: never blank, never twice', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   const { id } = await control(page, 'session', { name: '断网中结束' }) as { id: string };
   await signIn(page);
   const pane = await open(page, '断网中结束');
@@ -206,14 +208,14 @@ test('a reply that ends during a 20 s outage stays on screen, then shows whole a
     }, 50);
   });
   await control(page, 'blackhole', { on: true });
-  await page.waitForTimeout(8_000);
+  await page.clock.runFor(8_000);
   await control(page, 'emit', { id, text: '丙丁' });
   await control(page, 'settle', { id });
-  await page.waitForTimeout(12_000);
+  await page.clock.runFor(12_000);
   await control(page, 'blackhole', { on: false });
   await expect(pane.getByText('甲乙丙丁', { exact: true })).toHaveCount(1, { timeout: 40_000 });
   await expect(pane.locator('[data-streaming]')).toHaveCount(0);
-  await page.waitForTimeout(2_000);
+  await page.clock.runFor(2_000);
   expect(await page.evaluate(() => [...new Set((window as Window & { __pfWrong?: string[] }).__pfWrong)]), 'what showed wrong meanwhile').toEqual([]);
 });
 
@@ -223,6 +225,7 @@ const networkWords = /主机请求超时或已取消|主机无响应|无法连�
 const networkNotices = (page: Page) => page.getByRole('alert').filter({ hasText: networkWords });
 
 test('offline, only the connection bar says so: no notice above the composer or in the sidebar, and a message sent meanwhile goes once', async ({ page }) => {
+  await page.clock.install();
   const { id } = await control(page, 'session', { name: '断网一处提示' }) as { id: string };
   await signIn(page);
   // Signed in: the sidebar lists the session (its heading shows before the sign-in ends).
@@ -237,7 +240,7 @@ test('offline, only the connection bar says so: no notice above the composer or 
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(page.locator('.connection-bar')).toContainText('1 条消息待发送', { timeout: 10_000 });
   // The sidebar's next read and the pane's retries meet the same outage meanwhile.
-  await page.waitForTimeout(4_000);
+  await page.clock.runFor(4_000);
   await expect(networkNotices(page)).toHaveCount(0);
   await expect(pane.locator('.session-notice')).toHaveCount(0);
 
@@ -250,15 +253,15 @@ test('offline, only the connection bar says so: no notice above the composer or 
 
 test('a request whose time runs out is said by the connection bar alone, and the pane reads again once the host answers', async ({ page }) => {
   test.setTimeout(120_000);
+  await page.clock.install();
   await control(page, 'session', { name: '请求超时' });
   await signIn(page);
   await expect(page.getByRole('button', { name: /^请求超时/ }).first()).toBeVisible();
   await control(page, 'stall', { on: true });
-  const opened = Date.now();
   const pane = await open(page, '请求超时');
-  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…', { timeout: 45_000 });
   // The page gives the pane's history read 25 s (shared/pi-web.ts): look once it has run out.
-  await page.waitForTimeout(Math.max(0, opened + 30_000 - Date.now()));
+  await page.clock.runFor(30_000);
+  await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…', { timeout: 45_000 });
   await expect(page.locator('.connection-bar')).toContainText('网络断开，正在重连…');
   await expect(networkNotices(page)).toHaveCount(0);
   await expect(pane.locator('.session-notice')).toHaveCount(0);
@@ -271,13 +274,14 @@ test('a request whose time runs out is said by the connection bar alone, and the
 });
 
 test('a refusal the host answered is still shown in place, and the connection bar stays away', async ({ page }) => {
+  await page.clock.install();
   const { id } = await control(page, 'session', { name: '主机拒绝' }) as { id: string };
   await signIn(page);
   await control(page, 'refuse', { path: `/api/sessions/${id}`, status: 403, error: '主机不允许读取这个会话。' });
   const pane = await open(page, '主机拒绝');
   // A first read that fails takes the thread's place, with the host's reason and its retry.
   await expect(pane.getByText(/主机不允许读取这个会话。/)).toBeVisible();
-  await page.waitForTimeout(3_500);
+  await page.clock.runFor(3_500);
   await expect(page.locator('.connection-bar')).toHaveCount(0);
 });
 
@@ -285,6 +289,7 @@ test('a refusal the host answered is still shown in place, and the connection ba
 // carries on, and the bar stays away while only short requests were down for less than 5 s.
 test('a 10 s stall that only short requests meet shows no connection bar, and the pane opened meanwhile loads once it passes', async ({ page }) => {
   test.setTimeout(90_000);
+  await page.clock.install();
   await control(page, 'session', { name: '短暂停顿甲' });
   await control(page, 'session', { name: '短暂停顿乙' });
   await page.addInitScript(() => {
@@ -298,12 +303,12 @@ test('a 10 s stall that only short requests meet shows no connection bar, and th
   await control(page, 'stall', { on: true });
   const pane = await open(page, '短暂停顿乙');
   // The permissions read gives up after 8 s, the first short request down; the stall ends at 10 s.
-  await page.waitForTimeout(10_000);
+  await page.clock.runFor(10_000);
   await control(page, 'stall', { on: false });
   await pane.getByRole('textbox', { name: '消息', exact: true }).fill('停顿之后');
   await pane.getByRole('button', { name: '发送', exact: true }).click();
   await expect(pane.getByText('回复：停顿之后', { exact: true })).toBeVisible({ timeout: 20_000 });
-  await page.waitForTimeout(8_000);
+  await page.clock.runFor(8_000);
   expect(await page.evaluate(() => (window as Window & { __pfBarSeen?: number }).__pfBarSeen ?? null), 'the bar never showed').toBeNull();
   await expect(networkNotices(page)).toHaveCount(0);
 });

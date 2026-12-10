@@ -53,6 +53,7 @@ async function hide(page: Page, hidden: boolean) {
 }
 
 test("a Linux host in a browser: its own limits, curves after two reads, each disk once, and the server's command", async ({ page, context }) => {
+  await page.clock.install();
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await signedIn(page, 'linux');
   const log = recorder(page);
@@ -87,7 +88,7 @@ test("a Linux host in a browser: its own limits, curves after two reads, each di
   expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('label=com.docker.compose.service=station');
   // About one read in 5 s.
   const from = resourceReads(log.seen).length;
-  await page.waitForTimeout(10_500);
+  await page.clock.runFor(10_500);
   const reads = resourceReads(log.seen).length - from;
   expect(reads).toBeGreaterThanOrEqual(2);
   expect(reads).toBeLessThanOrEqual(3);
@@ -134,12 +135,13 @@ test('a host without the route: 「此主机版本不提供资源数据」, the 
 });
 
 test('a hidden page reads nothing; another side panel stops the reads', async ({ page }) => {
+  await page.clock.install();
   await signedIn(page, 'linux');
   await page.getByRole('button', { name: '调试', exact: true }).click();
   await expect(tile(page, 'CPU')).toBeVisible();
   const log = recorder(page);
   await hide(page, true);
-  await page.waitForTimeout(6_000);
+  await page.clock.runFor(6_000);
   expect(resourceReads(log.seen), 'hidden: no read').toEqual([]);
   const read = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workstation/resources', { timeout: 2_000 });
   await hide(page, false);
@@ -147,7 +149,7 @@ test('a hidden page reads nothing; another side panel stops the reads', async ({
   await page.getByRole('button', { name: '文件', exact: true }).click();
   await expect(panel(page)).toHaveCount(0);
   const switchedAt = log.seen.length;
-  await page.waitForTimeout(6_000);
+  await page.clock.runFor(6_000);
   expect(resourceReads(log.seen.slice(switchedAt)), 'another panel: no read').toEqual([]);
   log.stop();
 });

@@ -87,9 +87,11 @@ test('switched away and back while a reply streams, the page shows it whole and 
   await page.clock.runFor(300);
   await expect(tps(pane)).toHaveText(shown(110, (back + 300 - (at + 300)) / 1000));
   await control(page, 'emit', { id, text: '尾' });
-  // The streaming row renders once a frame (SessionMessage.tsx onReplyFrame): the held clock lets one pass.
-  await page.clock.runFor(20);
-  await expect(streamingRow(pane)).toHaveText(`流式${'x'.repeat(400)}${'y'.repeat(40)}尾`);
+  // The streaming row renders on requestAnimationFrame: advance the held clock until the tail is actually painted.
+  await expect.poll(async () => {
+    await page.clock.runFor(20);
+    return streamingRow(pane).textContent();
+  }).toBe(`流式${'x'.repeat(400)}${'y'.repeat(40)}尾`);
 
   // The reply ends: it reads once, as the answer.
   await control(page, 'settle', { id });
