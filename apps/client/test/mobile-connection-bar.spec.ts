@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/ConnectionBar.tsx, apps/client/src/renderer/connection-bar.css, apps/client/src/renderer/connection-bar-state.ts, apps/client/src/shared/connection-status.ts, apps/client/src/shared/client-app-bridge.ts, apps/client/src/renderer/SessionView.tsx
-// The connection bar on a phone (polyforge#286 CONN-BAR), once per phone width: the same bar as on the desktop, and in
+// The bar's fit runs at each width; the state-only stream test runs at 390 (playwright.config.ts). As on desktop, in
 // the Android app the shell's own 「正在恢复连接」 (its Tailscale node, the host unreachable) reaches the page through
 // the bridge (window.polyforgeClient.onConnection) and shows in that one bar, not in a native banner.
 import { expect, test } from '@playwright/test';
@@ -91,7 +91,7 @@ test('in the Android app the shell reports its reconnecting to the page: a short
   await expect(bar(page)).toHaveCount(0, { timeout: 4_000 });
 });
 
-test('a session whose stream stays down shows the same bar on a phone, and nothing in the session area', async ({ page, request }) => {
+test('a session whose stream stays down shows the same bar on a phone, and nothing in the session area @phone-390-only', async ({ page, request }) => {
   await openSession(page);
   await page.getByLabel('消息', { exact: true }).fill('断线前的消息');
   await page.getByRole('button', { name: '发送', exact: true }).click();

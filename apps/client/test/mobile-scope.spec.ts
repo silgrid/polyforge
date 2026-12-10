@@ -61,7 +61,7 @@ test('the top bar: the host, four tools and the theme menu, no session name; tab
   await expect(drawer(page).getByRole('button', { name: '在 work 新建会话', exact: true })).toBeVisible();
 });
 
-test('a running work item\'s detail on a phone shows its step settings without changing them', async ({ page }) => {
+test('a running work item\'s detail on a phone shows its step settings without changing them @phone-390-only', async ({ page }) => {
   await tool(page, '运行态').click();
   await page.locator('#workstation-panels').getByRole('button', { name: /polyforge#999/ }).click();
   const detail = page.getByRole('dialog', { name: '运行详情 polyforge#999' });
@@ -99,7 +99,7 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
   await expect(dash.getByRole('navigation', { name: 'AIHub 子页' })).toBeHidden();
 });
 
-test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no desktop row', async ({ page }) => {
+test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no desktop row @phone-390-only', async ({ page }) => {
   await fromDrawer(page, '设置');
   for (const name of ['使用偏好', '开发环境', '项目', '用户', '工作空间']) {
     await expect(settingsNav(page).getByRole('button', { name, exact: true }), name).toHaveCount(0);
@@ -121,7 +121,7 @@ test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no de
   await expect(settings(page).getByRole('region', { name: /^gh/ })).toHaveCount(0);
 });
 
-test('no workspace: 记忆 and 工作流 say to add one on a computer or a tablet, with nothing to add it here', async ({ page }) => {
+test('no workspace: 记忆 and 工作流 say to add one on a computer or a tablet, with nothing to add it here @phone-390-only', async ({ page }) => {
   await openPhoneApp(page, { ...phoneReset, workspaces: { list: [], cells: phoneReset.workspaces.cells } });
   for (const name of ['记忆', '工作流']) {
     await fromDrawer(page, name);
@@ -132,8 +132,7 @@ test('no workspace: 记忆 and 工作流 say to add one on a computer or a table
 
 // The phone app wider than a phone (turned sideways, a tablet): still a phone — one pane under its tab bar — while the
 // rail stays beside the page above 760 px and a saved split shows only its selected pane.
-test('wide, sideways: the rail beside the session, the session under its tab and usable', async ({ page }, info) => {
-  test.skip(info.project.name !== 'phone-390', 'one size');
+test('wide, sideways: the rail beside the session, the session under its tab and usable @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await openPhoneApp(page);
   await drawer(page).getByTitle('Pi 历史', { exact: true }).click();
@@ -145,8 +144,7 @@ test('wide, sideways: the rail beside the session, the session under its tab and
   await expect(box).toBeFocused();
 });
 
-test('wide, a tablet: a split the host saved shows its selected pane alone', async ({ page }, info) => {
-  test.skip(info.project.name !== 'phone-390', 'one size');
+test('wide, a tablet: a split the host saved shows its selected pane alone @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 1024, height: 700 });
   const split = { tree: { kind: 'split', id: 2, axis: 'columns', ratio: 50, even: true,
     first: { kind: 'pane', id: 0, tabs: ['seed-pi'], active: 'seed-pi' }, second: { kind: 'pane', id: 1, tabs: ['seed-claude'], active: 'seed-claude' } },

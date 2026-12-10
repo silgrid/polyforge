@@ -34,12 +34,14 @@ if (slot !== undefined && slot >= workers) {
 }
 const port = slotPorts[slot ?? 0];
 if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);
-// The phone specs (the Android app's shell, plan-android §8 S3) run once per phone width, touch on, as a Pixel-class
-// Chrome; every other spec runs once in the desktop project.
+// Viewport-dependent phone tests run at all three widths; state-only cases run at 390. A spec that sets its own
+// viewport sizes also runs in one project. The list test pins both file and individual-test assignments.
 const phoneSpecs = '**/mobile-*.spec.ts';
+const phoneOnceSpecs = ['mobile-back-at-start', 'mobile-boot', 'mobile-edit-refusal', 'mobile-ios-shell', 'mobile-session-long-turn'];
+const phoneOnce = new RegExp(`(?:mobile-(?:${phoneOnceSpecs.map(name => name.slice('mobile-'.length)).join('|')})\\.spec\\.ts|@phone-390-only)`);
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 const phone = (width: number) => ({
-  name: `phone-${width}`, testMatch: phoneSpecs,
+  name: `phone-${width}`, testMatch: phoneSpecs, ...(width === 390 ? {} : { grepInvert: phoneOnce }),
   use: { viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: phoneAgent },
 });
 // A failed test keeps its evidence in its output directory (README「失败证据」; --output picks the root, test-results/ by

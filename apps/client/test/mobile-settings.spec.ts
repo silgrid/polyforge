@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/ui.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/settings/types.ts, apps/client/src/renderer/settings-view.css, apps/client/src/renderer/settings/inline.tsx, apps/client/src/renderer/settings/inline.css, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/src/renderer/App.tsx, apps/client/test/settings-place-fixture.tsx, apps/client/src/renderer/settings/terms.ts, apps/client/src/renderer/settings/SettingsRemote.tsx, apps/client/src/renderer/settings/SettingsDevices.tsx, apps/client/src/renderer/settings/SettingsWorkstations.tsx, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/ui/Dialog.tsx
-// 设置 on a phone (dev.30 M-SETTINGS), once per phone width (playwright.config.ts phone-*): two levels on the whole
+// 设置 on a phone: geometry tests run at each width, the state-only compact-list copy at 390 (playwright.config.ts); two levels on the whole
 // screen, from the desktop's one navigation table (settings/nav.tsx) — its groups listed, then one page under ← with its
 // title and path. ←, Esc and the phone app's back go up one level and close 设置 from the list; opened at a page, it
 // shows that page. A row keeps a narrow control on its label's line and puts a wide one under the label. An action that
@@ -187,7 +187,7 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px', async ({ page }) => {
+  test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px @phone-390-only', async ({ page }) => {
     await signIn(page);
     await open(page);
     await go(page, '外观');
@@ -199,6 +199,7 @@ test.describe('in the page, a phone browser', () => {
     test.setTimeout(120_000);
     // Pi and Claude Code installed, an AIHub whose admin this host is (a computer lists 用户, a phone not), the fixture's
     // projects otherwise.
+    await page.route('**/api/settings/claude-account', route => route.fulfill({ json: { available: true, loggedIn: false } }));
     await signIn(page, { harnesses: { pi: { state: 'ready', version: '1.0.0' }, claude: { state: 'ready', version: '2.0.0' } },
       projects: { cells: [{ profile: 'team', state: 'serving', server: 'https://hub.example.test', me: 'usr_root', projects: [] }] } });
     await open(page);
@@ -208,8 +209,6 @@ test.describe('in the page, a phone browser', () => {
     for (const name of names) {
       await go(page, name);
       await expect(head(page).getByRole('heading', { level: 2 })).toHaveText(name);
-      // The page as its reads leave it; a read the fixture never answers (a Claude account) is measured as it reads.
-      await expect(settings(page).getByText(/^正在读取/)).toHaveCount(0, { timeout: 3000 }).catch(() => undefined);
       problems.push(...await settings(page).locator('.pf-settings-content').evaluate((content, page) => {
         const found: string[] = [];
         const bounds = content.getBoundingClientRect();

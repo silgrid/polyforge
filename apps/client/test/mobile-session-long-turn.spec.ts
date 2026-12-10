@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/tool-runs.ts
-// On a phone, once per phone width: turn after turn longer than the history tail (long-turns.ts).
+// On a phone at 390: turn after turn longer than the history tail (long-turns.ts).
 import { expect, test } from '@playwright/test';
 import { earlierRepliesStayPut } from './long-turns.ts';
 

@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/boot-guard.js, apps/client/src/renderer/boot-status.tsx, apps/client/src/renderer/main.tsx, apps/client/src/renderer/mobile-shell.ts, apps/client/test/boot-marker.mjs
-// The host page in a phone app's shell (Android, iPhone) starts ready and never fatal at every phone width: the shells
+// The host page in a phone app's shell (Android, iPhone) starts ready and never fatal at 390: the shells
 // poll the same marker (README「页面启动标记」).
 import { expect, test } from '@playwright/test';
 import { waitForBoot } from './boot-marker.mjs';

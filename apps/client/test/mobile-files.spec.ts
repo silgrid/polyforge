@@ -153,8 +153,7 @@ test('in the phone app the files page goes tree → file, reads the file only, a
 });
 
 // A phone app turned sideways is wider than the phone layout (700 px) and still a phone: it reads a file only.
-test('in the phone app turned sideways a file is still read only', async ({ page }, info) => {
-  test.skip(info.project.name !== 'phone-390', 'one landscape size');
+test('in the phone app turned sideways a file is still read only @phone-390-only', async ({ page }) => {
   await page.setViewportSize({ width: 844, height: 390 });
   await phoneApp(page, false);
   await editableHost(page, hostFiles());
@@ -237,8 +236,7 @@ test('in a phone\'s browser 「⋯ → 下载」 hands the file to the browser\'
 
 // A touch screen wider than a phone edits (a tablet in a browser); left unsaved as it turns into a phone's width, the
 // file says so on the phone and is saved or dropped from there — the edit is not left where nobody sees it.
-test('in a touch browser a file edited wider than a phone and left unsaved says so at a phone\'s width, saved from there', async ({ page }, info) => {
-  test.skip(info.project.name !== 'phone-390', 'one size');
+test('in a touch browser a file edited wider than a phone and left unsaved says so at a phone\'s width, saved from there @phone-390-only', async ({ page }) => {
   const files = hostFiles();
   const saves = await editableHost(page, files);
   await page.setViewportSize({ width: 900, height: 700 });

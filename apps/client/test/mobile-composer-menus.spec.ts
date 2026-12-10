@@ -1,6 +1,6 @@
 // carries: apps/client/src/renderer/ComposerMenus.tsx, apps/client/src/renderer/composer-menu.css, apps/client/src/renderer/slash-commands.ts, apps/client/src/renderer/file-fuzzy.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/App.tsx
-// The composer's 「/」 command palette and 「@」 file menu on a phone, once per phone width (playwright.config.ts phone-*;
-// polyforge#286 dev.30 SLASHCMD): a tap chooses, the popup stays inside the screen, Enter still breaks the line.
+// The composer's 「/」 command palette and 「@」 file menu on a phone: the popup's fit runs at each width, state-only
+// cases at 390 (playwright.config.ts). A tap chooses, the popup stays inside the screen, Enter still breaks the line.
 import { test } from '@playwright/test';
 import { checkFileMenu, checkRestrictedPalette, checkSlashPalette, checkTruncatedIndex } from './composer-menus.ts';
 
@@ -8,7 +8,7 @@ test('on a phone / opens the command palette inside the screen and a tap chooses
   await checkSlashPalette(page, request, 'touch', info);
 });
 
-test('on a phone a restricted session lists /model and /new, says why, and stops /compact', async ({ page, request }) => {
+test('on a phone a restricted session lists /model and /new, says why, and stops /compact @phone-390-only', async ({ page, request }) => {
   await checkRestrictedPalette(page, request, 'touch');
 });
 
@@ -16,6 +16,6 @@ test('on a phone @ opens the file menu inside the screen and a tap writes the pa
   await checkFileMenu(page, request, 'touch', info);
 });
 
-test('on a phone a file index cut short says the index is incomplete', async ({ page, request }) => {
+test('on a phone a file index cut short says the index is incomplete @phone-390-only', async ({ page, request }) => {
   await checkTruncatedIndex(page, request);
 });
