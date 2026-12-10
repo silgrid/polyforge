@@ -372,3 +372,14 @@ test('system packages: the default list missing is 「组件未装好」 (需要
     { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }], [{ repo: 'w/app', names: ['jq'] }, { repo: 'w/bad', error: '不是有效的 JSON。' }],
     { ready: true }, base.components]);
 });
+
+test('a newer release the state volume has no room for: 新版本下载 warns with what it needs; none when it fits', () => {
+  const base = { kind: 'bundle' as const, current: '0.3.0-rc.4', latest: '0.3.0-rc.5', upgradable: true };
+  const row = healthRows({ bundle: { ...base, space: { needBytes: 900 * 1024 ** 2, availableBytes: 100 * 1024 ** 2 } } })
+    .find(item => item.id === 'update-space');
+  assert.equal(row?.status, 'warn');
+  assert.equal(row?.group, 'storage');
+  assert.match(row?.summary ?? '', /^0\.3\.0-rc\.5 没有下载：状态卷剩 100 MB，安装最多要 900 MB。/);
+  for (const word of banned) assert.ok(!row?.summary.includes(word), word);
+  assert.equal(healthRows({ bundle: { ...base, staged: 'ready' } }).some(item => item.id === 'update-space'), false);
+});

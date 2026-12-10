@@ -207,13 +207,19 @@ async function removeCell({ id }: { id: string }): Promise<void> {
 
 let channelRevision = 0;
 
+const roomOf = (value: unknown) => {
+  const { needBytes, availableBytes } = object(value) ?? {};
+  return Number.isSafeInteger(needBytes) && Number.isSafeInteger(availableBytes) && (needBytes as number) > 0 && (availableBytes as number) >= 0
+    ? { needBytes: needBytes as number, availableBytes: availableBytes as number } : undefined;
+};
+
 /**
  * The host's Bundle against its channels: GET /api/settings/components answers the host's last check (the background
  * read, update-watch.ts; the popover opening), POST has it check now (`now`, the popover's 「检查更新」).
  */
 export async function checkComponents(signal: AbortSignal, now = false): Promise<SettingsComponentsCheck> {
   const revision = channelRevision;
-  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage, channel, staged } =
+  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage, channel, staged, space } =
     await request('/api/settings/components', signal, now ? 'POST' : 'GET', now ? {} : undefined);
   if (revision !== channelRevision) throw new Error('更新频道已变更，请重新检查。');
   if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
@@ -229,7 +235,8 @@ export async function checkComponents(signal: AbortSignal, now = false): Promise
   } : {};
   return { current, latest, previous, kind, upgradable, ...refused,
     ...(typeof channel === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(channel) && { channel }),
-    ...(upgradable && (staged === 'downloading' || staged === 'ready') && { staged }) };
+    ...(upgradable && (staged === 'downloading' || staged === 'ready') && { staged }),
+    ...(upgradable && roomOf(space) && { space: roomOf(space) }) };
 }
 
 function hostInfoFrom(value: unknown): SettingsHostInfo {

@@ -18,7 +18,8 @@ import { checkHostImage } from './host-image-client.ts';
 import type { HostImageCheck } from './host-image-client.ts';
 import { readHostRemote } from './remote-client.ts';
 import { readContainers } from './SettingsContainers.tsx';
-import type { SettingsCell, SettingsPage, SettingsTarget } from './types.ts';
+import type { SettingsCell, SettingsComponentsCheck, SettingsPage, SettingsTarget } from './types.ts';
+import { checkComponents } from './workstation-settings-client.ts';
 import { Button, Empty, failureDetail, Icon, PageHead, ReadState, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';
 import './settings-health.css';
@@ -37,7 +38,7 @@ import { useReadAgain } from '../after-outage.ts';
  */
 
 type Components = {
-  packages?: SystemPackagesView; image?: HostImageCheck; imageError?: string; aihub?: HostAihub;
+  packages?: SystemPackagesView; image?: HostImageCheck; imageError?: string; aihub?: HostAihub; bundle?: SettingsComponentsCheck;
   containers?: { state: string; enabled: boolean; message?: string }; remote?: { state: string; enabled: boolean; reason?: string };
 };
 const tones: Record<HealthStatus, BadgeTone | undefined> = { fail: 'red', warn: 'amber', pass: 'green', skip: undefined };
@@ -54,16 +55,18 @@ async function quietly<T>(read: () => Promise<T | undefined>): Promise<T | undef
 }
 
 async function readComponents(signal?: AbortSignal): Promise<Components> {
-  const [packages, image, aihub, containers, remote] = await Promise.all([
+  const [packages, image, aihub, containers, remote, bundle] = await Promise.all([
     quietly(() => systemPackagesCall(undefined, signal)),
     checkHostImage(signal).then(found => ({ found }), (error: unknown) => connectionLost(error) ? {} : { error: errorText(error) }),
     quietly(async () => hostAihubOf(await hostJson('/api/host/aihub', { signal }))),
     quietly(async () => readContainers(await hostJson('/api/host/containers', { signal }))),
     quietly(() => readHostRemote(signal)),
+    // The host's last update check, not a new one: the health check reads no channel.
+    quietly(() => checkComponents(signal ?? new AbortController().signal)),
   ]);
   return { ...(packages ? { packages } : {}), ...('found' in image && image.found ? { image: image.found } : {}),
     ...('error' in image ? { imageError: image.error } : {}), ...(aihub ? { aihub } : {}), ...(containers ? { containers } : {}),
-    ...(remote ? { remote } : {}) };
+    ...(remote ? { remote } : {}), ...(bundle ? { bundle } : {}) };
 }
 
 function RowDetail({ text }: { text: string }) {

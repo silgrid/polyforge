@@ -252,9 +252,11 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   else if (action.error) line = { text: action.error, error: true };
   else if (loading) line = { text: '正在读取主机版本…' };
   else if (upToDate) line = { text: '已是最新版本' };
-  // The host downloads a newer release in the background: once it is in, 「更新到 X」 goes straight to the switch.
+  // The host downloads a newer release by itself: once it is in, 「更新到 X」 goes straight to the switch; while it
+  // downloads, 「更新到 X」 switches when the download is done.
   else if (updateTo) line = { text: bundleReport?.staged === 'ready' ? `${updateTo} 已下载，可更新`
-    : bundleReport?.staged === 'downloading' ? `可更新到 ${updateTo}（正在后台下载）` : `可更新到 ${updateTo}` };
+    : bundleReport?.staged === 'downloading' ? `正在下载 ${updateTo}`
+      : bundleReport?.space ? `${updateTo} 没有下载：状态卷剩余空间不够` : `可更新到 ${updateTo}` };
   else if (channel && 'note' in channel) line = { text: channel.note };
   else if (channel && 'blocked' in channel) line = { text: channel.blocked };
   else if (!onCheck) line = { text: '无法检查更新' };

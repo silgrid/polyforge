@@ -8,7 +8,6 @@ import { existsSync } from 'node:fs';
 import { mkdir, open, readdir, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { effectiveOrigins, latest } from './channel.mjs';
 import { bootRelease, busyDetail, diagnostic, Failure, ingressPort, newer, paths, reasonOf, ref, underStage0, utcStamp, versionParts,
   writeAtomic } from './common.mjs';
 import { engineIdentity, engineRequest, engineWatchMs, idleStatus, ingress, listen, startStation, stationRequest, stationRetryMs,
@@ -23,7 +22,6 @@ import { checkTimeout, commitHub, deleteHub, hubAddress, hubLogLine, hubPaths, h
   writeHubFile, pfEnv } from './hub.mjs';
 import { adoptLegacyHome } from './legacy-home.mjs';
 import { updateWatch } from './prefetch.mjs';
-import { stage } from './release.mjs';
 import { seedRefusal } from './switch.mjs';
 import { backendState, readRemote, spawnTailscaled, tailscaleDirs, tailscalePaths, tailscaleRelease, tsHostnamePattern,
   tsReadyMs, tsRetryable, tsSettled, tsStopMs } from './tailscale.mjs';
@@ -106,7 +104,6 @@ async function supervise() {
   function shutdown() {
     if (stopping) return;
     stopping = true;
-    updates.stop();
     frontend.hide();
     frontend.proxy.close();
     control?.close();
@@ -120,6 +117,7 @@ async function supervise() {
     if (station?.task) station.task.terminated = true;
     // One SIGTERM for tailscaled, from stopTailscaled: an operation under way sees `stopping` and gives up first.
     void Promise.allSettled([
+      updates.stop(),
       Promise.resolve(operation).catch(() => {}).then(() => stopStation(station, location)).catch(() => {}).then(stopHub),
       Promise.resolve(tsOperation).catch(() => {}).then(stopTailscaled),
       engine.stop(),
@@ -392,7 +390,8 @@ async function supervise() {
   async function leave(code, fail) {
     if (leaving) return leaving;
     leaving = new Promise(() => {});
-    updates.stop();
+    // A download stops first and its install child exits: nothing writes in <c> once this release has left.
+    await updates.stop();
     frontend.hide();
     frontend.proxy.close();
     control?.close();
@@ -494,14 +493,8 @@ async function supervise() {
     let restartStarted = false;
     let journal;
     try {
-      // The release downloaded in the background is switched to as it is: no second download, no channel read.
-      let candidate = (await updates.take(requested))?.candidate;
-      if (!candidate) {
-        const { channel, info } = await latest(self);
-        if (info.version !== requested) return result('unchanged', 'channel-version-changed');
-        if (self.baseLevel !== undefined && info.requiredBase > self.baseLevel) return result('unchanged', 'base-required');
-        candidate = await stage(location, channel, info, effectiveOrigins(channel, self.dir), { exclude: new Set([self.id]) });
-      }
+      // The one download path (prefetch.mjs): what it installed, or installs now; this waits for it, then switches.
+      const { candidate } = await updates.take(requested);
       if (halted()) throw new Failure('supervisor-stopping');
       await quiesce(q);
       restartStarted = true;

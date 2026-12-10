@@ -204,8 +204,10 @@ export type SettingsComponentsCheck = SettingsComponentVersions & {
   blocked?: string; requiredBase?: number; blockedMessage?: string;
   /** The channel `latest` is on (the host checks its channel and every steadier one). */
   channel?: string;
-  /** The host's background download of `latest`: going on, or installed and waiting for 「更新到 X」. */
+  /** The host's download of `latest`: going on, or installed and waiting for 「更新到 X」. */
   staged?: 'downloading' | 'ready';
+  /** The state volume had no room for `latest`'s install, so the host did not download it. */
+  space?: { needBytes: number; availableBytes: number };
 };
 export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {

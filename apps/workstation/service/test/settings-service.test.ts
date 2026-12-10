@@ -687,6 +687,11 @@ process.stdout.write(readFileSync(state + '/check.json'));
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, channel: 'rc', staged: 'ready' });
   assert.deepEqual(await service.checkComponents(() => {}, { now: true }), { ...base, latest: '0.3.0-dev.27', upgradable: true, channel: 'rc', staged: 'ready' });
   assert.deepEqual(JSON.parse((await readFile(join(state, 'argv.jsonl'), 'utf8')).trim().split('\n').at(-1)!), ['check', '--now']);
+  // No room on the state volume: not downloaded, and the answer says how much it needs.
+  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, channel: 'rc',
+    space: { needBytes: 900, availableBytes: 100 } });
+  assert.deepEqual(await service.checkComponents(() => {}, { now: true }), { ...base, latest: '0.3.0-dev.27', upgradable: true, channel: 'rc',
+    space: { needBytes: 900, availableBytes: 100 } });
   await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.26', upgradable: false, blocked: null, requiredBase: 1, channel: 'beta', staged: 'ready' });
   assert.deepEqual(await service.checkComponents(() => {}), { ...base, latest: '0.3.0-dev.26', upgradable: false });
 });

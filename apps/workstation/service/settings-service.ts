@@ -564,6 +564,12 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
    * it needs a newer base image than this one (`requiredBase`, its level), which no Bundle update brings: the image
    * layer does (host-image.ts; the Mac's new app, a Linux host's installer --upgrade). `blockedMessage` says where.
    */
+  const roomOf = (value: unknown) => {
+    const room = record(value);
+    return room && Number.isSafeInteger(room.needBytes) && Number.isSafeInteger(room.availableBytes) && (room.needBytes as number) > 0 &&
+      (room.availableBytes as number) >= 0 ? { needBytes: room.needBytes as number, availableBytes: room.availableBytes as number } : undefined;
+  };
+
   async function readComponents(now: boolean) {
     const bundle = await installedBundle(state, bin);
     if (!bundle || !state) return;
@@ -573,10 +579,12 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });
     if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
-    // `channel`: the one `latest` is on; `staged`: stage 1's background download of it (going on, or installed).
+    // `channel`: the one `latest` is on; `staged`: stage 1's download of it (going on, or installed); `space`: the state
+    // volume had no room for it, so it is not downloaded (the health check says so too).
     const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const,
       ...(typeof result.channel === 'string' && (updateChannels as readonly string[]).includes(result.channel) && { channel: result.channel }),
-      ...(result.upgradable === true && (result.staged === 'downloading' || result.staged === 'ready') && { staged: result.staged }) };
+      ...(result.upgradable === true && (result.staged === 'downloading' || result.staged === 'ready') && { staged: result.staged }),
+      ...(result.upgradable === true && roomOf(result.space) && { space: roomOf(result.space) }) };
     // Stage 1 always names `blocked` (null when the release fits) and `requiredBase`; the dev.22–25 launcher neither.
     const { blocked, requiredBase } = result;
     if (blocked === undefined || blocked === null) return answer;
