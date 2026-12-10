@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { mkdir, readdir, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { spawnSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -22,10 +23,12 @@ async function serve(t) {
   const manifests = new Map();
   const blobs = new Map();
   const requests = [];
-  const ch = { manifests, blobs, requests, down: false };
-  const server = createServer((req, res) => {
+  // `hold`: a promise blob requests wait for (a download that is still going on).
+  const ch = { manifests, blobs, requests, down: false, hold: undefined };
+  const server = createServer(async (req, res) => {
     requests.push(req.url);
     if (ch.down) return res.writeHead(503).end();
+    if (ch.hold && req.url.includes('/blobs/')) await ch.hold;
     const channel = /^\/channels\/([a-z]+)\//.exec(req.url)?.[1];
     const bytes = req.url.endsWith('/manifest.json') ? manifests.get(channel) : blobs.get(req.url.split('/').pop());
     if (!bytes) return res.writeHead(404).end();
@@ -53,7 +56,7 @@ async function suite() {
   process.env.PF_BOOT_STATE_DIR = c;
   process.env.PF_LAUNCHER_TEST_UPDATE_RETRY_MS = '300';
   const { checkAnswer, latest } = await import('../channel.mjs');
-  const { readStaged, updateWatch } = await import('../prefetch.mjs');
+  const { readStaged, stageCommand, updateWatch } = await import('../prefetch.mjs');
   const location = { root: c, releases: join(c, 'releases'), downloads: join(c, 'downloads'), selection: join(c, 'selection.json'),
     transition: join(c, 'transition.json') };
   const signer = channelKey();
@@ -182,6 +185,101 @@ async function suite() {
     for (let i = 0; i < 100 && readStaged(location)?.version !== '0.3.0-rc.7'; i++) await delay(50);
     assert.equal(readStaged(location)?.version, '0.3.0-rc.7');
     assert.equal((await watch.check()).staged, 'ready');
+    watch.stop();
+  });
+
+  /** This process's install children running now (stage-child.mjs) with their nice value (/proc/<pid>/stat field 19). */
+  async function installChildren() {
+    const found = [];
+    for (const pid of (await readdir('/proc')).filter(name => /^\d+$/.test(name))) {
+      try {
+        if (!(await readFile(`/proc/${pid}/cmdline`, 'utf8')).includes('stage-child.mjs')) continue;
+        const fields = (await readFile(`/proc/${pid}/stat`, 'utf8')).replace(/^.*\) /s, '').split(' ');
+        if (Number(fields[1]) === process.pid) found.push(Number(fields[16]));
+      } catch { /* gone meanwhile */ }
+    }
+    return found;
+  }
+
+  test('verifying and unpacking run in a child at the lowest CPU and disk priority; the download keeps its one speed', async t => {
+    const ionice = spawnSync('ionice', ['-c', '2', '-n', '7', 'true']).status === 0;
+    const command = stageCommand('/node');
+    assert.deepEqual(command.slice(0, 3), ['nice', '-n', '19']);
+    assert.deepEqual(command.slice(3, ionice ? 8 : 3), ionice ? ['ionice', '-c', '2', '-n', '7'] : []);
+    assert.deepEqual(command.slice(-2), ['/node', new URL('../stage-child.mjs', import.meta.url).pathname]);
+    const ch = await serve(t);
+    await useImage(ch, { dev: false, channel: 'rc' });
+    await put(ch, 'rc', '0.3.0-rc.9');
+    const held = Promise.withResolvers();
+    ch.hold = held.promise;
+    const watch = updateWatch({ location, self, ready: () => true, busy: () => false });
+    assert.equal((await watch.check({ now: true })).staged, 'downloading');
+    let children = [];
+    for (let i = 0; i < 500 && !children.length; i++) { await delay(20); children = await installChildren(); }
+    assert.deepEqual(children, [19]);
+    held.resolve();
+    assert.equal((await watch.take('0.3.0-rc.9')).candidate.version, '0.3.0-rc.9');
+    watch.stop();
+  });
+
+  test('「更新到 X」 with nothing downloaded yet runs the same check and download, then hands the release over', async t => {
+    const ch = await serve(t);
+    await useImage(ch, { dev: false, channel: 'rc' });
+    await put(ch, 'rc', '0.3.0-rc.10');
+    const watch = updateWatch({ location, self, ready: () => true, busy: () => true });
+    const { candidate } = await watch.take('0.3.0-rc.10');
+    assert.equal(candidate.version, '0.3.0-rc.10');
+    assert.deepEqual(readStaged(location), candidate);
+    await assert.rejects(watch.take('0.3.0-rc.99'), /channel-version-changed/);
+    watch.stop();
+  });
+
+  test('a download, a switch and a revert never run together: a revert stops the running download, and while it holds the release directory nothing downloads', async t => {
+    const ch = await serve(t);
+    await useImage(ch, { dev: false, channel: 'rc' });
+    await put(ch, 'rc', '0.3.0-rc.11');
+    const held = Promise.withResolvers();
+    ch.hold = held.promise;
+    let busy = false;
+    const watch = updateWatch({ location, self, ready: () => true, busy: () => busy });
+    assert.equal((await watch.check({ now: true })).staged, 'downloading');
+    for (let i = 0; i < 500 && !(await installChildren()).length; i++) await delay(20);
+    assert.equal((await installChildren()).length, 1, 'the download is under way');
+    // The revert (it holds the operation lock) first stops the download: its child is gone before the revert goes on.
+    busy = true;
+    await watch.take();
+    assert.deepEqual(await installChildren(), []);
+    assert.notEqual(readStaged(location)?.version, '0.3.0-rc.11');
+    held.resolve();
+    ch.hold = undefined;
+    const blobs = ch.requests.filter(url => url.includes('/blobs/')).length;
+    const answer = await watch.check({ now: true });
+    assert.equal(answer.staged, undefined);
+    await delay(200);
+    assert.equal(ch.requests.filter(url => url.includes('/blobs/')).length, blobs);
+    watch.stop();
+  });
+
+  test('without room on the state volume for the install nothing is downloaded; the answer says so', async t => {
+    const small = join(root, 'small');
+    await mkdir(small);
+    assert.equal(spawnSync('mount', ['-t', 'tmpfs', '-o', 'size=64m', 'tmpfs', small]).status, 0);
+    t.after(() => spawnSync('umount', [small]));
+    await mkdir(join(small, 'releases'));
+    await writeFile(join(small, 'selection.json'), readFileSync(location.selection));
+    const tight = { ...location, root: small, releases: join(small, 'releases'), downloads: join(small, 'downloads'),
+      selection: join(small, 'selection.json'), transition: join(small, 'transition.json') };
+    const ch = await serve(t);
+    await useImage(ch, { dev: false, channel: 'rc' });
+    await put(ch, 'rc', '0.3.0-rc.12');
+    const watch = updateWatch({ location: tight, self, ready: () => true, busy: () => false });
+    await watch.check({ now: true });
+    await assert.rejects(watch.take('0.3.0-rc.12'), /download-space/);
+    const answer = await watch.check();
+    assert.equal(answer.staged, undefined);
+    assert.ok(answer.space.needBytes > answer.space.availableBytes && answer.space.availableBytes > 0, JSON.stringify(answer.space));
+    assert.ok(!ch.requests.some(url => url.includes('/blobs/')));
+    assert.equal(readStaged(tight), undefined);
     watch.stop();
   });
 }

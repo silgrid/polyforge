@@ -11,7 +11,7 @@ import { aihubReason, rollbackReason, updateRefusal } from '../src/shared/bundle
 // aihub-restore-required: the built-in AIHub's last restore is unfinished; supervisor-unavailable: no bootstrap to ask.
 const declined = ['components-not-ready', 'channel-version-changed', 'operation-in-progress', 'channel-invalid',
   'channel-unavailable', 'manifest-invalid', 'signature-invalid', 'archive-download-failed', 'archive-size-mismatch',
-  'archive-digest-mismatch', 'archive-layout-invalid', 'daemon-unconfirmed', 'daemon-idle-unconfirmed', 'daemon-busy',
+  'archive-digest-mismatch', 'archive-layout-invalid', 'download-space', 'daemon-unconfirmed', 'daemon-idle-unconfirmed', 'daemon-busy',
   'aihub-snapshot-space', 'maintenance-auth-failed', 'maintenance-busy', 'maintenance-unconfirmed', 'daemon-changed',
   'upgrade-operation-failed', 'aihub-restore-required', 'supervisor-unavailable',
   // From M's stage 1 (workstation/launcher): a switch under way, a bad download, no switch record, a newer base needed.

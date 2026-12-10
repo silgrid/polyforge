@@ -13,7 +13,7 @@ import type { HostAihub } from '@polyforge/shared';
 import { formatBytes } from '../format.ts';
 import type { ContainerNetwork, DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, PruneTarget, SystemPackagesView } from './health-client.ts';
 import type { HostImageCheck } from './host-image-client.ts';
-import type { SettingsPage, SettingsTarget } from './types.ts';
+import type { SettingsComponentsCheck, SettingsPage, SettingsTarget } from './types.ts';
 
 export type HealthStatus = DoctorStatus;
 /** The 5 classes, in the page's order. */
@@ -53,6 +53,8 @@ export type HealthInputs = {
   /** Why the channel's image could not be read. */
   imageError?: string;
   aihub?: HostAihub;
+  /** The host's last update check (GET /api/settings/components): `space` when a newer release found no room. */
+  bundle?: SettingsComponentsCheck;
   containers?: { state: string; enabled: boolean; message?: string };
   remote?: { state: string; enabled: boolean; reason?: string };
   /** Each AIHub connection's name by its profile (设置 › AIHub › 连接). */
@@ -358,6 +360,12 @@ export function healthRows(input: HealthInputs): HealthRow[] {
   if (input.packages) rows.push(...packagesRows(input.packages));
   rows.push(...componentRows(input));
   if (input.disk) rows.push(diskRow(input.disk));
+  const room = input.bundle?.space;
+  if (room && input.bundle) {
+    rows.push({ id: 'update-space', group: 'storage', title: '新版本下载', status: 'warn',
+      summary: `${input.bundle.latest} 没有下载：状态卷剩 ${formatBytes(room.availableBytes)}，安装最多要 ${formatBytes(room.needBytes)}。` +
+        '清理磁盘后，主机下次检查时会下载。' });
+  }
   if (input.umask) rows.push(umaskRow(input.umask));
   for (const origin of input.origins ?? []) {
     rows.push({ id: `origin:${origin.id}`, group: 'network', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',

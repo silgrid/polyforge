@@ -29,6 +29,7 @@ const refusals: Record<string, string> = {
   'archive-size-mismatch': notDownloaded,
   'archive-digest-mismatch': notDownloaded,
   'archive-layout-invalid': notDownloaded,
+  'download-space': '状态卷剩余空间不够下载这个版本。请清理主机磁盘后重试（健康检查里能看到剩余空间）。',
   // The built-in AIHub's snapshot before the switch (stage 1 upgrade, launcher/supervise.mjs): nothing was drained or changed yet.
   'aihub-snapshot-space': '磁盘剩余空间不够为内置 AIHub 拍升级前快照。请清理主机磁盘，或在 设置 › AIHub 清空内置 AIHub 的隔离区后重试。',
   'aihub-snapshot-failed': '未能为内置 AIHub 拍升级前快照，数据未改动。请稍后重试；仍失败时查看主机日志。',

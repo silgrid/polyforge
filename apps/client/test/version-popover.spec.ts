@@ -234,17 +234,24 @@ test('host channel refuses a failed save and keeps what the host holds @host30',
   await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveValue('release');
 });
 
-test('a release the host already downloaded in the background reads 「X 已下载，可更新」 @host30', async ({ page }) => {
+test('the host\'s download reads 「正在下载 X」, then 「X 已下载，可更新」; no room reads why @host30', async ({ page }) => {
   let staged = 'downloading';
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
-    kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.20', upgradable: true, channel: 'rc', staged } }));
+    kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.20', upgradable: true, channel: 'rc',
+    ...(staged === 'none' ? { space: { needBytes: 900_000_000, availableBytes: 100_000_000 } } : { staged }) } }));
   await signIn(page);
   await rail(page).locator('.shell-brand-button').click();
-  await expect(panel(page).getByRole('status')).toHaveText('可更新到 0.3.0-dev.20（正在后台下载）');
+  await expect(panel(page).getByRole('status')).toHaveText('正在下载 0.3.0-dev.20');
+  // 「更新到 X」 stays: pressed now, the host switches once its download is done.
+  await expect(panel(page).getByRole('button', { name: '更新到 0.3.0-dev.20' })).toBeVisible();
   staged = 'ready';
   await panel(page).getByRole('button', { name: '检查更新' }).click();
   await expect(panel(page).getByRole('status')).toHaveText('0.3.0-dev.20 已下载，可更新');
   await expect(panel(page).getByRole('button', { name: '更新到 0.3.0-dev.20' })).toBeVisible();
+  // No room on the state volume: the host did not download it, and says so.
+  staged = 'none';
+  await panel(page).getByRole('button', { name: '检查更新' }).click();
+  await expect(panel(page).getByRole('status')).toHaveText('0.3.0-dev.20 没有下载：状态卷剩余空间不够');
 });
 
 test('a host without an update image has no channel selector or popover channel @host30', async ({ page }) => {
