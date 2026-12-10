@@ -40,8 +40,8 @@ gate_isolate() {
 # GROUP.name. Appends "GROUP.NAME rc log from" lines to GATE_OUT/codes.tsv.
 gate_run_item() {
   local g=$1 name=$2 kind=$3 iso=$4 cmd=$5 log=$GATE_OUT/$1.$2.log rc=0
-  local items=$GATE_OUT/$g.$name.items.tsv
-  : > "$items"
+  local items=''
+  [[ $kind != items ]] || { items=$GATE_OUT/$g.$name.items.tsv; : > "$items"; }
   (cd "$REPO" && GATE_ITEMS=$items gate_isolate "$iso" sh -c "$cmd") > "$log" 2>&1 || rc=$?
   if [[ $kind == items ]]; then
     awk -F '\t' -v g="$g" 'NF >= 4 { printf "%s.%s\t%s\t%s\t%s\n", g, $1, $2, $3, $4 }' "$items" >> "$GATE_OUT/codes.tsv"
