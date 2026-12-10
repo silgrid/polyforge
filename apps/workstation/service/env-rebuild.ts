@@ -7,7 +7,6 @@ import { stripVTControlCharacters } from 'node:util';
 import { cliLinks } from './container-engine-install.ts';
 import { readDeclaration, readSnapshot, snapshotFile } from './env-declaration.ts';
 import type { DeclaredImage, HarnessId, Snapshot } from './env-declaration.ts';
-import type { DeclaredTool, HostEnvJob } from './host-env.ts';
 import type { HealthRunView } from './host-health.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -17,7 +16,7 @@ import { messageOf, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, run
 import type { RouteHandler } from './workspace-index.ts';
 
 // 重建环境 (polyforge#319): one workspace's environment rebuilt from what its repositories declare
-// (env-declaration.ts: `.polyforge/environment.json`, and the toolchains of the root `.mise.toml`), on a fresh host and
+// (env-declaration.ts: `.polyforge/environment.json`), on a fresh host and
 // after an import alike. GET /api/host/rebuild?workspace=<path> lists, for a registered workspace, the project repos
 // AIHub names that `<ws>/.repo/` lacks (cloned with the host's git credentials), then every entry each repository under
 // `.repo/` declares, each judged against this host: 已有 (skipped), 要装, 版本不同, or 不能自动 with why (a carried image,
@@ -25,13 +24,12 @@ import type { RouteHandler } from './workspace-index.ts';
 // old host had beside it when an import left its snapshot (`<ws>/v02-import/*/environment-snapshot.json`, the newest).
 // Listing runs no declared command: a `setup` entry's check runs only in the rebuild, and only when ticked.
 // POST {action:'run', workspace, plan, skip} rebuilds what is not skipped, one entry at a time, in this order: clone →
-// system packages → toolchains → setup → images → harnesses → skills → Pi packages → health check (setup comes before the
+// system packages → setup → images → harnesses → skills → Pi packages → health check (setup comes before the
 // images: a declared buildx builder or compose plugin is what a build needs). `plan` is the list's digest the page
 // showed: a list that changed since (a repository pulled, a setup command edited) is refused, 409 `plan-changed`, so
 // nothing runs that the owner has not seen. Entries found only by this run's clones are not run; the page lists them
 // for the next one. One rebuild per host at a time; every step reuses the module that owns it — 系统软件包
-// (system-packages.ts, whose list gains the names, so 主机启动后自动重装 covers them), 开发环境 (host-env.ts, `mise
-// install`, the global default untouched), Harness (harnesses.ts), 健康检查 (host-health.ts) — and is refused as that
+// (system-packages.ts, whose list gains the names, so 主机启动后自动重装 covers them), Harness (harnesses.ts), 健康检查 (host-health.ts) — and is refused as that
 // page refuses (one of its own jobs running). The rest is this module's: git clone, docker pull/tag/build through the
 // host's docker CLI (Kiri), skills copied to `~/.claude/skills/<name>` and `~/.pi/agent/skills/<name>`, `pi install`,
 // and the setup commands, `sh -c` in the repository as the station user. Each of those runs with a fixed environment
@@ -56,7 +54,7 @@ const defaultTimeouts: RebuildTimeouts = {
   cloneMs: 30 * 60_000, dockerMs: 60 * 60_000, inspectMs: 30_000, checkMs: 2 * 60_000, runMs: 60 * 60_000, piMs: 10 * 60_000,
 };
 
-export type RebuildGroup = 'clone' | 'packages' | 'tools' | 'setup' | 'images' | 'harnesses' | 'skills' | 'pi' | 'manual';
+export type RebuildGroup = 'clone' | 'packages' | 'setup' | 'images' | 'harnesses' | 'skills' | 'pi' | 'manual';
 /** 已有，跳过 / 要装 / 版本不同 / 不能自动 / 执行时检查 (a setup entry). */
 export type ItemState = 'present' | 'missing' | 'different' | 'manual' | 'check';
 export type RebuildItem = {
@@ -70,7 +68,7 @@ export type RebuildItem = {
   /** The old host's version, from the import's snapshot. */
   old?: string;
 };
-export type RebuildRepo = { name: string; declared: boolean; tools: boolean; error?: string };
+export type RebuildRepo = { name: string; declared: boolean; error?: string };
 export type RebuildResult = { id: string; label: string; group: RebuildGroup;
   state: 'pending' | 'running' | 'done' | 'skipped' | 'failed' | 'cancelled'; message?: string };
 export type RebuildJob = {
@@ -101,10 +99,6 @@ export type RebuildOptions = {
     inspect(names: string[]): Promise<{ support: string; message?: string; rows: PackageRow[]; error?: string }>;
     install(names: string[], signal?: AbortSignal): Promise<SystemPackagesJob>;
   };
-  hostEnv: {
-    declared(dir: string): Promise<{ tools: DeclaredTool[] } | { error: string }>;
-    installOnly(tool: string, version: string, signal?: AbortSignal): Promise<HostEnvJob>;
-  };
   harnesses: {
     ready(id: HarnessId): Promise<boolean>;
     ensure(id: HarnessId, signal?: AbortSignal): Promise<{ state: string; version?: string; error?: string }>;
@@ -120,11 +114,11 @@ type Job = Omit<RebuildJob, 'elapsedMs'> & { started: number; ended?: number; ab
   listed: Omit<RebuildView, 'job'> };
 /** An item with what the run needs beyond the page's fields. */
 type Planned = RebuildItem & { run?: Runner };
-type Runner = { kind: 'clone'; url: string; dir: string } | { kind: 'package'; name: string } | { kind: 'tool'; tool: string; version: string }
+type Runner = { kind: 'clone'; url: string; dir: string } | { kind: 'package'; name: string }
   | { kind: 'setup'; dir: string; check: string; script: string } | { kind: 'image'; image: DeclaredImage; dir: string }
   | { kind: 'harness'; harness: HarnessId } | { kind: 'skill'; name: string; source: string } | { kind: 'pi'; spec: string };
 
-const groupOrder: RebuildGroup[] = ['clone', 'packages', 'tools', 'setup', 'images', 'harnesses', 'skills', 'pi', 'manual'];
+const groupOrder: RebuildGroup[] = ['clone', 'packages', 'setup', 'images', 'harnesses', 'skills', 'pi', 'manual'];
 const harnessLabels: Record<HarnessId, string> = { pi: 'Pi', claude: 'Claude Code' };
 
 /** A directory tree's digest: relative paths, modes, link targets and bytes; undefined when it is not a directory. */
@@ -176,7 +170,7 @@ function sshCheck(url: string): { host: string; command: string } | undefined {
 const quote = (value: string) => /^[A-Za-z0-9_./:@=+-]+$/.test(value) ? value : `'${value.replaceAll("'", `'\\''`)}'`;
 
 export function createEnvRebuild({ state, home = homedir(), env: baseEnv = process.env, workspaces, projectRepos, systemPackages,
-  hostEnv, harnesses, health, bin = { git: '/usr/bin/git', docker: cliLinks(home).docker, sh: '/bin/sh' },
+  harnesses, health, bin = { git: '/usr/bin/git', docker: cliLinks(home).docker, sh: '/bin/sh' },
   timeouts: overrides = {} }: RebuildOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const dir = join(state, 'rebuild');
@@ -191,12 +185,12 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
   const reaped = reapRecorded(pidFile);
   if (reaped) console.warn(`[rebuild] 已结束上一个主机进程留下的重建命令（pid ${reaped}）。`);
 
-  /** The environment of every command this module runs: fixed, the proxy, mise's shims and ~/.local/bin first. */
+  /** The environment of every command this module runs: fixed, the proxy, ~/.local/bin first. */
   function commandEnv(): NodeJS.ProcessEnv {
     return passEnv({
       HOME: home, LANG: 'C.UTF-8', LC_ALL: 'C.UTF-8', TERM: 'dumb', NO_COLOR: '1', GIT_TERMINAL_PROMPT: '0',
       GIT_SSH_COMMAND: 'ssh -o BatchMode=yes', DEBIAN_FRONTEND: 'noninteractive',
-      PATH: [join(home, '.local', 'share', 'mise', 'shims'), join(home, '.local', 'bin'), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
+      PATH: [join(home, '.local', 'bin'), '/usr/local/bin', '/usr/bin', '/bin'].join(':'),
     }, baseEnv, [...proxyKeys, 'SSL_CERT_FILE', 'SSL_CERT_DIR', 'TMPDIR']);
   }
 
@@ -281,17 +275,7 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
     for (const name of present) {
       const repoDir = join(workspace, '.repo', name);
       const read = readDeclaration(repoDir);
-      const tools = await hostEnv.declared(repoDir);
-      const errors = [read && 'error' in read ? read.error : undefined, 'error' in tools ? tools.error : undefined].filter(Boolean);
-      repos.push({ name, declared: Boolean(read && 'declaration' in read), tools: 'tools' in tools && tools.tools.length > 0,
-        ...(errors.length ? { error: errors.join(' ') } : {}) });
-      if ('tools' in tools) for (const tool of tools.tools) {
-        const old = snapshot?.tools[tool.tool]?.join('、');
-        add({ id: `tool:${tool.tool}@${tool.requested}`, group: 'tools', label: `${tool.tool} ${tool.requested}`, repos: [name],
-          state: tool.installed ? 'present' : 'missing', ...(tool.installed && tool.version !== tool.requested ? { detail: `已装 ${tool.version}` } : {}),
-          ...(old ? { old } : {}), command: `mise install ${tool.tool}@${tool.requested}`,
-          run: { kind: 'tool', tool: tool.tool, version: tool.requested } }, name);
-      }
+      repos.push({ name, declared: Boolean(read && 'declaration' in read), ...(read && 'error' in read ? { error: read.error } : {}) });
       if (!read || 'error' in read) continue;
       const declared = read.declaration;
       for (const pkg of declared.systemPackages) packageNames.push({ name: pkg, repo: name });
@@ -478,11 +462,6 @@ export function createEnvRebuild({ state, home = homedir(), env: baseEnv = proce
           throw error;
         }
         current.cloned.push(item.repos[0]);
-        return;
-      }
-      case 'tool': {
-        const ended = await hostEnv.installOnly(run.tool, run.version, current.abort.signal);
-        if (ended.state !== 'done') throw new Error(ended.error ?? `安装 ${run.tool} ${run.version} 没有完成。`);
         return;
       }
       case 'setup': {

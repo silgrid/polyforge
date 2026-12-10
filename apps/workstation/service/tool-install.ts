@@ -11,7 +11,7 @@ import { errorText } from '@polyforge/pf-core/errors';
 // Pi and Claude Code in harnesses.ts, the Bundle bootstrap's runner in host-update.ts): a failure with its page sentence
 // and 「复制详情」 detail, the network reason of a failed request, a bounded https GET and a download with a stall timer,
 // short and long child processes (a long one in its own process group, its pid recorded so the next station can kill
-// a leftover; its group stop is mise's in host-env.ts too), and the redacted tail of a tool's output.
+// a leftover), and the redacted tail of a tool's output.
 
 /** A step's failure: `message` is the page's one line, `detail` what 「复制详情」 copies, `reason` a route's fixed code. */
 export class StepFailure extends Error {

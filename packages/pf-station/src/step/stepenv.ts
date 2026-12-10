@@ -3,7 +3,7 @@
 // every step process starts with that PATH behind the directories of the station's own pf and of the step's
 // harness binary (D1b stepPath), and the git and gh the station runs in-process run under the key's value; unset,
 // both run under the PATH of the environment the station hands its engine (`env`: the workstation service puts
-// mise's shims first on it), never this process's own. All facts are read live at every derivation, so a reload
+// ~/.local/bin first on it), never this process's own. All facts are read live at every derivation, so a reload
 // moves them.
 //
 // Reachability: station code only — no route serves it and no step agent reaches it (GET /status reports the step

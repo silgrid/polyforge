@@ -70,13 +70,12 @@ test('TestStepEnvIsTheCommandPathSource: the step env and the command env read t
 });
 
 test("command_path unset: the commands and a step run under the PATH of the environment the station hands its engine, never the process's own", T, async () => {
-  // the station's engine environment: mise's shims first (apps/workstation/service/src.ts withMiseShims) and its directories
-  const engineEnv = { ...process.env, PATH: '/engine/mise/shims:/usr/bin:/bin', MISE_DATA_DIR: '/engine/mise' };
+  // the station's engine environment: the owner's ~/.local/bin first (apps/workstation/service/src.ts withUserBin)
+  const engineEnv = { ...process.env, PATH: '/engine/home/.local/bin:/usr/bin:/bin' };
   await withEnv({ PATH: '/process/own/bin:' + process.env.PATH }, async () => {
     const s = source({ env: engineEnv });
     assert.equal(commandPathNow(s), engineEnv.PATH);
     assert.equal(commandEnv(s).PATH, engineEnv.PATH);
-    assert.equal(commandEnv(s).MISE_DATA_DIR, '/engine/mise');
     const env = cellStepEnv(s);
     assert.equal(env.commandPath, '');
     assert.equal(await stepPath(env, 'pi'), '');

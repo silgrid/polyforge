@@ -300,7 +300,7 @@ export class CellEngine implements Cell {
     rtCfg.agentStarter = (signal, inp) => d.#startAgent(signal, inp);
     rtCfg.eventTap = (wi, kind, body) => d.#append(wi, kind, body);
     rtCfg.stepEnv = () => cellStepEnv(d.envSource());
-    // a step starts from the environment the station handed its engine (mise's shims on its PATH), as a task does
+    // a step starts from the environment the station handed its engine (~/.local/bin first on its PATH), as a task does
     rtCfg.baseEnv = () => host.env;
     // 设置 › Harness › 环境变量: the owner's Pi variables, read at each pi step's spawn (a claude step reads settings.json)
     rtCfg.piEnv = () => host.piEnv();

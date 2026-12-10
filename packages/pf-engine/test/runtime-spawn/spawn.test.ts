@@ -362,20 +362,18 @@ test('spawn_equiv TestStepTMPDIRProductionSpawn (pi half): TMPDIR is the capsule
   assert.equal(await waitFile(report), `${stepTMPLink(capsule)}|${await realpath(join(capsule, 'artifacts', 'downloads', 'tmp'))}|true|true\n`);
 });
 
-test('command_path unset: a step starts from the environment the station hands the runtime — mise\'s shims and directories, not the process\'s own', T, async (t) => {
+test('command_path unset: a step starts from the environment the station hands the runtime — the owner\'s ~/.local/bin first, not the process\'s own PATH', T, async (t) => {
   const capsule = await tempDir(t);
-  const shims = await mkdirp(join(await tempDir(t), 'mise', 'shims'));
-  const data = join(shims, '..');
-  // a shim is mise itself: without its directories it has no version to run
-  await standIn(shims, 'test -n "$MISE_DATA_DIR" || { echo "mise ERROR No version is set for shim: go" >&2; exit 1; }\necho "go version go1.26.11-fake"\n', 'go');
-  setEnv(t, { MISE_DATA_DIR: undefined });
-  const baseEnv = { ...process.env, PATH: `${shims}:${process.env.PATH ?? ''}`, MISE_DATA_DIR: data, MISE_CONFIG_DIR: join(data, 'config') };
+  const home = await tempDir(t);
+  const userBin = await mkdirp(join(home, '.local', 'bin'));
+  await standIn(userBin, 'echo "go version go1.26.11-fake"\n', 'go');
+  const baseEnv = { ...process.env, HOME: home, PATH: `${userBin}:${process.env.PATH ?? ''}` };
   const report = join(capsule, 'go-report');
-  const bin = await standIn(capsule, `printf '%s|%s|%s\\n' "$(command -v go)" "$(go version 2>&1)" "$MISE_CONFIG_DIR" > '${report}'\ncat >/dev/null\n`);
+  const bin = await standIn(capsule, `printf '%s|%s\\n' "$(command -v go)" "$(go version 2>&1)" > '${report}'\ncat >/dev/null\n`);
   const h = await pi({ piBin: bin, stepEnv: () => bareStepEnv, baseEnv: () => baseEnv })
-    .spawn(new AbortController().signal, { workItemID: 'wi-mise', capsuleDir: capsule, initialPrompt: 'p' });
+    .spawn(new AbortController().signal, { workItemID: 'wi-user-bin', capsuleDir: capsule, initialPrompt: 'p' });
   cleanup(t, () => h.terminate(3_000).catch(() => {}));
-  assert.equal(await waitFile(report), `${join(shims, 'go')}|go version go1.26.11-fake|${join(data, 'config')}\n`);
+  assert.equal(await waitFile(report), `${join(userBin, 'go')}|go version go1.26.11-fake\n`);
 });
 
 test('startHarness: a missing binary rejects as a start failure (no process, no token)', T, async (t) => {

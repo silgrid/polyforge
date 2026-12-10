@@ -311,7 +311,7 @@ const engine = createServer(async (req, res) => {
   res.writeHead(code, { 'content-type': 'application/json' }).end(JSON.stringify(reply));
 });
 const { stationDelay = 0, stationTermDelay = 0 } = mode();
-// What the station started with: its argv, PATH's first entry, mise's variables, PF_STATION_LAUNCHER, stage 0's, its umask.
+// What the station started with: its argv, its PATH, PF_STATION_LAUNCHER, stage 0's, its umask.
 writeFileSync(join(dataDir, 'station-launch.json'), JSON.stringify({ argv, cwd: process.cwd(), path: process.env.PATH,
   umask: /^Umask:\s*(\d+)$/m.exec(readFileSync('/proc/self/status', 'utf8'))[1],
   launcher: process.env.PF_STATION_LAUNCHER ?? null,

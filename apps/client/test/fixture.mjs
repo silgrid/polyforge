@@ -733,7 +733,7 @@ export function createFixture({ tls, assets } = {}) {
         lastEvent: null, lastExit: null }));
     const { writes = { count: 0 }, ...flags } = debugOptions.holds ?? {};
     const holds = { writes: { count: writes.count, oldest: writes.oldestAgeMs === undefined ? null : { route: '/api/agent/:id', since: now - writes.oldestAgeMs } },
-      harnesses: false, terminals: running > 0, claudeAccount: false, github: false, remote: false, hostEnv: false, containers: false,
+      harnesses: false, terminals: running > 0, claudeAccount: false, github: false, remote: false, containers: false,
       systemPackages: false, rebuild: false, ...flags };
     return { version: 2, now, service: { startedAt: now - 3_600_000, maintenance: false }, holds,
       streams: { max: 64, heartbeatMs: 2_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },

@@ -4,22 +4,17 @@ import { join } from 'node:path';
 import type { HostResources } from '@polyforge/shared';
 import { savedRegistry } from './harnesses.ts';
 import { readHostResources } from './host-resources.ts';
-import { readMirrorChoice } from './host-env.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { miseEnv } from './mise-shims.ts';
 import { readImageChannel, hostRoute } from './supervisor.ts';
-import { ubuntuArchive } from './system-packages.ts';
+import { readMirrorChoice, ubuntuArchive } from './system-packages.ts';
 import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 import type { HarnessNodeView } from './harnesses.ts';
 
 // 设置 → 主机 → 健康检查 (polyforge#286 dev.31 HEALTH, owner 12-05): one click checks the host. The check is the Bundle's
 // own `pf --json doctor` — the one judgement, the same command a terminal runs — in a child process (its walks are
 // synchronous: in this process they would hold every page), with the environment the station's pf gets (station-pf.ts
-// pfEnv: PATH, HOME, its config, data dir and daemon socket) plus mise's four directories and the trusted workspace
-// root (mise-shims.ts miseEnv, as terminals, agents and steps get them): without them a shim follows pf's
-// XDG_CONFIG_HOME, misses the default 开发环境 set and a host prerequisite's probe says "No version is set for shim"
-// while steps run fine (rc.1 #310). A row's items (doctor's per-tool parts) come along. Beside it the download origins
+// pfEnv: PATH, HOME, its config, data dir and daemon socket). A row's items (doctor's per-tool parts) come along. Beside it the download origins
 // the host's installs use (Ubuntu's archive or USTC's mirror per 下载源, the chosen npm registry, GitHub, the Bundle
 // channel) are asked once, a HEAD each: any HTTP answer counts as reachable; the state volume's disk is read (the disk of
 // host-resources.ts readHostResources that holds the state directory: doctor's disk row sees only the workspaces, and a
@@ -138,8 +133,6 @@ export type HostHealthOptions = {
   pf: string;
   /** The station pf's environment (station-pf.ts pfEnv). */
   env: NodeJS.ProcessEnv;
-  /** Where mise's directories are named (the station's own environment: base image B sets MISE_*_DIR). */
-  miseFrom?: NodeJS.ProcessEnv;
   request?: typeof fetch;
   origins?: () => { id: OriginId; url: string }[];
   /** The container network's one try; undefined when no engine runs (station.ts: container-network.ts). */
@@ -171,10 +164,9 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, miseFrom = process.env, request = fetch, origins = () => hostOrigins(state),
+export function createHostHealth({ state, pf, env, request = fetch, origins = () => hostOrigins(state),
   containerNetwork, resources = () => readHostResources(), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
-  const doctorEnv: NodeJS.ProcessEnv = { ...env, ...miseEnv(miseFrom, miseFrom.HOME || env.HOME) };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
   let run: Run | undefined;
@@ -209,7 +201,7 @@ export function createHostHealth({ state, pf, env, miseFrom = process.env, reque
 
   async function doctor(current: Run, signal: AbortSignal): Promise<void> {
     const args = ['--json', 'doctor', ...(current.prune ? [`--prune-${current.prune}`] : [])];
-    const ended = await runLong(pf, args, { env: doctorEnv, signal, timeoutMs: timeouts.doctorMs, maxOutput: 16 * 1024 * 1024,
+    const ended = await runLong(pf, args, { env, signal, timeoutMs: timeouts.doctorMs, maxOutput: 16 * 1024 * 1024,
       pidFile, pidFileError: '[health] 无法记录 pf doctor 的进程', onOutput: () => {} });
     signal.throwIfAborted();
     const detail = () => [`命令：pf ${args.join(' ')}`, `退出码：${ended.code ?? '无'}${ended.signal ? `（信号 ${ended.signal}）` : ''}` +

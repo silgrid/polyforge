@@ -6,7 +6,7 @@ import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
 import { piVariables } from './harness-env.ts';
-import { withMiseShims } from './mise-shims.ts';
+import { withUserBin } from './user-bin.ts';
 import { componentsMissingPrefix, engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
@@ -22,9 +22,9 @@ import { errorText } from '@polyforge/pf-core/errors';
  * that stops on its own ends the station, which the launcher restarts (crash equals shutdown).
  */
 async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, state: string, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
-  // The engine's environment: the station's (its secrets already removed), mise's shims first on PATH so the steps it
-  // spawns find the toolchains Settings installed (the launcher's withMiseShims for the old daemon, plan-arch §5.1).
-  const env = withMiseShims({ ...process.env });
+  // The engine's environment: the station's (its secrets already removed), ~/.local/bin first on PATH so the steps it
+  // spawns find the tools the owner installed there.
+  const env = withUserBin({ ...process.env });
   try {
     // GET /status?harnesses=1 answers each Cell's harness facts from the station's own probes (harnesses.ts statuses).
     const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),

@@ -260,7 +260,7 @@ export class ClaudeSpawner implements Spawner {
     Object.assign(additions, claudeBashTimeoutEnv(settings, window, (p.toolWindowMs ?? 0) > 0));
     // the harness-neutral tool window binding every step carries
     Object.assign(additions, toolWindowEnv(window));
-    // the environment the station hands the runtime (mise's shims on its PATH), else this process's
+    // the environment the station hands the runtime (~/.local/bin first on its PATH), else this process's
     const inherited = cfg.baseEnv?.() ?? process.env;
     Object.assign(additions, await stepEnvAdditions(cfg, stepEnvParams(p), bin, inherited.PATH));
     if (cfg.dataDir) additions[EnvNodeCompileCache] = nodeCompileCacheDir(cfg.dataDir);

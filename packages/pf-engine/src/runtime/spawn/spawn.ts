@@ -106,7 +106,7 @@ export class PiSpawner implements Spawner {
     // the step guard's input (undeclared, or nothing pi can enforce: no variable)
     const access = compileStep(p.access, 'pi', { capsuleDir: p.capsuleDir ?? '' }).env;
     const bin = this.bin();
-    // the environment the station hands the runtime (mise's shims on its PATH), else this process's
+    // the environment the station hands the runtime (~/.local/bin first on its PATH), else this process's
     const base = cfg.baseEnv?.() ?? process.env;
     const args = ['--mode', 'rpc', ...piIsolationFlags];
     if (p.resume) args.push('--session', p.transcriptPath ?? '');

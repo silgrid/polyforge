@@ -48,6 +48,8 @@ test('anything a reader does not know is refused with the field it names', { tim
   refused([], /不是 JSON 对象/);
   refused({ format: 'pf-environment/2' }, /pf-environment\/2/);
   refused({ ...full, extra: 1 }, /extra/);
+  // Developer tools are the owner's own (into ~/.local): a tools section has no reader and refuses the whole file.
+  refused({ ...full, tools: { node: '24', go: '1.26' } }, /environment\.json 的 tools 不认识/);
   refused({ ...full, systemPackages: ['Bad Name'] }, /systemPackages\[0\]/);
   refused({ ...full, systemPackages: ['jq', 'jq'] }, /systemPackages\[1\].*重复/);
   refused({ ...full, images: [{ ref: 'caddy', pull: `caddy@${digest}`, purpose: 'x' }] }, /images\[0\]\.ref/);
@@ -86,7 +88,7 @@ test('readDeclaration: absent is undefined, unreadable JSON is an error, a file 
   assert.deepEqual(read.declaration.systemPackages, ['jq']);
 });
 
-test('a snapshot reads its known fields, drops malformed entries, and refuses another format', { timeout: 10_000 }, async t => {
+test('a snapshot reads its known fields, drops malformed entries and the old host\'s toolchains, and refuses another format', { timeout: 10_000 }, async t => {
   const snapshot = {
     format: snapshotFormat, takenAt: '2026-12-06T08:00:00Z',
     tools: { node: ['24.22.2'], go: ['1.26.11', '1.27.4', 7] },
@@ -95,7 +97,7 @@ test('a snapshot reads its known fields, drops malformed entries, and refuses an
     harnesses: { pi: '1.5.0', claude: '2.1.400' },
   };
   assert.deepEqual(parseSnapshot(snapshot), {
-    takenAt: '2026-12-06T08:00:00Z', tools: { node: ['24.22.2'], go: ['1.26.11', '1.27.4'] }, systemPackages: { jq: '1.7.1-3' },
+    takenAt: '2026-12-06T08:00:00Z', systemPackages: { jq: '1.7.1-3' },
     images: [{ ref: 'caddy:2.10.2-alpine', id: digest, repoDigests: [`docker.io/library/caddy@${digest}`] }],
     harnesses: { pi: '1.5.0', claude: '2.1.400' },
   });
@@ -105,7 +107,7 @@ test('a snapshot reads its known fields, drops malformed entries, and refuses an
   t.after(() => rm(dir, { recursive: true, force: true }));
   assert.equal(readSnapshot(join(dir, 'none.json')), undefined);
   await writeFile(join(dir, 's.json'), JSON.stringify(snapshot));
-  assert.equal(readSnapshot(join(dir, 's.json'))?.tools.node?.[0], '24.22.2');
+  assert.equal(readSnapshot(join(dir, 's.json'))?.harnesses.pi, '1.5.0');
 });
 
 test('this repository\'s own declaration reads, its builds name files it keeps, and it names no host of its own', { timeout: 10_000 }, async () => {

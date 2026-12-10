@@ -16,7 +16,7 @@ test('G6: the step process environ carries no station password and no key', { ti
     PF_STATION_PASSWORD: fake('password'), PF_STATION_WORKSPACE: '/workspace', PF_API_KEY: aihubKey,
     POLYFORGE_API_KEY: aihubKey, AIHUB_API_KEY: aihubKey, ANTHROPIC_API_KEY: fake('anthropic'),
     ANTHROPIC_AUTH_TOKEN: fake('anthropic-token'), OPENAI_API_KEY: fake('openai'), GITHUB_TOKEN: pushCred,
-    NPM_TOKEN: fake('npm'), CLAUDE_CODE_OAUTH_TOKEN: fake('claude'), MISE_DATA_DIR: '/home/station/.local/share/mise',
+    NPM_TOKEN: fake('npm'), CLAUDE_CODE_OAUTH_TOKEN: fake('claude'),
     // allow-listed names carrying a configured secret's value: dropped by value, whatever the name
     LC_SMUGGLE: aihubKey, http_proxy: pushCred,
   };
@@ -39,7 +39,7 @@ test('G6: the step process environ carries no station password and no key', { ti
   const names = environ.map((kv) => kv.slice(0, kv.indexOf('=')));
 
   assert.equal(names.includes('PF_STATION_PASSWORD'), false, 'the station password reached the step');
-  const secretValues = Object.entries(station).filter(([k]) => !['PATH', 'HOME', 'LANG', 'PF_STATION_WORKSPACE', 'MISE_DATA_DIR'].includes(k))
+  const secretValues = Object.entries(station).filter(([k]) => !['PATH', 'HOME', 'LANG', 'PF_STATION_WORKSPACE'].includes(k))
     .map(([, v]) => v);
   for (const kv of environ) {
     const value = kv.slice(kv.indexOf('=') + 1);
@@ -53,6 +53,6 @@ test('G6: the step process environ carries no station password and no key', { ti
   }
   assert.ok(environ.includes(`PF_STEP_TOKEN=${token}`));
   assert.ok(environ.includes(`PF_WI_ID=${wi}`) && environ.includes('PF_DAEMON_ID=m-g6'));
-  assert.ok(environ.includes(`PATH=${station.PATH}`), 'the station PATH (mise shims first) reaches the step unchanged');
+  assert.ok(environ.includes(`PATH=${station.PATH}`), 'the station PATH reaches the step unchanged');
   assert.equal(names.includes('PF_STATION_WORKSPACE'), false);
 }));

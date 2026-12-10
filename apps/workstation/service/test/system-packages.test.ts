@@ -6,7 +6,7 @@
 // container's apt history, the host's own jobs left out) and the list lacks is offered, and 加入清单 records it.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HttpError } from '../http.ts';
-import { createSystemPackages, defaultAptPackages, listFile } from '../system-packages.ts';
+import { createSystemPackages, defaultAptPackages, listFile, readMirrorChoice } from '../system-packages.ts';
 import type { SystemPackagesView } from '../system-packages.ts';
 
 const linux = { skip: process.platform !== 'linux' && 'needs Linux (unix sockets, sh)', timeout: 30_000 };
@@ -195,6 +195,23 @@ test('official sources: archive and security for amd64, ports for arm64', linux,
   await armChina.packages.act({ action: 'install', names: ['make'] }, verify);
   await until(() => armChina.packages.view(), settled);
   assert.equal(armChina.fake.sources().match(/https:\/\/mirrors\.ustc\.edu\.cn\/ubuntu-ports noble/g)?.length, 3);
+});
+
+test('下载源: {action:mirror} keeps the choice in host-env.json (0600, atomically), the next job\'s sources follow it; a bad value is refused', linux, async t => {
+  const { state, fake, packages } = await fixture(t);
+  assert.equal((await packages.view()).mirror, 'china');
+  const chosen = await packages.act({ action: 'mirror', mirror: 'official' }, verify);
+  assert.equal(chosen.mirror, 'official');
+  assert.deepEqual(JSON.parse(readFileSync(join(state, 'host-env.json'), 'utf8')), { mirror: 'official' });
+  assert.equal(statSync(join(state, 'host-env.json')).mode & 0o777, 0o600);
+  assert.deepEqual(readdirSync(state).filter(name => name.startsWith('host-env.json.')), []);
+  await packages.act({ action: 'install', names: ['make'] }, verify);
+  await until(() => packages.view(), settled);
+  assert.match(fake.sources(), /http:\/\/archive\.ubuntu\.com\/ubuntu noble /);
+  assert.equal((await refused(packages.act({ action: 'mirror', mirror: 'elsewhere' }, verify))).status, 400);
+  assert.equal((await refused(packages.act({ action: 'mirror' }, verify))).status, 400);
+  assert.equal((await packages.act({ action: 'mirror', mirror: 'china' }, verify)).mirror, 'china');
+  assert.equal(readMirrorChoice(state), 'china');
 });
 
 test('a rebuilt container lists what is missing; the start reinstalls it once in the background, and 全部重装 does the same', linux, async t => {

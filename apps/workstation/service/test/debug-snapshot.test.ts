@@ -398,7 +398,7 @@ const sources = (change: Partial<DebugSources> = {}): DebugSources => ({
   startedAt: 1_000,
   maintenance: () => false,
   holds: () => ({ writes: { count: 0, oldest: null }, harnesses: false, terminals: false, claudeAccount: false, github: false,
-    remote: false, hostEnv: false, containers: false, systemPackages: false, rebuild: false }),
+    remote: false, containers: false, systemPackages: false, rebuild: false }),
   streams: () => ({ total: 0, others: 0, opened: 0, refused: 0, cut: 0, mine: [], watched: [] }),
   terminals: () => ({ running: 0, detached: 0 }),
   sessions: () => [],

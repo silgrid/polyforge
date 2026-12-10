@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { homedir, tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
@@ -107,34 +107,26 @@ function untimed(event: ReturnType<typeof agentEvent>) {
   return { ...event, message };
 }
 
-test('a Node script in Claude\'s place runs on the node PATH finds (the owner\'s), not the station\'s; its tools see mise\'s shims first', testOptions, async t => {
+test('a Node script in Claude\'s place runs on the node PATH finds (the owner\'s), not the station\'s; its tools see ~/.local/bin first', testOptions, async t => {
   const h = await environment(t);
   const shimmed = join(h.root, 'other-node');
   await mkdir(shimmed);
   await writeFile(join(shimmed, 'node'), `#!/bin/sh\nPF_TEST_OWNER_NODE=1 exec ${process.execPath} "$@"\n`, { mode: 0o700 });
-  const data = join(h.root, 'mise data');
-  const previous = [process.env.PATH, process.env.MISE_DATA_DIR, process.env.PF_STATION_WORKSPACE, process.env.POLYFORGE_DATA_DIR] as const;
+  const previous = [process.env.PATH, process.env.POLYFORGE_DATA_DIR] as const;
   process.env.PATH = `${shimmed}${delimiter}${process.env.PATH}`;
-  process.env.MISE_DATA_DIR = data;
-  process.env.PF_STATION_WORKSPACE = join(h.root, 'work space');
   process.env.POLYFORGE_DATA_DIR = join(h.root, 'pf data');
   t.after(() => {
     process.env.PATH = previous[0];
-    if (previous[1] === undefined) delete process.env.MISE_DATA_DIR;
-    else process.env.MISE_DATA_DIR = previous[1];
-    if (previous[2] === undefined) delete process.env.PF_STATION_WORKSPACE;
-    else process.env.PF_STATION_WORKSPACE = previous[2];
-    if (previous[3] === undefined) delete process.env.POLYFORGE_DATA_DIR;
-    else process.env.POLYFORGE_DATA_DIR = previous[3];
+    if (previous[1] === undefined) delete process.env.POLYFORGE_DATA_DIR;
+    else process.env.POLYFORGE_DATA_DIR = previous[1];
   });
+  const userBin = join(process.env.HOME || homedir(), '.local', 'bin');
   const native = await h.launch();
   await native.runtime.prompt('hello');
   await native.event('agent_settled');
   const [launch] = (await h.records()).filter(row => row.kind === 'launch');
   assert.equal(launch.owner, '1');
-  assert.equal(launch.path, `${join(data, 'shims')}${delimiter}${process.env.PATH}`);
-  assert.equal(launch.miseData, data);
-  assert.equal(launch.miseTrusted, join(h.root, 'work space'));
+  assert.equal(launch.path, [userBin, ...process.env.PATH!.split(delimiter).filter(entry => entry && entry !== userBin)].join(delimiter));
   // `pf` in the session starts from Node's compile cache: the default Cell's, which the station's step agents use too.
   assert.equal(launch.compileCache, join(h.root, 'pf data', 'cells', 'default', 'node-compile-cache'));
   // 端口 (PORTS): what the session's tools start carries the session's id (preview.ts sessionMarker).

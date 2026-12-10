@@ -5,8 +5,6 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { gunzipSync } from 'node:zlib';
-import { readMirrorChoice } from './host-env.ts';
-import type { MirrorChoice } from './host-env.ts';
 import { componentsMissingPrefix } from './engine-state.ts';
 import { readDeclaration } from './env-declaration.ts';
 import { HttpError, record } from './http.ts';
@@ -28,7 +26,7 @@ import { messageOf, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, run
 // by root); any other says how to switch and installs nothing (owner 12-05: no privilege helper). Only inside the host
 // container (under the Bundle launcher), never on a development machine.
 // A job: `dpkg --configure -a` (an interrupted one finishes), `apt-get update --error-on=any` (an offline update fails
-// instead of exiting 0 with warnings) against a sources list this station writes — 下载源 of 开发环境 (host-env.json):
+// instead of exiting 0 with warnings) against a sources list this station writes — 下载源 (<state>/host-env.json):
 // 国内镜像 is USTC's mirror, 官方源 archive/security.ubuntu.com (ports.ubuntu.com for arm64), both signed by the image's
 // Ubuntu keyring, which apt checks — then `apt-get install -y --no-install-recommends -- <names>`. Names are Debian
 // package names only (no option, version, release or path); apt-get gets a fixed environment and the proxy, never a
@@ -59,12 +57,24 @@ export const defaultAptPackages: Readonly<Record<string, readonly string[]>> = {
 };
 const maxLogLines = 2000;
 const maxLineChars = 500;
-const actions = new Set(['install', 'reinstall', 'forget', 'auto', 'cancel', 'adopt']);
+const actions = new Set(['install', 'reinstall', 'forget', 'auto', 'mirror', 'cancel', 'adopt']);
 /** The names 清单外的包 offers at most. */
 const maxUnlisted = 64;
 
 export type SystemPackagesTimeouts = { configureMs: number; updateMs: number; installMs: number; queryMs: number };
 const defaultTimeouts: SystemPackagesTimeouts = { configureMs: 10 * 60_000, updateMs: 10 * 60_000, installMs: 60 * 60_000, queryMs: 30_000 };
+
+const mirrorFile = 'host-env.json';
+export type MirrorChoice = 'china' | 'official';
+/**
+ * 下载源 as <state>/host-env.json keeps it (国内镜像 when none or unreadable): the Ubuntu sources here and the Node.js
+ * download of 安装 Node.js (node-install.ts), one switch for both.
+ */
+export function readMirrorChoice(state: string): MirrorChoice {
+  try {
+    return record(JSON.parse(readFileSync(join(state, mirrorFile), 'utf8')))?.mirror === 'official' ? 'official' : 'china';
+  } catch { return 'china'; }
+}
 
 type Support = 'ok' | 'not-root' | 'unsupported';
 type Step = 'configure' | 'update' | 'install';
@@ -296,6 +306,15 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     } finally { await rm(pending, { force: true }); }
   }
 
+  async function writeMirror(choice: MirrorChoice): Promise<void> {
+    const path = join(state, mirrorFile);
+    const pending = `${path}.${process.pid}-${randomUUID()}`;
+    try {
+      await writeFile(pending, `${JSON.stringify({ mirror: choice })}\n`, { mode: 0o600, flag: 'wx' });
+      await rename(pending, path);
+    } finally { await rm(pending, { force: true }); }
+  }
+
   /** What the default list's apt part names on this Ubuntu (none on another system). */
   function defaults(): string[] {
     return [...(defaultAptPackages[codename() ?? ''] ?? [])];
@@ -508,9 +527,10 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     const keys = Object.keys(input);
     const shape = action === 'install' || action === 'adopt' ? keys.length === 2 && 'names' in input
       : action === 'forget' ? keys.length === 2 && 'name' in input
-      : action === 'auto' ? keys.length === 2 && typeof input.on === 'boolean' : keys.length === 1;
+      : action === 'auto' ? keys.length === 2 && typeof input.on === 'boolean'
+      : action === 'mirror' ? keys.length === 2 && (input.mirror === 'china' || input.mirror === 'official') : keys.length === 1;
     if (typeof action !== 'string' || !actions.has(action) || !shape) {
-      throw new HttpError(400, 'Expected action install {names}, adopt {names}, reinstall, forget {name}, auto {on} or cancel.');
+      throw new HttpError(400, 'Expected action install {names}, adopt {names}, reinstall, forget {name}, auto {on}, mirror {china|official} or cancel.');
     }
     if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
     verify();
@@ -548,6 +568,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
       requireOk();
     }
     const pending = (async () => {
+      if (action === 'mirror') return writeMirror(input.mirror as MirrorChoice);
       const list = readList();
       if (action === 'auto') return writeList({ ...list, auto: input.on as boolean });
       if (adopt) {

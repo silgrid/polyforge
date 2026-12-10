@@ -7,8 +7,8 @@ import { packageNamePattern } from './system-packages.ts';
 // reads. Both are plain data, read with no side effect; nothing here runs a command.
 //
 // Declaration: `<repo>/.polyforge/environment.json`, a file the repository keeps beside its other `.polyforge/` files,
-// `format: "pf-environment/1"`. What the project needs beyond its toolchains (those stay in the root `.mise.toml`, which
-// mise reads): systemPackages (Debian names, as 系统软件包), images (pulled by digest, built from a Dockerfile in the
+// `format: "pf-environment/1"`. What the project needs on a host beyond the developer tools the owner installs into
+// ~/.local (never declared here): systemPackages (Debian names, as 系统软件包), images (pulled by digest, built from a Dockerfile in the
 // repository, or carried: pinned by ID, checked only), harnesses, skills (directories of the repository), piPackages
 // (`npm:<name>@<version>`), claudePlugins (listed for a manual install), setup (a free check/run command pair the owner
 // sees verbatim and ticks before it runs) and credentials (name and purpose only, never a value). Every field is
@@ -16,9 +16,9 @@ import { packageNamePattern } from './system-packages.ts';
 // a newer format is a new `format` string, never a field an older host would skip.
 //
 // Snapshot: `environment-snapshot.json` an import leaves in `<ws>/v02-import/<package 8>/`, written by the exporter on
-// the old host, `format: "pf-environment-snapshot/1"`: what it had installed (toolchain versions by tool, Debian packages
-// and their versions, images with ID and repo digests, harness versions), shown beside each item for comparison only.
-// Another format reads as no snapshot; a malformed entry is dropped.
+// the old host, `format: "pf-environment-snapshot/1"`: what it had installed (Debian packages and their versions,
+// images with ID and repo digests, harness versions), shown beside each item for comparison only. Another format reads
+// as no snapshot; a malformed entry or a key this reader does not use is dropped.
 
 export const environmentFile = '.polyforge/environment.json';
 export const environmentFormat = 'pf-environment/1';
@@ -49,7 +49,6 @@ export type DeclarationRead = { declaration: Declaration } | { error: string };
 export type SnapshotImage = { ref: string; id: string; repoDigests: string[] };
 export type Snapshot = {
   takenAt?: string;
-  tools: Record<string, string[]>;
   systemPackages: Record<string, string>;
   images: SnapshotImage[];
   harnesses: Record<string, string>;
@@ -65,7 +64,6 @@ const imageId = /^sha256:[0-9a-f]{64}$/;
 const slug = /^[a-z0-9][a-z0-9-]{0,63}$/;
 const pluginName = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const piPackage = /^npm:(?:@[a-z0-9][a-z0-9._-]*\/)?[a-z0-9][a-z0-9._-]*@[0-9][0-9A-Za-z.+-]{0,63}$/;
-const toolName = /^[a-z0-9][a-z0-9._:/-]{0,63}$/;
 const version = /^[0-9A-Za-z][0-9A-Za-z.+_~:-]{0,127}$/;
 const harnessIds = new Set<string>(['pi', 'claude']);
 const keys = new Set(['format', 'systemPackages', 'images', 'harnesses', 'skills', 'piPackages', 'claudePlugins', 'setup', 'credentials']);
@@ -224,12 +222,6 @@ function versions(value: unknown, keyPattern: RegExp): Record<string, string> {
 export function parseSnapshot(value: unknown): Snapshot | undefined {
   const doc = record(value);
   if (!doc || doc.format !== snapshotFormat) return;
-  const tools: Record<string, string[]> = {};
-  for (const [tool, list_] of Object.entries(record(doc.tools) ?? {})) {
-    if (!toolName.test(tool) || !Array.isArray(list_)) continue;
-    const valid = list_.filter((item): item is string => typeof item === 'string' && version.test(item)).slice(0, maxEntries);
-    if (valid.length) tools[tool] = valid;
-  }
   const images = (Array.isArray(doc.images) ? doc.images : []).slice(0, 1000).flatMap((item): SnapshotImage[] => {
     const row = record(item);
     if (typeof row?.ref !== 'string' || !imageRef.test(row.ref) || typeof row.id !== 'string' || !imageId.test(row.id)) return [];
@@ -239,7 +231,7 @@ export function parseSnapshot(value: unknown): Snapshot | undefined {
   });
   return {
     ...(typeof doc.takenAt === 'string' && !Number.isNaN(Date.parse(doc.takenAt)) ? { takenAt: doc.takenAt } : {}),
-    tools, systemPackages: versions(doc.systemPackages, packageNamePattern), images, harnesses: versions(doc.harnesses, slug),
+    systemPackages: versions(doc.systemPackages, packageNamePattern), images, harnesses: versions(doc.harnesses, slug),
   };
 }
 

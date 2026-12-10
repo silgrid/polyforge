@@ -42,10 +42,10 @@ export type SessionHold = typeof sessionHolds[number];
 
 /**
  * What holds the whole host off maintenance besides its sessions: write requests admitted and not answered yet, and each
- * Settings job (a Harness install, a terminal, a Claude or GitHub login, remote access, the host environment, the
- * container engine, system packages, 重建环境).
+ * Settings job (a Harness install, a terminal, a Claude or GitHub login, remote access, the container engine, system
+ * packages, 重建环境).
  */
-export const hostHolds = ['writes', 'harnesses', 'terminals', 'claudeAccount', 'github', 'remote', 'hostEnv', 'containers',
+export const hostHolds = ['writes', 'harnesses', 'terminals', 'claudeAccount', 'github', 'remote', 'containers',
   'systemPackages', 'rebuild'] as const;
 export type HostHold = typeof hostHolds[number];
 

@@ -55,12 +55,6 @@ test('TestDaemonEnvCarriesTheDockerEngineSelection', { timeout: 10_000 }, () => 
     'DOCKER_HOST=tcp://10.0.0.5:2376', 'DOCKER_TLS_VERIFY=1']);
 });
 
-test('the station\'s mise directories reach a step: a shim reads its version from them (no credential)', { timeout: 10_000 }, () => {
-  const mise = ['MISE_DATA_DIR=/h/.local/share/mise', 'MISE_CONFIG_DIR=/h/.config/mise', 'MISE_CACHE_DIR=/h/.cache/mise',
-    'MISE_STATE_DIR=/h/.local/state/mise', 'MISE_TRUSTED_CONFIG_PATHS=/workspace'];
-  assert.deepEqual(filtered([...mise, 'MISE_GITHUB_TOKEN=junk', 'MISE_ENV=prod']), [...mise].sort());
-});
-
 test('envNames: sorted, deduplicated names', { timeout: 10_000 }, () => {
   assert.deepEqual(envNames(['B=1', 'A=2', 'B=3']), ['A', 'B']);
 });
