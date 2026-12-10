@@ -160,8 +160,8 @@ func (w *verifyWorld) script(t *testing.T, path string, args []string, env ...st
 	if err != nil {
 		t.Skip("python3 not installed")
 	}
-	if err := exec.Command(py, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 9))").Run(); err != nil {
-		t.Skipf("python3 older than 3.9: %v", err)
+	if err := exec.Command(py, "-I", "-c", "import sys; sys.exit(sys.version_info < (3, 12))").Run(); err != nil {
+		t.Skipf("python3 older than 3.12: %v", err)
 	}
 	path0 := os.Getenv("PATH")
 	full := []string{"HOME=" + os.Getenv("HOME")}

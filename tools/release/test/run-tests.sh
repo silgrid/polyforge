@@ -2426,7 +2426,7 @@ ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因'
   grep -q "run_watched \"\$log\" \"\$limit_t\" \"\$limit_s\"" "$1" && grep -q "看门狗：" "$1"' _ "$KIT/dev-release.sh"
 
 # ---------------------------------------------------------------- RELFLOW2: release a commit, reuse the gate, rerun failed checks
-# A fake checkout FR with this kit at tools/release (as in the monorepo): the real freeze, verify, precheck --gates and
+# A fake checkout FR with this kit at tools/release (as in the monorepo): the real freeze, verify, precheck and
 # handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
 # a node_modules and fail the checks VS/fail names.
 FR=$T/frepo
@@ -2590,12 +2590,15 @@ vrf_um() { umask "$1"; shift; vrf "$@"; }   # vrf_um MASK [VAR=value...]: vrf un
 VO_OTHER=0022; [[ $(umask) != 0022 ]] || VO_OTHER=0077
 no 'verify --only：umask 与本次运行那时不同（环境变了）→ 拒绝（去掉 --only 全量跑）' vrf_um "$VO_OTHER" VERIFY_ONLY=test-browser
 ok 'verify --only：拒绝时说出哪一行环境不同' bash -c '[[ $1 == *"工具链或环境与那次不同（env.umask"* ]]' _ "$(vrf_um "$VO_OTHER" VERIFY_ONLY=test-browser 2>&1)"
-# the gate record: written by precheck.sh --gates (below) or by hand here from a passing run's codes
+# the gate record: as the local gate writes it (tools/gate/lib/record.sh), here from a passing run's codes, the 14 under
+# GATE_VERIFY_GROUP
 vrf > /dev/null 2>&1
 REC=$RELEASE_GATE_RECORDS/$FR_C2.txt
-grep -v '^build-web	' "$FW/l/verify/exit-codes.tsv" > "$T/codes14"
-gate_record_write "$REC" "$FW/l/verify/fingerprint.txt" "$T/codes14" /gate-work
-ok 'gate_record_write：每项一行，带来源（run）' bash -c '[[ $(grep -c "^item	.*	run$" "$1") == 14 ]]' _ "$REC"
+grep -v '^build-web	' "$FW/l/verify/exit-codes.tsv" | awk -F '\t' -v g="$GATE_VERIFY_GROUP" '{ printf "%s.%s\t%s\t%s\trun\n", g, $1, $2, $5 }' > "$T/codes14"
+printf '%s\tfp\trun\n' "$GATE_VERIFY_GROUP" > "$T/groups14"
+rec_write() { bash -c '. "$1"; utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }; gate_record_write "$2" "$3" "$4" "$5" /gate-work 0' _ "$REPO/tools/gate/lib/record.sh" "$1" "$FW/l/verify/fingerprint.txt" "$T/codes14" "$T/groups14"; }
+rec_write "$REC"
+ok 'gate_record_write（tools/gate）：每项一行 G8.<项>，带来源（run）' bash -c '[[ $(grep -c "^item	G8\.[a-z0-9-]*	0	.*	run$" "$1") == 14 ]]' _ "$REC"
 eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright，再接环境（gate_fingerprint 在提交之后接它）' "lock node npm go playwright env.umask env.user env.home env.engine env.tool.bash" \
   bash -c 'bash "$1" "$2" | cut -f1 | tr "\n" " " | sed "s/ $//"' _ "$LIB/toolchain-fingerprint.sh" "$FW/w/source"
 # Per-check reuse (owner 12-05): what a changed path is an input of (lib/verify-items.sh)
@@ -2800,21 +2803,9 @@ ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，
 eq 'verify_plan：判法什么都没输出 → 14 项全跑（不是都复用）' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
   . "$1"; . "$2"; verify_diff_hits() { :; }; verify_plan "$3" "$4" "$5" && cut -f1,2 "$5" | tr "\t\n" ": "' \
   _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_GO" "$FW/w/source" "$T/vp.tsv")"
-sed 's/^\(item\ttest-local\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
+sed 's/^\(item\tG8\.test-local\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
 cp "$T/rec-fail.txt" "$REC"
 eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_GO")"
-# lib/item-hits.sh REPO A B (GATESPEED): the same per-check judgement for a dev session's gates, no release config read
-ih() {   # ih A B: item-hits.sh on FR without any release config, as "name:what" pairs
-  env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$1" "$2" | cut -f1,2 | tr "\t\n" ": " | sed "s/ $//"
-}
-ok 'item-hits.sh：同一提交 → 14 项 keep（不读发布配置）' bash -c '[[ $(grep -o ":keep" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" "$FR_C2")"
-eq 'item-hits.sh：只改 test-local 的测试 → 只有 test-local 要跑' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(ih "$FR_C2" "$FR_LOCALTEST")"
-eq 'item-hits.sh：只改 internal/ → 14 项 keep' 14 bash -c 'grep -o ":keep" <<< "$1" | wc -l' _ "$(ih "$FR_C2" "$FR_GO")"
-ok 'item-hits.sh：改了归不了类的文件 → 14 项都跑，原因说出是哪个文件' bash -c '
-  out=$(env -u PF_RELEASE_CONFIG bash "$1" "$2" "$3" "$4") && [[ $(grep -c "	run	" <<< "$out") == 14 && $(grep -c "somewhere/new.txt" <<< "$out") == 14 ]]' \
-  _ "$FRK/lib/item-hits.sh" "$FR" "$FR_C2" "$FR_ODD"
-ok 'item-hits.sh：读不了 diff（没有这个提交）→ 14 项都跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 14 ]]' _ "$(ih "$FR_C2" 0000000000000000000000000000000000000000)"
-no 'item-hits.sh：参数不对 → 退出码非 0' env -u PF_RELEASE_CONFIG bash "$FRK/lib/item-hits.sh" "$FR" "$FR_C2"
 # The repository's release_check= lines (a work item's light verification runs one when its paths change): each names one
 # of verify's checks run by lib/run-check.sh, every path it lists is an input of that check (what L1 ran for a path is what
 # the release reuses or reruns for it), or it is the kit's own self-test.
@@ -2842,19 +2833,12 @@ echo test:unit > "$VS/fail"
 eq 'run-check.sh：那一项红 → 退出码 1' 1 bash -c 'env PATH="$1/bin:$PATH" VS="$1" bash "$2" test-unit > /dev/null 2>&1; echo $?' _ "$VS" "$FRK/lib/run-check.sh"
 : > "$VS/fail"
 eq 'run-check.sh：未知的子项 → 退出码 2' 2 bash -c 'bash "$1" nope > /dev/null 2>&1; echo $?' _ "$FRK/lib/run-check.sh"
-# a judgement that fails runs every check, never keeps one: item-hits.sh beside a verify-items.sh with a fault appended
-FRB=$T/kit-broken
-mkdir -p "$FRB/lib" && cp "$FRK/lib/item-hits.sh" "$FRB/lib/"
+# a judgement that fails runs every check, never keeps one: verify_plan beside a verify-items.sh with a fault appended
 FR_LAUNCHER=$(fr_commit apps/workstation/launcher/x.mjs 'export {};')
-ihb() {   # ihb FAULT A B: ih with FAULT (bash) appended to verify-items.sh
-  { cat "$FRK/lib/verify-items.sh"; printf '%s\n' "$1"; } > "$FRB/lib/verify-items.sh"
-  env -u PF_RELEASE_CONFIG bash "$FRB/lib/item-hits.sh" "$FR" "$2" "$3" 2> /dev/null | cut -f1,2 | tr "\t\n" ": " | sed "s/ $//"
-}
-eq 'item-hits.sh：判法什么都没输出 → 14 项都跑（不是都 keep）' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ \
-  "$(ihb 'verify_diff_hits() { :; }' "$FR_C2" "$FR_LAUNCHER")"
-eq 'item-hits.sh：某项的输入表读不出（引用了没设的变量）→ 14 项都跑，那一项不会因此被复用' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ \
-  "$(ihb 'eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != launcher-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }' "$FR_C2" "$FR_LAUNCHER")"
-gate_record_write "$REC" "$FW/l/verify/fingerprint.txt" "$T/codes14" /gate-work
+eq 'verify_plan：某项的输入表读不出（引用了没设的变量）→ 14 项都跑，那一项不会因此被复用' 14 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
+  set -u; . "$1"; . "$2"; eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != launcher-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }
+  verify_plan "$3" "$4" "$5" 2> /dev/null && cut -f1,2 "$5" | tr "\t\n" ": "' _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_LAUNCHER" "$FW/w/source" "$T/vp.tsv")"
+rec_write "$REC"
 : > "$VS/calls"
 VRF_OUT=$(vrf 2>&1)
 ok 'verify：同一提交的门禁记录 14 项全 0 → 按项全部复用，只跑 build:web' bash -c '[[ $2 == *"复用自 ${3:0:12}"* && $(cat "$1") == "npm run build:web"* && $(wc -l < "$1") == 1 ]]' _ "$VS/calls" "$VRF_OUT" "$FR_C2"
@@ -2870,7 +2854,7 @@ ok 'verify：门禁记录里 test-local 是 1 → 只重跑 test-local，其余 
 # handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze
 printf '# step\trc\tstarted\tended\tlog\n' > "$FW/w/steps.tsv"
 for s in $(plan_for bundle); do [[ $s == handoff ]] || steps_record "$FW/w/steps.tsv" "$s" 0 2026-12-04T00:00:00Z 2026-12-04T00:00:01Z "$FW/l/x.log"; done
-gate_record_write "$REC" "$FW/l/verify/fingerprint.txt" "$T/codes14" /gate-work && vrf > /dev/null 2>&1
+rec_write "$REC" && vrf > /dev/null 2>&1
 (env RELEASE_STATE_DIR="$T/ho-state" DRY=0 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W="$FW/w" L="$FW/l" DIST_CHANNEL=dev \
   CREATED=2026-12-04T00:00:00Z PUBLISHED=2026-12-04T00:00:00Z LAST_VERSION=0.3.0-dev.28 LAST_COMMIT="$FR_C1" bash "$FRK/lib/steps/handoff.sh") > "$T/ho.out" 2>&1
 ok 'handoff：BUILD-INFO 与 handoff.md 写出提交、主题与相对上次提交的改动，核心验证写明复用的记录' bash -c '
@@ -2887,28 +2871,45 @@ ok 'handoff：bundle 列出共享 AIHub 的两个镜像存档与部署包（aihu
   grep -q "^| 共享 AIHub 镜像 arm64（.*/channels/dev/aihub/arm64/polyforge-aihub-0.3.0-dev.29-arm64.tar.zst" "$1/handoff.md" &&
   grep -q "^| 共享 AIHub 部署包 | .*/channels/dev/aihub/{amd64,arm64}/polyforge-aihub-deploy-0.3.0-dev.29.tar.gz" "$1/handoff.md"' _ "$FW/w"
 
-# precheck.sh --gates on the fake checkout: the same 14 commands on an archive of HEAD, the record verify reuses
+# precheck.sh on the fake checkout: check 6 builds the page and scans it, check 7 has no last release to compare with
 printf 'const s = "主机";\n' > "$VS/page.js"
-: > "$VS/calls"
-rm -f "$RELEASE_GATE_RECORDS"/*.txt   # nothing to reuse: precheck runs the 14 and writes the record
-PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" VERIFY_PARALLEL_MAX_LOAD=100000 bash "$FRK/precheck.sh" --work "$T/pcg" --gates 2>&1)
-ok 'precheck --gates：第 8 项通过，记录写进 GATE_RECORDS/<HEAD>.txt' bash -c '[[ $1 == *"PASS  8 集成门禁"* ]] && grep -q "^item	site-test	0	" "$2"' _ "$PCG_OUT" "$RELEASE_GATE_RECORDS/$FR_C2.txt"
-ok 'precheck --gates：在 HEAD 的归档里先 npm ci（根），再跑 14 项' bash -c '
-  grep -q "^npm ci --include=dev --ignore-scripts --no-audit --no-fund @ $1/gates/source$" "$2" && grep -q "npm run test:e2e:workstation @ $1/gates/source/apps/client" "$2" &&
-  [[ $(grep -c "^item	" "$3") == 14 ]]' _ "$T/pcg" "$VS/calls" "$RELEASE_GATE_RECORDS/$FR_C2.txt"
+PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/precheck.sh" --work "$T/pcg" 2>&1)
 ok 'precheck：第 6 项构建页面后扫禁用字样（干净的页面通过），第 7 项没有上次发布可比' bash -c '[[ $1 == *"PASS  6 页面禁用字样"* && $1 == *"PASS  7 迁移导出器登记"* ]]' _ "$PCG_OUT"
-rm -f "$FW/l/verify/reused-from.txt"
-: > "$VS/calls"
-VRF_OUT=$(vrf 2>&1)
-ok 'verify 复用 precheck --gates 写的记录（同一提交、同一工具链）' bash -c '[[ $1 == *"复用自 ${3:0:12}，记录 $2"* ]]' _ "$VRF_OUT" "$RELEASE_GATE_RECORDS/$FR_C2.txt" "$FR_C2"
 printf 'const s = "工作站"; crypto.randomUUID();\n' > "$VS/page.js"
 PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/precheck.sh" --work "$T/pcg2" 2>&1)
 ok 'precheck：页面 JS 含禁用字样 → 第 6 项 FAIL，列出每个字样（冻结前就拦住）' bash -c '
-  [[ $1 == *"FAIL  6 页面禁用字样"* && $1 == *"SKIP  8"* ]] && grep -q "含「工作站」" "$2/6.log" && grep -q "含「randomUUID」" "$2/6.log"' _ "$PCG_OUT" "$T/pcg2"
-echo x > "$FR/apps/stray"
-PCG_OUT=$(env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/precheck.sh" --work "$T/pcg3" --gates 2>&1)
-ok 'precheck --gates：工作树不干净 → 第 8 项 FAIL，不写记录' bash -c '[[ $1 == *"FAIL  8 集成门禁"* ]] && grep -q "工作树不干净" "$2/8.log"' _ "$PCG_OUT" "$T/pcg3"
-rm "$FR/apps/stray"
+  [[ $1 == *"FAIL  6 页面禁用字样"* ]] && grep -q "含「工作站」" "$2/6.log" && grep -q "含「randomUUID」" "$2/6.log"' _ "$PCG_OUT" "$T/pcg2"
+# preflight's gate result (gate_result_check): the local gate's signed result of the frozen commit, verified with the
+# pinned key; here a throwaway pair stands in for it
+GR=$T/gate-result
+mkdir -p "$GR/records"
+openssl genpkey -algorithm ed25519 -out "$GR/key.pem" 2> /dev/null && openssl pkey -in "$GR/key.pem" -pubout -out "$GR/pub.pem" 2> /dev/null
+openssl genpkey -algorithm ed25519 2> /dev/null | openssl pkey -pubout -out "$GR/other.pem" 2> /dev/null
+gr_record() {   # gr_record COMMIT RC: a release run's record of COMMIT, every group of the repository's groups.tsv, one item each
+  { printf 'commit\t%s\nlock\tx\nnode\tv24\nnpm\t11\ngo\tgo version go1.26 linux/amd64\nplaywright\t1 -\nenv.umask\t0022\n' "$1"
+    printf 'recorded\t2026-12-10T00:00:00Z\nwork\t/gate-work\nrelease\tyes\n'
+    awk -F '\t' '$1 == "group" && $2 != "prep" { print $2 }' "$REPO/tools/gate/groups.tsv" > "$GR/groups"
+    while read -r g; do printf 'group\t%s\tfp\trun\n' "$g"; done < "$GR/groups"
+    while read -r g; do printf 'item\t%s.x\t%s\t/l\trun\n' "$g" "$2"; done < "$GR/groups"; } > "$GR/records/$1.txt"
+}
+gr_sign() { rm -f "$GR/records/$1.result"; node "$REPO/tools/gate/result.mjs" sign "$GR/records/$1.txt" "$GR/records/$1.result" < "$GR/key.pem"; }
+grc() { RELEASE_GATE_RECORDS=$GR/records bash -c '. "$1"; GATE_RECORDS=$RELEASE_GATE_RECORDS gate_result_check "$2" "$3"' _ "$LIB/common.sh" "$@"; }
+no 'gate_result_check：没有签名结果 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
+ok 'gate_result_check：没有结果时说出要跑 tools/gate/gate.sh --release' bash -c '[[ $1 == *"tools/gate/gate.sh --release"* ]]' _ "$(grc "$FR_C2" "$GR/pub.pem" 2>&1)"
+gr_record "$FR_C2" 0 && gr_sign "$FR_C2"
+ok 'gate_result_check：本提交的签名结果、全部组、全部 0 → 通过' grc "$FR_C2" "$GR/pub.pem"
+no 'gate_result_check：别的钥匙的公钥 → 拒绝' grc "$FR_C2" "$GR/other.pem"
+sed -i 's/^item G8\.x 0 run$/item G8.x 1 run/' "$GR/records/$FR_C2.result"
+no 'gate_result_check：结果改过（一项改成 1）→ 拒绝（签名不对）' grc "$FR_C2" "$GR/pub.pem"
+cp "$GR/records/$FR_C2.txt" "$GR/c1.txt" && sed -i "s/^commit\t.*/commit\t$FR_C1/" "$GR/c1.txt" && rm -f "$GR/records/$FR_C2.result" &&
+  node "$REPO/tools/gate/result.mjs" sign "$GR/c1.txt" "$GR/records/$FR_C2.result" < "$GR/key.pem"
+no 'gate_result_check：别的提交的结果放在本提交名下 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
+gr_record "$FR_C2" 1 && gr_sign "$FR_C2"
+no 'gate_result_check：签名对，但有失败项 → 拒绝' grc "$FR_C2" "$GR/pub.pem"
+ok 'preflight：发布（非演练）要求本地门禁的签名结果，钉住的公钥是发版签名公钥' bash -c '
+  grep -q "verdict .提交有本地门禁的有效签名结果" "$1" && grep -q "pinned_gate_key" "$1"' _ "$LIB/steps/preflight.sh"
+eq '只发主页（stage --site-only）：实跑与 dry-run 都核对本地门禁的签名结果' 2 grep -cF 'gate_result_check "$(release_head)" "$GATE_PUBKEY"' "$LIB/steps/stage.sh"
+eq 'tools/gate/release-public.pem 的 key id 是 DEV_KEY_ID' "$DEV_KEY_ID" key_id "$REPO/tools/gate/release-public.pem" dev
 mkdir -p "$T/lastrun"
 printf '%s  ./workstation/migrate-v02/export-v02.mjs\n' "$(printf 'old exporter' | sha256sum | cut -d ' ' -f1)" > "$T/lastrun/source-files.sha256"
 no 'exporter_registered：export-v02.mjs 改了而上次的 sha 没登记 → 失败' exporter_registered "$FR/apps/workstation/migrate-v02" "$T/lastrun"

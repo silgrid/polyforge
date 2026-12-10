@@ -8,8 +8,8 @@
 #    keeps this run's last result on the same snapshot (L/verify/snapshot.txt) under the same toolchain and environment
 #    (L/verify/fingerprint.txt; another umask, user, HOME, engine or tool path refuses --only); the step passes when
 #    all are 0;
-#  - else each check whose earlier result still holds is taken from a gate record (GATE_RECORDS/*.txt: precheck.sh
-#    --gates): same toolchain and environment (lib/toolchain-fingerprint.sh), exit code 0 there, and no file changed
+#  - else each check whose earlier result still holds is taken from a gate record (GATE_RECORDS/*.txt: the local
+#    gate, tools/gate/gate.sh): same toolchain and environment (lib/toolchain-fingerprint.sh), exit code 0 there, and no file changed
 #    since that record's commit is one of the check's inputs (lib/verify-items.sh verify_plan; L/verify/plan.tsv, its
 #    「复用自 <提交>」 lines; L/verify/reused-from.txt "name commit record" per reused check, the handoff names them);
 #    the others run (lib/verify-items.sh verify_items_run: test-browser in a lane of its own beside the rest unless the

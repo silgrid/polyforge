@@ -83,20 +83,20 @@ function fakePython(dir: string, name: string, version: string): string {
   return file(dir, name, 0o755, `#!/bin/sh\necho '${version}'\n`);
 }
 
-test('TestResolvePythonRule: [daemon] python, else python3 on PATH, at least 3.9, naming why and the remedy', T, async (t) => {
+test('TestResolvePythonRule: [daemon] python, else python3 on PATH, at least 3.12, naming why and the remedy', T, async (t) => {
   const dir = tempDir(t);
   const onPath = fakePython(dir, 'python3', '3.12.3');
-  const conf = fakePython(tempDir(t), 'py39', '3.9.6');
-  const old = fakePython(tempDir(t), 'py38', '3.8.10');
+  const conf = fakePython(tempDir(t), 'py312', '3.12.0');
+  const old = fakePython(tempDir(t), 'py311', '3.11.9');
   const junk = fakePython(tempDir(t), 'junk', 'Python?');
   const probe = probePython(process.env);
   const look = (d: string) => (name: string) => lookPathSync(name, d);
   assert.deepEqual(await resolvePython('', look(dir), probe), { path: onPath, version: '3.12.3', source: 'python3 on PATH' });
-  assert.deepEqual(await resolvePython(conf, look(dir), probe), { path: conf, version: '3.9.6', source: '[daemon] python' });
+  assert.deepEqual(await resolvePython(conf, look(dir), probe), { path: conf, version: '3.12.0', source: '[daemon] python' });
   // the async lookPath serves as well
   assert.deepEqual(await resolvePython('', (name) => lookPath(name, dir), probe), { path: onPath, version: '3.12.3', source: 'python3 on PATH' });
   for (const c of [
-    { name: 'configured too old', configured: old, path: dir, want: ['[daemon] python', old, 'Python 3.8.10', 'older than 3.9'] },
+    { name: 'configured too old', configured: old, path: dir, want: ['[daemon] python', old, 'Python 3.11.9', 'older than 3.12'] },
     { name: 'configured missing (no fallback to PATH)', configured: path.join(dir, 'nope'), path: dir, want: ['[daemon] python', 'does not answer its version'] },
     { name: 'configured answers junk', configured: junk, path: dir, want: ['answered "Python?", not a Python version'] },
     { name: 'PATH has no python3', configured: '', path: tempDir(t), want: ['python3 is not on PATH'] },
@@ -106,7 +106,7 @@ test('TestResolvePythonRule: [daemon] python, else python3 on PATH, at least 3.9
       return true;
     });
   }
-  for (const [v, ok] of Object.entries({ '3.9.0': true, '3.10.1': true, '4.0': true, '3.8.99': false, '2.7.18': false, '3': false, '3.x.1': false, '3.-1': false })) {
+  for (const [v, ok] of Object.entries({ '3.12.0': true, '3.13.1': true, '4.0': true, '3.11.99': false, '3.9.0': false, '2.7.18': false, '3': false, '3.x.1': false, '3.-1': false })) {
     const r = await resolvePython(fakePython(tempDir(t), 'p', v), () => null, probe).then(() => true, () => false);
     assert.equal(r, ok, v);
   }

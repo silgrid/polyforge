@@ -97,7 +97,7 @@ func TestW405ReleasePreflightStillNeedsPython(t *testing.T) {
 	// everything else as the real one
 	relWrite(t, filepath.Join(w.bin, "python3"), `#!/bin/sh
 case "$*" in
-  *"version_info < (3, 9)"*) exit 1 ;;
+  *"version_info < (3, 12)"*) exit 1 ;;
   *python_version*) echo 3.8.10; exit 0 ;;
 esac
 exec `+realPy+` "$@"
@@ -106,7 +106,7 @@ exec `+realPy+` "$@"
 	if err == nil {
 		t.Fatalf("the release passed with python3 3.8:\n%s", out)
 	}
-	for _, want := range []string{"preflight failed", "python3 3.8.10 is older than 3.9", "pins", "no version claimed"} {
+	for _, want := range []string{"preflight failed", "python3 3.8.10 is older than 3.12", "pins", "no version claimed"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output lacks %q:\n%s", want, out)
 		}

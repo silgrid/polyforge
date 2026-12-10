@@ -425,13 +425,13 @@ test('TestDoctorPythonRow', T, async () => {
   fakePython(dir, 'python3', '3.12.3');
   let c = await pythonCheck('', lookIn(dir), probe);
   assert.deepEqual([c.name, c.status], ['python3', 'pass']);
-  assert.equal(c.detail, `Python 3.12.3 at ${join(dir, 'python3')} (python3 on PATH; the step scripts need >= 3.9)`);
+  assert.equal(c.detail, `Python 3.12.3 at ${join(dir, 'python3')} (python3 on PATH; the step scripts need >= 3.12)`);
   c = await pythonCheck('', lookIn(t.dir()), probe);
   assert.equal(c.status, 'fail');
   assert.ok(c.detail.includes('not on PATH') && c.detail.includes('refuses to start'));
   c = await pythonCheck(fakePython(t.dir(), 'py', '3.8.10'), lookIn(dir), probe);
   assert.equal(c.status, 'fail');
-  assert.ok(c.detail.includes('older than 3.9'));
+  assert.ok(c.detail.includes('older than 3.12'));
   const hostLook: LookPath = (name) => {
     for (const d of (process.env.PATH ?? '').split(':')) {
       try {

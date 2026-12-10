@@ -28,7 +28,7 @@ package test
 // contract test under test/ would turn a text-reference selection into
 // an E2E_RUN naming a test that package no longer defines; and the full
 // tier's unit command — `go test $(go list ./... | grep -v
-// '/test$')`, the one `make test` and the CI full-bar mirror — carries
+// '/test$')`, the one `make test` and the local gate's G0 run — carries
 // every package whose import path does not end in /test, so the
 // contract tests stay in the full bar exactly as they were, beside
 // the check that runs them in every tier's fast phase.

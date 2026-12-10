@@ -25,7 +25,7 @@
 # gate falls back to it (with the lane's scope engine) so a repo that
 # provides only .polyforge/verify-scope.conf and
 # .polyforge/Dockerfile.verify is gated. What that image must carry:
-# python3 (>= 3.9), git, bash and sh beside the repository's own
+# python3 (>= 3.12), git, bash and sh beside the repository's own
 # toolchain; a Go repository also govulncheck, one with an npm lockfile
 # also npm; the container must reach the vulnerability databases (the
 # full list and its reasons: docs/reference/release.md, "The test

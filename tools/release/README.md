@@ -83,11 +83,11 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 | 步骤 | 模式 | 内容 | 主要产物、日志 |
 |---|---|---|---|
-| preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`、没有等待拼接的片段；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；有 aihub 步或构建镜像的计划（bundle、image、full；`builds_with_qemu`）查 docker buildx 和 arm64 运行探针（记录的 arm64 起点镜像里 `uname -m` = aarch64，binfmt 的 qemu-aarch64 重启后会丢）；有 aihub 步的计划查快照 `.polyforge/deploy.sh` 有服务器模式（`--on-server`，`aihub_deploy_ready`：没有它，Mac 应用的「升级…」装不上这一版的 aihub 系列）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。有 smoke-bundle 时实跑查 M 起点镜像在本机且 ID 一致（`m_image_ok`）。本版本新于频道（镜像目录）的全部上线系列；app：镜像目录里频道上线的 base/arm64 验签通过（Mac 应用配对它，`live_mac_base`；不再要 `artifacts/image/<v>/arm64` 存档）；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | — |
+| preflight | 两种 | 发布 worktree：干净、HEAD detached、HEAD = `--commit`、没有等待拼接的片段；本地门禁：仓库钉的公钥 `tools/gate/release-public.pem` 的 key id 是 `DEV_KEY_ID`，HEAD 有它验得过的签名结果（`GATE_RECORDS/<提交>.result`，`tools/gate/gate.sh --release` 写的：release 组齐全、每项 0；`common.sh` 的 `gate_result_check`），没有就停（演练只提示）；提交里有根锁文件与 client/workstation/site 的入口文件。工具（有 pf 步骤时还要 go、make）；有 aihub 步或构建镜像的计划（bundle、image、full；`builds_with_qemu`）查 docker buildx 和 arm64 运行探针（记录的 arm64 起点镜像里 `uname -m` = aarch64，binfmt 的 qemu-aarch64 重启后会丢）；有 aihub 步的计划查快照 `.polyforge/deploy.sh` 有服务器模式（`--on-server`，`aihub_deploy_ready`：没有它，Mac 应用的「升级…」装不上这一版的 aihub 系列）；xtrace 关闭；私钥 0600（只看权限）；公钥的 key id = `dev-1a312310322d2bf5`（镜像 channel.json 的 keyId）。有 smoke-bundle 时实跑查 M 起点镜像在本机且 ID 一致（`m_image_ok`）。本版本新于频道（镜像目录）的全部上线系列；app：镜像目录里频道上线的 base/arm64 验签通过（Mac 应用配对它，`live_mac_base`；不再要 `artifacts/image/<v>/arm64` 存档）；实跑时只读问 VM（helper sha = kit、无锁、ledger +a、VM = 镜像目录）、两个站点证书 ≥ 14 天。full：caddy 钉值一致（本机 `caddy:2.10.2-alpine` 的 ID 与来源 digest、`artifacts/caddy/caddy.json`、`compose.linux.yaml` 不写别的 digest）；B 存档完整或待构建；本版本镜像 tag 不存在。 | — |
 | baseline | 两种 | 清掉同版本早先运行的残留（只清 `pf286-devN-` 或 `pf286-rcN-` 前缀），记录容器、卷、网络、镜像、运行中容器的 StartedAt。 | `W/baseline-*.txt` |
 | freeze | 两种 | 再查发布 worktree（干净、detached、HEAD = `--commit`、没有等待拼接的片段），把整个提交 `git archive` 成 `W/source.tar` 并解到 `W/source`，记 `W/source-commit.txt`，算指纹（略过 node_modules、out、.cache、test-results、.build、.swiftpm 与 `apps/client/release`；文件与符号链接数必须等于提交的条目数）；与上次发布的提交（`LAST_COMMIT`）`git diff --name-status -M`。 | `W/source-commit.txt`、`W/source.tar`、`W/source-files.sha256`、`W/source-changes-vs-last.txt` |
 | deps | 两种 | `W/source` 根目录 `npm ci --include=dev --ignore-scripts`（workspaces 的唯一锁文件），client 的 `node_modules/electron` 链到根的 electron（`test/desktop-smoke.mjs` 从 client 目录找它），再单独装 Electron 二进制（`snapshot_deps`）。先删掉根与各 workspace 的旧 `node_modules`（`npm ci` 只清空不重建目录），在发布工具的 umask 022 下装（dev-release.sh、precheck.sh 开头设定，不管调用者的 umask）：images 的镜像内测试以 node（1000:1000）读挂载进去的 `node_modules`（images 开跑前核对它们其他用户可读）。 | `L/deps-*.log` |
-| verify | 两种 | 14 项（`lib/verify-items.sh`，precheck --gates 用同一份命令）：typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、migrate、**site**（build.mjs、install-mac.sh）；然后 build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑；test-local 另在自己的 pid 命名空间里（应用用 `/bin/ps -A` 区分自带的 Kiri 守护进程与别人的，本机若跑着 Kiri——如 polyforge 主机自己的引擎——会被当成别人的）。按项复用门禁记录（工具链相同、那次是 0、之后改的文件都不是该项的输入；见「复用集成门禁」），其余照跑，test-browser 与其余各项两路并行（负载高时串行）；`--resume verify --only` 只重跑列出的子项。 | `L/verify/<项>.log`、`exit-codes.tsv`、`reused-from.txt`、`W/web` |
+| verify | 两种 | 14 项（`lib/verify-items.sh`，本地门禁的 G8 用同一份命令）：typecheck、unit、browser、e2e:workstation、desktop、local、service typecheck/test、kiri+bundle、**boot**（stage 0 含断电矩阵与向量）、**launcher**（stage 1，含两级集成）、**channel**（envelope.mjs、segfetch.sh）、migrate、**site**（build.mjs、install-mac.sh）；然后 build:web。本机 HTTP 的几项在只有 lo 的网络命名空间里跑；test-local 另在自己的 pid 命名空间里（应用用 `/bin/ps -A` 区分自带的 Kiri 守护进程与别人的，本机若跑着 Kiri——如 polyforge 主机自己的引擎——会被当成别人的）。按项复用门禁记录（工具链相同、那次是 0、之后改的文件都不是该项的输入；见「复用集成门禁」），其余照跑，test-browser 与其余各项两路并行（负载高时串行）；`--resume verify --only` 只重跑列出的子项。 | `L/verify/<项>.log`、`exit-codes.tsv`、`reused-from.txt`、`W/web` |
 | verify-installer | full | `WORKSTATION_TEST_REAL_COMPOSE=1 test-install-workstation.sh` | `L/installer-real-compose.log` |
 | pf | 两种 | CONTRACT 附录 D：TS pf 由快照 `W/source` 的 `packages/pf-cli/scripts/build.mjs` 打成单文件 JS（`--version v<版本> --commit <冻结的提交>`），两种架构同一份字节，放进 `<arch>/pf`；内置 AIHub 把 freeze 的 `W/source.tar` 解到 `W/pf-src`，每架构 `make dev-build VERSION=v<版本> COMMIT=<冻结的提交> OUT=<arch>/aihub`（cmd/aihub，GS 合入前这一步打不出 AIHub，`aihub --version` 核对会停下）；workflows、skills/polyforge 与 skills/output-format 取自同一个 tar；`node amd64/pf --json version` 核对版本与提交；SHA256SUMS 含两种架构的 pf 与 aihub。 | `W/pf-artifact/` |
 | aihub | bundle、full | 共享 AIHub 的频道文件（polyforge#302；Mac 应用设置里的「升级…」把它们下到 AIHub 的服务器上，由部署包里的 deploy.sh 装）。每架构一个镜像：快照的 `deploy/Dockerfile`，aihub 就是 pf 步骤的 `W/pf-artifact/<arch>/aihub`（与 Bundle 的内置 AIHub 同一份字节，gates ② 对上传再核一遍；`install -m 0755` 进构建上下文，不随发布 shell 的 umask 077 成 0700）；本次自己的 docker-container builder 构建，载入为 `PFXaihub:<arch>`，同一次构建由 BuildKit 写出存档（`--output type=docker,dest=…,compression=uncompressed`，同 images，不用 `docker save`）。核对（`common.sh` 的 `aihub_image_ok`，不碰 Docker、逐项有测试）：镜像平台 linux/<arch>，入口是 `/aihub`、没有 Cmd（inspect 存成 `W/aihub/inspect-<arch>.json`）；存档 index.json 一个镜像、manifest.json 的 Config = 镜像 ID；镜像里 `/aihub` 的 sha256 = SHA256SUMS 的 `<arch>/aihub`，`/aihub --version` 恰为 `v<版本>`；无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 有 HTTP 应答（arm64 在 QEMU 下）。构建要联网：`deploy/Dockerfile` 的底座 `debian:bookworm-slim` 来自 Docker Hub（浮动 tag，未钉 digest），构建里 `apt-get install` 走 Debian 源。存档 `zstd -19` 成 `polyforge-aihub-<v>-<arch>.tar.zst`，描述文件写 platform、imageId、manifestDigest、aihub.sha256。部署包 `polyforge-aihub-deploy-<v>.tar.gz`（`common.sh` 的 `aihub_kit`；deploy.sh 没有 `--on-server` 就拒绝）：快照的 `.polyforge/deploy.sh`、`deploy/sql/<版本>/`（`sql/SHA256SUMS` 逐个文件封住，服务器模式核对）、`deploy/docker-compose.yml`、`released-versions`（服务器可能运行的版本：v* tag 加 releases.tsv 记的发布，`released_versions`；运行中的预发布版本不在里面就拒绝）。打包前先核目录冻结（`sql_frozen`：快照里每个 `deploy/sql/<v>` 与每个已发版本——v* tag、releases.tsv 第 6 列的提交——发出的同名目录逐字节相同，退役 v2.x 除外；不同或读不到就停），按名排序、属主 0、mtime = 发布提交的时间，同一提交打出的字节相同。只在 bundle、full：gates ② 要同一次上传里的 Bundle。 | `W/aihub/`、`L/aihub-image-<arch>.log`、`L/aihub-probe-<arch>.log` |
@@ -199,9 +199,9 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 - 原有的环境变量覆盖照旧优先：`RELEASE_STATE_DIR`、`RELEASE_SESSIONS`、`RELEASE_RAW`、`RELEASE_ARTIFACTS`、`RELEASE_RUN_LOCK`、`RELEASE_HEAVY_LOCK`、`RELEASE_GATE_RECORDS`、`MIRROR`、`PUB_SSH_KEY`、`DIST_*`。
 - 单元测试自己写一份配置（`$T/release.env`）：只从本机配置取只读的公钥、发布数据目录和两个 origin，私钥、VM、发布账号、镜像目录、状态目录都是假的；门禁记录与重任务锁也用临时目录。另外只把 VM 地址、发布账号、发布私钥的文件名、允许连接的地址读出来当 grep 的模式（plan-repo §9 P2 的防泄漏检查，kit 里包括文档都不得出现），不连接、不打印。
 
-## 冻结前检查（precheck.sh，INTEG 用，RELFLOW C、RELFLOW2）
+## 冻结前检查（precheck.sh）
 
-`precheck.sh [--product-root V] [--client-out DIR] [--work DIR] [--gates] [--ui-host ORIGIN --ui-session ID --ui-version V < 密码]`（V 默认本 checkout 的 `apps/`）：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
+`precheck.sh [--product-root V] [--client-out DIR] [--work DIR] [--ui-host ORIGIN --ui-session ID --ui-version V < 密码]`（V 默认本 checkout 的 `apps/`）：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
 
 1. verify-mac 静态：`lib/smoke/verify-mac.py --static`（发布时 mac 步骤用的同一个 `client_build_checks`）对 V 的客户端构建；构建比 `client/src` 旧就判为过期（先 `npm run build`）。
 2. 界面字面量：`lib/smoke/ui-literals.py`，ui-check.mjs 要找的每个按钮名、标题、文字都得在 `client/src` 里作为完整字符串或文本节点出现（dev.27 的「主机版本」→「Bundle 版本」、「当前版本」→「Bundle 版本」这类改名会在这里一次列出）。
@@ -210,34 +210,39 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 5. 给了 `--ui-host` 时：ui-check.mjs 以 keep-going 对一台运行中的本地主机跑（需要冒烟的种子数据；在主机所在的网络命名空间里跑）。
 6. 页面禁用字样：`client` 的 `npm run build:web` 到 `--work/web`（依赖是 checkout 根的 `npm ci`），再用 bundle-check 的同一个扫描（`page_text_scan`：「工作站」「客户端」「randomUUID」不得出现在页面 JS 里）。
 7. 迁移导出器登记：bundle-check 的同一个检查（`exporter_registered`），对 `STATE_DIR/last-release.env` 记的上次发布。
-8. 给了 `--gates` 时：集成门禁（见下节）。
 
-## 复用集成门禁（owner 12-04；按项复用 owner 12-05）
+本地门禁的 G8（`tools/gate/lib/g8.sh`）在 HEAD 的归档快照上跑它（`--product-root` 指向快照，客户端在快照里构建）。
 
-INTEG 在集成 worktree 里跑 `tools/release/precheck.sh --gates`：工作树必须干净；把 HEAD `git archive` 到 `--work/gates/source`，照 deps 步骤装依赖（`snapshot_deps`：根 `npm ci`、electron 链接与二进制），跑 verify 的 14 项——命令只定义在 `lib/verify-items.sh` 一处，verify 步骤和这里用的是同一份——然后不论结果都写记录 `GATE_RECORDS/<提交>.txt`（默认发布数据目录下的 `gate-records/`，`RELEASE_GATE_RECORDS` 可改）：
+## 本地门禁的记录与签名结果
 
-- 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录），再接环境行 `env.umask`、`env.user`、`env.home`、`env.engine`、`env.tool.<名>`（`workflows/_shared/scripts/env-fingerprint` 按仓库 `.polyforge/verify-scope.conf` 的 `env_tool=` 输出，develop 车道的 verification 用的也是它）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑）；dev 会话的门禁（`RUN/gates/run-g.sh`，其 README「复用」）要用就调它；
-- 环境设定：kit 的 umask 取自同一份声明的 `env_umask=`（`lib/env-settings.sh`，dev-release.sh、precheck.sh、run-check.sh 开头引入；没声明或写错就停下），门禁台也引入它，于是门禁记录和发布 verify 在同一 umask 下产生；PATH、HOME、用户不同的话环境行不同，记录就不复用；
-- `recorded`、`work`，以及每项一行 `item <名字> <退出码> <日志路径> <来源>`（来源 `run`，或复用的那份记录）。
+完整验证只在本地门禁（`tools/gate/gate.sh`，说明在 `tools/gate/README.md`）跑；GitHub CI 不跑测试。门禁的 G8 把 HEAD `git archive` 成快照，照 deps 步骤装依赖（`snapshot_deps`：根 `npm ci`、electron 链接与二进制），跑 verify 的 14 项——命令只定义在 `lib/verify-items.sh` 一处，verify 步骤和门禁用的是同一份。门禁每次完整运行都写一份记录 `GATE_RECORDS/<提交>.txt`（默认发布数据目录下的 `gate-records/`，`RELEASE_GATE_RECORDS` 可改），并用发版签名私钥签一份结果 `<提交>.result`；preflight 要求冻结的提交有有效的签名结果。
 
-### 按项复用（verify 与 precheck --gates 都这样）
+**批次的顺序**：拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）→ 在 F 的干净 worktree 里 `tools/gate/gate.sh --release`（全部 0，签名）→ 推送 F → `tools/gate/post.sh F`（结果贴到提交上，CI 的 `gate-verify` 据此变绿）→ `dev-release.sh`。发版只认本地的签名结果，不等 CI。
+
+记录里与发布有关的：
+
+- 指纹：`commit`，然后是工具链指纹 `lock`（根 `package-lock.json` 的 sha256）、`node`、`npm`、`go`（`go version`）、`playwright`（装上的 playwright-core 版本与 `PLAYWRIGHT_BROWSERS_PATH` 下的浏览器目录），再接环境行 `env.umask`、`env.user`、`env.home`、`env.engine`、`env.tool.<名>`（`workflows/_shared/scripts/env-fingerprint` 按仓库 `.polyforge/verify-scope.conf` 的 `env_tool=` 输出，develop 车道的 verification 用的也是它）。**工具链指纹只在 `lib/toolchain-fingerprint.sh` 定义一次**（不读发布配置，任何 checkout 都能跑），门禁的组指纹也用它；
+- 环境设定：kit 的 umask 取自同一份声明的 `env_umask=`（`lib/env-settings.sh`，dev-release.sh、precheck.sh、run-check.sh 开头引入；没声明或写错就停下），门禁也引入它，于是门禁记录和发布 verify 在同一 umask 下产生；PATH、HOME、用户不同的话环境行不同，记录就不复用；
+- `recorded`、`work`、`release`、每组一行 `group`，以及每项一行 `item <组.项> <退出码> <日志路径> <来源>`（来源 `run`，或复用的那份记录）；verify 的 14 项是 `G8.<名字>`（`common.sh` 的 `GATE_VERIFY_GROUP`）。
+
+### 按项复用（verify 与门禁的 G8 都这样）
 
 一项可以复用另一提交 A 的记录（`GATE_RECORDS/*.txt`，按 `recorded` 新的在前找），三个条件都要满足：
 
-1. A 的工具链指纹与环境行与本次相同（本次 = 冻结快照装好依赖后的，precheck 是归档装好后的；加环境行以前写的记录没有 env 行，一律不复用）；
+1. A 的工具链指纹与环境行与本次相同（本次 = 冻结快照装好依赖后的，门禁是归档装好后的；加环境行以前写的记录没有 env 行，一律不复用）；
 2. 该项在 A 的退出码是 0（失败过的项一律重跑）；
 3. `git diff --no-renames --name-only A 本次` 里的每个文件都不是该项的输入（挪动的文件两个路径都算）。
 
-**输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。dev 会话的门禁（run-g.sh 的 G8）经根脚本跑其中几项，所以 `tools/test-station.sh` 算 station 六项的输入，`tools/netns-run.sh` 算经它跑的 test-browser、test-e2e-workstation、kiri-bundle、channel、migrate、site 的输入（GATESPEED）。依据（grep 核对，dev.31 RELTOOLS；rc.1 GATESPEED 补了测试读到的仓库其他位置，并由守护用例钉住，见下）：
+**输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。根脚本也跑其中几项，所以 `tools/test-station.sh` 算 station 六项的输入，`tools/netns-run.sh` 算经它跑的 test-browser、test-e2e-workstation、kiri-bundle、channel、migrate、site 的输入（GATESPEED）。依据（grep 核对，dev.31 RELTOOLS；rc.1 GATESPEED 补了测试读到的仓库其他位置，并由守护用例钉住，见下）：
 
 - 客户端 6 项读 `apps/client/`、`@polyforge/*`（`packages/`）、它测试里 import 的 `apps/workstation/service/` 模块及这些模块 import 的导出 skill 构建（`migrate-v02/kit.mjs` 与它打包的 `export-v02.mjs`、`skills/export-v02/`）、`tsconfig.base.json`；test-unit 另读 `apps/brand/`、安卓的 `ic_launcher.xml`、主页的 `favicon.svg`（brand-icon）、`apps/workstation/boot/` 与 `launcher/`（bundle-update-reasons 跑它们）、`install-workstation.sh`、`kiri/start.mjs`；test-browser 另读 `apps/brand/`、安卓外壳的 `ShellPolicy.kt`、iOS 的 `Bridge.swift`（android-shim、ios-shim 与两个 spec 照它们模拟外壳）；fixture 与 e2e 还读仓库的 `workflows/`、`skills/`（typecheck 不读这两个）；e2e、test-local 另读 `apps/workstation/`（e2e 从源码起主机服务；test-local 的 `run-desktop-smoke.sh` 复制 `apps/workstation`）；desktop、local 另读 `lib/run-desktop-smoke.sh`。测试文件各归一项：`*.test.ts` → test-unit（也是 typecheck 的输入，tsconfig 含 test/），`*.spec.ts` 与 `playwright.config.ts` → test-browser（`playwright.config.ts` 也是 test-unit 的输入：playwright-slots 读它的 `SLOT_PORTS`），`workstation-e2e.mjs`、`desktop-smoke.mjs`、`local-workstation{,-update}-smoke.mjs` 各归 e2e、desktop、local（`.mjs` 不在 tsc 里）；
 - service 两项读 `apps/workstation/service/`、`packages/`、`apps/client/src/`（测试 import 共享契约等）及它 import 的导出 skill 构建（同上）；service-test 另读 `workflows/`（station-engine 测试）、`skills/`、仓库的 `test/fixtures/transcripts/`（adapter 测试回放的录制）；
 - kiri-bundle 读整个 `apps/workstation/`（bundle 打包 service、launcher）、`packages/`、`workflows/`、`skills/`；boot ↔ launcher ↔ channel 互相 import，launcher 的测试另读 `kiri/engine-gate.mjs`（hub-run 起真的 engine gate）和 `bundle/station-src.ts`（fixtures 放进假 release）；migrate 读 `migrate-v02/`、它的 harness 测试引到的 service 模块、`apps/client/src/`、`packages/`；site 读 `apps/site/` 与 `channel/`（build.mjs 内联 segfetch.sh、用 envelope.mjs），以及导出 skill 构建（build.mjs 用 `migrate-v02/kit.mjs` 把 `export-v02.mjs` 与 `skills/export-v02/` 打成主页的 `export-v02/<sha256>.tar`），它的测试还读 `apps/brand/icon-master.svg`（页面强调色）、首页链到的 `docs/` 标题，以及 `tools/release/vm/lib/stage.mjs` 和 `tools/release/vm/files/Caddyfile.tmpl`（VM 发布主页及路由规则）。
 - **守护用例**（`test/inputs-reach.mjs`，自测里跑）：每个跑测试的项，它的测试文件（以及顺着引到的 `apps/` 下模块）用相对路径点名的（`'../x'`、`'./x'`），或从自己所在目录用字面量拼出来的（`join(here, '..', 'x')`、`resolve(import.meta.dirname, 'x')`、`new URL('x', import.meta.url)`）、仓库里存在的文件，都必须是该项的输入，否则逐条报出。看不到的：参数不全是字面量的拼接（`join(dir, name)`）、以别的目录为基准的拼接（`join(launcherDir, 'x')`）、文件自己所在的上级目录（作拼接的基准）、`node_modules/`；两个 typecheck 项不在内（tsc 只读 import，已由 src 的 glob 覆盖）。
 
-**没有任何一项读的路径**（`VERIFY_NOT_INPUTS`，写死；上面点名的文件除外，输入优先）：`docs/`（site-test 除外；客户端测试里的 docs/ 只是夹具路径字符串）；`test/`（`test/fixtures/transcripts/` 除外）、`internal/`、`cmd/`、`webui/`、`go.mod`、`go.sum`、`Makefile`（Go 的 AIHub 与控制台：14 项都不构建、不跑 Go）；`conformance/`（运行时没有读；pf-core 的生成代码在 packages/ 里）；`deploy/`；`.github/`、`.polyforge/`；`tools/`（kit 里各项调用的文件已在上面作为输入，先于这条判定）；`apps/android/`、`apps/ios/`、`apps/brand/`（上面点名给客户端与 site 的几个文件除外）；根上的说明文件与 `.gitignore`、`.nvmrc`（Node 版本在工具链指纹里）。**既不是任何项的输入、也不在这张表里的改动判断不了**：那份记录对所有项都不用（全量跑），原因写进计划。判法本身出错时也一样全跑，不复用：某项的输入表读不出（`verify_inputs` 失败或什么都没打印），或判法没给出结果（`verify_plan`、`lib/item-hits.sh` 都只认以空格或 `?` 开头的答案）。
+**没有任何一项读的路径**（`VERIFY_NOT_INPUTS`，写死；上面点名的文件除外，输入优先）：`docs/`（site-test 除外；客户端测试里的 docs/ 只是夹具路径字符串）；`test/`（`test/fixtures/transcripts/` 除外）、`internal/`、`cmd/`、`webui/`、`go.mod`、`go.sum`、`Makefile`（Go 的 AIHub 与控制台：14 项都不构建、不跑 Go）；`conformance/`（运行时没有读；pf-core 的生成代码在 packages/ 里）；`deploy/`；`.github/`、`.polyforge/`；`tools/`（kit 里各项调用的文件已在上面作为输入，先于这条判定）；`apps/android/`、`apps/ios/`、`apps/brand/`（上面点名给客户端与 site 的几个文件除外）；根上的说明文件与 `.gitignore`、`.nvmrc`（Node 版本在工具链指纹里）。**既不是任何项的输入、也不在这张表里的改动判断不了**：那份记录对所有项都不用（全量跑），原因写进计划。判法本身出错时也一样全跑，不复用：某项的输入表读不出（`verify_inputs` 失败或什么都没打印），或判法没给出结果（`verify_plan` 只认以空格或 `?` 开头的答案）。
 
-计划写在 `L/verify/plan.tsv`（每项 `reuse <记录> <提交>` 或 `run <原因>`），每项一行「复用自 <提交>」或「要跑：<原因>」；`L/verify/reused-from.txt` 每个复用项一行（名字、提交、记录），handoff 写明哪几项复用自哪个提交。`VERIFY_REUSE=0` 不复用（开关名与门禁台 run-g.sh 的 `GATE_REUSE` 分开，发布工具不读后者）。`--resume verify --only` 沿用本次运行的上次结果前，先核对工具链与环境和那次（`L/verify/fingerprint.txt`）相同，不同就拒绝、要全量跑。
+计划写在 `L/verify/plan.tsv`（每项 `reuse <记录> <提交>` 或 `run <原因>`），每项一行「复用自 <提交>」或「要跑：<原因>」；`L/verify/reused-from.txt` 每个复用项一行（名字、提交、记录），handoff 写明哪几项复用自哪个提交。`VERIFY_REUSE=0` 不复用（门禁的 `--no-reuse` 是它自己的，发布工具不读）。`--resume verify --only` 沿用本次运行的上次结果前，先核对工具链与环境和那次（`L/verify/fingerprint.txt`）相同，不同就拒绝、要全量跑。
 
 **发版才跑的检查按路径登记**：仓库 `.polyforge/verify-scope.conf` 的 `release_check=` 把 test-desktop、test-local 和发布工具自测登记到它们的路径上，develop 车道的轻量验证碰到这些路径时在主机上跑 `lib/run-check.sh <项>`（与 verify 同一条命令、同一个 runner；要本机的发布配置，checkout 没装依赖时照 deps 装一次）。自测里的防漂移检查核对每条的名字是 verify 的一项（或发布工具自测）、路径都是该项的输入。build:web 每次都跑（它产出 Bundle 里的页面）；verify-installer、pf、package、bundle-check、六道门、各冒烟、drill、android-smoke、rehearse 都照跑。dry-run 的 verify 打印 `--commit`（或 HEAD）的计划，工具链取本 checkout 的安装。
 
@@ -263,7 +268,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 
 - 计划 `stage rehearse publish-vm`（`plan_for site`）。主页只有一个，`--channel`（续跑也要给）只决定版本取哪个频道：镜像目录里该频道线上 `index.json` 的版本（`live_index_version`），只用来给 run 命名和 `promote --confirm`；给了 `--version` 就必须等于它。运行目录 `sessions/<UTC>-286-site-<频道>-<版本>-<hex>`，日志 `raw/` 同名；不更新 `state/`。
 - **stage --site-only**（`lib/steps/stage.sh`）：
-  1. `W/source/apps/` ← 发布提交（HEAD，要求干净、detached、= `--commit`）的 `site/`、`workstation/channel/{envelope.mjs,segfetch.sh}` 与导出 skill 的三个文件（`git archive` 这几个路径；build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），提交写 `W/source-commit.txt`，指纹写 `W/source-files.sha256`。`SITE_V` 可换成一个产品树（测试用）。
+  1. `W/source/apps/` ← 发布提交（HEAD，要求干净、detached、= `--commit`、有本地门禁的有效签名结果）的 `site/`、`workstation/channel/{envelope.mjs,segfetch.sh}` 与导出 skill 的三个文件（`git archive` 这几个路径；build.mjs 内联 segfetch.sh；rehearse/publish-vm 用这份 envelope.mjs 验签），提交写 `W/source-commit.txt`，指纹写 `W/source-files.sha256`。`SITE_V` 可换成一个产品树（测试用）。
   2. VM 的主页文件（`pub_ssh status --json` 的 `.site`）必须与镜像目录相同，否则停（publish-vm 只比较频道，不比较主页）。
   3. `stage.mjs site`：build.mjs 用镜像目录里 release、rc、dev 的线上 mac（及 android）信封 build（build.mjs 用 `DIST_PUBKEY` 验签；rc 没有线上 mac 信封就拒绝），逐个与线上 `site/<path>` 比较，**只把变了的和新增的**放进 `W/channel/upload`；`plan.json` 写 `siteOnly`、`changed/added/unchanged/remove/liveOnly`：线上有、这次不再生成的文件里，pf-channel 发布过的（镜像目录 ledger 里该路径最后一行是磁盘上这份字节的写入）进 `remove`（`export-v02/` 下以 sha256 命名的导出 skill 除外：老版本主机的「数据迁移」提示词还指着它，一律留在线上，算 `liveOnly`），由本次 promote 最后删除（PROMOTE.json 的 `remove`；内容留在 `pointers/`，`revert --snapshot` 能还原；dev.31 起）；其余（provision 的占位页、手放的文件）是 `liveOnly`，不删。只删不传也是一次发布。
   4. `site_only_guard`（lib/common.sh）、`W/channel/site.diff`（`diff -u` 线上 → 新）。没有变化：写 `W/channel/noop`，运行在 stage 之后以 0 结束，不上传、不 promote、不存快照。
@@ -306,7 +311,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 - `last-release.env`：上次发布（不分频道）的版本、模式、运行目录、提交（`LAST_COMMIT`；dev.28 及以前没有，freeze 就不比较）、频道（`LAST_CHANNEL`）。
 - `last-full-<频道>.env`（`common.sh` 的 `last_full_file`）：该频道上次**构建镜像**的发布（image 或 full）的版本、运行目录、两个架构的镜像和 ID，也就是这个频道的主机在跑的镜像；bundle、app 发布的冒烟从它起步，preflight 要求它在（频道第一次发布：`lib/seed-state.sh --full --channel <频道>`，或从别的频道的文件复制一份）。**一次性迁移**：这套状态之前只有一份 `last-full.env`（rc.3 的镜像，也就是 rc 频道那台主机在跑的）：第一次发布前改名为 `last-full-rc.env`，并在 `last-release.env` 加一行 `LAST_CHANNEL=rc`。smoke-bundle 用它的 amd64 镜像作现有无种子镜像；legacy-adopt / revert 的旧镜像改用 `common.sh` 的 `LEGACY_*`（dev.25，BANNER）（M 之前写的 `RUNTIME_TAG`/`RUNTIME_SRC` 两行已不再使用，下次 handoff 重写时去掉）。
 - `releases.tsv`：发布历史，列为版本、模式、时间、W、指纹、提交（第 6 列 dev.29 起才有）。
-- 集成门禁记录不在这里，在发布数据目录的 `gate-records/`（见「复用集成门禁」）。
+- 门禁记录与签名结果不在这里，在发布数据目录的 `gate-records/`（见「本地门禁的记录与签名结果」）。
 - `scan-cache/`：安全门 1 的扫描缓存（`<扫描器 sha>/<公钥 SPKI sha>/seg-*.jsonl`，只有类别、成员路径、匹配摘要）；扫描器一改、换密钥，旧缓存自动不用；删掉只会让下一次扫描变慢。
 - kit 进 monorepo（dev.29）时这个目录要搬到仓库外（例如发布数据目录下的 `state/`），改配置里的一行。
 
@@ -325,10 +330,9 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - `lib/config.sh`：读仓库外的发布配置（见「发布配置」）；`config/release.env.example`：只有占位符的模板。
 - `lib/common.sh`：把配置映射成 kit 的变量、常量（名字、频道）、纯函数、dry-run 感知的执行器、签名与扫描函数、看门狗（`run_watched`、`step_limits`）、`keep_going_step`。
 - `lib/gates/`：安全门 gates 的脚本：`secret-scan.py`（扫描、缓存、`--self-test`、`--fuzz`）、`secret-allow.tsv`（白名单）、`trust-chain.py`、`envelopes.mjs`。
-- `precheck.sh`：冻结前对 checkout 跑 kit 的检查，`--gates` 写集成门禁记录（见「冻结前检查」「复用集成门禁」）。
+- `precheck.sh`：冻结前对 checkout 跑 kit 的检查（见「冻结前检查」）；本地门禁的 G8 在快照上跑它。
 - `lib/steps/<step>.sh`：各步骤。
-- `lib/verify-items.sh`：verify 的 14 项（`VERIFY_ITEMS`）、命令（`verify_item`、`sub`）与输入（`verify_inputs`、`verify_hits`、`verify_diff_hits`），verify 步骤与 `precheck.sh --gates` 共用；common.sh 会 source 它。
-- `lib/item-hits.sh REPO A B`：从提交 A 到 B 的改动要重跑哪几项（每项一行 `keep`，或 `run` 加原因），判法与按项复用相同；只 source verify-items.sh，不读发布配置，dev 会话的门禁（run-g.sh 的 G8 按项复用）调用它。判法出错时 14 项都是 `run`；调用方应只认明确的 `keep` 行，退出码非 0 或缺了哪一项的行就跑那一项。
+- `lib/verify-items.sh`：verify 的 14 项（`VERIFY_ITEMS`）、命令（`verify_item`、`sub`）与输入（`verify_inputs`、`verify_hits`、`verify_diff_hits`），verify 步骤与本地门禁的 G8 共用；common.sh 会 source 它。
 - `lib/smoke/`：冒烟、Mac 核对（`verify-mac.py`，`--static` 只查客户端构建）、界面字面量检查（`ui-literals.py`）、keep-going 帮手（`keepgoing.mjs`）、SSH e2e、对外访问 e2e 的辅助脚本（来自 dev.22 的版本并做了通用化），以及 M 的 `msmoke.py`（本地测试频道与 upgrade / rollback-broken / legacy-adopt / revert）。来源见 `SOURCES.txt`。<br>**这些脚本里的功能断言随功能演进，要在这里修改，不改流程。**
 - `lib/run-desktop-smoke.sh`：Electron 冒烟，默认 test:desktop，也跑 test:local（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/client`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
 - `lib/seed-state.sh`：登记手工发布的版本。

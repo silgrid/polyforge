@@ -1,0 +1,63 @@
+# groups.tsv: the local gate's groups and items; tools/gate/gate.sh runs them in this order (prep first, always).
+# Tab-separated; # starts a comment line. Two kinds of row:
+#   group  NAME   REUSE  WHEN
+#     REUSE  never: runs every time; tree: an earlier passing run's result is taken when the tracked tree, this
+#            group's rows and the toolchain are the same; tree-except:<ERE>: the same, the paths the ERE matches left
+#            out of the tree (paths none of the group's tests read)
+#     WHEN   always, or release: only with gate.sh --release (the release kit requires those groups too)
+#   item   GROUP  NAME   KIND   ISOLATION   COMMAND
+#     KIND       cmd: one item, the command's exit code; items: the command writes its own items into $GATE_ITEMS
+#     ISOLATION  host, or netns (a network namespace with only lo); either way the signing key is unreadable
+#     COMMAND    sh -c in the repository root; GATE_NODE, GATE_BIN, GATE_OUT, GATE_BASE, GATE_REPO are set (README.md)
+group	prep	never	always
+item	prep	npm	cmd	host	npm ci --prefer-offline --no-audit --no-fund
+item	prep	webui	cmd	host	cd webui && npm ci --prefer-offline --no-audit --no-fund && npm run build
+item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
+group	Q	never	always
+item	Q	ui-literals	cmd	host	python3 -I tools/release/lib/smoke/ui-literals.py --root apps/client/src tools/release/lib/smoke/ui-check.mjs
+item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/client workstation=apps/workstation site=apps/site android=apps/android ios=apps/ios packages=packages
+item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
+item	Q	local-literals	cmd	host	python3 -I tools/gate/test-literals.py --root .
+item	Q	release-suites	cmd	host	python3 -I tools/gate/release-suites.py --root .
+item	Q	comment-lint	cmd	host	GOWORK=off go run ./tools/commentlint "$GATE_BASE" HEAD
+item	Q	loc-report	cmd	host	GOWORK=off go run ./tools/locreport "$GATE_BASE" HEAD
+item	Q	docs-pins	cmd	host	GOWORK=off go test -count=1 -run '^(TestW254|TestPF123|TestUpgradeFragments|TestSuiteLists)' -skip '^TestW254InTreePointersFollowMoves$' ./test/
+item	Q	diff-check	cmd	host	git diff --check "$GATE_BASE"
+item	Q	mypy	cmd	host	cd workflows/_shared/scripts && python3 -m mypy --strict --python-version 3.12 pfstep tests *.py
+item	Q	gate-selftest	cmd	host	node --test 'tools/gate/test/*.test.mjs'
+group	G0	tree	always
+item	G0	make-fast	cmd	host	make build vet fmt xrefs
+item	G0	go-units	cmd	host	GOWORK=off go test $(GOWORK=off go list ./... | grep -v '/test$') -count=1
+item	G0	fragments-composed	cmd	host	GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && GOWORK=off go test -count=1 ./test -run '^(TestUpgradeFragments.*|TestPF123.*|TestPF49.*|TestW254Upgrade.*|TestW36DocsTeachTheThreeMergeRoutes)$'"
+item	G0	py-unit	cmd	host	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts
+group	AU	never	always
+item	AU	govulncheck-pin	cmd	host	bash tools/gate/lib/pin.sh govulncheck
+item	AU	audit	cmd	host	sh workflows/_shared/scripts/audit-deps --go --npm '.' --npm 'webui' --npm-prod-level moderate
+group	G1	never	always
+item	G1	cr-replay	cmd	host	"$GATE_NODE" packages/pf-cli/test/replay/run.ts --pf "$GATE_NODE $GATE_BIN/pf" --report "$GATE_OUT/G1.cr-replay.json"
+item	G1	go-conformance	cmd	host	bash tools/gate/lib/go-conformance.sh
+group	G2	tree	always
+item	G2	pi-pin	cmd	host	bash tools/gate/lib/pin.sh pi
+item	G2	e2e	cmd	netns	bash tools/gate/lib/e2e.sh dev
+item	G2	e2e-network	cmd	host	bash tools/gate/lib/e2e.sh network
+group	G3	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
+item	G3	kill9	cmd	netns	bash tools/gate/lib/e2e.sh list kill9.d
+group	G5	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
+item	G5	two-stage	cmd	host	cd apps && "$GATE_NODE" --test --test-concurrency=1 --test-name-pattern='^G5' workstation/launcher/test/two-stage.test.mjs
+item	G5	real-station-degraded	cmd	host	MODE=degraded "$GATE_NODE" tools/gate/lib/real-station.mjs "$GATE_REPO" "$GATE_OUT/G5.real-station-degraded.json"
+item	G5	real-station-owner	cmd	host	MODE=owner "$GATE_NODE" tools/gate/lib/real-station.mjs "$GATE_REPO" "$GATE_OUT/G5.real-station-owner.json"
+item	G5	installer	cmd	host	mkdir -p "$GATE_OUT/tmp" && cd apps/workstation && TMPDIR="$GATE_OUT/tmp" WORKSTATION_TEST_REAL_COMPOSE=1 bash ./test-install-workstation.sh
+group	G6	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
+item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry.d
+group	G8	tree	always
+item	G8	verify	items	host	bash tools/gate/lib/g8.sh
+item	G8	typecheck-all	cmd	host	npm run typecheck
+item	G8	unit-pf-core	cmd	netns	npm run test:unit -w packages/pf-core
+item	G8	unit-shared	cmd	netns	npm run test:unit -w packages/shared
+item	G8	unit-pf-cli	cmd	netns	npm run test:unit -w packages/pf-cli
+item	G8	unit-pf-engine	cmd	netns	npm run test:unit -w packages/pf-engine
+item	G8	unit-pf-station	cmd	netns	npm run test:unit -w packages/pf-station
+item	G8	unit-harness	cmd	netns	npm run test:unit -w packages/harness
+item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
+group	G4	tree-except:^(docs|tools/release|apps/android|apps/ios)/	release
+item	G4	crossimpl	cmd	host	bash tools/gate/lib/g4.sh

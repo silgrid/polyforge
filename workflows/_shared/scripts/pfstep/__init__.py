@@ -11,7 +11,7 @@ import this package by path, never by installation:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
     from pfstep import result
 
-The package is the standard library only (Python >= 3.9) and holds what
+The package is the standard library only (Python >= 3.12) and holds what
 every script needs the same way:
 
 - ``result``: the result file (schema pf-step-result/1), written atomically;

@@ -1,9 +1,9 @@
-// carries: .polyforge/verify-scope.conf, workflows/_shared/scripts/verify-scope
+// carries: .polyforge/verify-scope.conf, workflows/_shared/scripts/verify-scope, tools/gate/groups.tsv
 
 package test
 
 // w528_mypy_gate_test.go: the workflow step scripts' type
-// check — pf CI's python-types job, mypy --strict — is one of this
+// check — the local gate's Q.mypy item, mypy --strict — is one of this
 // repository's verification commands, so a type error is red before a
 // merge instead of on main afterwards.
 //
@@ -11,33 +11,35 @@ package test
 //     (workflows/**/*.py) selects it.
 //   - The full gate's plan carries it.
 //
-// The expected command is read from the python-types job itself: the conf
-// runs the very command CI runs, with the same strictness and scope.
+// The expected command is read from the gate's item itself
+// (tools/gate/groups.tsv): the conf runs the very command the gate runs.
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
 
-// w528MypyCommand is the python-types job's mypy line, verbatim.
+// w528MypyCommand is the gate's Q.mypy command, verbatim.
 func w528MypyCommand(t *testing.T) string {
 	t.Helper()
-	wf := w375ReadWorkflow(t, e2e344Root(t), w375Workflow)
-	job, ok := wf.Jobs["python-types"]
-	if !ok {
-		t.Fatalf(".github/workflows/%s has no python-types job", w375Workflow)
+	raw, err := os.ReadFile(filepath.Join(e2e344Root(t), "tools", "gate", "groups.tsv"))
+	if err != nil {
+		t.Fatalf("tools/gate/groups.tsv: %v", err)
 	}
-	for _, l := range w375Lines(job) {
-		if strings.Contains(l, "python3 -m mypy ") {
-			return l
+	for _, l := range strings.Split(string(raw), "\n") {
+		if f := strings.Split(l, "\t"); len(f) == 6 && f[0] == "item" && f[1] == "Q" && f[2] == "mypy" {
+			return f[5]
 		}
 	}
-	t.Fatalf("the python-types job runs no `python3 -m mypy` line: %q", w375Lines(job))
+	t.Fatalf("tools/gate/groups.tsv has no Q.mypy item")
 	return ""
 }
 
 // TestW528MypyGateLightTierSelectsIt: a light report on a change to a step
-// script, under this repository's shipped conf, selects CI's mypy command.
+// script, under this repository's shipped conf, selects the gate's mypy command.
 func TestW528MypyGateLightTierSelectsIt(t *testing.T) {
 	want := w528MypyCommand(t)
 	dir, base := w25e2eFixture(t, map[string]string{
@@ -61,18 +63,36 @@ func TestW528MypyGateLightTierSelectsIt(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("the light report of a step-script change does not select CI's mypy command %q; commands: %+v", want, r.Commands)
+	t.Fatalf("the light report of a step-script change does not select the gate's mypy command %q; commands: %+v", want, r.Commands)
 }
 
 // TestW528MypyGateFullTierPlanCarriesIt: the full gate's plan for this
-// repository carries CI's mypy command.
+// repository carries the gate's mypy command.
 func TestW528MypyGateFullTierPlanCarriesIt(t *testing.T) {
 	want := w528MypyCommand(t)
-	r := w375FullTier(t, e2e344Root(t))
+	r := w528FullTier(t, e2e344Root(t))
 	for _, c := range r.Commands {
 		if c.Cmd == want {
 			return
 		}
 	}
-	t.Fatalf("the full-tier plan does not carry CI's mypy command %q; commands: %+v", want, r.Commands)
+	t.Fatalf("the full-tier plan does not carry the gate's mypy command %q; commands: %+v", want, r.Commands)
+}
+
+// w528FullTier is the engine's full-tier report for this repository at
+// HEAD (an empty diff, --full).
+func w528FullTier(t *testing.T, root string) (r struct {
+	Commands []struct {
+		Cmd string `json:"cmd"`
+	} `json:"commands"`
+}) {
+	t.Helper()
+	out, errb, code := w25e2eRun(t, root, nil, "--base", "HEAD", "--full", "--json")
+	if code != 0 {
+		t.Fatalf("workflows/_shared/scripts/verify-scope --base HEAD --full --json: exit %d\n%s", code, errb)
+	}
+	if err := json.Unmarshal([]byte(out), &r); err != nil {
+		t.Fatalf("--json stdout is not the report: %v\n%s", err, out)
+	}
+	return r
 }

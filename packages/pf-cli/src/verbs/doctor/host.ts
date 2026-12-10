@@ -6,7 +6,7 @@
 //     development-channel build, the commit it was cut from; always pass.
 //   - "python3": the interpreter the step scripts run under (`[daemon]
 //     python`, else python3 on this shell's PATH) resolves and is at least
-//     3.9 — the rule the station applies at its start.
+//     3.12 — the rule the station applies at its start.
 //   - "null device": /dev/null is still the platform's character device.
 //   - "audit tools": the dependency-audit gate's tools on PATH, warn at most.
 

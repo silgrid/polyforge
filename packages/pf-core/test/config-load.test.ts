@@ -416,7 +416,7 @@ test('TestDaemonPythonKey', () => {
     assert.ok(err instanceof DaemonKeyError && err.key === 'python' && err.line === 3, bad);
   }
   assert.equal(errorOf(() => parseDaemonTable('cli.toml', [{ key: 'python', val: '/usr/bin/python3', line: 3 }])).message,
-    'config cli.toml: line 3: [daemon] python: must be a quoted absolute path to a Python >= 3.9 interpreter');
+    'config cli.toml: line 3: [daemon] python: must be a quoted absolute path to a Python >= 3.12 interpreter');
 });
 
 test('TestW51ErrorPatternsParse', () => {

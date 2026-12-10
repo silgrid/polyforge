@@ -25,7 +25,7 @@
 // -ticket-ref turns the rules named "ticket" around: the title passes when
 // one of them matches it (after the allow= patterns are taken out), so a
 // pull request title and a comment agree on what a work item number is.
-// pf CI's ticket-ref job runs it with the base branch's conf, which the
+// pf CI's ticket-ref job (.github/workflows/pf-ticket-ref.yml) runs it with the base branch's conf, which the
 // pull request itself cannot loosen. Exit 0 on a match, 1 without one, 2
 // when rev, its conf or a ticket rule is missing: a required check that
 // passes everything would protect nothing.

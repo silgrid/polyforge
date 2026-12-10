@@ -20,6 +20,7 @@ PF_BOOT_TEST_TRACE	env	test	env	workstation/boot/bootloader.mjs	appends the dura
 PF_BOOT_TEST_CRASH_AT	env	test	env	workstation/boot/bootloader.mjs	SIGKILLs the bootloader at that write step (power-loss matrix)
 PF_BOOT_TEST_FAIL_AT	env	test	env	workstation/boot/bootloader.mjs	the first write with that label fails
 PF_LAUNCHER_TEST_BOOTSTRAP	env	bypass	env	workstation/launcher/common.mjs	replaces /opt/polyforge/bootstrap, i.e. channel.json (the channel's public key: the Bundle signature anchor) and base.json; stage 0 strips only PF_BOOT_*, so it reaches stage 1 if the container environment has it
+PF_LAUNCHER_TEST_READY_MS	env	test	env	workstation/launcher/common.mjs	shortens the station's and tailscaled's readiness bound (default 20 s) for the launcher's own tests (test/hub-run.mjs); a positive number of ms, anything else keeps the default
 PF_INSTALL_TEST_GATE	env	test	env	workstation/install-workstation.sh	health-gate seconds "GATE TRIAL POLL"; unset right after reading
 PF_INSTALL_TEST_NAME_PREFIX	env	test	env	workstation/install-workstation.sh	Compose project and image repository prefix; unset right after reading
 PF_INSTALL_TEST_KMOD_ROOT	env	test	env	workstation/install-workstation.sh	a directory standing for / for proc/modules, lib/modules and etc/modules-load.d (the kernel modules check); unset right after reading

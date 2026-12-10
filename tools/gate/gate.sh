@@ -1,0 +1,103 @@
+#!/usr/bin/env bash
+# gate.sh: the local gate, the repository's one full verification. It runs on the checkout it lives in (HEAD, clean):
+# the groups of tools/gate/groups.tsv in their order, a group whose fingerprint an earlier passing run of this host
+# already holds taken from that run's record. A full run writes one record, GATE_RECORDS/<commit>.txt (the release
+# kit's format: its verify step reuses the G8 checks of it per check), and signs a result of it with the release
+# signing key, GATE_RECORDS/<commit>.result (tools/gate/result.mjs). README.md says what each group runs.
+# Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
+#   --release   also the groups marked release (a result the release kit accepts must have them)
+#   --no-reuse  every group runs (and is recorded)
+#   --base REV  the change's base for comment-lint, diff --check and loc-report (default: the merge base with
+#               origin/main, else HEAD^1)
+#   --out DIR   logs and scratch (default SCRATCH/sessions/<UTC>-gate-<commit>)
+#   --groups    only these groups (prep always first): a partial run, no record and no signature
+# Exit 0 when every item of the run is 0.
+set -uo pipefail
+GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
+# shellcheck source=../release/lib/env-settings.sh
+. "$GATE/../release/lib/env-settings.sh"
+# shellcheck source=../release/lib/common.sh
+. "$GATE/../release/lib/common.sh"
+# shellcheck source=lib/groups.sh
+. "$GATE/lib/groups.sh"
+# shellcheck source=lib/record.sh
+. "$GATE/lib/record.sh"
+
+usage() { sed -n '2,14p' "$GATE/gate.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+release=0 reuse=1 base='' out='' only=''
+while (( $# )); do
+  case $1 in
+    --release) release=1; shift ;;
+    --no-reuse) reuse=0; shift ;;
+    --base) base=${2:-}; shift 2 ;;
+    --out) out=${2:-}; shift 2 ;;
+    --groups) only=${2:-}; shift 2 ;;
+    -h|--help) usage ;;
+    *) echo "gate.sh: unknown argument $1" >&2; usage ;;
+  esac
+done
+cd "$REPO" || exit 2
+commit=$(git rev-parse HEAD) || exit 2
+dirty=$(checkout_clean) || { echo "gate.sh: $dirty" >&2; exit 2; }
+if [[ -z $base ]]; then
+  base=$(git merge-base HEAD origin/main 2> /dev/null) || base=$(git rev-parse HEAD^1 2> /dev/null) || base=$commit
+fi
+out=${out:-$SESSIONS/$(date -u +%Y%m%dT%H%M%SZ)-gate-${commit:0:12}}
+install -d -m 0700 "$out" || exit 2
+out=$(cd "$out" && pwd -P)
+
+mapfile -t all < <(gate_groups)
+groups=()
+for g in "${all[@]}"; do
+  [[ $g == prep ]] && continue
+  if [[ -n $only ]]; then [[ ",$only," == *",$g,"* ]] && groups+=("$g")
+  elif [[ $(gate_group_field "$g" when) == always || $release == 1 ]]; then groups+=("$g"); fi
+done
+if [[ -n $only ]]; then
+  for g in ${only//,/ }; do [[ " ${all[*]} " == *" $g "* ]] || { echo "gate.sh: no group $g in groups.tsv" >&2; exit 2; }; done
+fi
+
+# The record's toolchain lines are the release's (common.sh points PLAYWRIGHT_BROWSERS_PATH at the release's browsers,
+# as its verify step does, so verify reuses G8's checks); the items outside G8 (which sets it again) run with the
+# host's own browsers, as a developer's run of the same suites does.
+release_browsers=$PLAYWRIGHT_BROWSERS_PATH
+unset PLAYWRIGHT_BROWSERS_PATH
+GATE_NODE=$(node -e 'process.stdout.write(process.execPath)')
+export GATE_NODE GATE_BASE=$base GATE_OUT=$out GATE_BIN=$out/bin GATE_REPO=$REPO
+# the real node first: a version manager's shim finds no configuration under a test's throwaway HOME
+PATH="$(dirname -- "$GATE_NODE"):$PATH"
+export PATH
+mkdir -p "$GATE_BIN"
+codes=$out/codes.tsv grouplines=$out/groups.tsv
+: > "$codes"; : > "$grouplines"
+say "门禁 ${commit:0:12}（基准 ${base:0:12}）：prep ${groups[*]}；日志 $out"
+
+gate_run_group prep
+fp_tools=$(PLAYWRIGHT_BROWSERS_PATH=$release_browsers gate_fingerprint "$commit" "$REPO" | grep -v '^commit	')
+for g in "${groups[@]}"; do
+  policy=$(gate_group_field "$g" reuse)
+  fp=$(gate_group_fingerprint "$g" "$fp_tools")
+  if [[ $reuse == 1 && $policy != never ]] && from=$(gate_reuse_find "$g" "$fp"); then
+    gate_reuse_apply "$g" "$from"
+    printf '%s\t%s\t%s\n' "$g" "$fp" "$from" >> "$grouplines"
+    say "$g 复用自 $(basename "$from" .txt | cut -c1-12)（指纹相同）"
+  else
+    gate_run_group "$g"
+    printf '%s\t%s\trun\n' "$g" "$fp" >> "$grouplines"
+  fi
+done
+
+if [[ $(git rev-parse HEAD) != "$commit" ]] || ! checkout_clean > /dev/null; then
+  echo "gate.sh: HEAD or the tree changed during the run: no record" >&2
+  exit 1
+fi
+failed=$(awk -F '\t' '$2 != 0 { printf "%s=%s ", $1, $2 }' "$codes")
+if [[ -z $only ]]; then
+  rec=$GATE_RECORDS/$commit.txt
+  { printf 'commit\t%s\n' "$commit"; printf '%s\n' "$fp_tools"; } > "$out/fingerprint.txt"
+  gate_record_write "$rec" "$out/fingerprint.txt" "$codes" "$grouplines" "$out" "$release" || exit 1
+  gate_sign "$rec" "$GATE_RECORDS/$commit.result" || { echo "gate.sh: signing failed" >&2; exit 1; }
+  say "记录 $rec；签名结果 $GATE_RECORDS/$commit.result"
+fi
+if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi
+say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项）"
