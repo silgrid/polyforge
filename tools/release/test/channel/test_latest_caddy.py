@@ -69,6 +69,7 @@ class LatestUrls(unittest.TestCase):
         logs = os.path.join(cls.work, 'logs')
         os.makedirs(os.path.join(cls.root, 'dl'))
         os.makedirs(os.path.join(cls.root, 'site'))
+        os.makedirs(os.path.join(cls.root, 'etc', 'polyforge', 'site'))
         os.makedirs(logs)
         cls.vm_caddyfile, local = render(cls.root, logs)
         cls.caddyfile = os.path.join(cls.work, 'Caddyfile')
@@ -138,6 +139,26 @@ class LatestUrls(unittest.TestCase):
             fh.write(self.vm_caddyfile)
         out = subprocess.run(['caddy', 'adapt', '--config', f, '--adapter', 'caddyfile'], capture_output=True, text=True)
         self.assertEqual(out.returncode, 0, out.stderr[-2000:])
+
+    def test_dev_hashes_are_vm_local_and_uncached(self):
+        path = os.path.join(self.root, 'etc', 'polyforge', 'site', 'dev-channel-hashes')
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self.assertEqual(request('GET', '/dev-channel-hashes', SITE)[0], 404)
+        with open(path, 'w') as f:
+            f.write('a' * 64 + '\n')
+        for method in ('GET', 'HEAD'):
+            status, h = request(method, '/dev-channel-hashes', SITE)
+            self.assertEqual(status, 200)
+            self.assertEqual(h.get('cache-control'), 'no-store')
+            self.assertTrue(h.get('content-type', '').startswith('text/plain'))
+        self.assertEqual(request('GET', '/dev-channel-hashes', DL)[0], 404)
+        self.assertEqual(request('POST', '/dev-channel-hashes', SITE)[0], 405)
+        self.assertEqual(request('GET', '/etc/polyforge/site/dev-channel-hashes', SITE)[0], 404)
+        with open(path, 'w') as f:
+            f.write('b' * 64 + '\n')
+        self.assertEqual(request('GET', '/dev-channel-hashes', SITE)[0], 200)
+        os.unlink(path)
+        self.assertEqual(request('GET', '/dev-channel-hashes', SITE)[0], 404)
 
     def test_no_live_pointer_is_404(self):
         for ch in ('release', 'rc', 'dev'):

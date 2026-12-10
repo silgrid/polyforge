@@ -5,6 +5,7 @@
 //   PLAYWRIGHT_BROWSERS_PATH=<…>/playwright unshare -n sh -c 'ip link set lo up && exec "$@"' netns node site/test/smoke.mjs
 // SMOKE_SHOTS=DIR saves screenshots. Exit 0 when every check passes.
 import { strict as assert } from 'node:assert';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -53,11 +54,16 @@ const result = build({ channels: {
 
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.sh': 'text/plain; charset=utf-8' };
+let hashes = '';
 const server = createServer((req, res) => {
   const headers = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
   let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (path.endsWith('/')) path += 'index.html';
   const file = join(out, path);
+  if (path === '/dev-channel-hashes') {
+    res.writeHead(200, { ...headers, 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' }).end(hashes);
+    return;
+  }
   if (!file.startsWith(out) || !existsSync(file) || !statSync(file).isFile()) {
     res.writeHead(404, { ...headers, 'content-type': types['.html'] }).end(readFileSync(join(out, '404.html')));
     return;
@@ -168,19 +174,21 @@ try {
           });
           const visible = () => page.evaluate(() => ['release', 'rc', 'dev'].map(id => getComputedStyle(document.getElementById(id)).display !== 'none'));
           const before = await visible();
+          const devHidden = await page.locator('label.ch-tab:has(#ch-dev)').isHidden();
           await page.click('label.ch-tab:has(#ch-release)');
           const afterRelease = await visible();
           await page.keyboard.press('ArrowRight');
           const afterKey = await visible();
-          await page.click('label.ch-tab:has(#ch-dev)');
+          await page.evaluate(() => document.getElementById('ch-dev').checked = true);
           const afterDev = await visible();
           const devLinks = await page.$$eval('#dev a[download]', links => links.map(a => a.getAttribute('href')));
           await page.click('label.ch-tab:has(#ch-rc)');
-          check(`${label}: channel switch shows rc by default, release on click, rc again with the arrow key, dev on click with its own links`, () => {
+          check(`${label}: channel switch defaults to rc; hidden dev is not displayed even if selected programmatically`, () => {
             assert.deepEqual(before, [false, true, false]);
+            assert.equal(devHidden, true, 'dev must be hidden without a key');
             assert.deepEqual(afterRelease, [true, false, false]);
             assert.deepEqual(afterKey, [false, true, false]);
-            assert.deepEqual(afterDev, [false, false, true]);
+            assert.deepEqual(afterDev, [false, false, false]);
             assert.deepEqual(devLinks, [`${DL}/channels/dev/mac/latest`]);
           });
           // Owner 12-03 (SITE5): client downloads only — five cards; Windows and Linux desktop are muted 「即将推出」 cards
@@ -289,6 +297,35 @@ try {
       }
       await context.close();
     }
+  }
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const keyText = 'fixture-only-not-a-real-key';
+    const digest = createHash('sha256').update(keyText, 'utf8').digest('hex');
+    const listRequests = [];
+    page.on('request', req => { if (req.url().includes('/dev-channel-hashes')) listRequests.push(req.url()); });
+    await page.goto(`${origin}/#key=${encodeURIComponent(keyText)}`);
+    const dev = page.locator('label.ch-tab:has(#ch-dev)');
+    const missing = await dev.isHidden();
+    check('empty list hides dev', () => assert.ok(missing));
+    hashes = `${digest}\n`;
+    await page.reload();
+    await dev.waitFor({ state: 'visible' });
+    check('matching SHA256 shows dev; fragment is never sent', () => {
+      assert.equal(listRequests.length >= 2, true);
+      assert.ok(listRequests.every(url => !url.includes(keyText) && !url.includes('#')));
+    });
+    hashes = 'bad-format';
+    await page.reload();
+    const malformed = await dev.isHidden();
+    check('malformed list hides dev', () => assert.ok(malformed));
+    hashes = `${digest}\n`;
+    await page.evaluate(() => { location.hash = '#key=another'; });
+    await page.waitForFunction(() => document.querySelector('[data-dev-channel]').hidden);
+    const changed = await dev.isHidden();
+    check('changed key hides dev immediately', () => assert.ok(changed));
+    await context.close();
   }
   {
     const context = await browser.newContext({ viewport: { width: 820, height: 1000 } });

@@ -52,8 +52,19 @@ __SITE_HOST__ {
 	header Cache-Control "no-cache"
 	# Slow cross-border links (mainland → HK): compress the text files (html, css, js, svg).
 	encode zstd gzip
-	root * /srv/polyforge/site
-	file_server
+	# VM-local list lives outside the managed site and download trees.
+	@dev_hashes path /dev-channel-hashes
+	handle @dev_hashes {
+		header Content-Type "text/plain; charset=utf-8"
+		header Cache-Control "no-store"
+		root * /etc/polyforge/site
+		rewrite * /dev-channel-hashes
+		file_server
+	}
+	handle {
+		root * /srv/polyforge/site
+		file_server
+	}
 }
 
 __DL_BLOCK__

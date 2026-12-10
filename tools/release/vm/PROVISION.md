@@ -39,6 +39,12 @@ on the VM is replaced. The hand-added `handle_path /channels/rc/*` route serving
 served from `/srv/polyforge/dl/channels/rc` like the other channels: provision only after the channel's content has
 been published there through pf-channel, or the `rc` hosts see 404 until it is.
 
+## Dev entry list (operator prerequisite)
+
+Provision the changed Caddyfile **before** publishing a site with `dev-channel.js`; validate the config and reload Caddy through the normal provision procedure (this change does not provision or contact the VM). Provision creates `/etc/polyforge/site/` root-owned, mode 0755, outside `/srv/polyforge/{site,dl}`; it never creates or modifies `/etc/polyforge/site/dev-channel-hashes`. Caddy serves only the exact same-origin GET/HEAD path `/dev-channel-hashes`, `text/plain`, `Cache-Control: no-store`. Missing file → 404 → dev hidden. The publishing account cannot write this directory; site staging, promote, revert and prune never own it.
+
+An authorized VM operator must supply `/etc/polyforge/site/dev-channel-hashes` separately: root-owned regular file readable by Caddy (mode 0644), UTF-8 ASCII only, **one lowercase SHA-256 hex digest of the exact UTF-8 bytes of each AIHub key per line**, newline after each entry; empty file means no developers. No key plaintext or hash list belongs in a repo, release upload, `/srv/polyforge/site`, `/srv/polyforge/dl`, or logs. Prepare new contents in a root-owned temporary file in that directory, check format and permissions, then atomically rename over the list; for revocation remove the digest and replace the file the same way (or remove the file). Caddy reads it for each request without restart or republish; browser rechecks on each visit/refresh or hash change. Do not pass the key in query parameters, send it to the server, or share a URL containing its fragment. The list is anonymously readable metadata, **not authorization**: downloads on `dl` remain public.
+
 ## Owner steps (console)
 
 1. Cloud account and Cloudflare account: MFA on. Cloud Assistant can run root commands from the console, so the cloud account is root on this VM.
@@ -76,7 +82,7 @@ out (`dl enabled: 0`). It then refuses a changed host key, then on the VM:
   restricted to `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,command=/usr/local/bin/pf-channel-ssh`;
 - channel tooling: `/usr/local/bin/pf-channel` and `/usr/local/bin/pf-channel-ssh` (root-owned 0755, the kit's bytes:
   provision compares the installed sha256 with `files/`), `/usr/bin/rrsync` (from the rsync package);
-- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by the publishing account, read-only for Caddy; `incoming/` 0700; published files 0444;
+- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by the publishing account, read-only for Caddy; `/etc/polyforge/site/` root-owned for the separately managed dev hash list; `incoming/` 0700; published files 0444;
 - `/srv/polyforge/ledger.tsv` created once (header line) and made append-only with `chattr +a`: the publishing account can only append,
   not truncate, rewrite or delete it; only root can lift the flag;
 - the placeholder `site/index.html` only when the site has none (a site published through pf-channel is never overwritten);

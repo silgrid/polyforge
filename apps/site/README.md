@@ -1,6 +1,12 @@
 # Polyforge 主页（polyforge.silgrid.ai）
 
-静态中文主页、`/verify/` 校验页和一行安装脚本 `install-mac.sh`（预览版 rc）与每个频道各一份的 `install-mac-<频道>.sh`。页面没有外部请求（无 CDN 字体、脚本、统计），在 VM Caddyfile 的 CSP（`default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`）下工作；浅色／深色跟随系统，手机可用。方案见 plan-distribution v2 §3.1、§5.3。
+静态中文主页、`/verify/` 校验页和一行安装脚本 `install-mac.sh`（预览版 rc）与每个频道各一份的 `install-mac-<频道>.sh`。页面只请求本站的 VM 本地名单（无 CDN 字体、脚本、统计），在 VM Caddyfile 的 CSP（`default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`）下工作；浅色／深色跟随系统，手机可用。方案见 plan-distribution v2 §3.1、§5.3。
+
+## 开发频道入口
+
+主页默认隐藏开发频道：浏览器只接受 `#key=<URL 编码的 AIHub key>`，以 UTF-8 编码计算 SHA-256，小写十六进制与同源 `/dev-channel-hashes` 的 VM 本地名单逐行比对。每次打开／刷新都重新读取（`no-store`），片段变动也立即重新检查；名单缺失、请求失败、内容错误、Web Crypto 不可用时隐藏。静态发布只含校验脚本，不含 key 或名单；站点没有收集 key 的输入框。片段不随 HTTP 请求发送，但持有链接的人可读到 key：不要分享含片段的 URL。这只是 UI 入口隐藏，`dl` 频道下载与安装脚本仍公开；名单 SHA-256 也可由匿名访问者看到，不能用于鉴权。
+
+当只有 dev Mac 信封（还没有 rc/release）时，主页不向匿名用户展示 dev 首屏下载，但正式／预览版的占位提示仍可见；需要可下载的非 dev 频道须先发布对应信封。
 
 ## 构建
 
@@ -11,9 +17,9 @@ node site/build.mjs --mac-envelope <频道>=manifest-<版本>.json ... [--androi
 
 - 频道：`release`（正式版）、`rc`（预览版）、`dev`（开发版），每个频道最多给一个 mac 信封和一个 android 信封（`<频道>=<文件>`，可重复）；没有 mac 信封的频道不给 android 信封。`--primary`（默认 `rc`）是主频道：首屏按钮、完整的平台网格、`/verify/` 与 `install-mac.sh` 都跟它，它必须有 mac 信封。发布工具（`tools/release/vm/lib/stage.mjs`）按频道取本次上传的信封，否则取镜像目录里线上的；演练的 test 频道只给 `test` 一个频道（`--primary test`）。
 - 只用 Node 24 标准库，不联网。先用公钥验签每个信封 `{key, payload, signature}`（密钥名固定 `dev`：三个频道共用一把钥匙；`--primary test` 时是 `test`），payload 的 `channel` 必须是给它的那个频道，再读 payload；版本、下载链接、大小、sha256 都来自 payload，页面里没有写死的版本。
-- 页面文件：`src/index.html`（含首屏「主机页」窗口示意）、`src/workflow.html`（工作流 SVG，宽版给桌面、竖版给手机）、`src/verify.html`、`src/404.html`、`src/copy.js`、`src/style.css`（布局在前，配色和首屏示意样式在文件末尾；SITE2 的方向 A，owner 12-03 选定，方向 B 和 `--design` 开关已删除）。强调蓝就是应用图标的蓝 `#2856d8`（`apps/brand/icon-master.svg`，owner 12-04）；其余强调色由它在 OKLCH 里推出，算法写在配色块开头的注释里。工作流图、首屏示意窗里的蓝都引用这些变量，不另写蓝色色值。
+- 页面文件：`src/index.html`（含首屏「主机页」窗口示意）、`src/workflow.html`（工作流 SVG，宽版给桌面、竖版给手机）、`src/verify.html`、`src/404.html`、`src/copy.js`、`src/dev-channel.js`、`src/style.css`（布局在前，配色和首屏示意样式在文件末尾；SITE2 的方向 A，owner 12-03 选定，方向 B 和 `--design` 开关已删除）。强调蓝就是应用图标的蓝 `#2856d8`（`apps/brand/icon-master.svg`，owner 12-04）；其余强调色由它在 OKLCH 里推出，算法写在配色块开头的注释里。工作流图、首屏示意窗里的蓝都引用这些变量，不另写蓝色色值。
 - 页面结构（owner 12-03 定位，12-05 改为三种用法并列）：首屏 = 「一个人、一个团队，或一支云端智能体军团」+ 副标题「都按同一套标准工作流，和智能体一起交付。」→ 「三种用法」三张卡（`#modes`：单人使用 / 团队协作 / 云端智能体军团，各为图标与标题一行 + 一句话 + 「怎么开始」链接；桌面 3 栏、手机 1 栏，卡内三行用 subgrid 跨卡对齐；页内链接指 `#download`、`#platforms`，文档链接以 `build.mjs` 的 `DOCS` 为前缀——公开仓库 `polyforge/polyforge-286` 分支的 `docs/`，因为公开 main 还是 v0.2.4，0.3 进 main 后改指 `blob/main`；`build.test.mjs` 核对链接指向本仓库真实存在的文档标题）→ 工作流图（工单 → 分析 → 构建 → 评审 → 验证 → 发布，智能体执行、人确认/答复/裁定、团队记忆）→ 项目进度（个人和团队，工单状态列表示意）→ 为工作流服务的六张功能卡（工作流、团队记忆、多种 Harness、内置/团队 AIHub、主机、客户端；桌面 3×2、平板 2 栏、手机 1 栏，图标在左、标题在右同一行，SITE6）→ 下载（频道切换 + 五个客户端平台：Mac / Windows / Linux / Android / iPhone）→ 校验说明。下载区只放客户端（owner 12-03，SITE5）：Windows 和 Linux 桌面客户端还没构建，卡片是虚线、灰色的 `.platform-soon`，标题里带「即将推出」标签（`<h4>Windows <span class="soon">即将推出</span></h4>`），没有下载链接、按钮和「详细信息」；Linux 远程主机不是客户端下载，主页只在「主机」功能卡里提一句，并在下载网格下方加一行 `<p class="note hosts-note">`「Linux 服务器可在应用里用向导添加为远程主机。」（页面不出现「工作站」「客户端」「宿主机」「Cell」，`build.test.mjs` 扫描三个页面），不写安装步骤。文案从简（owner 12-03，SITE3）：首屏 = 标题 + 一句副标题（≤ 40 字）；每节 = 标题 + 至多一句导语（≤ 35 字）；要点每条 ≤ 18 字、每组 ≤ 3 条；功能卡 = 图标与标题一行 + 一句描述（28–40 字，3 栏卡片里两行内，SITE6）。下载卡只放版本、大小和主操作，sha256、固定地址、签名/Gatekeeper 说明、versionCode、默认数据目录等收进 Mac、Android 卡的原生 `<details>`「详细信息」（无 JS）。流程一律写成编号步骤（owner 12-03，SITE4）：`<ol class="steps">` 每组 ≤ 6 步、每步 ≤ 20 字（汉字计 1，ASCII 字母数字计 ½，标点、箭头和 `<code>` 不计），界面路径写成「设置 → 对外访问 → 手机」；需要时加一行短提示 `<p class="note">`；文件、版本、发布、固定地址、sha256 等事实放 `<dl class="facts">`（左标签、右等宽值，sha256 带复制按钮，用 `copy.js` 的 `data-copy`）；iPhone 卡没有可下载文件：5 步浏览器配对（PWA，主机 0.3.0-dev.27 起：对外访问 → 装 Tailscale → 「添加手机」→ 相机扫码点「登录此浏览器」→「添加到主屏幕」并粘贴新配对链接，标签与主机页面一致）和一行旧主机兜底提示（SITE6）。`/verify/` 的核对步骤、脚本审阅命令和脚本校验过程同样是编号列表。`build.test.mjs` 断言这些长度规则。每个页面（主页、`/verify/`、404）页头最右是 GitHub 图标链接 `https://github.com/silgrid/polyforge`（内联 SVG、`currentColor`、新标签页 `rel="noopener noreferrer"`，手机上也显示；`build.mjs` 的 `githubLink`）。频道切换用纯 CSS 单选框（`:has()`，无 JS）；不支持 `:has()` 的浏览器所有频道都显示。
-- 输出：`index.html`、`verify/index.html`、`404.html`、`style.css`、`copy.js`、`favicon.svg`、`install-mac.sh`、每个有 mac 信封的频道一份 `install-mac-<频道>.sh`、`SHA256SUMS`。输出目录必须不存在或为空。
+- 输出：`index.html`、`verify/index.html`、`404.html`、`style.css`、`copy.js`、`dev-channel.js`、`favicon.svg`、`install-mac.sh`、每个有 mac 信封的频道一份 `install-mac-<频道>.sh`、`SHA256SUMS`。输出目录必须不存在或为空。
 - 安装脚本地址：`<主页>/install-mac.sh` 是主频道的脚本，与 `<主页>/install-mac-<主频道>.sh` 字节相同；主频道按 rc、release、dev 的顺序取第一个有 Mac 版的频道（发布工具的 `vm/lib/stage.mjs` 选定，`--primary` 传入），所以预览版还没有 Mac 版时主页以开发版为主区；`<主页>/install-mac-<频道>.sh`（`release`、`rc`、`dev`）各钉该频道线上 mac 信封的版本、文件、大小、sha256 和同一把公钥。频道还没有 Mac 版时没有它的脚本（404）。Mac 应用按用户选的频道用 `curl -fsSL <主页>/install-mac-<频道>.sh | sh`。
 - 发布顺序：主页最后上线（plan v2 §4.4），所以脚本里钉的版本永远已经在 dl 上。
 
