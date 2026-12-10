@@ -22,6 +22,14 @@ test('pinned login uses the effective connection and only the read-only identity
   assert.equal(sent, 1);
 });
 
+test('a connection configured without the default port is the pinned server', { timeout }, async () => {
+  let sent = 0;
+  const transport: HubTransport = { async send() { sent++; return { status: 200, headers: {}, body: identity }; } };
+  const hub = { ...connected(), baseURL: 'https://official.example.invalid' };
+  assert.equal(await verifyPinnedLogin(pin, () => hub, new AbortController().signal, transport), true);
+  assert.equal(sent, 1);
+});
+
 test('no effective matching connection, no configured login or a canceled check sends nothing', { timeout }, async () => {
   const transport: HubTransport = { async send() { assert.fail('unexpected exchange'); } };
   for (const hub of [undefined, { ...connected(), baseURL: 'https://another.example.invalid:443' },

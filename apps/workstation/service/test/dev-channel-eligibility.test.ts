@@ -24,11 +24,19 @@ test('the exact official address works after a rename, regardless of state and w
   assert.deepEqual(checked, ['old-name', 'new-name']);
 });
 
+test('the official address with or without the default port is the same address (a Cell keeps it as configured)', { timeout }, async () => {
+  const verifyWhoami: VerifyOfficialWhoami = async ({ server }) => { assert.equal(server, official); return true; };
+  assert.equal(await devChannelEligible({ official, readRegistry: registry(cell('alias-port', official.replace('/aihub', ':443/aihub'))), verifyWhoami }), true);
+  const pinned = 'https://official.example.invalid:443';
+  assert.equal(await devChannelEligible({ official: pinned, readRegistry: registry(cell('polyforge', 'https://official.example.invalid')),
+    verifyWhoami: async () => true }), true);
+});
+
 test('nonofficial names and URL lookalikes are skipped without a probe', { timeout }, async () => {
   let probes = 0;
   const verifyWhoami = async () => { probes++; return true; };
   const readRegistry = registry(cell('polyforge', another), cell('http', official.replace('https:', 'http:')),
-    cell('same-origin', 'https://official.example.invalid'), cell('alias-port', official.replace('/aihub', ':443/aihub')),
+    cell('same-origin', 'https://official.example.invalid'),
     cell('suffix', `${official}/`), cell('fragment', `${official}#`), cell('query', `${official}?`), cell('space', `${official} `),
     cell('duplicate', official), cell('duplicate', another));
   assert.equal(await devChannelEligible({ official, readRegistry, verifyWhoami }), false);

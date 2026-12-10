@@ -3,6 +3,15 @@ import { api, decode } from '@polyforge/pf-core/contract';
 
 export const officialDevChannelHub = 'https://aihub.polyforge.silgrid.ai:443';
 
+/**
+ * One server address, spelled with or without its scheme's default port (a Cell keeps the URL as configured). Any other
+ * difference — path, trailing slash after a path, query, fragment, whitespace the URL parser would trim — is another address.
+ */
+export function sameHub(a: string, b: string): boolean {
+  if (/[\s\x00-\x1f\x7f?#]/.test(a + b)) return false;
+  try { return new URL(a).href === new URL(b).href; } catch { return false; }
+}
+
 type EffectiveLogin = Readonly<Pick<AihubClient, 'baseURL' | 'apiKey'>>;
 
 // Keep the effective credential inside the engine. The ordinary AIHub client allows redirects;
@@ -12,7 +21,7 @@ export async function verifyPinnedLogin(pin: string, current: () => EffectiveLog
   try {
     if (signal.aborted) return false;
     const hub = current();
-    if (!hub || hub.baseURL !== pin) return false;
+    if (!hub || !sameHub(hub.baseURL, pin)) return false;
     const address = new URL(pin);
     if (address.protocol !== 'https:' || pin !== `https://${address.hostname}:${address.port || '443'}`) return false;
     const key = hub.apiKey;
@@ -33,7 +42,7 @@ export async function verifyPinnedLogin(pin: string, current: () => EffectiveLog
       },
     } });
     const body = await client.me();
-    if (body === null || deadline.aborted || current() !== hub || hub.baseURL !== pin || hub.apiKey !== key) return false;
+    if (body === null || deadline.aborted || current() !== hub || !sameHub(hub.baseURL, pin) || hub.apiKey !== key) return false;
     const me = decode(api.Me, body.toString('utf8'));
     return Boolean(me?.id?.trim());
   } catch { return false; }
