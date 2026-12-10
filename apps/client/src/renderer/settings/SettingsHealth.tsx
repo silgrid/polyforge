@@ -26,15 +26,15 @@ import './settings-health.css';
 import { useReadAgain } from '../after-outage.ts';
 
 /*
- * 设置 › 主机 › 健康检查 (dev.31 HEALTH, owner 12-05; rc.1 #310 readable, owner 12-06): 「开始检查」 has the shown host
- * run the Bundle's `pf --json doctor`, ask its download origins, read its state volume's disk and its umask and try the
- * container network once (GET/POST /api/host/health, workstation/service/host-health.ts); beside it the page reads the states other
- * settings pages read from their own routes (系统软件包, 主机镜像, 内置 AIHub, 容器引擎, 对外访问). health-rows.ts makes
- * the rows; the page shows them in 5 classes, a class with something to do open, its 正常 and 未检查 rows folded to one
- * line each. A row says one sentence with its fix — a page to open, a command to copy, 清理 (doctor's own prune, after a
- * confirmation), 全部重装, 加入清单 — doctor's words under 「原文」, a row of tools one part per tool with its own fix.
- * A phone lists only 需要处理 and 提醒 with the pages to go to. The page never checks on its own: the last check (kept by
- * the host until it restarts) shows until the next one.
+ * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run the Bundle's `pf --json doctor`, ask its download origins,
+ * read its state volume's disk and its umask and try the container network once (GET/POST /api/host/health,
+ * workstation/service/host-health.ts); beside it the page reads the states other settings pages read from their own
+ * routes (系统软件包, 主机镜像, 内置 AIHub, 容器引擎, 对外访问). health-rows.ts makes the rows; the page shows them in
+ * 2 blocks, 主机 and 工作空间, a block with something to do open, its 正常 and 未检查 rows folded to one line each. A
+ * row says one sentence with its fix — a page to open, a command to copy, 清理 (doctor's own prune, after a
+ * confirmation), 全部重装, 加入清单, 加入主机清单 — doctor's words under 「原文」, a row of tools or package sources one
+ * part each with its own fix. A phone lists only 需要处理 and 提醒 with the pages to go to. The page never checks on
+ * its own: the last check (kept by the host until it restarts) shows until the next one.
  */
 
 type Components = {
@@ -121,7 +121,7 @@ function HealthItem({ row, busy, phone, onAct }: { row: HealthRow; busy: boolean
   </li>;
 }
 
-/** One class: its rows to look at, then its 正常 and 未检查 rows folded (shown as they are in a class with nothing to do). */
+/** One block: its rows to look at, then its 正常 and 未检查 rows folded (shown as they are in a block with nothing to do). */
 function HealthClass({ title, rows, counts, open, keep, busy, onAct }: {
   title: string; rows: HealthRow[]; counts: Record<HealthStatus, number>; open: boolean; keep: (row: HealthRow) => boolean;
   busy: boolean; onAct: Act;
@@ -219,7 +219,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
     setPending(action.kind);
     setFailure(undefined);
     try {
-      const packages = await systemPackagesCall(action.kind === 'adopt' ? { action: 'adopt', names: action.names } : { action: 'reinstall' });
+      const packages = await systemPackagesCall(action.kind === 'reinstall' ? { action: 'reinstall' } : { action: action.kind, names: action.names });
       setComponents(current => ({ ...current, packages }));
     } catch (error) {
       setFailure({ reason: errorText(error), detail: failureDetail(error) || undefined });
