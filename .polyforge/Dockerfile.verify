@@ -17,7 +17,7 @@
 # stale one. go.mod's `toolchain` line names the same release, so a host build
 # (the release binaries, built by `make release` on the release host) switches
 # to it too: bump both together (test/toolchain_pin_test.go checks they agree).
-FROM golang:1.26.11-bookworm AS go
+FROM golang:1.26.12-bookworm AS go
 FROM node:24.22.2-bookworm AS node
 
 FROM ubuntu:24.04
