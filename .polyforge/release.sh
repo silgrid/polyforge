@@ -3,7 +3,7 @@
 #
 # Usage:
 #   sh .polyforge/release.sh [patch] --pins <file>   release (default: patch)
-#   sh .polyforge/release.sh --channel dev --version vX.Y.Z-dev.N|vX.Y.Z-rc.N --commit <sha> \
+#   sh .polyforge/release.sh --channel dev --version vX.Y.Z-rc.N|vX.Y.Z-rc.N.dev.M --commit <sha> \
 #        (--dry-run | --confirm <version>)          dev-channel release (below)
 #   sh .polyforge/release.sh --verify <tag>          read-only audit of a release
 #   sh .polyforge/release.sh --help
@@ -54,13 +54,15 @@
 # ruling and a major one an architecture rebuild, neither of which this script
 # can judge.
 #
-# Dev channel (polyforge#286 dev.30): `--channel dev --version vX.Y.Z-dev.N
-# --commit <sha>` releases the shared AIHub of a development-channel version
-# (the version tools/release/dev-release.sh ships to hosts as X.Y.Z-dev.N;
-# the beta ships as vX.Y.Z-rc.N on the same channel - polyforge#322 - and
-# every rule below that names dev.N holds for rc.N alike, rc.N ranking
-# above every dev.N of its X.Y.Z by SemVer)
-# so .polyforge/deploy.sh can deploy it. It publishes the same objects as a
+# Dev channel: `--channel dev --version <version> --commit <sha>` releases
+# the shared AIHub of a pre-release - an rc vX.Y.Z-rc.N or a development
+# build vX.Y.Z-rc.N.dev.M / vX.Y.Z.dev.M (the versions tools/release ships
+# to hosts on the rc and dev channels) - so .polyforge/deploy.sh can deploy
+# it. Versions are admitted and ordered by the product's release order,
+# packages/shared/src/release-order.mjs beside this script (run with node;
+# docs/reference/release.md, "Polyforge release version order"): a
+# development build sorts below its anchor (v0.3.0-rc.4.dev.2 <
+# v0.3.0-rc.4). It publishes the same objects as a
 # formal release - the annotated tag, the image <image>:<tag>, a GitHub
 # release (marked --prerelease) carrying the same three assets - and runs
 # the same steps (the repository-identity check, the preflight, the
@@ -78,9 +80,9 @@
 #     gates, which this script does not check;
 #   - the PR-only check is skipped: it judges main's first-parent history,
 #     and the dev line's first parents are lane merges, not merged PRs;
-#   - the version is --version, never computed: it must have the shape
-#     vX.Y.Z-dev.N and be strictly above (SemVer precedence) every other
-#     dev tag and every plain release tag on ORIGIN; a commit already carrying another release
+#   - the version is --version, never computed: it must be an rc or a
+#     development version and be strictly above (the release order) every
+#     other release tag on ORIGIN; a commit already carrying another release
 #     tag on origin refuses. --version's tag already on origin at the same
 #     commit is RESUMED exactly like a formal release; on another commit it
 #     refuses;
@@ -339,8 +341,9 @@ BRANCH="${RELEASE_BRANCH:-main}"
 IMAGE="${RELEASE_IMAGE:-ghcr.io/silgrid/polyforge-aihub}"
 GH_REPO="${RELEASE_GH_REPO:-silgrid/polyforge}"
 SEMVER_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
-# The dev channel's versions (see "Dev channel" in the header).
-DEV_RE='^v[0-9]+\.[0-9]+\.[0-9]+-(dev|rc)\.[0-9]+$'
+# The product's release order (see "Dev channel" in the header), read
+# beside this script before the run moves to the repository's top level.
+RELEASE_ORDER_MJS="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)/packages/shared/src/release-order.mjs"
 # Suffixed versions (see the header): set from .polyforge/release.conf below.
 RELEASE_CONF=".polyforge/release.conf"
 SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"
@@ -385,7 +388,7 @@ remote_urls() {
 usage() {
   cat <<'USAGE'
 usage: release.sh [patch] --pins <file>   cut a release (bump: patch, default patch)
-       release.sh --channel dev --version vX.Y.Z-dev.N|vX.Y.Z-rc.N --commit <sha> (--dry-run | --confirm <version>)
+       release.sh --channel dev --version vX.Y.Z-rc.N|vX.Y.Z-rc.N.dev.M --commit <sha> (--dry-run | --confirm <version>)
                                           dev-channel release of the shared AIHub (a GitHub pre-release)
        release.sh --verify <tag>          read-only verification of a published release
        release.sh --help
@@ -572,12 +575,37 @@ key() {
   fi
 }
 gt() { [ "$1" != "$2" ] && [ "$(printf '%s\n%s\n' "$1" "$2" | LC_ALL=C sort | tail -n1)" = "$1" ]; }
-# devkey <tag>: the dev channel's comparison key of a plain vX.Y.Z, a
-# vX.Y.Z-dev.N or a vX.Y.Z-rc.N tag - SemVer precedence for these three
-# shapes: the core numerically, then dev.N < rc.N < vX.Y.Z, then N.
-devkey() {
-  printf '%s\n' "$1" | sed 's/^v//' | awk -F'[.-]' '{ r = ($4 == "dev") ? 0 : ($4 == "rc") ? 1 : 2; n = (r < 2) ? $5 : 0
-    printf "%012d%012d%012d%d%012d", $1, $2, $3, r, n }'
+# release_order admit <tag>: 0 when <tag> is a dev-channel version (an rc
+# or a development build). release_order filter: the release tags among the
+# lines on stdin. release_order rank <tag>: of the release tags on stdin
+# other than <tag>, prints "notgt" and every one not below <tag>, then
+# "prev" and the highest one below it.
+release_order() {
+  command -v node >/dev/null 2>&1 || die "node is not on PATH: the dev channel admits and orders versions with $RELEASE_ORDER_MJS; nothing built or published"
+  # shellcheck disable=SC2016 # the quoted text is JavaScript for node, not shell
+  node --input-type=module -e '
+    import { readFileSync } from "node:fs";
+    import { pathToFileURL } from "node:url";
+    const [mod, cmd, tag] = process.argv.slice(1);
+    const { parseReleaseTag, compareReleaseVersions } = await import(pathToFileURL(mod).href);
+    const cmp = (a, b) => compareReleaseVersions(a.slice(1), b.slice(1));
+    if (cmd === "admit") {
+      process.exit(["rc", "development"].includes(parseReleaseTag(tag)?.kind) ? 0 : 1);
+    }
+    const tags = [...new Set(readFileSync(0, "utf8").split("\n"))].filter(t => parseReleaseTag(t));
+    if (cmd === "filter") {
+      for (const t of tags) console.log(t);
+    } else {
+      let prev = "";
+      const notgt = [];
+      for (const t of tags.filter(t => t !== tag)) {
+        if (cmp(t, tag) >= 0) notgt.push(t);
+        else if (!prev || cmp(t, prev) > 0) prev = t;
+      }
+      console.log(["notgt", ...notgt].join(" "));
+      console.log(`prev ${prev}`);
+    }
+  ' "$RELEASE_ORDER_MJS" "$@"
 }
 rank_against() {
   _mykey=$(key "$2")
@@ -813,8 +841,8 @@ if [ -n "$CHANNEL$DEV_VERSION$DEV_COMMIT$DEV_DRY$DEV_CONFIRM_SET" ]; then
   DEV=1
   [ -z "$PINS$BUMP_SET" ] || die "--channel dev takes no --pins and no bump: its release object is --commit and its version --version; nothing built or published"
   [ -z "$SUFFIX" ] || die "--channel dev: this repository releases the suffixed line $SUFFIX ($RELEASE_CONF), which has no dev channel; nothing built or published"
-  [ -n "$DEV_VERSION" ] || die "--channel dev needs --version vX.Y.Z-dev.N or vX.Y.Z-rc.N; nothing built or published"
-  printf '%s\n' "$DEV_VERSION" | grep -Eq "$DEV_RE" || die "--version \"$DEV_VERSION\" is not vX.Y.Z-dev.N or vX.Y.Z-rc.N; nothing built or published"
+  [ -n "$DEV_VERSION" ] || die "--channel dev needs --version vX.Y.Z-rc.N or vX.Y.Z-rc.N.dev.M; nothing built or published"
+  release_order admit "$DEV_VERSION" || die "--version \"$DEV_VERSION\" is not vX.Y.Z-rc.N, vX.Y.Z-rc.N.dev.M or vX.Y.Z.dev.M; nothing built or published"
   [ -n "$DEV_COMMIT" ] || die "--channel dev needs --commit <sha> (the commit it releases); nothing built or published"
   [ -z "$DEV_DRY" ] || [ -z "$DEV_CONFIRM_SET" ] || die "--dry-run and --confirm exclude each other; nothing built or published"
   if [ -z "$DEV_DRY" ]; then
@@ -898,21 +926,19 @@ RESUME=""; PREVCOMMIT=""
 if [ -n "$DEV" ]; then
   # 1b (dev). the version is --version: its tag on origin at this commit is
   # resumed, on another commit refused; this commit under another release
-  # tag refuses; it must rank above every other dev tag and every plain
-  # release tag on origin (devkey: SemVer precedence).
+  # tag refuses; it must rank above every other release tag on origin
+  # (release_order).
   TAG="$DEV_VERSION"
   _tc=$(tag_commit "$LS" "$TAG")
   if [ -n "$_tc" ] && [ "$_tc" != "$COMMIT" ]; then
     die "tag $TAG already exists on $REMOTE on another commit ($_tc, not $COMMIT); nothing published, a human decides"
   fi
-  _other=$(printf '%s\n' "$LS" | awk -v c="$COMMIT" '$1 == c {print $2}' | sed -n 's|^refs/tags/||p' | sed 's/\^{}$//' | grep -E "$SEMVER_RE|$DEV_RE" | grep -vx "$TAG" | sort -Vu | tr '\n' ' ' | sed 's/ $//' || true)
+  _other=$(printf '%s\n' "$LS" | awk -v c="$COMMIT" '$1 == c {print $2}' | sed -n 's|^refs/tags/||p' | sed 's/\^{}$//' | release_order filter | grep -vx "$TAG" | sort -Vu | tr '\n' ' ' | sed 's/ $//' || true)
   [ -z "$_other" ] || die "commit $COMMIT already carries release tag(s) $_other on $REMOTE: one commit is released under one version; nothing published, a human decides"
-  _mykey=$(devkey "$TAG"); _notgt=""; PREVTAG=""
-  for _t in $( { tags_of "$LS" "$SEMVER_RE"; tags_of "$LS" "$DEV_RE"; } | grep -vx "$TAG" || true); do
-    _k=$(devkey "$_t")
-    if [ "$_k" = "$_mykey" ] || gt "$_k" "$_mykey"; then _notgt="$_notgt $_t"; continue; fi
-    if [ -z "$PREVTAG" ] || gt "$_k" "$(devkey "$PREVTAG")"; then PREVTAG=$_t; fi
-  done
+  _rank=$(printf '%s\n' "$LS" | sed -n 's|^[0-9a-f]*[[:space:]]*refs/tags/||p' | sed 's/\^{}$//' | release_order rank "$TAG") \
+    || die "cannot order the release tags on $REMOTE against $TAG ($RELEASE_ORDER_MJS); nothing published"
+  _notgt=$(printf '%s\n' "$_rank" | sed -n 's/^notgt//p')
+  PREVTAG=$(printf '%s\n' "$_rank" | sed -n 's/^prev //p')
   [ -z "$_notgt" ] || die "version $TAG is not above every release tag on $REMOTE (not below it:$_notgt) - deploy.sh would rank it a downgrade; nothing published, a human decides"
   [ -z "$PREVTAG" ] || PREVCOMMIT=$(tag_commit "$LS" "$PREVTAG")
   if [ -n "$_tc" ]; then

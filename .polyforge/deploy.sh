@@ -58,7 +58,7 @@
 #                 (read-only; the probes decide what the window will apply) -
 #                 plus every deploy/sql dir of the target's own tree that
 #                 sorts after the running version (vX.Y.Z for a
-#                 vX.Y.Z-dev.N or -rc.N target, a later one such as v0.3.1
+#                 vX.Y.Z-rc.N or vX.Y.Z-rc.N.dev.M target, a later one such as v0.3.1
 #                 the target embeds, one whose tag is not here; never the
 #                 retired v2.x line; another major line after the target
 #                 refuses; its probe decides like every other's); a dir the
@@ -150,9 +150,10 @@
 #                steps 2-8 are printed as a plan; nothing is changed, no lock
 #                is taken. --confirm is not required (if given it must match).
 #     --force    allow re-deploying the running version / a downgrade
-#                (versions are ordered by SemVer precedence, VORD_AWK
-#                below: v0.3.0-<name>.2 is older than v0.3.0-<name>.10
-#                and than v0.3.0). A
+#                (versions are ordered by the product's release order,
+#                VORD_AWK below: v0.3.0-rc.2 is older than v0.3.0-rc.10,
+#                v0.3.0-rc.4.dev.2 than v0.3.0-rc.4, and all of them than
+#                v0.3.0). A
 #                downgrade is refused even with --force when the running
 #                version's tree carries a deploy/sql dir the target's tree
 #                does not: no rollback SQL runs for a downgrade - roll the
@@ -1058,36 +1059,59 @@ auto_rollback() {
   exit 10
 }
 
-# vord(a, b) -> -1 / 0 / 1 orders two release versions vX.Y.Z[-<pre>] by
-# SemVer 2.0 precedence (build metadata +... ignored): the core
-# numerically, then a pre-release below its core release, pre-release
-# identifiers one by one (numeric ones as numbers and below alphanumeric
-# ones, alphanumeric ones in ASCII order - run awk under LC_ALL=C - a shorter
-# prefix first). So v0.3.0-<name>.9 < v0.3.0-<name>.10 < v0.3.1-<name>.1 <
-# v0.3.1, and v0.3.0-<name>.1 is older than v0.3.12.
-VORD_AWK='function vid(x, y,  xn, yn) {
+# vord(a, b) -> -1 / 0 / 1 orders two release versions by the product's
+# release order (packages/shared/src/release-order.mjs; docs/reference/release.md,
+# "Polyforge release version order"), ported here because the server has
+# python3 and awk but no node: SemVer precedence (build metadata +...
+# ignored, numbers compared as exact integers, numeric identifiers below
+# alphanumeric ones, ASCII order under LC_ALL=C, a shorter prefix first),
+# except that a development build X.dev.M (X an rc or stable version) sorts
+# just below its anchor X, after every version below X. So
+# v0.3.0-rc.3 < v0.3.0-rc.3.1 < v0.3.0-rc.4.dev.1 < v0.3.0-rc.4 <
+# v0.3.0.dev.1 < v0.3.0 < v0.3.13. TestDeployVordFollowsTheReleaseOrder
+# keeps it on conformance/tables/release-versions.json.
+VORD_AWK='function vnum(x, y) {
+      x = x ""; y = y ""; sub(/^0+/, "", x); sub(/^0+/, "", y)
+      if (length(x) != length(y)) return (length(x) < length(y)) ? -1 : 1
+      return (x < y) ? -1 : (x > y)
+    }
+    function vid(x, y,  xn, yn) {
       xn = x ~ /^[0-9]+$/; yn = y ~ /^[0-9]+$/
-      if (xn && yn) return (x + 0 < y + 0) ? -1 : (x + 0 > y + 0)
+      if (xn && yn) return vnum(x, y)
       if (xn) return -1
       if (yn) return 1
       return ((x "") < (y "")) ? -1 : ((x "") > (y ""))
     }
-    function vord(a, b,  i, x, y, pa, pb, na, nb, r) {
+    function vanchor(v) {
+      VDEV = ""
+      if (v ~ /^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?\.dev\.[0-9]+$/) {
+        VDEV = v; sub(/.*\.dev\./, "", VDEV); sub(/\.dev\.[0-9]+$/, "", v)
+      }
+      return v
+    }
+    function vord(a, b,  i, x, y, pa, pb, na, nb, da, db, ra, rb, ea, eb, r) {
       sub(/^v/, "", a); sub(/\+.*/, "", a); sub(/^v/, "", b); sub(/\+.*/, "", b)
+      a = vanchor(a); da = VDEV; b = vanchor(b); db = VDEV
       pa = ""; i = index(a, "-"); if (i) { pa = substr(a, i + 1); a = substr(a, 1, i - 1) }
       pb = ""; i = index(b, "-"); if (i) { pb = substr(b, i + 1); b = substr(b, 1, i - 1) }
       split(a, x, "."); split(b, y, ".")
-      for (i = 1; i <= 3; i++) { if (x[i] + 0 < y[i] + 0) return -1; if (x[i] + 0 > y[i] + 0) return 1 }
-      if (pa == pb) return 0
-      if (pa == "") return 1
-      if (pb == "") return -1
+      for (i = 1; i <= 3; i++) { r = vnum(x[i], y[i]); if (r) return r }
+      ra = (pa != "") ? 0 : (da != "") ? 1 : 2; rb = (pb != "") ? 0 : (db != "") ? 1 : 2
+      if (ra != rb) return (ra < rb) ? -1 : 1
+      if (ra == 1) return vnum(da, db)
+      if (ra == 2) return 0
       na = split(pa, x, "."); nb = split(pb, y, ".")
-      for (i = 1; i <= na && i <= nb; i++) { r = vid(x[i], y[i]); if (r) return r }
+      for (i = 1; i <= na && i <= nb; i++) {
+        r = vid(x[i], y[i]); if (r) return r
+        ea = (i == na && da != ""); eb = (i == nb && db != "")
+        if (ea != eb) return ea ? -1 : 1
+        if (ea) { r = vnum(da, db); if (r) return r }
+      }
       return (na < nb) ? -1 : (na > nb)
     }'
 
-# vcmp A B -> -1 / 0 / 1 ordering two release versions (SemVer
-# precedence, see VORD_AWK).
+# vcmp A B -> -1 / 0 / 1 ordering two release versions (the release
+# order, see VORD_AWK).
 vcmp() {
   LC_ALL=C awk -v a="$1" -v b="$2" "$VORD_AWK"'
   BEGIN { print vord(a, b) }'
@@ -1114,7 +1138,7 @@ sql_candidate_versions() {
   } | vsort_uniq
 }
 
-# vsort_uniq: the versions on stdin, ascending (SemVer precedence, see
+# vsort_uniq: the versions on stdin, ascending (the release order, see
 # VORD_AWK), each once.
 vsort_uniq() {
   LC_ALL=C awk "$VORD_AWK"'
@@ -1161,7 +1185,7 @@ in_list() {
 }
 
 # sql_tags_between <lo> <hi>: the LOCAL release tags in (lo, hi], ascending
-# (SemVer precedence, see VORD_AWK). lo is just a bound here; step 0 still
+# (the release order, see VORD_AWK). lo is just a bound here; step 0 still
 # needs the running version's tag locally, to compare the deploy/sql dirs it
 # shipped with the target's (the frozen check).
 sql_tags_between() {
@@ -2212,15 +2236,15 @@ if [ -n "$PKG" ]; then
   # the same rule from the package: the release kit listed the versions a server may run
   # (released-versions); a running pre-release that is not one is refused
   case "$OLDVER" in
-    v[0-9]*.[0-9]*.[0-9]*-*)
+    v[0-9]*.[0-9]*.[0-9]*-*|v[0-9]*.[0-9]*.[0-9]*.dev.*)
       grep -qxF -- "$OLDVER" "$PKG/released-versions" \
         || die "REFUSED: this server runs $OLDVER, a pre-release the release never tagged (not in the package's released-versions: another fork's line, or a build never released) - its schema and rollback are unknown here; handle it by hand (nothing was changed)" ;;
   esac
 fi
 [ -n "$PKG" ] || case "$OLDVER" in
-  v[0-9]*.[0-9]*.[0-9]*-*)
+  v[0-9]*.[0-9]*.[0-9]*-*|v[0-9]*.[0-9]*.[0-9]*.dev.*)
     if ! git -C "$SCRIPT_DIR" rev-parse -q --verify "refs/tags/$OLDVER^{commit}" >/dev/null; then
-      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+'; then
+      if printf '%s\n' "$OLDVER" | grep -Eqx 'v[0-9]+\.[0-9]+\.[0-9]+(-dev\.[0-9]+|(-rc\.[0-9]+)?\.dev\.[0-9]+)'; then
         die "REFUSED: $AIHUB_HOST runs $OLDVER, a dev-channel build with no tag $OLDVER in this repo - git fetch --tags; a build deployed by hand without a release record is handled by hand (nothing was changed)"
       else
         die "REFUSED: $AIHUB_HOST runs $OLDVER, a foreign version line (a pre-release suffix with no tag $OLDVER in this repo) - its schema and rollback are unknown here; handle this target by hand (nothing was changed)"
@@ -2268,8 +2292,8 @@ fi
 # target's own tree that sorts after the running version is a candidate,
 # read from the target's tree and judged by its probe like every other
 # (applied -> skipped, not applied -> run in the window and rolled back with
-# the rest on failure). A dev or rc target (vX.Y.Z-dev.N, vX.Y.Z-rc.N: the
-# beta) sorts below its core release vX.Y.Z, a target may embed a later dir
+# the rest on failure). An rc or development target (vX.Y.Z-rc.N,
+# vX.Y.Z-rc.N.dev.M) sorts below its core release vX.Y.Z, a target may embed a later dir
 # (v0.3.0-rc.1 carries v0.3.1), and a dir's own tag may never have been
 # fetched here (or released) - no range of tags reaches those, yet the
 # binary carries their schema, as `pf aihub migrate` compares the embedded
