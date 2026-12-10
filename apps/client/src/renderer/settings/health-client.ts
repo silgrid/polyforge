@@ -39,6 +39,7 @@ export type SystemPackagesView = {
   packages: PackageRow[]; missing: string[]; queryError?: string;
   /** 清单外的包: what a terminal or an agent installed with apt and the list lacks (root hosts). */
   unlisted?: string[];
+  startup?: { state: 'waiting' | 'checking' | 'running' | 'done' | 'failed' | 'skipped'; reason?: string; message?: string };
   job?: SystemPackagesJob;
 };
 export type SystemPackagesRequest = { action: 'install' | 'adopt'; names: string[] } | { action: 'reinstall' } | { action: 'forget'; name: string }
@@ -134,9 +135,13 @@ export function systemPackagesOf(value: unknown): SystemPackagesView {
       ? [{ name: row.name, installed: row.installed, ...optional(row, 'version') }] : [];
   });
   const job = jobOf(doc.job);
+  const pending = object(doc.startup);
+  const startup = pending && ['waiting', 'checking', 'running', 'done', 'failed', 'skipped'].includes(pending.state as string)
+    ? { state: pending.state as NonNullable<SystemPackagesView['startup']>['state'], ...optional(pending, 'reason', 'message') } : undefined;
   const unlisted = Array.isArray(doc.unlisted) ? doc.unlisted.filter(text) : [];
   return { support: doc.support as SystemPackagesView['support'], ...optional(doc, 'reason', 'message', 'queryError'), auto: doc.auto,
-    mirror: doc.mirror, packages, missing: doc.missing.filter(text), ...(unlisted.length ? { unlisted } : {}), ...(job ? { job } : {}) };
+    mirror: doc.mirror, packages, missing: doc.missing.filter(text), ...(unlisted.length ? { unlisted } : {}),
+    ...(startup ? { startup } : {}), ...(job ? { job } : {}) };
 }
 
 export async function healthCall(body?: HealthRequest, signal?: AbortSignal): Promise<HealthRun | undefined> {

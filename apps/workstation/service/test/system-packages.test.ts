@@ -199,6 +199,7 @@ test('a rebuilt container lists what is missing; the start reinstalls it once in
   assert.deepEqual([reinstalled.job?.state, reinstalled.job?.action, reinstalled.job?.trigger, reinstalled.job?.names],
     ['done', 'reinstall', 'start', ['build-essential']]);
   assert.deepEqual(reinstalled.missing, []);
+  assert.equal(reinstalled.startup?.state, 'done');
   // Once per station: a second call does nothing.
   const installs = fake.calls().filter(line => / install /.test(line)).length;
   packages.startup();
@@ -217,6 +218,48 @@ test('a rebuilt container lists what is missing; the start reinstalls it once in
   assert.equal(fake.calls().length, count);
 });
 
+test('station starts before the supervisor opens control.sock: waits, installs once and reports completion', linux, async t => {
+  const { state, fake, packages } = await fixture(t, { supervised: false,
+    list: { schema: 1, auto: true, packages: ['jq'] } });
+  packages.startup();
+  const waiting = await packages.view();
+  assert.deepEqual([waiting.support, waiting.startup?.state, waiting.startup?.reason, waiting.job],
+    ['unsupported', 'waiting', 'supervisor-pending', undefined]);
+  assert.equal(fake.calls().length, 0);
+  packages.startup();
+  await delay(1100);
+  assert.equal(fake.calls().length, 0);
+  const server = createServer();
+  server.listen(join(state, 'components', 'control.sock'));
+  await once(server, 'listening');
+  t.after(() => new Promise<void>(done => server.close(() => done())));
+  const done = await until(() => packages.view(), view => view.startup?.state === 'done');
+  assert.deepEqual([done.support, done.job?.trigger, done.job?.state, done.missing], ['ok', 'start', 'done', []]);
+  packages.startup();
+  await delay(1100);
+  assert.equal(fake.calls().filter(line => / install /.test(line)).length, 1);
+});
+
+test('startup reports why no automatic install ran and does not install on unsupported hosts', linux, async t => {
+  for (const options of [
+    { list: { auto: false, packages: ['jq'] }, reason: 'auto-off' },
+    { list: { auto: true, packages: [] }, reason: 'empty-list' },
+    { list: { auto: true, packages: ['jq'] }, uid: 1000, reason: 'not-root' },
+    { list: { auto: true, packages: ['jq'] }, ubuntu: false, reason: 'not-ubuntu' },
+  ]) {
+    const { packages, fake } = await fixture(t, options);
+    packages.startup();
+    const view = await until(() => packages.view(), value => value.startup?.state === 'skipped');
+    assert.equal(view.startup?.reason, options.reason);
+    assert.equal(view.startup?.message !== undefined, true);
+    assert.equal(fake.calls().some(line => / install /.test(line)), false);
+  }
+  const absent = await fixture(t, { supervised: false, list: { auto: true, packages: ['jq'] } });
+  await rm(join(absent.root, 'bundle.mjs'));
+  absent.packages.startup();
+  assert.equal((await until(() => absent.packages.view(), view => view.startup?.state === 'skipped')).startup?.reason, 'not-supervised');
+});
+
 test('the start does nothing with the switch off, an empty list or nothing missing', linux, async t => {
   const off = await fixture(t, { list: { schema: 1, auto: false, packages: ['jq'] } });
   off.packages.startup();
@@ -233,12 +276,23 @@ test('the start does nothing with the switch off, an empty list or nothing missi
   assert.equal((await off.packages.view()).auto, false);
 });
 
+test('startup skips an unreadable dpkg verdict rather than treating every package as missing', linux, async t => {
+  const { root, fake, packages } = await fixture(t, { list: { auto: true, packages: ['jq'] } });
+  await rm(join(root, 'tools', 'dpkg-query'));
+  packages.startup();
+  const view = await until(() => packages.view(), value => value.startup?.state === 'skipped');
+  assert.equal(view.startup?.reason, 'query-failed');
+  assert.equal(view.job, undefined);
+  assert.equal(fake.calls().some(line => / install /.test(line)), false);
+});
+
 test('offline: the update fails (--error-on=any) with the page\'s sentence, nothing is installed and the start does not retry', linux, async t => {
   const { fake, packages } = await fixture(t, { list: { schema: 1, auto: true, packages: ['build-essential'] } });
   fake.set('offline');
   packages.startup();
   const failed = await until(() => packages.view(), settled);
   assert.equal(failed.job?.state, 'failed');
+  assert.equal((await until(() => packages.view(), view => view.startup?.state === 'failed')).startup?.state, 'failed');
   assert.equal(failed.job?.step, 'update');
   assert.equal(failed.job?.error, '主机解析不了 mirrors.ustc.edu.cn 的地址（DNS），没能更新 Ubuntu 软件源。请检查主机网络或代理后重试。');
   assert.match(failed.job?.detail ?? '', /Temporary failure resolving 'mirrors\.ustc\.edu\.cn'/);

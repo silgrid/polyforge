@@ -75,6 +75,8 @@ export type SystemPackagesView = {
   queryError?: string;
   /** 清单外的包: what a terminal or an agent installed with apt and the list lacks (root hosts; absent when none). */
   unlisted?: string[];
+  /** This station's automatic reinstall attempt, including why it has not run. */
+  startup?: { state: 'waiting' | 'checking' | 'running' | 'done' | 'failed' | 'skipped'; reason?: string; message?: string };
   /** The running or last job (kept until the next one). */
   job?: SystemPackagesJob;
 };
@@ -88,6 +90,11 @@ export const codeText: Record<string, string> = {
   'not-root': '装系统软件包需要以 root 运行的主机。Linux 主机：在服务器上以 root（或经 sudo）用同一个 ' +
     '--data-dir 重跑安装器 install-workstation.sh --upgrade，主机改以 root 运行，会话和数据都保留；Mac 请更新应用后重启本机主机。',
   'not-supervised': '此主机不由 Bundle 引导程序运行，不能安装系统软件包。',
+  'supervisor-pending': 'Bundle 控制 socket 尚未就绪，等待启动器完成健康探测。',
+  'auto-off': '主机启动后自动重装已关闭。',
+  'empty-list': '系统软件包清单为空。',
+  'already-installed': '清单中的系统软件包都已安装。',
+  'query-failed': '无法确认清单中缺少哪些系统软件包，未执行自动重装。',
   platform: '此主机的平台不能安装系统软件包（只支持 Linux amd64 与 arm64）。',
   'not-ubuntu': '主机系统不是带 Ubuntu 软件源签名的 Ubuntu，不能安装系统软件包。',
   'operation-in-progress': '主机正在安装系统软件包，请稍后再试。',
@@ -215,6 +222,8 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
   const closing = new AbortController();
   let job: Job | undefined;
   let started = false;
+  let startupTimer: ReturnType<typeof setTimeout> | undefined;
+  let startupState: SystemPackagesView['startup'];
   let quick: Promise<unknown> | undefined;
   const now = () => performance.now();
 
@@ -302,7 +311,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
       support: verdict, ...(reason ? { reason, message: sentence(reason) } : {}), auto: list.auto, mirror: readMirrorChoice(state),
       packages: read.rows, missing: read.rows.filter(row => !row.installed).map(row => row.name),
       ...('error' in read && read.error ? { queryError: read.error } : {}), ...(offered.length ? { unlisted: offered } : {}),
-      ...(job ? { job: jobView(job) } : {}),
+      ...(startupState ? { startup: startupState } : {}), ...(job ? { job: jobView(job) } : {}),
     };
   }
 
@@ -450,22 +459,71 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
     return view();
   }
 
-  /**
-   * 主机启动后自动重装: once per station, after it is up — the list's missing names, in the background, when the switch is
-   * on and this station installs. Never awaited by the start; a failure stays in the job (健康检查 shows it), no retry.
-   */
+  function startupStatus(state: NonNullable<SystemPackagesView['startup']>['state'], reason?: string): void {
+    if (startupState?.state === state && startupState.reason === reason) return;
+    startupState = { state, ...(reason ? { reason, message: sentence(reason) } : {}) };
+    if (reason) console.warn(`[system-packages] 启动后自动重装未执行（${reason}）：${sentence(reason)}`);
+  }
+
+  // The launcher opens control.sock only after the station passes its health gate; waiting must not hold that gate.
   function startup(): void {
     if (started) return;
     started = true;
-    void (async () => {
-      if (support().support !== 'ok') return;
-      const list = readList();
-      if (!list.auto || !list.packages.length) return;
-      const missing = (await query(list.packages)).rows.filter(row => !row.installed).map(row => row.name);
-      if (!missing.length || running() || closing.signal.aborted) return;
-      console.log(`[system-packages] 容器里缺少清单中的 ${missing.join('、')}，开始自动重装。`);
-      launch('reinstall', missing, 'start');
-    })().catch(error => console.error(`[system-packages] 自动重装没能开始：${messageOf(error)}`));
+    const retry = () => {
+      if (closing.signal.aborted) return;
+      startupTimer = setTimeout(() => { startupTimer = undefined; void check(); }, 1000);
+      startupTimer.unref();
+    };
+    const check = async () => {
+      if (closing.signal.aborted) return;
+      try {
+        const list = readList();
+        if (!list.auto || !list.packages.length) {
+          startupStatus('skipped', !list.auto ? 'auto-off' : 'empty-list');
+          return;
+        }
+        const verdict = support();
+        if (verdict.support !== 'ok') {
+          if (verdict.reason === 'not-supervised' && statIsFile(bootstrap)) {
+            startupStatus('waiting', 'supervisor-pending');
+            retry();
+          } else startupStatus('skipped', verdict.reason);
+          return;
+        }
+        if (running() || quick) { retry(); return; }
+        startupStatus('checking');
+        const read = await query(list.packages);
+        if (closing.signal.aborted) return;
+        if (read.error) { startupStatus('skipped', 'query-failed'); return; }
+        if (running() || quick) { retry(); return; }
+        const ready = support();
+        if (ready.support !== 'ok') {
+          if (ready.reason === 'not-supervised' && statIsFile(bootstrap)) {
+            startupStatus('waiting', 'supervisor-pending');
+            retry();
+          } else startupStatus('skipped', ready.reason);
+          return;
+        }
+        const missing = read.rows.filter(row => !row.installed).map(row => row.name);
+        if (!missing.length) { startupStatus('skipped', 'already-installed'); return; }
+        console.log(`[system-packages] 容器里缺少清单中的 ${missing.join('、')}，开始自动重装。`);
+        startupStatus('running');
+        const current = launch('reinstall', missing, 'start');
+        void current.done.then(() => {
+          if (closing.signal.aborted) return;
+          startupStatus(current.state === 'done' ? 'done' : 'failed');
+          if (current.state === 'done') console.log(`[system-packages] 启动后自动重装完成：${missing.join('、')}。`);
+        });
+      } catch (error) {
+        startupStatus('failed', 'query-failed');
+        console.error(`[system-packages] 自动重装没能开始：${messageOf(error)}`);
+      }
+    };
+    void check();
+  }
+
+  function statIsFile(path: string): boolean {
+    try { return statSync(path).isFile(); } catch { return false; }
   }
 
   /** GET and POST of /api/host/system-packages. POST is a write (station.ts admits it). */
@@ -476,6 +534,7 @@ export function createSystemPackages({ state, bootstrap = bundleBootstrap, uid =
 
   async function close(): Promise<void> {
     closing.abort();
+    if (startupTimer) clearTimeout(startupTimer);
     job?.abort.abort();
     await Promise.allSettled([job?.done, quick]);
   }
