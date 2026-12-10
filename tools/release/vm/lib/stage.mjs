@@ -59,9 +59,10 @@ import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../
 export const KEEP_VERSIONS = 5;
 // The channels a release may publish: the public ones and the kit's rehearsal channel (pf-channel CHANNELS agrees).
 export const CHANNELS = ['release', 'rc', 'dev', 'test'];
-// The home page's download sections and the one its primary buttons and install-mac.sh follow (site/build.mjs agrees).
+// The home page's download sections, and the order in which one becomes its primary (hero buttons, install-mac.sh):
+// the first that has a mac envelope, so a page still builds while the preview channel has no Mac app yet.
 export const SITE_CHANNELS = ['release', 'rc', 'dev'];
-export const SITE_PRIMARY = 'rc';
+export const SITE_PRIMARY_ORDER = ['rc', 'release', 'dev'];
 export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base', 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
 const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/', aihub: 'aihub/', installer: 'installer' };
 const ARCH_KINDS = new Set(['base', 'aihub']);   // one series per arch: <kind>/<arch>, payload platform linux/<arch>
@@ -458,20 +459,25 @@ async function build(args) {
 // ------------------------------------------------------------------ site (home page only)
 // siteBuilderArgv(BUILD_MJS, PEM, MIRROR, CHANNEL, TEMP, OWN): build.mjs's arguments, its output TEMP/site. Each page
 // channel's mac and android envelope is OWN(channel, series) (this upload's) or the mirror's live pointer; envelopes are
-// copied into TEMP. A test-channel run builds a page of the test channel only (its throwaway key verifies nothing else).
-function siteBuilderArgv(builder, pem, mirror, channel, temp, own) {
+// copied into TEMP; the primary is the first of SITE_PRIMARY_ORDER with a mac envelope. A test-channel run builds a page
+// of the test channel only (its throwaway key verifies nothing else).
+export function siteBuilderArgv(builder, pem, mirror, channel, temp, own) {
   const channels = channel === 'test' ? ['test'] : SITE_CHANNELS;
-  const argv = [builder, '--public-key', pem, '--out', join(temp, 'site'), '--primary', channel === 'test' ? 'test' : SITE_PRIMARY];
+  const argv = [builder, '--public-key', pem, '--out', join(temp, 'site')];
+  const withMac = [];
   for (const ch of channels) {
     for (const series of ['mac', 'android']) {   // a channel without a mac envelope has no section to show its APK in
       const path = join(mirror, 'dl', 'channels', ch, series, 'manifest.json');
       const bytes = own(ch, series) ?? (existsSync(path) ? readFileSync(path) : null);
       if (!bytes) break;
+      if (series === 'mac') withMac.push(ch);
       const file = join(temp, `${ch}-${series}.json`);
       writeFileSync(file, bytes);
       argv.push(`--${series}-envelope`, `${ch}=${file}`);
     }
   }
+  const primary = channel === 'test' ? 'test' : SITE_PRIMARY_ORDER.find(ch => withMac.includes(ch)) ?? SITE_PRIMARY_ORDER[0];
+  argv.push('--primary', primary);
   return argv;
 }
 

@@ -39,14 +39,14 @@ test('a newer mac app on the channel is offered with the version, its install co
   assert.deepEqual(calls.filter(call => call !== 'changed'), [
     ['fetch', 'https://dl.example.test/channels/rc/mac/manifest.json'],
     ['ask', { version: '0.3.0-dev.27', current: '0.3.0-dev.26', home: 'https://www.example.test',
-      command: 'curl -fsSL https://www.example.test/install-mac.sh | sh' }],
+      command: 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh' }],
   ]);
 });
 
 test('the choices: run the installer in Terminal, copy its command, open the home page, or later', async () => {
   for (const [choice, expected] of [
-    ['install', ['install', installScript('curl -fsSL https://www.example.test/install-mac.sh | sh')]],
-    ['copy', ['copy', 'curl -fsSL https://www.example.test/install-mac.sh | sh']],
+    ['install', ['install', installScript('curl -fsSL https://www.example.test/install-mac-rc.sh | sh')]],
+    ['copy', ['copy', 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh']],
     ['home', ['open', 'https://www.example.test']],
   ] as const) {
     const { update, calls } = fixture({ choice });
@@ -131,12 +131,12 @@ test('no release (a package without the local host): no check at all', async () 
 
 test('the install command names the app\'s folder when it is not /Applications, quoted for the shell', () => {
   const channel = { home: 'https://polyforge.silgrid.ai', name: 'rc' };
-  assert.equal(installCommand('/Applications', channel), 'curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh');
-  // The site's script per channel: install-mac.sh is rc's.
+  // Always the channel's own script: the site's install-mac.sh follows whichever channel the page leads with.
+  assert.equal(installCommand('/Applications', channel), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-rc.sh | sh');
   assert.equal(installCommand('/Applications', { ...channel, name: 'dev' }), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-dev.sh | sh');
   assert.equal(installCommand('/Applications', { ...channel, name: 'release' }), 'curl -fsSL https://polyforge.silgrid.ai/install-mac-release.sh | sh');
   assert.equal(installCommand("/Users/o'neil/My Apps", channel),
-    "curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | PF_APP_DIR='/Users/o'\\''neil/My Apps' sh");
+    "curl -fsSL https://polyforge.silgrid.ai/install-mac-rc.sh | PF_APP_DIR='/Users/o'\\''neil/My Apps' sh");
   assert.equal(installScript('X'), "#!/bin/sh\n# Polyforge 新版本安装\nX\nstatus=$?\nprintf '\\n按回车键关闭窗口。'\nread -r _\nexit $status\n");
 });
 

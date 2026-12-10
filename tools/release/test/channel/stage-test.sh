@@ -111,6 +111,15 @@ ok '公开频道：dev 的 stage 用钥匙名 dev 签，主页以 rc 为主区�
   grep -q "^PF_VERSION=.0.3.0-rc.5.dev.1.$" "$s/install-mac-dev.sh" && grep -q "^PF_VERSION=.0.3.0-rc.4.$" "$s/install-mac-rc.sh" &&
   test ! -e "$s/install-mac-release.sh" && grep -q "/channels/dev/mac/latest\" download>" "$s/index.html"' \
   _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-pub" "$T/o-pub" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
+# No release or rc Mac app yet (the mirror has none): the dev upload's channel leads the page and install-mac.sh is its.
+mkdir -p "$T/mirror-empty"
+ok '公开频道：rc、release 都没有 Mac 应用时，主页以 dev 为主区，install-mac.sh = install-mac-dev.sh' bash -c '
+  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-dev-0-3-0-rc-5-dev-1 --envelope "$5" --key-name dev \
+    --public-key "$6" --published 2026-12-02T00:00:00Z --site-builder "$7" < "$8" > /dev/null || exit 1
+  s=$4/upload/files/site
+  cmp "$s/install-mac.sh" "$s/install-mac-dev.sh" && test ! -e "$s/install-mac-rc.sh" &&
+  grep -q "/channels/dev/mac/latest\" download>" "$s/index.html"' \
+  _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-empty" "$T/o-devonly" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
 jq '.channel = "stable"' "$T/items.json" > "$T/items-stable.json"
 refuses '没有 stable 频道：拒绝' 'channel stable not allowed' build "$T/o-stable" "$T/items-stable.json"
 cp "$dmg" "$T/not-a-dmg.zip"
