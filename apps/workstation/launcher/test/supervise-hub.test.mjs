@@ -38,7 +38,7 @@ test('the built-in AIHub starts as the third component, binds its key, persists 
     assert.equal(after.stdout.state, 'running');
     // One identity, issued before the hub first served; the key went to the default Cell once the station ran. The
     // stopped boot ran nothing; each later start checked the schema first, and the restart after the kill -9 checked
-    // the store itself before that (dev.31: quickcheck, the running.json marker the killed hub left).
+    // the store itself before that (quickcheck: the running.json marker the killed hub left).
     assert.deepEqual(commands(run), ['init', 'serve', 'config', 'config', 'rotate', 'check', 'serve', 'quickcheck', 'check', 'serve']
       .map(item => `${item}@v0.2.4`));
     assert.deepEqual(run.pf.filter(entry => entry.init).map(entry => entry.init), [['--email=owner@builtin.polyforge.local',

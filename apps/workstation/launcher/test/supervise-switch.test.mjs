@@ -177,7 +177,7 @@ test('a cold boot whose newer seed fails health restores the hub snapshot', asyn
   assert.equal(await readFile(join(run.hub, 'data/aihub.db'), 'utf8'), 'store\n');
 });
 
-// The dev.25 unit cases of tryBootSeed, now across two stages: an M-era committed release (its own stage 1) and a
+// tryBootSeed across two stages: a committed release with its own stage 1 and a
 // newer seed whose pf is the same or another build; healthy, it commits; failing its health, the old release returns.
 for (const healthy of [true, false]) for (const pfChange of ['same', 'changed']) {
   test(`a newer seed with ${pfChange} pf ${healthy ? 'commits after health' : 'rolls back on failed health'}`, async t => {
