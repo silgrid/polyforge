@@ -186,7 +186,7 @@ test('the image channel.json must be the new format with a key id naming its key
   const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
   const good = { channel: 'dev', origins: ['https://dl.example.test', 'http://127.0.0.1:8080'], root: '/channels/dev',
     keyId: vendored.keyIdFor(publicKey, 'dev'), publicKeyPem };
-  const read = value => { writeFileSync(join(root, 'channel.json'), JSON.stringify(value)); return readChannels(root, undefined)[0]; };
+  const read = value => { writeFileSync(join(root, 'channel.json'), JSON.stringify(value)); return readChannels(root, null)[0]; };
   assert.deepEqual(Object.keys(read(good)).sort(), ['arch', 'channel', 'image', 'key', 'keyId', 'origins', 'root']);
   for (const bad of [{ origin: 'http://198.51.100.30:30081', path: '/bundle/dev2', publicKeyPem }, { ...good, keyId: 'dev-0000000000000000' },
     { ...good, extra: true }, { ...good, origins: ['https://dl.example.test/'] }, { ...good, origins: [] }, { ...good, root: 'channels' },
@@ -229,7 +229,8 @@ test('the host\'s channel and every steadier one are read, moving only the root 
     assert.deepEqual(readHostInfo(info), expected, text);
   }
   assert.deepEqual(['release', 'rc', 'dev'].map(channelsFrom), [['release'], ['rc', 'release'], ['dev', 'rc', 'release']]);
-  const [image] = readChannels(root, undefined);
+  // null, not undefined: undefined would take the default, this machine's own host-info.json.
+  const [image] = readChannels(root, null);
   assert.deepEqual([image.channel, image.root, image.image], ['rc', '/channels/rc', 'rc']);
   const all = readChannels(root, { dev: true, channel: 'dev' });
   assert.deepEqual(all.map(c => [c.channel, c.root, c.image, c.keyId, c.origins]), [['dev', '/channels/dev', 'rc', keyId, ['https://dl.example.test']],
