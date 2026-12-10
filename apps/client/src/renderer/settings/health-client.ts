@@ -17,6 +17,9 @@ export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: 
 export type PruneTarget = 'scratch' | 'capsules' | 'rebuildables';
 /** The state volume's disk (host-health.ts HealthDisk). */
 export type HealthDisk = { path: string; totalBytes: number; usedBytes: number; availableBytes: number };
+/** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, and what each installed harness asks for. */
+export type HarnessNodeHealth = { node?: string; version?: string; npm?: string; error?: string;
+  requirements: { harness: 'pi' | 'claude'; range: string; ok?: boolean }[] };
 /** The container network's one try (container-network.ts): the row as the host judged it. */
 export type ContainerNetwork = { status: 'pass' | 'warn' | 'fail'; summary: string; command?: string; detail?: string };
 export type HealthRun = {
@@ -26,6 +29,7 @@ export type HealthRun = {
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetwork;
   /** The host's umask, four octal digits (host-health.ts). */
   umask?: string;
+  harnessNode?: HarnessNodeHealth;
   error?: string; detail?: string;
 };
 
@@ -109,7 +113,19 @@ export function healthRunOf(value: unknown): HealthRun | undefined {
       ? { containerNetwork: { status: network.status as ContainerNetwork['status'], summary: network.summary, ...optional(network, 'command', 'detail') } }
       : {}),
     ...(typeof run.umask === 'string' && /^[0-7]{4}$/.test(run.umask) ? { umask: run.umask } : {}),
+    ...(harnessNodeOf(run.harnessNode) ?? {}),
     ...optional(run, 'error', 'detail') };
+}
+
+function harnessNodeOf(value: unknown): { harnessNode: HarnessNodeHealth } | undefined {
+  const doc = object(value);
+  if (!doc || !Array.isArray(doc.requirements)) return;
+  const requirements = doc.requirements.flatMap(item => {
+    const entry = object(item);
+    return entry && (entry.harness === 'pi' || entry.harness === 'claude') && text(entry.range)
+      ? [{ harness: entry.harness as 'pi' | 'claude', range: entry.range, ...(typeof entry.ok === 'boolean' ? { ok: entry.ok } : {}) }] : [];
+  });
+  return { harnessNode: { ...optional(doc, 'node', 'version', 'npm', 'error'), requirements } };
 }
 
 function jobOf(value: unknown): SystemPackagesJob | undefined {

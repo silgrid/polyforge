@@ -152,6 +152,10 @@ export class Workstation {
     return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
   }
 
+  async installHarnessNode(key: string, signal: AbortSignal) {
+    return this.harnessRead(key, signal, api => api.installHarnessNode(signal));
+  }
+
   /** The delete's plan on connection `key`: a read that `signal` aborts (its dialog closed). */
   async workspaceDeletePlan(key: string, signal: AbortSignal, path: string) {
     const state = this.active;

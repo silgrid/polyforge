@@ -200,7 +200,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // while the container engine runs, one try of its network (container-network.ts); 清理 is the check with one of
   // doctor's prunes. Host login cookie only (no step agent).
   const hostPlatform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
-  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), containerNetwork: async signal => {
+  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(), containerNetwork: async signal => {
     if ((await containers.view()).state !== 'running') return;
     return probeContainerNetwork({ call: dockerApi(dockerSocket), platform: hostPlatform, signal });
   } });
@@ -755,6 +755,11 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
         const refused = await harnesses.setRegistry(input.registry, () => authorizeRequest(token));
         if (refused) throw new HttpError(400, refused);
+      } else if (input && Object.hasOwn(input, 'node')) {
+        // `{node:'install'}` (「安装 Node.js」, node-install.ts): nodejs.org's LTS into ~/.local, the harnesses' default Node.
+        if (Object.keys(input).length !== 1 || input.node !== 'install') throw new HttpError(400, 'Expected only node: install.');
+        if (stationIssue) throw new HttpError(409, stationIssue);
+        harnesses.installNode(() => authorizeRequest(token));
       } else if (input) {
         const { harness, action } = input;
         const count = Object.keys(input).length;

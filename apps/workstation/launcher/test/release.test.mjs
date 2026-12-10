@@ -1,7 +1,6 @@
 // carries: apps/workstation/launcher/{channel,release}.mjs
 // The signed Bundle manifest, `check` with the base level gate and the origins override, and installing a release
-// from its five component ZIPs (ported from the dev.25 'checks signed raw manifest bytes…' and 'stages a signed product
-// tree…' cases). The file re-runs itself in a private network namespace: every case talks to a local HTTP server.
+// from its five component ZIPs. The file re-runs itself in a private network namespace: every case talks to a local HTTP server.
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';

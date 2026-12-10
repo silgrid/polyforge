@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { errorText } from '../shared/contract.ts';
-import type { Harness, HarnessInstallation, HarnessInstallations, HarnessRegistry, PiExtensionsState, Transport } from '../shared/contract.ts';
+import type { Harness, HarnessInstallation, HarnessInstallations, HarnessNodeState, HarnessRegistry, PiExtensionsState, Transport } from '../shared/contract.ts';
 import { whenShown } from './poll.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 
@@ -32,6 +32,10 @@ export type HarnessSetup = {
   setRegistry?: (registry: string) => Promise<void>;
   /** The Pi extensions' state as of the last read (GET/POST /api/harnesses); absent when the host does not report it. */
   piExtensions?: PiExtensionsState;
+  /** The harnesses' Node (PATH's node and npm) and the running or last 「安装 Node.js」. */
+  node?: HarnessNodeState;
+  /** 「安装 Node.js」; rejects with the host's reason. */
+  installNode?: () => Promise<void>;
 };
 
 const installed = (rows: readonly HarnessInstallation[] | undefined) =>
@@ -47,6 +51,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
     let rows: readonly HarnessInstallation[] | undefined;
     let registry: HarnessRegistry | undefined;
     let piExtensions: PiExtensionsState | undefined;
+    let node: HarnessNodeState | undefined;
     let readError: string | undefined;
     const installErrors: Partial<Record<Harness, string>> = {};
     const updateErrors: Partial<Record<Harness, string>> = {};
@@ -78,7 +83,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         key: scope,
         setup: { rows, readError, installErrors: { ...installErrors }, pending: [...pending], updating: [...updating], updateFeedback,
           loading: reading && !answered, checking: reading, refresh, install, update,
-          ...(registry ? { registry, setRegistry } : {}), ...(piExtensions ? { piExtensions } : {}) },
+          ...(registry ? { registry, setRegistry } : {}), ...(piExtensions ? { piExtensions } : {}), ...(node ? { node, installNode } : {}) },
       });
     }
 
@@ -90,7 +95,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         return;
       }
       const before = installed(rows);
-      ({ harnesses: rows, registry, piExtensions } = result);
+      ({ harnesses: rows, registry, piExtensions, node } = result);
       // An install or update that finished changes what the sessions can run.
       if (before !== undefined && before !== installed(rows)) invalidateSessionOptions();
       for (const row of rows ?? []) {
@@ -107,6 +112,21 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         const result = await transport.setHarnessRegistry(scope, signal, choice);
         if (signal.aborted) return;
         apply(result);
+        publish();
+      });
+      queue = done.catch(() => undefined);
+      return done;
+    }
+
+    /** 「安装 Node.js」, in request order with the reads; polled like an install while it runs. */
+    function installNode(): Promise<void> {
+      const done = queue.then(async () => {
+        if (signal.aborted) throw new Error('主机连接已切换。');
+        const result = await transport.installHarnessNode(scope, signal);
+        if (signal.aborted) return;
+        apply(result);
+        clearTimeout(timer);
+        if (node?.install?.state === 'running') timer = setTimeout(() => whenShown(refresh, signal), pollInterval);
         publish();
       });
       queue = done.catch(() => undefined);
@@ -166,7 +186,9 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         }
         if (!signal.aborted) {
           // While one installs: read again after pollInterval, deferred while the page is hidden (poll.ts).
-          if (!reading && rows?.some(row => row.state === 'installing')) timer = setTimeout(() => whenShown(refresh, signal), pollInterval);
+          if (!reading && (rows?.some(row => row.state === 'installing') || node?.install?.state === 'running')) {
+            timer = setTimeout(() => whenShown(refresh, signal), pollInterval);
+          }
           publish();
         }
       }

@@ -11,6 +11,7 @@ export function workstationTransport(makeApi: ConstructorParameters<typeof Works
     call: (action, input, signal) => workstation.call(action, input, signal) as Promise<Reply<never>>,
     harnessInstallations: (key, signal, harness, action) => workstation.harnessInstallations(key, signal, harness, action),
     setHarnessRegistry: (key, signal, registry) => workstation.setHarnessRegistry(key, signal, registry),
+    installHarnessNode: (key, signal) => workstation.installHarnessNode(key, signal),
     workspaceDeletePlan: (key, signal, path) => workstation.workspaceDeletePlan(key, signal, path),
     onEvent(listener) {
       listeners.add(listener);

@@ -334,3 +334,22 @@ test('lanes available: a project with no lane warns and says where a lane is add
   assert.match(row.summary, /「工作流」页新建/);
   assert.doesNotMatch(row.summary, /初始化车道|工作流市场/);
 });
+
+test('Harness 用的 Node.js: met is 正常; below an installed harness\'s engines or missing is 需要处理; no node and no harness yet 提醒', () => {
+  const row = (harnessNode: Parameters<typeof healthRows>[0]['harnessNode']) => healthRows({ harnessNode }).find(item => item.id === 'harness-node')!;
+  const pi = { harness: 'pi' as const, range: '>=22.19.0' };
+  const met = row({ node: '/h/.local/bin/node', version: '24.12.0', npm: '/h/.local/bin/npm', requirements: [{ ...pi, ok: true }] });
+  assert.deepEqual([met.status, met.summary, met.action], ['pass', 'Node.js 24.12.0（/h/.local/bin/node），满足 Pi 要 >=22.19.0。', undefined]);
+  const old = row({ node: '/usr/bin/node', version: '18.19.1', npm: '/usr/bin/npm', requirements: [{ ...pi, ok: false }] });
+  assert.deepEqual([old.status, old.summary], ['fail', 'PATH 上的 Node.js 是 18.19.1（/usr/bin/node），Pi 要 >=22.19.0。']);
+  assert.deepEqual(old.action, { kind: 'open', label: '去 Harness', page: 'models', target: { section: 'install' } });
+  assert.equal(row({ requirements: [pi] }).status, 'fail');
+  const none = row({ requirements: [] });
+  assert.deepEqual([none.status, none.summary], ['warn', 'PATH 上没有 Node.js。Pi 和 Claude Code 要用 PATH 上的 node 和 npm 安装和运行。']);
+  assert.equal(row({ node: '/x/node', version: '24.1.0', requirements: [] }).status, 'warn');
+  assert.equal(row({ node: '/x/node', version: '24.1.0', npm: '/x/npm', requirements: [{ harness: 'pi', range: 'odd' }] }).status, 'warn');
+  // The reader takes the host's field and leaves out a requirement it cannot use.
+  const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-10T00:00:00Z', elapsedMs: 1,
+    harnessNode: { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }, { harness: 'other', range: '1' }] } } });
+  assert.deepEqual(run?.harnessNode, { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }] });
+});

@@ -95,7 +95,7 @@ const existed = existsSync(transcript);
 assert.equal(mode === '--resume', existed);
 const history = existed ? readFileSync(transcript, 'utf8').trim().split('\n').map(line => JSON.parse(line)) : [];
 const log = entry => appendFileSync(process.env.PF_STATION_CLAUDE_FIXTURE_LOG, `${JSON.stringify({ ...entry, pid: process.pid })}\n`);
-log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, execPath: process.execPath, path: process.env.PATH,
+log({ kind: 'launch', args, cwd: process.cwd(), resumedHistory: history, owner: process.env.PF_TEST_OWNER_NODE, path: process.env.PATH,
   miseData: process.env.MISE_DATA_DIR, miseTrusted: process.env.MISE_TRUSTED_CONFIG_PATHS, compileCache: process.env.NODE_COMPILE_CACHE,
   session: process.env.PF_STATION_SESSION ?? null });
 

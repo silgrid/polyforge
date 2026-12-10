@@ -71,6 +71,11 @@ test('TestDaemonEnvCarriesTheNpmRegistryOnly', { timeout: 10_000 }, () => {
   assert.deepEqual(got, ['npm_config_registry=https://npm.corp/']);
 });
 
+// nvm refuses to work under an npm prefix setting: a step's environment never carries one, so an owner's nvm in a step works.
+test('npm prefix settings never reach a step: NPM_CONFIG_PREFIX, npm_config_prefix, PREFIX', { timeout: 10_000 }, () => {
+  assert.deepEqual(filtered(['NPM_CONFIG_PREFIX=/h/.local', 'npm_config_prefix=/h/.local', 'PREFIX=/opt/x', 'PATH=/usr/bin']), ['PATH=/usr/bin']);
+});
+
 test('TestDaemonEnvCarriesTheBuildahIsolation', { timeout: 10_000 }, () => {
   const got = filtered(['BUILDAH_ISOLATION=chroot', 'BUILDAH_FAKE=junk', 'BUILDAH_ISOLATION_LATER=junk']);
   assert.deepEqual(got, ['BUILDAH_ISOLATION=chroot']);

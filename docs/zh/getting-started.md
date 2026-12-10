@@ -34,6 +34,8 @@ curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh
 
 「设置 → 界面 → 使用偏好 → 入门」列出开一个会话所需的三件事，每件旁边的按钮直接带你去做：连接主机、为 Pi 或 Claude Code 准备模型连接（「设置 → Harness」）、打开第一个会话。执行工单（第 5 步）必须先有模型连接，因为每个工作流步骤都是主机上的一个 Harness 会话。
 
+Pi 和 Claude Code 用主机自己的 Node.js 安装和运行，也就是主机 PATH 上的 `node` 和 `npm`，不是 Polyforge 自己运行用的那个。新主机上没有：「设置 → Harness」提示时点「安装 Node.js」，主机把 nodejs.org 的当前 LTS 装到 `~/.local`（在状态卷上），作为默认版本；要用别的版本，自己用 nvm 等装好，再把它链接到 `~/.local/bin/node`。
+
 ## 3. 可选：添加 Linux 远程主机
 
 如果只在 Mac 上使用，可以跳过这一步。要在 Linux 服务器上执行工作，打开顶栏的主机菜单，选「添加远程主机」。「新建 Docker 主机」方式是一个五步向导：

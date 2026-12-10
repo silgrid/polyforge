@@ -15,7 +15,7 @@ import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './cla
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { claudeAccessCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
 import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
-import { harnessLaunch, withMiseShims } from '../mise-shims.ts';
+import { withMiseShims } from '../mise-shims.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
@@ -282,8 +282,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // confirmation), like Pi's native default; the profiles stay opt-in restrictions. Claude refuses
   // bypassPermissions as root outside a declared sandbox: a host that runs as root (its workspace directory is
   // root's) has IS_SANDBOX=1 in its container environment (install-workstation.sh), which this child inherits.
-  // Claude Code is a native binary; a Node script in its place runs on the station's Node (harnessLaunch, plan-v2 F10).
-  const launch = harnessLaunch(executable, [
+  const launch = { command: executable, args: [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
     // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start, and the point's rules in the same --settings. A
@@ -298,7 +297,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
     ...(restricted?.args ?? []),
-  ]);
+  ] };
   const child = spawn(launch.command, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
   // The shared frames (@polyforge/harness/frame) read stdout in bounded lines, each decoded by decodeClaude, write stdin
   // and report the exit once stdout caught up; the session's own protocol (turns, steers, approvals, the host's control

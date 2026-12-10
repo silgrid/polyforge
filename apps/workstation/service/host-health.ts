@@ -11,6 +11,7 @@ import { miseEnv } from './mise-shims.ts';
 import { readImageChannel, hostRoute } from './supervisor.ts';
 import { ubuntuArchive } from './system-packages.ts';
 import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
+import type { HarnessNodeView } from './harnesses.ts';
 
 // 设置 → 主机 → 健康检查 (polyforge#286 dev.31 HEALTH, owner 12-05): one click checks the host. The check is the Bundle's
 // own `pf --json doctor` — the one judgement, the same command a terminal runs — in a child process (its walks are
@@ -61,6 +62,8 @@ export type HealthRunView = {
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetworkView;
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
+  /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
+  harnessNode?: HarnessNodeView;
   error?: string; detail?: string;
 };
 
@@ -144,6 +147,8 @@ export type HostHealthOptions = {
   /** The host's resources (host-resources.ts, the one reader); tests give a fixture. */
   resources?: () => Promise<HostResources>;
   umask?: () => string | undefined;
+  /** The harnesses' Node (station.ts: harnesses.nodeView). */
+  harnessNode?: () => Promise<HarnessNodeView>;
   timeouts?: Partial<HealthTimeouts>;
 };
 
@@ -167,7 +172,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
 }
 
 export function createHostHealth({ state, pf, env, miseFrom = process.env, request = fetch, origins = () => hostOrigins(state),
-  containerNetwork, resources = () => readHostResources(), umask = processUmask, timeouts: overrides = {} }: HostHealthOptions) {
+  containerNetwork, resources = () => readHostResources(), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const doctorEnv: NodeJS.ProcessEnv = { ...env, ...miseEnv(miseFrom, miseFrom.HOME || env.HOME) };
   const pidFile = join(state, pidFileName);
@@ -183,7 +188,7 @@ export function createHostHealth({ state, pf, env, miseFrom = process.env, reque
       elapsedMs: Math.round((current.ended ?? now()) - current.started), ...(current.prune ? { prune: current.prune } : {}),
       ...(current.doctor ? { doctor: current.doctor } : {}), ...(current.origins ? { origins: current.origins } : {}),
       ...(current.disk ? { disk: current.disk } : {}), ...(current.containerNetwork ? { containerNetwork: current.containerNetwork } : {}),
-      ...(current.umask ? { umask: current.umask } : {}),
+      ...(current.umask ? { umask: current.umask } : {}), ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
       ...(current.error ? { error: current.error } : {}), ...(current.detail ? { detail: current.detail } : {}) };
   }
 
@@ -240,8 +245,13 @@ export function createHostHealth({ state, pf, env, miseFrom = process.env, reque
       const found = await containerNetwork(signal);
       if (found && !signal.aborted) current.containerNetwork = found;
     })().catch(error => { if (!signal.aborted) console.warn(`[health] 容器网络没能检查：${messageOf(error)}`); });
+    const node = (async () => {
+      if (!harnessNode) return;
+      const found = await harnessNode();
+      if (!signal.aborted) current.harnessNode = found;
+    })().catch(error => { if (!signal.aborted) console.warn(`[health] 读不到 Harness 用的 Node：${messageOf(error)}`); });
     // All end before the check does: a doctor that fails still leaves the origins' answers.
-    current.done = Promise.allSettled([doctor(current, signal), probes, disk, network]).then(([checked, probed]) => {
+    current.done = Promise.allSettled([doctor(current, signal), probes, disk, network, node]).then(([checked, probed]) => {
       if (signal.aborted) {
         current.state = 'cancelled';
         return;

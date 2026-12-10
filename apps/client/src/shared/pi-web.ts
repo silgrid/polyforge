@@ -26,14 +26,14 @@ function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & 
   if (!Array.isArray(harnesses)) throw invalid();
   const seen = new Set<Harness>();
   const rows = harnesses.map((item): HarnessInstallation => {
-    const { id, state, version, error, detail, updateStatus, startedAt } = record(item);
+    const { id, state, version, error, detail, offerNode, updateStatus, startedAt } = record(item);
     if ((id !== 'pi' && id !== 'claude') || seen.has(id) ||
         (state !== 'missing' && state !== 'installing' && state !== 'ready' && state !== 'failed') ||
         (updateStatus !== undefined && updateStatus !== 'updating' && updateStatus !== 'updated' &&
           updateStatus !== 'up-to-date' && updateStatus !== 'failed')) throw invalid();
     seen.add(id);
     return { id, state, version: string(version).slice(0, 128) || undefined, error: string(error).slice(0, 2000) || undefined,
-      detail: string(detail).slice(0, 8000) || undefined, updateStatus,
+      detail: string(detail).slice(0, 8000) || undefined, updateStatus, ...(offerNode === true ? { offerNode: true } : {}),
       ...(epochMs(startedAt) ? { startedAt } : {}) };
   });
   const { choice, url } = record(data.registry);
@@ -44,8 +44,19 @@ function harnessSnapshot(data: Record<string, unknown>): HarnessInstallations & 
   const reason = string(extensions.reason).slice(0, 2000);
   const piExtensions = extensions.state === 'enabled' || extensions.state === 'pending' ? { state: extensions.state } as const
     : extensions.state === 'degraded' && reason.trim() ? { state: 'degraded', reason } as const : undefined;
-  return { kind: 'snapshot', harnesses: rows, ...(registry ? { registry } : {}), ...(piExtensions ? { piExtensions } : {}) };
+  const found = record(data.node);
+  const job = record(found.install);
+  const install = job.state === 'running' || job.state === 'done' || job.state === 'failed'
+    ? { state: job.state, ...text(job, 'version', 64), ...text(job, 'error', 2000), ...text(job, 'detail', 8000) } as const : undefined;
+  const node = data.node === undefined ? undefined
+    : { ...text(found, 'node', 1024), ...text(found, 'version', 64), ...text(found, 'npm', 1024), ...text(found, 'error', 2000), ...(install ? { install } : {}) };
+  return { kind: 'snapshot', harnesses: rows, ...(registry ? { registry } : {}), ...(piExtensions ? { piExtensions } : {}), ...(node ? { node } : {}) };
 }
+/** `key` of `doc` as a non-empty string of at most `max` characters, as a one-key object (none otherwise). */
+const text = (doc: Record<string, unknown>, key: string, max: number) => {
+  const value = string(doc[key]).slice(0, max);
+  return value ? { [key]: value } : {};
+};
 const ids = (value: unknown) => Array.isArray(value) ? value.filter(validId) : [];
 
 /** A steer the runtime refuses before writing anything, by the host's `reason` (adapters/types.ts DeliveryRefused). */
@@ -303,6 +314,21 @@ export class PiWeb {
       return snapshot;
     } catch (error) {
       if (error instanceof HttpError && error.status === 401) return { kind: 'expired' };
+      throw error;
+    }
+  }
+
+  /** 「安装 Node.js」 (POST /api/harnesses {node:'install'}); a refusal reads as the host's reason. */
+  async installHarnessNode(signal: AbortSignal): Promise<HarnessInstallations> {
+    try {
+      const response = await this.request('/api/harnesses', 'POST', { node: 'install' }, () => AbortSignal.any([signal, AbortSignal.timeout(15_000)]));
+      return harnessSnapshot(record(await response.json()));
+    } catch (error) {
+      if (error instanceof HttpError) {
+        if (error.status === 401) return { kind: 'expired' };
+        const reason = string(error.payload.error).slice(0, 300);
+        if (reason) throw new Error(reason);
+      }
       throw error;
     }
   }

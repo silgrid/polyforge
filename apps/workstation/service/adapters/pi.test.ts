@@ -89,12 +89,12 @@ test('端口 (PORTS): a native Pi carries its session id in PF_STATION_SESSION f
   assert.equal((await readFile(marker, 'utf8')).trim().split('\n').at(-1), input.id);
 });
 
-test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see mise\'s shims first and mise\'s own directories', { timeout: 5_000 }, async t => {
+test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; its tools see mise\'s shims first and mise\'s own directories', { timeout: 5_000 }, async t => {
   const { dir, exit, input } = await fixture(t);
-  // A node first on PATH that is not the station's (a mise shim of the owner's Node, say) and the image's mise variables.
+  // The owner's node first on PATH (a link to an nvm Node, say), which marks what it runs, and the image's mise variables.
   const shimmed = join(dir, 'other-node');
   await mkdir(shimmed);
-  await writeFile(join(shimmed, 'node'), '#!/bin/sh\necho not the station node >&2\nexit 3\n', { mode: 0o700 });
+  await writeFile(join(shimmed, 'node'), `#!/bin/sh\nPF_TEST_OWNER_NODE=1 exec ${process.execPath} "$@"\n`, { mode: 0o700 });
   const data = join(dir, 'mise data');
   const env = { PATH: `${shimmed}:${process.env.PATH}`, MISE_DATA_DIR: data, MISE_CONFIG_DIR: join(dir, 'mise config'),
     XDG_CONFIG_HOME: join(dir, 'pf config'), PF_STATION_WORKSPACE: join(dir, 'work space') };
@@ -110,7 +110,7 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
     }
   });
   const launches = await wrappedFixture(dir, `appendFileSync(${JSON.stringify(join(dir, 'runtime.jsonl'))}, JSON.stringify({
-  execPath: process.execPath, PATH: process.env.PATH, MISE_DATA_DIR: process.env.MISE_DATA_DIR,
+  owner: process.env.PF_TEST_OWNER_NODE, PATH: process.env.PATH, MISE_DATA_DIR: process.env.MISE_DATA_DIR,
   MISE_CONFIG_DIR: process.env.MISE_CONFIG_DIR, MISE_CACHE_DIR: process.env.MISE_CACHE_DIR, MISE_STATE_DIR: process.env.MISE_STATE_DIR,
   MISE_TRUSTED_CONFIG_PATHS: process.env.MISE_TRUSTED_CONFIG_PATHS, NODE_COMPILE_CACHE: process.env.NODE_COMPILE_CACHE }) + '\\n');`);
   // No extension self-check: the session's own launch is the only one.
@@ -120,7 +120,7 @@ test('Pi runs on the station\'s own Node whatever node PATH finds; its tools see
   assert.equal(await exit, undefined);
   assert.equal((await launches()).length, 1);
   const [seen] = (await readFile(join(dir, 'runtime.jsonl'), 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  assert.equal(seen.execPath, process.execPath);
+  assert.equal(seen.owner, '1');
   assert.equal(seen.PATH, `${join(data, 'shims')}:${process.env.PATH}`);
   // mise's directories stay where the image put them, not under pf's XDG_CONFIG_HOME.
   const home = process.env.HOME!;
