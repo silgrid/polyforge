@@ -220,6 +220,9 @@ func TestPF286RotDrainKill9RejectedKeyKeepsTheParkedJob(t *testing.T) {
 	// the crash ends the holding process: fix's second dispatch holds again
 	before, after := t.TempDir(), t.TempDir()
 	r := newRotdrainRig(t, w348HoldPlan(before, after))
+	// the job is running before fix's first dispatch: a crash ahead of that dispatch makes the restored one the
+	// first, which runs the first hold again and never reaches the second
+	waitHeld(t, before, 30*time.Second)
 	_, k2 := rotdrainKey(t, r.alpha, "rotdrain-k2")
 	r.bind(t, k2) // both keys good: the rotation drains
 	w348WaitProfiles(t, r.h, "alpha draining", func(rows map[string]map[string]any) bool {
