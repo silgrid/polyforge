@@ -5,8 +5,7 @@
 # sources it again: definitions only); its commands call common.sh's runners.
 #  - each check's command, and next to it its inputs: the paths whose change can change its result;
 #  - verify_plan: which checks an earlier gate record's result still holds for (reused, 「复用自 <提交>」), which run;
-#  - verify_items_run: the checks to run, test-browser in a lane of its own beside the others unless the
-#    machine is loaded.
+#  - verify_items_run: the checks to run, in the lanes of VERIFY_LANES side by side unless the machine is loaded.
 
 # sub NAME DIR CMD...: CMD in DIR under the heavy lock (not taken again while VERIFY_LOCK_HELD=1: verify_items_run holds
 # it for both lanes), its output in VERIFY_OUT/NAME.log (never a pipe); appends "name rc began ended log run" to
@@ -96,7 +95,7 @@ inputs() {
 # verify_item NAME SRC WORK: check NAME (one of VERIFY_ITEMS) through sub on the installed snapshot SRC (a checkout's
 # root, dependencies installed by snapshot_deps), its scratch under WORK (desktop/, local/), the browser test results
 # under VERIFY_OUT/test-results.
-# shellcheck disable=SC2016  # launcher-test's bash -c works out its own concurrency (3 on 8 CPUs or more, else 1)
+# shellcheck disable=SC2016  # launcher-test's bash -c works out its own concurrency (6 on 8 CPUs or more, else 1)
 verify_item() {
   local name=$1 src=$2 work=$3
   local apps=$src/apps client=$src/apps/client
@@ -161,7 +160,7 @@ verify_item() {
     launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
         "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
         --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
-      sub launcher-test "$apps" bash -c 'node --test --test-concurrency=$(( $(getconf _NPROCESSORS_ONLN) < 8 ? 1 : 3 )) workstation/launcher/test/*.test.mjs' ;;
+      sub launcher-test "$apps" bash -c 'node --test --test-concurrency=$(( $(getconf _NPROCESSORS_ONLN) < 8 ? 1 : 6 )) workstation/launcher/test/*.test.mjs' ;;
     channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
       sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;
     # migrate's harness test imports the host's session import (service TS): the workspace packages run from source.
@@ -323,40 +322,58 @@ verify_plan_apply() {
   done < "$1"
 }
 
-# ---------------------------------------------------------------- two lanes (owner 12-05)
-# verify_items_run SRC WORK NAME...: the named checks. test-browser runs in a lane of its own beside the others, which
-# run one after another, under one hold of the heavy lock for both. They share nothing: the browser lane is in a
-# network namespace of its own (its fixture port 4490, the specs' servers), writes VERIFY_OUT/test-results and the
-# client's .cache/browser-fixture-4490*; test-desktop and test-local build copies of the client under WORK; the e2e's
-# build:web writes its own directory; Xvfb (desktop, local) picks a free display. Serial instead when VERIFY_PARALLEL=0,
-# when only one lane has checks, or when the 1-minute load average is above VERIFY_PARALLEL_MAX_LOAD (default 3/4 of
-# the CPUs). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS (default 4 beside the other lane).
+# ---------------------------------------------------------------- lanes
+# The lanes verify_items_run runs side by side, each one's checks one after another in this order: Playwright, the two
+# longest station checks each alone, the other station checks, and every check not named here in the last lane.
+VERIFY_LANES=(test-browser launcher-test channel-test 'kiri-bundle-test boot-test migrate-test site-test')
+
+# verify_items_run SRC WORK NAME...: the named checks, in the lanes of VERIFY_LANES at once, under one hold of the
+# heavy lock for them all. They share nothing: the browser lane is in a network namespace of its own (its fixture port
+# 4490, the specs' servers), writes VERIFY_OUT/test-results and the client's .cache/browser-fixture-4490*; the station
+# checks serve HTTP in namespaces of their own or on ports the system picks, every temporary directory a mkdtemp
+# (tools/test-station.sh runs the same commands at once); test-desktop and test-local build copies of the client under
+# WORK; the e2e's build:web writes its own directory; Xvfb (desktop, local) picks a free display. Serial instead when
+# VERIFY_PARALLEL=0, when only one lane has checks, or when the 1-minute load average is above
+# VERIFY_PARALLEL_MAX_LOAD (default 3/4 of the CPUs). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS
+# (default 4 beside the other lanes).
 verify_items_run() {
-  local src=$1 work=$2 name load max lock pid browser=0
+  local src=$1 work=$2 name load max lock lane picked
   shift 2
-  local -a rest=()
-  for name; do if [[ $name == test-browser ]]; then browser=1; else rest+=("$name"); fi; done
+  local -a lanes=() rest=() pids=()
+  for lane in "${VERIFY_LANES[@]}"; do
+    picked=''
+    for name; do [[ " $lane " == *" $name "* ]] && picked+=" $name"; done
+    [[ -z $picked ]] || lanes+=("${picked# }")
+  done
+  for name; do [[ " ${VERIFY_LANES[*]} " == *" $name "* ]] || rest+=("$name"); done
+  (( ! ${#rest[@]} )) || lanes+=("${rest[*]}")
   max=${VERIFY_PARALLEL_MAX_LOAD:-$(( $(nproc) * 3 / 4 ))}
   load=$(cut -d ' ' -f1 /proc/loadavg)
-  if (( ! browser || ! ${#rest[@]} )) || [[ ${VERIFY_PARALLEL:-1} == 0 ]] || ! awk -v l="$load" -v m="$max" 'BEGIN { exit !(l <= m) }'; then
-    note "串行跑 $*（两路并行要 test-browser 与别的项都有、VERIFY_PARALLEL≠0、负载 ≤ $max）"
+  if (( ${#lanes[@]} < 2 )) || [[ ${VERIFY_PARALLEL:-1} == 0 ]] || ! awk -v l="$load" -v m="$max" 'BEGIN { exit !(l <= m) }'; then
+    note "串行跑 $*（分路并行要两路以上有项、VERIFY_PARALLEL≠0、负载 ≤ $max）"
     dry || say "核心验证串行：$*（负载 $load，并行上限 $max$( [[ ${VERIFY_PARALLEL:-1} == 0 ]] && printf '，VERIFY_PARALLEL=0')）"
     for name; do verify_item "$name" "$src" "$work"; done
     return 0
   fi
+  local shown
+  shown=$(printf '%s | ' "${lanes[@]}")
+  shown=${shown% | }
+  shown=${shown/test-browser/test-browser（Playwright workers ${VERIFY_BROWSER_WORKERS:-4}）}
   if dry; then
-    note "两路并行（负载 $load ≤ $max），一次拿重任务锁 $HEAVY_LOCK：test-browser（Playwright workers ${VERIFY_BROWSER_WORKERS:-4}）| ${rest[*]}"
-    VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item test-browser "$src" "$work"
-    for name in "${rest[@]}"; do VERIFY_LOCK_HELD=1 verify_item "$name" "$src" "$work"; done
+    note "${#lanes[@]} 路并行（负载 $load ≤ $max），一次拿重任务锁 $HEAVY_LOCK：$shown"
+    for lane in "${lanes[@]}"; do
+      for name in $lane; do VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item "$name" "$src" "$work"; done
+    done
     return 0
   fi
-  say "核心验证两路并行（负载 $load ≤ $max）：test-browser | ${rest[*]}"
+  say "核心验证 ${#lanes[@]} 路并行（负载 $load ≤ $max）：$shown"
   exec {lock}>> "$HEAVY_LOCK"
   flock "$lock"
-  ( VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item test-browser "$src" "$work" ) &
-  pid=$!
-  for name in "${rest[@]}"; do VERIFY_LOCK_HELD=1 verify_item "$name" "$src" "$work"; done
-  wait "$pid"
+  for lane in "${lanes[@]}"; do
+    ( for name in $lane; do VERIFY_LOCK_HELD=1 VERIFY_BROWSER_WORKERS=${VERIFY_BROWSER_WORKERS:-4} verify_item "$name" "$src" "$work"; done ) &
+    pids+=($!)
+  done
+  wait "${pids[@]}"
   exec {lock}>&-
   return 0
 }

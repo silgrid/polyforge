@@ -1,6 +1,6 @@
 // hubRun: one plan of driver steps against a temporary image and state volume inside a private network and mount
 // namespace (supervise*.test.mjs, recovery.test.mjs and container-engine.test.mjs with the stage 0 stand-in,
-// two-stage.test.mjs with the real bootloader).
+// two-stage*.test.mjs with the real bootloader).
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { bootloader, channelKey, committedVolume, directory, fixturePf, here, inNamespace, installEngine, installTailscale, jsonl,

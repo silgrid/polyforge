@@ -4,12 +4,27 @@
 # Network namespace only:
 #   unshare -n sh -c 'ip link set lo up && exec "$@"' netns workstation/channel/test/run-tests.sh
 # SEGFETCH_TEST_SHELLS (default "dash bash") picks the shells segfetch.sh runs under (bash runs as --posix); a path
-# to a wrapper works too, e.g. one that runs bash 3.2.57 (the macOS /bin/sh) in POSIX mode.
+# to a wrapper works too, e.g. one that runs bash 3.2.57 (the macOS /bin/sh) in POSIX mode. With more than one shell,
+# each shell's cases run at once in a run of their own (its own server, files and request log; no case depends on
+# another shell's), and each run's output is printed whole, in the order given, when all have ended.
 # Exit 0 when every case passes.
 set -u
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 seg=$here/../segfetch.sh
 [ -z "$(ip route show default 2>/dev/null)" ] || { echo 'run inside unshare -n (see header)' >&2; exit 2; }
+read -r -a shells <<< "${SEGFETCH_TEST_SHELLS:-dash bash}"
+if [ "${#shells[@]}" -gt 1 ]; then
+  runs=$(mktemp -d) pids=()
+  trap 'kill "${pids[@]}" 2>/dev/null; rm -rf "$runs"' EXIT
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  for i in "${!shells[@]}"; do SEGFETCH_TEST_SHELLS=${shells[$i]} "$0" > "$runs/$i.log" 2>&1 & pids+=($!); done
+  rc=0
+  for pid in "${pids[@]}"; do wait "$pid" || rc=1; done
+  pids=()
+  for i in "${!shells[@]}"; do cat "$runs/$i.log"; done
+  exit "$rc"
+fi
 work=$(mktemp -d)
 server_pid=
 cleanup() { [ -n "$server_pid" ] && kill "$server_pid" 2>/dev/null; rm -rf "$work"; }
@@ -63,7 +78,7 @@ xfer_ms() { node -e 'const r = require("fs").readFileSync(process.argv[1], "utf8
   .filter(x => x.range !== "bytes=0-0"); console.log(Math.max(...r.map(x => x.end)) - Math.min(...r.map(x => x.start)))' "$log"; }
 
 export SEGFETCH_BACKOFF="0 0 0 0 0 0"
-for shname in ${SEGFETCH_TEST_SHELLS:-dash bash}; do
+for shname in "${shells[@]}"; do
   sh=$shname; [ "$shname" = bash ] && sh='bash --posix'
   tag=$(basename "$shname")
   echo "== segfetch.sh under $sh"

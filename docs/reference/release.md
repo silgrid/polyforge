@@ -890,8 +890,9 @@ another. `npm run test:station` runs the station-side suites
 (`tools/test-station.sh`, the same commands as the release kit's verify
 step; `tools/test-station.sh launcher channel` runs
 only the suites named, and its summary gives each suite's exit code and
-seconds). On 8 CPUs or more it runs launcher (its test files three at a
-time) beside the other suites; each suite's output goes to a log as it
+seconds). On 8 CPUs or more it runs launcher (its test files six at a
+time) and channel (segfetch.sh under dash and bash at once) each beside
+the other suites; each suite's output goes to a log as it
 runs and is printed whole when that suite ends, and an interrupt or a
 timeout prints what the unfinished suites said so far and ends every
 process they started. `TEST_STATION_SERIAL=1`, or fewer than 8 CPUs, runs
