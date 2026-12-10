@@ -101,15 +101,15 @@
     },
     {
       "id": "android-jdk",
-      "label": "安卓用的 JDK 21（链到 mise 装的 temurin-21）",
+      "label": "安卓用的 JDK 21（~/.local/jdk-21）",
       "check": "test -x \"$HOME/.local/jdk-21/bin/java\"",
-      "run": "j=$(cd / && mise where java@temurin-21) && ln -sfn \"$j\" \"$HOME/.local/jdk-21\""
+      "run": "echo '缺安卓用的 JDK 21：从 Adoptium 下载 Temurin 21 的 Linux 包（核对 sha256），解压到 ~/.local/jdk-21（~/.local/jdk-21/bin/java 能运行），再执行这一项。' >&2; exit 1"
     },
     {
       "id": "android-go",
-      "label": "AAR 用的 Go 1.27.4（链到 mise 装的 go 1.27.4）",
+      "label": "AAR 用的 Go 1.27.4（~/.local/go1.27）",
       "check": "test -x \"$HOME/.local/go1.27/bin/go\"",
-      "run": "g=$(cd / && mise where go@1.27.4) && ln -sfn \"$g\" \"$HOME/.local/go1.27\""
+      "run": "echo '缺 AAR 用的 Go 1.27.4：从 go.dev 下载 go1.27.4 的 Linux 包（核对 sha256），解压后把 go 目录放到 ~/.local/go1.27（~/.local/go1.27/bin/go 能运行），再执行这一项。' >&2; exit 1"
     },
     {
       "id": "android-gradle",

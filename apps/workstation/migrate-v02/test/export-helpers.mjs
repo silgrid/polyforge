@@ -566,25 +566,19 @@ export function locationFlags(f) {
 }
 
 /**
- * The read-only tools the environment snapshot runs, faked (export-v02.mjs never reaches this machine's own mise, dpkg,
+ * The read-only tools the environment snapshot runs, faked (export-v02.mjs never reaches this machine's own dpkg,
  * docker or harnesses in tests): every export child gets FAKE_TOOLS first on its PATH.
  */
 export const FAKE_TOOLS = mkdtempSync(join(tmpdir(), 'pf-export-tools-'));
 process.on('exit', () => rmSync(FAKE_TOOLS, { recursive: true, force: true }));
 export const FAKE_IMAGE = `sha256:${'a'.repeat(64)}`;
 const tool = (name, body) => put(join(FAKE_TOOLS, name), `#!/bin/sh\n${body}\n`, 0o755);
-tool('mise', `[ "$*" = 'ls --installed --json' ] || exit 2\necho '{"node":[{"version":"24.22.2","installed":true}],"go":[{"version":"1.26.11"},{"version":"1.27.4"}]}'`);
 tool('dpkg-query', "printf 'jq\\t1.7.1-3\\nzstd\\t1.5.6+dfsg-1\\n'");
 tool('docker', `case "$*" in
   'image ls -q --no-trunc') echo '${FAKE_IMAGE}'; echo '${FAKE_IMAGE}' ;;
   'image inspect ${FAKE_IMAGE}') echo '[{"Id":"${FAKE_IMAGE}","RepoTags":["caddy:2.10.2-alpine"],"RepoDigests":["caddy@sha256:${'b'.repeat(64)}"],"Config":{"Env":["SECRET=x"]}}]' ;;
   *) exit 2 ;;
 esac`);
-tool('node', 'echo v24.22.2');
-tool('go', 'echo go version go1.26.11 linux/amd64');
-tool('python3', 'echo Python 3.12.3');
-tool('rustc', 'echo rustc 1.98.0');
-tool('java', 'echo \'openjdk version "21.0.5" 2024-10-15\' >&2');
 tool('pi', 'echo 0.70.0');
 tool('claude', "echo '2.1.0 (Claude Code)'");
 /** A PATH holding git and nothing else: every snapshot tool is missing. */

@@ -178,9 +178,12 @@ and their steps are [concepts](concepts.md).
   shown host on your own tailnet with an HTTPS address — no domain or server
   needed; the page installs Tailscale inside the host and walks the login.
   Each host joins on its own.
-- **Development environment (mise).** Settings › Host › Development
-  environment installs Python, Node.js, Go, Java and Rust on the shown host
-  through mise; the host's terminals, sessions and work-item steps use them.
+- **Developer tools.** The host installs no language toolchain: install Go,
+  other Node.js versions, Rust, Java and the like into `~/.local` yourself, or
+  let an AI agent do it with the prompt Settings › Host › Development
+  environment › Developer tools copies. `~/.local` lives on the host's state
+  volume and `~/.local/bin` comes first on the `PATH` of the host's
+  terminals, sessions and work-item steps.
 - **The Android app (dev channel).** The home page's dev-channel section
   offers the Android app (arm64, Android 8.0 and later). It reaches a host
   over its built-in Tailscale: pair it from Settings › Host › Remote access › Phones by

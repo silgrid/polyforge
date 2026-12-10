@@ -17,8 +17,8 @@
 // This script does all reading and writing. Single file, Node standard library only, no network code; the only child
 // processes are `pf --json version|ops status|cell list|config list|queue|watch` (read-only), `git` (read-only on
 // the repositories, writing bundles/diffs into the staging dir only) and, for the environment snapshot, the read-only
-// `mise ls --installed --json`, `dpkg-query -W`, `docker image ls -q --no-trunc` / `docker image inspect`, and the
-// version flags of node, go, python3, rustc, java, pi and claude (a tool that is missing or fails is recorded as null).
+// `dpkg-query -W`, `docker image ls -q --no-trunc` / `docker image inspect`, and the version flags of pi and claude (a
+// tool that is missing or fails is recorded as null).
 //
 // Package v2 (owner 12-06, MIGRATE-SLIM) carries only what must move: a repository travels as its remotes, branches and
 // commits plus a bundle of the commits no remote has (with their prerequisites; the whole history only without a
@@ -552,29 +552,13 @@ const versionOf = line => /(\d+(?:\.\d+)+[0-9A-Za-z.+_~-]*)/.exec(line ?? '')?.[
 
 /**
  * Read-only, in the shape the new host's rebuild page reads (pf-environment-snapshot/1, service/env-declaration.ts
- * parseSnapshot, which shows each beside its item as 「旧主机：<版本>」): `tools` — mise's installed versions by tool, and
- * node, go, python, rust and java by their own version line; `systemPackages` — dpkg's packages and versions;
+ * parseSnapshot, which shows each beside its item as 「旧主机：<版本>」): `systemPackages` — dpkg's packages and versions;
  * `images` — each tagged container image by tag, id and repo digests (nothing else of an image's config); `harnesses`
  * — the pi and claude versions. `unavailable` names the commands that did not answer (the page ignores it).
  */
 export function environmentSnapshot() {
   const unavailable = new Set();
   const run = (command, args) => { const result = runTool(command, args); if (!result) unavailable.add(command); return result; };
-  const tools = {};
-  const listed = run('mise', ['ls', '--installed', '--json']);
-  try {
-    if (listed) {
-      for (const [name, rows] of Object.entries(JSON.parse(listed.stdout))) {
-        const versions = Array.isArray(rows) ? rows.map(row => row?.version).filter(v => typeof v === 'string') : [];
-        if (versions.length) tools[name] = versions;
-      }
-    }
-  } catch { unavailable.add('mise'); }
-  for (const [name, command, args] of [['node', 'node', ['--version']], ['go', 'go', ['version']], ['python', 'python3', ['--version']],
-    ['rust', 'rustc', ['--version']], ['java', 'java', ['-version']]]) {
-    const found = versionOf(firstLine(run(command, args)));
-    if (found && !tools[name]?.includes(found)) tools[name] = [...(tools[name] ?? []), found];
-  }
   const systemPackages = {};
   const dpkg = run('dpkg-query', ['-W', '-f=${Package}\t${Version}\n']);
   for (const line of dpkg ? lines(dpkg.stdout) : []) {
@@ -596,11 +580,11 @@ export function environmentSnapshot() {
     const found = versionOf(firstLine(run(name, ['--version'])));
     if (found) harnesses[name] = found;
   }
-  return { format: SNAPSHOT_FORMAT, takenAt: new Date().toISOString(), tools, systemPackages, images, harnesses, unavailable: [...unavailable].sort() };
+  return { format: SNAPSHOT_FORMAT, takenAt: new Date().toISOString(), systemPackages, images, harnesses, unavailable: [...unavailable].sort() };
 }
 
 /** What probe tells about the snapshot: counts, which harnesses answered, which commands did not. */
-const snapshotSummary = snap => ({ tools: Object.keys(snap.tools).length, systemPackages: Object.keys(snap.systemPackages).length, images: snap.images.length,
+const snapshotSummary = snap => ({ systemPackages: Object.keys(snap.systemPackages).length, images: snap.images.length,
   harnesses: Object.keys(snap.harnesses).sort(), unavailable: snap.unavailable });
 
 // ---------------------------------------------------------------------------------------------------------------------

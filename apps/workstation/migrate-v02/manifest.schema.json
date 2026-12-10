@@ -259,7 +259,7 @@
         "docsSkipped": { "description": "v2: what the docs mode left out (not a document).", "$ref": "#/$defs/count" }
       }
     },
-    "environment": { "description": "v2: the member holding the source machine's environment snapshot (format pf-environment-snapshot/1: mise's installed versions, toolchain and harness version lines, dpkg packages, image ids/tags/digests; null where a tool was missing).", "const": "environment/snapshot.json" },
+    "environment": { "description": "v2: the member holding the source machine's environment snapshot (format pf-environment-snapshot/1: harness version lines, dpkg packages, image ids/tags/digests; null where a tool was missing).", "const": "environment/snapshot.json" },
     "credentials": {
       "description": "v2: the credentials to log in again on the new host, by name and purpose only: declared by a repository (.polyforge/environment.json) or found as credential files (never packed).",
       "type": "array",

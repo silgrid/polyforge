@@ -51,7 +51,7 @@ description: Exports one workspace's data into a migration package (pf-v02-expor
    - 其他排除：`excluded.counts`，例如符号链接 `symlink`、工单步骤的转录 `step-transcripts`、特殊会话 `session-kind`、裸机上其他目录的会话 `other-workspace`（只计数，不列路径；裸机上 cwd 正好是 capsule 根目录的 Claude 会话算 `step-transcripts`）。
    - 能重建、不进包的：`rebuildable`（文件数 `files`、字节 `bytes`，`reasons` 按原因分：`dependencies` 依赖、`build-output` 构建产物、`cache` 缓存、`archive` 镜像和归档、`test-temp` 测试临时目录、`log` 日志（`logs/` 目录里只有报告类文档 md、html、图片、pdf、drawio 会带，其余原始输出都不带，只带文档时也一样）、`repository` scratch 里的仓库（它的未推送提交随「仓库」一类走）、`rebuild-dir` 仓库声明的可重建目录）。到新主机按仓库的环境声明重建。
    - 要在新主机重新登录的凭据：`credentials`，每项 `name` 和 `purpose`；`source` 为 `declared` 的是仓库的环境声明要求的，`found` 的是这台机器上找到的凭据文件（只报名字，内容不进包）。
-   - 环境快照：`environment`（工具链数 `tools`、系统软件包数 `systemPackages`、镜像数 `images`、装了的 Harness `harnesses`）。这份快照总会进包，导入后新主机的「重建环境」页在各项旁边显示旧主机的版本；`unavailable` 列出这台机器上没有应答的命令（没装 docker、dpkg 等），那几类就是空的。
+   - 环境快照：`environment`（系统软件包数 `systemPackages`、镜像数 `images`、装了的 Harness `harnesses`）。这份快照总会进包，导入后新主机的「重建环境」页在各项旁边显示旧主机的版本；`unavailable` 列出这台机器上没有应答的命令（没装 docker、dpkg 等），那几类就是空的。
 3. **逐类问**：对 `categories[]` 里 `available:true` 的每一类，报数量 `count` 和大小 `bytes`，问「要不要导出」，一次问一类。`bytes` 为 null 的几类读自同一个 AIHub，总量约为 `estimate.dbBytes`。
 
    | name | 怎么说 |
