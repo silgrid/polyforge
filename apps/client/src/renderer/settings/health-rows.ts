@@ -216,10 +216,37 @@ function packagesRows(packages: SystemPackagesView): HealthRow[] {
       summary: `终端里用 apt 装过、清单里没有：${packages.unlisted.join('、')}。容器重建后它们会没有；加入清单后会自动装回。`,
       action: { kind: 'adopt', label: '加入清单', names: [...packages.unlisted] } });
   }
-  if (!packages.packages.length || packages.support === 'unsupported') return rows;
+  if (!packages.packages.length && !packages.startup) return rows;
   const base = { id: 'system-packages', group: 'tools' as const, title: '系统软件包' };
-  if (packages.support === 'not-root') return [{ ...base, status: 'warn', summary: packages.message ?? '装系统软件包需要以 root 运行的主机。' }, ...rows];
+  const startup = packages.startup;
+  const reasonText: Record<string, string> = {
+    'supervisor-pending': 'Bundle 控制 socket 尚未就绪，等待启动器完成健康探测。',
+    'not-supervised': '此主机不由 Bundle 引导程序运行，不能安装系统软件包。',
+    'not-root': '装系统软件包需要以 root 运行的主机。',
+    platform: '此主机的平台不能安装系统软件包。',
+    'not-ubuntu': '主机系统不是带 Ubuntu 软件源签名的 Ubuntu，不能安装系统软件包。',
+    'auto-off': '主机启动后自动重装已关闭。',
+    'empty-list': '系统软件包清单为空。',
+    'already-installed': '清单中的系统软件包都已安装。',
+    'query-failed': '无法确认清单中缺少哪些系统软件包，未执行自动重装。',
+  };
+  const reason = startup?.reason ? reasonText[startup.reason] : undefined;
   if (packages.job?.state === 'running') return [{ ...base, status: 'warn', summary: `正在重装：${packages.job.names.join('、')}。` }, ...rows];
+  if (packages.job?.state === 'failed' && packages.job.trigger === 'start' && startup?.state === 'failed') {
+    return [{ ...base, status: 'fail', summary: `启动后的自动重装没有成功：${packages.job.error ?? '请到开发环境查看安装记录。'}`,
+      ...(packages.job.detail ? { detail: packages.job.detail } : {}),
+      ...(packages.support === 'ok' ? { action: { kind: 'reinstall', label: '全部重装' } as const } : {}) }, ...rows];
+  }
+  if (startup?.state === 'waiting') return [{ ...base, status: 'warn', summary: `自动重装尚未执行：${reason ?? '等待启动条件满足。'}` }, ...rows];
+  if (startup?.state === 'checking') return [{ ...base, status: 'warn', summary: '正在检查清单中的系统软件包。' }, ...rows];
+  if (startup?.state === 'failed') return [{ ...base, status: 'fail', summary: `自动重装未能开始：${reason ?? '请查看主机日志。'}` }, ...rows];
+  if (startup?.state === 'skipped' && startup.reason !== 'already-installed') {
+    return [{ ...base, status: startup.reason === 'auto-off' || startup.reason === 'empty-list' ? 'skip' : 'warn',
+      summary: `自动重装未执行：${reason ?? '请查看主机日志。'}` }, ...rows];
+  }
+  if (packages.support === 'not-root') return [{ ...base, status: 'warn', summary: packages.message ?? reasonText['not-root']! }, ...rows];
+  if (packages.support === 'unsupported') return [{ ...base, status: 'warn',
+    summary: `自动重装未执行：${reasonText[packages.reason ?? ''] ?? '此主机暂不能安装系统软件包。'}` }, ...rows];
   if (!packages.missing.length) return [{ ...base, status: 'pass', summary: `清单里的 ${packages.packages.length} 个都已装好。` }, ...rows];
   const failed = packages.job?.state === 'failed' && packages.job.error
     ? `${packages.job.trigger === 'start' ? '启动后的自动重装' : '上次安装'}没有成功：${packages.job.error}` : '';

@@ -217,7 +217,7 @@ Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习�
 
 ### 系统软件包
 
-设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台检查清单，等启动器完成健康门并开放控制 socket 后把缺的包装回去一次；等待不阻塞健康门，装不上不自动重试。主机日志记录等待原因码、开始与完成（或失败）；开发环境接口的 `startup` 状态可以查看未执行的原因及安装结果；也可以随时点「全部重装」。下载源跟随开发环境的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
+设置 › 主机 › 开发环境 › 系统软件包（dev.31 HEALTH）用 apt-get 把 Ubuntu 软件包（gcc、libssl-dev 等）装进主机容器本身，不装到数据卷：容器重建后（升级镜像、重装等；只更新 Bundle 不重建容器）它们就没了。留在数据卷上的只有用户点名装过的包名清单 `station/system-packages.json` 和「主机启动后自动重装」开关（默认开）：开着时，station 启动后在后台检查清单，等启动器完成健康门并开放控制 socket 后把缺的包装回去一次；等待不阻塞健康门，装不上不自动重试。主机日志记录等待原因码、开始与完成（或失败）；开发环境接口的 `startup` 状态和「健康检查」可以查看未执行的原因及安装结果；也可以随时点「全部重装」。下载源跟随开发环境的「下载源」（国内镜像用中科大的 Ubuntu 镜像，官方源用 archive.ubuntu.com，arm64 用 ports.ubuntu.com），由 apt 按镜像里的 Ubuntu 签名校验；容器里没有代理变量时只能直连。
 
 只有以 root 运行的主机能装；主机都以 root 运行（见「[主机用户](#主机用户)」）。station 不是 root 时（rc.1 之前以别的用户装的 Linux 主机），页面只说明怎样切换：在服务器上以 root（或经 `sudo`）用同一个 `--data-dir` 重跑 `install-workstation.sh --upgrade`，主机改以 root 运行，`station/` 改属一次，会话和数据都保留。不提供提权助手。基础镜像（level 4 起）自带 build-essential，清单里不需要它。接口与实现见 [service/README.md](service/README.md#系统软件包)。
 

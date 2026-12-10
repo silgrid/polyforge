@@ -199,6 +199,33 @@ test('system packages: what a rebuilt container lacks is 需要处理 with 全�
   assert.equal(byId(healthRows({ packages: structuredClone(packages) as never }), 'system-packages-unlisted'), undefined);
 });
 
+test('health shows startup waiting, skipped and failed reasons even when package support is unsupported', () => {
+  const row = (state: string, reason: string, support: 'ok' | 'unsupported' = 'unsupported') =>
+    byId(healthRows({ packages: { ...structuredClone(packages), support, reason: 'not-supervised',
+      startup: { state, reason } } as never }), 'system-packages')!;
+  const waiting = row('waiting', 'supervisor-pending');
+  assert.deepEqual([waiting.status, waiting.summary, waiting.action], ['warn',
+    '自动重装尚未执行：Bundle 控制 socket 尚未就绪，等待启动器完成健康探测。', undefined]);
+  assert.deepEqual([row('skipped', 'not-supervised').status, row('skipped', 'not-supervised').summary], ['warn',
+    '自动重装未执行：此主机不由 Bundle 引导程序运行，不能安装系统软件包。']);
+  assert.deepEqual([row('skipped', 'query-failed', 'ok').status, row('skipped', 'query-failed', 'ok').summary], ['warn',
+    '自动重装未执行：无法确认清单中缺少哪些系统软件包，未执行自动重装。']);
+  assert.equal(row('skipped', 'auto-off', 'ok').status, 'skip');
+  assert.equal(row('skipped', 'empty-list', 'ok').status, 'skip');
+  assert.equal(row('failed', 'query-failed', 'ok').status, 'fail');
+  const failed = byId(healthRows({ packages: { ...structuredClone(packages), startup: { state: 'failed' }, job: {
+    id: 'j', action: 'reinstall', trigger: 'start', names: ['jq'], step: 'update', state: 'failed', elapsedMs: 4,
+    error: '网络不可达。', detail: '检查软件源。', log: [] } } as never }), 'system-packages')!;
+  assert.deepEqual([failed.status, failed.summary, failed.detail, failed.action?.kind], ['fail',
+    '启动后的自动重装没有成功：网络不可达。', '检查软件源。', 'reinstall']);
+  const unsupported = byId(healthRows({ packages: { ...structuredClone(packages), support: 'unsupported', reason: 'not-supervised',
+    message: 'secret' } as never }), 'system-packages')!;
+  assert.equal(unsupported.summary, '自动重装未执行：此主机不由 Bundle 引导程序运行，不能安装系统软件包。');
+  assert.equal(unsupported.summary.includes('secret'), false);
+  assert.equal(byId(healthRows({ packages: { ...structuredClone(packages), packages: [], missing: [],
+    startup: { state: 'skipped', reason: 'empty-list' } } as never }), 'system-packages')!.status, 'skip');
+});
+
 test('the state volume\'s disk: above 70% 提醒, from 95% 需要处理; the container network row as the host judged it', () => {
   const disk = (used: number, available: number) => byId(healthRows({ disk: { path: '/var/lib/polyforge/station', totalBytes: used + available,
     usedBytes: used, availableBytes: available } }), 'state-disk')!;
@@ -288,6 +315,15 @@ test('the readers take the routes\' answers — items, disk, container network, 
   const view = systemPackagesOf({ ...packages, unlisted: ['sl', 7] });
   assert.deepEqual([view.missing, view.unlisted], [['build-essential'], ['sl']]);
   assert.equal(systemPackagesOf(packages).unlisted, undefined);
+  assert.deepEqual(systemPackagesOf({ ...packages, startup: { state: 'waiting', reason: 'supervisor-pending', message: 'waiting' } }).startup,
+    { state: 'waiting', reason: 'supervisor-pending', message: 'waiting' });
+  assert.equal(systemPackagesOf({ ...packages, startup: { state: 'invalid', message: 'secret' } }).startup, undefined);
+  const pending = systemPackagesOf({ ...packages, support: 'unsupported', reason: 'not-supervised', startup: {
+    state: 'waiting', reason: 'supervisor-pending', message: 'secret' } });
+  const pendingRow = byId(healthRows({ packages: pending }), 'system-packages')!;
+  assert.equal(pendingRow.status, 'warn');
+  assert.match(pendingRow.summary, /控制 socket 尚未就绪/);
+  assert.doesNotMatch(pendingRow.summary, /secret/);
   assert.throws(() => systemPackagesOf({ support: 'maybe' }), /无效/);
 });
 
