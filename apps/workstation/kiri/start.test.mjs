@@ -196,7 +196,7 @@ test('first start: verifies and loads the base archive, runs it, and records it 
   assert.deepEqual(offlineArgs(NEW, ['status']), ['run', '--rm', '--network', 'none', '--init', '--user', '0:0',
     '--platform', platform, '--pull', 'never', '--mount', 'type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station',
     '--env', 'PF_STATION_USER=0:0', '--entrypoint', '/opt/polyforge/bootstrap/enter-station.sh', NEW,
-    '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
+    '/opt/polyforge/bootstrap/bootloader', 'status']);
   // Before the container, a one-shot root container with both volumes checks that they are root's (handScript).
   assert.deepEqual(log.find(isHand).args, ['run', '--rm', '--network', 'none', '--init', '--user', '0:0',
     '--platform', platform, '--pull', 'never',
@@ -233,7 +233,7 @@ test('first start: verifies and loads the base archive, runs it, and records it 
     '--env', 'PF_STATION_USER=0:0', '--env', 'IS_SANDBOX=1', '--env', 'HOME=/root',
     '--env', 'PF_STATION_PASSWORD', NEW]);
   assert.deepEqual(log.find(c => c.args[0] === 'exec').args,
-    ['exec', container, '/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs', 'status']);
+    ['exec', container, '/opt/polyforge/bootstrap/bootloader', 'status']);
   assert.deepEqual(await f.hostImage(), recorded(NEW));
   assert.equal((await stat(f.hostImagePath)).mode & 0o777, 0o600);
   await assertNoTemporaries(f.userData);

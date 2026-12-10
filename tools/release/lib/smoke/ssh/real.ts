@@ -242,11 +242,11 @@ try {
   const env = inside(`docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' ${station}`).split('\n');
   assert.ok(env.includes('PF_STATION_USER=0:0') && env.includes('IS_SANDBOX=1'), env.join(' '));
   assert.equal(inside(`docker exec ${station} bash -c 'for p in /proc/[0-9]*; do if [[ $(tr "\\0" " " < $p/cmdline 2>/dev/null) == ` +
-    `*" /opt/polyforge/bootstrap/bundle.mjs boot " ]]; then awk "/^PPid:/ { print \\$2 } /^Uid:/ { print \\$2 }" $p/status | paste -sd:; fi; done'`), '1:0');
+    `"/opt/polyforge/bootstrap/bootloader boot " ]]; then awk "/^PPid:/ { print \\$2 } /^Uid:/ { print \\$2 }" $p/status | paste -sd:; fi; done'`), '1:0');
   console.log(`host user: root (the SSH login), ${station} started as 0:0 with PF_STATION_USER=0:0 IS_SANDBOX=1, bootstrap uid 0 under tini`);
   // A seedless image's first boot downloaded the Bundle from the image's channel.json: the local channel serving this
   // release (ssh-e2e.sh), so the host runs EXPECT_BUNDLE, never the live channel's (INTEG2, dev.27).
-  const bundle = JSON.parse(inside(`docker exec ${station} node /opt/polyforge/bootstrap/bundle.mjs status`));
+  const bundle = JSON.parse(inside(`docker exec ${station} /opt/polyforge/bootstrap/bootloader status`));
   assert.equal(bundle.running?.version, process.env.EXPECT_BUNDLE, JSON.stringify(bundle));
   assert.equal(bundle.running?.ready, true, JSON.stringify(bundle));
   console.log(`Bundle: the host runs ${bundle.running.version} (ready), downloaded from the local channel at its first boot`);

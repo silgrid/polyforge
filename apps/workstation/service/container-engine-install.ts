@@ -13,7 +13,7 @@ import type { Origin } from './tool-install.ts';
 // download that differs is refused before anything of it runs. Four files of it — kiri, kiri-init, docker,
 // docker-buildx — land in <state>/containers/bin/<version>/ (one rename of a checked directory); <state>/containers/
 // current (one line, the version) names the one the launcher has the engine gate run (launcher/container-engine.mjs,
-// kiri/engine-gate.mjs). The docker CLI is reached as ~/.local/bin/docker (on the image's PATH, as gh is) and buildx as
+// bootloader engine-gate). The docker CLI is reached as ~/.local/bin/docker (on the image's PATH, as gh is) and buildx as
 // ~/.docker/cli-plugins/docker-buildx, both symbolic links into that directory, made only where nothing else is.
 // ~/.local/bin/docker points at docker-pf, a wrapper linkCli writes there (polyforge#323): Kiri's `docker save` writes
 // only manifest.json and blobs/sha256/*, so after a save the wrapper completes the archive into an OCI image layout with

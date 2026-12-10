@@ -3,7 +3,7 @@
 # logs L/smoke-local-<mode>.log, exit codes L/smoke-local-exit-codes.tsv. TMPDIR under W: this shell's /tmp is not the
 # Docker daemon's. Every mode runs; the step fails when any did.
 #  prepare    `msmoke.py prepare` builds the local test channel first in W/testchan with a throwaway key (the dev key
-#      never signs a test package): V there has this release's four component ZIPs byte for byte;
+#      never signs a test package): V there has this release's five component ZIPs byte for byte;
 #  http, https, http-remote  the snapshot's workstation/smoke-local.sh run from the built installer package (W/smoke-pkg
 #      = the package unpacked, the script copied next to its install-workstation.sh: the HTTPS front needs the package's
 #      image.json, MLNX), --offline --image <the local-channel image>: http as root over the installer's new directory,
@@ -13,11 +13,9 @@
 #      boot downloads its Bundle, and these modes must run THIS release's, never the live channel's (INTEG2). Each mode's
 #      Bundle status line must say running.version = V;
 #  aihub      http with SMOKE_AIHUB=1: the installer's line before the last must be `AIHub: running` (failed fails here);
-#  upgrade, rollback-broken, legacy-adopt, revert   lib/smoke/msmoke.py (M-design §7.3) on the same test channel:
+#  upgrade, rollback-broken, revert   lib/smoke/msmoke.py (M-design §7.3) on the same test channel:
 #      a new volume's first boot installs V from the channel, then V → V+1 upgraded; a broken V+2 rolled back with the
-#      AIHub store unchanged; a dev.22–25 volume (the last one, common.sh LEGACY_*: BANNER) adopted through the
-#      channel's candidate, and a candidate that cannot run rejected; online and offline revert, then the dev.25 image
-#      on that volume;
+#      AIHub store unchanged; online and offline revert, then the image on that volume;
 #  tailscale  对外访问's Headscale e2e (lib/smoke/tailscale-e2e.py) on the test-key image, upgrading over the tailnet
 #      from the same test channel; its work directory W/tse2e.
 # Docker names start with PFX (docker-restore removes PFX* anyway); the test image is PFXtchan-testkey (docker-restore
@@ -49,8 +47,9 @@ msmoke=(python3 -I "$LIB/smoke/msmoke.py")
 # The package step packaged against the channel's live workflows table when it had one (W/official-history-<arch>.json).
 official_history=()
 [[ ! -f $W/official-history-amd64.json ]] || official_history=(--official-history "$W/official-history-amd64.json")
+runtime=$(dryval "<ARTIFACTS/node/…/amd64>" runtime_dir amd64) || die '准备不了 amd64 的 Node'
 if run_to "$L/smoke-local-prepare.log" flock "$HEAVY_LOCK" "${msmoke[@]}" prepare --work "$W/testchan" --source "$P" \
-    --bundle "$W/bundle/amd64" --pf-artifact "$W/pf-artifact/amd64" --web "$W/web" --image "$image" --version "$VERSION" \
+    --bundle "$W/bundle/amd64" --pf-artifact "$W/pf-artifact/amd64" --runtime "$runtime" --web "$W/web" --image "$image" --version "$VERSION" \
     --arch amd64 --tag "${PFX}tchan" ${official_history[@]+"${official_history[@]}"}; then prepared=0; else prepared=$?; fi
 record prepare "$prepared" '本地测试频道（一次性密钥）与测试镜像'
 lchan=${PFX}lchan
@@ -84,10 +83,9 @@ if (( prepared == 0 )); then
     record "$mode" "$mrc" "${env_[*]:-（安装器新建目录）}"
   done
   run_to "$L/smoke-local-local-channel-down.log" "${msmoke[@]}" local-channel-down --work "$W/testchan" --prefix "$lchan" || true
-  for mode in upgrade rollback-broken legacy-adopt revert; do
+  for mode in upgrade rollback-broken revert; do
     if run_to "$L/smoke-local-$mode.log" flock "$HEAVY_LOCK" "${msmoke[@]}" "$mode" --work "$W/testchan" --prefix "${PFX}m-$mode" \
-        --platform linux/amd64 --image "$image" --old-image "$LEGACY_IMAGE_amd64" \
-        --old-version "$LEGACY_VERSION"; then rc=0; else rc=$?; fi
+        --platform linux/amd64 --image "$image"; then rc=0; else rc=$?; fi
     record "$mode" "$rc" "$(dry || grep -E '^RESULT ' "$L/smoke-local-$mode.log" || echo '（无 RESULT 行）')"
   done
   if run_to "$L/smoke-local-tailscale.log" flock "$HEAVY_LOCK" python3 -I "$LIB/smoke/tailscale-e2e.py" \

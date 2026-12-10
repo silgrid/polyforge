@@ -1,7 +1,7 @@
 // Shared fixtures of the launcher tests: the fakes of a dev.29 release (bin/pf, the AIHub, the station with its engine,
 // the hub-key library call) and of tailscaled, release trees that carry this launcher as their station/launcher/, signed channels in the new format (CONTRACT
 // §I6.2; Bundle envelopes with per-component ZIPs as bundle/package.mjs publishes them), and a temporary image whose
-// bundle.mjs is the stage 0 stand-in test/stage0.mjs (or the real boot/bootloader.mjs).
+// stage 0 is the stand-in test/stage0.mjs (or the real Go bootloader, boot/test/build.mjs).
 import { execFileSync, spawn } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor } from '../../channel/envelope.mjs';
 import { releaseTrees as referenceTrees } from '../../boot/test/vectors/tree-digest.mjs';
+import { bootloaderBinary } from '../../boot/test/build.mjs';
 import { proxyVariables } from './proxy.mjs';
 import { hostFreeEnv, needRoot } from '../../test-host.mjs';
 
@@ -19,7 +20,10 @@ export const launcherDir = join(here, '..');
 /** The placeholder every dev.29 Bundle carries as station/src.ts (bundle/package.mjs). */
 const stationPlaceholder = readFileSync(join(here, '..', '..', 'bundle', 'station-src.ts'), 'utf8');
 export const stage0 = join(here, 'stage0.mjs');
-export const bootloader = join(here, '..', '..', 'boot', 'bootloader.mjs');
+/** The real stage 0 (the Go binary), built on first use. */
+export const bootloader = () => bootloaderBinary();
+/** The image level the real stage 0 has (internal/bootloader Level): every Bundle here requires it. */
+export const LEVEL = 5;
 export const arch = { x64: 'amd64', arm64: 'arm64' }[process.arch];
 
 export async function directory(t, prefix = 'pf-launcher-test-') {
@@ -27,13 +31,6 @@ export async function directory(t, prefix = 'pf-launcher-test-') {
   t.after(() => rm(root, { recursive: true, force: true }));
   return root;
 }
-
-/**
- * The dev.30 stage 1 (fixtures/dev30-launcher/: v0.3.0-dev.30's station/launcher/ byte for byte, the dev.31 baseline
- * 2bc997a4, SHA256SUMS beside it): the release a dev.31 one reverts to (polyforge#286 dev.31, AIHUBREC). Transition
- * fixture: delete it once dev.30 is outside the rollback window.
- */
-export const dev30LauncherDir = join(here, 'fixtures', 'dev30-launcher');
 
 /** The launcher's shipped files ({'station/launcher/<name>': [text, mode]}); `broken` replaces supervise.mjs; `dir` another launcher's. */
 export async function launcherFiles({ broken, dir = launcherDir } = {}) {
@@ -70,7 +67,7 @@ with zipfile.ZipFile(sys.argv[1], 'x') as bundle:
 }
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-const roots = { pf: 'bin', station: 'station', web: 'web', workflows: 'workflows' };
+const roots = { pf: 'bin', runtime: 'runtime', station: 'station', web: 'web', workflows: 'workflows' };
 
 /**
  * A signing key and channel identity: {key (private), publicKeyPem, keyId, channel: 'test', root: '/channels/test'}.
@@ -85,7 +82,7 @@ export function channelKey() {
 }
 
 /**
- * Publishes the release `files` ({path: [text, mode]}) as `version`: the four component ZIPs (each only its root's
+ * Publishes the release `files` ({path: [text, mode]}) as `version`: the five component ZIPs (each only its root's
  * members; `extra` adds [name, text, mode] members to a component) and the signed manifest envelope. Returns
  * {files: Map(name → bytes) for a server keyed by the URL's last segment, envelope (bytes), payload, components}.
  * `mutate(payload)` edits the payload before signing.
@@ -103,7 +100,7 @@ export async function publish(work, signer, version, files, { extra = {}, mutate
     components.push({ name, sha256: sha256(zip), size: zip.length, expanded: entries.reduce((sum, [, text]) => sum + Buffer.byteLength(text), 0), tree: trees[name] });
   }
   const payload = { schema: 2, kind: 'bundle', channel: signer.channel, version, platform: `linux/${arch}`,
-    published: '2026-12-03T00:00:00Z', requires: { base: 1 }, components, ...(origins && { origins }) };
+    published: '2026-12-03T00:00:00Z', requires: { base: LEVEL }, components, ...(origins && { origins }) };
   mutate?.(payload);
   const envelope = createEnvelope(Buffer.from(JSON.stringify(payload)), signer.key, 'test');
   out.set('manifest.json', envelope);
@@ -452,7 +449,7 @@ export async function installTailscale(state, { versions, current, remote, fixtu
 }
 
 
-// Kiri (container-engine.mjs), started by the real engine gate (kiri/engine-gate.mjs): a fake `kiri daemon` that serves
+// Kiri (container-engine.mjs), started by the real engine gate (bootloader engine-gate): a fake `kiri daemon` that serves
 // GET /_ping on KIRI_SOCKET, logs to <state>/containers/events.jsonl and reads <state>/containers/fixture.json
 // ({"<version>": {crash, delay}}).
 export const fixtureKiri = version => String.raw`#!${process.execPath}
@@ -495,10 +492,15 @@ export async function installEngine(state, { versions = [], current, enabled, fi
   if (fixture) await writeFile(join(root, 'fixture.json'), JSON.stringify(fixture));
 }
 
-/** A dev.29 release's files but stage 1: the fakes above (their parameters from `pf`), web, workflows, the placeholder. */
+/** The release's Node: this test's, through a wrapper (the real stage 0 runs <release>/runtime/bin/node). */
+export const runtimeNode = `#!/bin/sh\nexec '${process.execPath}' "$@"\n`;
+
+/** A release's files but stage 1: the fakes above (their parameters from `pf`), its Node, web, workflows, the placeholder. */
 export function fixtureTree(label, pf = fixturePf(), healthy = true) {
   return {
     'bin/pf': [pf, 0o100755],
+    'bin/pf.mjs': ['// the TS pf: bin/pf is the fake\n', 0o100644],
+    'runtime/bin/node': [runtimeNode, 0o100755],
     'station/package.json': ['{"type":"module"}\n', 0o100644],
     'station/station.mjs': [fixtureStation(label, healthy), 0o100644],
     'station/hub-key.mjs': [fixtureHubKey, 0o100644],
@@ -515,21 +517,25 @@ export async function releaseTree(label, pf, healthy, launcher = {}) {
 }
 
 /**
- * A temporary image: bootstrap/{bundle.mjs (the stage 0 stand-in, or `boot` = the real bootloader), segfetch.mjs, seed/
- * (files; only the stand-in reads it: the real stage 0 is seedless, boot/CONTRACT.md 附录 B), seed-version, base.json}
- * and an empty state directory.
+ * A temporary image: bootstrap/{bootloader (the real Go stage 0 when `stage0File` is a binary; with the stand-in, a
+ * wrapper that runs stage0.mjs beside it), seed/ (files; only the stand-in reads it: the real stage 0 is seedless),
+ * seed-version, base.json} and an empty state directory.
  */
-export async function makeImage(root, { seedFiles, seedVersion, level = 1, stage0File = stage0 }) {
+export async function makeImage(root, { seedFiles, seedVersion, level = LEVEL, stage0File = stage0 }) {
   const bootstrap = join(root, 'bootstrap');
   const state = join(root, 'state');
   await mkdir(bootstrap, { recursive: true });
   await mkdir(state, { recursive: true });
-  await copyFile(stage0File, join(bootstrap, 'bundle.mjs'));
-  await copyFile(join(here, '..', '..', 'boot', 'segfetch.mjs'), join(bootstrap, 'segfetch.mjs'));
-  await copyFile(join(here, '..', '..', 'boot', 'release-order.mjs'), join(bootstrap, 'release-order.mjs'));
+  if (stage0File.endsWith('.mjs')) {
+    await copyFile(stage0File, join(bootstrap, 'stage0.mjs'));
+    await writeFile(join(bootstrap, 'bootloader'), `#!/bin/sh\nexec '${process.execPath}' "$(dirname "$0")/stage0.mjs" "$@"\n`, { mode: 0o755 });
+  } else {
+    await copyFile(stage0File, join(bootstrap, 'bootloader'));
+    await chmod(join(bootstrap, 'bootloader'), 0o755);
+  }
   await writeFiles(join(bootstrap, 'seed'), seedFiles);
   await writeFile(join(bootstrap, 'seed-version'), `${seedVersion}\n`);
-  await writeFile(join(bootstrap, 'base.json'), JSON.stringify({ level, version: seedVersion, platform: `linux/${arch}`, node: process.versions.node, mise: 'test', stage0: 2 }));
+  await writeFile(join(bootstrap, 'base.json'), JSON.stringify({ level, version: seedVersion, platform: `linux/${arch}`, stage0: 3 }));
   return { bootstrap, state };
 }
 

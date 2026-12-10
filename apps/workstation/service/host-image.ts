@@ -19,7 +19,7 @@ import type { RouteHandler } from './workspace-index.ts';
 // GET /api/host/image       the image facts this station can read without the network (cheap; the settings card).
 // GET /api/host/image/check the facts, the channel's newest image (the signed installer envelope for a Linux host,
 //                           the signed base/arm64 envelope for the Mac's, MACSPLIT), the verdict, and the Bundle channel's
-//                           `requires.base` gate (the settings check, bundle.mjs check).
+//                           `requires.base` gate (the settings check, bootloader check).
 // GET only. Neither route takes a query: a query is refused with 400, as on every host route (supervisor.ts hostRoute)
 // — the page never adds one (the dev.26 banner's `?for=channel` read was refused that way, lanes/D26-dist/BANNER).
 

@@ -1,6 +1,6 @@
 # 二级启动器（stage 1，`station/launcher/`）
 
-stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它随每个 release 发布，打包后位于 `<release>/station/launcher/`。镜像里的 stage 0（`../boot/bootloader.mjs`，即 `/opt/polyforge/bootstrap/bundle.mjs`）负责验签、维护指针、试运行和回退，并按冻结契约 `../boot/CONTRACT.md`（ABI 1）启动本目录的三个入口。业务全部在这里：
+stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它随每个 release 发布，打包后位于 `<release>/station/launcher/`。镜像里的 stage 0（Go 写的静态程序，源码 `cmd/bootloader` 与 `internal/bootloader`，装在 `/opt/polyforge/bootstrap/bootloader`）负责验签、维护指针、试运行和回退，并按冻结契约 `../boot/CONTRACT.md`（ABI 1）启动本目录的三个入口。业务全部在这里：
 
 - 下载更新：`segfetch.mjs` 分段并行下载，加 `requires.base` 门；
 - 内置 AIHub：监管进程，以及快照 / 迁移 / 恢复事务；
@@ -17,7 +17,7 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | 文件 | 作用 |
 |---|---|
 | `supervise.mjs` | 常驻入口。stage 0 以 `node --disable-warning=ExperimentalWarning <L>/supervise.mjs` 启动它，cwd 为 release 目录，fd 3 是健康 socketpair，环境变量 `PF_BOOT_*` 见 CONTRACT §I1.8。没有 stage 0 时（`PF_BOOT_ABI≠1`）以 2 退出，最后一行 stderr 为 `stage0-required` |
-| `cli.mjs` | 一次性命令（I4）。stage 0 把自己不认识的子命令 `execve` 到这里：`bundle.mjs check` 就是 `cli.mjs check` |
+| `cli.mjs` | 一次性命令（I4）。stage 0 把自己不认识的子命令 `execve` 到这里：`bootloader check` 就是 `cli.mjs check` |
 | `settle.mjs` | 离线 revert 时由 stage 0 运行（§I1.18.3 O5），没有 fd 3。目标 release 用自己的 pf 恢复 hub 快照后退出 0；失败退出 1，最后一行 stderr 为原因码 |
 | `common.mjs` | 原因码 `Failure`、版本比较、状态路径、持久写、`PF_BOOT_*` 解析、`productEnv`（去掉 `PF_BOOT_*`）、`withMiseShims` |
 | `health.mjs` | fd 3 行协议：`ALIVE`（启动时立即发一次，之后每 2 s）、`READY`、`FAIL <code>`、`REASON <code>`，以及接收 `COMMITTED <id>` |
@@ -26,16 +26,16 @@ stage 1 是 Bundle 里的常驻监管进程，以及它的一次性命令。它�
 | `channel.mjs` | 读镜像 `channel.json`（只认新格式，§I6.2）；计算有效源（§I6.3）；Bundle 信封与 payload 校验；`check` |
 | `envelope.mjs` | 从 `channel/envelope.mjs` 复制来的验签部分。打包规则只允许 import `node:` 内置模块和本目录文件，所以复制一份；`test/units.test.mjs` 交叉核对两份实现，改动时两边一起改 |
 | `tree.mjs` | stage 1 自己的 `pf-tree-v1` 实现（异步，不阻塞心跳），用 CONTRACT 向量测试 |
-| `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接复制（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
+| `release.mjs` | 安装下载的 release（§I2.4）：已装 release 里有同一签名树的组件直接硬链接（见「下载」的组件去重），其余组件 ZIP → `downloads/` → 每个组件只解压到自己的根目录 → `unzip -tq` → 写 `.release.json` → 重算树摘要并核对 → fsync → rename |
 | `release-order.mjs` | Polyforge 裸制品版本排序；Bundle 携带共享源的逐字节副本，兼容版本仍由 `common.mjs` 按原规则比较。 |
 | `segfetch.mjs` | 分段并行下载器（原 `bundle/segfetch.mjs` 移到这里，见下文「下载」） |
 | `hub.mjs` | 内置 AIHub（照搬 dev.25），新增 `revertHub`（先用目标 pf 的 `storeVerdict` 判定）、隔离区列表 `listQuarantine`、恢复日志 `restore.json`；dev.31 加唯一的 aside 名 `asideName`、删除 `deleteHub`、清空 `purgeQuarantine`/`sweepTrash`、启动前续做 `settleQuarantine`、非正常停止后的检查 `checkStore`、401 重发策略 `keyVerdict` |
 | `tailscale.mjs` | tailscaled 的辅助函数（照搬 dev.25） |
-| `container-engine.mjs` | 容器引擎 Kiri（dev.31）：开关 `engine.json`、经 `/run/polyforge/engine.sock` 请镜像的 `engine-gate.mjs` 以 root 运行已安装版本、就绪探测、退避重启、`containers` 控制命令；`supervise.mjs` 只有挂钩行（见下文「运行时：容器引擎」） |
+| `container-engine.mjs` | 容器引擎 Kiri（dev.31）：开关 `engine.json`、经 `/run/polyforge/engine.sock` 请镜像的启动门（`bootloader engine-gate`）以 root 运行已安装版本、就绪探测、退避重启、`containers` 控制命令；`supervise.mjs` 只有挂钩行（见下文「运行时：容器引擎」） |
 | `components.mjs` | station（含引擎）、ingress（两端关闭 Nagle：会话事件流是许多小帧，要立即发出）、本机请求、空闲检查（照搬 dev.25） |
 | `legacy.mjs` | 过渡代码（附录 B3）：代管 dev.22–25 的 legacy release 时，按 dev.28 的做法起它的组件——Go pf 的 `pf supervise`（daemon 环境加 mise shims）和 `station/src.ts`，两个进程对 launcher 算一个任务。删除条件：没有 dev.22–25 的卷还要接管 |
 | `control.mjs` | 控制套接字的服务端和客户端（一行请求最多 8 KiB：`aihub purge` 最多 20 个名字） |
-| `legacy-home.mjs` | 过渡代码：Harness 配置迁移，原在 `kiri/boot-station.sh`。删除条件：第一个正式 v0.3.0 tag 发布之后 |
+| `legacy-home.mjs` | 过渡代码：Harness 配置迁移。删除条件：第一个正式 v0.3.0 tag 发布之后 |
 
 打包规则（MPK，`bundle/README.md`「组件内容」）：
 
@@ -91,12 +91,12 @@ owner Q4：tailscaled 不跨切换保持。旧 release 停掉它，接下来运�
 - **4xx**：除 408、429 外的 4xx 不重试，立即失败（owner 12-02 裁定，`channel/segfetch.sh` 应保持一致）。
 - **代理**：读容器环境里的 `HTTPS_PROXY`、`HTTP_PROXY`、`NO_PROXY`（及小写形式，小写优先），规则就是 Node 自带 `http(s).Agent` 的 `proxyEnv`（Node 24.5 起；各 base level 都是 24.22.2）。https 源经代理的 CONNECT 隧道（每段仍是自己的连接，TLS 仍只报 `http/1.1`），http 源以绝对 URL 请求代理；`NO_PROXY` 的 `*`、主机、`主机:端口`、`.后缀`、`*.后缀`、IPv4 区间命中时直连；不是 http(s) 的代理地址被忽略（直连）。`check` 和 `upgrade` 取清单（`channel.mjs`）与下载组件用同一套（`segfetch.mjs` 的 `requestAgent`）。stage 0 原样把这些变量传给 stage 1。代理回 407（凭据缺或错），或以 408、429 以外的 4xx 拒绝隧道时，报 `download-proxy-refused`，不重试、不换源（5xx 仍按网络失败重试）。Node 解析不了代理地址时，下载报 `download-proxy-invalid`，取清单报 `channel-unavailable`；代理地址和其中的 user:pass 不进任何报错、日志或诊断行。首启由 stage 0 下载，读同样的变量（`../boot/CONTRACT.md` 附录 E）。
 - **续传目录**：`components/downloads/<组件>.zip.d/<sha256>/`，容器重启后接着下。sha 不变时，已核对过的 `downloads/<组件>.zip` 直接复用。安装成功后删除 `downloads/`。
-- **组件去重**（plan-v2 S8，owner O5）：清单里某个组件的签名树摘要（`tree`），如果 `releases/` 下已装的某个 release 也有（current、previous 或上次被拒的），就从那个目录复制这个组件，不下载它的 ZIP；只有树变了的组件才下载。已装目录的 `.release.json` 只用来挑候选，复制前重算该组件的树摘要，对不上（被改过、读不出、legacy）就照常下载。复制按 §I2.4 第 2 步统一权限，之后与解压出的组件一样核对全部四个树摘要，安装事务、校验和回滚都不变。复制中被杀时，留下的 `.stage-*` 由 stage 0 下次启动时清掉，下一次升级重新复制。
+- **组件去重**（plan-v2 S8，owner O5）：清单里某个组件的签名树摘要（`tree`），如果 `releases/` 下已装的某个 release 也有（current、previous 或上次被拒的），就把那个目录里的这个组件逐文件硬链接过来（跨文件系统时退回复制），不下载它的 ZIP；只有树变了的组件才下载。五个组件（`bin`、`runtime`、`station`、`web`、`workflows`）都这样复用，所以几个 release 用同一个 Node（`runtime/`）时它只占一份空间。已装目录的 `.release.json` 只用来挑候选，链接前重算该组件的树摘要，对不上（被改过、读不出）就照常下载。已装文件的权限本来就是 §I2.4 第 2 步统一过的，硬链接共用同一份 inode，所以 release 装好后不能再改其中文件（stage 0 与 stage 1 都不写 release 目录）。之后与解压出的组件一样核对全部五个树摘要，安装事务、校验和回滚都不变。链接中被杀时，留下的 `.stage-*` 由 stage 0 下次启动时清掉，下一次升级重新链接。
 - **原因码**：对外仍是 `archive-download-failed`、`archive-size-mismatch`、`archive-digest-mismatch`。stderr 诊断行里有细分码 `launcher download-*`（`download-http-status`、`-stalled`、`-network`、`-redirect`、`-io`、`-aborted`、`-proxy-invalid`、`-proxy-refused` 等）。
 
 ## 接口 I4：stage 1 CLI
 
-经 stage 0 转发：`node /opt/polyforge/bootstrap/bundle.mjs <子命令>`。主机只以 root 运行（`boot/CONTRACT.md` 附录 F），stage 0 不切换用户。所有命令都在 stdout 输出一行 JSON。
+经 stage 0 转发：`/opt/polyforge/bootstrap/bootloader <子命令>`。主机只以 root 运行（`boot/CONTRACT.md` 附录 F），stage 0 不切换用户。所有命令都在 stdout 输出一行 JSON。
 
 | 命令 | 输出 | 退出码 |
 |---|---|---|
@@ -317,10 +317,10 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 
 第五个组件是容器引擎 Kiri（dev.31），规则与 tailscaled 相同：开关打开时随 release 启动，崩溃后按 5 s 起翻倍、最多 60 s 退避重启（运行满 60 s 后清零），每次 Bundle 切换随旧 release 停下、由接下来运行的 release 再起；stage 1 退出时它也停。
 
-- **以 root 运行**：引擎只经启动门运行，stage 1 不自己起 `kiri daemon`（stage 1 也是 root，但门把参数与环境写死）。它连镜像里的启动门 `/run/polyforge/engine.sock`（`kiri/engine-gate.mjs`，`enter-station.sh` 在特权容器里以 root 起，套接字属主机用户 root、`0600`），发 `{"run":"<版本>"}`；门运行 `<state>/containers/bin/<版本>/kiri daemon`，参数与环境写死。这条连接就是进程：stage 1 半关连接即停引擎（门先 SIGTERM，140 s 后 SIGKILL 进程组），引擎退出时门回答 `{"exit":…}` 并关连接。stage 1 等引擎退出最多 30 s，之后照常继续；门还在停旧引擎时，新的启动得到 `engine-busy`，按退避重试。
+- **以 root 运行**：引擎只经启动门运行，stage 1 不自己起 `kiri daemon`（stage 1 也是 root，但门把参数与环境写死）。它连镜像里的启动门 `/run/polyforge/engine.sock`（`bootloader engine-gate`，源码 `internal/bootloader/gate.go`；`enter-station.sh` 在特权容器里以 root 起，套接字属主机用户 root、`0600`），发 `{"run":"<版本>"}`；门运行 `<state>/containers/bin/<版本>/kiri daemon`，参数与环境写死。这条连接就是进程：stage 1 半关连接即停引擎（门先 SIGTERM，140 s 后 SIGKILL 进程组），引擎退出时门回答 `{"exit":…}` 并关连接。stage 1 等引擎退出最多 30 s，之后照常继续；门还在停旧引擎时，新的启动得到 `engine-busy`，按退避重试。
 - **就绪**：`/run/kiri/docker.sock` 的 `GET /_ping` 回答 `OK`（以主机用户身份连，套接字的组是主机用户的组），60 s 内不就绪为 `engine-not-ready`。
 - **文件**：`<state>/containers/`（0700）里 `engine.json`（`{enabled}`，只有 stage 1 写）、`engine.log`（门转来的引擎输出和 stage 1 的起停行，超过 10 MiB 轮转）；`bin/<版本>/` 与 `current` 由 station 的安装写（`service/container-engine-install.ts`），`home/` 与 `lib/` 由门建（root）。
-- **不能运行时**：镜像里没有 `engine-gate.mjs`（dev.31 之前的镜像）为 `image-outdated`；有门程序但门没在监听（容器不是特权启动，或没以 root 进入）为 `not-privileged`。这两种情况开关保持原样，什么都不起。
+- **不能运行时**：门没在监听（容器不是特权启动，或没以 root 进入）为 `not-privileged`，开关保持原样，什么都不起。
 
 | 控制命令 | 行为 |
 |---|---|
@@ -330,7 +330,7 @@ restore 在两次 rename 之间被杀时，`data/` 不存在而 `data.restore/` 
 | `{command:'containers', action:'restart'}` | station 换了 `current` 之后用新版本重启；关闭时什么都不做 |
 
 - **锁**：容器引擎有自己的锁，与 operation 锁、tailscale 锁都分开；`status` 不等锁。
-- **原因码**：`engine-image-outdated`、`engine-not-privileged`、`engine-not-installed`、`engine-start-failed`、`engine-not-ready`、`engine-exited`、`engine-busy`、`engine-gate-unavailable`、`engine-data-invalid`、`operation-in-progress`、`invalid-command`。只出现在诊断行里的码：`engine-stop-slow`、`engine-switch-invalid`。
+- **原因码**：`engine-not-privileged`、`engine-not-installed`、`engine-start-failed`、`engine-not-ready`、`engine-exited`、`engine-busy`、`engine-gate-unavailable`、`engine-data-invalid`、`operation-in-progress`、`invalid-command`。只出现在诊断行里的码：`engine-stop-slow`、`engine-switch-invalid`。
 
 ## 测试
 
@@ -348,12 +348,12 @@ node --test workstation/launcher/test/container-engine.test.mjs   # 真启动门
 
 | 文件 | 覆盖 |
 |---|---|
-| `units.test.mjs` | 版本；空闲检查；`pf-tree-v1` 对照 CONTRACT 向量；复制的验签与原件一致；`channel.json` 与 payload；每个日志 phase 的 `repairHub`；候选建库的隔离；空间门槛（200 MiB tmpfs）；种子拒绝；`revertHub`（表驱动：`--check` 0/3/applying、newer/applying 未知版本、无 `schema.json`、读不出 × 有无快照、指定快照）与隔离区列表；transition 的写权限；切换结果映射；随测试冻结的 dev.28 stage 1 的校验和；Harness 配置迁移（原 `boot-station.test.mjs` 的 4 例） |
+| `units.test.mjs` | 版本；空闲检查；`pf-tree-v1` 对照 CONTRACT 向量；复制的验签与原件一致；`channel.json` 与 payload；每个日志 phase 的 `repairHub`；候选建库的隔离；空间门槛（200 MiB tmpfs）；种子拒绝；`revertHub`（表驱动：`--check` 0/3/applying、newer/applying 未知版本、无 `schema.json`、读不出 × 有无快照、指定快照）与隔离区列表；transition 的写权限；切换结果映射；随测试冻结的 dev.28 stage 1 的校验和；Harness 配置迁移 |
 | `cli.test.mjs` | `upgrade` 连不上监管进程时回答 unchanged；CLI 时限；切换后等 `lastOutcome`（upgraded / rolled-back / hub 停住）；dev.25 的 status 原样透传；revert 输出与退出码 0/3/5/2；`settle.mjs`（pf 不接受时恢复、接受时保留）；没有 stage 0 时不运行 |
 | `release.test.mjs` | 信封、签名与 payload 绑定；`check` 的 base 门与有效源；组件安装：越界、符号链接、重名、反斜杠、跨根成员、多余 `bin/` 文件、树摘要不符、过大、摘要不符、404 立即失败、同一 release 复用；组件去重：树相同不下载（计数为 0）、只下载变了的组件、已装副本被改过就重新下载、下载中和复制中被杀后再次升级收敛；代理：只有代理能到的频道，`check` 与安装都经 `HTTP_PROXY`，`NO_PROXY` 命中直连 |
 | `segfetch.test.mjs` | 原 D 路 21 例，加 4xx 不重试（408/429 重试；404、403、410 只请求一次，单流和分段两条路径都测）；代理（`test/proxy.mjs`：netns 里的最小代理，`channel.invalid` 只有它能解析）：http 源经 `HTTP_PROXY` 分段下载、代理后面停滞仍超时，https 源经 `HTTPS_PROXY` 的 CONNECT（仍只 `http/1.1`，user:pass 只给代理，隧道 407 报 `download-proxy-refused`、只请求一次），`NO_PROXY` 命中直连、小写优先、绝对 URL 请求的 407 报 `download-proxy-refused`、只请求一次，解析不了的代理地址报 `download-proxy-invalid` 且不出现地址原文（含 CLI） |
 | `supervise-*.test.mjs`、`supervise.test.mjs` | `test/stage0.mjs`（stage 0 的测试替身）加 dev.29 形态的假件（`bin/pf` 把 `aihub` execve 给假 `station/aihub/aihub`；假 `station/station.mjs` 带引擎的 pf 套接字；假 `station/hub-key.mjs`）和假 tailscaled，按主题分四个文件。`supervise-hub`：内置 AIHub 各例（升级、快照与恢复、首启中的停止）。`supervise-switch`：引擎拒绝启动时已提交的 release 降级（页面照开、READY、不重启、`launcher-status` 写明、引擎起来后转 running），候选因此试运行失败，以及重试间隔；HTTPS 下的维护租约；镜像种子。`supervise-tailscale`：tailscaled 各例（含跨切换、可选的真 tailscaled）。`supervise`：恢复被打断后续完与没有日志时停住；station 的启动参数与环境；fd 3 时序与子进程环境；station 只收到一次 SIGTERM；base 门；候选 stage 1 无法加载；在线 revert（恢复快照并在 status 列出隔离区；没有快照时停组件后用目标 pf 预检：接受则保留数据、不接受则重启组件并拒绝 `revert-no-snapshot`）。经 stage 0 替身运行时，`hub-run.mjs` 用 `PF_LAUNCHER_TEST_READY_MS`（5 s）缩短 station 与 tailscaled 的就绪时限（产品默认 20 s；真 stage 0 按 CONTRACT 附录 B8 删掉 `PF_*TEST*` 变量，release 不会带上它），等不到就绪的用例因此只等 5 s |
-| `two-stage.test.mjs` | 真 `boot/bootloader.mjs` 加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、dev.25 卷上 foster 采用种子、root 下 run-pf 切换用户、经代理（`../boot/CONTRACT.md` 附录 E：频道只有代理能到时，首启、`check`、`upgrade` 都经 `HTTP_PROXY`，升级只下载树变了的组件）；G5（dev.28 → dev.29）：`fixtures-dev28.mjs` 的 dev.28 release（Go 时代的假 pf 与 daemon、`station/src.ts`、逐字节冻结的 dev.28 stage 1，`test/fixtures/dev28-launcher/`）升级到本 launcher 的 release——落定的暂停放行、TS station 接手同一数据目录并续跑；试运行失败回滚到 dev.28；在线与离线 revert 到 dev.28 保留或恢复 hub 数据 |
+| `two-stage.test.mjs` | 真 Go stage 0（`bootloader`，测试时 `go build` 一次，或用 `PF_BOOTLOADER_BIN` 指定的程序）加真 launcher：首启、提交、坏候选、健康失败回滚、试运行中断电、在线和离线 revert（恢复快照；pf 接受时保留数据）、fallback 保留数据、revert 中断电矩阵（判定中、restore 两次 rename 之前/之间/之后，在线 5 例 + 离线 1 例）、root 下 bootloader 与 pf 都以 root 运行、经代理（`../boot/CONTRACT.md` 附录 E：频道只有代理能到时，首启、`check`、`upgrade` 都经 `HTTP_PROXY`，升级只下载树变了的组件） |
 | `container-engine.test.mjs` | 第五个组件：镜像的真启动门（`test/driver.mjs` 在命名空间里以 root 起它，绑到 `/run`）加假 kiri。开关与持久、经门起停、kill -9 后退避重启、launcher 停止时引擎随之停、Bundle 升级（提交与回滚）时停下并由下一个 release 再起、旧镜像与非特权容器的原因、未安装、启动即崩溃 |
 
 用私有网络与挂载命名空间的用例（经 `test/fixtures.mjs` 的 `inNamespace`、`reexecInNamespace`，以及 `segfetch`、`units` 各一处）要以 root 运行（`unshare --net --mount` 和 `ip`；主机容器默认就是 root），不建用户命名空间；以别的用户运行时这些用例开头就失败，报「needs to run as root (需要以 root 运行)」，不跳过（polyforge#299）。挂载命名空间里 `/run` 是空的 tmpfs，被测的 launcher 看不到所在机器自己的引擎门与 Kiri；传给被测进程的环境去掉了所在机器的 `PF_STATION_*` 等变量（`../test-host.mjs`）。镜像内的测试（`kiri/base/test-in-image.sh`，以 node 运行）由调用方按文件与用例名排除这些用例。真 tailscaled 用例要设 `PF_TEST_TAILSCALE_DIR`。

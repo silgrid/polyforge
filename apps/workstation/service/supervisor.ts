@@ -16,8 +16,8 @@ import type { RouteHandler } from './workspace-index.ts';
 // (an old image that took this Bundle from the old channel, plan-v2 §3.4). The station judges the launcher by that
 // variable and stage 1's answers only, never by stage 0's files.
 
-/** Where the image keeps the Bundle bootstrap. */
-export const bundleBootstrap = '/opt/polyforge/bootstrap/bundle.mjs';
+/** Where the image keeps the Bundle bootstrap: stage 0, an executable (CONTRACT §I1.1). */
+export const bundleBootstrap = '/opt/polyforge/bootstrap/bootloader';
 /** Where the image keeps its channel (CONTRACT §I6.2): the old three-key format on dev.22–25 images, the new one from M. */
 export const imageChannelFile = '/opt/polyforge/bootstrap/channel.json';
 const maxAnswerBytes = 64 * 1024;

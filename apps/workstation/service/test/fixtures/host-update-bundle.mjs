@@ -1,4 +1,5 @@
-// A stand-in for the Bundle bootstrap (/opt/polyforge/bootstrap/bundle.mjs) in host-update.test.ts. `upgrade <version>`
+#!/usr/bin/env node
+// A stand-in for the Bundle bootstrap (/opt/polyforge/bootstrap/bootloader, an executable) in host-update.test.ts. `upgrade <version>`
 // notes how it ran (argv, pid, session, environment names) in <state>/fake-bundle-calls.jsonl, waits for
 // <state>/fake-bundle-go when <state>/fake-bundle.json says `wait`, then prints that file's `stdout` as its one JSON line,
 // writes its `stderr` line and exits with its `exit`, as the real command answers.

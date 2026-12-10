@@ -1,5 +1,6 @@
-// The native smoke of a host image (test-in-image.sh's native gate), run inside the image by the Node its stage 0
-// runs: every native module (*.node) under DIR (an unpacked Bundle) is required, and git, ssh and node itself are run.
+// The native smoke of a host image (test-in-image.sh's native gate), run inside the image by the Bundle's own Node
+// (runtime/bin/node, the one its station runs on): every native module (*.node) under DIR (an unpacked Bundle) is
+// required, and git, ssh and node itself are run.
 // These are the binaries an architecture mix-up breaks; the rest of the image is the same on both architectures.
 //   node native-smoke.mjs ARCH DIR      ARCH: the image's Docker architecture (amd64, arm64)
 // Prints one line per check; exit status 0 when every check passed, 1 when one failed, 2: usage.

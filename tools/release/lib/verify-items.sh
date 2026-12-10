@@ -52,11 +52,11 @@ CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 CLIENT_LOCAL=(apps/client/test/local-workstation-smoke.mjs apps/client/test/local-workstation-update-smoke.mjs)
 # what the client's tests read outside apps/client (test/inputs-reach.mjs keeps these lists whole): the unit tests the
-# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the boot and launcher sources they
-# run (bundle-update-reasons), the installer (workstation-install), the Mac start (package-mac via its test); the
+# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the stage 0 and launcher sources
+# they read (bundle-update-reasons), the installer (workstation-install), the Mac start (package-mac via its test); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  'apps/workstation/boot/*' 'apps/workstation/launcher/*' apps/workstation/install-workstation.sh apps/workstation/kiri/start.mjs)
+  'internal/bootloader/*' 'apps/workstation/launcher/*' apps/workstation/install-workstation.sh apps/workstation/kiri/start.mjs)
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the host checks' own test files (the globs their commands run)
@@ -65,7 +65,7 @@ WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/se
 WS_KIRI_BUNDLE_TESTS=('apps/workstation/kiri/*.test.mjs' 'apps/workstation/bundle/*.test.mjs')
 WS_BOOT_TESTS=('apps/workstation/boot/*.test.mjs')   # boot/*.test.mjs and boot/test/vectors/*.test.mjs
 WS_LAUNCHER_TESTS=('apps/workstation/launcher/test/*.test.mjs')
-WS_LAUNCHER_READS=(apps/workstation/kiri/engine-gate.mjs apps/workstation/bundle/station-src.ts apps/workstation/test-host.mjs)
+WS_LAUNCHER_READS=('internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum apps/workstation/bundle/station-src.ts apps/workstation/test-host.mjs)
 WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/channel/test/run-tests.sh)
 WS_MIGRATE_TESTS=('apps/workstation/migrate-v02/test/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}"
@@ -148,12 +148,12 @@ verify_item() {
     # signer and downloader (channel/: envelope.mjs, segfetch.sh in dash and bash), the v0.2 migration (migrate-v02/),
     # the home page and install-mac.sh (site/).
     # bundle/ packages the service, launcher, pf (packages/), workflows/ and the skills: all of apps/workstation
-    kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" \
+    kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' 'internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum \
+        "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" \
         "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}" &&
       sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/kiri/*.test.mjs workstation/bundle/*.test.mjs' ;;
     boot-test) inputs 'apps/workstation/boot/*' 'apps/workstation/channel/*' 'apps/workstation/launcher/*' \
-        apps/workstation/kiri/Containerfile apps/workstation/kiri/Containerfile.dockerignore \
-        packages/shared/src/release-order.mjs "${GATE_STATION[@]}" \
+        'internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum "${GATE_STATION[@]}" \
         --not "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub boot-test "$apps" bash -c 'node --test workstation/boot/*.test.mjs workstation/boot/test/vectors/*.test.mjs' ;;
     # the launcher's tests also start the image's engine gate (hub-run), put the bundle's station placeholder in a

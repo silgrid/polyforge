@@ -1,4 +1,4 @@
-// Transition code, moved here from kiri/boot-station.sh (M-design §2.2): move the harness configuration from the
+// Transition code: move the harness configuration from the
 // former custom directories (PI_CODING_AGENT_DIR, CLAUDE_CONFIG_DIR) to their default locations once, only while the
 // default location does not exist yet. Claude Code keeps its main state file in CLAUDE_CONFIG_DIR when that is set
 // and at ~/.claude.json otherwise, so the file leaves the directory: taken from the old directory before that moves,
@@ -31,7 +31,7 @@ async function adopt(type, from, to, ...through) {
 }
 
 /**
- * Runs the four moves of the former boot-station.sh, in its order. A HOME that is <state>/home under another path (the
+ * Runs the four moves in their fixed order. A HOME that is <state>/home under another path (the
  * host's HOME=/root with <state>/home bound there, polyforge#321) is moved into through <state>/home: a rename from the
  * state directory into the bind would cross mount points (EXDEV).
  */

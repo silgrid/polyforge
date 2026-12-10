@@ -515,7 +515,7 @@ async function supervise() {
     try {
       const channel = await updateChannel();
       const origins = effectiveOrigins(channel, self.dir);
-      const info = await manifest(channel, origins);
+      const info = await manifest(channel, origins, self.baseLevel);
       if (info.version !== requested) return result('unchanged', 'channel-version-changed');
       if (self.baseLevel !== undefined && info.requiredBase > self.baseLevel) return result('unchanged', 'base-required');
       const candidate = await stage(location, channel, info, origins, { exclude: new Set([self.id]) });

@@ -25,7 +25,7 @@ workstation/kiri/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify
 workstation/bundle/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
 workstation/boot/*.test.mjs	step	verify-items.sh（boot-test）	G8.verify（boot）	—
 workstation/boot/test/vectors/*.test.mjs	step	verify-items.sh（boot-test）	G8.verify（boot）	—
-workstation/launcher/test/*.test.mjs	step	verify-items.sh（launcher-test）	G8.verify（launcher）；G5 另跑 two-stage 的 ^G5 用例	—
+workstation/launcher/test/*.test.mjs	step	verify-items.sh（launcher-test）	G8.verify（launcher）	—
 workstation/channel/envelope.test.mjs	step	verify-items.sh（channel-test）	G8.verify（channel）	—
 workstation/channel/test/run-tests.sh	step	verify-items.sh（channel-test）	G8.verify（channel）	—
 workstation/migrate-v02/test/*.test.mjs	step	verify-items.sh（migrate-test）	G8.verify（migrate）	—
@@ -52,7 +52,7 @@ apps/workstation/kiri/base/test-in-image.sh	step	images	只在发版跑	要本�
 selfcheck.sh	step	base	只在发版跑	基础镜像 B 构建时的离线自检（full 模式，每个 level 只建一次）
 apps/workstation/smoke-local.sh	step	smoke-local（复制进安装包后运行）	只在发版跑	要本次 amd64 无种子镜像、安装包和由本次四个组件 ZIP 搭的本地测试频道
 smoke-local.sh	step	smoke-local（W/smoke-pkg 里的副本）	只在发版跑	同 apps/workstation/smoke-local.sh
-tools/release/lib/smoke/msmoke.py	step	smoke-local、drill、smoke-bundle、ssh-e2e	只在发版跑	各模式（http、https、http-remote、aihub、upgrade、rollback-broken、legacy-adopt、revert、channel-upgrade）都要本次的镜像、Bundle 和测试频道；drill 要 arm64 QEMU
+tools/release/lib/smoke/msmoke.py	step	smoke-local、drill、smoke-bundle、ssh-e2e	只在发版跑	各模式（http、https、http-remote、aihub、upgrade、rollback-broken、revert、channel-upgrade）都要本次的镜像、Bundle 和测试频道；drill 要 arm64 QEMU
 tools/release/lib/smoke/tailscale-e2e.py	step	smoke-local	只在发版跑	要本次镜像和 deps 里的 Tailscale 镜像站、Headscale
 tools/release/lib/smoke/ssh/real.ts	step	ssh-e2e	只在发版跑	要本次的安装包、amd64 镜像和 Caddy 镜像，在 DinD 服务器上装
 tools/release/lib/smoke/ssh/docker-install.ts	step	ssh-e2e	只在发版跑	在没有 Docker 的服务器上走「自动安装 Docker」，要 DinD 镜像

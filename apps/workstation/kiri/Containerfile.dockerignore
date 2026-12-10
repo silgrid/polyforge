@@ -1,9 +1,4 @@
-# kiri/Containerfile's context is apps/; the image takes only stage 0's files from it (channel.json comes from the
-# bundle-channel build context). Seedless since stage 0 version 2 (boot/CONTRACT.md 附录 B): no Bundle context.
+# kiri/Containerfile's context is apps/; the image takes only the entrypoint from it (the bootloader comes from the
+# bootloader build context, channel.json from bundle-channel). No Bundle context: the image carries no seed.
 **
-!workstation/boot/bootloader.mjs
-!workstation/boot/segfetch.mjs
-!workstation/boot/release-order.mjs
-!workstation/kiri/boot-station.sh
 !workstation/kiri/enter-station.sh
-!workstation/kiri/engine-gate.mjs

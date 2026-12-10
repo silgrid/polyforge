@@ -36,9 +36,9 @@ const startFailure = '无法启动本机，请检查本地运行环境后重试�
 const stopFailure = '无法停止本机，请检查本地运行环境。';
 const restartBusy = '本机正在启动、更新、导出或停止，请稍后再重启。';
 const restartFailure = '无法重启本机，请检查本地运行环境后重试。';
-// Every Kiri image has it: stage 0 (workstation/boot/CONTRACT.md §I1.1), or the launcher of an older image start.mjs
-// fell back to.
-const bundlePath = '/opt/polyforge/bootstrap/bundle.mjs';
+// Every Kiri image this app runs has it (kiri-pin.mjs MIN_BASE_LEVEL): stage 0, an executable
+// (workstation/boot/CONTRACT.md §I1.1).
+const bundlePath = '/opt/polyforge/bootstrap/bootloader';
 const bundleRecovery = '本机更新结果无法确认，可能仍在恢复，请检查本地运行环境。';
 const outputLimit = 8192;
 // The Bundle launcher's own version rule (workstation/launcher/common.mjs versionPattern and versionParts).
@@ -187,7 +187,7 @@ function bundleVersion(value: unknown): value is string {
 }
 
 async function upgradeBundle(runtime: Runtime, id: string, version: string): Promise<UpdateResult> {
-  const child = spawn(runtime.dockerPath, ['--context', 'kiri', 'exec', id, 'node', bundlePath, 'upgrade', version], {
+  const child = spawn(runtime.dockerPath, ['--context', 'kiri', 'exec', id, bundlePath, 'upgrade', version], {
     env: childEnv(), stdio: ['ignore', 'pipe', 'ignore'],
   });
   // Drain output even if it exceeds the expected receipt size. Killing the Docker
@@ -569,7 +569,7 @@ export class LocalWorkstation {
     try {
       phase({ step: 'checking', text: '正在检查本机更新…' });
       await verifyContext(runtime, signal);
-      const check = await docker(runtime, ['exec', id, 'node', bundlePath, 'check'], signal);
+      const check = await docker(runtime, ['exec', id, bundlePath, 'check'], signal);
       signal.throwIfAborted();
       const { current, latest, upgradable } = JSON.parse(check);
       if (!bundleVersion(current) || !bundleVersion(latest) || typeof upgradable !== 'boolean' || (upgradable && current === latest)) {

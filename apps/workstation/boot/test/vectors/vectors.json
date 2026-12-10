@@ -290,8 +290,26 @@
       {
         "type": "file",
         "path": "bin/pf",
-        "text": "ELF fake pf\n",
+        "text": "#!/bin/sh\nexec fake\n",
         "mode": "0700"
+      },
+      {
+        "type": "file",
+        "path": "bin/pf.mjs",
+        "text": "// pf\n",
+        "mode": "0600"
+      },
+      {
+        "type": "file",
+        "path": "runtime/bin/node",
+        "text": "ELF fake node\n",
+        "mode": "0700"
+      },
+      {
+        "type": "file",
+        "path": "runtime/LICENSE",
+        "text": "license\n",
+        "mode": "0600"
       },
       {
         "type": "file",
@@ -337,15 +355,16 @@
       }
     ],
     "trees": {
-      "pf": "bb4991450f5ddf59e8268b71694fc3bfae776aedb51a3d355fbab345a2142481",
+      "pf": "1b10ad76c44526ae93e028d18a9d5d69bd626cdbde5d79d1eb0e2836c4a358df",
+      "runtime": "59b4efedac2701a8e3c8ac36762dcfc1d5c12e8c8cc679b32297a28e2b0a3630",
       "station": "bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49",
       "web": "2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc",
       "workflows": "ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1"
     },
     "keyId": "test-bb4ffbe44a561702",
     "publicKeyPem": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAVUqBwtoUU4LJtXgWb/VYwbaWDSLGAnVzYdBf3OxOX7w=\n-----END PUBLIC KEY-----\n",
-    "payloadText": "{\"schema\":2,\"kind\":\"bundle\",\"channel\":\"test\",\"version\":\"0.3.0-test.1\",\"platform\":\"linux/amd64\",\"published\":\"2026-12-03T00:00:00Z\",\"requires\":{\"base\":1},\"components\":[{\"name\":\"pf\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":1002,\"expanded\":2002,\"tree\":\"bb4991450f5ddf59e8268b71694fc3bfae776aedb51a3d355fbab345a2142481\"},{\"name\":\"station\",\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1007,\"expanded\":2007,\"tree\":\"bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49\"},{\"name\":\"web\",\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"size\":1003,\"expanded\":2003,\"tree\":\"2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc\"},{\"name\":\"workflows\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":1009,\"expanded\":2009,\"tree\":\"ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1\"}]}",
-    "releaseJson": "{\"schema\":1,\"envelope\":{\"key\":\"test-bb4ffbe44a561702\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJidW5kbGUiLCJjaGFubmVsIjoidGVzdCIsInZlcnNpb24iOiIwLjMuMC10ZXN0LjEiLCJwbGF0Zm9ybSI6ImxpbnV4L2FtZDY0IiwicHVibGlzaGVkIjoiMjAyNi0xMi0wM1QwMDowMDowMFoiLCJyZXF1aXJlcyI6eyJiYXNlIjoxfSwiY29tcG9uZW50cyI6W3sibmFtZSI6InBmIiwic2hhMjU2IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsInNpemUiOjEwMDIsImV4cGFuZGVkIjoyMDAyLCJ0cmVlIjoiYmI0OTkxNDUwZjVkZGY1OWU4MjY4YjcxNjk0ZmMzYmZhZTc3NmFlZGI1MWEzZDM1NWZiYWIzNDVhMjE0MjQ4MSJ9LHsibmFtZSI6InN0YXRpb24iLCJzaGEyNTYiOiJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiIiwic2l6ZSI6MTAwNywiZXhwYW5kZWQiOjIwMDcsInRyZWUiOiJiYzRjZmZjYjM4OThjZTkzNGQ2ZDdiOGVjMGViYjY4NzU4OGIxYmM1MjhjZmQxZTQyNjJhNjNiY2ZiN2E1YTQ5In0seyJuYW1lIjoid2ViIiwic2hhMjU2IjoiY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjYyIsInNpemUiOjEwMDMsImV4cGFuZGVkIjoyMDAzLCJ0cmVlIjoiMmVlOThkZDIwNDQzNjg2NmM3MzlhN2IyYWJjMjk0ZTg4YmVkY2NlMDYyMWYyMzVmOTZhYzQzZjA2MzkzOWRkYyJ9LHsibmFtZSI6IndvcmtmbG93cyIsInNoYTI1NiI6ImRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGQiLCJzaXplIjoxMDA5LCJleHBhbmRlZCI6MjAwOSwidHJlZSI6ImFkMTBjMDIxODcyZjVmZDEyODEzMzAzYWRmMmJmMTdiYWE0MmEyMWFhNGMwZjZmZGJmYWEzMTg5ZWU3YmE5ZjEifV19\",\"signature\":\"CAXShcjHP8j6u5alwEqn//GXiKkCcYOpQLUL0po0n6gsaiZ6g0OZF0+E24PsUNvsxQ5d/KiJ9E2vHiwqLTguCQ==\"}}\n"
+    "payloadText": "{\"schema\":2,\"kind\":\"bundle\",\"channel\":\"test\",\"version\":\"0.3.0-test.1\",\"platform\":\"linux/amd64\",\"published\":\"2026-12-03T00:00:00Z\",\"requires\":{\"base\":5},\"components\":[{\"name\":\"pf\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"size\":1002,\"expanded\":2002,\"tree\":\"1b10ad76c44526ae93e028d18a9d5d69bd626cdbde5d79d1eb0e2836c4a358df\"},{\"name\":\"runtime\",\"sha256\":\"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee\",\"size\":1007,\"expanded\":2007,\"tree\":\"59b4efedac2701a8e3c8ac36762dcfc1d5c12e8c8cc679b32297a28e2b0a3630\"},{\"name\":\"station\",\"sha256\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\",\"size\":1007,\"expanded\":2007,\"tree\":\"bc4cffcb3898ce934d6d7b8ec0ebb687588b1bc528cfd1e4262a63bcfb7a5a49\"},{\"name\":\"web\",\"sha256\":\"cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc\",\"size\":1003,\"expanded\":2003,\"tree\":\"2ee98dd204436866c739a7b2abc294e88bedcce0621f235f96ac43f063939ddc\"},{\"name\":\"workflows\",\"sha256\":\"dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd\",\"size\":1009,\"expanded\":2009,\"tree\":\"ad10c021872f5fd12813303adf2bf17baa42a21aa4c0f6fdbfaa3189ee7ba9f1\"}]}",
+    "releaseJson": "{\"schema\":1,\"envelope\":{\"key\":\"test-bb4ffbe44a561702\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJidW5kbGUiLCJjaGFubmVsIjoidGVzdCIsInZlcnNpb24iOiIwLjMuMC10ZXN0LjEiLCJwbGF0Zm9ybSI6ImxpbnV4L2FtZDY0IiwicHVibGlzaGVkIjoiMjAyNi0xMi0wM1QwMDowMDowMFoiLCJyZXF1aXJlcyI6eyJiYXNlIjo1fSwiY29tcG9uZW50cyI6W3sibmFtZSI6InBmIiwic2hhMjU2IjoiYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYWFhYSIsInNpemUiOjEwMDIsImV4cGFuZGVkIjoyMDAyLCJ0cmVlIjoiMWIxMGFkNzZjNDQ1MjZhZTkzZTAyOGQxOGE5ZDVkNjliZDYyNmNkYmRlNWQ3OWQxZWIwZTI4MzZjNGEzNThkZiJ9LHsibmFtZSI6InJ1bnRpbWUiLCJzaGEyNTYiOiJlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlZWVlIiwic2l6ZSI6MTAwNywiZXhwYW5kZWQiOjIwMDcsInRyZWUiOiI1OWI0ZWZlZGFjMjcwMWE4ZTNjOGFjMzY3NjJkY2ZjMWQ1YzEyZThjOGNjNjc5YjMyMjk3YTI4ZTJiMGEzNjMwIn0seyJuYW1lIjoic3RhdGlvbiIsInNoYTI1NiI6ImJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmJiYmIiLCJzaXplIjoxMDA3LCJleHBhbmRlZCI6MjAwNywidHJlZSI6ImJjNGNmZmNiMzg5OGNlOTM0ZDZkN2I4ZWMwZWJiNjg3NTg4YjFiYzUyOGNmZDFlNDI2MmE2M2JjZmI3YTVhNDkifSx7Im5hbWUiOiJ3ZWIiLCJzaGEyNTYiOiJjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjIiwic2l6ZSI6MTAwMywiZXhwYW5kZWQiOjIwMDMsInRyZWUiOiIyZWU5OGRkMjA0NDM2ODY2YzczOWE3YjJhYmMyOTRlODhiZWRjY2UwNjIxZjIzNWY5NmFjNDNmMDYzOTM5ZGRjIn0seyJuYW1lIjoid29ya2Zsb3dzIiwic2hhMjU2IjoiZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZGRkZCIsInNpemUiOjEwMDksImV4cGFuZGVkIjoyMDA5LCJ0cmVlIjoiYWQxMGMwMjE4NzJmNWZkMTI4MTMzMDNhZGYyYmYxN2JhYTQyYTIxYWE0YzBmNmZkYmZhYTMxODllZTdiYTlmMSJ9XX0=\",\"signature\":\"wK1PIxjAXQEV1d5zW8Mx3q0EvexMh40kpUaLxwF1nZyOZWMuudbZQlmN+049/BBXKJatMZjrUwjTS+wvCGMBCA==\"}}\n"
   },
   "releaseErrors": [
     {
@@ -354,8 +373,26 @@
         {
           "type": "file",
           "path": "bin/pf",
-          "text": "ELF fake pf\n",
+          "text": "#!/bin/sh\nexec fake\n",
           "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "bin/pf.mjs",
+          "text": "// pf\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "runtime/bin/node",
+          "text": "ELF fake node\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "runtime/LICENSE",
+          "text": "license\n",
+          "mode": "0600"
         },
         {
           "type": "file",
@@ -414,8 +451,26 @@
         {
           "type": "file",
           "path": "bin/pf",
-          "text": "ELF fake pf\n",
+          "text": "#!/bin/sh\nexec fake\n",
           "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "bin/pf.mjs",
+          "text": "// pf\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "runtime/bin/node",
+          "text": "ELF fake node\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "runtime/LICENSE",
+          "text": "license\n",
+          "mode": "0600"
         },
         {
           "type": "file",
@@ -471,6 +526,24 @@
     {
       "name": "bin-pf-is-directory",
       "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf.mjs",
+          "text": "// pf\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "runtime/bin/node",
+          "text": "ELF fake node\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "runtime/LICENSE",
+          "text": "license\n",
+          "mode": "0600"
+        },
         {
           "type": "file",
           "path": "station/package.json",
@@ -532,8 +605,26 @@
         {
           "type": "file",
           "path": "bin/pf",
-          "text": "ELF fake pf\n",
+          "text": "#!/bin/sh\nexec fake\n",
           "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "bin/pf.mjs",
+          "text": "// pf\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "runtime/bin/node",
+          "text": "ELF fake node\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "runtime/LICENSE",
+          "text": "license\n",
+          "mode": "0600"
         },
         {
           "type": "file",
@@ -590,8 +681,26 @@
         {
           "type": "file",
           "path": "bin/pf",
-          "text": "ELF fake pf\n",
+          "text": "#!/bin/sh\nexec fake\n",
           "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "bin/pf.mjs",
+          "text": "// pf\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "runtime/bin/node",
+          "text": "ELF fake node\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "runtime/LICENSE",
+          "text": "license\n",
+          "mode": "0600"
         },
         {
           "type": "file",
@@ -627,6 +736,132 @@
           "type": "file",
           "path": "web/index.html",
           "text": "<!doctype html>\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "runtime-root-missing",
+      "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf",
+          "text": "#!/bin/sh\nexec fake\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "bin/pf.mjs",
+          "text": "// pf\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/package.json",
+          "text": "{\"type\":\"module\"}\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/supervise.mjs",
+          "text": "// stage 1\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/cli.mjs",
+          "text": "// cli\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/settle.mjs",
+          "text": "// settle\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "workflows/README.md",
+          "text": "# workflows\n",
+          "mode": "0600"
+        }
+      ],
+      "error": "release-layout-invalid"
+    },
+    {
+      "name": "bin-pf-mjs-missing",
+      "entries": [
+        {
+          "type": "file",
+          "path": "bin/pf",
+          "text": "#!/bin/sh\nexec fake\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "runtime/bin/node",
+          "text": "ELF fake node\n",
+          "mode": "0700"
+        },
+        {
+          "type": "file",
+          "path": "runtime/LICENSE",
+          "text": "license\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/package.json",
+          "text": "{\"type\":\"module\"}\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/src.ts",
+          "text": "export {};\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/supervise.mjs",
+          "text": "// stage 1\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/cli.mjs",
+          "text": "// cli\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "station/launcher/settle.mjs",
+          "text": "// settle\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "web/index.html",
+          "text": "<!doctype html>\n",
+          "mode": "0600"
+        },
+        {
+          "type": "file",
+          "path": "workflows/README.md",
+          "text": "# workflows\n",
           "mode": "0600"
         }
       ],

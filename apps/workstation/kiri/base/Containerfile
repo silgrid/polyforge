@@ -23,9 +23,9 @@ ARG GO_SHA256_AMD64=9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c7
 ARG GO_SHA256_ARM64=6c2f29b458b5add0835f18b776f69c8881a6d88428f1484a6da55755e620757e
 # requires.base of a Bundle manifest is compared with this integer (plan v2 O4; M = 1). Level 2 (dev.27): the same
 # packages with the Ubuntu updates and security pockets applied at build time (apt-get upgrade below). Level 3
-# (dev.29): curl and govulncheck added. Level 4 (dev.31): build-essential (gcc, g++, make, libc6-dev). Bundles keep
-# requires.base 1, so level-1 images (dev.26) still run them.
-ARG PF_BASE_LEVEL=4
+# (dev.29): curl and govulncheck added. Level 4 (dev.31): build-essential (gcc, g++, make, libc6-dev). Level 5: the
+# stage 0 on top is the static Go bootloader and every Bundle brings its own Node; Bundles require level 5.
+ARG PF_BASE_LEVEL=5
 
 # Downloads, checked against the pins by BuildKit itself (ADD --checksum) before anything uses them.
 FROM scratch AS dl-amd64

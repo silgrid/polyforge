@@ -2,7 +2,7 @@
 // Unit cases without servers: versions, the idle preflight, pf-tree-v1 against the CONTRACT vectors, the vendored
 // envelope against channel/envelope.mjs, the image channel.json, the hub journal repair (ported from the dev.25
 // runtime.test.mjs), the snapshot space gate, the seed decision, revertHub, transition records, switch outcomes, the
-// harness-configuration move from the former boot-station.sh, and the state files staying 0600 under stage 1's umask 022.
+// harness-configuration move, and the state files staying 0600 under stage 1's umask 022.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -195,7 +195,7 @@ test('the image channel.json must be the new format with a key id naming its key
   }
   const channel = read(good);
   const payload = { schema: 2, kind: 'bundle', channel: 'dev', version: '0.3.0-dev.3', platform: `linux/${channel.arch}`, requires: { base: 1 },
-    components: ['pf', 'station', 'web', 'workflows'].map(name => ({ name, sha256: 'a'.repeat(64), size: 1, expanded: 1, tree: 'b'.repeat(64) })) };
+    components: ['pf', 'runtime', 'station', 'web', 'workflows'].map(name => ({ name, sha256: 'a'.repeat(64), size: 1, expanded: 1, tree: 'b'.repeat(64) })) };
   assert.equal(bundlePayload(payload, channel).requiredBase, 1);
   assert.deepEqual(bundlePayload({ ...payload, origins: ['https://mirror.example.test'] }, channel).origins, ['https://mirror.example.test']);
   // origins override: https only, else ignored (the release stays valid).
@@ -204,6 +204,12 @@ test('the image channel.json must be the new format with a key id naming its key
     { ...payload, channel: 'stable' }, { ...payload, schema: 1 }, { ...payload, components: [...payload.components.slice(1), { ...payload.components[0], tree: 'x' }] }]) {
     assert.throws(() => bundlePayload(bad, channel), /manifest-invalid/);
   }
+  // Given the image's level, a payload that needs a higher one is answered before its components are read: a newer
+  // layout is base-required, not manifest-invalid.
+  const later = { ...payload, requires: { base: 9 }, components: [{ name: 'tomorrow' }] };
+  assert.throws(() => bundlePayload(later, channel), /manifest-invalid/);
+  assert.deepEqual(bundlePayload(later, channel, 5), { version: '0.3.0-dev.3', requiredBase: 9, components: [] });
+  assert.throws(() => bundlePayload(later, channel, 9), /manifest-invalid/);
 });
 
 test('the owner\'s channel choice moves only the root and the payload channel; a running release of any channel keeps its origins', async t => {
@@ -226,7 +232,7 @@ test('the owner\'s channel choice moves only the root and the payload channel; a
   assert.equal(readChannel(root, 'rc').root, '/channels/rc');
   const payload = { schema: 2, kind: 'bundle', channel: 'rc', version: '0.3.0-rc.4', platform: `linux/${dev.arch}`, published: '2026-12-09T00:00:00Z',
     requires: { base: 1 }, origins: ['https://mirror.example.test'],
-    components: ['pf', 'station', 'web', 'workflows'].map(name => ({ name, sha256: 'a'.repeat(64), size: 1, expanded: 1, tree: 'b'.repeat(64) })) };
+    components: ['pf', 'runtime', 'station', 'web', 'workflows'].map(name => ({ name, sha256: 'a'.repeat(64), size: 1, expanded: 1, tree: 'b'.repeat(64) })) };
   assert.throws(() => bundlePayload(payload, dev), /manifest-invalid/);
   const release = join(root, 'release');
   mkdirSync(release);
@@ -506,7 +512,7 @@ test('a CLI learns a switch outcome from boot-state and answers in the dev.25 up
   assert.equal(await waitOutcome(paths, randomUUID(), { ms: 100, pollMs: 20 }), undefined);
 });
 
-// ---- The harness-configuration move, ported from kiri/boot-station.test.mjs (dev.25) ----
+// ---- The harness-configuration move ----
 
 async function oldVolume(state) {
   await mkdir(join(state, 'pi'), { recursive: true });
@@ -591,7 +597,7 @@ test('moves .claude.json out of ~/.claude where an earlier start moved the direc
 });
 
 test('a start interrupted after any of the three renames finishes the move on the next one', async t => {
-  // The three intermediate states the former boot-station.test.mjs produced by killing after rename 1, 2 and 3.
+  // The three intermediate states a kill after rename 1, 2 and 3 leaves.
   for (const after of [1, 2, 3]) {
     const state = await directory(t);
     const home = join(state, 'home');
@@ -644,9 +650,9 @@ test('a symbolic link is never moved or followed into another tree, only logged'
   }
 });
 
-// The dev.28 stage 1 the G5 cases run (fixtures-dev28.mjs) is v0.3.0-dev.28's station/launcher/ byte for byte, and the
-// dev.30 one a dev.31 revert lands on (fixtures.mjs dev30LauncherDir) v0.3.0-dev.30's: frozen releases, never edited here.
-for (const release of ['dev28', 'dev30']) test(`the vendored ${release.replace('dev', 'dev.')} stage 1 is the frozen one (SHA256SUMS)`, async () => {
+// The dev.28 stage 1 (fixtures-dev28.mjs: a legacy release under the stage 0 stand-in) is v0.3.0-dev.28's
+// station/launcher/ byte for byte: a frozen release, never edited here.
+for (const release of ['dev28']) test(`the vendored ${release.replace('dev', 'dev.')} stage 1 is the frozen one (SHA256SUMS)`, async () => {
   const dir = join(here, 'fixtures', `${release}-launcher`);
   const sums = (await readFile(join(dir, 'SHA256SUMS'), 'utf8')).trim().split('\n').map(line => line.split(/\s+/));
   const names = (await readdir(dir)).filter(name => name !== 'SHA256SUMS').sort();

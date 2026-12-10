@@ -1,10 +1,10 @@
-// Test harness for bootloader.mjs: a temporary seedless image (bootstrap dir with bundle.mjs, segfetch.mjs,
-// channel.json, base.json with stage0 2; CONTRACT 附录 B), a state volume, signed test releases with the fake stage 1
-// of fixtures/, a local test channel (img.serve(): the signed Bundle manifest and its component ZIPs over HTTP on
-// 127.0.0.1, Range supported) and a running `boot` whose clock the test moves forward (PF_BOOT_TEST_WARP_FD) instead of
-// sleeping. Releases are signed with the TEST-ONLY key of test/vectors/make-vectors.mjs; trees come from the reference
-// tree-digest.mjs (an independent implementation). PF_BOOT_TEST_BOOTLOADER runs another bootloader file (the
-// mutation checks in test/mutate.mjs, or the dev.26 original for a red run).
+// Test harness for the Go stage 0 (cmd/bootloader, internal/bootloader): a temporary image directory (the built
+// bootloader binary beside base.json and channel.json; CONTRACT 附录 B, I), a state volume, signed test releases with
+// the fake stage 1 of fixtures/ and a release Node that is a small wrapper around this test's Node (FAKE_NODE names
+// the wrapper stage 0 ran), a local test channel (img.serve(): the signed Bundle manifest and its component ZIPs over
+// HTTP on 127.0.0.1, Range supported) and a running `boot` whose clock the test moves forward (PF_BOOT_TEST_WARP_FD)
+// instead of sleeping. Releases are signed with the TEST-ONLY key of test/vectors/make-vectors.mjs; trees come from the
+// reference tree-digest.mjs (an independent implementation). The binary: test/build.mjs.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash, createPrivateKey, createPublicKey, randomUUID } from 'node:crypto';
@@ -17,17 +17,20 @@ import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor } from '../../channel/envelope.mjs';
 import { TEST_PRIVATE_KEY_PEM, TEST_PUBLIC_KEY_PEM } from './vectors/make-vectors.mjs';
 import { releaseTrees } from './vectors/tree-digest.mjs';
+import { bootloaderBinary } from './build.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-export const BOOTLOADER = process.env.PF_BOOT_TEST_BOOTLOADER || join(here, '..', 'bootloader.mjs');
-export const SEGFETCH = join(here, '..', 'segfetch.mjs');
 export const FIXTURES = join(here, 'fixtures');
 export const PLATFORM = `linux/${{ x64: 'amd64', arm64: 'arm64' }[process.arch]}`;
 export const KEY = createPrivateKey(TEST_PRIVATE_KEY_PEM);
 export const KEY_ID = keyIdFor(createPublicKey(KEY), 'test');
 export const ARCH = { x64: 'amd64', arm64: 'arm64' }[process.arch];
 export const IMAGE = '0.3.0-dev.27';   // the image's base.json version (the release that built it), not a Bundle's
+export const LEVEL = 5;                // the image level = stage 0's ABI (internal/bootloader Level)
+export const STAGE0 = 3;
 export const NODE_ARGS = ['--disable-warning=ExperimentalWarning'];
+
+export const BOOTLOADER = bootloaderBinary();
 
 export const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 export async function waitFor(test, what = 'condition', ms = 20000) {
@@ -42,6 +45,9 @@ export async function waitFor(test, what = 'condition', ms = 20000) {
 export const lines = file => existsSync(file) ? readFileSync(file, 'utf8').split('\n').filter(Boolean) : [];
 export const jsonl = file => lines(file).map(line => JSON.parse(line));
 
+/** The release's Node: this test's Node, run through a wrapper that names itself in FAKE_NODE. */
+export const nodeWrapper = (exit = null) => exit === null
+  ? `#!/bin/sh\nexport FAKE_NODE="$0"\nexec '${process.execPath}' "$@"\n` : `#!/bin/sh\nexit ${exit}\n`;
 /** A release tree with the fake stage 1. OMIT drops launcher files; FILES adds/overrides {path: [text, mode]}. */
 export function writeTree(dir, { omit = [], files = {} } = {}) {
   const put = (path, text, mode) => {
@@ -49,8 +55,10 @@ export function writeTree(dir, { omit = [], files = {} } = {}) {
     writeFileSync(join(dir, path), text);
     chmodSync(join(dir, path), mode);
   };
-  for (const root of ['bin', 'station/launcher', 'web', 'workflows']) mkdirSync(join(dir, root), { recursive: true, mode: 0o700 });
+  for (const root of ['bin', 'runtime/bin', 'station/launcher', 'web', 'workflows']) mkdirSync(join(dir, root), { recursive: true, mode: 0o700 });
   put('bin/pf', readFileSync(join(FIXTURES, 'pf')), 0o700);
+  put('bin/pf.mjs', '// the TS pf\n', 0o600);
+  put('runtime/bin/node', nodeWrapper(), 0o700);
   put('station/package.json', '{"type":"module"}\n', 0o600);
   for (const name of ['supervise.mjs', 'cli.mjs', 'settle.mjs']) {
     if (!omit.includes(name)) put(`station/launcher/${name}`, readFileSync(join(FIXTURES, 'launcher', name)), 0o600);
@@ -63,7 +71,7 @@ export function writeTree(dir, { omit = [], files = {} } = {}) {
 /** The signed envelope (parsed) of a Bundle payload for VERSION; MUTATE edits the payload; KEY_ may be another key. */
 export function envelopeFor(version, components, { mutate, key = KEY, name = 'test' } = {}) {
   const payload = { schema: 2, kind: 'bundle', channel: 'test', version, platform: PLATFORM, published: '2026-12-03T00:00:00Z',
-    requires: { base: 1 }, components: components.map(c => ({ ...c })) };
+    requires: { base: LEVEL }, components: components.map(c => ({ ...c })) };
   mutate?.(payload);
   return JSON.parse(createEnvelope(Buffer.from(JSON.stringify(payload)), key, name).toString());
 }
@@ -76,7 +84,7 @@ export function sign(dir, version, options = {}) {
   return trees;
 }
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
-const ROOTS = { pf: 'bin', station: 'station', web: 'web', workflows: 'workflows' };
+const ROOTS = { pf: 'bin', runtime: 'runtime', station: 'station', web: 'web', workflows: 'workflows' };
 // One component ZIP of SRC/ROOT as package.mjs writes them: directory entries, files with their mode bits.
 const zipScript = String.raw`
 import os, sys, zipfile
@@ -97,7 +105,7 @@ with zipfile.ZipFile(out, 'w', zipfile.ZIP_DEFLATED) as z:
                 z.writestr(info, f.read())
 `;
 /**
- * A channel release of VERSION: the fake-stage-1 tree (TREE as writeTree), its four ZIPs and the signed envelope.
+ * A channel release of VERSION: the fake-stage-1 tree (TREE as writeTree), its five ZIPs and the signed envelope.
  * AFTER_TREES(dir) may change the tree once its digests were taken (a tree mismatch); ZIPS(name, bytes, work) may
  * swap a ZIP (its sha256 is then the signed one); the rest as envelopeFor.
  */
@@ -132,7 +140,7 @@ export function bundle(version, { tree = {}, afterTrees, zips, ...options } = {}
 }
 
 let lockers = [];
-/** Holds an flock on PATH the way boot-station.sh's fd 9 does; returns a release function. */
+/** Holds an flock on PATH (another holder of the volume); returns a release function. */
 export function holdLock(path) {
   const fd = openSync(path, 'a');
   const result = spawnSync('/usr/bin/flock', ['--nonblock', '0'], { stdio: [fd, 'ignore', 'ignore'] });
@@ -148,23 +156,22 @@ export function events(text) {
 }
 
 /** A temporary seedless image + state volume. */
-export function image(t, { version = IMAGE, level = 1, channel, base } = {}) {
+export function image(t, { version = IMAGE, level = LEVEL, channel, base } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pf-boot-'));
   const bootstrap = join(root, 'bootstrap');
   const state = join(root, 'state');
   const c = join(state, 'components');
   const fake = join(root, 'fake');
   for (const dir of [bootstrap, join(c, 'releases'), fake]) mkdirSync(dir, { recursive: true, mode: 0o700 });
-  copyFileSync(BOOTLOADER, join(bootstrap, 'bundle.mjs'));
-  copyFileSync(SEGFETCH, join(bootstrap, 'segfetch.mjs'));
-  copyFileSync(join(here, '..', 'release-order.mjs'), join(bootstrap, 'release-order.mjs'));
+  copyFileSync(BOOTLOADER, join(bootstrap, 'bootloader'));
+  chmodSync(join(bootstrap, 'bootloader'), 0o755);
   const channelJson = origins => ({ channel: 'test', origins, root: '/channels/test', keyId: KEY_ID, publicKeyPem: TEST_PUBLIC_KEY_PEM });
   writeFileSync(join(bootstrap, 'channel.json'), JSON.stringify(channel ?? channelJson(['http://127.0.0.1:9'])));
-  writeFileSync(join(bootstrap, 'base.json'), JSON.stringify(base ?? { level, version, platform: PLATFORM, node: '24.22.2', mise: 'x', stage0: 2 }));
+  writeFileSync(join(bootstrap, 'base.json'), JSON.stringify(base ?? { level, version, platform: PLATFORM, stage0: STAGE0 }));
   const procs = [];
   const servers = [];
   const img = {
-    root, bootstrap, state, c, fake, bundle: join(bootstrap, 'bundle.mjs'), refs: {},
+    root, bootstrap, state, c, fake, bootloader: join(bootstrap, 'bootloader'), refs: {},
     env: { PATH: process.env.PATH, PF_STATION_STATE: state, FAKE_DIR: fake, PF_STATION_PASSWORD: 'secret-pw' },
     /** A signed (or unsigned) release under releases/<uuid> (STASH: kept aside until the fake stage 1 requests it). */
     release(version, { signed = true, tree = {}, mutate, key, id = randomUUID(), name, stash = false } = {}) {
@@ -226,16 +233,15 @@ export function image(t, { version = IMAGE, level = 1, channel, base } = {}) {
     file: name => join(fake, name),
     /** One-shot subcommand: {status, stdout, stderr, last (last stderr line), json}. */
     run(args, { env = {}, input } = {}) {
-      const result = spawnSync(process.execPath, [img.bundle, ...args], { env: { ...img.env, ...env }, encoding: 'utf8', input, timeout: 60000 });
+      const result = spawnSync(img.bootloader, args, { env: { ...img.env, ...env }, encoding: 'utf8', input, timeout: 60000 });
       const last = result.stderr.trimEnd().split('\n').at(-1);
       let json;
       try { json = JSON.parse(result.stdout); } catch { /* not JSON */ }
       return { status: result.status, signal: result.signal, stdout: result.stdout, stderr: result.stderr, last, json };
     },
-    /** Starts `boot` (the test holds the lock unless LOCK is false). */
-    boot({ env = {}, scale, lock = true } = {}) {
-      if (lock && !img.unlock) img.unlock = holdLock(join(c, 'supervisor.lock'));
-      const proc = spawn(process.execPath, [img.bundle, 'boot'], { env: { ...img.env, PF_BOOT_TEST_WARP_FD: '5',
+    /** Starts `boot`, which takes the volume's lock itself. */
+    boot({ env = {}, scale } = {}) {
+      const proc = spawn(img.bootloader, ['boot'], { env: { ...img.env, PF_BOOT_TEST_WARP_FD: '5',
         ...(scale ? { PF_BOOT_TEST_SCALE: String(scale) } : {}), ...env }, stdio: ['ignore', 'pipe', 'pipe', 'ignore', 'ignore', 'pipe'] });
       procs.push(proc);
       const h = { proc, stderr: '', stdout: '' };

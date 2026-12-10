@@ -107,6 +107,133 @@ def version_key(v):
     return _release_key(m[0], None)
 `;
 
+// Go's RE2 has no look-ahead: \z is the same end of input as (?![\s\S]).
+const goPattern = pattern.replace('(?![\\s\\S])', '\\z');
+const go = `// ${notice}
+
+package bootloader
+
+import (
+	"math/big"
+	"regexp"
+	"strings"
+)
+
+var releaseSpelling = regexp.MustCompile(\`${goPattern}\`)
+
+const maxReleaseLength = ${limit}
+
+// releaseIdent is one pre-release identifier: a number (with a development build's
+// mark -1 and serial) or text; numbers order before text.
+type releaseIdent struct {
+	text bool
+	n    *big.Int
+	mark int
+	dev  *big.Int
+	s    string
+}
+
+type releaseKey struct {
+	core [3]*big.Int
+	rank int
+	ids  []releaseIdent
+}
+
+// parseReleaseVersion is the product release order's key of v, nil when v is not
+// an exact product payload version.
+func parseReleaseVersion(v string) *releaseKey {
+	if len(v) > maxReleaseLength {
+		return nil
+	}
+	m := releaseSpelling.FindStringSubmatch(v)
+	if m == nil {
+		return nil
+	}
+	anchor, development := v, m[2]
+	if m[1] != "" {
+		anchor = m[1]
+	}
+	coreText, pre, hasPre := strings.Cut(anchor, "-")
+	key := &releaseKey{}
+	for i, part := range strings.SplitN(coreText, ".", 3) {
+		key.core[i], _ = new(big.Int).SetString(part, 10)
+	}
+	dev := big.NewInt(0)
+	if development != "" {
+		dev, _ = new(big.Int).SetString(development, 10)
+	}
+	if !hasPre {
+		if development != "" {
+			key.rank = 1
+			key.ids = []releaseIdent{{n: dev, dev: big.NewInt(0)}}
+			return key
+		}
+		key.rank = 2
+		return key
+	}
+	for _, x := range strings.Split(pre, ".") {
+		if n, ok := new(big.Int).SetString(x, 10); ok && strings.Trim(x, "0123456789") == "" {
+			key.ids = append(key.ids, releaseIdent{n: n, dev: big.NewInt(0)})
+		} else {
+			key.ids = append(key.ids, releaseIdent{text: true, s: x})
+		}
+	}
+	if development != "" {
+		last := &key.ids[len(key.ids)-1]
+		last.mark, last.dev = -1, dev
+	}
+	return key
+}
+
+func compareIdent(a, b releaseIdent) int {
+	if a.text != b.text {
+		if a.text {
+			return 1
+		}
+		return -1
+	}
+	if a.text {
+		return strings.Compare(a.s, b.s)
+	}
+	if c := a.n.Cmp(b.n); c != 0 {
+		return c
+	}
+	if a.mark != b.mark {
+		if a.mark < b.mark {
+			return -1
+		}
+		return 1
+	}
+	return a.dev.Cmp(b.dev)
+}
+
+func compareReleaseKeys(a, b *releaseKey) int {
+	for i := 0; i < 3; i++ {
+		if c := a.core[i].Cmp(b.core[i]); c != 0 {
+			return c
+		}
+	}
+	if a.rank != b.rank {
+		if a.rank < b.rank {
+			return -1
+		}
+		return 1
+	}
+	for i := 0; i < len(a.ids) && i < len(b.ids); i++ {
+		if c := compareIdent(a.ids[i], b.ids[i]); c != 0 {
+			return c
+		}
+	}
+	switch {
+	case len(a.ids) < len(b.ids):
+		return -1
+	case len(a.ids) > len(b.ids):
+		return 1
+	}
+	return 0
+}
+`;
+
 const args = process.argv.slice(2);
 if (args.length !== 1 || !['--check', '--write'].includes(args[0])) {
   console.error('usage: node tools/release/gen-release-order.mjs --check|--write');
@@ -121,7 +248,7 @@ const tail = vmParts[1]?.split(end);
 if (vmParts.length !== 2 || tail?.length !== 2) throw new Error(`${vm}: expected one generated region`);
 const artifacts = new Map([
   ['packages/shared/src/release-order.mjs', js],
-  ['apps/workstation/boot/release-order.mjs', js],
+  ['internal/bootloader/releaseorder_gen.go', go],
   ['apps/workstation/launcher/release-order.mjs', js],
   [vm, vmParts[0] + begin + py + end + tail[1]],
 ]);

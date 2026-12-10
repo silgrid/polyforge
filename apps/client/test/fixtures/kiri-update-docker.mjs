@@ -39,7 +39,7 @@ const fail = () => {
 };
 const port = { '30141/tcp': [{ HostIp: '127.0.0.1', HostPort: '30143' }, { HostIp: '127.0.0.1', HostPort: '30144' }] };
 
-const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
+const stage0 = '/opt/polyforge/bootstrap/bootloader';
 // start.mjs stateHome: the state volume's directory in Kiri, its home bound to /root.
 const stateDir = '/var/lib/kiri/volumes/polyforge-kiri-state/_data';
 if (command === 'image' && verb === 'ls') {
@@ -60,7 +60,7 @@ if (command === 'image' && verb === 'ls') {
 } else if (command === 'run' && verb === '--rm' && args.includes('--entrypoint')) {
   // Stage 0's offline status in a one-shot container: none in this image.
   process.exit(1);
-} else if (command === 'exec' && args[2] === stage0[0] && args[3] === stage0[1] && args[4] === 'status') {
+} else if (command === 'exec' && args[2] === stage0 && args[3] === 'status') {
   process.exit(1);
 } else if (command === 'container' && verb === 'inspect' && value('--format') === '{{.State.Running}}') {
   console.log(db.containers[args.at(-1)]?.running ? 'true' : 'false');
@@ -118,11 +118,10 @@ if (command === 'image' && verb === 'ls') {
 } else if (command === 'exec') {
   assert.equal(verb, f.old);
   assert.ok(db.containers[verb]);
-  assert.equal(argument, 'node');
-  assert.equal(args[3], '/opt/polyforge/bootstrap/bundle.mjs');
+  assert.equal(argument, stage0);
   entry();
   assert.ok(f.bundle);
-  const action = args[4];
+  const action = args[3];
   const gate = join(f.dir, `hold-${action}`);
   const deadline = performance.now() + 15_000;
   while (existsSync(gate) && performance.now() < deadline) await delay(30);
@@ -130,7 +129,7 @@ if (command === 'image' && verb === 'ls') {
   const current = db.bundleVersion ?? 'v0.3.0';
   const latest = f.bundle.latest ?? 'v0.4.0';
   if (action === 'check') {
-    assert.equal(args.length, 5);
+    assert.equal(args.length, 4);
     if (f.bundle.checkError) {
       console.error(`private diagnostic ${f.password}`);
       process.exitCode = 1;

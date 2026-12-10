@@ -1,8 +1,9 @@
 #!/bin/bash
 # The container engine end to end (test/containers-image.ts) in a privileged host container, network allowed:
 #   test/containers-image.sh HOST_IMAGE [smoke|full|unprivileged]
-# HOST_IMAGE is a host image (kiri/Containerfile); this tree's enter-station.sh and engine-gate.mjs are laid over it
-# (a throwaway image), so the run checks the gate as this tree ships it. The container starts as root with
+# HOST_IMAGE is a host image (kiri/Containerfile); this tree's enter-station.sh and bootloader (built here for the
+# image's architecture; the engine gate is its `engine-gate`) are laid over it (a throwaway image), so the run checks
+# the gate as this tree ships it. The container starts as root with
 # PF_STATION_USER=0:0 (the host runs as root only) and --privileged, so the entrypoint starts the gate and stays root;
 # the driver, bundled into one file with esbuild, runs as the CMD. Names come from PF_CONTAINERS_E2E_PREFIX (default
 # pf-containers-e2e-$$): <prefix>host image, <prefix>state volume, <prefix>run container; all removed afterwards. Mode
@@ -21,12 +22,14 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
-cp "$root/apps/workstation/kiri/enter-station.sh" "$root/apps/workstation/kiri/engine-gate.mjs" "$work/"
+cp "$root/apps/workstation/kiri/enter-station.sh" "$work/"
+arch=$(docker image inspect --format '{{.Architecture}}' "$image")
+(cd "$root" && GOWORK=off CGO_ENABLED=0 GOOS=linux GOARCH=$arch go build -trimpath -o "$work/bootloader" ./cmd/bootloader)
 cat > "$work/Containerfile" <<EOF
 FROM $image
 USER root
 COPY --chmod=0555 enter-station.sh /opt/polyforge/bootstrap/enter-station.sh
-COPY --chmod=0444 engine-gate.mjs /opt/polyforge/bootstrap/engine-gate.mjs
+COPY --chmod=0555 bootloader /opt/polyforge/bootstrap/bootloader
 USER node
 EOF
 docker build -q -t "${prefix}host:e2e" -f "$work/Containerfile" "$work" > /dev/null
@@ -38,6 +41,6 @@ privileged=(--privileged)
 [[ $mode == unprivileged ]] && privileged=()
 docker create --name "${prefix}run" "${privileged[@]}" --init --user 0:0 -e PF_STATION_USER=0:0 \
   --mount "type=volume,src=${prefix}state,dst=/var/lib/polyforge/station" \
-  "${prefix}host:e2e" /opt/polyforge/node/bin/node /tmp/containers-e2e.mjs "$mode" > /dev/null
+  "${prefix}host:e2e" node /tmp/containers-e2e.mjs "$mode" > /dev/null
 docker cp "$work/containers-e2e.mjs" "${prefix}run:/tmp/containers-e2e.mjs"
 docker start -a "${prefix}run"

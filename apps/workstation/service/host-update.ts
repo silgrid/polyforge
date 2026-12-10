@@ -10,7 +10,7 @@ import { processStat } from './tool-install.ts';
 
 // The page's update of its own host, for a host the app reaches over HTTP(S) only (a remote Linux host, a browser):
 // POST /api/host/update {version} runs the Bundle bootstrap's own `upgrade <version>` — the command an owner runs with
-// `docker exec <station> node /opt/polyforge/bootstrap/bundle.mjs upgrade <version>` — and GET reports it. The
+// `docker exec <station> /opt/polyforge/bootstrap/bootloader upgrade <version>` — and GET reports it. The
 // bootstrap's supervisor does the update itself (stage 1, workstation/launcher/supervise.mjs): the channel and its signature, the
 // staging, the maintenance lease on the install-time origin, the daemon drain, the restart on the new release and the
 // rollback. That restart stops this station, so the command runs detached in a session of its own (setsid), its output
@@ -144,7 +144,7 @@ export function createHostUpdate({ state, terminals, maintaining, bootstrap = bu
       const startedAt = Date.now();
       writeSync(err, `${new Date(startedAt).toISOString()} host update to ${version}\n`);
       // pf's allowlisted environment (no service secret) and the state directory the bootstrap finds its socket under.
-      const child = spawn(process.execPath, [bootstrap, 'upgrade', version], {
+      const child = spawn(bootstrap, ['upgrade', version], {
         cwd: state, env: { ...pfEnv(), PF_STATION_STATE: state }, detached: true, stdio: ['ignore', out, err],
       });
       child.once('error', () => { /* No pid: refused below. */ });

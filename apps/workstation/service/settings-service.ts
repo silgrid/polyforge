@@ -557,7 +557,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   let checking: ReturnType<typeof readComponents> | undefined;
 
   /**
-   * The Bundle channel's newest version (`bundle.mjs check`); undefined on a host the Bundle does not run. From M stage 1
+   * The Bundle channel's newest version (`bootloader check`); undefined on a host the Bundle does not run. From M stage 1
    * answers it (launcher/README.md, M-design I4) and may refuse the newest release with `blocked`: `base-required` when
    * it needs a newer base image than this one (`requiredBase`, its level), which no Bundle update brings: the image
    * layer does (host-image.ts; the Mac's new app, a Linux host's installer --upgrade). `blockedMessage` says where.
@@ -566,7 +566,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
     const bundle = await installedBundle(state, bin);
     if (!bundle || !state) return;
     const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
-      execFile(process.execPath, [bootstrap, 'check'], {
+      execFile(bootstrap, ['check'], {
         cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 42_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
       }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
     });

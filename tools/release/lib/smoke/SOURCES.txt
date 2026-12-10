@@ -57,3 +57,7 @@
 #   host starts as root (PF_STATION_USER=0:0) and its former second, root host (step 8) is folded into it (tailscaled as
 #   uid 0, no /var/lib/tailscale, checked after the first connect); smokelib.Station leaves the HOME bind out (these
 #   smokes test the Bundle and the tailnet, not HOME; smoke-local.sh and kiri/smoke-exec-user.sh check it).
+# rc.4 (STAGE0-GO, polyforge#529: stage 0 is the static Go bootloader, every Bundle brings its own Node): msmoke.py
+#   drops legacy-adopt, the M image's seed run and its re-signed rehearsal image (the bootloader adopts no dev.22–25
+#   volume and reads no seed); prepare packages with --runtime and the real payload's requires.base; every exec runs
+#   /opt/polyforge/bootstrap/bootloader. Only the seedless channel-upgrade case is left in smoke-bundle.

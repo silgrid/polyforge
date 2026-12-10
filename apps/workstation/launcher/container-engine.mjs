@@ -3,16 +3,15 @@
 // <state>/containers/bin/<version>/ (kiri, kiri-init, docker, docker-buildx; service/container-engine-install.ts) and
 // names the one to run in <state>/containers/current; this launcher alone writes <state>/containers/engine.json
 // ({enabled}, the switch, kept across restarts). Kiri runs as root, so this launcher never spawns it: it asks the
-// image's engine gate (kiri/engine-gate.mjs, root, started by enter-station.sh in a privileged container) over
+// image's engine gate (bootloader engine-gate, root, started by enter-station.sh in a privileged container) over
 // /run/polyforge/engine.sock to run that version, and the gate's connection is the process — its end stops the
 // engine, the engine's exit ends it. The engine is ready once its Docker socket /run/kiri/docker.sock answers
 // `GET /_ping` (as this user: the socket's group is the station user's). Start, stop, crash restarts with backoff and
 // the stop with every Bundle switch follow tailscaled's rules (launcher/tailscale.mjs); its output goes to
 // <state>/containers/engine.log. The control socket's `{command:'containers', action:'status'|'start'|'stop'|'restart'}`
 // is the station's (service/host-containers.ts); a step agent of the station user could reach the control socket too,
-// as it can the gate (engine-gate.mjs says what the gate runs). No gate: an image before dev.31 (no engine-gate.mjs,
-// `image-outdated`) or a container that is not privileged (`not-privileged`); the switch then stays as it is and
-// nothing runs.
+// as it can the gate (internal/bootloader/gate.go says what the gate runs). No gate: a container that is not privileged
+// (`not-privileged`); the switch then stays as it is and nothing runs.
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { chmod, mkdir, rm } from 'node:fs/promises';
 import { request } from 'node:http';
@@ -23,7 +22,7 @@ import { untilReady } from './components.mjs';
 import { logTail } from './hub.mjs';
 import { rotatingLog } from './tailscale.mjs';
 
-/** The gate's request version (kiri/engine-gate.mjs versionPattern). */
+/** The gate's request version (internal/bootloader/gate.go engineVersion). */
 export const engineVersionPattern = /^(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})\.(0|[1-9]\d{0,5})$/;
 export const engineGateSocket = '/run/polyforge/engine.sock';
 export const engineSocket = '/run/kiri/docker.sock';
@@ -70,9 +69,8 @@ export function installedEngine(paths) {
 }
 
 /** Whether this container can run the engine: the gate listens (ok), or why not. */
-export function engineSupport(gateSocket, gateProgram) {
+export function engineSupport(gateSocket) {
   try { if (lstatSync(gateSocket).isSocket()) return 'ok'; } catch { /* no gate */ }
-  try { lstatSync(gateProgram); } catch { return 'image-outdated'; }
   return 'not-privileged';
 }
 
@@ -134,7 +132,7 @@ export function gateRun(gateSocket, version, log) {
  * socket's `containers` commands; status() answers at once from what this launcher knows.
  */
 export function containerEngine(location, { halted, gateSocket = engineGateSocket, dockerSocket = engineSocket,
-  gateProgram = join(bootstrapDir, 'engine-gate.mjs'), readyMs = engineReadyMs, stopMs = engineStopMs } = {}) {
+  readyMs = engineReadyMs, stopMs = engineStopMs } = {}) {
   const paths = enginePaths(location.state);
   // The run, the version it runs (or last tried), phase starting|running|stopped, a failure's code.
   const eng = { task: undefined, version: undefined, phase: 'stopped', reason: undefined, timer: undefined, backoff: 5000,
@@ -236,7 +234,7 @@ export function containerEngine(location, { halted, gateSocket = engineGateSocke
   // mode: boot (the launcher's own start), start (the command: a failure answers it) or restart (a backoff retry).
   async function ensure(mode) {
     if (!readSwitch(paths).enabled || alive()) return;
-    const support = engineSupport(gateSocket, gateProgram);
+    const support = engineSupport(gateSocket);
     const version = installedEngine(paths);
     const refusal = support !== 'ok' ? `engine-${support}` : !version ? 'engine-not-installed' : undefined;
     if (refusal) {
@@ -253,7 +251,7 @@ export function containerEngine(location, { halted, gateSocket = engineGateSocke
 
   async function status() {
     const { enabled } = readSwitch(paths);
-    const support = engineSupport(gateSocket, gateProgram);
+    const support = engineSupport(gateSocket);
     const installed = installedEngine(paths);
     const running = alive();
     let state;
@@ -274,7 +272,7 @@ export function containerEngine(location, { halted, gateSocket = engineGateSocke
   }
 
   async function start() {
-    const support = engineSupport(gateSocket, gateProgram);
+    const support = engineSupport(gateSocket);
     if (support !== 'ok') throw new Failure(`engine-${support}`);
     if (!installedEngine(paths)) throw new Failure('engine-not-installed');
     if (!readSwitch(paths).enabled) await save(true);

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// build.mjs — bundles the TS pf CLI into bin/pf (polyforge#286 dev.29 C0;
-// CONTRACT appendix D1): one ESM file, first line the image's node
-// (`#!/opt/polyforge/node/bin/node`), node:* left external, the workspace
+// build.mjs — bundles the TS pf CLI into one ESM file, a Bundle's bin/pf.mjs
+// (the Bundle's bin/pf runs it on the release's own Node; CONTRACT appendix
+// I): first line `#!/usr/bin/env node` for a checkout's own use (a Bundle
+// never runs it by that line), node:* left external, the workspace
 // packages bundled from their TypeScript sources (export condition
 // "source"), each lane's verb module included through the kernel's glob
 // import and initialized only when its verb runs. The version and the
@@ -26,7 +27,7 @@ const { values } = parseArgs({
     outfile: { type: 'string', default: join(pkg, 'dist', 'bin', 'pf') },
     version: { type: 'string', default: process.env.PF_BUILD_VERSION || 'dev' },
     commit: { type: 'string', default: process.env.PF_BUILD_COMMIT || '' },
-    shebang: { type: 'string', default: '/opt/polyforge/node/bin/node' },
+    shebang: { type: 'string', default: '/usr/bin/env node' },
     metafile: { type: 'string' },
   },
 });

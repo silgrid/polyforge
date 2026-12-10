@@ -13,9 +13,9 @@
 # moved to it, so ssh and git agree with HOME.
 #
 # In a privileged container (CAP_SYS_ADMIN in this root shell's effective set) it first starts the engine gate,
-# engine-gate.mjs, as root in its own session: Kiri's engine and the launcher that supervises it run as root. The
-# gate's socket /run/polyforge/engine.sock is root's (0600): every process of the host reaches it, a step agent
-# included (engine-gate.mjs says what it runs). Not privileged, or started without PF_STATION_USER (the image's own
+# `bootloader engine-gate`, as root in its own session: Kiri's engine and the launcher that supervises it run as root.
+# The gate's socket /run/polyforge/engine.sock is root's (0600): every process of the host reaches it, a step agent
+# included (internal/bootloader/gate.go says what it runs). Not privileged, or started without PF_STATION_USER (the image's own
 # user), there is no gate and the engine stays off.
 # shellcheck disable=SC2016 # The awk programs are single-quoted on purpose.
 set -euo pipefail
@@ -31,7 +31,7 @@ start_gate() {
   local caps
   caps=$(awk '$1 == "CapEff:" { print $2 }' /proc/self/status)
   [[ $caps =~ ^[0-9a-f]{1,16}$ ]] && (((16#$caps >> 21) & 1)) || return 0
-  setsid -f /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/engine-gate.mjs \
+  setsid -f /opt/polyforge/bootstrap/bootloader engine-gate \
     --state "${PF_STATION_STATE:-/var/lib/polyforge/station}" --owner 0:0 < /dev/null || true
 }
 

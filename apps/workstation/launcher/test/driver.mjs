@@ -1,16 +1,16 @@
 // Runs inside a private network (and mount) namespace for hub-run.mjs, the stage 1 end-to-end tests over two stages:
 // serves the signed channel, writes the image's channel.json (new format) for its port, then the
-// plan's steps — start `bundle.mjs boot` (until a launcher is ready, or with wait 'station' until a delayed fixture
+// plan's steps — start `bootloader boot` (until a launcher is ready, or with wait 'station' until a delayed fixture
 // station is up and waiting) or stop it (how long it took to exit, how many hub processes and processes of any release
 // outlived it: those are killed), write or read a file under the state directory, mount a 16 MiB tmpfs on
-// <state>/aihub, run `bundle.mjs <args>` (in the background until a join), sleep, poll `<aihub|tailscale> status`
+// <state>/aihub, run `bootloader <args>` (in the background until a join), sleep, poll `<aihub|tailscale> status`
 // until a state, kill -9 the hub or tailscaled, list tailscaled's pids, ask it its BackendState (once, or while
 // background commands run), send one raw line to the control socket, list <state>/tailscale, read boot-state, or wait
 // for a file to appear, or ask the station's pf socket (engine) — and prints every step's outcome with how long its
 // command took. With FIXTURE_PROXY=1 the channel's origin is http://channel.invalid:<port>, which only a proxy in this
-// namespace (proxy.mjs) resolves, every bundle.mjs gets HTTP_PROXY, and the proxy's log is printed as `proxied`.
-// With DRIVER_GATE (a directory) it first starts the image's engine gate as root of this namespace with
-// that directory as its --root, bound over /run so the launcher finds the gate and Kiri's socket where an image has
+// namespace (proxy.mjs) resolves, every bootloader run gets HTTP_PROXY, and the proxy's log is printed as `proxied`.
+// With DRIVER_GATE (a directory) it first starts the engine gate (`bootloader engine-gate` of the Go binary
+// DRIVER_GATE_BIN) as root of this namespace with that directory as its --root, bound over /run so the launcher finds the gate and Kiri's socket where an image has
 // them; `containers` steps ask the control socket, `until-engine` polls it, `kill-engine` and `engine-pids` concern
 // the fake kiri.
 import { execFile, execFileSync, spawn } from 'node:child_process';
@@ -38,7 +38,7 @@ await writeFile(join(bootstrap, 'channel.json'), JSON.stringify({ ...base,
 const env = { ...process.env, ...(proxy && { HTTP_PROXY: proxy.url }), PF_STATION_STATE: state, POLYFORGE_DATA_DIR: join(state, 'polyforge-data'),
   XDG_CONFIG_HOME: join(state, 'polyforge-config'), PF_STATION_ORIGIN: process.env.FIXTURE_ORIGIN ?? 'https://station.example.test:8443/',
   PF_STATION_PASSWORD: 'fixture password', PF_LAUNCHER_TEST_BOOTSTRAP: bootstrap };
-const bundle = join(bootstrap, 'bundle.mjs');
+const bundle = join(bootstrap, 'bootloader');
 let gate;
 if (process.env.DRIVER_GATE) {
   const root = process.env.DRIVER_GATE;
@@ -46,7 +46,7 @@ if (process.env.DRIVER_GATE) {
   mkdirSync(join(root, 'etc'), { recursive: true });
   writeFileSync(join(root, 'etc/group'), 'station:x:0:\n');
   execFileSync('mount', ['--bind', join(root, 'run'), '/run']);
-  gate = spawn(process.execPath, [join(bootstrap, 'engine-gate.mjs'), '--state', state, '--owner', '0:0', '--root', root],
+  gate = spawn(process.env.DRIVER_GATE_BIN, ['engine-gate', '--state', state, '--owner', '0:0', '--root', root],
     { stdio: ['ignore', 'ignore', 'inherit'] });
   gate.exited = new Promise(resolve => gate.once('exit', resolve));
   for (let i = 0; i < 100 && !existsSync('/run/polyforge/engine.sock'); i++) await delay(50);
@@ -74,7 +74,7 @@ const at = path => join(state, ...resolve(path.split('/')));
 const cli = raw => {
   const args = resolve(raw);
   const began = Date.now();
-  return new Promise(resolve => execFile(process.execPath, [bundle, ...args], { env }, (error, stdout, stderr) =>
+  return new Promise(resolve => execFile(bundle, args, { env }, (error, stdout, stderr) =>
     resolve({ code: error ? error.code : 0, stdout: stdout ? JSON.parse(stdout) : undefined,
       stderr: stderr.trim().split('\n').filter(Boolean), ms: Date.now() - began })));
 };
@@ -115,12 +115,8 @@ for (const step of JSON.parse(plan)) {
     writeFileSync(at(step.path), step.value, { flag: step.append ? 'a' : 'w' });
   } else if (step.do === 'start') {
     const from = diagnostics.length;
-    // The real bootloader wants the supervisor lock held by its caller, as boot-station.sh does (fd 9, CONTRACT §I1.12 B1).
     mkdirSync(join(state, 'components'), { recursive: true });
-    supervisor = process.env.DRIVER_LOCK === '1'
-      ? spawn('sh', ['-c', 'exec 9>>"$1"; flock -n 9 || exit 1; exec "$2" "$3" boot', 'sh', join(state, 'components/supervisor.lock'),
-        process.execPath, bundle], { env, stdio: ['ignore', 'ignore', 'pipe'] })
-      : spawn(process.execPath, [bundle, 'boot'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
+    supervisor = spawn(bundle, ['boot'], { env, stdio: ['ignore', 'ignore', 'pipe'] });
     supervisor.stderr.on('data', chunk => { diagnostics += chunk; });
     supervisor.exited = new Promise(resolve => supervisor.once('exit', resolve));
     const marker = step.until ?? 'launcher ready';

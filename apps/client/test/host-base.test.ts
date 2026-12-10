@@ -19,7 +19,7 @@ const image = (n: number) => `sha256:${String(n).repeat(64).slice(0, 64)}`;
 function basePayload(version: string, archive: Buffer, extra: object = {}) {
   return {
     schema: 2, kind: 'base', channel: 'rc', version, published: '2026-12-05T00:00:00Z', platform: 'linux/arm64',
-    level: 1, stage0: 2, security: false, rawSize: archive.length * 3, imageId: `sha256:${sha(Buffer.from(version))}`,
+    level: 5, stage0: 3, security: false, rawSize: archive.length * 3, imageId: `sha256:${sha(Buffer.from(version))}`,
     manifestDigest: `sha256:${'d'.repeat(64)}`, node: '24', mise: '1', file: `polyforge-base-${version}-arm64.tar.zst`,
     size: archive.length, sha256: sha(archive), ...extra,
   };
@@ -83,8 +83,8 @@ async function setup(t: { after(fn: () => unknown): void }, options: { minLevel?
 const archiveOf = (size: number, fill = 7) => Buffer.from(Array.from({ length: size }, (_, i) => (i * fill) % 251));
 const failsWith = (code: string) => (error: unknown) => error instanceof HostBaseError && error.code === code;
 
-test('the lowest base level the app runs is 1: every image released so far is level 1', () => {
-  assert.equal(MIN_BASE_LEVEL, 1);
+test('the lowest base level the app runs is 5: the first images whose stage 0 is the bootloader the app runs', () => {
+  assert.equal(MIN_BASE_LEVEL, 5);
 });
 
 test('the channel\'s arm64 base: the signed base/arm64 pointer, as start.mjs\'s trusted base.json and its file URL', async t => {
@@ -92,8 +92,8 @@ test('the channel\'s arm64 base: the signed base/arm64 pointer, as start.mjs\'s 
   const archive = archiveOf(2500);
   const payload = channel.publish('0.3.0-dev.31', archive);
   const offer = await base.latest();
-  assert.deepEqual(offer.base, { schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.31', level: 1, imageId: payload.imageId,
-    sha256: payload.sha256, size: archive.length, rawSize: payload.rawSize, stage0: 2 });
+  assert.deepEqual(offer.base, { schema: 1, platform: 'linux/arm64', version: '0.3.0-dev.31', level: 5, imageId: payload.imageId,
+    sha256: payload.sha256, size: archive.length, rawSize: payload.rawSize, stage0: 3 });
   assert.equal(offer.url, 'https://dl.example.test/channels/rc/base/arm64/polyforge-base-0.3.0-dev.31-arm64.tar.zst');
 });
 
@@ -119,15 +119,15 @@ test('no arm64 base on the channel and no network are told apart; the first one 
 });
 
 test('a base below the app\'s lowest level is refused on the channel and asks for an upgrade when stored', async t => {
-  const { channel, base, dir } = await setup(t, { minLevel: 2 });
+  const { channel, base, dir } = await setup(t, { minLevel: 6 });
   channel.publish('0.3.0-dev.31', archiveOf(100));
-  await assert.rejects(base.latest(), (error: unknown) => failsWith('too-old')(error) && /base level 1/.test((error as Error).message) &&
-    /base level 2/.test((error as Error).message));
-  const stored = { schema: 1 as const, platform: 'linux/arm64' as const, version: '0.3.0-dev.30', level: 1, imageId: image(1),
+  await assert.rejects(base.latest(), (error: unknown) => failsWith('too-old')(error) && /base level 5/.test((error as Error).message) &&
+    /base level 6/.test((error as Error).message));
+  const stored = { schema: 1 as const, platform: 'linux/arm64' as const, version: '0.3.0-dev.30', level: 5, imageId: image(1),
     sha256: 'a'.repeat(64), size: 1, rawSize: 1 };
   assert.equal(base.needsUpgrade(null), true);
   assert.equal(base.needsUpgrade(stored), true);
-  assert.equal(base.needsUpgrade({ ...stored, level: 2 }), false);
+  assert.equal(base.needsUpgrade({ ...stored, level: 6 }), false);
   assert.deepEqual(await readdir(dir).catch(() => []), []);
 });
 
@@ -241,7 +241,7 @@ test('a start gets its base: the stored one at or above the lowest level as is, 
   const make = (minLevel: number) => new HostBase({ dir, envelopeFetch: channel.envelopeFetch, rangeFetch: channel.rangeFetch,
     channel: () => channel.channel, segment: 1000, retryDelayMs: 1, minLevel });
   const ask = async (current: number, wanted: number) => { asked.push([current, wanted]); return answer; };
-  channel.publish('0.3.0-dev.30', archiveOf(700));
+  channel.publish('0.3.0-dev.30', archiveOf(700), { level: 1 });
   // Nothing stored: the first start downloads without asking.
   const first = await make(1).ensure({ ask });
   assert.equal(first.version, '0.3.0-dev.30');

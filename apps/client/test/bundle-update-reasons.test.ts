@@ -22,7 +22,7 @@ const rolledBack = ['component-health-failed', 'upgrade-operation-failed', 'aihu
   'aihub-restore-required', 'aihub-snapshot-space', 'aihub-schema-newer', 'aihub-schema-pending', 'aihub-migrate-failed',
   'aihub-identity-failed', 'aihub-start-failed', 'aihub-not-ready', 'aihub-default-cell-taken'];
 // Stage 0's own rolled-back reasons (workstation/boot: a trial that failed without FAIL, a candidate it refused); they
-// pass through stage 1's upgrade answer unchanged. Checked against boot/bootloader.mjs below.
+// pass through stage 1's upgrade answer unchanged. Checked against stage 0's Go sources (internal/bootloader) below.
 const stage0RolledBack = ['trial-exit', 'trial-watchdog', 'trial-timeout', 'trial-interrupted', 'version-not-newer',
   'release-signature-invalid', 'release-manifest-invalid', 'release-tree-mismatch', 'release-layout-invalid', 'release-unsigned',
   'release-missing', 'base-too-old', 'state-write-failed'];
@@ -57,8 +57,8 @@ const tailscaleUnanswered: Record<string, string> = {
 // 设置 → 主机 → 开发环境 → 容器引擎 (dev.31): a refused `containers start|restart` (the control socket's {error}) or a
 // failed engine's status reason, through the host's /api/host/containers. The station words them itself
 // (workstation/service/host-containers.ts codeText, the view's `message` SettingsContainers shows), so their sentences
-// are checked there. engine-image-outdated and engine-not-privileged are raised as `engine-${support}`, which the scan
-// below does not read; the station words them too.
+// are checked there. engine-not-privileged is raised as `engine-${support}`, which the scan
+// below does not read; the station words it too.
 const containers = ['engine-not-installed', 'engine-start-failed', 'engine-not-ready', 'engine-exited', 'engine-busy',
   'engine-gate-unavailable', 'engine-data-invalid'];
 // What the container engine logs but no page meets, each with why.
@@ -121,13 +121,14 @@ test('every code a page can meet reads as a sentence of its own', () => {
     assert.match(updateRefusal(code, '本机') ?? '', /^本机未更新：\S/, code);
   }
   for (const code of [...rolledBack, ...stage0RolledBack]) assert.match(rollbackReason(code) ?? '', /。$/, code);
-  const bootloader = readFileSync(new URL('../../workstation/boot/bootloader.mjs', import.meta.url), 'utf8');
-  for (const code of stage0RolledBack) assert.ok(bootloader.includes(`'${code}'`), code);
+  const stage0 = new URL('../../../internal/bootloader/', import.meta.url);
+  const bootloader = readdirSync(stage0).filter(name => name.endsWith('.go')).map(name => readFileSync(new URL(name, stage0), 'utf8')).join('\n');
+  for (const code of stage0RolledBack) assert.ok(bootloader.includes(`"${code}"`), code);
   assert.doesNotMatch(aihubReason('aihub-restore-interrupted'), /操作未完成/);
   for (const code of aihub) assert.doesNotMatch(aihubReason(code), /操作未完成/, code);
   for (const code of [...tailscale, ...remoteRoute]) assert.doesNotMatch(remoteReason(code), /操作未完成/, code);
   // The container engine's codes: the station's own sentence, a whole one, in the page's words.
-  for (const code of [...containers, 'engine-image-outdated', 'engine-not-privileged']) {
+  for (const code of [...containers, 'engine-not-privileged']) {
     assert.match(containersText[code] ?? '', /^\S.*。$/, code);
     assert.doesNotMatch(containersText[code], /工作站|客户端|宿主机|Cell/, code);
   }

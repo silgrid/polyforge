@@ -1,5 +1,5 @@
 // carries: apps/workstation/launcher/supervise.mjs
-// The resident stage 1 end to end: a temporary image whose bundle.mjs is the stage 0 stand-in (test/stage0.mjs),
+// The resident stage 1 end to end: a temporary image whose stage 0 is the stand-in (test/stage0.mjs),
 // releases that carry this launcher, the fake pf / AIHub / station / tailscaled (one station with its engine, CONTRACT
 // 附录 D), a signed channel, all inside a private network and mount namespace (test/driver.mjs, hub-run.mjs). Stage 1
 // records a switch and exits 75; the stand-in runs the trial and starts the old release in rollback mode on failure.

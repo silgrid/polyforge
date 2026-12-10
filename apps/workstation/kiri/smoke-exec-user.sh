@@ -9,7 +9,7 @@
 # root's, 0600), that a plain `docker exec` is root and so is the migration
 # pump's `docker exec -i --user 0:0` into a root 0700 directory, that pf, git
 # and ssh work in the host's own files, that the Mac app's update — a plain
-# `docker exec ID node bundle.mjs check|upgrade` (client/src/main/local-workstation.ts),
+# `docker exec ID bootloader check|upgrade` (client/src/main/local-workstation.ts),
 # root with PF_STATION_USER=0:0 — with SMOKE_UPGRADE=VERSION also the upgrade,
 # works, that start.mjs's offline `status` (offlineArgs) answers once the
 # container stopped, and that a file in ~ is still there in a new container.
@@ -28,7 +28,7 @@ unset DOCKER_CONTEXT
 engine=(docker --host unix:///var/run/docker.sock)
 here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 fail() { printf 'Smoke: %s\n' "$1" >&2; exit 1; }
-bundle=/opt/polyforge/bootstrap/bundle.mjs
+bundle=/opt/polyforge/bootstrap/bootloader
 state=/var/lib/polyforge/station
 cleanup() {
   "${engine[@]}" rm -f "$name" >/dev/null 2>&1 || true
@@ -116,11 +116,11 @@ run_host
 [[ $("${engine[@]}" exec "$name" id -u) == 0 ]] || fail 'a plain docker exec is not root'
 # shellcheck disable=SC2016 # Expanded by the container shell.
 "${engine[@]}" exec "$name" bash -ec '
-  # Stage 0 (boot-station.sh execs bundle.mjs boot in place of the entrypoint) under tini, and stage 1 (supervise.mjs).
+  # Stage 0 (`bootloader boot`, which the entrypoint execs in its place) under tini, and stage 1 (supervise.mjs).
   stage0= stage1= sandbox=
   for p in /proc/[0-9]*; do
     cmd=$(tr "\0" " " < "$p/cmdline" 2>/dev/null) || continue
-    if [[ $cmd == *" /opt/polyforge/bootstrap/bundle.mjs boot " ]]; then
+    if [[ $cmd == "/opt/polyforge/bootstrap/bootloader boot " ]]; then
       stage0=$(awk "/^Uid:/ { print \$2 } /^PPid:/ { ppid = \$2 } END { print ppid }" "$p/status" | paste -sd:)
     elif [[ $cmd == *"/station/launcher/supervise.mjs"* ]]; then
       stage1=$(awk "/^Uid:/ { print \$2 }" "$p/status")
@@ -140,7 +140,7 @@ diff <(grep -v '^root:' <<< "$image_passwd") <("${engine[@]}" exec "$name" grep 
 "${engine[@]}" exec "$name" bash -ec '
   test "$(stat -c "%u:%g %a %F" /run/polyforge/engine.sock)" = "0:0 600 socket"
   for p in /proc/[0-9]*; do
-    [[ $(tr "\0" " " < "$p/cmdline" 2>/dev/null) == "/opt/polyforge/node/bin/node /opt/polyforge/bootstrap/engine-gate.mjs "* ]] || continue
+    [[ $(tr "\0" " " < "$p/cmdline" 2>/dev/null) == "/opt/polyforge/bootstrap/bootloader engine-gate "* ]] || continue
     test "$(awk "/^Uid:/ { print \$2 }" "$p/status")" = 0
     exit 0
   done
@@ -161,10 +161,10 @@ diff <(grep -v '^root:' <<< "$image_passwd") <("${engine[@]}" exec "$name" grep 
 printf 'smoke part' | "${engine[@]}" exec -i --user 0:0 "$name" sh -c 'cat >> "$1"' _ /workspace/v02-import/.part-smoke ||
   fail "the migration pump's exec cannot write into a root 0700 directory"
 [[ $("${engine[@]}" exec "$name" stat -c '%u:%g %s' /workspace/v02-import/.part-smoke) == '0:0 10' ]] || fail 'the pumped part is not root'"'"'s'
-check=$("${engine[@]}" exec "$name" node "$bundle" check) || fail 'bundle.mjs check through docker exec'
+check=$("${engine[@]}" exec "$name" "$bundle" check) || fail 'bootloader check through docker exec'
 printf 'Bundle check through docker exec: %s\n' "$check"
 if [[ -n ${SMOKE_UPGRADE:-} ]]; then
-  upgrade=$("${engine[@]}" exec "$name" node "$bundle" upgrade "$SMOKE_UPGRADE") || fail "bundle.mjs upgrade $SMOKE_UPGRADE: $upgrade"
+  upgrade=$("${engine[@]}" exec "$name" "$bundle" upgrade "$SMOKE_UPGRADE") || fail "bootloader upgrade $SMOKE_UPGRADE: $upgrade"
   python3 -c 'import json, sys; info = json.loads(sys.argv[1]); assert info["status"] == "upgraded", info' "$upgrade" ||
     fail "unexpected upgrade result: $upgrade"
   printf 'Bundle upgrade through docker exec: %s\n' "$upgrade"
@@ -185,5 +185,5 @@ run_host
 [[ $("${engine[@]}" exec "$name" cat /root/.smoke-home) == smoke ]] || fail "a new container's /root lost ~"
 "${engine[@]}" exec "$name" ssh -G smoke 2>/dev/null | grep -qx 'hostname 192.0.2.1' || fail "a new container's ~/.ssh/config is gone"
 stop_host
-printf 'PASS: Mac path as root: stage 0, stage 1 and docker exec run as root with IS_SANDBOX=1 and HOME=/root (the state volume'"'"'s home, kept by a new container), the engine gate listens as root, pf, git, ssh and the pump'"'"'s exec work; offline status answers; no file of node'"'"'s left after bundle.mjs %s\n' \
+printf 'PASS: Mac path as root: stage 0, stage 1 and docker exec run as root with IS_SANDBOX=1 and HOME=/root (the state volume'"'"'s home, kept by a new container), the engine gate listens as root, pf, git, ssh and the pump'"'"'s exec work; offline status answers; no file of node'"'"'s left after bootloader %s\n' \
   "${SMOKE_UPGRADE:+check and upgrade }${SMOKE_UPGRADE:-check}"

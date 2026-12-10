@@ -27,7 +27,7 @@ const state = !stateful ? undefined : existsSync(statePath) ? JSON.parse(readFil
 const save = () => stateful && writeFileSync(statePath, JSON.stringify(state));
 const knownContainer = id => id === fixture.container || (stateful && Object.hasOwn(state.containers, id));
 // Stage 0 in a one-shot container: offline[image][command] = { code, stdout }, or a list of them answered in turn.
-const offlineCommand = args.includes('--entrypoint') && args.includes('/opt/polyforge/bootstrap/bundle.mjs');
+const offlineCommand = args.includes('--entrypoint') && args.includes('/opt/polyforge/bootstrap/bootloader');
 if (contextFlag !== '--context' || context !== 'kiri' || call.overridesPresent) process.exit(2);
 // start.mjs's handover of the volumes to root (handScript in a one-shot container, unnamed: `fail: 'run'` is about the
 // others): done unless `handed: false`, until a `hand` run that `handFail` does not fail (exit 1) records it in
@@ -54,7 +54,7 @@ if (args[0] === fixture.fail) {
 
 if (offlineCommand) {
   const image = args[args.indexOf('--entrypoint') + 2];
-  const command = args[args.indexOf('/opt/polyforge/bootstrap/bundle.mjs') + 1];
+  const command = args[args.indexOf('/opt/polyforge/bootstrap/bootloader') + 1];
   if (stateful && !state.images[image]) process.exit(125);
   const configured = fixture.offline?.[image]?.[command] ?? { code: 2, stdout: '' };
   const answers = Array.isArray(configured) ? configured : [configured];

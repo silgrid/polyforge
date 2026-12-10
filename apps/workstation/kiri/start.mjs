@@ -21,12 +21,12 @@ const versionPattern = /^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za
 // The host's two named volumes, created by the first run and kept across every later one.
 const volumes = Object.freeze({ state: 'polyforge-kiri-state', workspace: 'polyforge-kiri-workspace' });
 const volumeTargets = Object.freeze({ state: '/var/lib/polyforge/station', workspace: '/workspace' });
-// Stage 0 in the image (workstation/boot/CONTRACT.md §I1.1), run with the image's own Node.
-const stage0 = ['/opt/polyforge/node/bin/node', '/opt/polyforge/bootstrap/bundle.mjs'];
+// Stage 0 in the image (workstation/boot/CONTRACT.md §I1.1), an executable.
+const stage0 = ['/opt/polyforge/bootstrap/bootloader'];
 const entrypoint = '/opt/polyforge/bootstrap/enter-station.sh';
 // The Mac's host user is root (dev.31), as an SSH-installed Linux host's (README 主机用户): the container runs
 // privileged and is entered as root with PF_STATION_USER=0:0, so enter-station.sh starts the container engine's gate
-// (engine-gate.mjs, Kiri inside the host) and stays root; IS_SANDBOX=1 lets Claude Code bypass permissions as root.
+// (`bootloader engine-gate`, Kiri inside the host) and stays root; IS_SANDBOX=1 lets Claude Code bypass permissions as root.
 // HOME is root's own /root, the state volume's home bound there (stateHome): the same directory the image's HOME
 // names (/var/lib/polyforge/station/home). The volumes are Kiri's named volumes inside its VM, so nothing on macOS
 // becomes root's. The one-shot stage 0 runs (offlineArgs) are root too, not privileged.
@@ -370,7 +370,7 @@ async function containerRunning(docker, container) {
  *
  * `sh -c handScript hand STATE WORKSPACE MODE` prints `handed` (exit 0) once the state directory is 0:0; otherwise
  * MODE `check` prints `unhanded` and MODE `hand` hands the files over, then prints `handed` — or `busy`, changing
- * nothing, while a host runs on the volume (its stage 0 holds components/supervisor.lock, kiri/boot-station.sh) or
+ * nothing, while a host runs on the volume (its stage 0 holds components/supervisor.lock) or
  * another handover does.
  */
 export const handScript = `set -eu

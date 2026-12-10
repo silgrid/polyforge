@@ -34,7 +34,7 @@ curl -fsSL https://polyforge.silgrid.ai/install-mac.sh | sh
    img=$(docker --context kiri image ls --no-trunc -q --filter label=ai.silgrid.polyforge.base=1 | head -n 1)
    run() { docker --context kiri run --rm --network none --init --pull never \
      --mount type=volume,src=polyforge-kiri-state,dst=/var/lib/polyforge/station \
-     --entrypoint /opt/polyforge/bootstrap/enter-station.sh "$img" /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs "$@"; }
+     --entrypoint /opt/polyforge/bootstrap/enter-station.sh "$img" /opt/polyforge/bootstrap/bootloader "$@"; }
    run status      # selection.current.id 与 selection.previous.id
    run revert --expect-current <current.id> --to <previous.id>
    ```

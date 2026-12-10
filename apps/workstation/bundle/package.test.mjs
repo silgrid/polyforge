@@ -13,7 +13,7 @@ import { fileURLToPath } from 'node:url';
 import { keyIdFor, verifyEnvelope } from '../channel/envelope.mjs';
 import { materialize } from '../boot/test/vectors/make-vectors.mjs';
 import { releaseTrees as referenceTrees } from '../boot/test/vectors/tree-digest.mjs';
-import { AIHUB_ENTRY, checkEntries, checkPf, COMPONENTS, LAUNCHER_REQUIRED, PF_SHEBANG, scanRelease, scanTree, treeManifest, treeOf } from './package.mjs';
+import { AIHUB_ENTRY, checkEntries, checkPf, COMPONENTS, LAUNCHER_REQUIRED, NODE_ENTRY, PF_WRAPPER, scanRelease, scanTree, treeManifest, treeOf } from './package.mjs';
 
 const script = fileURLToPath(new URL('./package.mjs', import.meta.url));
 const source = fileURLToPath(new URL('../service/', import.meta.url));
@@ -35,44 +35,9 @@ const officialHash = files => `sha256:${digest(Buffer.concat(files.flatMap(([pat
 })))}`;
 const roots = Object.fromEntries(COMPONENTS);
 
-// The dev.22–25 runtime's ZIP validator, verbatim from runtime.mjs:149-184 (dev.25): stage 1 extracts every component
-// ZIP by the same rules (launcher/release.mjs extractZip), so each component must pass it.
-const oldExtractZip = String.raw`
-import os, shutil, stat, sys, zipfile
-archive, root, limit = sys.argv[1:]
-with zipfile.ZipFile(archive) as bundle:
-    entries = bundle.infolist()
-    if len(entries) > 20000 or sum(item.file_size for item in entries) > int(limit):
-        raise ValueError('archive limits')
-    seen = set()
-    for item in entries:
-        name = item.orig_filename
-        directory = item.is_dir()
-        parts = name.removesuffix('/').split('/')
-        mode = item.external_attr >> 16
-        if (len(name.encode()) > 512 or len(parts) > 32 or any(p in ('', '.', '..') for p in parts)
-                or any(ord(c) < 32 or ord(c) == 127 or c in '\\:' for c in name)
-                or parts[0] not in ('bin', 'station', 'web', 'workflows')
-                or len(parts) == 1 and not directory
-                or parts[0] == 'bin' and len(parts) > 1 and (parts != ['bin', 'pf'] or directory)
-                or stat.S_IFMT(mode) not in (0, stat.S_IFDIR if directory else stat.S_IFREG)
-                or item.flag_bits & 1 or item.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
-                or directory and item.file_size != 0 or tuple(parts) in seen):
-            raise ValueError('invalid member')
-        seen.add(tuple(parts))
-        dest = os.path.join(root, *parts)
-        if directory:
-            os.makedirs(dest, mode=0o700, exist_ok=True)
-        else:
-            os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
-        with bundle.open(item) as src:
-            if not directory:
-                with open(dest, 'xb') as out:
-                    shutil.copyfileobj(src, out)
-                    if out.tell() != item.file_size:
-                        raise ValueError('invalid member size')
-                os.chmod(dest, 0o700 if name == 'bin/pf' or mode & 0o111 else 0o600)
-`;
+// Stage 1's ZIP extractor (launcher/release.mjs extractZip, a Python program it runs per component): each component
+// must pass it under its own root.
+const stageOneExtractZip = /const extractZip = String\.raw`([\s\S]*?)`;/.exec(readFileSync(new URL('../launcher/release.mjs', import.meta.url), 'utf8'))[1];
 
 /** Every file of the service's pi-extensions tree outside its test/ directories, named as the ZIP should. */
 async function piExtensionSources(dir = join(source, 'pi-extensions'), parent = 'station/pi-extensions') {
@@ -110,6 +75,7 @@ async function fixture(t, arch = 'arm64') {
   const formatSkill = join(artifact, 'skills', 'output-format');
   const web = join(root, 'web');
   const launcher = join(root, 'launcher');
+  const runtime = join(root, 'runtime');
   const output = join(root, 'release');
   await mkdir(join(workflows, 'micro'), { recursive: true });
   await mkdir(join(skill, 'hooks'), { recursive: true });
@@ -117,10 +83,15 @@ async function fixture(t, arch = 'arm64') {
   await mkdir(join(web, 'assets'), { recursive: true });
   await mkdir(join(launcher, 'test'), { recursive: true });
   await mkdir(join(launcher, 'lib'), { recursive: true });
+  await mkdir(join(runtime, 'bin'), { recursive: true });
 
-  // bin/pf is the TS pf (CONTRACT 附录 D1): one shebang JavaScript file the packager checks and asks its version.
-  const pf = Buffer.from(`${PF_SHEBANG}\nprocess.stdout.write(JSON.stringify({ version: 'v0.3.0-dev.26', commit: 'fixture' }) + '\\n');\n`);
+  // The pf artifact's pf is the TS pf, bin/pf.mjs in the Bundle: JavaScript the packager checks and asks its version.
+  const pf = Buffer.from(`#!/usr/bin/env node\nprocess.stdout.write(JSON.stringify({ version: 'v0.3.0-dev.26', commit: 'fixture' }) + '\\n');\n`);
   await writeFile(join(artifact, 'pf'), pf, { mode: 0o600 });
+  // The release's Node (runtime/): the packager inspects the ELF header without executing it.
+  const node = elf(arch);
+  await writeFile(join(runtime, 'bin', 'node'), node, { mode: 0o700 });
+  await writeFile(join(runtime, 'LICENSE'), 'Node.js license\n');
   // The AIHub (附录 D2): the packager inspects the ELF header and hashes the full fixture without executing it.
   const aihub = elf(arch);
   await writeFile(join(artifact, 'aihub'), aihub, { mode: 0o600 });
@@ -147,13 +118,13 @@ async function fixture(t, arch = 'arm64') {
 
   function run(overrides = {}, signingKey = key, extra = []) {
     const options = {
-      version, channel: 'dev', arch, 'pf-artifact': artifact, 'aihub-sha256': digest(aihub), web, out: output, published,
+      version, channel: 'dev', arch, 'pf-artifact': artifact, 'aihub-sha256': digest(aihub), runtime, web, out: output, published,
       'requires-base': '1', 'key-name': 'test', launcher, ...overrides,
     };
     const args = Object.entries(options).filter(([, value]) => value !== null).flatMap(([name, value]) => [`--${name}`, value]);
     return spawnSync(process.execPath, [script, ...args, ...extra], { input: signingKey, encoding: 'utf8' });
   }
-  return { root, artifact, workflows, skill, formatSkill, web, launcher, output, pf, aihub, run };
+  return { root, artifact, workflows, skill, formatSkill, web, launcher, runtime, output, pf, aihub, node, run };
 }
 
 /** A 64-bit Linux ELF header for ARCH (the packager reads 64 bytes), and a payload. */
@@ -239,7 +210,7 @@ for (const vector of vectors.releaseErrors) {
 // ------------------------------------------------------------------------------------------------ packaging
 for (const arch of ['arm64', 'amd64']) {
   test(`packages the ${arch} components and signed schema-2 envelope, no old-format ZIP`, async t => {
-    const { root, pf, aihub, launcher, formatSkill, run } = await fixture(t, arch);
+    const { root, pf, aihub, node, launcher, formatSkill, run } = await fixture(t, arch);
     const built = run();
     assert.equal(built.status, 0, built.stderr);
     const out = join(root, 'release', arch);
@@ -247,7 +218,7 @@ for (const arch of ['arm64', 'amd64']) {
     // No release.json: the seedless image carries no seed (boot/CONTRACT.md 附录 B2); stage 0 writes .release.json itself.
     // No legacy/ either: /bundle/dev2 stays frozen at dev.28, the old single-ZIP format is no longer made.
     assert.deepEqual((await readdir(out)).sort(), ['components', `manifest-${version}.json`, `payload-${version}.json`]);
-    assert.deepEqual((await readdir(join(out, 'components'))).sort(), ['pf.zip', 'station.zip', 'web.zip', 'workflows.zip']);
+    assert.deepEqual((await readdir(join(out, 'components'))).sort(), ['pf.zip', 'runtime.zip', 'station.zip', 'web.zip', 'workflows.zip']);
 
     // Envelope: verifies with envelope.mjs; payload = the signed bytes on disk; I3 fields in their fixed order.
     const envelopeBytes = await readFile(join(out, `manifest-${version}.json`));
@@ -255,12 +226,12 @@ for (const arch of ['arm64', 'amd64']) {
     assert.deepEqual(verified.payloadBytes, await readFile(join(out, `payload-${version}.json`)));
     const { payload } = verified;
     assert.deepEqual(Object.keys(payload), ['schema', 'kind', 'channel', 'version', 'platform', 'published', 'requires', 'stage0', 'security', 'components']);
-    assert.deepEqual([payload.stage0, payload.security], [2, false], 'IMGUPD fields, defaults');
+    assert.deepEqual([payload.stage0, payload.security], [3, false], 'IMGUPD fields, defaults');
     assert.equal(payload.schema, 2);
     assert.equal(payload.platform, `linux/${arch}`);
     assert.equal(payload.published, published);
     assert.deepEqual(payload.requires, { base: 1 });
-    assert.deepEqual(payload.components.map(c => c.name), ['pf', 'station', 'web', 'workflows']);
+    assert.deepEqual(payload.components.map(c => c.name), ['pf', 'runtime', 'station', 'web', 'workflows']);
     const tamperedPayload = JSON.parse(envelopeBytes);
     tamperedPayload.payload = Buffer.from(JSON.stringify({ ...payload, requires: { base: 0 } })).toString('base64');
     assert.throws(() => verifyEnvelope(Buffer.from(JSON.stringify(tamperedPayload)), publicKey), /does not verify/);
@@ -281,9 +252,10 @@ for (const arch of ['arm64', 'amd64']) {
       const sizes = execFileSync('python3', ['-I', '-c', 'import sys, zipfile; print(sum(i.file_size for i in zipfile.ZipFile(sys.argv[1]).infolist()))', zipPath], { encoding: 'utf8' });
       assert.equal(component.expanded, Number(sizes));
       execFileSync('unzip', ['-tq', zipPath]);
-      execFileSync('python3', ['-I', '-c', oldExtractZip, zipPath, extracted, String(512 * 1024 * 1024)]);
+      execFileSync('python3', ['-I', '-c', stageOneExtractZip, zipPath, extracted, String(512 * 1024 * 1024), roots[component.name]]);
     }
-    assert.deepEqual(zipNames(join(out, 'components', 'pf.zip')), ['bin/pf']);
+    assert.deepEqual(zipNames(join(out, 'components', 'pf.zip')), ['bin/pf', 'bin/pf.mjs']);
+    assert.deepEqual(zipNames(join(out, 'components', 'runtime.zip')), ['runtime/LICENSE', 'runtime/bin/node']);
 
     // Tree digest = recomputation after extraction: our scan, the CONTRACT reference, and with .release.json beside.
     const trees = Object.fromEntries(payload.components.map(c => [c.name, c.tree]));
@@ -332,7 +304,11 @@ for (const arch of ['arm64', 'amd64']) {
     assert.equal((await stat(join(extracted, 'workflows', 'micro', 'run.sh'))).mode & 0o100, 0o100);
     assert.equal((await stat(join(extracted, 'station', 'skills', 'polyforge', 'hooks', 'claude-session-start.sh'))).mode & 0o100, 0o100);
     assert.equal((await stat(join(extracted, 'station', 'launcher', 'cli.mjs'))).mode & 0o111, 0);
-    assert.deepEqual(await readFile(join(extracted, 'bin', 'pf')), pf);
+    assert.equal(await readFile(join(extracted, 'bin', 'pf'), 'utf8'), PF_WRAPPER);
+    assert.deepEqual(await readFile(join(extracted, 'bin', 'pf.mjs')), pf);
+    assert.equal((await stat(join(extracted, 'bin', 'pf.mjs'))).mode & 0o111, 0);
+    assert.deepEqual(await readFile(join(extracted, NODE_ENTRY)), node);
+    assert.equal((await stat(join(extracted, NODE_ENTRY))).mode & 0o111, 0o100);
     // The output-format skill is the pf artifact's (the commit that built pf), beside the routing skill.
     assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/output-format/')), ['station/skills/output-format/SKILL.md']);
     assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'output-format', 'SKILL.md')), await readFile(join(formatSkill, 'SKILL.md')));
@@ -386,8 +362,8 @@ for (const arch of ['arm64', 'amd64']) {
       (await import("./station/pi-extensions/subagents/index.ts")).default(pi);
       process.stdout.write(tools.join(","));`], { cwd: extracted, encoding: 'utf8' }), 'bg_run,bg_status,bg_output,bg_stop,Agent,steer_subagent,get_subagent_result');
 
-    // What a dev.28 stage 1 (launcher/release.mjs verifyLayout) needs before it installs a download, the placeholder too.
-    for (const member of ['bin/pf', 'station/src.ts', 'web/index.html']) assert.ok((await stat(join(extracted, member))).size > 0, member);
+    // What stage 1 (launcher/release.mjs verifyLayout) needs before it installs a download, the placeholder too.
+    for (const member of ['bin/pf', 'bin/pf.mjs', NODE_ENTRY, 'station/src.ts', 'web/index.html']) assert.ok((await stat(join(extracted, member))).size > 0, member);
     assert.ok((await stat(join(extracted, 'workflows'))).isDirectory());
 
     // Existing output is never overwritten.
@@ -404,7 +380,7 @@ test('the same inputs, published time and key give the same bytes; another time 
   const second = run({ out: join(root, 'two') });
   assert.equal(second.status, 0, second.stderr);
   const one = await listing(join(root, 'one', 'arm64'));
-  assert.ok(Object.keys(one).length === 6, Object.keys(one).join(' '));
+  assert.ok(Object.keys(one).length === 7, Object.keys(one).join(' '));
   assert.deepEqual(await listing(join(root, 'two', 'arm64')), one);
   for (const [path, [mode]] of Object.entries(one)) assert.equal(mode, 0o644, path);
   const later = run({ out: join(root, 'three'), published: '2026-12-21T03:00:00Z' });
@@ -593,15 +569,17 @@ test('rejects migration inputs the Bundle could not carry; test/ and type declar
 
 test('checkEntries refuses extra roots, extra bin files, duplicates and a missing component or stage 1', () => {
   const good = [
-    ['/x', 'bin/pf'], ['/x', 'station/station.mjs'], ['/x', 'station/hub-key.mjs'], ['/x', 'station/src.ts'], ['/x', AIHUB_ENTRY],
+    ['/x', 'bin/pf'], ['/x', 'bin/pf.mjs'], ['/x', NODE_ENTRY], ['/x', 'station/station.mjs'], ['/x', 'station/hub-key.mjs'], ['/x', 'station/src.ts'], ['/x', AIHUB_ENTRY],
     ...LAUNCHER_REQUIRED.map(name => ['/x', `station/launcher/${name}`]), ['/x', 'web/index.html'], ['/x', 'workflows/micro/workflow.yaml'],
   ];
   assert.doesNotThrow(() => checkEntries(good));
   for (const [entries, expected] of [
-    [[...good, ['/x', 'extra/file']], /outside bin\/, station\/, web\/, workflows\/: extra\/file/],
+    [[...good, ['/x', 'extra/file']], /outside bin\/, runtime\/, station\/, web\/, workflows\/: extra\/file/],
     [[...good, ['/x', 'skills/polyforge/SKILL.md']], /outside .*skills\/polyforge/],
     [[...good, ['/x', 'README.md']], /outside .*README\.md/],
-    [[...good, ['/x', 'bin/tailscaled']], /bin\/ may hold only pf/],
+    [[...good, ['/x', 'bin/tailscaled']], /bin\/ may hold only pf and pf\.mjs/],
+    [[...good.filter(([, name]) => name !== NODE_ENTRY), ['/x', 'runtime/LICENSE']], /Missing bundle entry: runtime\/bin\/node/],
+    [good.filter(([, name]) => name !== 'bin/pf.mjs'), /Missing bundle entry: bin\/pf\.mjs/],
     [[...good, ['/x', 'web/index.html']], /Duplicate bundle entry: web\/index\.html/],
     [good.filter(([, name]) => !name.startsWith('workflows/')), /Empty component root: workflows\//],
     [good.filter(([, name]) => name !== 'station/launcher/settle.mjs'), /Missing bundle entry: station\/launcher\/settle\.mjs/],
@@ -630,8 +608,9 @@ test('rejects invalid coordinates, options, signer and pf artifacts without writ
     [{ 'key-name': 'Dev' }, /Invalid key name/],
     [{ 'expect-key-id': 'test-0000000000000000' }, /signing key is test-[0-9a-f]{16}, expected test-0000000000000000/],
     [{}, /Ed25519 private key/, wrongKey],
-    [{ arch: 'amd64' }, /aihub must be a 64-bit Linux ELF executable for the requested architecture/],
+    [{ arch: 'amd64' }, /node must be a 64-bit Linux ELF executable for the requested architecture/],
     [{ 'aihub-sha256': '0'.repeat(64) }, /aihub SHA-256 does not match the pinned digest/],
+    [{ runtime: null }, /Usage: node package\.mjs/, key, 2],
     [{ 'pf-sha256': '0'.repeat(64) }, /Usage: node package\.mjs/, key, 2],
     [{ published: null }, /Usage: node package\.mjs/, key, 2],
     [{ 'key-name': null }, /Usage: node package\.mjs/, key, 2],
@@ -646,22 +625,21 @@ test('rejects invalid coordinates, options, signer and pf artifacts without writ
   assert.deepEqual(await readdir(output), []);
 });
 
-// 附录 D1: the station is stamped with what bin/pf itself reports (`--json version`), never with the Bundle's version
+// The station is stamped with what the TS pf itself reports (`--json version`), never with the Bundle's version
 // or a build flag of its own: launcher statusReady compares the two.
 test('the stamp the station is built with is bin/pf\'s own --json version', async t => {
   const { artifact } = await fixture(t);
   assert.deepEqual(checkPf(join(artifact, 'pf')), { version: 'v0.3.0-dev.26', commit: 'fixture' });
 });
 
-// CONTRACT 附录 D1/D2: bin/pf is the TS pf and the AIHub is station/aihub/aihub. A dev.28-shaped artifact (the Go pf
-// as bin/pf, no aihub) packs nothing.
-test('bin/pf must be the TS pf: the dev.28 ELF pf, another first line, a file node --check refuses and a missing aihub write nothing', async t => {
-  const { artifact, output, pf, run } = await fixture(t);
+// CONTRACT 附录 D2, I: bin/pf.mjs is the TS pf, the AIHub is station/aihub/aihub and the Node runtime/bin/node. An ELF
+// pf, a pf node --check refuses, a missing aihub or a runtime that is not this architecture's Node pack nothing.
+test('bin/pf.mjs must be the TS pf: an ELF pf, a file node --check refuses, a missing aihub and a foreign Node write nothing', async t => {
+  const { artifact, output, pf, runtime, node, run } = await fixture(t);
   for (const [bytes, expected] of [
-    [elf('arm64'), /bin\/pf must be the TS pf: one JavaScript file whose first line is #!\/opt\/polyforge\/node\/bin\/node/],
-    [Buffer.from('#!/usr/bin/env node\nconsole.log(1);\n'), /bin\/pf must be the TS pf/],
-    [Buffer.from(`${PF_SHEBANG}\nconst = ;\n`), /bin\/pf does not pass node --check: SyntaxError/],
-    [Buffer.from(`${PF_SHEBANG}\nprocess.exit(1);\n`), /bin\/pf --json version gives no version/],
+    [elf('arm64'), /bin\/pf\.mjs must be the TS pf, one JavaScript file, not an ELF executable/],
+    [Buffer.from('#!/usr/bin/env node\nconst = ;\n'), /bin\/pf\.mjs does not pass node --check: SyntaxError/],
+    [Buffer.from('#!/usr/bin/env node\nprocess.exit(1);\n'), /bin\/pf\.mjs --json version gives no version/],
   ]) {
     await writeFile(join(artifact, 'pf'), bytes);
     const result = run();
@@ -669,6 +647,17 @@ test('bin/pf must be the TS pf: the dev.28 ELF pf, another first line, a file no
     assert.match(result.stderr, expected);
   }
   await writeFile(join(artifact, 'pf'), pf);
+  for (const [prepare, expected] of [
+    [() => writeFile(join(runtime, 'bin', 'node'), elf('amd64')), /node must be a 64-bit Linux ELF executable for the requested architecture/],
+    [() => writeFile(join(runtime, 'npm'), ''), /--runtime to hold exactly bin\/node and LICENSE/],
+  ]) {
+    await prepare();
+    const result = run();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, expected);
+  }
+  await rm(join(runtime, 'npm'));
+  await writeFile(join(runtime, 'bin', 'node'), node);
   await rm(join(artifact, 'aihub'));
   const result = run();
   assert.equal(result.status, 1);

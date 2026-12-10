@@ -38,7 +38,7 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 | govulncheck v1.10.0 | `/usr/local/bin/govulncheck` | 依赖审计门的 Go 扫描器（`docs/contributing.md`「Dependency-audit gate」）。一次性阶段用钉住的 Go（官方 tarball，sha256 钉住）`go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`（`CGO_ENABLED=0 -trimpath -ldflags=-s -w`；模块经 proxy.golang.org 下载、go 命令按 sum.golang.org 校验），只拷二进制（amd64 10.4 MB），B 里没有 Go。审计门还要 `go` 命令，项目经 mise 装 |
 | 用户 | `node` 1000:1000，shell `/bin/bash`，passwd 家目录 = `HOME` | 与 `node:24.22.2-bookworm-slim` + dev.25 运行时镜像相同。Ubuntu 自带的 uid 1000 `ubuntu` 用户和 `/home/ubuntu` 已删除 |
 | 目录 | `/var/lib/polyforge/station`（0700）、`HOME`（0700）、`/workspace`（0750），均属 node | 同现在 |
-| label | `ai.silgrid.polyforge.base=1`、`…base.level=4`、`…base.node`、`…base.mise`、`…base.govulncheck` | level 对应 Bundle 清单的 `requires.base`（O4，M = 1；dev.27 = 2：构建时 `apt-get upgrade` 带上 updates/security 源；dev.29 = 3：加 curl 与 govulncheck；dev.31 = 4：加 build-essential；Bundle 仍声明 `requires.base` 1） |
+| label | `ai.silgrid.polyforge.base=1`、`…base.level=5`、`…base.node`、`…base.mise`、`…base.govulncheck` | level 对应 Bundle 清单的 `requires.base`（O4，M = 1；dev.27 = 2：构建时 `apt-get upgrade` 带上 updates/security 源；dev.29 = 3：加 curl 与 govulncheck；dev.31 = 4：加 build-essential；5：上层的 stage 0 换成 Go 静态程序 `bootloader`，Bundle 自带 Node，Bundle 声明 `requires.base` 5） |
 
 ### 环境变量
 
@@ -60,11 +60,11 @@ workstation/kiri/base/test-in-image.sh polyforge-classic-image --full           
 | 命令 | 用处 |
 |---|---|
 | `/usr/bin/python3`（3.12，完整包：ctypes、pty、zipfile） | 终端 pty helper `service/workspace-shell.ts:21,27`；受限文件 worker `service/adapters/workspace-worker.py:3,20`（调用点 `adapters/pi-restricted.ts:26`、`adapters/claude-restricted.ts:20`、`adapters/pi-restricted-extension.mjs:33`、`adapters/claude-workspace-mcp.mjs:48`）；stage 1 的 ZIP 解压 `launcher/release.mjs:146` |
-| `unzip` | `launcher/release.mjs:147` 与 stage 0 首启安装（`unzip -tq` 复核） |
+| `unzip` | `launcher/release.mjs:147`（stage 0 自己解压，不用它） |
 | `/usr/local/bin/npm`（root 所有、整条路径不可被他人写） | `service/harnesses.ts:296`（查找）、`:266-275`（root 所有检查） |
-| `/bin/bash` | `service/workspace-shell.ts:22,93`；`kiri/boot-station.sh:1`、`kiri/enter-station.sh:1` |
-| `flock` | `kiri/boot-station.sh:21`；stage 0 的锁探测与离线 revert |
-| `/usr/bin/setpriv` | `kiri/enter-station.sh:109`、`boot/bootloader.mjs:912` |
+| `/bin/bash` | `service/workspace-shell.ts:22,93`；`kiri/enter-station.sh:1` |
+| `flock` | `kiri/start.mjs` 的交接脚本（在镜像里跑，与 stage 0 的 `supervisor.lock` 互斥；stage 0 自己用 flock(2) 系统调用） |
+| `/usr/bin/setpriv` | 产品代码不用（B 的 `selfcheck.sh` 仍要求它在） |
 | `/usr/bin/script` | `service/claude-account.ts:181` |
 | `git`、`ssh` | `service/github.ts:273`；git over ssh |
 | `tar`（+gzip） | `service/github.ts:469`（gh 安装） |
@@ -95,10 +95,10 @@ npm、mise 和 govulncheck 在自检里用临时 HOME、临时 TMPDIR 运行，�
 
 主机镜像在 B 之上只加两层（构建命令与输入见 [../README.md「构建」](../README.md#构建)）：
 
-1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0（`boot/bootloader.mjs` → `bundle.mjs`）、`boot-station.sh`、`enter-station.sh`、`segfetch.mjs`、`release-order.mjs`（与共享排序源逐字节一致）、新格式 `channel.json`、`base.json`（stage0 2）。stage 0 第 2 版（dev.27）起不带种子 Bundle：空卷首启时 stage 0 从频道下载并验签最新 Bundle（`../../boot/CONTRACT.md` 附录 B）；dev.26 的 `seed/` 与 dev.25 的 runtime/web-build 阶段都已删除。
-2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` 链接，40 字节）：`channel.json` 的 `keyId`（默认 dev key）、没有 pf 与种子、`bundle.mjs self-check`（stage0 2、seed null）等，清单见 `../README.md`。B 已经保证的（flock/setpriv/ssh、npm 前缀 `/opt/polyforge/node/etc/npmrc`、HOME 与 PATH）不再重复。
+1. 一条 `COPY`：整个 `/opt/polyforge/bootstrap/`，在不进最终镜像的 `bootstrap` 阶段拼好——stage 0 `bootloader`（Go 静态程序，由构建上下文 `bootloader` 给出，`make bootloader-build` 构建）、`enter-station.sh`、新格式 `channel.json`、`base.json`（level 5、stage0 3，用 `printf` 写出，不用解释器）。镜像不带种子 Bundle：空卷首启时 stage 0 从频道下载并验签最新 Bundle（`../../boot/CONTRACT.md` 附录 B）。
+2. 一条 `RUN --network=none` 自检（只建 `/usr/local/bin/pf` → `bootloader` 的链接）：`channel.json` 的 `keyId`（默认 dev key）、没有 pf 与种子、bootstrap 目录正好四个文件、`bootloader self-check` 的输出逐字节等于预期（abi 1、stage0 3、本版本与 level），清单见 `../README.md`。B 已经保证的（ssh、HOME 与 PATH）不再重复。
 
-`ENV` 只加 `NODE_ENV=production`、`XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`；`USER node`、`ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]`、`CMD ["/opt/polyforge/bootstrap/boot-station.sh"]`。不设 `WORKDIR`。label 全部继承自 B（`ai.silgrid.polyforge.base=1`、`…base.level/node/mise`），另加 `org.opencontainers.image.revision`。
+`ENV` 只加 `NODE_ENV=production`、`XDG_CONFIG_HOME`、`POLYFORGE_DATA_DIR`；`USER node`、`ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]`、`CMD ["/opt/polyforge/bootstrap/bootloader","boot"]`。不设 `WORKDIR`。label 继承自 B（`ai.silgrid.polyforge.base=1`、`…base.node/mise`），`…base.level` 设为本镜像的 level，另加 `…stage0=3` 与 `org.opencontainers.image.revision`。
 
 level 4（dev.31 BASEDEV 实测，amd64，对照 dev.30 主机镜像里的 L3）：apt 层由 131.3 MB 增到 377.6 MB（+246.2 MB），`zstd -19` 由 29.3 MB 增到 96.4 MB（+67.1 MB）；`build-essential` 带进 49 个包，安装大小 240.3 MiB，最大的是 gcc-13（61 MB）、g++-13（34 MB）、cpp-13（31 MB）、libstdc++-13-dev（22 MB）。arm64 未实测，同一组包，估计相近。
 
