@@ -95,6 +95,14 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
     assert.equal(matches.length, 1, `${file}: ${title} must name one listed test`);
     assert.deepEqual([...matches[0][1]].sort(), ['phone-360', 'phone-390', 'phone-412'], `${file}: ${title}`);
   }
+  // Width coverage alone is not enough: the quiet row must still assert zero height in the three-width case.
+  const actions = readFileSync(join(root, 'test', 'mobile-actions-chips.spec.ts'), 'utf8');
+  const touchCase = /test\(`\$\{shell\}: the hidden action's position[^]*?(?=\n  test\(|\n\})/.exec(actions)?.[0];
+  assert.ok(touchCase, 'three-width hidden-action case must exist');
+  assert.match(touchCase, /await expectTimes\(page, true\)/, 'quiet row height must be checked at all three widths');
+  const times = readFileSync(join(root, 'test', 'actions-chips.ts'), 'utf8');
+  assert.match(times, /export async function expectTimes\([^]*?actions\(page, value\)\.boundingBox\(\)\)\?\.height\s*\?\?\s*0[^]*?\.toBe\(0\)/,
+    'expectTimes must still check quiet row height is zero');
   for (const file of readdirSync(join(root, 'test')).filter(file => /^mobile-.*\.spec\.ts$/.test(file))) {
     const source = readFileSync(join(root, 'test', file), 'utf8');
     for (const line of source.split('\n').filter(line => line.includes('@phone-390-only'))) {

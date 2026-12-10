@@ -1,5 +1,5 @@
 // carries: apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-model-controls.css
-// On a phone (actions-chips.ts), picker geometry and the hidden button's hit position run at each width, in the browser and
+// On a phone (actions-chips.ts), picker geometry, quiet row height and hidden button hit position run at each width, in the browser and
 // in the Android and iPhone apps' shells: a message's actions are hidden as on the desktop; a tap on the message shows
 // them, a second tap or a tap elsewhere hides them, keyboard focus still shows them. A time within ten minutes of the
 // last one shown is quiet: its row takes no line at rest and the tap shows it (polyforge#318). The pickers carry no chevron.
@@ -81,6 +81,7 @@ for (const shell of ['browser', 'android', 'ios'] as const) {
     });
     if (shell !== 'browser') await phoneApp(page, shell);
     await openThread(page, request);
+    await expectTimes(page, true);
     const fork = actions(page, '第一问').getByRole('button', { name: '新会话', exact: true });
     const at = (await fork.boundingBox())!;
     await page.touchscreen.tap(at.x + at.width / 2, at.y + at.height / 2);
