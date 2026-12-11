@@ -44,7 +44,8 @@ import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
 import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
-import { authFailure, failureStatus, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
+import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
+import { NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
 import { themeSourceCache } from './theme-source-cache.ts';
@@ -1438,7 +1439,27 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost, and moves a saved HTTP host
 // to the HTTPS address the installer gave it (updateHost with its new origin and CA).
-const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa });
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
+  clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
+  async version(origin) {
+    if (hostNetwork(origin).ca) throw new NativeClientError('该地址保存了自定义 CA；原生主机只使用系统信任，请先移除旧记录。');
+    const answer = await netCall(net, session.fromPartition('native-version-probe'), origin, '/api/version', {
+      method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
+    });
+    if (answer.status !== 200) throw new NativeClientError('Tailscale HTTPS 已响应，但主机版本接口不可用。');
+    try { return JSON.parse(answer.body.toString('utf8')) as unknown; }
+    catch { throw new NativeClientError('主机版本接口没有返回有效的声明。'); }
+  },
+  async confirm(target, input) {
+    const rollback = input.kind === 'rollback';
+    const action = rollback ? '回滚' : input.kind === 'install' ? '安装' : '升级';
+    const detail = rollback ? `若旧版不能读取现有数据，将恢复快照 ${input.previous.snapshot}，之后写入的数据会移入隔离区。`
+      : '仅在你信任这台主机上的开发版文件时继续。初次安装以 root 运行主机。';
+    const { response } = await appUpdateDialog({ type: 'warning', message: `在 ${target.user}@${target.host}:${target.port} ${action}到 ${rollback ? input.previous.version : input.version}？`,
+      detail, buttons: ['取消', action], defaultId: 0, cancelId: 0 });
+    return response === 1;
+  },
+} });
 handlePage(CLIENT_WORKSTATIONS.list, false, host => {
   probeStale();
   return workstationRows(host.id);

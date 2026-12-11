@@ -1,0 +1,323 @@
+import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/shared';
+import { keyIssue, nameIssue } from './workstation-install.ts';
+import { isRecord } from './wire.ts';
+
+const installDir = '/opt/polyforge';
+const stateDir = '/var/lib/polyforge/station';
+const releases = `${installDir}/releases`;
+const hostDir = `${stateDir}/host`;
+export const NATIVE_MIN_HOST = '0.3.0-rc.5';
+const containerLast = '0.3.0-rc.4.dev.5';
+export class NativeClientError extends Error {}
+
+export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; message: string };
+export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previous?: NativePrevious };
+export type NativePrevious = { version: string; current: string; snapshot: string };
+export type NativeStart = { kind: 'install' | 'upgrade'; version: string } | { kind: 'rollback'; previous: NativePrevious };
+type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
+export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; to: string; client: string } & (
+  { kind: 'install'; remote: true } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }
+);
+type NativePlatform = 'linux/amd64' | 'linux/arm64';
+export type NativeProgress = {
+  status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked';
+  reason?: string;
+  events: { step: string; ev: string; detail?: string }[];
+};
+export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
+export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery };
+export type NativeDeps = {
+  exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
+  prepare(dir: string, artifact: { version: string; platform: NativePlatform; sha256: string; source: { type: 'dev'; path: string } }): Promise<string>;
+  start(op: NativeOp): Promise<void>;
+  poll(dir: string, op: NativeOp, recovery?: NativeRecovery): Promise<NativeProgress & { resume?: { decision: unknown; recovery: NativeRecovery } }>;
+  resume(op: NativeOp, decision: unknown): Promise<void>;
+  readIntent(): Promise<NativeIntent | null>;
+  writeIntent(intent: NativeIntent): Promise<void>;
+  newId(): string;
+  localTailnet(): Promise<string | undefined>;
+  ping(host: string): Promise<boolean | undefined>;
+  version(origin: string): Promise<unknown>;
+  open(origin: string, name: string, key: string): Promise<void>;
+  clientVersion: string;
+  minHost: string;
+};
+
+function json(text: string): unknown {
+  try { return JSON.parse(text); } catch { return undefined; }
+}
+
+function parseVersion(raw: unknown) {
+  if (typeof raw !== 'string' || raw.length > 64) return;
+  const match = /^(.+)-local\.(\d{8}T\d{4})(?![\s\S])/.exec(raw);
+  const base = match?.[1] ?? raw;
+  const parsed = parseReleasePayloadVersion(base);
+  if (!parsed || match && !['stable', 'rc'].includes(parsed.kind)) return;
+  return { base, local: match?.[2] ?? '' };
+}
+
+export function compareNativeVersions(a: string, b: string): number {
+  const left = parseVersion(a), right = parseVersion(b);
+  if (!left || !right) throw new NativeClientError('无法识别版本声明。');
+  return compareReleaseVersions(left.base, right.base) || (left.local < right.local ? -1 : left.local > right.local ? 1 : 0);
+}
+
+const normalizeDns = (value: string) => value.toLowerCase().replace(/\.$/, '');
+export function tailnetName(value: unknown): string | undefined {
+  if (typeof value !== 'string') return;
+  const name = normalizeDns(value);
+  if (/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.ts\.net$/.test(name)) return name;
+}
+
+function originFromStatus(status: unknown, tailnet: string | undefined): string | undefined {
+  if (!tailnet || !isRecord(status) || status.BackendState !== 'Running' || !isRecord(status.Self) ||
+      typeof status.Self.DNSName !== 'string' || !Array.isArray(status.CertDomains)) return;
+  const name = normalizeDns(status.Self.DNSName);
+  const dot = name.indexOf('.');
+  if (dot < 1 || name.slice(dot + 1) !== tailnet || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(name.slice(0, dot)) ||
+      !status.CertDomains.some(value => typeof value === 'string' && normalizeDns(value) === name)) return;
+  return `https://${name}`;
+}
+
+function serveAvailable(config: unknown, hostname: string): boolean {
+  if (!isRecord(config) || config.Foreground && (!isRecord(config.Foreground) || Object.keys(config.Foreground).length)) return false;
+  const { TCP = {}, Web = {}, AllowFunnel = {} } = config;
+  if (!isRecord(TCP) || !isRecord(Web) || !isRecord(AllowFunnel)) return false;
+  return [[443, 30141], [8443, 30142]].every(([port, target]) => {
+    const key = `${hostname}:${port}`;
+    const listeners = Object.keys(Web).filter(name => name.endsWith(`:${port}`));
+    if (Object.entries(AllowFunnel).some(([name, enabled]) => enabled && name.endsWith(`:${port}`))) return false;
+    const tcp = TCP[port];
+    if (tcp === undefined) return listeners.length === 0;
+    const web = Web[key];
+    if (listeners.length !== 1 || !isRecord(tcp) || tcp.HTTPS !== true || !isRecord(web) || !isRecord(web.Handlers)) return false;
+    const handler = web.Handlers['/'];
+    return Object.keys(web.Handlers).length === 1 && isRecord(handler) && handler.Proxy === `http://127.0.0.1:${target}`;
+  });
+}
+
+export function nativeStart(value: unknown): NativeStart | undefined {
+  if (!isRecord(value)) return;
+  if ((value.kind === 'install' || value.kind === 'upgrade') && typeof value.version === 'string' && parseVersion(value.version)?.local) {
+    return { kind: value.kind, version: value.version };
+  }
+  if (value.kind === 'rollback') {
+    const previous = nativePrevious(value.previous);
+    if (previous) return { kind: 'rollback', previous };
+  }
+}
+
+function nativePrevious(value: unknown): NativePrevious | undefined {
+  if (!isRecord(value)) return;
+  const { version, current, snapshot } = value;
+  if (typeof version !== 'string' || !parseVersion(version) || typeof current !== 'string' || !parseVersion(current) || current === version ||
+      typeof snapshot !== 'string' || (!/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/.test(snapshot) || snapshot.endsWith('.partial'))) return;
+  return { version, current, snapshot };
+}
+
+// A root operation cannot use a bundle or checksum replaceable by another account.
+const rootArtifactCheck = 'check() { p=$1; while :; do ' +
+  '[ ! -L "$p" ] && m=$(stat -c %u:%a -- "$p") || exit 1; ' +
+  '[ "${m%%:*}" = 0 ] && [ "$((0${m#*:} & 022))" = 0 ] || exit 1; ' +
+  '[ "$p" = / ] && break; p=${p%/*}; p=${p:-/}; done; }; ' +
+  'for file in "$1" "$2"; do [ -f "$file" ] || exit 1; check "$file"; done; ' +
+  'for dir in /opt "$3" "$3/releases" "$3/releases/.dl"; do ' +
+  '[ ! -L "$dir" ] || exit 1; if [ -e "$dir" ]; then [ -d "$dir" ] || exit 1; check "$dir"; fi; done';
+
+function releaseSource(meta: unknown): ReleaseSource | undefined {
+  if (!isRecord(meta) || !isRecord(meta.source)) return;
+  const { type, sha256 } = meta.source;
+  if ((type === 'dev' || type === 'channel') && typeof sha256 === 'string' && /^[a-f0-9]{64}(?![\s\S])/.test(sha256)) return { type, sha256 };
+}
+
+const stationService = ['systemctl', 'show', '--property=LoadState,User', '--', 'polyforge-station.service'];
+const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fail');
+
+/** Accepts a transport already authenticated with the desktop's known_hosts. No lifecycle steps run here. */
+export class NativeRemote {
+  private readonly deps: NativeDeps;
+
+  constructor(deps: NativeDeps) { this.deps = deps; }
+
+  private async output(...argv: string[]): Promise<string | undefined> {
+    const result = await this.deps.exec(argv, null);
+    return result.code === 0 ? result.stdout.trim() : undefined;
+  }
+
+  private async origin(): Promise<string | undefined> {
+    const [remote, local] = await Promise.all([this.output('tailscale', 'status', '--json'), this.deps.localTailnet()]);
+    return originFromStatus(json(remote ?? ''), tailnetName(local));
+  }
+
+  private async catalog(platform: NativePlatform) {
+    const arch = platform.split('/')[1];
+    const passwd = (await this.output('getent', 'passwd', '0'))?.split(':');
+    const home = passwd?.[5];
+    if (passwd?.[2] !== '0' || !home || !/^\/(?:[\w.-]+\/)*[\w.-]+$/.test(home) || home.split('/').some(part => part === '.' || part === '..')) return [];
+    const dir = `${home}/.polyforge/dev-builds/host`;
+    const suffix = `-linux-${arch}.tar`;
+    const list = await this.output('find', dir, '-maxdepth', '1', '-type', 'f', '-name', `polyforge-host-*${suffix}`, '-printf', '%f\\n');
+    return [...new Set((list ?? '').split('\n'))].flatMap(file => {
+      const version = file.slice('polyforge-host-'.length, -suffix.length);
+      return file.startsWith('polyforge-host-') && file.endsWith(suffix) && parseVersion(version)?.local
+        ? [{ version, platform, path: `${dir}/${file}`, file }] : [];
+    }).sort((a, b) => compareNativeVersions(b.version, a.version));
+  }
+
+  private async previous(): Promise<NativePrevious | undefined> {
+    const current = await this.output('readlink', '--', `${installDir}/current`);
+    if (!current) return;
+    const previous = nativePrevious(json(await this.output('cat', '--', `${hostDir}/previous.json`) ?? ''));
+    if (!previous || current !== `releases/${previous.current}`) return;
+    if (await this.output('test', '-f', `${stateDir}/aihub/snapshots/${previous.snapshot}/manifest.json`) === undefined) return;
+    return previous;
+  }
+
+  private async gather() {
+    const [machine, uid, kernel, glibc, systemd, pid1, unit] = await Promise.all([
+      this.output('uname', '-sm'), this.output('id', '-u'), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
+      this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
+    ]);
+    const [origin, serve, ports, disk, tools, git] = await Promise.all([
+      this.origin(), this.output('tailscale', 'serve', 'status', '--json'),
+      this.output('ss', '-H', '-ltn', 'sport = :30141 or sport = :30142 or sport = :8420'),
+      this.output('df', '-Pk', '--', '/opt', '/var/lib'),
+      this.output('sh', '-c', 'for tool in curl tar sha256sum systemd-run; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
+    ]);
+    const platform = machine === 'Linux x86_64' ? 'linux/amd64' : machine === 'Linux aarch64' ? 'linux/arm64' : undefined;
+    const checks: NativeCheck[] = [];
+    const check = (id: string, ok: unknown, yes: string, no: string, severity: 'warn' | 'fail' = 'fail') =>
+      checks.push({ id, status: ok ? 'pass' : severity, message: ok ? yes : no });
+    const libc = /^glibc (\d+)\.(\d+)$/.exec(glibc ?? '');
+    const owner = /^User=(.*)$/m.exec(unit.stdout)?.[1];
+    const loaded = /^LoadState=(.*)$/m.exec(unit.stdout)?.[1];
+    const own = unit.code === 0 && loaded === 'loaded' && (owner === '' || owner === 'root' || owner === '0');
+    const diskRows = disk?.split('\n').slice(1);
+    check('linux', platform, platform ?? '', '仅支持 Linux amd64 或 arm64。');
+    check('root', uid === '0', 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+    check('systemd', systemd?.startsWith('systemd ') && pid1 === 'systemd', 'systemd 已运行。', '需要以 systemd 启动；WSL2 请开启 [boot] systemd=true。');
+    if (/microsoft/i.test(kernel ?? '')) {
+      const wsl = await this.output('cat', '--', '/etc/wsl.conf');
+      const boot = /(?:^|\n)\s*\[boot\]\s*\n([^]*?)(?=\n\s*\[|$)/i.exec(wsl ?? '')?.[1];
+      check('wsl', /^\s*systemd\s*=\s*true\s*(?:[#;].*)?$/im.test(boot ?? ''), 'WSL2 已启用 systemd。', '请在 /etc/wsl.conf 的 [boot] 段开启 systemd=true 后重启 WSL2。');
+    }
+    check('glibc', libc && (+libc[1] > 2 || +libc[1] === 2 && +libc[2] >= 28), 'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
+    check('tools', tools !== undefined, '安装工具齐全。', '请安装 curl、tar、sha256sum 和 systemd-run。');
+    check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn');
+    check('tailscale', origin, origin ?? '', '请在客户端和主机加入同一 Tailscale 网络并开启 HTTPS 证书：https://tailscale.com/kb/1153/enabling-https');
+    check('serve', origin && serveAvailable(json(serve ?? ''), new URL(origin).hostname), 'Serve 443/8443 可用。', '无法确认 Serve 443/8443 可用；请检查现有映射，客户端不会改动其他服务。');
+    check('owner', loaded === 'not-found' || own, '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
+    check('ports', ports !== undefined && (ports === '' || own), '已检查 30141、30142、8420。', '请确认 30141、30142 和 8420 未被占用，并安装 iproute2。');
+    check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。', '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
+    const artifacts = platform && uid === '0' ? await this.catalog(platform) : [];
+    return { checks, artifacts, previous: uid === '0' ? await this.previous() : undefined };
+  }
+
+  async preflight(): Promise<NativePreflight> {
+    const { checks, artifacts, previous } = await this.gather();
+    return { checks, versions: artifacts.map(item => item.version), ...(previous && { previous }) };
+  }
+
+  async start(input: NativeStart): Promise<void> {
+    const saved = await this.deps.readIntent();
+    if (saved) {
+      const progress = await this.deps.poll(hostDir, saved.op, saved.recovery);
+      if (!['committed', 'rolled-back', 'failed'].includes(progress.status) || progress.resume) {
+        throw new NativeClientError('上一次操作尚未结束；请先查看进度。');
+      }
+    }
+    let op: NativeOp;
+    const identity = { id: this.deps.newId(), client: 'desktop' };
+    if (input.kind === 'rollback') {
+      if (await this.output('id', '-u') !== '0') throw new NativeClientError('需要 root SSH 登录。');
+      const previous = await this.previous();
+      if (!previous || previous.version !== input.previous.version || previous.current !== input.previous.current || previous.snapshot !== input.previous.snapshot) {
+        throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
+      }
+      const releaseDir = `${releases}/${previous.current}`;
+      const [currentMeta, targetMeta] = await Promise.all([previous.current, previous.version].map(async version =>
+        json(await this.output('cat', '--', `${releases}/${version}/.release.json`) ?? '')));
+      const currentSource = releaseSource(currentMeta), targetSource = releaseSource(targetMeta);
+      if (!isRecord(currentMeta) || currentMeta.version !== previous.current || !isRecord(targetMeta) ||
+          targetMeta.version !== previous.version || !currentSource || !targetSource) {
+        throw new NativeClientError('当前或回滚版本没有可信的安装记录。');
+      }
+      op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
+        releaseSource: currentSource, targetSource };
+    } else {
+      const { checks, artifacts } = await this.gather();
+      if (failed(checks)) throw new NativeClientError('主机预检未通过，请重新检查。');
+      const to = input.version;
+      const artifact = artifacts.find(item => item.version === to);
+      if (!artifact) throw new NativeClientError('找不到选定的开发版，请重新检查。');
+      if (input.kind === 'upgrade') {
+        const current = /^releases\/(.+)$/.exec(await this.output('readlink', '--', `${installDir}/current`) ?? '')?.[1];
+        if (!current || !parseVersion(current) || compareNativeVersions(to, current) <= 0) throw new NativeClientError('升级需要一个比当前版本更新的开发版。');
+      }
+      const sidecar = `${artifact.path}.sha256`;
+      if (await this.output('sh', '-c', rootArtifactCheck, 'check-dev-artifact', artifact.path, sidecar, installDir) === undefined) {
+        throw new NativeClientError('开发包与校验文件必须由 root 掌控，且路径不得含符号链接或其他用户可写目录。');
+      }
+      const digest = await this.output('cat', '--', sidecar);
+      const match = /^([a-fA-F0-9]{64})(?:[ \t]+\*?([^\r\n]+))?$/.exec(digest ?? '');
+      if (!match || match[2] && match[2] !== artifact.file) throw new NativeClientError('开发版的 SHA-256 文件不存在或格式无效。');
+      const releaseDir = await this.deps.prepare(releases, { version: to, platform: artifact.platform, sha256: match[1].toLowerCase(), source: { type: 'dev', path: artifact.path } });
+      if (releaseDir !== `${releases}/${to}`) throw new NativeClientError('包准备结果与选定版本不符。');
+      const meta = json(await this.output('cat', '--', `${releaseDir}/.release.json`) ?? '');
+      this.checkCompatibility(meta, to);
+      const source = releaseSource(meta);
+      if (source?.type !== 'dev' || source.sha256 !== match[1].toLowerCase()) throw new NativeClientError('安装记录与开发包摘要不符。');
+      const candidate = { ...identity, to, releaseDir, releaseSource: source };
+      op = input.kind === 'install' ? { ...candidate, kind: 'install', remote: true } : { ...candidate, kind: 'upgrade' };
+    }
+    await this.deps.writeIntent({ op });
+    await this.deps.start(op);
+  }
+
+  async poll(): Promise<NativeProgress | null> {
+    const intent = await this.deps.readIntent();
+    if (!intent) return null;
+    const { resume, status, events, reason } = await this.deps.poll(hostDir, intent.op, intent.recovery);
+    if (resume) {
+      await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
+      await this.deps.resume(intent.op, resume.decision);
+    }
+    return { status, ...(reason && { reason }), events: events.slice(-40).map(({ step, ev, detail }) => ({ step, ev, ...(detail && { detail: detail.slice(0, 400) }) })) };
+  }
+
+  private checkCompatibility(info: unknown, expected?: string): string {
+    if (!expected && isRecord(info) && typeof info.version === 'string' && parseVersion(info.version) &&
+        !Object.hasOwn(info, 'minClient') && compareNativeVersions(info.version, containerLast) <= 0) {
+      throw new NativeClientError('这是旧容器主机，请按升级指南的手工切换步骤迁到原生主机后再连接。');
+    }
+    if (!isRecord(info) || typeof info.version !== 'string' || !parseVersion(info.version) ||
+        typeof info.minClient !== 'string' || !parseVersion(info.minClient) || expected && info.version !== expected) {
+      throw new NativeClientError('无法确认原生主机的版本声明。');
+    }
+    if (compareNativeVersions(this.deps.clientVersion, info.minClient) < 0) throw new NativeClientError(`请先更新客户端（需要 ${info.minClient} 或更新版本）。`);
+    if (compareNativeVersions(info.version, this.deps.minHost) < 0) throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
+    return info.version;
+  }
+
+  async connect(name: string): Promise<{ origin: string; version: string }> {
+    const issue = nameIssue(name, []);
+    if (issue) throw new NativeClientError(issue.message);
+    const origin = await this.origin();
+    if (!origin) throw new NativeClientError('无法确认同一 Tailscale 网络上的 HTTPS 证书域名。');
+    let info;
+    try { info = await this.deps.version(origin); }
+    catch (error) {
+      if (error instanceof NativeClientError) throw error;
+      if (isRecord(error) && (error.kind === 'tls' || error.kind === 'redirect')) throw new NativeClientError('HTTPS 证书校验失败或收到重定向；未发送主机密钥。');
+      const online = await this.deps.ping(new URL(origin).hostname);
+      throw new NativeClientError(online === true ? 'Tailscale 节点可达，但主机服务未响应；请查看操作进度。' :
+        online === false ? 'Tailscale 网络或机器不可达。' : '无法确认 Tailscale 网络或主机服务是否可达。');
+    }
+    const version = this.checkCompatibility(info);
+    const result = await this.deps.exec(['cat', '--', `${hostDir}/host-key`], null);
+    const key = result.stdout.replace(/\r?\n$/, '');
+    if (result.code !== 0 || keyIssue(key)) throw new NativeClientError('无法读取原生主机密钥。');
+    await this.deps.open(origin, name, key);
+    return { origin, version };
+  }
+}

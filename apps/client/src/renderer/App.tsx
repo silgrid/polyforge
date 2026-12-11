@@ -9,6 +9,7 @@ import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, useClientWorkstations } from './client-workstations.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
+import { NativeRemoteDialog } from './settings/NativeRemoteDialog.tsx';
 import { phoneHosts } from './app-hosts.ts';
 // The lazily loaded views' stylesheets where their imports were (scripts/vite-lazy-styles.mjs); the views are below Icon.
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
@@ -93,7 +94,7 @@ const listPollMs = 5_000;
 const workspaceRetryMs = [1_000, 2_000, 4_000];
 
 type CenterPage = 'conversation' | 'memory' | 'work-items' | 'workflows' | 'aihub';
-type ShellDialog = 'connect' | 'choose' | 'workstation' | 'workspace-add' | 'preview';
+type ShellDialog = 'connect' | 'choose' | 'workstation' | 'native-remote' | 'workspace-add' | 'preview';
 /**
  * The workspace index of one connection; `index` stays while a reread runs or fails. `lost`: the last read got no answer
  * (the connection bar says so); it goes again once the connection is back.
@@ -292,6 +293,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [creating, setCreating] = useState(false);
   const [filter, setFilter] = useState('');
   const [dialog, setDialog] = useState<ShellDialog>();
+  const nativeRemote = clientApp()?.nativeRemote;
+  const [nativeAvailable, setNativeAvailable] = useState(false);
+  useEffect(() => {
+    let active = true;
+    void nativeRemote?.available().then(available => { if (active) setNativeAvailable(available); }, () => {});
+    return () => { active = false; };
+  }, [nativeRemote]);
   const [workspaceRead, setWorkspaceRead] = useState<WorkspaceRead>();
   const workspaceRequest = useRef(0);
   // The data views' workspace signal (useScope): bumped when an operation changed the workspaces, their Cell projects or
@@ -1715,6 +1723,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       {/* The hosts only; signing out is on 设置 › 主机 › 此主机. A phone app lists its own saved hosts here (appHosts). */}
       {(!phoneShell() || appHosts) && <WorkstationMenu ref={stationMenu} hosts={hosts} phone={appHosts}
         own={{ name: station, origin, local: localStation }} disabled={restoring} icon={Icon} onAdd={openHostDialog}
+        onNative={nativeAvailable ? () => { setSettings(undefined); setMobileNav(false); setDialog('native-remote'); } : undefined}
         onKeyRejected={row => openSettings('workstation', { host: row.id, focus: 'key' })}
         onManage={row => openSettings('workstation', { host: row.id })} />}
       {/* No breadcrumb (UI-COPY R4): every page is top-level, its own title (and the rail's current entry) names it. */}
@@ -2021,6 +2030,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     </Dialog>}
     {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
       onClose={() => setDialog(undefined)} />}
+    {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} onClose={() => setDialog(undefined)} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <SessionPicker rows={pickable} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}

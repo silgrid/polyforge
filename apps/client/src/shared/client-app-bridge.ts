@@ -459,6 +459,7 @@ export type ClientAppBridge = {
   workstations: ClientWorkstations;
   /** Installing a remote host over SSH. */
   remoteInstall: RemoteInstall;
+  nativeRemote?: import('./native-remote-bridge.ts').NativeRemoteBridge;
   /**
    * The app menu's 「检查主机更新…」 for a remote host: calls `listener` each time it is chosen while this page is the
    * one shown, and the page then runs its own update of its host (its version popover). Subscribing tells the app the

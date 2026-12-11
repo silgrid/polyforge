@@ -8,6 +8,7 @@ import type {
   ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, ImageUpgradeJob, RemoteInstall, RemoteInstallEvent, WorkstationId,
 } from '../shared/client-app-bridge.ts';
 import { exposedWindowChrome, themeSourceSetter } from '../main/window-chrome.ts';
+import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 
 export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBridge {
   // The same rule the main process used for the window's title bar; absent (no key) off macOS.
@@ -122,6 +123,10 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     setThemeSource: themeSourceSetter(ipc),
     workstations,
     remoteInstall,
+    nativeRemote: {
+      available: () => ipc.invoke(NATIVE_REMOTE_IPC.available),
+      action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
+    },
     onHostUpdateRequest,
     onSettingsRequest,
     appUpdate,
