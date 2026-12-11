@@ -21,6 +21,7 @@ import { HttpError, json } from '../http.ts';
 import { createProjectsRoute } from '../projects.ts';
 import { createSettingsService } from '../settings-service.ts';
 import { createStation } from '../station.ts';
+import { listFile as systemPackagesList } from '../system-packages.ts';
 import { createWorkspaces } from '../workspaces.ts';
 import { serveRoute } from './data-routes.ts';
 import { projectsHub } from './projects-hub.ts';
@@ -465,6 +466,8 @@ test('the station serves the route behind its login and Origin, and admits a sta
   assert.equal(readConfig({ ...env, PF_STATION_STATE_HOST: 'relative/path' }).stateHost, null);
   stationConfig.bootstrap = host.bootstrap;
   stationConfig.pfCalls = host.station.pf;
+  // A fake supervisor must not start real package or gh installs that can hold the lease.
+  await writeFile(join(host.state, systemPackagesList), JSON.stringify({ schema: 1, auto: false, packages: [] }));
   const station = createStation(stationConfig, { pi: adapter, claude: adapter });
   station.server.listen(0, '127.0.0.1');
   t.after(() => station.close());
