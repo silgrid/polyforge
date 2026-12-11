@@ -4,6 +4,8 @@ import { parseCli } from './cli.ts';
 import { accountPaths, linuxPlatform, lookupAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
+import { retireStep, runUninstall } from './uninstall.ts';
+import { retiredInstall, rootUninstallPlatform } from './uninstall-linux.ts';
 
 async function main(argv: string[]) {
   const uid = process.getuid?.();
@@ -21,6 +23,7 @@ async function main(argv: string[]) {
   const sudoUid = process.env.SUDO_UID;
   if ((uid === 0 || args.kind === 'request') && sudoUid && sudoUid !== String(uid)) throw new OpError('hostop-lifecycle-use-install-account');
   if (args.kind === 'request' && process.geteuid?.() !== uid) throw new OpError('hostop-lifecycle-use-install-account');
+  if (args.kind === 'uninstall' && (uid !== 0 || process.geteuid?.() !== 0)) throw new OpError('hostop-uninstall-root-required');
   const account = await lookupAccount(String(uid));
   const paths = accountPaths(account);
   const hostDir = join(paths.state, 'host');
@@ -49,25 +52,58 @@ async function main(argv: string[]) {
     process.stdout.write(accepted ? '{"status":"accepted"}\n' : '{"status":"stale"}\n');
     return accepted ? 0 : 1;
   }
-  const p = linuxPlatform(account, args);
   const active = readHostOp(hostDir);
+  if (args.kind === 'uninstall') {
+    const archive = retiredInstall(paths.install);
+    const expected = [join(release(args.from), 'runtime/bin/node'), join(release(args.from), 'hostop/hostop.mjs'), ...cmd.slice(2)];
+    const original = cmd[0] === expected[0] && cmd[1] === expected[1];
+    const archiveRelease = join(archive, 'releases', args.from);
+    const archived = args.resume && !lstatOptional(paths.install) &&
+      (!active || (active.id === args.id && active.kind === 'uninstall' && active.step === retireStep)) &&
+      cmd[0] === join(archiveRelease, 'runtime/bin/node') && cmd[1] === join(archiveRelease, 'hostop/hostop.mjs');
+    if (!hostStat || (!original && !archived)) throw new OpError('hostop-use-versioned-bundle');
+    requireRootControlled(cmd[0]);
+    requireRootControlled(cmd[1]);
+    const manifestDir = archived ? archiveRelease : release(args.from);
+    const manifest = join(manifestDir, '.release.json');
+    if (!lstatOptional(manifest)?.isFile()) throw new OpError('hostop-release-provenance-invalid');
+    requireRootControlled(manifest);
+    const source = releaseSource(manifestDir, args.from);
+    if (args.resume && (active?.id === args.id || archived)) {
+      const last = join(hostDir, 'host-op.last.json');
+      const record = active ?? (lstatOptional(last)?.isFile() ? JSON.parse(readFileSync(last, 'utf8')) as typeof active : null);
+      if (record?.id !== args.id || record.kind !== 'uninstall' || JSON.stringify(record.cmd) !== JSON.stringify(expected))
+        throw new OpError('hostop-resume-argv-mismatch');
+      if (record.source?.type !== source.type || record.source.sha256 !== source.sha256)
+        throw new OpError('hostop-release-provenance-invalid');
+    }
+    const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
+      claimHostOp(hostDir, { id: args.id, kind: 'uninstall', from: args.from, cmd: expected, client: args.client, source });
+    if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
+    if (result.status === 'busy' || result.status === 'blocked') return 1;
+    return await runUninstall(result.run, rootUninstallPlatform(account, paths, args.from)) === 'committed' ? 0 : 1;
+  }
+  const p = linuxPlatform(account, args);
   // A fresh install cannot safely adopt an earlier transaction until it supports inherited snapshots.
   if (!args.resume && args.kind === 'install' && active?.phase === 'stuck') throw new OpError('hostop-resume-stuck-operation');
   if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
   const from = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
   const invoking = args.kind === 'rollback' ? from : args.to;
   if (!args.resume || active?.id === args.id) validateEntry(invoking);
-  const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) : (() => {
-    const metadata = JSON.parse(readFileSync(join(release(args.to), '.release.json'), 'utf8'));
-    const source = metadata?.source;
-    if (metadata?.version !== args.to || (source?.type !== 'channel' && source?.type !== 'dev') ||
-        typeof source.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(source.sha256)) throw new OpError('hostop-release-provenance-invalid');
-    return claimHostOp(hostDir, { id: args.id, kind: args.kind, cmd, client: args.client, to: args.to, ...(from ? { from } : {}),
-      source: { type: source.type, sha256: source.sha256 } });
-  })();
+  const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
+    claimHostOp(hostDir, { id: args.id, kind: args.kind, cmd, client: args.client, to: args.to, ...(from ? { from } : {}),
+      source: releaseSource(release(args.to), args.to) });
   if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
   if (result.status === 'busy' || result.status === 'blocked') return 1;
   return await runLifecycle(result.run, p, { rollbackSnapshot: args.rollbackSnapshot }) === 'committed' ? 0 : 1;
+}
+
+function releaseSource(release: string, version: string): { type: 'channel' | 'dev'; sha256: string } {
+  const metadata = JSON.parse(readFileSync(join(release, '.release.json'), 'utf8'));
+  const source = metadata?.source;
+  if (metadata?.version !== version || (source?.type !== 'channel' && source?.type !== 'dev') ||
+      typeof source.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(source.sha256)) throw new OpError('hostop-release-provenance-invalid');
+  return { type: source.type, sha256: source.sha256 };
 }
 
 function lstatOptional(path: string) {
