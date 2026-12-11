@@ -15,6 +15,26 @@ def log(message):
     print(message, flush=True)
 
 
+def wait_engine(name, wait=900):
+    """Seconds until the host container NAME's launcher reports its station running with the engine (launcher-status
+    station.state running, not degraded). The station starts its engine only once it has installed the default system
+    packages (service/system-packages.ts: git, python3 for the terminal, ...), over the network, after the start; until
+    then an upgrade is refused (components-not-ready) and the terminal is unavailable."""
+    began = time.monotonic()
+    last = None
+    while time.monotonic() - began < wait:
+        probe = subprocess.run(['docker', 'exec', name, UPDATER, 'launcher-status'], capture_output=True, text=True, timeout=60)
+        try:
+            last = json.loads(probe.stdout.strip().splitlines()[-1])['station']
+        except (IndexError, KeyError, TypeError, ValueError):
+            last = (probe.stdout + probe.stderr)[-300:]
+        if isinstance(last, dict) and last.get('state') == 'running':
+            return round(time.monotonic() - began, 1)
+        time.sleep(2)
+    raise RuntimeError(f'{name}: the station not running with its engine after {wait} s (the default system packages not '
+                       f'installed?): {last}')
+
+
 def docker(*cmd, timeout=180, check=True, input=None):
     proc = subprocess.run(['docker', *cmd], capture_output=True, text=True, timeout=timeout, check=False, input=input)
     if check and proc.returncode != 0:

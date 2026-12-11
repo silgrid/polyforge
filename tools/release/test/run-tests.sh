@@ -541,7 +541,7 @@ ok 'smoke-local（dry-run）：对外访问 e2e 用测试频道与测试镜像�
   [[ $1 == *"tailscale-e2e.py --image pf286-dev26-tchan-testkey --testchan /w/testchan"* &&
      $1 == *"--work /w/tse2e --prefix pf286-dev26-tse2e"* && $1 == *"> /l/smoke-local-tailscale.log"* ]]' _ "$SL"
 ok 'smoke-local（dry-run）：e2e 的 Tailscale 镜像与 Headscale 取自 deps/tailscale-e2e' bash -c '
-  [[ $1 == *"--mirror $2 --headscale $3"* ]]' _ "$SL" "$TS_E2E_MIRROR" "$TS_E2E_HEADSCALE"
+  [[ $1 == *"--mirror $2 --headscale $3 --node "*"/bin/node --work /w/tse2e"* ]]' _ "$SL" "$TS_E2E_MIRROR" "$TS_E2E_HEADSCALE"
 ok 'smoke-local（dry-run）：http-remote 像经 sudo 那样从 1001:1001 安装，主机照样是 root' bash -c '
   [[ $1 == *"env TMPDIR=/w/tmp SMOKE_SUDO_USER=1001:1001 bash ./smoke-local.sh --http-remote "* ]]' _ "$SL"
 # INTEG2 (dev.27, SEEDLESS risk 1): a seedless image's first boot downloads the Bundle from its channel.json; the installer
@@ -568,7 +568,7 @@ mkdir -p "$CT/out/components"
 echo '{}' > "$CT/out/manifest-1.0.0.json"
 echo zip > "$CT/out/components/web.zip"
 jq -cn '{components: [{name: "web", sha256: ("a" * 64)}]}' > "$CT/out/payload-1.0.0.json"
-ok 'msmoke.py channel_tree：调用者 umask 077 时频道树从根目录起也是 0755/0644（tailscale-e2e 的 stage 以镜像的 node 读它）' bash -c '
+ok 'msmoke.py channel_tree：调用者 umask 077 时频道树从根目录起也是 0755/0644（各频道服务以别的用户读它）' bash -c '
   umask 077
   python3 -I -B -c "import sys; sys.path.insert(0, sys.argv[1]); import msmoke; msmoke.channel_tree(sys.argv[2], \"amd64\", sys.argv[3], \"1.0.0\")" \
     "$1" "$2/srv/good" "$2/out" || exit 1

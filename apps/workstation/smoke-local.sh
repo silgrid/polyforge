@@ -2,7 +2,7 @@
 # Opt-in smoke for the local Docker engine: install a cached linux/amd64 host
 # image with install-workstation.sh as root, then check login, HOME (/root, the
 # data directory's station/home), the host user (root only: id, passwd entry,
-# tini as PID 1, IS_SANDBOX, git, ssh, npm's global prefix in HOME), the two host
+# tini as PID 1, IS_SANDBOX, git, ssh, ~/.local/bin first on PATH), the two host
 # directories (owners, content in both directions, PF_STATION_WORKSPACE_HOST),
 # the Unix sockets on the bound data directory, the Bundle status (stage 0: running
 # and ready; works before anything is published to the channel), a repeat install,
@@ -25,6 +25,8 @@
 # SMOKE_UPGRADE=VERSION also upgrades the Bundle through a root `docker exec`
 # (the Compose file starts the container as root) and checks that station/
 # holds nothing but root's files afterwards.
+# SMOKE_ENGINE_WAIT=SECONDS bounds the wait for the engine's socket (default 900): the station installs the default
+# system packages first, over the network.
 set -euo pipefail
 umask 077
 scheme=http mode=loopback
@@ -193,7 +195,8 @@ verify_web() {
   printf 'PASS: %s %s /app/, login, cross-origin refusal and session at %s\n' "$phase" "$scheme" "$origin"
 }
 # verify_container PHASE ID: HOME (/root, the same directory as station/home), the three binds and the sockets on
-# the data directory.
+# the data directory. The engine's socket comes only once the station has installed the default system packages
+# (service/system-packages.ts; git and ssh among them), so it is waited for, up to SMOKE_ENGINE_WAIT seconds.
 verify_container() {
   # shellcheck disable=SC2016 # Expanded by the container shell.
   "${engine[@]}" exec "$2" bash -ec '
@@ -205,11 +208,13 @@ verify_container() {
     s=/var/lib/polyforge/station
     for i in $(seq 50); do test -S "$s/components/control.sock" && break; sleep 0.2; done
     test -S "$s/components/control.sock"
+    deadline=$((SECONDS + $2))
+    until test -S "$s/polyforge-data/daemon.sock" || ((SECONDS >= deadline)); do sleep 1; done
     test -S "$s/polyforge-data/daemon.sock"
     grep -q " /var/lib/polyforge/station " /proc/self/mountinfo
     grep -q " /workspace " /proc/self/mountinfo
     grep -q " /root " /proc/self/mountinfo
-  ' smoke "$ws" || fail "$1: HOME, binds, PF_STATION_WORKSPACE_HOST or sockets in the container"
+  ' smoke "$ws" "${SMOKE_ENGINE_WAIT:-900}" || fail "$1: HOME, binds, PF_STATION_WORKSPACE_HOST or sockets in the container"
 }
 # verify_owned PHASE: every entry in station/ is root's, also after a `docker exec` of the bootloader and pf.
 verify_owned() {
@@ -218,8 +223,8 @@ verify_owned() {
   [[ -z $stray ]] || fail "$1: $stray is not root's"
 }
 # verify_user PHASE ID: the bootstrap runs as root under tini, with IS_SANDBOX; as root id,
-# whoami, getent, git (a repository made on the host), ssh and npm -g (into
-# ~/.local) work and what it writes in /workspace is that user's on the host.
+# whoami, getent, git (a repository made on the host), ssh and a command in
+# ~/.local/bin (first on PATH: what the owner installs there wins) work and what it writes in /workspace is that user's on the host.
 verify_user() {
   # As the host user: /proc/PID/environ of its own process (root may not read it without CAP_SYS_PTRACE).
   # shellcheck disable=SC2016 # Expanded by the container shell.
@@ -252,20 +257,16 @@ verify_user() {
     grep -qx "user $name" "$HOME/.smoke-ssh"
     grep -qx "userknownhostsfile $HOME/.ssh/known_hosts" "$HOME/.smoke-ssh"
     rm "$HOME/.smoke-ssh"
-    test "$(npm --logs-max=0 config get prefix)" = "$HOME/.local"
-    pkg=$(mktemp -d)
-    printf "%s\n" "{\"name\":\"pf-smoke-tool\",\"version\":\"1.0.0\",\"bin\":{\"pf-smoke-tool\":\"cli.js\"}}" > "$pkg/package.json"
-    printf "%s\n" "#!/usr/bin/env node" "console.log(\"smoke tool\")" > "$pkg/cli.js"
-    (cd "$pkg" && npm --logs-max=0 pack --silent > /dev/null)
-    npm --logs-max=0 install --global --offline --no-audit --no-fund "$pkg/pf-smoke-tool-1.0.0.tgz" > /dev/null
+    mkdir -p "$HOME/.local/bin"
+    printf "%s\n" "#!/bin/sh" "echo smoke tool" > "$HOME/.local/bin/pf-smoke-tool"
+    chmod 0755 "$HOME/.local/bin/pf-smoke-tool"
     # The same file, not the same name: PATH names it under station/home, of which HOME (/root) is a bind (polyforge#321).
     test "$(command -v pf-smoke-tool)" -ef "$HOME/.local/bin/pf-smoke-tool"
     test "$(pf-smoke-tool)" = "smoke tool"
-    npm --logs-max=0 uninstall --global pf-smoke-tool > /dev/null
-    rm -rf "$pkg"
-  ' smoke "$owner" || fail "$1: id, whoami, getent, git, ssh or npm as the host user"
+    rm "$HOME/.local/bin/pf-smoke-tool"
+  ' smoke "$owner" || fail "$1: id, whoami, getent, git, ssh or ~/.local/bin as the host user"
   [[ $(stat -c %u:%g "$ws/smoke-owner") == "$owner" ]] || fail "$1: a file the host user wrote in /workspace is not the host user's on the host"
-  printf 'PASS: %s host user %s (workspace of %s): bootstrap under tini, id, getent, git, ssh, npm -g in HOME, workspace files the host user'"'"'s\n' \
+  printf 'PASS: %s host user %s (workspace of %s): bootstrap under tini, id, getent, git, ssh, ~/.local/bin in HOME, workspace files the host user'"'"'s\n' \
     "$1" "$owner" "$ws_owner"
 }
 

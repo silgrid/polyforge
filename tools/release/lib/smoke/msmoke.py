@@ -49,16 +49,17 @@ import ipaddress
 import json
 import os
 import re
-import shlex
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from smokelib import STATE, Station, docker, log  # noqa: E402
+from smokelib import STATE, Station, docker, log, wait_engine  # noqa: E402
 
 BOOT = '/opt/polyforge/bootstrap'
 CADDY = 'caddy:2.10.2-alpine'
@@ -366,33 +367,36 @@ class Smoke:
         _, out, _ = st.sh(f'cat /workspace/msmoke-marker; echo; cat {STATE}/home/msmoke-marker')
         return out
 
-    @staticmethod
-    def store_hash(st):
+    def store_hash(self, st):
         """The AIHub store with its hub stopped: each file's sha256; a SQLite database by its content (iterdump, read
         only), so page reuse and free-list bytes a start/stop leaves behind do not count; -wal/-shm/logs left out. The
         `machines` rows are left out too: the host's daemon (pf supervise) re-registers as a runner whenever it runs
-        (last-seen time, capabilities), with or without a switch."""
-        script = r'''
-import hashlib, os, sqlite3, sys
-root = sys.argv[1]
-for dirpath, dirs, files in sorted(os.walk(root)):
-    dirs.sort()
-    for name in sorted(files):
-        if name.endswith(('-wal', '-shm', '.log')):
-            continue
-        path = os.path.join(dirpath, name)
-        if name.endswith('.db'):
-            con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
-            body = '\n'.join(line for line in con.iterdump() if not line.startswith('INSERT INTO "machines" ')).encode()
-            con.close()
-            kind = 'sql'
-        else:
-            body = open(path, 'rb').read()
-            kind = 'raw'
-        print(hashlib.sha256(body).hexdigest(), kind, os.path.relpath(path, root))
-'''
-        _, out, _ = st.sh(f"python3 -I -c {shlex.quote(script)} {STATE}/aihub/data", user='0:0')
-        return out
+        (last-seen time, capabilities), with or without a switch. Read from a copy on this machine: the host image
+        has no Python."""
+        copy = tempfile.mkdtemp(prefix='store-', dir=self.work)
+        try:
+            docker('cp', f'{st.name}:{STATE}/aihub/data', copy, timeout=300)
+            root = os.path.join(copy, 'data')
+            lines = []
+            for dirpath, dirs, files in sorted(os.walk(root)):
+                dirs.sort()
+                for name in sorted(files):
+                    if name.endswith(('-wal', '-shm', '.log')):
+                        continue
+                    path = os.path.join(dirpath, name)
+                    if name.endswith('.db'):
+                        con = sqlite3.connect(f'file:{path}?mode=ro', uri=True)
+                        body = '\n'.join(line for line in con.iterdump() if not line.startswith('INSERT INTO "machines" ')).encode()
+                        con.close()
+                        kind = 'sql'
+                    else:
+                        with open(path, 'rb') as handle:
+                            body = handle.read()
+                        kind = 'raw'
+                    lines.append(f'{hashlib.sha256(body).hexdigest()} {kind} {os.path.relpath(path, root)}')
+            return '\n'.join(lines) + '\n'
+        finally:
+            shutil.rmtree(copy, ignore_errors=True)
 
     @staticmethod
     def stop(st):
@@ -413,14 +417,16 @@ for dirpath, dirs, files in sorted(os.walk(root)):
         self.serve(root, info['version'])
         st = self.station(label, info['testkeyImage'], state, ws, self.channel_json(root))
         s = self.running(st)
-        check(f'{label}: the seedless image\'s first boot installs {info["version"]} from the channel (no seed)',
-              s['selection']['current']['version'] == info['version'] and s['image']['seed'] is None and s.get('stage0') == 2,
-              json.dumps({k: s.get(k) for k in ('selection', 'image', 'stage0')}))
+        stage0 = docker('image', 'inspect', '--format', '{{index .Config.Labels "ai.silgrid.polyforge.stage0"}}', info['testkeyImage']).strip()
+        check(f'{label}: the seedless image\'s first boot installs {info["version"]} from the channel, status of its stage 0 {stage0}',
+              s['selection']['current']['version'] == info['version'] and sorted(s['image']) == ['level', 'version'] and
+              str(s.get('stage0')) == stage0, json.dumps({k: s.get(k) for k in ('selection', 'image', 'stage0')}))
+        log(f'INFO {label}: station running with its engine {wait_engine(st.name)} s later (the default system packages installed)')
         self.wait_login(st)
         self.hub_on(st)
         mark = self.marker(st, f'{label}-{os.getpid()}')
         self.serve(root, target)
-        code, chk, err = self.cli(st, 'check', timeout=120)
+        code, chk, err = self.cli(st, 'check', '--now', timeout=120)
         check(f'{label}: check sees {target} on the test channel', code == 0 and chk['latest'] == target and chk['upgradable'] is True, f'{code} {chk} {err}')
         return st, s, mark
 
