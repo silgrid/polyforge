@@ -26,6 +26,7 @@ function sandbox(t) {
     '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], { encoding: 'utf8' }).trim();
   git('init', '-q');
   git('commit', '--allow-empty', '-qm', 'candidate');
+  git('checkout', '--detach', '-q');
   return { dir, git, entry: join(dir, 'tools/gate/lib/compat.mjs') };
 }
 
@@ -93,39 +94,97 @@ test('absent provisioning and absent functional driver are blocked, never green'
   assert.equal(result.stdout, '');
 });
 
-test('only HEAD at the annotated first native release can report not applicable', (t) => {
+test('the first native candidate is N/A before tagging, only at its exact HEAD with no prior native release', (t) => {
   const { git, entry } = sandbox(t);
-  const run = (...args) => cli(entry, '', git('rev-parse', 'HEAD'), ...args);
-  assert.equal(run('0.3.0-rc.5').status, 78, 'a caller-supplied version cannot authorize N/A');
-  git('tag', 'v0.3.0-rc.5');
-  assert.equal(run().status, 78, 'a lightweight tag cannot authorize N/A');
-  git('tag', '-f', '-am', 'first native', 'v0.3.0-rc.5');
-  const transition = run();
+  const head = git('rev-parse', 'HEAD');
+  const run = (version, commit = head) => cli(entry, '', commit, version);
+  git('tag', '-am', 'legacy', 'v0.3.0-rc.4.dev.5');
+  assert.equal(run('').status, 78, 'a candidate version is required');
+  assert.equal(run('0.3.0-rc.6').status, 78);
+  assert.equal(run('0.3.0-rc.5', 'd'.repeat(40)).status, 1);
+  git('checkout', '-qb', 'not-frozen');
+  assert.equal(run('0.3.0-rc.5').status, 78, 'a branch is not frozen release context');
+  git('checkout', '--detach', '-q', head);
+  const transition = run('0.3.0-rc.5');
   assert.equal(transition.status, 79, transition.stderr);
   assert.match(transition.stdout, /N\/A.*0\.3\.0-rc\.5.*no prior native release/i);
   assert.doesNotMatch(transition.stdout, /pass/i);
-  git('tag', '-am', 'different release at the same commit', 'v0.3.0-rc.6');
-  assert.notEqual(run().status, 79);
+  assert.equal(git('tag', '--list', 'v0.3.0-rc.5'), '');
+  git('tag', '-am', 'other native line', 'v0.3.0-rc.6');
+  assert.equal(run('0.3.0-rc.5').status, 78, 'another reachable native tag is conflicting context');
+  git('tag', '-d', 'v0.3.0-rc.6');
+  git('tag', 'v0.3.0-rc.5');
+  assert.equal(run('0.3.0-rc.5').status, 78, 'a lightweight tag is conflicting context');
+  git('tag', '-f', '-am', 'first native', 'v0.3.0-rc.5');
+  assert.equal(run('0.3.0-rc.5').status, 79);
+  assert.equal(run('').status, 78, 'tag alone is not release context');
   git('commit', '--allow-empty', '-qm', 'next');
-  assert.equal(run().status, 78, 'an ancestor tag cannot authorize N/A');
+  assert.equal(run('0.3.0-rc.5', git('rev-parse', 'HEAD')).status, 78, 'a native ancestor forecloses N/A');
 });
 
 test('gate item recording reserves N/A for the exact compat row and tag', (t) => {
   const { dir, git } = sandbox(t);
-  const run = (item, manifest = '') => spawnSync('bash', ['-c', `
+  const run = (item, manifest = '', version = '') => spawnSync('bash', ['-c', `
     GATE=$PWD/tools/gate REPO=$PWD GATE_OUT=$PWD GATE_NODE=$1 PF_COMPAT_MANIFEST=$3
+    GATE_CANDIDATE_VERSION=$4 GATE_CANDIDATE_COMMIT=$(git rev-parse HEAD)
     source "$GATE/lib/groups.sh"
     gate_isolate() { shift; "$@"; }
     say() { :; }
     : > codes.tsv
     gate_run_item G5 "$2" cmd netns 'exit 79'
     cut -f1,2 codes.tsv
-  `, 'gate-fixture', process.execPath, item, manifest], { encoding: 'utf8', cwd: dir });
+  `, 'gate-fixture', process.execPath, item, manifest, version], { encoding: 'utf8', cwd: dir });
   assert.equal(run('compat').stdout.trim(), 'G5.compat\t79');
-  git('tag', '-am', 'first native', 'v0.3.0-rc.5');
-  assert.equal(run('compat').stdout.trim(), 'G5.compat\tna:0.3.0-rc.5');
-  assert.equal(run('compat', '/missing.json').stdout.trim(), 'G5.compat\t79');
-  assert.equal(run('host-native').stdout.trim(), 'G5.host-native\t79');
+  assert.equal(run('compat', '', '0.3.0-rc.5').stdout.trim(), 'G5.compat\tna:0.3.0-rc.5');
+  assert.equal(run('compat', '/missing.json', '0.3.0-rc.5').stdout.trim(), 'G5.compat\t79');
+  assert.equal(run('host-native', '', '0.3.0-rc.5').stdout.trim(), 'G5.host-native\t79');
+});
+
+test('full gate signs the pre-tag candidate without inheriting release authority from the environment', (t) => {
+  const { dir, git } = sandbox(t);
+  const scratch = tempDir(t);
+  const head = git('rev-parse', 'HEAD');
+  const { privatePem, publicPem } = keys();
+  writeFileSync(join(scratch, 'key.pem'), privatePem, { mode: 0o600 });
+  writeFileSync(join(scratch, 'public.pem'), publicPem);
+  mkdirSync(join(dir, 'tools/release/lib'), { recursive: true });
+  for (const file of ['gate.sh', 'lib/record.sh']) copyFileSync(join(gateDir, file), join(dir, 'tools/gate', file));
+  const compatRow = groupsTsv.split('\n').find((line) => line.startsWith('item\tG5\tcompat\t'));
+  writeFileSync(join(dir, 'tools/gate/groups.tsv'), `group\tprep\tnever\talways\ngroup\tG5\tnever\talways\nitem\tG5\thost-native\tcmd\thost\ttrue\n${compatRow}\n`);
+  writeFileSync(join(dir, 'tools/release/lib/env-settings.sh'), '');
+  // Only the orchestration and signed record are under test; no release prep or host lifecycle runs here.
+  writeFileSync(join(dir, 'tools/release/lib/common.sh'), `
+    REPO=$(git rev-parse --show-toplevel)
+    KEY=$TEST_SCRATCH/key.pem GATE_RECORDS=$TEST_SCRATCH/records PLAYWRIGHT_BROWSERS_PATH=''
+    checkout_clean() { test -z "$(git status --porcelain)"; }
+    checkout_detached() { ! git symbolic-ref --quiet HEAD; }
+    utc() { echo 2000-01-01T00:00:00Z; }
+    say() { printf '%s\\n' "$*"; }
+    gate_fingerprint() { printf 'commit\\t%s\\nnode\\tv24\\n' "$1"; }
+  `);
+  const bin = join(scratch, 'bin');
+  mkdirSync(bin);
+  writeFileSync(join(bin, 'unshare'), '#!/bin/sh\nwhile [ "${1#-}" != "$1" ]; do shift; done\nshift 2\nshift 4\nexec "$@"\n', { mode: 0o700 });
+  git('add', '.');
+  git('commit', '-qm', 'gate sentinel');
+  const candidate = git('rev-parse', 'HEAD');
+  const run = (...args) => spawnSync('bash', ['tools/gate/gate.sh', '--out', join(scratch, 'out'), ...args], {
+    cwd: dir, encoding: 'utf8', env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, TEST_SCRATCH: scratch,
+      PF_COMPAT_MANIFEST: '', GATE_CANDIDATE_VERSION: '0.3.0-rc.5', GATE_CANDIDATE_COMMIT: candidate },
+  });
+  assert.equal(run('--release').status, 1, 'inherited candidate identity cannot authorize N/A');
+  assert.equal(run('--release', '--release-version', '0.3.0-rc.5', '--commit', head).status, 2, 'exact HEAD is required');
+  assert.equal(run('--release-version', '0.3.0-rc.5', '--commit', candidate).status, 2);
+  assert.equal(run('--release', '--release-version', '0.3.0-rc.5.dev.1', '--commit', candidate).status, 2);
+  assert.equal(run('--release', '--release-version', '0.3.0-rc.6', '--commit', candidate).status, 1);
+  const ran = run('--release', '--release-version', '0.3.0-rc.5', '--commit', candidate);
+  assert.equal(ran.status, 0, ran.stdout + ran.stderr);
+  assert.match(ran.stdout, /G5\.compat=na:0\.3\.0-rc\.5/);
+  assert.equal(git('tag', '--list'), '');
+  const verify = cli(join(dir, 'tools/gate/result.mjs'), 'verify', '--public-key', join(scratch, 'public.pem'), '--commit', candidate,
+    '--release', '--release-version', '0.3.0-rc.5', join(scratch, 'records', `${candidate}.result`));
+  assert.equal(verify.status, 0, verify.stderr);
+  assert.match(verify.stdout, /G5\.compat N\/A/);
 });
 
 test('signed not-applicable evidence is distinct from 0 and cannot release a different version', (t) => {
@@ -135,24 +194,34 @@ test('signed not-applicable evidence is distinct from 0 and cannot release a dif
   const pub = join(dir, 'public.pem');
   const result = join(dir, 'gate.result');
   const original = record(head);
+  const binding = 'release-version\t0.3.0-rc.5\n';
   const native = 'item\tG5.host-native\t0\t/log\trun\n';
   const compatItem = (status) => `item\tG5.compat\t${status}\t/log\trun\n`;
   const save = (extra) => writeFileSync(result, signPayload(payloadOf(original + extra), privatePem));
   writeFileSync(pub, publicPem);
-  const verify = (version) => cli(join(dir, 'tools/gate/result.mjs'), 'verify', '--public-key', pub,
-    '--commit', head, '--release', '--release-version', version, result);
+  const verify = (version, commit = head) => cli(join(dir, 'tools/gate/result.mjs'), 'verify', '--public-key', pub,
+    '--commit', commit, '--release', ...(version ? ['--release-version', version] : []), result);
   save(native + compatItem('na:0.3.0-rc.5'));
-  assert.equal(verify('0.3.0-rc.5').status, 1, 'no tag');
-  git('tag', '-am', 'first native', 'v0.3.0-rc.5');
+  assert.equal(verify('0.3.0-rc.5').status, 1, 'the signed binding is required');
+  save(binding + native + compatItem('na:0.3.0-rc.5'));
   const accepted = verify('0.3.0-rc.5');
   assert.equal(accepted.status, 0, accepted.stderr);
   assert.match(accepted.stdout, /G5\.compat N\/A/);
+  assert.equal(verify().status, 1, 'release verifier needs the requested version');
   assert.equal(verify('0.3.0-rc.6').status, 1, 'exception is bound to the requested release version');
+  assert.equal(verify('0.3.0-rc.5', 'd'.repeat(40)).status, 1, 'wrong release commit');
+  git('tag', '-am', 'first native', 'v0.3.0-rc.5');
+  assert.equal(verify('0.3.0-rc.5').status, 0, 'the final tag may subsequently point to the signed commit');
+  git('commit', '--allow-empty', '-qm', 'unrelated change');
+  git('tag', '-f', '-am', 'wrong final tag', 'v0.3.0-rc.5');
+  git('checkout', '--detach', '-q', head);
+  assert.equal(verify('0.3.0-rc.5').status, 1, 'a conflicting final tag blocks even if not reachable');
+  git('tag', '-d', 'v0.3.0-rc.5');
   save(native);
   assert.equal(verify('0.3.0-rc.6').status, 1, 'omitted compat item');
-  save(compatItem('na:0.3.0-rc.5'));
+  save(binding + compatItem('na:0.3.0-rc.5'));
   assert.equal(verify('0.3.0-rc.5').status, 1, 'host-native not run');
-  save(native + compatItem('78'));
+  save(binding + native + compatItem('78'));
   assert.equal(verify('0.3.0-rc.5').status, 1, 'blocked is not N/A');
 });
 

@@ -3,9 +3,9 @@
 仓库唯一的完整验证。只在维护者控制的门禁主机上跑（就是发版主机：要发布配置、发布依赖和签名私钥）；GitHub CI 不跑测试，只核对这里签出的结果（`.github/workflows/pf-ci.yml` 的 `gate-verify`）。
 
 ```
-tools/gate/gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
+tools/gate/gate.sh [--release [--release-version V --commit SHA]] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 tools/gate/post.sh [--repo OWNER/NAME] COMMIT        # 推送之后，把签名结果贴到提交上
-node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --commit SHA [--groups tools/gate/groups.tsv] [--release] RESULT
+node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --commit SHA [--groups tools/gate/groups.tsv] [--release [--release-version V]] RESULT
 ```
 
 - 在要验证的提交的**干净 checkout** 里跑（HEAD 就是被验证的提交；有改动或未跟踪文件就拒绝）。跑的是这个提交自己的 `tools/gate/`。
@@ -48,7 +48,7 @@ PF_COMPAT_MANIFEST=/path/to/compat.json tools/gate/gate.sh --groups G5
 node tools/gate/lib/compat.mjs /path/to/compat.json "$(git rev-parse HEAD)"
 ```
 
-首次原生 `0.3.0-rc.5` 没有上一原生版。维护者须先将已冻结的候选提交标为本地附注 tag `v0.3.0-rc.5`，再跑门禁；单靠传版本号无效。只有 HEAD 正好是该 tag、没有其他可达的原生发布 tag、且未提供兼容清单时，直接运行探针退出 79（N/A）。门禁记录 `G5.compat=na:0.3.0-rc.5`，不是 0；发版核对仍要求版本、tag、签名结果的提交一致。旧容器主机不作为原生 N-1；候选客户端对缺 `minClient` 的旧主机应正常拒绝并提示人工迁移，另验，不由 N/A 代表。
+首次原生 `0.3.0-rc.5` 没有上一原生版。冻结提交 F 后，在干净、非浅克隆的 detached worktree 运行 `tools/gate/gate.sh --release --release-version 0.3.0-rc.5 --commit "$F"`；仅检查 G5 可追加 `--groups G5`（不签名）。无需提前创建 tag。这个候选必须正好是 HEAD，无可达的上一原生发布 tag、无冲突的发布 tag，且未提供兼容清单，兼容探针才退出 79（N/A）。门禁签名绑定版本和提交，并保留 `G5.compat=na:0.3.0-rc.5`，不是 0。演练和发布用同一 F 和 `--version 0.3.0-rc.5`；最终发布才创建 `v0.3.0-rc.5`，必须指向同一个 F。旧容器主机不作为原生 N-1；候选客户端对缺 `minClient` 的旧主机应正常拒绝并提示人工迁移，另验，不由 N/A 代表。
 
 后续版本，维护者从已核对来源的本地发版缓存准备 `compat.json`：`schema: 1`、`commit`（候选完整 SHA），以及 `current`、`previous` 两个对象，各有 `client` 和 `host`，每件填 `version`、同目录的普通文件名 `file`、小写 `sha256`。`previous.commit` 与两个 `previous.*.version` 必须匹配 HEAD 可达的上一原生发布附注 tag；不接受旧容器或 dev 包。另用同样形状的 `outside` 提供低于兼容范围的客户端与主机，以实测两个升级方向。摘要只核对输入字节身份，不替代发布签名或制品来源验证。
 
@@ -57,22 +57,22 @@ node tools/gate/lib/compat.mjs /path/to/compat.json "$(git rev-parse HEAD)"
 ## 记录与签名结果
 
 - 记录 `gate-records/<提交>.txt`（`lib/record.sh`）：`commit`、工具链与环境行、`recorded`、`work`、`release yes|no`、每组一行 `group <组> <指纹> <run|来源记录>`、每项一行 `item <组.项> <退出码> <日志> <run|来源记录>`。发版 verify 按项复用其中 `G8.<14 项名>`（`tools/release/lib/verify-items.sh` 的 `verify_plan`）。
-- 签名结果 `gate-records/<提交>.result`（`result.mjs`）：纯文本 payload 加最后一行 `signature <base64>`（对 payload 字节的 Ed25519 签名，发版签名私钥）。payload 第一行是类型标记 `polyforge-gate-result/1`，之后是 commit、recorded、release、工具链与环境行的 sha256（不带本机路径）、node/npm/go 版本、每组来源、每项退出码与来源、`result pass|fail`。发版信封只收 JSON 对象的 payload，所以两种签名互相冒充不了（`test/result.test.mjs` 两个方向都测）。
+- 签名结果 `gate-records/<提交>.result`（`result.mjs`）：纯文本 payload 加最后一行 `signature <base64>`（对 payload 字节的 Ed25519 签名，发版签名私钥）。payload 第一行是类型标记 `polyforge-gate-result/1`，之后是 commit、recorded、release、可选的 release-version、工具链与环境行的 sha256（不带本机路径）、node/npm/go 版本、每组来源、每项退出码与来源、`result pass|fail`。发版信封只收 JSON 对象的 payload，所以两种签名互相冒充不了（`test/result.test.mjs` 两个方向都测）。
 - 核对（`result.mjs verify`，CI 与发版 preflight 共用）：签名、公钥、格式、commit、所需组和结果均匹配。发版额外要求 `--release`、两个 G5 项齐全、`--release-version` 与首次原生 N/A 的身份一致；CI 核对签过的 N/A 记录，不据此批准其他版本发布。
 - 公钥钉在 `release-public.pem`（发版签名公钥，key id `dev-1a312310322d2bf5`；测试核对它与客户端钉的、发布工具的 `DEV_KEY_ID` 一致）。
 
 ## 贴到 GitHub 与 CI
 
 - `post.sh COMMIT`（门禁主机，用 gh 已存的登录）：先用钉住的公钥核对结果，确认 GitHub 已有这个提交（没有就停：先推送），再贴一条提交评论（结果原文在 ```` ```text ```` 块里）和 status `pf-gate`（success/failure，目标是那条评论），最后把这个提交失败的 `gate-verify` 重跑一次。
-- CI 的 `gate-verify`（`ci-verify.mjs`）：读这个提交的评论，取最新一条能验过签、属于这个提交的结果；全 0 且组齐全才绿。推送时结果还没贴，所以它每 10 秒问一次，最多等 `GATE_WAIT` 秒（900），等不到就红；结果晚到时 `post.sh` 会重跑它。PR 用 base 提交里的核对程序、公钥和组表。
+- CI 的 `gate-verify`（`ci-verify.mjs`）：读这个提交的评论，取最新一条能验过签、属于这个提交的结果；所需组齐全且无失败才绿。推送时结果还没贴，所以它每 10 秒问一次，最多等 `GATE_WAIT` 秒（900），等不到就红；结果晚到时 `post.sh` 会重跑它。PR 用 base 提交里的核对程序、公钥和组表。
 - `ci-coverage.tsv`：CI 原来跑的每一项检查，现在由门禁的哪一项跑，或者为什么不要了（`internal/contracttest/gate_ci_coverage_contract_test.go` 钉住）。
 
 ## 发版与批次
 
-1. 拼接升级说明片段的提交 F（`go run ./tools/fragments assemble`）在一个干净的门禁 worktree 里运行 `tools/gate/gate.sh --release`。首次原生发布需先在本地按上文核对 `v0.3.0-rc.5` 指向 F。
-2. 门禁无失败后推送 F（main）。
-3. `tools/gate/post.sh F`。
-4. 直接发版：`tools/release/dev-release.sh …`。preflight 要求 F 有有效的签名结果（`gate_result_check`），verify 按项复用 G8；不等 CI。演练只提示不拒绝。
+1. 拼接升级说明片段并冻结提交 F（`go run ./tools/fragments assemble`），在干净的 detached 门禁 worktree 运行 `tools/gate/gate.sh --release --release-version "$V" --commit "$F"`。此时不创建发布 tag。
+2. 门禁无失败后，按同一 V 和 F 演练，完成推送前密钥扫描，再推送 F（main）。
+3. `tools/gate/post.sh F`。正式发布由发布入口为同一个 F 创建并推送 tag。
+4. `tools/release/dev-release.sh … --version "$V" --commit "$F"` 的 preflight 以 V 和 F 核对门禁签名结果（`gate_result_check`），verify 按项复用 G8；不等 CI。演练沿用同一核对，未满足会提示。
 
 ## 其他文件
 

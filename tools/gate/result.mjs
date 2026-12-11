@@ -14,7 +14,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify as edVerify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
-import { compatNA, firstNative, firstNativeTransition, nativeReleaseTags } from './lib/compat-release.mjs';
+import { compatNA, firstNative, firstNativeTransition, isReleaseVersion } from './lib/compat-release.mjs';
 
 export const MARKER = 'polyforge-gate-result/1';
 const TOOL_LINE = /^(lock|node|npm|go|playwright|env\.[^\t]*)\t/;
@@ -30,6 +30,10 @@ export function payloadOf(recordText) {
     if (v.length !== 1) fail(`record: ${v.length} "${k}" lines`);
     return v[0];
   };
+  const optionalVersion = lines.filter((l) => l.startsWith('release-version\t'));
+  const releaseVersion = optionalVersion.length ? one('release-version') : '';
+  const release = one('release');
+  if (optionalVersion.length && (release !== 'yes' || !isReleaseVersion(releaseVersion))) fail('record: invalid release-version binding');
   const commit = one('commit');
   if (!/^[0-9a-f]{40}$/.test(commit)) fail('record: commit is not a full sha');
   const tools = lines.filter((l) => TOOL_LINE.test(l));
@@ -37,24 +41,25 @@ export function payloadOf(recordText) {
   const ver = (k) => (tools.find((l) => l.startsWith(`${k}\t`)) ?? '').split('\t')[1] ?? '-';
   const goVersion = (ver('go').match(/go[0-9][^ ]*/) ?? ['-'])[0];
   const source = (from) => (from === 'run' ? 'run' : `reused ${(from.split('/').pop() ?? '').replace(/\.txt$/, '').slice(0, 12)}`);
-  const out = [MARKER, `commit ${commit}`, `recorded ${one('recorded')}`, `release ${one('release')}`,
+  const out = [MARKER, `commit ${commit}`, `recorded ${one('recorded')}`, `release ${release}`,
+    ...(releaseVersion ? [`release-version ${releaseVersion}`] : []),
     `toolchain ${createHash('sha256').update(tools.join('\n') + '\n').digest('hex')}`,
     `versions node=${ver('node')} npm=${ver('npm')} go=${goVersion}`];
   const groups = lines.filter((l) => l.startsWith('group\t')).map((l) => l.split('\t'));
   const items = lines.filter((l) => l.startsWith('item\t')).map((l) => l.split('\t'));
   for (const [, g, , from] of groups) out.push(`group ${g} ${source(from ?? 'run')}`);
   for (const [, name, rc, , from] of items) out.push(`item ${name} ${rc} ${source(from ?? 'run')}`);
-  out.push(`result ${judge(groups.map((g) => g[1]), items.map((i) => ({ name: i[1], rc: i[2], source: source(i[4] ?? 'run') }))) ? 'pass' : 'fail'}`);
+  out.push(`result ${judge(groups.map((g) => g[1]), items.map((i) => ({ name: i[1], rc: i[2], source: source(i[4] ?? 'run') })), releaseVersion) ? 'pass' : 'fail'}`);
   return out.join('\n') + '\n';
 }
 
 const compatNotApplicable = (item) => item.name === 'G5.compat' && item.rc === compatNA && item.source === 'run';
 const successful = (item) => item.rc === '0' || compatNotApplicable(item);
 
-function judge(groups, items) {
+function judge(groups, items, releaseVersion) {
   return items.length > 0 && items.every(successful) &&
     groups.every((g) => items.some((i) => i.name.startsWith(`${g}.`))) &&
-    (!items.some(compatNotApplicable) || (items.filter((i) => i.name === 'G5.compat').length === 1 &&
+    (!items.some(compatNotApplicable) || (releaseVersion === firstNative && items.filter((i) => i.name === 'G5.compat').length === 1 &&
       items.some((i) => i.name === 'G5.host-native' && i.rc === '0')));
 }
 
@@ -94,6 +99,10 @@ export function verifyResult(text, { publicKey, commit, required = [], release =
   const items = lines.filter((l) => l.startsWith('item ')).map((l) => { const [, name, rc, source] = l.split(' '); return { name, rc, source }; });
   const reasons = [];
   const notApplicable = items.some(compatNotApplicable);
+  const signedVersion = field('release-version');
+  const hasSignedVersion = lines.some((l) => l.startsWith('release-version '));
+  if (hasSignedVersion && (lines.filter((l) => l.startsWith('release-version ')).length !== 1 ||
+      !isReleaseVersion(signedVersion) || field('release') !== 'yes')) reasons.push('invalid signed release-version binding');
   const failed = items.filter((i) => !successful(i));
   if (failed.length > 0) reasons.push(`failed: ${failed.map((i) => `${i.name}=${i.rc}`).join(' ')}`);
   const missing = required.filter((g) => !groups.includes(g) || !items.some((i) => i.name.startsWith(`${g}.`)));
@@ -102,11 +111,11 @@ export function verifyResult(text, { publicKey, commit, required = [], release =
   if (releaseVersion && ['G5.compat', 'G5.host-native'].some((name) => items.filter((i) => i.name === name).length !== 1)) {
     reasons.push('a release needs exactly one G5.compat and G5.host-native result');
   }
-  if (notApplicable && (release || releaseVersion) &&
-      (releaseVersion !== firstNative || !firstNativeTransition(nativeReleaseTags(commit), commit))) {
-    reasons.push(`G5.compat N/A is only valid when releasing the exact annotated tag v${firstNative}`);
+  if (hasSignedVersion && (release || releaseVersion) && signedVersion !== releaseVersion) reasons.push('requested version does not match signed release-version');
+  if (notApplicable && (release || releaseVersion) && !firstNativeTransition(releaseVersion, commit)) {
+    reasons.push(`G5.compat N/A requires the exact ${firstNative} release candidate and no reachable prior native release`);
   }
-  if (!judge(groups, items)) reasons.push('not every required item succeeded');
+  if (!judge(groups, items, signedVersion)) reasons.push('not every required item succeeded');
   if (field('result') !== 'pass' && reasons.length === 0) reasons.push(`result ${field('result') || '?'}`);
   return { pass: reasons.length === 0, commit: got, groups, items, notApplicable, reason: reasons.join('; ') };
 }

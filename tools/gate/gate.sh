@@ -4,8 +4,9 @@
 # already holds taken from that run's record. A full run writes one record, GATE_RECORDS/<commit>.txt (the release
 # kit's format: its verify step reuses the G8 checks of it per check), and signs a result of it with the release
 # signing key, GATE_RECORDS/<commit>.result (tools/gate/result.mjs). README.md says what each group runs.
-# Usage: gate.sh [--release] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
+# Usage: gate.sh [--release [--release-version V --commit SHA]] [--no-reuse] [--base REV] [--out DIR] [--groups G,G...]
 #   --release   also the groups marked release (a result the release kit accepts must have them)
+#   --release-version V --commit SHA   bind a release result to this version and the exact detached HEAD
 #   --no-reuse  every group runs (and is recorded)
 #   --base REV  the change's base for comment-lint, diff --check and loc-report (default: the merge base with
 #               origin/main, else HEAD^1)
@@ -23,11 +24,14 @@ GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 # shellcheck source=lib/record.sh
 . "$GATE/lib/record.sh"
 
-usage() { sed -n '2,14p' "$GATE/gate.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,15p' "$GATE/gate.sh" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 release=0 reuse=1 base='' out='' only=''
+candidate_version='' candidate_commit=''
 while (( $# )); do
   case $1 in
     --release) release=1; shift ;;
+    --release-version) [[ -n ${2:-} && -z $candidate_version ]] || usage; candidate_version=$2; shift 2 ;;
+    --commit) [[ -n ${2:-} && -z $candidate_commit ]] || usage; candidate_commit=$2; shift 2 ;;
     --no-reuse) reuse=0; shift ;;
     --base) base=${2:-}; shift 2 ;;
     --out) out=${2:-}; shift 2 ;;
@@ -39,6 +43,15 @@ done
 cd "$REPO" || exit 2
 commit=$(git rev-parse HEAD) || exit 2
 dirty=$(checkout_clean) || { echo "gate.sh: $dirty" >&2; exit 2; }
+if [[ -n $candidate_version || -n $candidate_commit ]]; then
+  if [[ $release != 1 || ! $candidate_commit =~ ^[0-9a-f]{40}$ || $candidate_commit != "$commit" ]] ||
+    ! checkout_detached >/dev/null ||
+    ! node --input-type=module -e 'import { isReleaseVersion } from "./tools/gate/lib/compat-release.mjs"; process.exitCode = isReleaseVersion(process.argv[1]) ? 0 : 1' -- "$candidate_version"; then
+    echo 'gate.sh: candidate requires --release, a GA/RC --release-version and --commit matching detached HEAD' >&2
+    exit 2
+  fi
+fi
+export GATE_CANDIDATE_VERSION=$candidate_version GATE_CANDIDATE_COMMIT=$candidate_commit
 if [[ -z $base ]]; then
   base=$(git merge-base HEAD origin/main 2> /dev/null) || base=$(git rev-parse HEAD^1 2> /dev/null) || base=$commit
 fi
@@ -104,14 +117,18 @@ if [[ -n $(find "$inherited_state" -mindepth 1 -print -quit) ]]; then
   exit 1
 fi
 failed=$(awk -F '\t' '$2 != "0" && !($1 == "G5.compat" && $2 == "na:0.3.0-rc.5" && $4 == "run") { printf "%s=%s ", $1, $2 }' "$codes")
+na=$(awk -F '\t' '$2 ~ /^na:/ { print $1 "=" $2 }' "$codes")
+if [[ -n $na ]] && ! "$GATE_NODE" "$GATE/lib/compat-release.mjs" "$candidate_version" "$candidate_commit" >/dev/null; then
+  echo 'gate.sh: COMPAT N/A release context is no longer valid: no record' >&2
+  exit 1
+fi
 if [[ -z $only ]]; then
   rec=$GATE_RECORDS/$commit.txt
   { printf 'commit\t%s\n' "$commit"; printf '%s\n' "$fp_tools"; } > "$out/fingerprint.txt"
-  gate_record_write "$rec" "$out/fingerprint.txt" "$codes" "$grouplines" "$out" "$release" || exit 1
+  gate_record_write "$rec" "$out/fingerprint.txt" "$codes" "$grouplines" "$out" "$release" "$candidate_version" || exit 1
   gate_sign "$rec" "$GATE_RECORDS/$commit.result" || { echo "gate.sh: signing failed" >&2; exit 1; }
   say "记录 $rec；签名结果 $GATE_RECORDS/$commit.result"
 fi
 if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi
-na=$(awk -F '\t' '$2 ~ /^na:/ { print $1 "=" $2 }' "$codes")
 if [[ -n $na ]]; then say "门禁 ${commit:0:12}：无失败；不适用：$na"
 else say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项）"; fi

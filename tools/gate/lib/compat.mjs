@@ -148,16 +148,15 @@ export async function runMatrix({ current, previous, outside }, openPair) {
   if (!outside) throw new Blocked('provide outside-range client and host inputs for both negative cases');
 }
 
-async function main([path, commit]) {
+async function main([path, commit, candidateVersion]) {
   try {
     if (!path && !commit) throw new Blocked('set PF_COMPAT_MANIFEST to a local compat.json');
     requireThat(/^[0-9a-f]{40}$/.test(commit ?? '') && commit === checkoutHead(), 'candidate commit does not match HEAD');
-    const tags = nativeReleaseTags(commit);
-    if (!path && firstNativeTransition(tags, commit)) {
+    if (!path && firstNativeTransition(candidateVersion, commit)) {
       console.log(`N/A compat: ${firstNative} has no prior native release; legacy-container refusal is separate evidence`);
       return compatNAExit;
     }
-    const prior = tags.find((tag) => tag.commit !== commit);
+    const prior = nativeReleaseTags(commit).find((tag) => tag.commit !== commit);
     if (!prior?.annotated) throw new Blocked('the previous native release tag is not available as an annotated ancestor');
     const releases = await loadArtifacts(path, commit, prior);
     const driver = new URL('./compat-driver.mjs', import.meta.url);
