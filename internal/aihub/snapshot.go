@@ -66,11 +66,10 @@ const (
 	restoreSuffix = ".restore"
 )
 
-// snapshotSkip names the data dir's top-level entries a snapshot never
-// carries: the lock, and the live database family (the VACUUM INTO copy
-// replaces them).
+// These files belong to the live database, not the VACUUM INTO copy.
 var snapshotSkip = map[string]bool{
 	"service.lock":      true,
+	runningFile:         true,
 	dbFile:              true,
 	dbFile + "-wal":     true,
 	dbFile + "-shm":     true,
@@ -411,7 +410,7 @@ func Restore(dataDir, from, aside string) (string, error) {
 		return "", err
 	}
 	if _, _, err := replicateTree(from, building, func(rel string) bool {
-		return rel == snapshotManifestFile || rel == dbFile
+		return rel == snapshotManifestFile || rel == dbFile || rel == runningFile
 	}); err != nil {
 		return "", err
 	}
