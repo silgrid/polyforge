@@ -123,7 +123,7 @@ ok 'prune-vm（6 版保留 5）' release 6 prune-vm
 ok 'v1 的清单、zip、独有 web blob 已删；v2 仍在' bash -c '
   d=$1/dl/channels/test; [[ ! -e $d/mac/manifest-$2-dev.1.json && ! -e $d/mac/Polyforge-$2-dev.1-arm64.zip &&
   ! -e $d/bundle/amd64/manifest-$2-dev.1.json && -e $d/mac/manifest-$2-dev.2.json ]] &&
-  [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/blobs/sha256 | wc -l) == 8 ]]' _ "$VMROOT" "$base"
+  [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/blobs/sha256 | wc -l) == 9 ]]' _ "$VMROOT" "$base"
 ok 'prune-vm 再跑：没有要删的' release 6 prune-vm
 
 # The forced command refuses an overwrite of a published file (bypassing stage, straight to the VM).
