@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 import {
-  ADD_WORKSTATION, CANCEL, FORCE_QUIT, LOCAL_AVAILABILITY, OPEN_WORKSTATION, QUIT_STATUS, START_LOCAL, STATUS, THEME, WORKSTATIONS,
+  ADD_WORKSTATION, CANCEL, FORCE_QUIT, LOCAL_AVAILABILITY, NATIVE_SETUP, OPEN_WORKSTATION, QUIT_STATUS, START_LOCAL, STATUS, THEME, WORKSTATIONS,
   WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { Launcher, LauncherWorkstation, LocalStartStep, QuitView } from '../launcher/bridge.ts';
@@ -8,6 +8,12 @@ import type { Launcher, LauncherWorkstation, LocalStartStep, QuitView } from '..
 // Imports nothing the workstation preload imports: a module both use becomes a shared chunk, which a sandboxed
 // preload cannot load.
 const launcher: Launcher = {
+  nativeSetup: {
+    identity: () => ipcRenderer.invoke(NATIVE_SETUP.identity),
+    connect: input => ipcRenderer.invoke(NATIVE_SETUP.connect, input),
+    action: (session, action) => ipcRenderer.invoke(NATIVE_SETUP.action, session, action),
+    close: id => ipcRenderer.invoke(NATIVE_SETUP.close, id),
+  },
   startLocal: () => ipcRenderer.invoke(START_LOCAL),
   localAvailability: () => ipcRenderer.invoke(LOCAL_AVAILABILITY),
   cancel: () => ipcRenderer.invoke(CANCEL),

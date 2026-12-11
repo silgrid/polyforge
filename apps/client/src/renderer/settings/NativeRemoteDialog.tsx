@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SshFailure } from '../../shared/client-app-bridge.ts';
 import type { NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
-import type { NativeRemoteAction, NativeRemoteBridge } from '../../shared/native-remote-bridge.ts';
+import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
-import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
+import { settleRemote } from '../client-workstations.ts';
 import { Button, Dialog, Field } from '../ui/index.ts';
 import { HostKeyCard } from './RemoteInstallSteps.tsx';
 
@@ -13,8 +13,9 @@ const statusText: Record<NativeProgress['status'], string> = {
   'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
 };
 
-export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBridge; onClose(): void }) {
-  const ssh = remoteInstallBridge();
+export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }: {
+  bridge: Pick<NativeRemoteBridge, 'action'>; ssh?: NativeSetupSsh; installOnly?: boolean; onClose(): void;
+}) {
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
   const [name, setName] = useState('');
@@ -54,7 +55,7 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
     await run(async () => {
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       attempt.current = id;
-      const result = await settleRemote(() => ssh.connect({ host: target.host, port: target.port, user: 'root', auth: { method: 'key' }, attempt: id, trust }));
+      const result = await settleRemote(() => ssh.connect({ host: target.host, port: target.port, attempt: id, trust }));
       if (!result.ok) {
         setFingerprint(result.code === 'host-unknown' ? result : undefined);
         setVerified(false);
@@ -123,7 +124,7 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
   const hostKey = fingerprint?.hostKey;
   return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
     {!session ? <>
-      <p>使用客户端 SSH 公钥以 root 登录。关闭窗口不会停止已启动的主机操作；重新连接同一地址可查询进度。</p>
+      <p>使用客户端 SSH 公钥以 root 登录。请先将下方显示的公钥授权给服务器上的 root 账户。关闭窗口不会停止已启动的主机操作；重新连接同一地址可查询进度。</p>
       <Field label="SSH 地址"><input value={host} disabled={pending} onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
       <Field label="SSH 端口"><input inputMode="numeric" value={port} disabled={pending} onChange={event => { setPort(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
       {target.ok && fingerprint && hostKey && <>
@@ -144,17 +145,19 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
           {check.versions.map(version => <option key={version}>{version}</option>)}
         </select></Field> : <p>未发现适用于此机器的原生开发包。</p>}
         <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate } })}>安装或修复</Button>{' '}
-        <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
-        {check.previous && <Button disabled={pending || auto} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
+        {!installOnly && <>
+          <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
+          {check.previous && <Button disabled={pending || auto} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
+        </>}
       </>}
-      <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
+      {!installOnly && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
         {uninstallVersion && <Button kind="danger" disabled={pending || auto}
           onClick={() => start({ action: 'uninstall', version: uninstallVersion })}>卸载并保留数据（{uninstallVersion}）</Button>}
         {uninstallVersion === null && <span>未发现支持卸载的当前 root 原生安装，或固定留档位置已占用。</span>}
-      </p>
+      </p>}
       {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p><ol>{progress.events.map((event, i) =>
         <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}
-      {progress?.requestTarget && <p>
+      {!installOnly && progress?.requestTarget && <p>
         <Button disabled={pending} onClick={() => changeOperation('force')}>强制继续</Button>{' '}
         <Button disabled={pending} onClick={() => changeOperation('cancel')}>取消主机操作</Button>
       </p>}

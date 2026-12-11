@@ -1139,7 +1139,7 @@ const appQuit = quitFlow({
 function fromLauncher(event: IpcMainInvokeEvent) {
   const contents = launcher?.webContents;
   const frame = event.senderFrame;
-  return !!contents && !contents.isDestroyed() && event.sender === contents && frame === contents.mainFrame && frame.url === launcherPage?.url;
+  return !!contents && !contents.isDestroyed() && event.sender === contents && !!frame && frame === contents.mainFrame && frame.url === launcherPage?.url;
 }
 
 ipcMain.handle(LOCAL_AVAILABILITY, event => fromLauncher(event) ? local.unavailable() : '此页面无权启动本机。');
@@ -1439,7 +1439,13 @@ async function removeShown(host: HostView, id: unknown): Promise<WorkstationResu
 
 // The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost, and moves a saved HTTP host
 // to the HTTPS address the installer gave it (updateHost with its new origin and CA).
-const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade, sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade,
+  sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host }; },
+  launcherSender: event => {
+    if (!fromLauncher(event) || (launcherPage?.url !== launcherUrl && launcherPage?.url !== localLauncherUrl)) return;
+    const window = stage?.window;
+    return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
+  }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   async version(origin) {
     if (hostNetwork(origin).ca) throw new NativeClientError('该地址保存了自定义 CA；原生主机只使用系统信任，请先移除旧记录。');

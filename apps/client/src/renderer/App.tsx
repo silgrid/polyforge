@@ -7,7 +7,8 @@ import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, 
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
-import { clientApp, useClientWorkstations } from './client-workstations.ts';
+import { clientApp, remoteInstallBridge, useClientWorkstations } from './client-workstations.ts';
+import type { NativeSetupSsh } from '../shared/native-remote-bridge.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
 import { phoneHosts } from './app-hosts.ts';
 // The lazily loaded views' stylesheets where their imports were (scripts/vite-lazy-styles.mjs); the views are below Icon.
@@ -295,6 +296,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const [filter, setFilter] = useState('');
   const [dialog, setDialog] = useState<ShellDialog>();
   const nativeRemote = clientApp()?.nativeRemote;
+  const [nativeSsh] = useState<NativeSetupSsh | undefined>(() => {
+    const remote = remoteInstallBridge();
+    return remote && {
+      identity: () => remote.identity(), close: id => remote.close(id),
+      connect: input => remote.connect({ ...input, user: 'root', auth: { method: 'key' } }),
+    };
+  });
   const [nativeAvailable, setNativeAvailable] = useState(false);
   useEffect(() => {
     let active = true;
@@ -2031,7 +2039,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     </Dialog>}
     {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
       onClose={() => setDialog(undefined)} />}
-    {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} onClose={() => setDialog(undefined)} />}
+    {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} ssh={nativeSsh} onClose={() => setDialog(undefined)} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <SessionPicker rows={pickable} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}

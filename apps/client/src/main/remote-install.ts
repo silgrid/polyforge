@@ -11,6 +11,7 @@
 // CA and moves the saved host to the new address; a host upgraded otherwise moves when it is connected over SSH once.
 import { randomBytes } from 'node:crypto';
 import type { App, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
+import { NATIVE_SETUP } from '../launcher/bridge.ts';
 import { aihubAddress } from '../shared/aihub-upgrade.ts';
 import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
@@ -1006,7 +1007,7 @@ export class RemoteInstaller {
     return this.deps.native !== undefined;
   }
 
-  // Only the shown host page can act on its pinned SSH session. Lifecycle mutations also need app confirmation.
+  // A shown desktop surface acts on its own pinned SSH session. Lifecycle mutations also need app confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
     check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; uninstallVersion?: string | null;
   }>> {
@@ -1779,6 +1780,8 @@ type RemoteInstallHost = Omit<RemoteInstallDeps, 'emit'> & {
   confirmQuit(): Promise<boolean>;
   /** The host page whose main frame sent `event`, and whether it is the one shown; undefined for any other sender. */
   sender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
+  /** The app's own launcher main frame, independently of any host page. */
+  launcherSender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
 };
 
 /** The refusal of a host request from any other page (index.ts uses it too). */
@@ -1794,6 +1797,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   targets(): Promise<Record<WorkstationId, SshTarget>>; forget(id: WorkstationId): Promise<void>; quitHeld(): boolean;
 } {
   const pages = new Map<number, WebContents>();
+  const owners = new Set<number>();
   const core = new RemoteInstaller({
     ...host,
     emit(owner, event) {
@@ -1809,26 +1813,49 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     },
   });
   const channel = CLIENT_REMOTE_INSTALL;
-  const handle = (name: string, shownOnly: boolean, task: (owner: number, ...args: unknown[]) => unknown) => {
-    host.ipc.handle(name, async (event, ...args: unknown[]) => {
-      const from = host.quitting() ? undefined : host.sender(event);
-      if (!from || (shownOnly && !from.shown)) throw new Error(REFUSED);
-      await host.ready;
-      const contents = event.sender;
-      if (!pages.has(contents.id)) {
+  const bind = (sender: RemoteInstallHost['sender'], hostPages: boolean) =>
+    (name: string, shownOnly: boolean, task: (owner: number, ...args: unknown[]) => unknown) => {
+      host.ipc.handle(name, async (event, ...args: unknown[]) => {
+        const allowed = () => {
+          const from = host.quitting() ? undefined : sender(event);
+          return from && (!shownOnly || from.shown);
+        };
+        if (!allowed()) throw new Error(REFUSED);
+        await host.ready;
+        if (!allowed()) throw new Error(REFUSED);
+        const contents = event.sender;
         const id = contents.id;
-        pages.set(id, contents);
-        // A closed or reloaded page loses its dialog: its runs get Ctrl-C and its sessions end.
-        const gone = () => core.closeOwner(id);
-        contents.on('did-navigate', gone);
-        contents.once('destroyed', () => {
-          pages.delete(id);
-          gone();
-        });
-      }
-      return task(contents.id, ...args);
-    });
-  };
+        if (!owners.has(id)) {
+          owners.add(id);
+          if (hostPages) pages.set(id, contents);
+          // A closed or reloaded page loses its dialog: its runs get Ctrl-C and its sessions end.
+          const gone = () => core.closeOwner(id);
+          contents.on('did-navigate', gone);
+          contents.once('destroyed', () => {
+            pages.delete(id);
+            owners.delete(id);
+            gone();
+          });
+        }
+        return task(id, ...args);
+      });
+    };
+  const handle = bind(host.sender, true);
+  // A separate IPC surface for first install; neither host pages nor step agents can invoke it.
+  const setup = bind(host.launcherSender, false);
+  setup(NATIVE_SETUP.identity, true, () => core.identity());
+  setup(NATIVE_SETUP.connect, true, (owner, input) => {
+    const { host, port, attempt, trust } = record(input);
+    if (typeof attempt !== 'string' || !attemptId.test(attempt)) return failure('remote-failed');
+    return core.connect(owner, { host, port, attempt, trust, user: 'root', auth: { method: 'key' } });
+  });
+  setup(NATIVE_SETUP.action, true, (owner, id, input) => {
+    const { action, start } = record(input);
+    if (action !== 'check' && action !== 'poll' && action !== 'open' &&
+        !(action === 'start' && record(start).kind === 'install')) return failure('not-found');
+    return core.nativeAction(owner, id, input);
+  });
+  setup(NATIVE_SETUP.close, false, (owner, id) => core.close(owner, id));
   handle(channel.identity, false, () => core.identity());
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));

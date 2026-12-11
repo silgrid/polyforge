@@ -17,6 +17,11 @@
   --nav-active: #e6e6e9;
   --red: #9c3341;
   --red-bg: #ffeaec;
+  --desktop-dialog-radius: 10px;
+  --desktop-dialog-shadow: 0 12px 40px rgb(0 0 0 / .18);
+  --desktop-scrim: rgb(0 0 0 / .28);
+  --pf-safe-bottom: 0px;
+  --pf-font-mono: ui-monospace, monospace;
 }
 :root[data-theme='dark'] {
   color-scheme: dark;
@@ -33,6 +38,7 @@
   --nav-active: #37373c;
   --red: #ffb4bf;
   --red-bg: #4a2931;
+  --desktop-scrim: rgb(0 0 0 / .48);
 }
 
 * { box-sizing: border-box; }
@@ -180,6 +186,10 @@ details label { margin-top: 10px; }
 details input { width: 100%; }
 details .button { width: 100%; margin-top: 12px; }
 #cancel { margin-top: 8px; padding-inline: 8px; }
+#native-setup { width: 100%; margin-top: 14px; }
+.desktop-dialog { user-select: text; overflow-wrap: anywhere; }
+.desktop-dialog-body > p { margin-block: 6px; }
+.desktop-dialog-body [role='alert'] { color: var(--red); }
 
 #status { margin-top: 12px; color: var(--muted); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 #status:empty { display: none; }
