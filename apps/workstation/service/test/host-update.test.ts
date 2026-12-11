@@ -21,6 +21,7 @@ import { createHostUpdate, hostUpdateRoute } from '../host-update.ts';
 import type { HostUpdateStatus } from '../host-update.ts';
 import { HttpError, json } from '../http.ts';
 import { createStation } from '../station.ts';
+import { listFile as systemPackagesList } from '../system-packages.ts';
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
 const password = 'host-update-fixture';
@@ -35,6 +36,8 @@ async function supervisedState(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-update-'));
   const state = join(root, 'state');
   await mkdir(join(state, 'components'), { recursive: true });
+  // A fake supervisor must not start real package or gh installs that can hold the lease.
+  await writeFile(join(state, systemPackagesList), JSON.stringify({ schema: 1, auto: false, packages: [] }));
   const control = createSocketServer(socket => socket.destroy());
   control.listen(join(state, 'components', 'control.sock'));
   await once(control, 'listening');
