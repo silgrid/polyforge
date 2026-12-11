@@ -148,10 +148,11 @@ apk_source_ok() {   # app/full: a pinned APK carries its source archive (android
   fi
   echo "APK 带源码存档（sourceSha256 $(jq -r '.sourceSha256[0:12]' "$rec")…）"
 }
-# mac_base_live: app: the channel's live base/arm64 in the mirror verifies (key id, channel, kind base, linux/arm64): the
-# arm64 host image the Mac app pairs with (MACSPLIT; the mac step reads it again). Read with the checkout's envelope.mjs:
-# the freeze has not run yet.
-mac_base_live() { P=$APPS live_mac_base "$MIRROR_ROOT" "$DIST_CHANNEL"; }
+mac_base_live() {
+  local minimum
+  minimum=$(mac_min_base_level "$APPS") || return 1
+  P=$APPS mac_base "$MIRROR_ROOT" "$1" "$minimum"
+}
 images_recorded() {
   local arch image id
   for arch in "${ARCHES[@]}"; do
@@ -191,7 +192,10 @@ verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 verdict "频道 $( (( REHEARSAL )) && echo "${LAST_CHANNEL:-?}（上次发布的频道）" || echo "$DIST_CHANNEL") 上次 full 发布的状态（冒烟起点镜像）" state_full
 verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
-[[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
+if [[ $MODE == app ]]; then
+  default_channel=$(mac_default_channel "$DIST_CHANNEL")
+  verdict "频道 $default_channel 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live "$default_channel"
+fi
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok
 # shellcheck disable=SC2046 # one shipped revision per word
 ! in_plan "$MODE" aihub || verdict "已发出的 deploy/sql 目录与本次提交逐字节相同（目录冻结；v* tag 与 releases.tsv 记的发布）" sql_frozen "$REPO" HEAD $(shipped_revs)

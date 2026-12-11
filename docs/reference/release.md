@@ -521,6 +521,14 @@ are publicly downloadable. The user picks which channel a host and a Mac
 app follow (a host offers `dev` once it is signed in to the official AIHub);
 a switch only moves forward (an update is taken when the chosen channel's
 latest is newer than what runs, never a downgrade).
+A Mac app with no saved choice uses the public channel in its signed
+`Resources/kiri/release.json` (`defaultChannel`). Only dev packages default
+to dev. Installer promotion preserves those bytes and the user's saved
+choice. Mac first boot downloads `base/arm64` from the effective channel.
+An app-only run checks the default channel's live signed image and archive.
+Image and full runs check the same release's staged signed image and archive.
+Both require the package's `minBaseLevel` or higher.
+
 `tools/release/dev-release.sh --channel release|rc|dev` publishes to any of
 them; only the target directory differs (`--channel` has no default; the
 home page is <https://polyforge.silgrid.ai>, with one download section per

@@ -34,8 +34,10 @@ workspace) are defined on the [concepts page](concepts.md).
 ## Install a host
 
 **The local host on a Mac.** Install the Mac app with the install line of
-[getting started](getting-started.md), step 1; its first open starts the
-local host with its built-in AIHub.
+[getting started](getting-started.md), step 1. On first open, the app
+downloads the signed ARM64 host image from the package's default channel
+or your saved update channel, then starts the local host with its built-in
+AIHub.
 
 **A Linux remote host.** The Mac app's **Add remote host** wizard installs
 it over SSH ([getting started](getting-started.md), step 3). Without the

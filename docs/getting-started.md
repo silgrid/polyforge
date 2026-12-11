@@ -70,10 +70,11 @@ same line upgrades an installed app in place; afterwards the app's own
 
 ## 2. The local host and its built-in AIHub
 
-The first open starts the **local host** on this Mac: the app imports the
-host image it carries, starts it and signs you in — no key to type. The
-host page opens once it answers; the top bar's host menu shows it as the
-local host (this Mac) and is where every other host joins later.
+On first open, the app downloads and verifies the ARM64 image from the
+update channel, starts the **local host** and signs you in. A fresh install
+uses the channel in the signed Mac package. A channel you chose in Settings
+continues to apply after reinstall or update. Once the host answers, the
+top bar’s host menu shows it as the local host (this Mac).
 
 The built-in AIHub is **on by default on the Mac**: it starts with the local
 host, you are its administrator, and its data lives in the local host's data
