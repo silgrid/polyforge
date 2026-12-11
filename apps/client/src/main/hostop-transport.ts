@@ -9,15 +9,18 @@ export interface HostOpTransport {
   exec(argv: readonly string[], stdin: string | null): Promise<ExecResult>;
 }
 
-type HostOpKind = 'install' | 'upgrade' | 'rollback';
+export const rootInstall = '/opt/polyforge';
+export const retiredInstall = '/opt/polyforge.uninstalled';
+export const rootHostDir = '/var/lib/polyforge/station/host';
+type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall';
 export type HostOpRequest = Readonly<{
-  id: string; releaseDir: string; releaseSource: HostOpSource; to: string; client: string;
-} & ({ kind: 'install'; port?: number; remote?: boolean } | { kind: 'upgrade' } |
-  { kind: 'rollback'; snapshot: string; targetSource: HostOpSource })>;
-type StateKind = HostOpKind | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+  id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
+} & ({ to: string } & ({ kind: 'install'; port?: number; remote?: boolean } | { kind: 'upgrade' } |
+  { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { kind: 'uninstall'; from: string })>;
+type StateKind = HostOpKind | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
 
-const launchKind = (kind: unknown): kind is HostOpKind => kind === 'install' || kind === 'upgrade' || kind === 'rollback';
-const stateKind = (kind: unknown): kind is StateKind => launchKind(kind) || kind === 'uninstall' ||
+const launchKind = (kind: unknown): kind is HostOpKind => kind === 'install' || kind === 'upgrade' || kind === 'rollback' || kind === 'uninstall';
+const stateKind = (kind: unknown): kind is StateKind => launchKind(kind) ||
   kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
 
@@ -26,7 +29,8 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
   const dir = hostOpPath(op.releaseDir, 'release directory');
   if (!launchKind(op.kind)) throw new Error('invalid host-op kind');
   if (posix.basename(posix.dirname(dir)) !== 'releases' || !isHostVersion(posix.basename(dir))) throw new Error('invalid release directory');
-  if (!isHostVersion(op.to) || (op.kind !== 'rollback' && posix.basename(dir) !== op.to)) throw new Error('invalid target version');
+  if (op.kind === 'uninstall' ? !isHostVersion(op.from) || op.releaseDir !== `${rootInstall}/releases/${op.from}` :
+    !isHostVersion(op.to) || (op.kind !== 'rollback' && posix.basename(dir) !== op.to)) throw new Error('invalid target version');
   if (typeof op.client !== 'string' || !op.client || op.client.length > 100 || op.client.startsWith('--') || /[\x00-\x1f\x7f]/.test(op.client)) {
     throw new Error('invalid client label');
   }
@@ -34,7 +38,7 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
     throw new Error('invalid release provenance');
   }
   const argv = [posix.join(dir, 'runtime/bin/node'), posix.join(dir, 'hostop/hostop.mjs'),
-    op.kind, '--op', op.id, '--to', op.to, '--client', op.client];
+    op.kind, '--op', op.id, ...(op.kind === 'uninstall' ? ['--from', op.from] : ['--to', op.to]), '--client', op.client];
   if (op.kind === 'install') {
     if (op.port !== undefined) {
       if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534 || op.port === 8419 || op.port === 8420) {
@@ -61,10 +65,13 @@ export function buildHostOpLaunch(mode: 'local', argv: readonly string[]): Local
 export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly string[]): ExecLaunch | LocalLaunch {
   const id = argv[4];
   checkHostOpId(id);
+  if (argv[2] === 'uninstall' && mode !== 'linux-root') throw new Error('uninstall requires direct root SSH');
   if (mode === 'local') return { method: 'spawn', argv: [...argv], options: { detached: true, stdio: 'ignore' } };
   if (mode === 'linux-root') {
     // The root layout uses literal paths; do not let systemd interpret substitutions in argv.
-    if (!argv[0]?.startsWith('/opt/polyforge/releases/') || argv.some(arg => /[$%]/.test(arg))) {
+    const retired = argv[2] === 'uninstall' && argv.at(-1) === '--resume' && argv[5] === '--from' && isHostVersion(argv[6]) &&
+      argv[0] === `${retiredInstall}/releases/${argv[6]}/runtime/bin/node` && argv[1] === `${retiredInstall}/releases/${argv[6]}/hostop/hostop.mjs`;
+    if ((!argv[0]?.startsWith(`${rootInstall}/releases/`) && !retired) || argv.some(arg => /[$%]/.test(arg))) {
       throw new Error('invalid systemd host-op argument');
     }
     return { method: 'exec', argv: ['/usr/bin/systemd-run', `--unit=polyforge-op-${id}`, '--collect', '--', ...argv] };
@@ -75,6 +82,9 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
 }
 
 export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest): Promise<void> {
+  if (op.kind === 'uninstall' && (mode !== 'linux-root' || !await isRootHostOpAccount(transport))) {
+    throw new Error('uninstall requires direct root SSH');
+  }
   await launch(transport, mode, op, buildHostOpArgv(op));
 }
 
@@ -82,11 +92,11 @@ const checkRelease = `set -eu
 for file in "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
   [ -e "$file" ] && [ ! -L "$file" ] || exit 1
 done
-[ -f "$1/runtime/bin/node" ] && [ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && [ -f "$1/.release.json" ]
+[ -f "$1/runtime/bin/node" ] && [ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && [ -f "$1/.release.json" ] || exit 1
 [ "$(realpath -e -- "$1")" = "$1" ] || exit 1
 if [ "$2" = linux-root ]; then
   # Node starts before the host-op CLI can enforce root-controlled ancestry.
-  for path in / /opt /opt/polyforge /opt/polyforge/releases "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
+  for path in / /opt "\${1%/releases/*}" "\${1%/*}" "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
     [ "$(stat -c %u -- "$path")" = 0 ] || exit 1
     mode=$(stat -c %a -- "$path") || exit 1
     [ "$((0$mode & 022))" -eq 0 ] || exit 1
@@ -98,16 +108,20 @@ function sameSource(actual: unknown, expected: HostOpSource): boolean {
   return isHostOpSource(actual) && actual.type === expected.type && actual.sha256 === expected.sha256;
 }
 
-async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource): Promise<void> {
+export async function readHostOpReleaseSource(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string): Promise<HostOpSource> {
   const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir, mode], null);
   if (r.code !== 0 || r.stderr) throw new Error('could not verify host-op release');
   const meta = record(r.stdout, 'release metadata');
-  if (meta.version !== version || !sameSource(meta.source, source)) throw new Error('host-op release provenance mismatch');
+  if (meta.version !== version || !isHostOpSource(meta.source)) throw new Error('host-op release provenance mismatch');
+  return { type: meta.source.type, sha256: meta.source.sha256 };
 }
 
-async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[]): Promise<void> {
+export async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource): Promise<void> {
+  if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version), source)) throw new Error('host-op release provenance mismatch');
+}
+
+async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[], dir = hostOpPath(op.releaseDir, 'release directory')): Promise<void> {
   const invocation = buildHostOpLaunch(mode, argv);
-  const dir = hostOpPath(op.releaseDir, 'release directory');
   await verifyRelease(transport, mode, dir, posix.basename(dir), op.releaseSource);
   if (op.kind === 'rollback') await verifyRelease(transport, mode, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
   const result = await transport.exec(invocation.argv, null);
@@ -118,6 +132,7 @@ export interface HostOpState {
   v: 1; id: string; kind: StateKind; cmd: string[]; pid: number; pidStart: string; bootId: string; attempt: number;
   phase: 'running' | 'rolling-back' | 'stuck'; step: string; client: string;
   source?: HostOpSource; from?: string; to?: string;
+  request?: 'force' | 'cancel'; requestsClosed?: true;
 }
 
 type Terminal = 'committed' | 'rolled-back' | 'failed';
@@ -139,16 +154,18 @@ function record(text: string, label: string): Record<string, unknown> {
 }
 
 export function parseHostOpState(text: string): HostOpState {
-  const { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to } = record(text, 'state');
+  const { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to, request, requestsClosed } = record(text, 'state');
   if (v !== 1 || !isHostOpId(id) || !stateKind(kind) || !Array.isArray(cmd) || cmd.length === 0 ||
       cmd.some(arg => typeof arg !== 'string' || arg.includes('\0')) || !integer(pid, 1) || pid > 0x7fffffff ||
       !matching(pidStart, ticks) || !matching(bootId, uuid) || !integer(attempt, 1) ||
       (phase !== 'running' && phase !== 'rolling-back' && phase !== 'stuck') || typeof step !== 'string' || typeof client !== 'string' ||
       (source !== undefined && !isHostOpSource(source)) || (from !== undefined && typeof from !== 'string') ||
-      (to !== undefined && typeof to !== 'string')) {
+      (to !== undefined && typeof to !== 'string') || (request !== undefined && request !== 'force' && request !== 'cancel') ||
+      (requestsClosed !== undefined && requestsClosed !== true)) {
     throw new Error('invalid host-op state');
   }
-  return { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to };
+  return { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to,
+    ...(request && { request }), ...(requestsClosed && { requestsClosed }) };
 }
 
 export function parseHostOpEvents(text: string): HostOpEvent[] {
@@ -223,7 +240,8 @@ function sameCommand(recorded: readonly string[], canonical: readonly string[]):
 }
 
 function matchesIntent(state: HostOpState, op: HostOpRequest, argv: readonly string[]): boolean {
-  return state.id === op.id && state.kind === op.kind && state.client === op.client && state.to === op.to &&
+  return state.id === op.id && state.kind === op.kind && state.client === op.client &&
+    (op.kind === 'uninstall' ? state.from === op.from && state.to === undefined : state.to === op.to) &&
     sameSource(state.source, op.kind === 'rollback' ? op.targetSource : op.releaseSource) &&
     (op.kind !== 'rollback' || state.from === posix.basename(hostOpPath(op.releaseDir, 'release directory'))) &&
     sameCommand(state.cmd, argv);
@@ -234,10 +252,11 @@ export async function inspectHostOp(transport: HostOpTransport, op: HostOpReques
   const argv = buildHostOpArgv(op);
   const events = parseHostOpEvents(files.eventJsonl);
   const last = events.at(-1);
-  // Committed and rolled-back operations cannot be claimed again, even before state is archived.
-  if (last && terminal(last) && last.ev !== 'failed') return { status: 'terminal', event: last, events };
+  // A terminal event can lead archival; uninstall must still match the active attempt if present.
+  if (op.kind !== 'uninstall' && last && terminal(last) && last.ev !== 'failed') return { status: 'terminal', event: last, events };
   const state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
   if (state?.id === op.id && last && last.attempt > state.attempt) return { status: 'waiting', events };
+  if (op.kind === 'uninstall' && state?.id === op.id && !matchesIntent(state, op, argv)) return { status: 'command-mismatch', state, events };
   if (last && terminal(last) && (state?.id !== op.id || (last.attempt === state.attempt && state.phase !== 'stuck'))) {
     return { status: 'terminal', event: last, events };
   }
@@ -266,8 +285,38 @@ export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode,
       !sameCommand(decision.argv, argv)) {
     throw new Error('invalid host-op resume decision');
   }
+  if (op.kind === 'uninstall') {
+    if (mode !== 'linux-root' || !await isRootHostOpAccount(transport)) throw new Error('uninstall requires direct root SSH');
+    const fresh = await pollHostOp(transport, rootHostDir, op);
+    if (fresh.status !== 'resume' || fresh.state.attempt !== decision.state.attempt || fresh.state.step !== decision.state.step ||
+        fresh.state.pid !== decision.state.pid || fresh.state.pidStart !== decision.state.pidStart || fresh.state.bootId !== decision.state.bootId) {
+      throw new Error('uninstall no longer matches the recovery decision');
+    }
+    const { original, retired } = await rootInstallSlots(transport);
+    if (original && !retired) return launch(transport, mode, op, argv);
+    if (!original && retired && fresh.state.step === 'retire-installation') {
+      const dir = `${retiredInstall}/releases/${op.from}`;
+      return launch(transport, mode, op, [`${dir}/runtime/bin/node`, `${dir}/hostop/hostop.mjs`, ...argv.slice(2)], dir);
+    }
+    throw new Error('uninstall recovery cannot establish the installation location');
+  }
   // The snapshot is advisory: only claimHostOp on the host can authorize execution.
   await launch(transport, mode, op, argv);
+}
+
+export async function isRootHostOpAccount(transport: HostOpTransport): Promise<boolean> {
+  const r = await transport.exec(['id', '-u'], null);
+  return r.code === 0 && !r.stderr && r.stdout.trim() === '0';
+}
+
+export async function rootInstallSlots(transport: HostOpTransport): Promise<{ original: boolean; retired: boolean }> {
+  const r = await transport.exec(['find', '/opt', '-maxdepth', '1', '(', '-name', posix.basename(rootInstall), '-o',
+    '-name', posix.basename(retiredInstall), ')', '-printf', '%f\\n'], null);
+  const names = r.stdout.trim().split('\n').filter(Boolean);
+  if (r.code !== 0 || r.stderr || names.some(name => name !== posix.basename(rootInstall) && name !== posix.basename(retiredInstall))) {
+    throw new Error('could not establish root installation location');
+  }
+  return { original: names.includes(posix.basename(rootInstall)), retired: names.includes(posix.basename(retiredInstall)) };
 }
 
 type Request = 'force' | 'cancel';

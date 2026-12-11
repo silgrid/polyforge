@@ -1006,13 +1006,13 @@ export class RemoteInstaller {
     return this.deps.native !== undefined;
   }
 
-  // Only the shown host page's trusted SSH session can ask for a native action; a new install or version change also needs app confirmation.
+  // Only the shown host page can act on its pinned SSH session. Lifecycle mutations also need app confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
-    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string };
+    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; uninstallVersion?: string | null;
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
-    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open'].includes(input.action)) return failure('not-found');
+    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'request'].includes(input.action)) return failure('not-found');
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       const key = nativeIntentKey(session.target, session.hostKey);
       if (this.nativeBusy.has(key)) return failure('busy');
@@ -1030,6 +1030,26 @@ export class RemoteInstaller {
         if (input.action === 'check') return { ok: true as const, check: await flow.preflight() };
         if (input.action === 'poll') return { ok: true as const, progress: await flow.poll() };
         if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await flow.connect(input.name) };
+        if (input.action === 'check-uninstall') {
+          return { ok: true as const, uninstallVersion: session.target.user === 'root' ? await flow.uninstallVersion() : null };
+        }
+        if (input.action === 'uninstall') {
+          if (typeof input.version !== 'string' || session.target.user !== 'root') return failure('remote-failed');
+          const started = await flow.uninstall(input.version, async version =>
+            await desktop.confirm(session.target, { kind: 'uninstall', version }) && this.live(session));
+          return started ? { ok: true as const } : failure('cancelled');
+        }
+        if (input.action === 'request') {
+          const { id, attempt } = record(input.target);
+          const { request } = input;
+          if (session.target.user !== 'root' || typeof id !== 'string' || !/^[A-Za-z0-9_-]{1,96}$/.test(id) ||
+              typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt <= 0 || (request !== 'force' && request !== 'cancel')) {
+            return failure('remote-failed');
+          }
+          const operation = { id, attempt };
+          if (!await desktop.confirmRequest(session.target, request, operation) || !this.live(session)) return failure('cancelled');
+          return { ok: true as const, requested: await flow.sendRequest(operation, request) };
+        }
         const start = nativeStart(input.start);
         if (input.action !== 'start' || !start) return failure('remote-failed');
         if (!await desktop.confirm(session.target, start) || !this.live(session)) return failure('cancelled');

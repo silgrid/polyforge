@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SshFailure } from '../../shared/client-app-bridge.ts';
-import type { NativePreflight, NativeProgress, NativeStart } from '../../shared/native-remote.ts';
+import type { NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge } from '../../shared/native-remote-bridge.ts';
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { remoteInstallBridge, settleRemote } from '../client-workstations.ts';
@@ -23,7 +23,9 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
   const [verified, setVerified] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
+  const [requestNotice, setRequestNotice] = useState('');
   const [check, setCheck] = useState<NativePreflight>();
+  const [uninstallVersion, setUninstallVersion] = useState<string | null>();
   const [candidate, setCandidate] = useState('');
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
@@ -76,7 +78,9 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
       setProgress(result.progress);
       setAuto(result.progress !== null && !terminal(result.progress));
     }
+    if (result.uninstallVersion !== undefined) setUninstallVersion(result.uninstallVersion);
     if (result.opened) onClose();
+    return result;
   }
 
   useEffect(() => {
@@ -89,13 +93,30 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
   }, [auto, session, pending]); // eslint-disable-line react-hooks/exhaustive-deps -- Each turn schedules only the next poll.
 
   const action = (input: NativeRemoteAction) => {
-    if (session) void run(() => request(session, input));
+    if (session) void run(async () => { await request(session, input); });
   };
-  function start(input: NativeStart) {
+  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' }>) {
     if (!session) return;
     void run(async () => {
-      try { await request(session, { action: 'start', start: input }); }
+      setRequestNotice('');
+      setUninstallVersion(undefined);
+      try { await request(session, input); }
       finally { setAuto(true); }
+    });
+  }
+  function changeOperation(action: NativeRequestAction) {
+    const target = progress?.requestTarget;
+    if (!session || !target) return;
+    void run(async () => {
+      setRequestNotice('');
+      setProgress(status => status && { ...status, requestTarget: undefined });
+      try {
+        const reply = await request(session, { action: 'request', request: action, target });
+        setRequestNotice(reply.requested === true ? '主机已记录请求；处理结果以操作进度为准。' : '主机未接受请求；请查看最新进度。');
+      } finally {
+        try { await request(session, { action: 'poll' }); }
+        catch { setAuto(false); }
+      }
     });
   }
   const allowed = check && !check.checks.some(row => row.status === 'fail') && !auto && !pending;
@@ -122,11 +143,22 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
         {check.versions.length ? <Field label="开发版"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
           {check.versions.map(version => <option key={version}>{version}</option>)}
         </select></Field> : <p>未发现适用于此机器的原生开发包。</p>}
-        <Button disabled={!allowed || !candidate} onClick={() => start({ kind: 'install', version: candidate })}>安装或修复</Button>{' '}
-        <Button disabled={!allowed || !candidate} onClick={() => start({ kind: 'upgrade', version: candidate })}>升级</Button>{' '}
-        {check.previous && <Button disabled={pending || auto} onClick={() => start({ kind: 'rollback', previous: check.previous! })}>回到 {check.previous.version}</Button>}
+        <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate } })}>安装或修复</Button>{' '}
+        <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
+        {check.previous && <Button disabled={pending || auto} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
       </>}
-      {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p><ol>{progress.events.map((event, i) => <li key={i}>{event.step} · {event.ev}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}
+      <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
+        {uninstallVersion && <Button kind="danger" disabled={pending || auto}
+          onClick={() => start({ action: 'uninstall', version: uninstallVersion })}>卸载并保留数据（{uninstallVersion}）</Button>}
+        {uninstallVersion === null && <span>未发现支持卸载的当前 root 原生安装，或固定留档位置已占用。</span>}
+      </p>
+      {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p><ol>{progress.events.map((event, i) =>
+        <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}
+      {progress?.requestTarget && <p>
+        <Button disabled={pending} onClick={() => changeOperation('force')}>强制继续</Button>{' '}
+        <Button disabled={pending} onClick={() => changeOperation('cancel')}>取消主机操作</Button>
+      </p>}
+      {requestNotice && <p role="status">{requestNotice}</p>}
       <Field label="保存为主机名称"><input value={name} onChange={event => setName(event.target.value)} /></Field>
       <Button disabled={pending || auto || !name.trim()} onClick={() => action({ action: 'open', name })}>通过 HTTPS 保存并打开</Button>
     </>}

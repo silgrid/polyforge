@@ -5,11 +5,12 @@ import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
-import type { NativeDeps, NativeIntent, NativeStart } from '../shared/native-remote.ts';
+import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart } from '../shared/native-remote.ts';
 import { isRecord } from '../shared/wire.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
-import { pollHostOp, resumeHostOp, startHostOp } from './hostop-transport.ts';
-import type { HostOpInspection, HostOpResume } from './hostop-transport.ts';
+import { pollHostOp, resumeHostOp, retiredInstall, startHostOp } from './hostop-transport.ts';
+import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
+import { inspectUninstall, lifecycleRequestOffer, sendLifecycleRequest, verifyUninstallStart } from './remote-install-lifecycle.ts';
 import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
 import type { SshConnection } from './ssh-session.ts';
 
@@ -18,10 +19,23 @@ const blocked = {
   'command-mismatch': '操作记录和已确认的命令不符；没有重跑。', 'retry-limit': '同一步骤连续中断，已停止自动重跑。',
 } as const;
 
-export function nativeProgress(inspection: HostOpInspection, resume: (decision: HostOpResume) => Promise<void>): Awaited<ReturnType<NativeDeps['poll']>> {
+export function nativeProgress(inspection: HostOpInspection, resume: (decision: HostOpResume) => Promise<void>,
+  op?: HostOpRequest): Awaited<ReturnType<NativeDeps['poll']>> {
   const { status, events } = inspection;
   switch (status) {
-    case 'terminal': return { status: inspection.event.ev, events };
+    case 'terminal': {
+      const { ev, code, attempt } = inspection.event;
+      if (op?.kind !== 'uninstall') return { status: ev, events };
+      const codes = new Set(events.filter(event => event.attempt === attempt && event.ev === 'skip').map(event => event.code));
+      const unchanged = [codes.has('hostop-serve-node-changed') && '节点名称已变更，Serve 映射未改动。',
+        codes.has('hostop-serve-443-not-owned') && 'Serve 443 不属于该主机，未改动。',
+        codes.has('hostop-serve-8443-not-owned') && 'Serve 8443 不属于该主机，未改动。'].filter(Boolean).join(' ');
+      const reason = ev === 'committed' && code === 'hostop-installation-retained' ?
+        `服务已卸载；数据、工作空间和主机列表条目保留。安装文件留在 ${retiredInstall}，未清理。` :
+        ev === 'rolled-back' && code === 'cancelled' ? '卸载已取消，主机保留。' :
+        ev === 'failed' ? '卸载失败；主机列表条目未移除，请查看步骤与诊断。' : '卸载终态未确认留档结果，请查看日志。';
+      return { status: ev, reason: [reason, unchanged].filter(Boolean).join(' '), events };
+    }
     case 'running': case 'waiting': case 'stuck': return { status, events };
     case 'resume': return { status: 'running', events, resume: { run: () => resume(inspection), recovery: inspection.recovery } };
     case 'busy': case 'pid-unknown': case 'command-mismatch': case 'retry-limit':
@@ -54,7 +68,8 @@ async function localTailnet() {
 export type NativeDesktop = {
   clientVersion: string;
   version(origin: string): Promise<unknown>;
-  confirm(target: SshTarget, input: NativeStart): Promise<boolean>;
+  confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string }): Promise<boolean>;
+  confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;
 };
 
 export function nativeIntentKey(target: SshTarget, key: SshHostKey): string {
@@ -71,9 +86,15 @@ export async function nativeUIFlow(input: {
   return new NativeRemote({
     ...transport,
     prepare: (...args) => prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) }, ...args),
+    inspectUninstall: () => inspectUninstall(transport),
+    verifyUninstall: op => verifyUninstallStart(transport, op),
+    request: (...args) => sendLifecycleRequest(transport, ...args),
     start: op => startHostOp(transport, 'linux-root', op),
-    poll: async (hostDir, op, recovery) => nativeProgress(await pollHostOp(transport, hostDir, op, recovery),
-      decision => resumeHostOp(transport, 'linux-root', op, decision)),
+    poll: async (hostDir, op, recovery) => {
+      const inspection = await pollHostOp(transport, hostDir, op, recovery);
+      return { ...nativeProgress(inspection, decision => resumeHostOp(transport, 'linux-root', op, decision), op),
+        requestTarget: await lifecycleRequestOffer(transport, op, inspection) };
+    },
     async readIntent() {
       if (!await privateDirectory(fs, dir, false)) return null;
       const bytes = await readPrivateFile(fs, path, 16 * 1024).catch((error: NodeJS.ErrnoException) => {
