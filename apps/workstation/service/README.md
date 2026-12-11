@@ -10,6 +10,14 @@ for the systemd environment. On a native host the old launcher lifecycle,
 container and system package controls and destructive workspace delete route
 are not served. Workspace selection and removal are separate from boot.
 
+On first install, the station verifies the private `aihub/hostop-init.key`
+with the built-in AIHub on `127.0.0.1:8420` before enabling the pf socket.
+It then uses the normal locked config writer to bind an unconfigured default
+Cell. If verification fails, it leaves the configuration unchanged, serves
+the pages for diagnosis and retries engine startup. It does not rotate keys,
+change the AIHub store or delete the init file. See the
+[configuration rules](../../../docs/reference/config.md#native-linux-station).
+
 Readiness, without credentials (all four checks must pass):
 
 - `HEAD http://127.0.0.1:P/app/`: 200 with a non-empty page.

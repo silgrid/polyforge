@@ -48,6 +48,19 @@ The existence of `<state>/host/host-op.json` starts the engine paused;
 [service README](../../apps/workstation/service/README.md) for readiness probes.
 Launcher-managed Kiri keeps its own configuration.
 
+On a first install of a new built-in AIHub store, the native station can
+initialize the default Cell before its socket serves. It verifies the
+service-account-owned `0600` file `<state>/aihub/hostop-init.key` with the
+built-in AIHub on IPv4 loopback, without redirects. It fills the existing
+`api_key` and `user_id` settings in the ordinary `cli.toml`, choosing the
+numerical loopback address of the built-in AIHub for `server` if unset.
+The config file is private; the key is never supplied as a process argument
+or environment variable. This does not replace an existing `api_key`,
+`user_id`, another `server`, an existing default Cell's state, or a named Cell
+already using the built-in Hub. It does not bind on upgrade, rollback or a
+reinstall over retained data. The initialization file remains private in
+host state for install replay; this path never reissues the key.
+
 ## cli.toml
 
 `~/.config/polyforge/cli.toml` (override with `--config PATH`; there is
