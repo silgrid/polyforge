@@ -315,7 +315,7 @@ async function build(args) {
       if (payload.kind !== 'bundle' || payload.platform !== `linux/${item.arch}` || payload.published !== published) {
         fail(`${item.envelope}: kind ${payload.kind}, platform ${payload.platform}, published ${payload.published} (want bundle, linux/${item.arch}, ${published})`);
       }
-      if (!Array.isArray(payload.components) || payload.components.map(x => x.name).join() !== 'pf,station,web,workflows') fail(`${item.envelope}: components`);
+      if (!Array.isArray(payload.components) || payload.components.map(x => x.name).join() !== 'pf,runtime,station,web,workflows') fail(`${item.envelope}: components`);
       for (const comp of payload.components) {
         const entry = addFile(`${c}/blobs/sha256/${comp.sha256}`, join(item.components, `${comp.name}.zip`));
         if (entry.sha256 !== comp.sha256 || entry.size !== comp.size) fail(`${item.components}/${comp.name}.zip is not the signed component`);

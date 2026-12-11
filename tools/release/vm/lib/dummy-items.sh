@@ -19,6 +19,6 @@ for c in pf station workflows; do zipit "$out/$c.zip" "$c/README" "dummy $c ($se
 zipit "$out/web.zip" web/index.html "dummy web $version ($seed)"
 jq -n --arg c "$channel" --arg v "$version" --arg o "$out" '{channel: $c, version: $v, items: [
   {kind: "bundle", arch: "amd64", payload: {requires: {base: 1}},
-   components: [("pf", "station", "web", "workflows") | {name: ., file: "\($o)/\(.).zip", expanded: 1000}]},
+   components: [("pf", "runtime", "station", "web", "workflows") | {name: ., file: "\($o)/\(.).zip", expanded: 1000}]},
   {kind: "mac-app", file: "\($o)/Polyforge-\($v)-arm64.zip",
    payload: {arch: "arm64", baseLevel: 1, minMacOS: "14.0", signing: "adhoc", note: "dummy test artifact"}}]}' > "$out/items.json"
