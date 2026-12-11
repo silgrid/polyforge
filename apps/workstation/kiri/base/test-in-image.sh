@@ -90,6 +90,7 @@ trap cleanup EXIT
 # architecture; none under emulation without --bundle.
 nodedir=''
 if [[ -n $bundle ]]; then
+  mkdir -p "$chandir/native"
   for zip in "$bundle"/*.zip; do unzip -q "$zip" -d "$chandir/native/$(basename "$zip" .zip)"; done
   chmod -R a+rX "$chandir/native"
   nodedir=$chandir/native/runtime/runtime/bin
