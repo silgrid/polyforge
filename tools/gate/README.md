@@ -50,7 +50,7 @@ node tools/gate/lib/compat.mjs /path/to/compat.json "$(git rev-parse HEAD)"
 
 维护者从已核对来源的本地发版缓存准备 `compat.json`：`schema: 1`、`commit`（候选完整 SHA），以及 `current`、`previous` 两个对象，每个各有 `client` 和 `host`，每件填 `version`、同目录的普通文件名 `file`、小写 `sha256`。客户端和主机版本可独立；`previous` 必须由发版维护者确认为各自的上一发布版本，脚本不自动挑 tag、缓存或 dev 包。另用同样形状的 `outside` 提供低于兼容范围的客户端与主机，以实测两个升级方向。摘要只核对输入字节身份，不替代发布签名或制品来源验证。
 
-主机只认安装根的 `.release.json` 与无凭据 `GET /api/version` 里一致且明确的 `version`、`minClient`（GA 或 RC，不从 tag、旧信封或频道猜）。客户端必须由真实构建报告自身 `version`、`minHost` 以及连接结果，拒绝时核对提示。「缺制品/缺测试驱动」退出 78，声明缺失或不符、连接/提示失败均为非零。此增量没有接入实物驱动及 host-native 恢复矩阵，G5 不能通过；Q 自测只核对边界，不代表真实兼容。
+主机只认安装根的 `.release.json` 与无凭据 `GET /api/version` 里一致且明确的 `version`、`minClient`（GA 或 RC，不从 tag、旧信封或频道猜）。客户端必须由真实构建报告自身 `version`、`minHost` 以及连接结果，拒绝时核对提示。「缺制品/缺测试驱动」退出 78，声明缺失或不符、连接/提示失败均为非零。此增量没有接入实物驱动，G5 不能通过；Q 自测只核对边界，不代表真实兼容。`G5.host-native` 单独运行 `bash tools/gate/host-native`，覆盖状态层的中断续跑和并发，不代表已验证 systemd 生命周期、SSH 中断、实际重启或旧版迁移。
 
 ## 记录与签名结果
 

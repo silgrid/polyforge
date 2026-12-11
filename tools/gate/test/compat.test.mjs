@@ -42,7 +42,7 @@ async function server(t, respond) {
 
 test('G5 replaces installer; local artifacts are never eligible for tree reuse', () => {
   assert.match(groupsTsv, /^group\tG5\tnever\talways$/m);
-  assert.match(groupsTsv, /^item\tG5\thost-native\tcmd\tnetns\t.+$/m);
+  assert.match(groupsTsv, /^item\tG5\thost-native\tcmd\tnetns\tbash tools\/gate\/host-native$/m);
   assert.match(groupsTsv, /^item\tG5\tcompat\tcmd\tnetns\t.*lib\/compat\.mjs.*$/m);
   assert.doesNotMatch(groupsTsv, /^item\tG5\tinstaller\t/m);
 });
