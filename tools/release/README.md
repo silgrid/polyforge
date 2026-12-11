@@ -132,11 +132,11 @@ dev.28 及以前的计划还有老格式双发 `publish-legacy` 与老格式冒�
 
 `lib/smoke/tailscale-e2e.py` 驱动真实主机的 `/api/host/remote`，不碰真实 Tailscale 账号。
 
-- **拓扑**：一个 Docker 网络 `PFX tse2e-net`，所有容器都用本版本 amd64 镜像派生的测试镜像（`PFXtchan-testkey`），不拉别的镜像。
+- **拓扑**：一个 Docker 网络 `PFX tse2e-net`，除 `-stage` 外的容器都用本版本 amd64 镜像派生的测试镜像（`PFXtchan-testkey`），不拉别的镜像。镜像里没有解释器：`-front` 跑 `--node`（步骤传 Bundle 的 `runtime/bin/node`，复制进工作目录再挂载）。
   - `-hs`：Headscale，TLS :443（测试 CA），内嵌 DERP，不用外部 DERP 表；用户 owner 和 other。
   - `-host`：按 Linux 安装器的方式起主机（`--privileged --user 0:0`、`PF_STATION_USER=0:0`：rc.1 起主机只用 root，polyforge#321；入口以 root 起容器引擎闸门，HOME 的绑定不是这项 e2e 要测的），主 origin 是 HTTPS（`PF_STATION_ORIGIN=https://PFX tse2e-front`，与 Linux 主机一样：dev.31 起发布在回环以外的主机只走 HTTPS），再加站点的测试开关 `PF_STATION_TAILSCALE_PKGS`（镜像副本，签名照常用钉住的根公钥校验）、`PF_STATION_TAILSCALE_LOGIN_SERVER`、`PF_STATION_TAILSCALE_SERVE=http`。
-  - `-front`：主机的 HTTPS 前端，扮演 `Caddyfile.linux` 里 Caddy 的角色：同一测试镜像里的 node 在 :443 终结 TLS（测试 CA 签的 `-front` 证书），原样转发 Host 和 Origin 到 `-host:30141`，主机服务不在时回 502；发布到本机回环，脚本信任测试 CA 经它访问主 origin。
-  - `-stage`：`msmoke.py prepare` 的本地测试频道（新格式，`/good/channels/test`）：本版本 Bundle 作为 V.1，一次性密钥签名；主机用 `channel.json` 换成同一密钥的测试镜像，所以 Bundle 升级是 stage 0 真实的试运行。
+  - `-front`：主机的 HTTPS 前端，扮演 `Caddyfile.linux` 里 Caddy 的角色：测试镜像里挂进来的 Node 在 :443 终结 TLS（测试 CA 签的 `-front` 证书），原样转发 Host 和 Origin 到 `-host:30141`，主机服务不在时回 502；发布到本机回环，脚本信任测试 CA 经它访问主 origin。
+  - `-stage`：`msmoke.py prepare` 的本地测试频道（新格式，`/good/channels/test`），由钉住的 Caddy（与 msmoke 的频道同一个镜像）提供：本版本 Bundle 作为 V.1，一次性密钥签名；主机用 `channel.json` 换成同一密钥的测试镜像，所以 Bundle 升级是 stage 0 真实的试运行。
   - `-phone-a`、`-phone-b`：用户态 tailscaled，分别以 owner、other 用 preauth key 入网，SOCKS5 发布到本机回环。
 - **断言**（每项一行 PASS/FAIL，第一个 FAIL 即停）：
   1. enable：先放一个改坏的 tarball 签名，必须 verify-failed；换回真签名后安装、waiting-login、Headscale 批准登录链接、connected 且有地址；tailscaled 是 uid 0，`/var/lib/tailscale` 不存在；
@@ -358,4 +358,4 @@ seed-state.sh 只读文件。它要求 `$D22` 里有 `release/dev2/<arch>/`、`i
 - 冒烟和 smoke-local 用固定端口 30143、30144，靠重任务锁串行。不要与其他占用这两个端口的运行同时跑。对外访问 e2e 只发布到 127.0.0.1 的随机端口。
 - package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、.cache、test-results（与 `apps/client/release`）以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
 - 没有纳入流程的项（owner 的清单里没有）：Linux 真装（linux-real-install）、真实 Pi 下的 service 全量、Pi 扩展冒烟、arm64 权限 probe。Kiri 本机冒烟（client `test:local`）自 dev.25 起在 verify 里跑。
-- 主机更新路由（`/api/host/update`）：冒烟的主机按 Mac 的方式以 HTTP origin 运行，真跑的两次（同版本、频道没有的版本）都不重启主机；带重启的真实升级在对外访问 e2e 的第 4 项里，经 HTTPS 主 origin（`-front` 扮演 Caddy）发起，dev.31 起即在 HTTPS 下验证（之前只在 HTTP 上验）。`-front` 是测试镜像里的 node，不是 Caddy 本身；Caddy 前端的握手（IP 证书、`default_sni`）由 smoke-local 的 `--https` 和 ssh-e2e 的 HTTPS 安装覆盖。
+- 主机更新路由（`/api/host/update`）：冒烟的主机按 Mac 的方式以 HTTP origin 运行，真跑的两次（同版本、频道没有的版本）都不重启主机；带重启的真实升级在对外访问 e2e 的第 4 项里，经 HTTPS 主 origin（`-front` 扮演 Caddy）发起，dev.31 起即在 HTTPS 下验证（之前只在 HTTP 上验）。`-front` 是测试镜像里挂进来的 Node，不是 Caddy 本身；Caddy 前端的握手（IP 证书、`default_sni`）由 smoke-local 的 `--https` 和 ssh-e2e 的 HTTPS 安装覆盖。

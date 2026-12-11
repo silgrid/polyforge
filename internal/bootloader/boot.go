@@ -147,6 +147,9 @@ func boot() int {
 		bs = freshState()
 	}
 	bs.Pid, bs.StartedAt = os.Getpid(), iso()
+	// A container killed without its stop leaves its running release, ready, on disk; with this boot holding the lock,
+	// status would report that release live and ready before this boot has started anything.
+	saveState(func(s *bootState) { s.State, s.Running = "starting", nil })
 	var empty bool
 	for {
 		s, ok := readSelection()

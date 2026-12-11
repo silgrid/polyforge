@@ -2,7 +2,8 @@
 this release's amd64 image: the host's real station drives `/api/host/remote` against a private Headscale tailnet, and
 two "phones" reach it through the tailnet name. No real Tailscale account, no network beyond one Docker network.
 
-Topology: one Docker network PREFIX-net; every container runs IMAGE (no other image is pulled):
+Topology: one Docker network PREFIX-net; every container runs IMAGE but PREFIX-stage (the pinned Caddy msmoke.py's
+channels use; no image is pulled). IMAGE has no interpreter: the front runs --node (the Bundle's runtime/bin/node):
   PREFIX-hs       Headscale (--headscale, sha256 pinned below) on TLS :443 with a test CA (the client's forceNoise443
                   re-dials :443 after a logout), its embedded DERP and no external DERP map; users `owner` and `other`;
   PREFIX-host     the host as the Linux installer starts it (docker run --privileged --user 0:0, PF_STATION_USER=0:0: the
@@ -13,11 +14,11 @@ Topology: one Docker network PREFIX-net; every container runs IMAGE (no other im
                   --mirror: real tarballs and signatures, checked against Tailscale's pinned roots as always),
                   PF_STATION_TAILSCALE_LOGIN_SERVER (the Headscale) and PF_STATION_TAILSCALE_SERVE=http (`serve --http=80`,
                   remote origin http://<name>); SSL_CERT_FILE trusts the test CA; channel.json names PREFIX-stage;
-  PREFIX-front    the host's HTTPS front, in the role of Caddyfile.linux's Caddy: node in IMAGE terminating TLS on :443
+  PREFIX-front    the host's HTTPS front, in the role of Caddyfile.linux's Caddy: --node in IMAGE terminating TLS on :443
                   (a certificate for PREFIX-front under the test CA) and passing every request to PREFIX-host:30141 with
                   its Host and Origin unchanged, 502 while the station is down; published on a loopback port, where this
                   script reaches the primary origin, trusting the test CA;
-  PREFIX-stage    the local test channel of msmoke.py prepare (--testchan): NEXT = this release's Bundle as V.1, signed
+  PREFIX-stage    the local test channel of msmoke.py prepare (--testchan), a Caddy file server: NEXT = this release's Bundle as V.1, signed
                   with its throwaway key; IMAGE is that run's seedless test-key image: the channel serves V for its first
                   boot (downloaded and installed by stage 0) and V.1 from step 4 on (msmoke.serve), so the host's
                   Bundle upgrade is a real one (stage 0's trial of a new release);
@@ -45,7 +46,7 @@ Checks (PASS or FAIL per line; the first FAIL ends the run with exit code 1, all
 Secrets (the host key, the preauth keys, the TLS and signing keys) are 0600 files under WORK/secrets (0700), deleted at
 the end; none is printed or passed in argv, and diagnostics are redacted. Docker names start with PREFIX; all removed
 at the end, WORK too (unless --keep).
-Usage: tailscale-e2e.py --image IMAGE --release DIR --mirror DIR --headscale FILE --work DIR --prefix PREFIX
+Usage: tailscale-e2e.py --image IMAGE --testchan DIR --mirror DIR --headscale FILE --node FILE --work DIR --prefix PREFIX
                         [--platform linux/amd64] [--keep]
        tailscale-e2e.py --self-test     the pure helpers only (test/run-tests.sh): no Docker, no network
 """
@@ -69,7 +70,8 @@ import time
 import uuid
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from msmoke import serve  # noqa: E402  (the test channel's switch: which release it serves)
+from msmoke import CADDY, serve  # noqa: E402  (the test channel and its switch: which release it serves)
+from smokelib import wait_engine  # noqa: E402
 
 HEADSCALE_SHA256 = '4f55dc066924bdc234a4b300c7330df4fbd89d42ba180176b6335d4a3c19759b'   # headscale_0.29.8_linux_amd64
 STATE = '/var/lib/polyforge/station'
@@ -583,6 +585,9 @@ class Run:
             digest = hashlib.sha256(handle.read()).hexdigest()
         if digest != HEADSCALE_SHA256:
             raise RuntimeError(f'{self.args.headscale}: sha256 {digest}, want {HEADSCALE_SHA256}')
+        self.node_bin = os.path.join(self.work, 'node')
+        shutil.copyfile(self.args.node, self.node_bin)
+        os.chmod(self.node_bin, 0o755)
 
         # The mirror: real files; the small ones copied (the tarball's signature is tampered with first, by writing a
         # new file), the tarball linked or copied, never written.
@@ -695,9 +700,9 @@ class Run:
                '--mount', f'type=bind,src={self.headscale_bin},dst=/e2e/headscale,readonly',
                '--mount', f'type=bind,src={self.secret}/hs,dst=/etc/headscale,readonly',
                '--tmpfs', '/var/lib/headscale', '--tmpfs', '/var/run/headscale', image, 'serve')
-        docker('run', '--detach', '--name', self.stage, '--network', self.net, '--entrypoint', 'python3',
-               '--mount', f'type=bind,src={self.srv},dst=/srv,readonly', image,
-               '-m', 'http.server', '8080', '--bind', '0.0.0.0', '--directory', '/srv')
+        docker('run', '--detach', '--name', self.stage, '--network', self.net,
+               '--mount', f'type=bind,src={self.srv},dst=/srv,readonly', CADDY, 'caddy', 'file-server', '--root', '/srv',
+               '--listen', ':8080')
         for phone, name in self.phones.items():
             docker('run', '--detach', '--name', name, '--network', self.net, '--user', '0:0',
                    '-e', 'SSL_CERT_FILE=/e2e/ca/ca-bundle.crt', '-e', 'TS_LOGS_DIR=/state', '-e', 'HOME=/state',
@@ -709,7 +714,8 @@ class Run:
                    '--socket=/state/ts.sock', '--port=0', '--no-logs-no-support', '--socks5-server=0.0.0.0:1055')
         self.run_host(self.host, self.volumes, origin=f'https://{self.front}')
         docker('run', '--detach', '--name', self.front, '--network', self.net, '--user', '0:0', '-p', '127.0.0.1::443',
-               '--mount', f'type=bind,src={self.secret}/front,dst=/e2e/front,readonly', '--entrypoint', 'node', image,
+               '--mount', f'type=bind,src={self.secret}/front,dst=/e2e/front,readonly',
+               '--mount', f'type=bind,src={self.node_bin},dst=/e2e/node,readonly', '--entrypoint', '/e2e/node', image,
                '/e2e/front/front.mjs', f'{self.host}:30141', '443')
         port = lambda name, inner: int(docker('port', name, inner).splitlines()[0].rsplit(':', 1)[1])
         self.primary = front_origin(self.front, port(self.front, '443/tcp'), self.ca_crt)
@@ -862,6 +868,7 @@ class Run:
               'login' not in view and 'address' not in view and 'installed' not in view and
               'Secure' in [part.strip() for part in primary_cookie.split(';')],
               f'{{state: {view["state"]}, hostname: {view["hostname"]}, minimum: {view["minimum"]}}}')
+        say('INFO', f'station running with its engine {wait_engine(self.host)} s later (the default system packages installed)')
 
         # 1. enable: the tampered signature first (verification is on), then the real one.
         self.act({'action': 'enable', 'hostname': HOSTNAME})
@@ -971,7 +978,7 @@ class Run:
         # (stage 0's trial); tailscaled restarts with it (Q4); the HTTPS page and phone-a on the tailnet both watch it.
         pids = self.tailscaled_pids()
         serve(f'{self.srv}/good', self.arch, self.next)
-        discovered = json.loads(docker('exec', self.host, BOOTSTRAP, 'check', timeout=60))
+        discovered = json.loads(docker('exec', self.host, BOOTSTRAP, 'check', '--now', timeout=60))
         started = self.primary.request('POST', '/api/host/update', {'version': self.next}, cookie=self.cookie, timeout=60)
         if started.status != 202:
             raise Failed(f'POST /api/host/update over HTTPS ({self.primary.origin}): {describe(started)}')
@@ -1115,14 +1122,14 @@ class Run:
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split('\n', 1)[0])
     parser.add_argument('--self-test', action='store_true')
-    for name in ('--image', '--testchan', '--mirror', '--headscale', '--work', '--prefix'):
+    for name in ('--image', '--testchan', '--mirror', '--headscale', '--node', '--work', '--prefix'):
         parser.add_argument(name)
     parser.add_argument('--platform', default='linux/amd64')
     parser.add_argument('--keep', action='store_true')
     args = parser.parse_args()
     if args.self_test:
         sys.exit(self_test())
-    missing = [name for name in ('image', 'testchan', 'mirror', 'headscale', 'work', 'prefix') if not getattr(args, name)]
+    missing = [name for name in ('image', 'testchan', 'mirror', 'headscale', 'node', 'work', 'prefix') if not getattr(args, name)]
     if missing:
         parser.error('missing ' + ', '.join('--' + name for name in missing))
     if args.platform != 'linux/amd64':

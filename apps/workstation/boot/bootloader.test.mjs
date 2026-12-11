@@ -817,6 +817,17 @@ describe('§I1.18 subcommands', concurrent, () => {
     rmSync(img.state, { recursive: true });
     assert.equal(img.run(['status']).json.live, false);
   });
+  test('a boot after a killed container clears the dead boot\'s running release first: status never reports it live and ready', async t => {
+    const { img, cur } = volume(t);
+    const dead = { ...cur, mode: 'normal', pid: 999999, since: '2026-12-03T01:00:00.000Z', ready: true,
+      readyAt: '2026-12-03T01:00:01.000Z', transition: null };
+    img.write('boot-state.json', { schema: 1, abi: 1, crash: null, lastOutcome: null, state: 'running', running: dead });
+    img.plan(cur.version, [['alive', 10], ['send', 'READY'], ['wait']]);
+    // Killed just before its second durable write: what is on disk is the first one.
+    const h = img.boot({ env: { PF_BOOT_TEST_CRASH_AT: '2' } });
+    assert.equal((await h.exited).signal, 'SIGKILL', h.stderr);
+    assert.deepEqual([h.state().state, h.state().running], ['starting', null]);
+  });
   test('self-check: the image alone (base.json and channel.json beside the binary)', t => {
     const img = image(t);
     const r = img.run(['self-check']);

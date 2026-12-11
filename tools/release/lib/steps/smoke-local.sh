@@ -17,7 +17,7 @@
 #      a new volume's first boot installs V from the channel, then V → V+1 upgraded; a broken V+2 rolled back with the
 #      AIHub store unchanged; online and offline revert, then the image on that volume;
 #  tailscale  对外访问's Headscale e2e (lib/smoke/tailscale-e2e.py) on the test-key image, upgrading over the tailnet
-#      from the same test channel; its work directory W/tse2e.
+#      from the same test channel; its HTTPS front runs the Bundle's Node (the image has none); work directory W/tse2e.
 # Docker names start with PFX (docker-restore removes PFX* anyway); the test image is PFXtchan-testkey (docker-restore
 # removes images whose repository starts with PFX). The throwaway private key
 # (W/testchan/secrets) is deleted at the end of the step.
@@ -90,7 +90,7 @@ if (( prepared == 0 )); then
   done
   if run_to "$L/smoke-local-tailscale.log" flock "$HEAVY_LOCK" python3 -I "$LIB/smoke/tailscale-e2e.py" \
       --image "$(dryval "${PFX}tchan-testkey" jq -r .testkeyImage "$W/testchan/testchan.json")" --testchan "$W/testchan" \
-      --mirror "$TS_E2E_MIRROR" --headscale "$TS_E2E_HEADSCALE" --work "$W/tse2e" --prefix "${PFX}tse2e" \
+      --mirror "$TS_E2E_MIRROR" --headscale "$TS_E2E_HEADSCALE" --node "$runtime/bin/node" --work "$W/tse2e" --prefix "${PFX}tse2e" \
       --platform linux/amd64; then rc=0; else rc=$?; fi
   record tailscale "$rc" "$(dry || grep -E '^RESULT ' "$L/smoke-local-tailscale.log" || echo '（无 RESULT 行）')"
 else
