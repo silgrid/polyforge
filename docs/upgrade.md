@@ -9539,3 +9539,18 @@ Mac 应用：从 dev 频道更新到这一版的应用就是开发版应用（�
 4. 跑一次 `tools/release/vm/refresh-dev-list.sh`，确认输出「开发者名单已刷新」。此后每次发布到 release、rc、dev 都会自动刷新；有人入组、退组或吊销 key 后可随时手动再跑。原来手工写 `/etc/polyforge/site/dev-channel-hashes` 的做法不再需要，下一次刷新会整份替换它。
 
 回退：在 VM 上删掉 root authorized_keys 里含 `pf-dev-hashes` 的那一行和 `/usr/local/bin/pf-dev-hashes` 即可；名单文件保持最后一次写入的内容。
+## v0.3.0, 开发版 Mac 应用默认跟开发版频道 (polyforge#544, rc.4)
+
+从开发频道下载的 dev.4 Mac 应用是开发版应用，但没选过「更新频道」时它读的是预览版频道；预览版频道里还没有 Mac 版、安装包和主机镜像，于是本机启动报「分发频道暂时没有这台 Mac 可用的主机镜像」，「添加远程主机」里没有「新建 Docker 主机」和「连接已有主机 › 通过 SSH」，应用也收不到更新。现在开发版应用没选过频道时读开发版频道；选过的照旧（开发版应用选了预览版或正式版仍按所选的读，非开发版应用不变）。
+
+已经装了 dev.4 的开发版应用自己收不到这次更新（它还在读预览版频道），二选一：
+
+1. 从主页用开发版的安装命令（`install-mac-dev.sh`）重新安装这一版；或
+2. 退出应用，写入频道选择后再打开（之后「检查更新…」会提供这一版）：
+
+   ```
+   printf '{"schema":1,"channel":"dev"}\n' > ~/Library/Application\ Support/polyforge-client/update-channel.json
+   chmod 600 ~/Library/Application\ Support/polyforge-client/update-channel.json
+   ```
+
+只改了 Mac 应用读哪个频道，没有数据或配置格式变化；回退到 dev.4 应用时，已写入的 `update-channel.json` 照样生效。
