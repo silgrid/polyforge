@@ -1,10 +1,8 @@
 # Polyforge 主机 v0.3.0
 
-**阶段 A 原生预览仅用于 Linux 远程主机。** 安装、升级、回滚和排障见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)。原生包里的 `hostop` 管理版本和内置 AIHub 的升级事务，两个 systemd 单元从 `current/` 启动，不使用下面的容器安装器、bootloader 或 launcher。
+Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
-**Mac 本机仍用过渡期 Kiri；既有 Linux 容器主机不原地转换。** 下文保留的是这两条旧容器路径的参考，并非原生运维说明。平台和入口见 [安装说明](../../docs/install.md)。
-
-旧版 Mac 本机主机与 Linux 容器主机使用同一套主机镜像构建方式（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
+**阶段 A：** 上文的镜像与下文的安装器仅适用于过渡期 Mac 本机 Kiri 和旧 Linux 容器主机。Linux 远程原生预览走另一条路径：从桌面经 root SSH 手选可信开发包，由系统服务直接运行，不经过引导程序或 launcher；旧主机需手工切换，不做原地转换。见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)；仅配套客户端和主机包都支持时才提供[保留数据卸载](../../docs/install.md#uninstall-and-keep-data)。
 
 ## 持久化与 harness
 

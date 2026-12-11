@@ -42,13 +42,20 @@ workspace) are defined on the [concepts page](concepts.md).
 
 ## Linux native host operations
 
-Use this guide only with a desktop build that offers the opt-in remote
-Linux native-host option. Phase A covers a root SSH login and a manually
-selected development bundle. On a Mac the desktop app can manage that
-remote host; its **local** host still uses transitional Kiri. There is no
-native Mac install, standalone CLI installer, or native channel install
-in this preview. See [container host installation](#install-a-container-host)
-for the existing paths.
+This is an opt-in development preview, not a channel install or a
+real-host acceptance result. It requires a desktop build with the native
+remote-host entry and a trusted, manually selected Linux development
+bundle. On a Mac the desktop app manages the remote Linux host; the
+**local** host still uses transitional Kiri. There is no native Mac install
+or standalone CLI installer. For existing container hosts, use the
+[legacy instructions](#install-a-container-host).
+
+The native client–host compatibility window starts at the first native
+version, `0.3.0-rc.5`. There is no native previous release for it to pair
+with; the old container line (through `0.3.0-rc.4.dev.5`) is outside the
+window. The native connection flow does not fall back to the old protocol;
+if it identifies an old container host without a native version declaration,
+follow the [manual cutover](#moving-from-a-linux-container-host).
 
 ### Prepare and install
 
@@ -72,22 +79,27 @@ for the existing paths.
    the target. The preview checks the SHA-256 before using the bundle;
    development bundles are unsigned, so the digest does not establish
    who built the package. Use only a build you trust to run as root.
-4. In the desktop app's native remote-host flow, confirm the SSH host
-   fingerprint against a trusted source before proceeding. After
-   preflight passes, select the development bundle and start **install**.
-   Wait for the operation to commit and then connect. SSH is for
-   management; the page opens at the machine's `https://…ts.net` address
-   using a publicly trusted TLS certificate, not an SSH tunnel or a
-   container's private CA. A reachable SSH server is not proof the page
-   is reachable. Resolve a version or certificate error before signing in.
+4. From an open host page in the desktop app, choose **远程 Linux 原生主机…**
+   from the host menu. Use the client's SSH public key, already authorized
+   for root on the target. Confirm the server fingerprint against a
+   trusted source, then run **预检并列出开发版** (preflight and list builds).
+   Select the trusted development bundle and choose **安装或修复** (install
+   or repair). Wait for `committed`, then use **通过 HTTPS 保存并打开** (save
+   and open via HTTPS). SSH is for management; the page uses the machine's
+   `https://…ts.net` address and a publicly trusted TLS certificate, not
+   an SSH tunnel or a container's private CA. Resolve a version or
+   certificate error before signing in.
+
+On a fresh install with no existing identity, the station connects the
+unconfigured default Cell to the new built-in AIHub. There is no key to
+copy by hand. This does not rebind existing configuration or import an
+old AIHub store.
 
 **Account boundary.** This desktop flow requires root and does not elevate
-an ordinary SSH user. The native services run with the install account's
-permissions, and work is not isolated by a container; root gives it the
-machine's root privileges. For an ordinary-account deployment, privileged
-unit setup must be separate from the account-writable release tree; never
-run `sudo` on that tree's Node or script. Ordinary-account setup and
-uninstall are not procedures offered by this preview.
+an ordinary SSH user. Work is not isolated by a container and runs with
+root privileges in this preview. Ordinary-account installation and
+uninstall are not available from the desktop. Never use `sudo` to run
+Node or `hostop` from a release tree writable by an ordinary account.
 
 ### Upgrade and roll back
 
@@ -113,6 +125,26 @@ uninstall are not procedures offered by this preview.
   too new, it restores the snapshot and quarantines the replaced store.
   Check the snapshot before confirming: the restored store may not show
   writes made after that snapshot. This is not a rollback to a Docker host.
+
+### Uninstall and keep data
+
+This option requires both a desktop build with the lifecycle controls and
+an installed root-managed native bundle that supports uninstall. Reopen
+**远程 Linux 原生主机…** using the original trusted SSH connection. Choose
+**检查是否可卸载** (check whether uninstall is available), then **卸载并保留数据**
+(uninstall and keep data) if offered. Confirm the target and version and
+watch the operation over SSH. A page going offline does not mean the
+operation has finished.
+
+On `committed`, the two product units and `pf` entry point are removed.
+Only this host's matching Tailscale Serve mappings are removed; check the
+result for mappings left untouched. Host state, the built-in AIHub store,
+workspaces and the desktop list entry are kept. The installed files are
+retained at `/opt/polyforge.uninstalled`. This fixed archive is not
+purged or overwritten automatically; if it is already occupied, another
+uninstall is blocked. Deleting data and managing the archive are not
+offered by this flow. Removing a host from the desktop list is a separate
+operation and leaves the host unchanged.
 
 ### Health and interrupted operations
 
@@ -142,8 +174,12 @@ operation state is `/var/lib/polyforge/station/host/host-op.json`; the event
 log is `ops/<id>.jsonl` relative to that same `host/` directory. Check the
 last event for `committed`, `rolled-back` or `failed`. A `hold` in that
 directory can intentionally prevent either unit from starting during a
-stopped phase. Do not remove it, edit the operation record, move `current`
-by hand, or send a signal to force or cancel the operation. Redact private
+stopped phase. If the desktop offers **强制继续** (force) or **取消主机操作**
+(cancel) while waiting for idle, an accepted request is not a completed
+operation. Do not remove `hold`, edit the operation record, move `current`
+or the uninstall archive by hand, or send signals to force or cancel.
+If the client cannot confirm the operation's identity or safe recovery
+path, leave the files in place and inspect the result. Redact private
 paths, hostnames and secrets before sharing diagnostics.
 
 ### Moving from a Linux container host
@@ -164,9 +200,9 @@ host. To fall back, let any active operation settle. As root on the
 Linux machine, stop `polyforge-station.service` and `polyforge-aihub.service`
 before restarting the old container host. If falling back across a reboot,
 make sure the two native units cannot start alongside the old host. The
-old host will not contain new data written on the native host. This
-preview has no native uninstall workflow; stopping the units is not
-uninstalling and does not delete data.
+old host will not contain new data written on the native host. Stopping
+the native units is not [uninstalling](#uninstall-and-keep-data) and does
+not delete data.
 
 ## Install a container host
 
