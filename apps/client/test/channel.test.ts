@@ -6,12 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { maxEnvelopeBytes } from '@polyforge/shared';
-import { appRelease, CHANNEL_FILE, channelChoices, channelOf, channelsFrom, EDITION_FILE, effectiveChannel, fetchEnvelope, openEnvelope, readAppEdition,
-  readChannelChoice, saveChannelChoice, webFetch } from '../src/main/channel.ts';
+import { appRelease, CHANNEL_FILE, channelChoices, channelOf, channelsFrom, defaultChannel, EDITION_FILE, effectiveChannel, fetchEnvelope, openEnvelope,
+  readAppEdition, readChannelChoice, saveChannelChoice, webFetch } from '../src/main/channel.ts';
 import { DEFAULT_UPDATE_CHANNEL, UPDATE_CHANNELS } from '../src/shared/client-app-bridge.ts';
 import { macPayload, testChannel } from './fixtures/channel-keys.ts';
 
-test('release, rc and dev are directories of dl.polyforge.silgrid.ai, all signed with the published dev key; rc by default', () => {
+test('release, rc and dev are directories of dl.polyforge.silgrid.ai, all signed with the published dev key; rc by default outside a 开发版 app', () => {
   assert.deepEqual(UPDATE_CHANNELS, ['release', 'rc', 'dev']);
   assert.equal(DEFAULT_UPDATE_CHANNEL, 'rc');
   for (const name of UPDATE_CHANNELS) {
@@ -28,9 +28,12 @@ test('release, rc and dev are directories of dl.polyforge.silgrid.ai, all signed
   }
 });
 
-test('a saved dev channel is read only in a 开发版 app, else rc; release and rc always as saved', () => {
+test('a saved dev channel is read only in a 开发版 app, else rc; release and rc always as saved; no choice reads the edition default', () => {
   assert.deepEqual(UPDATE_CHANNELS.map(name => [effectiveChannel(name, true), effectiveChannel(name, false)]),
     [['release', 'release'], ['rc', 'rc'], ['dev', 'rc']]);
+  // No choice yet: a 开发版 app (the dev channel's package) reads dev, any other rc.
+  assert.deepEqual([effectiveChannel(undefined, true), effectiveChannel(undefined, false)], ['dev', 'rc']);
+  assert.deepEqual([defaultChannel(true), defaultChannel(false)], ['dev', DEFAULT_UPDATE_CHANNEL]);
   assert.deepEqual(channelChoices(true), ['release', 'rc', 'dev']);
   assert.deepEqual(channelChoices(false), ['release', 'rc']);
 });
@@ -72,10 +75,10 @@ test('the package decides 开发版 once, on its first start: userData keeps it 
   assert.equal(readAppEdition(userData, none), false);
 });
 
-test('the channel choice is saved in userData (mode 0600); none, a damaged or another file reads as rc', async t => {
+test('the channel choice is saved in userData (mode 0600); none, a damaged or another file is no choice', async t => {
   const userData = await mkdtemp(join(tmpdir(), 'pf-channel-choice-'));
   t.after(() => rm(userData, { recursive: true, force: true }));
-  assert.equal(readChannelChoice(userData), 'rc');
+  assert.equal(readChannelChoice(userData), undefined);
   for (const name of UPDATE_CHANNELS) {
     await saveChannelChoice(userData, name);
     assert.equal(readChannelChoice(userData), name);
@@ -86,7 +89,7 @@ test('the channel choice is saved in userData (mode 0600); none, a damaged or an
   for (const bad of ['{', JSON.stringify({ schema: 1, channel: 'stable' }), JSON.stringify({ schema: 2, channel: 'dev' }),
     JSON.stringify({ schema: 1, channel: 'dev', extra: 1 }), JSON.stringify(null), 'x'.repeat(2000)]) {
     await writeFile(file, bad);
-    assert.equal(readChannelChoice(userData), 'rc', bad.slice(0, 40));
+    assert.equal(readChannelChoice(userData), undefined, bad.slice(0, 40));
   }
 });
 

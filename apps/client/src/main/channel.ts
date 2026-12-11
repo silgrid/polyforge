@@ -42,27 +42,30 @@ export function channelOf(name: UpdateChannel): Channel {
   };
 }
 
-/** `{"schema":1,"channel":"<name>"}` in userData, mode 0600; absent or unreadable means DEFAULT_UPDATE_CHANNEL. */
+/** `{"schema":1,"channel":"<name>"}` in userData, mode 0600; absent or unreadable means no choice (defaultChannel). */
 export const CHANNEL_FILE = 'update-channel.json';
 
-/** The saved channel choice; read synchronously once at start, before anything reads a channel. */
-export function readChannelChoice(userData: string): UpdateChannel {
+/** The saved channel choice, undefined without one; read synchronously once at start, before anything reads a channel. */
+export function readChannelChoice(userData: string): UpdateChannel | undefined {
   try {
     const path = join(userData, CHANNEL_FILE);
     const info = lstatSync(path, { throwIfNoEntry: false });
-    if (!info?.isFile() || info.size > 1024) return DEFAULT_UPDATE_CHANNEL;
+    if (!info?.isFile() || info.size > 1024) return undefined;
     const value = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> | null;
     return value && typeof value === 'object' && Object.keys(value).sort().join() === 'channel,schema' && value.schema === 1 &&
-      isUpdateChannel(value.channel) ? value.channel : DEFAULT_UPDATE_CHANNEL;
-  } catch { return DEFAULT_UPDATE_CHANNEL; }
+      isUpdateChannel(value.channel) ? value.channel : undefined;
+  } catch { return undefined; }
 }
 
 /** The channels an app may pick: 开发版 only in a 开发版 app. */
 export const channelChoices = (dev: boolean): UpdateChannel[] => dev ? ['release', 'rc', 'dev'] : ['release', 'rc'];
 
-/** The channel the app reads: the saved one where it may pick it, else rc. */
-export function effectiveChannel(saved: UpdateChannel, dev: boolean): UpdateChannel {
-  return channelChoices(dev).includes(saved) ? saved : 'rc';
+/** The channel an app reads before the user picks one: a 开发版 app is the dev channel's package, the rest rc's. */
+export const defaultChannel = (dev: boolean): UpdateChannel => dev ? 'dev' : DEFAULT_UPDATE_CHANNEL;
+
+/** The channel the app reads: the saved one where it may pick it, else its edition's default. */
+export function effectiveChannel(saved: UpdateChannel | undefined, dev: boolean): UpdateChannel {
+  return saved !== undefined && channelChoices(dev).includes(saved) ? saved : defaultChannel(dev);
 }
 
 /**
