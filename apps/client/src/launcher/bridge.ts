@@ -1,4 +1,10 @@
 import type { ClientWorkstation, WorkstationId, WorkstationResult } from '../shared/client-app-bridge.ts';
+import type { NativeRemoteBridge, NativeSetupSsh } from '../shared/native-remote-bridge.ts';
+
+export const NATIVE_SETUP = {
+  identity: 'launcher:native-identity', connect: 'launcher:native-connect',
+  action: 'launcher:native-action', close: 'launcher:native-close',
+} as const;
 
 export const START_LOCAL = 'launcher:start-local';
 export const LOCAL_AVAILABILITY = 'launcher:local-availability';
@@ -43,6 +49,7 @@ export type ConnectResult = { error?: string };
 /** A row of the launcher's host list: this Mac's host (if bundled) first, then the saved remote hosts. */
 export type LauncherWorkstation = Omit<ClientWorkstation, 'current' | 'install'>;
 export type Launcher = {
+  nativeSetup: NativeSetupSsh & Pick<NativeRemoteBridge, 'action'>;
   startLocal: () => Promise<ConnectResult>;
   localAvailability: () => Promise<string | null>;
   cancel: () => Promise<void>;

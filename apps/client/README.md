@@ -23,6 +23,14 @@ xvfb-run -a npm run test:desktop
 
 应用图标的唯一来源是 `../brand/` 的两张母版（owner 2026-12-04：`icon-master.svg`，32 px 及以下用只有竖线和圆环的 `icon-small.svg`）。Mac 的 `assets/icon.icns`、Linux 的 `assets/linux/`、主机页面的 `src/renderer/pwa/`（清单图标、apple-touch、标签页图标）、Mac 启动页的内联图标，以及 Android、iPhone 和主页的图标，都由 `../brand/generate.mjs` 生成（仓库根运行 `env -u NODE_ENV node apps/brand/generate.mjs`，只用已装的 Playwright Chromium），生成物随提交；改图标只改母版、重跑脚本。侧栏品牌处的 30 px 图标引用 `apps/client` 内的生成副本 `src/renderer/pwa/favicon.svg`（与 `icon-small.svg` 逐字节相同；不跨目录引用 `../brand/`，发布的桌面冒烟只复制 `apps/client` 构建）。`test/brand-icon.test.ts` 核对文本类生成物与母版一致。
 
+### 远程 Linux 原生首装
+
+首次打开桌面应用时，启动器的「安装远程 Linux 原生主机」不需要已有连接。显示客户端公钥，先在服务器上将它授权给 root，再填写 SSH 地址和端口。首次连接须与服务器上独立取得的指纹核对；指纹变化时启动器拒绝替换。预检后从服务器的开发版列表选择可信的原生包，点「安装或修复」，在桌面确认框核对目标和版本再继续。关闭对话框不会停止已启动的主机操作，重新连接同一主机可以查看进度。操作完成后输入主机名称，点「通过 HTTPS 保存并打开」；地址、TLS 或版本校验失败时不保存新连接。「连接已有主机」的地址和密钥表单、已签入主机页的原生管理入口、本机 Kiri 启动均保留。
+
+两个入口共用原生对话框和主进程安装流程。首装桥只接受当前显示的本地启动器的顶层 frame；主机页不能借用这个桥，仍走其现有的来源及可见性门禁。浏览器和步骤 agent 无此入口。启动器限于公钥登录、预检、安装、进度和 HTTPS 打开，不提供升级、回滚、卸载或请求强制操作。SSH 私钥和读取的主机密钥都留在主进程；进度使用同一脱敏投影，不返回远端原始输出。
+
+首装的浏览器夹具为 `test/native-first-use.spec.ts`。在 Linux 上构建桌面客户端后，可用本地 Electron 和 Xvfb 运行 `CLIENT_FIXTURE_ELECTRON=/path/to/electron ../../tools/netns-run.sh xvfb-run -a node test/native-first-use-electron.mjs`（在 `apps/client`，使用隔离 HOME）。该夹具使用全新应用配置和回环服务，不执行远端命令。
+
 ### Playwright 并行
 
 `npm run test:browser` 默认多个 worker 并行（dev.31 起）。spec 会改 fixture 服务器的状态（`/__fixture/reset`、`/__fixture/emit` 等），所以每个 worker 独占一路：第 i 路有自己的 fixture 服务器，端口是基准端口加 20·i（基准端口为 `CLIENT_FIXTURE_PORT`，默认 31866）；spec 自己起的服务（pwa-host +1、connection-offline +7、session-reply-replay +8、engine-down +11、debug-pool +13、pool-hint +14 与 +15）都落在本路的 20 个端口之内；`test/playwright-slots.test.ts`（test:unit）检查每个这样的偏移都小于 20，越界就红。worker 里的 `CLIENT_FIXTURE_PORT` 就是本路端口。

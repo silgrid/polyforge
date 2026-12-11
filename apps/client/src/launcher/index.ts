@@ -31,6 +31,7 @@ const hostList = $<HTMLUListElement>('#hosts');
 const hostsEmpty = $<HTMLElement>('#hosts-empty');
 const requirements = $<HTMLElement>('#local-requirements');
 const add = $<HTMLDetailsElement>('#add');
+const nativeSetup = $<HTMLButtonElement>('#native-setup');
 const form = $<HTMLFormElement>('#add form');
 const nameInput = $<HTMLInputElement>('#host-name');
 const addressInput = $<HTMLInputElement>('#host-address');
@@ -103,7 +104,7 @@ function setBusy(value: boolean) {
   for (const button of hostList.querySelectorAll<HTMLButtonElement>('button')) {
     button.disabled = busy || (button.dataset.id === 'local' && localReason !== null);
   }
-  for (const control of [nameInput, addressInput, keyInput, submit]) control.disabled = busy;
+  for (const control of [nameInput, addressInput, keyInput, submit, nativeSetup]) control.disabled = busy;
 }
 
 function showStatus(message: string, connecting = false, cancellable = connecting, step?: LocalStartStep, progressLine?: string) {
@@ -258,6 +259,14 @@ if (quitView) {
 } else {
   showConnection();
 }
+nativeSetup.addEventListener('click', async () => {
+  try {
+    const { openNativeSetup } = await import('./native-setup.tsx');
+    if (!busy) await openNativeSetup(nativeSetup);
+  } catch {
+    showStatus('无法打开原生主机安装，请重试。');
+  }
+});
 form.addEventListener('submit', async event => {
   event.preventDefault();
   if (busy) return;
