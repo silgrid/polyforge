@@ -2,4 +2,4 @@
 set -eu
 
 cd "$(dirname "$0")/../.."
-exec "${GATE_NODE:-node}" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/workstation/hostop/test/state.test.mjs
+exec "${GATE_NODE:-node}" --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test apps/workstation/hostop/test/*.test.mjs
