@@ -1452,6 +1452,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const answer = await netCall(net, session.fromPartition('native-version-probe'), origin, '/api/version', {
       method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
     });
+    if (answer.status === 401) throw new NativeClientError('主机版本接口要求认证，无法确认这是原生主机。若这是旧容器主机，请按升级指南手工切换到原生主机。');
     if (answer.status === 404) throw new NativeClientError('此 HTTPS 地址没有原生主机版本接口。若这是旧容器主机，请按升级指南手工切换到原生主机。');
     if (answer.status !== 200) throw new NativeClientError('Tailscale HTTPS 已响应，但主机版本接口不可用。');
     try { return JSON.parse(answer.body.toString('utf8')) as unknown; }
