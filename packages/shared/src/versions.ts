@@ -44,6 +44,44 @@ export function newerRelease(candidate: string, current: string): boolean {
 }
 
 /**
+ * A release version or `<release>-local.<YYYYMMDDTHHMM>` in UTC. undefined for anything else.
+ */
+export function parseHostVersion(value: unknown): { base: string; local: string | null } | undefined {
+  if (typeof value !== 'string') return;
+  const local = /^(.+)-local\.(\d{8}T\d{4})(?![\s\S])/.exec(value);
+  const base = local ? local[1]! : value;
+  if (!parseReleasePayloadVersion(base)) return;
+  if (!local) return { base, local: null };
+  const time = local[2]!;
+  const at = new Date(`${time.slice(0, 4)}-${time.slice(4, 6)}-${time.slice(6, 8)}T${time.slice(9, 11)}:${time.slice(11, 13)}Z`);
+  return Number.isNaN(at.getTime()) || localStamp(at) !== time ? undefined : { base, local: time };
+}
+
+const localStamp = (at: Date) => at.toISOString().replace(/[-:]/g, '').slice(0, 13);
+
+/** The version of a local build of the release `base` made at `at`. */
+export function localHostVersion(base: string, at: Date): string {
+  const version = `${base}-local.${localStamp(at)}`;
+  if (!parseHostVersion(version)) throw new TypeError('Expected a Polyforge release version and a four-digit UTC year');
+  return version;
+}
+
+/**
+ * The order of two host package versions: the bases first by the release order; with the same base a local build is
+ * newer than the release, and of two local builds the later one. SemVer would rank a local build above the next RC
+ * because an alphanumeric identifier sorts above a numeric one.
+ */
+export function compareHostVersions(left: string, right: string): -1 | 0 | 1 {
+  const a = parseHostVersion(left), b = parseHostVersion(right);
+  if (!a || !b) throw new TypeError('Expected two host package versions');
+  const base = compareReleaseVersions(a.base, b.base);
+  if (base) return base;
+  if (a.local === b.local) return 0;
+  if (a.local === null || b.local === null) return a.local === null ? -1 : 1;
+  return a.local < b.local ? -1 : 1;
+}
+
+/**
  * Whether the plain version `version` (22.19.0, an optional leading v) satisfies the npm `engines` range `range`: `||`
  * alternatives of space-separated comparators (`>= > <= < =`, bare, `^`, `~`, x-ranges `22.x` / `*`) and hyphen
  * ranges `a - b`. undefined when either is not one of these: the caller says it could not judge, never guesses.
