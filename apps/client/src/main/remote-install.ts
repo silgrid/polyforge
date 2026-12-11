@@ -37,7 +37,8 @@ import { hostCa } from './host-trust.ts';
 import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts';
 import type { ImageJobSink } from './image-upgrade-jobs.ts';
 import { macOwner } from './mac-owner.ts';
-import { nativeIntentKey, nativeUIFlow } from './remote-install-native.ts';
+import { nativeIntentKey } from './native-ordinary-install.ts';
+import { nativeUIFlow } from './remote-install-native.ts';
 import type { NativeDesktop } from './remote-install-native.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { ExecEnd, Execution, LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
@@ -1019,7 +1020,8 @@ export class RemoteInstaller {
       if (this.nativeBusy.has(key)) return failure('busy');
       this.nativeBusy.add(key);
       try {
-        const flow = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, key,
+        const { root: flow, ordinary } = nativeUIFlow({ desktop, connection, userData: this.deps.userData,
+          target: session.target, hostKey: session.hostKey,
           open: async (origin, name, key) => {
             if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
             if (this.deps.saved().some(row => row.origin === origin)) throw new NativeClientError('该地址已保存，请从主机列表打开。');
@@ -1029,7 +1031,7 @@ export class RemoteInstaller {
           },
         });
         if (input.action === 'check') return { ok: true as const, check: await flow.preflight() };
-        if (input.action === 'poll') return { ok: true as const, progress: await flow.poll() };
+        if (input.action === 'poll') return { ok: true as const, progress: ordinary ? await ordinary.poll() : await flow.poll() };
         if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await flow.connect(input.name) };
         if (input.action === 'check-uninstall') {
           return { ok: true as const, uninstallVersion: session.target.user === 'root' ? await flow.uninstallVersion() : null };
@@ -1053,6 +1055,7 @@ export class RemoteInstaller {
         }
         const start = nativeStart(input.start);
         if (input.action !== 'start' || !start) return failure('remote-failed');
+        if (session.target.user !== 'root') throw new NativeClientError('开发包安装和升级仅支持 root；普通账户不能使用此入口。');
         if (!await desktop.confirm(session.target, start) || !this.live(session)) return failure('cancelled');
         await flow.start(start);
         return { ok: true as const };
