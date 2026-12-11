@@ -59,4 +59,4 @@ tools/release/lib/smoke/ssh/real.ts	step	ssh-e2e	只在发版跑	要本次的安
 tools/release/lib/smoke/ssh/docker-install.ts	step	ssh-e2e	只在发版跑	在没有 Docker 的服务器上走「自动安装 Docker」，要 DinD 镜像
 tools/release/lib/smoke/ssh/dind	step	ssh-e2e	只在发版跑	ssh-e2e 的 DinD 服务器镜像目录
 tools/release/lib/smoke/ssh/dind/Dockerfile	step	preflight	只在发版跑	preflight 核对 DinD 镜像的构建文件
-test-install-workstation.sh	step	verify-installer（WORKSTATION_TEST_REAL_COMPOSE=1）	G5.installer（同一命令）	—
+test-install-workstation.sh	step	verify-installer（WORKSTATION_TEST_REAL_COMPOSE=1）	只在发版跑	旧容器安装器仍由 verify-installer 测；G5 改验原生主机，删发版步骤时移除此行
