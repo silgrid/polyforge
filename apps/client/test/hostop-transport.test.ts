@@ -64,7 +64,9 @@ function fakeHost(t: TestContext) {
   const calls: string[][] = [];
   const accountPrefix = ['/bin/sh', '-c', 'exec /usr/bin/setsid -f /usr/bin/nohup /usr/bin/env -u NODE_OPTIONS -u NODE_PATH "$@" </dev/null >/dev/null 2>&1', 'hostop'];
   let source = op.releaseSource.sha256;
-  const connect = ({ dropLaunchReply = false, probeReply }: { dropLaunchReply?: boolean; probeReply?: ExecResult } = {}) => {
+  const connect = ({ dropLaunchReply = false, probeReply, beforeProbe }: {
+    dropLaunchReply?: boolean; probeReply?: ExecResult; beforeProbe?: () => void;
+  } = {}) => {
     let connected = true;
     const transport: HostOpTransport = {
       async exec(argv, stdin) {
@@ -73,6 +75,7 @@ function fakeHost(t: TestContext) {
         calls.push([...argv]);
         if (argv[3] === 'hostop-pid') {
           const actual = Number(argv[4]);
+          beforeProbe?.();
           const start = processes.get(actual);
           return probeReply ?? success(`${bootId}\n${start ? `${actual} (host ) op) S ${'0 '.repeat(18)}${start} 0` : 'absent'}\n`);
         }
@@ -117,9 +120,9 @@ function fakeHost(t: TestContext) {
     stop() { processes.delete(readLock()!.pid); },
     finish(ev: string, releaseLock = true) {
       const active = readLock()!;
-      processes.delete(active.pid);
-      append(active.id, event(ev));
+      append(active.id, event(ev, { attempt: active.attempt, step: active.step }));
       if (releaseLock) renameSync(lock, join(host, 'host-op.last.json'));
+      processes.delete(active.pid);
     },
   };
 }
@@ -203,6 +206,68 @@ test('disconnect after accepting launch: reconnect to same PID and result withou
   const fresh = host.connect();
   assert.equal((await pollHostOp(fresh.transport, host.host, op)).status, 'terminal');
   assert.equal(host.starts, 1);
+});
+
+test('an owner that publishes rollback and exits during the probe is terminal, not resumable', async t => {
+  for (const archive of [true, false]) {
+    const host = fakeHost(t);
+    host.save({ ...state, phase: 'rolling-back', step: 'undo-commit' });
+    host.processes.set(state.pid, pidStart);
+    const start = event('start', { step: 'undo-commit' });
+    host.append(op.id, start);
+    const { transport } = host.connect({ beforeProbe: () => host.finish('rolled-back', archive) });
+
+    const terminal = event('rolled-back', { step: 'undo-commit' });
+    const budget = archive ? undefined : { id: op.id, attempt: 1, step: 'undo-commit', attempts: 3 };
+    assert.deepEqual(await pollHostOp(transport, host.host, op, budget),
+      { status: 'terminal', event: terminal, events: [start, terminal] });
+    assert.deepEqual(host.calls.map(argv => argv.slice(3)), [
+      ['hostop-read', join(host.host, 'host-op.json')], ['hostop-read', join(host.host, 'ops', `${op.id}.jsonl`)],
+      ['hostop-pid', String(state.pid)],
+      ['hostop-read', join(host.host, 'host-op.json')], ['hostop-read', join(host.host, 'ops', `${op.id}.jsonl`)],
+    ]);
+  }
+});
+
+test('an unchanged dead owner is resumable after a bounded re-read, with the same recovery budget', async t => {
+  const host = fakeHost(t);
+  host.save(state);
+  const { transport } = host.connect();
+  const budget = { id: op.id, attempt: 1, step: 'migrate', attempts: 2 };
+  const result = await pollHostOp(transport, host.host, op, budget);
+  if (result.status !== 'resume') return assert.fail(`expected resume, got ${result.status}`);
+  assert.deepEqual(result.argv, [...cmd, '--resume']);
+  assert.deepEqual(result.recovery, { ...budget, attempts: 3 });
+  assert.deepEqual(host.calls.map(argv => argv[3]), ['hostop-read', 'hostop-read', 'hostop-pid', 'hostop-read', 'hostop-read']);
+  assert.equal((await pollHostOp(transport, host.host, op, result.recovery)).status, 'retry-limit');
+});
+
+test('a dead observation cannot authorize replay after the active record changes', async t => {
+  for (const [change, expected] of [
+    [{ pid: state.pid + 1 }, 'waiting'],
+    [{ attempt: 2 }, 'waiting'],
+    [{ step: 'verify' }, 'waiting'],
+    [{ id: other.id }, 'busy'],
+    [{ phase: 'stuck' }, 'stuck'],
+    [{ cmd: cmd.with(1, '/other/hostop.mjs') }, 'command-mismatch'],
+    [{ source: { type: 'channel', sha256: 'cd'.repeat(32) } }, 'command-mismatch'],
+  ] as const) {
+    const host = fakeHost(t);
+    host.save(state);
+    const { transport } = host.connect({ beforeProbe: () => host.save({ ...state, ...change }) });
+    const result = await pollHostOp(transport, host.host, op);
+    assert.equal(result.status, expected, JSON.stringify(change));
+    assert.equal(host.calls.filter(argv => argv[3] === 'hostop-pid').length, 1);
+  }
+});
+
+test('an older successful terminal cannot shadow an active attempt for that id', async t => {
+  const host = fakeHost(t);
+  host.save({ ...state, attempt: 2 });
+  host.processes.set(state.pid, pidStart);
+  host.append(op.id, event('rolled-back', { attempt: 1 }));
+  const { transport } = host.connect();
+  assert.equal((await pollHostOp(transport, host.host, op)).status, 'running');
 });
 
 test('PID reuse permits only matching recorded argv, and only three attempts in the same step', async t => {
