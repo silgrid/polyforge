@@ -12,7 +12,7 @@
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import type { HostAihub } from '@polyforge/shared';
 import { formatBytes } from '../format.ts';
-import type { ContainerNetwork, DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, PruneTarget, SystemPackagesView } from './health-client.ts';
+import type { ContainerNetwork, DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, PruneTarget, SystemPackagesView, TailscaleHealth, UnitHealth } from './health-client.ts';
 import type { HostImageCheck } from './host-image-client.ts';
 import type { SettingsComponentsCheck, SettingsPage, SettingsTarget } from './types.ts';
 
@@ -47,6 +47,10 @@ export type HealthInputs = {
   origins?: HealthOrigin[];
   disk?: HealthDisk;
   containerNetwork?: ContainerNetwork;
+  native?: true;
+  services?: NativeServices;
+  tailscale?: TailscaleHealth;
+  installDisk?: HealthDisk;
   /** The host's umask (host-health.ts), four octal digits. */
   umask?: string;
   packages?: SystemPackagesView;
@@ -187,6 +191,11 @@ function doctorRows(report: HealthReport, input: HealthInputs): HealthRow[] {
       // An older pf's report (no items): 系统软件包 where this host installs them, else why it cannot.
       if (input.packages.support === 'ok') action = systemPackages;
       else if (input.packages.message) summary = `${summary}${input.packages.message}`;
+    }
+    if (input.native) {
+      if (action?.kind === 'prune') action = undefined;
+      if (bad && check.name === 'null device') summary = '/dev/null 不再是空设备，请在系统中检查设备，见原文。';
+      if (bad && check.name === 'daemon socket') summary = '执行引擎没有回答，请检查主机服务。';
     }
     const named = check.cell && check.cell !== 'default' ? input.connections?.get(check.cell) ?? check.cell : undefined;
     return { id: `doctor:${check.name}:${check.cell ?? ''}`, group: entry.group, title: entry.title, status: check.status, summary,
@@ -344,25 +353,54 @@ function declaredRow(packages: SystemPackagesView): HealthRow | undefined {
 }
 
 /** The state volume's disk: above 70% used 提醒, from 95% 需要处理 (df's share: used of used + available). */
-function diskRow(disk: HealthDisk): HealthRow {
+function diskRow(disk: HealthDisk, kind: 'legacy' | 'state' | 'install'): HealthRow {
   const share = disk.usedBytes + disk.availableBytes > 0 ? disk.usedBytes / (disk.usedBytes + disk.availableBytes) : 0;
   const status: HealthStatus = share >= 0.95 ? 'fail' : share > 0.7 ? 'warn' : 'pass';
-  const tail = status === 'fail' ? '快满了：满了以后主机写不进会话和设置。' : status === 'warn' ? '会话、记录和容器引擎的数据都在这里。' : '';
-  return { id: 'state-disk', group: 'host', title: '状态卷磁盘', status,
-    summary: `已用 ${Math.floor(share * 100)}%（${formatBytes(disk.usedBytes)}，剩 ${formatBytes(disk.availableBytes)}），在 ${disk.path}。${tail}` };
+  const tail = kind !== 'legacy' ? (status === 'pass' ? '' : '请检查剩余空间。') :
+    status === 'fail' ? '快满了：满了以后主机写不进会话和设置。' : status === 'warn' ? '会话、记录和容器引擎的数据都在这里。' : '';
+  return { id: kind === 'install' ? 'install-disk' : 'state-disk', group: 'host',
+    title: kind === 'install' ? '安装目录磁盘' : kind === 'state' ? '状态目录磁盘' : '状态卷磁盘', status,
+    summary: `已用 ${Math.floor(share * 100)}%（${formatBytes(disk.usedBytes)}，剩 ${formatBytes(disk.availableBytes)}）${kind === 'legacy' ? `，在 ${disk.path}` : ''}。${tail}` };
 }
+
+const unitStateText: Record<UnitHealth['active'], string> = {
+  active: '运行中', inactive: '未运行', failed: '失败', transitioning: '切换中', 'not-found': '未找到', unknown: '状态未知',
+};
+
+function servicesRow({ aihub, station, hold, unfinished }: NativeServices): HealthRow {
+  const units = [aihub, station];
+  const fail = units.some(unit => unit.enabled === false || ['inactive', 'failed', 'not-found'].includes(unit.active));
+  const healthy = hold === false && unfinished === false && units.every(unit => unit.active === 'active' && unit.enabled === true);
+  const state = ({ active, enabled }: UnitHealth) => `${unitStateText[active]}、${enabled === true ? '已启用' : enabled === false ? '未启用' : '启用状态未知'}`;
+  const flags = `hold：${hold === true ? '存在' : hold === false ? '无' : '未知'}；主机操作：${unfinished === true ? '未完成' : unfinished === false ? '无未完成操作' : '未知'}。`;
+  return { id: 'native-services', group: 'host', title: '服务', status: fail ? 'fail' : healthy ? 'pass' : 'warn',
+    summary: `AIHub：${state(aihub)}；Station：${state(station)}。${flags}${healthy ? '' : '请检查 systemd 和主机操作状态；WSL2 须启用 systemd。'}`,
+    ...(!healthy ? { action: copy('systemctl status polyforge-aihub.service polyforge-station.service') } : {}) };
+}
+
+const tailscaleText: Record<TailscaleHealth, string> = {
+  missing: '未找到系统 Tailscale。如需远程访问，请按 Tailscale 官方说明安装。',
+  unavailable: '无法读取系统 Tailscale 状态，请检查服务和当前账户权限。',
+  'signed-out': 'Tailscale 尚未登录。',
+  'not-running': 'Tailscale 尚未运行或等待批准。',
+  'no-certificate': 'Tailscale 已运行，但没有本站可用的 HTTPS 证书域名。',
+  'serve-unavailable': '有 HTTPS 证书域名，但无法读取 Serve 配置。',
+  'serve-not-ready': '有 HTTPS 证书域名，但页面和预览的 HTTPS Serve 未正确配置。',
+  serving: '页面和预览的 HTTPS Serve 已配置（未验证实际连通性）。',
+};
 
 /**
  * The umask terminals, sessions and steps inherit: 提醒 when it takes the read bit from the group or others, since images
  * built, archives packed and files handed to containers on the host then fail to read them.
  */
-function umaskRow(umask: string): HealthRow {
+function umaskRow(umask: string, native?: true): HealthRow {
   const mask = Number.parseInt(umask, 8);
   const octal = (mode: number) => (mode & ~mask).toString(8);
   const hidden = (mask & 0o044) !== 0;
   const modes = `新建的文件是 ${octal(0o666)}、文件夹是 ${octal(0o777)}`;
   return { id: 'umask', group: 'host', title: '新建文件的权限', status: hidden ? 'warn' : 'pass',
-    summary: hidden ? `${modes}，别的用户和容器读不到（umask ${umask}）：在主机里构建镜像、打包，或把文件交给容器时可能失败。`
+    summary: native ? `${modes}（umask ${umask}）。${hidden ? '请检查组和其他用户所需的读权限。' : ''}`
+      : hidden ? `${modes}，别的用户和容器读不到（umask ${umask}）：在主机里构建镜像、打包，或把文件交给容器时可能失败。`
       : `${modes}，别的用户和容器读得到（umask ${umask}）。` };
 }
 
@@ -403,24 +441,39 @@ function componentRows(input: HealthInputs): HealthRow[] {
 /** Every row of a check, in the page's order: by block, then 需要处理, 提醒, 正常, 未检查, as given within each. */
 export function healthRows(input: HealthInputs): HealthRow[] {
   const rows: HealthRow[] = [];
-  if (input.doctor) rows.push(...doctorRows(input.doctor, input), ...harnessRows(input.doctor));
-  if (input.harnessNode) rows.push(harnessNodeRow(input.harnessNode));
-  if (input.packages) rows.push(...packagesRows(input.packages));
-  rows.push(...componentRows(input));
-  if (input.disk) rows.push(diskRow(input.disk));
-  const room = input.bundle?.space;
+  if (input.doctor) rows.push(...doctorRows(input.doctor, input.native ? { ...input, packages: undefined } : input), ...harnessRows(input.doctor));
+  if (input.harnessNode) {
+    const row = harnessNodeRow(input.harnessNode);
+    if (input.native && row.action) {
+      delete row.action;
+      row.summary += ' 请按 Node.js 官方说明安装或更新。';
+    }
+    rows.push(row);
+  }
+  if (input.native) {
+    if (input.services) rows.push(servicesRow(input.services));
+    if (input.tailscale) rows.push({ id: 'native-tailscale', title: 'Tailscale', group: 'host',
+      status: input.tailscale === 'serving' ? 'pass' : 'warn', summary: tailscaleText[input.tailscale] });
+  } else {
+    if (input.packages) rows.push(...packagesRows(input.packages));
+    rows.push(...componentRows(input));
+  }
+  if (input.disk) rows.push(diskRow(input.disk, input.native ? 'state' : 'legacy'));
+  if (input.native && input.installDisk) rows.push(diskRow(input.installDisk, 'install'));
+  const room = !input.native && input.bundle?.space;
   if (room && input.bundle) {
     rows.push({ id: 'update-space', group: 'host', title: '新版本下载', status: 'warn',
       summary: `${input.bundle.latest} 没有下载：状态卷剩 ${formatBytes(room.availableBytes)}，安装最多要 ${formatBytes(room.needBytes)}。` +
         '清理磁盘后，主机下次检查时会下载。' });
   }
-  if (input.umask) rows.push(umaskRow(input.umask));
+  if (input.umask) rows.push(umaskRow(input.umask, input.native));
   for (const origin of input.origins ?? []) {
+    if (input.native && origin.id !== 'npm' && origin.id !== 'github') continue;
     rows.push({ id: `origin:${origin.id}`, group: 'host', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',
       summary: origin.ok ? `连得上 ${origin.host}。` : origin.message ?? `连不上 ${origin.host}。` });
   }
   const network = input.containerNetwork;
-  if (network) {
+  if (!input.native && network) {
     rows.push({ id: 'container-network', group: 'host', title: '容器网络', status: network.status, summary: network.summary,
       ...(network.detail ? { detail: network.detail } : {}), ...(network.command && network.status !== 'pass' ? { action: copy(network.command) } : {}) });
   }

@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host-health.ts, apps/workstation/service/system-packages.ts, apps/workstation/service/station.ts
+// carries: apps/workstation/service/host-health.ts, apps/workstation/service/native-health.ts, apps/workstation/service/system-packages.ts, apps/workstation/service/station.ts
 // 设置 › 主机 › 健康检查: a check runs the Bundle's `pf --json doctor` (a fake pf here) with the environment the station's pf
 // gets, keeps its report (its rows' items too), reads the state volume's disk, asks the container
 // network once, reports the station's umask (what terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
@@ -57,7 +57,8 @@ esac
 }
 
 async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000,
-  containerNetwork = undefined as HostHealthOptions['containerNetwork'], umask = undefined as HostHealthOptions['umask'] } = {}) {
+  containerNetwork = undefined as HostHealthOptions['containerNetwork'], umask = undefined as HostHealthOptions['umask'],
+  nativeLinux = undefined as HostHealthOptions['nativeLinux'], harnessNode = undefined as HostHealthOptions['harnessNode'] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const fake = fakePf(root);
@@ -69,7 +70,7 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     return new Response(null, { status: 404 });
   }) as typeof fetch;
   const health = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
-    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, containerNetwork, ...(umask && { umask }),
+    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, containerNetwork, umask, nativeLinux, harnessNode,
     origins: () => [{ id: 'ubuntu', url: 'https://mirrors.ustc.edu.cn/ubuntu/' }, { id: 'npm', url: 'https://registry.npmmirror.com/' },
       { id: 'github', url: 'https://github.com/' }] });
   t.after(() => health.close());
@@ -112,7 +113,7 @@ test('a check runs pf --json doctor with the station pf\'s environment, keeps th
     assert.ok(['PATH', 'HOME', 'XDG_CONFIG_HOME', 'PWD', 'SHLVL', '_', 'OLDPWD'].includes(name), name);
   }
   // The state volume's disk: the host resources' disk that holds the state directory.
-  assert.ok(run.disk && root.startsWith(run.disk.path) && run.disk.totalBytes > 0 && run.disk.usedBytes <= run.disk.totalBytes,
+  assert.ok(run.disk?.path && root.startsWith(run.disk.path) && run.disk.totalBytes > 0 && run.disk.usedBytes <= run.disk.totalBytes,
     JSON.stringify(run.disk));
   // No engine: no container network row.
   assert.equal(run.containerNetwork, undefined);
@@ -152,6 +153,89 @@ test('a check keeps the rows\' items and asks the container network once', unix,
   assert.deepEqual(run.containerNetwork, { status: 'fail', summary: '容器的 bridge 网络和端口映射用不了。', command: 'modprobe nft_masq nft_nat',
     detail: 'network: os error 2' });
   assert.deepEqual(asked, ['asked']);
+});
+
+test('native health uses fixed queries and reports only redacted states, including marker presence', unix, async t => {
+  const calls: [string, string[]][] = [];
+  const units = ['polyforge-aihub.service', 'polyforge-station.service'];
+  const dns = 'private-host.private-tail.ts.net';
+  const serve = { TCP: { 443: { HTTPS: true }, 8443: { HTTPS: true } }, Web: Object.fromEntries([443, 8443].map((port, i) =>
+    [`${dns}:${port}`, { Handlers: { '/': { Proxy: `http://127.0.0.1:${25000 + i}` } } }])) };
+  let backend: unknown = { BackendState: 'Running', Self: { DNSName: `${dns}.`, TailscaleIPs: ['100.90.1.2'] },
+    AuthURL: 'https://example.invalid/private-secret', CertDomains: [dns] };
+  let serveOutput = JSON.stringify(serve);
+  let brokenSystemd = false;
+  let missing = false;
+  let networkCalls = 0;
+  const { root, fake, asked, health } = await fixture(t, {
+    nativeLinux: { port: 25000, command: async (file: string, args: string[]) => {
+      calls.push([file, args]);
+      if (file === '/usr/bin/systemctl') {
+        const name = args.at(-1);
+        const ok = name === units[0];
+        return { stdout: `Id=${name}\nLoadState=loaded\nActiveState=${ok ? 'active' : 'failed'}\nUnitFileState=${ok ? 'enabled' : 'disabled'}\n` +
+          (brokenSystemd ? 'ActiveState=private-secret\n' : '') };
+      }
+      if (missing) return { missing: true };
+      return { stdout: args[0] === 'status' ? JSON.stringify(backend) : serveOutput };
+    } },
+    containerNetwork: async () => { networkCalls += 1; return undefined; },
+    harnessNode: async () => ({ node: '/private-host/node', npm: '/private-host/npm', error: 'private-secret', requirements: [],
+      install: { state: 'failed', step: 'check', detail: 'private-secret' } }),
+  });
+  const host = join(root, 'host');
+  await mkdir(host);
+  writeFileSync(join(host, 'prepared.json'), 'private-secret');
+  writeFileSync(join(host, 'host-op.last.json'), 'private-secret');
+  const first = await health.checked();
+  assert.equal(first.native, true);
+  assert.deepEqual(first.services, { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false },
+    hold: false, unfinished: false });
+  assert.equal(first.tailscale, 'serving');
+  assert.equal(first.containerNetwork, undefined);
+  assert.equal(networkCalls, 0);
+  assert.deepEqual(first.harnessNode, { node: 'node', npm: 'npm', requirements: [] });
+  assert.ok(first.installDisk && !('path' in first.installDisk));
+  assert.ok(first.disk && !('path' in first.disk));
+  assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
+  assert.deepEqual(calls, [
+    ...units.map(name => ['/usr/bin/systemctl', ['show', '--all', '--property=Id,LoadState,ActiveState,UnitFileState', name]]),
+    ['/usr/bin/tailscale', ['status', '--json', '--peers=false']],
+    ['/usr/bin/tailscale', ['serve', 'status', '--json']],
+  ]);
+  assert.doesNotMatch(JSON.stringify(first), /private-host|private-tail|private-secret|100\.90|127\.0\.0\.1:25000/);
+  assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).status, 400);
+  assert.match(fake.seen(), /^--json doctor\n/);
+  writeFileSync(join(host, 'hold'), 'private-secret');
+  writeFileSync(join(host, 'host-op.json'), 'not even JSON: private-secret');
+  brokenSystemd = true;
+  serveOutput = JSON.stringify({ ...serve, AllowFunnel: { [`${dns}:443`]: true } });
+  const second = await health.checked();
+  assert.deepEqual(second.services, { aihub: { active: 'unknown', enabled: null }, station: { active: 'unknown', enabled: null },
+    hold: true, unfinished: true });
+  assert.equal(second.tailscale, 'serve-not-ready');
+  assert.doesNotMatch(JSON.stringify(second), /private-secret/);
+  const wrongPort = structuredClone(serve);
+  wrongPort.Web[`${dns}:8443`]!.Handlers['/'].Proxy = 'http://127.0.0.1:25000';
+  serveOutput = JSON.stringify(wrongPort);
+  assert.equal((await health.checked()).tailscale, 'serve-not-ready');
+  assert.equal(readFileSync(join(host, 'host-op.json'), 'utf8'), 'not even JSON: private-secret');
+  serveOutput = JSON.stringify({ TCP: 'private-secret' });
+  assert.equal((await health.checked()).tailscale, 'serve-unavailable');
+  for (const absent of ['{}', 'null']) {
+    serveOutput = absent;
+    assert.equal((await health.checked()).tailscale, 'serve-not-ready');
+  }
+  backend = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: null };
+  assert.equal((await health.checked()).tailscale, 'no-certificate');
+  backend = { BackendState: 'NeedsLogin', AuthURL: 'https://example.invalid/private-secret' };
+  calls.length = 0;
+  assert.equal((await health.checked()).tailscale, 'signed-out');
+  assert.equal(calls.length, 3);
+  backend = { BackendState: 'private-secret' };
+  assert.equal((await health.checked()).tailscale, 'unavailable');
+  missing = true;
+  assert.equal((await health.checked()).tailscale, 'missing');
 });
 
 test('the umask row is the station process\'s: four octal digits, or no row when it does not read', { ...unix, skip: process.platform !== 'linux' && 'reads /proc' }, async t => {
@@ -261,21 +345,25 @@ test('the station serves /api/host/health and /api/host/system-packages to a sig
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(root, 'workspace'),
     PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: fake.pf });
   const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  const station = createStation(config, { pi: adapter, claude: adapter });
-  station.server.listen(0, '127.0.0.1');
-  t.after(() => station.close());
-  await once(station.server, 'listening');
-  const port = (station.server.address() as AddressInfo).port;
-  const api = (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Data; cookie: string }>((done, reject) => {
-    const req = httpRequest({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
-      host: config.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
-    } }, res => {
-      let raw = '';
-      res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
-      res.on('end', () => done({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
+  async function startStation(cfg: typeof config) {
+    const station = createStation(cfg, { pi: adapter, claude: adapter });
+    const listening = once(station.server, 'listening');
+    station.server.listen(0, '127.0.0.1');
+    t.after(() => station.close());
+    await listening;
+    const port = (station.server.address() as AddressInfo).port;
+    return (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Data; cookie: string }>((done, reject) => {
+      const req = httpRequest({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
+        host: cfg.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
+      } }, res => {
+        let raw = '';
+        res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
+        res.on('end', () => done({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
+      });
+      req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
     });
-    req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
-  });
+  }
+  const api = await startStation(config);
   for (const path of ['/api/host/health', '/api/host/system-packages']) {
     assert.equal((await api(path)).code, 401, path);
     assert.equal((await api(path, '', { action: 'run' })).code, 401, path);
@@ -300,4 +388,20 @@ test('the station serves /api/host/health and /api/host/system-packages to a sig
   assert.equal((run.doctor as Data).ok, false);
   assert.match(fake.seen(), /^--json doctor\n/);
   assert.equal((await api('/api/host/health', cookie, { action: 'nope' })).code, 400);
+
+  if (process.platform === 'linux') {
+    const state = join(root, 'native-state');
+    await mkdir(state);
+    const native = await startStation({ ...config, state, native: { local: new URL('http://127.0.0.1:30141'),
+      localPreview: new URL('http://127.0.0.1:30142'), release: { version: '0.3.0', minClient: '0.3.0' } } });
+    assert.equal((await native('/api/host/health')).code, 401);
+    assert.equal((await native('/api/host/health', '', { action: 'run' })).code, 401);
+    const login = await native('/api/web-auth', '', { password });
+    assert.ok(login.cookie);
+    assert.deepEqual((await native('/api/host/health', login.cookie)).body, {});
+    assert.equal((await native('/api/host/health', login.cookie, { action: 'prune', target: 'scratch' })).code, 400);
+    assert.equal((await native('/api/host/health', login.cookie, { action: 'run', port: 1 })).code, 400);
+    assert.equal((await native('/api/host/health?unit=another.service', login.cookie)).code, 400);
+    assert.deepEqual((await native('/api/host/health', login.cookie)).body, {});
+  }
 });

@@ -15,8 +15,14 @@ export type HealthReport = { ok: boolean; checks: DoctorRow[]; harnesses?: Recor
 export type OriginId = 'ubuntu' | 'npm' | 'github' | 'channel';
 export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: string };
 export type PruneTarget = 'scratch' | 'capsules' | 'rebuildables';
-/** The state volume's disk (host-health.ts HealthDisk). */
-export type HealthDisk = { path: string; totalBytes: number; usedBytes: number; availableBytes: number };
+/** Native report disks omit mount paths. */
+export type HealthDisk = { path?: string; totalBytes: number; usedBytes: number; availableBytes: number };
+const activeStates = ['active', 'inactive', 'failed', 'transitioning', 'not-found', 'unknown'] as const;
+export type UnitHealth = { active: typeof activeStates[number]; enabled: boolean | null };
+export type NativeServices = { aihub: UnitHealth; station: UnitHealth; hold: boolean | null; unfinished: boolean | null };
+const tailscaleStates = ['missing', 'unavailable', 'signed-out', 'not-running', 'no-certificate',
+  'serve-unavailable', 'serve-not-ready', 'serving'] as const;
+export type TailscaleHealth = typeof tailscaleStates[number];
 /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, and what each installed harness asks for. */
 export type HarnessNodeHealth = { node?: string; version?: string; npm?: string; error?: string;
   requirements: { harness: 'pi' | 'claude'; range: string; ok?: boolean }[] };
@@ -27,6 +33,7 @@ export type HealthRun = {
   /** 清理: the doctor prune this check ran. */
   prune?: PruneTarget;
   doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetwork;
+  native?: true; services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: HealthDisk;
   /** The host's umask, four octal digits (host-health.ts). */
   umask?: string;
   harnessNode?: HarnessNodeHealth;
@@ -109,19 +116,42 @@ export function healthRunOf(value: unknown): HealthRun | undefined {
     return origin && origins.has(origin.id as string) && text(origin.host) && typeof origin.ok === 'boolean'
       ? [{ id: origin.id as OriginId, host: origin.host, ok: origin.ok, ...optional(origin, 'message') }] : [];
   }) : undefined;
-  const disk = object(run.disk);
+  const native = run.native === true;
+  const disk = diskOf(run.disk, native);
+  const installDisk = native ? diskOf(run.installDisk, true) : undefined;
+  const services = native ? servicesOf(run.services) : undefined;
+  const tailscale = native ? tailscaleStates.find(state => state === run.tailscale) : undefined;
   const network = object(run.containerNetwork);
   return { id: run.id, state: run.state as HealthRun['state'], startedAt: run.startedAt, elapsedMs: run.elapsedMs,
-    ...(pruneTargets.has(run.prune as string) ? { prune: run.prune as PruneTarget } : {}),
+    ...(native ? { native: true } : {}), ...(services ? { services } : {}), ...(tailscale ? { tailscale } : {}),
+    ...(!native && pruneTargets.has(run.prune as string) ? { prune: run.prune as PruneTarget } : {}),
     ...(doctor ? { doctor } : {}), ...(found ? { origins: found } : {}),
-    ...(disk && text(disk.path) && count(disk.totalBytes) && count(disk.usedBytes) && count(disk.availableBytes)
-      ? { disk: { path: disk.path, totalBytes: disk.totalBytes, usedBytes: disk.usedBytes, availableBytes: disk.availableBytes } } : {}),
-    ...(network && itemStatuses.has(network.status as string) && text(network.summary)
+    ...(disk ? { disk } : {}), ...(installDisk ? { installDisk } : {}),
+    ...(!native && network && itemStatuses.has(network.status as string) && text(network.summary)
       ? { containerNetwork: { status: network.status as ContainerNetwork['status'], summary: network.summary, ...optional(network, 'command', 'detail') } }
       : {}),
     ...(typeof run.umask === 'string' && /^[0-7]{4}$/.test(run.umask) ? { umask: run.umask } : {}),
     ...(harnessNodeOf(run.harnessNode) ?? {}),
     ...optional(run, 'error', 'detail') };
+}
+
+function diskOf(value: unknown, native: boolean): HealthDisk | undefined {
+  const disk = object(value);
+  if (!disk || !count(disk.totalBytes) || !count(disk.usedBytes) || !count(disk.availableBytes) || (!native && !text(disk.path))) return;
+  return { totalBytes: disk.totalBytes, usedBytes: disk.usedBytes, availableBytes: disk.availableBytes,
+    ...(!native && text(disk.path) ? { path: disk.path } : {}) };
+}
+
+function servicesOf(value: unknown): NativeServices | undefined {
+  const doc = object(value);
+  const flag = (item: unknown): item is boolean | null => typeof item === 'boolean' || item === null;
+  const unit = (item: unknown): UnitHealth | undefined => {
+    const read = object(item);
+    const active = activeStates.find(state => state === read?.active);
+    if (active && flag(read?.enabled)) return { active, enabled: read.enabled };
+  };
+  const aihub = unit(doc?.aihub), station = unit(doc?.station);
+  if (doc && aihub && station && flag(doc.hold) && flag(doc.unfinished)) return { aihub, station, hold: doc.hold, unfinished: doc.unfinished };
 }
 
 function harnessNodeOf(value: unknown): { harnessNode: HarnessNodeHealth } | undefined {

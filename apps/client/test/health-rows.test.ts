@@ -44,6 +44,32 @@ const prerequisites = { name: 'host prerequisites', status: 'fail', detail: 'unm
 
 const byId = (rows: HealthRow[], id: string) => rows.find(row => row.id === id);
 
+test('native health decodes fixed states and shows read-only host rows, not legacy infrastructure', () => {
+  const services = { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false }, hold: true, unfinished: true };
+  const base = { id: 'native', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1, native: true };
+  const sizes = { totalBytes: 100, usedBytes: 30, availableBytes: 70 };
+  const run = healthRunOf({ run: { ...base, services: { ...services, aihub: { ...services.aihub, id: 'private-host' } },
+    tailscale: 'serve-not-ready', disk: { ...sizes, path: '/private-host' }, installDisk: sizes, prune: 'scratch' } })!;
+  assert.deepEqual(run.services, services);
+  assert.equal(run.tailscale, 'serve-not-ready');
+  assert.equal(run.prune, undefined);
+  assert.deepEqual(run.disk, sizes);
+  assert.deepEqual(run.installDisk, sizes);
+  const rows = healthRows({ ...run, doctor: { ok: false, checks: [{ name: 'workspace scratch', status: 'warn', detail: 'stale' },
+    { name: 'null device', status: 'fail', detail: 'bad' }] }, packages: structuredClone(packages) as never,
+    imageError: 'ignore', containers: { state: 'error', enabled: true }, remote: { state: 'failed', enabled: true },
+    containerNetwork: { status: 'fail', summary: 'ignore' }, origins: [{ id: 'ubuntu', host: 'ignore', ok: false }] });
+  assert.deepEqual(rows.filter(row => !row.id.startsWith('doctor:')).map(row => [row.id, row.group, row.status]),
+    [['native-services', 'host', 'fail'], ['native-tailscale', 'host', 'warn'], ['state-disk', 'host', 'pass'], ['install-disk', 'host', 'pass']]);
+  assert.match(byId(rows, 'native-services')!.summary, /hold.*未完成/);
+  assert.equal(byId(rows, 'doctor:workspace scratch:')!.action, undefined);
+  assert.doesNotMatch(JSON.stringify(rows), /重建主机容器|private-host/);
+  const invalid = healthRunOf({ run: { ...base, services: { ...services, hold: 'private-host' }, tailscale: 'private-host' } })!;
+  assert.equal(invalid.native, true);
+  assert.equal(invalid.services, undefined);
+  assert.equal(invalid.tailscale, undefined);
+});
+
 test('doctor rows: a title and class of their own, the default connection unnamed, a named one shown as 连接 <name>, words without the banned word', () => {
   const rows = healthRows({ doctor: structuredClone(doctor) as never, connections: new Map([['team', '团队 AIHub']]) });
   const build = byId(rows, 'doctor:pf build:')!;

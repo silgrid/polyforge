@@ -167,7 +167,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
       // The first read with a check, and every check's end, read the other pages' states again — before the check shows,
       // and not on the poll's signal, which a check's end aborts (it stops the poll).
       const refresh = next && (read === 'loading' || (running && next.state !== 'running'));
-      const found = refresh ? await readComponents() : undefined;
+      const found = refresh ? (next.native ? {} : await readComponents()) : undefined;
       setRun(next);
       setRead('done');
       setReadError('');
@@ -188,11 +188,12 @@ export function SettingsHealth({ connected, cells, navigate }: {
 
   /** 开始检查, or 清理 confirmed (doctor's prune, as a new check). */
   async function start(target?: PruneTarget) {
-    if (pending) return;
+    if (pending || (target && run?.native)) return;
     setPending(target ? 'prune' : 'run');
     setFailure(undefined);
     try {
-      const [next, found] = await Promise.all([healthCall(target ? { action: 'prune', target } : { action: 'run' }), readComponents()]);
+      const next = await healthCall(target ? { action: 'prune', target } : { action: 'run' });
+      const found = next?.native ? {} : await readComponents();
       setRun(next);
       setComponents(found);
     } catch (error) {
@@ -214,6 +215,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
   async function act(action: HealthAction, row: HealthRow): Promise<boolean | void> {
     if (action.kind === 'open') return navigate(action.page, action.target);
     if (action.kind === 'copy') return copyText(action.text).then(() => true, () => false);
+    if (run?.native) return;
     if (action.kind === 'prune') return setPruning({ action, row });
     if (pending) return;
     setPending(action.kind);
@@ -227,8 +229,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
   }
 
   const connections = new Map((cells ?? []).map(cell => [cell.id, cell.name]));
-  const rows = run ? healthRows({ doctor: run.doctor, origins: run.origins, disk: run.disk, containerNetwork: run.containerNetwork,
-    umask: run.umask, harnessNode: run.harnessNode, connections, ...components }) : [];
+  const rows = run ? healthRows({ ...run, connections, ...components }) : [];
   const counts = healthCounts(rows);
   const busy = Boolean(pending) || reinstalling || running;
   const pruned = run?.prune && run.state === 'done' ? pruneRows[run.prune] : undefined;
@@ -236,7 +237,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
   const listed = phone ? phoneRows(rows) : [];
 
   return <section className="pf-settings-health" aria-label="健康检查">
-    <PageHead title="健康检查" description="检查此主机：pf doctor 的各项检查、各组件的状态、磁盘、容器网络和下载源。"
+    <PageHead title="健康检查" description="检查此主机：pf doctor 的各项检查、主机服务、磁盘和下载源。"
       actions={connected && read === 'done' ? running
         ? <Button size="small" disabled={pending === 'cancel'} onClick={() => void cancel()}>取消</Button>
         : <Button size="small" kind="primary" icon={<Icon name="check" />} disabled={Boolean(pending)} aria-busy={pending === 'run' || undefined}
