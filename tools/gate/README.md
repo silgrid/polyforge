@@ -29,7 +29,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | G1 | CLI 金样回放（`packages/pf-cli/test/replay/run.ts`）、Go `TestConformance*`（跑到 0 个算失败） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh` 全量（netns，开发入口）、要联网的两例另跑 | 整棵树相同 |
 | G3 | 正式入口 kill -9 集（`test/suites/kill9.d/`，一次一个；跑到的个数必须等于名单） | 去掉 docs、tools/release、apps/android、apps/ios |
-| G5 | 真 station 探针（degraded、owner）、安装器（real compose） | 同 G3 |
+| G5 | 真 station 探针（degraded、owner）、原生主机恢复矩阵（host-native）、离线双向兼容（compat） | 每次（兼容依赖本地制品） |
 | G6 | 正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
 | G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 14 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、launcher、channel、其余 station 四项、其余各项）；另有全部 typecheck、6 个包的单测（netns，`tools/test-unit.sh` 同时跑）、发布自测（真配置） | 整棵树相同（14 项另按各自输入复用） |
 | G4 | 只在 `--release`：与 `g4-target` 写的回退目标做跨实现续跑（`test/g4_crossimpl_test.go`，build tag `g4crossimpl`）；目标按提交构建一次，存在数据目录 `gate-impl/<提交>` | 同 G3 |
@@ -37,6 +37,20 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
 - 并行：组按顺序跑，组内按项顺序跑；`gate_run_item` 是一项的唯一入口。
+
+## G5：离线兼容制品
+
+在维护者的隔离测试环境里运行。`G5.compat` 在只有回环网卡的命名空间内调用下列入口，不下载、不装到门禁主机、不接受远程地址或自选驱动：
+
+```sh
+PF_COMPAT_MANIFEST=/path/to/compat.json tools/gate/gate.sh --groups G5
+# 单跑制品与探针入口（装好实物驱动后也必须在隔离测试环境运行）：
+node tools/gate/lib/compat.mjs /path/to/compat.json "$(git rev-parse HEAD)"
+```
+
+维护者从已核对来源的本地发版缓存准备 `compat.json`：`schema: 1`、`commit`（候选完整 SHA），以及 `current`、`previous` 两个对象，每个各有 `client` 和 `host`，每件填 `version`、同目录的普通文件名 `file`、小写 `sha256`。客户端和主机版本可独立；`previous` 必须由发版维护者确认为各自的上一发布版本，脚本不自动挑 tag、缓存或 dev 包。另用同样形状的 `outside` 提供低于兼容范围的客户端与主机，以实测两个升级方向。摘要只核对输入字节身份，不替代发布签名或制品来源验证。
+
+主机只认安装根的 `.release.json` 与无凭据 `GET /api/version` 里一致且明确的 `version`、`minClient`（GA 或 RC，不从 tag、旧信封或频道猜）。客户端必须由真实构建报告自身 `version`、`minHost` 以及连接结果，拒绝时核对提示。「缺制品/缺测试驱动」退出 78，声明缺失或不符、连接/提示失败均为非零。此增量没有接入实物驱动及 host-native 恢复矩阵，G5 不能通过；Q 自测只核对边界，不代表真实兼容。
 
 ## 记录与签名结果
 
