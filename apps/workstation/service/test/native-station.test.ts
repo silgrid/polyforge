@@ -1,8 +1,9 @@
-// carries: apps/workstation/service/src.ts apps/workstation/service/config.ts apps/workstation/service/station.ts packages/pf-station/src/engine/** packages/pf-cli/src/verbs/exec/**
+// carries: apps/workstation/service/src.ts apps/workstation/service/config.ts apps/workstation/service/station.ts apps/workstation/service/workspaces.ts apps/workstation/service/files.ts packages/pf-station/src/engine/** packages/pf-cli/src/verbs/exec/**
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { createServer, request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -46,12 +47,13 @@ function call(socketPath: string, path: string, method = 'GET', body?: string): 
 test('native station boots from a version tree and keeps host admissions paused across a restart', async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-native-station-'));
   later(t, () => rm(dir, { recursive: true, force: true }));
-  const release = join(dir, 'releases', version);
+  const install = join(dir, 'install');
+  const release = join(install, 'releases', version);
   const home = join(dir, 'home');
   const config = join(home, '.config/polyforge');
   const state = join(dir, 'state');
   const socket = join(home, '.local/share/polyforge/daemon.sock');
-  const current = join(dir, 'current');
+  const current = join(install, 'current');
   for (const path of ['bin', 'runtime/bin', 'station', 'web']) await mkdir(join(release, path), { recursive: true });
   await mkdir(config, { recursive: true });
   await mkdir(join(state, 'host'), { recursive: true });
@@ -124,6 +126,38 @@ test('native station boots from a version tree and keeps host admissions paused 
   const cookie = auth.headers.get('set-cookie')!.split(';', 1)[0];
   assert.equal((await fetch(`${preview}/frame/`, { headers: { cookie } })).status, 200);
   assert.equal((await fetch(`${base}/api/workspaces/delete?path=${encodeURIComponent(ws)}`, { headers: { cookie } })).status, 404);
+  const project = join(dir, 'external-project');
+  await mkdir(project);
+  await writeFile(join(project, 'marker.txt'), 'native fixture');
+  const workspaceWrite = (action: string, headers: Record<string, string>, path = project, origin = base) => fetch(`${origin}/api/workspaces/${action}`, {
+    method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify({ path }),
+  });
+  for (const action of ['register', 'deregister']) {
+    assert.equal((await workspaceWrite(action, { origin: base, authorization: 'Bearer fixture-step-token' })).status, 401);
+    assert.equal((await workspaceWrite(action, { cookie })).status, 403);
+    assert.equal((await workspaceWrite(action, { cookie, origin: preview })).status, 403);
+    assert.equal((await workspaceWrite(action, { cookie, origin: preview }, project, preview)).status, 404);
+    for (const path of [dir, install, release, current, state, config]) {
+      assert.equal((await workspaceWrite(action, { cookie, origin: base }, path)).status, 403, path);
+    }
+  }
+  const key = { 'idempotency-key': 'register-fixture' };
+  const reg = await workspaceWrite('register', { cookie, origin: base, ...key });
+  assert.equal(reg.status, 200, `registration: ${reg.status}`);
+  assert.equal((await workspaceWrite('register', { cookie, ...key })).status, 403);
+  assert.equal((await workspaceWrite('register', { cookie, origin: preview, ...key })).status, 403);
+  assert.deepEqual(await reg.json(), { workspace: { path: project, name: 'external-project', bindings: [] } });
+  const id = `workspace-${createHash('sha256').update(project).digest('hex').slice(0, 32)}`;
+  const files = () => fetch(`${base}/api/sessions/${id}/file-download?path=marker.txt`, { headers: { cookie } });
+  const download = await files();
+  assert.equal(download.status, 200);
+  assert.equal(await download.text(), 'native fixture');
+  const dereg = await workspaceWrite('deregister', { cookie, origin: base });
+  assert.equal(dereg.status, 200, `deregistration: ${dereg.status}`);
+  assert.deepEqual(await dereg.json(), { deregistered: true, sessions: 0 });
+  assert.equal((await files()).status, 404);
+  assert.ok((await stat(project)).isDirectory());
+  assert.equal(await readFile(join(project, 'marker.txt'), 'utf8'), 'native fixture');
   assert.deepEqual(cli('pause', '--host'), { paused: true, idle: true, busyCells: [] });
   assert.deepEqual(cli('pause', '--host'), { paused: true, idle: true, busyCells: [] });
   assert.equal((await claim()).status, 409);

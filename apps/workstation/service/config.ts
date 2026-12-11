@@ -1,6 +1,6 @@
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { readSmallFile } from './state-file.ts';
 import type { Pf } from './station-pf.ts';
 
@@ -13,6 +13,7 @@ export type Config = {
   native?: {
     local: URL;
     localPreview: URL;
+    installRoot: string;
     release: { version: string; minClient: string };
   };
   /** PF_STATION_ORIGIN, the primary origin; the remote one (对外访问) is set at run time (origins.ts). */
@@ -126,8 +127,13 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   } catch { throw new Error('Cannot open PF_STATION_STATE.'); }
   if (web && (contains(web, state) || contains(state, web))) throw new Error('PF_STATION_WEB and PF_STATION_STATE must be disjoint.');
   const password = releaseRoot ? readHostKey(state) : legacyPassword!;
-  if (releaseRoot) return { password, state, workspace, host, port, origin, previewOrigin, web, pf: join(releaseRoot, 'bin/pf'),
-    native: { local, localPreview, release: readRelease(releaseRoot) } };
+  if (releaseRoot) {
+    const releaseDir = directory(releaseRoot);
+    const parent = dirname(releaseDir);
+    const installRoot = basename(parent) === 'releases' ? dirname(parent) : releaseDir;
+    return { password, state, workspace, host, port, origin, previewOrigin, web, pf: join(releaseRoot, 'bin/pf'),
+      native: { local, localPreview, installRoot, release: readRelease(releaseRoot) } };
+  }
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
   let httpsCa: URL | undefined;

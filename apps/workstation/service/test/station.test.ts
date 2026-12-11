@@ -28,6 +28,7 @@ import { SessionStore } from '../store.ts';
 import { maxUploadBytes } from '../uploads.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
 import { settingsStation } from './settings-station.ts';
+import { fakeStation } from './station-fake.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -2932,6 +2933,59 @@ test('the sidebar renames, archives and restores a session, records what was see
   assert.equal((await rows(restarted.raw)).has(claude.id), false);
   // The workspace's files stay.
   assert.ok(existsSync(workspace));
+});
+
+test('native deregistration refuses an in-use external workspace and leaves a stopped session as history', async t => {
+  const { config, root, workspace, state } = await setup(t);
+  const project = join(root, 'external');
+  await mkdir(project);
+  await writeFile(join(project, 'marker'), 'untouched');
+  const pf = fakeStation({ root: join(root, 'pf'), cells: { default: {} } });
+  t.after(() => pf.close());
+  const pi = fakeAdapter();
+  const { raw } = await serve(t, { ...config, pfCalls: pf.pf, native: {
+    local: config.origin, localPreview: new URL('https://station.test:8443'), installRoot: join(root, 'install'),
+    release: { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' },
+  } }, pi.adapter);
+  const cookie = await stationCookie(raw);
+  const writeWorkspace = (action: string) => raw(`/api/workspaces/${action}`, {
+    method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' }, body: JSON.stringify({ path: project }),
+  });
+  const start = () => postAgent(raw, 'new', cookie, { type: 'ensure_session', harness: 'pi', cwd: project });
+  assert.equal((await start()).status, 403);
+  assert.equal((await writeWorkspace('register')).status, 200);
+  const created = await start();
+  assert.equal(created.status, 200);
+  const { sessionId } = await jsonOf(created);
+  assert.equal((await postAgent(raw, sessionId, cookie, { type: 'prompt', message: 'hold' })).status, 200);
+  const blocked = await writeWorkspace('deregister');
+  assert.equal(blocked.status, 409);
+  assert.match((await jsonOf(blocked)).blockers.join('\n'), /会话.*正在运行/);
+  assert.equal(pi.calls.starts[0]?.cwd, project);
+  assert.equal(await readFile(join(project, 'marker'), 'utf8'), 'untouched');
+  assert.equal((await postAgent(raw, sessionId, cookie, { type: 'abort' })).status, 200);
+  if (process.platform === 'linux' && existsSync('/usr/bin/python3') && existsSync('/bin/bash')) {
+    const page = await pageStream(raw, cookie);
+    try {
+      const shell = await page.post('shell', { channel: 'shell', type: 'open', session: sessionId, cols: 80, rows: 24 });
+      assert.equal(shell.status, 200);
+      const terminal = await writeWorkspace('deregister');
+      assert.equal(terminal.status, 409);
+      assert.match((await jsonOf(terminal)).blockers.join('\n'), /终端开在此目录/);
+      assert.equal((await page.post('close', { channel: 'shell' })).status, 200);
+    } finally { page.close(); }
+  }
+  const done = await writeWorkspace('deregister');
+  assert.equal(done.status, 200);
+  assert.deepEqual(await done.json(), { deregistered: true, sessions: 1 });
+  assert.equal((await start()).status, 403);
+  assert.equal((await postAgent(raw, sessionId, cookie, { type: 'prompt', message: 'refused' })).status, 409);
+  assert.equal((await raw(`/api/sessions/${sessionId}`, { headers: { cookie } })).status, 200);
+  assert.equal((await raw(`/api/sessions/${sessionId}/file-download?path=marker`, { headers: { cookie } })).status, 200);
+  assert.equal((await stat(project)).isDirectory(), true);
+  assert.equal(await readFile(join(project, 'marker'), 'utf8'), 'untouched');
+  assert.deepEqual(pi.calls.prompts, ['hold']);
+  assert.equal((await jsonOf(await raw('/api/sessions', { headers: { cookie } }))).defaultCwd, workspace);
 });
 
 test('a disabled workspace takes no new session; a deleted workspace\'s sessions are read-only history that the one delete removes with their messages', { timeout: 10_000 }, async t => {

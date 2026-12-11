@@ -346,15 +346,17 @@ export class WorkspaceShell {
   private closing = false;
 
   constructor(workspace: string, isActive: (token: string) => boolean,
-    limits: { detachedMs?: number; replayBytes?: number; lifetimeMs?: number } = {}) {
+    options: { detachedMs?: number; replayBytes?: number; lifetimeMs?: number; sessionRoot?: (cwd: string) => string } = {}) {
     this.workspace = workspace;
     this.active = isActive;
-    this.detachedMs = limits.detachedMs ?? detachedGraceMs;
-    this.replayBytes = limits.replayBytes ?? replayBytes;
-    this.lifetimeMs = limits.lifetimeMs ?? terminalLifetimeMs;
+    this.sessionRoot = options.sessionRoot ?? (() => workspace);
+    this.detachedMs = options.detachedMs ?? detachedGraceMs;
+    this.replayBytes = options.replayBytes ?? replayBytes;
+    this.lifetimeMs = options.lifetimeMs ?? terminalLifetimeMs;
   }
 
   private readonly workspace: string;
+  private readonly sessionRoot: (cwd: string) => string;
   private readonly active: (token: string) => boolean;
   private readonly detachedMs: number;
   private readonly replayBytes: number;
@@ -475,7 +477,7 @@ export class WorkspaceShell {
     const home = homedir();
     if (!isAbsolute(home)) throw new HttpError(503, 'The workstation HOME is unavailable.');
     const pinned = sessionCwd === undefined ? pin(this.workspace, new HttpError(503, '工作空间根目录不可用，终端未启动。'))
-      : pinCwd(this.workspace, sessionCwd);
+      : pinCwd(this.sessionRoot(sessionCwd), sessionCwd);
     const cwd = folder === undefined ? pinned : pinBelow(pinned, folder);
     const id = randomUUID();
     let child: Shell['child'];
