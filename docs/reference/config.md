@@ -48,6 +48,19 @@ The existence of `<state>/host/host-op.json` starts the engine paused;
 [service README](../../apps/workstation/service/README.md) for readiness probes.
 Launcher-managed Kiri keeps its own configuration.
 
+Native workspace registrations are kept in the existing private
+`<state>/workspaces.json` registry. The service account's `HOME` is still
+its default session directory, not the boundary for registered workspaces.
+Register an existing writable directory through the authenticated station
+API; the registry records its canonical absolute path. The filesystem root,
+`HOME` itself, the station's install and state trees, pf's config and data
+trees, and the other protected locations in the
+[workspace API reference](../../apps/workstation/service/README.md#workspaces)
+are not selectable. Deregistration does not alter `cli.toml`, named Cell
+files, or anything in the workspace directory. Its existing `[workspace]`
+mappings and memory policies stay until changed separately. Kiri retains
+its first-level workspace picker and existing workspace management.
+
 On a first install of a new built-in AIHub store, the native station can
 initialize the default Cell before its socket serves. It verifies the
 service-account-owned `0600` file `<state>/aihub/hostop-init.key` with the

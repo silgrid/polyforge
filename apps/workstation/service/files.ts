@@ -435,7 +435,7 @@ const workspaceSearchMs = 5_000;
  * (`ms`), each has the scan cap, and `truncated` says a cap cut the list short. A workspace the file routes cannot
  * read (gone, replaced by a symlink, outside the host root) is left out.
  */
-export async function searchWorkspaces(workspace: string, places: readonly WorkspacePlace[], query: string, skip?: string,
+export async function searchWorkspaces(workspace: string | ((cwd: string) => string), places: readonly WorkspacePlace[], query: string, skip?: string,
   limits: SearchLimits = searchLimits, ms = workspaceSearchMs) {
   const path = queryPath(query);
   const match = (place: WorkspacePlace, below: string): WorkspaceMatch => ({ workspace: place.id, name: place.name, root: place.path, path: below });
@@ -465,7 +465,7 @@ export async function searchWorkspaces(workspace: string, places: readonly Works
     }
     let found: Awaited<ReturnType<typeof searchSessionFiles>>;
     try {
-      found = await searchSessionFiles(workspace, place.path, query, { ...limits, matches: limits.matches - matches.length, deadline });
+      found = await searchSessionFiles(typeof workspace === 'string' ? workspace : workspace(place.path), place.path, query, { ...limits, matches: limits.matches - matches.length, deadline });
     } catch (error) {
       if (error instanceof HttpError && error.status !== 500) continue;
       throw error;
@@ -559,14 +559,14 @@ async function sendSessionFile(workspace: string, cwd: string, req: IncomingMess
 }
 
 /** GET or HEAD /api/sessions/<id>/file-download?path=<relative path>: a session file's download (sendSessionFile). */
-export function sessionFileDownload(workspace: string, session: (id: string) => { cwd: string } | undefined): RouteHandler {
+export function sessionFileDownload(workspace: string | ((cwd: string) => string), session: (id: string) => { cwd: string } | undefined): RouteHandler {
   return async (req, res, url, { verify }) => {
     const match = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-download$/.exec(url.pathname);
     if (!match) return false;
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
     const found = session(match[1]);
     if (!found) throw new HttpError(404, 'Session not found.');
-    await sendSessionFile(workspace, found.cwd, req, res, url, verify);
+    await sendSessionFile(typeof workspace === 'string' ? workspace : workspace(found.cwd), found.cwd, req, res, url, verify);
     return true;
   };
 }
@@ -651,7 +651,7 @@ async function readBody(req: IncomingMessage, limit: number, message: string): P
  * new text (`text/plain`, UTF-8), `If-Match` the quoted version the preview named, or `*` (「仍然覆盖」). `readOnly`
  * names why a session's files may not change (its workspace was deleted), 409.
  */
-export function sessionFileText(workspace: string, session: (id: string) => { cwd: string } | undefined,
+export function sessionFileText(workspace: string | ((cwd: string) => string), session: (id: string) => { cwd: string } | undefined,
   readOnly: (cwd: string) => string | undefined): RouteHandler {
   return async (req, res, url, { verify }) => {
     const route = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-text$/.exec(url.pathname);
@@ -673,7 +673,11 @@ export function sessionFileText(workspace: string, session: (id: string) => { cw
       const text = await readBody(req, maxEditBytes, 'Editing is limited to 256 KiB.');
       if (textOf(text) === undefined) throw new HttpError(415, 'The new text must be UTF-8 without control characters.');
       verify();
-      json(res, 200, await writeSessionText(workspace, found.cwd, url.search, match, text, verify));
+      json(res, 200, await writeSessionText(typeof workspace === 'string' ? workspace : workspace(found.cwd), found.cwd, url.search, match, text, () => {
+        verify();
+        const blocked = readOnly(found.cwd);
+        if (blocked) throw new HttpError(409, blocked);
+      }));
       return true;
     } catch (error) {
       if (!req.complete && !res.destroyed) res.setHeader('connection', 'close');
@@ -832,7 +836,7 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
  * login like every route in the list, so a step agent, which holds no host login, gets 401. `readOnly` names why a
  * session's files may not change (its workspace was deleted), 409.
  */
-export function sessionFileEntry(workspace: string, session: (id: string) => { cwd: string } | undefined,
+export function sessionFileEntry(workspace: string | ((cwd: string) => string), session: (id: string) => { cwd: string } | undefined,
   readOnly: (cwd: string) => string | undefined): RouteHandler {
   return async (req, res, url, { verify }) => {
     const route = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-entry$/.exec(url.pathname);
@@ -844,7 +848,11 @@ export function sessionFileEntry(workspace: string, session: (id: string) => { c
     const refusal = readOnly(found.cwd);
     if (refusal) throw new HttpError(409, refusal);
     try {
-      const { status, body: answer } = await changeSessionEntry(workspace, found.cwd, request, verify);
+      const { status, body: answer } = await changeSessionEntry(typeof workspace === 'string' ? workspace : workspace(found.cwd), found.cwd, request, () => {
+        verify();
+        const blocked = readOnly(found.cwd);
+        if (blocked) throw new HttpError(409, blocked);
+      });
       json(res, status, answer);
     } catch (error) {
       if (error instanceof HttpError) throw error;

@@ -81,8 +81,8 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
   const servers: ReturnType<typeof createServer>[] = [];
   t.after(() => { for (const server of servers) server.close(); });
 
-  async function start(host?: string | null, activity?: WorkspaceActivity) {
-    const service = createWorkspaces({ pf: station.pf, root, state, host, activity, now: () => clock.now });
+  async function start(host?: string | null, activity?: WorkspaceActivity, nativeInstall?: string) {
+    const service = createWorkspaces({ pf: station.pf, root, state, host, activity, nativeInstall, now: () => clock.now });
     const server = createServer((req, res) => {
       const url = new URL(req.url!, 'http://station.test');
       service.handle(req, res, url, { token: 'fixture-token', verify: () => {}, origin: new URL(url.origin) })
@@ -96,7 +96,7 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
     const port = (server.address() as AddressInfo).port;
     async function call(method: string, path: string, body?: unknown): Promise<Reply> {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, { method,
-        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json', origin: 'http://station.test' }, body: JSON.stringify(body) }) });
       const reply: unknown = await response.json();
       assert.ok(typeof reply === 'object' && reply !== null);
       return { status: response.status, body: reply };
@@ -160,6 +160,109 @@ const register = (state: string, paths: string[]) => writeFile(join(state, 'work
 const hashOf = async (call: Call_, profile = 'default') =>
   (await call('GET', '/api/workspaces')).body.cells.find((cell: { profile: string }) => cell.profile === profile).configHash as string;
 const sorted = (lines: string[]) => [...lines].sort();
+
+const registerPath = (call: Call_, path: string) => call('POST', '/api/workspaces/register', { path });
+const deregisterPath = (call: Call_, path: string) => call('POST', '/api/workspaces/deregister', { path });
+
+test('native register and deregister persist canonical paths and leave the workspace and Cell file intact', async t => {
+  const f = await fixture(t);
+  const { call } = await f.start(null, { busy: () => [], sessions: () => 2 }, join(f.base, 'install'));
+  const path = join(f.outside, 'project');
+  const alias = join(f.root, 'shortcut');
+  f.map('default', { [path]: ['alpha'] }, { [path]: { default: ['record'] } });
+  await mkdir(join(path, 'capsules', 'past', 'artifacts'), { recursive: true });
+  await writeFile(join(path, 'capsules/past/artifacts/report.txt'), 'past report');
+  await writeFile(join(path, 'tracked.txt'), 'keep this');
+  await symlink(path, alias);
+  const entries = await readdir(path);
+  const cell = f.text('default');
+  const before = await stat(path);
+  assert.deepEqual(await registerPath(call, alias), { status: 200, body: {
+    workspace: { path, name: 'project', bindings: [{ profile: 'default', projects: ['alpha'] }] },
+  } });
+  assert.equal((await registerPath(call, path)).status, 409);
+  assert.equal((await deregisterPath(call, alias)).status, 404);
+  assert.equal((await addNew(call, join(f.root, 'old-route'))).status, 404);
+  assert.equal((await call('POST', '/api/workspaces/delete', { path })).status, 404);
+  assert.deepEqual(await deregisterPath(call, path), { status: 200, body: { deregistered: true, sessions: 2 } });
+  const restarted = await f.start(null, undefined, join(f.base, 'install'));
+  assert.equal(restarted.service.deletedAt(path), 'project');
+  const index = (await restarted.call('GET', '/api/workspaces')).body;
+  assert.deepEqual(index.workspaces, []);
+  assert.deepEqual(index.unregistered, [{ path, profile: 'default', projects: ['alpha'] }]);
+  assert.equal((await stat(path)).ino, before.ino);
+  assert.deepEqual(await readdir(path), entries);
+  assert.equal(await readFile(join(path, 'tracked.txt'), 'utf8'), 'keep this');
+  assert.equal(await readFile(join(path, 'capsules/past/artifacts/report.txt'), 'utf8'), 'past report');
+  assert.equal(f.text('default'), cell);
+  assert.deepEqual(f.writes(), []);
+});
+
+test('native workspace refusals leave in-use and protected directories and the registry intact', async t => {
+  const f = await fixture(t);
+  const install = join(f.outside, 'install');
+  const path = join(f.root, 'project');
+  const protectedDir = join(install, 'releases', 'fixture');
+  const mapped = join(f.root, 'mapped', 'child');
+  f.map('default', { [path]: ['alpha'], [mapped]: ['beta'] });
+  await mkdir(protectedDir, { recursive: true });
+  await writeFile(join(protectedDir, 'marker'), 'protected');
+  await writeFile(join(path, 'marker'), 'in use');
+  await symlink(install, join(f.root, 'install-link'));
+  await register(f.state, [path, protectedDir]);
+  let busy = true;
+  const { call } = await f.start(null, { busy: p => busy && p === path ? ['fixture terminal open'] : [], sessions: () => 0 }, install);
+  const saved = await f.registry();
+  const cell = f.text('default');
+  for (const dir of ['/', '/proc', '/sys', '/dev', f.state, install, f.outside, join(f.root, 'install-link')]) {
+    assert.equal((await registerPath(call, dir)).status, 403, dir);
+  }
+  assert.equal((await deregisterPath(call, protectedDir)).status, 403);
+  assert.equal((await registerPath(call, join(f.root, 'mapped'))).status, 409);
+  await symlink(join(f.root, 'mapped'), join(f.outside, 'alias-mapped'));
+  assert.equal((await registerPath(call, join(f.outside, 'alias-mapped'))).status, 409);
+  await mkdir(join(path, 'child'));
+  assert.equal((await registerPath(call, join(path, 'child'))).status, 409);
+  assert.equal((await registerPath(call, 'relative/path')).status, 400);
+  assert.equal((await registerPath(call, join(path, 'marker'))).status, 409);
+  assert.equal((await registerPath(call, join(path, '..', 'missing'))).status, 409);
+  const blocked = await deregisterPath(call, path);
+  assert.equal(blocked.status, 409);
+  assert.ok(blocked.body.blockers.includes('fixture terminal open'));
+  busy = false;
+  f.world.jobs = { default: [{ slug: 'alpha#1' }] };
+  const job = await deregisterPath(call, path);
+  assert.equal(job.status, 409);
+  assert.match(job.body.blockers.join('\n'), /alpha#1/);
+  f.world.jobs = undefined;
+  f.world.statusFails = ['default'];
+  const status = await deregisterPath(call, path);
+  assert.equal(status.status, 409);
+  assert.match(status.body.blockers.join('\n'), /无法读取.*本地工单/);
+  f.world.statusFails = undefined;
+  await mkdir(join(path, 'capsules/live/repos'), { recursive: true });
+  const capsule = await deregisterPath(call, path);
+  assert.equal(capsule.status, 409);
+  assert.match(capsule.body.blockers.join('\n'), /capsule/);
+  assert.deepEqual(await f.registry(), saved);
+  assert.equal(f.text('default'), cell);
+  assert.equal(await readFile(join(protectedDir, 'marker'), 'utf8'), 'protected');
+  assert.equal(await readFile(join(path, 'marker'), 'utf8'), 'in use');
+  assert.ok((await stat(join(path, 'capsules/live/repos'))).isDirectory());
+  assert.deepEqual(f.writes(), []);
+});
+
+test('native registration fails closed on unreadable mappings and is unavailable on Kiri', async t => {
+  const f = await fixture(t, { default: {}, broken: { state: 'invalid' } });
+  const { call } = await f.start(null, undefined, join(f.base, 'install'));
+  const path = join(f.outside, 'project');
+  await mkdir(path);
+  assert.equal((await registerPath(call, path)).status, 503);
+  assert.equal(existsSync(join(f.state, 'workspaces.json')), false);
+  const kiri = await f.start();
+  assert.equal((await registerPath(kiri.call, path)).status, 404);
+  assert.equal((await deregisterPath(kiri.call, path)).status, 404);
+});
 
 test('a new folder is made 0750, registered 0600 and gets the unmapped first init in that folder; the index names the host root', async t => {
   const f = await fixture(t);

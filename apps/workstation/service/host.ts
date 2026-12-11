@@ -116,7 +116,7 @@ export class SessionHost {
    * `onBackground`: each background work report this host publishes, also to pages that do not watch the session.
    * `env`: variables each runtime of this session starts with (RuntimeInput.env).
    */
-  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string, onKilled?: () => void,
+  constructor(store: SessionStore, session: Session, adapter: Adapter, workspace: string | (() => string), onKilled?: () => void,
     onBackground?: (task: BackgroundTask) => void, env?: Readonly<Record<string, string>>) {
     this.store = store;
     this.session = session;
@@ -130,7 +130,7 @@ export class SessionHost {
   private readonly store: SessionStore;
   private readonly session: Session;
   private readonly adapter: Adapter;
-  private readonly workspace: string;
+  private readonly workspace: string | (() => string);
   private readonly onKilled?: () => void;
   private readonly onBackground?: (task: BackgroundTask) => void;
   private readonly env?: Readonly<Record<string, string>>;
@@ -613,7 +613,8 @@ export class SessionHost {
 
   authorizeCommand(): void {
     if (this.closed) throw new HttpError(503, 'Workstation is shutting down.', { accepted: false });
-    if (authorizedCwd(this.workspace, this.session.cwd) !== this.session.cwd) {
+    const root = typeof this.workspace === 'string' ? this.workspace : this.workspace();
+    if (authorizedCwd(root, this.session.cwd) !== this.session.cwd) {
       throw new HttpError(403, 'Session working directory is no longer authorized.', { accepted: false });
     }
   }
