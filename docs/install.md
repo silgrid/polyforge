@@ -1,11 +1,15 @@
 # Install — hosts, platforms, upgrades
 
-**Host installation.** Polyforge runs on hosts: the local host the Polyforge
-Mac app runs on a Mac, and the Linux servers the app adds as remote hosts.
-Newcomers start with the app at [getting started](getting-started.md), which
-walks both. Since 0.3.0-dev.29 there is no host-installed `pf` any more: the
-one-line installer, its development channel, the macOS `pf` binaries and a
-`pf` running natively on macOS are removed. A host carries its own `pf`.
+**Host installation.** Choose the instructions for the host you are running:
+
+- **Linux native preview (phase A):** use a desktop build with the remote
+  native-host option and a trusted Linux host development bundle. Follow
+  [Linux native host operations](#linux-native-host-operations) for setup,
+  upgrades and recovery. This is not an in-place update of a container host.
+- **Mac local host and existing container hosts:** start with the Mac app
+  in [getting started](getting-started.md). The local Mac host still runs
+  in Kiri during the transition. The container instructions below do not
+  apply to the Linux native preview.
 
 This is the ops page for installing and upgrading hosts: the platform
 support matrix, how a host is installed and upgraded, the shared team AIHub,
@@ -17,21 +21,154 @@ workspace) are defined on the [concepts page](concepts.md).
 
 - **The Mac app runs on macOS on Apple silicon (arm64)** and runs the local
   host as a linux/arm64 container; an Intel Mac gets no Mac app.
-- **A remote host is a Linux amd64 server with Docker and Compose v2.**
-  Linux arm64 servers are not verified as remote hosts.
-- **There is no host-installed `pf` any more**: no macOS `pf` binaries to
-  install and no native macOS `pf`. A user's `pf` commands run in a host's
-  terminal ([getting started](getting-started.md)).
+- **A legacy remote host is a Linux amd64 server with Docker and Compose v2.**
+  Linux arm64 is not verified for this container path.
+- **The Linux native preview** uses systemd and system Tailscale instead of
+  Docker and Compose. The preview expects a Linux amd64 or arm64 bundle
+  matching the target architecture; that is not a claim of real-host
+  acceptance on both architectures.
+- **Container hosts:** Since 0.3.0-dev.29 there is no host-installed `pf` any more
+  on this path; run `pf` inside the host's terminal. The Linux native bundle
+  supplies a `pf` entry point on Linux. Phase A does not add a native macOS
+  `pf`.
 - **The shared team AIHub server** is the Go AIHub image, linux/amd64 only,
   deployed on a Linux service host (below).
-- **Windows is not verified and not supported**: no Windows support is
-  promised.
+- **Native Windows is not supported.** WSL2 is outside the Linux
+  preview's real-host acceptance scope.
 - **The workstation image (retired, published for v0.2.x only)** was the
   single-container whole machine. No release from v0.3.0 on publishes it;
   its data moves to v0.3 through the app's 「数据迁移」 page (export on the
   old machine, import into a workspace).
 
-## Install a host
+## Linux native host operations
+
+Use this guide only with a desktop build that offers the opt-in remote
+Linux native-host option. Phase A covers a root SSH login and a manually
+selected development bundle. On a Mac the desktop app can manage that
+remote host; its **local** host still uses transitional Kiri. There is no
+native Mac install, standalone CLI installer, or native channel install
+in this preview. See [container host installation](#install-a-container-host)
+for the existing paths.
+
+### Prepare and install
+
+1. Use a Linux machine with systemd running as PID 1 and glibc 2.28 or
+   newer. The desktop preflight checks architecture, account, services,
+   ports, Serve mappings, tools and free space. Provide `curl`, `tar`,
+   `sha256sum` and `ss` (`iproute2`), and install Git, system Python 3 and
+   your harness prerequisites yourself. Bundled Node runs Polyforge; it
+   is not an installer for your project or harness toolchain.
+2. Sign the desktop and the host's system Tailscale into the same tailnet
+   and [enable HTTPS certificates](https://tailscale.com/kb/1153/enabling-https).
+   Reserve host loopback ports `30141` (page), `30142` (preview) and `8420`
+   (built-in AIHub). Tailscale Serve maps HTTPS `443` and `8443` to the page
+   and preview respectively. Leave those Serve ports unused or already
+   mapped to this host's expected destinations; don't reset unrelated
+   Serve configuration. The service names and mappings are machine-wide:
+   one native host per machine, not one per account.
+3. Place your trusted `polyforge-host-<version>-linux-<arch>.tar` and its
+   same-name `.sha256` sidecar in `~/.polyforge/dev-builds/host/` on the
+   target, under the SSH login's home. Choose `amd64` or `arm64` to match
+   the target. The preview checks the SHA-256 before using the bundle;
+   development bundles are unsigned, so the digest does not establish
+   who built the package. Use only a build you trust to run as root.
+4. In the desktop app's native remote-host flow, confirm the SSH host
+   fingerprint against a trusted source before proceeding. After
+   preflight passes, select the development bundle and start **install**.
+   Wait for the operation to commit and then connect. SSH is for
+   management; the page opens at the machine's `https://…ts.net` address
+   using a publicly trusted TLS certificate, not an SSH tunnel or a
+   container's private CA. A reachable SSH server is not proof the page
+   is reachable. Resolve a version or certificate error before signing in.
+
+**Account boundary.** This desktop flow requires root and does not elevate
+an ordinary SSH user. The native services run with the install account's
+permissions, and work is not isolated by a container; root gives it the
+machine's root privileges. For an ordinary-account deployment, privileged
+unit setup must be separate from the account-writable release tree; never
+run `sudo` on that tree's Node or script. Ordinary-account setup and
+uninstall are not procedures offered by this preview.
+
+### Upgrade and roll back
+
+- **Upgrade:** put a newer trusted bundle and sidecar in the same directory,
+  select it in the native flow and start **upgrade**. The candidate bundle's
+  `hostop` pauses new work and waits for the host to be idle. It stops the
+  services, snapshots the built-in AIHub, switches `current`, and migrates
+  the store if needed. Upgrades don't rewrite the systemd units.
+- **Verification is part of the operation.** Both units must stay up with
+  no restart; the page, web login endpoint, local `pf` status and built-in
+  AIHub must all be ready for five seconds. The host stays paused through
+  verification and resumes work at commit. The page can be unavailable
+  while the services are stopped; watch the desktop operation rather than
+  the host page.
+- **Automatic rollback:** if the candidate fails verification, the operation
+  attempts to return to the previous installed version and restore the
+  pre-change snapshot if the store was touched. `rolled-back` means the
+  previous version is back in service; it does not mean the candidate
+  bundle was deleted. If rollback fails, preserve the logs and state.
+- **Manual rollback:** choose the previous installed native version in the
+  native management flow. A matching snapshot is required. If that version
+  can read the current built-in AIHub store, it keeps it; if the schema is
+  too new, it restores the snapshot and quarantines the replaced store.
+  Check the snapshot before confirming: the restored store may not show
+  writes made after that snapshot. This is not a rollback to a Docker host.
+
+### Health and interrupted operations
+
+On the Linux host, use `pf doctor` from the installed host account for
+workspace and tooling diagnostics. Missing tools need administrator or
+user action; do not apply the old container package installer here. To
+check the native services and their logs without changing anything:
+
+```sh
+systemctl is-active polyforge-aihub.service polyforge-station.service
+journalctl -u polyforge-aihub.service -u polyforge-station.service -n 50 --no-pager
+readlink /opt/polyforge/current
+```
+
+systemd runs the two units; the station is ordered after the built-in
+AIHub. An active unit alone does not prove readiness. If the page does
+not load, check Tailscale reachability from the desktop first. If the
+node responds but the page does not, check the native operation and unit
+logs. If a stop or restart is required for maintenance, do it from
+outside the station; stopping it can end its web terminals.
+
+If SSH drops, reconnect and check the **same** operation before starting
+another. `hostop` runs outside the SSH session and the station. The client
+can resume an interrupted operation when the saved invocation matches its
+original intent and the old process is confirmed dead. On a root install,
+operation state is `/var/lib/polyforge/station/host/host-op.json`; the event
+log is `ops/<id>.jsonl` relative to that same `host/` directory. Check the
+last event for `committed`, `rolled-back` or `failed`. A `hold` in that
+directory can intentionally prevent either unit from starting during a
+stopped phase. Do not remove it, edit the operation record, move `current`
+by hand, or send a signal to force or cancel the operation. Redact private
+paths, hostnames and secrets before sharing diagnostics.
+
+### Moving from a Linux container host
+
+This is a fresh install, not a native version rollback or an import. Let
+work finish, stop the old host and disable its automatic restart before
+cutover. Keep its data, configuration and container intact for fallback;
+do not point native services at that state or copy the old store into the
+new one. The built-in AIHub starts fresh. Use a new system Tailscale node,
+reconnect your harness and shared AIHub as needed, and add the new HTTPS
+address to the desktop instead of reusing the old entry.
+
+For existing workspaces, use their real paths on the Linux host. If you
+retain a `/workspace` symlink for old Git worktree paths or scripts, don't
+use the alias as the registered workspace path. Check desktop sign-in,
+both units, `pf doctor`, and a small work item before relying on the new
+host. To fall back, let any active operation settle. As root on the
+Linux machine, stop `polyforge-station.service` and `polyforge-aihub.service`
+before restarting the old container host. If falling back across a reboot,
+make sure the two native units cannot start alongside the old host. The
+old host will not contain new data written on the native host. This
+preview has no native uninstall workflow; stopping the units is not
+uninstalling and does not delete data.
+
+## Install a container host
 
 **The local host on a Mac.** Install the Mac app with the install line of
 [getting started](getting-started.md), step 1; its first open starts the
@@ -107,7 +244,7 @@ adds a number to the tailnet name of each later device with the same name
 (per Tailscale's documentation; not tested here), and the name can be changed
 in the host's settings before its first login.
 
-## Upgrade a host
+## Upgrade the Mac app or a container host
 
 - **The Mac app** updates through its **Check for Updates…** menu item, or
   the install line again ([getting started](getting-started.md)).
@@ -185,15 +322,17 @@ build) need the dependency-audit gate's two tools on `PATH`, and the gate
 fails closed without them — a missing tool is a red bar (on the release
 host, a preflight problem before any gate), never a skip:
 
-- **npm** — comes with Node.js (on a host: Settings › Harness › Install
-  Node.js, into `~/.local`; Linux elsewhere: `apt install nodejs npm`).
+- **npm** — comes with Node.js. On a legacy container host: Settings ›
+  Harness › Install Node.js (into `~/.local`). On native Linux, install it
+  with your system's tools and make it available on the service's `PATH`.
 - **govulncheck**, pinned:
   `GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0`
-  (needs Go 1.26 or newer; on a host `~/.local/bin` is first on `PATH` and
-  on the state volume); `govulncheck -version` names the scanner version and
-  its database (`https://vuln.go.dev`). A host's image carries neither tool
-  (base level 5); the full bar run in the verify container
-  (`.polyforge/Dockerfile.verify`) has both, the scanner at this release.
+  (needs Go 1.26 or newer; use the host account's `HOME` and make sure the
+  service can find the binary on `PATH`). `govulncheck -version` names the
+  scanner version and its database (`https://vuln.go.dev`). The legacy
+  base-level-5 image carries neither tool; the full bar run in the verify
+  container (`.polyforge/Dockerfile.verify`) has both, the scanner at this
+  release.
 
 The gate reads the public advisory data over the network (the npm registry's
 advisory endpoint and vuln.go.dev), so an unreachable source is a red bar
