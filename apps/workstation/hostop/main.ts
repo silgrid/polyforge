@@ -1,9 +1,9 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { parseCli } from './cli.ts';
 import { accountPaths, linuxPlatform, lookupAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
-import { claimHostOp, readHostOp } from './state.ts';
+import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
 
 async function main(argv: string[]) {
   const uid = process.getuid?.();
@@ -18,11 +18,12 @@ async function main(argv: string[]) {
     await rootSetup(account, args.remote);
     return 0;
   }
-  if (uid === 0 && process.env.SUDO_UID && process.env.SUDO_UID !== '0') throw new OpError('hostop-lifecycle-use-install-account');
+  const sudoUid = process.env.SUDO_UID;
+  if ((uid === 0 || args.kind === 'request') && sudoUid && sudoUid !== String(uid)) throw new OpError('hostop-lifecycle-use-install-account');
+  if (args.kind === 'request' && process.geteuid?.() !== uid) throw new OpError('hostop-lifecycle-use-install-account');
   const account = await lookupAccount(String(uid));
   const paths = accountPaths(account);
   const hostDir = join(paths.state, 'host');
-  const p = linuxPlatform(account, args);
   const release = (v: string) => join(paths.install, 'releases', v);
   const cmd = [process.execPath, process.argv[1], ...argv.filter(a => a !== '--resume')];
   const validateEntry = (v: string) => {
@@ -32,12 +33,23 @@ async function main(argv: string[]) {
       requireRootControlled(cmd[1]);
     }
   };
+  const validDirectory = (st: ReturnType<typeof lstatOptional>) => st?.isDirectory() && st.uid === uid && !(st.mode & 0o022);
   if (args.kind === 'install' && !args.resume) mkdirSync(paths.state, { recursive: true, mode: 0o700 });
-  const stateDir = lstatSync(paths.state);
-  if (!stateDir.isDirectory() || stateDir.uid !== uid || (stateDir.mode & 0o022)) throw new OpError('hostop-state-directory-invalid');
-  if (uid === 0) requireRootControlled(paths.state);
-  const hostStat = lstatOptional(hostDir);
-  if (hostStat && (!hostStat.isDirectory() || hostStat.uid !== uid || (hostStat.mode & 0o022))) throw new OpError('hostop-host-directory-invalid');
+  if (args.kind === 'request') validateEntry(basename(dirname(dirname(cmd[1]))));
+  const stateDir = lstatOptional(paths.state);
+  if (stateDir || args.kind !== 'request') {
+    if (!validDirectory(stateDir)) throw new OpError('hostop-state-directory-invalid');
+    if (uid === 0) requireRootControlled(paths.state);
+  }
+  const hostStat = stateDir && lstatOptional(hostDir);
+  if (hostStat && !validDirectory(hostStat)) throw new OpError('hostop-host-directory-invalid');
+  if (args.kind === 'request') {
+    // This local CLI shares the install UID's authority; it does not add a station or network endpoint.
+    const accepted = !!hostStat && requestHostOp(hostDir, args.id, args.attempt, args.action);
+    process.stdout.write(accepted ? '{"status":"accepted"}\n' : '{"status":"stale"}\n');
+    return accepted ? 0 : 1;
+  }
+  const p = linuxPlatform(account, args);
   const active = readHostOp(hostDir);
   // A fresh install cannot safely adopt an earlier transaction until it supports inherited snapshots.
   if (!args.resume && args.kind === 'install' && active?.phase === 'stuck') throw new OpError('hostop-resume-stuck-operation');
