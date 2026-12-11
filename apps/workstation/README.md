@@ -6,6 +6,8 @@ Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回�
 
 Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
+**阶段 A：** 上文的镜像与下文的安装器仅适用于过渡期 Mac 本机 Kiri 和旧 Linux 容器主机。Linux 远程原生预览走另一条路径：从桌面经 root SSH 手选可信开发包，由系统服务直接运行，不经过引导程序或 launcher；旧主机需手工切换，不做原地转换。见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)；仅配套客户端和主机包都支持时才提供[保留数据卸载](../../docs/install.md#uninstall-and-keep-data)。
+
 ## 持久化与 harness
 
 主机只以 root 运行，Linux 和 Mac 都是（rc.1 起，polyforge#321，见「[主机用户](#主机用户)」），`HOME` 是 `/root`。两者的主机容器都以特权方式启动（dev.31，见「[容器引擎](#容器引擎)」）。Linux 安装把两个宿主机目录绑定进容器，不再使用 `state`、`workspace` 两个命名卷；`station/` 里的 `home/` 另外绑定到 `/root`：
