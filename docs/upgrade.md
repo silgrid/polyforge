@@ -9385,3 +9385,157 @@ The shared AIHub no longer carries the unused development-release authorization 
 ## v0.3.0, 桌面页浏览器验证提速 (polyforge#517, rc.4)
 
 浏览器测试在空闲机器上默认最多使用 8 个 Playwright worker（此前最多 6 个）；发版验证的并行 browser 车道默认使用 4 个 worker（此前为 2 个，仍可用 `VERIFY_BROWSER_WORKERS` 覆盖）。手机视口相关断言仍覆盖 360／390／412；与视口无关的测试只在 390 跑。
+## v0.3.0, 完整验证改在本地门禁、CI 只核对签名结果 (polyforge#521, rc.4)
+
+仓库的完整验证移进 `tools/gate/`：在门禁主机（就是发版主机）上，对要推送的提交的干净 worktree 跑 `tools/gate/gate.sh`（发版用 `--release`），它写门禁记录并用发版签名私钥签一份结果；推送后 `tools/gate/post.sh <提交>` 把结果贴到提交上（一条提交评论和 `pf-gate` 状态）。GitHub CI 不再跑测试，`pf-ci.yml` 只剩 `gate-verify`，核对这份签名结果。发版的 preflight 要求冻结的提交有有效的签名结果，不再等 CI。`tools/release/precheck.sh` 去掉了 `--gates`（门禁的 G8 在归档快照上跑它）。
+
+升级时这台主机要做的：
+
+- 门禁主机以 root 跑 `gate.sh`（它在私有挂载命名空间里把签名私钥遮住再跑测试），并让 `gh` 保持登录：`post.sh` 用它贴评论、设状态、重跑 CI；登录的账号要能写这个仓库的提交评论、提交状态和 Actions。
+- 合入后由 owner 在 GitHub 的 main 分支规则里把 `gate-verify` 设为必过检查（来源选 GitHub Actions），`ticket-ref` 照旧。设置之前 CI 的红只是提示。
+- 旧的 `precheck --gates` 写的门禁记录里 14 项的名字没有 `G8.` 前缀，发版 verify 不再复用它们：第一次发版前在冻结提交上跑一次 `gate.sh --release` 即可。
+- 会话目录里的旧门禁脚本（`run-g.sh` 等）在本批发版做完新旧对照后停用。
+
+## v0.3.0, 步骤脚本要求 Python 3.12 (polyforge#521, rc.4)
+
+workflow 步骤脚本的 Python 下限从 3.9 提到 3.12：station 启动时、`pf doctor` 的 python3 行、设置里的健康检查都按 3.12 判断，`.polyforge/release.sh` 的 preflight 也要求 python3 ≥ 3.12。主机镜像自带的 python3 是 3.12，一般无需操作；如果在 `[daemon] python` 里指定过别的解释器，确认它是 3.12 或更新，否则 station 会拒绝启动。
+## v0.3.0, 发布 images 步骤只在本机架构跑镜像内测试，新增原生冒烟门禁 (polyforge#522, rc.4)
+
+无需操作：这只改发布机上的 images 步骤，主机镜像的内容、导出文件的格式和读取方式都不变，已安装的主机与 Mac 应用照常升级。
+
+- 发布机（x86）在 QEMU 下构建的 arm64 主机镜像只跑镜像门禁，不再跑镜像内测试组；amd64 照旧门禁和测试组全跑。arm64 的测试组改在真 Mac 上跑（`apps/TESTING-real-devices.md` S1）。
+- 门禁由 8 道变为 9 道，新增原生冒烟：在两个架构的镜像里逐个加载本次同架构 Bundle 里的全部原生模块（`.node`），并运行 `git --version`、`ssh -V`、`node -e`；任何一项失败（例如混入另一架构的模块）发布即停止。
+- 两个镜像导出仍是多线程 `zstd -19 -T0`，产物照旧由 Mac 应用与 Linux 安装器读取。
+## v0.3.0, 基础镜像只留 Ubuntu 与 stage 0，开发工具首启后后台装，Harness 用自己的 Node (polyforge#523, rc.4)
+
+需要操作，和上一节（stage 0 改为 Go，polyforge#529）的切换是同一次：换上本版镜像以后，镜像里**没有** Node、npm、python3、git、ssh、curl、unzip、gcc/make、mise、govulncheck、go 了。镜像只有 Ubuntu 24.04、CA 证书和 stage 0。
+
+变了什么：
+
+- **默认系统软件包**：station 起来后在后台装 git、openssh-client、curl、python3、unzip、build-essential、libatomic1，再用「设置 › Git 与 GitHub」的安装器把 gh 装到 `~/.local/bin`。和「系统软件包」清单、各工作空间仓库在 `.polyforge/environment.json` 里声明的 `systemPackages` 一起装（开关「主机启动后自动重装」管全部）。新容器第一次启动要联网下载约 250 MB。装好之前执行引擎不启动，主机不领工单，页面写「执行引擎未运行：组件未装好：缺 …」；健康检查的「系统软件包」一行标红，「全部重装」重试。这时应用内更新也会被拒绝（`components-missing`）。
+- **Harness 用自己的 Node**：Pi 和 Claude Code 用 PATH 上的 `node`、`npm` 安装和运行，不再用 Polyforge 自己的 Node。新镜像里没有 Node，所以装或更新 Harness 时会提示「PATH 上没有 Node.js」，并给出「安装 Node.js」按钮：把 nodejs.org 的当前 LTS 装进 `~/.local`（在状态卷上），作为默认版本。`~/.local/bin` 现在排在镜像 PATH 的最前面。要换别的版本，自己用 nvm 等装好，再把选定的 node 链接到 `~/.local/bin/node`。主机不写任何 npmrc，也不设 `NPM_CONFIG_PREFIX`、`PREFIX`。
+- **govulncheck 不在主机上了**：依赖审计的全量门禁在 verify 容器（`.polyforge/Dockerfile.verify`）里跑，那里有它。要在主机上跑时自己装（见下面第 4 步）。
+- 已装的 Pi、Claude Code、gh 在 `~/.local` 里，不受影响；mise 装的工具链还在 `~/.local/share/mise`，但镜像里没有 mise 了，它们用不上。
+
+**这台（owner 的）主机**：按上一节换完镜像与 Bundle 之后，在主机终端里依次执行：
+
+1. 等默认系统软件包装好：打开「设置 › 主机 › 健康检查」点「开始检查」，「系统软件包」一行变绿。也可以在终端里确认：`dpkg-query -W git python3 build-essential`。装失败（例如断网）时点「全部重装」。装好后 1 秒内执行引擎会自己启动。
+2. 把发版和本地门禁要用的其余 apt 工具放进「系统软件包」清单，以后换容器会自动装回：「设置 › 主机 › 开发环境 › 系统软件包」输入 `jq rsync zstd shellcheck iproute2 dnsutils openssh-server`，点「安装」。然后在终端执行 `mkdir -p /run/sshd`。
+3. 装 Node.js：「设置 › Harness」装或更新 Harness 时点「安装 Node.js」。然后在终端确认 `command -v node npm` 都在 `~/.local/bin`，`node --version` 是 LTS 版本。
+4. 装 Go 与 govulncheck 到 `~/.local`（发版工具和 `make` 要用）。下面是 amd64 的命令，Go 1.26.11 的 sha256 取自 go.dev：
+
+   ```sh
+   curl -fsSLo /tmp/go.tgz https://go.dev/dl/go1.26.11.linux-amd64.tar.gz
+   echo '9849f4e04ee35303714e34fbc3ac8ab44ea3e448a95aa182f91e3b9b79c710ec  /tmp/go.tgz' | sha256sum -c
+   rm -rf ~/.local/go && tar -C ~/.local -xzf /tmp/go.tgz && rm /tmp/go.tgz
+   ln -sf ../go/bin/go ~/.local/bin/go && ln -sf ../go/bin/gofmt ~/.local/bin/gofmt
+   GOBIN=$HOME/.local/bin go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+   ```
+
+5. 让旧的 mise shims 不再挡在 PATH 前面。终端、会话和工单步骤的 PATH 里，mise 的 shims 排在最前，而 mise 已经不在了。执行 `mv ~/.local/share/mise/shims ~/.local/share/mise/shims.off`；要撤回就改回原名。
+6. 核对：`node --version`、`go version`、`govulncheck -version`、`gh --version` 都能运行；`pf doctor` 的「audit tools」一行不再警告。仓库自己声明的主机要求（`host_requires`）在后续版本处理。
+
+**回退**：与上一节相同，回到旧镜像和旧 Bundle 后，旧镜像自带的 Node、python3 等照常可用。第 2–5 步装进 `~/.local` 和系统软件包清单的东西不影响旧版本，可以留着。第 5 步改名的目录要改回 `shims`，旧版的 mise 才能用。
+## v0.3.0, 去掉 mise：开发工具自己装到 ~/.local (polyforge#524, rc.4)
+
+主机不再安装语言工具链。「设置 › 主机 › 开发环境」的「工具链」一节（Node.js、Python、Go、Java、Rust）没有了，换成「开发工具」卡片：一段可复制给 AI 的提示，让它把需要的工具装到 `~/.local`。`~/.local` 在状态卷上，容器重建后还在；`~/.local/bin` 排在终端、会话和工单步骤的 PATH 最前面。终端、会话和步骤的环境里不再有 mise 的 shims 和 `MISE_*` 变量。「重建环境」不再有「工具链」一组，也不再读仓库根目录的 `.mise.toml`；`.polyforge/environment.json` 里写了 `tools` 这类键的，整份按「不认识的键」拒绝。「下载源」开关挪到「系统软件包」一节，已选的值不变（仍存在 `host-env.json`）。本仓库要的主机工具改由 `.polyforge/verify-scope.conf` 的 `host_requires=` 声明（`node-lts`、`go-toolchain`、`go-vulncheck`、`container-engine`，加上原有的 `mypy`），健康检查的「项目要求的主机工具」一行逐项核对，缺了给出装到 `~/.local` 的提示。
+
+**这台（owner 的）主机**：在上一节（polyforge#523）第 3–5 步做完之后（Node.js、Go、govulncheck 已装进 `~/.local`，旧 shims 已改名），在主机终端里：
+
+1. 看 `pf config list` 里的 `command_path`。如果它写了 `~/.local/share/mise/shims`（以前 doctor 这样建议过），去掉：不需要别的目录时执行 `pf config unset command_path`（不设时步骤用 station 交给引擎的 PATH，`~/.local/bin` 在最前），否则用 `pf config set command_path '<去掉 shims 后的目录>'` 重设。
+2. 安卓用的 `~/.local/jdk-21` 和 `~/.local/go1.27` 现在是指向 `~/.local/share/mise/installs/…` 的链接。删 mise 的目录之前先换成真目录：
+
+   ```sh
+   for d in jdk-21 go1.27; do
+     if [ -L ~/.local/$d ]; then t=$(readlink -f ~/.local/$d) && cp -a "$t" ~/.local/$d.new && rm ~/.local/$d && mv ~/.local/$d.new ~/.local/$d; fi
+   done
+   ```
+
+   「重建环境」里这两项现在只检查目录在不在，缺了说明去哪下载，不再链接。
+3. 如果 `~/.bashrc` 里有 `mise activate`，删掉那一行（mise 已经不在镜像里）。
+4. 核对：「设置 › 主机 › 健康检查」点「开始检查」，「项目要求的主机工具」里 polyforge 的 `node-lts`、`go-toolchain`、`go-vulncheck`、`container-engine`、`mypy` 都是通过；终端里 `command -v node go govulncheck` 都在 `~/.local/bin` 或其下的目录。
+5. 确认没问题后，可以删掉 mise 留下的目录，腾出空间：`rm -rf ~/.local/share/mise ~/.config/mise ~/.cache/mise ~/.local/state/mise`。不删也无害，没有程序再读它们。
+
+其他主机：无需操作；要用的开发工具按「开发工具」卡片的提示装到 `~/.local`。
+
+**回退**：按上一节回到旧镜像和旧 Bundle。旧版的「开发环境」页又能用 mise 装工具链；第 5 步删掉的目录需要在那里重新安装。第 1–3 步的改动对旧版无害。
+## v0.3.0, 数据迁移改为三步提示词引导 (polyforge#525, rc.4)
+
+「数据迁移」页不再经 SSH 或 Mac 应用从旧机器取包，也不再有传输任务和迁移历史。页面改为三步：① 复制一段提示词交给旧环境的 AI，它从 `https://polyforge.silgrid.ai/export-v02/<sha256>.tar` 下载导出 skill、核对 sha256，按契约 `pf-v02-export/2` 导出；② 自己把导出的 `.tar.gz` 拷进这个工作空间的 `v02-import/`（页面给出 Mac 与 Linux 的完整路径）；③ 点「导入」，主机打开导入会话。工作空间「⋯」菜单的「导入」「导出」照旧。
+
+主机升级时无需操作。旧版本留下的东西不再有用、也不会被读取，可以按需手动删除：主机状态目录下的 `migrations/`（旧传输任务与一次性钥匙），以及工作空间 `v02-import/` 里的 `.part-*` 半截文件。已经导入过的 `v02-import/<8 位>/` 照旧可以撤销。旧机器上若还留着旧任务装的临时钥匙，它在 24 小时后自动失效（`authorized_keys` 里带 `pf-migx:` 标记的行，也可手动删除）。
+## v0.3.0, 测试提速第二段 (polyforge#526, rc.4)
+
+只改开发者跑的测试、测试入口和发版 verify 的跑法，主机无需操作：发布出去的 Bundle、station 与 launcher 的行为不变。开发者可见的变化：`npm run test:station` 分三路（launcher、channel 各一路，其余四段一路）；channel 的 segfetch.sh 用例在 dash 与 bash 下同时跑；launcher 的测试文件在 8 个 CPU 以上六个一起跑，`two-stage.test.mjs` 拆成 `two-stage`、`two-stage-switch`、`two-stage-revert-loss`、`two-stage-hub` 四个文件。发版 verify 与本地门禁 G8 的 14 项按 `VERIFY_LANES` 分五路同时跑（Playwright、launcher、channel、其余 station 四项、其余各项），负载超过上限时照旧串行。门禁 G8 的六个包的单测合成一项 `G8.unit-packages`（`tools/test-unit.sh` 同时跑），按旧项名 `G8.unit-<包>` 查记录的脚本要改用新名字。
+## v0.3.0, 测试提速第一段 (polyforge#526, rc.4)
+
+只改开发者跑的测试与测试入口，主机无需操作：发布出去的 Bundle、station 与 launcher 的行为不变（station 与 tailscaled 的就绪时限仍是 20 s）。开发者可见的变化：`npm run test:unit` 现在同时跑各 workspace（`tools/test-unit.sh`，CPU 少于 8 个或设 `TEST_UNIT_SERIAL=1` 时逐个跑），每个 workspace 结束时整段打印，最后列出各自的退出码和秒数；`test/e2e-parallel.sh` 的 `E2E_JOBS` 默认改为 CPU 数的四分之三（至少 1，最多 24），每次运行（含 `E2E_RUN`／`E2E_SKIP` 收窄的）都把测得的耗时并入耗时缓存，下次慢的先跑；`TestPF286SimulateParityDevelop`／`Epic` 各拆成 `…Gates`、`…Rewinds`、`…Switches` 三个顶层测试，按名字挑测试的命令要换成新名字；launcher 的测试经 stage 0 替身运行时用 `PF_LAUNCHER_TEST_READY_MS` 把就绪时限缩到 10 s（真 stage 0 会删掉这类变量）。
+## v0.3.0, 答复搁置工单不再撞上自动领取 (polyforge#527, rc.4)
+
+无需操作。`pf answer` 唤醒一张搁置（parked）工单时，先在 AIHub 打开门、再由本机领取；这两步之间工单是 ready，管家的 watcher 可能抢先把它领走，以前答复会被拒 `DAEMON-409 … already active (state running)`，话也没记下。现在本机的唤醒排在该工单自己的队列里：若已被本机另一次领取接走，话直接转给那次运行；若搁置的收尾还没结束，答复等收尾完再处理。只改了站内逻辑，没有配置、数据或命令变化，升级后自动生效。
+## v0.3.0, 健康检查分「主机」「工作空间」两块 (polyforge#528, rc.4)
+
+设置 › 主机 › 健康检查的结果不再分 5 类，改成两块：「主机」放主机自己的项（版本、执行引擎、Harness、系统软件包、镜像、容器、对外访问、状态卷磁盘、磁盘用量、临时目录、权限、Git 身份、AIHub 连接与密钥、下载源、容器网络），「工作空间」放各工作空间和仓库的项（映射、目录、配置、工作流、记忆策略、仓库克隆、项目要求的主机工具、环境声明、仓库声明的系统软件包、胶囊保留、可重建产物）。mise 的工具行没有了，语言工具链缺了指向开发环境的「开发工具」。系统软件包分「默认列表」「主机清单」两部分写缺什么、给「全部重装」；仓库声明的缺包在工作空间块里，点「加入主机清单」装上并记进主机清单。
+
+升级时这台主机要做的：无需操作。只改了页面的分组和显示，主机的路由、数据和配置都没有变。
+## v0.3.0, 容器被强行结束后重新启动，主机不再提前报「已就绪」 (polyforge#529, rc.4)
+
+无需操作。主机容器没有正常停止（被强行删除、断电）时，stage 0 以前在新容器刚启动的一小段时间里，会把上一个容器的 Bundle 报成「正在运行且就绪」，重新运行安装器时它的健康检查可能因此在主机真正起来之前就放行。现在 stage 0 一启动就先把这条旧记录清掉，安装器会等到主机真正就绪。随新 Bundle 与新镜像一起生效，主机上不用做任何事。
+## v0.3.0, stage 0 改为 Go 程序，Bundle 自带 Node：主机手工切换一次 (polyforge#529, rc.4)
+
+需要操作，每台主机一次：本版的主机镜像（level 5）和 Bundle 互相要求对方，旧镜像不运行本版 Bundle（`check` 报需要新镜像），本版镜像也不运行旧 Bundle。切换就是把旧的 `components/` 改名留着，让新镜像把卷当空卷，从频道首装最新 Bundle（需要联网）。会话、工作空间、凭据、内置 AIHub 的数据、对外访问都在 `components/` 之外，原样保留。
+
+变了什么：镜像里的 stage 0 改成一个 Go 静态程序 `/opt/polyforge/bootstrap/bootloader`（`/usr/local/bin/pf` 指向它），不再用镜像里的 Node、Python、unzip、flock；每个 Bundle 带自己的 Node（`runtime` 组件），stage 1、station 和 `pf` 都跑在所在 release 的 Node 上，换 Node 只需发新 Bundle。几个 release 用同一个 Node 时它只占一份空间（硬链接）。镜像里的命令从 `node /opt/polyforge/bootstrap/bundle.mjs …` 改为 `/opt/polyforge/bootstrap/bootloader …`（参数与输出不变）。dev.22–25 的旧卷不再被接管。
+
+没准备就升级：新镜像遇到旧的 `components/` 时不改 release 与 selection，停在 hold；Linux 安装器的健康门和 Mac 应用的启动门判失败，自动回到上一个镜像，旧镜像照常启动（它把新写的 `boot-state.json` 判为无效并重建，日志一行 `boot-state-invalid`）。之后按下面的步骤重来即可。
+
+**Linux 主机**（以 root 在服务器上执行；`D` 为安装时的 `--data-dir`，`S` 为 station 容器：`S=$(docker ps -q --filter label=com.docker.compose.service=station --filter "label=com.docker.compose.project.working_dir=$D/.pf-station")`）：
+
+1. 保留旧版的安装包目录（`install-workstation.sh` 与 `image.json`），回退时要用。确认没有进行中的升级：`docker exec "$S" /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs status` 的 `transition` 是 `null`。
+2. 停主机并把旧组件改名：`docker stop --time 90 "$S"`，然后 `mv "$D/station/components" "$D/station/components.before-stage0-3"`。旧的 `update-channel` 留在改名后的目录里，不复制回来：首启用镜像自带的频道。
+3. 用新安装包升级：`printf '%s\n' "$KEY" | ./install-workstation.sh --upgrade --data-dir "$D" --key-stdin`。首启从频道下载、验签并启动最新 Bundle，安装器等到它健康。
+
+**Mac 本机主机**（终端里执行；`D="$HOME/Library/Application Support/polyforge-client/kiri-runtime/Kiri.app/Contents/Resources/bin/docker"`，`U="$HOME/Library/Application Support/polyforge-client"`）：
+
+1. 保留旧版应用的 dmg。退出 Polyforge 应用，再 `"$D" --context kiri stop --time 90 polyforge-kiri-workstation`。
+2. 备份应用存的主机镜像：`cp -a "$U/host-base" "$U/host-base.before-stage0-3"`（回退时旧应用要用它，新应用会删掉旧镜像文件）。
+3. 把旧组件改名（借旧镜像的 sh，不联网）：`img=$("$D" --context kiri inspect -f '{{.Image}}' polyforge-kiri-workstation)`，然后 `"$D" --context kiri run --rm --network none --user 0:0 --entrypoint /bin/sh -v polyforge-kiri-state:/s "$img" -c 'mv /s/components /s/components.before-stage0-3'`。
+4. 安装并打开新版应用：它发现存的镜像低于 level 5，从频道下载新镜像，主机首启下载最新 Bundle。
+
+**回退**（只在切换后发现问题时；不能在新镜像上回退到旧 Bundle）：停主机（同上第 1、2 步的停止命令），删掉新的 `components/`，把 `components.before-stage0-3` 改回 `components`（Linux 直接 `rm -rf`、`mv`；Mac 用第 3 步那条 `run`，命令换成 `rm -rf /s/components && mv /s/components.before-stage0-3 /s/components`）。然后 Linux 用旧安装包 `--upgrade`（旧镜像还在 Docker 里，作为上一个镜像保留）；Mac 删掉 `$U/host-base`、把备份改回 `host-base`，再装回旧版应用。新版本若已迁移过内置 AIHub 的库，旧版的 AIHub 会以 `aihub-schema-newer` 停着：在 `<state>/aihub/snapshots/` 里找新版首启前拍的 `<UTC>-enable-<新版本>` 快照，用旧镜像恢复：`docker exec <station 容器> /opt/polyforge/node/bin/node /opt/polyforge/bootstrap/bundle.mjs aihub restore <快照名>`（Mac 的容器名是 `polyforge-kiri-workstation`，`docker` 换成 `"$D" --context kiri`）。
+
+**清理**：新版稳定运行后删掉 `components.before-stage0-3`（约 110 MB）和 Mac 的 `host-base.before-stage0-3`。
+
+## v0.3.0, 发布与开发：stage 0 用 Go 构建，Bundle 多一个 runtime 组件 (polyforge#529, rc.4)
+
+只影响发布机和开发者，主机的操作见上一节。
+
+- 构建镜像要先编 stage 0：`GOARCH=<arch> make bootloader-build OUT=<目录>/bootloader`（静态、可复现），以构建上下文 `bootloader=<目录>` 交给 `kiri/Containerfile`。发布工具的 pf 步骤为两种架构编好并写进 SHA256SUMS。
+- `bundle/package.mjs` 新增必填 `--runtime DIR`（正好 `bin/node` 与 `LICENSE`），Node 的版本与 sha256 钉在 `apps/workstation/bundle/runtime.json`，发布工具的 package 步骤按它下载 nodejs.org 的 tarball；`--requires-base` 取 5，`--stage0` 默认 3。Bundle 的 `bin/` 是 `pf`（固定的 sh 包装）和 `pf.mjs`（TS pf），payload 有 5 个组件。
+- 镜像 level 5、stage0 3（`common.sh` 的 `BASE_LEVEL`、`STAGE0`），基础镜像 B 的 level 跟着改成 5，下一次 image 或 full 发布会重建一次 B 并存档到 `ARTIFACTS/base/L5/`。
+- `apps/workstation/boot/` 的测试改为驱动编好的 Go 程序：测试机需要 Go 工具链（或用 `PF_BOOTLOADER_BIN` 指定现成的程序）。`smoke-bundle` 只剩无种子镜像首启一例，`drill` 与 `smoke-local` 不再跑 legacy-adopt。
+## v0.3.0, 开发版身份与后台预下载 (polyforge#530, rc.4)
+
+主机是不是开发版、跟哪个更新频道，现在都存在主机自己的 `<数据目录>/station/components/host-info.json` 里（`{"schema":1,"dev":…,"channel":…}`），不再联网核验「是否登录官方 AIHub」。文件只在主机第一次启动时按容器参数写一次（开发版 Mac 应用建的主机、`install-workstation.sh --dev` 装的主机带 `PF_STATION_DEV=1`），之后只在 设置 › 主机 › 版本 里改。主机检查所选频道和比它稳定的频道（开发版 → 开发版、预览版、正式版），取最新的版本。检查只有一条路径：主机每 6 小时自己查（失败 30 分钟后重试）、页面「检查更新」、改频道都是它；发现新版本就下载、校验、装好但不切换（`components/staged.json` 记着它，重启容器也不删）。校验与解压以最低优先级运行；状态卷空间不够就不下，健康检查会提醒；下载、切换、回退不会同时进行。页面显示「正在下载 X」或「X 已下载，可更新」；点「更新到 X」= 下载好就切换（已下好直接切，还在下就下完再切）。
+
+这台主机升级时要做的（一次）：
+
+1. 照常更新到这一版。已有的主机容器建的时候没有这个参数，所以升级后主机按「非开发版、预览版」起步：只会提示比当前更新的预览版或正式版，不会降级。
+2. 打开 设置 › 主机 › 此主机 →「版本」：打开「开发版」，「更新频道」选「开发版」。保存后主机立即重新检查。
+3. 旧的选择文件 `<数据目录>/station/components/update-channel` 不再有人读写，可以删掉（`rm`），留着也无害。
+
+Mac 应用：从 dev 频道更新到这一版的应用就是开发版应用（第一次启动时记进本机的 `app-edition.json`，以后从预览版、正式版更新也保持开发版），「更新频道」里照旧有开发版；无需操作。
+
+回退：按 `529.md` 的说明（这一版随新镜像一起发，回退要装回旧镜像和旧状态）；`host-info.json`、`staged.json` 对旧版本无影响。
+## v0.3.0, 开发者名单从公开 AIHub 自动生成 (polyforge#531, rc.4)
+
+主机：无需操作。主机内置 AIHub 只多了一个仅 admin 可用的只读接口（`GET /api/v1/projects/{id}/key-hashes`，列出项目成员未吊销 key 的 sha256），没有表结构或数据变化，随 Bundle 升级即可。
+
+发版机器与分发 VM（只做一次，在第一次用这一版发布工具发布到 release、rc 或 dev 之前）：
+
+1. 公开 AIHub 先升级到带这个接口的版本（`.polyforge/deploy.sh`，照常先于主机 Bundle）；否则刷新拿到 404，publish-vm 会在发布完成后报错（发布不回退）。
+2. 在发布配置（`~/.config/polyforge-release/release.env`）里加三项：`PF_RELEASE_VM_DEVLIST_KEY=<开发者名单 ssh 私钥的绝对路径，文件可以还不存在>`、`PF_RELEASE_AIHUB_ORIGIN=<公开 AIHub 的 https 地址>`、`PF_RELEASE_AIHUB_ADMIN_KEY=<存 admin api key 的文件路径，0600>`。以前 lanes 步留下的后两项如果还在，原样保留即可，现在会被读取。
+3. 跑一次 `tools/release/vm/provision.sh`：生成开发者名单 ssh 密钥（文件不存在时），在 VM 上装 `/usr/local/bin/pf-dev-hashes`，并在 root 的 authorized_keys 里加一行只能执行它的强制命令（其它行原样保留）。
+4. 跑一次 `tools/release/vm/refresh-dev-list.sh`，确认输出「开发者名单已刷新」。此后每次发布到 release、rc、dev 都会自动刷新；有人入组、退组或吊销 key 后可随时手动再跑。原来手工写 `/etc/polyforge/site/dev-channel-hashes` 的做法不再需要，下一次刷新会整份替换它。
+
+回退：在 VM 上删掉 root authorized_keys 里含 `pf-dev-hashes` 的那一行和 `/usr/local/bin/pf-dev-hashes` 即可；名单文件保持最后一次写入的内容。
