@@ -10,7 +10,7 @@ import { takenProjects } from '@polyforge/shared';
 import type { Binding, CellRef, InitResult, WorkspaceFolder, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { ProjectCandidates, Transport, WorkspaceAdded } from '../shared/contract.ts';
-import { validFolderName } from '../shared/workspace-wire.ts';
+import { validFolderName, validNativeWorkspacePath } from '../shared/workspace-wire.ts';
 import { aihubName, projectLabel } from './aihub-label.ts';
 import { localBridge } from './LocalUpdateStatus.tsx';
 import { call } from './transport.ts';
@@ -181,6 +181,54 @@ function bindingsOf(index: WorkspaceIndex | undefined, picked: ReadonlySet<strin
     const projects = [...picked].filter(key => key.startsWith(`${profile}\u0000`)).map(key => key.slice(profile.length + 1));
     return projects.length ? [{ profile, projects }] : [];
   });
+}
+
+export function NativeWorkspaceAdd({ transport, connectionKey, initialPath, onAdded, onUnknown, onClose }: Connected & {
+  initialPath?: string;
+  onAdded: (workspace: WorkspaceAdded['workspace'], closed: boolean) => void;
+  onUnknown: () => void;
+  onClose: () => void;
+}) {
+  const [path, setPath] = useState(initialPath ?? '');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [added, setAdded] = useState<WorkspaceAdded['workspace']>();
+  const closed = useClosed();
+  const ready = validNativeWorkspacePath(path) && !busy;
+  async function submit() {
+    if (!ready) return;
+    setBusy(true);
+    setError('');
+    try {
+      const workspace = await call(transport, 'registerWorkspace', { key: connectionKey, path });
+      if (closed.current) toast(`已登记工作空间 ${workspace.name}`);
+      else setAdded(workspace);
+      onAdded(workspace, closed.current);
+    } catch (failure) {
+      if (closed.current) toast(errorText(failure), { tone: 'error' });
+      else setError(errorText(failure));
+      if (failure instanceof CommandOutcomeUnknown) onUnknown();
+    } finally { setBusy(false); }
+  }
+
+  if (added) return <Dialog title="添加工作空间" onClose={onClose} className="workspace-add"
+    footer={<Button kind="primary" onClick={onClose}>完成</Button>}>
+    <p role="status">已登记工作空间 <strong>{added.name}</strong>。</p>
+    <p className="workspace-add-location">主机位置：<code>{added.path}</code></p>
+  </Dialog>;
+  return <Dialog title="添加工作空间" onClose={onClose} className="workspace-add" onSubmit={() => void submit()} footer={<>
+    <Button onClick={onClose}>取消</Button>
+    <Button kind="primary" type="submit" disabled={!ready}>{busy ? '正在登记…' : '登记'}</Button>
+  </>}>
+    <Field label="主机目录的绝对路径" error={path && !validNativeWorkspacePath(path) ? '请输入以 / 开头的完整目录路径，不要加引号或末尾斜杠。' : undefined}>
+      <input value={path} maxLength={4096} spellCheck={false} autoComplete="off" autoCapitalize="off" disabled={busy} data-autofocus=""
+        placeholder="例如 /srv/projects/my-project" onChange={event => { setPath(event.target.value); setError(''); }} />
+    </Field>
+    <p className="workspace-add-note">请填写此 Linux 主机上已存在且主机服务有权限访问和写入的目录，不是客户端电脑上的路径。暂不支持浏览主机文件夹。</p>
+    <p className="workspace-add-note">不能选 /、服务账户的家目录本身，或与安装、状态、pf 配置和数据、/proc、/sys、/dev、~/Library 等受保护目录重叠的路径。不能重复登记，也不能与现有工作空间或 pf 映射目录互相嵌套。主机核验并登记真实路径。</p>
+    <p className="workspace-add-note">仅登记目录，不创建文件夹、不运行初始化，也不更改项目绑定。</p>
+    {error && <p className="desktop-form-error" role="alert">{error}</p>}
+  </Dialog>;
 }
 
 export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAdded, onClose }: Connected & {

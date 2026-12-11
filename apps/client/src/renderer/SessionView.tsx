@@ -241,7 +241,7 @@ export type SessionPanelProps = {
    * A deleted workspace's session (pass it archived): read-only history. `onContinue` starts a new session with a draft
    * that carries this one's gist (「另起新会话继续」).
    */
-  readOnly?: { workspace: string; onContinue?: (draft: string) => void };
+  readOnly?: { workspace: string; removedWorkspaceLabel: string; onContinue?: (draft: string) => void };
 };
 
 type PanelProps = Omit<SessionPanelProps, 'sessionId' | 'session' | 'composer' | 'updateComposer'> & {
@@ -1934,9 +1934,9 @@ function SessionBody({ transport, session, connection, onSettled, onActivity, on
         {status.awaiting && !dialogs.length && <p className="session-notice" role="status">正在等待输入请求；未显示时可在此停止。</p>}
         {unavailable && <p className="muted">{unavailable}</p>}
         {session.archived && (readOnly ? <div className="session-notice session-notice-action" role="note">
-          工作空间「{readOnly.workspace}」已删除，此会话只读：可以查看、复制消息，或另起新会话继续。
+          工作空间「{readOnly.workspace}」{readOnly.removedWorkspaceLabel}，此会话只读：可以查看、复制消息，或另起新会话继续。
           {readOnly.onContinue && <button type="button" className="session-link" disabled={loading}
-            onClick={() => readOnly.onContinue!(continuation(session, readOnly.workspace, messages))}>另起新会话继续</button>}
+            onClick={() => readOnly.onContinue!(continuation(session, readOnly.workspace, readOnly.removedWorkspaceLabel, messages))}>另起新会话继续</button>}
         </div> : <p className="muted">已归档会话不可发送消息。</p>)}
       </div>
       <div className="session-meta" data-place={showLocation || undefined}>
@@ -2025,11 +2025,11 @@ function excerpt(text: string, limit: number) {
 }
 
 /** The draft a new session continues a read-only one with: its title and gist (first and latest request, latest reply). */
-function continuation(session: Session, workspace: string, messages: readonly Message[]): string {
+function continuation(session: Session, workspace: string, removedWorkspaceLabel: string, messages: readonly Message[]): string {
   const first = messages.find(message => message.role === 'user' && message.text.trim());
   const latest = messages.findLast(message => message.role === 'user' && message.text.trim());
   const reply = messages.findLast(message => message.role === 'assistant' && message.text.trim());
-  return [`继续之前的会话「${session.title}」（工作空间「${workspace}」已删除，原会话只读）。要点：`,
+  return [`继续之前的会话「${session.title}」（工作空间「${workspace}」${removedWorkspaceLabel}，原会话只读）。要点：`,
     ...first ? [`起始请求：${excerpt(sentAttachments(first.text).text, 400)}`] : [],
     ...latest && latest !== first ? [`最新请求：${excerpt(sentAttachments(latest.text).text, 400)}`] : [],
     ...reply ? [`最近回复：${excerpt(reply.text, 800)}`] : [], ''].join('\n');

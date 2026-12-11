@@ -1,4 +1,4 @@
-import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
+import { contextUsage, harnessChange, parseHarnessOptions, parseHostVersion, sessionCommands } from '@polyforge/shared';
 import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
@@ -8,9 +8,10 @@ import { trackedFetch } from './page-debug.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted } from './contract.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted, WorkspaceMode } from './contract.ts';
 import {
-  bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceFolders, workspaceIndex,
+  bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceDeregistered,
+  workspaceFolders, workspaceIndex, workspaceRegistered,
 } from './workspace-wire.ts';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
@@ -192,6 +193,9 @@ export class PiWeb {
     const headers = new Headers({ accept: stream ? 'text/event-stream' : 'application/json' });
     if (this.cookie) headers.set('cookie', this.cookie);
     if (body !== undefined) headers.set('content-type', 'application/json');
+    if (method === 'POST' && (path === '/api/workspaces/register' || path === '/api/workspaces/deregister')) {
+      headers.set('origin', this.origin);
+    }
     if (key !== undefined) headers.set('idempotency-key', key);
     let response: Response;
     try {
@@ -387,6 +391,34 @@ export class PiWeb {
     }
   }
 
+  async workspaceMode(signal?: AbortSignal): Promise<WorkspaceMode> {
+    try {
+      const release = await this.json('/api/version', 'GET', undefined, 15_000, signal);
+      if (parseHostVersion(release.version) && parseHostVersion(release.minClient)) return 'native';
+      throw new Error('主机未返回有效的原生版本声明。');
+    } catch (error) {
+      // Only the Kiri station's route absence counts; an intermediary's 404 does not establish host mode.
+      if (error instanceof HttpError && error.status === 404 && error.payload.error === 'Not found.') return 'kiri';
+      throw error;
+    }
+  }
+
+  private async nativeWorkspaceWrite<T>(action: 'register' | 'deregister', path: string, read: (value: unknown) => T, unknownText: string): Promise<T> {
+    try { return read(await this.workspaceJson(`/api/workspaces/${action}`, 'POST', { path }, 65_000)); }
+    catch (error) {
+      if (error instanceof HttpError && (error.status < 500 || error.status === 503)) throw error;
+      throw new CommandOutcomeUnknown(unknownText, { cause: error });
+    }
+  }
+
+  registerWorkspace(path: string) {
+    return this.nativeWorkspaceWrite('register', path, workspaceRegistered, '无法确认工作空间是否已登记，请刷新后核对。');
+  }
+
+  deregisterWorkspace(path: string) {
+    return this.nativeWorkspaceWrite('deregister', path, workspaceDeregistered, '无法确认工作空间是否已注销，请刷新后核对。');
+  }
+
   async workspaces(signal?: AbortSignal): Promise<WorkspaceIndex> {
     return workspaceIndex(await this.workspaceJson('/api/workspaces', 'GET', undefined, 25_000, signal));
   }
@@ -427,6 +459,7 @@ export class PiWeb {
    * text; unmapping waits for each Cell's reload, so a lost answer is unknown.
    */
   async deleteWorkspace(path: string, confirmName: string, expect: Record<string, string>): Promise<WorkspaceDeleted> {
+    if (await this.workspaceMode() !== 'kiri') throw new Error('原生主机只能注销工作空间。');
     let data: Record<string, unknown>;
     try { data = await this.workspaceJson('/api/workspaces/delete', 'POST', { path, confirmName, expect }, 905_000); }
     catch (error) {

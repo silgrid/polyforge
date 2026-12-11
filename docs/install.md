@@ -101,6 +101,22 @@ root privileges in this preview. Ordinary-account installation and
 uninstall are not available from the desktop. Never use `sudo` to run
 Node or `hostop` from a release tree writable by an ordinary account.
 
+### Register or deregister a workspace
+
+After signing into the Linux host page as its owner, open **设置 → 工作空间**
+(Settings → Workspaces) and choose **添加工作空间** (Add workspace). Enter an
+existing, absolute directory path on the Linux host, not on the desktop
+running the client. The page does not browse the host filesystem. The host
+checks access, rejects protected or overlapping paths, and registers the
+real directory without creating files, initializing it or changing project
+bindings.
+
+To remove it from the workspace list, choose **维护 → 注销工作空间**
+(Maintenance → Deregister workspace). This preserves directories, files,
+capsules, and pf mappings; the sessions become read-only history. Removing
+the registration does not stop pf from taking work for an existing mapping.
+The phase A Mac local host still uses Kiri's workspace workflow.
+
 ### Upgrade and roll back
 
 - **Upgrade:** put a newer trusted bundle and sidecar in the same directory,
@@ -192,7 +208,8 @@ new one. The built-in AIHub starts fresh. Use a new system Tailscale node,
 reconnect your harness and shared AIHub as needed, and add the new HTTPS
 address to the desktop instead of reusing the old entry.
 
-For existing workspaces, use their real paths on the Linux host. If you
+[Register existing workspaces](#register-or-deregister-a-workspace) using
+their real paths on the Linux host. If you
 retain a `/workspace` symlink for old Git worktree paths or scripts, don't
 use the alias as the registered workspace path. Check desktop sign-in,
 both units, `pf doctor`, and a small work item before relying on the new

@@ -22,6 +22,8 @@ const baseRows = structuredClone(seeds);
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
   return {
+    native: options.native === true,
+    aliases: options.aliases ?? {},
     list: structuredClone(options.list ?? [{ path: '/fixture/work', name: 'work', bindings: [] }]),
     unregistered: structuredClone(options.unregistered ?? []),
     cells: structuredClone(options.cells ?? [{ profile: 'default', state: 'serving', configHash: 'sha-1' }]),
@@ -848,13 +850,41 @@ export function createFixture({ tls, assets } = {}) {
   }
   const conflictText = ({ profile, project, path, name }) => `项目 ${project} 已绑定到工作空间 ${name ?? path}（AIHub ${profile}）。`;
   // The workspace routes of wave2-plan-v2 §2, on fixture state.
-  function workspaceRoute(response, method, pathname, searchParams, input) {
+  function workspaceRoute(request, response, method, pathname, searchParams, input) {
     // A directory exists when it, or one below it, is listed or registered.
     const known = path => [...spaces.directories, ...spaces.list.map(item => item.path)].some(item => insideOf(item, path));
     const registered = path => spaces.list.find(item => item.path === path);
     // Like the workstation (workspaces.ts folders): registered workspaces and pf mappings below a folder keep it out.
     const keyed = () => [...spaces.list, ...spaces.unregistered].map(item => item.path);
     if (pathname === '/api/workspaces' && method === 'GET') return json(response, index());
+    if (spaces.native && (pathname === '/api/workspaces/delete' || pathname === '/api/workspaces/folders' ||
+        (pathname === '/api/workspaces' && method === 'POST'))) return json(response, { error: 'Not found.' }, 404);
+    if (spaces.native && ['/api/workspaces/register', '/api/workspaces/deregister'].includes(pathname) && method === 'POST') {
+      const origin = `${tls ? 'https' : 'http'}://${request.headers.host}`;
+      if (origin !== request.headers.origin) return json(response, { error: '请求来源不被允许。' }, 403);
+      if (searchParams.size || Object.keys(input ?? {}).join(',') !== 'path') return json(response, { error: '需要 path。' }, 400);
+      const { path } = input;
+      if (pathname.endsWith('/register')) {
+        const real = spaces.aliases[path] ?? path;
+        if (!known(real)) return json(response, { error: '目录不存在或无法确认。' }, 409);
+        if (registered(real)) return json(response, { error: '目录已登记。' }, 409);
+        const bindings = spaces.unregistered.filter(row => row.path === real).map(({ profile, projects }) => ({ profile, projects }));
+        spaces.unregistered = spaces.unregistered.filter(row => row.path !== real);
+        const workspace = { path: real, name: real.split('/').at(-1), bindings };
+        spaces.list.push(workspace);
+        spaces.deleted = spaces.deleted.filter(row => row.path !== real);
+        return json(response, { workspace });
+      }
+      const workspace = registered(path);
+      if (!workspace) return json(response, { error: '未登记的工作空间。' }, 404);
+      const blockers = spaces.deleteBlockers[path] ?? [];
+      if (blockers.length) return json(response, { error: blockers.join('\n'), blockers }, 409);
+      spaces.list = spaces.list.filter(item => item !== workspace);
+      spaces.unregistered.push(...workspace.bindings.map(binding => ({ path, ...binding })));
+      spaces.deleted.push({ path, name: workspace.name });
+      const sessions = [...rows.values()].filter(row => insideOf(row.cwd, path)).length;
+      return json(response, { deregistered: true, sessions });
+    }
     if (pathname === '/api/workspaces/folders' && method === 'GET') {
       const names = [...new Set([...spaces.directories, ...spaces.list.map(item => item.path)]
         .filter(item => item.startsWith(`${workspaceRoot}/`)).map(item => item.slice(workspaceRoot.length + 1).split('/')[0]))]
@@ -1185,6 +1215,8 @@ export function createFixture({ tls, assets } = {}) {
         if (offline) return json(response, { error: 'Fixture workstation unavailable' }, 503);
         // The workstation's browser login (service/station.ts, auth.ts): only the session cookie authenticates.
         const auth = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
+        if (pathname === '/api/version') return spaces.native ? json(response, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' })
+          : json(response, { error: 'Not found.' }, 404);
         if (pathname === '/api/web-auth') {
           // The token stays fixed (specs wrapping this fixture match it), so signing out only expires the cookie.
           const cookie = (value, age) => `pi_web_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${tls ? '; Secure' : ''}`;
@@ -1300,7 +1332,7 @@ export function createFixture({ tls, assets } = {}) {
           return projectsHub.usersRoute(request, response, method, pathname, searchParams, input);
         }
         if (pathname === '/api/workspaces' || pathname.startsWith('/api/workspaces/')) {
-          return workspaceRoute(response, method, pathname, searchParams, input);
+          return workspaceRoute(request, response, method, pathname, searchParams, input);
         }
         // The data views' reads answer for the Cell·项目 pairs the requested workspace maps (one memory and one work
         // item per pair), so a view shows data exactly when its scope has pairs.

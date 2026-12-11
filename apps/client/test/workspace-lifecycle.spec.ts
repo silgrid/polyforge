@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, packages/shared/src/workspaces.ts
+// carries: apps/client/src/renderer/settings/SettingsWorkspaces.tsx, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/PanePicker.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/shared/workspace-wire.ts, apps/client/src/shared/pi-web.ts, packages/shared/src/workspaces.ts
 // A workspace's life after it is added: 停用 and 启用 in Settings (the sidebar's menu opens it there; pf and the folder untouched), a
 // project the AIHub maps elsewhere refused by name with a one-step 「从 A 解绑后绑到这里」, and deleting for good from
 // Settings behind the typed name, its sessions kept as read-only history under 「已删除的工作空间」.
@@ -39,6 +39,80 @@ async function openWorkspaceSettings(page: Page) {
 }
 
 test.use({ viewport: { width: 1280, height: 900 } });
+
+test('native workspaces register an existing host path and only deregister its real path', async ({ page }) => {
+  const path = '/srv/projects/actual work';
+  const alias = '/data/work-link';
+  await start(page, { native: true, directories: [path], aliases: { [alias]: path },
+    unregistered: [{ path, profile: 'default', projects: ['sandbox'] }] });
+  const requests: [string, unknown][] = [];
+  page.on('request', request => {
+    const { pathname } = new URL(request.url());
+    if (pathname === '/api/workspaces/folders' || pathname === '/api/workspaces/delete' ||
+        (pathname.startsWith('/api/workspaces') && request.method() === 'POST')) requests.push([pathname, request.postDataJSON()]);
+  });
+  await rail(page).getByRole('button', { name: '添加工作空间', exact: true }).click();
+  const add = page.getByRole('dialog', { name: '添加工作空间' });
+  const input = add.getByLabel('主机目录的绝对路径');
+  const register = add.getByRole('button', { name: '登记', exact: true });
+  await expect(add.getByText(/暂不支持浏览主机文件夹/)).toBeVisible();
+  await input.fill('relative/dir');
+  await expect(register).toBeDisabled();
+  await input.fill('/srv/missing');
+  await register.click();
+  await expect(add.getByRole('alert')).toHaveText('目录不存在或无法确认。');
+  await input.fill(alias);
+  await register.click();
+  await expect(add.getByText(path, { exact: true })).toBeVisible();
+  await add.getByRole('button', { name: '完成' }).click();
+  await expect(group(page, path)).toBeVisible();
+  await openWorkspaceSettings(page);
+  await workspaceList(page).getByRole('button', { name: /actual work/ }).click();
+  await workspaceTab(page, '维护').click();
+  await expect(detail(page).getByRole('button', { name: '删除工作空间' })).toHaveCount(0);
+  await detail(page).getByRole('button', { name: '注销工作空间' }).click();
+  const remove = page.getByRole('dialog', { name: '注销工作空间' });
+  await expect(remove.getByText(/不删除目录、文件或 capsule/)).toBeVisible();
+  await page.route('**/api/workspaces/deregister', route => route.fulfill({ status: 409,
+    json: { error: '请先关闭终端。', blockers: ['请先关闭终端。'] } }), { times: 1 });
+  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await expect(remove.getByRole('alert')).toHaveText('请先关闭终端。');
+  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await expect(remove).toHaveCount(0);
+  await expect(group(page, path)).toHaveCount(0);
+  await workspaceList(page).getByRole('button', { name: /未登记的映射/ }).click();
+  await detail(page).getByRole('button', { name: '登记此目录' }).click();
+  await expect(input).toHaveValue(path);
+  await register.click();
+  await expect(add.getByText(path, { exact: true })).toBeVisible();
+  expect(requests).toEqual([
+    ['/api/workspaces/register', { path: '/srv/missing' }], ['/api/workspaces/register', { path: alias }],
+    ['/api/workspaces/deregister', { path }], ['/api/workspaces/deregister', { path }], ['/api/workspaces/register', { path }],
+  ]);
+});
+
+test('native deregistration keeps existing sessions as read-only history', async ({ page }) => {
+  await start(page, { native: true });
+  await openWorkspaceSettings(page);
+  await workspaceTab(page, '维护').click();
+  await detail(page).getByRole('button', { name: '注销工作空间' }).click();
+  const remove = page.getByRole('dialog', { name: '注销工作空间' });
+  await remove.getByRole('button', { name: '注销', exact: true }).click();
+  await expect(remove).toHaveCount(0);
+  await settings(page).getByRole('button', { name: '关闭设置' }).click();
+  await rail(page).getByRole('region', { name: '已注销的工作空间' }).getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
+  await expect(page.getByText('工作空间「work」已注销，此会话只读：', { exact: false })).toBeVisible();
+});
+
+test('a malformed mode response does not expose add or destructive workspace controls', async ({ page }) => {
+  await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-rc.5' } }));
+  await start(page, { native: true });
+  await expect(rail(page).getByRole('button', { name: '添加工作空间', exact: true })).toBeDisabled();
+  await openWorkspaceSettings(page);
+  await expect(workspaceList(page).getByRole('alert')).toContainText('无法确认工作空间操作方式');
+  await workspaceTab(page, '维护').click();
+  await expect(detail(page).getByRole('button', { name: /删除工作空间|注销工作空间/ })).toHaveCount(0);
+});
 
 test('停用 hides a workspace and its sessions from the sidebar and the pickers; the sidebar\'s 停用 opens Settings at its 启用 switch, 已停用 lists it and the switch brings it back', async ({ page }) => {
   await start(page, { list: [

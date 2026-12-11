@@ -81,6 +81,8 @@ export type SessionList = { sessions: Session[]; running: string[]; awaiting: st
 export type WorkspaceAdded = { workspace: Workspace; init: InitResult[]; bindingErrors?: BindingError[] };
 /** POST /api/workspaces/delete: the workspace, its mappings and folder are gone; `sessions` stay as read-only history. */
 export type WorkspaceDeleted = { deleted: true; sessions: number };
+export type WorkspaceDeregistered = { deregistered: true; sessions: number };
+export type WorkspaceMode = 'native' | 'kiri';
 export type ProjectCandidates =
   | { candidates: { name: string; description?: string }[] }
   /** `stopped`: the host's built-in AIHub is not running (workstation/service/workspaces.ts). */
@@ -365,6 +367,9 @@ type Operations = {
   /** Stops the terminal; no exit event follows. `host` (its host id) stops it also when no channel holds it any more. */
   closeTerminal: [{ key: string; terminal: string; host?: string }, void];
   workspaces: [{ key: string }, WorkspaceIndex];
+  workspaceMode: [{ key: string }, WorkspaceMode];
+  registerWorkspace: [{ key: string; path: string }, Workspace];
+  deregisterWorkspace: [{ key: string; path: string }, WorkspaceDeregistered];
   /** The root's first-level folders the add dialog offers (no dot folder, none registered). */
   workspaceFolders: [{ key: string }, WorkspaceFolders];
   /** Adds a first-level folder of the root (made first when `create`), maps its Cell projects and runs pf init there. */

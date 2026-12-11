@@ -10,7 +10,7 @@ import { PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
 import { PiWeb, refusedAtLogin, TimedOut, validId } from './pi-web.ts';
 import { agentEvent, epochMs, randomUuid, record, validRequestId } from './wire.ts';
-import { validFolderName, validProjectName, validWorkspacePath } from './workspace-wire.ts';
+import { validFolderName, validNativeWorkspacePath, validProjectName, validWorkspacePath } from './workspace-wire.ts';
 
 
 const maxWatches = 4;
@@ -498,6 +498,12 @@ export class Workstation {
     };
     switch (action) {
       case 'workspaces': return api.workspaces(signal);
+      case 'workspaceMode': return api.workspaceMode(signal);
+      case 'registerWorkspace':
+      case 'deregisterWorkspace': {
+        if (!validNativeWorkspacePath(input.path)) throw new Error('工作空间路径无效。');
+        return api[action](input.path);
+      }
       case 'workspaceFolders': return api.workspaceFolders(signal);
       case 'addWorkspace': {
         const { name, create, bindings } = input;

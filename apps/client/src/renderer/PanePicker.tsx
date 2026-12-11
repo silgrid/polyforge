@@ -12,8 +12,9 @@ type PickerIcon = ComponentType<{ name: 'session' | 'arrow' | 'search' | 'plus' 
  * 「在当前窗格打开会话」's body: a search over the sessions, each row a title of at most two lines over one line of
  * workspace · Harness · status, so a long title grows its own row and never covers the next.
  */
-export function SessionPicker({ rows, describe, status, onOpen, icon: Icon }: {
+export function SessionPicker({ rows, removedWorkspaceTitle, describe, status, onOpen, icon: Icon }: {
   rows: Session[];
+  removedWorkspaceTitle: string;
   /** Workspace · Harness. */
   describe: (row: Session) => string;
   /** Where else it is open (「已在窗格 2 打开」), if anywhere. */
@@ -35,8 +36,8 @@ export function SessionPicker({ rows, describe, status, onOpen, icon: Icon }: {
       <input type="search" aria-label="搜索会话" placeholder="搜索会话" value={term} onChange={event => setTerm(event.target.value)} /></label>
     <div className="pane-session-rows">
       {live.map(row)}
-      {deleted.length > 0 && <section aria-label="已删除的工作空间">
-        <h3>已删除的工作空间</h3>
+      {deleted.length > 0 && <section aria-label={removedWorkspaceTitle}>
+        <h3>{removedWorkspaceTitle}</h3>
         {deleted.map(row)}
       </section>}
       {!live.length && !deleted.length && <p className="muted">{rows.length ? '没有匹配的会话' : '暂无会话'}</p>}

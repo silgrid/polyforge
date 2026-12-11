@@ -107,6 +107,7 @@ export function WorkspaceNav({ props, selected, hidden, onSelect }: {
     {workspaces && workspaces.workspaces.length > 0 && !enabled.length && <Empty>工作空间均已停用</Empty>}
     {!workspaces && (props.workstation?.connected === false || !workspacesRead ? <Empty>未连接主机</Empty>
       : <ReadState loading={workspacesRead.loading} error={workspacesRead.error && '无法读取工作空间。'} detail={workspacesRead.error} what="工作空间" />)}
+    {props.workspaceModeError && <p className="pf-settings-error" role="alert">无法确认工作空间操作方式：{props.workspaceModeError}</p>}
     {props.onAddWorkspace && <button type="button" className="pf-inline-add-button pf-settings-workspace-add" onClick={props.onAddWorkspace}>
       <Icon name="plus" />添加工作空间</button>}
     {disabled.length > 0 && <section className="pf-settings-disabled-workspaces" aria-label="已停用">
@@ -136,11 +137,11 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
 }) {
   const index = props.workspaces;
   const workspace = index?.workspaces.find(item => item.path === path);
-  const [deleting, setDeleting] = useState(false);
+  const [removal, setRemoval] = useState<'kiri' | 'native'>();
   const [tab, setTab] = usePageTab<typeof workspaceTabs[number]['id']>(workspaceTabs, section);
   if (!index || !workspace) return <Empty>此工作空间已不在登记中</Empty>;
   const cells = bindable(index.cells);
-  const folder = topFolder(index.root, workspace.path);
+  const folder = props.workspaceMode === 'kiri' && topFolder(index.root, workspace.path);
   const { onRenameWorkspace, onSetWorkspaceDisabled } = props;
   const mapped = mappedProjects(index.cells, workspace.bindings);
   return <>
@@ -177,14 +178,21 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
     </div>
     <div role="tabpanel" hidden={tab !== 'upkeep'}>
     <Maintenance props={props} workspace={workspace} />
-    <DangerZone>
-      <Row label="删除工作空间" help="解除全部映射并删除目录，无法恢复；会话留作只读历史。">
-        <Button size="small" disabled={!props.onDeleteWorkspace || !props.onWorkspaceDeletePlan} onClick={() => setDeleting(true)}>删除工作空间</Button>
+    {props.onDeregisterWorkspace && <Section title="注销">
+      <Row label="注销工作空间" help="仅移除登记，保留目录、文件、capsule 和 pf 映射；会话留作只读历史。">
+        <Button size="small" onClick={() => setRemoval('native')}>注销工作空间</Button>
       </Row>
-    </DangerZone>
+    </Section>}
+    {props.workspaceMode === 'kiri' && <DangerZone>
+      <Row label="删除工作空间" help="解除全部映射并删除目录，无法恢复；会话留作只读历史。">
+        <Button size="small" disabled={!props.onDeleteWorkspace || !props.onWorkspaceDeletePlan} onClick={() => setRemoval('kiri')}>删除工作空间</Button>
+      </Row>
+    </DangerZone>}
     </div>
-    {deleting && <DeleteWorkspace props={props} index={index} workspace={workspace} onClose={() => setDeleting(false)}
-      onDeleted={() => { setDeleting(false); onDeleted?.(); }} />}
+    {removal === 'kiri' && props.workspaceMode === 'kiri' && <DeleteWorkspace props={props} index={index} workspace={workspace}
+      onClose={() => setRemoval(undefined)} onDeleted={() => { setRemoval(undefined); onDeleted?.(); }} />}
+    {removal === 'native' && props.onDeregisterWorkspace && <DeregisterWorkspace workspace={workspace} deregister={props.onDeregisterWorkspace}
+      onClose={() => setRemoval(undefined)} onRemoved={() => { setRemoval(undefined); onDeleted?.(); }} />}
   </>;
 }
 
@@ -503,6 +511,30 @@ function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
   </Dialog>;
 }
 
+function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
+  workspace: Workspace; deregister: NonNullable<SettingsViewProps['onDeregisterWorkspace']>; onClose: () => void; onRemoved: () => void;
+}) {
+  const action = useSettingsAction();
+  const closed = useClosed();
+  return <Dialog title="注销工作空间" size="small" onClose={onClose} onSubmit={() => void action.run(async () => {
+    try { await deregister(workspace.path); }
+    catch (failure) {
+      if (!closed.current) throw failure;
+      toast(`注销工作空间 ${workspace.name}：${errorText(failure)}`, { tone: 'error' });
+      return;
+    }
+    toast(`已注销工作空间 ${workspace.name}，文件保留。`);
+    if (!closed.current) onRemoved();
+  })} footer={<>
+    <Button onClick={onClose}>取消</Button>
+    <Button kind="primary" type="submit" disabled={action.pending}>{action.pending ? '正在注销…' : '注销'}</Button>
+  </>}>
+    <p>注销工作空间 <strong>{workspace.name}</strong>（<code>{workspace.path}</code>）？</p>
+    <p>仅移除登记，不删除目录、文件或 capsule，也不解除 pf 映射或更改记忆策略。会话保留为只读历史；pf 不会因此停止接活。</p>
+    {action.error && <p className="pf-settings-error" role="alert" style={{ whiteSpace: 'pre-line' }}>{action.error}</p>}
+  </Dialog>;
+}
+
 function InitBlock({ props, path, result, onRetried }: {
   props: SettingsViewProps; path: string; result: InitResult; onRetried: (result: InitResult) => void;
 }) {
@@ -526,7 +558,7 @@ export function UnregisteredMappings({ props }: { props: SettingsViewProps }) {
   const paths = [...new Set([...pending.keys(), ...registered.keys()])];
   return <>
     <PageHead object title={unregisteredTitle} description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
-    {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path} name={topFolder(props.workspaces?.root ?? '', path)}
+    {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path} name={props.workspaceMode === 'kiri' ? topFolder(props.workspaces?.root ?? '', path) : undefined}
       bindings={pending.get(path) ?? registered.get(path) ?? []}
       onRegistered={() => setRegistered(current => new Map(current).set(path, pending.get(path) ?? []))} />)
       : <Empty>暂无未登记的映射</Empty>}
@@ -543,7 +575,8 @@ function RegisterRow({ props, path, name, bindings, onRegistered }: {
   const { onRegisterWorkspace, onInitWorkspace } = props;
   return <Section title={path} className="pf-settings-unregistered">
     <Help>{bindings.map(binding => `${aihubName(props.workspaces?.cells, binding.profile)}·${binding.projects.join(', ') || '无项目'}`).join('；')}</Help>
-    {!init && !name && <p className="pf-settings-note" role="note">只有主机根目录下的一级文件夹能登记，此目录不能。</p>}
+    {props.onChooseWorkspacePath && <Button size="small" onClick={() => props.onChooseWorkspacePath?.(path)}>登记此目录</Button>}
+    {props.workspaceMode === 'kiri' && !init && !name && <p className="pf-settings-note" role="note">只有主机根目录下的一级文件夹能登记，此目录不能。</p>}
     {!init && name && <Button size="small" disabled={!onRegisterWorkspace || action.pending} onClick={() => onRegisterWorkspace &&
       void action.run(async () => {
         const result = await onRegisterWorkspace(name);
