@@ -266,7 +266,7 @@ export interface RuntimeFacade {
   /** Snapshots wi's task-repo uncommitted work to refs/pf-wip once its step process is gone; never rejects. */
   saveTaskWIP(signal: AbortSignal, wi: string): Promise<void>;
   /** The startup reconciliation of the persisted records. */
-  restart(signal: AbortSignal): Promise<void>;
+  restart(signal: AbortSignal, resumeRecovery?: Promise<void>): Promise<void>;
   /**
    * The live-holder half of `pf answer`: ResumeAttached / ResumeAlreadyLive / ResumeClosed / ResumeParked, or a
    * typed refusal (DAEMON-404/409/503/410).

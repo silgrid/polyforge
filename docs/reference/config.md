@@ -26,6 +26,28 @@ through the existing heartbeat, and disables a face at runtime only when the
 schema/hub cannot support it (an old hub answers no `machine_face_version`).
 Rekeying a machine is an explicit verb (`pf machines rekey`), not config.
 
+## Native Linux station
+
+Run the release's `runtime/bin/node` with `station/station.mjs` and no engine
+arguments. The station opens `web/`, `workflows/` and `bin/pf` in that release,
+independent of the service's working directory. Use the service account's
+ordinary `HOME` for `~/.config/polyforge/cli.toml` and
+`~/.local/share/polyforge/` (including `daemon.sock` by default).
+
+| Setting | Native station |
+| --- | --- |
+| `PF_STATION_STATE` | Station state, default `~/.local/state/polyforge/station`; a root installation sets `/var/lib/polyforge/station`. |
+| `PF_STATION_PORT` | Loopback page listener on port `P`, default `30141`, range 1–65534. The preview listener uses loopback port `P+1`. |
+| `PF_STATION_ORIGIN` | Origin served on the page listener in addition to its loopback origin; defaults to the loopback origin. For system Tailscale Serve, set the HTTPS origin with no path. |
+| `PF_STATION_PREVIEW_ORIGIN` | Preview origin for that page, with the same scheme and host but a different port. Defaults to the loopback preview origin for a loopback page, or port 8443 of the configured page origin. |
+
+Native station reads the host login key from `<state>/host/host-key`, a
+private file owned by the service account, not an environment variable.
+The existence of `<state>/host/host-op.json` starts the engine paused;
+`pf resume --host` changes only the running engine. See the
+[service README](../../apps/workstation/service/README.md) for readiness probes.
+Launcher-managed Kiri keeps its own configuration.
+
 ## cli.toml
 
 `~/.config/polyforge/cli.toml` (override with `--config PATH`; there is

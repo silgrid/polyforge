@@ -120,7 +120,7 @@ export async function requireMidflightCapsule(r: Runtime, wi: string, project: s
  * the crash and is dropped. signal is the station's run signal: its end cancels the actors. After the shutdown
  * began it rejects errStopped and writes nothing (W72).
  */
-export async function restart(r: Runtime, signal: AbortSignal): Promise<void> {
+export async function restart(r: Runtime, signal: AbortSignal, resumeRecovery?: Promise<void>): Promise<void> {
   if (signal.aborted || r.signal.aborted) throw errStopped;
   const st = await loadState(r.statePath);
   if (signal.aborted) {
@@ -156,16 +156,21 @@ export async function restart(r: Runtime, signal: AbortSignal): Promise<void> {
   }
   for (const id of settled) await clearClaiming(r, id);
   if (torn) await persistLog(r, '');
-  for (const id of ids) {
-    post(r, id, async () => {
-      if (r.signal.aborted) return;
-      // the crashed station's step processes go first, whatever the hub answers (single writer; local) — a
-      // claiming entry too: the crash may have hit between a step's launch and the record's persist
-      const j = jobOf(r, id);
-      if (j !== null) await reapOrphansOf(r, id, j.capsuleDir);
-      await reconcile(r, id);
-    });
-  }
+  const reconcileRestored = () => {
+    if (r.signal.aborted) return;
+    for (const id of ids) {
+      post(r, id, async () => {
+        if (r.signal.aborted) return;
+        // Reap even for a claiming entry: a crash can leave a writer before the first record lands.
+        const j = jobOf(r, id);
+        if (j !== null) await reapOrphansOf(r, id, j.capsuleDir);
+        await reconcile(r, id);
+      });
+    }
+  };
+  // A host being validated must expose its records without replaying claims or dispatching steps.
+  if (resumeRecovery) void resumeRecovery.then(reconcileRestored);
+  else reconcileRestored();
 }
 
 /**

@@ -12,6 +12,7 @@ import { probeTable } from './probes.ts';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot, runPf } from './helpers.ts';
+import { hostPauseExpectation } from '../replay/host-pause-expectations.ts';
 
 const STEP = { PF_WI_ID: 'wi_st', PF_DAEMON_ID: 'm-test', PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' };
 const stepRefused = (verb: string) =>
@@ -96,7 +97,7 @@ test('run: a verb whose lane has not landed answers exit 2, naming the verb', { 
 
 test('run: `pf` alone prints the usage the recording holds (exit 2); `pf help` the same on stdout', { timeout: 10_000 }, async () => {
   const rows = readFileSync(join(repoRoot, 'conformance', 'golden', 'cli-unit', 'TestUsageErrors.jsonl'), 'utf8').trim().split('\n').map((l) => JSON.parse(l));
-  const want = rows.find((r) => r.kind === 'run' && r.argv.length === 0).stderr as string;
+  const want = hostPauseExpectation(rows.find((r) => r.kind === 'run' && r.argv.length === 0)).stderr;
   assert.match(want, /^pf — polyforge client CLI\n/);
   assert.deepEqual(await runPf([], {}), { code: 2, stdout: '', stderr: want });
   assert.deepEqual(await runPf(['help'], {}), { code: 0, stdout: want, stderr: '' });

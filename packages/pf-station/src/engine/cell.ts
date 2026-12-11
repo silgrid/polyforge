@@ -113,6 +113,8 @@ export interface HostServices {
   admission: VerifyQueue;
   /** the Host-wide upgrade drain's refusal (null when not set) */
   upgradeDrainRefusal(): Error | null;
+  hostPauseRefusal?(): Error | null;
+  hostStartupHold?(): Promise<void> | undefined;
   /** the default Cell's live state (a named Cell reads the Host-only keys from it); null while it has none */
   defaultLive(): LiveState | null;
   /** the all-Cells target facts (Go liveCellTargets) */
@@ -464,6 +466,7 @@ export class CellEngine implements Cell {
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
       drainRefusal: () => drainRefusal(this.core),
+      hostPauseRefusal: () => this.host.hostPauseRefusal?.() ?? null,
       beginAdmit: () => beginAdmit(this.core),
       execDisabledRefusal: () => this.execDisabledRefusal(),
       queue: jobsQueueOf(this.q, this.waits, () => this.dispatch()),
@@ -655,7 +658,7 @@ export class CellEngine implements Cell {
     this.#rtDone = this.facade.run(signal).catch((err) => log(`daemon: runtime loop: ${(err as Error).message}`));
     this.#obsDone = this.obs.run(signal).catch((err) => log(`daemon: observe lane: ${(err as Error).message}`));
     try {
-      await this.facade.restart(signal);
+      await this.facade.restart(signal, this.host.hostStartupHold?.());
     } catch (err) {
       // the runtime state is unreadable: stop without serving or persisting (it stays the truth for the next start)
       this.runCtl.abort();
@@ -714,7 +717,7 @@ export class CellEngine implements Cell {
       throw new PfError(ERROR_CODES.ErrDaemonBadInput, `ops pull: this Cell maps no project ${JSON.stringify(project)} (pf doctor shows the mapping)`);
     }
     this.modes.notePull();
-    if (this.#waving || this.modes.shuttingDown()) return { enqueued: [], held: [] };
+    if (this.#waving || this.modes.shuttingDown() || this.host.hostPauseRefusal?.()) return { enqueued: [], held: [] };
     this.#waving = true;
     try {
       return await this.fetchAutoWave(project);
@@ -738,7 +741,7 @@ export class CellEngine implements Cell {
 
   /** Go takeNext: through the Host's two-level gate; nothing while execution is disabled. */
   #takeNext(): QEntry | null {
-    if (this.executionDisabled() !== '') return null;
+    if (this.host.hostStartupHold?.() || this.executionDisabled() !== '') return null;
     return this.host.hostSlots.take(this.#slotCell);
   }
 

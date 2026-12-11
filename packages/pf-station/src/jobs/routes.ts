@@ -126,8 +126,8 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
       }
     }
     if (cell.shuttingDown()) return admissionRefusal();
-    const drain = cell.drainRefusal();
-    if (drain !== null && !resume) return answerErrorOf(drain);
+    const drain = resume ? cell.hostPauseRefusal?.() : cell.drainRefusal();
+    if (drain) return answerErrorOf(drain);
     const disabled = cell.execDisabledRefusal();
     if (disabled !== null) return answerErrorOf(disabled);
     // Canonical id (F2): the queue, the dispatcher and the runtime key by the id the claim resolves to; the
@@ -162,7 +162,10 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
     const placement = probe !== null ? await placementFor(cell, probe, engine) : null;
     const origin = originOf(body.origin);
     if (resume) {
-      // the Cell's run signal, never the request's: the claim's driver must outlive this answer
+      const paused = cell.hostPauseRefusal?.();
+      if (paused) return answerErrorOf(paused);
+      const admitted = cell.beginAdmit();
+      // The claim's driver must outlive this request.
       try {
         await rt.start(cell.runSignal(), canonical, { origin });
         return answerTyped(200, ResumeBlockedResponse, { resumed: true, work_item_id: canonical });
@@ -174,7 +177,11 @@ export function claimRoute(deps: JobsDeps): RouteHandler {
           return answerErrorOf(err);
         }
         process.stderr.write(`daemon: resume ${canonical} deferred, queued for the claim: ${errorText(err)}\n`);
+      } finally {
+        admitted();
       }
+      const again = cell.hostPauseRefusal?.();
+      if (again) return answerErrorOf(again);
     }
     // `accepted` (or a deferred resume) is answered only once the entry is on disk; the submit's waiter is armed
     // before its entry can be taken, and a new submit re-checks the drain together with its enqueue
@@ -284,8 +291,13 @@ export function sessionClaimRoute(deps: JobsDeps): RouteHandler {
     if (cell.rt.info(canonical) !== null || cell.queue.isPending(canonical)) {
       return answerError(ERROR_CODES.ErrDaemonConflict, `${canonical} is already a lane run on this daemon (running or queued): a session claim takes a work item no lane runs`);
     }
-    const c = await sessionsOf(cell).claim(canonical, body.approve === true);
-    return answerTyped(200, SessionClaimAnswer, { work_item_id: c.work_item_id, slug: c.slug, project: c.project, state: c.state, claimed_at: c.claimed_at, machine_id: cell.machineID });
+    const again = cell.drainRefusal();
+    if (again) return answerErrorOf(again);
+    const done = cell.beginAdmit();
+    try {
+      const c = await sessionsOf(cell).claim(canonical, body.approve === true);
+      return answerTyped(200, SessionClaimAnswer, { work_item_id: c.work_item_id, slug: c.slug, project: c.project, state: c.state, claimed_at: c.claimed_at, machine_id: cell.machineID });
+    } finally { done(); }
   };
 }
 
@@ -367,13 +379,18 @@ export function resumePausedRoute(deps: JobsDeps): RouteHandler {
     if (disabled !== null) return answerErrorOf(disabled);
     const canonical = await canonWI(cell, wi);
     cell.rt.noteAlias(wi, canonical);
-    if (cell.rt.info(canonical) === null && cell.sessions?.holds(canonical)) {
-      await cell.sessions.resume(canonical);
-      return answerTyped(200, cli.ResumePausedResponse, { resumed: true, work_item_id: canonical, outcome: OutcomeSessionAttached });
-    }
-    // the Cell's run signal, never the request's: the recovery continuation must survive the CLI hanging up
-    const outcome = await cell.rt.resumePaused(cell.runSignal(), canonical);
-    return answerTyped(200, cli.ResumePausedResponse, { resumed: outcome === ResumeAttached, work_item_id: canonical, outcome });
+    const paused = cell.hostPauseRefusal?.();
+    if (paused) return answerErrorOf(paused);
+    const done = cell.beginAdmit();
+    try {
+      if (cell.rt.info(canonical) === null && cell.sessions?.holds(canonical)) {
+        await cell.sessions.resume(canonical);
+        return answerTyped(200, cli.ResumePausedResponse, { resumed: true, work_item_id: canonical, outcome: OutcomeSessionAttached });
+      }
+      // The continuation must survive the CLI hanging up.
+      const outcome = await cell.rt.resumePaused(cell.runSignal(), canonical);
+      return answerTyped(200, cli.ResumePausedResponse, { resumed: outcome === ResumeAttached, work_item_id: canonical, outcome });
+    } finally { done(); }
   };
 }
 

@@ -632,15 +632,36 @@ export const answerVerb: Verb = {
 // ---------------------------------------------------------------------------
 
 export const pauseVerb: Verb = {
-  usage: 'pf pause <id>',
-  setup() {},
-  async run(cli, _fs, args) {
-    if (args.length !== 1) throw new Error('pause: expected exactly one work item id');
+  usage: 'pf pause <id> | pf pause --host',
+  setup(fs) { fs.bool('host', false, 'pause admissions across all Cells on this host'); },
+  async run(cli, fs, args) {
+    if (flagOn(fs, 'host')) {
+      if (args.length !== 0) throw new Error('pause --host: takes no work item');
+      return changeHostPause(cli, true);
+    }
+    if (args.length !== 1) throw new Error('pause: expected exactly one work item id or --host');
     cli.bindRef(args[0]!);
     const raw = await d.pause(await cli.engine(), args[0]!);
     finishLine(cli, raw, `pause requested for ${closeName(raw, args[0]!)} (clean_pause set on the hub; restart will not auto-resume it)\n`);
   },
 };
+
+export const resumeHostVerb: Verb = {
+  usage: 'pf resume --host',
+  setup(fs) { fs.bool('host', false, 'resume admissions across all Cells on this host'); },
+  async run(cli, fs, args) {
+    if (!flagOn(fs, 'host') || args.length !== 0) throw new Error('resume: expected --host without a work item');
+    return changeHostPause(cli, false);
+  },
+};
+
+async function changeHostPause(cli: CliContext, paused: boolean): Promise<void> {
+  if (cli.flagProfile !== '') throw new Error('Host pause and resume take no --profile');
+  const raw = await d.hostPause(cli.engineFor('', cli.hostSocket()), paused);
+  const line = !paused ? 'Host resumed: accepting new work.' : objectOf(raw)?.idle === true ?
+    'Host paused and idle.' : 'Host paused; already-admitted work is still draining.';
+  finishLine(cli, raw, line + '\n');
+}
 
 /** Go patchCleanPause: PATCH the work item's clean_pause (the operator resume face). */
 async function patchCleanPause(hub: AihubClient, wi: string, value: boolean): Promise<void> {

@@ -38,6 +38,8 @@ export interface EngineOptions {
   log(line: string): void;
   /** the clock (default () => new Date()) */
   now?: () => Date;
+  /** Read before starting any Cell; a persisted host operation keeps queued claims waiting for explicit resume. */
+  hostPausedOnStart?: () => boolean;
   /**
    * GET /status?harnesses=1's provider (F3: apps/workstation/service harnesses.ts `statuses(cell)`, the one harness
    * inventory, cut-list M4): one Cell's harness facts in the cli.HarnessStatus shape. null/absent = none injected —

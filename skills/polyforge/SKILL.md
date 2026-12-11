@@ -105,6 +105,7 @@ EXTENDED_GLOB and starts a comment after whitespace.
 | what did the agent do / show the step's conversation / its tool calls / 这一步 agent 都干了什么 / 看看它的对话记录 | `verbs/watch.md` (`pf watch <wi> --transcript`) | daemon |
 | answer the question / reply to the parked step / 回答问题 / 它在问我 / 答一下 | `verbs/answer.md` | daemon |
 | pause it / stop for now / hold on / 暂停 / 先停一下 / 挂起 | `verbs/pause.md` | daemon |
+| explicitly pause or reopen the host's admissions / 暂停整台主机接活 / 恢复主机接活 | `verbs/pause.md`, `verbs/resume.md` (`--host`; host operator only) | daemon |
 | change this step's model / give this step a different model / skip the merge step of this ticket / give the parked one another model before waking it / 改这一步的模型 / 换个模型跑这一步 / 跳过这张票的某步 / 停住的票换个模型再继续 | `verbs/override.md` (view/set/clear the per-step model chain; skip/unskip only a lane-declared skippable step) | daemon |
 | resume it / continue the paused or parked one / 恢复执行 / 接着跑（已暂停或已搁置的）/ 继续 | `verbs/answer.md` | daemon |
 | send it back to <step> with my reason / redo it from <step> / 打回重做 / 带说明打回到 <step> / 退回到某一步重来 | `verbs/answer.md` (tell the step in the human's own words, verbatim: its agent hands off `rewind --to <step>` citing the message; a parked work item is woken by it) | daemon |

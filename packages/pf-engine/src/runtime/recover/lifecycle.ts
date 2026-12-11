@@ -21,7 +21,7 @@ export const recoverLifecycle: LifecycleFactory = (r: Runtime): Lifecycle => ({
   parkClose: (j, kind, reason, finish) => parkClose(r, j, kind, reason, finish),
   saveTaskWIP: (j, keep, chainOK) => saveTaskWIP(r, j, keep, chainOK),
   saveTaskWIPOf: (signal, wi) => saveTaskWIPOf(r, signal, wi),
-  restart: (signal) => restart(r, signal),
+  restart: (signal, resumeRecovery) => restart(r, signal, resumeRecovery),
   reconcile: (wi) => reconcile(r, wi),
   revalidatePaused: () => revalidatePaused(r),
   reverifyHeld: (signal) => reverifyHeld(r, signal),

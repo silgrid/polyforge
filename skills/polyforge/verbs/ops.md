@@ -40,6 +40,10 @@ runs it.
 
 ## Command
 
+On a native host use [`pf pause --host`](pause.md) and
+[`pf resume --host`](resume.md) for maintenance. The upgrade drain below
+is for launcher-managed Kiri.
+
 ```
 pf ops status                                        # local jobs + auto/max + queue counters (never reads aihub); auto: on = a pull arrived in the last minute
 pf ops pull [--project <p>]                          # pull the routed Cell's ready queue once now: one line per work item enqueued or left to another host

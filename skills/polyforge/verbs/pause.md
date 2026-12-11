@@ -1,4 +1,13 @@
-# pause — pause a running work item on this machine
+# pause — pause a running work item or stop host admissions
+
+For an explicitly requested native host operation, use `pf pause --host`
+with no id and no `--profile`. This is a host-account action, not a step
+or task action. It stops new admissions, not running work. With `pf --json
+pause --host`, exit 0 and `idle: false` mean the host is paused but still
+busy; wait and repeat. Native startup with an outstanding host operation
+starts paused. The operator or host operation reopens admission with
+[`pf resume --host`](resume.md); there is no force flag. Do not infer host
+scope from a missing work item.
 
 Execution-plane verb: routed to the local daemon (the pause route: a close
 of the current run with reason `paused`). The daemon seals the
