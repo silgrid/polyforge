@@ -70,10 +70,12 @@ test('both Linux architectures package a directly usable version root with stabl
     const station = readFileSync(join(release, 'units/polyforge-station.service.in'), 'utf8');
     assert.match(station, /^ExecStart=@INSTALL@\/current\/runtime\/bin\/node @INSTALL@\/current\/station\/station.mjs$/m);
     assert.match(station, /^Environment=PF_STATION_PF=@INSTALL@\/current\/bin\/pf$/m);
+    assert.doesNotMatch(station, /\bPF_AIHUB_BUILTIN\b/);
     assert.match(station, /^After=network-online.target polyforge-aihub.service$/m);
     assert.match(station, /^Wants=network-online.target polyforge-aihub.service$/m);
     const hub = readFileSync(join(release, 'units/polyforge-aihub.service.in'), 'utf8');
-    assert.match(hub, /^Environment=PF_AIHUB_BUILTIN=1$/m);
+    const service = hub.split('\n[').find(section => section.startsWith('Service]\n')) ?? '';
+    assert.match(service, /^Environment=PF_AIHUB_BUILTIN=1$/m);
     assert.match(hub, /^ExecStart=@INSTALL@\/current\/bin\/pf aihub --data-dir @STATE@\/aihub\/data --listen 127.0.0.1:8420$/m);
     for (const unit of [station, hub]) {
       assert.match(unit, /^ConditionPathExists=!@STATE@\/host\/hold$/m);
@@ -94,6 +96,13 @@ test('both Linux architectures package a directly usable version root with stabl
   const [wrong] = f.pack('arm64', 'bad', 62);
   assert.notEqual(wrong.status, 0);
   assert.match(wrong.stderr, /ELF/);
+});
+
+test('shared AIHub and Kiri launch entries do not set the native AIHub opt-in', () => {
+  for (const file of ['../../../deploy/Dockerfile', '../../../deploy/docker-compose.yml',
+    '../kiri/Containerfile', '../kiri/start.mjs', '../launcher/hub.mjs']) {
+    assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /\bPF_AIHUB_BUILTIN\b/, file);
+  }
 });
 
 test('same-minute publishers cannot clobber each other, and retention counts published dev pairs only', { timeout: 120_000 }, async t => {

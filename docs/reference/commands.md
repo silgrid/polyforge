@@ -3316,10 +3316,18 @@ changes. Exit status: 0 the store answered `ok`; 4 damaged — stderr
 names `aihub-integrity-failed` and SQLite's first lines; 1 no store at
 `D` (nothing is created), the single-active lock held (a running
 server) or a refusal; 2 usage. It refuses a step or task environment
-and holds the single-active lock for its whole run. The host's built-in
-AIHub runs it before it migrates or serves a store whose last server did
-not stop cleanly (its launcher's `running.json` marker,
-`apps/workstation/launcher/README.md`).
+and holds the single-active lock for its whole run.
+
+The Linux native `polyforge-aihub.service` opts in with
+`Environment=PF_AIHUB_BUILTIN=1` and serves a store created by
+`pf aihub init`. If `running.json` remains inside that store's data
+directory, the server runs the same check under its existing lock before
+opening the store for service. Damage refuses startup with
+`aihub-integrity-failed`; a ten-minute deadline logs
+`aihub-check-timeout` and allows startup to continue. A clean stop clears
+the marker after closing SQLite. The deployed shared AIHub does not opt
+in, and Kiri still uses its own launcher check
+(`apps/workstation/launcher/README.md`).
 
 ## `pf aihub` upkeep — the repos' weekly gc and the snapshot retention
 

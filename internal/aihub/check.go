@@ -1,13 +1,7 @@
 package aihub
 
-// check.go — polyforge#286 dev.31 (the host's built-in AIHub): `pf aihub
-// check --data-dir D`, SQLite's PRAGMA quick_check of a stopped store. The
-// built-in hub's launcher runs it before it migrates or serves a store whose
-// last server did not stop cleanly (a kill -9, a crash, a power loss): a
-// damaged store is held stopped (aihub-integrity-failed) instead of being
-// migrated or served. The database opens read-write so a WAL a killed
-// server left is recovered first, as the server's own open would; the
-// check itself changes no row.
+// The database opens read-write so SQLite can recover a WAL a killed
+// server left; the check itself changes no row.
 //
 // Exit codes: 0 the store answered ok; 4 damaged (stderr names
 // aihub-integrity-failed and SQLite's first lines); 1 anything else (no
@@ -20,6 +14,7 @@ package aihub
 // credential.
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"flag"
@@ -74,36 +69,52 @@ func checkMain(argv []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	defer release()
-	lines, err := quickCheck(db)
-	if err != nil {
-		if damaged(err) {
-			fmt.Fprintf(stderr, "pf aihub check: aihub-integrity-failed: quick_check of %s: %v\n", db, err)
-			return checkExitCorrupt
-		}
+	err = checkIntegrity(context.Background(), db)
+	switch {
+	case err == nil:
+		fmt.Fprintf(stdout, "aihub check: %s ok (quick_check)\n", db)
+		return 0
+	case errors.Is(err, errIntegrity):
+		fmt.Fprintf(stderr, "pf aihub check: %v\n", err)
+		return checkExitCorrupt
+	default:
 		fmt.Fprintf(stderr, "pf aihub check: %s: %v\n", db, err)
 		return 1
 	}
+}
+
+var errIntegrity = errors.New("aihub-integrity-failed")
+
+// The caller holds service.lock until this connection closes.
+func checkIntegrity(ctx context.Context, path string) error {
+	lines, err := quickCheck(ctx, path)
+	if err != nil {
+		if damaged(err) {
+			return fmt.Errorf("%w: quick_check of %s: %v", errIntegrity, path, err)
+		}
+		return err
+	}
 	if len(lines) == 1 && lines[0] == "ok" {
-		fmt.Fprintf(stdout, "aihub check: %s ok (quick_check)\n", db)
-		return 0
+		return nil
 	}
 	if len(lines) > checkReportLines {
 		lines = append(lines[:checkReportLines], fmt.Sprintf("… %d more", len(lines)-checkReportLines))
 	}
-	fmt.Fprintf(stderr, "pf aihub check: aihub-integrity-failed: quick_check of %s answered: %s\n", db, strings.Join(lines, "; "))
-	return checkExitCorrupt
+	return fmt.Errorf("%w: quick_check of %s answered: %s", errIntegrity, path, strings.Join(lines, "; "))
 }
 
-// quickCheck runs PRAGMA quick_check on the database at path and answers its
-// lines.
-func quickCheck(path string) ([]string, error) {
-	db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(30000)")
+func quickCheck(ctx context.Context, path string) (_ []string, err error) {
+	db, err := sql.Open("sqlite", "file:"+path+"?mode=rw&_pragma=busy_timeout(30000)")
 	if err != nil {
 		return nil, err
 	}
-	defer db.Close()
+	defer func() {
+		if closeErr := db.Close(); closeErr != nil {
+			err = fmt.Errorf("close quick_check database: %w (check: %v)", closeErr, err)
+		}
+	}()
 	db.SetMaxOpenConns(1)
-	rows, err := db.Query(`PRAGMA quick_check`)
+	rows, err := db.QueryContext(ctx, `PRAGMA quick_check`)
 	if err != nil {
 		return nil, err
 	}
@@ -122,7 +133,7 @@ func quickCheck(path string) ([]string, error) {
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	return lines, db.Close()
+	return lines, nil
 }
 
 // damaged answers whether err is SQLite's own verdict on the file: corrupt

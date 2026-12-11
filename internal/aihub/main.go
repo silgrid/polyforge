@@ -5,11 +5,11 @@
 // that binary (the Bundle's station/aihub/aihub) unchanged.
 //
 // Entry-point reach: Main is the service host's server entry, run by a
-// human operator (or the deployed container's entrypoint). It holds no
-// aihub client credential and adds no path by which a step agent reaches
-// aihub; a step agent still reaches memory only through its station. Its
-// local store subcommands — init, migrate, snapshot, restore, check — refuse
-// a step or task environment, hold service.lock and open no listener
+// human operator, the native service unit or the deployed container. It
+// holds no aihub client credential; step agents still reach memory only
+// through their station. The native server and the local store subcommands
+// (init, migrate, snapshot, restore, check) refuse step or task environments.
+// The local store subcommands hold service.lock and open no listener
 // (init.go, migrate.go, snapshot.go, check.go).
 //
 // Architecture: docs/design/polyforge-vnext/reference.md §4.
@@ -216,23 +216,31 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 2
 	}
 
-	// Single-active guard: exclusive lock on the data dir (CORE-508).
+	builtIn := os.Getenv(builtInEnv) == "1"
+	if builtIn {
+		if err := refuseStepEnv("aihub built-in server"); err != nil {
+			fmt.Fprintf(stderr, "pf %v\n", err)
+			return 1
+		}
+	}
+
 	release, err := lockDataDir(fl.dataDir)
 	if err != nil {
 		log.Fatalf("aihub: %v", err)
 	}
 	defer release()
 
-	// The schema start gate (polyforge#286): a store with a schema.json
-	// (one `pf aihub init` created) must carry exactly the embedded
-	// migrations — never a version this binary does not know, never one
-	// it embeds still pending. No schema.json, no gate.
 	if err := schemaGate(fl.dataDir); err != nil {
 		log.Fatalf("aihub: %v", err)
 	}
-	// A store without schema.json is judged by the work-item states'
-	// version alone (sharedStoreGate).
-	if err := sharedStoreGate(fl.dataDir); err != nil {
+	if builtIn {
+		if _, err := os.Stat(filepath.Join(fl.dataDir, schemaFile)); err != nil {
+			log.Fatalf("aihub: built-in service requires a store initialized by pf aihub init: %v", err)
+		}
+		if err := markBuiltInRun(fl.dataDir, startupCheckMax); err != nil {
+			log.Fatalf("aihub: %v", err)
+		}
+	} else if err := sharedStoreGate(fl.dataDir); err != nil {
 		log.Fatalf("aihub: %v", err)
 	}
 
@@ -240,13 +248,10 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if err != nil {
 		log.Fatalf("aihub: open core: %v", err)
 	}
-	defer db.Close()
-
-	// Fresh-install bootstrap: an empty users table gets one admin; its
-	// one-time api key goes to a 0600 file in the data dir, never to the
-	// log (under compose the log is persisted by docker logs).
-	if keyFile := bootstrapAdmin(db, fl.dataDir); keyFile != "" {
-		log.Printf("aihub: fresh install: seeded bootstrap admin usr_root — its api key is in %s (0600; store it, then delete the file)", keyFile)
+	if !builtIn {
+		if keyFile := bootstrapAdmin(db, fl.dataDir); keyFile != "" {
+			log.Printf("aihub: fresh install: seeded bootstrap admin usr_root — its api key is in %s (0600; store it, then delete the file)", keyFile)
+		}
 	}
 
 	gitMgr, err := git.NewManager(fl.dataDir, core.NewOwnerManager(db))
@@ -256,7 +261,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 	jan := git.NewJanitor(gitMgr, fl.janitorFreq)
 	jan.Start()
-	defer jan.Stop()
 
 	srv := server.New(db, fl.dataDir, gitMgr)
 	srv.StaleAfter = fl.staleAfter
@@ -284,19 +288,36 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	// fatal — the next start retries.
 	srv.ReplayDeletedRepos()
 
+	sig := make(chan os.Signal, 1)
+	signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
+	defer signal.Stop(sig)
+	shutdown := make(chan error, 1)
 	go func() {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGINT, syscall.SIGTERM)
 		<-sig
 		log.Printf("aihub: shutting down")
-		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
-		_ = httpSrv.Shutdown(shutdownCtx)
+		shutdown <- httpSrv.Shutdown(ctx)
 	}()
 
 	log.Printf("aihub: listening on %s (data-dir %s)", fl.listen, fl.dataDir)
-	if err := httpSrv.Serve(ln); err != nil && err != http.ErrServerClosed {
+	if err := httpSrv.Serve(ln); err != http.ErrServerClosed {
 		log.Fatalf("aihub: %v", err)
+	}
+	// Serve returns once the listener closes, not once requests drain.
+	if builtIn {
+		if err := <-shutdown; err != nil {
+			log.Fatalf("aihub: drain HTTP: %v", err)
+		}
+	}
+	jan.Stop()
+	if err := db.Close(); err != nil && builtIn {
+		log.Fatalf("aihub: close core: %v", err)
+	}
+	if builtIn {
+		if err := clearBuiltInRun(fl.dataDir); err != nil {
+			log.Fatalf("aihub: clear running marker: %v", err)
+		}
 	}
 	return 0
 }
