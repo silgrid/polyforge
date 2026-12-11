@@ -8,10 +8,10 @@ import { promisify } from 'node:util';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
-const systemctl = '/usr/bin/systemctl';
+export const systemctl = '/usr/bin/systemctl';
 const sudo = '/usr/bin/sudo';
-const tailscale = '/usr/bin/tailscale';
-const units = ['polyforge-aihub.service', 'polyforge-station.service'] as const;
+export const tailscale = '/usr/bin/tailscale';
+export const units = ['polyforge-aihub.service', 'polyforge-station.service'] as const;
 const exec = promisify(execFile);
 export const versionName = (s: string) => s.length <= 64 && /^\d+\.\d+\.\d+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/.test(s);
 export const snapshotName = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/.test(s) && !s.endsWith('.partial');
@@ -19,7 +19,7 @@ const denied = (message: string): never => { throw new OpError(message); };
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
 const obj = (x: unknown): Record<string, unknown> => x && typeof x === 'object' && !Array.isArray(x) ? x as Record<string, unknown> : {};
 const parse = (s: string): unknown => { try { return JSON.parse(s); } catch { return null; } };
-const node = (path: string) => { try { return lstatSync(path); } catch (e) { if (!missing(e)) throw e; return undefined; } };
+export const node = (path: string) => { try { return lstatSync(path); } catch (e) { if (!missing(e)) throw e; return undefined; } };
 const regular = (path: string) => node(path)?.isFile() === true;
 const json = (path: string) => parse(readFileSync(path, 'utf8'));
 
@@ -62,7 +62,7 @@ export async function lookupAccount(key: string, cmd: Command = command): Promis
   return account;
 }
 
-function sync(path: string) { const fd = openSync(path, 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
+export function sync(path: string) { const fd = openSync(path, 'r'); try { fsyncSync(fd); } finally { closeSync(fd); } }
 function atomic(path: string, contents: string, mode = 0o600, exclusive = false, validate?: (file: string) => Promise<void>) {
   return publishFile(path, tmp => {
     writeFileSync(tmp, contents, { mode, flag: 'wx' });
@@ -107,8 +107,9 @@ export function requireRootControlled(path: string) {
 }
 
 const unitPath = (unit: string) => join('/etc/systemd/system', unit);
-const sudoersPath = '/etc/sudoers.d/polyforge';
-function installed(path: string, content: string, mode: number): boolean {
+export const sudoersPath = '/etc/sudoers.d/polyforge';
+export const pfWrapper = (install: string) => `#!/bin/sh\nexec ${install}/current/bin/pf "$@"\n`;
+export function installed(path: string, content: string, mode: number): boolean {
   const st = node(path);
   if (!st) return false;
   if (!st.isFile() || st.uid !== 0 || (st.mode & 0o7777) !== mode || readFileSync(path, 'utf8') !== content) denied('hostop-system-file-conflict');
@@ -281,7 +282,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (!existing) await atomic(key, `${randomBytes(32).toString('base64url')}\n`, 0o600, true);
       else if (!existing.isFile() || existing.uid !== account.uid || (existing.mode & 0o777) !== 0o600) denied('hostop-host-key-invalid');
       mkdirSync(dirname(entry), { recursive: true });
-      const wrapper = `#!/bin/sh\nexec ${selected}/bin/pf "$@"\n`;
+      const wrapper = pfWrapper(install);
       if (!node(entry)) await atomic(entry, wrapper, 0o755, true);
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
       const env = `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
