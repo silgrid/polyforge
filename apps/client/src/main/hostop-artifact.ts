@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { releaseVersion } from '@polyforge/shared';
+import { parseReleasePayloadVersion, releaseVersion } from '@polyforge/shared';
 import { hostOpPath, isHostOpSource, isHostVersion } from './hostop-paths.ts';
 import type { HostOpTransport } from './hostop-transport.ts';
 
@@ -21,7 +21,7 @@ function urlArg(text: string, proxy: boolean): string {
 
 const stamp = `
 const fs = require('node:fs');
-const [version, platform, type, sha256, versionPattern] = process.argv.slice(1);
+const [version, platform, type, sha256, versionPattern, minClient] = process.argv.slice(1);
 function readMeta(path) {
   const stat = fs.lstatSync(path);
   if (!stat.isFile() || stat.size > 8192) process.exit(1);
@@ -29,8 +29,9 @@ function readMeta(path) {
 }
 const meta = readMeta('.release.json');
 const manifest = readMeta('manifest.json');
-if (meta?.version !== version || meta.platform !== platform || typeof meta.minClient !== 'string' ||
-    meta.minClient.length > 64 || /\\s/.test(meta.minClient) || !new RegExp(versionPattern).test(meta.minClient) ||
+if (meta?.version !== version || meta.platform !== platform ||
+    (minClient ? meta.minClient !== minClient : typeof meta.minClient !== 'string' ||
+      meta.minClient.length > 64 || /\\s/.test(meta.minClient) || !new RegExp(versionPattern).test(meta.minClient)) ||
     typeof meta.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(meta.commit) ||
     manifest?.algorithm !== 'pf-tree-v1' || !Number.isSafeInteger(manifest.files) || manifest.files < 1 ||
     !Number.isSafeInteger(manifest.expanded) || manifest.expanded < 1 ||
@@ -41,7 +42,10 @@ fs.renameSync('.release-install.json', '.release.json');`;
 
 const prepare = `set -eu
 umask 077
-root=$1 version=$2 platform=$3 digest=$4 source=$5 location=$6 proxy=$7 stamp=$8 version_pattern=$9
+root=$1 version=$2 platform=$3 digest=$4 source=$5 location=$6 proxy=$7 stamp=$8 version_pattern=$9 min_client=\${10}
+if [ -n "$min_client" ]; then
+  [ "$(/usr/bin/id -u)" -gt 0 ] && [ "$(/usr/bin/id -ru)" = "$(/usr/bin/id -u)" ] || exit 45
+fi
 final="$root/$version"
 usable() {
   for item in . runtime runtime/bin runtime/bin/node hostop hostop/hostop.mjs .release.json manifest.json; do
@@ -65,6 +69,7 @@ if [ "$(id -u)" -eq 0 ] && [ "$root" = /opt/polyforge/releases ]; then
   done
 fi
 if [ -e "$final" ] || [ -L "$final" ]; then
+  [ -z "$min_client" ] || exit 45
   installedMetadata
   exit 0
 fi
@@ -74,7 +79,7 @@ stage=$(mktemp -d -- "$root/.dl/hostop.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 if [ "$source" = channel ]; then
-  curl -q --fail --location --retry 3 --retry-max-time 300 --max-time 300 --proto '=https' --proto-redir '=https' --globoff \\
+  curl -q --fail --silent --show-error --location --retry 3 --retry-max-time 300 --max-time 300 --proto '=https' --proto-redir '=https' --globoff \\
     --proxy "$proxy" --noproxy '' --max-filesize 536870912 --output "$stage/archive.partial" -- "$location" || exit 46
 else
   [ "$(realpath -e -- "$location")" = "$location" ] && [ -f "$location" ] &&
@@ -86,20 +91,24 @@ mkdir -- "$stage/release"
 env -u TAR_OPTIONS tar -xf "$stage/archive.partial" --keep-old-files --no-same-owner --no-same-permissions -C "$stage/release" || exit 48
 usable "$stage/release" || exit 48
 (cd -- "$stage/release" && env -u NODE_OPTIONS -u NODE_PATH ./runtime/bin/node --input-type=commonjs -e "$stamp" -- \\
-  "$version" "$platform" "$source" "$digest" "$version_pattern") || exit 48
+  "$version" "$platform" "$source" "$digest" "$version_pattern" "$min_client") || exit 48
 # A visible release must not outlive its contents after power loss.
 sync -f -- "$stage/release" || exit 45
 mv -Tn -- "$stage/release" "$final" || exit 45
+if [ -n "$min_client" ]; then [ ! -e "$stage/release" ] || exit 45; fi
 sync -f -- "$root" || exit 45
 installedMetadata`;
 
 /** Stages bytes on the trusted Linux host. Nothing is executed from an archive before its expected digest matches. */
-export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact): Promise<string> {
+export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact,
+  ordinaryFirstInstall?: Readonly<{ minClient: string }>): Promise<string> {
   const root = hostOpPath(releasesDir, 'releases directory');
   if (posix.basename(root) !== 'releases') throw new Error('invalid releases directory');
   if (!isHostVersion(artifact.version)) throw new Error('invalid artifact version');
   if (artifact.platform !== 'linux/amd64' && artifact.platform !== 'linux/arm64') throw new Error('invalid artifact platform');
   const source = artifact.source;
+  const minClient = ordinaryFirstInstall?.minClient;
+  if (ordinaryFirstInstall && (source.type !== 'channel' || !parseReleasePayloadVersion(minClient))) throw new Error('invalid ordinary install artifact');
   if (!isHostOpSource({ type: source?.type, sha256: artifact.sha256 })) throw new Error('invalid artifact digest or source');
   const filename = `polyforge-host-${artifact.version}-${artifact.platform.replace('/', '-')}.tar`;
   const location = source.type === 'dev' ? hostOpPath(source.path, 'developer archive path') : urlArg(source.url, false);
@@ -107,15 +116,16 @@ export async function prepareHostOpRelease(transport: HostOpTransport, releasesD
   if (source.type === 'channel' && !new URL(location).pathname.endsWith(`/${filename}`)) throw new Error('invalid artifact URL');
   const proxy = source.type === 'channel' && source.proxy !== undefined ? urlArg(source.proxy, true) : '';
   const r = await transport.exec(['sh', '-c', prepare, 'hostop-prepare', root, artifact.version, artifact.platform, artifact.sha256,
-    source.type, location, proxy, stamp, releaseVersion.source], null);
+    source.type, location, proxy, stamp, releaseVersion.source, minClient ?? ''], null);
   if (r.code === 45) throw new Error('native release already exists with different or unrecognized provenance, or cannot be published');
   if (r.code === 46) throw new Error('could not fetch native host archive');
   if (r.code === 47) throw new Error('native host archive digest mismatch');
   if (r.code === 48) throw new Error('invalid native host archive layout or metadata');
   if (r.code !== 0) throw new Error(`native host release preparation exited with ${r.code}`);
   let meta;
-  try { meta = JSON.parse(r.stdout); } catch { /* rejected below */ }
-  if (meta?.version !== artifact.version || meta.platform !== artifact.platform || !isHostVersion(meta.minClient) ||
+  try { if (!minClient || r.stderr === '') meta = JSON.parse(r.stdout); } catch { /* rejected below */ }
+  if (meta?.version !== artifact.version || meta.platform !== artifact.platform ||
+      (minClient === undefined ? !isHostVersion(meta.minClient) : meta.minClient !== minClient) ||
       typeof meta.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(meta.commit) ||
       !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== artifact.sha256) {
     throw new Error('native release already exists with different or unrecognized provenance');

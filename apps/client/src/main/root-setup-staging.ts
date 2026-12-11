@@ -113,7 +113,7 @@ except (Exception, KeyboardInterrupt):
     sys.exit("root-setup: staging failed")
 `;
 
-type RootSetupSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;
+export type RootSetupSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;
 type RootSetupInput = Readonly<{
   selection: RootSetupSelection;
   clientVersion: string;
@@ -122,8 +122,8 @@ type RootSetupInput = Readonly<{
   envelope: Uint8Array;
 }>;
 
-/** Main-only: the trusted composition root pins the channel key. Approval must bind the exact returned argv; stdin is raw archive bytes only. */
-export function rootSetupAdapter(channel: Channel): (input: RootSetupInput) => readonly string[] {
+/** Main-only: approval must bind the exact argv; stdin is raw archive bytes only. */
+export function verifiedRootSetup(channel: Channel): (input: RootSetupInput) => { argv: readonly string[]; sha256: string } {
   const trusted = Object.freeze({ ...channel });
   if (trusted.name !== 'rc' && trusted.name !== 'release') throw new Error('invalid root-setup channel');
   return ({ selection: { version, platform, minClient }, clientVersion, account, remote, envelope }) => {
@@ -135,14 +135,21 @@ export function rootSetupAdapter(channel: Channel): (input: RootSetupInput) => r
     }
     const payload = openEnvelope(envelope, { kind: 'native-host', version }, trusted);
     const { sha256 } = payload;
-    if (payload.schema !== 1 || payload.platform !== platform || payload.minClient !== minClient ||
+    if (payload.schema !== 1 || Object.keys(payload).sort().join() !== 'channel,kind,minClient,platform,published,schema,sha256,version' ||
+        payload.platform !== platform || payload.minClient !== minClient ||
         typeof sha256 !== 'string' || sha256.length !== 64 || !/^[a-f0-9]+$/.test(sha256)) {
       throw new Error('invalid signed native host selection');
     }
     if (!parseReleasePayloadVersion(clientVersion) || compareReleaseVersions(clientVersion, minClient) < 0) {
       throw new Error('client version is below or cannot be compared to the signed minimum');
     }
-    return Object.freeze(['/usr/bin/sudo', '-k', '--', '/usr/bin/python3', '-I', '-S', '-c', bootstrap,
+    const argv = Object.freeze(['/usr/bin/sudo', '-k', '--', '/usr/bin/python3', '-I', '-S', '-c', bootstrap,
       version, platform, minClient, sha256, account, remote ? '1' : '0']);
+    return { argv, sha256 };
   };
+}
+
+export function rootSetupAdapter(channel: Channel): (input: RootSetupInput) => readonly string[] {
+  const verify = verifiedRootSetup(channel);
+  return input => verify(input).argv;
 }

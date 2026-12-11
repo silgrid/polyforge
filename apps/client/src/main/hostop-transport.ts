@@ -81,11 +81,24 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
     'hostop', ...argv] };
 }
 
+type SignedReleaseFields = Readonly<{ platform: string; minClient: string }>;
+
 export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest): Promise<void> {
   if (op.kind === 'uninstall' && (mode !== 'linux-root' || !await isRootHostOpAccount(transport))) {
     throw new Error('uninstall requires direct root SSH');
   }
   await launch(transport, mode, op, buildHostOpArgv(op));
+}
+
+export async function startOrdinaryInstall(transport: HostOpTransport, op: Extract<HostOpRequest, { kind: 'install' }>,
+  uid: string, signed: SignedReleaseFields): Promise<void> {
+  if (!/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || op.releaseSource.type !== 'channel') throw new Error('invalid ordinary install identity');
+  const { argv } = buildHostOpLaunch('linux-user', buildHostOpArgv(op));
+  await verifyRelease(transport, 'linux-user', op.releaseDir, op.to, op.releaseSource, signed);
+  // Bind the login UID in the same command that launches ordinary-account bytes.
+  const result = await transport.exec([argv[0]!, argv[1]!, '[ "$(/usr/bin/id -u)" = "$1" ] && [ "$(/usr/bin/id -ru)" = "$1" ] || exit 1\nshift\n' + argv[2],
+    argv[3]!, uid, ...argv.slice(4)], null);
+  if (result.code !== 0) throw new Error('ordinary host-op launch not confirmed');
 }
 
 const checkRelease = `set -eu
@@ -108,16 +121,19 @@ function sameSource(actual: unknown, expected: HostOpSource): boolean {
   return isHostOpSource(actual) && actual.type === expected.type && actual.sha256 === expected.sha256;
 }
 
-export async function readHostOpReleaseSource(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string): Promise<HostOpSource> {
+export async function readHostOpReleaseSource(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string,
+  signed?: SignedReleaseFields): Promise<HostOpSource> {
   const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir, mode], null);
   if (r.code !== 0 || r.stderr) throw new Error('could not verify host-op release');
   const meta = record(r.stdout, 'release metadata');
-  if (meta.version !== version || !isHostOpSource(meta.source)) throw new Error('host-op release provenance mismatch');
+  if (meta.version !== version || !isHostOpSource(meta.source) ||
+      (signed && (meta.platform !== signed.platform || meta.minClient !== signed.minClient))) throw new Error('host-op release provenance mismatch');
   return { type: meta.source.type, sha256: meta.source.sha256 };
 }
 
-export async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource): Promise<void> {
-  if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version), source)) throw new Error('host-op release provenance mismatch');
+export async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource,
+  signed?: SignedReleaseFields): Promise<void> {
+  if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version, signed), source)) throw new Error('host-op release provenance mismatch');
 }
 
 async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[], dir = hostOpPath(op.releaseDir, 'release directory')): Promise<void> {
@@ -194,18 +210,39 @@ const readOptional = `if [ ! -e "$1" ] && [ ! -L "$1" ]; then exit 44; fi
 [ ! -L "$1" ] && [ -f "$1" ] && exec cat -- "$1"
 exit 1`;
 
+async function readHostOpFile(transport: HostOpTransport, path: string): Promise<string | null> {
+  const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path], null);
+  if (r.code === 44 && r.stdout === '' && r.stderr === '') return null;
+  if (r.code !== 0 || r.stderr !== '') throw new Error('could not read host-op files');
+  return r.stdout;
+}
+
 export async function readHostOpFiles(transport: HostOpTransport, hostDir: string, id: string): Promise<HostOpFiles> {
   const dir = hostOpPath(hostDir, 'host state directory');
   checkHostOpId(id);
-  async function read(path: string): Promise<string | null> {
-    const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path], null);
-    if (r.code === 44 && r.stdout === '' && r.stderr === '') return null;
-    if (r.code !== 0 || r.stderr !== '') throw new Error('could not read host-op files');
-    return r.stdout;
-  }
-  const stateJson = await read(posix.join(dir, 'host-op.json'));
-  const eventJsonl = await read(posix.join(dir, 'ops', `${id}.jsonl`)) ?? '';
+  const stateJson = await readHostOpFile(transport, posix.join(dir, 'host-op.json'));
+  const eventJsonl = await readHostOpFile(transport, posix.join(dir, 'ops', `${id}.jsonl`)) ?? '';
   return { stateJson, eventJsonl };
+}
+
+/** A first install can be observed after a lost delivery, but its event file alone cannot attest to provenance. */
+export async function inspectOrdinaryInstall(transport: HostOpTransport, hostDir: string, op: Extract<HostOpRequest, { kind: 'install' }>): Promise<HostOpInspection> {
+  const dir = hostOpPath(hostDir, 'host state directory');
+  const files = await readHostOpFiles(transport, dir, op.id);
+  const active = files.stateJson === null ? null : parseHostOpState(files.stateJson);
+  const argv = buildHostOpArgv(op);
+  if (active?.id === op.id) {
+    if (!matchesIntent(active, op, argv) || active.from !== undefined) return { status: 'command-mismatch', state: active, events: [] };
+    const inspection = await inspectHostOp(transport, op, files);
+    return { ...inspection, events: inspection.events.filter(event => event.attempt === active.attempt) };
+  }
+  const archived = await readHostOpFile(transport, posix.join(dir, 'host-op.last.json'));
+  const state = archived === null ? null : parseHostOpState(archived);
+  if (state?.id !== op.id) return active ? { status: 'busy', state: active, events: [] } : { status: 'waiting', events: [] };
+  if (!matchesIntent(state, op, argv) || state.from !== undefined) return { status: 'command-mismatch', state, events: [] };
+  const snapshot = inspectSnapshot(op, argv, { ...files, stateJson: archived });
+  return snapshot.status === 'terminal' ? { ...snapshot, events: snapshot.events.filter(event => event.attempt === state.attempt) } :
+    { status: 'waiting', events: [] };
 }
 
 const procIdentity = `cat /proc/sys/kernel/random/boot_id || exit 1

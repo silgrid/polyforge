@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process';
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
@@ -7,7 +7,9 @@ import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
 import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart } from '../shared/native-remote.ts';
 import { isRecord } from '../shared/wire.ts';
+import type { Channel } from './channel.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
+import { nativeIntentKey, ordinaryInstallFlow, type ApproveNativeRootSetup } from './native-ordinary-install.ts';
 import { pollHostOp, resumeHostOp, retiredInstall, startHostOp } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { inspectUninstall, lifecycleRequestOffer, sendLifecycleRequest, verifyUninstallStart } from './remote-install-lifecycle.ts';
@@ -70,20 +72,18 @@ export type NativeDesktop = {
   version(origin: string): Promise<unknown>;
   confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string }): Promise<boolean>;
   confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;
+  ordinary?: Readonly<{ channel: Channel; approveRootSetup: ApproveNativeRootSetup }>;
 };
 
-export function nativeIntentKey(target: SshTarget, key: SshHostKey): string {
-  return createHash('sha256').update(JSON.stringify([target.host, target.port, target.user, key.fingerprint])).digest('hex');
-}
-
-export async function nativeUIFlow(input: {
-  desktop: NativeDesktop; userData: string; key: string; connection: SshConnection; open: NativeDeps['open'];
-}): Promise<NativeRemote> {
-  const { desktop, userData, key, connection, open } = input;
+export function nativeUIFlow(input: {
+  desktop: NativeDesktop; userData: string; target: SshTarget; hostKey: SshHostKey; connection: SshConnection; open: NativeDeps['open'];
+}) {
+  const { desktop, userData, target, hostKey, connection, open } = input;
   const transport = { exec: connection.execArgv.bind(connection) };
+  const newId = () => `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(8).toString('hex')}`;
   const dir = join(userData, 'native-operations');
-  const path = join(dir, `${key}.json`);
-  return new NativeRemote({
+  const path = join(dir, `${nativeIntentKey(target, hostKey)}.json`);
+  const root = new NativeRemote({
     ...transport,
     prepare: (...args) => prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) }, ...args),
     inspectUninstall: () => inspectUninstall(transport),
@@ -107,7 +107,7 @@ export async function nativeUIFlow(input: {
       await privateDirectory(fs, dir, true);
       await writePrivateAtomic(fs, path, Buffer.from(JSON.stringify(intent)));
     },
-    newId: () => `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(8).toString('hex')}`,
+    newId,
     localTailnet,
     ping: async host => (await tailscale(['ping', '-c', '1', '--timeout', '3s', host]))?.ok,
     version: desktop.version,
@@ -115,4 +115,10 @@ export async function nativeUIFlow(input: {
     minHost: NATIVE_MIN_HOST,
     open,
   });
+  // A normal SSH exec cannot provide system approval separately from the raw archive stream.
+  const ordinary = target.user !== 'root' ? ordinaryInstallFlow({
+    ...desktop.ordinary, transport, userData, target, hostKey, clientVersion: desktop.clientVersion, newId,
+    prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
+  }) : undefined;
+  return { root, ordinary };
 }

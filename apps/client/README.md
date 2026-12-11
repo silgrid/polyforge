@@ -29,6 +29,8 @@ xvfb-run -a npm run test:desktop
 
 两个入口共用原生对话框和主进程安装流程。首装桥只接受当前显示的本地启动器的顶层 frame；主机页不能借用这个桥，仍走其现有的来源及可见性门禁。浏览器和步骤 agent 无此入口。启动器限于公钥登录、预检、安装、进度和 HTTPS 打开，不提供升级、回滚、卸载或请求强制操作。SSH 私钥和读取的主机密钥都留在主进程；进度使用同一脱敏投影，不返回远端原始输出。
 
+普通账户首装仍未开放。主进程内部编排只接收受信频道签名的原生归档、已核实的 SSH 身份及独立的系统管理员批准能力；没有密码字段、通用提权 IPC 或临时规则。现有 SSH 执行通道只有文本 stdin 且不分离系统批准，不能作为此能力。接入还需正式的签名信封和归档分发路径；离线签验工具与 fixture 不代表频道已经发布。批准绑定主机指纹、普通账户和固定 `root-setup` 调用；root 阶段在私有目录校验归档副本的摘要后才提取。批准明确完成后才按相同摘要准备普通账户的版本并启动。进度只接受和安装意图匹配的活跃或已归档记录；批准或启动送达不明时不重发，也不从这条首次安装路径自动续跑。
+
 首装的浏览器夹具为 `test/native-first-use.spec.ts`。在 Linux 上构建桌面客户端后，可用本地 Electron 和 Xvfb 运行 `CLIENT_FIXTURE_ELECTRON=/path/to/electron ../../tools/netns-run.sh xvfb-run -a node test/native-first-use-electron.mjs`（在 `apps/client`，使用隔离 HOME）。该夹具使用全新应用配置和回环服务，不执行远端命令。
 
 ### Playwright 并行
