@@ -391,9 +391,11 @@ test('the station serves /api/host/health and /api/host/system-packages to a sig
 
   if (process.platform === 'linux') {
     const state = join(root, 'native-state');
+    const installRoot = join(root, 'native-install');
     await mkdir(state);
+    await mkdir(installRoot);
     const native = await startStation({ ...config, state, native: { local: new URL('http://127.0.0.1:30141'),
-      localPreview: new URL('http://127.0.0.1:30142'), release: { version: '0.3.0', minClient: '0.3.0' } } });
+      localPreview: new URL('http://127.0.0.1:30142'), installRoot, release: { version: '0.3.0', minClient: '0.3.0' } } });
     assert.equal((await native('/api/host/health')).code, 401);
     assert.equal((await native('/api/host/health', '', { action: 'run' })).code, 401);
     const login = await native('/api/web-auth', '', { password });
