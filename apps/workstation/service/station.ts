@@ -216,15 +216,16 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap, gh: github,
     workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path) });
   if (!config.native) routes.push(systemPackages.handle);
-  // GET/POST /api/host/health (健康检查, host-health.ts): the Bundle's pf --json doctor in a child process, with the
-  // station pf's environment, the download origins asked once, the state volume's disk and,
-  // while the container engine runs, one try of its network (container-network.ts); 清理 is the check with one of
-  // doctor's prunes. Host login cookie only (no step agent).
-  const hostPlatform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
-  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(), containerNetwork: async signal => {
-    if (config.native || (await containers.view()).state !== 'running') return;
-    return probeContainerNetwork({ call: dockerApi(dockerSocket), platform: hostPlatform, signal });
-  } });
+  // Only a signed-in page can read host health; step agents have no host login cookie.
+  const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
+    ...(config.native ? (process.platform === 'linux' ? { nativeLinux: { port: config.port } } : {}) : {
+      containerNetwork: async (signal: AbortSignal) => {
+        if ((await containers.view()).state !== 'running') return;
+        const platform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
+        return probeContainerNetwork({ call: dockerApi(dockerSocket), platform, signal });
+      },
+    }),
+  });
   routes.push(health.handle);
   // GET/POST /api/host/rebuild (重建环境, env-rebuild.ts): a workspace's environment rebuilt from its repositories'
   // declarations, each step through the module above that owns it. Host login cookie only (a step agent never holds one,

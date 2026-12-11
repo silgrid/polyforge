@@ -16,7 +16,13 @@ reclaimable or retired and lists them, and `--prune-rebuildables`,
 which removes the declared directories the `rebuildable artifacts` row
 counted and lists them with the declaration each was read from. The
 daemon-down case names its remedy in the detail: start the station (the
-workstation launcher runs it), then `pf doctor` again.
+workstation launcher runs it; on native Linux check the systemd service),
+then `pf doctor` again.
+
+The native Linux host's signed-in 健康检查 page also reports systemd,
+unfinished host operations, Tailscale and the state/install filesystems.
+Those are page-only checks, not new `pf doctor` rows. The page does not
+invoke the explicit prune flags on native Linux.
 
 The doctor examines every Cell this machine carries (polyforge#20): the
 default Cell (cli.toml) and each named Cell (the `cli-*.toml` beside it).
