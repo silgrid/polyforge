@@ -247,26 +247,53 @@ function matchesIntent(state: HostOpState, op: HostOpRequest, argv: readonly str
     sameCommand(state.cmd, argv);
 }
 
-export async function inspectHostOp(transport: HostOpTransport, op: HostOpRequest, files: HostOpFiles,
-  recovery?: HostOpRecovery): Promise<HostOpInspection> {
-  const argv = buildHostOpArgv(op);
+function inspectSnapshot(op: HostOpRequest, argv: string[], files: HostOpFiles, observedAttempt = 0):
+  HostOpInspection | { status: 'active'; state: HostOpState; events: HostOpEvent[] } {
   const events = parseHostOpEvents(files.eventJsonl);
   const last = events.at(-1);
-  // A terminal event can lead archival; uninstall must still match the active attempt if present.
-  if (op.kind !== 'uninstall' && last && terminal(last) && last.ev !== 'failed') return { status: 'terminal', event: last, events };
-  const state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
-  if (state?.id === op.id && last && last.attempt > state.attempt) return { status: 'waiting', events };
-  if (op.kind === 'uninstall' && state?.id === op.id && !matchesIntent(state, op, argv)) return { status: 'command-mismatch', state, events };
-  if (last && terminal(last) && (state?.id !== op.id || (last.attempt === state.attempt && state.phase !== 'stuck'))) {
-    return { status: 'terminal', event: last, events };
+  const outcome = last && terminal(last) && last.attempt >= observedAttempt ? last : undefined;
+  const completed = outcome && outcome.ev !== 'failed';
+  let state: HostOpState | null;
+  try {
+    state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
+  } catch (error) {
+    // Commit and rollback can be visible before the active record is archived.
+    if (op.kind !== 'uninstall' && completed) return { status: 'terminal', event: outcome, events };
+    throw error;
   }
-  if (!state) return { status: 'waiting', events };
-  if (state.id !== op.id) return { status: 'busy', state, events };
+  if (state?.id !== op.id) {
+    if (outcome) return { status: 'terminal', event: outcome, events };
+    return state ? { status: 'busy', state, events } : { status: 'waiting', events };
+  }
+  if (last && last.attempt > state.attempt) return { status: 'waiting', events };
+  const matches = matchesIntent(state, op, argv);
+  if (op.kind === 'uninstall' && !matches) return { status: 'command-mismatch', state, events };
+  if (outcome?.attempt === state.attempt && (state.phase !== 'stuck' || (op.kind !== 'uninstall' && completed))) {
+    return matches ? { status: 'terminal', event: outcome, events } : { status: 'command-mismatch', state, events };
+  }
   if (state.phase === 'stuck') return { status: 'stuck', state, events };
-  if (!matchesIntent(state, op, argv)) return { status: 'command-mismatch', state, events };
+  if (!matches) return { status: 'command-mismatch', state, events };
+  return { status: 'active', state, events };
+}
+
+export async function inspectHostOp(transport: HostOpTransport, op: HostOpRequest, files: HostOpFiles,
+  recovery?: HostOpRecovery, reread?: () => Promise<HostOpFiles>): Promise<HostOpInspection> {
+  const argv = buildHostOpArgv(op);
+  const initial = inspectSnapshot(op, argv, files);
+  if (initial.status !== 'active') return initial;
+  let { events } = initial;
+  const { state } = initial;
   const owner = await probe(transport, state);
   if (owner === 'alive') return { status: 'running', state, events };
   if (owner === 'unknown') return { status: 'pid-unknown', state, events };
+  if (reread) {
+    // The old owner can append its terminal just before exiting, or a new owner may have claimed the lock.
+    const fresh = await reread();
+    const latest = inspectSnapshot(op, argv, fresh, state.attempt);
+    if (latest.status !== 'active') return latest;
+    events = latest.events;
+    if (fresh.stateJson !== files.stateJson || fresh.eventJsonl !== files.eventJsonl) return { status: 'waiting', events };
+  }
   const count = recovery?.id === op.id && recovery.step === state.step && recovery.attempt === state.attempt ? recovery.attempts : 0;
   if (count >= 3) return { status: 'retry-limit', state, events };
   return { status: 'resume', state, events, argv: [...argv, '--resume'],
@@ -275,7 +302,8 @@ export async function inspectHostOp(transport: HostOpTransport, op: HostOpReques
 
 export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
   recovery?: HostOpRecovery): Promise<HostOpInspection> {
-  return inspectHostOp(transport, op, await readHostOpFiles(transport, hostDir, op.id), recovery);
+  const read = () => readHostOpFiles(transport, hostDir, op.id);
+  return inspectHostOp(transport, op, await read(), recovery, read);
 }
 
 export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, decision: HostOpResume): Promise<void> {
