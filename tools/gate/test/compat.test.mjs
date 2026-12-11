@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { copyFileSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { gateDir, groupsTsv, tempDir } from './helpers.mjs';
+import { gateDir, groupsTsv, keys, record, tempDir } from './helpers.mjs';
+import { payloadOf, signPayload } from '../result.mjs';
 
 const commit = 'c'.repeat(40);
 const current = '0.3.0-rc.10';
@@ -13,6 +14,20 @@ const previous = '0.3.0-rc.9';
 const script = join(gateDir, 'lib/compat.mjs');
 const cli = (entry, ...args) => spawnSync(process.execPath, [entry, ...args], { encoding: 'utf8' });
 const impl = () => import('../lib/compat.mjs');
+
+function sandbox(t) {
+  const dir = tempDir(t);
+  for (const sub of ['tools/gate/lib', 'packages/shared/src']) mkdirSync(join(dir, sub), { recursive: true });
+  for (const file of ['compat.mjs', 'compat-release.mjs']) copyFileSync(join(gateDir, 'lib', file), join(dir, 'tools/gate/lib', file));
+  copyFileSync(join(gateDir, 'result.mjs'), join(dir, 'tools/gate/result.mjs'));
+  copyFileSync(join(gateDir, 'lib/groups.sh'), join(dir, 'tools/gate/lib/groups.sh'));
+  copyFileSync(join(gateDir, '../../packages/shared/src/release-order.mjs'), join(dir, 'packages/shared/src/release-order.mjs'));
+  const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=Compat Fixture', '-c', 'user.email=compat@example.invalid',
+    '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], { encoding: 'utf8' }).trim();
+  git('init', '-q');
+  git('commit', '--allow-empty', '-qm', 'candidate');
+  return { dir, git, entry: join(dir, 'tools/gate/lib/compat.mjs') };
+}
 
 function cache(t) {
   const dir = tempDir(t);
@@ -48,22 +63,97 @@ test('G5 replaces installer; local artifacts are never eligible for tree reuse',
 });
 
 test('absent provisioning and absent functional driver are blocked, never green', (t) => {
-  const { dir, path } = cache(t);
-  for (const args of [[], [path + '.missing', commit]]) {
-    const result = cli(script, ...args);
-    assert.equal(result.status, 78, result.stderr);
-    assert.match(result.stderr, /^BLOCKED compat:/m);
-    assert.equal(result.stdout, '');
-  }
+  const { data, path, save } = cache(t);
+  const absent = cli(script);
+  assert.equal(absent.status, 78, absent.stderr);
+  assert.match(absent.stderr, /^BLOCKED compat:/m);
+  assert.equal(absent.stdout, '');
   // Q must exercise the unwired path even after a driver is added to the live tree.
-  for (const sub of ['tools/gate/lib', 'packages/shared/src']) mkdirSync(join(dir, sub), { recursive: true });
-  const unwired = join(dir, 'tools/gate/lib/compat.mjs');
-  copyFileSync(script, unwired);
-  copyFileSync(join(gateDir, '../../packages/shared/src/release-order.mjs'), join(dir, 'packages/shared/src/release-order.mjs'));
-  const result = cli(unwired, path, commit);
+  const { entry, git } = sandbox(t);
+  git('tag', '-am', 'first native', 'v0.3.0-rc.5');
+  git('commit', '--allow-empty', '-qm', 'prior native release');
+  git('tag', '-am', 'prior native', `v${previous}`);
+  const previousCommit = git('rev-parse', 'HEAD');
+  git('commit', '--allow-empty', '-qm', 'next candidate');
+  const head = git('rev-parse', 'HEAD');
+  const missing = cli(entry, path + '.missing', head);
+  assert.equal(missing.status, 78, missing.stderr);
+  assert.match(missing.stderr, /^BLOCKED compat: compat\.json is missing/m);
+  assert.equal(missing.stdout, '');
+  data.commit = head;
+  save();
+  let result = cli(entry, path, head);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /must be from native tag v0\.3\.0-rc\.9/);
+  data.previous.commit = previousCommit;
+  save();
+  result = cli(entry, path, head);
   assert.equal(result.status, 78, result.stderr);
   assert.match(result.stderr, /^BLOCKED compat:.*compat-driver\.mjs/m);
   assert.equal(result.stdout, '');
+});
+
+test('only HEAD at the annotated first native release can report not applicable', (t) => {
+  const { git, entry } = sandbox(t);
+  const run = (...args) => cli(entry, '', git('rev-parse', 'HEAD'), ...args);
+  assert.equal(run('0.3.0-rc.5').status, 78, 'a caller-supplied version cannot authorize N/A');
+  git('tag', 'v0.3.0-rc.5');
+  assert.equal(run().status, 78, 'a lightweight tag cannot authorize N/A');
+  git('tag', '-f', '-am', 'first native', 'v0.3.0-rc.5');
+  const transition = run();
+  assert.equal(transition.status, 79, transition.stderr);
+  assert.match(transition.stdout, /N\/A.*0\.3\.0-rc\.5.*no prior native release/i);
+  assert.doesNotMatch(transition.stdout, /pass/i);
+  git('tag', '-am', 'different release at the same commit', 'v0.3.0-rc.6');
+  assert.notEqual(run().status, 79);
+  git('commit', '--allow-empty', '-qm', 'next');
+  assert.equal(run().status, 78, 'an ancestor tag cannot authorize N/A');
+});
+
+test('gate item recording reserves N/A for the exact compat row and tag', (t) => {
+  const { dir, git } = sandbox(t);
+  const run = (item, manifest = '') => spawnSync('bash', ['-c', `
+    GATE=$PWD/tools/gate REPO=$PWD GATE_OUT=$PWD GATE_NODE=$1 PF_COMPAT_MANIFEST=$3
+    source "$GATE/lib/groups.sh"
+    gate_isolate() { shift; "$@"; }
+    say() { :; }
+    : > codes.tsv
+    gate_run_item G5 "$2" cmd netns 'exit 79'
+    cut -f1,2 codes.tsv
+  `, 'gate-fixture', process.execPath, item, manifest], { encoding: 'utf8', cwd: dir });
+  assert.equal(run('compat').stdout.trim(), 'G5.compat\t79');
+  git('tag', '-am', 'first native', 'v0.3.0-rc.5');
+  assert.equal(run('compat').stdout.trim(), 'G5.compat\tna:0.3.0-rc.5');
+  assert.equal(run('compat', '/missing.json').stdout.trim(), 'G5.compat\t79');
+  assert.equal(run('host-native').stdout.trim(), 'G5.host-native\t79');
+});
+
+test('signed not-applicable evidence is distinct from 0 and cannot release a different version', (t) => {
+  const { dir, git } = sandbox(t);
+  const head = git('rev-parse', 'HEAD');
+  const { privatePem, publicPem } = keys();
+  const pub = join(dir, 'public.pem');
+  const result = join(dir, 'gate.result');
+  const original = record(head);
+  const native = 'item\tG5.host-native\t0\t/log\trun\n';
+  const compatItem = (status) => `item\tG5.compat\t${status}\t/log\trun\n`;
+  const save = (extra) => writeFileSync(result, signPayload(payloadOf(original + extra), privatePem));
+  writeFileSync(pub, publicPem);
+  const verify = (version) => cli(join(dir, 'tools/gate/result.mjs'), 'verify', '--public-key', pub,
+    '--commit', head, '--release', '--release-version', version, result);
+  save(native + compatItem('na:0.3.0-rc.5'));
+  assert.equal(verify('0.3.0-rc.5').status, 1, 'no tag');
+  git('tag', '-am', 'first native', 'v0.3.0-rc.5');
+  const accepted = verify('0.3.0-rc.5');
+  assert.equal(accepted.status, 0, accepted.stderr);
+  assert.match(accepted.stdout, /G5\.compat N\/A/);
+  assert.equal(verify('0.3.0-rc.6').status, 1, 'exception is bound to the requested release version');
+  save(native);
+  assert.equal(verify('0.3.0-rc.6').status, 1, 'omitted compat item');
+  save(compatItem('na:0.3.0-rc.5'));
+  assert.equal(verify('0.3.0-rc.5').status, 1, 'host-native not run');
+  save(native + compatItem('78'));
+  assert.equal(verify('0.3.0-rc.5').status, 1, 'blocked is not N/A');
 });
 
 test('provisioning binds both release pairs to explicit versions, candidate commit and bytes', async (t) => {

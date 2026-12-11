@@ -4,6 +4,7 @@ import { lstat, readFile } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../packages/shared/src/release-order.mjs';
+import { checkoutHead, compatNAExit, firstNative, firstNativeTransition, nativeReleaseTags } from './compat-release.mjs';
 
 class Blocked extends Error {}
 
@@ -39,11 +40,15 @@ async function jsonFile(path, label) {
   }
 }
 
-export async function loadArtifacts(path, commit) {
+export async function loadArtifacts(path, commit, prior) {
   if (!path) throw new Blocked('set PF_COMPAT_MANIFEST to a local compat.json');
   const manifest = await jsonFile(path, 'compat.json');
   requireThat(manifest?.schema === 1, 'compat.json: expected schema 1');
   requireThat(/^[0-9a-f]{40}$/.test(commit ?? '') && manifest.commit === commit, 'compat.json: candidate commit does not match HEAD');
+  if (prior) {
+    requireThat(manifest.previous?.commit === prior.commit && ['client', 'host'].every((role) => manifest.previous[role]?.version === prior.version),
+      `compat.json: previous client and host must be from native tag v${prior.version} at ${prior.commit}`);
+  }
   const digests = new Set();
   const releases = { current: {}, previous: {} };
   if (manifest.outside !== undefined) releases.outside = {};
@@ -145,7 +150,16 @@ export async function runMatrix({ current, previous, outside }, openPair) {
 
 async function main([path, commit]) {
   try {
-    const releases = await loadArtifacts(path, commit);
+    if (!path && !commit) throw new Blocked('set PF_COMPAT_MANIFEST to a local compat.json');
+    requireThat(/^[0-9a-f]{40}$/.test(commit ?? '') && commit === checkoutHead(), 'candidate commit does not match HEAD');
+    const tags = nativeReleaseTags(commit);
+    if (!path && firstNativeTransition(tags, commit)) {
+      console.log(`N/A compat: ${firstNative} has no prior native release; legacy-container refusal is separate evidence`);
+      return compatNAExit;
+    }
+    const prior = tags.find((tag) => tag.commit !== commit);
+    if (!prior?.annotated) throw new Blocked('the previous native release tag is not available as an annotated ancestor');
+    const releases = await loadArtifacts(path, commit, prior);
     const driver = new URL('./compat-driver.mjs', import.meta.url);
     await regular(driver, 'in-tree compat-driver.mjs (functional release driver)');
     const { openPair } = await import(driver.href);

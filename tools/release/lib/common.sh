@@ -1122,7 +1122,7 @@ gate_result_check() {
   [[ -f $GATE_RECORDS/$1.result ]] ||
     { echo "提交 ${1:0:12} 没有本地门禁的签名结果（$GATE_RECORDS/$1.result）：先在它的 worktree 里跑 tools/gate/gate.sh --release"; return 1; }
   node "$REPO/tools/gate/result.mjs" verify --public-key "$2" --commit "$1" --groups "$REPO/tools/gate/groups.tsv" --release \
-    "$GATE_RECORDS/$1.result"
+    --release-version "${VERSION:-}" "$GATE_RECORDS/$1.result"
 }
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,

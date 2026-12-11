@@ -11,7 +11,7 @@
 #               origin/main, else HEAD^1)
 #   --out DIR   logs and scratch (default SCRATCH/sessions/<UTC>-gate-<commit>)
 #   --groups    only these groups (prep always first): a partial run, no record and no signature
-# Exit 0 when every item of the run is 0.
+# Exit 0 when every item is 0 or an authorized not-applicable disposition.
 set -uo pipefail
 GATE=$(cd -- "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")" && pwd -P)
 # shellcheck source=../release/lib/env-settings.sh
@@ -103,7 +103,7 @@ if [[ -n $(find "$inherited_state" -mindepth 1 -print -quit) ]]; then
   echo "gate.sh: a test wrote the station state it inherited ($inherited_state: $(find "$inherited_state" -mindepth 1 | head -n 5 | tr '\n' ' ')): no record" >&2
   exit 1
 fi
-failed=$(awk -F '\t' '$2 != 0 { printf "%s=%s ", $1, $2 }' "$codes")
+failed=$(awk -F '\t' '$2 != "0" && !($1 == "G5.compat" && $2 == "na:0.3.0-rc.5" && $4 == "run") { printf "%s=%s ", $1, $2 }' "$codes")
 if [[ -z $only ]]; then
   rec=$GATE_RECORDS/$commit.txt
   { printf 'commit\t%s\n' "$commit"; printf '%s\n' "$fp_tools"; } > "$out/fingerprint.txt"
@@ -112,4 +112,6 @@ if [[ -z $only ]]; then
   say "记录 $rec；签名结果 $GATE_RECORDS/$commit.result"
 fi
 if [[ -n $failed ]]; then say "门禁 ${commit:0:12}：失败 $failed"; exit 1; fi
-say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项）"
+na=$(awk -F '\t' '$2 ~ /^na:/ { print $1 "=" $2 }' "$codes")
+if [[ -n $na ]]; then say "门禁 ${commit:0:12}：无失败；不适用：$na"
+else say "门禁 ${commit:0:12}：全部 0（$(wc -l < "$codes") 项）"; fi
