@@ -101,6 +101,7 @@ export interface JobsCell {
   shuttingDown(): boolean;
   /** Go d.drainRefusal: the refusal of new work while a change drains (a PfError), null when none */
   drainRefusal(): Error | null;
+  hostPauseRefusal?(): Error | null;
   /**
    * Go d.drainGate + d.admitting.Add(1): the route calls it synchronously right after a null drainRefusal (JS runs
    * the two as one step, as Go's gate does) and calls the answer once its enqueue settled (Add(-1)).

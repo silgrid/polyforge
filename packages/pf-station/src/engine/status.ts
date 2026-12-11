@@ -1,16 +1,5 @@
-// status.ts — the engine's own routes (ENGINE_ROUTES, three Host rows): GET /status (the Host aggregate, or one Cell's
-// snapshot), POST /ops/config (the Host's ceiling over every Cell, or one Cell's) and POST /ops/drain (the
-// Host-wide upgrade drain). The launcher's idle check and drain read these; the keys are dev.28's
-// (cli.StatusResponse, protocol schema). Go: internal/polyforge/daemon/{routes.go statusJobs/statusSnapshot/
-// opsConfigRoute/applyOpsConfig/supervisionStatus, cells.go statusRoute/opsConfigRoute, upgradedrain.go}.
-// (polyforge#286 dev.29 E6; dev.30 ROUTES: the Host's and the Cell's rows of GET /status and POST /ops/config are one
-// Host row each — the user face naming a profile gets that Cell's answer.)
-//
-// Reach (project rule: every new entry states whether a step agent reaches it):
-//   - GET /status: any caller, a step or task agent included (a read; the E0 guard lets agents read it; an agent
-//     gets the Host aggregate): it carries names, counts and paths, never a credential or a value of the environment;
-//   - POST /ops/config, POST /ops/drain: the user face only — the E0 guard refuses a step or task token DAEMON-403
-//     before the handler.
+// The status read is available to agents; the Host's write routes are not. The Kiri launcher still uses /ops/drain
+// and its wire shape. Remove that route when Kiri no longer starts this station.
 
 import { contractRange, version } from '@polyforge/pf-cli/kernel';
 import { formatDuration } from '@polyforge/pf-core/gostd';
@@ -22,6 +11,7 @@ import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';
 import { faceStatus, reloadStatusSnapshot, type CellRegistry } from '../cells/index.ts';
 import { decodeBody } from '../jobs/body.ts';
+import { ClaimPaused } from '../jobs/sessionclaim.ts';
 import { ErrShuttingDown } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
 import { commandPathNow, stepPathNow } from '../step/index.ts';
@@ -237,18 +227,38 @@ export function opsConfigRoute(h: HostView): RouteHandler {
   };
 }
 
-/** Go upgradeDrain: the Host-wide upgrade drain (in memory; it ends with the restart the upgrade performs). */
 export class UpgradeDrain {
-  #set = false;
+  #mode: 'open' | 'upgrade' | 'paused' | 'startup' = 'open';
+  #startup?: Promise<void>;
+  #resumeRecovery?: () => void;
   setUpgrade(): void {
-    this.#set = true;
+    if (this.#mode === 'open') this.#mode = 'upgrade';
   }
-  upgrading(): boolean {
-    return this.#set;
+  pause(): boolean {
+    if (this.#mode === 'upgrade') return false;
+    if (this.#mode === 'open') this.#mode = 'paused';
+    return true;
   }
-  /** the DAEMON-409 every admission of new work gets while the drain is set (null when it is not) */
+  pauseOnStart(): void {
+    this.#mode = 'startup';
+    this.#startup = new Promise(resolve => { this.#resumeRecovery = resolve; });
+  }
+  resume(): boolean {
+    if (this.#mode === 'upgrade') return false;
+    this.#mode = 'open';
+    this.#startup = undefined;
+    this.#resumeRecovery?.();
+    this.#resumeRecovery = undefined;
+    return true;
+  }
+  // Live pauses drain admitted work; validation holds both queued claims and crash recovery.
+  startupHold(): Promise<void> | undefined { return this.#startup; }
+  hostPauseRefusal(): Error | null {
+    return this.#mode === 'paused' || this.#mode === 'startup' ?
+      new PfError(ERROR_CODES.ErrDaemonConflict, 'this Host is paused: new work is refused until `pf resume --host`') : null;
+  }
   refusal(): Error | null {
-    if (!this.#set) return null;
+    if (this.#mode !== 'upgrade') return this.hostPauseRefusal();
     return new PfError(ERROR_CODES.ErrDaemonConflict, 'this Host is draining for an upgrade (`pf ops drain --upgrade`): new submits, automatic claims and task spawns are refused and nothing is queued — running work goes on; the refusal ends with the station restart (an upgrade called off: run the update again from Settings → 主机 → 「检查更新」, or restart the host container)');
   }
 }
@@ -261,11 +271,12 @@ export function upgradeIdle(c: CellEngine): boolean {
 }
 
 /** Go busyCells: the serving Cells that hold work. */
-export function busyCells(h: Pick<HostView, 'registry' | 'cellOf'>): string[] {
+export function busyCells(h: Pick<HostView, 'registry' | 'cellOf'>, countSessions = false): string[] {
   const busy: string[] = [];
   for (const e of h.registry.sorted()) {
     if (e.cell === null) continue;
-    if (!upgradeIdle(h.cellOf(e.cell))) busy.push(e.profile);
+    const cell = h.cellOf(e.cell);
+    if (!upgradeIdle(cell) || (countSessions && cell.sessions.list().some(c => c.state !== ClaimPaused))) busy.push(e.profile);
   }
   return busy;
 }
@@ -299,9 +310,26 @@ export function opsDrainRoute(h: HostView): RouteHandler {
   };
 }
 
+function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
+  return h => async req => {
+    if (req.identity.kind === 'user' && req.identity.profile !== '') {
+      return answerError(ERROR_CODES.ErrDaemonBadInput, 'Host pause and resume take no profile');
+    }
+    if (req.body.length > 0) return answerError(ERROR_CODES.ErrDaemonBadInput, 'Host pause and resume take no request body');
+    if (!(paused ? h.drain.pause() : h.drain.resume())) {
+      return answerError(ERROR_CODES.ErrDaemonConflict, 'the launcher owns the upgrade drain');
+    }
+    if (!paused) return answerJSON(200, JSON.stringify({ paused }));
+    const busy = busyCells(h, true);
+    return answerJSON(200, JSON.stringify({ paused, idle: busy.length === 0, busyCells: busy }));
+  };
+}
+
 /** The engine's own rows, all at the Host layer. */
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
   { scope: 'host', method: 'GET', path: '/status', handler: statusRoute },
   { scope: 'host', method: 'POST', path: '/ops/config', handler: opsConfigRoute },
   { scope: 'host', method: 'POST', path: '/ops/drain', handler: opsDrainRoute },
+  { scope: 'host', method: 'POST', path: '/ops/pause', userOnly: true, handler: hostPauseRoute(true) },
+  { scope: 'host', method: 'POST', path: '/ops/resume', userOnly: true, handler: hostPauseRoute(false) },
 ]);

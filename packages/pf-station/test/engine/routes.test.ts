@@ -65,6 +65,8 @@ const DEV29_ROWS = [
 
 /** The rows added since that table: one auto-pull wave now (POST /ops/pull), this host's environments (`pf ops envs`), the lane analysis, the session claims (`pf submit --session`) and an analysis task's work item list (`pf task queue`). */
 const ADDED_ROWS = [
+  'host POST /ops/pause',
+  'host POST /ops/resume',
   'cell POST /ops/pull',
   'cell GET /ops/envs',
   'cell GET /ops/envs/show',
@@ -173,6 +175,30 @@ test('GET /status: the Host aggregate without a profile (and for an agent), the 
     const head = await w.call('HEAD', '/status', user('alpha'));
     assert.equal(head.status, 200);
     assert.equal(head.text, '');
+  } finally {
+    await dispose(w);
+  }
+});
+
+test('host pause and resume are user-only, host-wide, and leave the work-item pause route unchanged', T, async () => {
+  const w = await world();
+  try {
+    for (const action of ['pause', 'resume']) {
+      const path = `/ops/${action}`;
+      for (const id of [agent('step', 'default'), agent('task', 'alpha')]) {
+        assert.equal((await w.call('POST', path, id)).status, 403);
+      }
+      assert.equal((await w.call('POST', path, user('alpha'))).status, 400);
+      assert.equal((await w.call('POST', path, user(), '{}')).status, 400);
+    }
+    assert.deepEqual((await w.call('POST', '/ops/pause', user())).json(), { paused: true, idle: true, busyCells: [] });
+    for (const profile of ['default', 'alpha']) {
+      const barred = await w.call('POST', '/jobs/wi_1/claim', user(profile));
+      assert.equal(barred.status, 409, barred.text);
+      assert.match(barred.json().detail, /Host is paused/);
+    }
+    assert.equal((await w.call('POST', '/jobs/wi_1/pause', user())).status, 404);
+    assert.deepEqual((await w.call('POST', '/ops/resume', user())).json(), { paused: false });
   } finally {
     await dispose(w);
   }

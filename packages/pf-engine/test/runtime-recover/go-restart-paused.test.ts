@@ -35,6 +35,28 @@ async function writeTranscript(path: string): Promise<void> {
   await writeFile(path, '{"type":"message_end"}\n');
 }
 
+test('startup hold loads retained records without attaching until host resume', { timeout: 20_000 }, async () => {
+  const hub = new FakeHub();
+  const rig = await newTestRuntime({}, hub);
+  try {
+    const wi = 'wi_startup_hold';
+    const rec = matrixRecord(rig, wi, { state: StatePaused, clean_pause: true });
+    hub.hold(wi, rec.session_id, 'paused');
+    await writeStateFile(rig, [rec]);
+    await writeTranscript(rec.transcript);
+    const gate = Promise.withResolvers<void>();
+    await restart(rig.r, new AbortController().signal, gate.promise);
+    await settleOps(rig.r, 10_000);
+    assert.equal(hub.verifyCount(wi), 0);
+    assert.equal(jobOf(rig.r, wi)?.state, StatePaused);
+    gate.resolve();
+    await waitFor(() => hub.attaches.length === 1, 5_000, 'retained session attaches after host resume');
+    await settleOps(rig.r, 10_000);
+  } finally {
+    await rig.cleanup();
+  }
+});
+
 // paused_revalidate_test.go
 
 /**

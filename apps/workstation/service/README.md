@@ -1,5 +1,34 @@
 # Workstation service
 
+## Native Linux bundle
+
+The service account runs `current/runtime/bin/node current/station/station.mjs`
+with no engine arguments. The station uses the same release's `bin/pf`,
+`workflows/` and `web/`, and the account's normal HOME for pf and harnesses.
+See [native station configuration](../../../docs/reference/config.md#native-linux-station)
+for the systemd environment. On a native host the old launcher lifecycle,
+container and system package controls and destructive workspace delete route
+are not served. Workspace selection and removal are separate from boot.
+
+Readiness, without credentials (all four checks must pass):
+
+- `HEAD http://127.0.0.1:P/app/`: 200 with a non-empty page.
+- `GET http://127.0.0.1:P/api/web-auth`: 200 with `enabled: true` and
+  `authenticated: false`.
+- `pf --json ops status` as the service account: `/status` on its local Unix
+  socket answers 200, including the running version.
+- `GET http://127.0.0.1:8420/api/v1/me`: 401 with `code: AUTH-401` from AIHub.
+
+`GET /api/version` on the page listener answers `{version, minClient}` from
+`.release.json`. It follows the page's origin check but needs no login and
+is reachable by step agents. The separate preview listener serves no page
+shell or API. System Tailscale Serve preserves the configured public Host
+on each listener. The lifecycle script checks stability before using
+`pf resume --host`; the Unix socket's pause/resume writes refuse step and
+task tokens.
+
+## Launcher-managed Kiri and source development
+
 Run `node --disable-warning=ExperimentalWarning src.ts` or `npm start` from this directory with Node 24. The service has no npm dependencies. Pi and Claude Code are ordinary user installs under `$HOME/.local` (see Harnesses).
 
 | Environment | Value |

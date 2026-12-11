@@ -49,7 +49,9 @@ export const remoteRefused = '对外访问只放行此主机登录的 Tailscale 
  * Both throw a TypeError on a value outside these rules: an FQDN (no short name, no IP), no port, path or credentials,
  * not the primary's host, a login of 1–512 printable characters.
  */
-export function createOrigins(primary: URL, { remoteHttp = false, preview }: { remoteHttp?: boolean; preview?: URL } = {}) {
+export function createOrigins(primary: URL, { remoteHttp = false, preview, native }: {
+  remoteHttp?: boolean; preview?: URL; native?: { local: URL; localPreview: URL };
+} = {}) {
   const scheme = remoteHttp ? 'http:' : 'https:';
   let remote: RemoteOrigin | undefined;
   /** The remote origin's preview origin, made with it. */
@@ -93,6 +95,7 @@ export function createOrigins(primary: URL, { remoteHttp = false, preview }: { r
     /** The preview origin of host origin `home` (the primary or the current remote one); undefined when it has none. */
     previewOf(home: URL): URL | undefined {
       if (home.origin === primary.origin) return preview;
+      if (native && home.origin === native.local.origin) return native.localPreview;
       if (remote && home.origin === remote.origin.origin) return remotePreview;
     },
 
@@ -104,6 +107,8 @@ export function createOrigins(primary: URL, { remoteHttp = false, preview }: { r
       const host = hosts[0].toLowerCase();
       if (host === primary.host) return { origin: primary };
       if (preview && host === preview.host) return { origin: preview, previewOf: primary };
+      if (native && host === native.local.host) return { origin: native.local };
+      if (native && host === native.localPreview.host) return { origin: native.localPreview, previewOf: native.local };
       const current = remote;
       const currentPreview = remotePreview;
       if (current && host === current.origin.host) return { origin: current.origin, remote: current };

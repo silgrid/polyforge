@@ -155,6 +155,10 @@ export function drain(engine: EngineTransport, req: DrainRequest): Promise<RawJS
   return callEngine(engine, 'POST', '/ops/drain', { body: new GoTyped(DrainRequest, req) });
 }
 
+export function hostPause(engine: EngineTransport, paused: boolean): Promise<RawJSON> {
+  return callEngine(engine, 'POST', paused ? '/ops/pause' : '/ops/resume');
+}
+
 /** Go TaskList: GET /task/list. */
 export function taskListRoute(engine: EngineTransport): Promise<RawJSON> {
   return callEngine(engine, 'GET', '/task/list');

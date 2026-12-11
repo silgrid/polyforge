@@ -60,7 +60,7 @@ export interface Lifecycle {
 
   // restart.go
   /** Runtime.Restart (restart.go:129): the startup reconciliation of the persisted records (RuntimeFacade.restart). */
-  restart(signal: AbortSignal): Promise<void>;
+  restart(signal: AbortSignal, resumeRecovery?: Promise<void>): Promise<void>;
   /** Runtime.reconcile (restart.go:185): one record's reconciliation, run as a turn of wi's actor (the retry timer posts it). */
   reconcile(wi: string): Promise<void>;
   /** Runtime.revalidatePaused (restart.go:904): posts every idle PAUSED, END_PENDING and SEALING record's revalidation (Run's tick). */

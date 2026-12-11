@@ -1,6 +1,7 @@
 import { mkdirSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { isAbsolute, join, relative, sep } from 'node:path';
+import { readSmallFile } from './state-file.ts';
 import type { Pf } from './station-pf.ts';
 
 export type Config = {
@@ -9,6 +10,11 @@ export type Config = {
   workspace: string;
   host: string;
   port: number;
+  native?: {
+    local: URL;
+    localPreview: URL;
+    release: { version: string; minClient: string };
+  };
   /** PF_STATION_ORIGIN, the primary origin; the remote one (对外访问) is set at run time (origins.ts). */
   origin: URL;
   /**
@@ -79,13 +85,18 @@ function directory(path: string): string {
   return canonical;
 }
 
-export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
-  const password = env.PF_STATION_PASSWORD;
-  if (!password?.trim() || password.length > 4096 || password.includes('\0')) {
-    throw new Error('PF_STATION_PASSWORD must be set and contain at most 4096 characters.');
-  }
-  const host = env.PF_STATION_HOST ?? '127.0.0.1';
-  const rawOrigin = env.PF_STATION_ORIGIN ?? '';
+export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: string): Config {
+  const home = homedir();
+  const legacyPassword = releaseRoot ? undefined : env.PF_STATION_PASSWORD;
+  if (!releaseRoot && !validKey(legacyPassword)) throw new Error('PF_STATION_PASSWORD must be set and contain at most 4096 characters.');
+  const host = releaseRoot ? '127.0.0.1' : env.PF_STATION_HOST ?? '127.0.0.1';
+  const rawPort = env.PF_STATION_PORT ?? '30141';
+  const port = Number(rawPort);
+  const limit = releaseRoot ? 65534 : 65535;
+  if (!/^\d+$/.test(rawPort) || port < 1 || port > limit) throw new Error(`PF_STATION_PORT must be between 1 and ${limit}.`);
+  const local = new URL(`http://127.0.0.1:${port}`);
+  const localPreview = new URL(`http://127.0.0.1:${releaseRoot ? port + 1 : port}`);
+  const rawOrigin = env.PF_STATION_ORIGIN || (releaseRoot ? local.origin : '');
   let origin: URL;
   try {
     origin = new URL(rawOrigin);
@@ -94,24 +105,29 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   } catch {
     throw new Error('PF_STATION_ORIGIN must be an HTTP or HTTPS origin without path, query, fragment or credentials.');
   }
-  const previewOrigin = env.PF_STATION_PREVIEW_ORIGIN ? readPreviewOrigin(env.PF_STATION_PREVIEW_ORIGIN, origin) : undefined;
-  const rawPort = env.PF_STATION_PORT ?? '30141';
-  const port = Number(rawPort);
-  if (!/^\d+$/.test(rawPort) || port < 1 || port > 65535) throw new Error('PF_STATION_PORT must be between 1 and 65535.');
-  const statePath = env.PF_STATION_STATE ?? join(homedir(), '.local', 'state', 'polyforge', 'station');
-  const workPath = env.PF_STATION_WORKSPACE ?? '/workspace';
+  const previewOrigin = env.PF_STATION_PREVIEW_ORIGIN ? readPreviewOrigin(env.PF_STATION_PREVIEW_ORIGIN, origin) :
+    releaseRoot ? (origin.origin === local.origin ? localPreview : new URL(`${origin.protocol}//${origin.hostname}:8443`)) : undefined;
+  if (releaseRoot && (origin.host === localPreview.host || (previewOrigin?.host === local.host))) {
+    throw new Error('Station and preview origins must not share a Host with the other loopback listener.');
+  }
+  const statePath = env.PF_STATION_STATE ?? join(home, '.local', 'state', 'polyforge', 'station');
+  const workPath = releaseRoot ? home : env.PF_STATION_WORKSPACE ?? '/workspace';
   let workspace: string;
   let web: string | undefined;
   let state: string;
   try { workspace = directory(workPath); } catch { throw new Error('PF_STATION_WORKSPACE must be an existing directory.'); }
-  if (env.PF_STATION_WEB !== undefined) {
-    try { web = directory(env.PF_STATION_WEB); } catch { throw new Error('PF_STATION_WEB must be an existing directory.'); }
+  const webPath = releaseRoot ? join(releaseRoot, 'web') : env.PF_STATION_WEB;
+  if (webPath !== undefined) {
+    try { web = directory(webPath); } catch { throw new Error(`${releaseRoot ? 'The station Web root' : 'PF_STATION_WEB'} must be an existing directory.`); }
   }
   try {
     mkdirSync(statePath, { recursive: true, mode: 0o700 });
     state = directory(statePath);
   } catch { throw new Error('Cannot open PF_STATION_STATE.'); }
   if (web && (contains(web, state) || contains(state, web))) throw new Error('PF_STATION_WEB and PF_STATION_STATE must be disjoint.');
+  const password = releaseRoot ? readHostKey(state) : legacyPassword!;
+  if (releaseRoot) return { password, state, workspace, host, port, origin, previewOrigin, web, pf: join(releaseRoot, 'bin/pf'),
+    native: { local, localPreview, release: readRelease(releaseRoot) } };
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
   let httpsCa: URL | undefined;
@@ -121,6 +137,34 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): Config {
   }
   return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, previewOrigin, web, pf, httpsCa,
     remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST), stateHost: hostPath(env.PF_STATION_STATE_HOST) };
+}
+
+function readHostKey(state: string): string {
+  const file = readSmallFile(join(state, 'host', 'host-key'), 4097);
+  if (file.kind !== 'file' || file.changed || (file.stat.mode & 0o077n) !== 0n || file.stat.uid !== BigInt(process.getuid!())) {
+    throw new Error('host/host-key must be a private regular file owned by the station account.');
+  }
+  const key = file.bytes.toString('utf8').replace(/\n$/, '');
+  if (!validKey(key)) throw new Error('host/host-key must contain a valid station key.');
+  return key;
+}
+
+function validKey(value: string | undefined): value is string {
+  return Boolean(value?.trim() && value.length <= 4096 && !value.includes('\0'));
+}
+
+function readRelease(root: string): { version: string; minClient: string } {
+  const file = readSmallFile(join(root, '.release.json'), 16_384);
+  const versionString = /^[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+  try {
+    if (file.kind === 'file' && !file.changed) {
+      const { version, minClient } = JSON.parse(file.bytes.toString('utf8'));
+      if (typeof version === 'string' && versionString.test(version) && typeof minClient === 'string' && versionString.test(minClient)) {
+        return { version, minClient };
+      }
+    }
+  } catch { /* report only the invalid field contract, never the file contents */ }
+  throw new Error('Native .release.json must declare version and minClient.');
 }
 
 /**

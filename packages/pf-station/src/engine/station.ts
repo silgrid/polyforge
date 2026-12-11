@@ -247,6 +247,8 @@ class Station implements EngineHost {
       taskSlots: this.#taskSlots,
       admission: this.#admission,
       upgradeDrainRefusal: () => this.#drain.refusal(),
+      hostPauseRefusal: () => this.#drain.hostPauseRefusal(),
+      hostStartupHold: () => this.#drain.startupHold(),
       defaultLive: () => {
         const e = this.#registry.entry(DefaultProfile);
         return e === undefined || e.cell === null ? null : engineOf(e.cell).live;
@@ -352,6 +354,7 @@ class Station implements EngineHost {
     await recoverDeploys(this.dataDir, this.#now(), log).catch((err: unknown) => log(`station: the interrupted environment deploys were not recovered: ${(err as Error).message}`));
     try {
       await stampServedLayout(this.dataDir, this.#now());
+      if (this.#opts.hostPausedOnStart?.()) this.#drain.pauseOnStart();
       for (const e of this.#registry.sorted()) {
         if (e.cell === null) continue;
         const c = engineOf(e.cell);

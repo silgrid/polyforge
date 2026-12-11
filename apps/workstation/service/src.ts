@@ -1,5 +1,6 @@
+import { lstatSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { resolve } from 'node:path';
+import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
@@ -21,7 +22,7 @@ import { errorText } from '@polyforge/pf-core/errors';
  * and 1 s after a configuration write (engine-state.ts; the launcher serves the pages degraded meanwhile). An engine
  * that stops on its own ends the station, which the launcher restarts (crash equals shutdown).
  */
-async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, state: string, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
+async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, config: ReturnType<typeof readConfig>, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
   // The engine's environment: the station's (its secrets already removed), ~/.local/bin first on PATH so the steps it
   // spawns find the tools the owner installed there.
   const env = withUserBin({ ...process.env });
@@ -30,7 +31,8 @@ async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof cr
     const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),
       harnesses: cell => harnesses.statuses(cell),
       // 设置 › Harness › 环境变量: every pi step and pi task carries the owner's Pi variables, read at its start.
-      piEnv: () => piVariables(state) });
+      piEnv: () => piVariables(config.state),
+      hostPausedOnStart: () => config.native !== undefined && hostOperationPresent(config.state) });
     await engine.start();
     void engine.done.then(onStopped);
     return { engine };
@@ -45,7 +47,10 @@ async function main(): Promise<void> {
   let config: ReturnType<typeof readConfig>;
   let launch: EngineLaunch | undefined;
   let launchIssue: string | undefined;
-  try { launch = parseEngineArgs(process.argv.slice(2)); }
+  const args = process.argv.slice(2);
+  const releaseRoot = args.length === 0 && basename(process.argv[1] ?? '') === 'station.mjs' ?
+    fileURLToPath(new URL('../', import.meta.url)) : undefined;
+  try { launch = parseEngineArgs(args); }
   catch (error) {
     if (error instanceof EngineUsageError) {
       process.stderr.write(`${error.message}\n`);
@@ -57,7 +62,8 @@ async function main(): Promise<void> {
   try {
     // In a Bundle the station runs from <release>/station, whose skills/polyforge is pf's routing skill (session-skills.ts);
     // run from source there is none and nothing is linked.
-    config = { ...readConfig(), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
+    if (releaseRoot && launch) launch = { ...launch, workflowsDir: join(releaseRoot, 'workflows') };
+    config = { ...readConfig(process.env, releaseRoot), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
       workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)),
       ociFixup: fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url)),
       // resolved as the engine resolves it (createEngine's cwd, the same default)
@@ -70,7 +76,7 @@ async function main(): Promise<void> {
   }
   // The precondition reads the environment the image started the station with, before the deletions below. Both are
   // transition code for older apps and images: delete at the v0.3.0 release (station-preflight.ts).
-  const stationIssue = stationPreflight(config.state);
+  const stationIssue = config.native ? undefined : stationPreflight(config.state);
   if (stationIssue) config.stationIssue = stationIssue;
   // Runtime children must never inherit the station login secret. Pi and Claude keep their configuration in the
   // default ~/.pi/agent and ~/.claude: no child may be pointed elsewhere by an outdated image's variables.
@@ -127,7 +133,7 @@ async function main(): Promise<void> {
     retry = undefined;
     // Without the default system packages (git, python3, …) the engine would claim work it cannot do: it waits for
     // them, and an install that ends tries again at once.
-    const missing = await station.components().catch(() => undefined);
+    const missing = config.native ? undefined : await station.components().catch(() => undefined);
     if (missing) {
       attempting = false;
       down = missing;
@@ -135,7 +141,7 @@ async function main(): Promise<void> {
       schedule(engineRetryMs(failures));
       return;
     }
-    const started = await startEngine(launch, harnesses, config.state, code => {
+    const started = await startEngine(launch, harnesses, config, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;
       if (code !== 0) process.exitCode = code;
@@ -153,15 +159,27 @@ async function main(): Promise<void> {
     failures += 1;
     schedule(engineRetryMs(failures));
   }
-  server.once('error', () => {
-    process.stderr.write('Could not listen on the configured workstation address.\n');
-    process.exitCode = 1;
-    void stop('the workstation address is taken');
-  });
   process.once('SIGINT', () => void stop('SIGINT'));
   process.once('SIGTERM', () => void stop('SIGTERM'));
-  server.listen(config.port, config.host, () => process.stdout.write(`Workstation listening on ${config.host}:${config.port}\n`));
+  const listeners = [server, ...(station.previewServer ? [station.previewServer] : [])];
+  try {
+    await Promise.all(listeners.map((listener, offset) => new Promise<void>((resolve, reject) => {
+      listener.once('error', reject);
+      listener.listen(config.port + offset, config.host, resolve);
+    })));
+  } catch {
+    process.stderr.write('Could not listen on the configured workstation address.\n');
+    process.exitCode = 1;
+    await stop('the workstation address is taken');
+    return;
+  }
+  process.stdout.write(`Workstation listening on ${config.host}:${config.port}\n`);
   await attempt();
+}
+
+function hostOperationPresent(state: string): boolean {
+  try { return lstatSync(join(state, 'host', 'host-op.json'), { throwIfNoEntry: false }) !== undefined; }
+  catch { return true; }
 }
 
 /** The pf calls that write the Host or a Cell file (Settings' configuration edits, a workspace's init). */

@@ -138,8 +138,25 @@ address the Host aggregate (the Host ceiling, every Cell's jobs and one
 block per Cell; the aggregate's `tasks` counts — running, completed and the
 terminal states — sum every Cell with a running engine, so the Tasks badge
 and re-read trigger cover all of them); `PF_PROFILE` and the cwd never change their scope — only
-an explicit `--profile NAME` targets one Cell. `pf ops drain --upgrade
-[--force]` (polyforge#160) is always Host-level: it sets the Host-wide
+an explicit `--profile NAME` targets one Cell.
+
+**Native host maintenance.** Run `pf pause --host` and `pf resume --host`
+as the host account. They use the local station socket, take no work item
+or `--profile`, and do not change work-item pause state. `pf --json pause
+--host` sets the pause across all Cells, then answers
+`{"paused":true,"idle":bool,"busyCells":[…]}`. Exit 0 means the pause was
+set, not that the host is idle: repeat until `idle` is true. New work is
+refused (`DAEMON-409` on submits and claims); already-admitted work can
+finish. If `host/host-op.json` exists at startup, the native station starts
+paused and holds queued claims and crash recovery. `pf --json resume --host`
+answers `{"paused":false}` and reopens admission; it does not resume a
+paused work item. Both calls are idempotent. Step and task tokens get
+`DAEMON-403`. Missing `--host` on `resume`, a work item with `--host`, or
+`--profile` exits 1; an unknown flag exits 2. Only the host operator or the
+host operation should run these commands; force/cancel are not CLI flags.
+
+For a launcher-managed Kiri host, `pf ops drain --upgrade [--force]`
+(polyforge#160) is always Host-level: it sets the Host-wide
 upgrade drain — new work is refused on every Cell until the station
 restarts — and takes no `--profile`; a settled `pf pause` (`pause_settled`
 on its `pf ops status --json` row) does not keep the Host busy
@@ -206,7 +223,7 @@ when it is stale):
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet`, `feedback`, `msg` |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume --host`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
 | Management face (M1–M5) | `whoami`, `users`, `api-keys`, `machines`, `projects`, `backup`, `cell`, `config`, `workflows` |
 | Diagnostics | `doctor`, `version`, `init` |
 | Process | `aihub` |

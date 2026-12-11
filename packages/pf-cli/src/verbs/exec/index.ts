@@ -9,7 +9,7 @@
 // checks, the same requests.
 
 import type { Verb } from '../../kernel/command.ts';
-import { answerVerb, opsVerb, pauseVerb, submitVerb, wrapVerb } from './verbs_daemon.ts';
+import { answerVerb, opsVerb, pauseVerb, resumeHostVerb, submitVerb, wrapVerb } from './verbs_daemon.ts';
 import { overrideVerb } from './verbs_override.ts';
 import { paramsVerb } from './verbs_params.ts';
 import { taskVerb } from './verbs_task.ts';
@@ -18,6 +18,7 @@ export const verbs: Record<string, Verb> = {
   submit: submitVerb,
   answer: answerVerb,
   pause: pauseVerb,
+  resume: resumeHostVerb,
   wrap: wrapVerb,
   override: overrideVerb,
   params: paramsVerb,

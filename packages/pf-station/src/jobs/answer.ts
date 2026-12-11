@@ -213,6 +213,8 @@ async function answerParked(
   if (wk.kind === WakeCannotStart) return refuseCannotStart(ctx, wi, wk);
   // the wake ends in a claim: a machine that admits none refuses it before the caller opens the door
   if (cell.shuttingDown()) return answerError(ERROR_CODES.ErrDaemonGone, shuttingDownText);
+  const paused = cell.hostPauseRefusal?.();
+  if (paused) return answerErrorOf(paused);
   const wake = p.wake ?? '';
   if (wake === '') {
     return ack(200, { status: 'parked', at: '', kind: '', step: wk.step, spawn_n: wk.spawn, delivered: false, park, wake: wk.kind });
@@ -226,7 +228,10 @@ async function answerParked(
   // resume; a blocked one's rides the claim and lands in the claimed scene before the engine starts
   const at = formatRFC3339NanoUTC(BigInt(ctx.now().getTime()) * 1_000_000n);
   const line = engine.ownerMessageLine(wk.step, wk.spawn, text, by, at);
-  if ((await wakePark(ctx, wi, park, dir, line, originOf(p.origin))) === StartJoined) return relayJoined(ctx, signal, wi, park, text, by);
+  const done = cell.beginAdmit();
+  try {
+    if ((await wakePark(ctx, wi, park, dir, line, originOf(p.origin))) === StartJoined) return relayJoined(ctx, signal, wi, park, text, by);
+  } finally { done(); }
   const body = engine.ownerMessageEvent(line);
   body['park'] = park;
   body['wake'] = wk.kind;
