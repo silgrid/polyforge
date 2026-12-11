@@ -23,7 +23,7 @@ ENV=$APPS/workstation/channel/envelope.mjs
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
 openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
 mkdir -p "$T/mirror" "$T/comp" "$T/wrong"
-for c in pf station web workflows; do head -c 100 /dev/urandom > "$T/comp/$c.zip"; done
+for c in pf runtime station web workflows; do head -c 100 /dev/urandom > "$T/comp/$c.zip"; done
 cp "$T/comp/"*.zip "$T/wrong/"; printf x >> "$T/wrong/web.zip"
 head -c 2000 /dev/urandom > "$T/mac.zip"
 head -c 3000 /dev/urandom > "$T/arm64-base.tar.zst"
@@ -32,7 +32,7 @@ envelope() {   # envelope OUT PUBLISHED CHANNEL: a bundle envelope for amd64 as 
     import { readFileSync, writeFileSync, statSync } from "node:fs"; import { createHash, createPrivateKey } from "node:crypto";
     const [env, key, dir, out, published, channel] = process.argv.slice(2);   // argv[1] "_": envelope.mjs runs its CLI when it is argv[1]
     const { createEnvelope } = await import(env);
-    const components = ["pf", "station", "web", "workflows"].map(name => { const b = readFileSync(`${dir}/${name}.zip`);
+    const components = ["pf", "runtime", "station", "web", "workflows"].map(name => { const b = readFileSync(`${dir}/${name}.zip`);
       return { name, sha256: createHash("sha256").update(b).digest("hex"), size: b.length, expanded: 1, tree: "0".repeat(64) }; });
     const payload = { schema: 2, kind: "bundle", channel, version: "0.3.0-dev.26", platform: "linux/amd64", published, requires: { base: 1 }, components };
     writeFileSync(out, createEnvelope(Buffer.from(JSON.stringify(payload)), createPrivateKey(readFileSync(key)), "test"));' \
@@ -58,7 +58,7 @@ ok 'bundle-envelope + mac + site builder：stage 成功' build "$T/o1" "$T/items
 U=$T/o1/upload/files
 ok '信封原样上传为 manifest-<v>.json 与 manifest.json（不重签）' bash -c '
   cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest-0.3.0-dev.26.json" && cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest.json"' _ "$T/env.json" "$U"
-ok '四个组件按 sha256 进 blobs' bash -c 'for c in pf station web workflows; do cmp "$1/$c.zip" "$2/dl/channels/test/blobs/sha256/$(sha256sum < "$1/$c.zip" | cut -c1-64)" || exit 1; done' _ "$T/comp" "$U"
+ok '五个组件按 sha256 进 blobs' bash -c 'for c in pf runtime station web workflows; do cmp "$1/$c.zip" "$2/dl/channels/test/blobs/sha256/$(sha256sum < "$1/$c.zip" | cut -c1-64)" || exit 1; done' _ "$T/comp" "$U"
 ok '索引的 live 含 bundle/amd64 与 mac' bash -c 'jq -e ".live[\"bundle/amd64\"] == \"0.3.0-dev.26\" and .live.mac == \"0.3.0-dev.26\"" "$1/plan.json"' _ "$T/o1"
 ok '主页文件随同上传，install-mac.sh 钉住本次 mac zip 的 sha256，没有 SHA256SUMS' bash -c '
   test -s "$1/site/index.html" && grep -q "$(sha256sum < "$2" | cut -c1-64)" "$1/site/install-mac.sh" && test ! -e "$1/site/SHA256SUMS"' _ "$U" "$T/mac.zip"
