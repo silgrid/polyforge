@@ -5,7 +5,7 @@ import type {
   Binding, BindingConflict, BindingError, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder,
   WorkspaceFolders, WorkspaceIndex,
 } from '@polyforge/shared';
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceDeleted } from './contract.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceDeleted, WorkspaceDeregistered } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { isCount, record } from './wire.ts';
 
@@ -14,6 +14,9 @@ const text = (value: unknown, max = 2000) => typeof value === 'string' ? value.s
 
 export const validWorkspacePath = (value: unknown): value is string =>
   typeof value === 'string' && value.startsWith('/') && value.length <= 4096 && !value.includes('\0');
+export const validNativeWorkspacePath = (value: unknown): value is string =>
+  validWorkspacePath(value) && value.isWellFormed() && !/["\\\x00-\x1f\x7f]/.test(value) &&
+  value.slice(1).split('/').every(part => part && part !== '.' && part !== '..');
 /** An AIHub project name as a Cell maps it (`[workspace."<path>"] projects=a,b`). */
 export const validProjectName = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
@@ -121,6 +124,18 @@ export function workspaceDeleted(value: unknown): WorkspaceDeleted {
   const row = record(value);
   if (row.deleted !== true || !isCount(row.sessions)) throw invalid();
   return { deleted: true, sessions: row.sessions };
+}
+
+export function workspaceRegistered(value: unknown): Workspace {
+  const result = workspace(record(value).workspace);
+  if (!validNativeWorkspacePath(result.path)) throw invalid();
+  return result;
+}
+
+export function workspaceDeregistered(value: unknown): WorkspaceDeregistered {
+  const row = record(value);
+  if (row.deregistered !== true || !isCount(row.sessions)) throw invalid();
+  return { deregistered: true, sessions: row.sessions };
 }
 
 function conflict(value: unknown): BindingConflict {

@@ -148,12 +148,12 @@ test('the transport validates workspace inputs and maps refusals to results', as
   assert.deepEqual(requests.at(-1), { method: 'GET', url: 'https://station.test/api/workspaces/delete?path=%2Fworkspace%2Fold' });
   await assert.rejects(workstation.workspaceDeletePlan(key, new AbortController().signal, 'relative'), /工作空间路径无效/);
   await assert.rejects(workstation.workspaceDeletePlan('other', new AbortController().signal, '/workspace/old'), /主机连接已切换/);
-  replies.push([409, { error: '会话「修复」正在运行，请先停止。', blockers: ['会话「修复」正在运行，请先停止。'] }]);
+  replies.push([404, { error: 'Not found.' }], [409, { error: '会话「修复」正在运行，请先停止。', blockers: ['会话「修复」正在运行，请先停止。'] }]);
   assert.deepEqual(await workstation.call('deleteWorkspace', { key, path: '/workspace/old', confirmName: 'old', expect: {} }),
     { ok: false, error: '会话「修复」正在运行，请先停止。' });
   assert.deepEqual(requests.at(-1), { method: 'POST', url: 'https://station.test/api/workspaces/delete',
     body: { path: '/workspace/old', confirmName: 'old', expect: {} } });
-  replies.push([200, { deleted: true, sessions: 3 }]);
+  replies.push([404, { error: 'Not found.' }], [200, { deleted: true, sessions: 3 }]);
   assert.deepEqual(await workstation.call('deleteWorkspace', { key, path: '/workspace/old', confirmName: 'old', expect: {} }),
     { ok: true, value: { deleted: true, sessions: 3 } });
 
@@ -242,5 +242,64 @@ test('the delete plan is a read its signal aborts: closing 删除工作空间 dr
   closing.abort();
   await assert.rejects(plan, /已取消/);
   assert.equal(seen[0].aborted, true);
+  workstation.close();
+});
+
+test('native workspace writes use only the owner page routes and preserve refusal and unknown outcomes', async () => {
+  const origin = 'https://station.test';
+  const writes: unknown[] = [];
+  const path = '/srv/projects/with space';
+  const workspace = { path: '/data/projects/real', name: 'real', bindings: [] };
+  let version = () => Response.json({ version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' });
+  let remove = () => Response.json({ error: '请先关闭终端。', blockers: ['请先关闭终端。'] }, { status: 409 });
+  const fetch = async (url: string | URL | Request, init?: RequestInit) => {
+    const { pathname, search } = new URL(String(url));
+    if (pathname === '/api/web-auth') return Response.json({ enabled: true, authenticated: true });
+    if (pathname === '/api/sessions') return Response.json({ sessions: [] });
+    if (pathname === '/api/version') return version();
+    if (init?.method === 'POST') {
+      const headers = new Headers(init.headers);
+      assert.equal(headers.get('origin'), origin);
+      assert.ok(headers.get('idempotency-key'));
+      assert.equal(init.credentials, 'same-origin');
+      writes.push([pathname + search, JSON.parse(String(init.body))]);
+      if (pathname.endsWith('/register')) return Response.json({ workspace });
+      if (pathname.endsWith('/deregister')) return remove();
+    }
+    return Response.json({});
+  };
+  const workstation = new Workstation(addr => new PiWeb(addr, 'browser', fetch), () => {});
+  const connected = await workstation.call('connect', { address: origin, auth: 'none', password: '' });
+  assert.ok(connected.ok);
+  const { key } = connected.value as Connection;
+  assert.deepEqual(await workstation.call('workspaceMode', { key }), { ok: true, value: 'native' });
+  assert.equal((await workstation.call('registerWorkspace', { key, path: 'relative' })).ok, false);
+  assert.deepEqual(await workstation.call('registerWorkspace', { key, path }), { ok: true, value: workspace });
+  assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }), { ok: false, error: '请先关闭终端。' });
+  remove = () => Response.json({ error: 'Not found.' }, { status: 404 });
+  assert.equal((await workstation.call('deregisterWorkspace', { key, path: workspace.path })).ok, false);
+  remove = () => Response.json({ error: '无法读取工作空间登记表。' }, { status: 503 });
+  assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }),
+    { ok: false, error: '无法读取工作空间登记表。' });
+  remove = () => Response.json({ deleted: true, sessions: 2 });
+  const unknown = await workstation.call('deregisterWorkspace', { key, path: workspace.path });
+  assert.ok(!unknown.ok && unknown.outcome === 'unknown');
+  remove = () => { throw new TypeError('connection reset'); };
+  const lost = await workstation.call('deregisterWorkspace', { key, path: workspace.path });
+  assert.ok(!lost.ok && lost.outcome === 'unknown');
+  remove = () => Response.json({ deregistered: true, sessions: 2 });
+  assert.deepEqual(await workstation.call('deregisterWorkspace', { key, path: workspace.path }),
+    { ok: true, value: { deregistered: true, sessions: 2 } });
+  for (const reply of [
+    () => Response.json({ version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' }),
+    () => Response.json({ version: '0.3.0-rc.5' }),
+    () => new Response('missing', { status: 404 }),
+    () => new Response('offline', { status: 503 }),
+  ]) {
+    version = reply;
+    assert.equal((await workstation.call('deleteWorkspace', { key, path: workspace.path, confirmName: workspace.name, expect: {} })).ok, false);
+  }
+  assert.deepEqual(writes, [['/api/workspaces/register', { path }],
+    ...Array.from({ length: 6 }, () => ['/api/workspaces/deregister', { path: workspace.path }])]);
   workstation.close();
 });

@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
 import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
 import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceAdded, WorkspaceBinding,
-  WorkspaceDeleted } from '../../shared/contract.ts';
+  WorkspaceDeleted, WorkspaceDeregistered, WorkspaceMode } from '../../shared/contract.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
@@ -302,6 +302,10 @@ export type SettingsViewProps = {
   /** Registered workspaces and their Cell projects (GET /api/workspaces); App owns the reads and writes. */
   workspaces?: WorkspaceIndex;
   workspacesRead?: { loading: boolean; error?: string };
+  workspaceMode?: WorkspaceMode;
+  workspaceModeError?: string;
+  onChooseWorkspacePath?: (path: string) => void;
+  onDeregisterWorkspace?: (path: string) => Promise<WorkspaceDeregistered>;
   onRefreshWorkspaces?: () => void;
   /** Opens 添加工作空间 over 设置 (the sidebar's 「+」 dialog); the page then shows the workspace added. */
   onAddWorkspace?: () => void;
