@@ -1812,7 +1812,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.identity, false, () => core.identity());
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));
-  handle(NATIVE_REMOTE_IPC.available, true, () => core.nativeAvailable());
+  handle(NATIVE_REMOTE_IPC.available, false, () => core.nativeAvailable());
   handle(NATIVE_REMOTE_IPC.action, true, (owner, id, action) => core.nativeAction(owner, id, action));
   handle(channel.precheck, true, (owner, id, plan) => core.precheck(owner, id, plan));
   handle(channel.hosts, true, (owner, id) => core.hosts(owner, id));

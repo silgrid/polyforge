@@ -105,7 +105,12 @@ export function NativeRemoteDialog({ bridge, onClose }: { bridge: NativeRemoteBr
       <p>使用客户端 SSH 公钥以 root 登录。关闭窗口不会停止已启动的主机操作；重新连接同一地址可查询进度。</p>
       <Field label="SSH 地址"><input value={host} disabled={pending} onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
       <Field label="SSH 端口"><input inputMode="numeric" value={port} disabled={pending} onChange={event => { setPort(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
-      {target.ok && fingerprint && hostKey && <HostKeyCard failure={{ ...fingerprint, hostKey }} target={target} verified={verified} onVerified={setVerified} />}
+      {target.ok && fingerprint && hostKey && <>
+        <HostKeyCard failure={{ ...fingerprint, hostKey }} target={target} verified={verified} onVerified={setVerified} />
+        <label className="workstation-dialog-check">
+          <input type="checkbox" checked={verified} disabled={pending} onChange={event => setVerified(event.target.checked)} />我已在服务器上核对指纹
+        </label>
+      </>}
       <Button disabled={pending || Boolean(fingerprint && !verified)} onClick={() => void login(verified ? hostKey?.fingerprint : undefined)}>{fingerprint ? '信任指纹并连接' : '通过 SSH 连接'}</Button>{' '}
       <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>显示客户端公钥</Button>
       {publicKey && <p><code>{publicKey}</code></p>}

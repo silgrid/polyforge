@@ -108,6 +108,21 @@ test('preflight fails closed for serve conflicts, mismatched tailnet, and unsupp
   assert.deepEqual(f.order, []);
 });
 
+test('ordinary SSH accounts and root-writable-boundary failures cannot reach package preparation', async () => {
+  const ordinary = fixture();
+  const ordinaryExec = ordinary.deps.exec;
+  ordinary.deps.exec = (argv, stdin) => argv[0] === 'id' ? Promise.resolve({ code: 0, stdout: '1000', stderr: '' }) : ordinaryExec(argv, stdin);
+  await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'install', version }), /预检未通过/);
+  await assert.rejects(new NativeRemote(ordinary.deps).start({ kind: 'rollback', previous }), /需要 root/);
+  assert.deepEqual(ordinary.order, []);
+
+  const untrusted = fixture();
+  const untrustedExec = untrusted.deps.exec;
+  untrusted.deps.exec = (argv, stdin) => argv[3] === 'check-dev-artifact' ? Promise.resolve({ code: 1, stdout: '', stderr: '' }) : untrustedExec(argv, stdin);
+  await assert.rejects(new NativeRemote(untrusted.deps).start({ kind: 'install', version }), /必须由 root 掌控/);
+  assert.deepEqual(untrusted.order, []);
+});
+
 test('HTTPS rejects invalid certificate domains, TLS and incompatibility before reading the key; ping diagnoses outages', async () => {
   const f = fixture();
   const flow = new NativeRemote(f.deps);

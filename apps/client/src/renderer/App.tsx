@@ -9,7 +9,6 @@ import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
 import { clientApp, useClientWorkstations } from './client-workstations.ts';
 import { WorkstationMenu } from './WorkstationMenu.tsx';
-import { NativeRemoteDialog } from './settings/NativeRemoteDialog.tsx';
 import { phoneHosts } from './app-hosts.ts';
 // The lazily loaded views' stylesheets where their imports were (scripts/vite-lazy-styles.mjs); the views are below Icon.
 import './lazy-styles.ts?of=./settings/WorkstationDialog.tsx';
@@ -190,6 +189,8 @@ const DebugPanel = lazyView(() => import('./debug/DebugPanel.tsx').then(module =
     </section>);
 const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
+const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.tsx').then(module => module.NativeRemoteDialog),
+  ({ onClose }, failed) => <LoadDialog view="远程 Linux 原生主机" failed={failed} onClose={onClose} />);
 
 /** The page's own host without the Mac app's list: 本机 for this Mac's own host only, else its host and port. */
 function stationLabel(origin: string) {

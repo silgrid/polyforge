@@ -102,7 +102,7 @@ export async function nativeUIFlow(input: {
   const path = join(dir, `${key}.json`);
   return new NativeRemote({
     ...transport,
-    prepare: (...args) => modules.prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 180_000) }, ...args),
+    prepare: (...args) => modules.prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) }, ...args),
     start: op => modules.startHostOp(transport, 'linux-root', op),
     poll: async (...args) => nativeProgress(await modules.pollHostOp(transport, ...args)),
     resume: (op, decision) => modules.resumeHostOp(transport, 'linux-root', op, decision),
