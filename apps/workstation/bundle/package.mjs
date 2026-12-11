@@ -241,13 +241,10 @@ const STATION_FILES = Object.freeze(['adapters/claude-workspace-mcp.mjs', 'adapt
 
 /**
  * The station component but stage 1, the AIHub, the skills and the migration tools: the two files build-station.mjs
- * wrote into BUILT (station.mjs, hub-key.mjs), station/src.ts (the transition placeholder), package.json (`type:
- * module` for the TypeScript the Pi extensions are), the adapters' runtime files (`*.mjs` that node or pi load by path,
- * `*.py`) and the Pi extensions. No service/*.ts: station.mjs carries them.
+ * wrote into BUILT, package.json (for the Pi extensions' module type), the adapters loaded by path and the Pi extensions.
  */
-async function stationEntries(built) {
-  const entries = [await fileEntry(join(service, 'package.json'), 'station/package.json', 0o644),
-    await fileEntry(stationPlaceholder, 'station/src.ts', 0o644)];
+export async function stationEntries(built) {
+  const entries = [await fileEntry(join(service, 'package.json'), 'station/package.json', 0o644)];
   for (const file of Object.keys(STATION_ENTRIES)) entries.push(await fileEntry(join(built, file), `station/${file}`, 0o644));
   const adapters = await directory(join(service, 'adapters'));
   const runtime = [];
@@ -500,11 +497,20 @@ async function main(args) {
   const security = o.security === 'true';
   const origins = checkOrigins(o.origin);
 
+  const built = await mkdtemp(join(tmpdir(), 'pf-station-build-'));
+  try {
+    const inputs = await bundleInputs(o, built);
+    const launcherInput = resolve(o.launcher ?? defaultLauncher);
+    const migrateInput = resolve(o.migrate ?? defaultMigrate);
+    inputs.entries.push(await fileEntry(stationPlaceholder, 'station/src.ts', 0o644));
+    await pack({ o, version, channel, arch, base, stage0, security, origins, launcherInput, migrateInput, built, ...inputs });
+  } finally { await rm(built, { recursive: true, force: true }); }
+}
+
+export async function bundleInputs(o, built) {
   const artifact = await directory(resolve(o['pf-artifact']));
   const workflows = await directory(join(artifact, 'workflows'));
   const web = await directory(resolve(o.web));
-  const launcherInput = resolve(o.launcher ?? defaultLauncher);
-  const migrateInput = resolve(o.migrate ?? defaultMigrate);
   const pf = await fileEntry(join(artifact, 'pf'), 'bin/pf.mjs', 0o644);
   const stamp = checkPf(pf[0]);
   // runtime/: the release's Node (bin/node, its architecture's ELF) and its LICENSE, nothing else.
@@ -541,14 +547,11 @@ async function main(args) {
     }
     skillEntries.push(...entries);
   }
-  const built = await mkdtemp(join(tmpdir(), 'pf-station-build-'));
-  try {
-    const official = await officialEntry(workflows, version, o['official-history'], built);
-    const wrapper = join(built, 'pf-wrapper');
-    await writeFile(wrapper, PF_WRAPPER);
-    await pack({ o, version, channel, arch, base, stage0, security, origins, artifact, web, runtime, launcherInput, migrateInput, built,
-      entries: [[wrapper, 'bin/pf', 0o755], pf, node, nodeLicense, aihub, webIndex, ...webEntries, ...workflowEntries, official, ...skillEntries], stamp });
-  } finally { await rm(built, { recursive: true, force: true }); }
+  const official = await officialEntry(workflows, o.version, o['official-history'], built);
+  const wrapper = join(built, 'pf-wrapper');
+  await writeFile(wrapper, PF_WRAPPER);
+  return { artifact, web, runtime, stamp,
+    entries: [[wrapper, 'bin/pf', 0o755], pf, node, nodeLicense, aihub, webIndex, ...webEntries, ...workflowEntries, official, ...skillEntries] };
 }
 
 /**

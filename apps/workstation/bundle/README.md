@@ -1,5 +1,34 @@
 # 工作站 Bundle
 
+## Linux 原生主机 tar
+
+原生主机用 `native-package.mjs`，Mac 本机的 Kiri 仍用下文的 `package.mjs` 五组件 ZIP。两个入口不互换。原生包不带 launcher、bootloader、镜像、git 或 Python 运行时；阶段 A 的终端与 workflow 仍用系统 Python。Darwin 和 Go PTY 助手不在此阶段。
+
+从仓库根目录运行，准备 Node 24、GNU tar、`flock` 和根目录 npm 依赖。`--pf-artifact`、`--runtime`、`--web` 的输入布局见下文；pf 的构建戳须与 `--version` 一致，并含提交 SHA。`--hostop` 指向由 HOSTOP 构建的自包含 `hostop.mjs`，不接受源码目录。`--min-client` 是该包声明的兼容下限，由调用方指定。
+
+```sh
+node apps/workstation/bundle/native-package.mjs --unsigned --arch amd64 \
+  --version "$version" --min-client "$min_client" --pf-artifact "$artifact" \
+  --aihub-sha256 "$aihub_sha" --runtime "$runtime" --web "$web" \
+  --hostop "$hostop" --out "$out"
+```
+
+`amd64` 和 `arm64` 分开打。每次输出 `polyforge-host-<版本>-linux-<架构>.tar` 和同名 `.sha256`（`sha256sum -c` 格式，含 basename）。tar 是版本根本身，无外层目录。成员是普通文件，按字节序，固定时间、属主和模式。`manifest.json` 记其余成员数量、字节和 `pf-tree-v1` 摘要；`.release.json` 带 `version`、`platform`（`linux/amd64` 或 `linux/arm64`）、`commit` 和 `minClient`。下载方核对整包摘要后，在私有暂存目录解包，将 `source: {type, sha256}` 合并进安装记录，再原子改名；包内的 `.release.json` 本身不是已安装的标志。`verifyNativeTar(path, expectedSha256)` 核对私有暂存 tar 的摘要、树、模式、布局与可执行文件架构；调用方仍须核对所选版本和平台。SHA256 不代替频道签名或可信 SSH。
+
+| 路径 | 消费方 |
+|---|---|
+| `bin/pf`、`bin/pf.mjs`、`runtime/bin/node` | 安装后的 pf 入口用绝对路径调用包的 pf wrapper，wrapper 始终用同包 Node；`pf aihub` 找 `station/aihub/aihub` |
+| `station/station.mjs`、`hub-key.mjs`、`package.json`、`aihub/`、`adapters/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
+| `hostop/hostop.mjs` | 客户端用版本目录的 `runtime/bin/node` 运行，不能从 station 拉起 |
+| `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_official.json` 可用 `--official-history` 延续旧记录 |
+| `units/` | 两个 systemd 模板、sudoers 和外层 pf 入口；由受信任的 root-setup 按安装账户及目录设置，不在升级时重写 |
+
+unit 的 `ExecStart` 固定走 `current/`；两者都在 `<状态>/host/hold` 存在时不启动。station 排在 AIHub 后面但不强依赖，配置由 `<状态>/host/station.env` 提供，pf 和 web 指向同一个 `current/`。sudoers 只允许 `/usr/bin/systemctl` 的 `start`、`stop`、`restart`、`is-active` 各自操作一个指定的 unit。不要用 sudo 执行普通账户可写包中的 Node、hostop 或模板生成器；root-setup 的权限边界由安装方管理。
+
+开发版先准备 AIHub 嵌入页面（`make webui-build`），再运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。先原子发布校验文件，再发布 tar；发现端只认同时有 tar 与 sidecar 的产物。同名构建失败，不覆盖；目录只留最新三对开发版。阶段 A 不提供 `dev-build.sh client`。
+
+本地测试：`node --test apps/workstation/bundle/native-package.test.mjs`。
+
 ## 打包（package.mjs，接口 I3）
 
 `package.mjs` 一次只打包一种架构，产出新频道用的 5 个组件 ZIP，加签名的 Bundle 信封（payload schema 2）。`/bundle/dev2` 的老格式单 ZIP 不再产出：dev2 冻结在 0.3.0-dev.28（dev.22–25 的运行时能跑的最后一版），dev.30 起删掉了 `legacy/` 输出。
