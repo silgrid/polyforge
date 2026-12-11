@@ -34,6 +34,7 @@ export type WorkstationMenuProps = {
   icon: MenuIcon;
   /** 「添加远程主机」: the add dialog, which returns focus to this menu's summary. */
   onAdd(): void;
+  onNative?(): void;
   /** `row` refused its saved key: ask for its address and key again. */
   onKeyRejected(row: ClientWorkstation): void;
   /**
@@ -70,7 +71,7 @@ const phoneRow = (row: AppHost): Row => ({
  * The top bar's host menu (design workstation.js:47-57): the hosts, the shown one checked, and 「添加远程主机」; in the Mac
  * app each row ends in 「管理…」 (⋯).
  */
-export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onKeyRejected, onManage }: WorkstationMenuProps) {
+export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, onAdd, onNative, onKeyRejected, onManage }: WorkstationMenuProps) {
   const ownRef = useRef<HTMLDetailsElement>(null);
   const details = ref ?? ownRef;
   const [phoneList, setPhoneList] = useState<AppHost[]>();
@@ -160,6 +161,8 @@ export function WorkstationMenu({ ref, hosts, phone, own, disabled, icon: Icon, 
           if (phone) phone.openList();
           else onAdd();
         }}><Icon name="plus" />{phone ? menu.phoneAdd : menu.add}</button>
+        {!phone && onNative && <button type="button" className="shell-button" disabled={waiting}
+          onClick={() => { close(); onNative(); }}>远程 Linux 原生主机…</button>}
       </div>}
     </div>
   </details>;

@@ -16,6 +16,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
     'dismissAihubUpgrade', 'dismissImageUpgrade', 'fetchHostCa', 'forgetAihubTarget', 'hosts', 'identity', 'imageUpgradeJob', 'install',
     'installDocker', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade', 'precheck', 'saveAihubTarget', 'startAihubUpgrade', 'startExisting',
     'startImageUpgrade', 'targets', 'updateResources'],
+  nativeRemote: ['action', 'available'],
   onHostUpdateRequest: [],
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],

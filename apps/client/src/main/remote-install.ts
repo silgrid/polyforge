@@ -14,6 +14,9 @@ import type { App, IpcMain, IpcMainInvokeEvent, WebContents } from 'electron';
 import { aihubAddress } from '../shared/aihub-upgrade.ts';
 import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
+import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
+import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
+import type { NativePreflight, NativeProgress } from '../shared/native-remote.ts';
 import type {
   DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
   PrecheckResult, RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
@@ -33,6 +36,8 @@ import { hostCa } from './host-trust.ts';
 import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts';
 import type { ImageJobSink } from './image-upgrade-jobs.ts';
 import { macOwner } from './mac-owner.ts';
+import { nativeIntentKey, nativeUIFlow } from './remote-install-native.ts';
+import type { NativeDesktop } from './remote-install-native.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { ExecEnd, Execution, LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
 
@@ -683,6 +688,7 @@ export type RemoteInstallDeps = {
   /** A shared AIHub's upgrade job changed (null: dismissed); for every host page. */
   notifyAihubUpgrade?(aihub: string, job: AihubUpgradeJob | null): void;
   login?: LoginOptions;
+  native?: NativeDesktop;
   /** Between the tries of the first sign-in after an install, and of reading its CA (Caddy may still be getting its certificate). */
   retryDelay?: number;
   /** How long a report script may run (default reportWait). */
@@ -798,6 +804,7 @@ function planOrigin(plan: Pick<WorkstationInstall, 'scheme' | 'host' | 'port'>):
 export class RemoteInstaller {
   private readonly sessions = new Map<string, Session>();
   private readonly runs = new Map<string, Run>();
+  private readonly nativeBusy = new Set<string>();
   /** Logins still running, by the page's attempt id. */
   private readonly attempts = new Map<string, { owner: number; abort: AbortController }>();
   private store?: Promise<SshStore>;
@@ -893,10 +900,15 @@ export class RemoteInstaller {
     return result.ok ? { ok: true, connection: result.connection } : this.loginFailure(result, 'key');
   }
 
-  private async keyLogin(session: Session): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
+  private async keyLogin(session: Session, pinSessionKey = false): Promise<{ ok: true; connection: SshConnection } | SshFailure> {
     const key = await (await this.sshStore()).appKey();
     const result = await this.login(session.target, { privateKey: key.privateKey }, undefined, undefined, session.abort?.signal);
-    return result.ok ? { ok: true, connection: result.connection } : this.loginFailure(result, 'key');
+    if (!result.ok) return this.loginFailure(result, 'key');
+    if (pinSessionKey && result.hostKey.fingerprint !== session.hostKey.fingerprint) {
+      result.connection.end();
+      return failure('host-changed', { hostKey: result.hostKey, knownHostKey: session.hostKey });
+    }
+    return { ok: true, connection: result.connection };
   }
 
   /** Whether the page that opened `session` still has it: closeOwner and close drop it while a request awaits. */
@@ -904,8 +916,8 @@ export class RemoteInstaller {
     return this.sessions.get(session.id) === session;
   }
 
-  private async withLogin<T extends object>(session: Session, task: (connection: SshConnection) => Promise<T | SshFailure>): Promise<T | SshFailure> {
-    const login = await this.keyLogin(session);
+  private async withLogin<T extends object>(session: Session, task: (connection: SshConnection) => Promise<T | SshFailure>, pinSessionKey = false): Promise<T | SshFailure> {
+    const login = await this.keyLogin(session, pinSessionKey);
     if (!login.ok) return login;
     try { return this.live(session) ? await task(login.connection) : failure('cancelled'); }
     finally { login.connection.end(); }
@@ -988,6 +1000,45 @@ export class RemoteInstaller {
     const result = await connection.run(authorizeScript(key.publicKey));
     if (result.stdout.some(line => parseRemoteMarker(line)?.type === 'error')) return failure('not-root');
     return result.code === 0 ? { ok: true } : failure('remote-failed');
+  }
+
+  nativeAvailable(): boolean {
+    return this.deps.native !== undefined;
+  }
+
+  // Only the shown host page's trusted SSH session can ask for a native action; a new install or version change also needs app confirmation.
+  async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
+    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string };
+  }>> {
+    const desktop = this.deps.native;
+    const input = record(action);
+    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open'].includes(input.action)) return failure('not-found');
+    return this.request(owner, id, session => this.withLogin(session, async connection => {
+      const key = nativeIntentKey(session.target, session.hostKey);
+      if (this.nativeBusy.has(key)) return failure('busy');
+      this.nativeBusy.add(key);
+      try {
+        const flow = await nativeUIFlow({ desktop, connection, userData: this.deps.userData, key,
+          open: async (origin, name, key) => {
+            if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
+            if (this.deps.saved().some(row => row.origin === origin)) throw new NativeClientError('该地址已保存，请从主机列表打开。');
+            const added = await this.deps.addHost({ name, origin, key });
+            if (!added.ok) throw new NativeClientError('HTTPS 登录或保存失败，请核对主机名称与服务状态。');
+            await (await this.sshStore()).saveTarget(added.id, session.target);
+          },
+        });
+        if (input.action === 'check') return { ok: true as const, check: await flow.preflight() };
+        if (input.action === 'poll') return { ok: true as const, progress: await flow.poll() };
+        if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await flow.connect(input.name) };
+        const start = nativeStart(input.start);
+        if (input.action !== 'start' || !start) return failure('remote-failed');
+        if (!await desktop.confirm(session.target, start) || !this.live(session)) return failure('cancelled');
+        await flow.start(start);
+        return { ok: true as const };
+      } catch (error) {
+        return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请重新连接并查看进度。' });
+      } finally { this.nativeBusy.delete(key); }
+    }, true));
   }
 
   /** Runs a short query on the server, within reportWait. */
@@ -1761,6 +1812,8 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.identity, false, () => core.identity());
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));
+  handle(NATIVE_REMOTE_IPC.available, false, () => core.nativeAvailable());
+  handle(NATIVE_REMOTE_IPC.action, true, (owner, id, action) => core.nativeAction(owner, id, action));
   handle(channel.precheck, true, (owner, id, plan) => core.precheck(owner, id, plan));
   handle(channel.hosts, true, (owner, id) => core.hosts(owner, id));
   handle(channel.installDocker, true, (owner, id, options) => core.installDocker(owner, id, options));
