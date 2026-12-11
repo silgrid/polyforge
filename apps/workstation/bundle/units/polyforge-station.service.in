@@ -1,0 +1,22 @@
+[Unit]
+Description=Polyforge station
+After=network-online.target polyforge-aihub.service
+Wants=network-online.target polyforge-aihub.service
+ConditionPathExists=!@STATE@/host/hold
+StartLimitIntervalSec=0
+
+[Service]
+User=@ACCOUNT@
+Environment=PF_STATION_PF=@INSTALL@/current/bin/pf
+Environment=PF_STATION_WEB=@INSTALL@/current/web
+EnvironmentFile=@STATE@/host/station.env
+ExecStart=@INSTALL@/current/runtime/bin/node @INSTALL@/current/station/station.mjs
+Restart=always
+RestartSec=2
+KillMode=mixed
+TimeoutStopSec=95
+UMask=0022
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target
