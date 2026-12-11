@@ -185,18 +185,42 @@ rehearsal_plan() {
 # builds_with_qemu MODE: the plan builds with buildx and runs arm64 containers under QEMU (images, or the aihub step):
 # preflight checks docker buildx and the arm64 run probe for it.
 builds_with_qemu() { builds_images "$1" || in_plan "$1" aihub; }
-# live_mac_base ROOT CHANNEL: the arm64 host image an app run's Mac app pairs with (MACSPLIT: the image is the channel's
-# base/arm64, which the app downloads): the live base/arm64 pointer of a pf-channel root (the mirror), verified with
-# PUBKEY (key id DEV_KEY_ID, channel, kind base, platform linux/arm64); prints {version, level, imageId, stage0}
-# (stage0 absent = 1) as one JSON line, the shape of W/mac-base.json. Callers: the mac step (app) and preflight (app,
-# with P = the checkout's apps/).
-live_mac_base() {
-  local pointer=$1/dl/channels/$2/base/arm64/manifest.json payload
+mac_default_channel() {
+  case $1 in
+    dev|rc|release) printf '%s\n' "$1" ;;
+    test) echo rc ;;
+    *) return 1 ;;
+  esac
+}
+
+mac_min_base_level() {
+  node --input-type=module -e 'process.stdout.write(String((await import(process.argv[1])).MIN_BASE_LEVEL))' \
+    "$1/client/src/main/kiri-pin.mjs"
+}
+
+# mac_base ROOT CHANNEL MIN_LEVEL [VERSION PUBKEY KEY_ID]: with VERSION, verify the staged pointer for that release.
+# Without it, verify the live pointer with the public key embedded in the app.
+mac_base() {
+  local pointer=$1/dl/channels/$2/base/arm64/manifest.json payload file size
+  local -a verify_args=(--public-key "${5:-$PUBKEY}" --key-id "${6:-$DEV_KEY_ID}" --channel "$2" --kind base)
+  [[ -z ${4:-} ]] || verify_args+=(--version "$4")
   [[ -f $pointer ]] || { echo "$pointer 不存在：频道 $2 还没有 arm64 base（先发一次 image 或 full）" >&2; return 1; }
-  payload=$(node "$P/workstation/channel/envelope.mjs" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$2" \
-    --kind base "$pointer") || { echo "$pointer 验签失败" >&2; return 1; }
-  jq -ce 'select(.platform == "linux/arm64" and (.level | type == "number") and (.imageId | type == "string"))
-    | {version, level, imageId, stage0: (.stage0 // 1)}' <<< "$payload" || { echo "$pointer 不是 linux/arm64 的 base" >&2; return 1; }
+  payload=$(node "$P/workstation/channel/envelope.mjs" verify "${verify_args[@]}" "$pointer") || { echo "$pointer 验签失败" >&2; return 1; }
+  jq -e '
+    def positive($max): type == "number" and . > 0 and . <= $max and floor == .;
+    .platform == "linux/arm64" and (.version | length <= 128) and (.level | positive(1000000))
+    and (.imageId | test("^sha256:[0-9a-f]{64}$")) and (.sha256 | test("^[0-9a-f]{64}$"))
+    and (.size | positive(2147483648)) and (.rawSize | positive(8589934592))
+    and (if has("stage0") then .stage0 | positive(1000) else true end)
+    and .file == "polyforge-base-\(.version)-arm64.tar.zst"
+  ' <<< "$payload" > /dev/null || { echo "$pointer 不是有效的 linux/arm64 base" >&2; return 1; }
+  jq -e --argjson min "$3" '.level >= $min' <<< "$payload" > /dev/null ||
+    { echo "频道 $2 的 arm64 base 低于应用要求的 level $3（先发一次 image 或 full）" >&2; return 1; }
+  file=${pointer%/*}/$(jq -r .file <<< "$payload")
+  size=$(jq -r .size <<< "$payload")
+  [[ -f $file && $(stat -c %s "$file") == "$size" ]] ||
+    { echo "频道 $2 的 arm64 base 文件缺失或大小不符：$file" >&2; return 1; }
+  jq -c '{version, level, imageId, stage0: (.stage0 // 1)}' <<< "$payload"
 }
 # bundle_component ROOT CHANNEL ARCH NAME: the path of component NAME's ZIP in a pf-channel root (the mirror): the live
 # bundle/<arch>/manifest.json verified with PUBKEY (key id, channel), the blob's sha256 checked. An app run (no package

@@ -90,6 +90,27 @@ test('the channel choice is saved in userData (mode 0600); none, a damaged or an
   }
 });
 
+test('first boot uses the signed package default and a saved channel takes precedence', async t => {
+  const userData = await mkdtemp(join(tmpdir(), 'pf-channel-default-'));
+  t.after(() => rm(userData, { recursive: true, force: true }));
+  const resources = join(userData, 'Resources');
+  await mkdir(join(resources, 'kiri'), { recursive: true });
+  const metadata = join(resources, 'kiri', 'release.json');
+  for (const defaultChannel of UPDATE_CHANNELS) {
+    const dev = defaultChannel === 'dev';
+    await writeFile(metadata, JSON.stringify({ defaultChannel, dev }));
+    assert.equal(effectiveChannel(readChannelChoice(userData, resources), dev), defaultChannel);
+  }
+  await saveChannelChoice(userData, 'rc');
+  assert.equal(effectiveChannel(readChannelChoice(userData, resources), true), 'rc');
+  await saveChannelChoice(userData, 'release');
+  assert.equal(effectiveChannel(readChannelChoice(userData, resources), true), 'release');
+  await writeFile(join(userData, CHANNEL_FILE), '{');
+  assert.equal(effectiveChannel(readChannelChoice(userData, resources), true), 'dev');
+  await writeFile(metadata, JSON.stringify({ defaultChannel: 'dev', dev: false }));
+  assert.equal(readChannelChoice(userData, resources), 'rc');
+});
+
 test('the live dev.25 mac envelope of the dev channel verifies with the embedded key', async () => {
   // Byte for byte https://dl.polyforge.silgrid.ai/channels/dev/mac/manifest-0.3.0-dev.25.json (sha256 98966020…).
   const bytes = await readFile(new URL('./fixtures/channel-dev-mac-0.3.0-dev.25.json', import.meta.url));

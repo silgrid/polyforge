@@ -139,7 +139,7 @@ const channelFetch = webFetch((url, init) => net.fetch(url, init));
 /** Whether this is a 开发版 app (channel.ts readAppEdition): it may pick 开发版, and the hosts it creates are 开发版 hosts. */
 const appDev = bundledLocal && readAppEdition(userData, process.resourcesPath);
 /** The user's 「更新频道」: every channel read below takes it at the moment it reads (effectiveChannel). */
-let updateChannel = readChannelChoice(userData);
+let updateChannel = readChannelChoice(userData, bundledLocal ? process.resourcesPath : undefined);
 const currentChannel = () => channelOf(effectiveChannel(updateChannel, appDev));
 /** The chosen channel and every steadier one: the app's own update and its release's installer are looked for there. */
 const currentChannels = () => channelsFrom(effectiveChannel(updateChannel, appDev)).map(channelOf);

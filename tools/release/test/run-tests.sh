@@ -419,7 +419,7 @@ ok 'preflight：有 aihub 步的计划核对快照 deploy.sh 的服务器模式�
 ok 'preflight：image/full 实跑时在 Docker 检查之后跑 arm64 运行探针（记录的 arm64 起点镜像）；dry-run 说明它' bash -c '
   d=$(grep -n "verdict .Docker 可用" "$1" | cut -d: -f1); p=$(grep -n "arm64_runs \"\$FULL_IMAGE_arm64\"" "$1" | cut -d: -f1)
   [[ -n $d && -n $p ]] && (( d < p )) && [[ $2 == *"arm64 运行探针"*"uname -m"*"aarch64"* ]]' _ "$LIB/steps/preflight.sh" "$(preflight_dry "$T/pf-data" image)"
-# ... it asks for the channel's live base/arm64 instead (live_mac_base, the checkout's envelope.mjs: no freeze yet). The
+# ... it asks for the channel's live base/arm64 instead (mac_base, the checkout's envelope.mjs: no freeze yet). The
 # kit's pinned DEV_KEY_ID is not the throwaway key's, so here only the refusals: no pointer, and a pointer that does
 # not verify (envelope.mjs found and run, not a missing module).
 ok 'preflight（dry-run，app）：频道还没有 base/arm64 → ✗，说先发一次 image 或 full' bash -c '
@@ -661,9 +661,9 @@ ok 'verify（dry-run）：test:local 在只有 lo 的网络命名空间里跑（
   [[ $1 == *"flock $2 unshare -n -p -f --mount-proc sh -c "*" netns bash "*"run-desktop-smoke.sh source /w/source/apps/client /w/local test:local)"* ]]' _ "$VF" "$HEAVY_LOCK"
 MC=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev bash "$LIB/steps/mac.sh" 2>&1)
 ok 'mac（dry-run）：应用不带镜像（MACSPLIT：没有 export-base、PF_KIRI_BASE_DIR），PF_APP_RELEASE 是本版本，配对的 arm64 base 是本次的导出，没有 seed 与 feed 残留' bash -c '
-  [[ $1 != *export-base.mjs* && $1 != *PF_KIRI_BASE_DIR* && $1 != *kiri-base* && $1 == *"PF_APP_RELEASE=0.3.0-dev.26 PF_APP_DEV=1"* &&
+  [[ $1 != *export-base.mjs* && $1 != *PF_KIRI_BASE_DIR* && $1 != *kiri-base* && $1 == *"PF_APP_RELEASE=0.3.0-dev.26 PF_APP_DEFAULT_CHANNEL=dev"* &&
      $1 == *"W/mac-base.json ← W/host/polyforge-base-0.3.0-dev.26-arm64.json"* &&
-     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.26 1"* &&
+     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.26 dev"* &&
      $1 != *PF_KIRI_UPDATE_CONFIG* && $1 != *PF_CLIENT_UPDATE_FEED_URL* && $1 != *export-seed* && $1 != *PF_KIRI_SEED_DIR* &&
      $1 != *rollback-to-previous* && $1 == *"Polyforge-0.3.0-dev.26-arm64.zip"* && $1 != *"/image/0.3.0-dev.26/arm64"* ]]' _ "$MC"
 ok 'verify-mac.py：ZIP 每一项其他用户可读（目录可进），链接除外' bash -c '
@@ -672,20 +672,31 @@ MA=$(DRY=1 MODE=app VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W=/w L=/l DI
 ok 'mac（dry-run，app）：不 export、不用镜像存档，配对的 arm64 base 是频道上线的 base/arm64（验签）' bash -c '
   [[ $1 != *export-base.mjs* && $1 != *link_into* && $1 != *"/image/0.3.0-dev.27/arm64"* && $1 != *PF_KIRI_BASE_DIR* &&
      $1 == *"W/mac-base.json ← 频道 dev 上线的 base/arm64"* && $1 == *"PF_APP_RELEASE=0.3.0-dev.29"* &&
-     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.29 1"* ]]' _ "$MA"
+     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-dev.29 dev"* ]]' _ "$MA"
 MR=$(DRY=1 MODE=app VERSION=0.3.0-rc.4 TAG=rc4 PFX=pf286-rc4- W=/w L=/l DIST_CHANNEL=rc FULL_VERSION=0.3.0-dev.27 FULL_IMAGE_arm64=img:27 bash "$LIB/steps/mac.sh" 2>&1)
-ok 'mac（dry-run）：只有 dev 频道的包是开发版应用（PF_APP_DEV=1），rc 的不是' bash -c '
-  [[ $1 == *"PF_APP_RELEASE=0.3.0-rc.4 PF_APP_DEV=0"* && $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-rc.4 0"* ]]' _ "$MR"
-# live_mac_base (an app run's base, MACSPLIT): the mirror's live base/arm64 pointer, verified
+ok 'mac（dry-run）：只有 dev 频道的包是开发版应用（PF_APP_DEFAULT_CHANNEL=dev），rc 的不是' bash -c '
+  [[ $1 == *"PF_APP_RELEASE=0.3.0-rc.4 PF_APP_DEFAULT_CHANNEL=rc"* && $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-rc.4 rc"* ]]' _ "$MR"
 LB=$T/lb-root/dl/channels/dev/base/arm64
 mkdir -p "$LB"
 jq -cn '{schema: 2, kind: "base", channel: "dev", version: "0.3.0-dev.30", published: "2026-12-05T00:00:00Z", platform: "linux/arm64",
-  level: 1, stage0: 2, imageId: "sha256:\("a" * 64)", file: "polyforge-base-0.3.0-dev.30-arm64.tar.zst", size: 1, sha256: ("b" * 64)}' > "$T/lb-payload.json"
+  level: 5, stage0: 2, imageId: "sha256:\("a" * 64)", file: "polyforge-base-0.3.0-dev.30-arm64.tar.zst", size: 1, rawSize: 2,
+  sha256: ("b" * 64)}' > "$T/lb-payload.json"
 node "$APPS/workstation/channel/envelope.mjs" sign --name dev "$T/lb-payload.json" "$LB/manifest.json" < "$T/test-private.pem" > /dev/null
-eq 'live_mac_base：验签后给出 version、level、imageId、stage0' "{\"version\":\"0.3.0-dev.30\",\"level\":1,\"imageId\":\"sha256:$(printf 'a%.0s' {1..64})\",\"stage0\":2}" \
-  bash -c '. "$1"; P=$APPS PUBKEY=$3 DEV_KEY_ID=$(key_id "$3" dev); live_mac_base "$2" dev' _ "$LIB/common.sh" "$T/lb-root" "$T/test-public.pem"
-no 'live_mac_base：换了公钥 → 拒绝' bash -c '. "$1"; P=$APPS PUBKEY=$3 DEV_KEY_ID=$(key_id "$3" other); live_mac_base "$2" dev' _ "$LIB/common.sh" "$T/lb-root" "$T/test-public.pem"
-no 'live_mac_base：频道还没有 arm64 base → 拒绝' bash -c '. "$1"; P=$APPS PUBKEY=$3 DEV_KEY_ID=$(key_id "$3" dev); live_mac_base "$2" stable' _ "$LIB/common.sh" "$T/lb-root" "$T/test-public.pem"
+printf x > "$LB/polyforge-base-0.3.0-dev.30-arm64.tar.zst"
+check_mac_base() {
+  P=$APPS PUBKEY=$T/test-public.pem DEV_KEY_ID=$(key_id "$T/test-public.pem" dev) mac_base "$@"
+}
+eq 'mac_base: current live image at the minimum level passes' "{\"version\":\"0.3.0-dev.30\",\"level\":5,\"imageId\":\"sha256:$(printf 'a%.0s' {1..64})\",\"stage0\":2}" \
+  check_mac_base "$T/lb-root" dev 5
+no 'mac_base: signed image below the minimum fails' check_mac_base "$T/lb-root" dev 6
+no 'mac_base: image in a different channel does not satisfy the default' check_mac_base "$T/lb-root" rc 5
+mkdir -p "$T/lb-upload/files"
+mv "$T/lb-root/dl" "$T/lb-upload/files/"
+ok 'mac_base: staged image for the release passes without a live-channel image' check_mac_base "$T/lb-upload/files" dev 5 0.3.0-dev.30
+no 'mac_base: staged pointer for a different release fails' check_mac_base "$T/lb-upload/files" dev 5 0.3.0-dev.31
+no 'mac_base: wrong key ID fails' check_mac_base "$T/lb-upload/files" dev 5 0.3.0-dev.30 "$T/test-public.pem" "$(key_id "$T/test-public.pem" other)"
+rm "$T/lb-upload/files/dl/channels/dev/base/arm64/polyforge-base-0.3.0-dev.30-arm64.tar.zst"
+no 'mac_base: manifest without its archive fails' check_mac_base "$T/lb-upload/files" dev 5 0.3.0-dev.30
 PK=$(DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l DIST_CHANNEL=dev DIST_KEY_NAME=dev PUBLISHED=2026-12-02T00:00:00Z \
   bash "$LIB/steps/package.sh" 2>&1)
 ok 'package（dry-run）：新 CLI（--runtime、--published、--requires-base 5、--key-name dev、--expect-key-id），私钥只走 stdin，没有老格式与 W/release' bash -c '
@@ -1744,6 +1755,7 @@ ok 'gates（dry-run，full）：自测 → 扫描（缓存、白名单、key id�
   for want in "secret-scan.py --self-test" "secret-scan.py --cache $3/scan-cache --allow $2/gates/secret-allow.tsv --expect-key-id $4 --jobs" \
     "< $5 >> /w/gates/gate1-scan.log" "envelopes.mjs /w/source/apps/workstation/channel/envelope.mjs" \
     "--linux-image /w/channel/upload/files/dl/channels/dev/base/amd64/polyforge-base-0.3.0-dev.28-amd64.tar.zst" \
+    "mac_base /w/channel/upload/files dev 5 0.3.0-dev.28" \
     "--mac-image /w/channel/upload/files/dl/channels/dev/base/arm64/polyforge-base-0.3.0-dev.28-arm64.tar.zst" \
     "--mac-zip /w/channel/upload/files/dl/channels/dev/mac/Polyforge-0.3.0-dev.28-arm64.zip" "--install-mac /w/channel/upload/files/site/install-mac.sh" \
     "--stage0 3" "check_apk_hooks.py --owner" "vm-check.sh" "门 3 测试开关" "门 6 无种子镜像"; do
@@ -2303,16 +2315,16 @@ cp "$APPS/workstation/kiri/start.mjs" "$VK/kiri/start.mjs"
 printf 'kiri archive' > "$VK/kiri/K.tar.gz"
 printf '{"version":"0","archive":"K.tar.gz","sha256":"%s"}\n' "$(sha256sum < "$VK/kiri/K.tar.gz" | cut -c1-64)" > "$VK/kiri/runtime.json"
 VK_MIN=$(node --input-type=module -e 'process.stdout.write(String((await import(process.argv[1])).MIN_BASE_LEVEL))' "$APPS/client/src/main/kiri-pin.mjs")
-printf '{"version":"0.3.0-dev.31","minBaseLevel":%s,"dev":true}\n' "$VK_MIN" > "$VK/kiri/release.json"
+printf '{"version":"0.3.0-dev.31","minBaseLevel":%s,"dev":true,"defaultChannel":"dev"}\n' "$VK_MIN" > "$VK/kiri/release.json"
 printf '{"version":"0.3.0-dev.31","level":%s,"imageId":"sha256:%s","stage0":2}\n' "$VK_MIN" "$(printf 'a%.0s' {1..64})" > "$VK/mac-base.json"
 ok 'verify-mac.py --kiri：只有 start.mjs、Kiri 运行时与 release.json（本版本、最低 base level = kiri-pin.mjs），配对的 arm64 base 不低于它 → 0' \
-  python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 1
-no 'verify-mac.py --kiri：release.json 的版本不是本次 → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.32 "$VK/mac-base.json" 1
-no 'verify-mac.py --kiri：release.json 的 dev 与频道不符（rc 的包却是开发版）→ 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 0
+  python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" dev
+no 'verify-mac.py --kiri：release.json 的版本不是本次 → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.32 "$VK/mac-base.json" dev
+no 'verify-mac.py --kiri：release.json 的 dev 与频道不符（rc 的包却是开发版）→ 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" rc
 printf '{"version":"0.3.0-dev.31","level":%s}\n' "$((VK_MIN - 1))" > "$VK/low-base.json"
-no 'verify-mac.py --kiri：配对的 arm64 base 低于应用要求的最低 base level → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/low-base.json" 1
+no 'verify-mac.py --kiri：配对的 arm64 base 低于应用要求的最低 base level → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/low-base.json" dev
 mkdir -p "$VK/kiri/base" && printf '{}' > "$VK/kiri/base/base.json"
-VK_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" 1 2>&1)
+VK_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-dev.31 "$VK/mac-base.json" dev 2>&1)
 VK_RC=$?
 ok 'verify-mac.py --kiri：应用里还有 base/（主机镜像）→ 失败并说出来' bash -c '[[ $1 == 1 && $2 == *"FAIL"*"base"* ]]' _ "$VK_RC" "$VK_OUT"
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V

@@ -42,19 +42,23 @@ export function channelOf(name: UpdateChannel): Channel {
   };
 }
 
-/** `{"schema":1,"channel":"<name>"}` in userData, mode 0600; absent or unreadable means DEFAULT_UPDATE_CHANNEL. */
+/** `{"schema":1,"channel":"<name>"}` in userData, mode 0600; absent or unreadable means the package default. */
 export const CHANNEL_FILE = 'update-channel.json';
 
 /** The saved channel choice; read synchronously once at start, before anything reads a channel. */
-export function readChannelChoice(userData: string): UpdateChannel {
+export function readChannelChoice(userData: string, resources?: string): UpdateChannel {
+  const release = resources === undefined ? undefined : appReleaseInfo(resources);
+  const channel = release?.defaultChannel;
+  const fallback = isUpdateChannel(channel) && (channel !== 'dev' || release?.dev === true)
+    ? channel : DEFAULT_UPDATE_CHANNEL;
   try {
     const path = join(userData, CHANNEL_FILE);
     const info = lstatSync(path, { throwIfNoEntry: false });
-    if (!info?.isFile() || info.size > 1024) return DEFAULT_UPDATE_CHANNEL;
+    if (!info?.isFile() || info.size > 1024) return fallback;
     const value = JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown> | null;
     return value && typeof value === 'object' && Object.keys(value).sort().join() === 'channel,schema' && value.schema === 1 &&
-      isUpdateChannel(value.channel) ? value.channel : DEFAULT_UPDATE_CHANNEL;
-  } catch { return DEFAULT_UPDATE_CHANNEL; }
+      isUpdateChannel(value.channel) ? value.channel : fallback;
+  } catch { return fallback; }
 }
 
 /** The channels an app may pick: 开发版 only in a 开发版 app. */

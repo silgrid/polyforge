@@ -74,6 +74,18 @@ trust() {
   fi
   in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
     "$VERSION" "$up/files" || return 1
+  if stages_kind "$MODE" mac; then
+    local default_channel minimum
+    default_channel=$(mac_default_channel "$DIST_CHANNEL") || return 1
+    minimum=$(mac_min_base_level "$P" 2> /dev/null || mac_min_base_level "$APPS") || return 1
+    if stages_kind "$MODE" image; then
+      # The rehearsal channel stands in for a public channel's staged first boot.
+      [[ $REHEARSAL != 1 || $DIST_CHANNEL != test ]] || default_channel=test
+      in_dry mac_base "$up/files" "$default_channel" "$minimum" "$VERSION" "$live_key" "$want_id" || return 1
+    else
+      in_dry mac_base "$MIRROR_ROOT" "$default_channel" "$minimum" || return 1
+    fi
+  fi
   linux=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/amd64" -name '*.tar.zst' 2> /dev/null | head -n 1)
   macimg=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/arm64" -name '*.tar.zst' 2> /dev/null | head -n 1)
   mac=$(find "$up/files/dl/channels/$DIST_CHANNEL/mac" -name '*.zip' 2> /dev/null | head -n 1)

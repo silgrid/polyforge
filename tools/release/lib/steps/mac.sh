@@ -8,7 +8,7 @@
 # on a Mac; transition for a rollback to dev.30: drop the three fields once no dev.30 Bundle reads the channel, i.e. when
 # the dev.30 rollback window closes):
 #  image/full  this run's export (images.sh: W/host/polyforge-base-<v>-arm64.json);
-#  app         the channel's live base/arm64 pointer in the mirror, verified (live_mac_base, lib/common.sh);
+#  app         the channel's live base/arm64 pointer in the mirror, verified (mac_base, lib/common.sh);
 # its level must reach the app's lowest base level. No Developer ID, then
 #  verify-mac.py (Info.plist, Resources/kiri = start.mjs + runtime + release.json and no base, app.asar = the snapshot
 #  build, the M wording, blockmap, signature);
@@ -34,11 +34,13 @@ built_dmg=${built_zip%.zip}.dmg
 delivered_dmg=Polyforge-$VERSION-arm64.dmg
 
 # 1. The arm64 base the app pairs with (W/mac-base.json); its level reaches the app's lowest base level.
+default_channel=$(mac_default_channel "$DIST_CHANNEL")
+min_level=$(mac_min_base_level "$P" 2> /dev/null || mac_min_base_level "$APPS")
 run rm -f "$W/mac-base.json"
 if [[ $MODE == app ]]; then
-  note "W/mac-base.json ← 频道 ${DIST_CHANNEL:-?} 上线的 base/arm64（镜像目录 $MIRROR_ROOT，验签：key id、频道、kind base、linux/arm64）"
+  note "W/mac-base.json ← 频道 $default_channel 上线的 base/arm64（镜像目录 $MIRROR_ROOT，验签：key id、频道、kind base、linux/arm64）"
   if ! dry; then
-    live_mac_base "$MIRROR_ROOT" "$DIST_CHANNEL" > "$W/mac-base.json" || die "频道 $DIST_CHANNEL 没有可用的 arm64 base（Mac 应用首次启动要下载它）"
+    mac_base "$MIRROR_ROOT" "$default_channel" "$min_level" > "$W/mac-base.json" || die "频道 $default_channel 没有可用的 arm64 base（Mac 应用首次启动要下载它）"
   fi
 else
   export_json=$W/host/polyforge-base-$VERSION-arm64.json
@@ -47,19 +49,14 @@ else
   check "配对的 arm64 base 是本次的：版本 $VERSION、level $BASE_LEVEL、stage0 $STAGE0" \
     test "$(dryval x jq -r '[.version, .level, .stage0] | map(tostring) | join(" ")' "$W/mac-base.json")" = "$(dryval x echo "$VERSION $BASE_LEVEL $STAGE0")"
 fi
-min_base() { node --input-type=module -e 'process.stdout.write(String((await import(process.argv[1])).MIN_BASE_LEVEL))' "$1/src/main/kiri-pin.mjs"; }
-min_level=$(min_base "$client" 2> /dev/null || min_base "$APPS/client")
 check "配对的 arm64 base 的 level 不低于应用要求的最低 base level $min_level" \
   test "$(dryval "$min_level" jq -r .level "$W/mac-base.json")" -ge "$min_level"
 
 # 2. The package.
 check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.json" 2> /dev/null || echo Polyforge)" = Polyforge
 run rm -rf "$client/release" "$client/out"
-# The dev channel's package is the 开发版 app (release.json dev: true); every other channel's is not.
-app_dev=0
-[[ $DIST_CHANNEL == dev ]] && app_dev=1
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
-  "PF_APP_RELEASE=$VERSION" "PF_APP_DEV=$app_dev" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
+  "PF_APP_RELEASE=$VERSION" "PF_APP_DEFAULT_CHANNEL=$default_channel" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
 # Under the kit's umask 022 (dev-release.sh): a shell's 077 gave the ZIP 0700 directories and 0600 files (app.asar,
 # CodeResources, Resources/kiri; dev.31's are 0755/0644). verify-mac.py checks every entry.
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
@@ -70,7 +67,7 @@ check "$built_dmg 已生成，sha256 与 .sha256 一致" bash -c 'cd "$1" && sha
 
 # 3. Checks on the package.
 run rm -rf "$W/mac-verify" "$W/mac-verify-asar"
-run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION" "$app_dev"
+run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION" "$default_channel"
 run_to "$L/mac-test-desktop.log" flock "$HEAVY_LOCK" bash "$LIB/run-desktop-smoke.sh" packaged "$client" "$W/desktop-mac"
 
 # 4. The delivery directory.

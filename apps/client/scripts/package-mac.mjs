@@ -49,10 +49,10 @@ if (!appRelease !== !runtimeArchive) throw new Error('PF_APP_RELEASE and PF_KIRI
 if (appRelease !== undefined && !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(appRelease)) {
   throw new Error('PF_APP_RELEASE must be a release version such as 0.3.0-dev.31.');
 }
-// PF_APP_DEV=1 makes a 开发版 app (the dev channel's package): release.json `dev`, which the app keeps from its first
-// start on (src/main/channel.ts readAppEdition). Required with PF_APP_RELEASE so no package is one by accident.
-const appDev = process.env.PF_APP_DEV;
-if (appRelease !== undefined && appDev !== '0' && appDev !== '1') throw new Error('PF_APP_DEV must be 0 or 1 with PF_APP_RELEASE.');
+const defaultChannel = process.env.PF_APP_DEFAULT_CHANNEL;
+if (appRelease !== undefined && !['dev', 'rc', 'release'].includes(defaultChannel)) {
+  throw new Error('PF_APP_DEFAULT_CHANNEL must be dev, rc or release with PF_APP_RELEASE.');
+}
 const kiriFiles = runtimeArchive ? [[fileURLToPath(new URL('../../workstation/kiri/start.mjs', import.meta.url)), 'start.mjs']] : [];
 const runtime = runtimeArchive ? {
   version: KIRI_VERSION,
@@ -110,7 +110,7 @@ try {
       copyFileSync(source, join(kiri, name), constants.COPYFILE_FICLONE);
     }
     if (runtime) writeFileSync(join(kiri, 'runtime.json'), JSON.stringify(runtime) + '\n', { flag: 'wx' });
-    writeFileSync(join(kiri, 'release.json'), JSON.stringify({ version: appRelease, minBaseLevel: MIN_BASE_LEVEL, dev: appDev === '1' }) + '\n',
+    writeFileSync(join(kiri, 'release.json'), JSON.stringify({ version: appRelease, minBaseLevel: MIN_BASE_LEVEL, dev: defaultChannel === 'dev', defaultChannel }) + '\n',
       { flag: 'wx' });
   }
 
