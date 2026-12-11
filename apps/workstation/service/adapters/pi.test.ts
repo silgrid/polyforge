@@ -95,7 +95,8 @@ test('Pi runs on the node PATH finds (the owner\'s), never the station\'s own; i
   const shimmed = join(dir, 'other-node');
   await mkdir(shimmed);
   await writeFile(join(shimmed, 'node'), `#!/bin/sh\nPF_TEST_OWNER_NODE=1 exec ${process.execPath} "$@"\n`, { mode: 0o700 });
-  const env = { PATH: `${shimmed}:${process.env.PATH}`, XDG_CONFIG_HOME: join(dir, 'pf config') };
+  // A HOME of its own: the runner's ~/.local/bin (first on Pi's PATH) may hold a real node.
+  const env = { HOME: join(dir, 'home'), PATH: `${shimmed}:${process.env.PATH}`, XDG_CONFIG_HOME: join(dir, 'pf config') };
   const old = Object.keys(env).map(key => [key, process.env[key]] as const);
   Object.assign(process.env, env);
   later(t, () => {
