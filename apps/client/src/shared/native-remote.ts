@@ -15,14 +15,18 @@ export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previ
 export type NativePrevious = { version: string; current: string; snapshot: string };
 export type NativeStart = { kind: 'install' | 'upgrade'; version: string } | { kind: 'rollback'; previous: NativePrevious };
 type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
-export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; to: string; client: string } & (
-  { kind: 'install'; remote: true } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }
+export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
+  { to: string } & ({ kind: 'install'; remote: true } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
+  { kind: 'uninstall'; from: string }
 );
+export type NativeRequestTarget = { id: string; attempt: number };
+export type NativeRequestAction = 'force' | 'cancel';
 type NativePlatform = 'linux/amd64' | 'linux/arm64';
 export type NativeProgress = {
   status: 'waiting' | 'running' | 'committed' | 'rolled-back' | 'failed' | 'stuck' | 'blocked';
   reason?: string;
-  events: { step: string; ev: string; detail?: string }[];
+  events: { step: string; ev: string; detail?: string; code?: string }[];
+  requestTarget?: NativeRequestTarget;
 };
 export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
 export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery };
@@ -33,6 +37,9 @@ export type NativeDeps = {
   poll(dir: string, op: NativeOp, recovery?: NativeRecovery): Promise<NativeProgress & { resume?: { run(): Promise<void>; recovery: NativeRecovery } }>;
   readIntent(): Promise<NativeIntent | null>;
   writeIntent(intent: NativeIntent): Promise<void>;
+  inspectUninstall?(): Promise<{ version: string; source: ReleaseSource } | undefined>;
+  verifyUninstall?(op: Extract<NativeOp, { kind: 'uninstall' }>): Promise<void>;
+  request?(hostDir: string, op: NativeOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
   newId(): string;
   localTailnet(): Promise<string | undefined>;
   ping(host: string): Promise<boolean | undefined>;
@@ -202,7 +209,11 @@ export class NativeRemote {
     return { checks, versions: artifacts.map(item => item.version), ...(previous && { previous }) };
   }
 
-  async start(input: NativeStart): Promise<void> {
+  async uninstallVersion(): Promise<string | null> {
+    return (await this.deps.inspectUninstall?.())?.version ?? null;
+  }
+
+  private async requireIdle() {
     const saved = await this.deps.readIntent();
     if (saved) {
       const progress = await this.deps.poll(hostDir, saved.op, saved.recovery);
@@ -210,6 +221,30 @@ export class NativeRemote {
         throw new NativeClientError('上一次操作尚未结束；请先查看进度。');
       }
     }
+  }
+
+  async uninstall(version: string, confirm: (version: string) => Promise<boolean>): Promise<boolean> {
+    await this.requireIdle();
+    const release = await this.deps.inspectUninstall?.();
+    if (!release || release.version !== version || !this.deps.verifyUninstall) {
+      throw new NativeClientError('当前原生安装不支持卸载、已变更，或固定留档位置已占用；请重新预检。');
+    }
+    if (!await confirm(release.version)) return false;
+    const op = { id: this.deps.newId(), kind: 'uninstall', from: release.version, client: 'desktop',
+      releaseDir: `${releases}/${release.version}`, releaseSource: release.source } as const;
+    await this.deps.verifyUninstall(op);
+    await this.launch(op);
+    return true;
+  }
+
+  async sendRequest(target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
+    const intent = await this.deps.readIntent();
+    if (!intent || intent.op.id !== target.id || !this.deps.request) return false;
+    return this.deps.request(hostDir, intent.op, target, action);
+  }
+
+  async start(input: NativeStart): Promise<void> {
+    await this.requireIdle();
     let op: NativeOp;
     const identity = { id: this.deps.newId(), client: 'desktop' };
     if (input.kind === 'rollback') {
@@ -254,6 +289,10 @@ export class NativeRemote {
       const candidate = { ...identity, to, releaseDir, releaseSource: source };
       op = input.kind === 'install' ? { ...candidate, kind: 'install', remote: true } : { ...candidate, kind: 'upgrade' };
     }
+    await this.launch(op);
+  }
+
+  private async launch(op: NativeOp) {
     await this.deps.writeIntent({ op });
     await this.deps.start(op);
   }
@@ -261,12 +300,14 @@ export class NativeRemote {
   async poll(): Promise<NativeProgress | null> {
     const intent = await this.deps.readIntent();
     if (!intent) return null;
-    const { resume, status, events, reason } = await this.deps.poll(hostDir, intent.op, intent.recovery);
+    const { resume, status, events, reason, requestTarget } = await this.deps.poll(hostDir, intent.op, intent.recovery);
     if (resume) {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
     }
-    return { status, ...(reason && { reason }), events: events.slice(-40).map(({ step, ev, detail }) => ({ step, ev, ...(detail && { detail: detail.slice(0, 400) }) })) };
+    return { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }),
+      events: events.slice(-40).map(({ step, ev, detail, code }) => ({ step, ev, ...(detail && { detail: detail.slice(0, 400) }),
+        ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) })) };
   }
 
   private checkCompatibility(info: unknown, expected?: string): string {
