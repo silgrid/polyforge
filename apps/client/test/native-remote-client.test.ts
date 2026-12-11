@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { HostOpResume, HostOpState } from '../src/main/hostop-transport.ts';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
 import { NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
 
@@ -43,7 +44,6 @@ function fixture() {
     async prepare(dir, artifact) { assert.equal(dir, releases); assert.equal(artifact.platform, 'linux/amd64'); assert.equal(artifact.sha256, sha256); order.push('prepare'); return `${dir}/${artifact.version}`; },
     async start(op) { assert.deepEqual(op, saved?.op); order.push('start'); },
     async poll(dir, op) { assert.equal(dir, hostDir); assert.deepEqual(op, saved?.op); return { status: 'committed', events: [{ step: 'install', ev: 'committed' }] }; },
-    async resume() { order.push('resume'); },
     async readIntent() { return saved; },
     async writeIntent(intent) { saved = structuredClone(intent); order.push('persist'); },
     async version(got) { assert.equal(got, origin); return { version, minClient: '0.3.0-rc.4' }; },
@@ -71,14 +71,25 @@ test('a trusted root install prepares before launch and retains its intent acros
   assert.equal((await new NativeRemote(f.deps).poll())?.status, 'committed');
 });
 
+test('native catalog follows shared release order and filters invalid UTC minute stamps', async () => {
+  const f = fixture();
+  const exec = f.deps.exec;
+  const versions = ['0.3.0-rc.5-local.20261211T0945', '0.3.0-rc.5-local.20260230T0930',
+    '0.3.0-rc.6-local.20261201T0000', version];
+  f.deps.exec = (argv, stdin) => argv[0] === 'find' ? Promise.resolve({ code: 0, stderr: '',
+    stdout: versions.map(value => `polyforge-host-${value}-linux-amd64.tar`).join('\n') }) : exec(argv, stdin);
+  assert.deepEqual((await new NativeRemote(f.deps).preflight()).versions, [versions[2], versions[0], version]);
+});
+
 test('a lost launch reply keeps its intent; polling persists the transport recovery decision before resuming', async () => {
   const f = fixture();
   f.deps.start = async () => { throw new Error('lost reply'); };
   await assert.rejects(new NativeRemote(f.deps).start({ kind: 'install', version }));
   assert.ok(f.intent);
   const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
-  f.deps.poll = async () => ({ status: 'running', events: [{ step: 'migrate', ev: 'start' }], resume: { decision: { argv: ['test'] }, recovery } });
-  f.deps.resume = async () => { assert.deepEqual(f.intent?.recovery, recovery); f.order.push('resume'); };
+  f.deps.poll = async () => ({ status: 'running', events: [{ step: 'migrate', ev: 'start' }], resume: {
+    recovery, async run() { assert.deepEqual(f.intent?.recovery, recovery); f.order.push('resume'); },
+  } });
   await new NativeRemote(f.deps).poll();
   assert.deepEqual(f.order, ['prepare', 'persist', 'persist', 'resume']);
 });
@@ -150,12 +161,24 @@ test('a container-era version response without minClient directs the user to man
   assert.deepEqual(f.order, []);
 });
 
-test('the desktop adapter preserves transport recovery decisions and does not retry a mismatch', () => {
+test('the desktop adapter preserves transport recovery decisions and does not retry a mismatch', async () => {
   const recovery = { id: 'fixture', attempt: 1, step: 'migrate', attempts: 2 };
-  const decision = { status: 'resume' as const, events: [], recovery, argv: ['fixture', '--resume'] };
-  assert.deepEqual(nativeProgress(decision), { status: 'running', events: [], resume: { decision, recovery } });
-  assert.match(nativeProgress({ status: 'command-mismatch', events: [] }).reason ?? '', /没有重跑/);
-  assert.equal(nativeProgress({ status: 'terminal', event: { ev: 'rolled-back' }, events: [] }).status, 'rolled-back');
+  const state: HostOpState = { v: 1, id: recovery.id, kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '10',
+    bootId: '10000000-2000-3000-4000-500000000000', attempt: recovery.attempt, phase: 'running', step: recovery.step, client: 'desktop' };
+  const decision: HostOpResume = { status: 'resume', state, events: [], recovery, argv: ['fixture', '--resume'] };
+  const calls: HostOpResume[] = [];
+  const resume = async (input: HostOpResume) => { calls.push(input); };
+  const progress = nativeProgress(decision, resume);
+  const mismatch = nativeProgress({ status: 'command-mismatch', state, events: [] }, resume);
+  assert.match(mismatch.reason ?? '', /没有重跑/);
+  assert.equal(mismatch.resume, undefined);
+  assert.equal(progress.status, 'running');
+  assert.equal(progress.resume?.recovery, recovery);
+  assert.deepEqual(calls, []);
+  await progress.resume?.run();
+  assert.deepEqual(calls, [decision]);
+  const event = { t: '2026-12-11T09:31:00Z', attempt: 1, step: 'migrate', ev: 'rolled-back' as const };
+  assert.equal(nativeProgress({ status: 'terminal', event, events: [event] }, resume).status, 'rolled-back');
 });
 
 test('a compatible native station opens over its canonical HTTPS origin, retaining the key only in main-facing deps', async () => {

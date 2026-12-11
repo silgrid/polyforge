@@ -36,7 +36,7 @@ import { hostCa } from './host-trust.ts';
 import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts';
 import type { ImageJobSink } from './image-upgrade-jobs.ts';
 import { macOwner } from './mac-owner.ts';
-import { nativeIntentKey, nativeTransportModules, nativeUIFlow } from './remote-install-native.ts';
+import { nativeIntentKey, nativeUIFlow } from './remote-install-native.ts';
 import type { NativeDesktop } from './remote-install-native.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { ExecEnd, Execution, LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
@@ -1002,8 +1002,8 @@ export class RemoteInstaller {
     return result.code === 0 ? { ok: true } : failure('remote-failed');
   }
 
-  async nativeAvailable(): Promise<boolean> {
-    return !!this.deps.native && !!await (this.deps.native.modules ?? nativeTransportModules)();
+  nativeAvailable(): boolean {
+    return this.deps.native !== undefined;
   }
 
   // Only the shown host page's trusted SSH session can ask for a native action; a new install or version change also needs app confirmation.

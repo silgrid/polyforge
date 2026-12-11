@@ -1,4 +1,4 @@
-import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/shared';
+import { compareHostVersions, parseHostVersion } from '@polyforge/shared';
 import { keyIssue, nameIssue } from './workstation-install.ts';
 import { isRecord } from './wire.ts';
 
@@ -30,8 +30,7 @@ export type NativeDeps = {
   exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
   prepare(dir: string, artifact: { version: string; platform: NativePlatform; sha256: string; source: { type: 'dev'; path: string } }): Promise<string>;
   start(op: NativeOp): Promise<void>;
-  poll(dir: string, op: NativeOp, recovery?: NativeRecovery): Promise<NativeProgress & { resume?: { decision: unknown; recovery: NativeRecovery } }>;
-  resume(op: NativeOp, decision: unknown): Promise<void>;
+  poll(dir: string, op: NativeOp, recovery?: NativeRecovery): Promise<NativeProgress & { resume?: { run(): Promise<void>; recovery: NativeRecovery } }>;
   readIntent(): Promise<NativeIntent | null>;
   writeIntent(intent: NativeIntent): Promise<void>;
   newId(): string;
@@ -45,21 +44,6 @@ export type NativeDeps = {
 
 function json(text: string): unknown {
   try { return JSON.parse(text); } catch { return undefined; }
-}
-
-function parseVersion(raw: unknown) {
-  if (typeof raw !== 'string' || raw.length > 64) return;
-  const match = /^(.+)-local\.(\d{8}T\d{4})(?![\s\S])/.exec(raw);
-  const base = match?.[1] ?? raw;
-  const parsed = parseReleasePayloadVersion(base);
-  if (!parsed || match && !['stable', 'rc'].includes(parsed.kind)) return;
-  return { base, local: match?.[2] ?? '' };
-}
-
-export function compareNativeVersions(a: string, b: string): number {
-  const left = parseVersion(a), right = parseVersion(b);
-  if (!left || !right) throw new NativeClientError('无法识别版本声明。');
-  return compareReleaseVersions(left.base, right.base) || (left.local < right.local ? -1 : left.local > right.local ? 1 : 0);
 }
 
 const normalizeDns = (value: string) => value.toLowerCase().replace(/\.$/, '');
@@ -98,7 +82,7 @@ function serveAvailable(config: unknown, hostname: string): boolean {
 
 export function nativeStart(value: unknown): NativeStart | undefined {
   if (!isRecord(value)) return;
-  if ((value.kind === 'install' || value.kind === 'upgrade') && typeof value.version === 'string' && parseVersion(value.version)?.local) {
+  if ((value.kind === 'install' || value.kind === 'upgrade') && typeof value.version === 'string' && parseHostVersion(value.version)?.local) {
     return { kind: value.kind, version: value.version };
   }
   if (value.kind === 'rollback') {
@@ -110,7 +94,7 @@ export function nativeStart(value: unknown): NativeStart | undefined {
 function nativePrevious(value: unknown): NativePrevious | undefined {
   if (!isRecord(value)) return;
   const { version, current, snapshot } = value;
-  if (typeof version !== 'string' || !parseVersion(version) || typeof current !== 'string' || !parseVersion(current) || current === version ||
+  if (typeof version !== 'string' || !parseHostVersion(version) || typeof current !== 'string' || !parseHostVersion(current) || current === version ||
       typeof snapshot !== 'string' || (!/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/.test(snapshot) || snapshot.endsWith('.partial'))) return;
   return { version, current, snapshot };
 }
@@ -159,9 +143,9 @@ export class NativeRemote {
     const list = await this.output('find', dir, '-maxdepth', '1', '-type', 'f', '-name', `polyforge-host-*${suffix}`, '-printf', '%f\\n');
     return [...new Set((list ?? '').split('\n'))].flatMap(file => {
       const version = file.slice('polyforge-host-'.length, -suffix.length);
-      return file.startsWith('polyforge-host-') && file.endsWith(suffix) && parseVersion(version)?.local
+      return file.startsWith('polyforge-host-') && file.endsWith(suffix) && parseHostVersion(version)?.local
         ? [{ version, platform, path: `${dir}/${file}`, file }] : [];
-    }).sort((a, b) => compareNativeVersions(b.version, a.version));
+    }).sort((a, b) => compareHostVersions(b.version, a.version));
   }
 
   private async previous(): Promise<NativePrevious | undefined> {
@@ -252,7 +236,7 @@ export class NativeRemote {
       if (!artifact) throw new NativeClientError('找不到选定的开发版，请重新检查。');
       if (input.kind === 'upgrade') {
         const current = /^releases\/(.+)$/.exec(await this.output('readlink', '--', `${installDir}/current`) ?? '')?.[1];
-        if (!current || !parseVersion(current) || compareNativeVersions(to, current) <= 0) throw new NativeClientError('升级需要一个比当前版本更新的开发版。');
+        if (!current || !parseHostVersion(current) || compareHostVersions(to, current) <= 0) throw new NativeClientError('升级需要一个比当前版本更新的开发版。');
       }
       const sidecar = `${artifact.path}.sha256`;
       if (await this.output('sh', '-c', rootArtifactCheck, 'check-dev-artifact', artifact.path, sidecar, installDir) === undefined) {
@@ -280,22 +264,23 @@ export class NativeRemote {
     const { resume, status, events, reason } = await this.deps.poll(hostDir, intent.op, intent.recovery);
     if (resume) {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
-      await this.deps.resume(intent.op, resume.decision);
+      await resume.run();
     }
     return { status, ...(reason && { reason }), events: events.slice(-40).map(({ step, ev, detail }) => ({ step, ev, ...(detail && { detail: detail.slice(0, 400) }) })) };
   }
 
   private checkCompatibility(info: unknown, expected?: string): string {
-    if (!expected && isRecord(info) && typeof info.version === 'string' && parseVersion(info.version) &&
-        !Object.hasOwn(info, 'minClient') && compareNativeVersions(info.version, containerLast) <= 0) {
+    if (!expected && isRecord(info) && typeof info.version === 'string' && parseHostVersion(info.version) &&
+        !Object.hasOwn(info, 'minClient') && compareHostVersions(info.version, containerLast) <= 0) {
       throw new NativeClientError('这是旧容器主机，请按升级指南的手工切换步骤迁到原生主机后再连接。');
     }
-    if (!isRecord(info) || typeof info.version !== 'string' || !parseVersion(info.version) ||
-        typeof info.minClient !== 'string' || !parseVersion(info.minClient) || expected && info.version !== expected) {
+    if (!isRecord(info) || typeof info.version !== 'string' || !parseHostVersion(info.version) ||
+        typeof info.minClient !== 'string' || !parseHostVersion(info.minClient) || expected && info.version !== expected) {
       throw new NativeClientError('无法确认原生主机的版本声明。');
     }
-    if (compareNativeVersions(this.deps.clientVersion, info.minClient) < 0) throw new NativeClientError(`请先更新客户端（需要 ${info.minClient} 或更新版本）。`);
-    if (compareNativeVersions(info.version, this.deps.minHost) < 0) throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
+    if (!parseHostVersion(this.deps.clientVersion)) throw new NativeClientError('无法识别客户端的构建版本。');
+    if (compareHostVersions(this.deps.clientVersion, info.minClient) < 0) throw new NativeClientError(`请先更新客户端（需要 ${info.minClient} 或更新版本）。`);
+    if (compareHostVersions(info.version, this.deps.minHost) < 0) throw new NativeClientError(`请先升级主机（需要 ${this.deps.minHost} 或更新版本）。`);
     return info.version;
   }
 
