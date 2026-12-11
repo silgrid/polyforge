@@ -233,12 +233,21 @@ export class SshConnection {
 
   /** Runs `script` without a pty (stdin is not echoed; stdout and stderr stay apart). */
   exec(script: string, handlers: ExecHandlers = {}): Promise<Execution> {
+    const out = lines(line => handlers.stdout?.(line));
+    const err = lines(line => handlers.stderr?.(line));
+    return this.execute(script, out.push, err.push, () => { out.flush(); err.flush(); });
+  }
+
+  private execute(script: string, stdout: (chunk: Buffer) => void, stderr: (chunk: Buffer) => void,
+    flush?: () => void): Promise<Execution> {
     return new Promise((resolve, reject) => {
       if (!this.open) return reject(new Error('The SSH connection is closed.'));
       this.client.exec(remoteCommand(script), {}, (error, channel) => {
         if (error) return reject(error);
-        const out = lines(line => handlers.stdout?.(line));
-        const err = lines(line => handlers.stderr?.(line));
+        if (!this.open) {
+          channel.close();
+          return reject(new Error('The SSH connection is closed.'));
+        }
         let end: ExecEnd = { code: null };
         const done = new Promise<ExecEnd>(finish => {
           const onLost = () => finish({ code: null, lost: true });
@@ -246,13 +255,12 @@ export class SshConnection {
           channel.on('exit', (code: number | null, signal?: string) => { end = signal ? { code: null, signal } : { code }; });
           channel.on('close', () => {
             this.lost.delete(onLost);
-            out.flush();
-            err.flush();
+            flush?.();
             finish(end);
           });
         });
-        channel.on('data', (chunk: Buffer) => out.push(chunk));
-        channel.stderr.on('data', (chunk: Buffer) => err.push(chunk));
+        channel.on('data', stdout);
+        channel.stderr.on('data', stderr);
         resolve({
           write: text => { if (this.open) channel.write(text); },
           end: () => { if (this.open) channel.end(); },
@@ -274,6 +282,39 @@ export class SshConnection {
     });
     try { return { ...await Promise.race([execution.done, late]), stdout, stderr }; }
     finally { clearTimeout(timer); }
+  }
+
+  /** argv on an already trusted login. A lost reply is not evidence the command did not run. */
+  async execArgv(argv: readonly string[], stdin: string | null, deadline = 30_000):
+    Promise<{ code: number; stdout: string; stderr: string }> {
+    if (!argv[0] || argv[0].startsWith('-') || argv.some(arg => typeof arg !== 'string' || arg.includes('\0'))) {
+      throw new Error('Invalid SSH argv.');
+    }
+    const script = `exec ${argv.map(arg => `'${arg.replaceAll("'", "'\\''")}'`).join(' ')}`;
+    const out: Buffer[] = [], err: Buffer[] = [];
+    let size = 0;
+    let expired = false;
+    const limit = 8 * 1024 * 1024;
+    const collect = (parts: Buffer[]) => (chunk: Buffer) => {
+      size += chunk.length;
+      if (!expired && size <= limit) parts.push(chunk);
+    };
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => { expired = true; reject(new Error('SSH argv command timed out.')); }, deadline);
+      });
+      const command = async () => {
+        const execution = await this.execute(script, collect(out), collect(err));
+        if (!expired && stdin !== null) execution.write(stdin);
+        execution.end();
+        const result = await execution.done;
+        if (result.code === null) throw new Error('SSH argv command did not report an exit code.');
+        if (size > limit) throw new Error('SSH argv output exceeded its limit.');
+        return { code: result.code, stdout: Buffer.concat(out).toString('utf8'), stderr: Buffer.concat(err).toString('utf8') };
+      };
+      return await Promise.race([command(), timeout]);
+    } finally { clearTimeout(timer); }
   }
 
   end() {

@@ -1,0 +1,285 @@
+import { posix } from 'node:path';
+import { checkHostOpId, hostOpPath, isHostOpId, isHostOpSource, isHostVersion, type HostOpSource } from './hostop-paths.ts';
+
+export type { HostOpSource } from './hostop-paths.ts';
+
+// Only main-process administrators with an already trusted SSH login can reach this transport.
+export type ExecResult = { code: number; stdout: string; stderr: string };
+export interface HostOpTransport {
+  exec(argv: readonly string[], stdin: string | null): Promise<ExecResult>;
+}
+
+type HostOpKind = 'install' | 'upgrade' | 'rollback';
+export type HostOpRequest = Readonly<{
+  id: string; releaseDir: string; releaseSource: HostOpSource; to: string; client: string;
+} & ({ kind: 'install'; port?: number; remote?: boolean } | { kind: 'upgrade' } |
+  { kind: 'rollback'; snapshot: string; targetSource: HostOpSource })>;
+type StateKind = HostOpKind | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+
+const launchKind = (kind: unknown): kind is HostOpKind => kind === 'install' || kind === 'upgrade' || kind === 'rollback';
+const stateKind = (kind: unknown): kind is StateKind => launchKind(kind) || kind === 'uninstall' ||
+  kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
+const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
+
+export function buildHostOpArgv(op: HostOpRequest): string[] {
+  checkHostOpId(op.id);
+  const dir = hostOpPath(op.releaseDir, 'release directory');
+  if (!launchKind(op.kind)) throw new Error('invalid host-op kind');
+  if (posix.basename(posix.dirname(dir)) !== 'releases' || !isHostVersion(posix.basename(dir))) throw new Error('invalid release directory');
+  if (!isHostVersion(op.to) || (op.kind !== 'rollback' && posix.basename(dir) !== op.to)) throw new Error('invalid target version');
+  if (typeof op.client !== 'string' || !op.client || op.client.length > 100 || op.client.startsWith('--') || /[\x00-\x1f\x7f]/.test(op.client)) {
+    throw new Error('invalid client label');
+  }
+  if (!isHostOpSource(op.releaseSource) || (op.kind === 'rollback' && !isHostOpSource(op.targetSource))) {
+    throw new Error('invalid release provenance');
+  }
+  const argv = [posix.join(dir, 'runtime/bin/node'), posix.join(dir, 'hostop/hostop.mjs'),
+    op.kind, '--op', op.id, '--to', op.to, '--client', op.client];
+  if (op.kind === 'install') {
+    if (op.port !== undefined) {
+      if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534 || op.port === 8419 || op.port === 8420) {
+        throw new Error('invalid host port');
+      }
+      argv.push('--port', String(op.port));
+    }
+    if (op.remote === true) argv.push('--remote');
+  } else if (op.kind === 'rollback') {
+    if (!matching(op.snapshot, snapshotName) || op.snapshot.endsWith('.partial')) {
+      throw new Error('invalid rollback release or snapshot');
+    }
+    argv.push('--snapshot', op.snapshot);
+  }
+  return argv;
+}
+
+type RemoteMode = 'linux-root' | 'linux-user';
+type ExecLaunch = { method: 'exec'; argv: string[] };
+type LocalLaunch = { method: 'spawn'; argv: string[]; options: { detached: true; stdio: 'ignore' } };
+
+export function buildHostOpLaunch(mode: RemoteMode, argv: readonly string[]): ExecLaunch;
+export function buildHostOpLaunch(mode: 'local', argv: readonly string[]): LocalLaunch;
+export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly string[]): ExecLaunch | LocalLaunch {
+  const id = argv[4];
+  checkHostOpId(id);
+  if (mode === 'local') return { method: 'spawn', argv: [...argv], options: { detached: true, stdio: 'ignore' } };
+  if (mode === 'linux-root') {
+    // The root layout uses literal paths; do not let systemd interpret substitutions in argv.
+    if (!argv[0]?.startsWith('/opt/polyforge/releases/') || argv.some(arg => /[$%]/.test(arg))) {
+      throw new Error('invalid systemd host-op argument');
+    }
+    return { method: 'exec', argv: ['/usr/bin/systemd-run', `--unit=polyforge-op-${id}`, '--collect', '--', ...argv] };
+  }
+  if (mode !== 'linux-user') throw new Error('invalid host-op launch mode');
+  return { method: 'exec', argv: ['/bin/sh', '-c', 'exec /usr/bin/setsid -f /usr/bin/nohup /usr/bin/env -u NODE_OPTIONS -u NODE_PATH "$@" </dev/null >/dev/null 2>&1',
+    'hostop', ...argv] };
+}
+
+export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest): Promise<void> {
+  await launch(transport, mode, op, buildHostOpArgv(op));
+}
+
+const checkRelease = `set -eu
+for file in "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
+  [ -e "$file" ] && [ ! -L "$file" ] || exit 1
+done
+[ -f "$1/runtime/bin/node" ] && [ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && [ -f "$1/.release.json" ]
+[ "$(realpath -e -- "$1")" = "$1" ] || exit 1
+if [ "$2" = linux-root ]; then
+  # Node starts before the host-op CLI can enforce root-controlled ancestry.
+  for path in / /opt /opt/polyforge /opt/polyforge/releases "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
+    [ "$(stat -c %u -- "$path")" = 0 ] || exit 1
+    mode=$(stat -c %a -- "$path") || exit 1
+    [ "$((0$mode & 022))" -eq 0 ] || exit 1
+  done
+fi
+exec cat -- "$1/.release.json"`;
+
+function sameSource(actual: unknown, expected: HostOpSource): boolean {
+  return isHostOpSource(actual) && actual.type === expected.type && actual.sha256 === expected.sha256;
+}
+
+async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource): Promise<void> {
+  const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir, mode], null);
+  if (r.code !== 0 || r.stderr) throw new Error('could not verify host-op release');
+  const meta = record(r.stdout, 'release metadata');
+  if (meta.version !== version || !sameSource(meta.source, source)) throw new Error('host-op release provenance mismatch');
+}
+
+async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[]): Promise<void> {
+  const invocation = buildHostOpLaunch(mode, argv);
+  const dir = hostOpPath(op.releaseDir, 'release directory');
+  await verifyRelease(transport, mode, dir, posix.basename(dir), op.releaseSource);
+  if (op.kind === 'rollback') await verifyRelease(transport, mode, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
+  const result = await transport.exec(invocation.argv, null);
+  if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
+}
+
+export interface HostOpState {
+  v: 1; id: string; kind: StateKind; cmd: string[]; pid: number; pidStart: string; bootId: string; attempt: number;
+  phase: 'running' | 'rolling-back' | 'stuck'; step: string; client: string;
+  source?: HostOpSource; from?: string; to?: string;
+}
+
+type Terminal = 'committed' | 'rolled-back' | 'failed';
+export type HostOpEvent = { t: string; attempt: number; step: string; detail?: string; code?: string } &
+  ({ ev: 'start' | 'skip' | 'done' | 'wait' | 'fail' } | { ev: Terminal });
+type TerminalEvent = Extract<HostOpEvent, { ev: Terminal }>;
+const terminal = (e: HostOpEvent): e is TerminalEvent => e.ev === 'committed' || e.ev === 'rolled-back' || e.ev === 'failed';
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const ticks = /^\d{1,24}$/;
+const integer = (value: unknown, min: number): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= min;
+const matching = (value: unknown, pattern: RegExp): value is string => typeof value === 'string' && pattern.test(value) && !value.endsWith('\n');
+
+function record(text: string, label: string): Record<string, unknown> {
+  try {
+    const x: unknown = JSON.parse(text);
+    if (x && typeof x === 'object' && !Array.isArray(x)) return x as Record<string, unknown>;
+  } catch { /* rejected below */ }
+  throw new Error(`invalid host-op ${label}`);
+}
+
+export function parseHostOpState(text: string): HostOpState {
+  const { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to } = record(text, 'state');
+  if (v !== 1 || !isHostOpId(id) || !stateKind(kind) || !Array.isArray(cmd) || cmd.length === 0 ||
+      cmd.some(arg => typeof arg !== 'string' || arg.includes('\0')) || !integer(pid, 1) || pid > 0x7fffffff ||
+      !matching(pidStart, ticks) || !matching(bootId, uuid) || !integer(attempt, 1) ||
+      (phase !== 'running' && phase !== 'rolling-back' && phase !== 'stuck') || typeof step !== 'string' || typeof client !== 'string' ||
+      (source !== undefined && !isHostOpSource(source)) || (from !== undefined && typeof from !== 'string') ||
+      (to !== undefined && typeof to !== 'string')) {
+    throw new Error('invalid host-op state');
+  }
+  return { v, id, kind, cmd, pid, pidStart, bootId, attempt, phase, step, client, source, from, to };
+}
+
+export function parseHostOpEvents(text: string): HostOpEvent[] {
+  return text.split('\n').slice(0, -1).map(line => {
+    const { t, attempt, step, ev, detail, code } = record(line, 'event');
+    if (typeof t !== 'string' || !integer(attempt, 0) || typeof step !== 'string' ||
+        (ev !== 'start' && ev !== 'skip' && ev !== 'done' && ev !== 'wait' && ev !== 'fail' &&
+          ev !== 'committed' && ev !== 'rolled-back' && ev !== 'failed') ||
+        (detail !== undefined && typeof detail !== 'string') || (code !== undefined && typeof code !== 'string')) {
+      throw new Error('invalid host-op event');
+    }
+    return { t, attempt, step, ev, ...(detail !== undefined && { detail }), ...(code !== undefined && { code }) };
+  });
+}
+
+export type HostOpFiles = { stateJson: string | null; eventJsonl: string };
+export type HostOpRecovery = { id: string; attempt: number; step: string; attempts: number };
+export type HostOpResume = { status: 'resume'; argv: string[]; recovery: HostOpRecovery; state: HostOpState; events: HostOpEvent[] };
+export type HostOpInspection =
+  | { status: 'terminal'; event: TerminalEvent; events: HostOpEvent[] }
+  | { status: 'waiting'; events: HostOpEvent[] }
+  | { status: 'busy' | 'stuck' | 'running' | 'pid-unknown' | 'command-mismatch' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
+  | HostOpResume;
+
+const readOptional = `if [ ! -e "$1" ] && [ ! -L "$1" ]; then exit 44; fi
+[ ! -L "$1" ] && [ -f "$1" ] && exec cat -- "$1"
+exit 1`;
+
+export async function readHostOpFiles(transport: HostOpTransport, hostDir: string, id: string): Promise<HostOpFiles> {
+  const dir = hostOpPath(hostDir, 'host state directory');
+  checkHostOpId(id);
+  async function read(path: string): Promise<string | null> {
+    const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path], null);
+    if (r.code === 44 && r.stdout === '' && r.stderr === '') return null;
+    if (r.code !== 0 || r.stderr !== '') throw new Error('could not read host-op files');
+    return r.stdout;
+  }
+  const stateJson = await read(posix.join(dir, 'host-op.json'));
+  const eventJsonl = await read(posix.join(dir, 'ops', `${id}.jsonl`)) ?? '';
+  return { stateJson, eventJsonl };
+}
+
+const procIdentity = `cat /proc/sys/kernel/random/boot_id || exit 1
+if stat=$(cat -- "/proc/$1/stat" 2>/dev/null); then
+  printf '%s\\n' "$stat"
+else
+  # A hidden proc entry can still belong to a live owner.
+  error=$(LC_ALL=C /usr/bin/kill -0 "$1" 2>&1) && exit 1
+  case "$error" in
+    *": ($1): No such process") ;;
+    *) exit 1 ;;
+  esac
+  printf 'absent\\n'
+fi`;
+
+async function probe(transport: HostOpTransport, state: HostOpState): Promise<'alive' | 'dead' | 'unknown'> {
+  const r = await transport.exec(['sh', '-c', procIdentity, 'hostop-pid', String(state.pid)], null);
+  if (r.code !== 0 || r.stderr !== '') return 'unknown';
+  const lines = /^([^\n]+)\n([\s\S]+)\n$/.exec(r.stdout);
+  if (!lines || !matching(lines[1], uuid)) return 'unknown';
+  if (lines[1] !== state.bootId || lines[2] === 'absent') return 'dead';
+  const stat = lines[2];
+  if (!stat.startsWith(`${state.pid} (`) || stat.lastIndexOf(') ') < 0) return 'unknown';
+  // comm is parenthesized but can itself contain spaces, newlines and parentheses.
+  const fields = stat.slice(stat.lastIndexOf(') ') + 2).split(' ');
+  if (!matching(fields[0], /^[A-Za-z]$/) || !matching(fields[19], ticks)) return 'unknown';
+  return fields[19] === state.pidStart && !/^[ZXx]$/.test(fields[0]) ? 'alive' : 'dead';
+}
+
+function sameCommand(recorded: readonly string[], canonical: readonly string[]): boolean {
+  return recorded.length === canonical.length && canonical.every((arg, i) => recorded[i] === arg);
+}
+
+function matchesIntent(state: HostOpState, op: HostOpRequest, argv: readonly string[]): boolean {
+  return state.id === op.id && state.kind === op.kind && state.client === op.client && state.to === op.to &&
+    sameSource(state.source, op.kind === 'rollback' ? op.targetSource : op.releaseSource) &&
+    (op.kind !== 'rollback' || state.from === posix.basename(hostOpPath(op.releaseDir, 'release directory'))) &&
+    sameCommand(state.cmd, argv);
+}
+
+export async function inspectHostOp(transport: HostOpTransport, op: HostOpRequest, files: HostOpFiles,
+  recovery?: HostOpRecovery): Promise<HostOpInspection> {
+  const argv = buildHostOpArgv(op);
+  const events = parseHostOpEvents(files.eventJsonl);
+  const last = events.at(-1);
+  // Committed and rolled-back operations cannot be claimed again, even before state is archived.
+  if (last && terminal(last) && last.ev !== 'failed') return { status: 'terminal', event: last, events };
+  const state = files.stateJson === null ? null : parseHostOpState(files.stateJson);
+  if (state?.id === op.id && last && last.attempt > state.attempt) return { status: 'waiting', events };
+  if (last && terminal(last) && (state?.id !== op.id || (last.attempt === state.attempt && state.phase !== 'stuck'))) {
+    return { status: 'terminal', event: last, events };
+  }
+  if (!state) return { status: 'waiting', events };
+  if (state.id !== op.id) return { status: 'busy', state, events };
+  if (state.phase === 'stuck') return { status: 'stuck', state, events };
+  if (!matchesIntent(state, op, argv)) return { status: 'command-mismatch', state, events };
+  const owner = await probe(transport, state);
+  if (owner === 'alive') return { status: 'running', state, events };
+  if (owner === 'unknown') return { status: 'pid-unknown', state, events };
+  const count = recovery?.id === op.id && recovery.step === state.step && recovery.attempt === state.attempt ? recovery.attempts : 0;
+  if (count >= 3) return { status: 'retry-limit', state, events };
+  return { status: 'resume', state, events, argv: [...argv, '--resume'],
+    recovery: { id: op.id, attempt: state.attempt, step: state.step, attempts: count + 1 } };
+}
+
+export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
+  recovery?: HostOpRecovery): Promise<HostOpInspection> {
+  return inspectHostOp(transport, op, await readHostOpFiles(transport, hostDir, op.id), recovery);
+}
+
+export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, decision: HostOpResume): Promise<void> {
+  const canonical = buildHostOpArgv(op);
+  const argv = [...canonical, '--resume'];
+  if (decision.status !== 'resume' || decision.state.phase === 'stuck' || !matchesIntent(decision.state, op, canonical) ||
+      !sameCommand(decision.argv, argv)) {
+    throw new Error('invalid host-op resume decision');
+  }
+  // The snapshot is advisory: only claimHostOp on the host can authorize execution.
+  await launch(transport, mode, op, argv);
+}
+
+type Request = 'force' | 'cancel';
+export interface HostOpRequestWriter {
+  request(hostDir: string, id: string, attempt: number, request: Request): Promise<boolean>;
+}
+
+export async function requestHostOp(writer: HostOpRequestWriter, hostDir: string,
+  owner: Pick<HostOpState, 'id' | 'attempt'>, request: Request): Promise<boolean> {
+  const dir = hostOpPath(hostDir, 'host state directory');
+  checkHostOpId(owner.id);
+  if (!integer(owner.attempt, 1) || (request !== 'force' && request !== 'cancel')) throw new Error('invalid host-op request');
+  // This must be the host's atomic request API, not a read/modify/rename of the owner file.
+  return writer.request(dir, owner.id, owner.attempt, request);
+}
