@@ -12,7 +12,9 @@ import { componentsMissingPrefix, engineDownText, engineRetryMs, engineRetrySoon
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
 import { stationPreflight } from './station-preflight.ts';
+import { dataDir, defaultConfigPath } from '@polyforge/pf-core/config';
 import { errorText } from '@polyforge/pf-core/errors';
+import { bindNativeAihub } from './native-aihub.ts';
 
 /**
  * The station's engine in this process (polyforge#286 dev.29 F1, plan-arch §1): the launcher's flags (--config,
@@ -22,11 +24,15 @@ import { errorText } from '@polyforge/pf-core/errors';
  * and 1 s after a configuration write (engine-state.ts; the launcher serves the pages degraded meanwhile). An engine
  * that stops on its own ends the station, which the launcher restarts (crash equals shutdown).
  */
-async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, config: ReturnType<typeof readConfig>, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
+async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof createHarnesses>, config: ReturnType<typeof readConfig>, signal: AbortSignal, onStopped: (code: number) => void): Promise<{ engine: EngineHost } | { down: string }> {
   // The engine's environment: the station's (its secrets already removed), ~/.local/bin first on PATH so the steps it
   // spawns find the tools the owner installed there.
   const env = withUserBin({ ...process.env });
   try {
+    if (config.native) {
+      await bindNativeAihub(config.state, config.native.release.version, defaultConfigPath(env), dataDir(homedir(), env), signal);
+      signal.throwIfAborted();
+    }
     // GET /status?harnesses=1 answers each Cell's harness facts from the station's own probes (harnesses.ts statuses).
     const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),
       harnesses: cell => harnesses.statuses(cell),
@@ -98,6 +104,7 @@ async function main(): Promise<void> {
   let retry: NodeJS.Timeout | undefined;
   let attempting = false;
   let stopping = false;
+  const startup = new AbortController();
   const direct = createStationPf({ engine: () => engine?.router ?? null, down: () => down, env: pfEnv() });
   // A configuration the pages wrote while the engine is down may be what kept it down: try again in a second.
   config.pfCalls = {
@@ -118,6 +125,7 @@ async function main(): Promise<void> {
   const stop = async (cause: string) => {
     if (stopping) return;
     stopping = true;
+    startup.abort();
     clearTimeout(retry);
     await Promise.all([engine?.shutdown(cause), close()]);
   };
@@ -141,7 +149,7 @@ async function main(): Promise<void> {
       schedule(engineRetryMs(failures));
       return;
     }
-    const started = await startEngine(launch, harnesses, config, code => {
+    const started = await startEngine(launch, harnesses, config, startup.signal, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;
       if (code !== 0) process.exitCode = code;
