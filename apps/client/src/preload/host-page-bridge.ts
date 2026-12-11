@@ -101,7 +101,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       if (!settingsListeners.size) ipc.send(CLIENT_SETTINGS.ready, false);
     };
   };
-  // The app's own newer release (polyforge#313): the main process's one watch; installing is the menu's own check.
+  // The app's own newer release: the main process's one watch; installing is the menu's own check.
   const appUpdate: ClientAppUpdate = {
     state: () => ipc.invoke(CLIENT_APP_UPDATE.state),
     onChange: listener => {

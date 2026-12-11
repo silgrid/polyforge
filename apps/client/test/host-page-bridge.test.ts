@@ -19,7 +19,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   onHostUpdateRequest: [],
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],
-  // eligible: pages of Bundles up to 0.3.0-rc.4.dev.3 call it on every dev channel check, unguarded.
+  // eligible: older Bundles' pages call it on every dev channel check, unguarded.
   updateChannel: ['eligible', 'get', 'set'],
 };
 
@@ -48,7 +48,7 @@ test('the host page bridge keeps every function a supported host page calls, old
 });
 
 test("an older page's dev eligibility report is accepted and goes nowhere", () => {
-  // The page of a 0.3.0-rc.4.dev.3 Bundle (app-channel-eligibility.ts publish): clientApp()?.updateChannel?.eligible(value).
+  // An older Bundle's page (app-channel-eligibility.ts publish): clientApp()?.updateChannel?.eligible(value).
   const { ipc, sent } = fakeIpc();
   const bridge = hostPageBridge('linux', ipc) as { updateChannel?: { eligible(value: boolean): void } };
   sent.length = 0;
