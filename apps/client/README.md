@@ -45,6 +45,14 @@ SSH 指纹和固定参数不能证明服务端登录 shell、命令钩子或 sud
 
 首装的浏览器夹具为 `test/native-first-use.spec.ts`。在 Linux 上构建桌面客户端后，可用本地 Electron 和 Xvfb 运行 `CLIENT_FIXTURE_ELECTRON=/path/to/electron ../../tools/netns-run.sh xvfb-run -a node test/native-first-use-electron.mjs`（在 `apps/client`，使用隔离 HOME）。该夹具使用全新应用配置和回环服务，不执行远端命令。
 
+### 原生主机升级提示（仅隔离 renderer）
+
+`NativeHostUpdateCard` 是左下角非模态提示，不遮罩、不抢焦点。只有调用方传入 `PreparedNativeUpgrade` 才呈现；版本号原样显示，来源区分频道（可选频道名）和本地构建。只有已知有说明的频道版本显示「查看更新日志」，使用版本弹层已有的固定发布页 `releasesUrl`；不探测或接收外部地址，本地构建没有说明链接。「稍后」只关闭提示；「更新并重启」只在用户激活时调用传入的异步回调，等待期间不重复调用。操作接管进度后由调用方撤下提示；回调拒绝时卡片不自动重试，也不推断主机没有变更。
+
+本切片不接入产品。预检/版本列表、版本消息、首装签名目录和操作进度都不是原生升级准备信号。接线仍需可信桌面上下文在下载、来源/摘要核验、解包和准备记录完成后，发布绑定到当前已授权原生主机及制品的候选。调用方负责在切换主机或候选失效时撤卡（按主机和候选标识重新挂载），按候选记录「稍后」的界面状态，提供运行中步骤上下文，并在用户确认时由既有可信升级流程重新核对目标与门禁；卡片的类型不是授权凭证。
+
+用已安装的 Chromium 从仓库根运行 `env -u NODE_ENV npm run test:browser -w polyforge-client -- --config=test/native-host-update-card.config.ts`。该配置只在环回地址服务单页 fixture，不启动主机和桌面桥，截图保存在测试输出目录。`0.121.0` 只是浅色截图样本。446×306 的裁剪检查卡片和主按钮的边界、字号、内边距及动作排列；260px 深色裁剪检查紧凑排版下长版本可完整换行、操作按钮仍能同排。用例也覆盖键盘、稍后和等待中的防重复调用。这不是桌面安装包或真机验收。
+
 ### Playwright 并行
 
 `npm run test:browser` 默认多个 worker 并行（dev.31 起）。spec 会改 fixture 服务器的状态（`/__fixture/reset`、`/__fixture/emit` 等），所以每个 worker 独占一路：第 i 路有自己的 fixture 服务器，端口是基准端口加 20·i（基准端口为 `CLIENT_FIXTURE_PORT`，默认 31866）；spec 自己起的服务（pwa-host +1、connection-offline +7、session-reply-replay +8、engine-down +11、debug-pool +13、pool-hint +14 与 +15）都落在本路的 20 个端口之内；`test/playwright-slots.test.ts`（test:unit）检查每个这样的偏移都小于 20，越界就红。worker 里的 `CLIENT_FIXTURE_PORT` 就是本路端口。
