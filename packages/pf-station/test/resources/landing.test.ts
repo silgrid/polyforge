@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LeaseJournal } from '@polyforge/pf-core/aihub';
 import type { api } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { driver } from '@polyforge/pf-engine/seams';
 import {
   LeaseManager,

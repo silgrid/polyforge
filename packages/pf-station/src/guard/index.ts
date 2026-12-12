@@ -10,7 +10,7 @@
 
 import type { Claims, TokenResolver } from '@polyforge/pf-engine/token';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { Identity, StationRoute } from '../routes/index.ts';
 
 /** The one write a step token may send (Go stepCallPath). */

@@ -8,7 +8,7 @@
 import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/pf-core/workflow';
 
 /** The variables a capability or deploy check inherits from the station (no AIHub key, no step or task token). */

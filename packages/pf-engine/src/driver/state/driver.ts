@@ -4,9 +4,10 @@
 // pass and the dispatch are D2c's (driver/loop).
 
 import { readFile } from 'node:fs/promises';
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, type GoRawJSON } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import type { driver } from '../../seams/index.ts';
 import { hasStep, setStep, type DriverCore } from './core.ts';
 import { CauseGateFailRewind, CauseSupersededByRewind, StatusRunning, type GateVerdict } from './transition.ts';

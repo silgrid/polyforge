@@ -7,7 +7,7 @@
 // body is WFC-200.
 
 import { goQuote, trimSpace, sortedGo } from '../gostd/text.ts';
-import { ScalarNode, SequenceNode, type Node } from '../yaml/index.ts';
+import { ScalarNode, SequenceNode, type Node } from '@polyforge/kernel';
 import { CodeSkill, type ContractError } from './contract.ts';
 import { bytesOf, trimSpaceBytes, type GoStr } from './gofs.ts';
 import { join } from '../gostd/filepath.ts';

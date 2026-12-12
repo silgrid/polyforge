@@ -11,7 +11,7 @@
 
 import { ERROR_CODES, OrderedObject, decode, parseOrdered, type GoType } from '@polyforge/pf-core/contract';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 
 /** Go decodeBody's io.LimitReader bound. */
 export const maxBodyBytes = 8 << 20;

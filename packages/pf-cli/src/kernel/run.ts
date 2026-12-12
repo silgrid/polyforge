@@ -8,7 +8,7 @@
 
 import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/pf-core/config';
 import { envelopeLine } from '@polyforge/pf-core/contract';
-import { asPfError, errorText } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';
 import { FlagSet, parseCommandArgs, type Writer } from './flag.ts';

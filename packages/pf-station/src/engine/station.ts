@@ -33,7 +33,7 @@ import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { defaultMaxConcurrentJobs, probePython, resolvePython } from '@polyforge/pf-core/config';
-import { lookPath } from '@polyforge/pf-core/exec';
+import { lookPath } from '@polyforge/kernel';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';

@@ -11,9 +11,11 @@
 
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule, gostd, workflow } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
+import * as workflow from '@polyforge/pf-core/workflow';
 import { GoRawJSON, go, marshal } from '@polyforge/pf-core/contract';
-import { at as crashAt } from '@polyforge/pf-core/crashpoint';
+import { at as crashAt, WrappedError } from '@polyforge/kernel';
 import { drop, execute, type Sink } from '../../pendingwrites/index.ts';
 import type { driver } from '../../seams/index.ts';
 import {
@@ -65,7 +67,6 @@ import {
   type DriverCore,
   type Workflow,
 } from '../state/index.ts';
-import { WrappedError } from '@polyforge/pf-core/errors';
 import { errText } from './internal.ts';
 import { markLeaseReentry } from './landing.ts';
 import { ownerMessageAt } from './ownermsg.ts';

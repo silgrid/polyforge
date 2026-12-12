@@ -1,5 +1,5 @@
 // The crash tests' child process (polyforge#286 dev.29 D1f): runs one scene operation under the PF_CRASH_AT its
-// parent set, so @polyforge/pf-core/crashpoint SIGKILLs it at the named point. argv[2] is a JSON job description.
+// parent set, so kernel's crash point SIGKILLs it at the named point. argv[2] is a JSON job description.
 //   op quarantine: quarantineCapsule(capsuleDir, gitDir)
 //   op claim:      prepareCapsule + adoptStaged (the graft of claimScene) for the job
 

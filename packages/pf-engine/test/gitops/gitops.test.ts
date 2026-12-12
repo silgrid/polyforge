@@ -28,7 +28,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { spawn } from 'node:child_process';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import {
   ErrEmptyHistory,

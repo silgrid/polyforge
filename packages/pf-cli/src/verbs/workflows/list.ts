@@ -19,7 +19,7 @@ import type { CliContext } from '../../kernel/index.ts';
 import { readHostFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';
 import { cwdWorkspace, emitJSON, nonNil, S, sortedKeys, strs } from './common.ts';
 import { goList } from '@polyforge/pf-core/gostd';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** effectiveChain: one effective chain and the level it came from. */
 export interface EffectiveChain {

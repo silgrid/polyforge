@@ -18,7 +18,7 @@ import { spawn } from 'node:child_process';
 import { mkdtemp, realpath, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { lookPath } from '@polyforge/pf-core/exec';
+import { lookPath } from '@polyforge/kernel';
 import { attachPi } from '../frame/pi.ts';
 import { abortText, object } from '../frame/wait.ts';
 import type { Frame } from '../parse/index.ts';

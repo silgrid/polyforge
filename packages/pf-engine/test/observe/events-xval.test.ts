@@ -19,7 +19,7 @@ import { join } from 'node:path';
 import { go, marshal, protocol } from '@polyforge/pf-core/contract';
 import * as observe from '../../src/observe/index.ts';
 import { newEventLog, eventsFileName } from '../../src/observe/events.ts';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { OversizeRefusal } from '../../src/gitops/index.ts';
 import { FakeClock, newTickDrivenMonitor, writeExec } from './fake.ts';
 import { Gen, runGo } from './xvalkit.ts';

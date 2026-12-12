@@ -391,7 +391,7 @@ const lookIn = (dir: string): LookPath => (name) => {
 };
 const probe = probePython(process.env);
 
-// TestResolvePythonRule: the rule is pf-core's (config/python.ts), tested in pf-core/test/exec.test.ts.
+// TestResolvePythonRule: the rule is pf-core's (config/python.ts), tested in kernel/test/exec.test.ts.
 
 test('TestDoctorPythonRow', T, async () => {
   const dir = t.dir();

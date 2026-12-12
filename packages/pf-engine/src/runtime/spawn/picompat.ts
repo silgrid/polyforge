@@ -6,7 +6,7 @@
 // Not ported: the Go probe and cache (piVersion, piFlagsCheck, piCompatVerdictsCache, piCapabilityProbe — HX2),
 // resetPiCompatCache (E-8).
 
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { PiCheckFailure } from '@polyforge/harness/picompat';
 
 /** Go: PiDispatchReason — the stable class of one refused pi dispatch. */

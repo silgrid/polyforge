@@ -36,7 +36,7 @@
 // (dev.29 C8-3).
 
 import { readFileSync } from 'node:fs';
-import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '../yaml/index.ts';
+import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '@polyforge/kernel';
 import { ParamName, ParamNameSrc, RetiredHarnessHint, paramValueProblem, type Lane, type LaneSet } from '../workflow/index.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { DefaultKey } from './memorypolicy.ts';

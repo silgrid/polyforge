@@ -1,5 +1,4 @@
-// @polyforge/pf-core/exec — the process-start helpers every package shares (polyforge#286 dev.30 M3): Go's
-// exec.LookPath over a PATH value, synchronous and asynchronous; the environment as Go's KEY=VALUE list and back;
+// Go's exec.LookPath over a PATH value; the environment as Go's KEY=VALUE list and back;
 // and Go's words for a start that failed. Node built-ins only, so the leaf packages (harness) can import it.
 //
 // One lookup rule everywhere: a name with a slash is checked as it is; a bare name is searched in PATH's

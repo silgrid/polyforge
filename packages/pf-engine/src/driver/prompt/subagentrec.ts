@@ -16,12 +16,11 @@ import { createHash } from 'node:crypto';
 import { constants as fsc } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, errorText } from '@polyforge/kernel';
 import { ensureSubagentDir } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { PiSubagentTool } from '../../supervise/index.ts';
-import { errorText } from '@polyforge/pf-core/errors';
 
 /** Go: piSubagentResult — one child of a subagent call. */
 interface PiSubagentResult {

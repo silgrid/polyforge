@@ -3,8 +3,7 @@
 import { contractRange, version } from '@polyforge/pf-cli/kernel';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
-import { environ } from '@polyforge/pf-core/exec';
+import { PfError, environ } from '@polyforge/kernel';
 import { DefaultDriverStall } from '@polyforge/pf-engine/observe';
 import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';

@@ -13,7 +13,7 @@
 import { wistatus } from '@polyforge/pf-core/contract';
 import { join } from 'node:path';
 import { isRepoClone } from '@polyforge/pf-core/layout';
-import { asPfError, errorText } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/kernel';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { readDir } from './gofs.ts';
 import { clean, isNotExist } from '@polyforge/pf-core/gostd';

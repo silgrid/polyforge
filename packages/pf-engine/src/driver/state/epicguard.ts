@@ -8,9 +8,9 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { decode } from '@polyforge/pf-core/contract';
-import { WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/kernel';
 import type { DriverCore } from './core.ts';
 import { applyOwnerRewindLocked, ownerRewindTargets } from './ownerrewind.ts';
 import { clipRunes, type AppliedInfo, type TransitionRequest } from './transition.ts';

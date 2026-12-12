@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { Fixture, T, writeLane } from './fixtures.ts';
 
 const item = (over: Record<string, unknown> = {}) => ({

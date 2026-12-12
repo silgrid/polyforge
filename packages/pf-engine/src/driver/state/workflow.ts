@@ -6,7 +6,8 @@
 import { readFile } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
 import type { StepAccess } from '@polyforge/harness/access';
-import { capsule, workflow } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as workflow from '@polyforge/pf-core/workflow';
 import { decode, go } from '@polyforge/pf-core/contract';
 import { rewindArchive } from './driver.ts';
 

@@ -3,9 +3,9 @@
 // and the work-item statuses the routes compare (pf-core's wistatus, the hub's table).
 
 import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
-import type { workflow } from '@polyforge/pf-core';
+import type * as workflow from '@polyforge/pf-core/workflow';
 import { LaneSet, pinnedLane } from '@polyforge/pf-core/workflow';
-import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import type { JobsCell } from './deps.ts';
 
 /** The work-item statuses the job routes compare. */

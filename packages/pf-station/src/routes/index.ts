@@ -12,7 +12,7 @@
 import type { EngineRequest, EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { Claims } from '@polyforge/pf-engine/token';
 import { ERROR_CODES, envelopeLine } from '@polyforge/pf-core/contract';
-import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import { guardRefusal } from '../guard/index.ts';
 import { compile, match, parseTarget, type Pattern, type Target } from './match.ts';
 

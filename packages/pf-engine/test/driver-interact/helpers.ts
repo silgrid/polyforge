@@ -6,7 +6,8 @@
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
 import type { TestContext } from 'node:test';
 import type { driver } from '../../src/seams/index.ts';

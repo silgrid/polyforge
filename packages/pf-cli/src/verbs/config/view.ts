@@ -5,10 +5,11 @@
 
 import { dirname, join } from 'node:path';
 import { GoTyped, go } from '@polyforge/pf-core/contract';
+import { type WorkspaceSection, type KV, parseConfigTOML } from '@polyforge/kernel';
 import {
   cellFileName, defaultDaemonSocket, DefaultKey, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, DefaultProfile, defaultBarLoadThreshold,
   defaultMemoryPolicy, defaultServer, loadFileConfig, parseConfigText,
-  parseConfigTOML, readConfigText, resolveContainerEngine, type Config, type DaemonSettings, type KV, type WorkspaceSection,
+  readConfigText, resolveContainerEngine, type Config, type DaemonSettings,
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';

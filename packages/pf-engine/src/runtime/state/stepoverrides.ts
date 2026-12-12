@@ -28,8 +28,7 @@ import {
   type ParamOverride, type StepOverrides,
 } from '@polyforge/pf-core/capsule';
 import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { writeAsync, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { contractErrorText, type ContractError } from '@polyforge/pf-core/workflow';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';

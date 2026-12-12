@@ -3,7 +3,7 @@
 // counts, a line of a kind the record no longer writes never counts, and a message outlives an intent retry.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { stepOf, transition, stamp, IntentRetry, type DriverCore } from '../../src/driver/state/index.ts';
 import {
   EvOwnerMessage,

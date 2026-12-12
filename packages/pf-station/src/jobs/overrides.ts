@@ -12,11 +12,12 @@ import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, protocol, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
 import { CapsuleJSON, DirWorkflows, ExecutionJSON, Identity, StepDone, StepInProgress, StepPending, StepSkipped, readStepOverrides } from '@polyforge/pf-core/capsule';
-import type { capsule, config } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as config from '@polyforge/pf-core/config';
 import { Pi, normalizeModels, parseCandidate, readPiModels, stepModelSources, type ModelSource } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { WorkflowFile, load as loadLane, paramValueProblem, type Lane, type Step as LaneStep } from '@polyforge/pf-core/workflow';
-import { PfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/kernel';
 import { effectiveSkips, loadWorkflowGraph, readSkippedSteps, type StepSpec, type Workflow } from '@polyforge/pf-engine/driver/state';
 import {
   OverridePostureParked,

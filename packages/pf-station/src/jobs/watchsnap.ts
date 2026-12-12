@@ -5,7 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, type api } from '@polyforge/pf-core/contract';
 import { Execution, ExecutionJSON } from '@polyforge/pf-core/capsule';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import type { JobsCell } from './deps.ts';
 
 /**

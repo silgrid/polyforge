@@ -3,7 +3,8 @@
 // the tests read the same record with these transcriptions of the Go functions (internal/polyforge/driver/
 // ownermsg.go, waive.go stampAfter). The lane graph and the rewind budget are D2a's real ones (the defaults).
 
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { DriverReadings } from '../../src/step/index.ts';
 
 /** Go stampAfter: a after b as RFC3339Nano instants (string order when either does not parse). */

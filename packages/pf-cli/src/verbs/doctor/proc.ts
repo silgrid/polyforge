@@ -15,7 +15,7 @@ import { execFile, spawn } from 'node:child_process';
 import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { envObject, environ, lookPathSync, startErrorText } from '@polyforge/pf-core/exec';
+import { envObject, environ, lookPathSync, startErrorText } from '@polyforge/kernel';
 import { goList } from '@polyforge/pf-core/gostd';
 
 /** taskrepo hardening: every program a repository's config can name is pinned to none (or git's own default ssh). */

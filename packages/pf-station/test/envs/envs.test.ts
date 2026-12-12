@@ -14,7 +14,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSyn
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { api } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import {
   ENVS_ROUTES, EnvDeployAttr, RunMarkerVar, deployEnv, listEnvs, readHostValues, readRecord, recoverDeploys, redact, setHostValue, showEnv,
   writeRecordSync, type EnvsContext,

@@ -12,7 +12,7 @@ import { Claude, claudeSubagentFiles, of, validSessionID } from '@polyforge/pf-c
 import { copyReadonly } from '../../sessionjsonl/index.ts';
 import { clean, goQuote, pathError } from '@polyforge/pf-core/gostd';
 import { sessionPathFor } from '../core/index.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /**
  * Go: SyncSubagentTranscripts — best-effort (failures written to process.stderr, never a rejection): one claude

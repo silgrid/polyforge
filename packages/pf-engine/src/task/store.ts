@@ -7,10 +7,9 @@
 
 import { readFile, readdir, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, PfError, errorText } from '@polyforge/kernel';
 import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { decode, marshal } from '@polyforge/pf-core/contract';
-import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { RetentionAgeMs, RetentionMaxEntries, Task } from './task.ts';
 
 /** The report store root under the station's data dir. */

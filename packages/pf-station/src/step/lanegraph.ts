@@ -4,7 +4,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { decode } from '@polyforge/pf-core/contract';
 import { effectiveSkips, loadWorkflowGraph, type Workflow } from '@polyforge/pf-engine/driver/state';
 import { readExecutionFile } from '../jobs/watchsnap.ts';

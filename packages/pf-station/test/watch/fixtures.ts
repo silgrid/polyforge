@@ -7,7 +7,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { type api } from '@polyforge/pf-core/contract';
 import { AihubError } from '@polyforge/pf-core/aihub';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';

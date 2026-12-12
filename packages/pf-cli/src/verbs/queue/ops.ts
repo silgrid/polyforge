@@ -11,7 +11,7 @@ import type { Plan } from '@polyforge/pf-core/config';
 import { type AihubClient, type WorkItemFilter } from '@polyforge/pf-core/aihub';
 import { pathEscape, GoValues, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import { cli, decode, ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
 import { itemList } from '../../render/index.ts';
 import { callEngine } from '../../transport/index.ts';

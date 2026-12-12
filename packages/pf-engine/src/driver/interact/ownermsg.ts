@@ -4,7 +4,7 @@
 // archive stamp of the step's newest attempt that closed one (any cause but infra_failure and intent_retry); every
 // owner message stamped after it belongs to the current round.
 
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { CauseInfraFailure, CauseIntentRetry, stampAfter, stepOf, type DriverCore } from '../state/index.ts';
 
 /** Go: stepAskLines — every message line of the record belonging to step; [] when unreadable. */

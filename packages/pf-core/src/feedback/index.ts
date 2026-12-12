@@ -3,7 +3,7 @@
 // page's 反馈 and the routing skill all use this module, so a report is shaped and checked one way. Nothing here
 // touches the network or the disk: the user's browser is the only sender.
 
-import { PATTERNS } from '../secretpat/index.ts';
+import { PATTERNS } from '@polyforge/kernel';
 
 /** Where issues are filed, and the signed-in user's own issues there. */
 export const ISSUE_NEW_URL = 'https://github.com/silgrid/polyforge/issues/new';

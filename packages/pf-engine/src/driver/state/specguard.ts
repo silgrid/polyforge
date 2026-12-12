@@ -6,9 +6,9 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { decode } from '@polyforge/pf-core/contract';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 import { ReplanReasonPrefix, specFingerprint } from '@polyforge/pf-core/workflow';
 import type { DriverCore } from './core.ts';
 import { applyOwnerRewindLocked, ownerRewindTargets } from './ownerrewind.ts';

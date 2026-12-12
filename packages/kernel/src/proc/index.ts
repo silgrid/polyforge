@@ -1,4 +1,4 @@
-// @polyforge/pf-core proc — the one parser of a /proc/<pid>/stat line. Pure: each caller reads the file its own way
+// Parsing /proc/<pid>/stat stays pure: each caller reads the file its own way
 // and judges the numbers by its own rule.
 
 /** The fields of a stat line the callers read, as the kernel's decimal text. */

@@ -9,7 +9,7 @@
 import { closeSync, openSync, rmSync, statSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
 import { ERROR_CODES } from '../contract/gen/errors.ts';
-import { PfError, WrappedError, asError } from '../errors/index.ts';
+import { PfError, WrappedError, asError, parseConfigTOML, UnknownKeyError } from '@polyforge/kernel';
 import { fsPath, goQuote, readGoText, trimSpace } from '../gostd/text.ts';
 import { base as basename, dir as dirname, isAbs, join } from '../gostd/filepath.ts';
 import { isNotExist, pathError, readFileError } from '../gostd/oserr.ts';
@@ -24,7 +24,6 @@ import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './dae
 import {
   checkFileRole, retiredModelLine, parsePolicyTables, parseStepTiersTable, type MemoryPolicyFamily,
 } from './tables.ts';
-import { parseConfigTOML, UnknownKeyError } from './toml.ts';
 
 /** The default aihub listen address. */
 export const defaultServer = 'http://localhost:8420';
@@ -151,8 +150,6 @@ function applyConfigText(cfg: Config, path: string, text: string): void {
   cfg.mapping = plan;
   cfg.memoryPolicy = parsePolicyTables(path, p.policy, p.sections, plan);
 }
-
-export { WrappedError, asError };
 
 function wrapError(prefix: string, err: unknown): WrappedError {
   return new WrappedError(prefix, err);

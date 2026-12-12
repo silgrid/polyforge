@@ -9,7 +9,8 @@ import { createHash, type Hash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { lstat, readlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { repoGit, taskRepoNames } from './gitfacts.ts';
 
 /** Go: treeHashFn — the test seam (production: capsuleTreeHash); not a configuration switch. */

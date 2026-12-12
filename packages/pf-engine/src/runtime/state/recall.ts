@@ -10,10 +10,9 @@ import { join } from 'node:path';
 import { RecalledMemoriesJSON } from '@polyforge/pf-core/capsule';
 import { go, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, errorText } from '@polyforge/kernel';
 import { RecalledMemory, type JobCore, type RuntimeCore } from './core.ts';
 import { nowStamp } from './state.ts';
-import { errorText } from '@polyforge/pf-core/errors';
 
 /** the snapshot's default hit count (Config.recallTopK) */
 export const defaultRecallTopK = 10;

@@ -4,7 +4,7 @@
 
 import { execFile } from 'node:child_process';
 import { resolve } from 'node:path';
-import { startErrorText } from '../exec/index.ts';
+import { startErrorText } from '@polyforge/kernel';
 import { MinPython, minPythonString } from './daemon.ts';
 import { goQuote } from '../gostd/text.ts';
 

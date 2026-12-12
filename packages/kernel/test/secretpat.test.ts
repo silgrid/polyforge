@@ -13,7 +13,7 @@ function scan(text: string): string | null {
   for (const p of PATTERNS) if (p.re.test(text)) return p.name;
   return null;
 }
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../pf-core/scripts/gen-contract.ts';
 
 interface Vec {
   in: string;

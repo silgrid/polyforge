@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { unlinkSync } from 'node:fs';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { DEFAULT_PROFILE, Router } from '../../src/routes/index.ts';
 import { recallSnapshot, registerStep } from '../../src/step/index.ts';
 import { FakeHub, Fixture, T, answerOf, type HubCall } from './fixtures.ts';

@@ -23,8 +23,7 @@ import {
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, wistatus } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
-import { abortableSleep } from '@polyforge/pf-core/wait';
+import { PfError, WrappedError, errorText, abortableSleep } from '@polyforge/kernel';
 import { WorkflowFile, asLoadError, isReplanBlock, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
 import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';

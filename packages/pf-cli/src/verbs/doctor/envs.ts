@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
 import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '@polyforge/pf-core/workflow';
 import { isNotExist } from '@polyforge/pf-core/gostd';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { capRows, docChEnvs, row, type DoctorCheck, type DoctorCheckItem, type Row } from './report.ts';

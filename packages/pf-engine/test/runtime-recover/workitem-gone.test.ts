@@ -8,7 +8,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { EventCloseRefused, FinishWrapped, stop } from '@polyforge/pf-engine/runtime/core';
 import { EventSessionVerifyOutage, EventWorkItemGone, restart } from '@polyforge/pf-engine/runtime/recover';
 import {

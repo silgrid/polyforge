@@ -2,7 +2,7 @@
 // spawner whose dispatch records its accepted hand-off on the call ledger (as the station's `pf step handoff`
 // route does) before its wait answers it. Run under PF_CRASH_AT=driver.collected:s it is SIGKILLed after the
 // hand-off is collected and before it is settled; crash.test.ts then restarts the driver over the same capsule.
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { join } from 'node:path';
 import type { driver } from '../../src/seams/index.ts';
 import { append, KindResult, OutcomeOK, StatusDone, VerbHandoff } from '../../src/stepcall/index.ts';

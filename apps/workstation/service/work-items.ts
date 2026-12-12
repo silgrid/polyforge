@@ -14,7 +14,7 @@ import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { api, protocol, wistatus } from '@polyforge/pf-core/contract';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileReleaseConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
   laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';

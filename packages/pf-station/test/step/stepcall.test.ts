@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { stepHubSink } from '../../src/step/index.ts';
 import { FakeHub, Fixture, T, c4Body, c4Lane } from './fixtures.ts';

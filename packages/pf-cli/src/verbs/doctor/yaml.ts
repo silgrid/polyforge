@@ -27,7 +27,7 @@ import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import { extensionsPointer } from '../../kernel/command.ts';
 import { compareGo } from '@polyforge/pf-core/gostd';
 import { capRows, type Row } from './report.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** Go unmappedProjectKeys: cfg's project keys not among mapped. */
 export function unmappedProjectKeys(cfg: WorkspaceConfig | null, mapped: readonly string[]): string[] {

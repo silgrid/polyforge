@@ -26,7 +26,7 @@ import { AihubClient } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, defaultConfigPath, HostSet, loadConfig, resolvePath, RetiredModelSourceReason, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
 import { dirProjects } from '../../shared/mapping.ts';
 import { cli, decode, ERROR_CODES, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, errorText } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/kernel';
 import { extensionsPointer } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { stationToken } from '../../kernel/stepctx.ts';

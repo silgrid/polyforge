@@ -10,8 +10,8 @@
 // and its per-key snapshot — only pi-web sent it. --expect-hash stays.
 
 import { ERROR_CODES, GoRawJSON, GoTyped, marshal, go } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
-import { configKeyDefs, parseConfigText, parseConfigTOML, type Config } from '@polyforge/pf-core/config';
+import { PfError, parseConfigTOML } from '@polyforge/kernel';
+import { configKeyDefs, parseConfigText, type Config } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { daemonValue, memoryPolicyList, PolicyListEntry } from './view.ts';
 import { sha256Hex } from './common.ts';

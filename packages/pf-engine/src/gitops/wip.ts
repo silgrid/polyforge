@@ -47,7 +47,7 @@ import {
 } from './gitops.ts';
 import { fields } from '@polyforge/pf-core/gostd';
 import { escapeIgnore } from './oversize.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** The scratch ref namespace carrying each task repo's uncommitted work across a re-claim. */
 export const TaskWIPNamespace = 'refs/pf-wip/';

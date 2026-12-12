@@ -4,7 +4,8 @@
 // the current one are archived and reset and the rewind ledger records it with who, when, from, to and why. Its
 // class is the owner class: it never counts toward max_rewinds.
 
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { DriverCore } from './core.ts';
 import { stamp } from './driver.ts';
 import {

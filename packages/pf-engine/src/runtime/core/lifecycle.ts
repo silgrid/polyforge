@@ -12,7 +12,7 @@
 // isTerminalStopReason lives in runtime/state's info.ts).
 
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import type { token, runtime as seams } from '../../seams/index.ts';
 import { StatePaused, isTerminalStopReason, type JobCore, type JobState, type jobRecord } from '../state/index.ts';
 import type { Runtime } from './runtime.ts';

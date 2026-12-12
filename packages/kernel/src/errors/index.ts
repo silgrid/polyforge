@@ -1,15 +1,11 @@
-// @polyforge/pf-core/errors — the TS pf's one typed refusal (polyforge#286 dev.29 K0 F1; Go:
-// internal/common/api/errors.go api.Error with Error() and HTTPStatus(), errors.As over a %w chain).
-//
 // PfError carries api.Error's code, detail and extra; its message is Go's Error() ("CODE: detail", the bare detail
 // when the code is empty), httpStatus the code's numeric suffix (400–599, else 500), toAPIError() the envelope a
 // refusal travels in. ApiError (config) and AihubError (aihub) extend it under their own names. asPfError finds
-// one down a chain of `cause` links — WrappedError's included. WrappedError/asError are the config layer's %w and
-// errors.As, moved here unchanged (config still exports them).
+// one down a chain of `cause` links — WrappedError's included.
 
-import type * as api from '../contract/gen/api.ts';
-import { GoRawJSON } from '../contract/gotype.ts';
-import { httpStatusOf } from '../contract/envelope.ts';
+import type * as api from '../../../pf-core/src/contract/gen/api.ts';
+import { GoRawJSON } from '../../../pf-core/src/contract/gotype.ts';
+import { httpStatusOf } from '../../../pf-core/src/contract/envelope.ts';
 
 /** A typed refusal: api.Error's code/detail/extra. */
 export class PfError extends Error {

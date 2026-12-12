@@ -16,9 +16,10 @@
 
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GO_ZERO_TIME, decode, marshal, protocol, type api } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import * as harness from '@polyforge/pf-core/harness';
 import { timeline } from '@polyforge/pf-engine/sessionjsonl';
 import { stepOriginRefusal } from '../guard/index.ts';

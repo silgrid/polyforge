@@ -15,7 +15,7 @@
 
 import { spawn, type ChildProcess } from 'node:child_process';
 import * as fsp from 'node:fs/promises';
-import { environ, envObject, lookPath, startErrorText } from '@polyforge/pf-core/exec';
+import { environ, envObject, lookPath, startErrorText } from '@polyforge/kernel';
 import { compareGo, strerror } from '@polyforge/pf-core/gostd';
 
 /** readTimeout bounds one git read (ms). */

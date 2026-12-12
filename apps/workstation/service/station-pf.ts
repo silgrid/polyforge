@@ -5,7 +5,7 @@ import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaem
 import type { Config } from '@polyforge/pf-core/config';
 import { go, marshal } from '@polyforge/pf-core/contract';
 import type { GoType } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { CliContext, exitCode } from '@polyforge/pf-cli/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport, OpContext, StationLink } from '@polyforge/pf-cli/kernel';
 import { ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '@polyforge/pf-cli/transport';

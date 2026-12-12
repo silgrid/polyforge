@@ -15,7 +15,7 @@
 // and map-key identity can tell; the instant, the wall clock and the
 // RFC 3339 text are the same either way.
 
-import { daysFromCivil, parseLayout, type Layout } from '../gostd/time.ts';
+import { daysFromCivil, parseLayout, type Layout } from '../../../pf-core/src/gostd/time.ts';
 
 const LONG_MONTHS = [
   'January', 'February', 'March', 'April', 'May', 'June',

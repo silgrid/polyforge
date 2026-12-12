@@ -20,7 +20,7 @@ import { ClaudeNotes, layoutBlock, layoutSection, layoutSectionText, notes, scra
 import { FileName } from '@polyforge/pf-core/config';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { capRows, docChLayout, docChMemPolicy, docChScratch, type DoctorCheck } from './report.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 const trimNL = (s: string): string => (s.endsWith('\n') ? s.slice(0, -1) : s);
 

@@ -7,7 +7,7 @@ import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { marshal } from '@polyforge/pf-core/contract';
 import {
   DefaultStepPark, KindResult, OutcomeOK, ParkKinds, ParkNotePrefix, StepParkKinds, VerbHandoff, append, parkKindOf, parkNote,

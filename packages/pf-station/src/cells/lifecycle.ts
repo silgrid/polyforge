@@ -8,7 +8,7 @@
 import { DefaultProfile, HostSet, normalizeServer, validName } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
-import { PfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/kernel';
 import type { Cell } from '../routes/index.ts';
 import { prepareServerChange, setConnNotice, verifyCandidateKey } from './drain.ts';
 import { identityMismatch, readEffective } from './files.ts';

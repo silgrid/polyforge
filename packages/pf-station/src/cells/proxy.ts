@@ -12,7 +12,7 @@
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoRawJSON, api, decode, go, marshal, wistatus, type GoType } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { LaneSet } from '@polyforge/pf-core/workflow';
 import { stampSessionWriter } from '../step/index.ts';
 import type { CellCore } from './core.ts';

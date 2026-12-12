@@ -6,7 +6,7 @@
 // for the OpContext where Go first asks for a client.
 
 import { api, cli as clic, decode, go, wistatus } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';

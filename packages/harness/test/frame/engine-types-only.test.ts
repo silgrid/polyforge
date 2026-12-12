@@ -92,7 +92,7 @@ test('the guard tells a type reference from a value one', { timeout: 10_000 }, (
     ["export * from '@polyforge/pf-engine/spawn';", 1],
     ["const m = await import('@polyforge/pf-engine/spawn');", 1],
     ["const m = require('@polyforge/pf-engine');", 1],
-    ["import { x } from '@polyforge/pf-core/errors';", 0],
+    ["import { x } from '@polyforge/kernel';", 0],
     // a relative path into pf-engine is held to the same rule
     ["import { stepEnv } from '../../pf-engine/src/runtime/proc/index.ts';", 1],
     ["import type { ExitInfo } from '../../pf-engine/src/spawn/index.ts';", 0],

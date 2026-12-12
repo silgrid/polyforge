@@ -26,7 +26,7 @@ import {
 } from './common.ts';
 import { compareGo, readFile } from '@polyforge/pf-core/gostd';
 import * as simulate from '@polyforge/pf-engine/simulate';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** The one lint profile: a lane written for a workspace (the authoring rules). */
 export const checkProfile = 'authoring';

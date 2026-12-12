@@ -6,7 +6,7 @@
 // every step's hot path: it imports only what the kernel already loaded.
 
 import { decode, go, quote, type GoType } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';

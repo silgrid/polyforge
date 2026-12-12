@@ -18,7 +18,8 @@
 // route refuses the user face (no token) DAEMON-403. The calls reach AIHub only through the Cell's own client,
 // scoped to the calling step's project.
 
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';

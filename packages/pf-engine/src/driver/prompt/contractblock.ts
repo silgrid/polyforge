@@ -6,11 +6,10 @@
 // before a rollback, or an earlier one wrote keys its adapter does not drop.
 
 import { readFile } from 'node:fs/promises';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, WrappedError } from '@polyforge/kernel';
 import { Execution } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
 import { CodeUnknownKey, ContractVersion, MinContractVersion, UpgradeSection, foreignSnapshot, load } from '@polyforge/pf-core/workflow';
 import { StatusBlocked, capsuleIDFor, marshalExecution } from '../state/index.ts';
 

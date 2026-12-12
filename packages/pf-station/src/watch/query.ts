@@ -7,10 +7,9 @@
 
 import { lstat, readFile, realpath } from 'node:fs/promises';
 import { isAbsolute, join } from 'node:path';
-import { gostd } from '@polyforge/pf-core';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoRawJSON, marshal, protocol, type api } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
-import { abortableSleep } from '@polyforge/pf-core/wait';
+import { asPfError, PfError, errorText, abortableSleep } from '@polyforge/kernel';
 import { watchFunctions, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
 import { holdsWI } from './util.ts';
 import { watchSnapshot } from './watchsnap.ts';

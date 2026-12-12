@@ -14,7 +14,7 @@
 
 import { lstat, readdir, realpath } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import { DirSession, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
 import { clean, goQuote, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { Claude, locateClaudeSession, of } from '@polyforge/pf-core/harness';
@@ -23,7 +23,7 @@ import { sessionPathFor } from '../core/index.ts';
 import type { Config } from '../state/index.ts';
 import { claudeConfigDir, stepAgentSessionsDir } from './stepagentdir.ts';
 import { syncSubagentTranscripts } from './subagents.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** Go: locateSlack — how far before the spawn moment a live transcript's mtime may sit. */
 export const locateSlackMs = 2_000;

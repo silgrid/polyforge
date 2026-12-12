@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
 import { decode, ERROR_CODES, protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import * as fb from '@polyforge/pf-core/feedback';
 import { version } from '../../kernel/version.ts';
 import type { OpContext } from '../../kernel/op.ts';

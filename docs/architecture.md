@@ -60,7 +60,8 @@ the AIHub stays Go:
 
 | Package | Role |
 | --- | --- |
-| `packages/pf-core` | The shared library: the outside contract — the wire types, the error codes, the crash points, the socket routes, the `PF_*` environment —, the Go-style JSON encoder, the yaml port, the workflow lane loader, the config / cellcfg / workspace layout, the capsule, machinesign and stepmem. |
+| `packages/kernel` | Atomic file writes, typed errors, process and wait helpers, crash injection, secret patterns, YAML and TOML parsing, and write locks. |
+| `packages/pf-core` | The shared library: the outside contract — the wire types, the error codes, the crash point names, the socket routes, the `PF_*` environment —, the Go-style JSON encoder, the workflow lane loader, the config / cellcfg / workspace layout, the capsule, machinesign and stepmem. |
 | `packages/pf-cli` | The `pf` command line: argv, the station socket client, the verbs and their rendering; bundled into the single-file `bin/pf` the image's Node runs. |
 | `packages/pf-engine` | The execution engine: the driver, the runtime, the step ledger (stepcall, pendingwrites), capsule git (gitops, taskrepo), supervision and observation, the task agents and the per-dispatch token registry. |
 | `packages/pf-station` | The station's socket face, the step-token guard, the routes and the engine assembly: cells, jobs, step, watch, analysis, resources. |

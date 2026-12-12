@@ -5,9 +5,8 @@ import { mkdir, mkdtemp, open, readFile, rename, rm, stat, writeFile } from 'nod
 import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
-import { lookPathSync } from '@polyforge/pf-core/exec';
+import { lookPathSync, errorText } from '@polyforge/kernel';
 import type { cli } from '@polyforge/pf-core/contract';
-import { errorText } from '@polyforge/pf-core/errors';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from '@polyforge/pf-engine/runtime/spawn';
 import { compareVersions, satisfiesRange } from '@polyforge/shared';
 import { contains } from './config.ts';

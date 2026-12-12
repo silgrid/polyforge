@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { ReporterMachine, type Task } from '@polyforge/pf-engine/task';
 import { T, World, waitFor } from './fixtures.ts';
 

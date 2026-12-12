@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { DirRuntimeState, ExecutionJSON, type Execution } from '@polyforge/pf-core/capsule';
 import { Plan } from '@polyforge/pf-core/config';
 import type { api, protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import {
   StateClaiming, StateRunning, type Config, type JobCore, type jobRecord,

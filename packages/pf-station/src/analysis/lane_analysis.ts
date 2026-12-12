@@ -9,7 +9,7 @@
 import { randomBytes } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync } from '@polyforge/kernel';
 import { AihubError } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';

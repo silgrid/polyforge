@@ -10,7 +10,7 @@
 // PATH, step_path, through stepPathNow).
 
 import { dirname, join, resolve } from 'node:path';
-import { config } from '@polyforge/pf-core';
+import * as config from '@polyforge/pf-core/config';
 import { stepEnv, stepPath, type CellTarget, type StepEnv } from '@polyforge/pf-engine/runtime/proc';
 
 /** What a Cell's step environment is derived from (Go: the *Daemon fields stepEnv reads). */

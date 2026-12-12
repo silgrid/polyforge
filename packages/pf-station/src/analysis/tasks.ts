@@ -14,7 +14,7 @@
 
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import {
   ErrLimit,
   ErrNotFound,

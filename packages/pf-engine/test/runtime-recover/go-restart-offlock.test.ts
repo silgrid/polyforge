@@ -9,7 +9,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ERROR_CODES, type protocol } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import {
   FinishFailed, FinishPaused, FinishWrapped, OBSuperseded, RTFinished, RTStarted, applyOB, busy, call, close,
   hubUnavailable, isClaimDeferred, newRuntime, start, stop, type Runtime,

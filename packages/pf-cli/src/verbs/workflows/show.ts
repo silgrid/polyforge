@@ -21,7 +21,7 @@ import {
   type JudgedLane, type LaneFile,
 } from './common.ts';
 import { bareStep, EffectiveChainT, fillEffective, StepParamT, type EffectiveChain, type StepParam, type WorkflowBundle } from './list.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 export interface ShowProof {
   result: string;

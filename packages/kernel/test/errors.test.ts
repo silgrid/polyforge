@@ -3,10 +3,11 @@
 // down a WrappedError / cause chain (Go's errors.As over *api.Error).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GoRawJSON, envelopeLine } from '../src/contract/index.ts';
+import { GoRawJSON, envelopeLine } from '../../pf-core/src/contract/index.ts';
 import { PfError, WrappedError, asError, asPfError } from '../src/errors/index.ts';
-import * as config from '../src/config/index.ts';
-import { AihubError } from '../src/aihub/index.ts';
+import * as config from '../../pf-core/src/config/index.ts';
+import * as kernel from '@polyforge/kernel';
+import { AihubError } from '../../pf-core/src/aihub/index.ts';
 
 test('asPfError finds an AihubError (CORE-409)', { timeout: 5_000 }, () => {
   const e = asPfError(new AihubError('CORE-409', 'x'));
@@ -58,9 +59,9 @@ test('asPfError walks WrappedError and cause chains; anything else is null', { t
   assert.equal(asPfError(loop), null);
 });
 
-test('WrappedError/asError moved to errors/, config still exports the same ones', { timeout: 5_000 }, () => {
-  assert.equal(config.WrappedError, WrappedError);
-  assert.equal(config.asError, asError);
+test('the kernel entry exposes the same error wrapper and cause lookup', { timeout: 5_000 }, () => {
+  assert.equal(kernel.WrappedError, WrappedError);
+  assert.equal(kernel.asError, asError);
   const w = new WrappedError('prefix: ', new RangeError('r'));
   assert.equal(w.message, 'prefix: r');
   assert.ok(asError(w, RangeError));

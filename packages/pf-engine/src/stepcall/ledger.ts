@@ -29,7 +29,7 @@ import { dirname, join } from 'node:path';
 import { decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
 import { StepCallsJSONL, type GoInt } from '@polyforge/pf-core/capsule';
 import { decodeGoString, encodeGoString, formatRFC3339NanoUTC, writeAllAsync, isNotExist, trimSpace, pathError } from '@polyforge/pf-core/gostd';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import { KeyedLock, big, checkAny, goInt, int64, normalizeDecoded, scanLines } from '../sessionjsonl/goio.ts';
 import { Op } from './ops.ts';
 import { VerbHandoff } from './handoff.ts';

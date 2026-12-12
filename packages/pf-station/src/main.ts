@@ -9,7 +9,7 @@
 import { homedir } from 'node:os';
 import { ENGINE_EXIT, EngineRefusal, createEngine } from './engine/host.ts';
 import { EngineUsageError, parseEngineArgs, type EngineLaunch } from './engine/launch.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** The dev entry's process-level inputs. */
 export interface MainIO {

@@ -16,8 +16,7 @@
 
 import { realpath } from 'node:fs/promises';
 import type { protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
-import { lookPath, startErrorText } from '@polyforge/pf-core/exec';
+import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { attachOnce, type Stdio } from '@polyforge/harness/frame';

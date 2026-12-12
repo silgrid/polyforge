@@ -5,7 +5,7 @@
 // derive from configKeyDefs.
 
 import { goQuote, trimSpace } from '../gostd/text.ts';
-import { parseSectionHeader, StepTiersSection } from './toml.ts';
+import { parseSectionHeader, StepTiersSection } from '@polyforge/kernel';
 import { stepTierName } from './tables.ts';
 import { LangEN, LangZhCN } from './daemon.ts';
 

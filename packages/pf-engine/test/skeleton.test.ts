@@ -1,6 +1,3 @@
-// The dev.29 package skeleton (polyforge#286 K0 F0): every TS pf package is an ES module whose exports map one
-// wildcard "./*" to src/*/index.ts under the "source" condition (dist/*.mjs otherwise), and pf-core's subpaths —
-// including aihub, capsule, machinesign and secretpat — resolve from a sibling workspace.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -20,7 +17,16 @@ for (const name of ['pf-engine', 'pf-cli', 'harness', 'pf-station', 'pf-core']) 
   });
 }
 
-for (const sub of ['contract', 'config', 'layout', 'atomicfile', 'workflow', 'yaml', 'aihub', 'capsule', 'machinesign', 'secretpat']) {
+test('kernel resolves to its source and exposes atomic writes, YAML and secret patterns', async () => {
+  const url = import.meta.resolve('@polyforge/kernel');
+  assert.equal(fileURLToPath(url), fileURLToPath(new URL('kernel/src/index.ts', packages)));
+  const kernel = await import('@polyforge/kernel');
+  assert.equal(typeof kernel.write, 'function');
+  assert.equal(typeof kernel.unmarshal, 'function');
+  assert.equal(typeof kernel.mask, 'function');
+});
+
+for (const sub of ['contract', 'config', 'layout', 'workflow', 'aihub', 'capsule', 'machinesign']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

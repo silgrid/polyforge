@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { workflow } from '@polyforge/pf-core';
+import * as workflow from '@polyforge/pf-core/workflow';
 import { Workflow, loadWorkflow, type StepSpec } from '../../src/driver/state/index.ts';
 import { newStepSpawnAdapter, type StepSpawnAdapter } from '../../src/driver/prompt/index.ts';
 import { piSubagents, type Capability, type Handle, type Params, type Spawner } from '../../src/spawn/index.ts';

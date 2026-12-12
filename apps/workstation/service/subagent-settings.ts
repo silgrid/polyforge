@@ -15,7 +15,7 @@ import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, 
 import type { TypesListing } from './subagent-types.ts';
 import { isHarness } from './store.ts';
 import type { Harness } from './store.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /**
  * 设置 → Harness → 子代理: the owner's subagent settings, one section per harness (`/api/settings/subagents`).

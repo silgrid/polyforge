@@ -10,7 +10,7 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { workflow } from '@polyforge/pf-core';
+import * as workflow from '@polyforge/pf-core/workflow';
 import { loadExecution, loadWorkflow } from '../../src/driver/state/index.ts';
 import { writeLane } from './helpers.ts';
 

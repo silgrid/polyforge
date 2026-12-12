@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { OwnerMessageError } from '@polyforge/pf-engine/driver/interact';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { T, bench, benchCell, fakeEngine, jobInfo, json, tempDir, writeCapsule } from './fakes.ts';

@@ -30,6 +30,7 @@ import (
 // docs/ and the other first-level directories are left to the generic
 // division.
 var pf89Declared = map[string][]string{
+	"kernel":           {"packages/kernel"},
 	"core":             {"packages/pf-core"},
 	"cli":              {"packages/pf-cli"},
 	"engine":           {"packages/pf-engine"},

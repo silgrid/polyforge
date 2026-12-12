@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { ReplanReasonPrefix, isReplanBlock } from '@polyforge/pf-core/workflow';
 import { currentSpawnN, resumeCurrent, run } from '../../src/driver/loop/driver.ts';
 import { TransReplan, transition } from '../../src/driver/state/index.ts';

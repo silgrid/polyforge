@@ -4,11 +4,12 @@
 // (cfg.forge, in key order) — all or nothing, released in reverse order when the dispatch's process is gone. The
 // ports are K0's driver.VerifyAdmission / driver.Forge (implemented by E4).
 
-import { gostd, workflow } from '@polyforge/pf-core';
+import * as gostd from '@polyforge/pf-core/gostd';
+import * as workflow from '@polyforge/pf-core/workflow';
 import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
 import { currentSpawnN, fact, readWorkItemDoc, repoDir } from '../loop/index.ts';
 import { TransBlocked, emit, now, transition, type DriverCore } from '../state/index.ts';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import { errText, wrapText } from './internal.ts';
 import { inLeaseInterval } from './landing.ts';
 

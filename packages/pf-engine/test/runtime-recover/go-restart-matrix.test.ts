@@ -10,7 +10,7 @@ import { mkdir, readdir, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { ERROR_CODES, type protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { FinishBlocked, FinishWrapped, RTFinished, dropJob, sessionPathFor } from '@polyforge/pf-engine/runtime/core';
 import { RTRecovered, recoverSeams, restart } from '@polyforge/pf-engine/runtime/recover';
 import {

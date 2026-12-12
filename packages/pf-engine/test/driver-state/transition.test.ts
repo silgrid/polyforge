@@ -7,7 +7,8 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
-import { capsule, workflow as wfmod } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as wfmod from '@polyforge/pf-core/workflow';
 import { decode, GoRawJSON } from '@polyforge/pf-core/contract';
 import {
   cloneExec,

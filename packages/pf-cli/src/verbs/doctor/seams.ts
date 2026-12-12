@@ -5,7 +5,7 @@
 // member and restores it.
 
 import { dataDir, probePython, type PythonProbe } from '@polyforge/pf-core/config';
-import { lookPathSync } from '@polyforge/pf-core/exec';
+import { lookPathSync } from '@polyforge/kernel';
 import { cellDir } from '@polyforge/pf-core/layout';
 import type { LookPath } from './host.ts';
 import type { Env } from './ladder.ts';

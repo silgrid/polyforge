@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { CRASH_ENV } from '../src/contract/index.ts';
+import { CRASH_ENV } from '../../pf-core/src/contract/index.ts';
 import { EnvVar } from '../src/crashpoint/index.ts';
 
 const mod = new URL('../src/crashpoint/index.ts', import.meta.url).href;

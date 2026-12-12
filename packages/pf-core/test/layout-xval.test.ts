@@ -33,7 +33,7 @@ import {
   isRepoClone, layoutBlock, layoutSection, layoutSectionText, notes, oldLayoutItems, readLayoutVersion, repoCloneDir,
   scratch, scratchSeams, strayEntries, taskScratch, ZeroTimeNs,
 } from '../src/layout/index.ts';
-import { readMode, write as atomicWrite } from '../src/atomicfile/index.ts';
+import { readMode, write as atomicWrite } from '@polyforge/kernel';
 
 const repoRoot = fileURLToPath(new URL('../../../', import.meta.url));
 

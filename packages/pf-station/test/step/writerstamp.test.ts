@@ -5,7 +5,7 @@
 // that is no complete JSON object is refused DAEMON-400.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { stampSessionWriter } from '../../src/step/index.ts';
 
 const T = { timeout: 10_000 };

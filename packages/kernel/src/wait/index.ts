@@ -1,5 +1,3 @@
-// @polyforge/pf-core wait — the one cancellable pause.
-
 import { setTimeout as delay } from 'node:timers/promises';
 
 /**

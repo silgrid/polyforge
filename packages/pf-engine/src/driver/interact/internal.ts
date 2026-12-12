@@ -1,7 +1,7 @@
 // internal.ts — small Go-runtime equivalents the interaction files share (polyforge#286 dev.29 D2d). Not part of
 // the module's face: index.ts does not export this file.
 
-import { WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/kernel';
 
 /** Go's `%v` of an error value: its Error() text, `<nil>` for none. */
 export function errText(err: unknown): string {

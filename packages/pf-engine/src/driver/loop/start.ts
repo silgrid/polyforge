@@ -3,10 +3,10 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import type { protocol } from '@polyforge/pf-core/contract';
-import { WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/kernel';
 import type { driver, observe, runtime } from '../../seams/index.ts';
 import type { Spawner } from '../../spawn/index.ts';
 import type { Defaults, Link } from '../../supervise/index.ts';

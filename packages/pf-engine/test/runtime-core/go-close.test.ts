@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { AskKindMessage, StepCallsJSONL, appendAsk } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, GoRawJSON, GoTyped, marshal, type api } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import {
   FinishPaused, FinishSuperseded, FinishWrapped, OBNeedsRecovery, OBSuperseded, RTFinished, applyOB, call, close, start,
   stop, stopOp, wrapAttrs,

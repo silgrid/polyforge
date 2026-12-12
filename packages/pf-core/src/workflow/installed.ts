@@ -14,7 +14,7 @@
 
 import * as fs from 'node:fs';
 import { randomBytes } from 'node:crypto';
-import { at } from '../crashpoint/index.ts';
+import { at } from '@polyforge/kernel';
 import { join } from '../gostd/filepath.ts';
 import { laneDirHash } from './lanepin.ts';
 import { OfficialFile, officialOf, readOfficialSet, type OfficialSet } from './official.ts';

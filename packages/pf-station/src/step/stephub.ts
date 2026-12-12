@@ -19,10 +19,11 @@
 // Security note (soft policy, one line): the proxy gives a step indirect AIHub write capability, bounded by the
 // per-step whitelist.
 
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { type AihubClient } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
-import { WrappedError, asPfError } from '@polyforge/pf-core/errors';
+import { WrappedError, asPfError } from '@polyforge/kernel';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';

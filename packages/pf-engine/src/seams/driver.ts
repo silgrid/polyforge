@@ -12,7 +12,7 @@
 // caller fills has optional fields (undefined = Go's zero value), one the callee answers has required fields.
 
 import type { GoRawJSON } from '@polyforge/pf-core/contract';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import type { Defaults, Granularity, Link } from '../supervise/index.ts';
 import type { Outcome as StateOutcome, Workflow as StateWorkflow } from '../driver/state/index.ts';
 import type { Handoff as LedgerHandoff, UsageSummary } from '../stepcall/index.ts';

@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { CarrierAlerts, commitPush, pushTaskWIP, taskRefName, taskWIPRefName } from '../../src/gitops/index.ts';
 import { materialize, prepareCapsule, quarantineCapsule, reposSeams } from '../../src/runtime/scene/index.ts';
 import { restoreTaskRepoState } from '../../src/runtime/scene/repos.ts';
