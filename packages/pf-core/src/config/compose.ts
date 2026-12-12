@@ -30,10 +30,10 @@
 
 import type { ParamOverride, StepOverride, StepOverrides } from '../../../execution/src/capsule/overrides.ts';
 import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/index.ts';
-import { WrappedError } from '@polyforge/kernel';
+import { DefaultKey, WrappedError } from '@polyforge/kernel';
 import { Pi, normalizeCandidate, parseCandidate } from './candidate.ts';
 import { goQuote, trimSpace } from '../gostd/text.ts';
-import { DefaultKey, TaskKey, type WorkspaceConfig } from './wsyaml.ts';
+import { TaskKey, type WorkspaceConfig } from './wsyaml.ts';
 
 /** The Host [step_tiers] table: row → candidate list (null = none); only its `default` row is read. */
 export type Catalog = ReadonlyMap<string, readonly string[]> | null;

@@ -40,12 +40,13 @@ import {
 } from '../../../../execution/src/runtime/scene/index.ts';
 import {
   StateClaiming, StateDone, StateEndPending, StatePaused, StateRunning, StateSealing, canonicalID, claimAnswerID,
-  clearClaiming, clearClaimingSession, clearManualModels, clearPendingOverrides, defaultRecallTopK, fixTargetBranch,
+  clearClaiming, clearClaimingSession, clearManualModels, clearPendingOverrides, fixTargetBranch,
   gitEventSink, jobOf, loadClaiming, newRuntimeCore, noteClaiming, persistLog, plan, record, resolveJob,
-  saveManualModels, transition, writeClaimedStepParams, writeMemoryPolicy, writePendingStepOverrides,
-  writeRecalledMemories, writeSkippedSteps, writeStepModes,
+  saveManualModels, transition, writeClaimedStepParams, writePendingStepOverrides,
+  writeSkippedSteps, writeStepModes,
   type claimClose, type Config, type JobCore, type JobState, type laneStage, type RuntimeCore,
 } from '../state/index.ts';
+import { defaultRecallTopK, writeMemoryPolicy, writeRecalledMemories } from '../../../../memory/index.ts';
 import { call, closeRetryNote, errAbandoned, errStopped, post, retry, retryChainNote } from './actor.ts';
 import {
   EventCloseRefused, closeParked, closePending, errEngineStopped, isStaleSession, parkKindRelease, parkedError,

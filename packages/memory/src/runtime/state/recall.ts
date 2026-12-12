@@ -1,18 +1,12 @@
-// recall.ts — the claim-time memory snapshot (polyforge#286 dev.29 D1a; Go:
-// internal/polyforge/runtime/recall.go): at claim the daemon recalls the
-// project's memories (goal and labels as the query) and writes the top-K
-// hits into runtime-state/recalled-memories.json, which the driver renders
-// into every step prompt. An ENRICHMENT, never a gate: an unreachable
-// aihub, a refused search or a zero hit all degrade to an empty list plus
-// a notice.
+// A failed search must not gate a claim: the driver gets an empty list and a notice.
 
 import { join } from 'node:path';
 import { RecalledMemoriesJSON } from '../../../../execution/src/capsule/index.ts';
 import { go, marshalIndent, type GoType, type api } from '../../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync, errorText } from '@polyforge/kernel';
-import { RecalledMemory, type JobCore, type RuntimeCore } from './core.ts';
-import { nowStamp } from './state.ts';
+import { RecalledMemory, type JobCore, type RuntimeCore } from '../../../../pf-engine/src/runtime/state/core.ts';
+import { nowStamp } from '../../../../pf-engine/src/runtime/state/state.ts';
 
 /** the snapshot's default hit count (Config.recallTopK) */
 export const defaultRecallTopK = 10;

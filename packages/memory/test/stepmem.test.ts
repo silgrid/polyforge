@@ -1,5 +1,3 @@
-// stepmem (polyforge#286 dev.29 K0; Go: internal/common/stepmem, its TestSecretValueDefect and TestCheck ported
-// case for case): the one memory a step writes — its experience.wrap summary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BodyMax, MaxTags, TitleRunes, WrapType, check, idempotencyKey, secretValueDefect } from '../src/stepmem/index.ts';

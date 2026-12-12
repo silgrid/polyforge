@@ -18,7 +18,8 @@ import { readSmallFile, writeFileAtomic } from '../../../apps/workstation/servic
 import type { SessionHost } from '../../../apps/workstation/service/host.ts';
 import type { ButlerSessionKey, Harness, Session } from '../../../apps/workstation/service/store.ts';
 import type { Pair, RouteHandler } from '../../../apps/workstation/service/workspace-index.ts';
-import { DefaultKey, loadWorkspaceYAML } from '@polyforge/pf-core/config';
+import { DefaultKey } from '@polyforge/kernel';
+import { loadWorkspaceYAML } from '@polyforge/pf-core/config';
 import { EditableHostTrees, installedState, isFactorySource, restoreFactory } from '@polyforge/pf-core/workflow';
 import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
 import { readMemory, recall, remember } from '@polyforge/pf-cli/verbs/queue';

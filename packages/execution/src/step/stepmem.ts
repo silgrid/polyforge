@@ -12,7 +12,7 @@
 
 import * as capsule from '../capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
-import * as stepmem from '@polyforge/pf-core/stepmem';
+import * as stepmem from '../../../memory/src/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
