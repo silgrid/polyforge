@@ -10,6 +10,7 @@ import { isAbsolute, join } from 'node:path';
 import { gostd } from '@polyforge/pf-core';
 import { ERROR_CODES, GoRawJSON, marshal, protocol, type api } from '@polyforge/pf-core/contract';
 import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
+import { abortableSleep } from '@polyforge/pf-core/wait';
 import { watchFunctions, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
 import { holdsWI } from './util.ts';
 import { watchSnapshot } from './watchsnap.ts';
@@ -43,7 +44,11 @@ export async function queryLoop(cell: WatchCell, signal: AbortSignal, deps: Pick
     } catch (err) {
       failStreak++;
       if (failStreak === 1) process.stderr.write(`daemon: machine query inbox: ${errorText(err)} (retrying)\n`);
-      if (!(await faceSleep(signal, 1000))) return;
+      try {
+        await abortableSleep(1000, signal);
+      } catch {
+        return;
+      }
       continue;
     }
     failStreak = 0;
@@ -82,22 +87,6 @@ function untilAborted<T>(p: Promise<T>, signal: AbortSignal): Promise<T | typeof
         reject(e);
       },
     );
-  });
-}
-
-/** Go faceSleep: the loop's abortable pause; false when signal aborted first. */
-function faceSleep(signal: AbortSignal, ms: number): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const t = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(true);
-    }, ms);
-    const onAbort = () => {
-      clearTimeout(t);
-      resolve(false);
-    };
-    signal.addEventListener('abort', onAbort, { once: true });
   });
 }
 

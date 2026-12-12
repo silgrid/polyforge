@@ -2,8 +2,8 @@
 // The contract lives at the "./contract" subpath, the lane loader at
 // "./workflow", yaml.v3's node trees and decoding at "./yaml", the config/layout layer at
 // "./config", "./layout" and "./atomicfile", plus aihub, capsule,
-// machinesign, secretpat, errors (PfError), crashpoint, stepmem and proc
-// (the /proc stat parser); this
+// machinesign, secretpat, errors (PfError), crashpoint, stepmem, proc (the
+// /proc stat parser) and wait (the cancellable pause); this
 // root grows with the library.
 
 export * as contract from './contract/index.ts';
@@ -22,3 +22,4 @@ export * as crashpoint from './crashpoint/index.ts';
 export * as stepmem from './stepmem/index.ts';
 export * as feedback from './feedback/index.ts';
 export * as proc from './proc/index.ts';
+export * as wait from './wait/index.ts';
