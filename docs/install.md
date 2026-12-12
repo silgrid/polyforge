@@ -123,7 +123,9 @@ The phase A Mac local host still uses Kiri's workspace workflow.
   select it in the native flow and start **upgrade**. The candidate bundle's
   `hostop` pauses new work and waits for the host to be idle. It stops the
   services, snapshots the built-in AIHub, switches `current`, and migrates
-  the store if needed. Upgrades don't rewrite the systemd units.
+  the store if the candidate's AIHub check reports pending schema versions.
+  An unrecognized check result stops the upgrade rather than triggering a
+  migration. Upgrades don't rewrite the systemd units.
 - **Verification is part of the operation.** Both units must stay up with
   no restart; the page, web login endpoint, local `pf` status and built-in
   AIHub must all be ready for five seconds. The host stays paused through
