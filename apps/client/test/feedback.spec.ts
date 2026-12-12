@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/feedback/*, apps/client/src/renderer/settings/SettingsFeedback.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/ui/ErrorDetail.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/App.tsx, apps/workstation/service/feedback.ts
+// carries: apps/client/src/renderer/feedback/*, apps/client/src/renderer/settings/SettingsFeedback.tsx, apps/client/src/renderer/settings/nav.tsx, apps/client/src/renderer/ui/ErrorDetail.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/App.tsx, packages/host/src/feedback.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, readFileSync } from 'node:fs';
@@ -8,8 +8,8 @@ import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Browser, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { createFeedbackRoute } from '../../workstation/service/feedback.ts';
-import type { FeedbackOps } from '../../workstation/service/feedback.ts';
+import { createFeedbackRoute } from '../../../packages/host/index.ts';
+import type { FeedbackOps } from '../../../packages/host/index.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 import { PfRefusal } from '../../workstation/service/station-pf.ts';
 import type { Pf } from '../../workstation/service/station-pf.ts';
@@ -17,7 +17,7 @@ import { stubScope } from '../../workstation/service/test/data-routes.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 
-// 反馈 against the real route (workstation/service/feedback.ts) over a scripted pf feedback: the dialog shows every item
+// 反馈 against the real route (packages/host/src/feedback.ts) over a scripted pf feedback: the dialog shows every item
 // the draft carries, each untickable and removable, chat and code unticked, and says the issue is public; what goes into
 // the GitHub link is what the user kept, and 「到 GitHub 提交」 opens it (github.com answered by the spec, nothing leaves).
 // A rest too long for the link goes to the clipboard. The entries: 设置 › 帮助与反馈 (with 「我的反馈」 linking to the

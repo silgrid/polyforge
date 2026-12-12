@@ -6,6 +6,8 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { backgroundId, matchWorkspace, nameProviders } from '../../../packages/contract/src/index.ts';
 import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src/index.ts';
+import { createFeedbackRoute, createGitHub, createGitIdentity, createHostHealth, debugPath, handleDebug,
+  handleResources, resourcesPath, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
 import { Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
@@ -16,8 +18,6 @@ import {
   createSessionDefaults, createSubagentSettings,
 } from '../../../packages/settings/index.ts';
 import { createDashboardRoute, createWorkItemsRoute } from '../../../packages/workitem/index.ts';
-import { debugPath, handleDebug } from './debug-snapshot.ts';
-import type { DebugSources } from './debug-snapshot.ts';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload,
   sessionFileEntry, sessionFileText, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
@@ -26,12 +26,9 @@ import {
 } from '../../../packages/files/src/index.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
-import { createGitHub } from './github.ts';
-import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from '@polyforge/hub/host';
-import { createHostHealth } from './host-health.ts';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { createMemoryRoute, watchHostMemory } from '../../../packages/memory/index.ts';
@@ -47,13 +44,10 @@ import { createRequestIds } from './request-ids.ts';
 import { linkSessionSkills, skillIssue } from './session-skills.ts';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
 import { createEventStreams, streamRoute } from './event-stream.ts';
-import { startResourceSampler } from './host-resource-history.ts';
-import { handleResources, resourcesPath } from './host-resources.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
 import type { Harness, Session } from './store.ts';
 import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
-import { createFeedbackRoute } from './feedback.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
 import { createLaneAnalysis } from './lane-analysis.ts';

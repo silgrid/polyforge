@@ -119,7 +119,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
 });
 
 test('doctorTable names every check doctor\'s report.ts declares, and no other', () => {
-  const report = readFileSync(new URL('../../../packages/pf-cli/src/verbs/doctor/report.ts', import.meta.url), 'utf8');
+  const report = readFileSync(new URL('../../../packages/host/src/verbs/doctor/report.ts', import.meta.url), 'utf8');
   const checks = [...report.matchAll(/^export const docCh\w+ = '([^']+)';$/gm)].map(match => match[1]!);
   assert.ok(checks.length >= 27, `report.ts declares ${checks.length} check names`);
   assert.deepEqual(Object.keys(doctorTable).sort(), [...checks].sort());

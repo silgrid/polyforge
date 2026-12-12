@@ -48,7 +48,7 @@ cd "$repo"
 unset NODE_ENV TAR_OPTIONS
 pin=$arch
 [[ $os == linux ]] || pin=$os-$arch
-node_sha=$(node -p 'require("./apps/workstation/bundle/runtime.json").sha256[process.argv[1]]' "$pin")
+node_sha=$(node -p 'require("./apps/station/bundle/runtime.json").sha256[process.argv[1]]' "$pin")
 [[ $node_sha =~ ^[0-9a-f]{64}$ ]] || { printf 'Missing pinned Node archive SHA-256 (%s)\n' "$pin" >&2; exit 1; }
 [[ -s webui/dist/index.html ]] || { echo 'Build the embedded AIHub console first: make webui-build' >&2; exit 1; }
 commit=$(git rev-parse HEAD)
@@ -70,9 +70,9 @@ runtime=$work/runtime
 mkdir -p -- "$artifact" "$runtime/bin"
 if [[ -z $hostop ]]; then
   hostop=$work/hostop.mjs
-  node apps/workstation/hostop/build.mjs "$hostop"
+  node apps/hostop/build.mjs "$hostop"
 fi
-node_version=$(node -p 'require("./apps/workstation/bundle/runtime.json").version')
+node_version=$(node -p 'require("./apps/station/bundle/runtime.json").version')
 node_dir=node-v$node_version-$os-$node_arch
 if [[ -z $runtime_tarball ]]; then
   runtime_tarball=$work/$node_dir.tar.xz
@@ -92,6 +92,6 @@ node packages/pf-cli/scripts/build.mjs --outfile "$artifact/pf" --version "$vers
 GOWORK=off CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$artifact/aihub" ./cmd/aihub
 git archive "$commit" workflows skills/polyforge skills/output-format | tar -x -C "$artifact"
 npm run build:web -w polyforge-client -- --outDir "$work/web"
-node apps/workstation/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch" --version "$version" --min-client "$min_client" \
+node apps/station/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch" --version "$version" --min-client "$min_client" \
   --pf-artifact "$artifact" --runtime "$runtime" --web "$work/web" \
   --hostop "$hostop" --out "$out" --prune-dev

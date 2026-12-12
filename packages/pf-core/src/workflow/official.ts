@@ -1,5 +1,5 @@
 // official.ts — the official lane set a host Bundle carries: `<workflows>/_official.json`, written when the Bundle is
-// packed (apps/workstation/bundle/package.mjs) and covered by the Bundle's signature, so a host trusts it as far as it
+// packed (apps/station/bundle/package.mjs) and covered by the Bundle's signature, so a host trusts it as far as it
 // trusts its own release. A lane version whose content hash the set names is one this project released: the
 // installed-lane sync (installed.ts) treats a local lane with such a hash as unchanged and replaces it with the new one.
 //

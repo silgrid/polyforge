@@ -14,7 +14,7 @@
 
 import { api, cli as clic } from '../../../../contract/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
-import { checkVersionTicket, openVersionTickets, type VersionCheck } from '@polyforge/pf-core/release';
+import { checkVersionTicket, openVersionTickets, type VersionCheck } from '../../../../host/src/release/index.ts';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, ReleaseBundle, setPlanEntries, stampOf } from '@polyforge/pf-core/workflow';
 
 import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';

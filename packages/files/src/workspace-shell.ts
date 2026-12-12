@@ -10,7 +10,7 @@ import { relativeNames } from './files.ts';
 import { HttpError } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import { nodeCompileCacheEnv } from '../../../apps/workstation/service/compile-cache.ts';
-import { withUserBin } from '../../../apps/workstation/service/user-bin.ts';
+import { withUserBin } from '../../host/src/user-bin.ts';
 import { pfConfigEnvironment } from '../../../apps/workstation/service/station-pf.ts';
 import { sessionMarker } from './preview.ts';
 

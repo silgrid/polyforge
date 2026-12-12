@@ -13,7 +13,7 @@ import type { ClaudePermissionRules } from '@polyforge/harness/access';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
-import { withUserBin } from '../user-bin.ts';
+import { withUserBin } from '../../../../packages/host/src/user-bin.ts';
 import { HttpError } from '../http.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';

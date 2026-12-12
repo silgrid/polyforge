@@ -1,6 +1,6 @@
 // The installable web app's manifest and icons (PWA lane, dev.27), emitted by the web build (vite.web.config.ts) and
 // the Playwright fixture's build (test/serve-fixture.mjs) as content-hashed files under assets/ — the Bundle ships only
-// web/index.html and web/assets/ (workstation/bundle/package.mjs) — and linked from index.html. The service worker is
+// web/index.html and web/assets/ (station/bundle/package.mjs) — and linked from index.html. The service worker is
 // not built here: the host generates /app/sw.js for the page it serves (workstation/service/app-worker.ts).
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import * as fb from '@polyforge/pf-core/feedback';
+import { feedback as fb } from '../../../host/src/index.ts';
 import { noIndex, runPf, scratch, startStation } from '../verbs-file/helpers.ts';
 
 const T = { timeout: 30_000 };

@@ -3,7 +3,7 @@
 import type { AihubCheck, AihubUpgradeInput, AihubUpgradeJob } from './aihub-upgrade.ts';
 
 export const releasesUrl = 'https://github.com/silgrid/polyforge/releases';
-/** GitHub's device-code page, which 设置 › 主机 › Git 与 GitHub opens for a gh login (workstation/service/github.ts). */
+/** GitHub's device-code page, which 设置 › 主机 › Git 与 GitHub opens for a gh login (packages/host/src/github.ts). */
 export const githubDeviceUrl = 'https://github.com/login/device';
 /**
  * 反馈's two GitHub pages (renderer/feedback): the repository's new-issue form, prefilled through its title and body

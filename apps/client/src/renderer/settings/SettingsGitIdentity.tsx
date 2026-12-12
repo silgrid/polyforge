@@ -25,7 +25,7 @@ const who = (user: { name?: string; email?: string }) => user.email ? `${user.na
 
 /**
  * 设置 › 主机 › Git 与 GitHub › 提交身份 (owner 12-06, polyforge#314: a section of its own on Git 与 GitHub, before the
- * GitHub account and gh): who the commits on the shown host are by (workstation/service/git-identity.ts) — the default
+ * GitHub account and gh): who the commits on the shown host are by (packages/host/src/git-identity.ts) — the default
  * identity, the per-remote rules this section manages, and the includes written by hand in ~/.gitconfig, shown
  * read-only. Each group saves in place (its ✓); removing a rule asks first. A phone shows the default identity only:
  * the rules and the hand-written includes are a desktop's.

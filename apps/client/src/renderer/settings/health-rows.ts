@@ -1,4 +1,4 @@
-// 设置 › 主机 › 健康检查's rows: pf doctor's rows as they are judged (workstation/service/host-health.ts runs
+// 设置 › 主机 › 健康检查's rows: pf doctor's rows as they are judged (packages/host/src/host-health.ts runs
 // `pf --json doctor`) with a Chinese title, one of 2 blocks (主机 or 工作空间, by what the check reads), one sentence and
 // the fix a row offers, plus what the check read itself (the host's services, Tailscale, the download origins, the state
 // and install disks, the host's umask), and the Linux app's own computer (the AppArmor profile its Chromium sandbox
