@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // ci-verify.mjs: pf CI's one job (.github/workflows/pf-ci.yml gate-verify). It reads the commit's comments through the
 // GitHub REST API, takes the newest signed gate result whose signature verifies with the pinned key and which is that
-// commit's, and passes when the required groups and their signed results satisfy the gate. The gate host posts
+// commit's, and passes when every group the base's groups.tsv lists is in it and every item is 0. The gate host posts
 // the result only after the push (a comment needs a commit GitHub has), so the job waits for one: it asks every
 // --poll seconds for at most --wait seconds, and red is the answer when none came (tools/gate/post.sh re-runs a failed
 // job when it posts later). Results that do not verify (unsigned, changed text, another commit's) are skipped and named.
@@ -48,7 +48,7 @@ export async function look(o, token, publicKey, required) {
   for (const { text, url } of all.reverse()) {
     try {
       const r = verifyResult(text, { publicKey, commit: o.commit, required });
-      lines.push(`${r.pass ? 'pass' : 'fail'}: ${url}${r.pass ? (r.notApplicable ? ' (G5.compat N/A)' : '') : ` (${r.reason})`}`);
+      lines.push(`${r.pass ? 'pass' : 'fail'}: ${url}${r.pass ? '' : ` (${r.reason})`}`);
       return { verdict: r.pass ? 'pass' : 'fail', lines };
     } catch (e) {
       if (!(e instanceof ResultError)) throw e;
@@ -77,7 +77,7 @@ async function main() {
     }
     if (r.verdict !== 'none' || Date.now() >= until) {
       for (const l of r.lines) process.stdout.write(`${l}\n`);
-      if (r.verdict === 'pass') { process.stdout.write(`gate-verify: ${o.commit} has an eligible signed gate result\n`); return 0; }
+      if (r.verdict === 'pass') { process.stdout.write(`gate-verify: ${o.commit} has a valid signed gate result, every item 0\n`); return 0; }
       process.stdout.write(r.verdict === 'fail' ? `gate-verify: ${o.commit}'s signed gate result has failures\n`
         : `gate-verify: no valid signed gate result for ${o.commit} after ${o.wait} s (the gate host posts it: tools/gate/post.sh)\n`);
       return 1;

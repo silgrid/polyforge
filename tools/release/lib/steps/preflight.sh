@@ -172,7 +172,7 @@ if (( REHEARSAL )); then
   # a rehearsal publishes nothing: it reports a missing or bad gate result and goes on
   gate_result_check "$(release_head)" "$GATE_PUBKEY" > /dev/null 2>&1 || say '演练：这个提交还没有有效的本地门禁签名结果（正式发布会拒绝）'
 else
-  verdict '提交有本地门禁的有效签名结果（tools/gate/gate.sh --release：所需项无失败）' gate_result_check "$(release_head)" "$GATE_PUBKEY"
+  verdict '提交有本地门禁的有效签名结果（tools/gate/gate.sh --release：全部项为 0）' gate_result_check "$(release_head)" "$GATE_PUBKEY"
 fi
 verdict '工具齐全' has_tools jq openssl node npm flock rsync unzip curl python3 sha256sum git tar xvfb-run docker unshare ip ssh zstd
 ! in_plan "$MODE" pf || verdict '工具齐全（pf 从提交编译）' has_tools go make

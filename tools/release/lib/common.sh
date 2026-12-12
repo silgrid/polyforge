@@ -1117,12 +1117,12 @@ gate_record_rc() {
 # it; preflight checks its key id under the name dev is DEV_KEY_ID, the key every channel is signed with).
 GATE_PUBKEY=$REPO/tools/gate/release-public.pem
 # gate_result_check COMMIT PUBKEY: the local gate's signed result of COMMIT (GATE_RECORDS/<commit>.result) verifies
-# with PUBKEY, covers the required groups and agrees with the release context. Prints why not.
+# with PUBKEY, is COMMIT's, has every group a release needs (the --release ones too) and every item 0. Prints why not.
 gate_result_check() {
   [[ -f $GATE_RECORDS/$1.result ]] ||
-    { echo "提交 ${1:0:12} 没有本地门禁的签名结果（$GATE_RECORDS/$1.result）：先在它的 worktree 里跑 tools/gate/gate.sh --release --release-version <版本> --commit $1"; return 1; }
+    { echo "提交 ${1:0:12} 没有本地门禁的签名结果（$GATE_RECORDS/$1.result）：先在它的 worktree 里跑 tools/gate/gate.sh --release"; return 1; }
   node "$REPO/tools/gate/result.mjs" verify --public-key "$2" --commit "$1" --groups "$REPO/tools/gate/groups.tsv" --release \
-    --release-version "${VERSION:-}" "$GATE_RECORDS/$1.result"
+    "$GATE_RECORDS/$1.result"
 }
 
 # cleanup_prefix PREFIX: remove the containers, volumes and networks whose names start with PREFIX (this run's,
