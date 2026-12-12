@@ -20,7 +20,7 @@ import { POLICY_ENV, POLICY_NONCE_ENV, bundleReadOnlyTools } from '../pi-extensi
 import type { PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
 import { HttpError, record } from '../http.ts';
-import { withUserBin } from '../user-bin.ts';
+import { withUserBin } from '../../../../packages/host/src/user-bin.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';

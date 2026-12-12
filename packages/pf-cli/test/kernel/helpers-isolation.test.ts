@@ -26,7 +26,7 @@ import { runPf as kernelRun } from './helpers.ts';
 import { runPf as adminRun } from '../verbs-admin/helpers.ts';
 import { hermeticEnv, runPf as configRun } from '../verbs-config/helpers.ts';
 import { runPf as stepRun } from '../verbs-step/station.ts';
-import { runPf as doctorRun } from '../verbs-doctor/helpers.ts';
+import { runPf as doctorRun } from '../../../host/test/verbs-doctor/helpers.ts';
 import { runPf as fileRun, scratch } from '../verbs-file/helpers.ts';
 
 const T = { timeout: 60_000 };

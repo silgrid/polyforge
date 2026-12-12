@@ -1,4 +1,4 @@
-// The page's side of /api/settings/github (workstation/service/github.ts): the host's gh, its github.com login and the
+// The page's side of /api/settings/github (packages/host/src/github.ts): the host's gh, its github.com login and the
 // one install or login in progress. These shapes are the route's answers as the page reads them (github.ts builds them
 // from its own state), kept in step by client/test/github-auth.spec.ts, which runs the page against the real route.
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';

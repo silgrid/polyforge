@@ -1,0 +1,188 @@
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test from 'node:test';
+import { linuxPlatform, versionName } from '../linux.ts';
+import { runLifecycle } from '../operations.ts';
+
+const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
+const lost = new Error('interrupted');
+function fixture(kind = 'upgrade', from = A, to = B) {
+  const state = { id: 'op_test', kind, from, to, step: 'claim', phase: 'running', startedAt: '2026-12-11T09:30:00Z' };
+  const disk = { version: from, schema: from ? 'old' : 'absent', active: !!from, hold: false, paused: false, time: 0 };
+  const journal = [], calls = [], snapshots = new Map(), dropped = [];
+  let dead = false;
+  const run = {
+    read() { if (dead) throw lost; return { ...state }; },
+    update(patch) { this.read(); Object.assign(state, patch); journal.push({ ...patch }); return this.read(); },
+    append(event) { this.read(); journal.push(event); },
+    closeRequests(expected) {
+      if (this.read().request !== expected) return false;
+      Object.assign(state, { requestsClosed: true });
+      return true;
+    },
+    finish(event) { this.append(event); },
+  };
+  const platform = {
+    now: () => disk.time,
+    sleep: async ms => { disk.time += ms; },
+    preflight: async () => {},
+    installFiles: async () => {},
+    current: () => disk.version,
+    hold: async enabled => { disk.hold = enabled; },
+    stop: async () => { assert.equal(disk.hold, true); disk.active = false; calls.push('stop'); },
+    start: async () => { assert.equal(disk.hold, false); disk.active = true; disk.paused = true; calls.push('start'); },
+    select: async version => { assert.equal(disk.active, false); disk.version = version; },
+    isActive: async () => disk.active,
+    pause: async () => { disk.paused = true; calls.push('pause'); return true; },
+    resume: async () => { assert(disk.active); disk.paused = false; calls.push('resume'); },
+    hasData: () => disk.schema !== 'absent',
+    init: async () => { disk.schema = 'old'; calls.push('init'); },
+    snapshotReady: async name => snapshots.has(name),
+    snapshot: async (v, name) => { assert.equal(v, from); assert.equal(disk.active, false); snapshots.set(name, disk.schema); calls.push('snapshot'); },
+    schema: async version => disk.schema === 'new' && version === A ? 'newer' : disk.schema === 'old' && version === B ? 'pending' : 'current',
+    migrate: async () => { assert.equal(state.touched, true); assert.equal(disk.active, false); disk.schema = 'new'; calls.push('migrate'); },
+    restore: async (_v, name, purpose) => { assert.equal(disk.active, false); assert(snapshots.has(name)); disk.schema = snapshots.get(name); calls.push(`restore:${purpose}`); },
+    finishInterruptedRestore: async () => {},
+    publish: async () => {},
+    pageReady: async () => disk.active,
+    authReady: async () => disk.active,
+    socketReady: async version => disk.active && version === disk.version,
+    hubReady: async () => disk.active,
+    restartIdentity: async () => disk.active ? 'services:0' : null,
+    recordPrevious: async () => {},
+    dropPrepared: version => { dropped.push(version); },
+  };
+  const exec = (snapshot) => runLifecycle(run, platform, { rollbackSnapshot: snapshot, verifyMs: 6_000 });
+  return { state, disk, journal, calls, snapshots, dropped, platform, exec, interrupt: () => { dead = true; throw lost; }, reacquire: () => { dead = false; } };
+}
+
+test('first install initializes and resumes only after four positive probes plus five stable seconds', async () => {
+  const f = fixture('install', '', B);
+  const probes = new Set();
+  for (const key of ['pageReady', 'authReady', 'socketReady', 'hubReady']) {
+    const normal = f.platform[key];
+    f.platform[key] = async (...args) => { assert.equal(f.disk.paused, true); probes.add(key); return normal(...args); };
+  }
+  assert.equal(await f.exec(), 'committed');
+  assert.equal(probes.size, 4);
+  assert(f.disk.time >= 5_000);
+  assert.deepEqual(f.calls, ['stop', 'init', 'start', 'resume']);
+});
+
+test('a failed auth probe rolls back the candidate and restores data before resuming', async () => {
+  const f = fixture();
+  f.platform.authReady = async () => f.disk.version === A;
+  assert.equal(await f.exec(), 'rolled-back');
+  assert.equal(f.disk.version, A);
+  assert.equal(f.disk.schema, 'old');
+  assert.equal(f.calls.filter(x => x === 'resume').length, 1);
+  assert(f.calls.indexOf('snapshot') < f.calls.indexOf('migrate'));
+  assert(f.calls.indexOf('restore:automatic') < f.calls.indexOf('resume'));
+});
+
+test('a first install that fails verification stays stuck at that step with the services left running', async () => {
+  const f = fixture('install', '', B);
+  f.platform.authReady = async () => false;
+  assert.equal(await f.exec(), 'failed');
+  assert.equal(f.disk.hold, false);
+  assert.equal(f.disk.active, true);
+  assert.equal(f.state.phase, 'stuck');
+  assert.equal(f.state.step, 'verify');
+  f.platform.authReady = async () => true;
+  assert.equal(await f.exec(), 'committed');
+  assert.equal(f.calls.filter(x => x === 'init').length, 1);
+});
+
+test('a dead owner after migrate resumes without repeating completed snapshot or migration', async () => {
+  const f = fixture();
+  const migrate = f.platform.migrate;
+  f.platform.migrate = async () => { await migrate(); f.interrupt(); };
+  await assert.rejects(f.exec(), /interrupted/);
+  assert.equal(f.state.touched, true);
+  assert.equal(f.disk.hold, true);
+  f.reacquire();
+  assert.equal(await f.exec(), 'committed');
+  assert.equal(f.calls.filter(x => x === 'snapshot').length, 1);
+  assert.equal(f.calls.filter(x => x === 'migrate').length, 1);
+  assert.equal(f.disk.version, B);
+});
+
+test('interruption during automatic restore resumes at the rollback cursor and never runs the candidate again', async () => {
+  const f = fixture();
+  f.platform.socketReady = async () => f.disk.version === A;
+  const restore = f.platform.restore;
+  f.platform.restore = async (...args) => { await restore(...args); f.interrupt(); };
+  await assert.rejects(f.exec(), /interrupted/);
+  assert.equal(f.state.phase, 'rolling-back');
+  assert.equal(f.disk.hold, true);
+  f.reacquire();
+  f.platform.restore = restore;
+  assert.equal(await f.exec(), 'rolled-back');
+  assert.equal(f.calls.filter(x => x === 'migrate').length, 1);
+  assert.equal(f.disk.version, A);
+});
+
+test('manual rollback preflights the snapshot and only replaces data on a newer-schema refusal', async () => {
+  const missing = fixture('rollback', B, A);
+  assert.equal(await missing.exec('prior'), 'failed');
+  assert.deepEqual(missing.calls, []);
+  for (const schema of ['old', 'new']) {
+    const f = fixture('rollback', B, A);
+    f.disk.schema = schema;
+    f.snapshots.set('prior', 'old');
+    assert.equal(await f.exec('prior'), 'committed');
+    assert.equal(f.disk.version, A);
+    assert.equal(f.disk.schema, 'old');
+    assert.equal(f.calls.includes('restore:manual'), schema === 'new');
+  }
+});
+
+test('a service restart resets the stability window; cancel never stops the old host', async () => {
+  const f = fixture();
+  f.platform.restartIdentity = async () => f.disk.active ? (f.disk.time < 2_000 ? 'a' : 'b') : null;
+  assert.equal(await f.exec(), 'rolled-back');
+  assert(f.journal.some(x => x.step === 'undo-stop'));
+  assert(f.disk.time >= 11_000);
+  assert.equal(f.calls.filter(x => x === 'resume').length, 1);
+  const c = fixture();
+  c.state.request = 'cancel';
+  assert.equal(await c.exec(), 'rolled-back');
+  assert.deepEqual(c.calls, ['pause', 'resume']);
+});
+
+test('a committed install or upgrade drops the prepared record of its version; a rollback leaves it', async t => {
+  for (const [kind, from, expected] of [['install', '', [B]], ['upgrade', A, [B]]]) {
+    const f = fixture(kind, from, B);
+    assert.equal(await f.exec(), 'committed');
+    assert.deepEqual(f.dropped, expected);
+  }
+  const failed = fixture();
+  failed.platform.authReady = async () => failed.disk.version === A;
+  assert.equal(await failed.exec(), 'rolled-back');
+  assert.deepEqual(failed.dropped, []);
+
+  const home = mkdtempSync(join(tmpdir(), 'hostop-prepared-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const host = join(home, '.local/state/polyforge/station/host'), record = join(host, 'prepared.json');
+  mkdirSync(host, { recursive: true });
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_prepared', kind: 'upgrade', remote: false }, async () => assert.fail('no command'));
+  writeFileSync(record, JSON.stringify({ v: 1, version: '0.3.0-rc.7', source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  p.dropPrepared(B);
+  assert.equal(existsSync(record), true);
+  writeFileSync(record, JSON.stringify({ v: 1, version: B, source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  p.dropPrepared(B);
+  assert.equal(existsSync(record), false);
+  p.dropPrepared(B);
+});
+
+test('a release directory is named by a release version: SemVer, no leading zeros, at most 64 characters', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/release-versions.json', import.meta.url), 'utf8'));
+  // X.dev.N is no SemVer version, so no host package carries it.
+  for (const [version] of vectors.ordered) assert.equal(versionName(version), !/^\d+\.\d+\.\d+\.dev\./.test(version), version);
+  for (const version of ['00.3.0', '0.03.0', '0.3.00', '0.3.0+build.1', 'v0.3.0', '0.3', '0.3.0\n', `0.3.0-rc.${'1'.repeat(56)}`]) {
+    assert.equal(versionName(version), false, version);
+  }
+  assert.equal(versionName('0.3.0-rc.5-local.20261211T0930'), true);
+});

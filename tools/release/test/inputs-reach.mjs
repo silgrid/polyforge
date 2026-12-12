@@ -24,7 +24,7 @@ const checks = {
   'test-desktop': ['apps/client', ['apps/client/test/desktop-smoke.mjs']],
   'service-test': ['apps/workstation/service', ['apps/workstation/service/test/*.test.ts',
     'apps/workstation/service/adapters/*.test.ts', 'apps/workstation/service/pi-extensions/test/*.test.ts']],
-  'bundle-test': ['apps', ['apps/workstation/bundle/*.test.mjs']],
+  'bundle-test': ['apps', ['apps/station/bundle/*.test.mjs']],
   'segfetch-test': ['apps', ['apps/site/test/segfetch.test.sh']],
   'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh']],
 };

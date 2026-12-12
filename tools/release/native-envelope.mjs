@@ -2,7 +2,7 @@
 import { createPrivateKey, createPublicKey } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
-import { readNativeRelease } from '../../apps/workstation/bundle/native-layout.mjs';
+import { readNativeRelease } from '../../apps/station/bundle/native-layout.mjs';
 import { createEnvelope, keyIdFor, verifyEnvelope } from './lib/envelope.mjs';
 import { parseReleasePayloadVersion } from '../../packages/contract/src/release-order.mjs';
 

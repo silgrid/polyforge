@@ -932,8 +932,8 @@ ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 s
   grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1" && ! grep -q "\"src.ts\")" "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
 ok '指纹不算 SwiftPM 构建产物（.build、.swiftpm）' bash -c '[[ " ${0} " == *" .build "* && " ${0} " == *" .swiftpm "* ]]' "${PRUNE_NAMES[*]}"
-ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、site、android、ios、packages）' \
-  python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/client" workstation="$APPS/workstation" \
+ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、station、hostop、site、android、ios、packages）' \
+  python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/client" workstation="$APPS/workstation" station="$APPS/station" hostop="$APPS/hostop" \
   site="$APPS/site" android="$APPS/android" ios="$APPS/ios" packages="$REPO/packages"
 KT=$T/knobs
 mkdir -p "$KT/ws/service/test" "$KT/ws/hub"
@@ -1037,7 +1037,7 @@ ok 'android-smoke（dry-run）：本次 linux-amd64 原生 tar 的 station/web�
      $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
 ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三个原生 tar 的解包、Mac 的 app.asar、APK 都查' bash -c '
-  for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation site=/w/source/apps/site" \
+  for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation station=/w/source/apps/station hostop=/w/source/apps/hostop site=/w/source/apps/site" \
     "packages=/w/source/packages" "/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.tar.zst" "/w/aihub/polyforge-aihub-0.3.0-dev.26-amd64.tar.zst" \
     "/w/bundle-check/darwin-arm64/bin /w/bundle-check/darwin-arm64/web /w/bundle-check/darwin-arm64/station /w/bundle-check/darwin-arm64/hostop" \
     "/w/mac-verify-asar/out" "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
@@ -1046,7 +1046,7 @@ ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三�
 # Bundle's pf component (bin/pf, one node script without an extension) is shipped JS like web and station.
 KW=$T/knob-run
 X=$KW/w/bundle-check/linux-amd64
-mkdir -p "$KW/w/source/apps/workstation" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" "$X/bin" "$X/web" "$X/station" "$X/hostop"
+mkdir -p "$KW/w/source/apps/workstation" "$KW/w/source/apps/station" "$KW/w/source/apps/hostop" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" "$X/bin" "$X/web" "$X/station" "$X/hostop"
 printf 'export const x = 1;\n' > "$KW/w/source/packages/pf-x/src/x.ts"
 printf 'const t = process.env.PF_PKG_ONLY_IN_TESTS_TEST;\n' > "$KW/w/source/packages/pf-x/test/x.test.ts"
 printf '<!doctype html>\n' > "$X/web/index.html"; printf 'export const s = 1;\n' > "$X/station/station.mjs"; printf 'export {};\n' > "$X/hostop/hostop.mjs"
@@ -1867,7 +1867,7 @@ no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' 
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
-mkdir -p "$PV/client/src/renderer" "$PV/client/out" "$PV/workstation" "$PV/site" "$PV/android" "$PV/ios"
+mkdir -p "$PV/client/src/renderer" "$PV/client/out" "$PV/workstation" "$PV/station" "$PV/hostop" "$PV/site" "$PV/android" "$PV/ios"
 cp -a "$VMS/out/." "$PV/client/out/" && cp "$VMS/package.json" "$PV/client/package.json"
 sed -i '/^autoUpdater$/d; $ a 检查更新…' "$PV/client/out/main/index.js"
 # A probe beside ui-check.mjs: a literal held in a constant and used as hasText (ui-literals.py's ASSIGNED case).
@@ -2138,7 +2138,7 @@ eq 'verify_hits：安卓外壳的 ShellPolicy.kt 是 test-browser 的输入（an
   "$(vh apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt)" test-browser
 eq 'verify_hits：iOS 的 Bridge.swift 是 test-browser 的输入（ios-shim.ts、两个 spec 读它）' yes has \
   "$(vh apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)" test-browser
-eq 'verify_hits：apps/workstation/hostop/ 是 test-unit 的输入（客户端的原生主机测试读它）' yes has "$(vh apps/workstation/hostop/linux.ts)" test-unit
+eq 'verify_hits：apps/hostop/ 是 test-unit 的输入（客户端的原生主机测试读它）' yes has "$(vh apps/hostop/linux.ts)" test-unit
 eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 的输入' 'yes yes yes' bash -c 'echo $(for n in test-unit test-browser site-test; do [[ " $1 " == *" $n "* ]] && echo yes; done)' \
   _ "$(vh apps/brand/icon-master.svg)"
 eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl

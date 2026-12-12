@@ -67,7 +67,9 @@ the AIHub stays Go:
 | `packages/pf-station` | The station's socket face, the step-token guard, the routes and the engine assembly: cells, jobs, step, watch, analysis, resources. |
 | `packages/harness` | The harness adapters the station and the workstation share: stream parsing, framing, delivery, the Pi extension self-check, and the authorization model (`access`: the points, the presets and their pure compilers into each harness's arguments). |
 | `packages/contract` | `@polyforge/contract` (`src/index.ts`) shares wire types, route parsers, channel envelopes and version order between page and host without Node APIs. `@polyforge/contract/host` (`index.ts`) exposes the host protocol, Go-style JSON codec, error codes, crash point names, socket routes and `PF_*` environment. |
-| `apps/workstation` | The host Bundle's packer (`bundle/`), the host operations (`hostop/`), the channel's signer and downloader (`channel/`) and the workstation service. |
+| `packages/host` | Host health and resources, installation tools, feedback, release checks and doctor. |
+| `apps/station/bundle`, `apps/hostop` | The host Bundle's packer and host operations. |
+| `apps/workstation` | The channel's signer and downloader (`channel/`) and the workstation service. |
 | `internal/common/api` | The Go business contract the AIHub serves: work items, projects, users, sessions, memories, and the typed error-code registry (`CORE-*`, `MEM-*`, `AUTH-*`, `DAEMON-*`, `GIT-*`). |
 | `internal/common/atomicfile` | The one crash-safe "replace this file" primitive the Go state writers use. |
 | `internal/common/capsule` | The execution-capsule contract on the AIHub's side: it serves the matching bare repos (git-dir lives outside the capsule). |

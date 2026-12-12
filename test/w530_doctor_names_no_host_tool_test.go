@@ -1,4 +1,4 @@
-// carries: .polyforge/verify-scope.conf, packages/pf-cli/src/verbs/doctor/*
+// carries: .polyforge/verify-scope.conf, packages/pf-cli/src/verbs/doctor/*, packages/host/src/verbs/doctor/*
 
 package test
 
@@ -6,9 +6,7 @@ package test
 // prerequisite of its own. Every tool a repository needs on the host comes
 // from that repository's `host_requires=` declaration in its
 // .polyforge/verify-scope.conf; the doctor's code only probes what the
-// scope engine lists. So no non-test source file of the doctor (the TS
-// pf's packages/pf-cli/src/verbs/doctor since polyforge#286 dev.29;
-// testdata skipped) mentions the name of any
+// scope engine lists. Neither the CLI verb nor the host checks mention any
 // prerequisite this repository declares — in any case mix, in an
 // identifier, a string literal or a comment alike (a comment naming the
 // tool is the first step back to special-casing it). Test files are out
@@ -40,9 +38,6 @@ import (
 	"strings"
 	"testing"
 )
-
-// w530DoctorTree is the scanned tree, relative to the repository root.
-const w530DoctorTree = "packages/pf-cli/src/verbs/doctor"
 
 // w530Hits answers "<name>:<line>" for every line of src that mentions
 // one of words, case-insensitively (substring match, comments included).
@@ -112,7 +107,7 @@ func TestW530DoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
 	seen := map[string]bool{}
 	scanned := 0
 	var bad []string
-	err := filepath.WalkDir(filepath.Join(root, w530DoctorTree), func(path string, d fs.DirEntry, err error) error {
+	scan := func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
 		}
@@ -135,19 +130,22 @@ func TestW530DoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
 		seen[filepath.Base(path)] = true
 		bad = append(bad, w530Hits(rel, string(raw), words)...)
 		return nil
-	})
-	if err != nil {
-		t.Fatalf("scan %s: %v", w530DoctorTree, err)
 	}
-	if scanned == 0 {
-		t.Fatalf("scan %s read no source file", w530DoctorTree)
+	for _, tree := range []string{"packages/pf-cli/src/verbs/doctor", "packages/host/src/verbs/doctor"} {
+		before := scanned
+		if err := filepath.WalkDir(filepath.Join(root, tree), scan); err != nil {
+			t.Fatalf("scan %s: %v", tree, err)
+		}
+		if scanned == before {
+			t.Fatalf("scan %s read no source file", tree)
+		}
 	}
 	for _, must := range []string{"hostrequires.ts", "verb.ts"} {
 		if !seen[must] {
-			t.Fatalf("scan %s did not read %s (read %d files): the check no longer covers the doctor", w530DoctorTree, must, scanned)
+			t.Fatalf("scan did not read %s (read %d files): the check no longer covers the doctor", must, scanned)
 		}
 	}
-	t.Logf("scanned %d source files under %s", scanned, w530DoctorTree)
+	t.Logf("scanned %d doctor source files", scanned)
 	sort.Strings(bad)
 	if len(bad) > 0 {
 		t.Errorf("the doctor's code names a host prerequisite a repository declares (%q, any case, comments included) — the doctor names none of its own; it probes what the scope engine lists: %s", words, strings.Join(bad, ", "))

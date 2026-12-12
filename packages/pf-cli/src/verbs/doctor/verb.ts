@@ -21,8 +21,7 @@ import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';
 import { padRunes } from '@polyforge/pf-core/gostd';
 import { out } from '../../render/index.ts';
-import { runDoctorChecks } from './ladder.ts';
-import { DoctorReport, type DoctorCheck, type DoctorSection } from './report.ts';
+import { runDoctorChecks, DoctorReport, type DoctorCheck, type DoctorSection } from '../../../../host/src/index.ts';
 
 /** Go countFails. */
 export function countFails(checks: readonly DoctorCheck[]): number {

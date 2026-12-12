@@ -25,7 +25,8 @@
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
     "@polyforge/pf-engine": "0.0.0",
-    "@polyforge/contract": "0.0.0"
+    "@polyforge/contract": "0.0.0",
+    "@polyforge/host": "0.0.0"
   },
   "devDependencies": {
     "esbuild": "0.25.12"

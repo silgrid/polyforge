@@ -329,7 +329,7 @@ export function createFixture({ tls, assets } = {}) {
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
   // `writes.oldestAgeMs` gives the oldest write's age on the route /api/agent/:id).
   let debugOptions;
-  // 主机资源 (GET /api/workstation/resources, workstation/service/host-resources.ts): `reset({ resources })` takes
+  // 主机资源 (GET /api/workstation/resources, packages/host/src/host-resources.ts): `reset({ resources })` takes
   // 'linux' (the default: the container's own limits), 'mac' (none on the container: the virtual machine's, `kernel`),
   // 'none' (nothing readable) or 'absent' (404, a host before it). Its running counters grow with each read. A read with
   // `?window=` adds the history of a host started `resourcesUptimeMs` ago (default 8 hours).
@@ -514,7 +514,7 @@ export function createFixture({ tls, assets } = {}) {
     return { span: window, since: resourcesStartedAt, points };
   }
 
-  // The host's 调试 snapshot (workstation/service/debug-snapshot.ts) from this fixture's streams, all of one login, and
+  // The host's 调试 snapshot (packages/host/src/debug-snapshot.ts) from this fixture's streams, all of one login, and
   // its sessions running or watched.
   function debugSnapshot(self) {
     const now = Date.now();

@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsGitIdentity.tsx, apps/client/src/renderer/settings/git-identity-client.ts, apps/client/src/renderer/settings/settings-git-identity.css, apps/client/src/renderer/SettingsView.tsx, apps/workstation/service/git-identity.ts
+// carries: apps/client/src/renderer/settings/SettingsGitIdentity.tsx, apps/client/src/renderer/settings/git-identity-client.ts, apps/client/src/renderer/settings/settings-git-identity.css, apps/client/src/renderer/SettingsView.tsx, packages/host/src/git-identity.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,12 +9,12 @@ import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { createGitIdentity } from '../../workstation/service/git-identity.ts';
+import { createGitIdentity } from '../../../packages/host/index.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 
-// 设置 › 主机 › Git 与 GitHub › 提交身份 against the real route (workstation/service/git-identity.ts) and a real git, its HOME a temporary
+// 设置 › 主机 › Git 与 GitHub › 提交身份 against the real route (packages/host/src/git-identity.ts) and a real git, its HOME a temporary
 // directory: nothing reads or writes the machine's own ~/.gitconfig.
 const company = 'owner@gmicloud.example';
 const noreply = '1234+owner@users.noreply.github.com';

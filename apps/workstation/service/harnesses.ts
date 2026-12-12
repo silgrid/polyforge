@@ -12,7 +12,7 @@ import { compareVersions, satisfiesRange } from '../../../packages/contract/src/
 import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
-import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from './tool-install.ts';
+import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from '../../../packages/host/src/tool-install.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes

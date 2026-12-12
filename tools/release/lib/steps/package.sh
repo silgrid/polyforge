@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# package: one native host tar per platform (PLATFORMS) from the snapshot's workstation/bundle/native-package.mjs, out of
+# package: one native host tar per platform (PLATFORMS) from the snapshot's station/bundle/native-package.mjs, out of
 # W/web (the page), the snapshot's service (the packer builds the station from it), W/pf-artifact/<platform> (pf, the
 # AIHub, darwin's pf-pty, skills, workflows), the runtime (common.sh runtime_dir: the Node the snapshot's
 # bundle/runtime.json pins, checked against its sha256) and the snapshot's hostop (hostop/build.mjs), with
@@ -25,7 +25,7 @@ check "MIN_CLIENT 是发布版本（--min-client：$MIN_CLIENT）" version_valid
 run rm -rf "$W/bundle"
 run mkdir -p "$W/bundle"
 dry || : > "$L/package.log"
-run_to "$L/hostop-build.log" node "$P/workstation/hostop/build.mjs" "$W/bundle/hostop.mjs" || die "hostop 构建失败（见 $L/hostop-build.log）"
+run_to "$L/hostop-build.log" node "$P/hostop/build.mjs" "$W/bundle/hostop.mjs" || die "hostop 构建失败（见 $L/hostop-build.log）"
 for platform in "${PLATFORMS[@]}"; do
   os=${platform%-*} arch=${platform#*-}
   history=()
@@ -41,7 +41,7 @@ for platform in "${PLATFORMS[@]}"; do
   runtime=$(dryval "<ARTIFACTS/node/<runtime.json 的版本>/$platform>" runtime_dir "$platform") || die "准备不了 $platform 的 Node（runtime.json 钉值，见上）"
   out=$W/bundle/$platform
   tar=$out/polyforge-host-$VERSION-$platform.tar
-  run_to "$L/package-$platform.log" flock "$HEAVY_LOCK" node "$P/workstation/bundle/native-package.mjs" --unsigned --os "$os" \
+  run_to "$L/package-$platform.log" flock "$HEAVY_LOCK" node "$P/station/bundle/native-package.mjs" --unsigned --os "$os" \
     --arch "$arch" --version "$VERSION" --min-client "$MIN_CLIENT" --pf-artifact "$W/pf-artifact/$platform" --runtime "$runtime" \
     --web "$W/web" --hostop "$W/bundle/hostop.mjs" --out "$out" "${history[@]}" || die "native-package.mjs $platform 失败（见 $L/package-$platform.log）"
   sha=$(dryval '<tar 的 sha256>' cut -d ' ' -f1 "$tar.sha256")

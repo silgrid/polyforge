@@ -41,7 +41,7 @@ export function SettingsGitPage({ connected }: { connected: boolean }) {
 
 /**
  * 设置 › 主机 › Git 与 GitHub › GitHub 账号 and gh 命令行: the shown host's github.com login (an outside account) and its
- * gh (workstation/service/github.ts).
+ * gh (packages/host/src/github.ts).
  * Every button acts at once and says so in place; 「退出 GitHub」 asks first, and a failure stays in its dialog, which
  * then offers 「仅在此主机退出」 when GitHub could not revoke the token (CU8). A login runs on the host: closing the page
  * leaves it running, and the page that opens next shows its code again.
