@@ -91,6 +91,7 @@ test('this repository\'s release paths take the product surface its release smok
   const own = loadRehearsal(readFileSync(join(repo, RehearsalRel), 'utf8')).rehearsal!;
   for (const f of [
     'apps/workstation/service/work-items.ts', 'apps/workstation/service/adapters/x.ts', 'apps/hostop/main.ts',
+    'apps/station/bundle/package.mjs', 'packages/host/src/host-health.ts', 'packages/host/test/github.test.ts',
     'apps/android/app/build.gradle',
     'apps/client/src/launcher/bridge.ts', 'apps/client/src/shared/local-workstation-bridge.ts',
     'apps/client/src/renderer/browser-transport.ts', 'apps/client/src/renderer/local-update-status.ts',
