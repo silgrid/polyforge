@@ -1,0 +1,42 @@
+#!/usr/bin/env node
+import { createInterface } from 'node:readline';
+import { appendFileSync } from 'node:fs';
+import { join } from 'node:path';
+
+const args = process.argv.slice(2);
+if (args.includes('--version')) process.exit(0);
+const arg = name => args[args.indexOf(name) + 1];
+const pi = args.includes('--mode');
+const id = arg(args.includes('--resume') ? '--resume' : '--session-id');
+const say = frame => console.log(JSON.stringify(frame));
+appendFileSync('launches', JSON.stringify({ args, id, ambient: process.env.SESSION_TEST_ONLY,
+  step: process.env.PF_STEP, owner: process.env.OWNER_SETTING }) + '\n');
+if (args.includes('-p') && (args.includes('--no-session') || args.includes('--no-session-persistence'))) {
+  let prompt = '';
+  for await (const chunk of process.stdin) prompt += chunk;
+  if (prompt === 'interrupt') process.kill(process.pid, 'SIGKILL');
+  if (prompt !== 'hello') process.exit(2);
+  const usage = pi ? { input: 4, output: 2, cacheRead: 10 } : { input_tokens: 4, output_tokens: 2 };
+  say({ type: pi ? 'message_end' : 'assistant', message: { id: 'a', role: 'assistant', usage, content: [{ type: 'text', text: 'done' }] } });
+}
+for await (const line of createInterface({ input: process.stdin })) {
+  const cmd = JSON.parse(line);
+  if (pi) {
+    const data = cmd.type === 'get_state' ? { sessionId: id, sessionFile: join(arg('--session-dir'), 'script.jsonl') }
+      : cmd.type === 'prompt' ? { disposition: 'started' } : {};
+    say({ type: 'response', command: cmd.type, success: true, id: cmd.id, data });
+    if (cmd.type !== 'prompt') continue;
+    say({ type: 'agent_start' });
+    say({ type: 'message_end', message: { role: 'user', content: cmd.message } });
+    if (cmd.message === 'interrupt') process.kill(process.pid, 'SIGKILL');
+    say({ type: 'message_end', message: { role: 'assistant', usage: { input: 4, output: 2, cacheRead: 10 }, content: [{ type: 'text', text: 'done' }] } });
+    say({ type: 'agent_end' });
+    say({ type: 'agent_settled', aborted: false });
+  } else if (cmd.type === 'control_request') {
+    say({ type: 'control_response', response: { subtype: 'success', request_id: cmd.request_id, response: {} } });
+  } else if (cmd.type === 'user') {
+    say({ type: 'system', subtype: 'init', session_id: id });
+    say({ type: 'assistant', session_id: id, message: { id: 'reply', role: 'assistant', usage: { input_tokens: 4, output_tokens: 2 }, content: [{ type: 'text', text: 'done' }] } });
+    say({ type: 'result', session_id: id, subtype: 'success' });
+  }
+}

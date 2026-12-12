@@ -216,18 +216,19 @@ const clip = (text: string, max = 400) => text.length > max ? `${text.slice(0, m
 const title = (tool: string) => `pi 请求使用 ${tool}`;
 
 /** A file tool's verdict on its path: blocked outside the write roots, else asked under autonomy ask. */
-function judgeFile(policy: PolicyConfig, tool: string, input: Record<string, unknown>, where: Where): Verdict {
+function judgeFile(policy: PolicyConfig & { readOnlyRoots?: readonly string[] },  tool: string, input: Record<string, unknown>, where: Where): Verdict {
   const field = fileTools[tool]!;
   const raw = input[field];
   if (!isText(raw)) return { kind: 'block', reason: reasons.input(tool, field) };
-  if (policy.writeRoots !== null) {
-    if (policy.writeRoots.length === 0) return { kind: 'block', reason: reasons.readOnly() };
+  if (policy.writeRoots !== null || policy.readOnlyRoots?.length) {
+    if (policy.writeRoots?.length === 0) return { kind: 'block', reason: reasons.readOnly() };
     const realpath: (path: string) => string = where.realpath ?? realpathSync;
     let target: string | undefined;
     try { target = realTarget(toolPath(raw, where.cwd, where.home), realpath, where.lstat ?? lstatSync); } catch { target = undefined; }
     if (target === undefined) return { kind: 'block', reason: reasons.unresolved(raw) };
-    const roots = policy.writeRoots.map(root => realTarget(root, realpath, where.lstat ?? lstatSync) ?? resolve(root));
-    if (!roots.some(root => within(root, target!))) return { kind: 'block', reason: reasons.outside(raw) };
+    const includes = (root: string) => within(realTarget(root, realpath, where.lstat ?? lstatSync) ?? resolve(root), target!);
+    if (policy.readOnlyRoots?.some(includes)) return { kind: 'block', reason: reasons.readOnly() };
+    if (policy.writeRoots && !policy.writeRoots.some(includes)) return { kind: 'block', reason: reasons.outside(raw) };
   }
   if (policy.autonomy !== 'ask') return { kind: 'allow' };
   return { kind: 'confirm', title: title(tool), message: clip(raw) };

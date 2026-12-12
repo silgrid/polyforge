@@ -104,9 +104,10 @@ export interface ProfileCatalog {
 }
 
 /** Reads `<root>/agents/` now; never throws (a bad file is an `invalid` entry, a missing directory means no types). */
-export function loadProfiles(root: string): ProfileCatalog {
+export function loadProfiles(root: string, step = false): ProfileCatalog {
   const profiles = new Map<string, SubagentProfile>(BUILTIN_PROFILES);
   const invalid: ProfileCatalog['invalid'] = new Map();
+  if (step) return { profiles, invalid, claudeOnly: new Set(), dir: '' };
   const claudeOnly = new Set<string>();
   let dir = '';
   try {

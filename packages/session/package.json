@@ -3,7 +3,11 @@
   "version": "0.0.0",
   "private": true,
   "type": "module",
-  "exports": "./src/index.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./model": "./src/model/index.ts",
+    "./service": "./index.ts"
+  },
   "dependencies": {
     "@polyforge/contract": "0.0.0",
     "@polyforge/execution": "0.0.0",
