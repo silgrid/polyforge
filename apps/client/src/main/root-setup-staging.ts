@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/shared';
 import { channelUrl, openEnvelope, type Channel } from './channel.ts';
 import type { NativeHostCandidate } from './native-host-catalogue.ts';
@@ -99,51 +100,7 @@ def run_main(main):
         sys.exit("root-setup: staging failed")
 `;
 
-const bootstrap = staging + String.raw`
-def main():
-    version, platform, min_client, digest, account, remote = sys.argv[1:]
-    require_platform(platform)
-    if os.getuid() != 0 or os.geteuid() != 0:
-        raise Refused("administrator approval required")
-    if not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", account) or remote not in ("0", "1") or not re.fullmatch(r"[a-f0-9]{64}", digest):
-        raise Refused("invalid setup arguments")
-    user = pwd.getpwnam(account)
-    uid = str(user.pw_uid)
-    if user.pw_name != account or user.pw_uid <= 0 or os.environ.get("SUDO_UID") != uid:
-        raise Refused("approval must be for the install account")
-
-    with private_stage() as (stage, path):
-        size = 0
-        with open(path, "xb") as out:
-            for chunk in iter(lambda: sys.stdin.buffer.read(block), b""):
-                size += len(chunk)
-                if size > limit:
-                    raise Refused("native archive too large")
-                out.write(chunk)
-        verify_archive(path, digest)
-        with tarfile.open(path, "r:") as archive:
-            members = expected_members(archive, path, (version, platform, min_client))
-            # Never give an archive member name to a filesystem extraction API.
-            for name in ("runtime/bin/node", "hostop/hostop.mjs"):
-                dest = os.path.join(stage, name)
-                os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
-                with archive.extractfile(members[name]) as source, open(dest, "xb") as out:
-                    shutil.copyfileobj(source, out, block)
-
-        node = os.path.join(stage, "runtime/bin/node")
-        script = os.path.join(stage, "hostop/hostop.mjs")
-        require_file(node, 0o600)
-        require_file(script, 0o600)
-        os.chmod(node, 0o700)
-        argv = [node, script, "root-setup", "--account", account] + (["--remote"] if remote == "1" else [])
-        if subprocess.run(argv, cwd="/", env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8", SUDO_UID=uid),
-                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
-            raise Refused("bundled root-setup failed")
-
-run_main(main)
-`;
-
-const fetchOnly = String.raw`
+const fetchSetup = String.raw`
 import resource
 
 def restrict_download_file():
@@ -169,39 +126,65 @@ def fetch(url, path):
     if result.returncode != 0 or result.stderr != b"200":
         raise Refused("native archive download failed")
 
+def require_login(account, uid, home):
+    user = pwd.getpwnam(account)
+    if (user.pw_name, str(user.pw_uid), user.pw_dir) != (account, uid, home) or os.environ.get("SUDO_UID") != uid:
+        raise Refused("staging account changed")
+
 def main():
-    channel, version, platform, min_client, digest, url, account, uid, home = sys.argv[1:]
+    # Even if sudo did not read authentication input, no setup code consumes it.
+    with open(os.devnull, "rb") as empty:
+        os.dup2(empty.fileno(), 0)
+    channel, version, platform, min_client, digest, url, account, uid, home, nonce = sys.argv[1:]
     require_platform(platform)
     if os.getuid() != 0 or os.geteuid() != 0:
         raise Refused("root-private staging required")
     if (channel != pinned_channel or not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+(?:-rc\.[0-9]+)?", version) or
-        not re.fullmatch(r"[a-f0-9]{64}", digest) or account == "root" or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", account) or
+        not re.fullmatch(r"[a-f0-9]{64}", digest) or not re.fullmatch(r"[a-f0-9]{32}", nonce) or account == "root" or not re.fullmatch(r"[a-z_][a-z0-9_-]{0,31}", account) or
         not re.fullmatch(r"[1-9][0-9]{0,9}", uid) or int(uid) >= 4294967295 or
         not re.fullmatch(r"/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*/)*[A-Za-z0-9_][A-Za-z0-9_.-]*", home)):
         raise Refused("invalid staging selection")
     slug = platform.replace("/", "-")
     if url != f"{pinned_origin}/channels/{channel}/bundle/{slug}/{version}/polyforge-host-{version}-{slug}.tar":
         raise Refused("invalid staged archive URI")
-    user = pwd.getpwnam(account)
-    if (user.pw_name, str(user.pw_uid), user.pw_dir) != (account, uid, home):
-        raise Refused("staging account changed")
-    with private_stage() as (_, path):
+    require_login(account, uid, home)
+    with private_stage() as (stage, path):
         fetch(url, path)
         verify_archive(path, digest)
         with tarfile.open(path, "r:") as archive:
-            expected_members(archive, path, (version, platform, min_client))
+            members = expected_members(archive, path, (version, platform, min_client))
+            # Filesystem names come from the bootstrap, never the archive.
+            for name in ("runtime/bin/node", "hostop/hostop.mjs"):
+                dest = os.path.join(stage, name)
+                os.makedirs(os.path.dirname(dest), mode=0o700, exist_ok=True)
+                with archive.extractfile(members[name]) as source, open(dest, "xb") as out:
+                    shutil.copyfileobj(source, out, block)
+        node, script = (os.path.join(stage, name) for name in ("runtime/bin/node", "hostop/hostop.mjs"))
+        require_file(node, 0o600)
+        require_file(script, 0o600)
+        os.chmod(node, 0o700)
+        require_login(account, uid, home)
+        if subprocess.run([node, script, "root-setup", "--account", account, "--remote"], cwd="/",
+                          env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8", SUDO_UID=uid),
+                          stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
+            raise Refused("bundled root-setup failed")
+    print("polyforge-root-setup-completed:" + nonce, flush=True)
 
 run_main(main)
 `;
 
 export type RootSetupSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;
-type RootSetupInput = Readonly<{
+export type RootFetchPlan = Readonly<{
+  login: Readonly<{ name: string; uid: string; home: string }>;
   selection: RootSetupSelection;
-  clientVersion: string;
-  account: string;
-  remote: boolean;
-  envelope: Uint8Array;
+  sha256: string;
+  receipt: string;
+  passwordArgv: readonly string[];
+  nonInteractiveArgv: readonly string[];
 }>;
+
+const plans = new WeakSet<RootFetchPlan>();
+export function isRootFetchPlan(plan: RootFetchPlan): boolean { return plans.has(plan); }
 
 const accountName = /^[a-z_][a-z0-9_-]{0,31}(?![\s\S])/;
 const homeName = /^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*(?![\s\S])/;
@@ -226,34 +209,13 @@ function signedDigest(trusted: Readonly<Channel>, { version, platform, minClient
   return sha256;
 }
 
-/** Main-only: approval must bind the exact argv; stdin is raw archive bytes only. */
-export function verifiedRootSetup(channel: Channel): (input: RootSetupInput) => { argv: readonly string[]; sha256: string } {
-  const trusted = Object.freeze({ ...channel });
-  if (trusted.name !== 'rc' && trusted.name !== 'release') throw new Error('invalid root-setup channel');
-  return ({ selection, clientVersion, account, remote, envelope }) => {
-    const { version, platform, minClient } = selection;
-    if (typeof account !== 'string' || account === 'root' || !accountName.test(account) || typeof remote !== 'boolean') {
-      throw new Error('invalid root-setup account or scope');
-    }
-    const sha256 = signedDigest(trusted, selection, clientVersion, envelope);
-    const argv = Object.freeze(['/usr/bin/sudo', '-k', '--', '/usr/bin/python3', '-I', '-S', '-c', bootstrap,
-      version, platform, minClient, sha256, account, remote ? '1' : '0']);
-    return { argv, sha256 };
-  };
-}
-
-export function rootSetupAdapter(channel: Channel): (input: RootSetupInput) => readonly string[] {
-  const verify = verifiedRootSetup(channel);
-  return input => verify(input).argv;
-}
-
-/** Unwired, main-only staging input; verifies and discards the private copy without authorizing or running setup. */
-export function rootFetchStaging(channel: Readonly<Channel>) {
+/** Main only. The pin comes from the trusted composition root, not the candidate. */
+export function rootFetchSetup(channel: Readonly<Channel>) {
   const trusted = Object.freeze({ ...channel });
   const origin = new URL(trusted.origin);
   if ((trusted.name !== 'rc' && trusted.name !== 'release') || trusted.root !== `/channels/${trusted.name}` ||
       origin.protocol !== 'https:' || origin.origin !== trusted.origin) throw new Error('invalid root-fetch channel');
-  const program = staging + `\npinned_channel = ${JSON.stringify(trusted.name)}\npinned_origin = ${JSON.stringify(origin.origin)}\n` + fetchOnly;
+  const program = staging + `\npinned_channel = ${JSON.stringify(trusted.name)}\npinned_origin = ${JSON.stringify(origin.origin)}\n` + fetchSetup;
   return (candidate: NativeHostCandidate, account: Readonly<{ name: string; uid: string; home: string }>, clientVersion: string) => {
     const { selection, envelope, url } = candidate;
     const { version, platform, minClient } = selection;
@@ -269,6 +231,15 @@ export function rootFetchStaging(channel: Readonly<Channel>) {
         !/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || Number(uid) >= 0xffffffff || typeof home !== 'string' || !homeName.test(home)) {
       throw new Error('invalid root-fetch account');
     }
-    return Object.freeze({ program, args: Object.freeze([trusted.name, version, platform, minClient, sha256, url, name, uid, home]) });
+    const nonce = randomBytes(16).toString('hex');
+    const command = ['--', '/usr/bin/python3', '-I', '-S', '-c', program, trusted.name, version, platform, minClient, sha256, url, name, uid, home, nonce];
+    const plan = Object.freeze({
+      login: Object.freeze({ name, uid, home }), selection: Object.freeze({ version, platform, minClient }), sha256,
+      receipt: `polyforge-root-setup-completed:${nonce}\n`,
+      passwordArgv: Object.freeze(['/usr/bin/sudo', '-k', '-S', '-p', '', ...command]),
+      nonInteractiveArgv: Object.freeze(['/usr/bin/sudo', '-k', '-n', ...command]),
+    });
+    plans.add(plan);
+    return plan;
   };
 }
