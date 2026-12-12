@@ -10,6 +10,8 @@ import { piExtensionHandshake, type PiExtensionLaunch } from '../picompat/index.
 import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '../../../contract/src/index.ts';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '../../../contract/src/index.ts';
+import { launchEnvironment, piDispatch } from '../driver.ts';
+import { SUBAGENT_TOOLS } from '../pi-extensions/subagents/index.ts';
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused } from './types.ts';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
@@ -43,12 +45,7 @@ const childEnv = () => {
   // Pi's bash tool finds the owner's tools in ~/.local/bin first; Pi itself runs on the Node its PATH finds.
   // `pf` there starts from the compile cache (compile-cache.ts).
   const env: NodeJS.ProcessEnv = { ...withUserBin(process.env), ...nodeCompileCacheEnv() };
-  // Pi reads the operator's configuration from its default ~/.pi/agent only. A session's access policy is its launch's
-  // alone (PolicyLaunch): an inherited one never reaches a Pi, nor through it a sub-agent.
-  for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'PI_CODING_AGENT_DIR', 'CLAUDE_CONFIG_DIR', POLICY_ENV, POLICY_NONCE_ENV]) {
-    delete env[name];
-  }
-  return env;
+  return launchEnvironment('pi', { kind: 'interactive' }, env);
 };
 // Without a permission profile Pi runs natively: it loads the operator's skills (the Bundle's polyforge skill among
 // them) and has a shell whose commands run without a per-command confirmation.
@@ -193,17 +190,24 @@ class PiRuntime implements Runtime {
     this.hosted = hosted;
     this.policy = hosted ? undefined : policy;
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
+    const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
+    const agents = dispatch?.kind === 'step';
+    const restricted = ['--no-extensions', '--no-skills', '--no-context-files', '--tools',
+      ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...(agents ? SUBAGENT_TOOLS : [])].join(','),
+      ...(agents ? ['-e', fileURLToPath(new URL('../pi-extensions/subagents/index.ts', import.meta.url))] : []),
+      ...(dispatch?.env.PF_STEP_ACCESS ? ['-e', bundledPolicy] : [])];
     const launch = { command: binary, args: [
       '--mode', 'rpc', '--session-dir', stateDir, '--session-id', input.id,
       '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
-      ...(hosted ? hostedArgs(hosted) : native),
+      ...(dispatch ? restricted : hosted ? hostedArgs(hosted) : native),
     ] };
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
     // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables
     // over them, and last the session's marker (preview.ts sessionMarker), by which 端口 names this session for a server
     // its tools start.
     this.child = spawn(launch.command, launch.args, { cwd: hosted?.cwd ?? input.cwd,
-      env: { ...childEnv(), ...variables, ...input.env, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
+      env: dispatch ? launchEnvironment('pi', dispatch, process.env, variables)
+        : { ...childEnv(), ...variables, ...input.env, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic.
     this.frames = attachPi(this.child, record => this.read(record), {
@@ -722,8 +726,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const binary = select();
       if (!binary) throw new Error('Pi executable not found.');
       const stateDir = resolve(input.stateDir);
-      if (input.hosted) {
-        // Its one extension is the launch's, not the Bundle's (no self-check); no permission profile applies.
+      if (input.hosted || input.dispatch) {
         const runtime = new PiRuntime(input, stateDir, binary, undefined, undefined, variables());
         await runtime.initialize(stateDir);
         return runtime;

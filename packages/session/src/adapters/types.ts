@@ -4,6 +4,7 @@ import type { Access } from '../access/index.ts';
 import type { PiExtensionStatus } from '../picompat/index.ts';
 
 export interface RuntimeInput {
+  dispatch?: import('../driver.ts').Dispatch;
   id: string;
   cwd: string;
   stateDir: string;

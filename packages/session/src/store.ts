@@ -23,6 +23,7 @@ export type Session = {
   createdAt: number;
   firstMessage?: string;
   inFlight: boolean;
+  dispatch?: 'step' | 'task';
   requested?: HarnessPicks;
   /** The session's authorization point (permissions.ts), normalized; without one the session runs 全部放行. */
   access?: Access;
@@ -285,8 +286,9 @@ export class SessionStore {
     catch (error) { staged.discard(); throw error; }
   }
 
-  stage(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind) {
+  stage(harness: Harness, cwd: string, options?: SessionInitialOptions, kind?: SessionKind, dispatch?: Session['dispatch']) {
     const session: Session = { id: randomUUID(), harness, cwd, createdAt: Date.now(), inFlight: false };
+    if (dispatch) session.dispatch = dispatch;
     if (kind?.kind === 'workflow-author') Object.assign(session, { kind: kind.kind, draftId: kind.draftId });
     if (kind?.kind === 'butler') Object.assign(session, { kind: kind.kind, butler: { ...kind.butler } });
     const { requested } = options ?? {};

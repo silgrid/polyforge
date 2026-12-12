@@ -242,13 +242,10 @@ export function withPermissionRules(args: readonly string[], permissions: Claude
   return args.with(at + 1, JSON.stringify({ ...JSON.parse(args[at + 1]!), permissions }));
 }
 
+import { claudeDispatch, launchEnvironment } from '../driver.ts';
+
 function childEnv(): NodeJS.ProcessEnv {
-  // Claude's tools find the owner's tools in ~/.local/bin first; `pf` there starts from the compile cache.
-  const env: NodeJS.ProcessEnv = { ...withUserBin(process.env), ...nodeCompileCacheEnv() };
-  // Keep the operator's native Claude settings and login in the default ~/.claude. Service credentials stay in the service.
-  for (const name of ['PF_STATION_PASSWORD', 'PI_WEB_PASSWORD', 'CLAUDECODE', 'NODE_ENV', 'TMUX', 'TMUX_PANE',
-    'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']) delete env[name];
-  return env;
+  return launchEnvironment('claude', { kind: 'interactive' }, { ...withUserBin(process.env), ...nodeCompileCacheEnv() });
 }
 
 async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime> {
@@ -265,7 +262,8 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   if (!executable) throw new Error('Claude executable not found.');
   const cwd = input.cwd;
   // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start.
-  const env = { ...childEnv(), ...input.env, [sessionMarker]: input.id };
+  const env = input.dispatch ? launchEnvironment('claude', input.dispatch, process.env)
+    : { ...childEnv(), ...input.env, [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
   // prompt, say) still uses --session-id.
   const resume = (await claudeTranscript(input.id))?.size ? input.id : undefined;
@@ -279,13 +277,11 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const launch = { command: executable, args: [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
-    // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start, and the point's rules in the same --settings.
-    ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
-    // The host's session rules (session-rules.ts), the text Pi's native start appends too.
-    '--append-system-prompt', SESSION_RULES,
-    // --permission-mode <mode> --permission-prompts host --permission-prompt-tool stdio on every mode: an explicit ask
-    // rule prompts even under bypassPermissions (防误操作), through the host's dialog.
-    ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
+    ...(input.dispatch ? claudeDispatch(input.dispatch, cwd) : [
+      ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
+      '--append-system-prompt', SESSION_RULES,
+      ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
+    ]),
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
   ] };
