@@ -104,7 +104,8 @@ def run_main(main):
 const approvedSetup = staging + String.raw`
 def require_login(account, uid, home):
     user = pwd.getpwnam(account)
-    if (user.pw_name, str(user.pw_uid), user.pw_dir) != (account, uid, home) or os.environ.get("SUDO_UID") != uid:
+    if ((user.pw_name, str(user.pw_uid), user.pw_dir) != (account, uid, home) or
+        (os.environ.get("SUDO_UID"), os.environ.get("SUDO_USER")) != (uid, account)):
         raise Refused("staging account changed")
     return user
 
@@ -137,8 +138,9 @@ def run_setup(stage, path, release, digest, account, uid, home):
     require_file(script, 0o600)
     os.chmod(node, 0o700)
     require_login(account, uid, home)
-    if subprocess.run([node, script, "root-setup", "--account", account, "--remote"], cwd="/",
-                      env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8", SUDO_UID=uid),
+    if subprocess.run([node, script, "root-setup", "--account", account, "--expected-uid", uid, "--expected-home", home, "--remote"], cwd="/",
+                      env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8",
+                               SUDO_UID=os.environ["SUDO_UID"], SUDO_USER=os.environ["SUDO_USER"]),
                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
         raise Refused("bundled root-setup failed")
 
