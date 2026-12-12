@@ -66,7 +66,7 @@ export interface SpawnerOptions {
   /** Mints the dispatch token every derivation carries as PF_STEP_TOKEN (K0 F4), and revokes it when the process is gone. */
   tokens: TokenIssuer;
   /** The Cell this runtime serves (the token's claims.cell; E0 routes a token-bearing request to it). */
-  cell: string;
+  hub: string;
 }
 
 /**
@@ -273,7 +273,7 @@ export async function deriveStep<F extends PiFrames | ClaudeFrames>(
   const wi = p.workItemID ?? '';
   const step = p.stepID ?? '';
   const spawnN = p.spawnN ?? 0;
-  const dispatchSecret = opts.tokens.mint({ cell: opts.cell, wi, step, round: p.round ?? 0, spawnN, kind: 'step' });
+  const dispatchSecret = opts.tokens.mint({ cell: opts.hub, wi, step, round: p.round ?? 0, spawnN, kind: 'step' });
   const revoke = (): void => void opts.tokens.revokeDispatch(wi, step, spawnN);
   let d: Derivation<F>;
   try {

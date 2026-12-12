@@ -28,7 +28,7 @@ export {
   JobQueue,
   submitQueueFile,
   type QueueEvents,
-  type ModesCell,
+  type ModesHub,
   queuePath,
   persistQueue,
   loadPersistedQueue,
@@ -37,7 +37,7 @@ export {
 } from './modes.ts';
 export { SubmitWaiter, SubmitWaits, jobsQueueOf } from './submitwait.ts';
 export { type SlotCell, HostSlots, nextTurn } from './hostslots.ts';
-export { type VerifyQueueOptions, type VerifyTicket, type VerifyWaiting, SETTLE_MS, VerifyQueue, readLoadAvg, cellAdmission } from './verifyqueue.ts';
+export { type VerifyQueueOptions, type VerifyTicket, type VerifyWaiting, SETTLE_MS, VerifyQueue, readLoadAvg, hubAdmission } from './verifyqueue.ts';
 export { DefaultHeavyTTLms, HeavyLeaseGone, HeavyLeases, type HeavyAnswer, type HeavyDispatch, type HeavyLeasesOptions } from './heavylease.ts';
 export {
   leaseKind,
@@ -63,4 +63,4 @@ export {
   leaseRequestID,
 } from './landing.ts';
 export { LeaseSnapCache } from './landingcache.ts';
-export { type ForgeBinding, cellForge, claimRepoName, claimRepoNames, repoOriginURL, originIdentity, leaseHubOf } from './forge.ts';
+export { type ForgeBinding, hubForge, claimRepoName, claimRepoNames, repoOriginURL, originIdentity, leaseHubOf } from './forge.ts';

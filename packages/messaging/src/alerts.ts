@@ -1,5 +1,5 @@
-import { alertsList } from '@polyforge/pf-cli/verbs/fleet';
-import { cellRows, readRegistry } from '../../../apps/workstation/service/cells.ts';
+import { alertsList } from '@polyforge/hub';
+import { hubRows, readRegistry } from '@polyforge/hub/host';
 import { HttpError, json } from '../../../apps/workstation/service/http.ts';
 import { PfRefusal, settled } from '../../../apps/workstation/service/station-pf.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
@@ -24,9 +24,9 @@ export function createAlertsRoute({ pf, cwd }: { pf: Pf; cwd: string }): RouteHa
     let registry;
     try { registry = await readRegistry(pf, cwd); } catch { throw new HttpError(503, '无法读取 AIHub 列表。'); }
     verify();
-    const serving = (cellRows(registry) ?? []).filter(row => row.state === 'serving' || row.state === 'degraded');
+    const serving = (hubRows(registry) ?? []).filter(row => row.state === 'serving' || row.state === 'degraded');
     const cells = await Promise.all(serving.map(async ({ profile }): Promise<CellAlerts> => {
-      const result = await settled(pf.cell('fleet alerts', { profile, cwd }, async ctx => (await alertsList(ctx, { all: false })).list,
+      const result = await settled(pf.hub('fleet alerts', { profile, cwd }, async ctx => (await alertsList(ctx, { all: false })).list,
         { timeoutMs: readTimeoutMs }));
       if (result instanceof PfRefusal) return result.code === 'HTTP-404' ? { profile, unsupported: true } : { profile, error: unreadable };
       const alerts = (result.alerts ?? []).map(a => ({ id: a.id, kind: a.kind, subject: a.subject, detail: a.detail, openedAt: a.opened_at }));

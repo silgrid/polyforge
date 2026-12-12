@@ -20,7 +20,7 @@ function modelCell(j: api.FleetLiveJob): string {
 }
 
 /** The step and its round. */
-function stepCell(j: api.FleetLiveJob): string {
+function stepHub(j: api.FleetLiveJob): string {
   const step = j.step ?? '';
   if (step === '') return '-';
   return (j.round ?? 0) > 1 ? `${step} (round ${j.round})` : step;
@@ -74,7 +74,7 @@ export function renderFleetLive(w: Writer, live: api.FleetLive, now: Date): void
   printTable(
     w,
     ['WORK ITEM', 'PROJECT', 'MACHINE', 'STATE', 'STEP', 'MODEL', 'STEP AGE', 'NOTE'],
-    jobs.map(({ m, j }) => [orDash(j.slug || j.wi), orDash(j.project), m.machine_id, j.state, stepCell(j), modelCell(j), stepAge(j, now), noteCell(j, m)]),
+    jobs.map(({ m, j }) => [orDash(j.slug || j.wi), orDash(j.project), m.machine_id, j.state, stepHub(j), modelCell(j), stepAge(j, now), noteCell(j, m)]),
   );
 }
 

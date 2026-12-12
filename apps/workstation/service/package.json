@@ -23,6 +23,7 @@
     "@polyforge/pf-station": "0.0.0",
     "@polyforge/contract": "0.0.0",
     "@polyforge/files": "0.0.0",
+    "@polyforge/hub": "0.0.0",
     "@polyforge/memory": "0.0.0",
     "@polyforge/messaging": "0.0.0",
     "@polyforge/settings": "0.0.0",

@@ -39,7 +39,7 @@ function pullRoute(deps: PullRoutesDeps): RouteHandler {
   return async (req) => {
     try {
       const body = decodeBody(PullRequestT, req.body);
-      return answerJSON(200, marshal(PullAnswerT, await deps.pull(req.cell, body.project ?? '')));
+      return answerJSON(200, marshal(PullAnswerT, await deps.pull(req.hub, body.project ?? '')));
     } catch (err) {
       return answerErrorOf(err);
     }

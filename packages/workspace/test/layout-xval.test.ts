@@ -29,7 +29,7 @@ import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { decodeGoString, encodeGoString, goQuote } from '../../pf-core/src/gostd/text.ts';
 import {
-  LayoutClose, LayoutOpen, ManagedClose, ManagedOpen, cellDir, checkLayout, init, initLayout,
+  LayoutClose, LayoutOpen, ManagedClose, ManagedOpen, hubDir, checkLayout, init, initLayout,
   isRepoClone, layoutBlock, layoutSection, layoutSectionText, notes, oldLayoutItems, readLayoutVersion, repoCloneDir,
   scratch, scratchSeams, strayEntries, taskScratch, ZeroTimeNs,
 } from '../src/layout/index.ts';
@@ -106,7 +106,7 @@ async function runTS(o: Op): Promise<Result> {
         initLayout(p);
         return {};
       case 'cellDir':
-        return { dir: q(cellDir(p, o.name ?? '')) };
+        return { dir: q(hubDir(p, o.name ?? '')) };
       case 'atomicWrite':
         atomicWrite(p, Buffer.from(o.data ?? '', 'base64'), o.perm ?? 0);
         return {};

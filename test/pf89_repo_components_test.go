@@ -36,6 +36,7 @@ var pf89Declared = map[string][]string{
 	"files":            {"packages/files"},
 	"messaging":        {"packages/messaging"},
 	"workitem":         {"packages/workitem"},
+	"hub":              {"packages/hub"},
 	"settings":         {"packages/settings"},
 	"workspace":        {"packages/workspace"},
 	"core":             {"packages/pf-core"},

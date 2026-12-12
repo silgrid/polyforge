@@ -9,7 +9,7 @@
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolvePath } from '../../../../settings/src/index.ts';
+import { resolvePath } from '@polyforge/hub';
 import { environ } from '@polyforge/kernel';
 import { isRepoClone } from '../../../../workspace/src/index.ts';
 import { readDir } from './gofs.ts';

@@ -6,7 +6,7 @@ import { chainIssue, claudeFields, claudePublished, claudeRefusals, claudeSnapsh
   publishClaude, resolveClaudeModel } from './claude-subagent-settings.ts';
 import { HttpError, record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
-import { readHostConfig } from '../../../apps/workstation/service/cells.ts';
+import { readHostConfig } from '../../hub/src/cells.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
 import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from '../../../apps/workstation/service/pi-extensions/subagents/settings.ts';
 import type { SubagentModel } from '../../../apps/workstation/service/pi-extensions/subagents/settings.ts';

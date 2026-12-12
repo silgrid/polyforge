@@ -12,7 +12,7 @@
 //   - queryLoop: no local entry — it dials out on the Cell's signed machine face.
 // No route here hands out an AIHub credential: the relay and the hub reads run on the Cell's own client.
 
-import type { Cell, Route, Router } from '../routes/index.ts';
+import type { Hub, Route, Router } from '../routes/index.ts';
 import type { WatchDeps } from './deps.ts';
 import { paramsViewRoute } from './paramsview.ts';
 import { RemoteSnapCache, artifactRoute, remoteSnapCap, remoteSnapTTL } from './progresslookup.ts';
@@ -22,7 +22,7 @@ import { watchSnapshotRoute } from './watchsnap.ts';
 export {
   watchFunctions,
   type WatchDeps,
-  type WatchCell,
+  type WatchHubContext,
   type WatchCtx,
   type WatchFns,
   type WatchObserve,
@@ -34,7 +34,7 @@ export { queryLoop } from './query.ts';
 
 /** registerWatch's dependencies plus the face's one relayed-snapshot cache per Cell. */
 interface WatchRouteDeps extends WatchDeps {
-  snapsOf(c: Cell): RemoteSnapCache;
+  snapsOf(c: Hub): RemoteSnapCache;
 }
 
 /** The watch face's four Cell rows (Go daemon.go routes() registrations). */
@@ -48,9 +48,9 @@ export const WATCH_ROUTES: readonly Route<WatchRouteDeps>[] = Object.freeze([
 /** Attaches the four watch rows (WATCH_ROUTES). */
 export function registerWatch(router: Pick<Router, 'registerRoute'>, deps: WatchDeps): void {
   // Go d.remoteSnaps: one relayed-snapshot cache per Cell (per Daemon)
-  const caches = new WeakMap<Cell, RemoteSnapCache>();
+  const caches = new WeakMap<Hub, RemoteSnapCache>();
   const now = deps.now ?? (() => new Date());
-  const snapsOf = (c: Cell): RemoteSnapCache => {
+  const snapsOf = (c: Hub): RemoteSnapCache => {
     let s = caches.get(c);
     if (s === undefined) caches.set(c, (s = new RemoteSnapCache(remoteSnapTTL, remoteSnapCap, now)));
     return s;

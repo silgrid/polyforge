@@ -1,20 +1,20 @@
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { projectsGet, projectsList } from '@polyforge/pf-cli/verbs/admin';
 import { initWorkspace } from '@polyforge/pf-cli/verbs/config';
-import { dataDir, defaultConfigPath, resolvePath, moveAside, readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
+import { dataDir, defaultConfigPath } from '../../settings/src/index.ts';
 import { matchWorkspace } from '../../contract/src/index.ts';
-import type { Binding, BindingConflict, BuiltinState, CellRef, CellState, InitResult, Workspace, WorkspaceIndex } from '../../contract/src/index.ts';
-import { cellRows, fileHash, readCellConfig, readRegistry, writeConfig } from '../../../apps/workstation/service/cells.ts';
+import type { Binding, BindingConflict, BuiltinState, CellRef, HubState, InitResult, Workspace, WorkspaceIndex } from '../../contract/src/index.ts';
+import { hubRows, fileHash, projectsGet, projectsList, resolvePath, readHubConfig, readRegistry, writeConfig } from '../../hub/src/cells.ts';
 import { contains } from '../../settings/src/config.ts';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
-import type { DefaultCell } from '../../../apps/workstation/service/host-aihub.ts';
+import type { DefaultHub } from '../../hub/src/host-aihub.ts';
 import { HttpError, json, readJson, record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled, wireDoc } from '../../../apps/workstation/service/station-pf.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
+import { moveAside, readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
 import type { Pair, RouteHandler, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 
 // This service owns the registry; Cell/project mappings remain in pf and use its config lock and CAS.
@@ -42,7 +42,7 @@ type Tombstone = { path: string; name: string; deletedAt: string };
 type Mapping = Binding & { path: string };
 type PfView = { cells: CellRef[]; mappings: Mapping[] } | { unavailable: string };
 /** One Cell's `pf config list`: its file hash, its mappings and, per mapped path, the memory_policy entries its file declares. */
-type CellConfig = { hash: string; mappings: Mapping[]; declared: (path: string) => string[] };
+type HubConfig = { hash: string; mappings: Mapping[]; declared: (path: string) => string[] };
 
 function validName(value: unknown): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= 64 && value.isWellFormed() &&
@@ -55,7 +55,7 @@ function validPath(value: unknown): value is string {
     resolve(value) === value && value.isWellFormed() && !/["\\\x00-\x1f\x7f]/.test(value);
 }
 
-const writableState = (state: CellState | undefined) => state === 'serving' || state === 'degraded';
+const writableState = (state: HubState | undefined) => state === 'serving' || state === 'degraded';
 const writableCell = (cell: CellRef | undefined) => writableState(cell?.state);
 /** The built-in AIHub's states in which pf cannot read its projects (`unknown` is tried). */
 const builtinDown = new Set<BuiltinState>(['starting', 'stopped', 'failed', 'disabled']);
@@ -87,7 +87,7 @@ function mappingsFrom(doc: Data | undefined, profile: string): Mapping[] | undef
 }
 
 /** One Cell's config list document, or undefined when it is unreadable (no items or no file hash). */
-function cellConfig(doc: Data | undefined, profile: string): CellConfig | undefined {
+function hubConfig(doc: Data | undefined, profile: string): HubConfig | undefined {
   const mappings = mappingsFrom(doc, profile);
   const hash = fileHash(doc);
   if (!mappings || !hash) return;
@@ -151,7 +151,7 @@ const conflictText = ({ profile, project, path, name }: BindingConflict) => `项
  */
 export function createWorkspaces({ pf, root, state, activity, builtin, installRoot, now = Date.now }: {
   pf: Pf; root: string; state: string; activity?: WorkspaceActivity; installRoot?: string;
-  builtin?: () => Promise<DefaultCell>; now?: () => number;
+  builtin?: () => Promise<DefaultHub>; now?: () => number;
 }) {
   const file = join(state, fileName);
   const initial = load(file);
@@ -168,7 +168,7 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   });
 
   /** One Cell's business read through pf in the root (10 s): its value, or pf's refusal. */
-  const read = <R>(op: string, profile: string, body: (ctx: OpContext) => Promise<R>) => settled(pf.cell(op, { profile, cwd: root }, body, { timeoutMs: 10_000 }));
+  const read = <R>(op: string, profile: string, body: (ctx: OpContext) => Promise<R>) => settled(pf.hub(op, { profile, cwd: root }, body, { timeoutMs: 10_000 }));
   /** A configuration write of the Cell `profile`; a refusal throws as the route answers it (refusedWrite). */
   const write = async (profile: string, input: ConfigWriteInput) => {
     try { await writeConfig(pf, { profile, cwd: root }, input, { timeoutMs: editTimeoutMs }); }
@@ -196,13 +196,13 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
 
   /** pf's Cells and their mappings; `fresh` (before a write) never shares a read that started earlier (cells.ts). */
   async function readPf(fresh: boolean): Promise<PfView> {
-    const [listed, defaultCell] = await Promise.all([settled(readRegistry(pf, root, fresh)), builtin?.()]);
+    const [listed, defaultHub] = await Promise.all([settled(readRegistry(pf, root, fresh)), builtin?.()]);
     // The default Cell as the built-in AIHub (with its state) or pf's unset placeholder; any other Cell has no mark.
     const mark = (profile: string) => profile !== 'default' ? {}
-      : defaultCell?.identity === 'builtin' ? { builtin: defaultCell.state === 'unsupported' ? 'unknown' as const : defaultCell.state }
-      : defaultCell?.identity === 'placeholder' ? { placeholder: true as const } : {};
+      : defaultHub?.identity === 'builtin' ? { builtin: defaultHub.state === 'unsupported' ? 'unknown' as const : defaultHub.state }
+      : defaultHub?.identity === 'placeholder' ? { placeholder: true as const } : {};
     if (listed instanceof PfRefusal) return { unavailable: `无法读取 AIHub 列表（${failure(listed)}）` };
-    const registry = cellRows(listed);
+    const registry = hubRows(listed);
     if (!registry) return { unavailable: '无法读取 AIHub 列表（返回结果无法识别）' };
     const rows = registry.map(({ profile, state }) => ({ profile, state }));
     const configs = await Promise.all(rows.map(row => writableState(row.state) ? readCell(row.profile, fresh) : undefined));
@@ -219,9 +219,9 @@ export function createWorkspaces({ pf, root, state, activity, builtin, installRo
   }
 
   /** One Cell's config; `fresh` unless the page only reads (every check before a write reads anew). */
-  async function readCell(profile: string, fresh = true): Promise<CellConfig | undefined> {
-    const result = await settled(readCellConfig(pf, root, profile, fresh));
-    return result instanceof PfRefusal ? undefined : cellConfig(result, profile);
+  async function readCell(profile: string, fresh = true): Promise<HubConfig | undefined> {
+    const result = await settled(readHubConfig(pf, root, profile, fresh));
+    return result instanceof PfRefusal ? undefined : hubConfig(result, profile);
   }
 
   /** pf's cells and mappings, shared for 10 s; `fresh` (every check before a write) bypasses and refreshes the cache. */

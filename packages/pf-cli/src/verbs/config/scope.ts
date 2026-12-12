@@ -5,10 +5,8 @@
 
 import { dirname, join } from 'node:path';
 import { DefaultKey, StepTiersSection } from '@polyforge/kernel';
-import {
-  cellFileName, defaultConfigPath, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
-  type ConfigKey,
-} from '../../../../settings/src/index.ts';
+import { hubFileName, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames } from '@polyforge/hub';
+import { defaultConfigPath, parseConfigKey, type ConfigKey } from '../../../../settings/src/index.ts';
 import { parseStepKey } from '../../../../workspace/src/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
@@ -77,7 +75,7 @@ export async function configScope(cli: CliContext, opts: { host?: boolean; proje
     if (cli.ambiguity !== null && opts.validate === true) return { path: '', host: false, profile: '' };
     throw err;
   }
-  return { path: join(dirname(defaultConfigPath()), cellFileName(profile)), host: false, profile };
+  return { path: join(dirname(defaultConfigPath()), hubFileName(profile)), host: false, profile };
 }
 
 /**

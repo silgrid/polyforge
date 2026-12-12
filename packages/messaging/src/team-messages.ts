@@ -1,14 +1,13 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
-import { count } from '../../../apps/workstation/service/cells.ts';
+import { count, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
 import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from '../../workspace/src/data-scope.ts';
 import { HttpError, json, readJson, record, requestAborted } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, projectsGet,
-  whoami } from '@polyforge/pf-cli/verbs/admin';
+  whoami } from '@polyforge/hub';
 import { api } from '../../contract/index.ts';
-import { whoamiOf, whoamiUnsupported } from '../../../apps/workstation/service/projects.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled, wire } from '../../../apps/workstation/service/station-pf.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
 import type { RouteHandler, WorkspaceScope } from '../../workspace/src/workspace-index.ts';
@@ -220,7 +219,7 @@ function createTeamCell(pf: Pf, profile: string) {
   /** One pf op of this Cell in `target.cwd`: its answer's JSON (`body` makes it), or pf's refusal. */
   function exec(target: Target, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<unknown>, timeout = readTimeoutMs): Promise<unknown> {
     if (!isAbsolute(target.cwd)) return Promise.resolve(new PfRefusal(op, { detail: 'pf 的工作目录不存在。', declined: false }));
-    return settled(pf.cell(op, { profile, cwd: target.cwd }, body, { timeoutMs: timeout, signal: target.signal }));
+    return settled(pf.hub(op, { profile, cwd: target.cwd }, body, { timeoutMs: timeout, signal: target.signal }));
   }
 
   async function run(target: Target, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<unknown>, timeout = readTimeoutMs) {

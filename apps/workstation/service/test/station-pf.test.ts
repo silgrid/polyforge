@@ -11,7 +11,7 @@ import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { cellAdd, cellList, cellRemove, cellRotateKey, configScope, configWrite, configWriteDoc } from '@polyforge/pf-cli/verbs/config';
+import { hubAdd, hubList, hubRemove, hubRotateKey, configScope, configWrite, configWriteDoc } from '@polyforge/pf-cli/verbs/config';
 import { answer, override } from '@polyforge/pf-cli/verbs/exec';
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
 import { answerJSON, Router } from '@polyforge/pf-station/routes';
@@ -110,7 +110,7 @@ test('an abort after the call started does not stop it; past its time limit it r
   assert.equal(await pending, 'done');
   let seenSignal: AbortSignal | undefined;
   s.hub('GET', '/api/v1/me', () => new Promise(() => {}));
-  const late = await refusal(s.pf.cell('whoami', { profile: 'default', cwd: s.root }, async ctx => {
+  const late = await refusal(s.pf.hub('whoami', { profile: 'default', cwd: s.root }, async ctx => {
     seenSignal = ctx.signal;
     return ctx.hub.me();
   }, { timeoutMs: 200 }));
@@ -122,24 +122,24 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
   const s = station(t, { default: { userId: 'usr_owner' } });
   const at = { profile: 'default', cwd: s.root };
   s.hub('GET', '/api/v1/projects/{p}', refuse('CORE-404', 'project "missing" not found'));
-  const typed = await refusal(s.pf.cell('projects get', at, ctx => ctx.hub.getProject('missing')));
+  const typed = await refusal(s.pf.hub('projects get', at, ctx => ctx.hub.getProject('missing')));
   assert.deepEqual([typed.code, typed.detail, typed.declined, typed.timedOut, typed.reason()],
     ['CORE-404', 'project "missing" not found', true, false, 'CORE-404: project "missing" not found']);
   s.route('POST', '/jobs/{wi}/answer', refuse('DAEMON-409', 'wi_busy is paused now, not parked: nothing was recorded', { reason: 'WAKE_PARK_CHANGED' }));
-  const busy = await refusal(s.pf.cell('answer', at, ctx => answer(ctx, { wi: 'wi_busy', text: 'ok' })));
+  const busy = await refusal(s.pf.hub('answer', at, ctx => answer(ctx, { wi: 'wi_busy', text: 'ok' })));
   assert.deepEqual([busy.code, busy.extra], ['DAEMON-409', { reason: 'WAKE_PARK_CHANGED' }]);
-  const local = await refusal(s.pf.cell('override write', at, ctx => override(ctx, { wi: 'wi_1', step: 'build', models: 'nope:x', clearModels: false,
+  const local = await refusal(s.pf.hub('override write', at, ctx => override(ctx, { wi: 'wi_1', step: 'build', models: 'nope:x', clearModels: false,
     skip: false, unskip: false, param: '', clearParam: '', by: '' })));
   assert.deepEqual([local.code, local.declined], ['', true]);
   assert.match(local.detail, /nope:x/);
   // a server-class failure: declined false, a write's outcome unknown
   s.hub('GET', '/api/v1/me', refuse('CORE-503', 'the store is down'));
-  const down = await refusal(s.pf.cell('whoami', at, ctx => ctx.hub.me()));
+  const down = await refusal(s.pf.hub('whoami', at, ctx => ctx.hub.me()));
   assert.deepEqual([down.code, down.declined], ['CORE-503', false]);
   // a parked work item whose door the Hub will not open: the context line names it, nothing was recorded
   s.route('POST', '/jobs/{wi}/answer', ok({ status: 'parked', park: 'parked', kind: 'reply', at: '2026-12-01T00:00:00Z' }));
   s.hub('POST', '/api/v1/work-items/{wi}/resume-parked', refuse('CORE-403', 'only the owner may resume a parked work item'));
-  const parked = await refusal(s.pf.cell('answer', at, ctx => answer(ctx, { wi: 'wi_parked', text: 'ok' })));
+  const parked = await refusal(s.pf.hub('answer', at, ctx => answer(ctx, { wi: 'wi_parked', text: 'ok' })));
   assert.equal(parked.code, 'CORE-403');
   assert.equal(parked.context, 'answer: wi_parked is parked; opening its door was refused, so nothing was recorded:');
   // a refusal never repeats the secret the call carried
@@ -148,7 +148,7 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
   // a broken Host file refuses every Cell call before any request
   s.reset();
   s.cell('default', { toml: 'not toml at all [' });
-  const broken = await refusal(s.pf.cell('whoami', at, ctx => ctx.hub.me()));
+  const broken = await refusal(s.pf.hub('whoami', at, ctx => ctx.hub.me()));
   assert.equal(broken.declined, true);
   assert.deepEqual(s.seen, []);
 });
@@ -156,10 +156,10 @@ test('pf\'s refusals become one PfRefusal: typed code, detail and extra; a local
 test('the Cell lifecycle through the Host face: list, add, rotate-key and remove, each request in process', T, async t => {
   const s = station(t, { default: { userId: 'usr_owner' }, lab: { server: 'http://lab.invalid:1', apiKey: 'fixture-key-lab' } });
   const host = { cwd: s.root };
-  const listed = jsonOf(await s.pf.local('cell list', host, cli => cellList(cli.hostContext(), {}))) as { profiles: { profile: string }[] };
+  const listed = jsonOf(await s.pf.local('cell list', host, cli => hubList(cli.hostContext(), {}))) as { profiles: { profile: string }[] };
   assert.deepEqual(listed.profiles.map(row => row.profile), ['default', 'lab']);
   s.reset();
-  const add = () => s.pf.local('cell add', host, cli => cellAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
+  const add = () => s.pf.local('cell add', host, cli => hubAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
     apiKey: 'k-new' }), { secret: 'k-new' });
   const added = await add();
   assert.deepEqual(jsonOf(added.applied), { outcomes: [{ key: 'cell second', class: '', status: 'applied' }] });
@@ -168,14 +168,14 @@ test('the Cell lifecycle through the Host face: list, add, rotate-key and remove
   const twice = await refusal(add());
   assert.ok(twice.declined && /already exists/.test(twice.detail) && !twice.detail.includes('k-new'), twice.detail);
   s.reset();
-  const rotated = await s.pf.local('cell rotate-key', host, cli => cellRotateKey(cli.hostContext(), { profile: 'lab', apiKey: 'k-rotated' }));
+  const rotated = await s.pf.local('cell rotate-key', host, cli => hubRotateKey(cli.hostContext(), { profile: 'lab', apiKey: 'k-rotated' }));
   assert.deepEqual([rotated.hub_user, rotated.status], ['usr_owner', 'unchanged']);
   assert.deepEqual(s.seen, ['|POST /profiles/lab/verify-key {"api_key":"k-rotated"}', '|POST /profiles {"profile":"lab"}']);
   s.route('POST', '/profiles/{profile}/verify-key', refuse('DAEMON-409', 'the key answers for another AIHub user'));
-  const rejected = await refusal(s.pf.local('cell rotate-key', host, cli => cellRotateKey(cli.hostContext(), { profile: 'lab', apiKey: 'k-bad' })));
+  const rejected = await refusal(s.pf.local('cell rotate-key', host, cli => hubRotateKey(cli.hostContext(), { profile: 'lab', apiKey: 'k-bad' })));
   assert.deepEqual([rejected.code, rejected.detail], ['DAEMON-409', 'the key answers for another AIHub user']);
   assert.match(readFileSync(join(s.configDir, 'cli-lab.toml'), 'utf8'), /k-rotated/);
-  const removed = await s.pf.local('cell remove', host, cli => cellRemove(cli.hostContext(), { profile: 'lab' }));
+  const removed = await s.pf.local('cell remove', host, cli => hubRemove(cli.hostContext(), { profile: 'lab' }));
   assert.deepEqual(jsonOf(removed.raw), { outcomes: [{ key: 'cell lab', class: '', status: 'removed' }] });
   assert.equal(existsSync(join(s.configDir, 'cli-lab.toml')), false);
 });
@@ -186,13 +186,13 @@ test('no engine: a Cell\'s engine face and its AIHub both refuse DAEMON-410 with
   const sentence = '执行引擎未运行：default AIHub (cli.toml): workspace /gone: stat /gone: no such file or directory。修正配置后会自动恢复。';
   assert.equal(s.pf.engineDown(), sentence);
   const at = { profile: 'default', cwd: s.root };
-  for (const call of [s.pf.cell('watch', at, ctx => ctx.engine.request({ method: 'GET', path: '/jobs/wi_1/watch' })),
-    s.pf.cell('whoami', at, ctx => ctx.hub.me())]) {
+  for (const call of [s.pf.hub('watch', at, ctx => ctx.engine.request({ method: 'GET', path: '/jobs/wi_1/watch' })),
+    s.pf.hub('whoami', at, ctx => ctx.hub.me())]) {
     const down = await refusal(call);
     assert.deepEqual([down.code, down.detail, down.declined], ['DAEMON-410', sentence, true]);
   }
   // cell add keeps its meaning: no engine answers, so the Cell is saved and applied at the next start
-  const added = await s.pf.local('cell add', { cwd: s.root }, cli => cellAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
+  const added = await s.pf.local('cell add', { cwd: s.root }, cli => hubAdd(cli.hostContext(), { profile: 'second', server: 'https://hub-2.example.test',
     apiKey: 'k-new' }));
   assert.equal(added.applied, null);
   assert.ok(existsSync(join(s.configDir, 'cli-second.toml')));
@@ -219,7 +219,7 @@ test('a directory several Cells map: the lane listing reads the station facts in
   mkdirSync(join(s.root, 'sock'));
   const socket = join(s.root, 'sock', 'station.sock');
   const overSocket: string[] = [];
-  const router = new Router({ cells: { resolve: profile => ({ profile }) } });
+  const router = new Router({ hubs: { resolve: profile => ({ profile }) } });
   router.registerRoute('GET', '/status', 'host', async req => {
     overSocket.push(`${req.method} ${req.path}`);
     return answerJSON(200, JSON.stringify({ workflows_dir: builtinLanes }));
@@ -248,7 +248,7 @@ test('a page\'s call is the Cell file\'s user: PF_USER_ID and PF_PROFILE of the 
   const env = pfEnv();
   assert.deepEqual(Object.keys(env).filter(key => key === 'PF_USER_ID' || key === 'PF_PROFILE'), []);
   const pf = createStationPf({ engine: () => s.router, env: { ...env, ...s.env } });
-  const who = await pf.cell('whoami', { profile: 'default', cwd: s.root }, async (ctx, cli) => [ctx.identity.user, cli.flagProfile, ctx.profile]);
+  const who = await pf.hub('whoami', { profile: 'default', cwd: s.root }, async (ctx, cli) => [ctx.identity.user, cli.flagProfile, ctx.profile]);
   assert.deepEqual(who, ['usr_from_file', 'default', 'default']);
 });
 

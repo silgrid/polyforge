@@ -13,7 +13,8 @@ import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { go, GoTyped, marshal } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
-import { DefaultProfile, HostSet, initMemoryPolicy } from '../../../../settings/src/index.ts';
+import { DefaultProfile } from '@polyforge/hub';
+import { HostSet, initMemoryPolicy } from '../../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { init as initLayout, ScratchDir, WwwDir, type InitResult } from '../../../../workspace/src/index.ts';
 import type { Verb } from '../../kernel/command.ts';
@@ -145,7 +146,7 @@ function layout(abs: string): InitResult {
 function initTargets(set: HostSet, ws: string): InitTarget[] {
   const out: InitTarget[] = [];
   if (set.host.mapping.projectsOf(ws) !== null) out.push({ profile: DefaultProfile, path: set.hostPath, memory_policy: '' });
-  for (const c of set.cells) {
+  for (const c of set.hubs) {
     if (c.invalid === '' && c.cfg !== null && c.cfg.mapping.projectsOf(ws) !== null) out.push({ profile: c.profile, path: c.path, memory_policy: '' });
   }
   return out;

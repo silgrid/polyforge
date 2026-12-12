@@ -6,11 +6,8 @@
 import { dirname, join } from 'node:path';
 import { GoTyped, go } from '../../../../contract/index.ts';
 import { DefaultKey, type WorkspaceSection, type KV, parseConfigTOML } from '@polyforge/kernel';
-import {
-  cellFileName, defaultDaemonSocket, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, DefaultProfile,
-  defaultBarLoadThreshold, defaultServer, loadFileConfig, parseConfigText, readConfigText,
-  resolveContainerEngine, type Config, type DaemonSettings,
-} from '../../../../settings/src/index.ts';
+import { hubFileName, DefaultProfile } from '@polyforge/hub';
+import { defaultDaemonSocket, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, defaultBarLoadThreshold, defaultServer, loadFileConfig, parseConfigText, readConfigText, resolveContainerEngine, type Config, type DaemonSettings } from '../../../../settings/src/index.ts';
 import { defaultMemoryPolicy } from '../../../../memory/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
@@ -57,7 +54,7 @@ export function loadConfigView(cli: CliContext, sc: ConfigScope): ConfigView {
   let defaultAgentLanguage = '';
   if (sc.profile !== '' && sc.profile !== DefaultProfile) {
     try {
-      defaultAgentLanguage = loadFileConfig(join(dirname(path), cellFileName(DefaultProfile))).daemon.agentLanguage;
+      defaultAgentLanguage = loadFileConfig(join(dirname(path), hubFileName(DefaultProfile))).daemon.agentLanguage;
     } catch {
       defaultAgentLanguage = '';
     }
@@ -123,7 +120,7 @@ export function daemonValue(d: DaemonSettings, key: string): string {
     case 'command_path':
       return d.commandPath;
     case 'cell_max_concurrent_jobs':
-      return posInt(d.cellMaxConcurrentJobs);
+      return posInt(d.hubMaxConcurrentJobs);
     case 'machine_id':
       return d.machineID;
     case 'heartbeat_every':

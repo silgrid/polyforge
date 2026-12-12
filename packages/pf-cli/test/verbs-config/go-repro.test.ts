@@ -18,8 +18,8 @@ import { writeLockDir, asPfError } from '@polyforge/kernel';
 import {
   defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, loadFileConfig,
 } from '../../../settings/src/index.ts';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
-import { cellAdd, cellList, cellRemove, cellRotateKey, checkFileExpectation, expectsAbsent, parseConfigWriteArgs } from '../../src/verbs/config/index.ts';
+import type { AihubClient } from '@polyforge/hub';
+import { hubAdd, hubList, hubRemove, hubRotateKey, checkFileExpectation, expectsAbsent, parseConfigWriteArgs } from '../../src/verbs/config/index.ts';
 import { udsTransport } from '../../src/transport/index.ts';
 import type { OpContext } from '../../src/kernel/op.ts';
 import { fakeStation, hermeticEnv, json, runPf, tempDir, wfFixture, type Seen } from './helpers.ts';
@@ -320,14 +320,14 @@ test('TestCellAddWritesTheFileAndRefusesArgvKeys (op level: the argv-key refusal
   const { env, dir } = cellScope();
   const st = await fakeStation((_req, res) => json(res, 200, { outcomes: [] }));
   const none = opCtx(env, join(dir, 'none.sock'));
-  await assert.rejects(cellAdd(none, { profile: 'default', server: 'http://hub-b:1', apiKey: 'kb' }), /reserved/);
-  await assert.rejects(cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: '  ' }), /an api key is required on stdin — nothing was written/);
-  const saved = await cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb\n' });
+  await assert.rejects(hubAdd(none, { profile: 'default', server: 'http://hub-b:1', apiKey: 'kb' }), /reserved/);
+  await assert.rejects(hubAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: '  ' }), /an api key is required on stdin — nothing was written/);
+  const saved = await hubAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb\n' });
   assert.equal(saved.applied, null, 'with no station the add waits for the next start');
   assert.equal(saved.path, join(dir, 'cli-beta.toml'));
   assert.equal(readFileSync(saved.path, 'utf8'), 'server = "http://hub-b:1"\napi_key = "kb"\n');
-  await assert.rejects(cellAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb' }), /already exists/);
-  const applied = await cellAdd(opCtx(env, st.sock), { profile: 'gamma', server: 'http://hub-g:1', apiKey: 'kg' });
+  await assert.rejects(hubAdd(none, { profile: 'beta', server: 'http://hub-b:1', apiKey: 'kb' }), /already exists/);
+  const applied = await hubAdd(opCtx(env, st.sock), { profile: 'gamma', server: 'http://hub-g:1', apiKey: 'kg' });
   assert.equal(applied.applied?.toString(), '{"outcomes":[]}');
   assert.deepEqual(st.seen.map((s) => `${s.method} ${s.path} ${s.body}`), ['POST /profiles {"profile":"gamma"}']);
   assert.equal(st.seen[0]!.headers['x-pf-profile'], undefined, 'a Host route carries no Cell stamp');
@@ -358,7 +358,7 @@ test('TestCellRotateKeyVerifiesThenWritesAndApplies (op level)', T, async () => 
     const { env, dir } = cellScope();
     const path = join(dir, tc.file);
     const st = await rotateKeyStation(path);
-    const res = await cellRotateKey(opCtx(env, st.sock), { profile: tc.profile, apiKey: 'k-good\n' });
+    const res = await hubRotateKey(opCtx(env, st.sock), { profile: tc.profile, apiKey: 'k-good\n' });
     assert.ok(st.fileAtVerify().includes(tc.old), 'the file changed before the verification');
     const raw = readFileSync(path, 'utf8');
     assert.ok(raw.includes('api_key = "k-good"') && !raw.includes(tc.old), raw);
@@ -388,7 +388,7 @@ test('TestCellRotateKeyRefusalsKeepTheOldKey (op level)', T, async () => {
     const st = await rotateKeyStation(path);
     let err: Error | undefined;
     try {
-      await cellRotateKey(opCtx(env, tc.station ? st.sock : join(dir, 'none.sock')), { profile: tc.profile, apiKey: tc.key });
+      await hubRotateKey(opCtx(env, tc.station ? st.sock : join(dir, 'none.sock')), { profile: tc.profile, apiKey: tc.key });
     } catch (e) {
       err = e as Error;
     }
@@ -414,19 +414,19 @@ test('cellList and cellRemove: the Host routes, the file removed under the write
     json(res, 409, '{"code":"DAEMON-409","detail":"Cell \\"beta\\" still holds work (job wi_1 (running)) — finish, wrap or cancel it first; nothing was removed"}');
   });
   const ctx = opCtx(env, st.sock);
-  assert.equal((await cellList(ctx, {})).toString(), '{"profiles":[{"profile":"default","state":"ready","server":"http://hub-d:1"}]}');
-  await assert.rejects(cellRemove(ctx, { profile: 'default' }), /the default Cell cannot be removed/);
-  const r = await cellRemove(ctx, { profile: 'alpha' });
+  assert.equal((await hubList(ctx, {})).toString(), '{"profiles":[{"profile":"default","state":"ready","server":"http://hub-d:1"}]}');
+  await assert.rejects(hubRemove(ctx, { profile: 'default' }), /the default Cell cannot be removed/);
+  const r = await hubRemove(ctx, { profile: 'alpha' });
   assert.equal(r.path, join(dir, 'cli-alpha.toml'));
   assert.equal(existsSync(r.path), false);
   assert.equal(r.raw.toString(), removed('alpha'));
   // a Cell that holds work: the Host refuses and the file is back byte for byte (nothing was removed, like Go's DELETE)
-  await assert.rejects(cellRemove(ctx, { profile: 'beta' }), (e: Error) => asPfError(e)?.code === 'DAEMON-409' && /nothing was removed/.test(e.message));
+  await assert.rejects(hubRemove(ctx, { profile: 'beta' }), (e: Error) => asPfError(e)?.code === 'DAEMON-409' && /nothing was removed/.test(e.message));
   assert.deepEqual(readFileSync(join(dir, 'cli-beta.toml')), betaBefore);
   assert.deepEqual(st.seen.filter((s) => s.method !== 'GET').map((s) => `${s.method} ${s.path} ${s.body}`),
     ['POST /profiles {"profile":"alpha"}', 'POST /profiles {"profile":"beta"}']);
   // no station: nothing removed either
-  await assert.rejects(cellRemove(opCtx(env, join(dir, 'none.sock')), { profile: 'beta' }), /none\.sock/);
+  await assert.rejects(hubRemove(opCtx(env, join(dir, 'none.sock')), { profile: 'beta' }), /none\.sock/);
   assert.deepEqual(readFileSync(join(dir, 'cli-beta.toml')), betaBefore);
   assert.equal(existsSync(join(dir, 'cli.toml')), true);
 });

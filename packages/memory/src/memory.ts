@@ -5,7 +5,7 @@ import {
 } from '../../workspace/src/index.ts';
 import { HttpError, json, record, requestAborted } from '../../../apps/workstation/service/http.ts';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
-import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
+import { projectsGet } from '@polyforge/hub';
 import { checkPlacementProject } from '@polyforge/pf-cli/verbs/file';
 import { memoryJSONWithContent, readMemory, recall } from '@polyforge/pf-cli/verbs/queue';
 import { jsonOf } from '../../../apps/workstation/service/station-pf.ts';
@@ -85,7 +85,7 @@ export function createMemoryReader(pf: Pf) {
   /** One read of the scope's Cell: the answer's JSON object, or undefined on any refusal. */
   async function read(scope: MemoryScope, op: string, body: (ctx: OpContext, cli: CliContext) => Promise<Uint8Array | null>,
     signal?: AbortSignal): Promise<JsonObject | undefined> {
-    return pf.cell(op, { profile: scope.profile, cwd: scope.cwd }, async (ctx, cli) => record(jsonOf(await body(ctx, cli))),
+    return pf.hub(op, { profile: scope.profile, cwd: scope.cwd }, async (ctx, cli) => record(jsonOf(await body(ctx, cli))),
       { timeoutMs: readTimeoutMs, signal }).catch(error => {
       if (signal?.aborted && error === signal.reason) throw error;
       return undefined;

@@ -8,7 +8,7 @@ export type Binding = { profile: string; projects: string[] };
  * stay grouped under it, and the client hides it from the sidebar and every picker until it is enabled again.
  */
 export type Workspace = { path: string; name: string; bindings: Binding[]; disabled?: true };
-export type CellState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
+export type HubState = 'serving' | 'degraded' | 'invalid' | 'removed' | 'pending';
 /** The host's built-in AIHub's state (the host service's host-aihub.ts); `unknown` when its supervisor did not say. */
 export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disabled' | 'unknown';
 /**
@@ -16,7 +16,7 @@ export type BuiltinState = 'running' | 'starting' | 'stopped' | 'failed' | 'disa
  * `builtin`: the default Cell is the host's built-in AIHub, in this state; `placeholder`: the default Cell is pf's
  * unset placeholder (no AIHub listens there), so nothing is bound to it. Any other Cell has neither.
  */
-export type CellRef = { profile: string; state: CellState; configHash: string | null; unreadable?: true; builtin?: BuiltinState; placeholder?: true };
+export type CellRef = { profile: string; state: HubState; configHash: string | null; unreadable?: true; builtin?: BuiltinState; placeholder?: true };
 export type WorkspaceIndex = {
   root: string;
   /** Where the root lives on the machine that runs the workstation (PF_STATION_WORKSPACE_HOST); null when unknown. */

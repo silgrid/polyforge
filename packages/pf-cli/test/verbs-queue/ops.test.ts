@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
+import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { Plan } from '../../../workspace/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';

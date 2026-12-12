@@ -19,7 +19,7 @@ import { asPfError, PfError, errorText } from '@polyforge/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
-import { contextOf, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
+import { contextOf, type WatchHubContext, type WatchCtx, type WatchDeps } from './deps.ts';
 import { readArtifact } from './query.ts';
 import { holdsWI, queryGet, queryValues } from './util.ts';
 import { LeaseNone, leaseWaiting } from './watchsnap.ts';
@@ -99,7 +99,7 @@ export class RemoteSnapCache {
 const relayedStatuses: readonly string[] = [wistatus.StatusRunning, wistatus.StatusWrapping, wistatus.StatusParked];
 
 /** Go wouldRemote: the snapshot would be relayed from the holder (a running/wrapping/parked WI the Cell neither runs nor queues). */
-export function wouldRemote(cell: Pick<WatchCell, 'face' | 'faceAvailable'>, item: api.WorkItem | null, local: protocol.WatchSnapshot): boolean {
+export function wouldRemote(cell: Pick<WatchHubContext, 'face' | 'faceAvailable'>, item: api.WorkItem | null, local: protocol.WatchSnapshot): boolean {
   if (item === null || local.known || local.queued) return false;
   if (!relayedStatuses.includes(item.status)) return false;
   return cell.face() !== null && cell.faceAvailable();
@@ -182,7 +182,7 @@ export function artifactRoute(deps: WatchDeps): RouteHandler {
     const reason = stepOriginRefusal(req.method, `/jobs/${wi}/artifact`, req.identity);
     if (reason !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, reason);
     const rel = queryGet(queryValues(req.rawQuery), 'path');
-    const ctx = contextOf(deps, req.cell);
+    const ctx = contextOf(deps, req.hub);
     const { cell } = ctx;
     let [canonical, item] = await ctx.fns.resolveWI(cell, wi);
     if (canonical === '') canonical = wi;

@@ -13,8 +13,8 @@ import {
   answerError,
   answerErrorOf,
   answerJSON,
-  type Cell,
-  type CellResolver,
+  type Hub,
+  type HubResolver,
   type Identity,
   type RouteRequest,
 } from '../../src/routes/index.ts';
@@ -25,12 +25,12 @@ const dec = (b: Uint8Array) => Buffer.from(b).toString('utf8');
 const key = (r: { scope: string; method: string; path: string }) => `${r.scope} ${r.method} ${r.path}`;
 
 /** A Host with Cells default and alpha; any other profile is DAEMON-404 (Go routeTo). */
-function cells(): CellResolver & { asked: string[] } {
-  const known = new Map<string, Cell>([[DEFAULT_PROFILE, { profile: DEFAULT_PROFILE }], ['alpha', { profile: 'alpha' }]]);
+function cells(): HubResolver & { asked: string[] } {
+  const known = new Map<string, Hub>([[DEFAULT_PROFILE, { profile: DEFAULT_PROFILE }], ['alpha', { profile: 'alpha' }]]);
   const asked: string[] = [];
   return {
     asked,
-    resolve(profile: string): Cell {
+    resolve(profile: string): Hub {
       asked.push(profile);
       const c = known.get(profile);
       if (!c) throw new PfError('DAEMON-404', `unknown profile ${JSON.stringify(profile)}`);
@@ -50,7 +50,7 @@ function echo(tag: string) {
         path: r.path,
         rawQuery: r.rawQuery,
         params: r.params,
-        cell: r.cell?.profile ?? null,
+        cell: r.hub?.profile ?? null,
         identity: r.identity.kind,
         headers: r.headers,
         body: dec(r.body),
@@ -64,14 +64,14 @@ async function call(router: Router, method: string, path: string, identity: Iden
 }
 
 /** A router serving every row of STATION_ROUTES with echo(its key). */
-function station(cs: CellResolver = cells()): Router {
-  const router = new Router({ cells: cs });
+function station(cs: HubResolver = cells()): Router {
+  const router = new Router({ hubs: cs });
   for (const row of STATION_ROUTES) router.registerRoute(row.method, row.path, row.scope, echo(key(row)));
   return router;
 }
 
 test('registerRoute serves a row once; routes() lists the rows served, the Host\'s first, with the guard\'s userOnly', T, async () => {
-  const router = new Router({ cells: cells() });
+  const router = new Router({ hubs: cells() });
   router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', echo('answer'));
   assert.throws(() => router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', echo('again')), /already has a handler/);
   router.registerRoute('POST', '/jobs/{wi}/answer', 'host', echo('host answer'));
@@ -149,7 +149,7 @@ test('params unescaped, path kept escaped, query raw; the most specific row wins
 });
 
 test('handlers see no Authorization or X-PF-Profile; the body as sent; the identity', T, async () => {
-  const router = new Router({ cells: cells() });
+  const router = new Router({ hubs: cells() });
   router.registerRoute('POST', '/jobs/{wi}/answer', 'cell', echo('a'));
   const r = (
     await call(router, 'POST', '/jobs/w/answer', { kind: 'user', profile: 'alpha' }, {
@@ -181,7 +181,7 @@ test('the guard runs first: an agent write is DAEMON-403 before any Cell or hand
 });
 
 test('writeErrOf at the handler boundary: a PfError verbatim, anything else DAEMON-500', T, async () => {
-  const router = new Router({ cells: cells() });
+  const router = new Router({ hubs: cells() });
   router.registerRoute('POST', '/jobs/{wi}/claim', 'cell', async () => {
     throw new Error('outer', { cause: new PfError('CORE-409', 'version moved') });
   });
@@ -197,7 +197,7 @@ test('writeErrOf at the handler boundary: a PfError verbatim, anything else DAEM
 });
 
 test('dispatch rejects only when the caller aborted', T, async () => {
-  const router = new Router({ cells: cells() });
+  const router = new Router({ hubs: cells() });
   let seen: AbortSignal | null = null;
   router.registerRoute('POST', '/jobs/{wi}/wrap', 'cell', (r) => {
     seen = r.signal;
@@ -215,7 +215,7 @@ test('dispatch rejects only when the caller aborted', T, async () => {
 });
 
 test('dispatch(req, identity) is the in-process call (F1): the user identity names the Cell', T, async () => {
-  const router = new Router({ cells: cells() });
+  const router = new Router({ hubs: cells() });
   router.registerRoute('GET', '/jobs/{wi}/params', 'cell', echo('params'));
   const r = await router.dispatch({ method: 'GET', path: '/jobs/wi_9/params?x=y' }, { kind: 'user', profile: 'alpha' });
   assert.equal(r.status, 200);

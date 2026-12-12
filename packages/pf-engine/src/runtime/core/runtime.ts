@@ -26,7 +26,7 @@ import { readFile } from 'node:fs/promises';
 import {
   CarrierAlerts, OversizeRefusal, adoptCommit, commitPush, hasCommit, head, push, pushFailureFacts, type Opts as GitOpts,
 } from '../../gitops/index.ts';
-import { wrapAttrs as pendingWrapAttrs } from '../../pendingwrites/index.ts';
+import { wrapAttrs as pendingWrapAttrs } from '@polyforge/hub';
 import type { runtime as seams } from '../../seams/index.ts';
 import {
   AcceptedRedsFile, ParkEngine, ParkEnv, Release, appendHandoff, handoffPath, labelsOf, laneChangedLabels, parkKindOf, parkNote, read as readLedger,

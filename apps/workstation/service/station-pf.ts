@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { homedir } from 'node:os';
-import { AihubClient, decodeAnswer } from '@polyforge/pf-core/aihub';
-import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings, type Config } from '../../../packages/settings/src/index.ts';
+import { AihubClient, decodeAnswer } from '@polyforge/hub';
+import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings } from '../../../packages/settings/src/index.ts';
 import { Plan } from '../../../packages/workspace/src/index.ts';
+import type { Config } from '../../../packages/settings/src/index.ts';
 import { go, marshal } from '../../../packages/contract/index.ts';
 import type { GoType } from '../../../packages/contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
@@ -46,17 +47,17 @@ export function pfEnv(): NodeJS.ProcessEnv {
 export type PfCallOptions = { timeoutMs?: number; signal?: AbortSignal; secret?: string };
 
 /** A Cell-scoped call: the Cell (its profile) and the directory it runs in. */
-export type PfCell = { profile: string; cwd: string };
+export type PfHub = { profile: string; cwd: string };
 
 /**
  * The station's pf. `op` names the call (`queue`, `config set`, …): the refusals and the failure details say it.
- * - `cell`: one Cell's business — its AIHub and its engine face — after the Host file loads (a broken one refuses).
+ * - `hub`: one Cell's business — its AIHub and its engine face — after the Host file loads (a broken one refuses).
  * - `local`: a local library entry (config, init, lanes, the Cell registry and lifecycle through cli.hostContext());
  *   no config load; `profile` routes it as --profile does.
  * - `engineDown`: while no engine runs, the sentence the pages show (engine-state.ts); undefined while it runs.
  */
 export interface Pf {
-  cell<R>(op: string, at: PfCell, body: (ctx: OpContext, cli: CliContext) => Promise<R>, options?: PfCallOptions): Promise<R>;
+  hub<R>(op: string, at: PfHub, body: (ctx: OpContext, cli: CliContext) => Promise<R>, options?: PfCallOptions): Promise<R>;
   local<R>(op: string, at: { profile?: string; cwd: string }, body: (cli: CliContext) => Promise<R>, options?: PfCallOptions): Promise<R>;
   engineDown(): string | undefined;
 }
@@ -263,7 +264,7 @@ export function createStationPf(opts: StationPfOptions): Pf {
   }
 
   return {
-    cell: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, async () => {
+    hub: (op, at, body, options = {}) => slot(op, options, deadline => withEnv(env, async () => {
       const cli = context(loadConfig(''), at.profile, at.cwd, deadline);
       return body({ ...await cli.opContext(), signal: deadline }, cli);
     })),
@@ -278,7 +279,7 @@ export const engineNotRunning = 'the station engine is not running';
 /** A Pf whose every call refuses DAEMON-410 (engineNotRunning) and touches nothing. */
 export function offlinePf(): Pf {
   const refuse = (op: string) => Promise.reject(new PfRefusal(op, { code: 'DAEMON-410', detail: engineNotRunning, declined: true }));
-  return { cell: refuse, local: refuse, engineDown: () => engineNotRunning };
+  return { hub: refuse, local: refuse, engineDown: () => engineNotRunning };
 }
 
 /** A call's value or its refusal, for a read that reports its failure beside others; any other rejection (an abort) passes. */

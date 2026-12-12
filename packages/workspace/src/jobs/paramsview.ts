@@ -11,7 +11,7 @@ import type { Lane } from '@polyforge/pf-core/workflow';
 import { StepParamsClaimedBy } from '../runtime/state/claimedparams.ts';
 import { mergedStepOverrides, stepParamsOfAttrs, type PendingAspects } from '../runtime/state/stepoverrides.ts';
 import { laneOf } from '../../../pf-station/src/jobs/daemon.ts';
-import type { JobsCell } from '../../../pf-station/src/jobs/deps.ts';
+import type { JobsHubContext } from '../../../pf-station/src/jobs/deps.ts';
 import { fillEffectiveRow, fillRow, pendingRecord, type OverrideScene } from './overrides.ts';
 
 /**
@@ -19,7 +19,7 @@ import { fillEffectiveRow, fillRow, pendingRecord, type OverrideScene } from './
  * (the bundle must name the lane, and it must load here; why names the face's own wording). Throws DAEMON-409.
  */
 export function queuedLaneOf(
-  cell: Pick<JobsCell, 'workflowsDir' | 'plan'>,
+  cell: Pick<JobsHubContext, 'workflowsDir' | 'plan'>,
   wi: string,
   item: api.WorkItem,
   scene: OverrideScene,
@@ -57,7 +57,7 @@ const noAspects: PendingAspects = { models: false, skip: false, params: false };
  * key merged with the Cell's pending record as the overlay layer, the model sources below it.
  */
 export async function queuedOverrideView(
-  cell: JobsCell,
+  cell: JobsHubContext,
   wi: string,
   item: api.WorkItem,
   scene: OverrideScene,

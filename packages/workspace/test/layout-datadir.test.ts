@@ -9,7 +9,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import {
-  CellMembers, CellsDirName, CurrentLayout, LayoutVersionFile, cellDir, checkLayout, initLayout, oldLayoutItems,
+  CellMembers, HubsDirName, CurrentLayout, LayoutVersionFile, hubDir, checkLayout, initLayout, oldLayoutItems,
   readLayoutVersion,
 } from '../src/layout/datadir.ts';
 
@@ -71,7 +71,7 @@ test('TS: initLayout writes "cells-v1\\n" 0644 and cells/, leaves no temp, creat
   initLayout(d);
   assert.equal(fs.readFileSync(path.join(d, LayoutVersionFile), 'utf8'), 'cells-v1\n');
   assert.equal(fs.statSync(path.join(d, LayoutVersionFile)).mode & 0o777, 0o644);
-  assert.ok(fs.statSync(path.join(d, CellsDirName)).isDirectory());
+  assert.ok(fs.statSync(path.join(d, HubsDirName)).isDirectory());
   assert.deepEqual(fs.readdirSync(d).sort(), ['cells', 'layout-version']);
   const file = path.join(tempDir(t), 'file');
   fs.writeFileSync(file, 'x');
@@ -79,8 +79,8 @@ test('TS: initLayout writes "cells-v1\\n" 0644 and cells/, leaves no temp, creat
 });
 
 test('TS: cellDir and CellMembers', () => {
-  assert.equal(cellDir('/data', 'default'), '/data/cells/default');
-  assert.equal(cellDir('/data/', 'alpha/'), '/data/cells/alpha');
+  assert.equal(hubDir('/data', 'default'), '/data/cells/default');
+  assert.equal(hubDir('/data/', 'alpha/'), '/data/cells/alpha');
   assert.equal(CellMembers.length, 15);
   assert.equal(CellMembers[0], 'daemon-id');
   assert.equal(CellMembers[14], 'analysis-queue.json');

@@ -153,7 +153,7 @@ export interface ExecRunnerOptions {
   /** PF_DAEMON_SOCKET ("" = none) */
   socketPath: string;
   /** the Cell the task runs on: the token's claims.cell */
-  cell: string;
+  hub: string;
   /** mints the per-attempt task token (PF_TASK_TOKEN) and revokes it when the process is gone */
   tokens: TokenIssuer;
   /** configured secret values stepEnv drops from the inherited environment (runtime Config.envSecrets) */
@@ -268,7 +268,7 @@ export class ExecRunner implements Runner {
     if (signal.aborted) return { result: noResult(), err: new PfError('', 'context canceled') };
     const o = this.options;
     // the task token: claims.step = the task id, claims.wi = the work item it serves (E0 F14), one per attempt
-    const dispatchSecret = o.tokens.mint({ cell: o.cell, wi: spec.workItem, step: spec.taskID, round: 0, spawnN: spec.attempt, kind: 'task' });
+    const dispatchSecret = o.tokens.mint({ cell: o.hub, wi: spec.workItem, step: spec.taskID, round: 0, spawnN: spec.attempt, kind: 'task' });
     const revoke = (): void => void o.tokens.revokeDispatch(spec.workItem, spec.taskID, spec.attempt);
     let cmd: HarnessCmd;
     try {

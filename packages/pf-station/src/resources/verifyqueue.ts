@@ -261,6 +261,6 @@ export function readLoadAvg(): number | null {
 }
 
 /** Go cellAdmission: a Cell's driver.VerifyAdmission over the (possibly shared) queue — port factory. */
-export function cellAdmission(q: VerifyQueue): driver.VerifyAdmission {
+export function hubAdmission(q: VerifyQueue): driver.VerifyAdmission {
   return { enter: (req) => q.enter(req) };
 }

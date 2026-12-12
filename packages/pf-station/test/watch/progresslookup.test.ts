@@ -15,11 +15,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { api, decode, marshal, protocol } from '../../../contract/index.ts';
-import { AihubError } from '@polyforge/pf-core/aihub';
+import { AihubError } from '@polyforge/hub';
 import { PfError } from '@polyforge/kernel';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
-import type { WatchCell, WatchCtx, WatchFace } from '../../src/watch/index.ts';
+import type { WatchHubContext, WatchCtx, WatchFace } from '../../src/watch/index.ts';
 import { RemoteSnapCache, maybeRemoteSnapshot, remoteSnapCap, remoteSnapTTL } from '../../src/watch/progresslookup.ts';
 import { T, dec, fakeCell, fakeHub, fakeRT, jobInfo, json, station, stepIdentity, tempDir, testFns, workItem } from './fixtures.ts';
 
@@ -55,13 +55,13 @@ class FakeFace implements WatchFace {
  * id it has no record of, where Go's fake answers a running one: a case names every record it reads.
  */
 interface Rig {
-  cell: WatchCell;
+  cell: WatchHubContext;
   items: api.WorkItem[];
   jobs: runtime.JobInfo[];
   face: FakeFace;
 }
 
-function rig(opts: { face?: boolean; hub?: WatchCell['hub'] } = {}): Rig {
+function rig(opts: { face?: boolean; hub?: WatchHubContext['hub'] } = {}): Rig {
   const items: api.WorkItem[] = [];
   const jobs: runtime.JobInfo[] = [];
   const face = new FakeFace();
@@ -127,7 +127,7 @@ async function poll(st: ReturnType<typeof station>, wi: string, after = 0): Prom
 }
 
 /** The request context of a direct call (Go td.Daemon.maybeRemoteSnapshot). */
-function ctxOf(cell: WatchCell): WatchCtx {
+function ctxOf(cell: WatchHubContext): WatchCtx {
   return { cell, fns: testFns(), now: () => new Date() };
 }
 
@@ -225,7 +225,7 @@ test('TestArtifactRouteLocalHitDoesNotNeedAihub', T, async (t) => {
     getWorkItem: async () => {
       throw new Error('connection refused');
     },
-  } as WatchCell['hub'];
+  } as WatchHubContext['hub'];
   const r = rig({ hub: down });
   const capsuleDir = await submitClaim(t, r, 'wi_localart');
   await mkdir(join(capsuleDir, 'artifacts'), { recursive: true });

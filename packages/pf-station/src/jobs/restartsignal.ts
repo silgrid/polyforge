@@ -7,7 +7,7 @@ import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { EvDaemonRestarted, EvSubmitRejected } from '@polyforge/pf-engine/observe';
 
-import type { JobsCell } from './deps.ts';
+import type { JobsHubContext } from './deps.ts';
 
 /** The queue entry fields a submit_rejected event carries (Go qEntry's). */
 export interface RejectedEntry {
@@ -18,7 +18,7 @@ export interface RejectedEntry {
 }
 
 /** Go announceRestart: the durable daemon_restarted event into every work item the Cell recovered. */
-export async function announceRestart(cell: Pick<JobsCell, 'rt' | 'obs'>): Promise<void> {
+export async function announceRestart(cell: Pick<JobsHubContext, 'rt' | 'obs'>): Promise<void> {
   if (cell.obs === null) return;
   for (const ji of cell.rt.list()) {
     try {
@@ -30,7 +30,7 @@ export async function announceRestart(cell: Pick<JobsCell, 'rt' | 'obs'>): Promi
 }
 
 /** Go recordSubmitRejected: the submit_rejected event of an entry whose claim was refused. */
-export async function recordSubmitRejected(cell: Pick<JobsCell, 'obs'>, e: RejectedEntry, err: unknown): Promise<void> {
+export async function recordSubmitRejected(cell: Pick<JobsHubContext, 'obs'>, e: RejectedEntry, err: unknown): Promise<void> {
   if (cell.obs === null) return;
   const body: Record<string, unknown> = {
     error: errorText(err),

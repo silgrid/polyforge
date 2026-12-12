@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { LiveState } from '../../../settings/src/index.ts';
+import { LiveState } from '@polyforge/hub';
 import { Plan, loadWorkspaceYAML, type WorkspaceConfig } from '../../../workspace/src/index.ts';
 import { LaneSet, type Lane } from '@polyforge/pf-core/workflow';
 import { defaultMemoryPolicy } from '../../../memory/src/index.ts';

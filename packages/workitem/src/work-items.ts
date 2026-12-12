@@ -3,7 +3,7 @@ import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { candidateString, contextUsage as readContextUsage, isCandidateParts } from '../../contract/src/index.ts';
 import type { ContextUsage } from '../../contract/src/index.ts';
-import { count } from '../../../apps/workstation/service/cells.ts';
+import { count } from '@polyforge/hub/host';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam, type Cell, type Pair, type RouteHandler, type WorkspaceScope } from '../../workspace/src/index.ts';
 import { HttpError, json, readJson, record, refused, requestAborted, writeError } from '../../../apps/workstation/service/http.ts';
@@ -654,7 +654,7 @@ export function createWorkItemsRoute(pf: Pf, scope: WorkspaceScope,
     if (!isAbsolute(target.cwd) || !isProfile(target.profile)) {
       return Promise.resolve(new PfRefusal(op, { detail: 'pf 的工作目录或 AIHub 无效。', declined: false }));
     }
-    return settled(pf.cell(op, { profile: target.profile, cwd: target.cwd }, body, { timeoutMs: timeout, signal: reading.getStore() }));
+    return settled(pf.hub(op, { profile: target.profile, cwd: target.cwd }, body, { timeoutMs: timeout, signal: reading.getStore() }));
   }
 
   /** `pf watch <wi> --once`: the snapshot as its JSON. */

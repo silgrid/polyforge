@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../../../../packages/contract/src/index.ts';
 import type {
-  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite,
+  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsList, ProjectUser, ProjectWrite,
 } from '../../../../../packages/contract/src/index.ts';
 import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
@@ -30,7 +30,7 @@ type Read<T> = { loading: boolean; data?: T; error?: { message: string; detail?:
 const failureOf = (failure: unknown) => ({ message: errorText(failure), detail: failureDetail(failure) || undefined });
 const aborted = (failure: unknown) => failure instanceof DOMException && failure.name === 'AbortError';
 /** An AIHub's name as every page writes it (aihub-label.ts aihubName). */
-const cellName = (cell: ProjectsCell) => cell.builtin ? '内置 AIHub' : `AIHub ${cell.profile}`;
+const cellName = (cell: ProjectsHub) => cell.builtin ? '内置 AIHub' : `AIHub ${cell.profile}`;
 type Navigate = (page: SettingsPage, target?: SettingsTarget) => void;
 
 /**
@@ -44,12 +44,12 @@ function Issue({ issue, profile, navigate }: { issue: { error: string; code?: st
   </div>;
 }
 
-function myRoleText(row: ProjectRow, cell: ProjectsCell | undefined) {
+function myRoleText(row: ProjectRow, cell: ProjectsHub | undefined) {
   return row.myRole ? roleText[row.myRole] : cell?.me?.admin ? '管理员' : cell?.me ? '非成员' : '角色未知';
 }
 
 /** A project's line in a list: my role and its member count. */
-export const projectMeta = (row: ProjectRow, cell: ProjectsCell | undefined) => `${myRoleText(row, cell)} · ${row.memberCount} 名成员`;
+export const projectMeta = (row: ProjectRow, cell: ProjectsHub | undefined) => `${myRoleText(row, cell)} · ${row.memberCount} 名成员`;
 
 /** Every AIHub's projects I can see (GET /api/settings/projects). */
 export type ProjectList = { list: Read<ProjectsList>; loadList: (quiet?: boolean) => Promise<void> };
@@ -156,7 +156,7 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
     void loadList(true);
   }
 
-  async function create(cell: ProjectsCell, draft: { name: string; description: string }) {
+  async function create(cell: ProjectsHub, draft: { name: string; description: string }) {
     const { detail: next } = await writeProject({ action: 'create', profile: cell.profile, name: draft.name,
       ...(draft.description ? { description: draft.description } : {}) });
     // The new project is selected once the list carries it; its detail is the answer's until read again.
@@ -205,7 +205,7 @@ export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
 }
 
 function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
-  cell: ProjectsCell; selected?: Selection; onSelect: (name: string) => void;
+  cell: ProjectsHub; selected?: Selection; onSelect: (name: string) => void;
   onCreate: (draft: { name: string; description: string }) => Promise<void>;
   navigate?: Navigate;
 }) {
@@ -240,7 +240,7 @@ function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
 }
 
 function ProjectPanel({ cell, read, onRetry, onWrite, navigate }: {
-  cell?: ProjectsCell; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>; navigate?: Navigate;
+  cell?: ProjectsHub; read: Read<ProjectDetail>; onRetry: () => void; onWrite: (input: ProjectWrite) => Promise<void>; navigate?: Navigate;
 }) {
   const data = read.data;
   if (!data) return <ReadState loading={!read.error} error={read.error?.message} detail={read.error?.detail} what="项目成员" onRetry={onRetry} />;

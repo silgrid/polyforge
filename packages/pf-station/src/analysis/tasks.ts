@@ -28,7 +28,7 @@ import {
 } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../routes/index.ts';
-import { forwardMemoryRead, forwardMemorySearchQuery, type StepCell } from '../step/index.ts';
+import { forwardMemoryRead, forwardMemorySearchQuery, type StepHubContext } from '../step/index.ts';
 import type { TaskManagerBase } from './deps.ts';
 import type { AnalysisFace } from './face.ts';
 
@@ -162,7 +162,7 @@ async function taskProject(face: AnalysisFace, req: RouteRequest, path: string):
 }
 
 /** The step face's memory forwarders read the Cell's hub only: a StepCell around it. */
-function memCell(face: AnalysisFace): StepCell {
+function memCell(face: AnalysisFace): StepHubContext {
   return {
     hub: face.ports.hub,
     info: () => null,

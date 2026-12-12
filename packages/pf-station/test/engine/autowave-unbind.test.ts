@@ -13,15 +13,15 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
 import { EvQueueFetchDenied } from '@polyforge/pf-engine/observe';
-import { executionDisabled, reloadConfig } from '../../src/cells/index.ts';
-import { CellEngine, type HostServices } from '../../src/engine/cell.ts';
-import type { CellConfig } from '../../src/engine/cellconfig.ts';
+import { executionDisabled, reloadConfig } from '@polyforge/hub/host';
+import { HubEngine, type HostServices } from '@polyforge/hub/host';
+import type { HubConfig } from '@polyforge/hub/host';
 import { VerifyQueue } from '../../src/resources/verifyqueue.ts';
-import { Plan, configOf, tempDir } from '../cells/harness.ts';
+import { Plan, configOf, tempDir } from '../../../hub/test/cells/harness.ts';
 
 const T = { timeout: 30_000 };
 
-function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, logs: string[] = []): { e: CellEngine; unbind: () => Promise<unknown> } {
+function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, logs: string[] = []): { e: HubEngine; unbind: () => Promise<unknown> } {
   const dir = tempDir(t, 'pf305-wave-');
   const ws = join(dir, 'ws');
   const dataDir = join(dir, 'cells', 'default');
@@ -31,10 +31,10 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, lo
   const head = 'server = "http://hub.test:8420"\napi_key = "k"\n';
   writeFileSync(configPath, head + `[workspace."${ws}"]\nprojects = ["proj"]\n`);
   const startupFile = configOf(readFileSync(configPath, 'utf8'), configPath);
-  const cfg: CellConfig = {
+  const cfg: HubConfig = {
     profile: 'default', displayName: 'default', socketPath: join(dir, 'd.sock'), flagPinned: new Set(), workflowsDir: '',
     piBin: '', claudeBin: '', operatorAgentDir: join(dir, 'agent'), operatorAgentDirExplicit: false, python: '', containerEngine: '',
-    maxConcurrent: 2, cellMaxConcurrentJobs: 0, recallTopK: 0, heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
+    maxConcurrent: 2, hubMaxConcurrentJobs: 0, recallTopK: 0, heartbeatEveryMs: 60_000, launcher: '', envWarnings: [],
     supervision: { silenceWindowMs: 0, toolWindowMs: 0, stepTimeoutMs: 0, stallWindowMs: 0, modelErrorGraceMs: 0, revalidateEveryMs: 0 },
     configPath, startupFile, mapping: Plan.build([{ workspace: ws, projects: ['proj'] }]), server: 'http://hub.test:8420', apiKey: 'k',
     pendingAPIKey: '', fileAPIKey: 'k', dataDir, harnessRoot: '', gitRemoteBase: '', machineID: 'm-test', executionDisabled: '',
@@ -47,17 +47,17 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, lo
     defaultLive: () => null,
     hostPauseRefusal: () => null,
     loadFile: () => configOf(readFileSync(configPath, 'utf8'), configPath),
-    crossCellConflict: () => '',
+    crossHubConflict: () => '',
     log: (line: string) => void logs.push(line),
     now: () => new Date(clock.now),
   } as unknown as HostServices;
-  const Ctor = CellEngine as unknown as new (cfg: CellConfig, host: HostServices, role: string) => CellEngine;
+  const Ctor = HubEngine as unknown as new (cfg: HubConfig, host: HostServices, role: string) => HubEngine;
   const e = new Ctor(cfg, host, '');
   e.facade = {
     list: () => [],
     loadWorkspace: async () => {},
     refusedBundles: async () => new Map(),
-  } as unknown as CellEngine['facade'];
+  } as unknown as HubEngine['facade'];
   // the unbind: the Cell's file without its workspace, applied by the Host's reload (as `pf config reload` does)
   const unbind = () => {
     writeFileSync(configPath, head);
@@ -162,7 +162,7 @@ test('a row AIHub holds is skipped without spending a slot, its reason logged on
 });
 
 /** Records the Cell's appended events (the observe lane is not started here). */
-function events(e: CellEngine): { wi: string; kind: string; body: unknown }[] {
+function events(e: HubEngine): { wi: string; kind: string; body: unknown }[] {
   const out: { wi: string; kind: string; body: unknown }[] = [];
   (e as unknown as { obs: unknown }).obs = { events: () => ({ append: async (wi: string, kind: string, body: unknown) => void out.push({ wi, kind, body }) }) };
   return out;

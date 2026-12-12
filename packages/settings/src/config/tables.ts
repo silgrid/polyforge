@@ -7,7 +7,7 @@
 import { base as basename } from '../../../pf-core/src/gostd/filepath.ts';
 import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
 import { normalizeCandidate } from '../../../workitem/src/config/candidate.ts';
-import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from '../../../pf-core/src/config/cellcfg.ts';
+import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from '../../../hub/src/config/cellcfg.ts';
 import type { Plan } from '../../../workspace/src/config/mapping.ts';
 import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
 import { DefaultKey, coreFlatKeys, parseQuotedArray, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from '@polyforge/kernel';

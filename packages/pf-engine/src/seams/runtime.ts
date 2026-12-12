@@ -20,7 +20,7 @@ import type { Handle, Spawner as SpawnSpawner } from '../spawn/index.ts';
 
 /**
  * Aihub is the server face the runtime needs (the v1.5 session model). The shared client
- * (@polyforge/pf-core/aihub AihubClient) satisfies it.
+ * (@polyforge/hub AihubClient) satisfies it.
  */
 export interface Aihub {
   sessionClaim(req: api.SessionClaimRequest): Promise<api.SessionClaimResponse>;

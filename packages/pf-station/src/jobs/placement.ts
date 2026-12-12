@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
 import { compareGo, pathEscape } from '@polyforge/pf-core/gostd';
 import { CapsulesDir, repoCloneDir } from '../../../workspace/src/index.ts';
-import type { JobsCell, JobsEngine } from './deps.ts';
+import type { JobsHubContext, JobsEngine } from './deps.ts';
 
 /** Go submitPlacement: one submit's placement and missing-clone context. */
 export interface SubmitPlacement {
@@ -24,7 +24,7 @@ export interface SubmitPlacement {
  * Go placementFor: one probed work item's placement — machine id, capsule landing path and every repo the claim
  * will clone whose clone is missing; null for an unmapped project (no placement exists to state).
  */
-export async function placementFor(cell: JobsCell, probe: api.WorkItem, engine: JobsEngine): Promise<SubmitPlacement | null> {
+export async function placementFor(cell: JobsHubContext, probe: api.WorkItem, engine: JobsEngine): Promise<SubmitPlacement | null> {
   let ws: string;
   try {
     const plan = cell.plan();
@@ -63,7 +63,7 @@ function namesOf(list: unknown): string[] {
 }
 
 /** One GET's JSON body through the Cell's client (null when the read failed). */
-async function getJSON(cell: Pick<JobsCell, 'hub'>, path: string): Promise<Record<string, unknown> | null> {
+async function getJSON(cell: Pick<JobsHubContext, 'hub'>, path: string): Promise<Record<string, unknown> | null> {
   try {
     const raw = await cell.hub.doRaw('GET', path);
     if (raw === null || raw.length === 0) return {};
@@ -78,7 +78,7 @@ async function getJSON(cell: Pick<JobsCell, 'hub'>, path: string): Promise<Recor
  * Go claimRepoNames: the repo names the claim will clone — the work item's frozen repo_inventory when it declares
  * one, else every repo of its project; null when either read fails (the check is silently skipped).
  */
-export async function claimRepoNames(cell: Pick<JobsCell, 'hub'>, wi: string, project: string): Promise<string[] | null> {
+export async function claimRepoNames(cell: Pick<JobsHubContext, 'hub'>, wi: string, project: string): Promise<string[] | null> {
   const view = await getJSON(cell, '/api/v1/work-items/' + pathEscape(wi));
   if (view === null) return null;
   const inventory = namesOf(view['repo_inventory']);
@@ -93,7 +93,7 @@ export async function claimRepoNames(cell: Pick<JobsCell, 'hub'>, wi: string, pr
  * Go warnMissingClones: the auto-pull face of the missing-clone warning — one stderr line naming every missing
  * clone of wi's claim; nothing blocked, a failed read skips it silently. log defaults to process.stderr.write.
  */
-export async function warnMissingClones(cell: JobsCell, wi: string, engine: JobsEngine, log?: (line: string) => void): Promise<void> {
+export async function warnMissingClones(cell: JobsHubContext, wi: string, engine: JobsEngine, log?: (line: string) => void): Promise<void> {
   let probe: api.WorkItem;
   try {
     probe = await cell.hub.getWorkItem(wi);

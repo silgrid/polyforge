@@ -16,10 +16,8 @@ import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:
 import { dirname, join } from 'node:path';
 import { cli, decode, ERROR_CODES } from '../../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import {
-  cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
-  unknownProfileDetail, validName, validNamedProfile, withConfigWriter, writeConfigAtomic,
-} from '../../../../settings/src/index.ts';
+import { hubFileName, DefaultProfile, normalizeServer, unknownProfileDetail, validName, validNamedProfile } from '@polyforge/hub';
+import { ConfigLines, defaultConfigPath, editConfigFile, mappingWriteConflict, parseConfigText, renderHubFile, withConfigWriter, writeConfigAtomic } from '../../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
@@ -27,7 +25,7 @@ import { finishAs } from '../../render/index.ts';
 import { callEngine, noStationAnswer } from '../../transport/index.ts';
 
 /** The directory the Cell files live in: the Host file's (Go: filepath.Dir(DefaultConfigPath())). */
-function cellDir(ctx: OpContext): string {
+function hubDir(ctx: OpContext): string {
   return dirname(defaultConfigPath(ctx.env));
 }
 
@@ -42,10 +40,10 @@ async function hostCall(ctx: OpContext, method: string, path: string, body?: unk
 }
 
 /** cellList's input: none. */
-export type CellListInput = Record<string, never>;
+export type HubListInput = Record<string, never>;
 
 /** `pf cell list`: the Host's Cell registry, GET /profiles's answer as the station sent it (cli.ProfilesResponse). */
-export const cellList: Op<CellListInput, RawJSON> = async (ctx) => callEngine(ctx.engine, 'GET', '/profiles', { signal: ctx.signal });
+export const hubList: Op<HubListInput, RawJSON> = async (ctx) => callEngine(ctx.engine, 'GET', '/profiles', { signal: ctx.signal });
 
 /**
  * `pf cell list` (Go runCell → cellList): GET /profiles on the Host face — --socket, PF_DAEMON_SOCKET, the Host
@@ -53,7 +51,7 @@ export const cellList: Op<CellListInput, RawJSON> = async (ctx) => callEngine(ct
  * station is the transport's failure (Go's too): the registry is never read from the files here. Any other action is
  * refused before anything is read or sent.
  */
-export const cellVerb: Verb = {
+export const hubVerb: Verb = {
   usage: 'pf cell list',
   setup() {},
   async run(inv, _fs, args) {
@@ -62,7 +60,7 @@ export const cellVerb: Verb = {
       throw new Error(`cell: unknown action ${gostd.goQuote(args[0]!)} (only list: Cells are added, changed and removed in the host page's 设置 › AIHub)`);
     }
     // the Host face, as the station's own `cell list` gets it: no Cell stamp, no Cell resolution
-    finishAs(inv, await cellList(inv.hostContext(), {}), cli.ProfilesResponse, (p) => {
+    finishAs(inv, await hubList(inv.hostContext(), {}), cli.ProfilesResponse, (p) => {
       for (const c of p.profiles ?? []) {
         let line = `${gostd.padRunes(c.profile, 16)} ${gostd.padRunes(c.state, 9)} ${c.server ?? ''}`;
         if (c.reason) line += `  (${c.reason})`;
@@ -73,7 +71,7 @@ export const cellVerb: Verb = {
   },
 };
 
-export interface CellAddInput {
+export interface HubAddInput {
   /** a valid named profile (never `default`) */
   profile: string;
   /** the Cell's AIHub base URL */
@@ -86,7 +84,7 @@ export interface CellAddInput {
   projects?: string;
 }
 
-export interface CellAddResult {
+export interface HubAddResult {
   /** the Cell file written: <config dir>/cli-<profile>.toml */
   path: string;
   /** the Host's POST /profiles answer (the Cell applied); null = no station answered — saved, applied at its next start */
@@ -94,7 +92,7 @@ export interface CellAddResult {
 }
 
 /** `pf cell add`: writes cli-<profile>.toml (refused when it exists or its mapping conflicts) and asks the Host to add the Cell. */
-export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
+export const hubAdd: Op<HubAddInput, HubAddResult> = async (ctx, input) => {
   const { profile, server } = input;
   const ws = input.workspace ?? '';
   const projects = input.projects ?? '';
@@ -108,14 +106,14 @@ export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
   }
   if ((ws === '') !== (projects === '')) throw new Error('cell add: --workspace and --projects go together');
   if (gostd.trimSpace(input.apiKey) === '') throw new Error('cell add: an api key is required on stdin — nothing was written');
-  const path = join(cellDir(ctx), cellFileName(profile));
+  const path = join(hubDir(ctx), hubFileName(profile));
   const exists = () => {
     if (existsSync(gostd.fsPath(path))) {
       throw new Error(`cell add: ${path} already exists — use \`pf --profile ${profile} config set …\` then \`pf cell update ${profile}\``);
     }
   };
   exists();
-  const text = renderCellFile({ server, apiKey: input.apiKey, workspace: ws, projects });
+  const text = renderHubFile({ server, apiKey: input.apiKey, workspace: ws, projects });
   let cfg;
   try {
     cfg = parseConfigText(path, text);
@@ -135,7 +133,7 @@ export const cellAdd: Op<CellAddInput, CellAddResult> = async (ctx, input) => {
   return { path, applied: await hostCall(ctx, 'POST', '/profiles', { profile }) };
 };
 
-export interface CellRotateKeyInput {
+export interface HubRotateKeyInput {
   /** `default` or a named Cell */
   profile: string;
   /** the new api key (trimmed; refused when empty) */
@@ -161,11 +159,11 @@ export interface RotateKeyResult {
  * config writer) and asks the Host to apply the file. A key the Hub does
  * not verify, or no station to ask, writes nothing.
  */
-export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx, input) => {
+export const hubRotateKey: Op<HubRotateKeyInput, RotateKeyResult> = async (ctx, input) => {
   const { profile } = input;
-  const dir = cellDir(ctx);
+  const dir = hubDir(ctx);
   if (validName(profile) !== '') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-  const path = join(dir, cellFileName(profile));
+  const path = join(dir, hubFileName(profile));
   let cur: string;
   try {
     cur = gostd.readGoText(path);
@@ -233,7 +231,7 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
   return res;
 };
 
-export interface CellSetServerInput {
+export interface HubSetServerInput {
   /** a named Cell (the default Cell's address is the Host's own) */
   profile: string;
   /** the new address of the same AIHub */
@@ -260,12 +258,12 @@ export interface SetServerResult {
  * registers it, then the address is written into the Cell's file and the Host applies it. A refused check, or no
  * station to ask, writes nothing; a refused apply puts the old address back, so the Cell keeps its connection.
  */
-export const cellSetServer: Op<CellSetServerInput, SetServerResult> = async (ctx, input) => {
+export const hubSetServer: Op<HubSetServerInput, SetServerResult> = async (ctx, input) => {
   const { profile } = input;
-  const dir = cellDir(ctx);
+  const dir = hubDir(ctx);
   if (profile === DefaultProfile) throw new Error("cell set-server: the default Cell's AIHub address is the Host's own; it is not changed in place");
   if (validNamedProfile(profile) !== '') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-  const path = join(dir, cellFileName(profile));
+  const path = join(dir, hubFileName(profile));
   let cur: string;
   try {
     cur = gostd.readGoText(path);
@@ -353,12 +351,12 @@ function suffixed(err: Error, text: string): Error {
   return err;
 }
 
-export interface CellRemoveInput {
+export interface HubRemoveInput {
   /** a named Cell (the default Cell cannot be removed) */
   profile: string;
 }
 
-export interface CellRemoveResult {
+export interface HubRemoveResult {
   /** the Cell file removed */
   path: string;
   /** the Host's POST /profiles answer (cli.ConfigReloadResponse: outcome `cell <profile>` removed) */
@@ -371,10 +369,10 @@ export interface CellRemoveResult {
  * Go's verb called (DELETE /profiles/{profile}) is cut (E0 R-3), so the order turns round: when the Host refuses or no
  * station answers, the file is put back byte for byte — nothing was removed, as with Go's DELETE.
  */
-export const cellRemove: Op<CellRemoveInput, CellRemoveResult> = async (ctx, input) => {
+export const hubRemove: Op<HubRemoveInput, HubRemoveResult> = async (ctx, input) => {
   const { profile } = input;
   if (profile === DefaultProfile) throw new Error('cell remove: the default Cell cannot be removed');
-  const path = join(cellDir(ctx), cellFileName(profile));
+  const path = join(hubDir(ctx), hubFileName(profile));
   const file = gostd.fsPath(path);
   let saved: { bytes: Buffer; mode: number } | null = null;
   await withConfigWriter(path, () => {

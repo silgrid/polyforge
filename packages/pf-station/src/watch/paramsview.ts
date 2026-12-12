@@ -26,7 +26,7 @@ type Below = Map<string, Map<string, config.StepParamSource>> | null;
 /** Go paramsViewRoute: GET /jobs/{wi}/params, the per-step params face (the final values and their sources). */
 export function paramsViewRoute(deps: WatchDeps): RouteHandler {
   return async (req) => {
-    const ctx = contextOf(deps, req.cell);
+    const ctx = contextOf(deps, req.hub);
     let [wi, item] = await ctx.fns.resolveWI(ctx.cell, req.params.wi!);
     if (wi === '') wi = req.params.wi!;
     return answerJSON(200, marshal(protocol.ParamsView, await paramsView(ctx, wi, item)));

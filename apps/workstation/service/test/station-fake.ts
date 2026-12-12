@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import { normalizeServer } from '@polyforge/hub';
 import { HostSet, indexOf, withEnv } from '../../../../packages/settings/src/index.ts';
 import { answerError, answerJSON, Router } from '@polyforge/pf-station/routes';
 import type { RouteRequest, Scope } from '@polyforge/pf-station/routes';
@@ -157,7 +158,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
     const profiles: Record<string, unknown>[] = [{ profile: 'default', file: set.hostPath, state: 'serving', valid: true, server: set.host.server,
       workspaces: set.host.mapping.workspaces(), running: 0, pending: 0, pending_change: '' }];
     const index = indexOf('default', set.host.mapping);
-    for (const cell of set.cells) {
+    for (const cell of set.hubs) {
       const valid = cell.invalid === '' && cell.cfg !== null;
       profiles.push({ profile: cell.profile, file: cell.path, state: valid ? 'serving' : 'invalid', valid, ...(valid ? {} : { reason: cell.invalid }),
         ...(cell.cfg ? { server: cell.cfg.server } : {}), workspaces: cell.cfg?.mapping.workspaces() ?? [], running: 0, pending: 0, pending_change: '' });
@@ -170,7 +171,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
     'GET /profiles': () => ok(registry()),
     'POST /profiles': req => {
       const profile = String(req.json()?.profile ?? '');
-      const gone = !withEnv(env, () => HostSet.load('')).cells.some(cell => cell.profile === profile);
+      const gone = !withEnv(env, () => HostSet.load('')).hubs.some(cell => cell.profile === profile);
       return ok({ outcomes: [{ key: `cell ${profile}`, class: '', status: gone ? 'removed' : 'applied' }] });
     },
     'POST /profiles/{profile}/verify-key': () => ok({ user: 'usr_owner' }),
@@ -190,7 +191,7 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
     return response(reply ?? fallback());
   }
 
-  const router = new Router({ cells: { resolve: profile => ({ profile }) } });
+  const router = new Router({ hubs: { resolve: profile => ({ profile }) } });
   for (const [method, path, scope] of engineRows) {
     router.registerRoute(method, path, scope, async req => {
       const at = `${req.method} ${path}`;
@@ -227,3 +228,11 @@ export function fakeStation(options: { cells?: Record<string, FakeCell>; root?: 
     close() { if (!options.root) rmSync(root, { recursive: true, force: true }); },
   };
 }
+
+export const prepareServer: FakeHandler = req => {
+  const server = String(req.json()?.server ?? '');
+  if (server.startsWith('https://other.example.test')) {
+    return refuse('DAEMON-409', 'prepare-server: https://other.example.test:443 answers this Cell\'s api_key for another Hub user — nothing was applied');
+  }
+  return ok({ profile: req.params.profile, server: normalizeServer(server), user: 'usr_root' });
+};

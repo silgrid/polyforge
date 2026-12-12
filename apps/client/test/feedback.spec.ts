@@ -52,7 +52,7 @@ const ops: FeedbackOps = {
 
 // The station's pf seen from the route: each call runs its body; a body's throw comes back as pf's refusal does.
 const pf: Pf = {
-  cell: (_op, _at, body) => body({} as never, {} as never),
+  hub: (_op, _at, body) => body({} as never, {} as never),
   local: (_op, _at, body) => body({} as never),
   engineDown: () => undefined,
 };

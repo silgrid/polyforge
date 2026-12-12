@@ -93,7 +93,7 @@ export function createFeedbackRoute({ pf, cwd: root, scope, ops = pfFeedbackOps 
       wi: input.wi ?? '', step: input.step ?? '', include: input.include.filter(value => value === 'code' || input.wi), logs: [],
       errorCode: input.code ?? '', kind: 'bug', clientVersion: input.clientVersion ?? '',
     };
-    let draft = await settled(pf.cell('feedback preview', at, (ctx, cli) => ops.preview(ctx, cli, asked, null), { timeoutMs: previewTimeout }));
+    let draft = await settled(pf.hub('feedback preview', at, (ctx, cli) => ops.preview(ctx, cli, asked, null), { timeoutMs: previewTimeout }));
     // Without a work item the draft still has the versions and the system when the Cell cannot be reached.
     if (draft instanceof PfRefusal && !input.wi) {
       const unreachable = new Error(draft.detail);

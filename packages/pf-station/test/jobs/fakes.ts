@@ -14,15 +14,15 @@ import type { api, protocol } from '../../../contract/index.ts';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import { appendAsk } from '@polyforge/pf-core/capsule';
 import { PfError, asPfError } from '@polyforge/kernel';
-import { AihubError } from '@polyforge/pf-core/aihub';
+import { AihubError } from '@polyforge/hub';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import type { Wake } from '@polyforge/pf-engine/driver/interact';
 import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
-import { DEFAULT_PROFILE, Router, type Cell, type Identity } from '../../src/routes/index.ts';
+import { DEFAULT_PROFILE, Router, type Hub, type Identity } from '../../src/routes/index.ts';
 import { identify } from '../../src/guard/index.ts';
 import {
   registerJobs,
-  type JobsCell,
+  type JobsHubContext,
   type JobsDeps,
   type JobsEngine,
   type JobsQueue,
@@ -316,20 +316,20 @@ export function fakeEngine(over: Partial<JobsEngine> = {}): JobsEngine & { wakes
 }
 
 /** One Cell of the bench. */
-export interface BenchCell extends JobsCell {
+export interface BenchCell extends JobsHubContext {
   rt: FakeRuntime;
-  hub: FakeHub & JobsCell['hub'];
+  hub: FakeHub & JobsHubContext['hub'];
   queue: FakeQueue;
   obs: FakeObserve;
   state: { shuttingDown: boolean; drain: Error | null; disabled: Error | null; admitting: number; ws: Map<string, string> };
 }
 
-export function benchCell(over: Partial<JobsCell> = {}): BenchCell {
+export function benchCell(over: Partial<JobsHubContext> = {}): BenchCell {
   const state = { shuttingDown: false, drain: null as Error | null, disabled: null as Error | null, admitting: 0, ws: new Map<string, string>() };
   const run = new AbortController();
   const cell = {
     rt: new FakeRuntime(),
-    hub: new FakeHub() as FakeHub & JobsCell['hub'],
+    hub: new FakeHub() as FakeHub & JobsHubContext['hub'],
     machineID: 'mach-1',
     harnessRoot: '',
     workflowsDir: '',
@@ -360,8 +360,8 @@ export function benchCell(over: Partial<JobsCell> = {}): BenchCell {
 export function bench(cell: BenchCell = benchCell(), engine: JobsEngine = fakeEngine(), now?: () => Date) {
   const tokens = new TokenRegistry();
   const router = new Router({
-    cells: {
-      resolve(profile: string): Cell {
+    hubs: {
+      resolve(profile: string): Hub {
         if (profile !== DEFAULT_PROFILE) throw new PfError('DAEMON-404', `unknown profile ${profile}`);
         return { profile };
       },

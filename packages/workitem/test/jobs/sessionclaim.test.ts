@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
+import { AihubError, AihubTransportError } from '@polyforge/hub';
 import {
   ClaimClaiming, ClaimHeld, ClaimPaused, ClaimWrapping, SessionClaims, SessionClaimsFile, SessionStep, type SessionHub,
 } from '../../src/jobs/sessionclaim.ts';

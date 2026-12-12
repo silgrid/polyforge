@@ -33,7 +33,7 @@ export function createLaneAnalysis({ pf, scope }: { pf: Pf; scope: WorkspaceScop
   async function station(op: string, at: { ws: string; profile: string }, method: string, path: string, options: { query?: string; body?: Data },
     timeoutMs: number): Promise<Data> {
     try {
-      const raw = await pf.cell(op, { profile: at.profile, cwd: at.ws }, ctx => callEngine(ctx.engine, method, path, options), { timeoutMs });
+      const raw = await pf.hub(op, { profile: at.profile, cwd: at.ws }, ctx => callEngine(ctx.engine, method, path, options), { timeoutMs });
       return (jsonOf(raw) ?? {}) as Data;
     } catch (error) {
       // The station's DAEMON-503 is an AIHub that keeps no run summaries: unavailable there, not a broken gateway.

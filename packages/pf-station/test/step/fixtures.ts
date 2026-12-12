@@ -9,14 +9,14 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFile
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
+import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { marshal } from '../../../contract/index.ts';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DEFAULT_PROFILE, type RouteRequest } from '../../src/routes/index.ts';
-import { stepCallHandler, type DriverReadings, type StepCell, type StepDeps, type StepJobInfo } from '../../src/step/index.ts';
+import { stepCallHandler, type DriverReadings, type StepHubContext, type StepDeps, type StepJobInfo } from '../../src/step/index.ts';
 import { testDriver } from './driver.ts';
 
 export const T = { timeout: 60_000 };
@@ -122,7 +122,7 @@ export function stepRequest(claims: Claims | null, body: string | Uint8Array): R
     headers: {},
     body: typeof body === 'string' ? Buffer.from(body) : body,
     identity: claims === null ? { kind: 'user', profile: '' } : { kind: claims.kind, claims },
-    cell: { profile: DEFAULT_PROFILE },
+    hub: { profile: DEFAULT_PROFILE },
     signal: new AbortController().signal,
   };
 }
@@ -146,7 +146,7 @@ export class Fixture {
   readonly hub = new FakeHub();
   readonly tokens = new TokenRegistry();
   readonly jobs = new Map<string, StepJobInfo>();
-  readonly cell: StepCell;
+  readonly cell: StepHubContext;
   readonly deps: StepDeps;
   handler: ReturnType<typeof stepCallHandler>;
   claims: Claims | null = null;

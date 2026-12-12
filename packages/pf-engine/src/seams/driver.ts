@@ -27,7 +27,6 @@ import type { Handle as LoopHandle, StartConfig as LoopStartConfig } from '../dr
 export type Workflow = StateWorkflow;
 /** stepcall.Handoff (stepcall/ledger.go:107) — D3a `@polyforge/pf-engine/stepcall` (F9, merged). */
 export type StepcallHandoff = LedgerHandoff;
-/** pendingwrites.Sink (pendingwrites/pendingwrites.go:42) — D3a `@polyforge/pf-engine/pendingwrites` (F9). */
 export type PendingWritesSink = object;
 
 // ---------------------------------------------------------------------------
