@@ -3,10 +3,14 @@ import { randomBytes } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import type { BaseWindow, WebContents, WebFrameMain } from 'electron';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
 import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart } from '../shared/native-remote.ts';
 import { isRecord } from '../shared/wire.ts';
+import { channelOf, type webFetch } from './channel.ts';
+import { readNativeHostCatalogue } from './native-host-catalogue.ts';
+import type { nativeSudoPrompt } from './native-sudo-prompt.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, ordinaryInstallFlow, type NativeSetupApproval } from './native-ordinary-install.ts';
 import { pollHostOp, resumeHostOp, retiredInstall, startHostOp } from './hostop-transport.ts';
@@ -73,12 +77,20 @@ export type NativeDesktop = {
   confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;
 };
 
-export function nativeUIFlow(input: {
-  desktop: NativeDesktop; userData: string; target: SshTarget; hostKey: SshHostKey; connection: SshConnection; open: NativeDeps['open'];
-  ordinaryApproval?: Omit<NativeSetupApproval, 'open'> & {
-    /** Main composition must establish trusted remote dispatch and input auditing for this login. */
-    allowInput(connection: SshConnection): boolean;
-  };
+type DesktopLogin = { desktop: NativeDesktop; userData: string; target: SshTarget; hostKey: SshHostKey;
+  connection: SshConnection; open: NativeDeps['open'] };
+type InputPolicy = (connection: SshConnection) => boolean;
+export type LauncherSetupOrigin = Readonly<{
+  parent: BaseWindow; contents: WebContents; frame: WebFrameMain; localUrl: string; replaced: AbortSignal; shown(): boolean;
+}>;
+export type LauncherSetupPolicy = Readonly<{
+  allowInput: InputPolicy;
+  channel: 'rc' | 'release'; fetch: Parameters<typeof webFetch>[0]; pins?: typeof channelOf;
+  prompt: ReturnType<typeof nativeSudoPrompt>;
+}>;
+
+export function nativeUIFlow(input: DesktopLogin & {
+  ordinaryApproval?: Omit<NativeSetupApproval, 'open'> & { allowInput: InputPolicy };
 }) {
   const { desktop, userData, target, hostKey, connection, open, ordinaryApproval } = input;
   const transport = { exec: connection.execArgv.bind(connection) };
@@ -122,6 +134,7 @@ export function nativeUIFlow(input: {
   const ordinary = target.user !== 'root' ? ordinaryInstallFlow({
     approval: ordinaryApproval && setupChannel ? {
       channel: ordinaryApproval.channel,
+      signal: ordinaryApproval.signal,
       live: approvalLive,
       prompt: request => ordinaryApproval.prompt(request),
       open: setupChannel,
@@ -129,4 +142,52 @@ export function nativeUIFlow(input: {
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
   return { root, ordinary };
+}
+
+/** Main only. The caller must capture the shown app-owned launcher at its sender guard and retain the same pinned login. */
+export async function startOrdinaryFromLauncher(input: DesktopLogin, source: LauncherSetupOrigin, signal: AbortSignal, policy?: LauncherSetupPolicy) {
+  const { desktop, connection } = input;
+  const { contents, frame, parent, localUrl } = source;
+  const scope = AbortSignal.any([signal, source.replaced]);
+  const target = Object.freeze({ ...input.target }), hostKey = Object.freeze({ ...input.hostKey });
+  const stop = new AbortController();
+  const cancel = () => stop.abort();
+  const live = () => !stop.signal.aborted && !scope.aborted && connection.alive && !parent.isDestroyed() &&
+    !contents.isDestroyed() && contents.mainFrame === frame && frame.url === localUrl && source.shown();
+  const unavailable = () => new NativeClientError('普通账户首装缺少受信的批准通道。');
+  if (!policy || target.user === 'root' || !live() || !policy.allowInput(connection) ||
+      !connection.nativeSetupChannel(target, hostKey, live)) throw unavailable();
+  contents.on('did-start-navigation', cancel);
+  contents.once('destroyed', cancel);
+  contents.once('render-process-gone', cancel);
+  parent.once('closed', cancel);
+  parent.once('hide', cancel);
+  scope.addEventListener('abort', cancel, { once: true });
+  void connection.closed.then(cancel);
+  try {
+    const platformResult = await connection.execArgv(['/usr/bin/uname', '-sm'], null);
+    const machine = platformResult.stdout.trim();
+    const platform = machine === 'Linux x86_64' ? 'linux/amd64' : machine === 'Linux aarch64' ? 'linux/arm64' : undefined;
+    if (!live() || platformResult.code !== 0 || platformResult.stderr || !platform) throw unavailable();
+    const pins = policy.pins ?? channelOf;
+    const candidate = await readNativeHostCatalogue((url, init) => policy.fetch(url, { ...init,
+      signal: AbortSignal.any([stop.signal, ...(init.signal ? [init.signal] : [])]),
+    }), { channel: policy.channel, platform, clientVersion: desktop.clientVersion }, pins);
+    const selectedChannel = candidate?.channel.name;
+    if (!candidate || (selectedChannel !== 'rc' && selectedChannel !== 'release') || !live() || !policy.allowInput(connection)) throw unavailable();
+    const { ordinary } = nativeUIFlow({ ...input, target, hostKey, ordinaryApproval: {
+      channel: pins(selectedChannel), live, signal: stop.signal, allowInput: policy.allowInput,
+      prompt: request => policy.prompt(request, { parent, signal: stop.signal, live: () => live() && policy.allowInput(connection) }),
+    } });
+    if (!ordinary) throw unavailable();
+    await ordinary.start(candidate);
+  } finally {
+    cancel();
+    scope.removeEventListener('abort', cancel);
+    contents.removeListener('did-start-navigation', cancel);
+    contents.removeListener('destroyed', cancel);
+    contents.removeListener('render-process-gone', cancel);
+    parent.removeListener('closed', cancel);
+    parent.removeListener('hide', cancel);
+  }
 }
