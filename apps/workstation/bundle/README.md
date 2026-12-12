@@ -1,8 +1,8 @@
 # 工作站 Bundle
 
-## Linux 原生主机 tar
+## 原生主机 tar
 
-原生主机用 `native-package.mjs`，Mac 本机的 Kiri 仍用下文的 `package.mjs` 五组件 ZIP。两个入口不互换。原生包不带 launcher、bootloader、镜像、git 或 Python 运行时；阶段 A 的终端与 workflow 仍用系统 Python。Darwin 和 Go PTY 助手不在此阶段。
+原生主机用 `native-package.mjs`；尚未切换到原生模式的 Mac 本机仍用下文的 `package.mjs` 五组件 ZIP。两个入口不互换。原生包不带 launcher、bootloader、镜像、git 或 Python 运行时；阶段 A 的终端与 workflow 仍用系统 Python。
 
 从仓库根目录运行，准备 Node 24、GNU tar、`flock` 和根目录 npm 依赖。`--pf-artifact`、`--runtime`、`--web` 的输入布局见下文；pf 的构建戳须与 `--version` 一致，并含提交 SHA。`--hostop` 指向由 HOSTOP 构建的自包含 `hostop.mjs`，不接受源码目录。`--min-client` 是该包声明的兼容下限，由调用方指定。
 
@@ -13,7 +13,9 @@ node apps/workstation/bundle/native-package.mjs --unsigned --arch amd64 \
   --hostop "$hostop" --out "$out"
 ```
 
-`amd64` 和 `arm64` 分开打。每次输出 `polyforge-host-<版本>-linux-<架构>.tar` 和同名 `.sha256`（`sha256sum -c` 格式，含 basename）。tar 是版本根本身，无外层目录。成员是普通文件，按字节序，固定时间、属主和模式。`manifest.json` 记其余成员数量、字节和 `pf-tree-v1` 摘要；`.release.json` 带 `version`、`platform`（`linux/amd64` 或 `linux/arm64`）、`commit` 和 `minClient`。下载方核对整包摘要后，在私有暂存目录解包，将 `source: {type, sha256}` 合并进安装记录，再原子改名；包内的 `.release.json` 本身不是已安装的标志。`verifyNativeTar(path, expectedSha256)` 核对私有暂存 tar 的摘要、树、模式、布局与可执行文件架构；调用方仍须核对所选版本和平台。SHA256 不代替频道签名或可信 SSH。
+默认目标系统为 Linux，支持 `amd64` 和 `arm64`；交叉打 Darwin 时传 `--os darwin --arch arm64`。Darwin 的 `--pf-artifact` 另须包含真实的 `pf-pty`，打入 `bin/pf-pty`。Darwin 的 Node、AIHub 和 pf-pty 必须是 arm64 Mach-O 可执行文件；Linux 仍校验 Node 和 AIHub 的 ELF。
+
+每次输出 `polyforge-host-<版本>-<系统>-<架构>.tar` 和同名 `.sha256`（`sha256sum -c` 格式，含 basename）。tar 是版本根本身，无外层目录。成员是普通文件，按字节序，固定时间、属主和模式。`manifest.json` 记其余成员数量、字节和 `pf-tree-v1` 摘要；`.release.json` 带 `version`、`platform`（`linux/amd64`、`linux/arm64` 或 `darwin/arm64`）、`commit` 和 `minClient`。下载方核对整包摘要后，在私有暂存目录解包，将 `source: {type, sha256}` 合并进安装记录，再原子改名；包内的 `.release.json` 本身不是已安装的标志。`verifyNativeTar(path, expectedSha256)` 核对私有暂存 tar 的摘要、树、模式、布局与可执行文件架构；调用方仍须核对所选版本和平台。SHA256 不代替频道签名或可信 SSH。
 
 | 路径 | 消费方 |
 |---|---|
@@ -21,11 +23,14 @@ node apps/workstation/bundle/native-package.mjs --unsigned --arch amd64 \
 | `station/station.mjs`、`hub-key.mjs`、`package.json`、`aihub/`、`adapters/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
 | `hostop/hostop.mjs` | 客户端用版本目录的 `runtime/bin/node` 运行，不能从 station 拉起 |
 | `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_official.json` 可用 `--official-history` 延续旧记录 |
-| `units/` | 两个 systemd 模板、sudoers 和外层 pf 入口；由受信任的 root-setup 按安装账户及目录设置，不在升级时重写 |
+| `units/`（仅 Linux） | 两个 systemd 模板、sudoers 和外层 pf 入口；由受信任的 root-setup 按安装账户及目录设置，不在升级时重写 |
+| `bin/pf-pty`（仅 Darwin） | Go PTY 助手，站点接入另行实现 |
 
 unit 的 `ExecStart` 固定走 `current/`；两者都在 `<状态>/host/hold` 存在时不启动。station 排在 AIHub 后面但不强依赖，配置由 `<状态>/host/station.env` 提供，pf 和 web 指向同一个 `current/`。sudoers 只允许 `/usr/bin/systemctl` 的 `start`、`stop`、`restart`、`is-active` 各自操作一个指定的 unit。不要用 sudo 执行普通账户可写包中的 Node、hostop 或模板生成器；root-setup 的权限边界由安装方管理。
 
-开发版先准备 AIHub 嵌入页面（`make webui-build`），再运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。先原子发布校验文件，再发布 tar；发现端只认同时有 tar 与 sidecar 的产物。同名构建失败，不覆盖；目录只留最新三对开发版。阶段 A 不提供 `dev-build.sh client`。
+开发版先准备 AIHub 嵌入页面（`make webui-build`），再运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。先原子发布校验文件，再发布 tar；发现端只认同时有 tar 与 sidecar 的产物。同名构建失败，不覆盖；每个目标系统只留最新三对开发版。阶段 A 不提供 `dev-build.sh client`。
+
+在 Linux 构建机上给上述开发版命令加 `--os darwin --arch arm64 --pf-pty <文件> --runtime-tarball <文件>`：AIHub 以 `GOOS=darwin CGO_ENABLED=0` 交叉编译，PTY 由调用方提供，Node 使用本地 `node-v<版本>-darwin-arm64.tar.gz`。当前缓存没有真实 Darwin PTY 及经验证的 Node 官方摘要/归档，`runtime.json` 的 `sha256.darwin-arm64` 暂为 `null`；填入经验证的上游摘要前，开发入口会拒绝构建，不自动下载。测试的 Mach-O 头部桩不用于交付；Mac 安装和签名发版不由此入口提供。
 
 本地测试：`node --test apps/workstation/bundle/native-package.test.mjs`。
 

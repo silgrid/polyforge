@@ -46,7 +46,7 @@ function fixture(t) {
       '--pf-artifact', join(root, 'pf-artifact'), '--aihub-sha256', digest(elf(machine)), '--runtime', join(root, 'runtime'),
       '--web', join(root, 'web'), '--hostop', join(root, 'hostop.mjs'), '--out', join(root, out)];
   }
-  return { root, put, inputs, pack(arch = 'amd64', out = 'out', machine = arch === 'amd64' ? 62 : 183) {
+  return { root, put, inputs, elf, pack(arch = 'amd64', out = 'out', machine = arch === 'amd64' ? 62 : 183) {
     const result = spawnSync(process.execPath, inputs(arch, out, machine), { encoding: 'utf8' });
     return [result, join(root, out, `polyforge-host-${version}-linux-${arch}.tar`)];
   } };
@@ -96,6 +96,72 @@ test('both Linux architectures package a directly usable version root with stabl
   const [wrong] = f.pack('arm64', 'bad', 62);
   assert.notEqual(wrong.status, 0);
   assert.match(wrong.stderr, /ELF/);
+});
+
+test('Darwin arm64 packages Mach-O executables without Linux units', { timeout: 120_000 }, async t => {
+  const f = fixture(t);
+  const { verifyNativeTar } = await import('./native-layout.mjs');
+  const files = ['runtime/bin/node', 'pf-artifact/aihub', 'pf-artifact/pf-pty'];
+  const macho = Buffer.alloc(64);
+  macho.writeUInt32LE(0xfeedfacf);
+  macho.writeUInt32LE(0x0100000c, 4);
+  macho.writeUInt32LE(2, 12);
+  function older(os) {
+    return ['0910', '0920', '0925'].flatMap(time => {
+      const name = `polyforge-host-${version.replace('0930', time)}-${os}-arm64.tar`;
+      return [name, `${name}.sha256`];
+    });
+  }
+  const linux = older('linux'), darwin = older('darwin');
+  for (const name of [...linux, ...darwin]) f.put(`out/${name}`, 'existing development artifact');
+  const name = `polyforge-host-${version}-darwin-arm64.tar`;
+  f.put(`out/${name}.sha256`, 'interrupted publication');
+  function pack({ bad, bytes, out = 'out', omitPTY = false, arch = 'arm64' } = {}) {
+    const args = [...f.inputs(arch, out, 183), '--os', 'darwin', '--prune-dev'];
+    for (const file of omitPTY ? files.slice(0, 2) : files) f.put(file, file === bad ? bytes : macho);
+    args[args.indexOf('--aihub-sha256') + 1] = digest(bad === files[1] ? bytes : macho);
+    return spawnSync(process.execPath, args, { encoding: 'utf8' });
+  }
+  const built = pack();
+  assert.equal(built.status, 0, built.stderr);
+  const archive = join(f.root, 'out', name);
+  const sha = digest(readFileSync(archive));
+  assert.deepEqual(verifyNativeTar(archive, sha).release, { version, platform: 'darwin/arm64', commit, minClient: '0.3.0-rc.4.dev.5' });
+  assert.equal(readFileSync(`${archive}.sha256`, 'utf8'), `${sha}  ${name}\n`);
+  assert.deepEqual(readdirSync(dirname(archive)).sort(), [...linux, ...darwin.slice(2), name, `${name}.sha256`].sort());
+  const members = execFileSync('tar', ['-tf', archive], { encoding: 'utf8' }).trim().split('\n');
+  assert.ok(members.includes('bin/pf-pty'));
+  assert.ok(members.every(name => !name.startsWith('units/')));
+  const duplicate = pack();
+  assert.notEqual(duplicate.status, 0);
+  assert.match(duplicate.stderr, /already exists/i);
+
+  const x64 = Buffer.from(macho);
+  x64.writeUInt32LE(0x01000007, 4);
+  const dylib = Buffer.from(macho);
+  dylib.writeUInt32LE(6, 12);
+  for (const [bad, bytes] of [[files[0], f.elf(183)], [files[1], x64], [files[2], dylib]]) {
+    const result = pack({ bad, bytes, out: 'bad' });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /Mach-O/);
+  }
+  assert.deepEqual(readdirSync(join(f.root, 'bad')), []);
+  const invalidArch = pack({ arch: 'amd64', out: 'bad' });
+  assert.notEqual(invalidArch.status, 0);
+  assert.match(invalidArch.stderr, /architecture/);
+  rmSync(join(f.root, files[2]));
+  const missing = pack({ out: 'bad', omitPTY: true });
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /pf-pty/);
+
+  const withoutPTY = f.put('darwin-no-pty.tar', readFileSync(archive));
+  execFileSync('tar', ['--delete', '-f', withoutPTY, 'bin/pf-pty']);
+  assert.throws(() => verifyNativeTar(withoutPTY, digest(readFileSync(withoutPTY))), /Missing.*bin\/pf-pty/);
+  const tampered = f.put('darwin-with-unit.tar', readFileSync(archive));
+  const unit = 'units/pf.in';
+  f.put(unit, 'Linux template');
+  execFileSync('tar', ['--append', '--format=ustar', '-f', tampered, '-C', f.root, unit]);
+  assert.throws(() => verifyNativeTar(tampered, digest(readFileSync(tampered))), /units\/pf.in/);
 });
 
 test('shared AIHub and Kiri launch entries do not set the native AIHub opt-in', () => {
