@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -36,7 +36,10 @@ async function fixture(t: TestContext) {
   const userData = await mkdtemp(join(tmpdir(), 'ordinary-native-'));
   t.after(() => rm(userData, { recursive: true, force: true }));
   const order: string[] = [];
-  const f = { uid: account.uid, owner: 'not-found', killUser: 'b false', approval: 'completed' as OrdinaryApproval, loseLaunch: false, existing: false,
+  const observations: string[][] = [];
+  const f = { remembered: true, files: ['regular', 'regular', 'unreadable'], manager: 'matching', duringObservation: () => {},
+    realUid: undefined as string | undefined,
+    home: account.home, uid: account.uid, owner: 'not-found', killUser: 'b false', approval: 'completed' as OrdinaryApproval, loseLaunch: false, existing: false,
     uidAfterApproval: undefined as string | undefined, fixtureInput: null as Buffer | null, prepareMeta: { ...selection, commit: 'a'.repeat(40), source: op.releaseSource },
     archived: '', active: '', events: '' };
   const transport = { async exec(argv: readonly string[], stdin: string | null) {
@@ -60,9 +63,9 @@ async function fixture(t: TestContext) {
       }
       case 'hostop-pid': return result(`${state.bootId}\nabsent\n`);
     }
-    if (argv[0] === '/usr/bin/id') return result(`${f.uid}\n`);
+    if (argv[0] === '/usr/bin/id') return result(`${argv[1] === '-ru' ? f.realUid ?? f.uid : f.uid}\n`);
     if (argv[0] === '/usr/bin/uname') return result('Linux x86_64\n');
-    if (argv[0] === '/usr/bin/getent') return result(`installer:x:1000:1000::${account.home}:/bin/bash\n`);
+    if (argv[0] === '/usr/bin/getent') return result(`installer:x:1000:1000::${f.home}:/bin/bash\n`);
     if (argv[0] === '/usr/bin/systemctl') return result(`LoadState=${f.owner}\n`, f.owner === 'not-found' ? 1 : 0);
     if (argv[0] === '/usr/bin/busctl') return result(f.killUser);
     assert.fail(`unexpected request: ${argv[0]}`);
@@ -88,9 +91,34 @@ async function fixture(t: TestContext) {
       }, done: Promise.resolve(0), close() {} };
     },
   };
-  const flow = (approve = true, key = hostKey) => ordinaryInstallFlow({ transport, userData, target, hostKey: key, clientVersion: selection.version,
+  const reconciliation = { remembered: () => f.remembered, async exec(argv: readonly string[], stdin: string | null) {
+    assert.equal(stdin, null);
+    observations.push([...argv]);
+    if (argv[0] === '/usr/bin/python3') {
+      assert.deepEqual(argv.slice(1, 4), ['-I', '-S', '-c']);
+      assert.deepEqual(argv.slice(5), [account.uid, '/etc/systemd/system/polyforge-aihub.service',
+        '/etc/systemd/system/polyforge-station.service', '/etc/sudoers.d/polyforge']);
+      f.duringObservation();
+      return { code: 0, stdout: JSON.stringify(f.files) + '\n', stderr: '' };
+    }
+    if (argv[0] === '/usr/bin/env') {
+      assert.deepEqual(argv.slice(1, 8), ['-i', 'LC_ALL=C', '/usr/bin/systemctl', '--system', '--no-pager', 'show', '--all']);
+      const unit = argv.at(-1);
+      assert(unit === 'polyforge-aihub.service' || unit === 'polyforge-station.service');
+      if (f.manager === 'unavailable') throw new Error('inert observer diagnostic');
+      if (f.manager === 'denied') return { code: 1, stdout: '', stderr: 'inert observer diagnostic' };
+      if (f.manager === 'missing') return { code: 1, stdout: `Id=${unit}\nLoadState=not-found\nActiveState=inactive\nFragmentPath=\nUser=\nDropInPaths=\nUnitFileState=\nNeedDaemonReload=no\n`, stderr: '' };
+      const user = f.manager === 'foreign' ? 'other' : 'installer';
+      const drops = f.manager === 'drop-in' ? '/etc/systemd/system/fixture.conf' : '';
+      const stdout = `Id=${unit}\nLoadState=loaded\nActiveState=${f.manager === 'active' ? 'active' : 'inactive'}\nFragmentPath=/etc/systemd/system/${unit}\nUser=${user}\nDropInPaths=${drops}\nUnitFileState=enabled\nNeedDaemonReload=no\n`;
+      return { code: 0, stdout: f.manager === 'ambiguous' ? stdout + 'User=installer\n' : stdout, stderr: '' };
+    }
+    assert(['/usr/bin/id', '/usr/bin/getent'].includes(argv[0]!));
+    return transport.exec(argv, stdin);
+  } };
+  const flow = (approve = true, key = hostKey) => ordinaryInstallFlow({ transport, reconciliation, userData, target, hostKey: key, clientVersion: selection.version,
     newId: () => id, approval: approve ? approval : undefined });
-  return { f, flow, order, userData, transport };
+  return { f, flow, order, userData, transport, observations };
 }
 
 const committed = JSON.stringify({ t: '2026-12-11T00:00:00Z', attempt: 1, step: 'install', ev: 'committed' }) + '\n';
@@ -148,6 +176,87 @@ test('lost approval is durable and never reissued; no launch or progress claim',
   assert.deepEqual(order, ['approve']);
 });
 
+test('ambiguous approval projects only current unit observations and retains the exact original claim', async t => {
+  const { f, flow, order, userData, observations } = await fixture(t);
+  f.approval = 'unknown';
+  await assert.rejects(flow().start(packageInput), /结果不明/);
+  const [dir] = await readdir(userData);
+  const path = join(userData, dir!, 'intent.json');
+  const before = await readFile(path, 'utf8');
+  const original = await stat(path);
+  assert.equal(JSON.parse(before).phase, 'approval-pending');
+  const poll = async (pattern: RegExp) => {
+    const progress = await flow(false).poll();
+    assert.equal(progress?.status, 'blocked');
+    assert.deepEqual(progress.events, []);
+    assert.match(progress.reason ?? '', pattern);
+    assert.match(progress.reason ?? '', /回执不明.*不会重发/);
+    assert.equal(await readFile(path, 'utf8'), before);
+    const current = await stat(path);
+    assert.equal(current.ino, original.ino);
+    assert.equal(current.mtimeMs, original.mtimeMs);
+    assert.deepEqual(await readdir(join(userData, dir!)), ['intent.json']);
+  };
+  await poll(/两项.*观察.*sudoers.*管理员/);
+  assert.deepEqual(observations.filter(argv => argv[0] === '/usr/bin/env').map(argv => argv.at(-1)),
+    ['polyforge-aihub.service', 'polyforge-station.service']);
+  f.manager = 'active';
+  f.files = ['regular', 'regular', 'regular'];
+  await poll(/运行中.*未核验.*就绪/);
+  f.manager = 'matching';
+  f.files = ['absent', 'regular', 'unreadable'];
+  await poll(/部分存在或不一致/);
+  f.files = ['absent', 'absent', 'absent'];
+  f.manager = 'missing';
+  await poll(/两项.*未见.*不能证明/);
+  f.files = ['regular', 'regular', 'regular'];
+  f.manager = 'foreign';
+  await poll(/冲突.*可读.*未核验/);
+  f.manager = 'drop-in';
+  await poll(/冲突/);
+  f.manager = 'ambiguous';
+  await poll(/无法核实/);
+  for (const manager of ['unavailable', 'denied']) {
+    f.manager = manager;
+    await poll(/无法核实/);
+    assert.equal((await flow(false).poll())?.reason?.includes('inert observer diagnostic'), false);
+  }
+  f.manager = 'matching';
+  f.files = ['unreadable', 'unreadable', 'inert observer diagnostic'];
+  await poll(/无法核实/);
+  assert.equal((await flow(false).poll())?.reason?.includes('inert observer diagnostic'), false);
+  await assert.rejects(flow().start(packageInput), /已有/);
+  assert.deepEqual(order, ['approve']);
+});
+
+test('reconciliation never probes protected paths without the original remembered login and exact account', async t => {
+  const { f, flow, observations } = await fixture(t);
+  f.approval = 'unknown';
+  await assert.rejects(flow().start(packageInput), /结果不明/);
+  f.remembered = false;
+  assert.match((await flow(false).poll())?.reason ?? '', /SSH/);
+  assert.deepEqual(observations, []);
+  f.remembered = true;
+  assert.equal(await flow(false, { ...hostKey, fingerprint: 'SHA256:changed' }).poll(), null);
+  assert.deepEqual(observations, []);
+  f.home = '/home/changed';
+  assert.match((await flow(false).poll())?.reason ?? '', /账户/);
+  f.home = account.home;
+  f.realUid = '1001';
+  assert.match((await flow(false).poll())?.reason ?? '', /账户/);
+  assert(observations.every(argv => argv[0] === '/usr/bin/id' || argv[0] === '/usr/bin/getent'));
+  f.realUid = account.uid;
+  f.duringObservation = () => { f.home = '/home/changed'; };
+  const stale = await flow(false).poll();
+  assert.match(stale?.reason ?? '', /无法确认原安装账户/);
+  assert.doesNotMatch(stale?.reason ?? '', /两项单元观察到/);
+  f.home = account.home;
+  observations.length = 0;
+  f.duringObservation = () => { f.remembered = false; };
+  assert.match((await flow(false).poll())?.reason ?? '', /SSH/);
+  assert.equal(observations.filter(argv => argv[0] === '/usr/bin/env').length, 0);
+});
+
 test('concurrent first-install attempts cannot both reach the approval provider', async t => {
   const { flow, order } = await fixture(t);
   const outcomes = await Promise.allSettled([flow().start(packageInput), flow().start(packageInput)]);
@@ -156,17 +265,20 @@ test('concurrent first-install attempts cannot both reach the approval provider'
 });
 
 test('a changed login after approval cannot prepare the ordinary release', async t => {
-  const { flow, f, order } = await fixture(t);
+  const { flow, f, order, observations } = await fixture(t);
   f.uidAfterApproval = '0';
   await assert.rejects(flow().start(packageInput), /SSH 安装账户/);
-  assert.equal((await flow().poll())?.status, 'blocked');
+  assert.match((await flow().poll())?.reason ?? '', /已确认.*尚未/);
+  assert.deepEqual(observations, []);
   assert.deepEqual(order, ['approve']);
 });
 
 test('explicit refusal never extracts or starts the ordinary operation', async t => {
-  const { flow, f, order } = await fixture(t);
+  const { flow, f, order, observations } = await fixture(t);
   f.approval = 'declined';
   await assert.rejects(flow().start(packageInput), /未批准/);
+  assert.match((await flow().poll())?.reason ?? '', /未派发/);
+  assert.deepEqual(observations, []);
   assert.deepEqual(order, ['approve']);
 });
 

@@ -13,6 +13,7 @@ import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private
 import type { NativeHostCandidate } from './native-host-catalogue.ts';
 import { approveNativeRootSetup, type PromptNativeSetup, type SetupChannel } from './native-sudo-approval.ts';
 import { rootFetchSetup, type RootSetupSelection } from './root-setup-staging.ts';
+import { observeRootSetup, setupUnits } from './native-sudo-reconcile.ts';
 
 export function nativeIntentKey(target: SshTarget, key: SshHostKey): string {
   return createHash('sha256').update(JSON.stringify([target.host, target.port, target.user, key.fingerprint])).digest('hex');
@@ -26,7 +27,8 @@ export type NativeSetupApproval = Readonly<{
   channel: Channel; prompt: PromptNativeSetup; open: SetupChannel; live(): boolean; signal?: AbortSignal;
 }>;
 type Input = { transport: HostOpTransport; prepareTransport?: HostOpTransport; userData: string; target: SshTarget; hostKey: SshHostKey;
-  clientVersion: string; newId(): string; approval?: NativeSetupApproval };
+  clientVersion: string; newId(): string; approval?: NativeSetupApproval;
+  reconciliation?: HostOpTransport & { remembered(): boolean } };
 
 const homeName = /^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*(?![\s\S])/;
 const uidNumber = /^[1-9][0-9]{0,9}(?![\s\S])/;
@@ -43,25 +45,26 @@ for tool in /usr/bin/python3 /usr/bin/curl /usr/bin/sudo /usr/bin/setsid /usr/bi
 done`;
 
 /** Main only. Work is scoped to one already pinned SSH login. */
-export function ordinaryInstallFlow({ transport, prepareTransport = transport, userData, target: where, hostKey: key, clientVersion, newId, approval }: Input) {
+export function ordinaryInstallFlow({ transport, prepareTransport = transport, userData, target: where, hostKey: key,
+  clientVersion, newId, approval, reconciliation }: Input) {
   const target = Object.freeze({ ...where }), hostKey = Object.freeze({ ...key });
   const dir = join(userData, `native-ordinary-${nativeIntentKey(target, hostKey)}`);
   const path = join(dir, 'intent.json');
   const verify = approval && rootFetchSetup(approval.channel);
 
-  async function read(argv: readonly string[]) {
-    const r = await transport.exec(argv, null);
+  async function read(argv: readonly string[], from = transport) {
+    const r = await from.exec(argv, null);
     if (r.code !== 0 || r.stderr !== '') throw new NativeClientError('无法核实普通账户首装条件。');
     return r.stdout.replace(/\r?\n$/, '');
   }
 
-  async function identity(): Promise<Account> {
-    const uid = await read(['/usr/bin/id', '-u']);
+  async function identity(from = transport): Promise<Account> {
+    const uid = await read(['/usr/bin/id', '-u'], from);
     if (!uidNumber.test(uid) || Number(uid) >= 0xffffffff || !/^[a-z_][a-z0-9_-]{0,31}(?![\s\S])/.test(target.user) || target.user === 'root') {
       throw new NativeClientError('需要已验证的普通 SSH 安装账户。');
     }
-    if (await read(['/usr/bin/id', '-ru']) !== uid) throw new NativeClientError('SSH 真实和有效 UID 不一致。');
-    const fields = (await read(['/usr/bin/getent', 'passwd', uid])).split(':');
+    if (await read(['/usr/bin/id', '-ru'], from) !== uid) throw new NativeClientError('SSH 真实和有效 UID 不一致。');
+    const fields = (await read(['/usr/bin/getent', 'passwd', uid], from)).split(':');
     const home = fields[5];
     if (fields.length !== 7 || fields[0] !== target.user || fields[2] !== uid || !home || !homeName.test(home) || fields.some(s => /[\x00-\x1f\x7f]/.test(s))) {
       throw new NativeClientError('SSH 账户与主机账户记录不匹配。');
@@ -86,6 +89,27 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
     return entry;
   }
 
+  const blocked = (reason: string): NativeProgress => ({ status: 'blocked', events: [], reason });
+  async function reconcile(account: Account): Promise<NativeProgress> {
+    const held = '管理员批准回执不明；不能确认原调用已结束，也不能确认安装就绪。请由管理员独立核对，不会重发。';
+    const ssh = (): NativeProgress => blocked(`无法核实原有记忆的 SSH 登录；未采用系统观察。${held}`);
+    if (!reconciliation || !reconciliation.remembered()) return ssh();
+    const observer: HostOpTransport = { exec: (argv, stdin) => {
+      if (!reconciliation.remembered()) throw new Error('original login no longer verified');
+      return reconciliation.exec(argv, stdin);
+    } };
+    const same = async () => {
+      const current = await identity(observer).catch(() => undefined);
+      return current?.uid === account.uid && current.home === account.home;
+    };
+    const changed = () => reconciliation.remembered() ? blocked(`无法确认原安装账户；未采用系统观察。${held}`) : ssh();
+    if (!await same()) return changed();
+    const report = await observeRootSetup(observer, { uid: account.uid, name: target.user });
+    if (!await same()) return changed();
+    if (!reconciliation.remembered()) return ssh();
+    return blocked(`${report}${held}`);
+  }
+
   return {
     async start(input: NativeHostCandidate): Promise<void> {
       if (!approval || !verify || !approval.live()) throw new NativeClientError('尚无受信的管理员批准通道；未启动首装。');
@@ -98,7 +122,7 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
       const { install, state } = layout(account);
       const machine = await read(['/usr/bin/uname', '-sm']);
       if (machine !== (platform === 'linux/amd64' ? 'Linux x86_64' : 'Linux aarch64')) throw new NativeClientError('SSH 主机平台与选定制品不符。');
-      for (const unit of ['polyforge-aihub.service', 'polyforge-station.service']) {
+      for (const unit of setupUnits) {
         const result = await transport.exec(['/usr/bin/systemctl', 'show', '--property=LoadState', '--', unit], null);
         if ((result.code !== 0 && result.code !== 1) || result.stderr || result.stdout.trim() !== 'LoadState=not-found') {
           throw new NativeClientError('主机已有或无法确认服务单元；此入口只支持首次安装。');
@@ -149,9 +173,11 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
     async poll(): Promise<NativeProgress | null> {
       const entry = await load();
       if (!entry) return null;
-      if (entry === 'unknown' || (entry.phase !== 'launch-pending' && entry.phase !== 'launched')) {
-        return { status: 'blocked' as const, events: [], reason: '首装未确认启动；请由管理员核对，不会自动重发。' };
-      }
+      if (entry === 'unknown') return blocked('首装记录不完整；请由管理员核对，不会重发。');
+      if (entry.phase === 'approval-pending') return reconcile(entry.account);
+      if (entry.phase === 'declined') return blocked('批准取消或确认未派发，尚未启动安装；原记录保留，不会重发。');
+      if (entry.phase === 'preparing') return blocked('系统设置已确认；尚未确认普通账户安装启动，不表示主机就绪，不会重发。');
+      if (entry.phase !== 'launch-pending' && entry.phase !== 'launched') return blocked('首装阶段不明；请由管理员核对，不会重发。');
       const current = await identity();
       if (current.uid !== entry.account.uid || current.home !== entry.account.home) {
         return { status: 'blocked' as const, events: [], reason: '安装账户已变更；未读取进度。' };
