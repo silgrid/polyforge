@@ -293,4 +293,3 @@ for (const name of ['polyforge', 'output-format']) {
     assert.match(result.stderr, new RegExp(`skills/${name}/SKILL\\.md in the pf artifact`));
   });
 }
-

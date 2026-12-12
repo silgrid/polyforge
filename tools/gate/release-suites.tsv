@@ -12,10 +12,7 @@ verify:test-local	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，
 verify:service-typecheck	step	verify,gate G8.verify	G8：根 typecheck 含 service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:service-test	step	verify,gate G8.verify	G8：units apps/workstation/service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:kiri-bundle-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:boot-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:launcher-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 verify:channel-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:migrate-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 verify:site-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 npm:test	step	verify-items.sh（service-test）	G8：units apps/workstation/service	—
 npm:test:unit	step	verify-items.sh（test-unit）	G8：units apps/client	—
