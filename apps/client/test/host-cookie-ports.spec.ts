@@ -1,10 +1,10 @@
-// carries: apps/workstation/service/auth.ts, apps/workstation/service/station.ts, apps/workstation/service/devices.ts
+// carries: packages/identity/src/auth.ts, apps/workstation/service/station.ts, packages/identity/src/devices.ts
 // Two hosts at one address on two ports (one server, two Docker hosts: apps/workstation/README.md 同一台服务器上的多台主机),
 // two real host services opened in one browser. A browser keeps cookies by host name, not by port (RFC 6265 §8.5), so
 // each login used to overwrite the other host's pi_web_session: signing in to one signed the other out, and a phone
 // browser's 30-day pairing (a cookie and nothing else) was lost. The host now also sets a browser's login as
-// pi_web_session_<port> (apps/workstation/service/auth.ts); the station's own unit tests pin the cookies themselves
-// (apps/workstation/service/test/session-cookie-ports.test.ts).
+// pi_web_session_<port> (packages/identity/src/auth.ts); the identity tests pin the cookies themselves
+// (packages/identity/test/session-cookie-ports.test.ts).
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { request } from 'node:http';

@@ -31,7 +31,10 @@ import (
 // division.
 var pf89Declared = map[string][]string{
 	"kernel":           {"packages/kernel"},
+	"identity":         {"packages/identity"},
 	"memory":           {"packages/memory"},
+	"files":            {"packages/files"},
+	"messaging":        {"packages/messaging"},
 	"workitem":         {"packages/workitem"},
 	"core":             {"packages/pf-core"},
 	"cli":              {"packages/pf-cli"},

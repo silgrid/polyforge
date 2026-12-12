@@ -1,4 +1,4 @@
-// 设置 → 对外访问 → 手机: the host's paired phones through its device routes (workstation/service/devices.ts). The shapes are
+// 设置 → 对外访问 → 手机: the host's paired phones through its device routes (packages/identity/src/devices.ts). The shapes are
 // those routes' answers as the page reads them (the service builds them from its own records), kept in step by the tests
 // on each side.
 import { HostError, hostJson } from '../host-login.ts';

@@ -10,7 +10,7 @@ package test
 //   - the verbs: the rows of packages/pf-cli/src/kernel/command.ts (the
 //     table `pf help` prints), plus help;
 //   - the flags: the global flag set of packages/pf-cli/src/kernel/run.ts
-//     and every flag a CLI or work-item verb defines (`.string('x'`, `.bool('x'`,
+//     and every flag a CLI or domain verb defines (`.string('x'`, `.bool('x'`,
 //     …) or matches as a literal ('--x'), plus the AIHub entry's own Go
 //     flag registrations (internal/aihub, `pf aihub` hands its arguments
 //     to it) — the Go check's package-wide literal allowance, made over
@@ -164,7 +164,7 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 		t.Fatalf("the pf global flag set read from %s/kernel/run.ts lacks --json or --config: %v", pfCLISrc, global)
 	}
 	pkg = map[string]bool{}
-	scanFlag := func(p string, d fs.DirEntry, err error) error {
+	scan := func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".ts") {
 			return err
 		}
@@ -182,9 +182,18 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 		}
 		return nil
 	}
-	for _, src := range []string{pfCLISrc, "packages/workitem/src/verbs"} {
-		if err := filepath.WalkDir(filepath.Join(root, src), scanFlag); err != nil {
-			t.Fatalf("scan %s: %v", src, err)
+	// Domain packages also own verb implementations and their flags.
+	verbs, err := filepath.Glob(filepath.Join(root, "packages", "*", "src", "verbs"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cli := filepath.Join(root, pfCLISrc)
+	for _, dir := range append(verbs, cli) {
+		if dir == filepath.Join(cli, "verbs") {
+			continue
+		}
+		if err := filepath.WalkDir(dir, scan); err != nil {
+			t.Fatalf("scan %s: %v", dir, err)
 		}
 	}
 	// `pf aihub` hands its arguments to the AIHub binary: its flags (the
@@ -220,7 +229,7 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 //   - every `--flag` inside a `pf <verb>` segment (to the next `pf `
 //     start or a shell boundary |;#, skill_flags_test.go's
 //     segmentation) is known to the CLI: the global flag set, the
-//     flag a CLI or work-item verb defines or matches (docDriftSets), or one
+//     flag a CLI or domain verb defines or matches (docDriftSets), or one
 //     of the AIHub entry's own flags;
 //   - every markdown link target — inline, image or reference
 //     definition — resolves: absolute URLs are skipped, a same-file

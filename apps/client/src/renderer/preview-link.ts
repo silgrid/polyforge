@@ -1,11 +1,11 @@
 // A reply's preview links (polyforge#286 dev.31 PREVIEW, owner 2026-12-05): the host forwards /preview/<port>/ to a dev
-// server inside it (workstation/service/preview.ts), and the session rules ask an agent to give that bare path as the
+// server inside it (packages/files/src/preview.ts), and the session rules ask an agent to give that bare path as the
 // link (service adapters/session-rules.ts). Such a path in a reply — in its text, its inline code or a link's href — and
 // the dev server's own local address under it (http://localhost:<port>/preview/<port>/…, as a dev server prints it)
 // open through the page's own host in a new tab (SafeSessionMarkdown.tsx): the path is relative, so the browser, the
 // phone and the Mac app each reach it through the address they reach the host by. Unlike file paths (file-link.ts),
 // plain text is scanned for these. A workspace's static page, /files/<workspace>/…, is such a link too: the host serves
-// it from that workspace's www/ on its preview origin (workstation/service/www.ts) and has no 网页 tab for it.
+// it from that workspace's www/ on its preview origin (packages/files/src/www.ts) and has no 网页 tab for it.
 import type { Parent, PhrasingContent, Root, RootContent } from 'mdast';
 
 /** Who started a listener (端口, PORTS polyforge#308): a session by id, the host's terminal, a step by its work item. */
@@ -116,7 +116,7 @@ function portOwner(value: unknown): PortOwner | null {
 
 /**
  * The port list as GET /api/preview/ports answers it, and the host's preview origin, where the 网页 tab loads a port
- * (another origin than the page: the host's name on another port, workstation/service/origins.ts); null when the host
+ * (another origin than the page: the host's name on another port, packages/identity/src/origins.ts); null when the host
  * names none. Undefined when it is not such an answer.
  */
 export function previewList(value: Record<string, unknown>): { ports: PreviewPort[]; origin: string | null } | undefined {

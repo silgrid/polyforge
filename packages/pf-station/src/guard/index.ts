@@ -8,7 +8,7 @@
 // token reads and sends POST /task/analysis-write; any other write, and any request for a user-only Host route, is
 // refused with Go's wording — the caller named by its dispatch instead of its pid.
 
-import type { Claims, TokenResolver } from '@polyforge/pf-engine/token';
+import type { Claims, TokenResolver } from '../../../identity/src/index.ts';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { Identity, StationRoute } from '../routes/index.ts';

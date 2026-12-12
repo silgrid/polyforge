@@ -1,9 +1,9 @@
-// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, apps/client/src/renderer/file-ide-layout.ts, apps/client/src/renderer/open-in-files.ts, apps/client/src/renderer/sidebar-width.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, apps/workstation/service/files.ts
+// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, apps/client/src/renderer/file-ide-layout.ts, apps/client/src/renderer/open-in-files.ts, apps/client/src/renderer/sidebar-width.ts, apps/client/src/renderer/App.tsx, apps/client/src/renderer/client-state.ts, packages/files/src/files.ts
 // The files panel as an IDE (owner 12-04): a wide panel shows the tree on the left and the open file on the right, a
 // draggable divider between and a tree that hides; a narrow panel and a phone keep one column (the tree a tab). The right
 // panel grows to 60% of the viewport while the conversations keep 340px. The page's 「在文件浏览器里打开」 entry
 // (open-in-files.ts, lanes/D29/FILEIDE/interface.md) opens a file, unfolds the tree to it and marks a line. Real file
-// routes over real files (workstation/service/files.ts); screenshots go to PF_FILEIDE_SHOTS when it is set.
+// routes over real files (packages/files/src/files.ts); screenshots go to PF_FILEIDE_SHOTS when it is set.
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -13,7 +13,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { readSessionFiles, sessionFileDownload } from '../../workstation/service/files.ts';
+import { readSessionFiles, sessionFileDownload } from '../../../packages/files/src/index.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 import type { OpenInFilesRequest, OpenInFilesResult } from '../src/renderer/open-in-files.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.

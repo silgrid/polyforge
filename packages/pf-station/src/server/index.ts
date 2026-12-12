@@ -13,7 +13,7 @@ import { lstat, mkdir, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { isMainThread } from 'node:worker_threads';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import type { TokenResolver } from '@polyforge/pf-engine/token';
+import type { TokenResolver } from '../../../identity/src/index.ts';
 import { identify } from '../guard/index.ts';
 import { MAX_BODY_BYTES, answerErrorOf, type Router } from '../routes/index.ts';
 import { parseTarget } from '../routes/match.ts';
