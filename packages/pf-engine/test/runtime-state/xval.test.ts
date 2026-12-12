@@ -13,12 +13,8 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  StateClaiming, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing,
-  info, jobFromRecord, loadClaiming, loadManualModels, loadState, newRuntimeCore, noteClaiming, persist, readManualModelsFile,
-  saveManualModels, writeClaiming, writeManualModelsFile,
-  type JobCore, type RuntimeCore,
-} from '../../src/runtime/state/index.ts';
+import { StateClaiming, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing, info, jobFromRecord, loadClaiming, loadState, newRuntimeCore, noteClaiming, persist, writeClaiming, type JobCore, type RuntimeCore } from '../../src/runtime/state/index.ts';
+import { loadManualModels, readManualModelsFile, saveManualModels, writeManualModelsFile } from '../../../workspace/index.ts';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 
 type JobInfo = seams.JobInfo;

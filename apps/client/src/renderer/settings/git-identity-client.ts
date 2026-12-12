@@ -1,4 +1,4 @@
-// The page's side of /api/settings/git-identity (workstation/service/git-identity.ts): this host's default git
+// The page's side of /api/settings/git-identity (packages/host/src/git-identity.ts): this host's default git
 // identity, the per-remote rules the page manages and the includes written by hand. The Bundle ships only the service
 // directory, so these shapes are kept in step with git-identity.ts by hand and by client/test/git-identity.spec.ts,
 // which runs the page against the real route.

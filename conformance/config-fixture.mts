@@ -1,10 +1,11 @@
 import { mkdirSync, readFileSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 import { asError } from '@polyforge/kernel';
-import { ApiError, AmbiguityError, DaemonKeyError, DuplicateError, KeyError, TableKeyError, type Entry } from '@polyforge/pf-core/config';
+import { ApiError, DaemonKeyError, TableKeyError } from '../packages/settings/src/index.ts';
+import { AmbiguityError, DuplicateError, KeyError, type Entry } from '../packages/workspace/src/index.ts';
 import { AmbiguousCwdError, type IndexEntry, type Party } from '@polyforge/hub';
 import { goQuote } from '@polyforge/pf-core/gostd';
-import { tempDir } from '../packages/pf-core/test/config-helpers.ts';
+import { tempDir } from '../packages/settings/test/config-helpers.ts';
 
 export type Answer = Record<string, unknown>;
 export interface Step { op: 'set' | 'unset'; key: string; value?: string; workspace?: string; apiKey?: string }

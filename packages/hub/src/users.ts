@@ -1,13 +1,13 @@
 import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
 import { hubRows, readRegistry } from './cells.ts';
-import { isProfile } from '../../../apps/workstation/service/data-scope.ts';
+import { isProfile } from '../../workspace/src/data-scope.ts';
 import type { DefaultHub } from './host-aihub.ts';
 import { HttpError, json, readJson, record, writeError } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled } from '../../../apps/workstation/service/station-pf.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
-import type { RouteHandler } from '../../../apps/workstation/service/workspace-index.ts';
+import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
 
 // 设置 › AIHub › 用户 (polyforge#286 dev.30, owner W:859): who the host's key is on each AIHub (`pf whoami`, so the page
 // lists 用户 for an admin only), an admin's list of the AIHub's users (`pf users list`), a new user (`pf users create`)

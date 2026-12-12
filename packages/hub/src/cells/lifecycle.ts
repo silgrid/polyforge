@@ -1,12 +1,12 @@
 // lifecycle.ts — Cells added, repaired and reloaded at runtime (polyforge#286 dev.29 E5). Go:
 // internal/polyforge/daemon/lifecycle.go (applyProfile, removeLocked, verifyKeyRoute's half) and cells.go
 // machineIDConflict. The config files are the truth: the writer (C4's cell ops, the workstation service) writes the
-// Cell file under the cross-process write lock (pf-core config F16), then asks the Host to apply it. Not ported:
+// Cell file under the cross-process write lock (settings), then asks the Host to apply it. Not ported:
 // PATCH/DELETE /profiles (TS-SPLIT §9.1 R-1/R-3) and cleanup (Y4); a removal stays reachable as a reload of a profile
 // whose file is gone.
 
 import { DefaultProfile, normalizeServer, validName } from '../config/cellcfg.ts';
-import { HostSet } from '@polyforge/pf-core/config';
+import { HostSet } from '../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError, errorText } from '@polyforge/kernel';

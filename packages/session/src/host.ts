@@ -5,7 +5,7 @@ import { allowAll, compileClaudeSession, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
-import { authorizedCwd } from '../../../apps/workstation/service/config.ts';
+import { authorizedCwd } from '../../settings/src/config.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';

@@ -1,4 +1,4 @@
-// carries: packages/memory/src/memory.ts apps/workstation/service/data-scope.ts apps/workstation/service/test/station-fake.ts
+// carries: packages/memory/src/memory.ts packages/workspace/src/data-scope.ts apps/workstation/service/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/station.ts packages/session/src/host.ts apps/workstation/service/debug-snapshot.ts packages/contract/src/debug.ts
+// carries: apps/workstation/service/station.ts packages/session/src/host.ts packages/host/src/debug-snapshot.ts packages/contract/src/debug.ts
 // What holds off maintenance (POST /api/workstation/maintenance {action: 'enter'}, README「维护租约」): a refusal names
 // each item that holds it, the 调试 panel shows the same items, and every one of them lets go again on its error and
 // cancel paths — a flag that stays set holds off every host update until the service restarts.
@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter, RuntimeInput } from '../../../../packages/session/src/adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../station.ts';
 import { offlinePf } from '../station-pf.ts';
 

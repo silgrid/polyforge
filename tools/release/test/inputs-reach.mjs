@@ -23,7 +23,7 @@ const checks = {
   'test-e2e-workstation': ['apps/client', ['apps/client/test/workstation-e2e.mjs']],
   'test-desktop': ['apps/client', ['apps/client/test/desktop-smoke.mjs']],
   'service-test': ['apps/workstation/service', ['apps/workstation/service/test/*.test.ts']],
-  'bundle-test': ['apps', ['apps/workstation/bundle/*.test.mjs']],
+  'bundle-test': ['apps', ['apps/station/bundle/*.test.mjs']],
   'segfetch-test': ['apps', ['apps/site/test/segfetch.test.sh']],
   'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh']],
 };

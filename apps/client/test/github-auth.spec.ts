@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsGitHub.tsx, apps/client/src/renderer/settings/github-client.ts, apps/client/src/renderer/settings/settings-github.css, apps/client/src/renderer/SettingsView.tsx, apps/workstation/service/github.ts
+// carries: apps/client/src/renderer/settings/SettingsGitHub.tsx, apps/client/src/renderer/settings/github-client.ts, apps/client/src/renderer/settings/settings-github.css, apps/client/src/renderer/SettingsView.tsx, packages/host/src/github.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -9,13 +9,13 @@ import { join, resolve } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
-import { createGitHub } from '../../workstation/service/github.ts';
+import { createGitHub } from '../../../packages/host/index.ts';
 import { HttpError } from '../../workstation/service/http.ts';
-import { ghRelease } from '../../workstation/service/test/github-fixture.ts';
+import { ghRelease } from '../../../packages/host/test/github-fixture.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 
-// 设置 → 主机 → GitHub against the real route (workstation/service/github.ts): the release is answered in memory and
+// 设置 → 主机 → GitHub against the real route (packages/host/src/github.ts): the release is answered in memory and
 // gh is fixtures/gh-fake.sh, steered through files in the test HOME's .fake-gh.
 const fakeGh = resolve('../workstation/service/test/fixtures/gh-fake.sh');
 let server: Server;

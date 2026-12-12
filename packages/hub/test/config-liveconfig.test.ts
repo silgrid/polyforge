@@ -1,7 +1,7 @@
-import { tempDir } from '../../pf-core/test/config-helpers.ts';
+import { tempDir } from '../../settings/test/config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Plan } from '../../pf-core/src/config/index.ts';
+import { Plan } from '../../settings/src/index.ts';
 import { LiveState } from '../src/config/liveconfig.ts';
 
 const MIN = 60_000_000_000n;

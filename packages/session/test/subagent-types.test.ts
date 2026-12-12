@@ -1,4 +1,4 @@
-// carries: packages/session/src/subagent-types.ts, apps/workstation/service/subagent-settings.ts, apps/workstation/service/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
+// carries: packages/session/src/subagent-types.ts, packages/settings/src/subagent-settings.ts, apps/workstation/service/station.ts, packages/session/src/adapters/claude-subagents.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
 // SA3 on the host: custom subagent types in <data root>/agents/*.md (shared by Pi and Claude Code) — list, create,
 // edit (unknown keys kept), rename, delete, validation errors per field; the host default chain they name published for Pi; the
 // Claude part compiled into claude-agents.json and passed as `--agents`; the route behind the session login.
@@ -16,11 +16,11 @@ import type { Catalog } from '../../contract/src/index.ts';
 import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
 import { claudeAgentsFile, claudeSubagentArgs, readClaudeSubagents } from '../src/adapters/claude-subagents.ts';
 import type { Adapter } from '../src/adapters/types.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { HttpError } from '../../../apps/workstation/service/http.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
-import { createSubagentSettings } from '../../../apps/workstation/service/subagent-settings.ts';
-import { settingsStation } from '../../../apps/workstation/service/test/settings-station.ts';
+import { createSubagentSettings } from '../../settings/src/subagent-settings.ts';
+import { settingsStation } from '../../settings/test/settings-station.ts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-subagent-types-config-'));

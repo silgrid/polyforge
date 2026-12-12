@@ -9,7 +9,7 @@ package test
 //     AU.govulncheck-pin reads it there); a host's image carries none;
 //   - every `govulncheck@v<x.y.z>` / `golang.org/x/vuln@v<x.y.z>` in a tracked
 //     file: the install command pf doctor's `audit tools` row prints
-//     (packages/pf-cli/src/verbs/doctor/host.ts), the gate's tool-missing hint
+//     (packages/host/src/verbs/doctor/host.ts), the gate's tool-missing hint
 //     (workflows/_shared/scripts/audit-deps), docs/install.md, the skill's
 //     doctor page and the tests asserting them.
 //
@@ -35,8 +35,8 @@ var (
 	govulnNamed     = regexp.MustCompile(`(?:govulncheck|golang\.org/x/vuln)@(v\d+\.\d+\.\d+(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)`)
 	govulnMustName  = []string{
 		"docs/install.md",
-		"packages/pf-cli/src/verbs/doctor/host.ts",
-		"packages/pf-cli/test/verbs-doctor/host.test.ts",
+		"packages/host/src/verbs/doctor/host.ts",
+		"packages/host/test/verbs-doctor/host.test.ts",
 		"skills/polyforge/verbs/doctor.md",
 		"workflows/_shared/scripts/audit-deps",
 	}

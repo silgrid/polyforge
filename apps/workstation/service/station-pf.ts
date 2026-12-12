@@ -1,8 +1,9 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { homedir } from 'node:os';
 import { AihubClient, decodeAnswer } from '@polyforge/hub';
-import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings } from '@polyforge/pf-core/config';
-import type { Config } from '@polyforge/pf-core/config';
+import { defaultDaemonSocket, defaultServer, loadConfig, withEnv, zeroDaemonSettings } from '../../../packages/settings/src/index.ts';
+import { Plan } from '../../../packages/workspace/src/index.ts';
+import type { Config } from '../../../packages/settings/src/index.ts';
 import { go, marshal } from '../../../packages/contract/index.ts';
 import type { GoType } from '../../../packages/contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
@@ -195,7 +196,7 @@ export interface PfEngine {
 /**
  * `engine`: the running engine's Router, or null while it is not running (each call that needs it then refuses
  * DAEMON-410 with the page's sentence, `down` its reason). `env`: the environment pf sees (pfEnv); every config path
- * the library derives reads it (pf-core withEnv), never the process's.
+ * the library derives reads it (settings withEnv), never the process's.
  */
 export type StationPfOptions = {
   engine: () => PfEngine | null; down?: () => string | undefined; env: Readonly<Record<string, string | undefined>>; now?: () => Date;

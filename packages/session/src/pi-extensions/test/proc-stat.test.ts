@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-extensions/common.ts apps/workstation/hostop/state/platform.ts
+// carries: packages/session/src/pi-extensions/common.ts apps/hostop/state/platform.ts
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, symlinkSync } from 'node:fs';

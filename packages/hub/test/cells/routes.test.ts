@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan } from '@polyforge/pf-core/config';
+import { Plan } from '../../../settings/src/index.ts';
 import { unknownProfileDetail } from '../../src/config/cellcfg.ts';
 import type { Claims } from '../../../identity/src/index.ts';
 import { Router, answerJSON, type Identity } from '../../../pf-station/src/routes/index.ts';

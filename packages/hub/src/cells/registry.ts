@@ -5,11 +5,11 @@
 
 import { join } from 'node:path';
 import { DefaultProfile, hubFileName, conflicts, unknownProfileDetail } from '../config/cellcfg.ts';
-import { mappedWorkspaces, type HubConfig, type Plan } from '@polyforge/pf-core/config';
+import { mappedWorkspaces, type HubConfig, type Plan } from '../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { hubDir } from '@polyforge/pf-core/layout';
+import { hubDir } from '../../../workspace/src/layout/index.ts';
 import type { Hub, HubResolver } from '../../../pf-station/src/routes/index.ts';
 import type { HubCore } from './core.ts';
 import { AsyncLock } from './lock.ts';

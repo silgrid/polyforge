@@ -13,7 +13,7 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
-import { readConfig } from '../../workstation/service/config.ts';
+import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../../workstation/service/station.ts';
 import type { EventPacket } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';

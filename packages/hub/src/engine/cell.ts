@@ -13,7 +13,7 @@ import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '../aihub/index.ts';
 import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
 import { LiveState } from '../config/liveconfig.ts';
-import { Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
+import { Plan, type Config as FileConfig } from '../../../settings/src/index.ts';
 import { ERROR_CODES, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import { PfError } from '@polyforge/kernel';

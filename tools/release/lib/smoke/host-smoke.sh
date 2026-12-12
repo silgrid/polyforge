@@ -52,7 +52,7 @@ for v in "${versions[@]}"; do
   art=$work/art-$v
   cp -a "$artifact" "$art"
   node "$src/packages/pf-cli/scripts/build.mjs" --outfile "$art/pf" --version "$v" --commit "$commit" > "$work/pf-$v.log" 2>&1
-  node "$src/apps/workstation/bundle/native-package.mjs" --unsigned --os linux --arch amd64 --version "$v" \
+  node "$src/apps/station/bundle/native-package.mjs" --unsigned --os linux --arch amd64 --version "$v" \
     --min-client "$min_client" --pf-artifact "$art" --runtime "$runtime" --web "$web" --hostop "$hostop" --out "$work/builds" \
     > "$work/package-$v.log" 2>&1 || { say "packing $v failed ($work/package-$v.log)"; exit 1; }
 done

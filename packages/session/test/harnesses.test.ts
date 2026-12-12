@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClaudeAdapter } from '../src/adapters/claude.ts';
 import { createPiAdapter } from '../src/adapters/pi.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createHarnesses } from '../src/harnesses.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 import { presets } from '../src/access/index.ts';

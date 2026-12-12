@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createClaudeAdapter } from '../src/adapters/claude.ts';
 import { pi } from '../src/adapters/pi.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createHarnessInstructions } from '../src/harness-instructions.ts';
 import { HttpError } from '../../../apps/workstation/service/http.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';

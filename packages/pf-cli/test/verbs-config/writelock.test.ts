@@ -12,8 +12,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { selfHolder, writeLockDir, holderAlive, readLockHolder, LockOwnerFile, withWriteLock } from '@polyforge/kernel';
-import { editConfigFile, editWorkspaceYAMLFile, withConfigWriter } from '@polyforge/pf-core/config';
-import { strayEntries } from '@polyforge/pf-core/layout';
+import { editConfigFile, editWorkspaceYAMLFile, withConfigWriter } from '../../../settings/src/index.ts';
+import { strayEntries } from '../../../workspace/src/index.ts';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'lockchild.ts');
 

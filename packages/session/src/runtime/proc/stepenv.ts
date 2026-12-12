@@ -21,7 +21,7 @@ import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { DirDownloads } from '@polyforge/pf-core/capsule';
 import { PfError, lookPath } from '@polyforge/kernel';
-import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
+import { EnvScratchDir, EnvScratchRawDir } from '../../../../workspace/src/index.ts';
 import { siblingShared } from '@polyforge/pf-core/workflow';
 import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,

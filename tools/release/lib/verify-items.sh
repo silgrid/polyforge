@@ -36,7 +36,7 @@ VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh package.json package-lock.json)
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
 # (apps/workstation/service/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
-CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' tsconfig.base.json)
+CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' 'apps/hostop/state/*' apps/station/bundle/native-layout.mjs tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
 # the client's test files, each the one check's whose command runs it (no other file imports them)
 CLIENT_UNIT=('apps/client/test/*.test.ts')
@@ -50,12 +50,12 @@ CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 # and what it packs (native-local-build, native-ordinary-uninstall); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  'apps/workstation/bundle/*' 'apps/workstation/hostop/*')
+  'apps/station/bundle/*' 'apps/hostop/*')
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the station checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts')
-WS_BUNDLE_TESTS=('apps/workstation/bundle/*.test.mjs')
+WS_BUNDLE_TESTS=('apps/station/bundle/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_BUNDLE_TESTS[@]}")
 SITE_SEGFETCH_TESTS=(apps/site/test/segfetch.test.sh)
 # The root's runners some checks share with `npm run test:station` and the netns runs: they count for the checks they run.
@@ -123,10 +123,10 @@ verify_item() {
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).
     # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/workstation
-    bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
+    bundle-test) inputs 'apps/station/bundle/*' 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" &&
-      sub bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs' ;;
+      sub bundle-test "$apps" "${netns[@]}" bash -c 'node --test station/bundle/*.test.mjs' ;;
     segfetch-test) inputs apps/site/segfetch.sh "${SITE_SEGFETCH_TESTS[@]}" apps/site/test/test-server.mjs "${GATE_STATION[@]}" \
         "${GATE_NETNS[@]}" &&
       sub segfetch-test "$apps" "${netns[@]}" bash -c 'site/test/segfetch.test.sh' ;;

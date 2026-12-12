@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 import { contentType } from '../src/www.ts';
 import { later } from '../../../apps/workstation/service/test/fixtures/teardown.ts';

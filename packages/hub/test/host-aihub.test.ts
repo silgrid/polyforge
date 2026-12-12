@@ -1,4 +1,4 @@
-// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts apps/workstation/service/workspaces.ts apps/workstation/service/settings-service.ts apps/workstation/service/test/station-fake.ts packages/hub/test/projects-hub.ts
+// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts packages/settings/src/settings-service.ts apps/workstation/service/test/station-fake.ts packages/hub/test/projects-hub.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -9,8 +9,8 @@ import { createHostAihub, defaultHubFacts, defaultHubIdentity, isBuiltinServer, 
 import type { DefaultHub } from '../src/host-aihub.ts';
 import type { HttpError } from '../../../apps/workstation/service/http.ts';
 import { createProjectsRoute } from '../src/projects.ts';
-import { createSettingsService } from '../../../apps/workstation/service/settings-service.ts';
-import { createWorkspaces } from '../../../apps/workstation/service/workspaces.ts';
+import { createSettingsService } from '../../settings/index.ts';
+import { createWorkspaces } from '../../workspace/src/workspaces.ts';
 import { serveRoute } from '../../../apps/workstation/service/test/data-routes.ts';
 import { projectsHub } from './projects-hub.ts';
 import { fakeStation, ok } from '../../../apps/workstation/service/test/station-fake.ts';

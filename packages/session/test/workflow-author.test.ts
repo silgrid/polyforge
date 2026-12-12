@@ -19,7 +19,7 @@ import { PiWeb } from '../../../apps/client/src/shared/pi-web.ts';
 import { Workstation } from '../../../apps/client/src/shared/workstation.ts';
 import { createPiAdapter } from '../src/adapters/pi.ts';
 import type { Adapter, HostToolsLaunch, RuntimeInput } from '../src/adapters/types.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 import { authorBridge, authorTools } from '../../../apps/workstation/service/workflows.ts';
 import { fakeStation, ok } from '../../../apps/workstation/service/test/station-fake.ts';

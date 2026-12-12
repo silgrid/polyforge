@@ -6,7 +6,7 @@
 //   node --conditions=source lockchild.ts sleep                 print "up", wait to be killed (a live stranger pid)
 
 import { withWriteLock } from '@polyforge/kernel';
-import { editConfigFile } from '@polyforge/pf-core/config';
+import { editConfigFile } from '../../../../settings/src/index.ts';
 
 const [mode, file, n] = process.argv.slice(2);
 

@@ -9,10 +9,8 @@
 // Every degradation is a field: an unreachable station, an invalid
 // .polyforge.yaml or a Host cli.toml that does not load still exits 0.
 
-import {
-  bundles, humanMergeSteps, loadFileConfig, loadWorkspaceYAML, resolveSteps, skippedSteps, stepParamSources, taskModels,
-  type Catalog, type WorkspaceConfig,
-} from '@polyforge/pf-core/config';
+import { bundles, loadFileConfig, resolveSteps, stepParamSources, taskModels, type Catalog } from '../../../../settings/src/index.ts';
+import { humanMergeSteps, loadWorkspaceYAML, skippedSteps, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
 import { go, type GoType } from '../../../../contract/index.ts';
 import { installedState, Lane, LaneSet, hasInstalledRecord, SourceInstalled, Step, type GoInt } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/index.ts';

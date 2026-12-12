@@ -10,7 +10,7 @@
 #   reach  env (whoever sets the process environment: the image, compose, the Mac's docker run) | intent (any app on the
 #          phone, through an exported component) | run-as (the phone's owner with USB debugging: adb run-as/devtools)
 #          | build | none (code only: tests replace a variable)
-#   where  the files that read it, as <root>/<path> (roots: client, workstation, site, android, ios, packages),
+#   where  the files that read it, as <root>/<path> (roots: client, workstation, station, hostop, site, android, ios, packages),
 #          comma-separated
 # The release gate (lib/steps/knob-audit.sh) fails on a knob read in the product that is not listed here, on any env
 # knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.

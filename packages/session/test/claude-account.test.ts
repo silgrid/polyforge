@@ -11,7 +11,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../src/adapters/types.ts';
 import { ClaudeAccount } from '../src/claude-account.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 import { later } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
 

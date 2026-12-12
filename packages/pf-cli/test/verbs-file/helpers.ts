@@ -22,7 +22,7 @@ class Sink {
   }
 }
 
-/** One in-process pf run; env is the whole environment (process.env is swapped for the run: pf-core's config reads it). */
+/** One in-process pf run; env is the whole environment (process.env is swapped for the run: settings config reads it). */
 export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string; cwd?: string } = {}): Promise<{ code: number; stdout: string; stderr: string }> {
   const home = mkdtempSync(join(tmpdir(), 'c1-home-'));
   const full: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: home, ...env };

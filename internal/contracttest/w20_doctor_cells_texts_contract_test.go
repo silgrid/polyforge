@@ -1,6 +1,6 @@
 package test
 
-// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, skills/polyforge/verbs/init.md, packages/pf-cli/src/verbs/config/config.ts, packages/pf-cli/src/verbs/doctor/ladder.ts
+// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, skills/polyforge/verbs/init.md, packages/pf-cli/src/verbs/config/config.ts, packages/host/src/verbs/doctor/ladder.ts
 
 // w20_doctor_cells_texts_contract_test.go (polyforge#20, AC7): the
 // shipped texts state the per-Cell doctor and the machine-wide ensure
@@ -116,7 +116,7 @@ func TestW20DoctorCellsTextsContract(t *testing.T) {
 		{
 			// the doctor's auth wording points at the Cell's file, not
 			// the retired PF_API_KEY hint (workbench#350's ledger item)
-			"packages/pf-cli/src/verbs/doctor/ladder.ts",
+			"packages/host/src/verbs/doctor/ladder.ts",
 			[]string{"fix the api key (config api_key in "},
 			[]string{"config api_key / PF_API_KEY"},
 		},

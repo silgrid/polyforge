@@ -8,6 +8,10 @@
     ".": "./src/index.ts",
     "./host": "./index.ts"
   },
+  "dependencies": {
+    "@polyforge/settings": "0.0.0",
+    "@polyforge/workspace": "0.0.0"
+  },
   "scripts": {
     "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"

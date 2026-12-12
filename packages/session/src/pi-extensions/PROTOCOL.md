@@ -55,7 +55,7 @@ Pi 在读 stdin 之前跑完 `session_start`，所以两条握手都先于第一
 ├── settings.json        主机发布的子代理设置 {"subagents": {enabled, limit, model, default?}}（§9.3、§10；只有主机写）
 ├── agents/<name>.md     自定义子代理类型，Pi 与 Claude Code 共用（§10；页面或用户写，扩展只读）
 ├── claude-agents.json   主机把带 claude-tools 的类型编译成 Claude 的 --agents 文件（§10.4；只有主机写）
-├── claude-subagents.json  Claude 子代理设置（claude-subagent-settings.ts；只有主机写）
+├── claude-subagents.json  Claude 子代理设置（packages/settings/src/claude-subagent-settings.ts；只有主机写）
 ├── bg-tasks/<piSessionId>/<taskId>/
 │   ├── task.json        任务记录（BgTaskInfo，含 notified）
 │   └── log              stdout+stderr，上限 64 MiB
@@ -312,7 +312,7 @@ prompt）；10 分钟后会话仍忙则作为 follow-up 排队。每条工作只
 ### 9.3 子代理设置（启用、数量、模型）
 
 owner 在 设置 → Harness → 子代理 → Pi 设置三项。主机存在 `<state>/subagent-settings.json`（与 Harness 的其他设置
-`session-defaults.json` 同目录，按 harness 分键：`{"pi": {"enabled", "limit", "model"}, "claude": {…}}`，`subagent-settings.ts`），
+`session-defaults.json` 同目录，按 harness 分键：`{"pi": {"enabled", "limit", "model"}, "claude": {…}}`，`packages/settings/src/subagent-settings.ts`），
 并把 Pi 的生效值发布到 `~/.pi/agent/polyforge/settings.json`：
 
 ```json

@@ -1,5 +1,5 @@
 // carries: packages/contract/src/harness-options.ts, packages/session/src/host.ts, apps/workstation/service/station.ts
-// carries: packages/session/src/store.ts, apps/workstation/service/settings-service.ts, packages/session/src/adapters/*.ts
+// carries: packages/session/src/store.ts, packages/settings/src/settings-service.ts, packages/session/src/adapters/*.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { pi } from '../src/adapters/pi.ts';
 import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 
 async function fixture(t: TestContext) {

@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/debug/*, apps/workstation/service/host-resources*
+// carries: apps/client/src/renderer/debug/*, packages/host/src/host-resources*
 // The 调试 panel's 主机资源 card on a desktop (client README「调试面板」, polyforge#315): on top of the side panel, one
 // GET /api/workstation/resources every 5 s while it shows and the page is visible; a host's own limits, nothing
 // readable, a host without the route; the time choice beside the title, its history from the host on opening and on each

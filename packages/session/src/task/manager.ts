@@ -20,7 +20,7 @@ import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { cli, formatTime } from '../../../contract/index.ts';
 import { PfError, errorText, abortableSleep } from '@polyforge/kernel';
 import { conciseRule, of as harnessOf, parseCandidate, taskProhibitedActions } from '../harness/index.ts';
-import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/pf-core/layout';
+import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '../../../workspace/src/index.ts';
 import { supportsUsage } from '../parse/index.ts';
 import { failover, transientBackoff, transientCause, type Defaults } from '../supervise/index.ts';
 import { RunFailure, StuckError, type Runner, type RunOutcome } from './dispatch.ts';

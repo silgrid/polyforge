@@ -6,16 +6,18 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { backgroundId, matchWorkspace, nameProviders } from '../../../packages/contract/src/index.ts';
 import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src/index.ts';
+import { createFeedbackRoute, createGitHub, createGitIdentity, createHostHealth, debugPath, handleDebug,
+  handleResources, resourcesPath, startResourceSampler, type DebugSources } from '../../../packages/host/index.ts';
 import { claudeTranscript } from '../../../packages/session/src/adapters/claude-fork.ts';
 import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
 import { Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from '../../../packages/session/src/claude-account.ts';
-import { createClientState, maxClientStateRequestBytes } from './client-state.ts';
+import {
+  createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
+  createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
+  createSessionDefaults, createSubagentSettings,
+} from '../../../packages/settings/index.ts';
 import { createDashboardRoute, createWorkItemsRoute } from '../../../packages/workitem/index.ts';
-import { debugPath, handleDebug } from './debug-snapshot.ts';
-import type { DebugSources } from './debug-snapshot.ts';
-import { authorizedCwd } from './config.ts';
-import type { Config } from './config.ts';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload,
   sessionFileEntry, sessionFileText, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
@@ -24,18 +26,13 @@ import {
 } from '../../../packages/files/src/index.ts';
 import { sessionImageRoute } from '../../../packages/session/src/history-images.ts';
 import { forkSession, rewindSession } from '../../../packages/session/src/fork.ts';
-import { createGitHub } from './github.ts';
-import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { SessionHost } from '../../../packages/session/src/host.ts';
 import { createHostAihub } from '@polyforge/hub/host';
-import { createHostHealth } from './host-health.ts';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { createMemoryRoute, watchHostMemory } from '../../../packages/memory/index.ts';
-import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from '../../../packages/session/src/harness-instructions.ts';
-import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import { postedAccess } from '../../../packages/session/src/permissions.ts';
 import { claudeBackgroundTranscript } from '../../../packages/session/src/claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from '../../../packages/session/src/pi-background.ts';
@@ -44,24 +41,18 @@ import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from
 import { createProjectsRoute } from '@polyforge/hub/host';
 import { createUsersRoute } from '@polyforge/hub/host';
 import { createRequestIds } from './request-ids.ts';
-import { createSettingsService } from './settings-service.ts';
 import { linkSessionSkills, skillIssue } from '../../../packages/session/src/session-skills.ts';
-import { createSessionDefaults } from './session-defaults.ts';
 import { polyforgeDataRoot } from '../../../packages/session/src/pi-extensions/common.ts';
-import { createSubagentSettings } from './subagent-settings.ts';
 import { createEventStreams, streamRoute } from './event-stream.ts';
-import { startResourceSampler } from './host-resource-history.ts';
-import { handleResources, resourcesPath } from './host-resources.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '../../../packages/session/src/store.ts';
 import type { Harness, Session } from '../../../packages/session/src/store.ts';
 import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
-import { createFeedbackRoute } from './feedback.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
 import { createLaneAnalysis } from './lane-analysis.ts';
-import type { RouteHandler } from './workspace-index.ts';
-import { createWorkspaces } from './workspaces.ts';
+import type { RouteHandler } from '../../../packages/workspace/src/index.ts';
+import { createWorkspaces } from '../../../packages/workspace/src/workspaces.ts';
 import { offlinePf, pfEnv } from './station-pf.ts';
 
 const maintenanceLeaseMs = 60_000;

@@ -2,16 +2,12 @@
 // sees the draft first; issue prints a prefilled new-issue link the user opens and submits with their own account.
 
 import { readFileSync } from 'node:fs';
-import type * as fbt from '@polyforge/pf-core/feedback';
-import { MY_ISSUES_URL } from '@polyforge/pf-core/feedback';
+import { feedback, issue, preview, type IssueResult } from '../../../../host/src/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import type { OpContext } from '../../kernel/op.ts';
-import { issue, preview, type IssueResult } from './ops.ts';
-
-export { issue, preview, type IssueResult, type PreviewInput } from './ops.ts';
 
 const usage =
   'pf feedback preview [--wi WI] [--step S] [--log FILE]... [--include chat,code] [--error-code CODE] [--kind bug|suggestion] [--client-version V]\n' +
@@ -30,7 +26,7 @@ const usage =
   'the issue is public. A body too long for the link is cut; the rest is\n' +
   'printed below the link, to paste into the issue. A screenshot can be pasted\n' +
   'on the GitHub page.\n\n' +
-  `Your issues: ${MY_ISSUES_URL}\n` +
+  `Your issues: ${feedback.MY_ISSUES_URL}\n` +
   'Not available inside a workflow step or a task agent.';
 
 async function opContextOrNull(cli: CliContext): Promise<{ ctx: OpContext | null; err: Error | null }> {
@@ -97,9 +93,9 @@ async function runIssue(cli: CliContext, args: readonly string[]): Promise<void>
   const rest = parseCommandArgs(f, args);
   if (rest.length !== 0) throw new Error(`feedback issue: unexpected arguments [${rest.join(' ')}]`);
   if (from.value === '') throw new Error('feedback issue: --from FILE (or - for stdin) is required: the draft pf feedback preview printed, after the user reviewed it');
-  let draft: fbt.Draft;
+  let draft: feedback.Draft;
   try {
-    draft = JSON.parse(readInput(cli, from.value)) as fbt.Draft;
+    draft = JSON.parse(readInput(cli, from.value)) as feedback.Draft;
   } catch (err) {
     throw new Error(`feedback issue: the draft is not readable JSON: ${(err as Error).message}`);
   }

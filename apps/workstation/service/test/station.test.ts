@@ -22,12 +22,12 @@ import { allowAll, presets, sameAccess } from '../../../../packages/session/src/
 import type { Access } from '../../../../packages/session/src/access/index.ts';
 import { DeliveryRefused } from '../../../../packages/session/src/adapters/types.ts';
 import type { Adapter, RuntimeInput } from '../../../../packages/session/src/adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../../../../packages/session/src/store.ts';
 import { maxUploadBytes } from '../../../../packages/files/src/index.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
-import { settingsStation } from './settings-station.ts';
+import { settingsStation } from '../../../../packages/settings/test/settings-station.ts';
 import { fakeStation } from './station-fake.ts';
 
 const password = 'fixture only';

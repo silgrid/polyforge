@@ -8,7 +8,7 @@
 //
 // The override op is shared with the station (F1 calls it directly).
 
-import { normalizeModels } from '@polyforge/pf-core/config';
+import { normalizeModels } from '../../../../settings/src/index.ts';
 import { protocol } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';

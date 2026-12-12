@@ -17,7 +17,7 @@ import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { SESSION_RULES } from '../../session/src/adapters/session-rules.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createPreview, parseListeners } from '../src/preview.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 import { later, stop } from '../../../apps/workstation/service/test/fixtures/teardown.ts';

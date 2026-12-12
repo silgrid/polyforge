@@ -13,7 +13,7 @@ import type { ClaudePermissionRules } from '../access/index.ts';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
-import { withUserBin } from '../../../../apps/workstation/service/user-bin.ts';
+import { withUserBin } from '../../../host/src/user-bin.ts';
 import { HttpError } from '../../../../apps/workstation/service/http.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../../../../apps/workstation/service/compile-cache.ts';

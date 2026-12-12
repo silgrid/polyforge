@@ -50,7 +50,16 @@ test('the hub entry exposes the AIHub client and machine signing', async () => {
   assert.equal(typeof mod.sign, 'function');
 });
 
-for (const sub of ['config', 'layout', 'workflow', 'capsule']) {
+for (const name of ['settings', 'workspace']) {
+  test(`@polyforge/${name} resolves to its source`, { timeout: 30_000 }, async () => {
+    const url = import.meta.resolve(`@polyforge/${name}`);
+    assert.equal(fileURLToPath(url), fileURLToPath(new URL(`${name}/src/index.ts`, packages)));
+    const mod = await import(`@polyforge/${name}`);
+    assert.ok(Object.keys(mod).length > 0);
+  });
+}
+
+for (const sub of ['workflow', 'capsule']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

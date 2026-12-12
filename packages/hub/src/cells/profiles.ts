@@ -2,7 +2,7 @@
 // Go: internal/polyforge/daemon/profiles.go (profileInfo, cellMaxConcurrentJobs) and cells.go profilesRoute. The Cell
 // layer's own GET /profiles is not ported (TS-SPLIT §9.1 R-2: every Cell is Hosted, the Host answers it).
 
-import { indexOf } from '@polyforge/pf-core/config';
+import { indexOf } from '../../../settings/src/index.ts';
 import { normalizeServer } from '../config/cellcfg.ts';
 import type { cli } from '../../../contract/index.ts';
 import type { HubCore } from './core.ts';

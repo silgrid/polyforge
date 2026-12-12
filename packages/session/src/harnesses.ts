@@ -9,10 +9,10 @@ import { lookPathSync, errorText } from '@polyforge/kernel';
 import type { cli } from '../../contract/index.ts';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from './runtime/spawn/index.ts';
 import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
-import { contains } from '../../../apps/workstation/service/config.ts';
+import { contains } from '../../settings/src/config.ts';
 import { record } from '../../../apps/workstation/service/http.ts';
 import type { Harness } from './store.ts';
-import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from '../../../apps/workstation/service/tool-install.ts';
+import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from '../../host/src/tool-install.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes

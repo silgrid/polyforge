@@ -1,5 +1,5 @@
 {
- "comment": "Go's answers for the byte-preserving .polyforge.yaml step editor (internal/polyforge/cli/config_yaml_edit.go, polyforge#286 dev.29 B2). Written by PF_WRITE_B2_YAMLEDIT_VECTORS=1 GOWORK=off go test -count=1 -run B2YAMLEdit ./internal/polyforge/cli (from the repository root); replayed by packages/pf-core/test/config-yamledit.test.ts. Invalid UTF-8 bytes are lone surrogate escapes \\udcXX.",
+ "comment": "Go's answers for the byte-preserving .polyforge.yaml step editor (internal/polyforge/cli/config_yaml_edit.go, polyforge#286 dev.29 B2). Written by PF_WRITE_B2_YAMLEDIT_VECTORS=1 GOWORK=off go test -count=1 -run B2YAMLEdit ./internal/polyforge/cli (from the repository root); replayed by packages/workspace/test/config-yamledit.test.ts. Invalid UTF-8 bytes are lone surrogate escapes \\udcXX.",
  "texts": [
   "# header comment\u000asummarize:\u000a  models: [\"pi:s\"]\u000a  # summarize comment\u000asteps:\u000a  alpha:\u000a    # grill comment\u000a    grill:\u000a      models: [\"pi:before\"]\u000a      # grill trailing comment\u000a    # code comment\u000a    code:\u000a      models: [\"pi:code\"]\u000a    default: { models: [\"pi:d\"] }\u000amemory_policy:\u000a  default: { record: [a] }\u000a",
   "",

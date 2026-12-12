@@ -1,7 +1,7 @@
 import { createHash, randomBytes, scryptSync, timingSafeEqual } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { readSmallFile, writeFileAtomic } from '../../../apps/workstation/service/state-file.ts';
+import { readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
 
 const cookieName = 'pi_web_session';
 /**
