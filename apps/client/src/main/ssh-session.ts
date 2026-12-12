@@ -254,8 +254,16 @@ export class SshConnection {
 
   /** Main only: binds a read-only observer to the same previously remembered public-key login. */
   matchesRememberedLogin(target: Readonly<SshTarget>, key: Readonly<SshHostKey>): boolean {
+    return target.user !== 'root' && this.matchesPinnedLogin(target, key);
+  }
+
+  matchesPinnedRootLogin(target: Readonly<SshTarget>, key: Readonly<SshHostKey>): boolean {
+    return target.user === 'root' && this.matchesPinnedLogin(target, key);
+  }
+
+  private matchesPinnedLogin(target: Readonly<SshTarget>, key: Readonly<SshHostKey>): boolean {
     const pinned = pinnedLogins.get(this);
-    return this.alive && !!pinned && pinned.target.user !== 'root' && target.host === pinned.target.host &&
+    return this.alive && !!pinned && target.host === pinned.target.host &&
       target.port === pinned.target.port && target.user === pinned.target.user &&
       key.fingerprint === pinned.key.fingerprint && key.algorithm === pinned.key.algorithm;
   }

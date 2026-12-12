@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { HostOpResume, HostOpState } from '../src/main/hostop-transport.ts';
-import { nativeProgress } from '../src/main/remote-install-native.ts';
+import { readIdleRootHistory, type HostOpResume, type HostOpState } from '../src/main/hostop-transport.ts';
+import { nativeProgress, nativeUIFlow } from '../src/main/remote-install-native.ts';
+import type { SshConnection } from '../src/main/ssh-session.ts';
 import { NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
@@ -104,6 +105,196 @@ test('upgrade selects the prepared candidate; rollback uses current and checks t
   assert.deepEqual(f.intent?.op, { id: 'op_20261211T093000Z_ab12', kind: 'rollback', releaseDir: `${releases}/${previous.current}`,
     to: previous.version, client: 'desktop', snapshot: previous.snapshot, releaseSource: { type: 'dev', sha256 }, targetSource: { type: 'channel', sha256 } });
   assert.equal(f.order.filter(item => item === 'prepare').length, 1);
+});
+
+function preparedFixture() {
+  const f = fixture();
+  const base = f.deps.exec;
+  let current = previous.current;
+  let uid = '0';
+  let owner = 'root';
+  let stageSource = 'dev';
+  let stageDigest = sha256;
+  let authorized = true;
+  let busy = false;
+  let history = 'fixture history';
+  let currentDigest = 'a'.repeat(64);
+  const from = { type: 'channel', sha256: 'a'.repeat(64) } as const;
+  f.deps.exec = async (argv, stdin) => {
+    const ok = (stdout: string) => ({ code: 0, stdout, stderr: '' });
+    if (argv[0] === 'id') return ok(uid);
+    if (argv[1] === 'show') return ok(`LoadState=loaded\nUser=${owner}\n`);
+    if (argv[0] === 'readlink') return ok(`releases/${current}\n`);
+    if (argv.join(' ') === `cat -- ${releases}/${version}/.release.json`) {
+      return ok(JSON.stringify({ version, minClient: '0.3.0-rc.4', source: { type: stageSource, sha256: stageDigest } }));
+    }
+    return base(argv, stdin);
+  };
+  const prepare = f.deps.prepare;
+  f.deps.prepare = async (...args) => {
+    assert.equal(args[2], 'verify-dev-bytes');
+    return prepare(...args);
+  };
+  const flow = new NativeRemote(f.deps);
+  const policy = {
+    live: () => authorized,
+    async observe(installed: string, proof?: { releaseDir: string; releaseSource: { type: string; sha256: string } }) {
+      f.order.push('observe');
+      assert.equal(installed, previous.current);
+      if (busy) throw new Error('fixture host busy');
+      if (proof) assert.deepEqual(proof, { releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 },
+        platform: 'linux/amd64', minClient: '0.3.0-rc.4' });
+      return { currentSource: { ...from, sha256: currentDigest }, history };
+    },
+  };
+  return { ...f, flow, policy, from, revoke: () => { authorized = false; }, setCurrent: (value: string) => { current = value; },
+    setUid: (value: string) => { uid = value; }, setOwner: (value: string) => { owner = value; },
+    setStageSource: (value: string) => { stageSource = value; }, setStageDigest: (value: string) => { stageDigest = value; },
+    makeBusy: () => { busy = true; }, changeHistory: () => { history = 'new history'; },
+    changeCurrentSource: () => { currentDigest = 'd'.repeat(64); } };
+}
+
+test('a scoped upgrade exposes a candidate only after preparation and never allocates or writes an operation', async () => {
+  const f = preparedFixture();
+  f.deps.newId = () => assert.fail('prepare cannot allocate an operation');
+  assert.deepEqual(await f.flow.preflight().then(report => report.versions), [version]);
+  assert.deepEqual(f.order, []);
+  assert.deepEqual(await f.flow.prepareUpgrade(version, f.policy), {
+    version, current: previous.current, currentSource: f.from, source: { type: 'dev', sha256 },
+  });
+  assert.deepEqual(f.order, ['observe', 'prepare', 'observe']);
+  assert.equal(await f.deps.readIntent(), null);
+});
+
+test('manual upgrade still stages and launches once after its caller explicitly starts it', async () => {
+  const f = fixture();
+  const prepare = f.deps.prepare;
+  f.deps.prepare = async (...args) => {
+    assert.equal(args[2], undefined);
+    return prepare(...args);
+  };
+  await new NativeRemote(f.deps).start({ kind: 'upgrade', version });
+  assert.deepEqual(f.order, ['prepare', 'persist', 'start']);
+  assert.equal(f.intent?.op.kind, 'upgrade');
+  assert.deepEqual(f.intent?.op.releaseSource, { type: 'dev', sha256 });
+});
+
+test('prepared projection refuses bad selection, account, ownership, digest, compatibility and competing state', async () => {
+  const badCases: [string, (f: ReturnType<typeof preparedFixture>) => void, RegExp][] = [
+    ['denied scope', f => f.revoke(), /会话/],
+    ['non-root login', f => f.setUid('1000'), /预检/],
+    ['unit owned by another user', f => f.setOwner('someone'), /预检/],
+    ['same version', f => f.setCurrent(version), /更新的开发版/],
+    ['channel stamp', f => f.setStageSource('channel'), /摘要/],
+    ['digest mismatch', f => f.setStageDigest('c'.repeat(64)), /摘要/],
+    ['incompatibility', f => { f.deps.clientVersion = '0.3.0-rc.3'; }, /先更新客户端/],
+    ['competing remote operation', f => f.makeBusy(), /fixture host busy/],
+    ['invalid archive bytes', f => { f.deps.prepare = async () => { throw new Error('fixture digest mismatch'); }; }, /fixture digest mismatch/],
+  ];
+  for (const [label, change, error] of badCases) {
+    const f = preparedFixture();
+    change(f);
+    await assert.rejects(() => f.flow.prepareUpgrade(version, f.policy), error, label);
+    assert.equal(await f.deps.readIntent(), null, label);
+    assert.equal(f.order.some(action => action === 'persist' || action === 'start'), false, label);
+  }
+  const f = preparedFixture();
+  await assert.rejects(() => f.flow.prepareUpgrade('0.3.0-rc.6', f.policy), /开发版/);
+  assert.deepEqual(f.order, []);
+});
+
+test('preparation refuses changed authorization, current version or operation state after staging', async () => {
+  for (const [change, error] of [
+    [(f: ReturnType<typeof preparedFixture>) => f.revoke(), /会话/],
+    [(f: ReturnType<typeof preparedFixture>) => f.setCurrent('0.3.0-rc.4'), /已变更/],
+    [(f: ReturnType<typeof preparedFixture>) => f.makeBusy(), /fixture host busy/],
+    [(f: ReturnType<typeof preparedFixture>) => f.setUid('1000'), /已变更/],
+    [(f: ReturnType<typeof preparedFixture>) => f.setOwner('someone'), /已变更/],
+    [(f: ReturnType<typeof preparedFixture>) => f.changeHistory(), /已变更/],
+    [(f: ReturnType<typeof preparedFixture>) => f.changeCurrentSource(), /已变更/],
+  ] as const) {
+    const f = preparedFixture();
+    const prepare = f.deps.prepare;
+    f.deps.prepare = async (...args) => { const dir = await prepare(...args); change(f); return dir; };
+    await assert.rejects(() => f.flow.prepareUpgrade(version, f.policy), error);
+    assert.equal(await f.deps.readIntent(), null);
+    assert.equal(f.order.includes('start'), false);
+  }
+});
+
+test('a pending local operation is observed without writing a recovery intent or resuming', async () => {
+  const f = preparedFixture();
+  await new NativeRemote({ ...f.deps, prepare: async () => `${releases}/${version}` }).start({ kind: 'install', version });
+  const intent = await f.deps.readIntent();
+  f.order.length = 0;
+  f.deps.poll = async () => ({ status: 'running', events: [], resume: { recovery: { id: intent!.op.id, step: 'verify', attempt: 1, attempts: 1 },
+    async run() { assert.fail('prepare cannot resume'); } } });
+  await assert.rejects(f.flow.prepareUpgrade(version, f.policy), /尚未结束/);
+  assert.deepEqual(await f.deps.readIntent(), intent);
+  assert.deepEqual(f.order, []);
+});
+
+test('the root preparation adapter refuses unpinned or replaced scope before any host activity', async () => {
+  let pinned = false;
+  let allowed = true;
+  const target = { host: 'fixture.invalid', port: 22, user: 'root' };
+  const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'fixture fingerprint' };
+  const f = fixture();
+  let check = 0;
+  const connection = {
+    matchesPinnedRootLogin(gotTarget: unknown, gotKey: unknown) {
+      assert.deepEqual(gotTarget, { ...target, host: 'fixture.invalid' });
+      assert.deepEqual(gotKey, hostKey);
+      check++;
+      return pinned;
+    },
+    execArgv: () => assert.fail('unscoped preparation cannot contact the host'),
+  } as unknown as SshConnection;
+  const { prepareRootUpgrade } = nativeUIFlow({ target, hostKey, connection, userData: '/fixture-unused',
+    desktop: { clientVersion: f.deps.clientVersion, version: f.deps.version,
+      confirm: async () => assert.fail('prepare cannot prompt'), confirmRequest: async () => assert.fail('prepare cannot prompt') }, open: f.deps.open });
+  target.host = 'different.invalid';
+  await assert.rejects(prepareRootUpgrade(version, () => allowed), /会话/);
+  pinned = true;
+  allowed = false;
+  await assert.rejects(prepareRootUpgrade(version, () => allowed), /会话/);
+  assert.equal(check, 2);
+});
+
+test('host-wide idle guard rejects locks, uncertain or changing history and identical rolled-back targets', async () => {
+  const source = { type: 'dev', sha256 } as const;
+  const past = JSON.stringify({ v: 1, id: 'fixture', kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '10',
+    bootId: '10000000-2000-3000-4000-500000000000', attempt: 1, phase: 'rolling-back', step: 'verify', client: 'desktop', source, to: version });
+  const outcome = JSON.stringify({ t: 'fixture', step: 'verify', ev: 'rolled-back', attempt: 1 }) + '\n';
+  let marker = { code: 0, stdout: '', stderr: '' };
+  let history: string | undefined;
+  let events = outcome;
+  let changed = false;
+  let reads = 0;
+  const transport = { async exec(argv: readonly string[], stdin: string | null) {
+    assert.equal(stdin, null);
+    if (argv[3] === 'hostop-idle-root') { assert.equal(argv[4], hostDir); return marker; }
+    assert.equal(argv[3], 'hostop-read');
+    assert.equal(argv[5], 'root');
+    if (argv[4] === `${hostDir}/ops/fixture.jsonl`) return { code: 0, stdout: events, stderr: '' };
+    assert.equal(argv[4], `${hostDir}/host-op.last.json`);
+    const text = changed && ++reads > 1 ? undefined : history;
+    return { code: text === undefined ? 44 : 0, stdout: text ?? '', stderr: '' };
+  } };
+  assert.equal(await readIdleRootHistory(transport), '');
+  marker = { ...marker, code: 1 };
+  await assert.rejects(readIdleRootHistory(transport), /busy or uncertain/);
+  marker = { ...marker, code: 0, stderr: 'fixture warning' };
+  await assert.rejects(readIdleRootHistory(transport), /busy or uncertain/);
+  marker = { ...marker, stderr: '' };
+  history = past;
+  await assert.rejects(readIdleRootHistory(transport, { version, source }), /rolled back/);
+  assert.equal(await readIdleRootHistory(transport, { version, source: { ...source, sha256: 'c'.repeat(64) } }), past);
+  changed = true;
+  await assert.rejects(readIdleRootHistory(transport), /history changed/);
+  changed = false;
+  events = '';
+  await assert.rejects(readIdleRootHistory(transport), /outcome is uncertain/);
 });
 
 test('preflight fails closed for serve conflicts, mismatched tailnet, and unsupported system', async () => {

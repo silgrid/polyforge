@@ -13,7 +13,7 @@ import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import type { nativeSudoPrompt } from './native-sudo-prompt.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, ordinaryInstallFlow, type NativeSetupApproval } from './native-ordinary-install.ts';
-import { pollHostOp, resumeHostOp, retiredInstall, startHostOp } from './hostop-transport.ts';
+import { pollHostOp, readHostOpReleaseSource, readIdleRootHistory, resumeHostOp, retiredInstall, rootInstall, startHostOp, verifyRelease } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { inspectUninstall, lifecycleRequestOffer, sendLifecycleRequest, verifyUninstallStart } from './remote-install-lifecycle.ts';
 import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
@@ -99,7 +99,8 @@ export function nativeUIFlow(input: DesktopLogin & {
   const path = join(dir, `${nativeIntentKey(target, hostKey)}.json`);
   const root = new NativeRemote({
     ...transport,
-    prepare: (...args) => prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) }, ...args),
+    prepare: (dir, artifact, verifyBytes) =>
+      prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) }, dir, artifact, undefined, verifyBytes),
     inspectUninstall: () => inspectUninstall(transport),
     verifyUninstall: op => verifyUninstallStart(transport, op),
     request: (...args) => sendLifecycleRequest(transport, ...args),
@@ -115,7 +116,10 @@ export function nativeUIFlow(input: DesktopLogin & {
         if (error.code === 'ENOENT') return null;
         throw error;
       });
-      return bytes ? JSON.parse(bytes.toString('utf8')) as NativeIntent : null;
+      if (!bytes) return null;
+      const intent: unknown = JSON.parse(bytes.toString('utf8'));
+      if (!isRecord(intent) || !isRecord(intent.op)) throw new NativeClientError('无法确认保存的主机操作记录。');
+      return intent as NativeIntent;
     },
     async writeIntent(intent) {
       await privateDirectory(fs, dir, true);
@@ -145,7 +149,24 @@ export function nativeUIFlow(input: DesktopLogin & {
     },
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
-  return { root, ordinary };
+  const pinnedTarget = Object.freeze({ ...target }), pinnedKey = Object.freeze({ ...hostKey });
+  // The desktop caller owns the authorization lifetime and the existing per-host action slot.
+  async function prepareRootUpgrade(version: string, authorized: () => boolean) {
+    const live = () => connection.matchesPinnedRootLogin(pinnedTarget, pinnedKey) && authorized();
+    const candidate = await root.prepareUpgrade(version, {
+      live,
+      async observe(current, prepared) {
+        const currentSource = await readHostOpReleaseSource(transport, 'linux-root', `${rootInstall}/releases/${current}`, current);
+        if (prepared) await verifyRelease(transport, 'linux-root', prepared.releaseDir, version, prepared.releaseSource, prepared);
+        const history = await readIdleRootHistory(transport, prepared && { version, source: prepared.releaseSource });
+        return { currentSource, history };
+      },
+    });
+    if (!live()) throw new NativeClientError('原生主机会话已失效。');
+    return Object.freeze({ ...candidate, source: Object.freeze(candidate.source), currentSource: Object.freeze(candidate.currentSource),
+      target: pinnedTarget, hostKey: pinnedKey, isLive: live });
+  }
+  return { root, ordinary, prepareRootUpgrade };
 }
 
 /** Main only. The caller must capture the shown app-owned launcher at its sender guard and retain the same pinned login. */

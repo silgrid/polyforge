@@ -64,6 +64,17 @@ test('stages a verified dev archive, records provenance and reuses the exact rel
   } }), /provenance/);
 });
 
+test('preparation for a notification rechecks dev bytes on a matching staged release', linux, async t => {
+  const { root, pack, transport, release, archive } = fixture(t);
+  const artifact = pack();
+  assert.equal(await prepareHostOpRelease(transport, root, artifact), release);
+  assert.equal(await prepareHostOpRelease(transport, root, artifact, undefined, 'verify-dev-bytes'), release);
+  writeFileSync(archive, 'different fixture bytes');
+  await assert.rejects(prepareHostOpRelease(transport, root, artifact, undefined, 'verify-dev-bytes'), /digest mismatch/);
+  assert.equal(await prepareHostOpRelease(transport, root, artifact), release);
+  assert.deepEqual(readdirSync(join(root, '.dl')), []);
+});
+
 test('digest or package metadata failure does not publish a release', linux, async t => {
   const { root, pack, transport, release, archive } = fixture(t);
   const artifact = pack();
