@@ -376,12 +376,9 @@ in the host's settings before its first login.
   host stays usable; the new image is kept for a retry).
 
 **From 0.3.0-dev.28 to dev.29** (the release that moved the execution
-engine into the station): pause each running work item (`pf pause <wi>`) —
-or run `pf ops drain --upgrade` and wait until it answers idle (a settled
-pause counts as idle) — then upgrade the host's Bundle, then
-`pf answer <wi>`: the engine continues from the capsule. A forced drain
-interrupts running dispatches, and the engine's restart reconciliation
-treats them like a crash. A rollback to dev.28 keeps the built-in AIHub's
+engine into the station): pause each running work item (`pf pause <wi>`),
+then upgrade the host's Bundle, then `pf answer <wi>`: the engine
+continues from the capsule. A rollback to dev.28 keeps the built-in AIHub's
 data and the on-disk state. A data dir still on the pre-Cell layout is
 migrated on dev.28 first: dev.29 requires `layout-version=cells-v1`.
 dev.29's image is base level 3 (it adds `curl` and `govulncheck`), so an
