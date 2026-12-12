@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { parseHostVersion } from '@polyforge/shared';
 import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
@@ -80,29 +81,26 @@ function readCapacity(value: unknown): SettingsCapacity | undefined {
   return { cpus, memoryMiB, rows: read as SettingsCapacity['rows'] };
 }
 
+/** The host's release (`/api/version`): the Bundle version the brand and 此主机 show; undefined when the host names none. */
+async function bundleVersion(signal: AbortSignal): Promise<string | undefined> {
+  const release = await request('/api/version', signal).catch(() => undefined);
+  return parseHostVersion(release?.version) ? release!.version as string : undefined;
+}
+
 async function readSettings(signal: AbortSignal): Promise<SettingsSnapshot> {
-  const row = await request('/api/settings', signal);
+  const [row, version] = await Promise.all([request('/api/settings', signal), bundleVersion(signal)]);
   const lists = ['harnessDefaults', 'cells', 'tiers'] as const;
   for (const field of lists) {
     if (row[field] !== undefined && !Array.isArray(row[field])) throw new Error('主机返回了无效的设置列表。');
   }
-  const { bundleVersion, bundlePreviousVersion } = row;
-  if (bundleVersion !== undefined && (typeof bundleVersion !== 'string' || !bundleVersion.trim())) {
-    throw new Error('主机返回了无效的版本号。');
-  }
-  if (bundlePreviousVersion !== undefined) {
-    if (!bundleVersion || (bundlePreviousVersion !== null && (typeof bundlePreviousVersion !== 'string' || !bundlePreviousVersion.trim()))) {
-      throw new Error('主机返回了无效的上一版版本号。');
-    }
-  }
   const harnessCatalogs = readHarnessCatalogs(row.harnessCatalogs);
   const piAuthorizations = readPiAuthorizations(row.piAuthorizations);
-  if (!lists.some(field => Object.hasOwn(row, field)) && !harnessCatalogs && !piAuthorizations && !row.issues && !row.version && !bundleVersion) {
+  if (!lists.some(field => Object.hasOwn(row, field)) && !harnessCatalogs && !piAuthorizations && !row.issues && !row.version) {
     throw new Error('主机未返回设置数据。');
   }
   if (row.canAddCells !== undefined && typeof row.canAddCells !== 'boolean') throw new Error('主机返回了无效的添加 AIHub 权限。');
   const capacity = readCapacity(row.capacity);
-  return { ...row as SettingsSnapshot, capacity, canWriteCapacity: Boolean(capacity && row.canWriteCapacity === true), harnessCatalogs,
+  return { ...row as SettingsSnapshot, ...(version && { bundleVersion: version }), capacity, canWriteCapacity: Boolean(capacity && row.canWriteCapacity === true), harnessCatalogs,
     piAuthorizations, failures: readFailures(row.failures) };
 }
 

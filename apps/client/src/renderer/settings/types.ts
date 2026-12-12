@@ -191,8 +191,8 @@ export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', Lis
 export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {
   version?: string;
+  /** The host's release, from `/api/version`. */
   bundleVersion?: string;
-  bundlePreviousVersion?: string | null;
   canWriteTiers?: boolean;
   canWriteCapacity?: boolean;
   canWriteCells?: boolean;
@@ -254,8 +254,6 @@ export type SettingsViewProps = {
   settingsError?: string;
   onRefreshSettings?: SettingsAction;
   bundleVersion?: string;
-  /** The installed Bundle's previous version; null when it has none. */
-  bundlePreviousVersion?: string | null;
   /** 「退出此浏览器」 at the end of 此主机; App gives it to a browser only: the Mac app signs each host in by itself. */
   onSignOut?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;

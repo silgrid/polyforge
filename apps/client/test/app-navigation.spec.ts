@@ -1093,8 +1093,7 @@ test('已删除的工作空间 sits at the foot of the session list and folds as
 });
 
 test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {
-  await page.route('**/api/settings', route => route.fulfill({
-    json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18', bundlePreviousVersion: '0.3.0-dev.17' } }));
+  await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
   // Not connected: the name alone, no version, nothing to open.
   await expect(brand).toHaveText('Polyforge');
@@ -1128,7 +1127,7 @@ test('the brand names the connected host\'s version and opens its version popove
 });
 
 test('the brand shows the app icon beside the name, centred on it, signed out and in, at 1280 and 1440', async ({ page }, info) => {
-  await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18' } }));
+  await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
   await page.setViewportSize({ width: 1280, height: 800 });
   await expectBrandMark(brand);
