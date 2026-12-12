@@ -12,9 +12,10 @@ import { readHostOp, readHostOpEvents } from '../state.ts';
 
 test('uninstall accepts only a version, an operation id, a client label and optional resume', () => {
   const argv = ['uninstall', '--op', 'op_uninstall', '--from', '0.3.0-rc.5', '--client', 'desktop'];
-  assert.deepEqual(parseCli(argv), { kind: 'uninstall', id: 'op_uninstall', from: '0.3.0-rc.5', client: 'desktop', resume: false });
+  assert.deepEqual(parseCli(argv), { kind: 'uninstall', id: 'op_uninstall', from: '0.3.0-rc.5', client: 'desktop', resume: false, deleteData: false });
   assert.equal(parseCli([...argv, '--resume']).resume, true);
-  for (const bad of [['--delete-data'], ['--account', 'other'], ['--remote'], ['--from', '1.2.3']]) {
+  assert.equal(parseCli([...argv, '--delete-data']).deleteData, true);
+  for (const bad of [['--delete-data', 'yes'], ['--account', 'other'], ['--remote'], ['--from', '1.2.3']]) {
     assert.throws(() => parseCli([...argv, ...bad]), /hostop-invalid-arguments/);
   }
 });
@@ -105,8 +106,9 @@ async function fixture(t, account) {
       ` }));
     } }],
   });
-  const cli = ({ resume = false, kill, sudoUid } = {}) => {
-    const child = spawnSync(join(install, runtimePath), [join(install, scriptPath), ...argv, ...(resume ? ['--resume'] : [])], {
+  const cli = ({ resume = false, kill, sudoUid, deleteData = false } = {}) => {
+    const child = spawnSync(join(install, runtimePath), [join(install, scriptPath), ...argv, ...(deleteData ? ['--delete-data'] : []),
+      ...(resume ? ['--resume'] : [])], {
       cwd: tmp, encoding: 'utf8', timeout: 8_000, env: { HOME: tmp, PATH: '/usr/bin:/bin',
         ...(kill ? { FIXTURE_KILL: kill } : {}), ...(sudoUid ? { SUDO_UID: sudoUid } : {}) },
     });
@@ -127,7 +129,7 @@ async function fixture(t, account) {
     kept();
   };
   const helperRuns = () => config().calls.filter(([path]) => path === 'fixture-helper').length;
-  return { cli, config, saveConfig, events, host, install, unitsDir, kept, removed, helperRuns };
+  return { cli, config, saveConfig, events, host, install, state, workspace, unitsDir, kept, removed, helperRuns };
 }
 
 const asRoot = { skip: process.platform !== 'linux' || process.getuid() !== 0 };
@@ -171,6 +173,21 @@ test('an ordinary uninstall stops with needs-sudo until the root program ran, th
   assert.deepEqual(f.cli({ resume: true }), done);
   f.removed();
   assert.equal(f.helperRuns(), 0);
+});
+
+test('delete data removes the state directory last and never a workspace', asRoot, async t => {
+  for (const account of [root, ordinary]) {
+    const f = await fixture(t, account);
+    if (account === ordinary) {
+      assert.deepEqual(f.cli({ deleteData: true }), { ...done, exit: 3 });
+      assert.equal(existsSync(join(f.state, 'aihub/data/sample')), true);
+      rmSync(f.unitsDir, { recursive: true });
+    }
+    assert.deepEqual(f.cli({ deleteData: true, resume: account === ordinary }), done);
+    assert.equal(existsSync(f.install), false);
+    assert.equal(existsSync(f.state), false);
+    assert.equal(readFileSync(f.workspace, 'utf8'), 'workspace retained');
+  }
 });
 
 test('a failed Serve off is a warning and the uninstall still commits', asRoot, async t => {

@@ -4,7 +4,11 @@ Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回�
 
 原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库，只看退出码：0 已是当前 schema，3 需要迁移，1 且标准错误含 `aihub-schema-newer` 表示库比候选包更新；库锁占用时等待；其他结果一律失败、不触发迁移。
 
-保留数据卸载由配套桌面启动 `hostop uninstall`（root 经 `systemd-run`，普通账户脱离会话以本账户运行）：暂停、停服务后删系统文件——root 直接运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`；普通账户的 hostop 记一条 `needs-sudo` 等待事件并以退出码 3 结束，桌面用一次 sudo 运行同一程序后对原操作 `--resume`——再只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态、AIHub 数据和工作空间都不动。
+保留数据卸载由配套桌面启动 `hostop uninstall`（root 经 `systemd-run`，普通账户脱离会话以本账户运行）：暂停、停服务后删系统文件——root 直接运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`；普通账户的 hostop 记一条 `needs-sudo` 等待事件并以退出码 3 结束，桌面用一次 sudo 运行同一程序后对原操作 `--resume`——再只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态和 AIHub 数据默认不动；带 `--delete-data` 时，写完 `committed` 之后最后一步删掉整个状态目录（操作记录随之消失，状态目录和记录都不在即卸载完成）。工作空间永远不删。
+
+内置 AIHub 的恢复、删除、清空是同一个 hostop 的三种操作（`aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，都用当前版本的包），同一把锁、同一份事件日志：暂停（station 没在跑就跳过）→ 建 `hold`、只停 AIHub → 恢复快照（当前库进隔离区）/ 把库和快照整体挪进隔离区的一个条目再 `pf aihub init` 一个空库 / 永久删除隔离区 → 删 `hold`、启动 AIHub、等就绪 → `pf resume --host`。停服务之前失败什么都没改；之后失败操作停在 `stuck`、主机保持 `hold`，对同一操作 `--resume` 从失败的那步重试。
+
+回滚失败停在 `stuck` 时，可以对同一操作重试，也可以启动一个新的 `hostop install`：它接过锁并沿用原操作的快照，目标版本不认现有库（`aihub-schema-newer`）时用那份快照恢复，被换下的库进隔离区。
 
 以下容器路径仍适用于本机 Kiri 与旧容器主机，不是 Linux 原生包的安装方式。
 

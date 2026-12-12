@@ -3,10 +3,15 @@ import { snapshotName, versionName } from './linux.ts';
 
 export type CliArgs = { kind: 'root-setup'; account: string; remote: boolean } |
   { kind: 'request'; id: string; attempt: number; action: 'force' | 'cancel' } |
-  { kind: 'uninstall'; id: string; from: string; client: string; resume: boolean } | {
+  { kind: 'uninstall'; id: string; from: string; client: string; resume: boolean; deleteData: boolean } |
+  { kind: AihubKind; id: string; client: string; resume: boolean; snapshot?: string } | {
   kind: 'install' | 'upgrade' | 'rollback'; id: string; to: string; client: string;
   remote: boolean; resume: boolean; port?: number; rollbackSnapshot?: string;
 };
+
+export type AihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+const aihubKinds: readonly string[] = ['aihub-restore', 'aihub-delete', 'aihub-clear'] satisfies AihubKind[];
+export const isAihubOp = (args: CliArgs): args is Extract<CliArgs, { kind: AihubKind }> => aihubKinds.includes(args.kind);
 
 export function parseCli(argv: string[]): CliArgs {
   const invalid = (): never => { throw new OpError('hostop-invalid-arguments'); };
@@ -14,12 +19,13 @@ export function parseCli(argv: string[]): CliArgs {
   const allow = kind === 'root-setup' ? ['--account', '--remote'] : kind === 'install' ? ['--op', '--to', '--client', '--resume', '--port', '--remote'] :
     kind === 'upgrade' ? ['--op', '--to', '--client', '--resume'] : kind === 'rollback' ? ['--op', '--to', '--client', '--resume', '--snapshot'] :
     kind === 'request' ? ['--op', '--attempt', '--action'] :
-    kind === 'uninstall' ? ['--op', '--from', '--client', '--resume'] : invalid();
+    kind === 'uninstall' ? ['--op', '--from', '--client', '--resume', '--delete-data'] :
+    kind === 'aihub-restore' ? ['--op', '--client', '--resume', '--snapshot'] : aihubKinds.includes(kind) ? ['--op', '--client', '--resume'] : invalid();
   const flags = new Map<string, string>();
   for (let i = 0; i < rest.length; i++) {
     const k = rest[i];
     if (!allow.includes(k) || flags.has(k)) invalid();
-    if (k === '--remote' || k === '--resume') { flags.set(k, ''); continue; }
+    if (k === '--remote' || k === '--resume' || k === '--delete-data') { flags.set(k, ''); continue; }
     const v = rest[++i];
     if (!v || v.startsWith('--')) return invalid();
     flags.set(k, v);
@@ -43,7 +49,12 @@ export function parseCli(argv: string[]): CliArgs {
   if (kind === 'uninstall') {
     const from = flags.get('--from');
     if (!from || !versionName(from)) return invalid();
-    return { kind, id, from, client, resume: flags.has('--resume') };
+    return { kind, id, from, client, resume: flags.has('--resume'), deleteData: flags.has('--delete-data') };
+  }
+  if (kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear') {
+    const snapshot = flags.get('--snapshot');
+    if (kind === 'aihub-restore' && (!snapshot || !snapshotName(snapshot))) return invalid();
+    return { kind, id, client, resume: flags.has('--resume'), ...(snapshot ? { snapshot } : {}) };
   }
   if (kind !== 'install' && kind !== 'upgrade' && kind !== 'rollback') return invalid();
   const to = flags.get('--to'), rawPort = flags.get('--port');

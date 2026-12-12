@@ -68,5 +68,6 @@ export function uninstallPlatform(account: Account, layout: Layout, version: str
       rmSync(entry, { force: true });
       rmSync(install, { recursive: true, force: true });
     },
+    async removeState() { rmSync(state, { recursive: true, force: true }); },
   };
 }

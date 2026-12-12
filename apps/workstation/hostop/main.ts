@@ -1,6 +1,7 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { parseCli } from './cli.ts';
+import { runAihubOp } from './aihub.ts';
+import { isAihubOp, parseCli } from './cli.ts';
 import { accountPaths, linuxPlatform, nssAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
@@ -45,13 +46,22 @@ async function main(argv: string[]) {
       claimHostOp(hostDir, { id: args.id, kind: 'uninstall', from: args.from, cmd, client: args.client, source: releaseSource(release(args.from), args.from) });
     if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
     if (result.status === 'busy' || result.status === 'blocked') return 1;
-    const outcome = await runUninstall(result.run, uninstallPlatform(account, paths, args.from));
+    const outcome = await runUninstall(result.run, uninstallPlatform(account, paths, args.from), { deleteData: args.deleteData });
     // Exit 3 asks the client for the root uninstall program, then the same operation with --resume.
     return outcome === 'committed' ? 0 : outcome === needsSudo ? 3 : 1;
   }
+  if (isAihubOp(args)) {
+    const p = linuxPlatform(account, { kind: args.kind, id: args.id, remote: false });
+    if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
+    const version = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
+    if (!args.resume || active?.id === args.id) validateEntry(version);
+    const result = args.resume ? claimHostOp(hostDir, { id: args.id, resume: true }) :
+      claimHostOp(hostDir, { id: args.id, kind: args.kind, from: version, cmd, client: args.client, source: releaseSource(release(version), version) });
+    if (result.status === 'finished') return result.terminal.ev === 'committed' ? 0 : 1;
+    if (result.status === 'busy' || result.status === 'blocked') return 1;
+    return await runAihubOp(result.run, p, { snapshot: args.snapshot }) === 'committed' ? 0 : 1;
+  }
   const p = linuxPlatform(account, args);
-  // A fresh install cannot safely adopt an earlier transaction until it supports inherited snapshots.
-  if (!args.resume && args.kind === 'install' && active?.phase === 'stuck') throw new OpError('hostop-resume-stuck-operation');
   if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');
   const from = args.resume && active?.id === args.id ? active.from ?? '' : p.current();
   const invoking = args.kind === 'rollback' ? from : args.to;
