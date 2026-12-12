@@ -19,7 +19,7 @@ import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
 import type { NativePrepared, NativePreflight, NativeProgress } from '../shared/native-remote.ts';
 import type {
-  DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
+  DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostDirectories, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
   PrecheckResult, RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
   InstallerSource, WorkstationId, WorkstationInstall, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
@@ -1366,6 +1366,22 @@ export class RemoteInstaller {
     } finally { this.sessions.delete(session.id); }
   }
 
+  /** RemoteInstall.listDirectories: one SFTP read on the saved host `id`'s saved SSH target. */
+  async listDirectories(owner: number, id: unknown, path: unknown): Promise<SshResult<HostDirectories>> {
+    if (typeof id !== 'string' || !/^r-[0-9a-f]{16}$/.test(id) || typeof path !== 'string' || !path || path.length > 4096 ||
+        /[\0\n]/.test(path) || (path !== '.' && !path.startsWith('/'))) return failure('invalid');
+    const target = this.deps.saved().some(row => row.id === id) && (await this.targets())[id];
+    if (!target) return failure('not-found', { message: WORKSTATION_COPY.fail.notFound });
+    const session: Session = { id: newId(), owner, target, hostKey: { algorithm: '', fingerprint: '' }, busy: true };
+    this.sessions.set(session.id, session);
+    try {
+      return await this.withLogin(session, async connection => {
+        try { return { ok: true as const, ...await connection.listDirectories(path) }; }
+        catch { return failure('remote-failed', { message: '无法读取这个目录，请确认它存在且 SSH 账户有权访问。' }); }
+      });
+    } finally { this.sessions.delete(session.id); }
+  }
+
   /**
    * The image upgrade of `host`, found on the server by its address: the chosen channel's newest installer from its
    * signed envelope when newer than the host's image, checked by sha256 on the server, then install-workstation.sh --upgrade on the host's data directory with
@@ -1906,6 +1922,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.imageUpgradeJob, false, (_owner, id) => core.imageUpgradeJob(id));
   handle(channel.dismissImageUpgrade, false, (_owner, id) => { core.dismissImageUpgrade(id); });
   handle(channel.fetchHostCa, true, (owner, id) => core.fetchHostCa(owner, id));
+  handle(channel.listDirectories, true, (owner, id, path) => core.listDirectories(owner, id, path));
   // A shared AIHub's SSH target and upgrade (polyforge#302): the jobs are the app's, like the image upgrade's; their run
   // is detached on the server, so neither a closed page nor quitting stops it (no quit question). Only the Mac app's
   // pages reach these; a step agent has no way to this process.

@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { healthRunOf, systemPackagesOf } from '../src/renderer/settings/health-client.ts';
+import { healthRunOf } from '../src/renderer/settings/health-client.ts';
 import { doctorTable, healthCounts, healthRows, healthSections, phoneRows } from '../src/renderer/settings/health-rows.ts';
 import type { HealthRow } from '../src/renderer/settings/health-rows.ts';
 
@@ -99,9 +99,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['doctor:capsule retention:', 'workspace'], ['doctor:rebuildable artifacts:', 'workspace'],
   ['doctor:workspace scratch:', 'host'], ['doctor:disk watermark:', 'host'],
   ['harness:pi', 'host'], ['harness:claude', 'host'], ['harness-node', 'host'],
-  ['system-packages', 'host'], ['system-packages-unlisted', 'host'], ['system-packages-gh', 'host'], ['declared-packages', 'workspace'],
-  ['image', 'host'], ['aihub', 'host'], ['containers', 'host'], ['remote', 'host'], ['state-disk', 'host'], ['update-space', 'host'], ['umask', 'host'],
-  ['origin:ubuntu', 'host'], ['origin:npm', 'host'], ['origin:github', 'host'], ['origin:channel', 'host'], ['container-network', 'host'],
+  ['state-disk', 'host'], ['umask', 'host'], ['origin:npm', 'host'], ['origin:github', 'host'],
   ['linux-sandbox', 'host'],
 ];
 
@@ -111,17 +109,8 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
     doctor: { ok: true, checks: doctorNames.map(name => ({ name, status: 'pass', detail: 'ok' })),
       harnesses: { pi: { found: true, version: '0.70.0' }, claude: { found: false } } },
     harnessNode: { node: '/n', version: '24.1.0', npm: '/npm', requirements: [] },
-    packages: { support: 'ok', auto: true, mirror: 'china', packages: [{ name: 'git', installed: true, source: 'default' },
-      { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }], missing: [], declared: [{ repo: 'w/app', names: ['jq'] }],
-      gh: { ready: false }, unlisted: ['sl'] },
-    image: { image: { kind: 'base', version: '1', level: 4, platform: 'linux/amd64', stage0: 2 }, host: { platform: 'linux', dataDir: '/d' },
-      latest: null, update: { available: false, reasons: [] }, bundle: null },
-    aihub: { supported: true, enabled: true, state: 'running', dataPath: null, snapshots: [] } as never,
-    containers: { state: 'error', enabled: true }, remote: { state: 'failed', enabled: true },
-    bundle: { kind: 'bundle', current: '1', latest: '2', upgradable: true, space: { needBytes: 2, availableBytes: 1 } },
     disk: { path: '/s', totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
-    origins: (['ubuntu', 'npm', 'github', 'channel'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
-    containerNetwork: { status: 'pass', summary: 'ok' },
+    origins: (['npm', 'github'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     linuxSandbox: { restricted: false, profile: false, template: '/t' },
   });
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length);
@@ -254,116 +243,7 @@ test('Harness rows: installed, missing (去安装), all missing is 需要处理'
   assert.deepEqual([byId(old, 'harness:pi')!.status, byId(old, 'harness:pi')!.summary], ['warn', '版本不符合要求，见原文。']);
 });
 
-test('system packages: 默认列表 and 主机清单 each say what the container lacks with 全部重装; what apt installed outside the list is offered (加入清单)', () => {
-  const view = { ...structuredClone(packages), packages: [...structuredClone(packages).packages, { name: 'ripgrep', installed: false, source: 'list' },
-    { name: 'protobuf-compiler', installed: false, source: 'repo', repos: ['w/app'] }], missing: ['build-essential', 'ripgrep', 'protobuf-compiler'] };
-  const missing = byId(healthRows({ packages: view as never }), 'system-packages')!;
-  assert.deepEqual([missing.title, missing.group, missing.status, missing.summary, missing.action],
-    ['系统软件包', 'host', 'fail', '容器里缺少 2 个，逐项见下。', undefined]);
-  assert.deepEqual(missing.parts, [
-    { id: 'source:default', title: '默认列表', status: 'fail', summary: '缺少：build-essential。', action: { kind: 'reinstall', label: '全部重装' } },
-    { id: 'source:list', title: '主机清单', status: 'fail', summary: '缺少：ripgrep。', action: { kind: 'reinstall', label: '全部重装' } },
-  ]);
-  const one = byId(healthRows({ packages: structuredClone(packages) as never }), 'system-packages')!;
-  assert.deepEqual(one.parts?.map(part => [part.title, part.status, part.summary, part.action?.kind]),
-    [['默认列表', 'fail', '缺少：build-essential。', 'reinstall'], ['主机清单', 'pass', '1 个都已装好。', undefined]]);
-  const failed = byId(healthRows({ packages: { ...structuredClone(packages), job: { id: 'j', action: 'reinstall', names: ['build-essential'],
-    trigger: 'start', step: 'update', state: 'failed', elapsedMs: 10, error: '主机解析不了 mirrors.ustc.edu.cn 的地址（DNS）。', log: [] } } as never }), 'system-packages')!;
-  assert.equal(failed.summary, '容器里缺少 1 个，逐项见下。启动后的自动重装没有成功：主机解析不了 mirrors.ustc.edu.cn 的地址（DNS）。');
-  const working = byId(healthRows({ packages: { ...structuredClone(packages), job: { id: 'j', action: 'reinstall', names: ['build-essential'],
-    trigger: 'page', step: 'install', state: 'running', elapsedMs: 10, log: [] } } as never }), 'system-packages')!;
-  assert.deepEqual([working.status, working.summary, working.action, working.parts?.map(part => part.action)],
-    ['warn', '正在重装：build-essential。', undefined, [undefined, undefined]]);
-  // Only a repository's declaration missing: the host's own lists are complete; the declaration's row says it (工作空间).
-  const all = byId(healthRows({ packages: { ...structuredClone(packages), missing: ['protobuf-compiler'], packages: [{ name: 'jq', installed: true, source: 'list' },
-    { name: 'protobuf-compiler', installed: false, source: 'repo', repos: ['w/app'] }] } as never }), 'system-packages')!;
-  assert.deepEqual([all.status, all.summary], ['pass', '默认列表和主机清单的 1 个都已装好。']);
-  const notRoot = byId(healthRows({ packages: { ...structuredClone(packages), support: 'not-root', reason: 'not-root',
-    message: '装系统软件包需要以 root 运行的主机。…' } as never }), 'system-packages')!;
-  assert.deepEqual([notRoot.status, notRoot.summary, notRoot.action, notRoot.parts?.map(part => part.action)],
-    ['warn', '装系统软件包需要以 root 运行的主机。…', undefined, [undefined, undefined]]);
-  // dpkg not read: no part claims a package missing.
-  const unread = byId(healthRows({ packages: { ...structuredClone(packages), queryError: '无法读取已安装的系统软件包（dpkg-query 退出码 2）。' } as never }), 'system-packages')!;
-  assert.deepEqual([unread.status, unread.summary, unread.parts], ['warn', '无法读取已安装的系统软件包（dpkg-query 退出码 2）。', undefined]);
-  assert.equal(byId(healthRows({ packages: { ...structuredClone(packages), packages: [], missing: [] } as never }), 'system-packages'), undefined);
-  const offered = byId(healthRows({ packages: { ...structuredClone(packages), unlisted: ['net-tools', 'sl'] } as never }), 'system-packages-unlisted')!;
-  assert.deepEqual([offered.title, offered.group, offered.status, offered.action], ['清单外的包', 'host', 'warn',
-    { kind: 'adopt', label: '加入清单', names: ['net-tools', 'sl'] }]);
-  assert.equal(offered.summary, '终端里用 apt 装过、清单里没有：net-tools、sl。容器重建后它们会没有；加入清单后会自动装回。');
-  assert.equal(byId(healthRows({ packages: structuredClone(packages) as never }), 'system-packages-unlisted'), undefined);
-});
-
-test('仓库声明的系统软件包 (工作空间): each declaring repository its missing names, 加入主机清单 with those no host list holds', () => {
-  const view = { support: 'ok', auto: true, mirror: 'china', packages: [
-    { name: 'git', installed: false, source: 'default', repos: ['w/kv'] },
-    { name: 'protobuf-compiler', installed: false, source: 'repo', repos: ['w/app'] },
-    { name: 'libpq-dev', installed: false, source: 'repo', repos: ['w/app'] },
-    { name: 'libssl-dev', installed: true, version: '3.0', source: 'repo', repos: ['w/app', 'w/kv'] },
-  ], missing: ['git', 'protobuf-compiler', 'libpq-dev'], declared: [
-    { repo: 'w/app', names: ['protobuf-compiler', 'libpq-dev', 'libssl-dev'] },
-    { repo: 'w/kv', names: ['libssl-dev', 'git'] },
-    { repo: 'w/ok', names: ['libssl-dev'] },
-    { repo: 'w/bad', error: '不是有效的 JSON。' },
-  ] };
-  const row = byId(healthRows({ packages: view as never }), 'declared-packages')!;
-  assert.deepEqual([row.title, row.group, row.status, row.summary, row.action], ['仓库声明的系统软件包', 'workspace', 'fail', '有 2 个仓库缺系统软件包，逐项见下。', undefined]);
-  assert.deepEqual(row.parts, [
-    { id: 'declared:w/app', title: 'w/app', status: 'fail', summary: '缺少：protobuf-compiler、libpq-dev。',
-      action: { kind: 'install', label: '加入主机清单', names: ['protobuf-compiler', 'libpq-dev'] } },
-    // On a host list already: 全部重装 in 主机 brings it back, nothing to add.
-    { id: 'declared:w/kv', title: 'w/kv', status: 'fail', summary: '缺少：git。其中 git 已在主机的列表里，由「主机」块的系统软件包装回。' },
-    { id: 'declared:w/ok', title: 'w/ok', status: 'pass', summary: '声明的 1 个都已装好。' },
-    { id: 'declared:w/bad', title: 'w/bad', status: 'warn', summary: '声明读不出来：不是有效的 JSON。' },
-  ]);
-  // While apt runs, or where this host cannot install, nothing is offered.
-  const running = byId(healthRows({ packages: { ...view, job: { id: 'j', action: 'install', names: ['x'], trigger: 'page', step: 'install', state: 'running',
-    elapsedMs: 1, log: [] } } as never }), 'declared-packages')!;
-  assert.equal(running.parts![0]!.action, undefined);
-  const notRoot = byId(healthRows({ packages: { ...view, support: 'not-root', message: 'root' } as never }), 'declared-packages')!;
-  assert.deepEqual([notRoot.parts![0]!.action, notRoot.summary], [undefined, '有 2 个仓库缺系统软件包，逐项见下。此主机不能装系统软件包，原因见「主机」块的系统软件包。']);
-  const fine = byId(healthRows({ packages: { ...view, declared: [view.declared[2]!] } as never }), 'declared-packages')!;
-  assert.deepEqual([fine.status, fine.summary], ['pass', '1 个仓库声明的都已装好。']);
-  const unreadable = byId(healthRows({ packages: { ...view, declared: [view.declared[3]!] } as never }), 'declared-packages')!;
-  assert.deepEqual([unreadable.status, unreadable.summary], ['warn', '有仓库的声明读不出来，逐项见下。']);
-  assert.equal(byId(healthRows({ packages: structuredClone(packages) as never }), 'declared-packages'), undefined);
-  // The phone keeps the row, never the install.
-  assert.deepEqual(byId(phoneRows(healthRows({ packages: view as never })), 'declared-packages')!.parts!.map(part => [part.title, part.action]),
-    [['w/app', undefined], ['w/kv', undefined], ['w/bad', undefined]]);
-});
-
-test('health shows startup waiting, skipped and failed reasons even when package support is unsupported', () => {
-  const row = (state: string, reason: string, support: 'ok' | 'unsupported' = 'unsupported') =>
-    byId(healthRows({ packages: { ...structuredClone(packages), support, reason: 'not-supervised',
-      startup: { state, reason } } as never }), 'system-packages')!;
-  const waiting = row('waiting', 'supervisor-pending');
-  assert.deepEqual([waiting.status, waiting.summary, waiting.action], ['warn',
-    '自动重装尚未执行：Bundle 控制 socket 尚未就绪，等待启动器完成健康探测。', undefined]);
-  assert.deepEqual([row('skipped', 'not-supervised').status, row('skipped', 'not-supervised').summary], ['warn',
-    '自动重装未执行：此主机不由 Bundle 引导程序运行，不能安装系统软件包。']);
-  assert.deepEqual([row('skipped', 'query-failed', 'ok').status, row('skipped', 'query-failed', 'ok').summary], ['warn',
-    '自动重装未执行：无法确认清单中缺少哪些系统软件包，未执行自动重装。']);
-  assert.equal(row('skipped', 'auto-off', 'ok').status, 'skip');
-  assert.equal(row('skipped', 'empty-list', 'ok').status, 'skip');
-  assert.equal(row('failed', 'query-failed', 'ok').status, 'fail');
-  const failed = byId(healthRows({ packages: { ...structuredClone(packages), startup: { state: 'failed' }, job: {
-    id: 'j', action: 'reinstall', trigger: 'start', names: ['jq'], step: 'update', state: 'failed', elapsedMs: 4,
-    error: '网络不可达。', detail: '检查软件源。', log: [] } } as never }), 'system-packages')!;
-  assert.deepEqual([failed.status, failed.summary, failed.detail, failed.action, failed.parts![0]!.action?.kind], ['fail',
-    '启动后的自动重装没有成功：网络不可达。', '检查软件源。', undefined, 'reinstall']);
-  // Nothing of the host's lists missing (the job's names came back since): 全部重装 stays on the row.
-  const back = byId(healthRows({ packages: { ...structuredClone(packages), packages: [{ name: 'jq', installed: true, source: 'list' }], missing: [],
-    startup: { state: 'failed' }, job: { id: 'j', action: 'reinstall', trigger: 'start', names: ['jq'], step: 'update', state: 'failed', elapsedMs: 4,
-      error: '网络不可达。', log: [] } } as never }), 'system-packages')!;
-  assert.deepEqual(back.action, { kind: 'reinstall', label: '全部重装' });
-  const unsupported = byId(healthRows({ packages: { ...structuredClone(packages), support: 'unsupported', reason: 'not-supervised',
-    message: 'secret' } as never }), 'system-packages')!;
-  assert.equal(unsupported.summary, '自动重装未执行：此主机不由 Bundle 引导程序运行，不能安装系统软件包。');
-  assert.equal(unsupported.summary.includes('secret'), false);
-  assert.equal(byId(healthRows({ packages: { ...structuredClone(packages), packages: [], missing: [],
-    startup: { state: 'skipped', reason: 'empty-list' } } as never }), 'system-packages')!.status, 'skip');
-});
-
-test('the state volume\'s disk: above 70% 提醒, from 95% 需要处理; the container network row as the host judged it', () => {
+test('the state volume\'s disk: above 70% 提醒, from 95% 需要处理', () => {
   const disk = (used: number, available: number) => byId(healthRows({ disk: { path: '/var/lib/polyforge/station', totalBytes: used + available,
     usedBytes: used, availableBytes: available } }), 'state-disk')!;
   const GiB = 2 ** 30;
@@ -373,12 +253,6 @@ test('the state volume\'s disk: above 70% 提醒, from 95% 需要处理; the con
   assert.match(disk(71 * GiB, 29 * GiB).summary, /^已用 71%.*会话、记录和容器引擎的数据都在这里。$/);
   assert.equal(disk(95 * GiB, 5 * GiB).status, 'fail');
   assert.equal(disk(70 * GiB, 30 * GiB).status, 'pass');
-  const broken = byId(healthRows({ containerNetwork: { status: 'fail', summary: '容器的 bridge 网络和端口映射（-p）用不了：…', command: 'modprobe nft_masq nft_nat',
-    detail: 'network: No such file or directory (os error 2)' } }), 'container-network')!;
-  assert.deepEqual([broken.title, broken.group, broken.status, broken.action, broken.detail], ['容器网络', 'host', 'fail',
-    { kind: 'copy', label: '复制命令', text: 'modprobe nft_masq nft_nat' }, 'network: No such file or directory (os error 2)']);
-  const fine = byId(healthRows({ containerNetwork: { status: 'pass', summary: '容器的 bridge 网络和端口映射（-p）可用。' } }), 'container-network')!;
-  assert.deepEqual([fine.status, fine.action], ['pass', undefined]);
 });
 
 test('the umask row: 0022 is 正常 with the modes new files and folders get; one that hides them from other users is 提醒', () => {
@@ -390,34 +264,6 @@ test('the umask row: 0022 is 正常 with the modes new files and folders get; on
     '新建的文件是 600、文件夹是 700，别的用户和容器读不到（umask 0077）：在主机里构建镜像、打包，或把文件交给容器时可能失败。']);
   assert.equal(mask('0027').status, 'warn');
   assert.equal(byId(healthRows({}), 'umask'), undefined);
-});
-
-test('image, built-in AIHub, container engine, remote access and download origins', () => {
-  const rows = healthRows({
-    image: { image: { kind: 'base', version: '0.3.0-dev.30', level: 3, platform: 'linux/amd64', stage0: 2 }, host: { platform: 'linux', dataDir: '/d' },
-      latest: { version: '0.3.0-dev.31', release: '0.3.0-dev.31', level: 4, stage0: 2, security: false }, update: { available: true, reasons: ['base-level'] },
-      bundle: null },
-    aihub: { supported: true, enabled: true, state: 'failed', reason: 'aihub-start-failed', dataPath: null, snapshots: [] } as never,
-    containers: { state: 'error', enabled: true, message: '容器引擎没能启动。' },
-    remote: { state: 'connected', enabled: true },
-    origins: [{ id: 'ubuntu', host: 'mirrors.ustc.edu.cn', ok: true }, { id: 'github', host: 'github.com', ok: false, message: '连接 github.com 失败：连接超时。' }],
-  });
-  assert.deepEqual([byId(rows, 'image')!.status, byId(rows, 'image')!.summary, byId(rows, 'image')!.action, byId(rows, 'image')!.group],
-    ['warn', '有新的主机镜像 0.3.0-dev.31。', { kind: 'open', label: '去升级', page: 'workstation' }, 'host']);
-  assert.deepEqual([byId(rows, 'aihub')!.status, byId(rows, 'aihub')!.action], ['fail', { kind: 'open', label: '打开连接', page: 'cells' }]);
-  assert.deepEqual([byId(rows, 'containers')!.status, byId(rows, 'containers')!.summary], ['fail', '容器引擎没能启动。']);
-  assert.equal(byId(rows, 'remote'), undefined);
-  assert.deepEqual([byId(rows, 'origin:ubuntu')!.title, byId(rows, 'origin:ubuntu')!.group, byId(rows, 'origin:ubuntu')!.status],
-    ['Ubuntu 软件源', 'host', 'pass']);
-  assert.deepEqual([byId(rows, 'origin:github')!.status, byId(rows, 'origin:github')!.summary], ['warn', '连接 github.com 失败：连接超时。']);
-  const fresh = healthRows({ image: { image: { kind: 'base', version: '0.3.0-dev.31', level: 4, platform: 'linux/amd64', stage0: 2 },
-    host: { platform: 'linux', dataDir: '/d' }, latest: null, update: { available: false, reasons: [] }, bundle: null } });
-  assert.deepEqual([byId(fresh, 'image')!.status, byId(fresh, 'image')!.summary], ['pass', '已是最新。']);
-  assert.deepEqual([byId(healthRows({ imageError: '无法连接分发频道。' }), 'image')!.status], ['skip']);
-  const remote = byId(healthRows({ remote: { state: 'failed', enabled: true } }), 'remote')!;
-  assert.deepEqual([remote.group, remote.status], ['host', 'fail']);
-  // Off (not enabled) components have no row.
-  assert.equal(byId(healthRows({ aihub: { supported: true, enabled: false, state: 'disabled', dataPath: null, snapshots: [] } as never }), 'aihub'), undefined);
 });
 
 test('the Linux app row: the AppArmor install command where the system restricts user namespaces and the profile is missing', () => {
@@ -452,34 +298,19 @@ test('every title, summary and label says no banned word', () => {
   for (const text of texts) for (const word of banned) assert.ok(!text.includes(word), `${word} in ${text}`);
 });
 
-test('the readers take the routes\' answers — items, disk, container network, umask, unlisted — and refuse anything else', () => {
+test('the readers take the route\'s answer — items, disk, umask — and refuse anything else', () => {
   const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1200, prune: 'scratch',
     doctor: { ...doctor, checks: [...doctor.checks, { ...prerequisites, items: [...prerequisites.items, { name: 'x', status: 'odd' }] }] },
     origins: [{ id: 'npm', host: 'registry.npmmirror.com', ok: true }],
-    disk: { path: '/s', totalBytes: 100, usedBytes: 40, availableBytes: 60 },
-    containerNetwork: { status: 'fail', summary: 's', command: 'c', detail: 'd' }, umask: '0022' } });
+    disk: { path: '/s', totalBytes: 100, usedBytes: 40, availableBytes: 60 }, umask: '0022' } });
   assert.equal(run?.doctor?.checks.length, doctor.checks.length + 1);
   assert.deepEqual(run?.doctor?.checks.at(-1)?.items, prerequisites.items);
-  assert.deepEqual([run?.prune, run?.disk, run?.containerNetwork, run?.umask], ['scratch', { path: '/s', totalBytes: 100, usedBytes: 40, availableBytes: 60 },
-    { status: 'fail', summary: 's', command: 'c', detail: 'd' }, '0022']);
+  assert.deepEqual([run?.prune, run?.disk, run?.umask], ['scratch', { path: '/s', totalBytes: 100, usedBytes: 40, availableBytes: 60 }, '0022']);
   const plain = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-05T10:00:00.000Z', elapsedMs: 1, disk: { path: '/s' },
-    containerNetwork: { status: 'maybe' }, prune: 'all', umask: '022' } });
-  assert.deepEqual([plain?.disk, plain?.containerNetwork, plain?.prune, plain?.umask], [undefined, undefined, undefined, undefined]);
+    prune: 'all', umask: '022' } });
+  assert.deepEqual([plain?.disk, plain?.prune, plain?.umask], [undefined, undefined, undefined]);
   assert.equal(healthRunOf({}), undefined);
   assert.throws(() => healthRunOf({ run: { id: 'r', state: 'odd' } }), /无效/);
-  const view = systemPackagesOf({ ...packages, unlisted: ['sl', 7] });
-  assert.deepEqual([view.missing, view.unlisted], [['build-essential'], ['sl']]);
-  assert.equal(systemPackagesOf(packages).unlisted, undefined);
-  assert.deepEqual(systemPackagesOf({ ...packages, startup: { state: 'waiting', reason: 'supervisor-pending', message: 'waiting' } }).startup,
-    { state: 'waiting', reason: 'supervisor-pending', message: 'waiting' });
-  assert.equal(systemPackagesOf({ ...packages, startup: { state: 'invalid', message: 'secret' } }).startup, undefined);
-  const pending = systemPackagesOf({ ...packages, support: 'unsupported', reason: 'not-supervised', startup: {
-    state: 'waiting', reason: 'supervisor-pending', message: 'secret' } });
-  const pendingRow = byId(healthRows({ packages: pending }), 'system-packages')!;
-  assert.equal(pendingRow.status, 'warn');
-  assert.match(pendingRow.summary, /控制 socket 尚未就绪/);
-  assert.doesNotMatch(pendingRow.summary, /secret/);
-  assert.throws(() => systemPackagesOf({ support: 'maybe' }), /无效/);
 });
 
 test('lanes available: a project with no lane warns and says where a lane is added', () => {
@@ -507,35 +338,4 @@ test('Harness 用的 Node.js: met is 正常; below an installed harness\'s engin
   const run = healthRunOf({ run: { id: 'r', state: 'done', startedAt: '2026-12-10T00:00:00Z', elapsedMs: 1,
     harnessNode: { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }, { harness: 'other', range: '1' }] } } });
   assert.deepEqual(run?.harnessNode, { node: '/x/node', version: '24.1.0', requirements: [{ ...pi, ok: true }] });
-});
-
-test('system packages: the default list missing is 「组件未装好」 (需要处理, 全部重装; 提醒 while it installs); gh not installed is its own 提醒', () => {
-  const base = { support: 'ok', auto: true, mirror: 'china', packages: [{ name: 'git', installed: false, source: 'default' }], missing: ['git'],
-    components: { missing: ['git'], message: '组件未装好：缺 git（去健康检查安装）。' } };
-  const gate = byId(healthRows({ packages: base as never }), 'system-packages')!;
-  assert.deepEqual([gate.status, gate.summary, gate.action], ['fail', '组件未装好：缺 git（去健康检查安装）。', undefined]);
-  assert.deepEqual(gate.parts, [{ id: 'source:default', title: '默认列表', status: 'fail', summary: '缺少：git。', action: { kind: 'reinstall', label: '全部重装' } }]);
-  const installing = byId(healthRows({ packages: { ...base, job: { id: 'j', action: 'reinstall', names: ['git'], trigger: 'start', step: 'install',
-    state: 'running', elapsedMs: 1, log: [] } } as never }), 'system-packages')!;
-  assert.deepEqual([installing.status, installing.action, installing.parts![0]!.action], ['warn', undefined, undefined]);
-  const gh = byId(healthRows({ packages: { ...base, components: undefined, missing: [], packages: [], gh: { ready: false, error: '连不上 github.com。' } } as never }),
-    'system-packages-gh')!;
-  assert.deepEqual([gh.status, gh.summary, gh.action], ['warn', '默认列表里的 gh 没有装好：连不上 github.com。', { kind: 'open', label: '去装 gh', page: 'github' }]);
-  // The reader keeps each row's source, the declarations and the gate.
-  const read = systemPackagesOf({ ...base, packages: [{ name: 'git', installed: false, source: 'default' }, { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }],
-    declared: [{ repo: 'w/app', names: ['jq'] }, { repo: 'w/bad', error: '不是有效的 JSON。' }], gh: { ready: true } });
-  assert.deepEqual([read.packages, read.declared, read.gh, read.components], [[{ name: 'git', installed: false, source: 'default' },
-    { name: 'jq', installed: true, source: 'repo', repos: ['w/app'] }], [{ repo: 'w/app', names: ['jq'] }, { repo: 'w/bad', error: '不是有效的 JSON。' }],
-    { ready: true }, base.components]);
-});
-
-test('a newer release the state volume has no room for: 新版本下载 warns with what it needs; none when it fits', () => {
-  const base = { kind: 'bundle' as const, current: '0.3.0-rc.4', latest: '0.3.0-rc.5', upgradable: true };
-  const row = healthRows({ bundle: { ...base, space: { needBytes: 900 * 1024 ** 2, availableBytes: 100 * 1024 ** 2 } } })
-    .find(item => item.id === 'update-space');
-  assert.equal(row?.status, 'warn');
-  assert.equal(row?.group, 'host');
-  assert.match(row?.summary ?? '', /^0\.3\.0-rc\.5 没有下载：状态卷剩 100 MB，安装最多要 900 MB。/);
-  for (const word of banned) assert.ok(!row?.summary.includes(word), word);
-  assert.equal(healthRows({ bundle: { ...base, staged: 'ready' } }).some(item => item.id === 'update-space'), false);
 });

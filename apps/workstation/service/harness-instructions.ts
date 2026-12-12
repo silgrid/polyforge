@@ -8,7 +8,7 @@ import { readSmallFile, writeFileAtomic } from './state-file.ts';
 
 // 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
 // (and a `claude` or `pi` run in a terminal). Work-item steps and tasks never read it (Claude's --safe-mode, Pi's
-// --no-context-files in its own agent directory), nor do the restricted and hosted sessions.
+// --no-context-files in its own agent directory), nor do the hosted sessions.
 // - Claude Code: ~/.claude/CLAUDE.md (the station runs on the default config dir: src.ts drops CLAUDE_CONFIG_DIR).
 // - Pi: the first of Pi's own candidates that is a file in ~/.pi/agent (Pi's loadContextFileFromDir reads that one and
 //   no other), else AGENTS.md; editing another would be hidden by it, and creating AGENTS.md beside a CLAUDE.md would

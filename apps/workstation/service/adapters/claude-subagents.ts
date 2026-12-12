@@ -33,8 +33,6 @@ import { polyforgeDataRoot } from '../pi-extensions/common.ts';
  * SA3: the custom subagent types with `claude-tools` (subagent-types.ts, PROTOCOL.md §10) are compiled by the host into
  * `<data root>/claude-agents.json`; when that file is there (and subagents are on) it goes as `--agents <file>` (Claude
  * 2.1.326/2.1.329 take a file path; a name there wins over ~/.claude/agents — CSA handoff K16/K19).
- *
- * Restricted profiles never read this: they run with `--tools ''` (claude-restricted.ts) and so without subagents.
  */
 export const CLAUDE_SUBAGENT_LIMIT = { min: 1, max: 32, native: 20 } as const;
 

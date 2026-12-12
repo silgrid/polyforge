@@ -1,10 +1,9 @@
-// carries: apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/config.ts apps/workstation/service/host-update.ts apps/workstation/service/host-aihub.ts apps/workstation/service/projects.ts
+// carries: apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/config.ts apps/workstation/service/projects.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import type { IncomingMessage } from 'node:http';
 import { request } from 'node:http';
-import { createServer as createSocketServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -97,30 +96,13 @@ test('match: exact Host only, the remote one only while it is set; D2 lets only 
 
 type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any> };
 
-async function station(t: TestContext, env: Record<string, string> = {}, { address }: { address?: string } = {}) {
+async function station(t: TestContext, env: Record<string, string> = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-origins-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
   await mkdir(workspace);
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), ...env });
-  // No Bundle bootstrap: the host update and the built-in AIHub answer 409 once their Origin check passed.
-  config.bootstrap = join(root, 'absent-bundle.mjs');
-  if (address) {
-    // A Bundle host whose 对外访问 was connected at `address` (station.json) and whose launcher is restarting tailscaled.
-    config.bootstrap = join(root, 'bundle.mjs');
-    await writeFile(config.bootstrap, '// fake bootstrap\n');
-    await mkdir(join(root, 'state', 'tailscale'), { recursive: true, mode: 0o700 });
-    await mkdir(join(root, 'state', 'components'), { recursive: true, mode: 0o700 });
-    await writeFile(join(root, 'state', 'tailscale', 'station.json'), JSON.stringify({ allowTailnet: false, login: owner, address }), { mode: 0o600 });
-    const control = createSocketServer(socket => socket.once('data', chunk => {
-      const asked = JSON.parse(String(chunk));
-      socket.end(`${JSON.stringify(asked.command === 'tailscale' ? { value: { enabled: true, state: 'starting' } } : { error: 'invalid-command' })}\n`);
-    }));
-    control.listen(join(root, 'state', 'components', 'control.sock'));
-    await once(control, 'listening');
-    t.after(() => { control.close(); });
-  }
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   t.after(() => served.close());
@@ -227,8 +209,6 @@ test('every explicit Origin check compares with the origin the Host matched; cro
   const localCookie = cookieOf(await send('POST', '/api/web-auth', local, { password }));
   const writes: [string, unknown][] = [
     ['/api/workstation/maintenance', { action: 'enter' }],
-    ['/api/host/update', { version: '0.3.0' }],
-    ['/api/host/aihub', { action: 'start' }],
     ['/api/settings/projects', { action: 'create', profile: 'default', name: 'x' }],
     ['/api/settings/config', { kind: 'cell-remove', id: 'second' }],
   ];
@@ -250,8 +230,6 @@ test('every explicit Origin check compares with the origin the Host matched; cro
       assert.deepEqual((await send('POST', path, { ...phone, cookie }, { action: 'leave' })).body, { maintenance: false });
     }
   }
-  assert.equal((await send('POST', '/api/host/update', { ...phone, cookie }, { version: '0.3.0' })).body.error, '此主机不由 Bundle 引导程序运行，不能在应用内更新。');
-  assert.equal((await send('POST', '/api/host/aihub', { ...phone, cookie }, { action: 'start' })).body.code, 'not-supervised');
   // Reads: a cross-site fetch from either origin stays refused.
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'cross-site' })).status, 403);
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'same-origin' })).status, 200);
@@ -264,24 +242,4 @@ test('PF_STATION_TAILSCALE_SERVE=http: the e2e remote origin is plain http and i
   assert.equal(reply.status, 200);
   assert.doesNotMatch(String(reply.headers['set-cookie']), /Secure/);
   assert.equal((await send('POST', '/api/web-auth', phone, { password })).status, 403);
-});
-
-// REL1 (B3, main-session decision): a phone reads 403 as 「account mismatch」 (D2), so while 对外访问 reconnects — tailscaled
-// restarting with a Bundle switch, the new station not having read it yet — its last connected name gets 503 with
-// Retry-After; any other Host and a real D2 mismatch stay 403.
-test('the last connected tailnet name answers 503 with Retry-After while tailscaled is not ready; other Hosts stay 403', async t => {
-  const { send } = await station(t, {}, { address: remote });
-  for (const [method, body] of [['GET', undefined], ['POST', { password }]] as const) {
-    const waiting = await send(method, '/api/web-auth', phone, body);
-    assert.equal(waiting.status, 503, `${method} ${JSON.stringify(waiting.body)}`);
-    assert.match(String(waiting.headers['retry-after']), /^[1-9]\d*$/);
-    assert.equal(waiting.body.code, 'remote-reconnecting');
-    assert.match(waiting.body.error, /Tailscale/);
-    if (method === 'POST') assert.equal(waiting.body.outcome, 'refused', 'nothing was written');
-  }
-  const other = await send('GET', '/api/web-auth', { ...phone, host: 'other.tail1234.ts.net', origin: 'https://other.tail1234.ts.net' });
-  assert.equal(other.status, 403);
-  assert.equal(other.body.error, '请求的 Host 地址不属于此主机。');
-  assert.equal((await send('GET', '/api/web-auth', local)).status, 200);
-  // Once connected the name is matched and D2 decides as before (the D2 test above).
 });

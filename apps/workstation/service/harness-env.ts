@@ -18,7 +18,6 @@ import type { NativeFile } from './model-connections.ts';
 // - Pi: Pi has no file-level variables (its settings.json has no env block), so they live in the host state
 //   (`<state>/harness-env.json`, 0600, `{"pi": {NAME: value}}`) and the host adds them when it starts a Pi: a session
 //   (adapters/pi.ts), a step or a task (the engine's piEnv). A `pi` run in a terminal does not get them.
-// A restricted profile (项目内隔离, 只读隔离) carries neither: it runs on its own minimal environment.
 // A read lists every name and the value of each plain one; a value whose name looks like a secret (secretLikeName)
 // leaves the host only on an explicit `reveal`, and a managed one never. The route needs the host login
 // cookie, which a step agent never holds, so a step agent can neither read the list nor change it; the values
@@ -45,7 +44,7 @@ const actions = new Map([['set', ['harness', 'name', 'value', 'version']], ['del
 const hostNames = new Set(['PATH', 'HOME', 'PWD', 'NODE_COMPILE_CACHE', 'CLAUDE_CONFIG_DIR', 'PI_CODING_AGENT_DIR']);
 const hostPrefixes = ['PF_', 'POLYFORGE_'];
 // Claude: the switches every Claude step carries (its settings.json env block would win over them), and the sign-in
-// with the settings sources a restricted profile refuses.
+// with the settings sources.
 const claudeSwitches = new Set(Object.keys(claudeStepEnv()));
 const claudeSignIn = new Set([...claudeSignInEnv, ...claudeManagedSettingsEnv]);
 const piNames = new Set(['PI_CODING_AGENT_SESSION_DIR']);
@@ -93,7 +92,7 @@ function rowsOf(harness: EnvHarness, side: Side): HarnessEnvRow[] {
 }
 
 /**
- * The Pi variables the host adds to every Pi it starts outside a restricted profile; a name refused here never goes,
+ * The Pi variables the host adds to every Pi it starts; a name refused here never goes,
  * and a missing or unreadable file gives none (the page shows why).
  */
 export function piVariables(state: string): Record<string, string> {

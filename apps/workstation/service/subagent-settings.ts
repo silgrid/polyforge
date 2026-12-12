@@ -171,8 +171,7 @@ function publishedModel(effective: Effective): SubagentModel | null {
 }
 
 /**
- * `dataRoot`: the Pi extensions' data root (`~/.pi/agent/polyforge`); none when the station must not write under HOME
- * (an outdated Mac app or image, station-preflight.ts): nothing is published and changes are refused. `pf`: the
+ * `dataRoot`: the Pi extensions' data root (`~/.pi/agent/polyforge`); none: nothing is published and changes are refused. `pf`: the
  * station's pf, whose Host config holds the default chain; `catalog`: Pi's model catalog (named connections).
  */
 export function createSubagentSettings({ state, dataRoot, pf, cwd, catalog, claudeCatalog }: {

@@ -10,13 +10,10 @@ import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'nod
 // --disable-slash-commands, and Pi steps with --no-skills in a daemon-owned agent directory.
 
 /**
- * The Bundle's skills the station links, by their place in the station tree (<release>/station/…): pf's routing skill,
- * the output-format skill, the v0.2 import's, and the export's beside its script in migrate-v02
- * (lanes/D26-dist/MIG-UP/interface.md §4, 增量 2). The link's name is the last part.
+ * The Bundle's skills the station links, by their place in the station tree (<release>/station/…): pf's routing skill
+ * and the output-format skill. The link's name is the last part.
  */
-const bundledSkills = ['skills/polyforge', 'skills/output-format', 'skills/import-v02', 'migrate-v02/skills/export-v02'];
-/** Their link names: 重建环境 (env-rebuild.ts) never installs a repository's skill under one of them. */
-export const bundledSkillNames: readonly string[] = bundledSkills.map(place => basename(place));
+const bundledSkills = ['skills/polyforge', 'skills/output-format'];
 
 export type SkillLink = {
   /** `~/.claude/skills/polyforge` (Claude Code) or `~/.pi/agent/skills/polyforge` (Pi's default agent directory). */
