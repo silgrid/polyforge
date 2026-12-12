@@ -240,11 +240,9 @@ function SignOut({ onSignOut }: { onSignOut: () => void | Promise<void> }) {
 
 /**
  * A remote host's network in the Mac app: 「直连」, which reaches this host without the Mac's system proxy (off: through
- * it, the default), applied at once (the page reconnects); and for an HTTPS host the internal CA only its page trusts,
- * or that the system must trust it. Hidden where the Mac app does not report the proxy mode.
+ * it, the default), applied at once (the page reconnects). Hidden where the Mac app does not report the proxy mode.
  */
 function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHosts }) {
-  const https = row.origin.startsWith('https://');
   if (row.local || row.proxy === undefined) return null;
 
   async function setDirect(direct: boolean) {
@@ -254,8 +252,5 @@ function HostNetwork({ row, hosts }: { row: ClientWorkstation; hosts: ClientHost
 
   return <Section title={copy.network} scope="device">
     <InlineSwitch label={copy.proxy} description={copy.proxyHint} checked={row.proxy === 'direct'} onChange={setDirect} />
-    {https && <Row label={copy.certificate} className="pf-settings-row-stacked">
-      <span>{row.ca ? copy.caTrusted(row.ca.fingerprint) : copy.caMissing}</span>
-    </Row>}
   </Section>;
 }

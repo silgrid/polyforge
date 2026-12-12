@@ -39,7 +39,9 @@ test('uninstall launches the current release detached for either account', async
   const { f, transport } = fixture();
   assert.deepEqual(buildHostOpArgv(op), argv);
   await startHostOp(transport, 'linux-root', op);
-  assert.deepEqual(f.calls.at(-1), ['/usr/bin/systemd-run', `--unit=polyforge-op-${op.id}`, '--collect', '--', ...argv]);
+  const unit = f.calls.at(-1)?.[1] ?? '';
+  assert.match(unit, new RegExp(`^--unit=polyforge-op-${op.id}-[0-9a-f]{8}$`));
+  assert.deepEqual(f.calls.at(-1), ['/usr/bin/systemd-run', unit, '--collect', '--', ...argv]);
   await startHostOp(transport, 'linux-user', op);
   assert.deepEqual(f.calls.at(-1)?.slice(3), ['hostop', ...argv]);
 });

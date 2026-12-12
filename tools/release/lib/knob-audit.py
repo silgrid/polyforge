@@ -11,9 +11,6 @@ release artefacts leave every knob inert.
         registered knob or a test-ish name is set.
   knob-audit.py image-inspect --registry R --label L JSON    docker image inspect output: Env, Cmd and Entrypoint.
   knob-audit.py image-tar --registry R --label L TAR.ZST     a docker-save/OCI tar (zstd): its config's Env/Cmd/Entrypoint.
-  knob-audit.py launch --registry R --label L FILE [--own PATH]  a shipped launch file (the Mac app's start.mjs). FAIL: it
-        names a knob, except the knobs whose
-        registry `where` is PATH (the file's own knobs, read only: never passed on with --env/-e/environment).
   knob-audit.py apk --registry R APK                         the release APK: debuggable, signing, ABI, exported
         components, network security config trust anchors, embedded CAs, debug hooks in the dex. FAIL only when a
         knob that bypasses a signature/sha256/TLS-trust check is reachable by another app or a remote party (class
@@ -21,7 +18,7 @@ release artefacts leave every knob inert.
         or is a Redroid build. Prints the debug status either way.
   knob-audit.py bundle --registry R --label L DIR|ZIP...     shipped JS (page, station, pf's bin/pf, Electron out/): no
         test file, no harness name (registry kind `hook` rows and the harness markers below), no test-ish env name
-        except registered runtime knobs (which `env`/`launch` prove unset). Scripts are the JS/TS/HTML/JSON/Python files
+        except registered runtime knobs (which `env` proves unset). Scripts are the JS/TS/HTML/JSON/Python files
         and the node scripts without an extension (a `#!` first line naming node, like bin/pf).
   knob-audit.py --self-test
 
@@ -60,7 +57,7 @@ SKIP_DIRS = {"node_modules", "test", "tests", "__tests__", "fixtures", "__fixtur
 SKIP_FILE = re.compile(r"(?:\.test\.|\.spec\.|_test\.go$|^test-|^mutate\.mjs$|^smoke-|^playwright\.config\.)")
 SRC_EXT = re.compile(r"\.(?:ts|tsx|mjs|cjs|js|sh|kt|kts|swift|go|py|yaml|yml|xml)$|^Containerfile")
 # Names only test harnesses use: never inside a shipped bundle.
-HARNESS = ["CLIENT_SMOKE_", "KIRI_FIXTURE", "PI_TEST_CLAUDE_STUB", "PF_TEST_", "MCP_TEST_", "__PLAYWRIGHT", "PLAYWRIGHT_",
+HARNESS = ["CLIENT_SMOKE_", "PI_TEST_CLAUDE_STUB", "PF_TEST_", "MCP_TEST_", "__PLAYWRIGHT", "PLAYWRIGHT_",
            "SEGFETCH_TEST_", "LAUNCHER_TEST_NETNS", "PF_BOOT_TEST_BOOTLOADER", "WORKSTATION_TEST_"]
 RUNTIME_CLASSES = {"bypass", "trust", "test"}
 
@@ -163,7 +160,7 @@ def inventory(registry, roots):
     return bad
 
 
-# ---------------------------------------------------------------- release artefacts: env, images, launch files
+# ---------------------------------------------------------------- release artefacts: env, images
 
 def knob_names(registry, classes=RUNTIME_CLASSES):
     return {r["name"] for r in registry if r["kind"] in {"env", "build-env"} and r["class"] in classes}
@@ -243,27 +240,6 @@ def image_tar(registry, label, path):
     return config_check(registry, label, json.loads(cfg_blob).get("config"))
 
 
-PASS_ON = re.compile(r"(--env\b|(?<![\w-])-e\s|^\s*environment\s*:|^\s+-?\s*[A-Z][A-Z0-9_]+\s*[:=])")
-
-
-def launch(registry, label, path, own):
-    names = knob_names(registry, RUNTIME_CLASSES | {"build"})
-    mine = {r["name"] for r in registry if own and own in r["where"]}
-    text = open(path, encoding="utf-8", errors="replace").read()
-    bad = 0
-    for n, line in enumerate(text.splitlines(), 1):
-        hits = {k for k in names if re.search(rf"\b{re.escape(k)}\b", line)}
-        hits |= {m.group(0) for m in re.finditer(r"\b[A-Z][A-Z0-9_]{3,}\b", line) if TESTISH.search(m.group(0))}
-        for k in sorted(hits):
-            if k in mine and not PASS_ON.search(line):
-                continue
-            out("FAIL", f"{label}:{n}: 启动文件里出现测试开关 {k}：{line.strip()[:160]}")
-            bad += 1
-    if not bad:
-        out("PASS", f"{label}: 没有设置或传递测试开关" + (f"（自己读取的 {', '.join(sorted(mine))} 只读不传）" if mine else ""))
-    return bad
-
-
 # ---------------------------------------------------------------- shipped JS bundles
 
 def bundle_files(target):
@@ -301,12 +277,12 @@ def bundle(registry, label, targets):
                 if h in text:
                     out("FAIL", f"{label}: {rel} 含测试挂钩 {h}")
                     bad += 1
-            for m in set(re.findall(r"\b(?:PF|PI|POLYFORGE|CLIENT|KIRI|SEGFETCH|STATION)_[A-Z0-9_]+\b", text)):
+            for m in set(re.findall(r"\b(?:PF|PI|POLYFORGE|CLIENT|SEGFETCH|STATION)_[A-Z0-9_]+\b", text)):
                 if TESTISH.search(m) and m not in runtime:
                     out("FAIL", f"{label}: {rel} 含未登记的测试开关名 {m}")
                     bad += 1
     if not bad:
-        out("PASS", f"{label}: {files} 个脚本文件，没有测试文件、测试挂钩或未登记的开关（登记的运行时开关由 env/launch 证明未设置）")
+        out("PASS", f"{label}: {files} 个脚本文件，没有测试文件、测试挂钩或未登记的开关（登记的运行时开关由 env 证明未设置）")
     return bad
 
 
@@ -486,8 +462,7 @@ def self_test():
     acts = xml_attrs(man, "activity")
     expect("manifest: exported attribute parsed", [a.get("exported") for _, a in acts] == ["true", "false"])
     expect("manifest: names parsed", [a.get("name") for _, a in acts] == ["dev.polyforge.android.MainActivity", "x.Hidden"])
-    reg = [{"name": "PF_BOOT_TEST_SCALE", "kind": "env", "class": "test", "reach": "env", "where": ["w/b.mjs"], "note": ""},
-           {"name": "PF_INSTALL_TEST_GATE", "kind": "env", "class": "test", "reach": "env", "where": ["installer/install-workstation.sh"], "note": ""}]
+    reg = [{"name": "PF_BOOT_TEST_SCALE", "kind": "env", "class": "test", "reach": "env", "where": ["w/b.mjs"], "note": ""}]
     global findings, QUIET
     saved, findings, QUIET = findings, [], True
     expect("env: clean image Env passes", env_check(reg, "t", [("PATH", "/bin"), ("NODE_ENV", "production")]) == 0)
@@ -495,14 +470,6 @@ def self_test():
     expect("env: an unregistered test-ish name fails too", env_check(reg, "t", [("PF_NEW_TEST_KNOB", "1")]) == 1)
     expect("args: knob in Cmd fails", args_check(reg, "t", ["/x.sh", "PF_BOOT_TEST_SCALE=1"]) == 1)
     with tempfile.TemporaryDirectory() as d:
-        f = os.path.join(d, "install-workstation.sh")
-        open(f, "w").write('gate=${PF_INSTALL_TEST_GATE:-}\nunset PF_INSTALL_TEST_GATE\n')
-        expect("launch: the file's own knob, read only, passes", launch(reg, "t", f, "installer/install-workstation.sh") == 0)
-        open(f, "w").write('docker run --env PF_INSTALL_TEST_GATE img\n')
-        expect("launch: its own knob passed on with --env fails", launch(reg, "t", f, "installer/install-workstation.sh") == 1)
-        c = os.path.join(d, "compose.yaml")
-        open(c, "w").write('services:\n  s:\n    environment:\n      PF_STATION_ORIGIN: x\n      PF_BOOT_TEST_SCALE: "0.1"\n')
-        expect("launch: compose environment with a knob fails", launch(reg, "t", c, None) == 1)
         zp = os.path.join(d, "web.zip")
         with zipfile.ZipFile(zp, "w") as zz:
             zz.writestr("web/assets/index.js", "const a=1;")
@@ -533,7 +500,7 @@ def main(argv):
     opts, pos = {}, []
     i = 0
     while i < len(rest):
-        if rest[i] in {"--registry", "--label", "--own"}:
+        if rest[i] in {"--registry", "--label"}:
             opts[rest[i][2:]] = rest[i + 1]
             i += 2
         else:
@@ -556,8 +523,6 @@ def main(argv):
         bad = image_inspect(registry, label, pos[0])
     elif cmd == "image-tar" and len(pos) == 1:
         bad = image_tar(registry, label, pos[0])
-    elif cmd == "launch" and len(pos) == 1:
-        bad = launch(registry, label, pos[0], opts.get("own"))
     elif cmd == "apk" and len(pos) == 1:
         bad = apk(registry, pos[0])
     elif cmd == "bundle" and pos:

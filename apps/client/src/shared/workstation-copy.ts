@@ -60,31 +60,14 @@ export const WORKSTATION_COPY = {
     port: '请输入 1 到 65535 之间的端口。',
     key: `请输入${TERM.host}密钥。`,
     keyChars: '密钥不能含控制字符，且不超过 4096 字节。',
-    dataDir: '数据目录须为绝对路径或 ~/ 开头，不能是根目录，不含冒号或 ..。',
-    workspaceDir: '工作空间目录须为绝对路径或 ~/ 开头，不能是根目录，不含冒号或 ..。',
-    protected: '目录不能位于 /run、/proc、/sys 或 /dev。',
-    workspaceOverlap: '工作空间目录不能与数据目录相同，也不能互相包含。',
-    /** A proxy mode or CA the main process refuses (never from a page of this version). */
+    /** A proxy mode the main process refuses (never from a page of this version). */
     network: `${TERM.host}的网络设置无效。`,
   },
   fail: {
     keyRejected: (name: string) => `${name} 拒绝了密钥，请更新密钥。`,
     offline: (name: string) => `${name} 当前离线。`,
-    /**
-     * An HTTPS certificate this Mac cannot verify, with a way to the internal CA only that host's page trusts
-     * (main/remote-auth.ts tlsMessage): `saved`, the saved host at that address, reads it again over its saved SSH
-     * target (`ssh`, 「重新取回证书」 in its 网络 block); else the add dialog's SSH login reads it (「直接连接」), whose form
-     * takes no name or address saved already, so a host saved by hand is removed first.
-     */
-    tls: (name: string, saved?: { name: string; ssh: boolean }) => {
-      // That host's page (owner 12-06, polyforge#314): 「管理…」 at its row of the host menu.
-      const where = (host: string) => `顶栏${TERM.host}菜单「${host}」一行的「管理…」`;
-      const login = `用「添加${TERM.remote} › 新建 Docker ${TERM.host}」登录这台服务器，在已有${TERM.host}里选「直接连接」，会经 SSH 取回证书（不重装）`;
-      const system = '在这台 Mac 的系统中信任它的证书';
-      if (!saved) return `无法验证 ${name} 的 HTTPS 证书：${login}；或${system}。`;
-      if (saved.ssh) return `无法验证 ${name} 的 HTTPS 证书：点${where(saved.name)}，在「网络」点「重新取回证书」。`;
-      return `无法验证 ${name} 的 HTTPS 证书：${system}；或点${where(saved.name)}，从这台 Mac 移除它，再${login}。`;
-    },
+    /** An HTTPS certificate the system's trust does not verify. */
+    tls: (name: string) => `无法验证 ${name} 的 HTTPS 证书。`,
     /**
      * A saved HTTP address whose port now answers TLS (main/remote-auth.ts): the installer moved the host to HTTPS on the
      * same host and port (dev.31). The add dialog's SSH login reads its CA and moves the saved one (「直接连接」).
@@ -132,15 +115,11 @@ export const WORKSTATION_COPY = {
     record: '连接',
     connected: '已连接',
     disconnected: '未连接',
-    /** A remote host's network block on its card: the proxy switch and an HTTPS host's internal CA. */
+    /** A remote host's network block on its card: the proxy switch. */
     network: '网络',
     /** A remote host's proxy mode (ClientWorkstation.proxy), a switch on its card. */
     proxy: '直连（不经过系统代理）',
     proxyHint: '内网或 VPN 里经代理连不上时打开；切换后页面会重连。',
-    /** An HTTPS host's internal CA (ClientWorkstation.ca), trusted by its own page only. */
-    certificate: 'HTTPS 证书',
-    caTrusted: (fingerprint: string) => `已信任它的内部证书（SHA-256 ${fingerprint.slice(0, 23)}…），只用于此${TERM.host}页面。`,
-    caMissing: `没有保存它的内部证书，须由这台 Mac 的系统信任。`,
     bundleVersion: 'Bundle 版本',
     /** The section of the version and its 「刷新」. */
     versions: '版本',

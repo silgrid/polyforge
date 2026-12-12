@@ -12,7 +12,7 @@
 #    a rehearsal asks nothing online (its key is the run's throwaway one, its channel test);
 #  - the checkout's packers and signers (bundle/native-package.mjs, native-envelope.mjs, lib/envelope.mjs, site/build.mjs, the client's
 #    package scripts);
-#  - the external fixtures (Playwright browsers, GTK libraries, certutil, rcodesign, DMG tools, Kiri runtime);
+#  - the external fixtures (Playwright browsers, GTK libraries, certutil, rcodesign, DMG tools);
 #  - host/full: an arm64 container runs (uname -m = aarch64: binfmt's qemu-aarch64 is registered for the shared AIHub's
 #    arm64 image) and docker buildx is there; host-smoke can start a privileged container.
 # A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
@@ -47,7 +47,7 @@ key_is_dev() {
 }
 deps_intact() {
   exists_all "$DEPS/SHA256SUMS" "$DEPS/SYMLINKS.txt" "$PLAYWRIGHT_BROWSERS_PATH" "${DESKTOP_LIBS%%:*}" "${DESKTOP_LIBS#*:}" \
-    "$RCODESIGN" "$DMG_TOOLS/dmg" "$DMG_TOOLS/hfsplus" "$DMG_TOOLS/mkfs.hfsplus" "$KIRI_RUNTIME_ARCHIVE" "$CERTUTIL" || return 1
+    "$RCODESIGN" "$DMG_TOOLS/dmg" "$DMG_TOOLS/hfsplus" "$DMG_TOOLS/mkfs.hfsplus" "$CERTUTIL" || return 1
   (cd "$DEPS" && sha256sum --quiet -c SHA256SUMS) || { echo "$DEPS 的 sha256 核对失败"; return 1; }
   cmp -s "$DEPS/SYMLINKS.txt" <(cd "$DEPS" && find . -type l -printf 'symlink %p -> %l\n' | LC_ALL=C sort) ||
     { echo "$DEPS 的符号链接与 SYMLINKS.txt 不同"; return 1; }
@@ -118,7 +118,7 @@ verdict "版本 $VERSION 属于 $LINE 线" version_in_line "$VERSION"
 verdict "提交的产品树有 client/、workstation/、site/ 与根锁文件" exists_all "$REPO/package-lock.json" "$APPS/client/package.json" \
   "$APPS/client/scripts/package-linux.mjs" "$APPS/workstation/bundle/native-package.mjs" "$APPS/workstation/hostop/build.mjs" \
   "$NATIVE_ENVELOPE" "$LIB/envelope.mjs" "$APPS/site/build.mjs"
-verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil）" deps_intact
+verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、certutil）" deps_intact
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
 ! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 client/full 发布）' apk_source_ok
 # shellcheck disable=SC2046 # one shipped revision per word

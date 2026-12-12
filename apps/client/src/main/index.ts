@@ -32,13 +32,13 @@ import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import { localSessionToken } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
-import { hostCa, HostPartitions } from './host-trust.ts';
-import type { HostNetwork, ProxyMode } from './host-trust.ts';
+import { HostPartitions } from './host-proxy.ts';
+import type { ProxyMode } from './host-proxy.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
-import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
+import { authFailure, failureStatus, netCall, netRequest, probe, signIn } from './remote-auth.ts';
 import { NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
 import type { RemoteRecord } from './remote-workstations.ts';
@@ -141,18 +141,14 @@ const remotesLoaded = remotes.load().catch(error => {
   return {} as { invalid?: string };
 });
 /**
- * A remote host's network settings by origin (host-trust.ts): an add or a new address under way first (its CA, if the
- * SSH install read one, counts during its sign-in check only), then the saved host. Nothing for this Mac's host, whose
- * owned partition is always direct (openLocalView).
+ * A remote host's proxy mode by origin (host-proxy.ts): a new address under way first (during its sign-in check only),
+ * then the saved host. Nothing for this Mac's host, whose owned partition is always direct (openLocalView).
  */
-const pendingNetwork = new Map<string, HostNetwork>();
-function hostNetwork(origin: string): HostNetwork {
-  const pending = pendingNetwork.get(origin);
-  if (pending) return pending;
-  const row = remotes.list().find(item => item.origin === origin);
-  return { proxy: row?.proxy ?? 'system', ...(row?.ca && { ca: row.ca }) };
+const pendingProxy = new Map<string, ProxyMode>();
+function hostProxy(origin: string): ProxyMode {
+  return pendingProxy.get(origin) ?? remotes.list().find(item => item.origin === origin)?.proxy ?? 'system';
 }
-const partitions = new HostPartitions(origin => hostNetwork(origin).proxy);
+const partitions = new HostPartitions(hostProxy);
 // First-paint cache only: the page's client-state holds the theme and re-sends it through setThemeSource on load.
 const themeCache = themeSourceCache(userData);
 /** The files panel's downloads (host-downloads.ts): progress on the window, the Dock's Downloads stack, a broken one said. */
@@ -297,21 +293,10 @@ function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
     rows.push({
       id: row.id, local: false, name: row.name, origin: row.origin, current: viewer === row.id,
       status: statuses.get(row.id)?.status ?? 'unchecked',
-      proxy: row.proxy ?? 'system', ...(row.ca && { ca: { fingerprint: caFingerprint(row.ca) } }),
+      proxy: row.proxy ?? 'system',
     });
   }
   return rows;
-}
-
-const fingerprints = new Map<string, string>();
-/** A saved CA's SHA-256 fingerprint, read once per certificate. */
-function caFingerprint(pem: string): string {
-  let found = fingerprints.get(pem);
-  if (found === undefined) {
-    found = hostCa(pem)?.fingerprint ?? '';
-    fingerprints.set(pem, found);
-  }
-  return found;
 }
 
 function launcherRows(): LauncherWorkstation[] {
@@ -341,43 +326,37 @@ function noteResult(id: WorkstationId | undefined, result: WorkstationResult) {
   if (id && status) setStatus(id, status);
 }
 
-/**
- * A host page's partition: the local host's owned one; else a memory-only one per origin and, for a host whose internal
- * CA this app trusts, per CA too (host-trust.ts: a partition's CA is fixed for good, a new CA gets a new partition).
- * `ca`: the CA to name it by, by default the one the host has now (hostNetwork).
- */
-function partitionName(origin: string, owned: boolean, ca = owned ? undefined : hostNetwork(origin).ca) {
+/** A host page's partition: the local host's owned one; else a memory-only one per origin. */
+function partitionName(origin: string, owned: boolean) {
   if (owned) return 'workstation-owned';
-  return `workstation-${createHash('sha256').update(ca ? `${origin}\n${caFingerprint(ca)}` : origin).digest('hex')}`;
+  return `workstation-${createHash('sha256').update(origin).digest('hex')}`;
 }
 
-function workstationSession(origin: string, owned: boolean, ca = owned ? undefined : hostNetwork(origin).ca) {
+function workstationSession(origin: string, owned: boolean) {
   // Memory-only profiles keep login state out of the launcher and isolate hosts by origin, including port: cookies
   // ignore the port, so two hosts on one machine would otherwise share a login.
-  const profile = session.fromPartition(partitionName(origin, owned, ca));
+  const profile = session.fromPartition(partitionName(origin, owned));
   // The host page's own origin may write and read the clipboard (HOST_PAGE_PERMISSIONS); every other request and check
   // is refused. The page still copies through execCommand where an older app refuses (renderer clipboard.ts).
   profile.setPermissionRequestHandler((_contents, permission, reply, details) =>
     reply(allowsPermission(origin, permission, details.requestingUrl)));
   profile.setPermissionCheckHandler((_contents, permission, requesting, details) =>
     allowsPermission(origin, permission, requesting, details.embeddingOrigin));
-  // A remote host's partition: its verify proc with its CA at once, its proxy mode as saved (remoteSession waits for it).
-  if (!owned) void partitions.prepare(profile, origin, ca);
+  // A remote host's partition: its proxy mode as saved (remoteSession waits for it).
+  if (!owned) void partitions.prepare(profile, origin);
   return profile;
 }
 
 /** `origin`'s remote host partition once its proxy mode applies: every request to a remote host starts here. */
 async function remoteSession(origin: string) {
-  const { ca } = hostNetwork(origin);
-  const profile = workstationSession(origin, false, ca);
-  await partitions.prepare(profile, origin, ca);
+  const profile = workstationSession(origin, false);
+  await partitions.prepare(profile, origin);
   return profile;
 }
 
 /** `origin`'s proxy mode changed: applied to its partition, whose connections reopen under it. */
 function applyProxy(origin: string): Promise<void> {
-  const { ca } = hostNetwork(origin);
-  return partitions.changed(workstationSession(origin, false, ca), origin, ca)
+  return partitions.changed(workstationSession(origin, false), origin)
     .catch(error => console.error('Cannot apply a host\'s proxy mode:', error));
 }
 
@@ -399,23 +378,13 @@ function probeStale() {
   }
 }
 
-/**
- * Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. A certificate this Mac
- * cannot verify says how this Mac gets the host's internal CA: by the saved host at that address and its SSH target.
- */
+/** Signs `origin`'s partition in with `key`; `name` names the host in the failure sentences. */
 async function signInRemote(origin: string, name: string, key: string, reuse: boolean, signal?: AbortSignal) {
   const profile = await remoteSession(origin);
-  const result = await signIn({
+  return signIn({
     request: netRequest(net, profile, origin, undefined, signal), name, key, reuse,
     hasCookie: async () => (await profile.cookies.get({ url: origin, name: 'pi_web_session' })).length > 0,
   });
-  return result.ok || result.code !== 'tls' ? result : { ...result, message: await tlsFailureMessage(origin, name) };
-}
-
-/** A certificate failure's sentence for `origin` (remote-auth.ts tlsMessage): by the saved host at that address and its SSH target. */
-async function tlsFailureMessage(origin: string, name: string) {
-  const targets = await remoteInstall.targets().catch(() => ({}));
-  return tlsMessage(name, origin, remotes.list(), targets);
 }
 
 // ---- Host pages ----
@@ -955,7 +924,7 @@ function forget(row: RemoteRecord) {
   const cached = hosts.get(row.id);
   if (cached && cached.origin === row.origin) dropHost(cached);
   statuses.delete(row.id);
-  const profile = workstationSession(row.origin, false, row.ca);
+  const profile = workstationSession(row.origin, false);
   void Promise.all([profile.clearStorageData(), profile.clearCache()])
     .catch(error => console.error('Cannot clear a removed host\'s data:', error));
 }
@@ -985,9 +954,8 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
       const issue = keyIssue(wanted.key);
       if (issue) return issueFailure(issue);
     }
-    // The network settings the address will have once saved: during the check below they apply already.
-    const network = { proxy: wanted.proxy ?? row.proxy ?? 'system', ...(!moved && row.ca && { ca: row.ca }) };
-    if (moved) pendingNetwork.set(origin, network);
+    // The proxy mode the address will have once saved: during the check below it applies already.
+    if (moved) pendingProxy.set(origin, wanted.proxy ?? row.proxy ?? 'system');
     try {
       if (moved || wanted.key) {
         // A new address or key counts only once the host accepts it.
@@ -997,7 +965,7 @@ function updateHost(id: unknown, change: unknown, options: unknown): Promise<Wor
         if (!checked.ok) return checked;
       }
     } finally {
-      if (moved) pendingNetwork.delete(origin);
+      if (moved) pendingProxy.delete(origin);
     }
     const updated = await remotes.update(row.id, { ...wanted, ...(moved && { origin }) });
     if (!updated.ok) return issueFailure(updated);
@@ -1048,7 +1016,6 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
     channel: effectiveChannel(updateChannel), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
   async version(origin) {
-    if (hostNetwork(origin).ca) throw new NativeClientError('该地址保存了自定义 CA；原生主机只使用系统信任，请先移除旧记录。');
     const answer = await netCall(net, session.fromPartition('native-version-probe'), origin, '/api/version', {
       method: 'GET', credentials: 'omit', timeout: 5000, maxBody: 4096,
     });

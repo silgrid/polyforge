@@ -26,7 +26,7 @@ sub() {
 
 # The checks, in the order verify runs and reports them.
 VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop service-typecheck service-test
-  kiri-bundle-test segfetch-test site-test)
+  bundle-test segfetch-test site-test)
 
 # ---------------------------------------------------------------- inputs (owner 12-05)
 # A check's result holds for its inputs. Next to each command below, `inputs` names them: globs relative to the
@@ -49,15 +49,15 @@ CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 # brand icons, the Android launcher icon and the home page's favicon (brand-icon), the native host packer, its layout
 # and what it packs (native-local-build, native-ordinary-uninstall); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
-CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
+CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
   'apps/workstation/bundle/*' 'apps/workstation/hostop/*')
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the station checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/service/adapters/*.test.ts'
   'apps/workstation/service/pi-extensions/test/*.test.ts')
-WS_KIRI_BUNDLE_TESTS=('apps/workstation/bundle/*.test.mjs')
-WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}")
+WS_BUNDLE_TESTS=('apps/workstation/bundle/*.test.mjs')
+WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_BUNDLE_TESTS[@]}")
 SITE_SEGFETCH_TESTS=(apps/site/test/segfetch.test.sh)
 # The root's runners some checks share with `npm run test:station` and the netns runs: they count for the checks they run.
 GATE_STATION=(tools/test-station.sh)
@@ -119,15 +119,15 @@ verify_item() {
       sub service-typecheck "$apps/workstation/service" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
     service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' 'workflows/*' 'skills/*' \
-        'test/fixtures/transcripts/*' &&
+        'test/fixtures/transcripts/*' conformance/tables/candidate-vectors.json &&
       sub service-test "$apps/workstation/service" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).
     # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/workstation
-    kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
+    bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" &&
-      sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs' ;;
+      sub bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs' ;;
     segfetch-test) inputs apps/site/segfetch.sh "${SITE_SEGFETCH_TESTS[@]}" apps/site/test/test-server.mjs "${GATE_STATION[@]}" \
         "${GATE_NETNS[@]}" &&
       sub segfetch-test "$apps" "${netns[@]}" bash -c 'site/test/segfetch.test.sh' ;;
@@ -288,7 +288,7 @@ verify_plan_apply() {
 # ---------------------------------------------------------------- lanes
 # The lanes verify_items_run runs side by side, each one's checks one after another in this order: Playwright, the two
 # longest station check alone, the other station checks, and every check not named here in the last lane.
-VERIFY_LANES=(test-browser segfetch-test 'kiri-bundle-test site-test')
+VERIFY_LANES=(test-browser segfetch-test 'bundle-test site-test')
 
 # verify_items_run SRC WORK NAME...: the named checks, in the lanes of VERIFY_LANES at once, under one hold of the
 # heavy lock for them all. They share nothing: the browser lane is in a network namespace of its own (its fixture port

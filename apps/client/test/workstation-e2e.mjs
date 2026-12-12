@@ -13,7 +13,6 @@ import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import { expectBooted } from './boot-marker.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
-import { withoutHostImage } from '../../workstation/test-host.mjs';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../workstation/service/', import.meta.url));
@@ -631,12 +630,9 @@ async function run() {
     // The station as the launcher starts it (launcher/components.mjs startStation): the engine's launch flags, the
     // engine in process; ready once the pages listen and the engine's socket answers GET /status.
     async function startService() {
-      // On a polyforge host the station must not see the machine's own image (/opt/polyforge/bootstrap/base.json) or
-      // engine gate (/run/polyforge): withoutHostImage runs it where those are empty (polyforge#299).
-      const [command, ...argv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
+      const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
         '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
-        '--pi-bin', stepHarness], root);
-      const child = spawn(command, argv, {
+        '--pi-bin', stepHarness], {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
           // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's)
           PATH: `${dirname(process.execPath)}:${join(root, 'bin')}:/usr/bin:/bin`,
@@ -1510,10 +1506,9 @@ async function run() {
     // engine, which records it, opens the parked door and claims the work item again — the AIHub sees those and the
     // current step's mark, nothing else — and the step's woken dispatch runs. Async: the AIHub fixture runs in this process.
     const writesBefore = hubWrites().length;
-    const [pfNode, ...pfArgv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning',
+    const replied = await promisify(execFile)(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning',
       '--input-type=module', '-e', `import { main } from ${JSON.stringify(join(repoDir, 'packages/pf-cli/src/main.ts'))}; await main(process.argv.slice(1));`,
-      '--', '--json', '--profile', 'default', 'answer', localItem.id, '--text=继续修复。'], root);
-    const replied = await promisify(execFile)(pfNode, pfArgv, { cwd: project, timeout: 60_000, env: {
+      '--', '--json', '--profile', 'default', 'answer', localItem.id, '--text=继续修复。'], { cwd: project, timeout: 60_000, env: {
       PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data,
       PF_DAEMON_SOCKET: socket } });
     const ack = JSON.parse(replied.stdout);
