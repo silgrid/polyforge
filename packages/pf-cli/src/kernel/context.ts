@@ -17,11 +17,9 @@
 
 import { existsSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
-import {
-  AmbiguousCwdError, candidates, cellFileName, defaultConfigPath, DefaultProfile, HostFileName, HostSet, loadCellFile,
-  loadFileConfig, matchCwd, unknownProfileDetail, validName, type Config, type CwdCandidate, type IndexEntry, type Plan,
-} from '@polyforge/pf-core/config';
+import type { AihubClient } from '@polyforge/hub';
+import { AmbiguousCwdError, candidates, hubFileName, DefaultProfile, HostFileName, matchCwd, unknownProfileDetail, validName, type CwdCandidate, type IndexEntry } from '@polyforge/hub';
+import { defaultConfigPath, HostSet, loadHubFile, loadFileConfig, type Config, type Plan } from '@polyforge/pf-core/config';
 import { cli, decode, ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { callEngine, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
@@ -317,9 +315,9 @@ export class CliContext {
   #cellFile(host: Config, profile: string): { plan: Plan; file: string } {
     const dir = dirname(this.#hostPath());
     if (validName(profile) !== '') throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-    const path = join(dir, cellFileName(profile));
+    const path = join(dir, hubFileName(profile));
     if (!existsSync(path)) throw new PfError(ERROR_CODES.ErrDaemonNotFound, unknownProfileDetail(profile, dir));
-    const cfg = loadCellFile(host, path);
+    const cfg = loadHubFile(host, path);
     return { plan: cfg.mapping, file: basename(path) };
   }
   /** Go routedCellMapping: the [workspace] mapping of the routed Cell (fail-closed), and its file's base name. */

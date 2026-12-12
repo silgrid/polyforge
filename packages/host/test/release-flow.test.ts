@@ -2,7 +2,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { AihubError } from '../../pf-core/src/aihub/client.ts';
+import { AihubError } from '@polyforge/hub';
 import type { api } from '../../contract/index.ts';
 import { checkVersionTicket, milestoneAfterCutoff, type ReleaseHub } from '../src/release/index.ts';
 

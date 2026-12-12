@@ -39,7 +39,7 @@ export interface DaemonSettings {
   barLoadThreshold: number;
   commandPath: string;
   containerEngine: string;
-  cellMaxConcurrentJobs: number;
+  hubMaxConcurrentJobs: number;
   machineID: string;
   heartbeatEvery: bigint;
   agentLanguage: string;
@@ -55,7 +55,7 @@ export function zeroDaemonSettings(): DaemonSettings {
   return {
     stepTimeout: 0n, stallWindow: 0n,
     harnessRoot: '', operatorAgentDir: '', python: '', maxConcurrentJobs: 0, maxConcurrentTasks: 0,
-    maxConcurrentBars: 0, barLoadThreshold: 0, commandPath: '', containerEngine: '', cellMaxConcurrentJobs: 0,
+    maxConcurrentBars: 0, barLoadThreshold: 0, commandPath: '', containerEngine: '', hubMaxConcurrentJobs: 0,
     machineID: '', heartbeatEvery: 0n, agentLanguage: '', transientErrorPatterns: null, modelErrorPatterns: null,
     slowModelMedianLatency: 0n, slowModelP90Latency: 0n,
   };
@@ -164,7 +164,7 @@ export function parseDaemonTable(file: string, kvs: readonly KV[]): DaemonSettin
         if (n < 1) throw refuse('must be >= 1');
         if (kv.key === 'max_concurrent_jobs') s.maxConcurrentJobs = n;
         else if (kv.key === 'max_concurrent_tasks') s.maxConcurrentTasks = n;
-        else if (kv.key === 'cell_max_concurrent_jobs') s.cellMaxConcurrentJobs = n;
+        else if (kv.key === 'cell_max_concurrent_jobs') s.hubMaxConcurrentJobs = n;
         else s.maxConcurrentBars = n;
         break;
       }

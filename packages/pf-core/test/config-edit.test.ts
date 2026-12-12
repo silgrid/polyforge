@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import {
   ConfigLines, ConfigLive, ConfigNextClaim, ConfigRestartOnly, ConfigCLIOnly, appendDefaultPolicyBlock, classOfKey,
   configClassOf, configKeys, configSchema, configSetValue, parseConfigKey,
-  parseConfigText, parseDaemonTable, parseProjectsValue, policyHeader, renderCellFile, unmarshalStringList,
+  parseConfigText, parseDaemonTable, parseProjectsValue, policyHeader, renderHubFile, unmarshalStringList,
   withConfigWriter, writeConfigAtomic, readConfigText, initMemoryPolicy, editConfigFile,
 } from '../src/config/index.ts';
 import { assertBuiltinPolicy } from '../../../conformance/memory-policy.mts';
@@ -242,8 +242,8 @@ test('the flat key editor: insertion point and quoting', () => {
 });
 
 test('renderCellFile: pf cell add\'s new file', () => {
-  assert.equal(renderCellFile({ server: 'http://hub:1', apiKey: ' k \n' }), 'server = "http://hub:1"\napi_key = "k"\n');
-  assert.equal(renderCellFile({ server: 'http://hub:1', apiKey: 'k', workspace: '/w', projects: 'a, ,b' }),
+  assert.equal(renderHubFile({ server: 'http://hub:1', apiKey: ' k \n' }), 'server = "http://hub:1"\napi_key = "k"\n');
+  assert.equal(renderHubFile({ server: 'http://hub:1', apiKey: 'k', workspace: '/w', projects: 'a, ,b' }),
     'server = "http://hub:1"\napi_key = "k"\n\n[workspace."/w"]\nprojects = ["a", "b"]\n');
 });
 

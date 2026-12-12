@@ -9,7 +9,7 @@
 // (`--json` hands it through byte for byte) and throws the server's refusal
 // as the PfError it is.
 
-import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
+import type { AihubClient, CreateWorkItemRequest } from '@polyforge/hub';
 import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '../../../../contract/index.ts';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { afterDependenciesOf, appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';

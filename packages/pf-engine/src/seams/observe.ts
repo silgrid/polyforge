@@ -11,7 +11,7 @@ export interface Handle {
 
 /**
  * SessionVerifier is the M4 revalidation seam: everything the monitor needs of the aihub client for the periodic
- * holder check and nothing more. The station binds the shared client (@polyforge/pf-core/aihub AihubClient, whose
+ * holder check and nothing more. The station binds the shared client (@polyforge/hub AihubClient, whose
  * sessionVerify matches verbatim); tests bind fakes. null on the config disables revalidation entirely.
  */
 export interface SessionVerifier {

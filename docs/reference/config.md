@@ -115,7 +115,7 @@ writes these files through the same writer as `pf config`.
   never selects a Cell.
 
 A key's scope is fixed by this table, never by the file it sits in (the
-one partition; `packages/pf-core/src/config/cellcfg.ts` owns it):
+one partition; `packages/hub/src/config/cellcfg.ts` owns it):
 
 | key | section | scope | class | note |
 |---|---|---|---|---|

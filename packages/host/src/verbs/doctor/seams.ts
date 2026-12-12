@@ -6,7 +6,7 @@
 
 import { dataDir, probePython, type PythonProbe } from '@polyforge/pf-core/config';
 import { lookPathSync } from '@polyforge/kernel';
-import { cellDir } from '@polyforge/pf-core/layout';
+import { hubDir } from '@polyforge/pf-core/layout';
 import type { LookPath } from './host.ts';
 import type { Env } from './ladder.ts';
 
@@ -22,5 +22,5 @@ export const seams = {
   /** extra KEY=VALUE pairs of the git identity probes (tests: GIT_CONFIG_NOSYSTEM=1) */
   identityEnv: [] as string[],
   /** cellcfg.CellDir(DataDir(home), cell) */
-  cellDataDir: (home: string, cell: string): string => cellDir(dataDir(home), cell),
+  hubDataDir: (home: string, cell: string): string => hubDir(dataDir(home), cell),
 };

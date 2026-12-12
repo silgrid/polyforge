@@ -22,8 +22,8 @@
 // the workstation's harness list, M4).
 
 import { statSync } from 'node:fs';
-import { AihubClient } from '@polyforge/pf-core/aihub';
-import { DefaultProfile, defaultConfigPath, HostSet, loadConfig, resolvePath, RetiredModelSourceReason, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
+import { AihubClient, DefaultProfile, resolvePath } from '@polyforge/hub';
+import { defaultConfigPath, HostSet, loadConfig, RetiredModelSourceReason, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
 import { dirProjects } from '../../../../pf-cli/src/shared/mapping.ts';
 import { cli, decode, ERROR_CODES, type GoType } from '../../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
@@ -78,7 +78,7 @@ export const zeroStatus = (): Status => ({ machine_id: '', workflows_dir: '', st
 export interface DoctorRun {
   cell: string;
   profile: string;
-  cellPath: string;
+  hubPath: string;
   cfg: Config;
   /** mapped workspaces that exist as directories / do not */
   present: string[];
@@ -189,8 +189,8 @@ export const doctorChecks: readonly CheckSpec[] = [
   },
   { name: docChLayout, scope: 'cell', need: needMapping, run: onceRow((r) => row(workspaceLayoutCheck(r.present))) },
   { name: docChScratch, scope: 'cell', need: needMapping, run: onceRow((r) => row(scratchCheck(r.present, nowOf(), r.prune))) },
-  { name: docChCapsuleRetention, scope: 'cell', need: needConfig, run: (r) => capsuleRetentionCheck(r, seams.cellDataDir(homeDir(r), r.cell), nowOf()) },
-  { name: docChRebuildables, scope: 'cell', need: needConfig, run: (r) => rebuildablesCheck(r, seams.cellDataDir(homeDir(r), r.cell)) },
+  { name: docChCapsuleRetention, scope: 'cell', need: needConfig, run: (r) => capsuleRetentionCheck(r, seams.hubDataDir(homeDir(r), r.cell), nowOf()) },
+  { name: docChRebuildables, scope: 'cell', need: needConfig, run: (r) => rebuildablesCheck(r, seams.hubDataDir(homeDir(r), r.cell)) },
   { name: docChDisk, scope: 'cell', need: needMapping, run: onceRow((r) => row(diskCheck(r.present))) },
   { name: docChRepoClones, scope: 'cell', need: needMapping, run: onceRow(repoClonesCheck) },
   { name: docChLightFallbacks, scope: 'cell', need: needMapping, run: lightFallbacksCheck },
@@ -299,7 +299,7 @@ export async function projectsCheck(r: DoctorRun): Promise<Row> {
     }
   }
   if (denied) {
-    r.auth = { name: '', status: 'fail', detail: 'aihub rejected the credential with a 401/403 answer — fix the api key (config api_key in ' + r.cellPath + ')' };
+    r.auth = { name: '', status: 'fail', detail: 'aihub rejected the credential with a 401/403 answer — fix the api key (config api_key in ' + r.hubPath + ')' };
   } else if (proven) {
     r.auth = { name: '', status: 'pass', detail: "the api key got past aihub's auth boundary (the project read answered)" };
   } else {
@@ -487,10 +487,10 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
     }
   };
   claimDirs(DefaultProfile, cfg.mapping);
-  for (const cc of set.cells) if (cc.invalid === '' && cc.cfg !== null) claimDirs(cc.profile, cc.cfg.mapping);
+  for (const cc of set.hubs) if (cc.invalid === '' && cc.cfg !== null) claimDirs(cc.profile, cc.cfg.mapping);
 
-  const base = (cell: string, profile: string, cellPath: string, c: Config): DoctorRun => ({
-    cell, profile, cellPath, cfg: c, ...splitPresent(c.mapping),
+  const base = (cell: string, profile: string, hubPath: string, c: Config): DoctorRun => ({
+    cell, profile, hubPath, cfg: c, ...splitPresent(c.mapping),
     prune: prune.scratch, pruneCapsules: prune.capsules, pruneRebuildables: prune.rebuildables,
     reachOK: false, sockOK: false, reachMsg: '', sockMsg: '', status: zeroStatus(),
     auth: { name: '', status: '', detail: '' }, dirs, firstCell, env, token,
@@ -503,7 +503,7 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
   // each named Cell: its config row, then its Cell-level rows; an invalid
   // Cell fails its config row and skips the rest
   const sections: DoctorSection[] = [];
-  for (const cc of set.cells) {
+  for (const cc of set.hubs) {
     const sec: DoctorSection = { profile: cc.profile, path: cc.path, checks: [] };
     const cfgRow = (status: string, detail: string): DoctorCheck => ({ name: docChConfig, cell: cc.profile, status, detail });
     if (cc.invalid !== '' || cc.cfg === null) {
@@ -533,7 +533,7 @@ export async function runDoctorChecks(cliCtx: CliContext, prune: PruneFlags): Pr
   // every Cell's structured harnesses facts (85a2 AC2), probed the same way
   const cells: Record<string, DoctorCellHarnesses> = {};
   cells[DefaultProfile] = await cellHarnessFacts(cfg.daemonSocket, '', token);
-  for (const cc of set.cells) {
+  for (const cc of set.hubs) {
     cells[cc.profile] = cc.invalid !== '' || cc.cfg === null ? { probe_error: cc.invalid } : await cellHarnessFacts(cfg.daemonSocket, cc.profile, token);
   }
   return { checks, sections, cells };

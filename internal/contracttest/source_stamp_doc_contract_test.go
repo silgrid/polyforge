@@ -8,7 +8,7 @@ package test
 // station's `/aihub` proxy is `ai` whatever its body says, because the
 // station cannot tell a person typing `pf file create` in a terminal
 // from a session agent or a script — it stamps every proxied create the
-// same (packages/pf-station/src/cells/proxy.ts). Both sections must
+// same (packages/hub/src/cells/proxy.ts). Both sections must
 // state that and must not reverse it.
 
 import (

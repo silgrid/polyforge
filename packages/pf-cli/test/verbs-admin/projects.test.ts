@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { tty } from '../../src/verbs/admin/index.ts';
+import { tty } from '@polyforge/hub/host';
 import { fakeStation, runAt, type HubReq } from './helpers.ts';
 
 const T = { timeout: 20_000 };
@@ -300,7 +300,7 @@ test('repos description: --repos-json refusals are local (nothing written) and -
 });
 
 test('repos description: the op takes the whole ProjectRepo[] list (the station page writes descriptions through it)', T, async () => {
-  const { projectsPatch } = await import('../../src/verbs/admin/index.ts');
+  const { projectsPatch } = await import('@polyforge/hub');
   const p = oneProject();
   const st = await fakeStation(p.handler);
   try {

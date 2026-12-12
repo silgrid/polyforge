@@ -8,9 +8,9 @@ import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import type { TestContext } from 'node:test';
 import { PfError } from '@polyforge/kernel';
-import { beginAdmit, executionDisabled, reloadConfig } from '../../src/cells/index.ts';
+import { beginAdmit, executionDisabled, reloadConfig } from '@polyforge/hub/host';
 import type { QueueEntry } from '../../src/jobs/index.ts';
-import { fileCell } from '../cells/helpers-a.ts';
+import { fileHub } from '../../../hub/test/cells/helpers-a.ts';
 import { T, bench, benchCell, json } from './fakes.ts';
 
 /** A gate the test opens: `wait` resolves once `open` ran. */
@@ -31,7 +31,7 @@ async function until(ready: () => boolean): Promise<void> {
 
 /** The job bench's Cell over a real Cell core: the plane, the reservation and the queue length are the core's. */
 function scene(t: TestContext) {
-  const c = fileCell(t);
+  const c = fileHub(t);
   const cell = benchCell({
     execDisabledRefusal: () => {
       const why = executionDisabled(c.core);

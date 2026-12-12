@@ -15,9 +15,9 @@ import { base as basename, dir as dirname, isAbs, join } from '../gostd/filepath
 import { isNotExist, pathError, readFileError } from '../gostd/oserr.ts';
 import { mkdirAll } from '../gostd/fs.ts';
 import {
-  DefaultProfile, HostFileName, cellFileName, clashKey, clashReasons, conflicts, discover, normalizeServer,
+  DefaultProfile, HostFileName, hubFileName, clashKey, clashReasons, conflicts, discover, normalizeServer,
   profileOfFile, workspaceClashes, type Clash, type IndexEntry, type Party, type WorkspaceProjects,
-} from './cellcfg.ts';
+} from '../../../hub/src/config/cellcfg.ts';
 import { AmbiguityError, Plan, userHomeDir, type Entry } from './mapping.ts';
 import { configEnv, type Env } from './env.ts';
 import { parseDaemonTable, zeroDaemonSettings, type DaemonSettings } from './daemon.ts';
@@ -205,7 +205,7 @@ export function validateConfigForDaemon(cfg: Config): void {
 }
 
 /** One named Cell as loaded from its file (invalid "" = valid). */
-export interface CellConfig {
+export interface HubConfig {
   profile: string;
   path: string;
   /** The resolved config; null when a name or parse failure made the Cell invalid. */
@@ -214,7 +214,7 @@ export interface CellConfig {
 }
 
 /** LoadCellFile: one named Cell file over the Host file's Host-only values. */
-export function loadCellFile(host: Config, path: string): Config {
+export function loadHubFile(host: Config, path: string): Config {
   const cfg = emptyConfig('', host.daemonSocket);
   let text: string;
   try {
@@ -240,7 +240,7 @@ export function loadCellFile(host: Config, path: string): Config {
   return cfg;
 }
 
-function cellCompleteness(cfg: Config, path: string): string {
+function hubCompleteness(cfg: Config, path: string): string {
   if (trimSpace(cfg.server) === '') return `config ${path}: server is not set (a Cell's connection needs server and api_key)`;
   try {
     normalizeServer(cfg.server);
@@ -273,13 +273,13 @@ export class HostSet {
   readonly hostPath: string;
   readonly dir: string;
   readonly host: Config;
-  readonly cells: CellConfig[];
+  readonly hubs: HubConfig[];
 
-  private constructor(hostPath: string, host: Config, cells: CellConfig[]) {
+  private constructor(hostPath: string, host: Config, hubs: HubConfig[]) {
     this.hostPath = hostPath;
     this.dir = dirname(hostPath);
     this.host = host;
-    this.cells = cells;
+    this.hubs = hubs;
   }
 
   /** LoadHostSet: the Host file ("" = the default path), every named Cell beside it, then the conflict rules. */
@@ -292,28 +292,28 @@ export class HostSet {
 
   /** loadNamedCells: each named Cell judged on its own (name, parse, completeness); no conflicts applied. */
   static loadNamed(hostPath: string, host: Config): HostSet {
-    const cells: CellConfig[] = [];
+    const hubs: HubConfig[] = [];
     for (const f of discover(dirname(hostPath))) {
-      const c: CellConfig = { profile: f.profile, path: f.path, cfg: null, invalid: '' };
+      const c: HubConfig = { profile: f.profile, path: f.path, cfg: null, invalid: '' };
       if (f.nameErr !== '') {
         c.invalid = `${f.path}: ${f.nameErr}`;
       } else {
         try {
-          c.cfg = loadCellFile(host, f.path);
-          c.invalid = cellCompleteness(c.cfg, f.path);
+          c.cfg = loadHubFile(host, f.path);
+          c.invalid = hubCompleteness(c.cfg, f.path);
         } catch (err) {
           c.invalid = (err as Error).message;
         }
       }
-      cells.push(c);
+      hubs.push(c);
     }
-    return new HostSet(hostPath, host, cells);
+    return new HostSet(hostPath, host, hubs);
   }
 
   private applyConflicts(): void {
     const { def, named } = this.parties();
     const bad = conflicts(def, named);
-    for (const c of this.cells) {
+    for (const c of this.hubs) {
       const why = bad.get(c.profile);
       if (why !== undefined) c.invalid = why;
     }
@@ -323,7 +323,7 @@ export class HostSet {
   parties(): { def: Party; named: Party[] } {
     const def: Party = { profile: DefaultProfile, server: this.host.server, workspaces: mappedWorkspaces(this.host.mapping) };
     const named: Party[] = [];
-    for (const c of this.cells) {
+    for (const c of this.hubs) {
       if (c.invalid !== '' || c.cfg === null) continue;
       named.push({ profile: c.profile, server: c.cfg.server, workspaces: mappedWorkspaces(c.cfg.mapping) });
     }
@@ -331,21 +331,21 @@ export class HostSet {
   }
 
   /** A profile's config (null: no such Cell file); invalid carries a configured Cell's refusal. */
-  cell(profile: string): { cfg: Config | null; invalid: string } | null {
+  hub(profile: string): { cfg: Config | null; invalid: string } | null {
     if (profile === DefaultProfile) return { cfg: this.host, invalid: '' };
-    for (const c of this.cells) if (c.profile === profile) return { cfg: c.cfg, invalid: c.invalid };
+    for (const c of this.hubs) if (c.profile === profile) return { cfg: c.cfg, invalid: c.invalid };
     return null;
   }
 
   /** The file a profile's keys live in. */
-  cellPath(profile: string): string {
-    return join(this.dir, cellFileName(profile));
+  hubPath(profile: string): string {
+    return join(this.dir, hubFileName(profile));
   }
 
   /** The workspace index built from the files on disk (valid Cells only). */
   diskIndex(): IndexEntry[] {
     const out = indexOf(DefaultProfile, this.host.mapping);
-    for (const c of this.cells) {
+    for (const c of this.hubs) {
       if (c.invalid !== '' || c.cfg === null) continue;
       out.push(...indexOf(c.profile, c.cfg.mapping));
     }

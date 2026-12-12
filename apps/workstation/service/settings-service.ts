@@ -10,12 +10,12 @@ import { nameProviders, readCandidate } from '../../../packages/contract/src/ind
 import type { Catalog } from '../../../packages/contract/src/index.ts';
 import { piCatalog } from './adapters/pi-options.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
-import { cellAdd, cellRemove, cellRotateKey, cellSetServer } from '@polyforge/pf-cli/verbs/config';
+import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '@polyforge/pf-cli/verbs/config';
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
-import { cellRows, count, fileHash, readCellConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from './cells.ts';
+import { hubRows, count, fileHash, readHubConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from '../../../packages/hub/src/cells.ts';
 import { profileName as profilePattern } from './data-scope.ts';
 import { engineTextPrefix } from './engine-state.ts';
-import { defaultCellFacts, defaultCellIdentity, readBuiltinRecord } from './host-aihub.ts';
+import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '../../../packages/hub/src/host-aihub.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from './station-pf.ts';
@@ -132,7 +132,7 @@ function executionDisabledReason(value: unknown) {
 
 /** Every Cell the registry lists; undefined when one of them is not readable. */
 function cellsFrom(doc: ReturnType<typeof record>) {
-  const rows = cellRows(doc);
+  const rows = hubRows(doc);
   if (!rows || rows.length !== (doc!.profiles as unknown[]).length) return;
   const cells = [];
   for (const { profile: id, state, row } of rows) {
@@ -418,7 +418,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     : Promise.reject(new PfRefusal('settings', { detail: 'pf 的工作目录无效。', declined: false }));
   const registry = (fresh = false) => ready(() => readRegistry(pfCalls, cwd, fresh));
   const hostConfig = (fresh = false) => ready(() => readHostConfig(pfCalls, cwd, fresh));
-  const cellConfig = (id: string, fresh = false) => ready(() => readCellConfig(pfCalls, cwd, id, fresh));
+  const hubConfig = (id: string, fresh = false) => ready(() => readHubConfig(pfCalls, cwd, id, fresh));
   const lanes = () => ready(() => pfCalls.local('workflows', { cwd }, async cli => record(wire(WorkflowsDocT, await workflowsList(cli, cwd))) ?? {},
     { timeoutMs: readTimeoutMs }));
   const pfVersion = () => ready(() => pfCalls.local('version', { cwd }, async () => record(JSON.parse(versionJSON())) ?? {}, { timeoutMs: readTimeoutMs }));
@@ -465,13 +465,13 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     ]);
     const [cellDoc, tierDoc, workflowDoc, versionDoc] = [cellRead, tierRead, workflowRead, versionRead].map(docOf);
     const listed = cellsFrom(cellDoc);
-    const [cellAdd, cellConfigs] = await Promise.all([cellAddCapability(cellDoc, listed),
-      Promise.all((listed ?? []).map(async cell => writableCell(cell) ? orNone(cellConfig(cell.id)) : undefined))]);
+    const [hubAdd, cellConfigs] = await Promise.all([cellAddCapability(cellDoc, listed),
+      Promise.all((listed ?? []).map(async cell => writableCell(cell) ? orNone(hubConfig(cell.id)) : undefined))]);
     // The default Cell names its identity when it is the built-in AIHub or pf's unset placeholder (host-aihub.ts): the
     // page shows the built-in AIHub in its place, and no row for the placeholder. Any other Cell reads as before.
     const builtinRecord = readBuiltinRecord(state);
     const cells = listed?.map((cell, index) => {
-      const identity = cell.id === 'default' ? defaultCellIdentity(builtinRecord, defaultCellFacts(cellConfigs[index], cell.server)) : undefined;
+      const identity = cell.id === 'default' ? defaultHubIdentity(builtinRecord, defaultHubFacts(cellConfigs[index], cell.server)) : undefined;
       return { ...cell, ...timeoutsOf(cellConfigs[index]), ...(identity && identity !== 'foreign' ? { identity } : {}) };
     });
     const workflows = workflowsFrom(workflowDoc);
@@ -489,7 +489,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     const issues = {
       engine: engineIssue?.(),
       cells: cells ? undefined : '无法读取 AIHub 列表。',
-      cellAdd: cellAdd.issue,
+      hubAdd: hubAdd.issue,
       tiers: tiers ? undefined : '无法读取主机默认回退链。',
       capacity: capacity ? undefined : '无法读取运行容量。',
       version: version ? undefined : '无法读取 Polyforge 版本。',
@@ -508,7 +508,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     };
     return { cells, tiers, capacity, version, issues,
       ...(Object.keys(failures).length && { failures }),
-      canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCapacity: Boolean(capacity && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
+      canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCapacity: Boolean(capacity && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(hubAdd.dir),
       ...native, harnessCatalogs, piAuthorizations };
   }
 
@@ -586,7 +586,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
         typeof limit !== 'number' || count(limit) === undefined || count(expected) === undefined || limit === expected) {
       throw new HttpError(400, 'AIHub 或并发上限无效。');
     }
-    const [listed, config] = await Promise.all([listCells(), orNone(cellConfig(id, true))]);
+    const [listed, config] = await Promise.all([listCells(), orNone(hubConfig(id, true))]);
     verify();
     const hash = fileHash(config);
     const cell = cellsFrom(listed)?.find(row => row.id === id);
@@ -617,7 +617,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     }
     if (sameDuration(value as string | null, expected as string | null)) throw new HttpError(400, '时长未变化，无需保存。');
     const timeoutKey = key as CellTimeoutKey;
-    const [listed, config] = await Promise.all([listCells(), orNone(cellConfig(id, true))]);
+    const [listed, config] = await Promise.all([listCells(), orNone(hubConfig(id, true))]);
     verify();
     const hash = fileHash(config);
     const cell = cellsFrom(listed)?.find(row => row.id === id);
@@ -628,7 +628,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     }
     const receipt = await configWrite({ profile: id, cwd }, value === null ? { set: false, key: timeoutKey, expectHash: hash }
       : { set: true, key: timeoutKey, value: value as string, expectHash: hash }, signal);
-    const confirmed = cellTimeout(await orNone(cellConfig(id, true)), timeoutKey);
+    const confirmed = cellTimeout(await orNone(hubConfig(id, true)), timeoutKey);
     verify();
     if (!receipt || confirmed === undefined || !sameDuration(confirmed, value as string | null)) {
       throw new HttpError(409, '无法确认 AIHub 超时设置已保存，请刷新配置后核对。');
@@ -660,7 +660,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     if (existing) throw new HttpError(409, '此 AIHub 的配置已存在，请刷新列表核对。');
     if (existing === undefined) throw new HttpError(503, cellConfigUnavailable);
 
-    const added = await settled(ready(() => pfCalls.local('cell add', { cwd }, cli => cellAdd(cli.hostContext(),
+    const added = await settled(ready(() => pfCalls.local('cell add', { cwd }, cli => hubAdd(cli.hostContext(),
       { profile: id, server: origin, apiKey }), { timeoutMs: 12_000, secret: apiKey, signal })));
     const receipt = added instanceof PfRefusal ? undefined : record(jsonOf(added.applied));
     const applied = Array.isArray(receipt?.outcomes) && receipt.outcomes.some(entry => {
@@ -699,14 +699,14 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     // The built-in AIHub's key is the host's own (issued at its first start, never shown): it is not replaced here.
     const builtinRecord = id === 'default' ? readBuiltinRecord(state) : undefined;
     if (builtinRecord?.identity) {
-      const [listed, config] = await Promise.all([listCells(), orNone(cellConfig('default', true))]);
+      const [listed, config] = await Promise.all([listCells(), orNone(hubConfig('default', true))]);
       const server = cellsFrom(listed)?.find(cell => cell.id === 'default')?.server;
       verify();
-      if (defaultCellIdentity(builtinRecord, defaultCellFacts(config, server)) === 'builtin') {
+      if (defaultHubIdentity(builtinRecord, defaultHubFacts(config, server)) === 'builtin') {
         throw new HttpError(400, '内置 AIHub 的密钥由主机管理，不能更换。');
       }
     }
-    const result = await settled(ready(() => pfCalls.local('cell rotate-key', { cwd }, cli => cellRotateKey(cli.hostContext(), { profile: id, apiKey }),
+    const result = await settled(ready(() => pfCalls.local('cell rotate-key', { cwd }, cli => hubRotateKey(cli.hostContext(), { profile: id, apiKey }),
       { timeoutMs: 20_000, secret: apiKey, signal })));
     verify();
     // DAEMON-410: no daemon answers, so the token could not be verified and nothing was written.
@@ -726,7 +726,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
       throw new HttpError(400, 'AIHub 名称或地址无效。');
     }
     if (id === 'default') throw new HttpError(400, '默认 AIHub 的地址由主机管理，不能修改。');
-    const result = await settled(ready(() => pfCalls.local('cell set-server', { cwd }, cli => cellSetServer(cli.hostContext(), { profile: id, server: origin }),
+    const result = await settled(ready(() => pfCalls.local('cell set-server', { cwd }, cli => hubSetServer(cli.hostContext(), { profile: id, server: origin }),
       { timeoutMs: 20_000, signal })));
     verify();
     if (result instanceof PfRefusal) throw new HttpError(pfStatus(result), result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
@@ -753,7 +753,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     const { id } = input;
     if (Object.keys(input).length !== 2 || typeof id !== 'string' || !profilePattern.test(id)) throw new HttpError(400, 'AIHub 名称无效。');
     if (id === 'default') throw new HttpError(400, '默认 AIHub 不能移除。');
-    const result = await settled(ready(() => pfCalls.local('cell remove', { cwd }, cli => cellRemove(cli.hostContext(), { profile: id }),
+    const result = await settled(ready(() => pfCalls.local('cell remove', { cwd }, cli => hubRemove(cli.hostContext(), { profile: id }),
       { timeoutMs: 20_000, signal })));
     verify();
     if (result instanceof PfRefusal) throw new HttpError(pfStatus(result), result.detail, { source: 'pf', ...(result.code ? { code: result.code } : {}) });
