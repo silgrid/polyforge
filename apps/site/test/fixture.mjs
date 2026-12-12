@@ -1,6 +1,6 @@
 // Test fixture: a throwaway Ed25519 key and signed envelopes in the channel envelope format
-// ({key, payload, signature}; plan-distribution v2 §4.2). The real signing tool is workstation/channel/envelope.mjs
-// (lane A); this file only exists so the site tests do not need the release key.
+// ({key, payload, signature}; plan-distribution v2 §4.2). The real signing tool is tools/release/lib/envelope.mjs;
+// this file only exists so the site tests do not need the release key.
 // CLI: node fixture.mjs DIR [file size sha256 version] → DIR/{key.pem, dev.pem, manifest.json}; prints the key id.
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -19,23 +19,23 @@ export function envelope(key, payload, { keyId = key.keyId } = {}) {
 }
 
 export function macPayload(overrides = {}) {
-  return { schema: 2, kind: 'mac-app', channel: 'dev', version: '0.3.0-dev.25', published: '2026-12-02T10:20:00Z', arch: 'arm64',
+  return { schema: 2, kind: 'mac-app', channel: 'rc', version: '0.3.0-dev.25', published: '2026-12-02T10:20:00Z', arch: 'arm64',
     file: 'Polyforge-0.3.0-dev.25-arm64.zip', size: 344095016, sha256: '86a3fb710a6524bce1191810847b8f22c6513383453fcb957d194b9ace1c593e',
     baseLevel: 0, minMacOS: '14.0', signing: 'adhoc', ...overrides };
 }
 
 export function androidPayload(overrides = {}) {
-  return { schema: 2, kind: 'android-apk', channel: 'dev', version: '0.3.0-dev.25.s0', published: '2026-12-02T10:20:00Z',
+  return { schema: 2, kind: 'android-apk', channel: 'rc', version: '0.3.0-dev.25.s0', published: '2026-12-02T10:20:00Z',
     versionCode: 1, versionName: '0.3.0-s0', minSdk: 26, abi: 'arm64-v8a', signing: 'debug',
     certSha256: '9097144f68c7155c0da5c63069dcbe150bff0e39ed9a2ce7ccc1f5e2fb2eecf1',
     file: 'polyforge-android-0.3.0-dev.25.s0+1-arm64.apk', size: 11471750,
     sha256: '8cec47169a2e7cc3d46d4a3faa92bd5d54aa9bb60cb89b943f12b69c748e2a43', ...overrides };
 }
 
-export function installerPayload(overrides = {}) {
-  const version = overrides.version ?? '0.3.0-rc.4';
-  return { schema: 2, kind: 'installer', channel: 'rc', version, published: '2026-12-10T03:00:00Z',
-    file: `polyforge-host-installer-v${version}.tar.gz`, size: 15000, sha256: 'c4'.repeat(32), ...overrides };
+export function linuxClientPayload(overrides = {}) {
+  const version = overrides.version ?? '0.3.0-rc.5';
+  return { schema: 2, kind: 'linux-client', channel: 'rc', version, published: '2026-12-12T03:00:00Z', platform: 'linux/amd64',
+    file: `Polyforge-${version}-linux-amd64.tar.gz`, size: 123456789, sha256: 'c4'.repeat(32), ...overrides };
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

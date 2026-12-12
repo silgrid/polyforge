@@ -12,7 +12,8 @@
 #     only the signature block differs) and the x86_64 build has the released versionName, versionCode and
 #     certificate. Debug builds reproduce byte for byte (TESTA: two checkouts, same sha256).
 #  4. run (android-smoke.py run): a new Redroid pf286-smoke-redroid-<tag> (own network and /data volume, removed at the
-#     end), this release's own station and page (W/bundle/amd64/components/{station,web}.zip) on the network gateway;
+#     end), this release's own station and page (station/ and web/ of W/bundle/linux-amd64's native tar) on the
+#     network gateway;
 #     two passes, each a fresh install and a fresh station: the x86_64 build, then the released APK itself (skipped
 #     with a WARN on a device without arm64-v8a): install, cold start, host list, manual entry, the host page through
 #     the shell (signed in, data-shell=android, no fatal-start marker), the host revokes the device → the shell clears
@@ -67,13 +68,13 @@ smoke_apk=$src/app/build/outputs/apk/redroid/app-redroid.apk
 run_to "$L/android-smoke-same-source.log" python3 -I "$LIB/smoke/android-smoke.py" same-source \
   --release "$release_apk" --rebuilt "$rebuilt" --smoke "$smoke_apk" || { cat "$L/android-smoke-same-source.log"; die '冒烟构建不是发布 APK 的同一源码'; }
 dry || cat "$L/android-smoke-same-source.log"
-# This release's own station and page: the Bundle's components (the same bytes for both arches). An app run packages
-# no Bundle: the channel's live one (the mirror's verified pointer and blobs; common.sh bundle_component).
-for c in station web; do
-  if [[ -f $W/bundle/amd64/components/$c.zip ]] || dry; then zip=$W/bundle/amd64/components/$c.zip
-  else zip=$(bundle_component "$MIRROR_ROOT" "$DIST_CHANNEL" amd64 "$c") || die "取不到频道上线 Bundle 的 $c 组件"; fi
-  run unzip -q -o "$zip" -d "$out"
-done
+# This release's own station and page: the linux-amd64 native tar's. A client run packages no Bundle: the channel's
+# live one (the mirror's verified pointer and tar; common.sh live_native).
+host=$W/bundle/linux-amd64/polyforge-host-$VERSION-linux-amd64.tar
+if [[ ! -f $host ]] && ! dry; then
+  host=$(live_native "$MIRROR_ROOT" "$DIST_CHANNEL" linux-amd64) && [[ -n $host ]] || die "频道 $DIST_CHANNEL 没有可用的 linux-amd64 主机 Bundle"
+fi
+run tar -xf "$host" -C "$out" station web
 left=$(( BUDGET - ($(date +%s) - start) ))
 dry || (( left > 60 )) || die "构建用掉了时间预算（剩 ${left} s）"
 deadline=$(( $(date +%s) + left - 20 ))

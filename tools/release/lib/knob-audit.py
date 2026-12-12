@@ -11,8 +11,8 @@ release artefacts leave every knob inert.
         registered knob or a test-ish name is set.
   knob-audit.py image-inspect --registry R --label L JSON    docker image inspect output: Env, Cmd and Entrypoint.
   knob-audit.py image-tar --registry R --label L TAR.ZST     a docker-save/OCI tar (zstd): its config's Env/Cmd/Entrypoint.
-  knob-audit.py launch --registry R --label L FILE [--own PATH]  a shipped launch file (compose, Caddyfile, start.mjs,
-        enter-station.sh, install-workstation.sh). FAIL: it names a knob, except the knobs whose
+  knob-audit.py launch --registry R --label L FILE [--own PATH]  a shipped launch file (the Mac app's start.mjs). FAIL: it
+        names a knob, except the knobs whose
         registry `where` is PATH (the file's own knobs, read only: never passed on with --env/-e/environment).
   knob-audit.py apk --registry R APK                         the release APK: debuggable, signing, ABI, exported
         components, network security config trust anchors, embedded CAs, debug hooks in the dex. FAIL only when a

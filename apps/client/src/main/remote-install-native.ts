@@ -4,8 +4,8 @@ import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
-import { NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
-import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
+import { deletedReason, NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
+import type { NativeAihubKind, NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart, OrdinaryNativeAccount } from '../shared/native-remote.ts';
 import { isRecord } from '../shared/wire.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, rootSetupArgv, runSudo, uninstallProgram } from './native-ordinary-install.ts';
@@ -29,7 +29,7 @@ export function nativeProgress(inspection: HostOpInspection, resume: (decision: 
       const { ev, code, attempt } = inspection.event;
       if (op?.kind !== 'uninstall') return { status: ev, events };
       const serve = events.some(event => event.attempt === attempt && event.ev === 'skip' && event.code === 'hostop-serve-off-failed');
-      const reason = ev === 'committed' ? '已卸载；数据、工作空间和主机列表条目保留。' :
+      const reason = ev === 'committed' ? op.deleteData ? deletedReason : '已卸载；数据、工作空间和主机列表条目保留。' :
         ev === 'rolled-back' && code === 'cancelled' ? '卸载已取消，主机保留。' : '卸载失败；主机列表条目未移除，请查看步骤与诊断。';
       return { status: ev, reason: serve ? `${reason} Serve 443/8443 映射未能关闭，请手动检查。` : reason, events };
     }
@@ -67,7 +67,8 @@ async function localTailnet() {
 export type NativeDesktop = {
   clientVersion: string;
   version(origin: string): Promise<unknown>;
-  confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string }): Promise<boolean>;
+  confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string; deleteData?: true } |
+    { kind: NativeAihubKind; version: string; snapshot?: string }): Promise<boolean>;
   confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;
   /** The signed channel catalogue of the client's update channel (native-host-catalogue.ts). */
   catalogue(platform: NativeHostSelection['platform']): Promise<NativeHostCandidate | null>;

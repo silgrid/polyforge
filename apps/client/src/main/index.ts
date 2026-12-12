@@ -1059,11 +1059,21 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     catch { throw new NativeClientError('主机版本接口没有返回有效的声明。'); }
   },
   async confirm(target, input) {
+    const where = `${target.user}@${target.host}:${target.port}`;
     if (input.kind === 'uninstall') {
-      const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 ${target.user}@${target.host}:${target.port} 上的原生主机 ${input.version}？`,
-        detail: '将停用并删除主机服务和安装文件；状态、AIHub 数据、工作空间和主机列表条目都保留。只会关闭指向该主机端口的 Serve 映射。' +
+      const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 ${where} 上的原生主机 ${input.version}${input.deleteData ? '并删除数据' : ''}？`,
+        detail: (input.deleteData ? '将停用并删除主机服务和安装文件，最后永久删除主机状态和 AIHub 数据（含快照与隔离区）；工作空间和主机列表条目保留。'
+          : '将停用并删除主机服务和安装文件；状态、AIHub 数据、工作空间和主机列表条目都保留。') + '只会关闭指向该主机端口的 Serve 映射。' +
           (target.user === 'root' ? '' : '服务停止后需要输入一次 sudo 密码。'),
-        buttons: ['返回', '卸载并保留数据'], defaultId: 0, cancelId: 0 });
+        buttons: ['返回', input.deleteData ? '卸载并删除数据' : '卸载并保留数据'], defaultId: 0, cancelId: 0 });
+      return response === 1;
+    }
+    if (input.kind === 'aihub-restore' || input.kind === 'aihub-delete' || input.kind === 'aihub-clear') {
+      const [action, detail] = input.kind === 'aihub-restore' ? ['从快照恢复 AIHub', `将暂停主机并停 AIHub，用快照 ${input.snapshot} 替换当前库；当前库移入隔离区。`]
+        : input.kind === 'aihub-delete' ? ['删除 AIHub 数据', '将暂停主机并停 AIHub，把当前库和全部快照移入隔离区，再建同一管理员的空库（重新签发密钥）。']
+        : ['清空隔离区', '将永久删除 AIHub 隔离区里的全部内容，无法恢复；当前库和快照不变。'];
+      const { response } = await appUpdateDialog({ type: 'warning', message: `在 ${where}（${input.version}）${action}？`, detail,
+        buttons: ['返回', action], defaultId: 0, cancelId: 0 });
       return response === 1;
     }
     const rollback = input.kind === 'rollback';

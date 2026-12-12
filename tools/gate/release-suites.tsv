@@ -11,18 +11,16 @@ verify:test-desktop	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh�
 verify:service-typecheck	step	verify,gate G8.verify	G8：根 typecheck 含 service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:service-test	step	verify,gate G8.verify	G8：units apps/workstation/service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:kiri-bundle-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:channel-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
+verify:segfetch-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 verify:site-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 npm:test	step	verify-items.sh（service-test）	G8：units apps/workstation/service	—
 npm:test:unit	step	verify-items.sh（test-unit）	G8：units apps/client	—
 npm:test:browser	step	verify-items.sh（test-browser）	G8：browser	—
 npm:test:e2e:workstation	step	verify-items.sh（test-e2e-workstation）	G8：e2e	—
 workstation/bundle/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
-workstation/channel/envelope.test.mjs	step	verify-items.sh（channel-test）	G8.verify（channel）	—
-workstation/channel/test/run-tests.sh	step	verify-items.sh（channel-test）	G8.verify（channel）	—
+site/test/segfetch.test.sh	step	verify-items.sh（segfetch-test）	G8.verify（segfetch）	—
 site/test/build.test.mjs	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-mac.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
-site/test/install-linux.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
 tools/release/lib/verify-items.sh	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）；G8.release-selftest 覆盖其纯逻辑	—
 tools/release/lib/run-desktop-smoke.sh	step	verify-items.sh（test-desktop），mac（packaged 模式）	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）（source 模式）	packaged 模式要本次发版 package:mac 打出的应用：只在发版跑
 apps/client/test/desktop-smoke.mjs	nested	run-desktop-smoke.sh → test:desktop	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	同 verify:test-desktop
@@ -31,19 +29,11 @@ tools/release/lib/smoke/ui-literals.py	step	precheck（第 2 项）	Q.ui-literal
 tools/release/lib/smoke/verify-mac.py	step	precheck（第 1 项 --static），mac	G8.precheck（第 1 项，快照里的客户端构建）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	mac 步的完整检查要本次发版签好的 Mac ZIP 和 app.asar：只在发版跑
 tools/release/lib/knob-audit.py	step	precheck（第 3 项 inventory），knob-audit	Q.knob-audit；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	knob-audit 步对镜像、Bundle、APK、启动文件的检查要本次发版的产物：只在发版跑
 tools/release/lib/gates/secret-scan.py	step	precheck（第 4 项 --self-test），gates（门 1）	Q.kit-scripts；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	门 1 的真扫描要签名私钥（只经 stdin）和本次上传的文件：只在发版跑
-tools/release/lib/smoke/ui-check.mjs	step	precheck（第 5 项，--ui-host），msmoke 各模式	Q.ui-literals 查它找的字样	运行它要一台跑着本次发版的主机（precheck --ui-host 或 msmoke 起的主机）：只在发版跑
+tools/release/lib/smoke/ui-check.mjs	step	precheck（第 5 项，--ui-host）	Q.ui-literals 查它找的字样	运行它要一台跑着本次发版的主机（precheck --ui-host）：只在发版跑
 tools/release/lib/gates/secret-allow.tsv	step	gates（门 1）	只在发版跑	门 1 的白名单数据，随真扫描一起用
 tools/release/lib/gates/envelopes.mjs	step	gates（门 2）	只在发版跑	要线上频道公钥和本次签好的信封
 tools/release/lib/gates/trust-chain.py	step	gates（门 2、6）	只在发版跑	要本次的主机镜像、app.asar、install-mac.sh
 tools/release/vm/vm-check.sh	step	gates（门 5）	只在发版跑	只读检查真实分发 VM 的暴露面
 apps/android/e2e/check_apk_hooks.py	step	gates（门 4）	只在发版跑	要本次发版的 APK
 tools/release/lib/smoke/android-smoke.py	step	android-smoke	只在发版跑	要本次 APK、离线安卓工具链和 Redroid
-apps/workstation/smoke-local.sh	step	smoke-local（复制进安装包后运行）	只在发版跑	要本次 amd64 无种子镜像、安装包和由本次四个组件 ZIP 搭的本地测试频道
-smoke-local.sh	step	smoke-local（W/smoke-pkg 里的副本）	只在发版跑	同 apps/workstation/smoke-local.sh
-tools/release/lib/smoke/msmoke.py	step	smoke-local、drill、smoke-bundle、ssh-e2e	只在发版跑	各模式（http、https、http-remote、aihub、upgrade、rollback-broken、revert、channel-upgrade）都要本次的镜像、Bundle 和测试频道；drill 要 arm64 QEMU
-tools/release/lib/smoke/tailscale-e2e.py	step	smoke-local	只在发版跑	要本次镜像和 deps 里的 Tailscale 镜像站、Headscale
-tools/release/lib/smoke/ssh/real.ts	step	ssh-e2e	只在发版跑	要本次的安装包、amd64 镜像和 Caddy 镜像，在 DinD 服务器上装
-tools/release/lib/smoke/ssh/docker-install.ts	step	ssh-e2e	只在发版跑	在没有 Docker 的服务器上走「自动安装 Docker」，要 DinD 镜像
-tools/release/lib/smoke/ssh/dind	step	ssh-e2e	只在发版跑	ssh-e2e 的 DinD 服务器镜像目录
-tools/release/lib/smoke/ssh/dind/Dockerfile	step	preflight	只在发版跑	preflight 核对 DinD 镜像的构建文件
-test-install-workstation.sh	step	verify-installer（WORKSTATION_TEST_REAL_COMPOSE=1）	只在发版跑	旧容器安装器仍由 verify-installer 测；G5 改验原生主机，删发版步骤时移除此行
+tools/release/lib/smoke/host-smoke.sh	step	host-smoke	G5.host-native（hostop 的生命周期测试，假 systemd）	要本次的原生主机包和一次性的 systemd 特权容器（root 与 sudo 账户各一台）：只在发版跑

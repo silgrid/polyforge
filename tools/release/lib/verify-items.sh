@@ -26,7 +26,7 @@ sub() {
 
 # The checks, in the order verify runs and reports them.
 VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop service-typecheck service-test
-  kiri-bundle-test channel-test site-test)
+  kiri-bundle-test segfetch-test site-test)
 
 # ---------------------------------------------------------------- inputs (owner 12-05)
 # A check's result holds for its inputs. Next to each command below, `inputs` names them: globs relative to the
@@ -46,18 +46,19 @@ CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/client/playwright.config.ts)
 CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 # what the client's tests read outside apps/client (test/inputs-reach.mjs keeps these lists whole): the unit tests the
-# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the installer (workstation-install); the
+# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the native host packer, its layout
+# and what it packs (native-local-build, native-ordinary-uninstall); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  apps/workstation/install-workstation.sh)
+  'apps/workstation/bundle/*' 'apps/workstation/hostop/*')
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
-# the host checks' own test files (the globs their commands run)
+# the station checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/service/adapters/*.test.ts'
   'apps/workstation/service/pi-extensions/test/*.test.ts')
 WS_KIRI_BUNDLE_TESTS=('apps/workstation/bundle/*.test.mjs')
-WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/channel/test/run-tests.sh)
-WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}")
+WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}")
+SITE_SEGFETCH_TESTS=(apps/site/test/segfetch.test.sh)
 # The root's runners some checks share with `npm run test:station` and the netns runs: they count for the checks they run.
 GATE_STATION=(tools/test-station.sh)
 GATE_NETNS=(tools/netns-run.sh)
@@ -91,7 +92,6 @@ verify_item() {
   # changes its interfaces, and Chromium then fails requests in flight with ERR_NETWORK_CHANGED, loopback ones too
   # (dev.22). The local-HTTP ones run there too (their own headers ask for it).
   local -a netns=(unshare -n sh -c 'ip link set lo up && exec "$@"' netns)
-  local -a pidns=(unshare -n -p -f --mount-proc sh -c 'ip link set lo up && exec "$@"' netns)   # the same, own pid namespace too
   case $name in
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
     typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
@@ -121,20 +121,22 @@ verify_item() {
     service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' 'workflows/*' 'skills/*' \
         'test/fixtures/transcripts/*' &&
       sub service-test "$apps/workstation/service" npm test ;;
-    # Packaging (bundle/), the channel's signer and downloader (channel/: envelope.mjs,
-    # segfetch.sh in dash and bash), the home page and install-mac.sh (site/).
+    # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
+    # install-mac.sh (site/).
     # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/workstation
     kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
-        "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
+        deploy/Dockerfile deploy/docker-compose.yml \
+        "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" &&
       sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs' ;;
-    channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
-      sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;
-    # build.mjs inlines channel/segfetch.sh and verifies with channel/envelope.mjs; its test reads the brand master (the
-    # page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
-    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/brand/*' 'docs/*' \
+    segfetch-test) inputs apps/site/segfetch.sh "${SITE_SEGFETCH_TESTS[@]}" apps/site/test/test-server.mjs "${GATE_STATION[@]}" \
+        "${GATE_NETNS[@]}" &&
+      sub segfetch-test "$apps" "${netns[@]}" bash -c 'site/test/segfetch.test.sh' ;;
+    # build.mjs inlines site/segfetch.sh and verifies with the release kit's lib/envelope.mjs; its test reads the brand
+    # master (the page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
+    site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'apps/brand/*' 'docs/*' \
         tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
-        --not "${WS_CHANNEL_TESTS[@]}" &&
-      sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && site/test/install-linux.test.sh' ;;
+        --not "${SITE_SEGFETCH_TESTS[@]}" &&
+      sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac
 }
@@ -284,14 +286,14 @@ verify_plan_apply() {
 # ---------------------------------------------------------------- lanes
 # The lanes verify_items_run runs side by side, each one's checks one after another in this order: Playwright, the two
 # longest station check alone, the other station checks, and every check not named here in the last lane.
-VERIFY_LANES=(test-browser channel-test 'kiri-bundle-test site-test')
+VERIFY_LANES=(test-browser segfetch-test 'kiri-bundle-test site-test')
 
 # verify_items_run SRC WORK NAME...: the named checks, in the lanes of VERIFY_LANES at once, under one hold of the
 # heavy lock for them all. They share nothing: the browser lane is in a network namespace of its own (its fixture port
 # 4490, the specs' servers), writes VERIFY_OUT/test-results and the client's .cache/browser-fixture-4490*; the station
 # checks serve HTTP in namespaces of their own or on ports the system picks, every temporary directory a mkdtemp
-# (tools/test-station.sh runs the same commands at once); test-desktop builds a copy of the client under WORK; the e2e's
-# build:web writes its own directory; Xvfb picks a free display. Serial instead when
+# (tools/test-station.sh runs the same commands at once); test-desktop builds a copy of the client under
+# WORK; the e2e's build:web writes its own directory; Xvfb (desktop) picks a free display. Serial instead when
 # VERIFY_PARALLEL=0, when only one lane has checks, or when the 1-minute load average is above
 # VERIFY_PARALLEL_MAX_LOAD (default 3/4 of the CPUs) still after up to 2 minutes of waiting for it to drop (the load a
 # gate's previous group leaves decays within that; a machine busy with other work stays above it). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS

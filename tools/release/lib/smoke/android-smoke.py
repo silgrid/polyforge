@@ -133,8 +133,7 @@ def crash_lines(main_log, crash_log, pkg=PKG):
 
 
 def station_argv(station, state):
-    """The host's command line: the Bundle's station component as stage 1 runs it (launcher/components.mjs
-    stationEntry, station/station.mjs since dev.29; station/src.ts is only a layout placeholder there), the engine's
+    """The host's command line: the native host tar's station/station.mjs as the station service runs it, the engine's
     Host file and data directory inside this pass's throwaway state. The path is absolute: the station runs in its own
     directory."""
     return ["node", "--disable-warning=ExperimentalWarning", os.path.join(os.path.abspath(station), "station.mjs"),

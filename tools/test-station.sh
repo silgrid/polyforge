@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # test-station.sh (npm run test:station): the station-side suites of the release kit's core verification
-# (tools/release/lib/steps/verify.sh: kiri-bundle, channel, site), the same commands from apps/, the local-HTTP ones in
+# (tools/release/lib/steps/verify.sh: kiri-bundle, segfetch, site), the same commands from apps/, the local-HTTP ones in
 # a loopback-only network namespace (tools/netns-run.sh). They import node: built-ins only, but for kiri-bundle:
 # bundle/package.mjs builds the station with esbuild from the workspaces, so it needs the root's npm ci.
-# test-station.sh [SUITE...]: the suites named (kiri-bundle channel site), or all three; an unknown name exits 2 before
-# any runs. Two lanes: channel (the longest) in one, the other two in order in the second; each suite's output goes to
+# test-station.sh [SUITE...]: the suites named (kiri-bundle segfetch site), or all three; an unknown name exits 2 before
+# any runs. Two lanes: segfetch (the longest) in one, the other two in order in the second; each suite's output goes to
 # its own log as it runs (the directory is printed first) and is printed whole when the suite ends, headed by its name.
 # TEST_STATION_SERIAL=1, a machine with fewer than 8 CPUs, or only one lane with anything to run, runs them one after
 # another in the order above with their output as it comes.
-# Channel runs segfetch.sh's cases under dash and bash at once (channel/test/run-tests.sh), the same command as the
+# Segfetch runs segfetch.sh's cases under dash and bash at once (site/test/segfetch.test.sh), the same command as the
 # release verify's (lib/verify-items.sh). Every suite asked for runs; the summary names each one's exit code and
 # seconds in the order above, and the script exits 1 when any failed.
 # An interrupt or a timeout (INT, TERM) ends every lane, every process they started, and prints the output so far of
@@ -22,13 +22,13 @@ set -uo pipefail
 tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$tools/../apps" || exit
 netns=("$tools/netns-run.sh")
-all=(kiri-bundle channel site)
+all=(kiri-bundle segfetch site)
 for name; do
   [[ " ${all[*]} " == *" $name "* ]] || { echo "test-station.sh: unknown suite $name (${all[*]})" >&2; exit 2; }
 done
 wanted=" ${*:-${all[*]}} "
 busy=0
-[[ $wanted == *' channel '* ]] && busy=$((busy + 1))
+[[ $wanted == *' segfetch '* ]] && busy=$((busy + 1))
 [[ $wanted =~ \ (kiri-bundle|site)\  ]] && busy=$((busy + 1))
 together=0
 [[ ${TEST_STATION_SERIAL:-0} != 1 && $(getconf _NPROCESSORS_ONLN) -ge 8 ]] && (( busy > 1 )) && together=1
@@ -80,18 +80,18 @@ suite() {   # suite NAME CMD...: CMD when NAME is asked for; "NAME RC SECONDS" i
 before() {
   suite kiri-bundle "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs'
 }
-channel() {
-  suite channel "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh'
+segfetch() {
+  suite segfetch "${netns[@]}" bash -c 'site/test/segfetch.test.sh'
 }
 after() {
-  suite site "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && site/test/install-linux.test.sh'
+  suite site "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh'
 }
 # the lanes run in the background and this script waits: a signal is handled at once, not after the suite running
 if (( together )); then
-  channel & lanes+=($!)
+  segfetch & lanes+=($!)
   { before; after; } & lanes+=($!)
 else
-  { before; channel; after; } & lanes+=($!)
+  { before; segfetch; after; } & lanes+=($!)
 fi
 wait
 echo '== test:station exit codes'

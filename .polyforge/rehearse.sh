@@ -90,12 +90,8 @@ if [[ -n $rerun ]]; then
     for c in "${wanted[@]}"; do [[ ${c%%:*} != "$s" ]] || until_step=$s; done
   done
 fi
-# A rehearsal killed earlier leaves its host images, and preflight refuses an existing tag of the version.
-# shellcheck disable=SC2016  # expanded by kit_sh's bash
-kit_sh 'TAG=rh-$(version_tag "$1"); for a in "${ARCHES[@]}"; do docker image rm "$(host_tag "$a")" > /dev/null 2>&1 || true; done' "$version"
-
 (cd "$src" && RELEASE_RUN_LOCK_WAIT=${PF_REHEARSAL_LOCK_WAIT:-7200} bash tools/release/dev-release.sh full --rehearsal \
-  --version "$version" --commit "$assembled" --keep-going ${until_step:+--until "$until_step"}) > "$work/kit.out" 2>&1
+  --version "$version" --min-client "$version" --commit "$assembled" --keep-going ${until_step:+--until "$until_step"}) > "$work/kit.out" 2>&1
 kit_rc=$?
 cat "$work/kit.out" >&2
 w=$(sed -n 's/^W=//p' "$work/kit.out" | head -n 1)

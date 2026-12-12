@@ -1,31 +1,30 @@
 #!/usr/bin/env bash
 # dev-release.sh: one Polyforge release, always the same steps in the same order (README.md), to one of the public
-# distribution channels release, rc and dev (DL_ORIGIN/channels/<channel>, --channel): one pipeline and one signing key
-# for all three; only the target directory differs.
+# distribution channels release and rc (DL_ORIGIN/channels/<channel>, --channel): one pipeline and one signing key
+# for both; only the target directory differs.
 # A release ships one commit: the HEAD of the checkout this kit lives in, run in a clean, detached release worktree
 # (README: 发布 worktree); source, pf and page all come from it. Each step is lib/steps/<step>.sh, run with this run's
 # context in its environment, its output in L/steps/<NN>-<step>.log and its exit code in W/steps.tsv; a failed run
 # continues with --resume <step>.
 #
-# Usage: dev-release.sh bundle|app|image|full --version V --channel release|rc|dev [--commit SHA] [--security]
+# Usage: dev-release.sh host|client|full --version V --channel release|rc [--min-client V] [--commit SHA] [--security]
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
-#        dev-release.sh full --rehearsal --version V [--commit SHA] [--until STEP] [--keep-going] [--dry-run]
-#        dev-release.sh site --channel release|rc|dev|test [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
-#   V       a release version of this line (packages/shared/src/release-order.mjs): 0.3.0, 0.3.0-rc.N, 0.3.0-rc.N.dev.M,
-#           0.3.0.dev.M, 0.3.0-dev.N; newer than everything live on the channel
-#   bundle  frequent: page, host service, launcher or pf changed: core verification, signed Bundles (arm64, amd64),
-#           smoked against the images hosts run (the M image, the last seedless image), the channel. Never ships a
-#           client app or an APK.
-#   app     the Mac app or the Android app changed: the Mac package on the last image release's image, the pinned APK,
-#           their gates (mac checks, android-smoke, knob-audit), the channel.
-#   image   rare (base level, stage 0, security): B, both seedless host images, Caddy, the installer, the Mac package,
-#           the local smokes and the arm64 drill; the Bundle is packaged only as the smokes' input.
-#   full    image + bundle + app in one run (dev.27).
+#        dev-release.sh full --rehearsal --version V --min-client V [--commit SHA] [--until STEP] [--keep-going] [--dry-run]
+#        dev-release.sh site --channel release|rc|test [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
+#   V       a release version of this line (packages/shared/src/release-order.mjs): 0.3.0, 0.3.0-rc.N; newer than
+#           everything live on the channel
+#   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64, signed) and the shared AIHub,
+#           smoked on a throwaway systemd host (host-smoke), the channel. Never ships a client.
+#   client  rare: the Mac app, the Linux client and the pinned APK, their gates (mac checks, android-smoke,
+#           knob-audit), the channel.
+#   full    host + client in one run, one version for both.
 #   site    only the home page (V/site) changed: build it from the channel's live signed envelopes, diff against the
 #           live page, upload only the changed site/ files, rehearse, publish-vm. Never signs or reads the private key,
 #           never touches envelopes or the index; --version is the live index's (optional; read from the mirror).
 #           --dry-run prints the diff. Nothing changed: stops after stage.
-#   --channel CH        the distribution channel to publish (release, rc or dev; no default)
+#   --channel CH        the distribution channel to publish (release or rc; no default)
+#   --min-client V      host, full (required): the oldest client release the host Bundles accept (.release.json
+#                       minClient); a client below it is told to update first
 #   --commit SHA        the commit this release must be: HEAD must be it (preflight, freeze); default: whatever HEAD is
 #   --resume STEP       continue the newest run of this version from STEP (every earlier step must have ended 0); past
 #                       the freeze HEAD must still be the frozen commit, or differ from it only in tools/release/**
@@ -33,14 +32,12 @@
 #                       run's last result of every other one; verify passes when all are 0
 #   --until STEP        stop after STEP (e.g. rehearse: everything built, checked and rehearsed, nothing published;
 #                       the owner approves, then --resume publish-vm)
-#   --keep-going        a failed smoke (keep_going_step: smoke-*, ssh-e2e, drill, android-smoke) is
-#                       recorded and the following smokes still run; the run stops before the next other step with
-#                       every failure listed; the smokes themselves report all their failed checks (SMOKE_KEEP_GOING=1)
+#   --keep-going        a failed smoke (keep_going_step: host-smoke, android-smoke) is recorded and the following smokes
+#                       still run; the run stops before the next other step with every failure listed
 #   --dry-run           print every step's commands and arguments; nothing runs, nothing is written
-#   --security          the envelopes this run signs say security: true (the host's image check offers the update)
+#   --security          the envelopes this run signs say security: true
 #   --rehearsal         full only: every step through rehearse on the test channel, signed with a key made for this run
-#                       (the release's private key is never read), the VM never asked, its smoke start images the last
-#                       full release of the channel the last release went to; then Docker back to the baseline
+#                       (the release's private key is never read), the VM never asked; then Docker back to the baseline
 #                       and the logs scanned, the throwaway key deleted whatever the outcome. Release state and
 #                       artifacts are read through copies; no handoff. Runs are named <UTC>-286-rh-<tag>-<hex>, apart
 #                       from the release's, and never resume: a rehearsal starts over.
@@ -56,7 +53,7 @@ set -uo pipefail
 unset NODE_ENV
 # Files the kit writes get the modes the gates and the released packages assume: the umask the repository declares
 # (lib/env-settings.sh), whatever the caller's. What must stay private is made so explicitly, not by the umask: W and
-# L 0700 (below), the release state and the secret scan's cache 0700 (handoff.sh, seed-state.sh, gates.sh).
+# L 0700 (below), the release state and the secret scan's cache 0700 (handoff.sh, gates.sh).
 # shellcheck source=lib/env-settings.sh
 . "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/lib/env-settings.sh"
 KIT=$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")
@@ -65,19 +62,19 @@ REPO=$(cd -- "$KIT/../.." && pwd -P)
 . "$KIT/lib/entry.sh"
 
 usage() {
-  sed -n '9,49p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
+  sed -n '9,45p' "$KIT/dev-release.sh" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 [[ $- != *x* ]] || die '不要在 xtrace（bash -x）下运行：签名命令行不得进日志'
 
 MODE=${1:-}
-[[ $MODE == bundle || $MODE == app || $MODE == image || $MODE == full || $MODE == site ]] || usage
+[[ $MODE == host || $MODE == client || $MODE == full || $MODE == site ]] || usage
 shift
-VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0
+VERSION='' RESUME='' UNTIL='' DRY=0 cli_channel='' SECURITY=false KEEP_GOING=0 cli_commit='' VERIFY_ONLY='' REHEARSAL=0 MIN_CLIENT=''
 declare -A seen_value=()
 while (( $# )); do
   case $1 in
-    --version|--commit|--only|--resume|--until|--channel)
+    --version|--commit|--only|--resume|--until|--channel|--min-client)
       if [[ -z ${2:-} || $2 == -* || -v seen_value[$1] ]]; then
         printf '错误：%s 必须给出一个非空值，且只能给出一次\n' "$1" >&2
         exit 2
@@ -90,6 +87,7 @@ while (( $# )); do
         --resume) RESUME=$2 ;;
         --until) UNTIL=$2 ;;
         --channel) cli_channel=$2 ;;
+        --min-client) MIN_CLIENT=$2 ;;
       esac
       shift 2 ;;
     --pf-artifact|--pf-from-git) die "$1 已删除：pf 从发布提交编译（W/source.tar，make dev-build），见 README" ;;
@@ -120,6 +118,11 @@ if [[ $MODE == site ]]; then   # the run is named after the live index; site fil
 else
   version_in_line "$VERSION" || die "--version 必须是 $LINE 线的发布版本（packages/shared/src/release-order.mjs；得到 '${VERSION}'）"
 fi
+if [[ $MODE == client || $MODE == site ]]; then
+  [[ -z $MIN_CLIENT ]] || die "--min-client 只用于 host 和 full（主机 Bundle 的 minClient）"
+elif [[ -z $RESUME ]]; then
+  version_valid "$MIN_CLIENT" || die "$MODE 必须给出 --min-client（主机接受的最旧客户端版本；得到 '${MIN_CLIENT}'）"
+fi
 # The commit: this checkout's HEAD; --commit names the one it must be (resolved to a full sha).
 head=$(release_head) || die "$REPO 不是 git checkout：发布工具只发布它所在 checkout 的提交"
 WANT_COMMIT=''
@@ -135,7 +138,7 @@ if [[ -n $VERIFY_ONLY ]]; then
 fi
 TAG=$(version_tag "$VERSION")
 v=${VERSION//./-}
-[[ $MODE != site ]] || TAG=site-$cli_channel-${v,,}   # site runs: <UTC>-286-site-rc-0-3-0-rc-4-<hex>, never found by bundle/full --resume
+[[ $MODE != site ]] || TAG=site-$cli_channel-${v,,}   # site runs: <UTC>-286-site-rc-0-3-0-rc-4-<hex>, never found by host/full --resume
 (( ! REHEARSAL )) || TAG=rh-$TAG   # rehearsal runs: <UTC>-286-rh-rc2-<hex>, never found by a release's --resume
 PFX=pf286-$TAG-
 if (( REHEARSAL )); then read -r -a PLAN <<< "$(rehearsal_plan "$MODE")"; else read -r -a PLAN <<< "$(plan_for "$MODE")"; fi
@@ -177,9 +180,10 @@ rehearsal_finish() {
 if [[ -n $RESUME ]]; then
   W=${RUN_DIR:-$(find_run "$SESSIONS" "$TAG")} || true
   [[ -n ${W:-} && -f $W/release.env ]] || die "找不到 $VERSION 的运行目录（$SESSIONS/*-286-$TAG-????），可用 RUN_DIR 指定"
-  cli_mode=$MODE cli_version=$VERSION cli_want=$WANT_COMMIT
+  cli_mode=$MODE cli_version=$VERSION cli_want=$WANT_COMMIT cli_min=$MIN_CLIENT
   env_load "$W/release.env"
   [[ $MODE == "$cli_mode" && $VERSION == "$cli_version" ]] || die "运行目录 $W 是 $MODE $VERSION，与命令行不符"
+  [[ -z $cli_min || $cli_min == "$MIN_CLIENT" ]] || die "续跑沿用该运行的 --min-client $MIN_CLIENT，不能换成 $cli_min"
   [[ ${REHEARSAL:-0} == 0 ]] || die "运行目录 $W 是演练：演练不续跑"
   [[ -z $cli_channel || $cli_channel == "$DIST_CHANNEL" ]] || die "续跑沿用该运行的频道 $DIST_CHANNEL，不能换成 $cli_channel"
   WANT_COMMIT=${cli_want:-$WANT_COMMIT}   # a resume may name the commit it expects; else the run's own --commit
@@ -205,14 +209,8 @@ else
   L=$RAW/$name
   CREATED=$(utc)
   PUBLISHED=$CREATED   # every signed payload of this run (package.mjs, stage.mjs) carries it: reruns sign the same bytes
-  # The last release (any channel) and the last full release of this channel, as their handoff step recorded them
-  # (README: 发布状态); a rehearsal starts from the last full release of the channel the last release went to.
-  if [[ $MODE != site ]]; then
-    env_load "$STATE_DIR/last-release.env" || true
-    state_channel=$DIST_CHANNEL
-    (( ! REHEARSAL )) || state_channel=${LAST_CHANNEL:-}
-    [[ -z $state_channel ]] || env_load "$(last_full_file "$state_channel")" || true
-  fi
+  # The last release (any channel), as its handoff step recorded it (README: 发布状态).
+  [[ $MODE == site ]] || env_load "$STATE_DIR/last-release.env" || true
   if (( REHEARSAL )); then trap rehearsal_finish EXIT; fi
   if ! dry; then
     install -d -m 0700 "$W" "$L" || die "建不了 $W 或 $L"   # parents as they are; the run's own two private

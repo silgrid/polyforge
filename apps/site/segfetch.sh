@@ -1,14 +1,13 @@
 #!/bin/sh
-# segfetch.sh: segmented parallel HTTPS downloader (plan-distribution v2 §5.1), the POSIX twin of
-# workstation/bundle/segfetch.mjs. Needs only sh, curl and stock tools (macOS bash 3.2 / BSD, Linux dash / GNU).
-# Used by the Linux host installer (base and Caddy images) and inlined into site/install-mac.sh by site/build.mjs
-# (everything between the BEGIN/END segfetch-lib lines).
+# segfetch.sh: segmented parallel HTTPS downloader (plan-distribution v2 §5.1). Needs only sh, curl and stock tools
+# (macOS bash 3.2 / BSD, Linux dash / GNU). build.mjs inlines it into install-mac.sh (everything between the BEGIN/END
+# segfetch-lib lines).
 #
 # Usage: segfetch.sh [-n CONNECTIONS] [--max-size BYTES] [-q] SIZE SHA256 DEST URL [URL...]
 #   Each URL is the same file on another origin. Stats JSON goes to stdout; progress and errors to stderr,
 #   and on failure the last stderr line is the reason code.
 #
-# Behaviour (identical to segfetch.mjs):
+# Behaviour:
 # - HTTP/1.1 only, one TCP connection per request (one curl per request), https only, redirects are errors.
 # - probe `Range: bytes=0-0`: segmented only on 206 whose Content-Range total equals SIZE, else one plain stream.
 #   Files under 4 MiB always use one stream. N segments (default 10, each >= 1 MiB, last takes the remainder).
@@ -30,7 +29,7 @@
 #   4 download-redirect           9 download-digest-mismatch
 #   5 download-http-status       10 download-io (local file system)
 #                               130 / 143 download-aborted (SIGINT / SIGTERM; DEST.d kept for resume)
-# Test knobs (also options of segfetch.mjs): SEGFETCH_BACKOFF="1 2 4 8 16 30", SEGFETCH_STALL_SECONDS=30.
+# Test knobs: SEGFETCH_BACKOFF="1 2 4 8 16 30", SEGFETCH_STALL_SECONDS=30.
 
 # BEGIN segfetch-lib
 sf_code() {

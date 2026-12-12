@@ -1,5 +1,9 @@
 import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import test from 'node:test';
+import { linuxPlatform } from '../linux.ts';
 import { runLifecycle } from '../operations.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
@@ -7,7 +11,7 @@ const lost = new Error('interrupted');
 function fixture(kind = 'upgrade', from = A, to = B) {
   const state = { id: 'op_test', kind, from, to, step: 'claim', phase: 'running', startedAt: '2026-12-11T09:30:00Z' };
   const disk = { version: from, schema: from ? 'old' : 'absent', active: !!from, hold: false, paused: false, time: 0 };
-  const journal = [], calls = [], snapshots = new Map();
+  const journal = [], calls = [], snapshots = new Map(), dropped = [];
   let dead = false;
   const run = {
     read() { if (dead) throw lost; return { ...state }; },
@@ -48,9 +52,10 @@ function fixture(kind = 'upgrade', from = A, to = B) {
     hubReady: async () => disk.active,
     restartIdentity: async () => disk.active ? 'services:0' : null,
     recordPrevious: async () => {},
+    dropPrepared: version => { dropped.push(version); },
   };
   const exec = (snapshot) => runLifecycle(run, platform, { rollbackSnapshot: snapshot, verifyMs: 6_000 });
-  return { state, disk, journal, calls, snapshots, platform, exec, interrupt: () => { dead = true; throw lost; }, reacquire: () => { dead = false; } };
+  return { state, disk, journal, calls, snapshots, dropped, platform, exec, interrupt: () => { dead = true; throw lost; }, reacquire: () => { dead = false; } };
 }
 
 test('first install initializes and resumes only after four positive probes plus five stable seconds', async () => {
@@ -145,4 +150,29 @@ test('a service restart resets the stability window; cancel never stops the old 
   c.state.request = 'cancel';
   assert.equal(await c.exec(), 'rolled-back');
   assert.deepEqual(c.calls, ['pause', 'resume']);
+});
+
+test('a committed install or upgrade drops the prepared record of its version; a rollback leaves it', async t => {
+  for (const [kind, from, expected] of [['install', '', [B]], ['upgrade', A, [B]]]) {
+    const f = fixture(kind, from, B);
+    assert.equal(await f.exec(), 'committed');
+    assert.deepEqual(f.dropped, expected);
+  }
+  const failed = fixture();
+  failed.platform.authReady = async () => failed.disk.version === A;
+  assert.equal(await failed.exec(), 'rolled-back');
+  assert.deepEqual(failed.dropped, []);
+
+  const home = mkdtempSync(join(tmpdir(), 'hostop-prepared-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const host = join(home, '.local/state/polyforge/station/host'), record = join(host, 'prepared.json');
+  mkdirSync(host, { recursive: true });
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { id: 'op_prepared', kind: 'upgrade', remote: false }, async () => assert.fail('no command'));
+  writeFileSync(record, JSON.stringify({ v: 1, version: '0.3.0-rc.7', source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  p.dropPrepared(B);
+  assert.equal(existsSync(record), true);
+  writeFileSync(record, JSON.stringify({ v: 1, version: B, source: { type: 'dev', sha256: 'a'.repeat(64) } }));
+  p.dropPrepared(B);
+  assert.equal(existsSync(record), false);
+  p.dropPrepared(B);
 });

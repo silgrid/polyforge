@@ -13,7 +13,7 @@ ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-packages	packages/pf-cli	th
 ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-packages	packages/pf-engine	the six packages at once (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-station)	G8.unit-packages	packages/pf-station	the six packages at once (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/harness)	G8.unit-packages	packages/harness	the six packages at once (tools/test-unit.sh)
-ts-gates	npm run test:station	G8.verify	VERIFY_ITEMS	verify's kiri-bundle-test, channel-test, site-test: the same commands
+ts-gates	npm run test:station	G8.verify	VERIFY_ITEMS	verify's kiri-bundle-test, segfetch-test, site-test: the same commands
 python-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts (3.12)	G0.py-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts	—
 python-unit	the same under Python 3.9	-	-	the step scripts' floor is Python 3.12 (the daemon refuses an older interpreter)
 python-types	python3 -m mypy --strict pfstep tests *.py	Q.mypy	python3 -m mypy --strict --python-version 3.12 pfstep tests *.py	the 3.12 floor's rules

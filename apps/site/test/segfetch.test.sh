@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2016,SC2034 # check() evals its single-quoted assertion later
-# Conformance tests for workstation/channel/segfetch.sh against test-server.mjs (local HTTPS, self-signed).
+# Conformance tests for site/segfetch.sh against test-server.mjs (local HTTPS, self-signed).
 # Network namespace only:
-#   unshare -n sh -c 'ip link set lo up && exec "$@"' netns workstation/channel/test/run-tests.sh
+#   unshare -n sh -c 'ip link set lo up && exec "$@"' netns site/test/segfetch.test.sh
 # SEGFETCH_TEST_SHELLS (default "dash bash") picks the shells segfetch.sh runs under (bash runs as --posix); a path
 # to a wrapper works too, e.g. one that runs bash 3.2.57 (the macOS /bin/sh) in POSIX mode. With more than one shell,
 # each shell's cases run at once in a run of their own (its own server, files and request log; no case depends on

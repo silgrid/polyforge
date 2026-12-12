@@ -90,18 +90,14 @@ class Root:
                 {'schema': 2, 'kind': 'channel-index', 'channel': channel, 'version': version, 'published': T0})
         return files
 
-    def bundle(self, version, comps, arch='amd64'):
-        """comps: {name: bytes}. Blobs already published must still be passed (they are left out of the upload)."""
-        components = [{'name': n, 'sha256': sha(b), 'size': len(b), 'expanded': len(b)} for n, b in comps.items()]
-        m = envelope({'schema': 2, 'kind': 'bundle', 'channel': CH, 'version': version, 'published': T0,
-                      'platform': f'linux/{arch}', 'requires': {'base': 1}, 'components': components})
-        d = f'dl/channels/{CH}/bundle/{arch}'
-        files = {f'{d}/manifest-{version}.json': m, f'{d}/manifest.json': m}
-        for b in comps.values():
-            rel = f'dl/channels/{CH}/blobs/sha256/{sha(b)}'
-            if not os.path.exists(os.path.join(self.dir, rel)):
-                files[rel] = b
-        return files
+    def client(self, version, data=None, channel=CH):
+        """The Linux client: one file in linux-client/linux-amd64, a single-file series beside mac."""
+        data = data if data is not None else f'client {version}'.encode()
+        name = f'Polyforge-{version}-linux-amd64.tar.gz'
+        m = envelope({'schema': 2, 'kind': 'linux-client', 'channel': channel, 'version': version, 'published': T0,
+                      'platform': 'linux/amd64', 'file': name, 'size': len(data), 'sha256': sha(data)})
+        d = f'dl/channels/{channel}/linux-client/linux-amd64'
+        return {f'{d}/{name}': data, f'{d}/manifest-{version}.json': m, f'{d}/manifest.json': m}
 
     def path(self, rel):
         return os.path.join(self.dir, rel)
@@ -152,15 +148,15 @@ class Promote(unittest.TestCase):
 
     def test_happy_path_order_modes_ledger_and_resume(self):
         r = self.r
-        files = {**r.mac('0.0.1-dev.1'), **r.bundle('0.0.1-dev.1', {'pf': b'pf1', 'web': b'web1'})}
+        files = {**r.mac('0.0.1-dev.1'), **r.client('0.0.1-dev.1')}
         run = r.run('0.0.1-dev.1', files)
         rc, out, _ = call('promote', run, '--dry-run')
         self.assertEqual(rc, 0)
         self.assertFalse(os.path.exists(r.path('dl')), 'dry-run changes nothing')
         order = [a['path'] for a in json.loads(out)['actions']]
         kinds = [pfc.classify(x)[0] for x in order]
-        self.assertEqual(kinds, ['blob', 'blob', 'manifest', 'pointer', 'artifact', 'manifest', 'pointer', 'index'],
-                         'blobs → bundle (manifest-<v> → manifest.json) → mac (zip → manifest-<v> → pointer) → index')
+        self.assertEqual(kinds, ['artifact', 'manifest', 'pointer', 'artifact', 'manifest', 'pointer', 'index'],
+                         'linux-client (file → manifest-<v> → pointer) → mac (zip → manifest-<v> → pointer) → index')
         self.assertEqual(call('promote', run, '--confirm', '0.0.1-dev.2')[0], 1, '--confirm must be the version')
         report = promote(r, run, '0.0.1-dev.1')
         self.assertTrue(all(a['action'] in ('place', 'replace') for a in report['actions']))
@@ -278,14 +274,9 @@ class Promote(unittest.TestCase):
         rc, _, err = call('promote', r.run('0.0.1-dev.1', files), '--confirm', '0.0.1-dev.1')
         self.assertEqual(rc, 1)
         self.assertIn('neither in this run nor published', err)
-        files = r.bundle('0.0.1-dev.1', {'pf': b'pf1'})
-        files = {k: v for k, v in files.items() if '/blobs/' not in k}
+        files = r.client('0.0.1-dev.1')
+        files = {k: v for k, v in files.items() if not k.endswith('.tar.gz')}
         self.assertEqual(call('promote', r.run('0.0.1-dev.1', files), '--confirm', '0.0.1-dev.1')[0], 1)
-        # A later bundle may reuse a published blob without uploading it again.
-        promote(r, r.run('0.0.1-dev.1', r.bundle('0.0.1-dev.1', {'pf': b'pf1', 'web': b'w1'})), '0.0.1-dev.1')
-        files = r.bundle('0.0.1-dev.2', {'pf': b'pf1', 'web': b'w2'})
-        self.assertEqual(sum('/blobs/' in k for k in files), 1)
-        promote(r, r.run('0.0.1-dev.2', files), '0.0.1-dev.2')
 
     def test_upload_must_match_promote_json(self):
         r = self.r
@@ -306,18 +297,17 @@ class Promote(unittest.TestCase):
 
     def test_paths_channels_and_runs(self):
         r = self.r
-        for ch in ('release', 'rc', 'dev', 'test'):
+        for ch in ('release', 'rc', 'test'):
             self.assertEqual(pfc.classify(f'dl/channels/{ch}/mac/manifest.json')[1], ch)
-        self.assertEqual(pfc.CHANNELS, ('release', 'rc', 'dev', 'test'))
+        self.assertEqual(pfc.CHANNELS, ('release', 'rc', 'test'))
         for rel in ['dl/channels/test/../x', 'dl/channels/test/mac/.hidden', 'dl/channels/prod/mac/a.zip',
-                    'dl/channels/stable/mac/manifest.json', 'dl/keys/stable.pem', 'dl/keys/rc.pem',
+                    'dl/channels/stable/mac/manifest.json', 'dl/channels/dev/mac/manifest.json', 'dl/keys/stable.pem', 'dl/keys/rc.pem',
                     'dl/keys/other.pem', 'ledger.tsv', 'dl/channels/test/bundle/amd64/x.zip', 'dl/channels/test/mac/sub/a.zip',
-                    'dl/channels/test/blobs/sha256/' + 'a' * 64 + 'x', 'site/../etc', 'dl/speedtest/test-100m.bin']:
+                    'dl/channels/rc/base/amd64/manifest.json', 'dl/channels/rc/installer/manifest.json', 'dl/channels/rc/deps/amd64/c.tar.zst',
+                    'dl/channels/test/blobs/sha256/' + 'a' * 64, 'site/../etc', 'dl/speedtest/test-100m.bin']:
             with self.assertRaises(pfc.Refused, msg=rel):
                 pfc.classify(rel)
-        blob = r.run('0.0.1-dev.1', {'dl/channels/test/blobs/sha256/' + 'a' * 64: b'not that sha'})
-        self.assertEqual(call('promote', blob, '--dry-run')[0], 1, 'blob name must be its sha256')
-        cross = r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1', channel='dev'), channel=CH)
+        cross = r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1', channel='rc'), channel=CH)
         self.assertEqual(call('promote', cross, '--dry-run')[0], 1, 'files of another channel')
         for bad in ['../x', 'x', '20261202T000000Z-', '20261202T000000Z-UPPER']:
             self.assertEqual(call('promote', bad, '--dry-run')[0], 1, bad)
@@ -387,13 +377,13 @@ class Prune(unittest.TestCase):
     def setUp(self):
         self.r = Root(self)
 
-    def publish(self, n, comps=None):
+    def publish(self, n):
         v = f'0.0.1-dev.{n}'
         files = self.r.mac(v)
-        files.update(self.r.bundle(v, comps or {'pf': b'pf-shared', 'web': f'web{n}'.encode()}))
+        files.update(self.r.client(v))
         promote(self.r, self.r.run(v, files), v)
 
-    def test_keeps_five_versions_and_their_blobs_deletes_the_rest(self):
+    def test_keeps_five_versions_deletes_the_rest(self):
         r = self.r
         for n in range(1, 7):
             self.publish(n)
@@ -401,18 +391,17 @@ class Prune(unittest.TestCase):
         plan = json.loads(out)
         self.assertEqual(plan['retained']['mac'], [f'0.0.1-dev.{n}' for n in range(6, 1, -1)])
         self.assertEqual(plan['delete'], [
-            'dl/channels/test/bundle/amd64/manifest-0.0.1-dev.1.json',
+            'dl/channels/test/linux-client/linux-amd64/manifest-0.0.1-dev.1.json',
             'dl/channels/test/mac/manifest-0.0.1-dev.1.json',
+            'dl/channels/test/linux-client/linux-amd64/Polyforge-0.0.1-dev.1-linux-amd64.tar.gz',
             'dl/channels/test/mac/Polyforge-0.0.1-dev.1-arm64.zip',
-            f'dl/channels/test/blobs/sha256/{sha(b"web1")}',
-        ], 'manifests first, then artifacts, then blobs; the shared pf blob stays')
+        ], 'manifests first, then artifacts')
         self.assertEqual(call('prune', CH, '--confirm', 'f' * 64)[0], 1, 'wrong confirmation')
         self.assertTrue(os.path.exists(r.path('dl/channels/test/mac/manifest-0.0.1-dev.1.json')))
         rc, out, _ = call('prune', CH, '--confirm', plan['sha256'])
         self.assertEqual(rc, 0)
         for rel in plan['delete']:
             self.assertFalse(os.path.exists(r.path(rel)))
-        self.assertTrue(os.path.exists(r.path(f'dl/channels/test/blobs/sha256/{sha(b"pf-shared")}')))
         pruned = [l.split('\t') for l in r.ledger().decode().splitlines() if l.endswith('\tprune')]
         self.assertEqual(len(pruned), 4)
         self.assertTrue(all(row[5] != '-' and row[4] != '-' for row in pruned), 'prune rows keep published, add pruned')
@@ -446,59 +435,9 @@ class Prune(unittest.TestCase):
         plan = json.loads(call('prune', CH, '--dry-run')[1])
         self.assertEqual(plan['retained']['mac'], ['0.0.1-dev.7', '0.0.1-dev.6', '0.0.1-dev.5', '0.0.1-dev.4',
                                                    '0.0.1-dev.3', '0.0.1-dev.2'])
-        self.assertEqual(plan['retained']['bundle/amd64'][-1], '0.0.1-dev.3')
+        self.assertEqual(plan['retained']['linux-client/linux-amd64'][-1], '0.0.1-dev.3')
 
-    def test_installer_pins_keep_base_and_deps(self):
-        r = self.r
-        caddy = b'caddy image'
-        base1 = b'base 1'
-        files = {'dl/channels/test/deps/amd64/caddy-a.tar.zst': caddy, 'dl/channels/test/deps/amd64/orphan.tar.zst': b'o'}
-        bm = envelope({'schema': 2, 'kind': 'base', 'channel': CH, 'version': '0.0.1-dev.1', 'published': T0,
-                       'file': 'polyforge-base-0.0.1-dev.1-amd64.tar.zst', 'size': len(base1), 'sha256': sha(base1)})
-        files.update({'dl/channels/test/base/amd64/polyforge-base-0.0.1-dev.1-amd64.tar.zst': base1,
-                      'dl/channels/test/base/amd64/manifest-0.0.1-dev.1.json': bm, 'dl/channels/test/base/amd64/manifest.json': bm})
-        inst = b'installer 1'
-        im = envelope({'schema': 2, 'kind': 'installer', 'channel': CH, 'version': '0.0.1-dev.1', 'published': T0,
-                       'file': 'inst-1.tar.gz', 'size': len(inst), 'sha256': sha(inst),
-                       'base': {'file': 'polyforge-base-0.0.1-dev.1-amd64.tar.zst', 'size': len(base1), 'sha256': sha(base1)},
-                       'caddy': {'file': 'caddy-a.tar.zst', 'size': len(caddy), 'sha256': sha(caddy)}})
-        files.update({'dl/channels/test/installer/inst-1.tar.gz': inst, 'dl/channels/test/installer/manifest-0.0.1-dev.1.json': im,
-                      'dl/channels/test/installer/manifest.json': im})
-        promote(r, r.run('0.0.1-dev.1', files), '0.0.1-dev.1')
-        # Six newer bases push base 1 out of the base series, but installer 1 (retained) still pins it.
-        for n in range(2, 8):
-            b = f'base {n}'.encode()
-            m = envelope({'schema': 2, 'kind': 'base', 'channel': CH, 'version': f'0.0.1-dev.{n}', 'published': T0,
-                          'file': f'polyforge-base-0.0.1-dev.{n}-amd64.tar.zst', 'size': len(b), 'sha256': sha(b)})
-            d = 'dl/channels/test/base/amd64'
-            promote(r, r.run(f'0.0.1-dev.{n}', {f'{d}/polyforge-base-0.0.1-dev.{n}-amd64.tar.zst': b,
-                                                 f'{d}/manifest-0.0.1-dev.{n}.json': m, f'{d}/manifest.json': m}), f'0.0.1-dev.{n}')
-        plan = json.loads(call('prune', CH, '--dry-run')[1])
-        self.assertIn('dl/channels/test/base/amd64/manifest-0.0.1-dev.1.json', plan['delete'])
-        self.assertNotIn('dl/channels/test/base/amd64/polyforge-base-0.0.1-dev.1-amd64.tar.zst', plan['delete'])
-        self.assertNotIn('dl/channels/test/deps/amd64/caddy-a.tar.zst', plan['delete'])
-        self.assertIn('dl/channels/test/deps/amd64/orphan.tar.zst', plan['delete'])
-        self.assertFalse(set(plan['delete']) & set(plan['keep']))
-
-    def test_arm64_base_series_is_kept_like_amd64(self):
-        """MACSPLIT (dev.31): the Mac's host image is the channel's base/arm64 series, kept by the amd64 rule: the newest
-        five, the live pointer and the previous one; older manifests and their files go."""
-        r = self.r
-        d = 'dl/channels/test/base/arm64'
-        for n in range(1, 8):
-            v, b = f'0.0.1-dev.{n}', f'arm64 base {n}'.encode()
-            name = f'polyforge-base-{v}-arm64.tar.zst'
-            m = envelope({'schema': 2, 'kind': 'base', 'channel': CH, 'version': v, 'published': T0, 'platform': 'linux/arm64',
-                          'level': 1, 'file': name, 'size': len(b), 'sha256': sha(b)})
-            promote(r, r.run(v, {f'{d}/{name}': b, f'{d}/manifest-{v}.json': m, f'{d}/manifest.json': m}), v)
-        self.assertEqual(pfc.classify(f'{d}/manifest.json')[:3], ('pointer', CH, 'base/arm64'))
-        # Back to v2: live = v2, previous live = v7; v1 is the only one outside the rule.
-        self.assertEqual(call('revert', CH, 'base/arm64', '--to-version', '0.0.1-dev.2', '--confirm', '0.0.1-dev.2')[0], 0)
-        plan = json.loads(call('prune', CH, '--dry-run')[1])
-        self.assertEqual(plan['retained']['base/arm64'], [f'0.0.1-dev.{n}' for n in range(7, 1, -1)])
-        self.assertEqual(plan['delete'], [f'{d}/manifest-0.0.1-dev.1.json', f'{d}/polyforge-base-0.0.1-dev.1-arm64.tar.zst'])
-
-    def test_aihub_series_reference_their_deploy_package_and_are_kept_like_base(self):
+    def test_aihub_series_reference_their_deploy_package_and_keep_five(self):
         """polyforge#302: aihub/amd64 and aihub/arm64 carry a shared AIHub's image archive (its `file`) and its deploy
         package (`deploy.file`), both in the series directory; promote needs both, prune keeps both with the manifest
         by the base rule (the newest five, live and previous live) and deletes both with it."""
@@ -554,13 +493,13 @@ class Revert(unittest.TestCase):
         rc, snap, _ = call('status', '--json')
         snap_b = snap.encode()
         before = {k: v for k, v in r.tree().items() if pfc.mutable(pfc.classify(k)[0])}
-        files = {**r.mac('0.0.1-dev.2'), **r.bundle('0.0.1-dev.2', {'pf': b'p'})}
+        files = {**r.mac('0.0.1-dev.2'), **r.client('0.0.1-dev.2')}
         promote(r, r.run('0.0.1-dev.2', files), '0.0.1-dev.2')
         self.assertEqual(call('revert', CH, '--snapshot', '-', '--confirm', 'a' * 64, stdin=snap_b)[0], 1)
         rc, out, err = call('revert', CH, '--snapshot', '-', '--confirm', sha(snap_b), stdin=snap_b)
         self.assertEqual(rc, 0, err)
         after = {k: v for k, v in r.tree().items() if pfc.mutable(pfc.classify(k)[0])}
-        self.assertEqual(after, before, 'mac and index back to v1; the new bundle pointer removed')
+        self.assertEqual(after, before, 'mac and index back to v1; the new linux-client pointer removed')
         self.assertTrue(os.path.exists(r.path('dl/channels/test/mac/manifest-0.0.1-dev.2.json')), 'immutables stay')
         self.assertEqual(call('revert', CH, '--snapshot', '-', '--confirm', sha(b'x'), stdin=b'x')[0], 1)
 
@@ -648,23 +587,23 @@ class StatusAndPurge(unittest.TestCase):
 
     def test_purge_test_only_and_ledger_kept(self):
         r = self.r
-        promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), **r.bundle('0.0.1-dev.1', {'pf': b'p'})}), '0.0.1-dev.1')
-        dev = r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1', channel='dev'), channel='dev')
-        promote(r, dev, '0.0.1-dev.1')
+        promote(r, r.run('0.0.1-dev.1', {**r.mac('0.0.1-dev.1'), **r.client('0.0.1-dev.1')}), '0.0.1-dev.1')
+        rc_run = r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1', channel='rc'), channel='rc')
+        promote(r, rc_run, '0.0.1-dev.1')
         rows = r.ledger()
-        self.assertEqual(call('purge-test', '--confirm', 'dev')[0], 1)
+        self.assertEqual(call('purge-test', '--confirm', 'rc')[0], 1)
         rc, out, err = call('purge-test', '--confirm', 'test')
         self.assertEqual(rc, 0, err)
         self.assertFalse(os.path.exists(r.path('dl/channels/test')))
-        self.assertTrue(os.path.exists(r.path('dl/channels/dev/mac/manifest.json')), 'other channels untouched')
+        self.assertTrue(os.path.exists(r.path('dl/channels/rc/mac/manifest.json')), 'other channels untouched')
         self.assertTrue(r.ledger().startswith(rows))
         purged = [l for l in r.ledger().decode().splitlines() if l.endswith('\tpurge-test')]
         self.assertEqual(len(purged), len(json.loads(out)['deleted']))
         self.assertEqual(call('purge-test', '--confirm', 'test')[0], 0, 'idempotent')
         kept = [n for n in os.listdir(r.path('pointers'))]
-        self.assertTrue(kept, 'the dev pointers stay in pointers/')
+        self.assertTrue(kept, 'the rc pointers stay in pointers/')
         for n in kept:
-            self.assertIn(b'"channel": "dev"', base64.b64decode(json.loads(r.read(f'pointers/{n}'))['payload']),
+            self.assertIn(b'"channel": "rc"', base64.b64decode(json.loads(r.read(f'pointers/{n}'))['payload']),
                           'no test pointer content is left in pointers/')
 
     def test_drop_incoming(self):
@@ -759,14 +698,16 @@ class Aliases(unittest.TestCase):
 
     def test_promote_writes_aliases_for_single_file_series_only(self):
         r = self.r
-        files = {**r.mac('0.0.1-dev.1'), **r.bundle('0.0.1-dev.1', {'pf': b'pf1'})}
+        files = {**r.mac('0.0.1-dev.1'), **single(CH, 'aihub/amd64', 'aihub', '0.0.1-dev.1', b'img', 'polyforge-aihub-0.0.1-dev.1-amd64.tar.zst',
+                                                  deploy={'file': 'k.tar.gz', 'size': 3, 'sha256': sha(b'kit')})}
+        files['dl/channels/test/aihub/amd64/k.tar.gz'] = b'kit'
         run = r.run('0.0.1-dev.1', files)
         self.assertEqual(call('promote', run, '--dry-run')[0], 0)
         self.assertFalse(os.path.exists(r.path('latest')), 'dry-run writes no alias')
         report = promote(r, run, '0.0.1-dev.1')
         self.assertEqual(self.alias('mac'), 'Polyforge-0.0.1-dev.1-arm64.zip', 'bare file name, no newline')
         self.assertEqual(stat.S_IMODE(os.stat(r.path('latest/test/mac')).st_mode), 0o444)
-        self.assertIsNone(self.alias('bundle/amd64'), 'bundles are manifests of blobs: no single file to point at')
+        self.assertIsNone(self.alias('aihub/amd64'), 'the shared AIHub has no latest alias (the app reads the pointer)')
         self.assertEqual(report['aliases'], [{'alias': 'latest/test/mac', 'target': 'Polyforge-0.0.1-dev.1-arm64.zip'}])
         st = json.loads(call('status', '--json')[1])
         self.assertEqual(st['aliases'], {'latest/test/mac': 'Polyforge-0.0.1-dev.1-arm64.zip'})
@@ -814,19 +755,16 @@ class Aliases(unittest.TestCase):
 
     def test_every_single_file_series_and_channel(self):
         r = self.r
-        base, inst, apk = b'base 1', b'installer 1', b'apk 1'
-        files = {**single(CH, 'base/amd64', 'base', '0.0.1-dev.1', base, 'polyforge-base-0.0.1-dev.1-amd64.tar.zst'),
-                 **single(CH, 'installer', 'installer', '0.0.1-dev.1', inst, 'inst-1.tar.gz'),
-                 **single(CH, 'android', 'android-apk', '0.0.1-dev.1', apk, 'polyforge-android-0.0.1-dev.1+1-arm64.apk'),
-                 **r.mac('0.0.1-dev.1')}
+        apk = b'apk 1'
+        files = {**single(CH, 'android', 'android-apk', '0.0.1-dev.1', apk, 'polyforge-android-0.0.1-dev.1+1-arm64.apk'),
+                 **r.client('0.0.1-dev.1'), **r.mac('0.0.1-dev.1')}
         promote(r, r.run('0.0.1-dev.1', files), '0.0.1-dev.1')
-        dev = r.run('0.0.2-dev.1', r.mac('0.0.2-dev.1', channel='dev'), channel='dev')
-        promote(r, dev, '0.0.2-dev.1')
+        other = r.run('0.0.2-dev.1', r.mac('0.0.2-dev.1', channel='rc'), channel='rc')
+        promote(r, other, '0.0.2-dev.1')
         self.assertEqual(json.loads(call('status', '--json')[1])['aliases'], {
-            'latest/dev/mac': 'Polyforge-0.0.2-dev.1-arm64.zip',
+            'latest/rc/mac': 'Polyforge-0.0.2-dev.1-arm64.zip',
             'latest/test/android': 'polyforge-android-0.0.1-dev.1+1-arm64.apk',
-            'latest/test/base/amd64': 'polyforge-base-0.0.1-dev.1-amd64.tar.zst',
-            'latest/test/installer': 'inst-1.tar.gz',
+            'latest/test/linux-client/linux-amd64': 'Polyforge-0.0.1-dev.1-linux-amd64.tar.gz',
             'latest/test/mac': 'Polyforge-0.0.1-dev.1-arm64.zip'})
 
     def test_reverts_move_the_alias_too(self):
@@ -852,18 +790,18 @@ class Aliases(unittest.TestCase):
         promote(r, r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1')), '0.0.1-dev.1')
         os.unlink(r.path('latest/test/mac'))
         os.makedirs(r.path('latest/test'), exist_ok=True)
-        with open(r.path('latest/test/installer'), 'w') as f:
-            f.write('stale.tar.gz')   # no installer pointer: a stale alias goes
+        with open(r.path('latest/test/android'), 'w') as f:
+            f.write('stale.apk')   # no android pointer: a stale alias goes
         rc, out, err = call('refresh-aliases')
         self.assertEqual(rc, 0, err)
         self.assertEqual(sorted(json.loads(out)['changed'], key=lambda c: c['alias']), [
-            {'alias': 'latest/test/installer', 'target': None},
+            {'alias': 'latest/test/android', 'target': None},
             {'alias': 'latest/test/mac', 'target': 'Polyforge-0.0.1-dev.1-arm64.zip'}])
         self.assertEqual(json.loads(out)['aliases'], {'latest/test/mac': 'Polyforge-0.0.1-dev.1-arm64.zip'})
-        self.assertIsNone(self.alias('installer'))
+        self.assertIsNone(self.alias('android'))
         rc, out, _ = call('refresh-aliases')
         self.assertEqual((rc, json.loads(out)['changed']), (0, []), 'idempotent')
-        self.assertEqual(call('refresh-aliases', 'dev')[0], 2, 'no arguments')
+        self.assertEqual(call('refresh-aliases', 'rc')[0], 2, 'no arguments')
         with pfc.Lock():
             self.assertEqual(call('refresh-aliases')[0], 75, 'one writer at a time')
 
@@ -906,10 +844,10 @@ class Aliases(unittest.TestCase):
     def test_purge_test_drops_its_aliases(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1')), '0.0.1-dev.1')
-        promote(r, r.run('0.0.2-dev.1', r.mac('0.0.2-dev.1', channel='dev'), channel='dev'), '0.0.2-dev.1')
+        promote(r, r.run('0.0.2-dev.1', r.mac('0.0.2-dev.1', channel='rc'), channel='rc'), '0.0.2-dev.1')
         self.assertEqual(call('purge-test', '--confirm', 'test')[0], 0)
         self.assertIsNone(self.alias('mac'))
-        self.assertEqual(self.alias('mac', 'dev'), 'Polyforge-0.0.2-dev.1-arm64.zip')
+        self.assertEqual(self.alias('mac', 'rc'), 'Polyforge-0.0.2-dev.1-arm64.zip')
 
 
 class Versions(unittest.TestCase):

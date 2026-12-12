@@ -25,8 +25,8 @@ const checks = {
   'service-test': ['apps/workstation/service', ['apps/workstation/service/test/*.test.ts',
     'apps/workstation/service/adapters/*.test.ts', 'apps/workstation/service/pi-extensions/test/*.test.ts']],
   'kiri-bundle-test': ['apps', ['apps/workstation/bundle/*.test.mjs']],
-  'channel-test': ['apps', ['apps/workstation/channel/envelope.test.mjs', 'apps/workstation/channel/test/run-tests.sh']],
-  'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh', 'apps/site/test/install-linux.test.sh']],
+  'segfetch-test': ['apps', ['apps/site/test/segfetch.test.sh']],
+  'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh']],
 };
 // a bash [[ == ]] glob: * spans /, ? one character
 const pattern = glob => new RegExp(`^${glob.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/\?/g, '.')}$`);

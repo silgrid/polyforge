@@ -8,7 +8,7 @@ again over public HTTPS after promote.
 
 Root layout (PF_CHANNEL_ROOT, default /srv/polyforge):
   dl/channels/<ch>/...     served by Caddy (the download host, <dl-host>)
-  dl/keys/dev.pem          the public key of every channel (manual verification), immutable
+  dl/keys/dev.pem          the public key of the release and rc channels (manual verification), immutable
   site/...                 served by Caddy (the home page host, <site-host>)
   incoming/<run>/          uploads (rrsync -wo): PROMOTE.json + files/<root-relative path>
   ledger.tsv               append-only (chattr +a on the VM): path sha256 kind version published pruned run
@@ -45,26 +45,22 @@ import sys
 import time
 
 ROOT = os.environ.get('PF_CHANNEL_ROOT') or '/srv/polyforge'
-CHANNELS = ('release', 'rc', 'dev', 'test')
+CHANNELS = ('release', 'rc', 'test')
 CH_PAT = '(' + '|'.join(CHANNELS) + ')'
-# base/arm64: the Mac's host image (MACSPLIT, dev.31): the Mac app no longer carries it and downloads it from here; kept
-# like base/amd64 (newest 5, live, previous live), without a latest alias (the app reads the signed pointer).
-# aihub/amd64, aihub/arm64 (polyforge#302): a shared AIHub's image archive (`file`, the same aihub executable as the
-# Bundle's built-in AIHub) and its deploy package (`deploy.file`), both in the series directory; the Mac app's 「升级…」
-# reads the signed pointer. Kept by the base rule, no latest alias. A pf-channel from before them refuses their paths:
-# reinstall it with vm/provision.sh before the first release that publishes them, and never put an older one back
-# while the channel holds them (prune them first).
-SERIES = {'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base',
-          'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', 'installer': 'installer', 'mac': 'mac-app', 'android': 'android-apk'}
+# aihub/amd64, aihub/arm64: a shared AIHub's image archive (`file`, the same aihub executable as the Bundle's built-in
+# AIHub) and its deploy package (`deploy.file`), both in the series directory; the Mac app's 「升级…」 reads the signed
+# pointer. bundle/<platform>: a native host tar in its version directory. A pf-channel that does not know a series
+# refuses its paths: reinstall it with vm/provision.sh before the first release that publishes it.
+SERIES = {'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', 'mac': 'mac-app', 'android': 'android-apk',
+          'linux-client/linux-amd64': 'linux-client'}
 NATIVE_SERIES = ('bundle/linux-amd64', 'bundle/linux-arm64', 'bundle/darwin-arm64')
 SERIES.update(dict.fromkeys(NATIVE_SERIES, 'native-host'))
-SERIES_ORDER = ['base/amd64', 'base/arm64', 'aihub/amd64', 'aihub/arm64', 'bundle/arm64', 'bundle/amd64', *NATIVE_SERIES,
-                'installer', 'mac', 'android']   # §4.4 rename order
+SERIES_ORDER = ['aihub/amd64', 'aihub/arm64', *NATIVE_SERIES, 'linux-client/linux-amd64', 'mac', 'android']   # rename order
 # Stable "latest" aliases: (alias, series, field): latest/<ch>/<alias> = the file the live pointer of SERIES names (its
-# `file`, or FIELD's `file`). Bundles name blob components: no single file, no alias. mac.dmg: the DMG of the mac release
-# (owner 2026-12-03), absent when the live mac pointer has no `dmg`.
-ALIASES = [('mac', 'mac', None), ('mac.dmg', 'mac', 'dmg'), ('android', 'android', None), ('installer', 'installer', None),
-           ('base/amd64', 'base/amd64', None)]
+# `file`, or FIELD's `file`). A host Bundle has none (the client reads the signed pointer). mac.dmg: the DMG of the mac
+# release, absent when the live mac pointer has no `dmg`.
+ALIASES = [('mac', 'mac', None), ('mac.dmg', 'mac', 'dmg'), ('android', 'android', None),
+           ('linux-client/linux-amd64', 'linux-client/linux-amd64', None)]
 KEEP_VERSIONS = 5
 LEDGER_HEADER = '# path\tsha256\tkind\tversion\tpublished\tpruned\trun\n'
 MAX_ENVELOPE = 64 * 1024
@@ -77,8 +73,6 @@ SHA_RE = re.compile(r'^[0-9a-f]{64}$')
 SERIES_PAT = '(' + '|'.join(SERIES) + ')'
 PATH_RES = [
     ('native-tar', re.compile(r'^dl/channels/(release|rc)/(' + '|'.join(NATIVE_SERIES) + r')/([^/]+)/([^/]+)\Z')),
-    ('blob', re.compile(r'^dl/channels/' + CH_PAT + r'/blobs/sha256/([0-9a-f]{64})$')),
-    ('deps', re.compile(r'^dl/channels/' + CH_PAT + r'/deps/amd64/(' + NAME + ')$')),
     ('index', re.compile(r'^dl/channels/' + CH_PAT + r'/(index\.json)$')),
     ('pointer', re.compile(r'^dl/channels/' + CH_PAT + r'/' + SERIES_PAT + r'/(manifest\.json)$')),
     ('manifest', re.compile(r'^dl/channels/' + CH_PAT + r'/' + SERIES_PAT + r'/manifest-(' + VERSION + r')\.json$')),
@@ -177,8 +171,6 @@ def classify(path):
         if role in ('site', 'key'):
             return (role, None, None, m.group(1), None)
         channel = m.group(1)
-        if role in ('blob', 'deps'):
-            return (role, channel, role, m.group(2), None)
         if role == 'index':
             return ('index', channel, None, 'index.json', None)
         series = m.group(2)
@@ -194,8 +186,8 @@ def classify(path):
         name = m.group(3)
         if name.startswith('manifest') and name.endswith('.json'):
             raise Refused(f'manifest name not allowed: {path!r}')
-        if series.startswith('bundle/'):
-            raise Refused(f'bundle directories hold manifests only (components are blobs): {path!r}')
+        if series in NATIVE_SERIES:
+            raise Refused(f'a native host tar lives in its version directory: {path!r}')
         return ('artifact', channel, series, name, None)
     raise Refused(f'path not allowed: {path!r}')
 
@@ -282,19 +274,11 @@ def refs_of(channel, series, payload, what):
             raise Refused(f'{what}: invalid native-host digest')
         version = payload['version']
         refs[f'{series_dir(channel, series)}/{version}/{native_tar_name(series, version)}'] = (digest, None)
-    elif series.startswith('bundle/'):
-        comps = payload.get('components')
-        if not isinstance(comps, list) or not comps:
-            raise Refused(f'{what}: bundle without components')
-        for c in comps:
-            if not isinstance(c, dict):
-                raise Refused(f'{what}: component is not an object')
-            add(f'dl/channels/{channel}/blobs/sha256/{c.get("sha256")}', c.get('sha256'), c.get('size'), f'component {c.get("name")}')
     else:
         add(f'{series_dir(channel, series)}/{name(payload.get("file"), "file")}', payload.get('sha256'), payload.get('size'), 'file')
     if series == 'mac' and 'dmg' in payload:
-        # The DMG of the same app beside the zip (owner 2026-12-03): referenced like the zip, so promote needs it in the
-        # run (or published with these bytes) and prune keeps it as long as its manifest.
+        # The DMG of the same app beside the zip: referenced like the zip, so promote needs it in the run (or published
+        # with these bytes) and prune keeps it as long as its manifest.
         obj = payload['dmg']
         if not isinstance(obj, dict):
             raise Refused(f'{what}: mac dmg is not an object')
@@ -303,19 +287,11 @@ def refs_of(channel, series, payload, what):
             raise Refused(f'{what}: dmg file name invalid')
         add(f'{series_dir(channel, series)}/{dmg}', obj.get('sha256'), obj.get('size'), 'dmg')
     if series.startswith('aihub/'):
-        # The deploy package beside the image archive (polyforge#302): every aihub manifest names one.
+        # The deploy package beside the image archive: every aihub manifest names one.
         obj = payload.get('deploy')
         if not isinstance(obj, dict):
             raise Refused(f'{what}: aihub deploy package is not an object')
         add(f'{series_dir(channel, series)}/{name(obj.get("file"), "deploy")}', obj.get('sha256'), obj.get('size'), 'deploy')
-    if series == 'installer':
-        for pin, d in (('base', 'base/amd64'), ('caddy', 'deps/amd64')):
-            obj = payload.get(pin)
-            if obj is None:
-                continue
-            if not isinstance(obj, dict):
-                raise Refused(f'{what}: installer {pin} pin is not an object')
-            add(f'dl/channels/{channel}/{d}/{name(obj.get("file"), pin)}', obj.get('sha256'), obj.get('size'), f'{pin} pin')
     return refs
 
 
@@ -703,10 +679,8 @@ def load_run(run):
 
 def order_key(rel):
     role, _ch, series, _name, _v = classify(rel)
-    if role in ('blob', 'key'):
+    if role == 'key':
         return (0, 0, 0, rel)
-    if role == 'deps':
-        return (1, 0, 0, rel)
     if role == 'index':
         return (8, 0, 0, rel)
     if role == 'site':
@@ -726,8 +700,6 @@ def plan_promote(run):
         if role not in ('site', 'key') and ch != channel:
             raise Refused(f'{rel}: not in channel {channel}')
         sha, size = declared[rel]
-        if role == 'blob' and name != sha:
-            raise Refused(f'{rel}: blob name is not its sha256')
         if role in ('manifest', 'pointer', 'index'):
             data = read_small(os.path.join(fbase, rel))
             payload = envelope_payload(data, rel)
@@ -846,7 +818,7 @@ def promote(run, dry_run, confirm):
 
 
 def role_kind(role, series):
-    if role in ('blob', 'deps', 'site', 'key'):
+    if role in ('site', 'key'):
         return role
     if role == 'index':
         return 'channel-index'
@@ -861,8 +833,6 @@ def prune_plan(channel):
     files = [r for r in (channel_files(channel) if os.path.isdir(p('dl', 'channels', channel)) else [])
              if (try_classify(r) or (None, None))[1] == channel]   # unknown names (crash leftovers) are never pruned
     retained, keep = {}, set()
-    pinned = set()
-    blob_refs = set()
     for series in SERIES_ORDER:
         d = series_dir(channel, series)
         manifests = {}
@@ -885,22 +855,15 @@ def prune_plan(channel):
             rel = manifests[v]
             keep.add(rel)
             payload = envelope_payload(read_small(p(rel)), rel)
-            for ref in refs_of(channel, series, payload, rel):
-                if '/blobs/' in ref:
-                    blob_refs.add(ref)
-                elif series == 'installer' and not ref.startswith(d + '/'):
-                    pinned.add(ref)
-                else:
-                    keep.add(ref)
-    keep |= pinned | blob_refs
+            keep.update(refs_of(channel, series, payload, rel))
     delete = []
     for rel in files:
         role = classify(rel)[0]
         if mutable(role) or rel in keep:
             continue
         delete.append(rel)
-    # Manifests first, then artifacts and pins, then blobs (v1 §1.5).
-    delete.sort(key=lambda r: ({'manifest': 0, 'artifact': 1, 'deps': 2, 'blob': 3}.get(classify(r)[0], 4), r))
+    # Manifests first, then artifacts.
+    delete.sort(key=lambda r: ({'manifest': 0, 'artifact': 1}.get(classify(r)[0], 2), r))
     listing = ''.join(r + '\n' for r in delete)
     return {'channel': channel, 'retained': retained, 'keep': sorted(keep), 'delete': delete,
             'sha256': sha256_bytes(listing.encode())}
@@ -1052,9 +1015,9 @@ def purge_test(confirm):
         return
     ledger = Ledger()
     files = channel_files('test')
-    rank = {'index': 0, 'pointer': 0, 'manifest': 1, 'artifact': 2, 'deps': 3, 'blob': 4}
-    # Pointers first (so nothing points at a missing file), then manifests, artifacts, blobs, unknown leftovers.
-    files.sort(key=lambda r: (rank[try_classify(r)[0]] if try_classify(r) else 5, r))
+    rank = {'index': 0, 'pointer': 0, 'manifest': 1, 'artifact': 2}
+    # Pointers first (so nothing points at a missing file), then manifests, artifacts, unknown leftovers.
+    files.sort(key=lambda r: (rank[try_classify(r)[0]] if try_classify(r) else 3, r))
     deleted = []
     try:
         for rel in files:
