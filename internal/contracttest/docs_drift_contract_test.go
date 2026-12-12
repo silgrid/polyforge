@@ -164,7 +164,7 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 		t.Fatalf("the pf global flag set read from %s/kernel/run.ts lacks --json or --config: %v", pfCLISrc, global)
 	}
 	pkg = map[string]bool{}
-	err = filepath.WalkDir(filepath.Join(root, pfCLISrc), func(p string, d fs.DirEntry, err error) error {
+	scan := func(p string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(p, ".ts") {
 			return err
 		}
@@ -181,9 +181,20 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 			pkg[m[1]] = true
 		}
 		return nil
-	})
+	}
+	// Domain packages also own verb implementations and their flags.
+	verbs, err := filepath.Glob(filepath.Join(root, "packages", "*", "src", "verbs"))
 	if err != nil {
-		t.Fatalf("scan %s: %v", pfCLISrc, err)
+		t.Fatal(err)
+	}
+	cli := filepath.Join(root, pfCLISrc)
+	for _, dir := range append(verbs, cli) {
+		if dir == filepath.Join(cli, "verbs") {
+			continue
+		}
+		if err := filepath.WalkDir(dir, scan); err != nil {
+			t.Fatalf("scan %s: %v", dir, err)
+		}
 	}
 	// `pf aihub` hands its arguments to the AIHub binary: its flags (the
 	// server's and the local store subcommands') are pf aihub's

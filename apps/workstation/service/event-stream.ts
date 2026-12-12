@@ -7,8 +7,8 @@ import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import { validId } from '../../../packages/session/src/store.ts';
 import type { Session } from '../../../packages/session/src/store.ts';
-import { maxShellRequestBytes, shellSize } from './workspace-shell.ts';
-import type { ShellSink, WorkspaceShell } from './workspace-shell.ts';
+import { maxShellRequestBytes, shellSize } from '../../../packages/files/src/index.ts';
+import type { ShellSink, WorkspaceShell } from '../../../packages/files/src/index.ts';
 
 /** The short requests on one page's event stream: `POST /api/stream/<id>/{watch,shell,close}`. */
 export const streamRoute = /^\/api\/stream\/([a-f0-9-]{36})\/(watch|shell|close)$/;

@@ -26,7 +26,7 @@ import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
-import { sessionMarker } from '../../../../apps/workstation/service/preview.ts';
+import { sessionMarker } from '../../../files/src/preview.ts';
 
 type RecordValue = Record<string, unknown>;
 type Command = 'get_state' | 'set_model' | 'set_thinking_level' | 'get_available_thinking_levels' |

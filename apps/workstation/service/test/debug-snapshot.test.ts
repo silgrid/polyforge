@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/debug-snapshot.ts apps/workstation/service/event-stream.ts packages/session/src/host.ts apps/workstation/service/workspace-shell.ts apps/workstation/service/station.ts packages/contract/src/debug.ts
+// carries: apps/workstation/service/debug-snapshot.ts apps/workstation/service/event-stream.ts packages/session/src/host.ts packages/files/src/workspace-shell.ts apps/workstation/service/station.ts packages/contract/src/debug.ts
 // The 调试 panel's snapshot (GET /api/workstation/debug, README「调试快照」): who may read it, what it says, and that
 // reading it changes nothing — no session host made, no adapter or pf called (of a runtime only its in-memory options()),
 // no file written, no frame sent, no timer.
@@ -22,7 +22,7 @@ import { createEventStreams } from '../event-stream.ts';
 import { createStation } from '../station.ts';
 import { offlinePf } from '../station-pf.ts';
 import type { Pf } from '../station-pf.ts';
-import { WorkspaceShell } from '../workspace-shell.ts';
+import { WorkspaceShell } from '../../../../packages/files/src/workspace-shell.ts';
 
 type Frame = { type?: string; id?: string; channel?: string; event?: Record<string, unknown> };
 const password = 'debug-snapshot-fixture';

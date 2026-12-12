@@ -10,7 +10,7 @@ import type { Data } from '../../../apps/workstation/service/http.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
-import { matchesMime } from '../../../apps/workstation/service/images.ts';
+import { matchesMime } from '../../files/src/images.ts';
 import { allowAll, sameAccess } from './access/index.ts';
 import type { Access } from './access/index.ts';
 import { storedAccess } from './permissions.ts';

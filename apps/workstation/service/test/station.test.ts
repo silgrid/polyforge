@@ -25,7 +25,7 @@ import type { Adapter, RuntimeInput } from '../../../../packages/session/src/ada
 import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../../../../packages/session/src/store.ts';
-import { maxUploadBytes } from '../uploads.ts';
+import { maxUploadBytes } from '../../../../packages/files/src/index.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
 import { settingsStation } from './settings-station.ts';
 import { fakeStation } from './station-fake.ts';
@@ -1265,7 +1265,7 @@ test('session files list relative UTF-8 paths and omit unsafe names and non-regu
   const file = await preview(child);
   assert.equal(file.status, 200);
   assert.equal(file.headers.get('cache-control'), 'no-store');
-  // A whole file names its version (sha256 of its bytes) and whether the host may replace it (test/file-edit.test.ts).
+  // A whole file names its version (sha256 of its bytes) and whether the host may replace it (packages/files/test/file-edit.test.ts).
   assert.deepEqual(await file.json(), { path: child, text: '\uFEFF你好\r\nhello\t!', truncated: false, size: 18,
     version: createHash('sha256').update('\uFEFF你好\r\nhello\t!').digest('hex'), writable: true });
   assert.deepEqual(await (await preview('empty.txt')).json(), { path: 'empty.txt', text: '', truncated: false, size: 0,

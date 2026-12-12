@@ -42,7 +42,7 @@ export async function routeReply(page: Page, reply: string, files: Record<string
     const path = new URL(route.request().url()).searchParams.get('path') ?? '';
     const bytes = files[path];
     if (!bytes) return route.fulfill({ status: 404, json: { error: 'Not found.' } });
-    // As workstation/service/files.ts answers: bytes, not an image type.
+    // As packages/files/src/files.ts answers: bytes, not an image type.
     return route.fulfill({ status: 200, body: bytes, headers: {
       'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${path.split('/').at(-1)}"`,
     } });

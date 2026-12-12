@@ -20,7 +20,7 @@ import { nodeCompileCacheEnv } from '../../../../apps/workstation/service/compil
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';
 import type { RawImage } from '../history-images.ts';
-import { sessionMarker } from '../../../../apps/workstation/service/preview.ts';
+import { sessionMarker } from '../../../files/src/preview.ts';
 
 type Frame = Record<string, unknown>;
 const object = (value: unknown): value is Frame => value !== null && typeof value === 'object' && !Array.isArray(value);

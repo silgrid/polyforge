@@ -12,7 +12,7 @@ import type { DebugHolds, DebugSessionRow, DebugSnapshot } from '../../../packag
 import { heartbeatMs, maxBufferedBytes, maxStreams } from './event-stream.ts';
 import type { StreamsDebug } from './event-stream.ts';
 import { HttpError, json } from './http.ts';
-import { maxWorkspaceShells } from './workspace-shell.ts';
+import { maxWorkspaceShells } from '../../../packages/files/src/workspace-shell.ts';
 
 export const debugPath = '/api/workstation/debug';
 const streamId = /^[a-f0-9-]{36}$/;

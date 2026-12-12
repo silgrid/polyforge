@@ -6,6 +6,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@polyforge/contract": "0.0.0",
+    "@polyforge/files": "0.0.0",
     "@polyforge/identity": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
