@@ -4,7 +4,7 @@
 // pass and the dispatch are D2c's (driver/loop).
 
 import { readFile } from 'node:fs/promises';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { type GoRawJSON } from '../../../../kernel/src/index.ts';
 import { decode, go } from '../../../../contract/index.ts';

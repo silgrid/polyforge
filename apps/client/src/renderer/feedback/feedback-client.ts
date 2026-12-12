@@ -1,4 +1,4 @@
-// The page's side of /api/feedback/* (workstation/service/feedback.ts, which runs pf feedback in process). The Bundle
+// The page's side of /api/feedback/* (packages/host/src/feedback.ts, which runs pf feedback in process). The Bundle
 // ships only the service directory, so these shapes are kept in step with pf feedback's JSON by hand and by
 // client/test/feedback.spec.ts, which runs the dialog against the real route.
 import { fetchWithLogin } from '../host-login.ts';

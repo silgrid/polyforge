@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { AskKindMessage, StepCallsJSONL, appendAsk } from '@polyforge/pf-core/capsule';
+import { AskKindMessage, StepCallsJSONL, appendAsk } from '../../../execution/src/capsule/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, GoTyped, marshal, type api } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';

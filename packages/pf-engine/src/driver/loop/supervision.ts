@@ -11,11 +11,11 @@
 import { setTimeout as delay } from 'node:timers/promises';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { asError, WrappedError, errorText } from '@polyforge/kernel';
-import * as harness from '@polyforge/pf-core/harness';
+import * as harness from '../../../../session/src/harness/index.ts';
 import type { driver } from '../../seams/index.ts';
 import type { UsageSummary } from '../../stepcall/index.ts';
-import type { Granularity } from '../../../../harness/src/index.ts';
-import { CauseModelError, GranularityToken, OutcomeExitedWithoutResult, silenceFor, type DriverStalled, type Fact, type Outcome as SuperviseOutcome, type StepDead, type Thresholds } from '../../supervise/index.ts';
+import type { Granularity } from '../../../../session/src/index.ts';
+import { CauseModelError, GranularityToken, OutcomeExitedWithoutResult, silenceFor, type DriverStalled, type Fact, type Outcome as SuperviseOutcome, type StepDead, type Thresholds } from '../../../../session/src/supervise/index.ts';
 import { ExitedError, tailLine, teardownBoundMs, type FinalLookRun } from '../prompt/index.ts';
 import {
   emit,

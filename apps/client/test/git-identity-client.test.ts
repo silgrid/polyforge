@@ -1,11 +1,11 @@
-// carries: apps/client/src/renderer/settings/git-identity-client.ts, apps/workstation/service/git-identity.ts
+// carries: apps/client/src/renderer/settings/git-identity-client.ts, packages/host/src/git-identity.ts
 import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { conditionText, readGitIdentityStatus } from '../src/renderer/settings/git-identity-client.ts';
-import { createGitIdentity } from '../../workstation/service/git-identity.ts';
+import { createGitIdentity } from '../../../packages/host/index.ts';
 
 test('the page reads what the real route answers for the owner sample, field by field', { timeout: 60_000 }, async t => {
   // a real git with a temporary HOME: nothing reads the machine's own ~/.gitconfig

@@ -68,9 +68,9 @@ func TestPiSubagentLifecycleDocs(t *testing.T) {
 
 	// Cross-checks (r1#7): the docs' numbers and kinds are the source's,
 	// not free text. The embedded extension (the station's step agent
-	// resources, packages/pf-engine/stepagentassets) declares the timeout
+	// resources, packages/session/stepagentassets) declares the timeout
 	// default; the driver declares the blocked kind.
-	ext, err := os.ReadFile(filepath.Join(v1Root(t), "packages", "pf-engine", "stepagentassets", "extensions", "subagent", "index.ts"))
+	ext, err := os.ReadFile(filepath.Join(v1Root(t), "packages", "session", "stepagentassets", "extensions", "subagent", "index.ts"))
 	if err != nil {
 		t.Fatalf("the embedded extension: %v", err)
 	}

@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import type { driver } from '../../src/seams/index.ts';
-import { CauseStepTimeoutLongTask, GranularityMessage, GranularityToken, Link, type StepStarted } from '../../src/supervise/index.ts';
+import { CauseStepTimeoutLongTask, GranularityMessage, GranularityToken, Link, type StepStarted } from '../../../session/src/supervise/index.ts';
 import { ExitedError } from '../../src/driver/prompt/index.ts';
 import {
   CauseInfraFailure,

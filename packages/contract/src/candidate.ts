@@ -1,7 +1,8 @@
 // A model candidate `<harness>:<model>[:<effort>]`: pf's grammar (Go internal/common/harness ParseCandidate, the TS
-// pf's @polyforge/pf-core/harness), read here once for pf, the host service and the page.
+// pf's packages/session/src/harness), read here once for pf, the host service and the page.
 // conformance/tables/candidate-vectors.json pins every reading below, and the Go parse, to the same cases.
 import { claudeEfforts, piEfforts } from './harness-options.ts';
+import { trimSpace } from './whitespace.ts';
 
 export type CandidateHarness = 'pi' | 'claude';
 
@@ -30,10 +31,6 @@ export type CandidateRefusal = 'no-prefix' | 'unknown-harness' | 'no-model' | 't
 export type CandidateRead =
   | { ok: true; harness: CandidateHarness; model: string; effort: string }
   | { ok: false; refusal: CandidateRefusal; raw: string; harness: string; effort: string; other: string };
-
-// Go's unicode.IsSpace: U+0085 is a space and U+FEFF is not, unlike String.prototype.trim.
-const goSpace = /^[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+|[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+$/g;
-const trimSpace = (s: string) => s.replace(goSpace, '');
 
 /** Reads one candidate; whitespace around the whole and around each part is ignored. */
 export function readCandidate(s: string, { efforts = 'closed-set', strict = true }: CandidateReading = {}): CandidateRead {

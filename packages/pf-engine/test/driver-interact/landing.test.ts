@@ -7,12 +7,12 @@
 // dispatch …) and TestLandingLockEventContract's Run wait for D2c's loop; their per-call halves are here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { marshal, go } from '../../../contract/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import { agentRewindCount, transition, type DriverCore, type StepSpec, type Workflow } from '../../src/driver/state/index.ts';
 import { newDriver, resumeCurrent, run } from '../../src/driver/loop/index.ts';
-import { Link } from '../../src/supervise/index.ts';
+import { Link } from '../../../session/src/supervise/index.ts';
 import { join } from 'node:path';
 import {
   EvLeaseGranted,

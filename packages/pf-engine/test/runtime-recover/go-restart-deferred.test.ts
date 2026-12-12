@@ -22,7 +22,7 @@ import {
 import {
   StateEndPending, StateRunning, StateSealing, jobInfo, jobOf, loadClaiming, loadState, noteClaiming, type jobRecord,
 } from '@polyforge/pf-engine/runtime/state';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../session/src/supervise/index.ts';
 import {
   FakeEngine, FakeHub, fakeSession, newTestRuntime, recordOf, seedJob, settleOps, sleep, testCapsuleDir, waitFor, workItem,
   writeStateFile, type Rig,

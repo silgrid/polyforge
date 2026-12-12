@@ -222,7 +222,7 @@ type Defaults struct {
 // one of AccessFilesScopes, Network one of AccessNetworkValues, Deny the
 // actions in declaration order — a class of AccessActionClasses or
 // `cmd:<glob>`, the glob trimmed and its blank runs folded to one space;
-// a declared empty list is non-nil. @polyforge/harness/access's StepAccess
+// a declared empty list is non-nil. packages/session/src/access's StepAccess
 // is its TS twin, and its step compiler gives an undeclared key the
 // built-in default.
 type StepAccess struct {

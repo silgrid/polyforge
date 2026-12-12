@@ -1403,8 +1403,8 @@ func TestW103S21ReachStatement(t *testing.T) {
 	}
 	// the station's step/task memory proxies (polyforge#286 dev.29: the
 	// TS station replaced the Go daemon's stepmem.go and tasks.go)
-	stepmem := w103Doc(t, "packages/pf-station/src/step/stepmem.ts")
-	tasks := w103Doc(t, "packages/pf-station/src/analysis/tasks.ts")
+	stepmem := w103Doc(t, "packages/execution/src/step/stepmem.ts")
+	tasks := w103Doc(t, "packages/execution/src/analysis/tasks.ts")
 	if !strings.Contains(strings.ToLower(stepmem), "web") && !strings.Contains(strings.ToLower(tasks), "web") {
 		t.Fatalf("the daemon step/task memory proxies carry no reach statement for the console")
 	}

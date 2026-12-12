@@ -9,11 +9,11 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
-import { readStepOverrides, writeStepOverrides, type StepOverride, type StepOverrides } from '@polyforge/pf-core/capsule';
+import { readStepOverrides, writeStepOverrides, type StepOverride, type StepOverrides } from '../../../execution/src/capsule/index.ts';
 import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { asPfError } from '@polyforge/kernel';
 import type { api } from '../../../contract/index.ts';
-import type { CommitPushResult } from '@polyforge/pf-engine/gitops';
+import type { CommitPushResult } from '../../../execution/src/gitops/index.ts';
 import {
   OverridePostureParked, OverridePosturePaused, OverridePostureRunning, StepParamsKey, applyAspect, applyAspectAt,
   applyStepOverrideTurn, clearPendingOverrides, mergePendingAspects, mergedStepOverrides, overrideSeams,

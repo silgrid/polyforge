@@ -4,10 +4,10 @@
 // signal or a Terminate; a held run takes owner messages like the production run (its delivery watch is D2b's).
 
 import type { driver } from '../../src/seams/index.ts';
-import { DispositionStarted, type Delivery } from '../../../harness/src/index.ts';
-import { messageText, type Message } from '../../src/spawn/index.ts';
+import { DispositionStarted, type Delivery } from '../../../session/src/index.ts';
+import { messageText, type Message } from '../../../session/src/spawn/index.ts';
 import { newDeliveryWatch, type DeliveryWatch } from '../../src/driver/prompt/index.ts';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type { Handoff } from '../../src/stepcall/index.ts';
 
 /** Go: fakeEntry. */

@@ -16,7 +16,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
+import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
 import { createOrigins } from '../../identity/index.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';

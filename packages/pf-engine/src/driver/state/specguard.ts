@@ -6,15 +6,15 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import { decode } from '../../../../contract/index.ts';
 import { errorText } from '@polyforge/kernel';
-import { ReplanReasonPrefix, specFingerprint } from '@polyforge/pf-core/workflow';
+import { ReplanReasonPrefix, specFingerprint } from '../../../../execution/src/index.ts';
 import type { DriverCore } from './core.ts';
 import { applyOwnerRewindLocked, ownerRewindTargets } from './ownerrewind.ts';
 import type { AppliedInfo, TransitionRequest } from './transition.ts';
 
-export { ReplanReasonPrefix, isReplanBlock } from '@polyforge/pf-core/workflow';
+export { ReplanReasonPrefix, isReplanBlock } from '../../../../execution/src/index.ts';
 
 /**
  * Why the dispatch of stepID must not run because the work item's goal or acceptance moved since the claim ("" = it

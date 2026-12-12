@@ -13,7 +13,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, marshal, protocol, type api } from '../../../contract/index.ts';
 import {
@@ -36,7 +36,7 @@ import {
   uncountedRewindCount,
   type Workflow,
 } from '@polyforge/pf-engine/driver/state';
-import type { LiveProgress } from '@polyforge/pf-engine/observe';
+import type { LiveProgress } from '../../../session/src/observe/index.ts';
 import { StatePaused, StateRunning } from '@polyforge/pf-engine/runtime/state';
 import { mergedStepOverrides } from '../../../workspace/index.ts';
 import type { runtime } from '@polyforge/pf-engine/seams';

@@ -12,8 +12,8 @@ import type { EngineRequest, EngineResponse, EngineTransport, OpContext, Station
 import { ENGINE_TIMEOUT_MS, proxyBase, StationDownError } from '@polyforge/pf-cli/transport';
 import { ParkError } from '@polyforge/pf-cli/verbs/exec';
 import type { Identity } from '@polyforge/pf-station/routes';
-import { engineDownText } from './engine-state.ts';
-import { redactedTail } from './harnesses.ts';
+import { engineDownText } from '../../../packages/execution/src/engine-state.ts';
+import { redactedTail } from '../../../packages/session/src/harnesses.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 

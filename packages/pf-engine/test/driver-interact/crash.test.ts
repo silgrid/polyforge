@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { EnvVar } from '@polyforge/kernel';
 import { append, read as readLedger } from '../../src/stepcall/index.ts';
 import { EvDelivered, EvOwnerMessage } from '../../src/driver/interact/index.ts';

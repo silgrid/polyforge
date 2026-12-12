@@ -8,13 +8,13 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from './config/index.ts';
 import { nameProviders, readCandidate } from '../../contract/src/index.ts';
 import type { Catalog } from '../../contract/src/index.ts';
-import { piCatalog } from '../../../apps/workstation/service/adapters/pi-options.ts';
+import { piCatalog } from '../../session/src/adapters/pi-options.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
 import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '@polyforge/pf-cli/verbs/config';
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
 import { hubRows, count, fileHash, readHubConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from '../../hub/src/cells.ts';
 import { profileName as profilePattern } from '../../workspace/src/data-scope.ts';
-import { engineTextPrefix } from '../../../apps/workstation/service/engine-state.ts';
+import { engineTextPrefix } from '../../execution/src/engine-state.ts';
 import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '../../hub/src/host-aihub.ts';
 import { HttpError, record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
@@ -489,7 +489,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     const issues = {
       engine: engineIssue?.(),
       cells: cells ? undefined : '无法读取 AIHub 列表。',
-      hubAdd: hubAdd.issue,
+      cellAdd: hubAdd.issue,
       tiers: tiers ? undefined : '无法读取主机默认回退链。',
       capacity: capacity ? undefined : '无法读取运行容量。',
       version: version ? undefined : '无法读取 Polyforge 版本。',

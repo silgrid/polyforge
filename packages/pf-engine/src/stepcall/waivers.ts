@@ -9,7 +9,7 @@
 // later lane reads them there. The daemon writes the record, never a step.
 
 import { go, type GoType } from '../../../contract/index.ts';
-import { AskKindMessage, type AskLine, type GoInt } from '@polyforge/pf-core/capsule';
+import { AskKindMessage, type AskLine, type GoInt } from '../../../execution/src/capsule/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { Red, type AcceptedReds } from './acceptedreds.ts';
 import { StatusWaive, VerbHandoff } from './handoff.ts';

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import { execFaces } from '../../src/watch/index.ts';
 import { T, fakeRT, jobInfo, tempDir, testFns } from './fixtures.ts';

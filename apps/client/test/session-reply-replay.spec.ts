@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host.ts, apps/workstation/service/live-reply.ts, apps/workstation/service/event-stream.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/stream-token-rate.ts, packages/contract/src/wire/client/wire.ts
+// carries: packages/session/src/host.ts, packages/session/src/live-reply.ts, apps/workstation/service/event-stream.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/stream-token-rate.ts, packages/contract/src/wire/client/wire.ts
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';

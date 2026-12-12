@@ -14,14 +14,14 @@
 // is refused and Run returns the error — and the restart reloads execution.json, the one authority. Nothing is
 // rolled back in memory. Event emission is best effort: once the rename lands the transition is committed.
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import * as secretpat from '@polyforge/kernel';
 import { writeAsync, asError, WrappedError } from '@polyforge/kernel';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { decode, go, marshal, marshalIndent } from '../../../../contract/index.ts';
 import type { driver } from '../../seams/index.ts';
-import type { ExecCommitted } from '../../supervise/index.ts';
+import type { ExecCommitted } from '../../../../session/src/supervise/index.ts';
 import { StatusFixup } from '../../stepcall/handoff.ts';
 import { setStep, stepOf, type DriverCore } from './core.ts';
 import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, capsuleIDFor } from './driver.ts';

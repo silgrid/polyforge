@@ -9,7 +9,7 @@ import { spawn } from 'node:child_process';
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
-import { CapabilitiesFile, parseCapabilities, type Capability } from '@polyforge/pf-core/workflow';
+import { CapabilitiesFile, parseCapabilities, type Capability } from '../../../contract/index.ts';
 
 /** The variables a capability or deploy check inherits from the station (no AIHub key, no step or task token). */
 export const CheckEnvAllowlist: readonly string[] = ['PATH', 'HOME', 'LANG', 'LC_ALL', 'TMPDIR', 'USER', 'TZ'];
@@ -171,4 +171,35 @@ export function runCheck(cmd: string, cwd: string, env: Record<string, string>, 
       resolve({ code: timedOut ? null : code, stdout: Buffer.concat(out).toString('utf8'), stderr: err, overflow });
     });
   });
+}
+
+/** What a claim judgement reads. */
+export interface ClaimFacts {
+  /** why AIHub would refuse this host's claim now (the ready row's held_by asked for this machine; '' = nothing holds it) */
+  heldBy: string;
+  /** the capabilities the work item needs */
+  required: readonly string[];
+  /** the capability ids the project's repositories declare, and those this host's checks found (null: not judged yet) */
+  declared: ReadonlySet<string>;
+  have: ReadonlySet<string> | null;
+}
+
+/** The judgement: claim now, or wait/skip with why. */
+export interface ClaimJudgement {
+  claim: boolean;
+  reason: string;
+}
+
+/** claimJudgement: AIHub's hold first, then capabilities (a host without them never claims). */
+export function claimJudgement(f: ClaimFacts): ClaimJudgement {
+  if (f.heldBy !== '') return { claim: false, reason: f.heldBy };
+  for (const c of f.required) {
+    if (!f.declared.has(c)) return { claim: false, reason: `it needs the capability ${JSON.stringify(c)}, which no repository of the project declares` };
+  }
+  if (f.required.length > 0) {
+    if (f.have === null) return { claim: false, reason: 'this host has not checked its capabilities yet' };
+    const missing = f.required.filter((c) => !f.have!.has(c));
+    if (missing.length > 0) return { claim: false, reason: `this host lacks the capabilities ${missing.join(', ')}` };
+  }
+  return { claim: true, reason: '' };
 }

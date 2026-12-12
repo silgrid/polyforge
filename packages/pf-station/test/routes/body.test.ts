@@ -10,7 +10,7 @@ import type { HubsDeps } from '@polyforge/hub/host';
 import type { HubEngine } from '@polyforge/hub/host';
 import { opsConfigRoute, type HostView } from '../../src/engine/status.ts';
 import type { RouteRequest } from '../../src/routes/index.ts';
-import { T, World } from '../analysis/fixtures.ts';
+import { T, World } from '../../../execution/test/analysis/fixtures.ts';
 
 function request(body: string, profile = ''): RouteRequest {
   return {

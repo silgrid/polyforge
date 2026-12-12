@@ -14,14 +14,14 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decode, go, marshal } from '../../../contract/index.ts';
-import { AsksJSONL } from '@polyforge/pf-core/capsule';
+import { AsksJSONL } from '../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import {
   Op, Waiver, appendHandoff, bodySectionsOf, checkBody, checkOp, handoffPath, keyRefs, labelsOf, read, readUsage, reentrySectionOf,
   renderSection, resolveRefs, waivers, type Header,
 } from '@polyforge/pf-engine/stepcall';
-import { readAsks } from '@polyforge/pf-core/capsule';
-import { checkAny, normalizeDecoded } from '../../src/sessionjsonl/goio.ts';
+import { readAsks } from '../../../execution/src/capsule/index.ts';
+import { checkAny, normalizeDecoded } from '../../../session/src/sessionjsonl/goio.ts';
 import { Gen, NUMBERS, STRINGS, b64, bytes, genOp, goTable, js, member, unb64 } from './xvalkit.ts';
 
 /** Go's answers, frozen (frozengo.ts). */

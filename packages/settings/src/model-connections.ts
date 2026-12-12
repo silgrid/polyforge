@@ -5,12 +5,12 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { piEfforts } from '../../contract/src/index.ts';
-import { minimumHarnessVersions } from '../../../apps/workstation/service/harnesses.ts';
+import { minimumHarnessVersions } from '../../session/src/harnesses.ts';
 import { HttpError, record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import { savedDefaultModel } from './session-defaults.ts';
 import { readSmallFile, writeFileAtomic } from './state-file.ts';
-import { readCapped } from '../../../apps/workstation/service/tool-install.ts';
+import { readCapped } from '../../host/src/tool-install.ts';
 
 // A connection write may carry a batch of models picked from a gateway's list; a probe carries one key.
 export const maxModelConnectionsRequestBytes = 64 * 1024;

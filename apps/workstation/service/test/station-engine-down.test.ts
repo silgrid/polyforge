@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/src.ts apps/workstation/service/engine-state.ts apps/workstation/service/station-pf.ts
+// carries: apps/workstation/service/src.ts packages/execution/src/engine-state.ts apps/workstation/service/station-pf.ts
 // dev.28's recoverability in the TS station (polyforge#286 dev.29): a configuration the engine refuses (a workspace
 // mapped to a directory that is gone) leaves the pages up; Settings reads the AIHub list from the files and says why
 // the engine does not run, in words that name no 「Cell」; unbinding the workspace there writes the file; the engine
@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { engineDownText, engineRetryMs } from '../engine-state.ts';
+import { engineDownText, engineRetryMs } from '../../../../packages/execution/src/engine-state.ts';
 import { later, stop } from './fixtures/teardown.ts';
 
 const T = { timeout: 120_000 };

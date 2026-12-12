@@ -14,17 +14,17 @@ import { AihubClient, type ReadyItem } from '../aihub/index.ts';
 import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
 import { LiveState } from '../config/liveconfig.ts';
 import { Plan, type Config as FileConfig } from '../../../settings/src/index.ts';
-import { ERROR_CODES, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import { ERROR_CODES, readyOrder, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { PullResult } from '../../../pf-station/src/engine/pull.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
-import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
-import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
+import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '../../../session/src/observe/index.ts';
+import { sweepAskpass, sweepCarrierTemps } from '../../../execution/src/gitops/index.ts';
 import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, laneSet, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
-import { sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
+import { sweepAdoptResidue } from '../../../execution/src/runtime/scene/index.ts';
 import {
   claudeConfigDir,
   defaultSpawner,
@@ -35,18 +35,19 @@ import {
   stepAgentSessionsDir,
   syncStepAgentDir,
   syncSubagentTranscripts,
-} from '@polyforge/pf-engine/runtime/spawn';
+} from '../../../session/src/runtime/spawn/index.ts';
 import { StateDone, StatePaused, StateRunning, StateSealing, type Config as RuntimeConfig } from '@polyforge/pf-engine/runtime/state';
 import type { driver, runtime } from '@polyforge/pf-engine/seams';
-import type { HubTarget } from '@polyforge/pf-engine/runtime/proc';
-import { Queue, Registry, type Defaults } from '@polyforge/pf-engine/supervise';
-import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engine/task';
+import type { HubTarget } from '../../../session/src/runtime/proc/index.ts';
+import { Queue, Registry, type Defaults } from '../../../session/src/supervise/index.ts';
+import { ExecRunner, Store, type Manager, type Slots } from '../../../session/src/task/index.ts';
 import type { TokenRegistry } from '../../../identity/src/index.ts';
-import { AnalysisFace, newTaskManager } from '../../../pf-station/src/analysis/index.ts';
+import { AnalysisFace, newTaskManager } from '../../../execution/src/analysis/index.ts';
 import {
   HubCore,
   HostCapabilities,
   beginAdmit,
+  claimJudgement,
   degradedReason,
   drainRefusal,
   executionDisabled as coreExecDisabled,
@@ -87,9 +88,9 @@ import {
   type ModeCtl,
   type ModesHub,
   type QEntry,
-} from '../../../pf-station/src/resources/index.ts';
+} from '../../../execution/src/resources/index.ts';
 import type { Hub } from '../../../pf-station/src/routes/index.ts';
-import { capsuleLaneGraph, hubStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type HubEnvSource, type StepHubContext } from '../../../pf-station/src/step/index.ts';
+import { capsuleLaneGraph, hubStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type HubEnvSource, type StepHubContext } from '../../../execution/src/step/index.ts';
 import { capsuleWorkflow, execFaces, queryLoop, type WatchHubContext } from '../../../pf-station/src/watch/index.ts';
 import type { HubConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
@@ -854,7 +855,7 @@ export class HubEngine implements Hub {
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
     const present = new Set(items.map((x) => x.item.id));
     for (const id of [...this.#claimHeld.keys()]) if (!present.has(id)) this.#claimHeld.delete(id);
-    const ordered = workflow.readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
+    const ordered = readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
     for (const { item: it, facts, claim } of ordered) {
       let ws = '';
       try {
@@ -863,7 +864,7 @@ export class HubEngine implements Hub {
         ws = '';
       }
       const caps = this.capabilities.facts(ws);
-      const j = workflow.claimJudgement({ heldBy: claim.heldBy, required: claim.capabilities, declared: caps.declared, have: caps.have });
+      const j = claimJudgement({ heldBy: claim.heldBy, required: claim.capabilities, declared: caps.declared, have: caps.have });
       if (!j.claim) {
         out.held.push({ work_item: it.slug || it.id, reason: j.reason });
         // said once per work item and reason: the butler pulls every few seconds

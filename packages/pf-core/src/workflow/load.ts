@@ -104,7 +104,7 @@ export type AccessAction = 'push' | 'destructive' | 'install' | `cmd:${string}`;
 /**
  * StepAccess: an `access` map (a step's, `defaults.access`; auth-model §4.1) — the keys it declares, an undeclared key
  * absent. deny holds the actions in declaration order, a cmd: glob trimmed with its blank runs folded to one space.
- * @polyforge/harness/access's StepAccess is the same type (its loader test holds the two assignable both ways); its
+ * packages/session/src/access's StepAccess is the same type (its loader test holds the two assignable both ways); its
  * step compiler gives an undeclared key the built-in default. Go's twin: workflow.StepAccess.
  */
 export interface StepAccess {

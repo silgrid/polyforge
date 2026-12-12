@@ -47,7 +47,7 @@ import {
   type RequestURL,
 } from '../../../pf-core/src/gostd/url.ts';
 import { formatDuration } from '../../../pf-core/src/gostd/duration.ts';
-import { contentFactsOf } from '../../../pf-core/src/workflow/analysis.ts';
+import { contentFactsOf } from '../../../execution/src/workflow/analysis.ts';
 import { CreateWorkItemRequest, WorkItemEvent, type FleetLiveQuery, type FollowupFilter, type MemorySearch, type NoteFilter, type WorkItemFilter } from './types.ts';
 
 /** The answer bound (Go: io.LimitReader 32 MiB): a longer answer is cut, not refused. */

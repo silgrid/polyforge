@@ -37,7 +37,7 @@ import {
 import {
   CodeDefinitionMissing, ContractVersion, Lane, LaneSet, load, loadStrict, MaxParamValueBytes, Step,
 } from '../../pf-core/src/workflow/index.ts';
-import type { StepOverrides } from '../../pf-core/src/capsule/overrides.ts';
+import type { StepOverrides } from '../../execution/src/capsule/overrides.ts';
 
 // ---- fixtures ----
 

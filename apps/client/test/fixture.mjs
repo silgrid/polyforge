@@ -4,7 +4,7 @@ import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../../packages/contract/src/index.ts';
-import { LiveReply } from '../../workstation/service/live-reply.ts';
+import { LiveReply } from '../../../packages/session/src/live-reply.ts';
 import { createButler } from './butler-fixture.mjs';
 
 const password = 'fixture-secret';
@@ -329,7 +329,7 @@ export function createFixture({ tls, assets } = {}) {
   // `{ dropSelf: true }` (the page's own stream missing from the answer) or `{ holds }` (host holds over the quiet ones;
   // `writes.oldestAgeMs` gives the oldest write's age on the route /api/agent/:id).
   let debugOptions;
-  // 主机资源 (GET /api/workstation/resources, workstation/service/host-resources.ts): `reset({ resources })` takes
+  // 主机资源 (GET /api/workstation/resources, packages/host/src/host-resources.ts): `reset({ resources })` takes
   // 'linux' (the default: the container's own limits), 'mac' (none on the container: the virtual machine's, `kernel`),
   // 'none' (nothing readable) or 'absent' (404, a host before it). Its running counters grow with each read. A read with
   // `?window=` adds the history of a host started `resourcesUptimeMs` ago (default 8 hours).
@@ -345,7 +345,7 @@ export function createFixture({ tls, assets } = {}) {
   let previewDenied;
   // The host's preview origin the port list names (`previewOrigin`), where a 网页 tab loads; null by default.
   let previewOrigin;
-  // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
+  // The history's pictures (packages/session/src/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
   const keepImage = (session, { mimeType, data }) => {
@@ -514,7 +514,7 @@ export function createFixture({ tls, assets } = {}) {
     return { span: window, since: resourcesStartedAt, points };
   }
 
-  // The host's 调试 snapshot (workstation/service/debug-snapshot.ts) from this fixture's streams, all of one login, and
+  // The host's 调试 snapshot (packages/host/src/debug-snapshot.ts) from this fixture's streams, all of one login, and
   // its sessions running or watched.
   function debugSnapshot(self) {
     const now = Date.now();
@@ -1249,7 +1249,7 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
-        // The 「/」 palette's list (workstation/service/host.ts commands): Pi's extension commands and skills, Claude's own
+        // The 「/」 palette's list (packages/session/src/host.ts commands): Pi's extension commands and skills, Claude's own
         // commands and skills, the page's /compact among them as Claude Code lists it.
         if (input?.type === 'get_commands') {
           return json(response, { commands: row.harness === 'claude' ? [

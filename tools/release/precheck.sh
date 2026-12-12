@@ -9,7 +9,7 @@
 #                       ROOT/client/package.json; a build older than ROOT/client/src fails as stale (run npm run build first)
 #  2. 界面字面量       lib/smoke/ui-literals.py: every UI word ui-check.mjs looks for is in ROOT/client/src as a whole
 #                       string or text node
-#  3. 开关清单         lib/knob-audit.py inventory on ROOT (client, workstation, site, android, ios) and its sibling
+#  3. 开关清单         lib/knob-audit.py inventory on ROOT (client, workstation, station, hostop, site, android, ios) and its sibling
 #                       packages/ (the TS pf): every test knob the product reads is registered in lib/knobs.tsv (a new one
 #                       stops the release until it is audited)
 #  4. 冒烟脚本         lib/smoke and lib/gates: every *.py compiles, every *.mjs passes node --check; the secret scanner's
@@ -83,7 +83,7 @@ item 1 'verify-mac 静态（客户端构建的功能标记）' mac_static
 item 2 '界面字面量（ui-check 在客户端源码里）' \
   python3 -I "$LIB/smoke/ui-literals.py" --root "$root/client/src" "$LIB/smoke/ui-check.mjs"
 item 3 '开关清单（knob-audit inventory，lib/knobs.tsv）' python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" \
-  client="$root/client" workstation="$root/workstation" site="$root/site" android="$root/android" ios="$root/ios" \
+  client="$root/client" workstation="$root/workstation" station="$root/station" hostop="$root/hostop" site="$root/site" android="$root/android" ios="$root/ios" \
   packages="$(dirname -- "$root")/packages"
 scripts() {
   local f bad=0

@@ -29,7 +29,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | G1 | CLI 金样回放（`packages/pf-cli/test/replay/run.ts`）、Go `TestConformance*`（跑到 0 个算失败） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh` 全量（netns，开发入口）、要联网的两例另跑 | 整棵树相同 |
 | G3 | 正式入口 kill -9 集（`test/suites/kill9.d/`，一次一个；跑到的个数必须等于名单） | 去掉 docs、tools/release、apps/android、apps/ios |
-| G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/workstation/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |
+| G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |
 | G6 | 正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
 | G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（真配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
 | G4 | 只在 `--release`：与 `g4-target` 写的回退目标做跨实现续跑（`test/g4_crossimpl_test.go`，build tag `g4crossimpl`）；目标按提交构建一次，存在数据目录 `gate-impl/<提交>` | 同 G3 |

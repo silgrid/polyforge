@@ -116,7 +116,7 @@ verdict "分发频道已给出（--channel）：${DIST_CHANNEL:-无}" dist_check
 verdict "公钥的 key id 是 $(dist_key_id)（客户端钉住的 keyId）" key_is_dev
 verdict "版本 $VERSION 属于 $LINE 线" version_in_line "$VERSION"
 verdict "提交的产品树有 client/、workstation/、site/ 与根锁文件" exists_all "$REPO/package-lock.json" "$APPS/client/package.json" \
-  "$APPS/client/scripts/package-linux.mjs" "$APPS/workstation/bundle/native-package.mjs" "$APPS/workstation/hostop/build.mjs" \
+  "$APPS/client/scripts/package-linux.mjs" "$APPS/station/bundle/native-package.mjs" "$APPS/hostop/build.mjs" \
   "$NATIVE_ENVELOPE" "$LIB/envelope.mjs" "$APPS/site/build.mjs"
 verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、certutil）" deps_intact
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer

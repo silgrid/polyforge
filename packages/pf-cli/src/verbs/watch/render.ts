@@ -4,7 +4,7 @@
 // latest events. Agent-authored text is stripped of control characters; ids are
 // reduced to a safe charset.
 
-import { StepInProgress, WorkflowStatusRunning } from '@polyforge/pf-core/capsule';
+import { StepInProgress, WorkflowStatusRunning } from '../../../../execution/src/capsule/index.ts';
 import { parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { decode, go, type api, type protocol } from '../../../../contract/index.ts';

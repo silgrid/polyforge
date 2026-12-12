@@ -11,7 +11,7 @@
 import { readFile } from 'node:fs/promises';
 import { decode, formatTime, marshalIndent } from '../../../../contract/index.ts';
 import { writeAsync, WrappedError } from '@polyforge/kernel';
-import { CarrierAlerts } from '@polyforge/pf-engine/gitops';
+import { CarrierAlerts } from '../../../../execution/src/gitops/index.ts';
 import {
   StateClaiming, StateDone, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing,
   jobRecord, stateFile, stateFilePerm,

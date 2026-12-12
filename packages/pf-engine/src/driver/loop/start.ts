@@ -3,13 +3,13 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import type { protocol } from '../../../../contract/index.ts';
 import { WrappedError, errorText } from '@polyforge/kernel';
 import type { driver, observe, runtime } from '../../seams/index.ts';
-import type { Spawner } from '../../spawn/index.ts';
-import type { Defaults, Link } from '../../supervise/index.ts';
+import type { Spawner } from '../../../../session/src/spawn/index.ts';
+import type { Defaults, Link } from '../../../../session/src/supervise/index.ts';
 import { blockOnContract, newStepSpawnAdapter, snapshotContractMismatch, type StepSpawnAdapter } from '../prompt/index.ts';
 import { ReplanReasonPrefix, StatusBlocked, TransReplan, isReplanBlock, transition, type DriverCore } from '../state/index.ts';
 import { currentSpawnN, newDriver, resumeCurrent, run } from './driver.ts';

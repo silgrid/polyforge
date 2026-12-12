@@ -11,11 +11,11 @@ import { spawn, type ChildProcess, execFile } from 'node:child_process';
 import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { DirRuntimeState, ExecutionJSON, SpawnJournalFile, type Execution } from '@polyforge/pf-core/capsule';
+import { DirRuntimeState, ExecutionJSON, SpawnJournalFile, type Execution } from '../../../../execution/src/capsule/index.ts';
 import { at } from '@polyforge/kernel';
-import { commitPush } from '@polyforge/pf-engine/gitops';
+import { commitPush } from '../../../../execution/src/gitops/index.ts';
 import type { Runtime } from '@polyforge/pf-engine/runtime/core';
-import { processStartStamp } from '@polyforge/pf-engine/runtime/proc';
+import { processStartStamp } from '../../../../session/src/runtime/proc/index.ts';
 import { jobOf } from '@polyforge/pf-engine/runtime/state';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 

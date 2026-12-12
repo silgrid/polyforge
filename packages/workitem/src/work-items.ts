@@ -12,7 +12,7 @@ import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wi
 import type { Pf, ReadFailure } from '../../../apps/workstation/service/station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { api, protocol, wistatus } from '../../contract/index.ts';
-import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
+import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { checkPlacementProject } from '@polyforge/pf-cli/verbs/file';
@@ -23,7 +23,7 @@ import { fileReleaseConfirm } from './verbs/file/release.ts';
 import { queue } from './verbs/queue/ops.ts';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import { ShowDocT, workflowsShowFor } from '@polyforge/pf-cli/verbs/workflows';
-import { runView } from '../../../apps/workstation/service/run-view.ts';
+import { runView } from '../../execution/src/run-view.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const taskId = /^task_[0-9a-f]{16}$/;

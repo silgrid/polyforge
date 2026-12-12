@@ -1,7 +1,7 @@
 {
  "source": "conformance/go/e4xval: the dev.28 Go daemon's own submit-queue and daemon-state code (jobQueue, persistQueue, loadPersistedQueue, replaySubmitQueue, persist/loadDaemonState, originIdentity) behind an export overlay (deleted with the Go pf, polyforge#286 dev.29 GS)",
  "frozen_from": "679bb39293962813177bae35175785b154b5730a",
- "method": "the steps of packages/pf-station/test/resources/xval.test.ts run once through the e4xval tool (go build -tags e4xval with its overlay, GOWORK=off, TZ=Asia/Shanghai, HOME in a temp dir, cap 64) on fresh data dirs; every Go answer and every file Go wrote is kept verbatim (the stamps are this run's), and ts_writes/state.ts_file hold the bytes the TS port wrote in the same run for Go to read",
+ "method": "the steps of packages/execution/test/resources/xval.test.ts run once through the e4xval tool (go build -tags e4xval with its overlay, GOWORK=off, TZ=Asia/Shanghai, HOME in a temp dir, cap 64) on fresh data dirs; every Go answer and every file Go wrote is kept verbatim (the stamps are this run's), and ts_writes/state.ts_file hold the bytes the TS port wrote in the same run for Go to read",
  "go_writes": {
   "steps": [
    {

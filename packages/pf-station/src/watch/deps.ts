@@ -8,11 +8,11 @@
 // watchFunctions binds the real ones; a test may hand in others.
 
 import type { AihubClient } from '@polyforge/hub';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type { api, cli, protocol } from '../../../contract/index.ts';
 import { cleanupFailedBlocked, stepBlocked, stepBlockedParts, writeFailedBlocked } from '@polyforge/pf-engine/driver/interact';
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';
-import type { LiveProgress } from '@polyforge/pf-engine/observe';
+import type { LiveProgress } from '../../../session/src/observe/index.ts';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import { laneGraph, laneProject, laneSnapshotOf, queuedLaneOf, queuedOverlayOf, resolveOverrideScene, statusOf } from '../../../workspace/index.ts';
 import { loadExecution, readExecutionFile, resolveWI, type JobsHubContext, type JobsObserve } from '../jobs/index.ts';

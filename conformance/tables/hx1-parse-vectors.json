@@ -1,7 +1,7 @@
 {
  "source": "conformance/go/hx1xval",
  "frozen_from": "a64f5fdb5f0c87fde6b1498c157578129807bbab",
- "method": "packages/harness/test/parse/xval.test.ts's calls (the recorded harness streams: Go supervise and task testdata, now conformance/corpus/dev28/go-testdata, pi-web's claude recordings and transcripts and the workstation adapter fixtures, frozen here as `streams`; the JSON records inline in the Go supervise and task tests, frozen as `go_test_inline`; the edge lines; mulberry32 mutations, seed 28629, of all of them; the canonical-error grid) were run through conformance/go/hx1xval (GOWORK=off; supervise.NewClaude/NewPi/ClaudeCanonicalError, task.NewStreamParser). Each test's calls are pinned by the sha256 of their JSON; Go's answers are gzip+base64 JSON (too large as text: the usage parser's text runs grow line by line)",
+ "method": "packages/session/test/parse/xval.test.ts's calls (the recorded harness streams: Go supervise and task testdata, now conformance/corpus/dev28/go-testdata, pi-web's claude recordings and transcripts and the workstation adapter fixtures, frozen here as `streams`; the JSON records inline in the Go supervise and task tests, frozen as `go_test_inline`; the edge lines; mulberry32 mutations, seed 28629, of all of them; the canonical-error grid) were run through conformance/go/hx1xval (GOWORK=off; supervise.NewClaude/NewPi/ClaudeCanonicalError, task.NewStreamParser). Each test's calls are pinned by the sha256 of their JSON; Go's answers are gzip+base64 JSON (too large as text: the usage parser's text runs grow line by line)",
  "streams": {
   "apps/workstation/service/adapters/fixtures/claude-fork.jsonl": [
    "{\"type\":\"queue-operation\",\"operation\":\"enqueue\",\"sessionId\":\"@SESSION@\",\"content\":\"第一问\\n原样\"}",

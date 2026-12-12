@@ -14,7 +14,7 @@
 import { constants as fsc } from 'node:fs';
 import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../../execution/src/capsule/index.ts';
 import type * as workflow from '@polyforge/pf-core/workflow';
 import { writeAsync, WrappedError, errorText } from '@polyforge/kernel';
 import {
@@ -28,10 +28,10 @@ import {
   SpawnJournalEntry,
   SpawnJournalFile,
   readSpawnJournal,
-} from '@polyforge/pf-core/capsule';
+} from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, marshal, type GoType } from '../../../../contract/index.ts';
-import * as harness from '@polyforge/pf-core/harness';
+import * as harness from '../../../../session/src/harness/index.ts';
 import {
   SharedDir,
   readDefinition,
@@ -40,14 +40,14 @@ import {
   sharedFragment,
   stepDefinitionPath,
 } from '@polyforge/pf-core/workflow';
-import { newClaude, newPi } from '@polyforge/harness/parse';
+import { newClaude, newPi } from '../../../../session/src/parse/index.ts';
 import type { driver } from '../../seams/index.ts';
-import { copyReadonly } from '../../sessionjsonl/index.ts';
-import type { Delivery } from '../../../../harness/src/index.ts';
-import { EnvParamPrefix, piSubagents, type Capability, type ExitReporter, type Handle, type Message, type Messenger, type Params, type Spawner } from '../../spawn/index.ts';
+import { copyReadonly } from '../../../../session/src/sessionjsonl/index.ts';
+import type { Delivery } from '../../../../session/src/index.ts';
+import { EnvParamPrefix, piSubagents, type Capability, type ExitReporter, type Handle, type Message, type Messenger, type Params, type Spawner } from '../../../../session/src/spawn/index.ts';
 import { DefaultLanguage, LangZhCN, isLanguage, labelsOf } from '../../stepcall/index.ts';
-import type { Translator } from '../../../../harness/src/index.ts';
-import { GranularityToken, TransientSwitchStreak, type Link, type Tracker } from '../../supervise/index.ts';
+import type { Translator } from '../../../../session/src/index.ts';
+import { GranularityToken, TransientSwitchStreak, type Link, type Tracker } from '../../../../session/src/supervise/index.ts';
 import { loadWorkflow, treeHashSeams, type Workflow } from '../state/index.ts';
 import { accessFact, accessRestatement, sameAccessRecord, stepAccessRecord } from './access.ts';
 import { ledgerHandoff, renderStepOrderLines } from './handoff.ts';

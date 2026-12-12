@@ -17,7 +17,7 @@ group	Q	never	always
 item	Q	arch-lint	cmd	host	node tools/archlint/archlint.mjs
 item	Q	arch-test	cmd	host	node --test tools/archlint/arch.test.mjs
 item	Q	ui-literals	cmd	host	python3 -I tools/release/lib/smoke/ui-literals.py --root apps/client/src tools/release/lib/smoke/ui-check.mjs
-item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/client workstation=apps/workstation site=apps/site android=apps/android ios=apps/ios packages=packages
+item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/client workstation=apps/workstation station=apps/station hostop=apps/hostop site=apps/site android=apps/android ios=apps/ios packages=packages
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
 item	Q	release-suites	cmd	host	python3 -I tools/gate/release-suites.py --root .
 item	Q	comment-lint	cmd	host	GOWORK=off go run ./tools/commentlint "$GATE_BASE" HEAD
@@ -51,7 +51,7 @@ item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry.d
 group	G8	tree	always
 item	G8	verify	items	host	bash tools/gate/lib/g8.sh
 item	G8	typecheck-all	cmd	host	npm run typecheck
-item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh packages/pf-core packages/contract packages/pf-cli packages/pf-engine packages/pf-station packages/harness packages/kernel packages/memory packages/identity packages/messaging packages/files packages/workitem packages/hub packages/settings packages/workspace packages/ui
+item	G8	unit-packages	items	netns	node tools/gate/lib/packages.mjs bash tools/test-unit.sh packages/pf-core packages/contract packages/pf-cli packages/pf-engine packages/pf-station packages/session packages/kernel packages/memory packages/identity packages/messaging packages/files packages/workitem packages/hub packages/settings packages/workspace packages/host packages/execution packages/ui
 item	G8	release-selftest	cmd	host	bash tools/release/test/run-tests.sh
 group	G4	tree-except:^(docs|tools/release|apps/android|apps/ios)/	release
 item	G4	crossimpl	cmd	host	bash tools/gate/lib/g4.sh

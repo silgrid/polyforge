@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { marshal } from '../../../contract/index.ts';
-import { StepOverride, StepOverrides, writeStepOverrides } from '@polyforge/pf-core/capsule';
+import { StepOverride, StepOverrides, writeStepOverrides } from '../../../execution/src/capsule/index.ts';
 import {
   applyStepOverrideTurn, mergedStepOverrides, pendingOverridesFile, pendingStepOverrides, readPendingOverrides,
   stepParamsOfAttrs, writePendingOverrides, type OverrideChange,

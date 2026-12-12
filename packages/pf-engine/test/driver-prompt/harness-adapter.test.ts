@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readSpawnJournal } from '@polyforge/pf-core/capsule';
-import * as harness from '@polyforge/pf-core/harness';
+import { readSpawnJournal } from '../../../execution/src/capsule/index.ts';
+import * as harness from '../../../session/src/harness/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import { spawnEnv, tempDir, writeAt, writeCapsuleFile } from './helpers.ts';
 

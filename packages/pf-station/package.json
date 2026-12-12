@@ -20,12 +20,14 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@polyforge/execution": "0.0.0",
     "@polyforge/workitem": "0.0.0",
     "@polyforge/pf-cli": "0.0.0",
     "@polyforge/identity": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
     "@polyforge/pf-engine": "0.0.0",
+    "@polyforge/session": "0.0.0",
     "@polyforge/contract": "0.0.0",
     "@polyforge/memory": "0.0.0",
     "@polyforge/hub": "0.0.0",

@@ -1,7 +1,7 @@
 // The pi subagent recorder (polyforge#286 dev.29 D2b): ports of internal/polyforge/driver/subagentrec_test.go (9) and
 // subagent_producer_test.go (2). The recorder's feed only queues; every check awaits rec.flush() first (Go's Feed
 // wrote inline). The producer tests drive the REAL embedded subagent extension
-// (packages/pf-engine/stepagentassets/extensions/subagent) through the delivered fake child base
+// (packages/session/stepagentassets/extensions/subagent) through the delivered fake child base
 // (dev.28's runtime/testdata/pi_child_harness.mjs, kept under conformance/corpus/dev28/go-testdata) under node, with
 // the installed pi's packages — as Go does.
 
@@ -11,10 +11,10 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, readdir, realpath, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { DirSession, DirSubagents, subagentDir } from '@polyforge/pf-core/capsule';
-import { newPi } from '@polyforge/harness/parse';
+import { DirSession, DirSubagents, subagentDir } from '../../../execution/src/capsule/index.ts';
+import { newPi } from '../../../session/src/parse/index.ts';
 import { newPiSubagentRecorder, newStepSpawnAdapter, subagentFileStem, type PiSubagentRecorder } from '../../src/driver/prompt/index.ts';
-import { Link } from '../../src/supervise/index.ts';
+import { Link } from '../../../session/src/supervise/index.ts';
 import { CaptureSpawner, goDriverTestdata, laneWorkflow, repoRoot, sleep, tempDir, writeExtLane, type Cleanup } from './helpers.ts';
 
 const replayCallID = 'call_bcb397f329d148e18d52f97f';
@@ -295,7 +295,7 @@ async function producerProject(t: Cleanup): Promise<{ root: string; node: string
     await symlink(target, join(nm, name));
   }
   await symlink(join(pkg, 'node_modules', 'typebox'), join(root, 'node_modules', 'typebox'));
-  const ext = join(repoRoot, 'packages', 'pf-engine', 'stepagentassets', 'extensions', 'subagent');
+  const ext = join(repoRoot, 'packages', 'session', 'stepagentassets', 'extensions', 'subagent');
   for (const rel of ['index.ts', 'agents.ts']) await writeFile(join(root, rel), await readFile(join(ext, rel)));
   await mkdir(join(root, 'agentdir', 'agents'), { recursive: true });
   await writeFile(join(root, 'agentdir', 'agents', 'worker.md'), '---\nname: worker\ndescription: test worker\n---\ntest worker body\n');

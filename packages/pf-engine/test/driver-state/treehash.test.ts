@@ -12,7 +12,7 @@ import { mkdir, mkdtemp, readFile, rm, symlink, unlink, writeFile } from 'node:f
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { capsuleTreeHash, repoGit } from '../../src/driver/state/index.ts';
 
 const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));

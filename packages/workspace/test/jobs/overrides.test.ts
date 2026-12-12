@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { join } from 'node:path';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { writeStepOverrides } from '@polyforge/pf-core/capsule';
+import { writeStepOverrides } from '../../../execution/src/capsule/index.ts';
 import { loadWorkspaceYAMLBytes } from '../../src/config/wsyaml.ts';
 import { nowStamp } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';

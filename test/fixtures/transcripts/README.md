@@ -8,6 +8,6 @@ they name are in `pi-web/` as of v0.3.0-dev.29 (3287f318).
 
 | recordings | read by |
 |---|---|
-| `claude-2.1.319/{steer-queued,steer-absorbed,absorbed-notification}/` | `apps/workstation/service/adapters/claude.test.ts`, `claude-fork.test.ts` |
-| `claude-2.1.312/{image,compact}/` | `apps/workstation/service/adapters/claude-fork.test.ts` |
+| `claude-2.1.319/{steer-queued,steer-absorbed,absorbed-notification}/` | `packages/session/src/adapters/claude.test.ts`, `claude-fork.test.ts` |
+| `claude-2.1.312/{image,compact}/` | `packages/session/src/adapters/claude-fork.test.ts` |
 | `subagents-424/` | `packages/pf-engine/test/driver-prompt/subagentrec.test.ts` |

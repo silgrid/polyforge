@@ -16,12 +16,12 @@
 
 import { lstat, readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GO_ZERO_TIME, decode, marshal, protocol, type api } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import * as harness from '@polyforge/pf-core/harness';
-import { timeline } from '@polyforge/pf-engine/sessionjsonl';
+import * as harness from '../../../session/src/harness/index.ts';
+import { timeline } from '../../../session/src/sessionjsonl/index.ts';
 import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';

@@ -1,4 +1,4 @@
-// carries: docs/reference/config.md, docs/reference/commands.md, packages/pf-station/src/analysis/analysis_prompt.md
+// carries: docs/reference/config.md, docs/reference/commands.md, packages/execution/src/analysis/analysis_prompt.md
 
 package test
 
@@ -33,7 +33,7 @@ func TestPF89ComponentRulesTextsContract(t *testing.T) {
 	}
 	configMD := strings.Join(strings.Fields(read(filepath.Join("docs", "reference", "config.md"))), " ")
 	commandsMD := strings.Join(strings.Fields(read(filepath.Join("docs", "reference", "commands.md"))), " ")
-	promptMD := strings.Join(strings.Fields(read(filepath.Join("packages", "pf-station", "src", "analysis", "analysis_prompt.md"))), " ")
+	promptMD := strings.Join(strings.Fields(read(filepath.Join("packages", "execution", "src", "analysis", "analysis_prompt.md"))), " ")
 
 	// The config reference's key table: the declaration, the three
 	// thresholds, the defaults and the reader split (the engine reads
@@ -87,7 +87,7 @@ func TestPF89ComponentRulesTextsContract(t *testing.T) {
 	// numbers by the workflow's own tests); the analysis prompt no longer
 	// reads them — its plan rule is fixed.
 	if strings.Contains(promptMD, "3 / 8 / 30") {
-		t.Errorf("packages/pf-station/src/analysis/analysis_prompt.md still names the epic-rule defaults — size calls for a reviewed plan on a fixed rule")
+		t.Errorf("packages/execution/src/analysis/analysis_prompt.md still names the epic-rule defaults — size calls for a reviewed plan on a fixed rule")
 	}
 	for _, doc := range []struct {
 		rel  string
