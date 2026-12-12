@@ -9,7 +9,7 @@ import { testChannel } from './fixtures/channel-keys.ts';
 
 const { channel, envelope } = testChannel('dev');
 const options = { channel: 'rc', platform: 'linux/amd64', clientVersion: '0.3.0-rc.5' } as const;
-type Options = Parameters<typeof readNativeHostCatalogue>[1];
+type Options = Parameters<typeof readNativeHostCatalogue<'linux/amd64' | 'linux/arm64'>>[1];
 const pin = (name: string): Channel => ({ ...channel, name, root: `/channels/${name}` });
 const payload = (patch: object = {}) => ({ schema: 1, kind: 'native-host', channel: 'rc', version: '0.3.0-rc.10',
   published: '2026-12-11T08:00:00Z', platform: options.platform, minClient: options.clientVersion, sha256: 'a1'.repeat(32), ...patch });

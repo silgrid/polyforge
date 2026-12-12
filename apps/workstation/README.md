@@ -2,6 +2,8 @@
 
 Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回环端口和就绪探针见 [station 服务说明](service/README.md#native-linux-bundle)。主机升级期间使用 `pf pause --host` 和 `pf resume --host` 管理接活，不改变工单暂停状态。
 
+Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../client/README.md)）；同一个 hostop 在 Mac 上只做本账户的安装、升级和回滚：停/起服务 = 建/删 `<状态>/host/hold` 并等应用停掉或起来，`station.env` 写 `LANG=en_US.UTF-8`，不写 systemd unit、不做 `root-setup` 和卸载。
+
 原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库。只有退出码 3、标准输出逐行列出有效的 `pending v0.M.P` 且没有标准错误，才表示需要迁移；格式异常或混杂的输出不触发迁移。已是当前 schema、库比候选包更新、库锁占用分别处理。
 
 普通账户保留数据卸载由配套桌面从已验证的普通登录启动 `hostop uninstall`。hostop 持有现有操作与 `hold`，只通过该次进程的标准输入接收固定系统卸载的退出结果，不接收密码。系统成功后，同一安装 UID 删除固定安装目录和匹配的 `pf` 入口。若原包已删，客户端用系统 Python 在原操作的清理步骤补跑并归档；不再运行系统半程，不留安装归档，也不动状态、`hold`、AIHub 或工作空间。

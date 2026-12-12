@@ -281,7 +281,12 @@ function localProbe(port: number, path: string, method = 'GET'): Promise<Probe |
   });
 }
 
-export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; remote: boolean }, cmd: Command = command): HostPlatform {
+/** Service control where no systemd units exist: the Mac app runs both services and follows the hold file. */
+export type AppServices = { lang: string } &
+  { [K in 'start' | 'stop' | 'isActive' | 'restartIdentity']: (port: number) => ReturnType<HostPlatform[K]> };
+
+export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; remote: boolean }, cmd: Command = command,
+  app?: AppServices): HostPlatform {
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
@@ -371,7 +376,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     now: () => performance.now(), sleep, current,
     async preflight(from, to, rollbackSnapshot) {
       if (current() !== from || (options.kind !== 'install' && (!from || from === to))) denied('hostop-current-mismatch');
-      if (options.kind !== 'install' || account.uid !== 0) requireInstalledUnits();
+      if (!app && (options.kind !== 'install' || account.uid !== 0)) requireInstalledUnits();
       for (const v of new Set([to, ...(from ? [from] : [])])) {
         const dir = release(v);
         if (realpathSync(dir) !== dir || obj(json(join(dir, '.release.json'))).version !== v || !regular(join(dir, 'bin/pf')) ||
@@ -388,8 +393,8 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (options.kind === 'install' && options.remote) await serve(false);
     },
     async installFiles() {
-      if (account.uid === 0) await rootSetup(account, options.remote);
-      else requireInstalledUnits();
+      if (!app && account.uid === 0) await rootSetup(account, options.remote);
+      else if (!app) requireInstalledUnits();
       const config = hostConfig();
       const old = obj(config);
       const tails = options.remote ? await remoteOrigins() : undefined;
@@ -407,7 +412,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (!node(entry)) await atomic(entry, wrapper, 0o755, true);
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
       const env = `PF_STATION_STATE=${state}\nPF_STATION_PORT=${config.port}\nPF_STATION_ORIGIN=${origin}\nPF_STATION_PREVIEW_ORIGIN=${preview}\n` +
-        `PATH=${selected}/bin:${account.home}/.local/bin:${systemPath}\nLANG=C.UTF-8\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`;
+        `PATH=${selected}/bin:${account.home}/.local/bin:${systemPath}\nLANG=${app?.lang ?? 'C.UTF-8'}\n${account.uid === 0 ? 'IS_SANDBOX=1\n' : ''}`;
       await atomic(join(host, 'station.env'), env);
     },
     async hold(enabled) {
@@ -415,9 +420,10 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (enabled && !regular(path)) await atomic(path, '', 0o600, true);
       if (!enabled && node(path)) { rmSync(path); sync(host); }
     },
-    stop: () => both('stop'), start: () => both('start'),
+    stop: app ? () => app.stop(hostConfig().port) : () => both('stop'),
+    start: app ? () => app.start(hostConfig().port) : () => both('start'),
     async select(v) { release(v); await publishFile(selected, path => symlinkSync(`releases/${v}`, path)); },
-    async isActive() { return (await scope()).some(x => x.Id === units[1] && x.ActiveState === 'active'); },
+    isActive: app ? () => app.isActive(hostConfig().port) : (async () => (await scope()).some(x => x.Id === units[1] && x.ActiveState === 'active')),
     async pause() {
       const r = await pf(current(), ['--json', 'pause', '--host']);
       const reply = obj(parse(r.stdout));
@@ -492,12 +498,12 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         s.shutting_down === false && Array.isArray(s.jobs) && Array.isArray(s.cells);
     },
     async hubReady() { const r = await localProbe(8420, '/api/v1/me'); return r?.status === 401 && obj(r.body).code === 'AUTH-401'; },
-    async restartIdentity() {
+    restartIdentity: app ? () => app.restartIdentity(hostConfig().port) : (async () => {
       const rows = await scope();
       const ids = units.map(unit => rows.find(x => x.Id === unit));
       if (!ids.every(x => x?.ActiveState === 'active' && /^\d+$/.test(x.NRestarts ?? '') && /^[a-f0-9]{32}$/.test(x.InvocationID ?? '') && !/^0+$/.test(x.InvocationID))) return null;
       return ids.map(x => `${x?.InvocationID}:${x?.NRestarts}`).join('/');
-    },
+    }),
     async recordPrevious(from, to, snapshot) { await atomic(previous, `${JSON.stringify({ version: from, current: to, snapshot })}\n`); },
   };
 }

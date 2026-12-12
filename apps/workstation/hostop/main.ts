@@ -1,7 +1,8 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parseCli } from './cli.ts';
-import { accountPaths, linuxPlatform, lookupAccount, requireRootControlled, resolveApprovedSetupAccount, rootSetup, versionName } from './linux.ts';
+import { darwinAccount, darwinServices } from './darwin.ts';
+import { accountPaths, command, linuxPlatform, lookupAccount, requireRootControlled, resolveApprovedSetupAccount, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
 import { retireStep, runUninstall } from './uninstall.ts';
@@ -12,8 +13,11 @@ import { linuxOrdinaryUninstallPlatform } from './ordinary-uninstall-linux.ts';
 
 async function main(argv: string[]) {
   const uid = process.getuid?.();
-  if (process.platform !== 'linux' || uid === undefined) throw new OpError('hostop-platform-unsupported');
+  const darwin = process.platform === 'darwin';
+  if ((process.platform !== 'linux' && !darwin) || uid === undefined) throw new OpError('hostop-platform-unsupported');
   const args = parseCli(argv);
+  // The Mac host is this account's app-supervised local host: no root setup, no uninstall script.
+  if (darwin && (args.kind === 'root-setup' || args.kind === 'uninstall' || uid === 0)) throw new OpError('hostop-platform-unsupported');
   if (args.kind === 'root-setup') {
     if (uid !== 0 || process.geteuid?.() !== 0) throw new OpError('hostop-root-required');
     requireRootControlled(process.execPath);
@@ -26,7 +30,7 @@ async function main(argv: string[]) {
   if ((uid === 0 || args.kind === 'request') && sudoUid && sudoUid !== String(uid)) throw new OpError('hostop-lifecycle-use-install-account');
   if (args.kind === 'request' && process.geteuid?.() !== uid) throw new OpError('hostop-lifecycle-use-install-account');
   if (args.kind === 'uninstall' && process.geteuid?.() !== uid) throw new OpError('hostop-uninstall-root-required');
-  const account = await lookupAccount(String(uid));
+  const account = darwin ? darwinAccount(uid) : await lookupAccount(String(uid));
   const paths = accountPaths(account);
   const hostDir = join(paths.state, 'host');
   const release = (v: string) => join(paths.install, 'releases', v);
@@ -99,7 +103,7 @@ async function main(argv: string[]) {
     if (result.status === 'busy' || result.status === 'blocked') return 1;
     return await runUninstall(result.run, rootUninstallPlatform(account, paths, args.from)) === 'committed' ? 0 : 1;
   }
-  const p = linuxPlatform(account, args);
+  const p = darwin ? linuxPlatform(account, args, command, darwinServices(account.home)) : linuxPlatform(account, args);
   // A fresh install cannot safely adopt an earlier transaction until it supports inherited snapshots.
   if (!args.resume && args.kind === 'install' && active?.phase === 'stuck') throw new OpError('hostop-resume-stuck-operation');
   if (args.resume && active?.id === args.id && JSON.stringify(active.cmd) !== JSON.stringify(cmd)) throw new OpError('hostop-resume-argv-mismatch');

@@ -1,0 +1,136 @@
+import { execFile, spawn } from 'node:child_process';
+import { existsSync, readFileSync } from 'node:fs';
+import { homedir } from 'node:os';
+import { join } from 'node:path';
+import type { MenuItemConstructorOptions } from 'electron';
+import { isHostOpOwnerAlive } from '../../../workstation/hostop/state/platform.ts';
+import { superviseDarwinHost } from './darwin-supervisor.ts';
+import { parseHostOpState } from './hostop-transport.ts';
+
+export const MAC_HOST_PORT = 30143;
+const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
+
+export function darwinHostPaths(home: string) {
+  const install = join(home, '.local/lib/polyforge'), state = join(home, '.local/state/polyforge/station');
+  const hostDir = join(state, 'host');
+  return { home, install, state, hostDir, current: join(install, 'current'), releases: join(install, 'releases'),
+    hold: join(hostDir, 'hold'), hostOp: join(hostDir, 'host-op.json'), devBuilds: join(home, '.polyforge/dev-builds/host') };
+}
+export type DarwinHostPaths = ReturnType<typeof darwinHostPaths>;
+
+type Run = (file: string, args: string[]) => Promise<{ code: number; stdout: string }>;
+export const runFile: Run = (file, args) => new Promise(resolve => {
+  execFile(file, args, { encoding: 'utf8', timeout: 10_000, env: { PATH: systemPath, LC_ALL: 'C' } }, (error, stdout) =>
+    resolve({ code: error ? typeof error.code === 'number' ? error.code : -1 : 0, stdout }));
+});
+export const spawnDetached = (argv: readonly string[]) =>
+  spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', env: { HOME: homedir(), PATH: systemPath } }).unref();
+
+/** A previous app run's children: listeners on the host's ports whose executable lies under the install directory. */
+export async function clearStaleChildren(paths: DarwinHostPaths, port: number, run: Run = runFile,
+  kill: (pid: number) => void = pid => process.kill(pid, 'SIGTERM')) {
+  for (const p of [8420, port]) {
+    const listeners = await run('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${p}`, '-sTCP:LISTEN']);
+    for (const pid of listeners.stdout.split('\n').filter(line => /^\d+$/.test(line))) {
+      const exe = (await run('/bin/ps', ['-o', 'comm=', '-p', pid])).stdout.trim();
+      if (exe.startsWith(`${paths.install}/`)) kill(Number(pid));
+    }
+  }
+}
+
+/** An interrupted host operation (its record says running, its process is gone) runs again from its recorded command. */
+export function resumeInterruptedOp(paths: DarwinHostPaths, launch = spawnDetached, alive = isHostOpOwnerAlive): boolean {
+  if (!existsSync(paths.hostOp)) return false;
+  const state = parseHostOpState(readFileSync(paths.hostOp, 'utf8'));
+  if (state.phase === 'stuck' || alive(state)) return false;
+  launch([...state.cmd, '--resume']);
+  return true;
+}
+
+export function hostPort(paths: DarwinHostPaths): number {
+  try {
+    const port = JSON.parse(readFileSync(join(paths.hostDir, 'host.json'), 'utf8')).port;
+    if (Number.isInteger(port)) return port;
+  } catch { /* not installed yet */ }
+  return MAC_HOST_PORT;
+}
+
+/** What `pf --json ops status` says is running: a work item's step or a task round keeps the Mac awake. */
+export async function hostBusy(paths: DarwinHostPaths, run: Run = runFile): Promise<boolean> {
+  const r = await run(join(paths.current, 'bin/pf'), ['--json', 'ops', 'status']);
+  try {
+    const status = JSON.parse(r.stdout);
+    return r.code === 0 && ((status.queue?.running ?? 0) > 0 || (status.tasks?.running ?? 0) > 0);
+  } catch { return false; }
+}
+
+/** Starts the app-supervised AIHub and station after clearing a previous run's children and resuming an interrupted operation. */
+export async function startDarwinHost(paths: DarwinHostPaths, onCrashLoop: () => void, deps = {
+  supervise: superviseDarwinHost, clear: clearStaleChildren, resume: resumeInterruptedOp,
+}) {
+  const port = hostPort(paths);
+  await deps.clear(paths, port);
+  deps.resume(paths);
+  const env = { HOME: paths.home, PATH: systemPath, LANG: 'en_US.UTF-8' };
+  return deps.supervise({
+    holdPath: paths.hold,
+    hostOpActive: () => existsSync(paths.hostOp),
+    onCrashLoop,
+    command: service => service === 'aihub' ? {
+      file: join(paths.current, 'bin/pf'),
+      args: ['aihub', '--data-dir', join(paths.state, 'aihub/data'), '--listen', '127.0.0.1:8420'],
+      options: { cwd: '/', env: { ...env, PF_AIHUB_BUILTIN: '1' } },
+    } : {
+      file: join(paths.current, 'runtime/bin/node'),
+      args: [`--env-file=${join(paths.hostDir, 'station.env')}`, join(paths.current, 'station/station.mjs')],
+      options: { cwd: '/', env: { HOME: paths.home } },
+    },
+  });
+}
+
+/** Holds the app awake (not the lid) while `busy` says work runs; checked every `ms`. */
+export function powerGuard(busy: () => Promise<boolean>, blocker: { start(type: 'prevent-app-suspension'): number; stop(id: number): void },
+  every = (ms: number, tick: () => void) => { const t = setInterval(tick, ms); return () => clearInterval(t); }, ms = 30_000) {
+  let id: number | undefined;
+  const check = async () => {
+    const on = await busy().catch(() => false);
+    if (on && id === undefined) id = blocker.start('prevent-app-suspension');
+    else if (!on && id !== undefined) { blocker.stop(id); id = undefined; }
+  };
+  void check();
+  const stop = every(ms, () => void check());
+  return () => { stop(); if (id !== undefined) blocker.stop(id); id = undefined; };
+}
+
+export type DarwinMenuState = {
+  phase: 'absent' | 'running' | 'crashing' | 'operating';
+  paused: boolean; openAtLogin: boolean; step?: string; offer?: string; previous?: string;
+};
+export type DarwinMenuActions = {
+  open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; quit(): void;
+};
+
+const phaseText = { absent: '本机主机未安装', running: '本机主机运行中', crashing: '本机主机反复崩溃，正在重启', operating: '主机操作进行中' };
+
+export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions): MenuItemConstructorOptions[] {
+  const head = s.phase === 'operating' && s.step ? `${phaseText.operating}：${s.step}` : s.phase === 'running' && s.paused ? '本机主机已暂停接活' : phaseText[s.phase];
+  const idle = s.phase === 'running' || s.phase === 'crashing';
+  return [
+    { label: head, enabled: false },
+    { label: '打开 Polyforge', click: () => a.open() },
+    { type: 'separator' },
+    ...(idle ? [{ label: s.paused ? '恢复接活' : '暂停接活', click: () => a.pause(!s.paused) }] : []),
+    ...(s.phase === 'absent' ? [{ label: '安装本机主机', click: () => a.install() }] :
+      s.offer && idle ? [{ label: `更新本机主机到 ${s.offer}`, click: () => a.install() }] : []),
+    ...(s.previous && idle ? [{ label: `回到上一版本 ${s.previous}`, click: () => a.rollback() }] : []),
+    { label: '开机自启', type: 'checkbox', checked: s.openAtLogin, click: () => a.openAtLogin(!s.openAtLogin) },
+    { type: 'separator' },
+    { label: '退出（停止本机主机）', click: () => a.quit() },
+  ];
+}
+
+/** `pf pause --host` / `pf resume --host` on the running release. */
+export async function setHostPaused(paths: DarwinHostPaths, paused: boolean, run: Run = runFile) {
+  const r = await run(join(paths.current, 'bin/pf'), ['--json', paused ? 'pause' : 'resume', '--host']);
+  if (r.code !== 0) throw new Error(paused ? '无法暂停本机主机。' : '无法恢复本机主机。');
+}

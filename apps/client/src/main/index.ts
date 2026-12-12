@@ -1,5 +1,5 @@
 import {
-  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, powerMonitor, session, shell, Tray,
+  app, BaseWindow, BrowserWindow, clipboard, dialog, ipcMain, Menu, nativeImage, nativeTheme, net, Notification, powerMonitor, powerSaveBlocker, session, shell, Tray,
   WebContentsView,
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
@@ -31,6 +31,10 @@ import { createAppUpdate, watchAppUpdate } from './app-update.ts';
 import { appRelease, channelChoices, channelOf, channelsFrom, effectiveChannel, readAppEdition, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
 import { HostBase } from './host-base.ts';
+import { darwinHostPaths } from './darwin-host.ts';
+import { darwinLocalHost } from './darwin-host-app.ts';
+import { readNativeHostCatalogue } from './native-host-catalogue.ts';
+import { localSessionToken } from './local-auth.ts';
 import { createStage } from './host-stage.ts';
 import { hostCa, HostPartitions } from './host-trust.ts';
 import type { HostNetwork, ProxyMode } from './host-trust.ts';
@@ -131,7 +135,11 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   void window.loadURL(url);
 }
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
-const bundledLocal = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
+const kiriBundled = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
+const darwinPaths = darwinHostPaths(app.getPath('home'));
+// The native local host replaces Kiri once installed; a package without Kiri always runs it.
+const darwinNative = supportsLocal && (!kiriBundled || existsSync(darwinPaths.current));
+const bundledLocal = kiriBundled && !darwinNative;
 const localLauncherUrl = `${launcherUrl}${LOCAL_LAUNCHER_SEARCH}`;
 const quitLauncherUrl = `${launcherUrl}${QUIT_LAUNCHER_SEARCH}`;
 const startupLauncherUrl = bundledLocal ? localLauncherUrl : launcherUrl;
@@ -240,6 +248,9 @@ function replaceLauncherScope() {
 // The outcome of the update that reloaded the local page; its next page load takes it (LOCAL_UPDATE_PENDING).
 let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
 let quitting = false;
+
+/** The app-supervised native local host (darwin-host-app.ts), on a Mac whose local host is native. */
+let darwinLocal: ReturnType<typeof darwinLocalHost> | undefined;
 
 /** The background mode's close left the app in the menu bar: the window's end does not stop this Mac's host. */
 let keptInMenuBar = false;
@@ -360,9 +371,9 @@ async function checkApp() {
 
 /** Every host as `viewer`'s page sees it: this Mac's (if bundled) first, then the remote ones in the order added. */
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
-  const rows: ClientWorkstation[] = bundledLocal ? [{
+  const rows: ClientWorkstation[] = bundledLocal || darwinLocal?.running ? [{
     id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID,
-    status: local.running ? 'online' : 'unchecked',
+    status: local.running || darwinLocal?.running ? 'online' : 'unchecked',
   }] : [];
   for (const row of remotes.list()) {
     rows.push({
@@ -883,6 +894,7 @@ async function startLocal(): Promise<ConnectResult> {
  * detached and the launcher shows the start's progress (showLocalStart); from the launcher the start runs in place.
  */
 async function openLocal(from: 'page' | 'launcher'): Promise<WorkstationResult> {
+  if (darwinLocal?.running) return openNativeLocal();
   if (!bundledLocal) return notFound();
   if (switching || quitting) return busyFailure(failText.switching);
   const cached = hosts.get(LOCAL_ID);
@@ -903,6 +915,29 @@ async function openLocal(from: 'page' | 'launcher'): Promise<WorkstationResult> 
   const result = await startLocal();
   // An empty error has been shown already (the launcher's status) or needs none (the start was cancelled).
   return result.error ? { ok: false, code: 'load-failed', message: result.error } : { ok: true };
+}
+
+/** The native local host's page: signed in with its host key, the same login a remote host's page takes. */
+async function openNativeLocal(): Promise<WorkstationResult> {
+  if (switching || quitting || !darwinLocal) return busyFailure(failText.switching);
+  const cached = hosts.get(LOCAL_ID);
+  if (cached && !cached.contents.isDestroyed()) {
+    present(cached);
+    return { ok: true };
+  }
+  const host = createHostView(LOCAL_ID, LOCAL_ORIGIN);
+  const profile = host.contents.session;
+  try {
+    await profile.setProxy({ mode: 'direct' });
+    const value = await localSessionToken(await darwinLocal.hostKey());
+    await profile.cookies.set({ url: LOCAL_ORIGIN, name: 'pi_web_session', value, path: '/', httpOnly: true, sameSite: 'strict' });
+  } catch {
+    dropHost(host);
+    return switchFailure('本机主机还没有就绪，请稍后再试。');
+  }
+  const loaded = await loadHost(host);
+  if (loaded.ok) present(host);
+  return loaded;
 }
 
 // ---- The launcher ----
@@ -1084,6 +1119,7 @@ function showQuit(view: QuitView) {
  * having started in the background mode; anything else quits as in the foreground.
  */
 function quitMode(): HostMode {
+  if (darwinLocal?.running) return 'background';
   return local.idle && local.mode === 'background' ? 'background' : 'foreground';
 }
 
@@ -1135,7 +1171,9 @@ const appQuit = quitFlow({
     settleLocalSwitch(switchFailure());
     syncMenuBar();
     const remote = allHosts().some(host => host.id !== LOCAL_ID);
-    return { stop: keep ? undefined : local.close(), remote };
+    // The native host stops with the app (the window's close only hides it); it refuses while a host operation runs.
+    const native = darwinLocal?.quit().then(stopped => { if (!stopped) throw new Error('主机操作进行中，请等它完成后再退出。'); });
+    return { stop: native ?? (keep ? undefined : local.close()), remote };
   },
   hide() { keptInMenuBar = true; },
   show: showQuit,
@@ -1792,11 +1830,34 @@ void app.whenReady().then(() => {
       refreshUpdateMenu();
     },
   })));
+  if (darwinNative) {
+    let tray: Tray | undefined;
+    try { tray = new Tray(menuBarImage()); } catch (error) { console.error('Cannot show the menu bar item:', error); }
+    darwinLocal = darwinLocalHost({
+      paths: darwinPaths,
+      tray: { setMenu: items => tray?.setContextMenu(Menu.buildFromTemplate(items)), setToolTip: text => tray?.setToolTip(text) },
+      notify: body => new Notification({ title: APP_NAME, body }).show(),
+      confirm: async message => (await dialog.showMessageBox({ type: 'warning', message, buttons: ['取消', '退出'], defaultId: 0, cancelId: 0 })).response === 1,
+      open: () => { if (darwinLocal?.running) void openLocal('launcher'); else openWindow(); },
+      quitApp: () => app.quit(),
+      login: app,
+      blocker: powerSaveBlocker,
+      fetch: url => net.fetch(url),
+      async channel() {
+        const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
+          channel: effectiveChannel(updateChannel, appDev) === 'rc' ? 'rc' : 'release', platform: 'darwin/arm64', clientVersion: app.getVersion(),
+        });
+        return found ? { version: found.selection.version, sha256: found.sha256, source: { type: 'channel', url: found.url } } : undefined;
+      },
+    });
+    void darwinLocal.boot().then(announce, error => console.error('Cannot start the local host:', error));
+  }
   void (async () => {
     // Opened at login (macOS login item, offered only with the background mode): into the menu bar, no window. Without
     // that signal the start is the usual one.
     if (bundledLocal && readLoginItem(app)?.wasOpenedAtLogin && await readHostMode(userData) === 'background') await startQuietly();
-    else await startUp();
+    // Opened at login with the native host: it runs from the menu bar, no window.
+    else if (!(darwinNative && readLoginItem(app)?.wasOpenedAtLogin)) await startUp();
   })();
   // The Dock with the window closed: a start again. A start's own window may still be hidden (quietOpen): left alone.
   app.on('activate', () => { if (!stage) void startUp(); });
