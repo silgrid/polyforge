@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type { BaseWindow, WebContents, WebFrameMain } from 'electron';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
-import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart, RootUpgradeProof } from '../shared/native-remote.ts';
+import type { NativeDeps, NativeIntent, NativeOp, NativeRequestAction, NativeRequestTarget, NativeStart, RootUpgradeProof } from '../shared/native-remote.ts';
 import { isRecord } from '../shared/wire.ts';
 import { channelOf, type webFetch } from './channel.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
@@ -15,7 +15,7 @@ import type { NativeSetupRequest } from './native-sudo-approval.ts';
 import type { HeldDevBuild } from './root-setup-staging.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, ordinaryInstallFlow, type NativeSetupApproval } from './native-ordinary-install.ts';
-import { pollHostOp, readHostOpReleaseSource, readIdleRootHistory, resumeHostOp, retiredInstall, rootInstall, startHostOp, verifyRelease } from './hostop-transport.ts';
+import { pollHostOp, readHostOpFiles, readHostOpReleaseSource, readIdleRootHistory, resumeHostOp, retiredInstall, rootInstall, startHostOp, verifyRelease } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { inspectUninstall, lifecycleRequestOffer, sendLifecycleRequest, verifyUninstallStart } from './remote-install-lifecycle.ts';
 import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
@@ -160,7 +160,7 @@ export function nativeUIFlow(input: DesktopLogin & {
     await privateDirectory(fs, dir, true);
     await writePrivateAtomic(fs, path, Buffer.from(JSON.stringify(intent)));
   }
-  const root = new NativeRemote({
+  const deps: NativeDeps = {
     ...transport,
     prepare: (dir, artifact, verifyBytes) =>
       prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) }, dir, artifact, undefined, verifyBytes),
@@ -195,7 +195,8 @@ export function nativeUIFlow(input: DesktopLogin & {
     clientVersion: desktop.clientVersion,
     minHost: NATIVE_MIN_HOST,
     open,
-  });
+  };
+  const root = new NativeRemote(deps);
   const approvalLive = () => connection.alive && !!ordinaryApproval && ordinaryApproval.live() && ordinaryApproval.allowInput(connection);
   const setupChannel = ordinaryApproval && approvalLive() ? connection.nativeSetupChannel(target, hostKey, approvalLive) : undefined;
   const ordinary = target.user !== 'root' ? ordinaryInstallFlow({
@@ -212,6 +213,54 @@ export function nativeUIFlow(input: DesktopLogin & {
     },
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
+  async function ordinaryManagement() {
+    if (!ordinary) throw new NativeClientError('需要普通 SSH 安装账户。');
+    const account = { ...await ordinary.account(), user: target.user };
+    const releases = `${account.home}/.local/lib/polyforge/releases`;
+    const sameLogin = async () => {
+      const fresh = await ordinary.account();
+      if (fresh.uid !== account.uid || fresh.home !== account.home) throw new NativeClientError('SSH 安装账户已变更。');
+    };
+    const eligible = (op: NativeOp) => (op.kind === 'upgrade' || op.kind === 'rollback') &&
+      op.releaseDir === `${releases}/${op.kind === 'upgrade' ? op.to : op.releaseDir.split('/').at(-1)}`;
+    return new NativeRemote({ ...deps, inspectUninstall: undefined, verifyUninstall: undefined,
+      async prepare(dir, artifact) {
+        await sameLogin();
+        return prepareHostOpRelease({ exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) }, dir, artifact,
+          { uid: account.uid, home: account.home, upgrade: true });
+      },
+      async start(op) {
+        if (!eligible(op)) throw new NativeClientError('不支持此普通账户操作。');
+        await sameLogin();
+        await startHostOp(transport, 'linux-user', op, account.uid);
+      },
+      async poll(hostDir, op, recovery) {
+        if (!eligible(op)) return { status: 'blocked', events: [], reason: '不能确认原普通账户操作。' };
+        const inspection = await pollHostOp(transport, hostDir, op, recovery, true);
+        if (inspection.status === 'resume') return {
+          status: 'blocked', events: inspection.events, retryOperation: true,
+          reason: '主机操作中断，可以重试原操作。',
+          resume: { recovery: inspection.recovery, async run() {
+            await sameLogin();
+            await resumeHostOp(transport, 'linux-user', op, inspection, account.uid);
+          } },
+        };
+        if (inspection.status === 'waiting') {
+          const files = await readHostOpFiles(transport, hostDir, op.id);
+          if (files.stateJson === null && !files.eventJsonl) return {
+            status: 'blocked', events: [], retryOperation: true, reason: '主机尚未记录此操作，可以重试原操作。',
+          };
+        }
+        return { ...nativeProgress(inspection, async () => {}, op),
+          requestTarget: await lifecycleRequestOffer(transport, op, inspection, releases) };
+      },
+      async request(hostDir, op, shown, action) {
+        if (!eligible(op)) return false;
+        await sameLogin();
+        return sendLifecycleRequest(transport, hostDir, op, shown, action, releases);
+      },
+    }, account);
+  }
   const pinnedTarget = Object.freeze({ ...target }), pinnedKey = Object.freeze({ ...hostKey });
   const policy = (version: string, live: () => boolean): Parameters<NativeRemote['prepareUpgrade']>[1] => ({
     live,
@@ -227,7 +276,10 @@ export function nativeUIFlow(input: DesktopLogin & {
     confirm: version => desktop.confirm(pinnedTarget, { kind: 'upgrade', version }),
     activate: (proof, live) => root.activatePreparedUpgrade(proof, policy(proof.version, live)),
   });
-  return { root, ordinary, ...upgrade,
+  return { root, ordinary, ordinaryManagement, async ordinaryProgress() {
+    if (await readIntent()) return (await ordinaryManagement()).poll();
+    return ordinary?.poll();
+  }, ...upgrade,
     prepareRootUpgrade: (version: string, authorized: () => boolean, scope: AbortSignal) => upgrade.prepareRootUpgrade(version,
       () => connection.matchesPinnedRootLogin(pinnedTarget, pinnedKey) && authorized(), scope),
   };

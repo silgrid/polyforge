@@ -12,6 +12,7 @@ export class NativeClientError extends Error {}
 
 export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; message: string };
 export type NativePreflight = { checks: NativeCheck[]; versions: string[]; previous?: NativePrevious };
+export type OrdinaryNativeAccount = { user: string; uid: string; home: string };
 export type NativePrevious = { version: string; current: string; snapshot: string };
 export type NativeStart = { kind: 'install' | 'upgrade'; version: string } | { kind: 'rollback'; previous: NativePrevious };
 type ReleaseSource = { type: 'dev' | 'channel'; sha256: string };
@@ -43,6 +44,7 @@ export type NativeProgress = {
   events: { step: string; ev: string; detail?: string; code?: string }[];
   requestTarget?: NativeRequestTarget;
   retrySetup?: true;
+  retryOperation?: true;
 };
 export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
 export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery };
@@ -153,8 +155,17 @@ const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fai
 /** Accepts a transport already authenticated with the desktop's known_hosts. No lifecycle steps run here. */
 export class NativeRemote {
   private readonly deps: NativeDeps;
+  private readonly account?: OrdinaryNativeAccount;
 
-  constructor(deps: NativeDeps) { this.deps = deps; }
+  constructor(deps: NativeDeps, account?: OrdinaryNativeAccount) {
+    this.deps = deps;
+    this.account = account;
+  }
+
+  private get installDir() { return this.account ? `${this.account.home}/.local/lib/polyforge` : installDir; }
+  private get stateDir() { return this.account ? `${this.account.home}/.local/state/polyforge/station` : stateDir; }
+  private get releases() { return `${this.installDir}/releases`; }
+  private get hostDir() { return `${this.stateDir}/host`; }
 
   private async output(...argv: string[]): Promise<string | undefined> {
     const result = await this.deps.exec(argv, null);
@@ -168,9 +179,9 @@ export class NativeRemote {
 
   private async catalog(platform: NativePlatform) {
     const arch = platform.split('/')[1];
-    const passwd = (await this.output('getent', 'passwd', '0'))?.split(':');
-    const home = passwd?.[5];
-    if (passwd?.[2] !== '0' || !home || !/^\/(?:[\w.-]+\/)*[\w.-]+$/.test(home) || home.split('/').some(part => part === '.' || part === '..')) return [];
+    const passwd = this.account ? undefined : (await this.output('getent', 'passwd', '0'))?.split(':');
+    const home = this.account?.home ?? passwd?.[5];
+    if ((!this.account && passwd?.[2] !== '0') || !home || !/^\/(?:[\w.-]+\/)*[\w.-]+$/.test(home) || home.split('/').some(part => part === '.' || part === '..')) return [];
     const dir = `${home}/.polyforge/dev-builds/host`;
     const suffix = `-linux-${arch}.tar`;
     const list = await this.output('find', dir, '-maxdepth', '1', '-type', 'f', '-name', `polyforge-host-*${suffix}`, '-printf', '%f\\n');
@@ -182,15 +193,15 @@ export class NativeRemote {
   }
 
   private async previous(): Promise<NativePrevious | undefined> {
-    const current = await this.output('readlink', '--', `${installDir}/current`);
+    const current = await this.output('readlink', '--', `${this.installDir}/current`);
     if (!current) return;
-    const previous = nativePrevious(json(await this.output('cat', '--', `${hostDir}/previous.json`) ?? ''));
+    const previous = nativePrevious(json(await this.output('cat', '--', `${this.hostDir}/previous.json`) ?? ''));
     if (!previous || current !== `releases/${previous.current}`) return;
-    if (await this.output('test', '-f', `${stateDir}/aihub/snapshots/${previous.snapshot}/manifest.json`) === undefined) return;
+    if (await this.output('test', '-f', `${this.stateDir}/aihub/snapshots/${previous.snapshot}/manifest.json`) === undefined) return;
     return previous;
   }
 
-  private async gather(ordinary?: { user: string; uid: string; home: string }) {
+  private async gather(ordinary = this.account) {
     const [machine, account, kernel, glibc, systemd, pid1, unit] = await Promise.all([
       this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
       this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
@@ -199,7 +210,8 @@ export class NativeRemote {
       this.origin(), this.output('tailscale', 'serve', 'status', '--json'),
       this.output('ss', '-H', '-ltn', 'sport = :30141 or sport = :30142 or sport = :8420'),
       this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
-      this.output('sh', '-c', ordinary ? 'for tool in tar sha256sum sudo python3 setsid nohup; do command -v "$tool" >/dev/null || exit 1; done' :
+      this.output('sh', '-c', this.account ? 'for tool in tar sha256sum setsid nohup; do command -v "$tool" >/dev/null || exit 1; done' :
+        ordinary ? 'for tool in tar sha256sum sudo python3 setsid nohup; do command -v "$tool" >/dev/null || exit 1; done' :
         'for tool in curl tar sha256sum systemd-run; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
     ]);
     const platform = machine === 'Linux x86_64' ? 'linux/amd64' : machine === 'Linux aarch64' ? 'linux/arm64' : undefined;
@@ -223,20 +235,27 @@ export class NativeRemote {
       check('wsl', /^\s*systemd\s*=\s*true\s*(?:[#;].*)?$/im.test(boot ?? ''), 'WSL2 已启用 systemd。', '请在 /etc/wsl.conf 的 [boot] 段开启 systemd=true 后重启 WSL2。');
     }
     check('glibc', libc && (+libc[1] > 2 || +libc[1] === 2 && +libc[2] >= 28), 'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
-    check('tools', tools !== undefined, '安装工具齐全。', ordinary ? '请安装 tar、sha256sum、sudo、Python 3、setsid 和 nohup。' :
+    check('tools', tools !== undefined, '安装工具齐全。', this.account ? '请安装 tar、sha256sum、setsid 和 nohup。' : ordinary ? '请安装 tar、sha256sum、sudo、Python 3、setsid 和 nohup。' :
       '请安装 curl、tar、sha256sum 和 systemd-run。');
     check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn');
     check('tailscale', origin, origin ?? '', '请在客户端和主机加入同一 Tailscale 网络并开启 HTTPS 证书：https://tailscale.com/kb/1153/enabling-https');
     check('serve', origin && serveAvailable(json(serve ?? ''), new URL(origin).hostname), 'Serve 443/8443 可用。', '无法确认 Serve 443/8443 可用；请检查现有映射，客户端不会改动其他服务。');
-    check('owner', loaded === 'not-found' || own, '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
+    check('owner', own || (!this.account && loaded === 'not-found'), '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
     check('ports', ports !== undefined && (ports === '' || own), '已检查 30141、30142、8420。', '请确认 30141、30142 和 8420 未被占用，并安装 iproute2。');
     check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。',
       ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
-    const artifacts = platform && root && !ordinary ? await this.catalog(platform) : [];
-    return { checks, artifacts, previous: root ? await this.previous() : undefined, own };
+    if (this.account) {
+      const killUser = await this.output('/usr/bin/busctl', 'get-property', 'org.freedesktop.login1', '/org/freedesktop/login1',
+        'org.freedesktop.login1.Manager', 'KillUserProcesses');
+      check('detach', killUser === 'b false', '断开 SSH 后保留主机操作。', '不能确认 SSH 退出后保留普通账户进程。');
+    }
+    const current = this.account && own ? await this.currentVersion() : undefined;
+    const artifacts = platform && ((root && !ordinary) || current) ? await this.catalog(platform) : [];
+    return { checks, artifacts: current ? artifacts.filter(item => compareHostVersions(item.version, current) > 0) : artifacts,
+      previous: root || current ? await this.previous() : undefined, own };
   }
 
-  async preflight(ordinary?: { user: string; uid: string; home: string }): Promise<NativePreflight> {
+  async preflight(ordinary?: OrdinaryNativeAccount): Promise<NativePreflight> {
     const { checks, artifacts, previous } = await this.gather(ordinary);
     return { checks, versions: artifacts.map(item => item.version), ...(previous && { previous }) };
   }
@@ -248,7 +267,7 @@ export class NativeRemote {
   private async requireIdle() {
     const saved = await this.deps.readIntent();
     if (saved) {
-      const progress = await this.deps.poll(hostDir, saved.op, saved.recovery);
+      const progress = await this.deps.poll(this.hostDir, saved.op, saved.recovery);
       if (!['committed', 'rolled-back', 'failed'].includes(progress.status) || progress.resume) {
         throw new NativeClientError('上一次操作尚未结束；请先查看进度。');
       }
@@ -273,11 +292,11 @@ export class NativeRemote {
   async sendRequest(target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
     const intent = await this.deps.readIntent();
     if (!intent || intent.op.id !== target.id || !this.deps.request) return false;
-    return this.deps.request(hostDir, intent.op, target, action);
+    return this.deps.request(this.hostDir, intent.op, target, action);
   }
 
   private async currentVersion() {
-    const r = await this.deps.exec(['readlink', '--', `${installDir}/current`], null);
+    const r = await this.deps.exec(['readlink', '--', `${this.installDir}/current`], null);
     const current = r.code === 0 && !r.stderr ? /^releases\/([^\r\n]+)\n?(?![\s\S])/.exec(r.stdout)?.[1] : undefined;
     return current && parseHostVersion(current) ? current : undefined;
   }
@@ -293,7 +312,7 @@ export class NativeRemote {
 
   private async devDigest(artifact: { path: string; file: string }) {
     const sidecar = `${artifact.path}.sha256`;
-    if (await this.output('sh', '-c', rootArtifactCheck, 'check-dev-artifact', artifact.path, sidecar, installDir) === undefined) {
+    if (!this.account && await this.output('sh', '-c', rootArtifactCheck, 'check-dev-artifact', artifact.path, sidecar, installDir) === undefined) {
       throw new NativeClientError('开发包与校验文件必须由 root 掌控，且路径不得含符号链接或其他用户可写目录。');
     }
     const digest = await this.output('cat', '--', sidecar);
@@ -314,10 +333,10 @@ export class NativeRemote {
     live();
     const sha256 = await this.devDigest(artifact);
     live();
-    const releaseDir = await this.deps.prepare(releases, { version: to, platform: artifact.platform, sha256, source: { type: 'dev', path: artifact.path } },
+    const releaseDir = await this.deps.prepare(this.releases, { version: to, platform: artifact.platform, sha256, source: { type: 'dev', path: artifact.path } },
       policy ? 'verify-dev-bytes' : undefined);
     live();
-    if (releaseDir !== `${releases}/${to}`) throw new NativeClientError('包准备结果与选定版本不符。');
+    if (releaseDir !== `${this.releases}/${to}`) throw new NativeClientError('包准备结果与选定版本不符。');
     const meta = json(await this.output('cat', '--', `${releaseDir}/.release.json`) ?? '');
     this.checkCompatibility(meta, to);
     const source = releaseSource(meta);
@@ -387,32 +406,47 @@ export class NativeRemote {
     }
   }
 
-  async start(input: NativeStart): Promise<void> {
+  async start(input: NativeStart, confirm?: () => Promise<boolean>): Promise<boolean> {
     await this.requireIdle();
+    if (this.account && input.kind === 'install') throw new NativeClientError('此入口仅用于升级和回滚。');
     let op: NativeOp;
     const identity = { id: this.deps.newId(), client: 'desktop' };
     if (input.kind === 'rollback') {
-      if (await this.output('id', '-u') !== '0') throw new NativeClientError('需要 root SSH 登录。');
+      if (this.account ? failed((await this.gather()).checks) : await this.output('id', '-u') !== '0') {
+        throw new NativeClientError(this.account ? '主机预检未通过，请重新检查。' : '需要 root SSH 登录。');
+      }
       const previous = await this.previous();
       if (!previous || previous.version !== input.previous.version || previous.current !== input.previous.current || previous.snapshot !== input.previous.snapshot) {
         throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
       }
-      const releaseDir = `${releases}/${previous.current}`;
+      const releaseDir = `${this.releases}/${previous.current}`;
       const [currentMeta, targetMeta] = await Promise.all([previous.current, previous.version].map(async version =>
-        json(await this.output('cat', '--', `${releases}/${version}/.release.json`) ?? '')));
+        json(await this.output('cat', '--', `${this.releases}/${version}/.release.json`) ?? '')));
       const currentSource = releaseSource(currentMeta), targetSource = releaseSource(targetMeta);
       if (!isRecord(currentMeta) || currentMeta.version !== previous.current || !isRecord(targetMeta) ||
           targetMeta.version !== previous.version || !currentSource || !targetSource) {
         throw new NativeClientError('当前或回滚版本没有可信的安装记录。');
       }
+      if (this.account) this.checkCompatibility(targetMeta, previous.version);
       op = { ...identity, kind: 'rollback', to: previous.version, releaseDir, snapshot: previous.snapshot,
         releaseSource: currentSource, targetSource };
     } else {
+      if (confirm && !await confirm()) return false;
       const { to, releaseDir, releaseSource } = await this.prepareDev(input);
       const candidate = { ...identity, to, releaseDir, releaseSource };
       op = input.kind === 'install' ? { ...candidate, kind: 'install', remote: true } : { ...candidate, kind: 'upgrade' };
     }
+    if (input.kind === 'rollback') {
+      if (confirm && !await confirm()) return false;
+      if (this.account) {
+        const fresh = await this.previous();
+        if (!fresh || fresh.snapshot !== input.previous.snapshot || fresh.version !== input.previous.version || fresh.current !== input.previous.current) {
+          throw new NativeClientError('上一个版本的快照不存在或已变更，请重新检查。');
+        }
+      }
+    }
     await this.launch(op);
+    return true;
   }
 
   private async launch(op: NativeOp) {
@@ -423,14 +457,40 @@ export class NativeRemote {
   async poll(): Promise<NativeProgress | null> {
     const intent = await this.deps.readIntent();
     if (!intent) return null;
-    const { resume, status, events, reason, requestTarget } = await this.deps.poll(hostDir, intent.op, intent.recovery);
-    if (resume) {
+    const { resume, status, events, reason, requestTarget, retryOperation } = await this.deps.poll(this.hostDir, intent.op, intent.recovery);
+    if (resume && !this.account) {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();
     }
-    return { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }),
+    return { status, ...(reason && { reason }), ...(requestTarget && { requestTarget }), ...(retryOperation && { retryOperation }),
       events: events.slice(-40).map(({ step, ev, detail, code }) => ({ step, ev, ...(detail && { detail: detail.slice(0, 400) }),
         ...(code && /^[a-z0-9-]{1,100}$/.test(code) && { code }) })) };
+  }
+
+  async retry(confirm: (input: NativeStart) => Promise<boolean>): Promise<boolean> {
+    const intent = this.account && await this.deps.readIntent();
+    const op = intent && intent.op;
+    if (!intent || !op || (op.kind !== 'upgrade' && op.kind !== 'rollback')) return false;
+    const input: NativeStart = op.kind === 'upgrade' ? { kind: 'upgrade', version: op.to } :
+      { kind: 'rollback', previous: { version: op.to, current: op.releaseDir.split('/').at(-1)!, snapshot: op.snapshot } };
+    const canRetry = () => this.deps.poll(this.hostDir, op, intent.recovery);
+    if (!(await canRetry()).retryOperation || !await confirm(input)) return false;
+    const progress = await canRetry();
+    if (!progress.retryOperation) return false;
+    if (progress.resume) {
+      await this.deps.writeIntent({ ...intent, recovery: progress.resume.recovery });
+      await progress.resume.run();
+    } else {
+      const current = await this.currentVersion();
+      if (!current || (op.kind === 'upgrade' && compareHostVersions(op.to, current) <= 0)) return false;
+      if (op.kind === 'rollback') {
+        const previous = await this.previous();
+        if (!previous || previous.version !== op.to || previous.snapshot !== op.snapshot ||
+            op.releaseDir !== `${this.releases}/${previous.current}`) return false;
+      }
+      await this.deps.start(op);
+    }
+    return true;
   }
 
   private checkCompatibility(info: unknown, expected?: string): string {

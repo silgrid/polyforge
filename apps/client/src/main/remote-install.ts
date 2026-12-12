@@ -1014,14 +1014,14 @@ export class RemoteInstaller {
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
-    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'request'].includes(input.action)) return failure('not-found');
+    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'request', 'retry'].includes(input.action)) return failure('not-found');
     return this.request(owner, id, session => this.withLogin(session, async connection => {
       const key = nativeIntentKey(session.target, session.hostKey);
       if (this.nativeBusy.has(key)) return failure('busy');
       this.nativeBusy.add(key);
       try {
-        if (session.target.user !== 'root' && (!launcher || !['check', 'poll', 'open'].includes(input.action as string))) return failure('not-found');
-        const { root: flow, ordinary } = nativeUIFlow({ desktop, connection, userData: this.deps.userData,
+        if (session.target.user === 'root' && input.action === 'retry') return failure('not-found');
+        const { root: flow, ordinary, ordinaryManagement, ordinaryProgress } = nativeUIFlow({ desktop, connection, userData: this.deps.userData,
           target: session.target, hostKey: session.hostKey,
           open: async (origin, name, key) => {
             if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
@@ -1031,9 +1031,33 @@ export class RemoteInstaller {
             await (await this.sshStore()).saveTarget(added.id, session.target);
           },
         });
-        if (input.action === 'check') return { ok: true as const,
-          check: await flow.preflight(ordinary ? { ...await ordinary.account(), user: session.target.user } : undefined) };
-        if (input.action === 'poll') return { ok: true as const, progress: ordinary ? await ordinary.poll() : await flow.poll() };
+        if (ordinary) {
+          if (launcher && input.action === 'check') return { ok: true as const,
+            check: await flow.preflight({ ...await ordinary.account(), user: session.target.user }) };
+          if (input.action === 'check-uninstall' || input.action === 'uninstall' || (!launcher && input.action === 'open')) return failure('not-found');
+          if (input.action === 'poll') return { ok: true as const, progress: await ordinaryProgress() ?? null };
+          const start = nativeStart(input.start);
+          if (input.action === 'start' && (launcher || !start || start.kind === 'install')) return failure('not-found');
+          if (input.action !== 'open') {
+            const management = await ordinaryManagement();
+            const confirm = async (op: NonNullable<typeof start>) => await desktop.confirm(session.target, op) && this.live(session);
+            if (input.action === 'check') return { ok: true as const, check: await management.preflight() };
+            if (input.action === 'retry') return await management.retry(confirm) ? { ok: true as const } : failure('cancelled');
+            if (input.action === 'start' && start) return await management.start(start, () => confirm(start)) ? { ok: true as const } : failure('cancelled');
+            if (input.action === 'request' && !launcher) {
+              const { id, attempt } = record(input.target);
+              const { request } = input;
+              if (typeof id !== 'string' || typeof attempt !== 'number' || !Number.isSafeInteger(attempt) || attempt <= 0 ||
+                  (request !== 'force' && request !== 'cancel')) return failure('not-found');
+              const operation = { id, attempt };
+              if (!await desktop.confirmRequest(session.target, request, operation) || !this.live(session)) return failure('cancelled');
+              return { ok: true as const, requested: await management.sendRequest(operation, request) };
+            }
+            return failure('not-found');
+          }
+        }
+        if (input.action === 'check') return { ok: true as const, check: await flow.preflight() };
+        if (input.action === 'poll') return { ok: true as const, progress: await flow.poll() };
         if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const,
           opened: await flow.connect(input.name, ordinary ? await ordinary.installed() : undefined) };
         if (input.action === 'check-uninstall') {
@@ -1058,7 +1082,6 @@ export class RemoteInstaller {
         }
         const start = nativeStart(input.start);
         if (input.action !== 'start' || !start) return failure('remote-failed');
-        if (session.target.user !== 'root') throw new NativeClientError('开发包安装和升级仅支持 root；普通账户不能使用此入口。');
         if (!await desktop.confirm(session.target, start) || !this.live(session)) return failure('cancelled');
         await flow.start(start);
         return { ok: true as const };
@@ -1878,7 +1901,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   });
   setup(NATIVE_SETUP.action, true, (owner, id, input) => {
     const { action, start } = record(input);
-    if (action !== 'check' && action !== 'poll' && action !== 'open' &&
+    if (action !== 'check' && action !== 'poll' && action !== 'open' && action !== 'retry' &&
         !(action === 'start' && record(start).kind === 'install')) return failure('not-found');
     return core.nativeAction(owner, id, input, true);
   });

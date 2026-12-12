@@ -300,7 +300,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     const remote = remoteInstallBridge();
     return remote && {
       identity: () => remote.identity(), close: id => remote.close(id),
-      connect: input => remote.connect({ ...input, user: 'root', auth: { method: 'key' } }),
+      connect: input => remote.connect({ ...input, user: input.user ?? 'root', auth: { method: 'key' } }),
     };
   });
   const [nativeAvailable, setNativeAvailable] = useState(false);
