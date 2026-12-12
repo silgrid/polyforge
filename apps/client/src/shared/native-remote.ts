@@ -7,6 +7,7 @@ const stateDir = '/var/lib/polyforge/station';
 const releases = `${installDir}/releases`;
 export const NATIVE_MIN_HOST = '0.3.0-rc.5';
 const containerLast = '0.3.0-rc.4.dev.5';
+const snapshotName = /^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/;
 export class NativeClientError extends Error {}
 
 export type NativeCheck = { id: string; status: 'pass' | 'warn' | 'fail'; message: string };
@@ -22,8 +23,11 @@ export type NativePrepared = { version: string; source: { type: 'dev' } | { type
 type Artifact = { version: string; sha256: string; source: { type: 'dev'; path: string } | { type: 'channel'; url: string } };
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
   { to: string } & ({ kind: 'install'; remote: true } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
-  { kind: 'uninstall'; from: string }
+  { from: string } & ({ kind: 'uninstall'; deleteData?: true } | { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' })
 );
+export type NativeAihubKind = 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+/** What the uninstall and AIHub controls show; the dangerous ones are enabled only once the user retypes `hostname`. */
+export type NativeManage = { version: string | null; hostname: string; snapshots: string[] };
 export type NativeRequestTarget = { id: string; attempt: number };
 export type NativeRequestAction = 'force' | 'cancel';
 type NativePlatform = 'linux/amd64' | 'linux/arm64';
@@ -114,7 +118,7 @@ function nativePrevious(value: unknown): NativePrevious | undefined {
   if (!isRecord(value)) return;
   const { version, current, snapshot } = value;
   if (typeof version !== 'string' || !parseHostVersion(version) || typeof current !== 'string' || !parseHostVersion(current) || current === version ||
-      typeof snapshot !== 'string' || (!/^[a-zA-Z0-9][a-zA-Z0-9.+-]{0,199}$/.test(snapshot) || snapshot.endsWith('.partial'))) return;
+      typeof snapshot !== 'string' || (!snapshotName.test(snapshot) || snapshot.endsWith('.partial'))) return;
   return { version, current, snapshot };
 }
 
@@ -148,6 +152,7 @@ function stationOwner(unit: Probe) {
   return { loaded, own };
 }
 const failed = (checks: NativeCheck[]) => checks.some(row => row.status === 'fail');
+export const deletedReason = '已卸载并删除数据；工作空间和主机列表条目保留。';
 
 /** Accepts a transport already authenticated with the desktop's known_hosts. No lifecycle steps run here. */
 export class NativeRemote {
@@ -268,14 +273,29 @@ export class NativeRemote {
     return version && source ? { version, source } : undefined;
   }
 
-  async uninstallVersion(): Promise<string | null> {
-    return (await this.installed())?.version ?? null;
+  async manage(): Promise<NativeManage> {
+    const [release, hostname, list] = await Promise.all([this.installed(), this.output('uname', '-n'), this.output('find', `${this.stateDir}/aihub/snapshots`,
+      '-mindepth', '2', '-maxdepth', '2', '-type', 'f', '-name', 'manifest.json', '-printf', '%P\\n')]);
+    if (!hostname) throw new NativeClientError('无法读取主机名。');
+    const snapshots = (list ?? '').split('\n').map(line => line.slice(0, -'/manifest.json'.length))
+      .filter(name => snapshotName.test(name) && !name.endsWith('.partial')).sort().reverse();
+    return { version: release?.version ?? null, hostname, snapshots };
+  }
+
+  /** An uninstall that deletes data removes <state> last; once its bundle is gone the client finishes that, and no <state> means done. */
+  private async observe(intent: NativeIntent) {
+    const progress = await this.deps.poll(this.hostDir, intent.op, intent.recovery);
+    if (intent.op.kind !== 'uninstall' || !intent.op.deleteData) return progress;
+    const gone = progress.status === 'waiting' && (await this.deps.exec(['test', '-e', this.stateDir], null)).code === 1;
+    if (progress.status !== 'committed' && !gone) return progress;
+    if (!gone && (await this.deps.exec(['rm', '-rf', '--', this.stateDir], null)).code !== 0) throw new NativeClientError('无法删除主机数据目录；可以重试。');
+    return { ...progress, status: 'committed' as const, reason: progress.reason ?? deletedReason };
   }
 
   private async requireIdle() {
     const saved = await this.deps.readIntent();
     if (saved) {
-      const progress = await this.deps.poll(this.hostDir, saved.op, saved.recovery);
+      const progress = await this.observe(saved);
       if (!['committed', 'rolled-back', 'failed'].includes(progress.status) || progress.resume) {
         throw new NativeClientError('上一次操作尚未结束；请先查看进度。');
       }
@@ -283,13 +303,25 @@ export class NativeRemote {
     return saved;
   }
 
-  async uninstall(version: string, confirm: (version: string) => Promise<boolean>): Promise<boolean> {
+  async uninstall(version: string, confirm: (version: string) => Promise<boolean>, deleteData = false): Promise<boolean> {
     await this.requireIdle();
     const release = await this.installed();
     if (!release || release.version !== version) throw new NativeClientError('当前安装版本已变更，请重新检查。');
     if (!await confirm(release.version)) return false;
     await this.launch({ id: this.deps.newId(), kind: 'uninstall', from: release.version, client: 'desktop',
-      releaseDir: `${this.releases}/${release.version}`, releaseSource: release.source });
+      releaseDir: `${this.releases}/${release.version}`, releaseSource: release.source, ...(deleteData && { deleteData: true as const }) });
+    return true;
+  }
+
+  /** §5.6 with the current release's script; a restore names one of the snapshots manage() lists. */
+  async aihub(kind: NativeAihubKind, snapshot: string | undefined, confirm: (version: string) => Promise<boolean>): Promise<boolean> {
+    await this.requireIdle();
+    const release = await this.installed();
+    if (!release) throw new NativeClientError('未发现当前原生安装。');
+    if (kind === 'aihub-restore' && (!snapshot || !(await this.manage()).snapshots.includes(snapshot))) throw new NativeClientError('快照不存在或已变更，请重新检查。');
+    if (!await confirm(release.version)) return false;
+    const base = { id: this.deps.newId(), from: release.version, client: 'desktop', releaseDir: `${this.releases}/${release.version}`, releaseSource: release.source };
+    await this.launch(kind === 'aihub-restore' ? { ...base, kind, snapshot: snapshot! } : { ...base, kind });
     return true;
   }
 
@@ -464,7 +496,7 @@ export class NativeRemote {
   async poll(): Promise<NativeProgress | null> {
     const intent = await this.deps.readIntent();
     if (!intent) return null;
-    const { resume, status, events, reason, requestTarget, needsSudo } = await this.deps.poll(this.hostDir, intent.op, intent.recovery);
+    const { resume, status, events, reason, requestTarget, needsSudo } = await this.observe(intent);
     if (resume) {
       await this.deps.writeIntent({ ...intent, recovery: resume.recovery });
       await resume.run();

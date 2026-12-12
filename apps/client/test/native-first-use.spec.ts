@@ -74,15 +74,16 @@ test('empty launcher opens native setup, confirms the SSH fingerprint and offers
   }
 });
 
-test('the signed-in host menu still opens the native management dialog on its own bridge', async ({ page }) => {
+test('the signed-in host menu opens the native management dialog; deleting data needs the retyped host name', async ({ page }) => {
   expect((await page.request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
   expect((await page.request.post('/api/web-auth', { data: { password: 'fixture-secret' } })).ok()).toBe(true);
   await page.addInitScript(() => {
     const calls: unknown[] = [];
+    const actions: unknown[] = [];
     const noop = () => {};
     const nullResult = async () => null;
     const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture-host' };
-    Object.assign(window, { setupCalls: calls, polyforgeClient: {
+    Object.assign(window, { setupCalls: calls, nativeActions: actions, polyforgeClient: {
       workstations: {
         list: async () => [], refresh: async () => [], onChange: noop, generateKey: noop, test: noop,
         add: noop, open: noop, update: noop, remove: noop, signInAgain: noop, installerSource: nullResult,
@@ -95,7 +96,11 @@ test('the signed-in host menu still opens the native management dialog on its ow
       },
       nativeRemote: {
         available: async () => true,
-        action: async () => ({ ok: true, progress: null }),
+        action: async (_id: string, input: { action: string }) => {
+          actions.push(input);
+          return input.action === 'check-uninstall' ? { ok: true, manage: { version: '0.3.0-rc.5', hostname: 'box', snapshots: ['20261211T093210Z-a'] } }
+            : { ok: true, progress: null };
+        },
       },
     } });
   });
@@ -105,7 +110,29 @@ test('the signed-in host menu still opens the native management dialog on its ow
   const dialog = page.getByRole('dialog', { name: '远程 Linux 原生主机' });
   await dialog.getByLabel('SSH 地址').fill('fixture.example.invalid');
   await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
-  await expect(dialog.getByRole('button', { name: '检查是否可卸载' })).toBeEnabled();
+  await dialog.getByRole('button', { name: '检查卸载与 AIHub 数据' }).click();
+  const remove = dialog.getByRole('button', { name: '删除 AIHub 数据' });
+  const clear = dialog.getByRole('button', { name: '清空隔离区' });
+  await expect(remove).toBeDisabled();
+  await expect(clear).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: '卸载并保留数据（0.3.0-rc.5）' })).toBeEnabled();
+  await dialog.getByLabel('同时删除数据（主机状态与 AIHub；工作空间保留）').check();
+  const uninstall = dialog.getByRole('button', { name: '卸载并删除数据（0.3.0-rc.5）' });
+  await expect(uninstall).toBeDisabled();
+  await dialog.getByLabel('输入主机名 box 以启用删除操作').fill('bo');
+  await expect(uninstall).toBeDisabled();
+  await dialog.getByLabel('输入主机名 box 以启用删除操作').fill('box');
+  await expect(remove).toBeEnabled();
+  await expect(clear).toBeEnabled();
+  await dialog.getByRole('button', { name: '从快照恢复' }).click();
+  await dialog.getByRole('button', { name: '检查卸载与 AIHub 数据' }).click();
+  await dialog.getByLabel('同时删除数据（主机状态与 AIHub；工作空间保留）').check();
+  await dialog.getByLabel('输入主机名 box 以启用删除操作').fill('box');
+  await uninstall.click();
+  await expect.poll(() => page.evaluate(() => Reflect.get(window, 'nativeActions'))).toEqual(expect.arrayContaining([
+    { action: 'aihub', kind: 'aihub-restore', snapshot: '20261211T093210Z-a' },
+    { action: 'uninstall', version: '0.3.0-rc.5', deleteData: true },
+  ]));
   const calls = await page.evaluate(() => Reflect.get(window, 'setupCalls'));
   expect(calls).toEqual([expect.objectContaining({ host: 'fixture.example.invalid', port: 22, user: 'root', auth: { method: 'key' } })]);
   await dialog.getByRole('button', { name: '关闭' }).click();

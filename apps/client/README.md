@@ -62,7 +62,7 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 普通账户升级、回滚和 root 一样：预检列出比当前版本新的开发包和频道版本，有上一版快照时可选择回滚，确认后以本账户启动，不需要 sudo。中途断线后，重新连接时客户端发现主机操作进程已不在，就原样重跑记录的命令（加 `--resume`），由主机端决定是否继续；同一步连续中断 3 次后停下。
 
-保留数据卸载（两种账户）：在管理对话框检查是否可卸载，确认后启动 `hostop uninstall`。普通账户的操作停服务后进入等待，界面提示输入 sudo 密码，点「用 sudo 密码继续卸载」运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`，再续跑原操作删入口和安装目录。安装目录已删、脚本跑不起来时，客户端直接 `rm -rf` 补完。状态、AIHub 数据、工作空间和主机列表条目保留；Serve 映射关闭失败只提示一条警告。
+卸载（两种账户）：在管理对话框点「检查卸载与 AIHub 数据」（读当前版本、`uname -n` 主机名和 `<状态>/aihub/snapshots/*/manifest.json` 列出的快照），确认后启动 `hostop uninstall`。普通账户的操作停服务后进入等待，界面提示输入 sudo 密码，点「用 sudo 密码继续卸载」运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`，再续跑原操作删入口和安装目录。安装目录已删、脚本跑不起来时，客户端直接 `rm -rf` 补完。状态、AIHub 数据、工作空间和主机列表条目保留；Serve 映射关闭失败只提示一条警告。勾选「同时删除数据」并输入与主机名一致的文字后才可点「卸载并删除数据」，它加 `--delete-data`：hostop 在 `committed` 之后最后删 `<状态>`；被打断在两者之间时，客户端查进度看到 `committed` 就 `rm -rf <状态>`，`<状态>` 已不在即视为完成；工作空间永不删。同一处给内置 AIHub 的三个操作（`hostop aihub-restore --snapshot <名>`、`aihub-delete`、`aihub-clear`，用当前版本的包，不用 sudo）：「从快照恢复」选一份快照；「删除 AIHub 数据」「清空隔离区」要先输入主机名。三者都再经应用的确认框，等主机空闲时同样可「强制继续」「取消主机操作」。
 
 频道目录（`src/main/native-host-catalogue.ts`，只在主进程）读 `channels/<频道>/bundle/<平台>/manifest.json`（`release` 只查自身，`rc` 也查 `release`；404 跳过），验 Ed25519 签名，取满足 `minClient` 的最新版本；归档在同目录的 `<版本>/polyforge-host-<版本>-<平台>.tar`。版本兼容见主机的 `.release.json` / `/api/version` 里的 `minClient` 与客户端的 `NATIVE_MIN_HOST`：客户端太旧提示「请先更新客户端」，主机太旧提示「请先升级主机」。
 
