@@ -9,11 +9,13 @@
   },
   "exports": {
     "./session": "./src/session/index.ts",
-    "./settings": "./src/settings/index.ts"
+    "./settings": "./src/settings/index.ts",
+    "./workflow": "./src/workflow/index.ts"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",
     "@polyforge/settings": "0.0.0",
+    "@polyforge/workflow": "0.0.0",
     "react": "19.3.1"
   },
   "devDependencies": {

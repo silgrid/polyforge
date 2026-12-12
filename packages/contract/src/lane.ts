@@ -28,6 +28,18 @@ export type LaneHeader = {
 };
 
 export type LaneFiles = Record<string, string>;
+export type LaneVersion = { name: string; version: number };
+export type LaneEntry = LaneVersion & { source: LanePin['source'] };
+
+export interface LaneClient {
+  list(): Promise<LaneEntry[]>;
+  read(name: string): Promise<{ files: LaneFiles; header: LaneHeader; pin: LanePin }>;
+  write(name: string, files: LaneFiles): Promise<void>;
+  copy(name: string, target: string): Promise<void>;
+  reset(name: string): Promise<void>;
+  publish(name: string): Promise<LaneVersion>;
+  install(name: string, version: number): Promise<void>;
+}
 export type LanePin = {
   source: 'workspace' | 'factory' | 'registry';
   name: string;
