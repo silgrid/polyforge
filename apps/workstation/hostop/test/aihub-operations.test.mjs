@@ -203,7 +203,7 @@ test('an install that took over a stuck operation restores the inherited snapsho
     schema: async () => disk.schema === 'new' ? 'newer' : 'current', migrate: async () => { calls.push('migrate'); },
     restore: async (_v, name, purpose) => { calls.push(`restore:${name}:${purpose}`); disk.schema = 'old'; },
     finishInterruptedRestore: async () => {}, publish: async () => {}, pageReady: yes, authReady: yes, socketReady: yes, hubReady: yes,
-    restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {},
+    restartIdentity: async () => disk.active ? 'services' : null, recordPrevious: async () => {}, dropPrepared: () => {},
   };
   assert.equal(await runLifecycle(run, p, { verifyMs: 6_000 }), 'committed');
   assert.deepEqual(calls, ['restore:inherited:manual', 'resume', 'committed']);

@@ -142,7 +142,7 @@ test('ordinary manual operations reuse account paths and require the selected ar
     assert.equal(dir, `${install}/releases`);
     assert.deepEqual(artifact, { version, sha256, source: { type: 'dev', path: `${account.home}/.polyforge/dev-builds/host/${archive}` } });
     f.order.push('prepare');
-    f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 }); 
+    f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 });
     return `${dir}/${version}`;
   };
   const flow = new NativeRemote(f.deps, account);
@@ -184,6 +184,32 @@ test('an ordinary first install takes the package, then runs root setup with sud
   assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
   assert.deepEqual(setups, [[`${account.home}/.polyforge/dev-builds/host/${archive}`, sha256]]);
   assert.equal(f.intent?.op.releaseDir, `${install}/releases/${version}`);
+});
+
+test('an ordinary reinstall after a data-keeping uninstall proceeds with the kept <state>', async () => {
+  const f = fixture();
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const install = `${account.home}/.local/lib/polyforge`;
+  const exec = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => {
+    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'readlink') return { code: 1, stdout: '', stderr: '' };
+    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
+    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
+    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace(`${account.home}/.local/state/polyforge/station`, '/var/lib/polyforge/station')
+      .replace('/home/fixture/', '/root/')), stdin);
+  };
+  f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); f.staged.set(artifact.version, { type: artifact.source.type, sha256: artifact.sha256 }); return `${dir}/${artifact.version}`; };
+  f.deps.setup = async () => { f.order.push('setup'); };
+  await f.deps.writeIntent({ op: { id: 'op_u', kind: 'uninstall', from: previous.current, client: 'desktop',
+    releaseDir: `${install}/releases/${previous.current}`, releaseSource: { type: 'dev', sha256 } } });
+  f.deps.poll = async () => ({ status: 'committed', events: [] });
+  f.order.length = 0;
+  const flow = new NativeRemote(f.deps, account);
+  assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
+  await flow.start({ kind: 'install', version });
+  assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
+  assert.equal(f.intent?.op.kind, 'install');
 });
 
 test('a failed sudo leaves no operation, and a repeated install reuses the staged package', async () => {

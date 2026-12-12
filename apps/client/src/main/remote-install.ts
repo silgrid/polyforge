@@ -17,7 +17,7 @@ import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../sha
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
-import type { NativePrepared, NativePreflight, NativeProgress } from '../shared/native-remote.ts';
+import type { NativeManage, NativePrepared, NativePreflight, NativeProgress } from '../shared/native-remote.ts';
 import type {
   DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostDirectories, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
   PrecheckResult, RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
@@ -1006,11 +1006,11 @@ export class RemoteInstaller {
 
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
-    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; uninstallVersion?: string | null;
+    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; manage?: NativeManage;
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
-    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'request', 'continue'].includes(input.action)) return failure('not-found');
+    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue'].includes(input.action)) return failure('not-found');
     const password = typeof input.password === 'string' && input.password !== '' ? input.password : undefined;
     if (password !== undefined && (password.length > 1024 || /[\0\r\n]/.test(password))) return failure('remote-failed', { message: 'sudo 密码不能包含换行。' });
     return this.request(owner, id, session => this.withLogin(session, async connection => {
@@ -1030,11 +1030,20 @@ export class RemoteInstaller {
         if (input.action === 'check') return { ok: true as const, check: await remote.preflight() };
         if (input.action === 'poll') return { ok: true as const, progress: await remote.poll() };
         if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await remote.connect(input.name) };
-        if (input.action === 'check-uninstall') return { ok: true as const, uninstallVersion: await remote.uninstallVersion() };
+        if (input.action === 'check-uninstall') return { ok: true as const, manage: await remote.manage() };
         if (input.action === 'uninstall') {
-          if (typeof input.version !== 'string') return failure('remote-failed');
+          if (typeof input.version !== 'string' || (input.deleteData !== undefined && input.deleteData !== true)) return failure('remote-failed');
+          const deleteData = input.deleteData === true;
           const started = await remote.uninstall(input.version, async version =>
-            await desktop.confirm(session.target, { kind: 'uninstall', version }) && this.live(session));
+            await desktop.confirm(session.target, { kind: 'uninstall', version, ...(deleteData && { deleteData }) }) && this.live(session), deleteData);
+          return started ? { ok: true as const } : failure('cancelled');
+        }
+        if (input.action === 'aihub') {
+          const { kind, snapshot } = input;
+          if ((kind !== 'aihub-restore' && kind !== 'aihub-delete' && kind !== 'aihub-clear') ||
+              (kind === 'aihub-restore') !== (typeof snapshot === 'string')) return failure('remote-failed');
+          const started = await remote.aihub(kind, snapshot as string | undefined, async version =>
+            await desktop.confirm(session.target, { kind, version, ...(kind === 'aihub-restore' && { snapshot: snapshot as string }) }) && this.live(session));
           return started ? { ok: true as const } : failure('cancelled');
         }
         if (input.action === 'continue') return await remote.continueUninstall() ? { ok: true as const } : failure('not-found');

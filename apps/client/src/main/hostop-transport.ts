@@ -10,24 +10,24 @@ export interface HostOpTransport {
 }
 
 export const rootInstall = '/opt/polyforge';
-type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall';
+type StateKind = 'install' | 'upgrade' | 'rollback' | 'uninstall' | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+// The AIHub operations run the current release's script: `from` names it, as for an uninstall.
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
 } & ({ to: string } & ({ kind: 'install'; port?: number; remote?: boolean } | { kind: 'upgrade' } |
-  { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { kind: 'uninstall'; from: string })>;
-type StateKind = HostOpKind | 'aihub-restore' | 'aihub-delete' | 'aihub-clear';
+  { kind: 'rollback'; snapshot: string; targetSource: HostOpSource }) | { from: string } & ({ kind: 'uninstall'; deleteData?: true } |
+  { kind: 'aihub-restore'; snapshot: string } | { kind: 'aihub-delete' | 'aihub-clear' }))>;
 
-const launchKind = (kind: unknown): kind is HostOpKind => kind === 'install' || kind === 'upgrade' || kind === 'rollback' || kind === 'uninstall';
-const stateKind = (kind: unknown): kind is StateKind => launchKind(kind) ||
+const stateKind = (kind: unknown): kind is StateKind => kind === 'install' || kind === 'upgrade' || kind === 'rollback' || kind === 'uninstall' ||
   kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
 
 export function buildHostOpArgv(op: HostOpRequest): string[] {
   checkHostOpId(op.id);
   const dir = hostOpPath(op.releaseDir, 'release directory');
-  if (!launchKind(op.kind)) throw new Error('invalid host-op kind');
+  if (!stateKind(op.kind)) throw new Error('invalid host-op kind');
   if (posix.basename(posix.dirname(dir)) !== 'releases' || !isHostVersion(posix.basename(dir))) throw new Error('invalid release directory');
-  if (op.kind === 'uninstall' ? !isHostVersion(op.from) || posix.basename(dir) !== op.from :
+  if ('from' in op ? !isHostVersion(op.from) || posix.basename(dir) !== op.from :
     !isHostVersion(op.to) || (op.kind !== 'rollback' && posix.basename(dir) !== op.to)) throw new Error('invalid target version');
   if (typeof op.client !== 'string' || !op.client || op.client.length > 100 || op.client.startsWith('--') || /[\x00-\x1f\x7f]/.test(op.client)) {
     throw new Error('invalid client label');
@@ -36,7 +36,8 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
     throw new Error('invalid release provenance');
   }
   const argv = [posix.join(dir, 'runtime/bin/node'), posix.join(dir, 'hostop/hostop.mjs'),
-    op.kind, '--op', op.id, ...(op.kind === 'uninstall' ? ['--from', op.from] : ['--to', op.to]), '--client', op.client];
+    op.kind, '--op', op.id, ...(op.kind === 'uninstall' ? ['--from', op.from] : 'to' in op ? ['--to', op.to] : []), '--client', op.client];
+  if (op.kind === 'uninstall' && op.deleteData === true) argv.push('--delete-data');
   if (op.kind === 'install') {
     if (op.port !== undefined) {
       if (!Number.isInteger(op.port) || op.port < 1024 || op.port > 65534 || op.port === 8419 || op.port === 8420) {
@@ -45,7 +46,7 @@ export function buildHostOpArgv(op: HostOpRequest): string[] {
       argv.push('--port', String(op.port));
     }
     if (op.remote === true) argv.push('--remote');
-  } else if (op.kind === 'rollback') {
+  } else if (op.kind === 'rollback' || op.kind === 'aihub-restore') {
     if (!matching(op.snapshot, snapshotName) || op.snapshot.endsWith('.partial')) {
       throw new Error('invalid rollback release or snapshot');
     }
