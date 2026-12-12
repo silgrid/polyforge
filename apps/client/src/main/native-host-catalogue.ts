@@ -2,24 +2,25 @@ import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/s
 import { channelOf, channelsFrom, channelUrl, openEnvelope, webFetch, type Channel } from './channel.ts';
 
 export type NativeHostSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;
-type CatalogueSelection = Readonly<{
+type Platform = NativeHostSelection['platform'] | 'darwin/arm64';
+type CatalogueSelection<P extends Platform> = Readonly<{
   channel: 'release' | 'rc';
-  platform: NativeHostSelection['platform'];
+  platform: P;
   clientVersion: string;
 }>;
 
-export type NativeHostCandidate = Readonly<{
+export type NativeHostCandidate<P extends Platform = NativeHostSelection['platform']> = Readonly<{
   channel: Readonly<Channel>;
-  selection: NativeHostSelection;
+  selection: Readonly<{ version: string; platform: P; minClient: string }>;
   sha256: string;
   envelope: Buffer;
   url: string;
 }>;
 
 /** Main process only: transport and pins come from the trusted composition root, not IPC or manifest data. */
-export async function readNativeHostCatalogue(fetch: Parameters<typeof webFetch>[0],
-  { channel, platform, clientVersion }: CatalogueSelection, pinnedChannel = channelOf): Promise<NativeHostCandidate | null> {
-  if ((channel !== 'release' && channel !== 'rc') || (platform !== 'linux/amd64' && platform !== 'linux/arm64') ||
+export async function readNativeHostCatalogue<P extends Platform>(fetch: Parameters<typeof webFetch>[0],
+  { channel, platform, clientVersion }: CatalogueSelection<P>, pinnedChannel = channelOf): Promise<NativeHostCandidate<P> | null> {
+  if ((channel !== 'release' && channel !== 'rc') || (platform !== 'linux/amd64' && platform !== 'linux/arm64' && platform !== 'darwin/arm64') ||
       !parseReleasePayloadVersion(clientVersion)) throw new Error('Invalid native host catalogue selection.');
 
   const channels = channelsFrom(channel).map(name => {
@@ -38,7 +39,7 @@ export async function readNativeHostCatalogue(fetch: Parameters<typeof webFetch>
 
   const slug = platform.replace('/', '-');
   const series = `bundle/${slug}`;
-  const candidates: NativeHostCandidate[] = [];
+  const candidates: NativeHostCandidate<P>[] = [];
   for (const pinned of channels) {
     const { status, body } = await get(channelUrl(`${series}/manifest.json`, pinned));
     if (status === 404) continue;

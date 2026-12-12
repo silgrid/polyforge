@@ -153,11 +153,17 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 - 分块和主脚本一样放在 `assets/` 下、按内容哈希命名，主机的静态服务同样压缩并长期缓存；service worker 安装时只预缓存首屏文件，分块在第一次使用时缓存。
 - 测试：`test/lazy-views.spec.ts`（桌面：每个入口、占位、404、文件栏焦点、Mac 应用的添加远程主机）和 `test/mobile-lazy-views.spec.ts`（手机三档）。
 
-### Darwin 原生主机监督（仅主进程，未接入）
+### Mac 原生本机主机（仅主进程）
 
-`src/main/darwin-supervisor.ts` 由 Electron 主进程创建；不提供 preload、IPC、renderer 或步骤 agent 入口。接线方提供 `<状态>/host/hold` 路径，以及每次启动时从 `current` 取得的 AIHub、station 命令参数和环境。内核先拉起 AIHub，等回环 `/api/v1/me` 就绪再拉起 station。脚本只需创建或删除原有的 `hold`；创建后等待 station 退出再停 AIHub，删除后按原顺序启动。非预期退出按组件从 1 秒起倍增、最多 30 秒；5 分钟内累计第 3 次非预期退出调用 `onCrashLoop`，通知与菜单表现由接线方处理。
+打包的 Apple Silicon 应用里，没有内置 Kiri 的包、或本机已装原生主机（`~/.local/lib/polyforge/current` 存在）时，本机主机走原生，Kiri 入口隐藏；否则仍按 Kiri 方式启动。入口都在 Electron 主进程（`darwin-host*.ts`），没有 preload、IPC、renderer 或步骤 agent 入口。
 
-接线方从既有主机操作流程提供同步 `hostOpActive`；`quit()` 在操作进行中返回 `false`，否则永久停止本实例，并在子进程按序退出后返回 `true`。它不读取或续跑操作记录，也不负责窗口、登录项或防睡眠。Linux 夹具见 `test/darwin-supervisor.test.ts`；当前应用仍按原方式启动本机主机，未进行 Mac 真机验证。
+- **拉起**：应用启动时先结束上次留下、监听 8420 和主机端口（`host.json`，默认 30143）且程序在安装目录下的子进程；`host-op.json` 显示进行中而进程已不在（且不是 stuck）时，原样重跑记录的命令加 `--resume`；然后由 `darwin-supervisor.ts` 先起 `current/bin/pf aihub`，就绪后起 `current/runtime/bin/node --env-file=<状态>/host/station.env current/station/station.mjs`。`hold` 存在时两者都停、不再拉起；崩溃退避 1–30 秒，5 分钟内崩 3 次发通知、菜单显示「反复崩溃」。
+- **窗口与菜单栏**：关窗只隐藏，主机继续跑；菜单栏有「打开 Polyforge」（打开本机主机页面，用 `host-key` 登录）、「暂停接活 / 恢复接活」（`pf pause|resume --host`）、「安装本机主机 / 更新本机主机到 X」、「回到上一版本」、「卸载本机主机…」、「开机自启」（`app.setLoginItemSettings`；由登录项打开时不弹窗口）、「退出（停止本机主机）」——有步骤在跑时先确认；主机操作进行中不退出。`pf --json ops status` 显示有工单步骤或任务轮次在跑时开 `powerSaveBlocker('prevent-app-suspension')`，合盖睡眠挡不住。
+- **首装、升级、回滚**：候选取频道签名信封里的 `bundle/darwin-arm64`（验签与 sha256）和 `~/.polyforge/dev-builds/host/` 里带 `.sha256` 的最新开发版，取较新者。客户端把包下载或复制到 `releases/.dl/`，用打包工具的验包核对 sha256 与布局，解到 `releases/<版本>.partial`、写入来源后改名发布；然后脱离应用启动该版本自带的 `runtime/bin/node hostop/hostop.mjs install|upgrade|rollback`。hostop 在 Mac 上停/起服务就是建/删 `hold` 并等端口上的监听者消失或稳定，`current` 用 rename(2) 切换，快照、迁移、验证（四项就绪后稳定 5 秒）、回滚与 Linux 共用同一流程和 `host-op.json` / `ops/<op>.jsonl` 格式；结果按最后一个事件发通知。另一组件已准备好的版本（`<状态>/host/prepared.json`，且 `releases/<版本>` 已在）也作为候选，没有就跳过。
+- **卸载**：同一个 hostop 的 `uninstall`：暂停、建 `hold` 等子进程停下，删 `~/.local/bin/pf` 和安装目录；提交后应用关掉登录项，勾选「同时删除主机数据」时最后删 `<状态>`；工作空间目录永不删。
+- **应用自更新**：开始替换前，主机操作进行中就不更新；否则先 `pf pause --host`，主机不空闲时可「强制继续」、继续等或取消（取消即 `pf resume --host`）。新应用起来时主机重新启动，暂停随之清除。
+
+Linux 夹具：`test/darwin-host.test.ts`、`test/darwin-supervisor.test.ts`、`../workstation/hostop/test/darwin-host.test.mjs`；未在 Mac 真机验证。
 
 ### macOS Apple Silicon（macOS 13+）
 
