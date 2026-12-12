@@ -4,6 +4,8 @@ Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回�
 
 原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库。只有退出码 3、标准输出逐行列出有效的 `pending v0.M.P` 且没有标准错误，才表示需要迁移；格式异常或混杂的输出不触发迁移。已是当前 schema、库比候选包更新、库锁占用分别处理。
 
+普通账户的保留数据卸载目前只有 hostop 内部事务接口，未接命令或产品入口。它用现有操作记录先暂停、关闭请求窗口并设置 `hold`，再交给已授权的系统卸载调用方。派发结果不明时不重发，只接受同次操作的只读核对；系统半程的确切完成回执才允许同 UID 清理安装文件。此接口不删除文件或数据，实际清理和客户端接线另行实现。
+
 以下容器路径仍适用于本机 Kiri 与旧容器主机，不是 Linux 原生包的安装方式。
 
 Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
