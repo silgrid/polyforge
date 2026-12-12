@@ -4,7 +4,7 @@ import { createFeedbackRoute, createGitHub, createGitIdentity, createHostHealth,
   type DebugSources, type startResourceSampler } from '../../../../packages/host/index.ts';
 import { createTeamMessagesRoute, createAlertsRoute } from '../../../../packages/messaging/index.ts';
 import type { WorkspaceScope } from '../../../../packages/workspace/src/index.ts';
-import type { Pf } from '../station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 
 export function host(pf: Pf, cwd: string, scope: WorkspaceScope, github: ReturnType<typeof createGitHub>,
   health: ReturnType<typeof createHostHealth>, debug: DebugSources, sampler: ReturnType<typeof startResourceSampler>,

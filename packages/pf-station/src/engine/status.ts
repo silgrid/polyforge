@@ -11,7 +11,7 @@ import { faceStatus, reloadStatusSnapshot, type HubRegistry } from '@polyforge/h
 import { decodeBody } from '../jobs/body.ts';
 import { ClaimPaused } from '../../../workitem/index.ts';
 import { ErrShuttingDown } from '../../../execution/src/resources/index.ts';
-import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '@polyforge/contract/host';
 import { commandPathNow, stepPathNow } from '../../../execution/src/step/index.ts';
 import type { HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from '../../../../apps/station/src/engine/host.ts';

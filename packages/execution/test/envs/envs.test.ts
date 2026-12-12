@@ -19,7 +19,7 @@ import {
   ENVS_ROUTES, EnvDeployAttr, RunMarkerVar, deployEnv, listEnvs, readHostValues, readRecord, recoverDeploys, redact, setHostValue, showEnv,
   writeRecordSync, type EnvsContext,
 } from '../../src/envs/index.ts';
-import type { RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import type { RouteRequest } from '@polyforge/contract/host';
 
 const T = { timeout: 60_000 };
 const TOKEN = 'tok-' + 'Zq81'.repeat(6);

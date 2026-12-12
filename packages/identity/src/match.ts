@@ -1,10 +1,3 @@
-// match.ts — Go 1.22 ServeMux pattern matching, as far as the station's table needs it (polyforge#286 dev.29 E0;
-// Go net/http routing_tree.go/pattern.go): a request target is split at "?", its escaped path split at "/" and each
-// segment unescaped; a literal segment matches itself, {name} one non-empty segment, {name...} the rest. A GET row
-// also matches HEAD, a row without a method every method; among the rows that match, the most specific wins
-// (literal over wildcard over rest, segment by segment). Path cleaning and its 301 are not ported: the CLI never
-// sends an unclean path, and one simply matches no row.
-
 /** A request target taken apart. */
 export interface Target {
   /** the escaped path, no query (Go r.URL.EscapedPath()) */

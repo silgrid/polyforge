@@ -17,7 +17,7 @@ import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import { readCapsuleExecution } from './lanegraph.ts';
 import type { StepHubContext, StepHub, StepJob } from './types.ts';
 

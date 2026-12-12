@@ -3,7 +3,7 @@ import { respond } from './page.ts';
 import { createDashboardRoute, createWorkItemsRoute } from '../../../../packages/workitem/index.ts';
 import { createMemoryRoute } from '../../../../packages/memory/index.ts';
 import type { WorkspaceScope } from '../../../../packages/workspace/src/index.ts';
-import type { Pf } from '../station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 
 export function items(pf: Pf, cwd: string, scope: WorkspaceScope, builtin: Parameters<typeof createDashboardRoute>[0]['builtin']): PageBindings {
   const dashboard = respond(createDashboardRoute({ pf, cwd, scope, builtin }));

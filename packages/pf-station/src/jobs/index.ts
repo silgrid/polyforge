@@ -9,7 +9,7 @@
 //   - GET /jobs/{wi}/overrides is a read any caller may make, a step or task agent included (as Go's GET).
 // No route here gives a step agent an AIHub credential: the hub calls run on the Cell's own client.
 
-import type { Route, Router } from '../../../../apps/station/src/routes/index.ts';
+import type { Route, SocketRegistrar } from '@polyforge/contract/host';
 import { answerRoute } from '../../../messaging/index.ts';
 import type { JobsDeps } from './deps.ts';
 import { overrideViewRoute, overrideWriteRoute } from '../../../workspace/index.ts';
@@ -77,6 +77,6 @@ export const JOBS_ROUTES: readonly Route<JobsDeps>[] = Object.freeze([
 ]);
 
 /** Attaches the job rows (JOBS_ROUTES). */
-export function registerJobs(router: Pick<Router, 'registerRoute'>, deps: JobsDeps): void {
+export function registerJobs(router: SocketRegistrar, deps: JobsDeps): void {
   for (const r of JOBS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

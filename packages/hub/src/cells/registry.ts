@@ -10,7 +10,7 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { hubDir } from '../../../workspace/src/layout/index.ts';
-import type { Hub, HubResolver } from '../../../../apps/station/src/routes/index.ts';
+import type { Hub, HubResolver } from '@polyforge/contract/host';
 import type { HubCore } from './core.ts';
 import { AsyncLock } from './lock.ts';
 import { profileInfo } from './profiles.ts';

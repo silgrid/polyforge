@@ -9,11 +9,8 @@ import { connect } from 'node:net';
 import { lstat, mkdir, unlink } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { isMainThread } from 'node:worker_threads';
-import type { EngineResponse } from '../../../pf/src/kernel/index.ts';
-import type { TokenResolver } from '../../../../packages/identity/src/index.ts';
-import { identify } from '../guard/index.ts';
-import { MAX_BODY_BYTES, answerErrorOf, type Router } from '../routes/index.ts';
-import { parseTarget } from '../routes/match.ts';
+import { answerErrorOf, type EngineResponse } from '@polyforge/contract/host';
+import { identify, parseTarget, MAX_BODY_BYTES, type Router, type TokenResolver } from '@polyforge/identity';
 
 /** listenStation's options. */
 export interface StationOptions {

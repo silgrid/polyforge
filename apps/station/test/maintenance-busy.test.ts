@@ -15,7 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter, RuntimeInput } from '../../../packages/session/src/adapters/types.ts';
 import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../src/station.ts';
-import { offlinePf } from '../src/station-pf.ts';
+import { offlinePf } from '@polyforge/contract/host';
 
 const password = 'maintenance-busy-fixture';
 

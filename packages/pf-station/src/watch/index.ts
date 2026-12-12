@@ -12,7 +12,7 @@
 //   - queryLoop: no local entry — it dials out on the Cell's signed machine face.
 // No route here hands out an AIHub credential: the relay and the hub reads run on the Cell's own client.
 
-import type { Hub, Route, Router } from '../../../../apps/station/src/routes/index.ts';
+import type { Hub, Route, SocketRegistrar } from '@polyforge/contract/host';
 import type { WatchDeps } from './deps.ts';
 import { paramsViewRoute } from './paramsview.ts';
 import { RemoteSnapCache, artifactRoute, remoteSnapCap, remoteSnapTTL } from './progresslookup.ts';
@@ -46,7 +46,7 @@ export const WATCH_ROUTES: readonly Route<WatchRouteDeps>[] = Object.freeze([
 ]);
 
 /** Attaches the four watch rows (WATCH_ROUTES). */
-export function registerWatch(router: Pick<Router, 'registerRoute'>, deps: WatchDeps): void {
+export function registerWatch(router: SocketRegistrar, deps: WatchDeps): void {
   // Go d.remoteSnaps: one relayed-snapshot cache per Cell (per Daemon)
   const caches = new WeakMap<Hub, RemoteSnapCache>();
   const now = deps.now ?? (() => new Date());

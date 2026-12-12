@@ -2,7 +2,7 @@ import type { PageBindings } from './page.ts';
 import { respond } from './page.ts';
 import { createProjectsRoute, createUsersRoute } from '@polyforge/hub/host';
 import type { createDevices } from '../../../../packages/identity/index.ts';
-import type { Pf } from '../station-pf.ts';
+import type { Pf } from '@polyforge/contract/host';
 import type { RouteHandler } from '../../../../packages/workspace/src/index.ts';
 import { HttpError } from '../http.ts';
 import type { PageHandler } from './page.ts';

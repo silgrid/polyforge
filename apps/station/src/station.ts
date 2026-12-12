@@ -46,7 +46,7 @@ import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from '../../../packages/execution/src/butler.ts';
 import { createLaneAnalysis } from '../../../packages/execution/src/lane-analysis.ts';
 import { createWorkspaces } from '../../../packages/workspace/src/workspaces.ts';
-import { offlinePf, pfEnv } from './station-pf.ts';
+import { offlinePf, pfEnv } from '@polyforge/contract/host';
 
 import { accounts } from './faces/accounts.ts';
 import { host as hostPages } from './faces/host.ts';
@@ -81,7 +81,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const auth = new Auth(config.password, state);
   // A workspace's deregistration is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
-  // The station's pf (station-pf.ts): every pf call below runs in this process.
+  // The station's pf (assemble.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? offlinePf();
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
   const aihub = createHostAihub({ state, pf, cwd: workspace });

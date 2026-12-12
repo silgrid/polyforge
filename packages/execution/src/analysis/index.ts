@@ -14,7 +14,7 @@
 // rounds' signed lease calls and the fenced ticket writes included (rounds.ts).
 
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import type { Route, RouteRequest, Router } from '../../../../apps/station/src/routes/index.ts';
+import type { Route, RouteRequest, SocketRegistrar } from '@polyforge/contract/host';
 import { analysisEnqueueRoute } from './analysis_queue.ts';
 import { analysisRedoRoute } from './analysis_redo.ts';
 import { taskAnalysisWriteRoute } from './analysis_write.ts';
@@ -79,6 +79,6 @@ export const ANALYSIS_ROUTES: readonly Route<AnalysisDeps>[] = Object.freeze([
 ]);
 
 /** Attaches the face's rows (ANALYSIS_ROUTES). */
-export function registerAnalysis(router: Pick<Router, 'registerRoute'>, deps: AnalysisDeps): void {
+export function registerAnalysis(router: SocketRegistrar, deps: AnalysisDeps): void {
   for (const r of ANALYSIS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }

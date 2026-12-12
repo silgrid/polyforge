@@ -15,7 +15,7 @@ import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { DEFAULT_PROFILE, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import { DEFAULT_PROFILE, type RouteRequest } from '@polyforge/contract/host';
 import { stepCallHandler, type DriverReadings, type StepHubContext, type StepDeps, type StepJobInfo } from '../../src/step/index.ts';
 import { testDriver } from './driver.ts';
 

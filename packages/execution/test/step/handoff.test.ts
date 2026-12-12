@@ -15,7 +15,7 @@ import * as capsule from '../../src/capsule/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { pendingwrites } from '@polyforge/hub';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
-import { DEFAULT_PROFILE } from '../../../../apps/station/src/routes/index.ts';
+import { DEFAULT_PROFILE } from '@polyforge/contract/host';
 import { defaultDriverReadings, handoffUsage, laneHubAllow, laneHubAttrs } from '../../src/step/index.ts';
 import { Fixture, T, c4Body, c4Lane, git, writeLane } from './fixtures.ts';
 

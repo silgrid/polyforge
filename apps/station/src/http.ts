@@ -95,3 +95,12 @@ export async function readJson(req: IncomingMessage, limit = 640 * 1024): Promis
   } catch { /* invalid JSON */ }
   throw new HttpError(400, 'Expected a JSON object.');
 }
+
+import { pfStatus, type PfRefusal } from '@polyforge/contract/host';
+
+export function pfHttpError(refusal: PfRefusal, message: string, options: { write?: boolean; extra?: Data; status?: number } = {}): HttpError {
+  return new HttpError(options.status ?? pfStatus(refusal), message, {
+    ...(refusal.code ? { code: refusal.code } : {}), ...options.extra,
+    ...(options.write ? { ok: false, outcome: refusal.declined ? 'refused' : 'unknown' } : {}),
+  });
+}

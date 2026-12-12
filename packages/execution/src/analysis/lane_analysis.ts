@@ -16,8 +16,8 @@ import { conciseRule, taskProhibitedActions } from '../../../session/src/harness
 import { checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows, type Finding, type LaneStats, type LaneStatsBlock, type RunSummary, type SampledCase, type Suggestion } from '../index.ts';
 import { ErrNotFound, StateCapped, StateCompleted, StateRunning, type Task } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
-import { agentRefusal } from '../../../../apps/station/src/guard/index.ts';
-import { answerError, answerJSON, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
+import { agentRefusal } from '@polyforge/identity';
+import { answerError, answerJSON, type RouteRequest } from '@polyforge/contract/host';
 import type { AnalysisFace } from './face.ts';
 import { LaneAnalysisPrompt } from './lane_analysis_prompt.ts';
 import { taskWorkDir } from './tasks.ts';

@@ -1,6 +1,6 @@
 // Only the station holds the AIHub key. No route returns it.
 
-import type { Route, Router } from '../../../../apps/station/src/routes/index.ts';
+import type { Route, SocketRegistrar } from '@polyforge/contract/host';
 import type { SessionWriterStamp } from './proxy.ts';
 import type { HubRegistry } from './registry.ts';
 import { addProfileRoute, configCheckRoute, configReloadRoute, prepareServerRoute, profilesRoute, proxyRoute, verifyKeyRoute } from './routes.ts';
@@ -43,6 +43,6 @@ export const HUBS_ROUTES: readonly Route<HubsDeps>[] = Object.freeze([
 ]);
 
 /** Attaches the Cell face's rows (HUBS_ROUTES). */
-export function registerHubs(router: Pick<Router, 'registerRoute'>, deps: HubsDeps): void {
+export function registerHubs(router: SocketRegistrar, deps: HubsDeps): void {
   for (const r of HUBS_ROUTES) router.registerRoute(r.method, r.path, r.scope, r.handler(deps));
 }
