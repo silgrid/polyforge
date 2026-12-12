@@ -103,6 +103,16 @@ func main() {
 		return
 	}
 	watchTestBinary()
+	if step := os.Getenv("FAKEPI_STEP"); step != "" {
+		var err error
+		drv, err = scenarioDrive(step)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "fakepi:", err)
+			os.Exit(2)
+		}
+		serveRPC()
+		return
+	}
 	drv = newDriveEnv()
 	if drv == nil {
 		parkForever()
@@ -152,7 +162,12 @@ func main() {
 		"agent_dir": os.Getenv("PI_CODING_AGENT_DIR"),
 	})
 	go runDriveLoop(drv)
+	serveRPC()
+	// The crash drills need the WI agent to survive its parent's death.
+	parkForever()
+}
 
+func serveRPC() {
 	// RPC startup: the real harness emits agent_settled for the fresh
 	// session before any prompt arrives.
 	emitRecord(map[string]any{"type": "agent_settled"})
@@ -180,9 +195,6 @@ func main() {
 			drv.queueMessage(cmd.ID, cmd.Type, cmd.Message)
 		}
 	}
-	// stdin EOF (the daemon died): park alive — the crash drills need
-	// the WI agent to survive the parent's kill.
-	parkForever()
 }
 
 // handlePrompt routes one prompt command as pi 1.4.0 does (verified live,
@@ -319,6 +331,11 @@ func (drv *driveEnv) answerPrompt(id, message string) {
 	}
 	if act := drv.promptTurnAction(); act != nil && !drv.promptTurnDone {
 		drv.promptTurnDone = true
+		if act.OpenTurn && os.Getenv("FAKEPI_STEP") != "" {
+			drv.runCommands(act.Run)
+			drv.beginOpenTurn("open_turn")
+			return
+		}
 		drv.emitScriptedTurn(*act)
 		return
 	}
