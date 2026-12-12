@@ -262,7 +262,7 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
     }
     h.pause.pause();
     const busy = busyHubs(h);
-    return answerJSON(200, JSON.stringify({ paused, idle: busy.length === 0, busyHubs: busy }));
+    return answerJSON(200, JSON.stringify({ paused, idle: busy.length === 0, busyCells: busy }));
   };
 }
 
