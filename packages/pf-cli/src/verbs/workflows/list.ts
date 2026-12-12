@@ -10,7 +10,7 @@
 // .polyforge.yaml or a Host cli.toml that does not load still exits 0.
 
 import {
-  bundles, DefaultKey, humanMergeSteps, loadFileConfig, loadWorkspaceYAML, resolveSteps, skippedSteps, stepParamSources, taskModels,
+  bundles, humanMergeSteps, loadFileConfig, loadWorkspaceYAML, resolveSteps, skippedSteps, stepParamSources, taskModels,
   type Catalog, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
 import { go, type GoType } from '../../../../contract/index.ts';
@@ -19,7 +19,7 @@ import type { CliContext } from '../../kernel/index.ts';
 import { readHostFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';
 import { cwdWorkspace, emitJSON, nonNil, S, sortedKeys, strs } from './common.ts';
 import { goList } from '@polyforge/pf-core/gostd';
-import { errorText } from '@polyforge/kernel';
+import { DefaultKey, errorText } from '@polyforge/kernel';
 
 /** effectiveChain: one effective chain and the level it came from. */
 export interface EffectiveChain {

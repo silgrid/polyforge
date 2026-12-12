@@ -37,9 +37,10 @@ import { asError } from '@polyforge/kernel';
 import {
   ApiError, AmbiguityError, AmbiguousCwdError, DaemonKeyError, DuplicateError, HostSet, KeyError, Plan, TableKeyError,
   conflicts, discover, editConfigFile, initMemoryPolicy, loadFileConfig, matchCwd,
-  memoryPolicyFor, normalizeServer, parseConfigText, renderCellFile, validateConfigForDaemon,
+  normalizeServer, parseConfigText, renderCellFile, validateConfigForDaemon,
   type Config, type Entry, type IndexEntry, type Party,
 } from '../src/config/index.ts';
+import { assertPolicyVector } from '../../../conformance/memory-policy.mts';
 import { editConfigText } from './config-edit-text.ts';
 import { decodeGoString, encodeGoString, goQuote } from '../src/gostd/text.ts';
 import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../src/config/wsyaml.ts';
@@ -390,8 +391,7 @@ test('cellcfg and mapping: normalize, match, conflicts and Build answer as Go di
   const ws = expand(mp.cwd);
   writeFileSync(path, expand(mp.text));
   for (const { project, go } of mp.cases) {
-    const eff = memoryPolicyFor(loadFileConfig(path).memoryPolicy?.get(ws) ?? null, project);
-    assert.deepEqual(norm({ ok: true, record: qs(eff.record), skip: qs(eff.skip) }), go, project);
+    assertPolicyVector(loadFileConfig(path).memoryPolicy?.get(ws) ?? null, project, go, norm, qs);
   }
 });
 
