@@ -1,4 +1,4 @@
-// The host page's 调试 panel (polyforge#286 dev.31; README「调试快照」; shape in @polyforge/contract debug.ts):
+// The host page's 调试 panel (README「调试快照」; shape in @polyforge/contract debug.ts):
 // GET /api/workstation/debug[?stream=<the page's stream id>] answers what this host holds in memory now — its event
 // streams, terminals, session hosts and what holds off maintenance — as states, counts and times. Built in one
 // synchronous pass from read-only readers, field by field: no I/O, no pf, no supervisor, no session host made, no adapter

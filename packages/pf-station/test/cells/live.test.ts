@@ -191,7 +191,7 @@ test('liveKey keys each job by (wi, state, step) in a stable order; liveDrain na
 });
 
 test('rollback: a dev.30 host\'s receipt type (no telemetry_version) reads a dev.31 receipt — gojson drops the unknown field', T, () => {
-  // dev.30's api.MachineHeartbeatResult (REL30 packages/contract/src/contract/gen/api.ts), decoded by the same gojson
+  // Decode the narrower MachineHeartbeatResult with the same codec as the generated API.
   const Dev30Result = go.struct('dev30.MachineHeartbeatResult', () => [
     go.field('registered', go.bool),
     go.field('machine_id', go.string),

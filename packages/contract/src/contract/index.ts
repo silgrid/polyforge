@@ -1,5 +1,4 @@
-// @polyforge/contract/host — the outside contract of the TS station and pf (polyforge#286 dev.29 A0, dev.30
-// ROUTES): the wire types and their Go type descriptors — api mirrors the Go AIHub and is generated from its schema
+// The wire types and their Go type descriptors mirror the Go AIHub. The API is generated from its schema
 // export (gen/, `node packages/contract/scripts/gen-contract.ts`), as are the error codes; cli and protocol, the crash
 // points and the PF_* variables are hand-maintained — and the Go-style JSON encoder.
 
