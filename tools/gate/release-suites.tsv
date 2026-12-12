@@ -5,7 +5,7 @@
 # or 只在发版跑 · why (for 只在发版跑: what only a release has).
 verify:typecheck	step	verify,gate G8.verify	G8：根 npm run typecheck 含 client；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:test-unit	step	verify,gate G8.verify	G8：units apps/client；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
-verify:test-browser	step	verify,gate G8.verify	G8：browser（Playwright 并行）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
+verify:test-browser	step	verify,gate G8.verify	G8：browser（Playwright 按领域分片并行）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:test-e2e-workstation	step	verify,gate G8.verify	G8：e2e（npm run test:e2e）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:test-desktop	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	要发布依赖目录的 GTK、linux-libs 与 xvfb（release 配置的 deps/）：门禁主机就是发版主机
 verify:service-typecheck	step	verify,gate G8.verify	G8：根 typecheck 含 service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
