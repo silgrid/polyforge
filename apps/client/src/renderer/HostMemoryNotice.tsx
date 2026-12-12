@@ -5,7 +5,7 @@ import { toast } from './ui/index.ts';
 
 /**
  * Mount once per window. The host's `{type:'host-memory', oomKills}` frame (an OOM kill in its cgroup,
- * workstation/service/host-memory.ts) shows one toast; a frame with the count already shown shows nothing.
+ * packages/memory/src/host-memory.ts) shows one toast; a frame with the count already shown shows nothing.
  * Only a window whose event stream is open (a watched session or a terminal) hears it.
  */
 export function HostMemoryNotice() {

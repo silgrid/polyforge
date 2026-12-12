@@ -6,7 +6,7 @@
 // as PF_TASK_TOKEN) and the CLI sends it as `Authorization: Bearer <token>`.
 
 import { createHash, randomBytes } from 'node:crypto';
-import type { Claims, TokenIssuer, TokenKind, TokenResolver } from '../seams/token.ts';
+import type { Claims, TokenIssuer, TokenKind, TokenResolver } from '../../../pf-engine/src/seams/token.ts';
 
 export type { Claims, TokenIssuer, TokenKind, TokenResolver };
 

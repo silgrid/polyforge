@@ -33,7 +33,7 @@ import { isAbsolute } from 'node:path';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { compact, decode, go, api, type GoType } from '../../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { check as stepmemCheck } from '@polyforge/pf-core/stepmem';
+import { check as stepmemCheck } from '../../../../memory/src/index.ts';
 import { ExitStatus, type Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
