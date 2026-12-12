@@ -36,18 +36,15 @@
 // (dev.29 C8-3).
 
 import { readFileSync } from 'node:fs';
-import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '@polyforge/kernel';
+import { DefaultKey, Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '@polyforge/kernel';
 import { ParamName, ParamNameSrc, RetiredHarnessHint, paramValueProblem, type Lane, type LaneSet } from '../../../pf-core/src/workflow/index.ts';
 import { normalizeCandidate } from '../../../pf-core/src/config/candidate.ts';
-import { DefaultKey } from '../../../pf-core/src/config/memorypolicy.ts';
 import { compareGo, encodeGoString, fsPath, goQuote } from '../../../pf-core/src/gostd/text.ts';
 import { join } from '../../../pf-core/src/gostd/filepath.ts';
 import { isNotExist, readFileError } from '../../../pf-core/src/gostd/oserr.ts';
 
 /** The workspace-level defaults file every consumer reads. */
 export const FileName = '.polyforge.yaml';
-/** The per-project key whose list governs every step without its own (one binding with memorypolicy.ts's). */
-export { DefaultKey };
 /** The bundle-less step id of the one-shot task agent. */
 export const TaskKey = 'task';
 /** The retired section of per-project tier lists (parsed, never read; doctor warns). */

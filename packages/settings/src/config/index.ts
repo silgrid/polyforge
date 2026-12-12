@@ -8,7 +8,6 @@ export * from './load.ts';
 export * from './env.ts';
 export * from './edit.ts';
 export * from '../../../pf-core/src/config/liveconfig.ts';
-export * from '../../../pf-core/src/config/memorypolicy.ts';
 export * from '../../../pf-core/src/config/candidate.ts';
 export * from './compose.ts';
 export * from './pimodels.ts';

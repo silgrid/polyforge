@@ -7,13 +7,14 @@
 // Reach: every /api/butler route sits behind the host login, its writes also need the host page's Origin. A step agent
 // holds no host login, so it reaches none of them.
 
+import { DefaultKey } from '@polyforge/kernel';
 import { readdirSync, statSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { readCandidate } from '../../../packages/contract/src/index.ts';
 import type { Catalog, HarnessPicks } from '../../../packages/contract/src/index.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
-import { isProfile, isProject, type Pair, type RouteHandler, DefaultKey, loadWorkspaceYAML } from '../../../packages/workspace/src/index.ts';
+import { isProfile, isProject, type Pair, type RouteHandler, loadWorkspaceYAML } from '../../../packages/workspace/src/index.ts';
 import { readSmallFile, writeFileAtomic } from '../../../packages/settings/src/index.ts';
 import type { SessionHost } from './host.ts';
 import type { ButlerSessionKey, Harness, Session } from './store.ts';

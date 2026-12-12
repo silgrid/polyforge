@@ -2,14 +2,14 @@ import { isAbsolute } from 'node:path';
 import {
   pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam, type RouteHandler,
   type WorkspaceScope,
-} from '../../../packages/workspace/src/index.ts';
-import { HttpError, json, record, requestAborted } from './http.ts';
+} from '../../workspace/src/index.ts';
+import { HttpError, json, record, requestAborted } from '../../../apps/workstation/service/http.ts';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
 import { checkPlacementProject } from '@polyforge/pf-cli/verbs/file';
 import { memoryJSONWithContent, readMemory, recall } from '@polyforge/pf-cli/verbs/queue';
-import { jsonOf } from './station-pf.ts';
-import type { Pf } from './station-pf.ts';
+import { jsonOf } from '../../../apps/workstation/service/station-pf.ts';
+import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
 import type { CliContext } from '@polyforge/pf-cli/kernel';
 
 // Keep the source fields and body cap aligned with pi-web/lib/polyforge-memory*.ts.

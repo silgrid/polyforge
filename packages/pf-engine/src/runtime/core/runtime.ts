@@ -38,11 +38,12 @@ import {
   RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
   sealReadOnly, stageAdopt, stageCheckedLane, type SceneHost,
 } from '../scene/index.ts';
-import { StateClaiming, StateDone, StateEndPending, StatePaused, StateRunning, StateSealing, canonicalID, claimAnswerID, clearClaiming, clearClaimingSession, defaultRecallTopK, gitEventSink, jobOf, loadClaiming, newRuntimeCore, noteClaiming, persistLog, plan, record, resolveJob, transition, writeMemoryPolicy, writeRecalledMemories, type claimClose, type Config, type JobCore, type JobState, type laneStage, type RuntimeCore } from '../state/index.ts';
+import { StateClaiming, StateDone, StateEndPending, StatePaused, StateRunning, StateSealing, canonicalID, claimAnswerID, clearClaiming, clearClaimingSession, gitEventSink, jobOf, loadClaiming, newRuntimeCore, noteClaiming, persistLog, plan, record, resolveJob, transition, type claimClose, type Config, type JobCore, type JobState, type laneStage, type RuntimeCore } from '../state/index.ts';
 import {
   clearManualModels, clearPendingOverrides, fixTargetBranch, saveManualModels, writeClaimedStepParams,
   writePendingStepOverrides, writeSkippedSteps, writeStepModes,
 } from '../../../../workspace/index.ts';
+import { defaultRecallTopK, writeMemoryPolicy, writeRecalledMemories } from '../../../../memory/index.ts';
 import { call, closeRetryNote, errAbandoned, errStopped, post, retry, retryChainNote } from './actor.ts';
 import {
   EventCloseRefused, closeParked, closePending, errEngineStopped, isStaleSession, parkKindRelease, parkedError,

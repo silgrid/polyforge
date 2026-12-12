@@ -20,7 +20,7 @@
 
 import { readFileSync } from 'node:fs';
 import {
-  write, writeHooked, readMode, WrappedError, parseSectionHeader, parseTableHeader, stripTOMLComment,
+  DefaultKey, write, writeHooked, readMode, WrappedError, parseSectionHeader, parseTableHeader, stripTOMLComment,
   arrayClosed, isBareName, StepTiersSection, withWriteLock,
 } from '@polyforge/kernel';
 import * as crashpoint from '@polyforge/kernel';
@@ -28,7 +28,7 @@ import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny
 import { isNotExist, readFileError } from '../../../pf-core/src/gostd/oserr.ts';
 import { normalizeCandidateList } from './tables.ts';
 import { RetiredModelSourceReason, type ConfigKey } from './keys.ts';
-import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from '../../../pf-core/src/config/memorypolicy.ts';
+import { defaultMemoryPolicy, type PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
 import type { Plan } from '../../../workspace/src/config/mapping.ts';
 import { pathFor, loadWorkspaceYAMLBytes } from '../../../workspace/src/config/wsyaml.ts';

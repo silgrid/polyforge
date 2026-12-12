@@ -18,6 +18,7 @@
 // reflect.DeepEqual tells nil from empty; so do these comparisons (null vs
 // [] / an absent Map entry).
 
+import { DefaultKey } from '@polyforge/kernel';
 import { tempDir } from './config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -31,7 +32,7 @@ import {
   type Catalog, type StepResolution,
 } from '../src/config/compose.ts';
 import {
-  bundlelessKey, DefaultKey, FileName, loadWorkspaceYAML, staleKeys, StaleKeyHint, StaleKeySection, TaskKey, type WorkspaceConfig,
+  bundlelessKey, FileName, loadWorkspaceYAML, staleKeys, StaleKeyHint, StaleKeySection, TaskKey, type WorkspaceConfig,
 } from '../../workspace/src/config/wsyaml.ts';
 import {
   CodeDefinitionMissing, ContractVersion, Lane, LaneSet, load, loadStrict, MaxParamValueBytes, Step,

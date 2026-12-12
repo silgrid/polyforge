@@ -4,12 +4,12 @@
 // listedInScope, configPath).
 
 import { dirname, join } from 'node:path';
-import { StepTiersSection } from '@polyforge/kernel';
+import { DefaultKey, StepTiersSection } from '@polyforge/kernel';
 import {
   cellFileName, defaultConfigPath, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
   type ConfigKey,
 } from '../../../../settings/src/index.ts';
-import { DefaultKey, parseStepKey } from '../../../../workspace/src/index.ts';
+import { parseStepKey } from '../../../../workspace/src/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';
