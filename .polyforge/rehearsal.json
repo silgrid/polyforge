@@ -15,7 +15,6 @@
     "package-lock.json",
     "packages/pf-cli/scripts/**",
     "apps/workstation/service/**",
-    "apps/workstation/test-host.mjs",
     "apps/workstation/bundle/**",
     "apps/workstation/hostop/**",
     "apps/client/package.json",
