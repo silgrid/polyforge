@@ -295,7 +295,7 @@ preflight_order() (
   root=$root/dl/channels/test/mac
   mkdir -p "$root" || return
   jq -cn --arg v "$live" '{schema:2,kind:"mac-app",channel:"test",version:$v,published:"2026-12-02T00:00:00Z"}' > "$mirror/payload.json" || return
-  node "$APPS/workstation/channel/envelope.mjs" sign --name test "$mirror/payload.json" "$root/manifest.json" < "$T/test-private.pem" > /dev/null || return
+  node "$LIB/envelope.mjs" sign --name test "$mirror/payload.json" "$root/manifest.json" < "$T/test-private.pem" > /dev/null || return
   local report
   report=$(DIST_CHANNEL=test preflight_dry "$T/pf-data" host "$mirror" "$version")
   grep -F "新于频道 test 的全部上线系列" <<< "$report"
@@ -386,11 +386,11 @@ done
 
 # ---------------------------------------------------------------- verify and mac (dry-run)
 VF=$(VERIFY_PARALLEL=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-# the lanes of VERIFY_LANES (test-browser, channel-test, the other station checks, the rest) side by
+# the lanes of VERIFY_LANES (test-browser, segfetch-test, the other station checks, the rest) side by
 # side, one hold of the heavy lock; serial above the load limit
 VFP=$(VERIFY_PARALLEL_MAX_LOAD=100000 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-ok 'verify（dry-run，分路）：test-browser（Playwright workers 4）、channel-test、其余 station 两项、其余 7 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
-  [[ $1 == *"4 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 4） | channel-test | kiri-bundle-test site-test | typecheck test-unit test-e2e-workstation test-desktop test-local service-typecheck service-test"* &&
+ok 'verify（dry-run，分路）：test-browser（Playwright workers 4）、segfetch-test、其余 station 两项、其余 7 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
+  [[ $1 == *"4 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 4） | segfetch-test | kiri-bundle-test site-test | typecheck test-unit test-e2e-workstation test-desktop test-local service-typecheck service-test"* &&
      $1 == *"CLIENT_BROWSER_WORKERS=4 npm run test:browser"* && $1 == *"(cd /w/source/apps/client && npm run typecheck)"* &&
      $1 != *"flock $2 unshare"* ]]' _ "$VFP" "$HEAVY_LOCK"
 VFPO=$(VERIFY_PARALLEL_MAX_LOAD=100000 VERIFY_BROWSER_WORKERS=3 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
@@ -400,8 +400,8 @@ VFS=$(VERIFY_PARALLEL_MAX_LOAD=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 
 ok 'verify（dry-run）：负载超过上限 → 串行，每项各自 flock，不加 Playwright workers' bash -c '
   [[ $1 == *"串行跑"* && $1 == *"flock $2 unshare -n sh -c "*"npm run test:browser"* && $1 != *CLIENT_BROWSER_WORKERS* ]]' _ "$VFS" "$HEAVY_LOCK"
 ok 'verify（dry-run）：说明按项复用，列出本提交每项是复用还是要跑' bash -c '[[ $1 == *"按项复用门禁记录"* && $1 == *"# typecheck"*"要跑"* ]]' _ "$VF"
-ok 'verify（dry-run）：kiri/bundle、channel、site 测试都跑' bash -c '
-  for t in channel-test site-test kiri-bundle-test; do [[ $1 == *"> /l/verify/$t.log"* ]] || exit 1; done' _ "$VF"
+ok 'verify（dry-run）：kiri/bundle、segfetch、site 测试都跑' bash -c '
+  for t in segfetch-test site-test kiri-bundle-test; do [[ $1 == *"> /l/verify/$t.log"* ]] || exit 1; done' _ "$VF"
 ok 'verify（dry-run）：本机 Kiri 冒烟 test:local 在自己的源码副本里跑' bash -c '
   [[ $1 == *"run-desktop-smoke.sh source /w/source/apps/client /w/local test:local) > /l/verify/test-local.log"* ]]' _ "$VF"
 ok 'verify（dry-run）：test:local 在只有 lo 的网络命名空间里跑（固定端口 30143），也在自己的 pid 命名空间里（ps 只见冒烟自己的 Kiri 替身）' bash -c '
@@ -871,7 +871,7 @@ ok 'pf-channel 单元测试（promote/prune/revert/status/purge-test/锁/ledger/
 ok 'latest 固定地址：真 Caddy + 真 Caddyfile + pf-channel（302/no-cache/404/405、promote/revert 不 reload；netns）' \
   unshare -n sh -c 'ip link set lo up && exec "$@"' netns python3 -I -W error::ResourceWarning "$HERE/channel/test_latest_caddy.py"
 ok 'pf-channel-ssh 强制命令：允许清单与拒绝清单' bash "$HERE/channel/test-pf-channel-ssh.sh"
-ok 'envelope.mjs 单元测试（V/workstation/channel）' node --test "$APPS/workstation/channel/envelope.test.mjs"
+ok 'envelope.mjs 单元测试（lib/envelope.mjs）' node --test "$HERE/envelope.test.mjs"
 ok 'stage.mjs：bundle-envelope 原样上传、组件进 blobs、site builder 用本次 mac 信封生成主页；site 子命令只上传变了的主页文件；aihub/<arch> 带部署包（含拒绝情形）' \
   bash "$HERE/channel/stage-test.sh"
 ok '门 2 的共享 AIHub 检查：存档、部署包、镜像 ID、manifest digest，镜像里与同次 Bundle 内置的 aihub 同一份字节（trust-chain.py --upload）' \
@@ -1363,7 +1363,7 @@ GD=$(DRY=1 MODE=full VERSION=0.3.0-dev.28 TAG=dev28 PFX=pf286-dev28- W=/w L=/l D
   RELEASE_ARTIFACTS="$T/ga" bash "$LIB/steps/gates.sh" 2>&1)
 ok 'gates（dry-run，full）：自测 → 扫描（缓存、白名单、key id、私钥只走 stdin）→ 信封 → app.asar、install-mac.sh、共享 AIHub → APK → vm-check' bash -c '
   for want in "secret-scan.py --self-test" "secret-scan.py --cache $3/scan-cache --allow $2/gates/secret-allow.tsv --expect-key-id $4 --jobs" \
-    "< $5 >> /w/gates/gate1-scan.log" "envelopes.mjs /w/source/apps/workstation/channel/envelope.mjs" \
+    "< $5 >> /w/gates/gate1-scan.log" "envelopes.mjs /w/source/tools/release/lib/envelope.mjs" \
     "--mac-zip /w/channel/upload/files/dl/channels/rc/mac/Polyforge-0.3.0-dev.28-arm64.zip" "--install-mac /w/channel/upload/files/site/install-mac.sh" \
     "--upload /w/channel/upload/files" "check_apk_hooks.py --owner" "vm-check.sh" "门 3 测试开关"; do
     [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
@@ -1373,17 +1373,17 @@ ok 'gates（dry-run，host）：没有 Mac 包和 APK 要查，门 2 照查共�
 # A real gates run on a fake upload: the test channel, a throwaway key pair as the signing key, a stub vm-check.
 GT=$T/gates
 GTM=$GT/mirror/root   # the fake mirror's pf-channel root (common.sh MIRROR_ROOT of GT/release.env)
-mkdir -p "$GT/keys" "$GTM/dl/keys" "$GT/w/channel/upload/files/dl/channels/test/bundle/amd64" "$GT/w/channel/upload/files/dl/channels/test/blobs/sha256" "$GT/w/knob-audit" "$GT/w/source/apps/workstation/channel" "$GT/l"
+mkdir -p "$GT/keys" "$GTM/dl/keys" "$GT/w/channel/upload/files/dl/channels/test/bundle/amd64" "$GT/w/channel/upload/files/dl/channels/test/blobs/sha256" "$GT/w/knob-audit" "$GT/w/source/tools/release/lib" "$GT/l"
 openssl genpkey -algorithm ed25519 -out "$GT/keys/private.pem" 2> /dev/null && chmod 600 "$GT/keys/private.pem"
 openssl pkey -in "$GT/keys/private.pem" -pubout -out "$GT/keys/public.pem" 2> /dev/null
 cp "$GT/keys/public.pem" "$GTM/dl/keys/test.pem"
-cp "$APPS/workstation/channel/envelope.mjs" "$GT/w/source/apps/workstation/channel/"
+cp "$LIB/envelope.mjs" "$GT/w/source/tools/release/lib/"
 sed -e "s#^PF_RELEASE_STATE_DIR=.*#PF_RELEASE_STATE_DIR=$GT/state#" -e "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=$GT/mirror#" "$T/release.env" > "$GT/release.env"
 chmod 600 "$GT/release.env"
 printf '#!/bin/sh\necho "PASS  stub vm-check"\nexit "${STUB_VM_RC:-0}"\n' > "$GT/vm-check.sh"
 python3 -I -c 'import zipfile, sys; z = zipfile.ZipFile(sys.argv[1], "w"); z.writestr("station/app.js", "console.log(1)\n" * 5000); z.close()' "$GT/w/channel/upload/files/dl/channels/test/blobs/sha256/blob.zip"
 printf '{"schema":1,"kind":"bundle","channel":"test","version":"0.0.1-dev.1","published":"2026-12-03T00:00:00Z"}' > "$GT/payload.json"
-node "$APPS/workstation/channel/envelope.mjs" sign --name test "$GT/payload.json" "$GT/w/channel/upload/files/dl/channels/test/bundle/amd64/manifest.json" < "$GT/keys/private.pem" > /dev/null
+node "$LIB/envelope.mjs" sign --name test "$GT/payload.json" "$GT/w/channel/upload/files/dl/channels/test/bundle/amd64/manifest.json" < "$GT/keys/private.pem" > /dev/null
 printf '{"items":[]}\n' > "$GT/w/channel/upload/PROMOTE.json"
 printf 'PASS inventory\nWARN apk debug\n' > "$GT/w/knob-audit/report.txt"
 printf '# step\trc\tstarted\tended\tlog\nknob-audit\t0\tx\tx\t-\n' > "$GT/w/steps.tsv"
@@ -1983,8 +1983,7 @@ ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因'
 # handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
 # a node_modules and fail the checks VS/fail names.
 FR=$T/frepo
-mkdir -p "$FR/tools" "$FR/apps/client/src" "$FR/apps/workstation/service" "$FR/apps/workstation/channel/test" \
-  "$FR/apps/site/test" "$FR/workflows/release"
+mkdir -p "$FR/tools" "$FR/apps/client/src" "$FR/apps/workstation/service" "$FR/apps/site/test" "$FR/workflows/release"
 mkdir -p "$FR/tools/release" && tar -C "$KIT" --exclude=./state --exclude=__pycache__ -cf - . | tar -x -C "$FR/tools/release"
 printf '{"name": "polyforge", "workspaces": ["apps/client"]}\n' > "$FR/package.json"
 printf '{"lockfileVersion": 3, "packages": {"": {}}}\n' > "$FR/package-lock.json"
@@ -1993,9 +1992,9 @@ printf 'node_modules/\n' > "$FR/.gitignore"
 printf '{"name": "polyforge-client", "version": "0.3.0"}\n' > "$FR/apps/client/package.json"
 printf '{"name": "polyforge-station"}\n' > "$FR/apps/workstation/service/package.json"
 echo 'export const x = 1;' > "$FR/apps/client/src/a.ts"
-printf '#!/bin/sh\nexit 0\n' > "$FR/apps/workstation/channel/test/run-tests.sh"
+printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/segfetch.test.sh"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/install-mac.test.sh"
-chmod +x "$FR/apps/workstation/channel/test/run-tests.sh" "$FR/apps/site/test/install-mac.test.sh"
+chmod +x "$FR/apps/site/test/segfetch.test.sh" "$FR/apps/site/test/install-mac.test.sh"
 echo 'name: release' > "$FR/workflows/release/workflow.yaml"
 mkdir -p "$FR/workflows/_shared/scripts" "$FR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FR/workflows/_shared/scripts/"
 printf 'env_umask=022\nenv_tool=bash\n' > "$FR/.polyforge/verify-scope.conf"
@@ -2171,9 +2170,9 @@ eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 
   _ "$(vh apps/brand/icon-master.svg)"
 eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl
 eq 'verify_hits：tools/test-station.sh 是 station 三项的输入（门禁的 G8 用它跑这三项）' \
-  'kiri-bundle-test channel-test site-test' vh tools/test-station.sh
+  'kiri-bundle-test segfetch-test site-test' vh tools/test-station.sh
 eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station 三项的输入' \
-  'test-browser test-e2e-workstation kiri-bundle-test channel-test site-test' vh tools/netns-run.sh
+  'test-browser test-e2e-workstation kiri-bundle-test segfetch-test site-test' vh tools/netns-run.sh
 eq 'verify_hits：playwright.config.ts 也是 test-unit 的输入（playwright-slots.test.ts 读它的 SLOT_PORTS）' yes has \
   "$(vh apps/client/playwright.config.ts)" test-unit
 # The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
@@ -2185,26 +2184,26 @@ ts_cmds() {   # ts_cmds: "name<TAB>wrapper<TAB>command" of each of test-station.
   sed -n "s/^ *suite \([a-z-]*\) \(.*\)bash -c '\(.*\)'\$/\1\t\2\t\3/p" "$REPO/tools/test-station.sh"
 }
 vi_cmds() {   # vi_cmds: the same for verify-items.sh's three station checks (name without -test)
-  sed -n "s/^ *sub \(kiri-bundle\|channel\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$LIB/verify-items.sh"
+  sed -n "s/^ *sub \(kiri-bundle\|segfetch\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$LIB/verify-items.sh"
 }
 ok 'test-station.sh：三段的命令（含是否经 netns）与 verify-items.sh 的 station 三项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 3 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
 ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
   out=$(timeout 20 bash "$1" kiri-bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
 # test-station.sh's two lanes on a fake tree (TS): the script, a netns-run.sh that only runs its command, the scripts the
 # suites run, a getconf that says TS_CPUS CPUs (16 unless set), and a node on PATH that logs "start/end <suite>" and
-# "pid <suite> <its pid>" to TS_LOG and sleeps (channel TS_CHANNEL_SECS, 2 unless set; the others 0.3 s; the sleep's
+# "pid <suite> <its pid>" to TS_LOG and sleeps (segfetch TS_SEGFETCH_SECS, 2 unless set; the others 0.3 s; the sleep's
 # argument ends in .0<its pid>, to find it later); TS_FAIL names suites whose node fails
 TS=$T/station
-mkdir -p "$TS/tools" "$TS/apps/workstation/channel/test" "$TS/apps/site/test" "$TS/bin"
+mkdir -p "$TS/tools" "$TS/apps/site/test" "$TS/bin"
 cp "$REPO/tools/test-station.sh" "$TS/tools/"
 printf '#!/usr/bin/env bash\nexec "$@"\n' > "$TS/tools/netns-run.sh"
-printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/workstation/channel/test/run-tests.sh"
+printf '#!/usr/bin/env bash\nexec node segfetch\n' > "$TS/apps/site/test/segfetch.test.sh"
 printf '#!/usr/bin/env bash\nexit 0\n' > "$TS/apps/site/test/install-mac.test.sh"
 printf '#!/usr/bin/env bash\necho "${TS_CPUS:-16}"\n' > "$TS/bin/getconf"
 cat > "$TS/bin/node" <<'EOF_NODE'
 #!/usr/bin/env bash
 case "$*" in
-  *envelope*) s=channel d=${TS_CHANNEL_SECS:-2} ;; *kiri*) s=kiri-bundle d=0.3 ;; *) s=site d=0.3 ;;
+  *segfetch*) s=segfetch d=${TS_SEGFETCH_SECS:-2} ;; *kiri*) s=kiri-bundle d=0.3 ;; *) s=site d=0.3 ;;
 esac
 printf 'start %s\npid %s %s\n' "$s" "$s" "$$" >> "$TS_LOG"; echo "output of $s"
 case $d in *.*) arg=${d}0$$ ;; *) arg=$d.0$$ ;; esac
@@ -2212,7 +2211,7 @@ sleep "$arg"
 echo "output of $s, end"; echo "end $s" >> "$TS_LOG"
 [[ " ${TS_FAIL:-} " != *" $s "* ]]
 EOF_NODE
-chmod +x "$TS/tools/test-station.sh" "$TS/tools/netns-run.sh" "$TS/apps/workstation/channel/test/run-tests.sh" \
+chmod +x "$TS/tools/test-station.sh" "$TS/tools/netns-run.sh" "$TS/apps/site/test/segfetch.test.sh" \
   "$TS/apps/site/test/install-mac.test.sh" "$TS/bin/node" "$TS/bin/getconf"
 # $TS/run.sh ARGS...: the fake tree's test-station.sh (stdout and stderr), TMPDIR $TS/tmp; its log in $TS/station.log.
 # Its timeout runs in the foreground (no process group of its own), so a timeout around run.sh reaches every process.
@@ -2230,17 +2229,17 @@ ts_alive() {
   return 0
 }
 export -f ts_alive
-ok 'test-station.sh：两路——channel 与其余两段同时跑，channel 开跑时 kiri-bundle 还没跑完' bash -c '
+ok 'test-station.sh：两路——segfetch 与其余两段同时跑，segfetch 开跑时 kiri-bundle 还没跑完' bash -c '
   "$1" > /dev/null || exit 1
   first=$(grep "^start \|^end " "$2" | grep -n "^end kiri-bundle$" | cut -d: -f1)
-  for s in channel; do (( $(grep "^start \|^end " "$2" | grep -n "^start $s$" | cut -d: -f1) < first )) || exit 1; done' \
+  for s in segfetch; do (( $(grep "^start \|^end " "$2" | grep -n "^start $s$" | cut -d: -f1) < first )) || exit 1; done' \
   _ "$TS/run.sh" "$TS/station.log"
-eq 'test-station.sh：两路时汇总仍按固定顺序列三段' 'kiri-bundle channel site' bash -c '
+eq 'test-station.sh：两路时汇总仍按固定顺序列三段' 'kiri-bundle segfetch site' bash -c '
   tsr_out=$("$1"); sed -n "/^== test:station exit codes$/,\$p" <<< "$tsr_out" | tail -n +2 | cut -d" " -f1 | tr "\n" " " | sed "s/ $//"' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：两路时先说日志目录，每段跑完才整段打印，段头写退出码和秒数，各路的输出不交错' bash -c '
   out=$("$1") || exit 1
   [[ $(head -n 1 <<< "$out") == "== test:station: each suite'"'"'s output also goes to "*"/<suite>.log as it runs" ]] || exit 1
-  for s in kiri-bundle channel site; do
+  for s in kiri-bundle segfetch site; do
     grep -A2 "^== test:station $s (exit 0, [0-9]*s)$" <<< "$out" | tail -n 2 | tr "\n" "|" | grep -qx "output of $s|output of $s, end|" || exit 1
   done' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：两路时某段失败（site）→ 退出码 1，汇总里它是 1，其余各段照跑' bash -c '
@@ -2248,19 +2247,19 @@ ok 'test-station.sh：两路时某段失败（site）→ 退出码 1，汇总里
   [[ $rc == 1 && $out == *$'"'"'\nsite         1   '"'"'* && $(grep -c "^end " "$2") == 3 ]]' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：TEST_STATION_SERIAL=1 → 依次跑，顺序同三段' bash -c '
   TEST_STATION_SERIAL=1 "$1" > /dev/null || exit 1
-  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle channel site " ]] &&
-    [[ $(grep "^end " "$2" | sed -n "1,2p" | tr "\n" " ") == "end kiri-bundle end channel " ]]' _ "$TS/run.sh" "$TS/station.log"
+  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle segfetch site " ]] &&
+    [[ $(grep "^end " "$2" | sed -n "1,2p" | tr "\n" " ") == "end kiri-bundle end segfetch " ]]' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：不到 8 个 CPU → 依次跑' bash -c '
   TS_CPUS=4 "$1" > /dev/null || exit 1
-  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle channel site " ]]' _ "$TS/run.sh" "$TS/station.log"
-ok 'test-station.sh：只要 channel → 不分路，输出照常实时打印' bash -c '
-  out=$("$1" channel) || exit 1; [[ $(head -n 2 <<< "$out" | tr "\n" "|") == "== test:station channel|output of channel|" ]]' _ "$TS/run.sh" "$TS/station.log"
+  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle segfetch site " ]]' _ "$TS/run.sh" "$TS/station.log"
+ok 'test-station.sh：只要 segfetch → 不分路，输出照常实时打印' bash -c '
+  out=$("$1" segfetch) || exit 1; [[ $(head -n 2 <<< "$out" | tr "\n" "|") == "== test:station segfetch|output of segfetch|" ]]' _ "$TS/run.sh" "$TS/station.log"
 for sig in TERM INT; do
-  ok "test-station.sh：两路时被超时（$sig）结束 → 没跑完的 channel 的输出照样打出（interrupted），没有遗留进程和临时目录" bash -c '
-    out=$(TS_CHANNEL_SECS=30 timeout -s "$3" 3 "$1"); rc=$?; sleep 1.5
+  ok "test-station.sh：两路时被超时（$sig）结束 → 没跑完的 segfetch 的输出照样打出（interrupted），没有遗留进程和临时目录" bash -c '
+    out=$(TS_SEGFETCH_SECS=30 timeout -s "$3" 3 "$1"); rc=$?; sleep 1.5
     left=$(ts_alive "$2")
-    [[ $rc == 124 && -z $left && $out == *"== test:station channel (interrupted)"$'"'"'\n'"'"'"output of channel"* &&
-      $out != *"output of channel, end"* && -z $(ls "$4") ]] || { echo "rc=$rc left=$left"; echo "$out"; ls "$4"; exit 1; }' \
+    [[ $rc == 124 && -z $left && $out == *"== test:station segfetch (interrupted)"$'"'"'\n'"'"'"output of segfetch"* &&
+      $out != *"output of segfetch, end"* && -z $(ls "$4") ]] || { echo "rc=$rc left=$left"; echo "$out"; ls "$4"; exit 1; }' \
     _ "$TS/run.sh" "$TS/station.log" "$sig" "$TS/tmp"
 done
 ok 'test-station.sh：两路时整组被 SIGKILL → 各路的进程都不剩，日志留在开头说的目录里' bash -c '
@@ -2373,10 +2372,10 @@ eq 'run-check.sh：那一项红 → 退出码 1' 1 bash -c 'env PATH="$1/bin:$PA
 : > "$VS/fail"
 eq 'run-check.sh：未知的子项 → 退出码 2' 2 bash -c 'bash "$1" nope > /dev/null 2>&1; echo $?' _ "$FRK/lib/run-check.sh"
 # a judgement that fails runs every check, never keeps one: verify_plan beside a verify-items.sh with a fault appended
-FR_CHANNEL=$(fr_commit apps/workstation/channel/x.mjs 'export {};')
+FR_SEGFETCH=$(fr_commit apps/site/segfetch.sh '# x')
 eq 'verify_plan：某项的输入表读不出（引用了没设的变量）→ 11 项都跑，那一项不会因此被复用' 11 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
-  set -u; . "$1"; . "$2"; eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != channel-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }
-  verify_plan "$3" "$4" "$5" 2> /dev/null && cut -f1,2 "$5" | tr "\t\n" ": "' _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_CHANNEL" "$FW/w/source" "$T/vp.tsv")"
+  set -u; . "$1"; . "$2"; eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != segfetch-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }
+  verify_plan "$3" "$4" "$5" 2> /dev/null && cut -f1,2 "$5" | tr "\t\n" ": "' _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_SEGFETCH" "$FW/w/source" "$T/vp.tsv")"
 rec_write "$REC"
 : > "$VS/calls"
 VRF_OUT=$(vrf 2>&1)

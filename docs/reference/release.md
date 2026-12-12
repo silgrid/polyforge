@@ -885,9 +885,9 @@ printed whole when it ends and a summary of each one's exit code and
 seconds; `TEST_UNIT_SERIAL=1`, or fewer than 8 CPUs, runs them one after
 another. `npm run test:station` runs the station-side suites
 (`tools/test-station.sh`, the same commands as the release kit's verify
-step; `tools/test-station.sh channel site` runs
+step; `tools/test-station.sh segfetch site` runs
 only the suites named, and its summary gives each suite's exit code and
-seconds). On 8 CPUs or more it runs channel (segfetch.sh under dash and
+seconds). On 8 CPUs or more it runs segfetch (segfetch.sh under dash and
 bash at once) beside the other suites; each suite's output goes to a log as it
 runs and is printed whole when that suite ends, and an interrupt or a
 timeout prints what the unfinished suites said so far and ends every

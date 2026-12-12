@@ -1,6 +1,6 @@
 // Test fixture: a throwaway Ed25519 key and signed envelopes in the channel envelope format
-// ({key, payload, signature}; plan-distribution v2 §4.2). The real signing tool is workstation/channel/envelope.mjs
-// (lane A); this file only exists so the site tests do not need the release key.
+// ({key, payload, signature}; plan-distribution v2 §4.2). The real signing tool is tools/release/lib/envelope.mjs;
+// this file only exists so the site tests do not need the release key.
 // CLI: node fixture.mjs DIR [file size sha256 version] → DIR/{key.pem, dev.pem, manifest.json}; prints the key id.
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { mkdirSync, writeFileSync } from 'node:fs';

@@ -19,7 +19,7 @@ refuses() {   # refuses NAME TEXT CMD...: CMD fails and says TEXT (the refusal i
   elif grep -qF -- "$text" "$T/out"; then pass=$((pass + 1)); printf 'ok   %s\n' "$name"
   else fail=$((fail + 1)); printf 'FAIL %s（失败了，但没说「%s」）\n' "$name" "$text"; sed 's/^/     /' "$T/out" | tail -n 4; fi
 }
-ENV=$APPS/workstation/channel/envelope.mjs
+ENV=$LIB/envelope.mjs
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
 openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
 mkdir -p "$T/mirror"
@@ -213,10 +213,10 @@ ok 'retain：普通 RC 和开发号均按预期保留，且与 Python promoter �
   PF_CHANNEL_ROOT=$root python3 -I "$5" prune test --dry-run > "$root/prune.json"
   jq -e '\''.retained.mac == ["0.3.0-rc.10","0.3.0-rc.4","0.3.0-rc.4.dev.10","0.3.0-rc.4.dev.2","0.3.0-rc.4.dev.1"]'\'' "$root/retain.json"
   [[ $(jq -S .retained "$root/retain.json") == "$(jq -S .retained "$root/prune.json")" ]]' _ "$T/rc-retain" "$STAGE_MJS" "$ENV" "$T/key.pem" "$PF_CHANNEL"
-SV=$T/sv
-mkdir -p "$SV/workstation/channel"
+SV=$T/sv/apps
+mkdir -p "$SV" "$T/sv/tools/release/lib"
 cp -a "$APPS/site" "$SV/site"
-cp "$APPS/workstation/channel/envelope.mjs" "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+cp "$LIB/envelope.mjs" "$T/sv/tools/release/lib/"
 site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
   node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null

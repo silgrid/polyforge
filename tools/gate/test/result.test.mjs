@@ -6,7 +6,7 @@ import { createPrivateKey, sign } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { MARKER, payloadOf, requiredGroups, ResultError, signPayload, verifyResult } from '../result.mjs';
-import { createEnvelope, keyIdFor, verifyEnvelope } from '../../../apps/workstation/channel/envelope.mjs';
+import { createEnvelope, keyIdFor, verifyEnvelope } from '../../release/lib/envelope.mjs';
 import { allGroups, C1, C2, gateDir, groupsTsv, keys, record, signed, tempDir } from './helpers.mjs';
 
 const k = keys();

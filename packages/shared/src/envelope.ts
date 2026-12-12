@@ -3,7 +3,7 @@
 // 主机」) read one:
 //   {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
 // The signature covers the payload's raw bytes; the payload is read only after it verifies. The reference is
-// apps/workstation/channel/envelope.mjs (it signs too), a standalone file the release kit and the home page's build load.
+// tools/release/lib/envelope.mjs (it signs too), a standalone file the release kit and the home page's build load.
 import { releaseVersion } from './versions.ts';
 
 export const maxEnvelopeBytes = 64 * 1024;

@@ -64,7 +64,7 @@ export PATH=$T/bin:$PATH
 openssl genpkey -algorithm ed25519 -out "$T/test-private.pem" 2> /dev/null
 openssl pkey -in "$T/test-private.pem" -pubout -out "$T/test-public.pem" 2> /dev/null
 export MIRROR=$T/mirror DIST_CHANNEL=test DIST_KEY_NAME=test DIST_KEY=$T/test-private.pem DIST_PUBKEY=$T/test-public.pem
-export ENVELOPE_MJS=$APPS/workstation/channel/envelope.mjs DRY=0 DIST_MAX_DISK_PCT=101
+export ENVELOPE_MJS=$LIB/envelope.mjs DRY=0 DIST_MAX_DISK_PCT=101
 MIRROR_ROOT=$MIRROR/root   # as common.sh derives it (the steps this test starts derive their own from MIRROR)
 seed=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 base=0.0.$(date +%s)
@@ -177,17 +177,17 @@ ok 'ledger 只追加：早先的内容是现在的前缀，且更长' bash -c 'h
 ok '镜像目录同样 revert（与 VM 一致）' bash -c 'PF_CHANNEL_ROOT=$1/root python3 -I "$2" revert test --snapshot - --confirm "$(sha256sum < "$3" | cut -d " " -f1)" < "$3"' _ "$MIRROR" "$PF_CHANNEL" "$snap"
 
 # ---------------------------------------------------------------- dev-release.sh site (SITEONLY): only the home page
-# The page is rebuilt by a copy of the checkout's apps/site (SV, which the cases edit; dev-release.sh's site stage takes
-# it from SITE_V instead of the commit) from the fake channel's live mac envelope (v6).
+# The page is rebuilt by a copy of the checkout's apps/site and signer (SV, which the cases edit; dev-release.sh's site
+# stage takes them from SITE_V, the copy's root, instead of the commit) from the fake channel's live mac envelope (v6).
 # DIST_KEY names a file that does not exist: a site run that tried to read the private key would fail.
-SV=$T/sv
-mkdir -p "$SV/workstation/channel"
+SV=$T/sv/apps
+mkdir -p "$SV" "$T/sv/tools/release/lib"
 cp -a "$APPS/site" "$SV/site"
-cp "$APPS/workstation/channel/envelope.mjs" "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
+cp "$LIB/envelope.mjs" "$T/sv/tools/release/lib/"
 mkdir -p "$T/sessions" "$T/raw"
 site_rel() {   # site_rel ARGS...: dev-release.sh site --channel test ARGS with the test's sessions, lock, sources, no key
   env -u ENVELOPE_MJS -u W -u L -u VERSION RELEASE_SESSIONS="$T/sessions" RELEASE_RAW="$T/raw" RELEASE_RUN_LOCK="$T/run.lock" \
-    SITE_V="$SV" DIST_KEY="$T/no-such-private-key.pem" bash "$KITDIR/dev-release.sh" site --channel test "$@"
+    SITE_V="$T/sv" DIST_KEY="$T/no-such-private-key.pem" bash "$KITDIR/dev-release.sh" site --channel test "$@"
 }
 site_rel_in() { local d=$1; shift; RUN_DIR=$d site_rel "$@"; }   # site_rel_in RUN_DIR ARGS...: resume that run
 site_rel_to() { local o=$1; shift; site_rel "$@" > "$o" 2>&1; }  # site_rel_to OUT ARGS...: output kept in OUT

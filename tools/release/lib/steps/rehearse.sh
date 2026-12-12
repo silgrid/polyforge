@@ -10,7 +10,7 @@ set -euo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_channel_context
-ENVELOPE_MJS=${ENVELOPE_MJS:-$P/workstation/channel/envelope.mjs}
+ENVELOPE_MJS=${ENVELOPE_MJS:-$W/source/tools/release/lib/envelope.mjs}
 RH=$CW/rehearse
 root=$RH/root
 run_name=$(dryval '<run>' cat "$CW/run")

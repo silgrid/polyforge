@@ -16,7 +16,7 @@ MIN_CERT_DAYS=${MIN_CERT_DAYS:-14}
 MAX_DISK_PCT=${MAX_DISK_PCT:-70}
 # Live pointers of release and rc are verified with the bundle public key (never the private key) and envelope.mjs.
 CHANNEL_PUBKEY=${CHANNEL_PUBKEY:-$PF_RELEASE_PUBLIC_KEY}
-ENVELOPE_MJS=${ENVELOPE_MJS:-$(cd "$here/../../.." && pwd)/apps/workstation/channel/envelope.mjs}   # this checkout's product tree
+ENVELOPE_MJS=${ENVELOPE_MJS:-$here/../lib/envelope.mjs}   # this checkout's signer
 fails=0
 pass() { printf 'PASS  %s\n' "$*"; }
 warn() { printf 'WARN  %s\n' "$*"; }

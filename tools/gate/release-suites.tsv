@@ -12,7 +12,7 @@ verify:test-local	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，
 verify:service-typecheck	step	verify,gate G8.verify	G8：根 typecheck 含 service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:service-test	step	verify,gate G8.verify	G8：units apps/workstation/service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:kiri-bundle-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:channel-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
+verify:segfetch-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 verify:site-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 npm:test	step	verify-items.sh（service-test）	G8：units apps/workstation/service	—
 npm:test:unit	step	verify-items.sh（test-unit）	G8：units apps/client	—
@@ -20,8 +20,7 @@ npm:test:browser	step	verify-items.sh（test-browser）	G8：browser	—
 npm:test:e2e:workstation	step	verify-items.sh（test-e2e-workstation）	G8：e2e	—
 workstation/kiri/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
 workstation/bundle/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
-workstation/channel/envelope.test.mjs	step	verify-items.sh（channel-test）	G8.verify（channel）	—
-workstation/channel/test/run-tests.sh	step	verify-items.sh（channel-test）	G8.verify（channel）	—
+site/test/segfetch.test.sh	step	verify-items.sh（segfetch-test）	G8.verify（segfetch）	—
 site/test/build.test.mjs	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-mac.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
 tools/release/lib/verify-items.sh	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）；G8.release-selftest 覆盖其纯逻辑	—
