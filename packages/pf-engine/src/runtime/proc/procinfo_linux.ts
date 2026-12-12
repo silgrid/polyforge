@@ -3,7 +3,7 @@
 // parser (procargs.go) are not ported. Every read is async (F1 convention 1).
 
 import { readFile, readdir, readlink, stat } from 'node:fs/promises';
-import { parseProcStat } from '@polyforge/pf-core/proc';
+import { parseProcStat } from '@polyforge/kernel';
 
 /** The procfs mount. */
 export const procRoot = '/proc';

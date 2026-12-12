@@ -12,7 +12,7 @@
 
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { lookPathSync } from '@polyforge/pf-core/exec';
+import { lookPathSync } from '@polyforge/kernel';
 import { GeneratedDir, isRepoClone, repoCloneDir, ReposDir } from '@polyforge/pf-core/layout';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { readDir } from './gofs.ts';

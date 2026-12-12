@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { Plan } from '@polyforge/pf-core/config';
 import { api, cli as wire, decode, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../../kernel/context.ts';
 import { FlagSet, parseCommandArgs, StringList, type Ref } from '../../kernel/flag.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';

@@ -4,7 +4,7 @@
 // Cell (AnalysisPorts), where Go has one Daemon per Cell. The engine assembly (E6) builds one AnalysisFace per Cell and
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
-import type { workflow } from '@polyforge/pf-core';
+import type * as workflow from '@polyforge/pf-core/workflow';
 import type { api } from '@polyforge/pf-core/contract';
 import type { Config, Manager, Slots } from '@polyforge/pf-engine/task';
 import type { Cell } from '../routes/index.ts';

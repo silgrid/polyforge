@@ -20,8 +20,7 @@ import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { DirDownloads } from '@polyforge/pf-core/capsule';
-import { PfError } from '@polyforge/pf-core/errors';
-import { lookPath } from '@polyforge/pf-core/exec';
+import { PfError, lookPath } from '@polyforge/kernel';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { siblingShared } from '@polyforge/pf-core/workflow';
 import {

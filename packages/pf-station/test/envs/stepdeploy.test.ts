@@ -12,7 +12,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { GoRawJSON, type api } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import { EnvDeployAttr, EnvLeaseKind, deployForStep, setHostValue, type EnvsContext } from '../../src/envs/index.ts';
 import { capsuleCommits, envVerb } from '../../src/step/index.ts';
 import type { StepCall } from '../../src/step/index.ts';

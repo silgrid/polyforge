@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { FinishPaused, RTFinished, stop } from '@polyforge/pf-engine/runtime/core';
 import { StatePaused, jobInfo } from '@polyforge/pf-engine/runtime/state';
 import { FakeHub, eventsOf, installOldAgent, newTestRuntime, seedJob, type Rig } from './helpers.ts';

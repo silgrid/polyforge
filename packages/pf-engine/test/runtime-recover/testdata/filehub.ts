@@ -7,7 +7,7 @@ import { appendFileSync, readFileSync, renameSync, writeFileSync } from 'node:fs
 import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { api } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 
 export interface HubItem {

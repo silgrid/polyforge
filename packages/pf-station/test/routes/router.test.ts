@@ -3,7 +3,7 @@
 // table), ServeMux's 404/405, the Cell from the identity, writeErrOf at the handler boundary.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import {

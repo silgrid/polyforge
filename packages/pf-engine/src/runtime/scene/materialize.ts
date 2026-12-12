@@ -20,10 +20,9 @@
 import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { DirWorkflows } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, decode, go, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
 import {
   CodeUnknownKey, ContractVersion, SharedDir, asLoadError, contentHash, foreignSnapshot, laneDirHash,
   lanePresent, load, loadLane, renderDefinition, type ForeignSnapshot, type Step,

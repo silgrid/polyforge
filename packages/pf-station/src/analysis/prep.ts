@@ -6,7 +6,7 @@
 // Reach: no route of its own — the task manager's terminal hook runs it on the Cell's own client.
 
 import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
-import { asPfError, errorText } from '@polyforge/pf-core/errors';
+import { asPfError, errorText } from '@polyforge/kernel';
 import {
   TriggerApproval,
   TriggerConfirmPlan,

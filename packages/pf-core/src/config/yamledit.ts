@@ -14,7 +14,7 @@
 // mangled.
 //
 // Expanding a flow entry renders each value with yaml.Marshal of a
-// flow-styled yaml.Node; src/yaml has no emitter, so the slice
+// flow-styled yaml.Node; kernel's YAML decoder has no emitter, so the slice
 // of gopkg.in/yaml.v3 v3.0.1 encode.go (encoder.node) and emitterc.go that
 // such a Marshal reaches is ported below (the flow states, scalar analysis
 // and writers, tags, anchors, comments). The block-collection states are
@@ -29,18 +29,14 @@ import { paramValueProblem } from '../workflow/load.ts';
 import {
   AliasNode, DocumentNode, DoubleQuotedStyle, FlowStyle, FoldedStyle, LiteralStyle, MappingNode, ScalarNode,
   SequenceNode, SingleQuotedStyle, TaggedStyle, YAMLError, isZeroNode, unmarshal, unmarshalNode, y, type Node,
-} from '../yaml/index.ts';
-import { longTag, mapTag, resolve, seqTag, shortTag, strTag } from '../yaml/resolve.ts';
-import { YAMLPanic } from '../yaml/errors.ts';
-import {
-  at, is_alpha, is_blank, is_blankz, is_bom, is_break, is_space, width,
-  yaml_ALIAS_EVENT, yaml_DOCUMENT_END_EVENT, yaml_DOCUMENT_START_EVENT, yaml_DOUBLE_QUOTED_SCALAR_STYLE,
-  yaml_FLOW_MAPPING_STYLE, yaml_FLOW_SEQUENCE_STYLE, yaml_BLOCK_MAPPING_STYLE, yaml_BLOCK_SEQUENCE_STYLE,
-  yaml_FOLDED_SCALAR_STYLE, yaml_LITERAL_SCALAR_STYLE, yaml_MAPPING_END_EVENT, yaml_MAPPING_START_EVENT,
-  yaml_PLAIN_SCALAR_STYLE, yaml_SCALAR_EVENT, yaml_SEQUENCE_END_EVENT, yaml_SEQUENCE_START_EVENT,
-  yaml_SINGLE_QUOTED_SCALAR_STYLE, yaml_STREAM_END_EVENT, yaml_STREAM_START_EVENT, yaml_ANY_SCALAR_STYLE,
-  eventString,
-} from '../yaml/yamlh.ts';
+  longTag, mapTag, resolve, seqTag, shortTag, strTag, YAMLPanic, yamlAt as at, is_alpha, is_blank, is_blankz,
+  is_bom, is_break, is_space, width, yaml_ALIAS_EVENT, yaml_DOCUMENT_END_EVENT, yaml_DOCUMENT_START_EVENT,
+  yaml_DOUBLE_QUOTED_SCALAR_STYLE, yaml_FLOW_MAPPING_STYLE, yaml_FLOW_SEQUENCE_STYLE, yaml_BLOCK_MAPPING_STYLE,
+  yaml_BLOCK_SEQUENCE_STYLE, yaml_FOLDED_SCALAR_STYLE, yaml_LITERAL_SCALAR_STYLE, yaml_MAPPING_END_EVENT,
+  yaml_MAPPING_START_EVENT, yaml_PLAIN_SCALAR_STYLE, yaml_SCALAR_EVENT, yaml_SEQUENCE_END_EVENT,
+  yaml_SEQUENCE_START_EVENT, yaml_SINGLE_QUOTED_SCALAR_STYLE, yaml_STREAM_END_EVENT, yaml_STREAM_START_EVENT,
+  yaml_ANY_SCALAR_STYLE, eventString,
+} from '@polyforge/kernel';
 import { decodeGoString, encodeGoString, goQuote, trimSpace } from '../gostd/text.ts';
 import { ByHuman } from './wsyaml.ts';
 

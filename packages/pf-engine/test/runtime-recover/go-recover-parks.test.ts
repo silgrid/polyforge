@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { stat } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import {
   FinishPaused, FinishWrapped, OBSuperseded, closeParked, parkKindRelease, stop,
 } from '@polyforge/pf-engine/runtime/core';

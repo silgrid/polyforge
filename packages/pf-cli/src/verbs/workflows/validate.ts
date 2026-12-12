@@ -17,7 +17,7 @@ import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { emitJSON, goAbs, isDir, laneSetRoot, loadLaneDir, onlyFlags, S, stringFlag, strs, Wrapped, type JudgedLane } from './common.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** laneReport: one lane's verdict. */
 export interface LaneReport {

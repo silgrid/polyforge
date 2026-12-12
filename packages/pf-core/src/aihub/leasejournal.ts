@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, rename, rm } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshalIndent } from '../contract/index.ts';
-import { WrappedError } from '../errors/index.ts';
+import { WrappedError } from '@polyforge/kernel';
 import { goDecodeUTF8, trimSpace } from '../gostd/text.ts';
 import { LeaseJournalEntry } from './types.ts';
 

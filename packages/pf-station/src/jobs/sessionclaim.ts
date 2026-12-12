@@ -14,9 +14,8 @@ import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES, GoRawJSON, go, marshal, runnotes, wistatus, type api } from '@polyforge/pf-core/contract';
-import { at as crashAt } from '@polyforge/pf-core/crashpoint';
-import { asPfError, errorText, PfError } from '@polyforge/pf-core/errors';
-import { gostd } from '@polyforge/pf-core';
+import { at as crashAt, asPfError, errorText, PfError } from '@polyforge/kernel';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { SessionStepID } from '@polyforge/pf-core/workflow';
 import { markOpenNotes } from '@polyforge/pf-engine/runtime/core';
 

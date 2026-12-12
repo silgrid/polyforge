@@ -21,7 +21,7 @@ import {
   layoutSeams, layoutSection, layoutSectionText, notes, repoCloneDir, strayEntries, WwwDir,
 } from '../src/layout/workspace.ts';
 import { ZeroTimeNs, rawBatchName, scratch, scratchSeams, taskScratch } from '../src/layout/scratch.ts';
-import { ErrDirSync } from '../src/atomicfile/index.ts';
+import { ErrDirSync } from '@polyforge/kernel';
 
 function tempDir(t: TestContext): string {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'pf-ws-'));

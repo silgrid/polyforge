@@ -5,7 +5,7 @@
 // `<op> <old> <new>: <strerror>` for a *os.LinkError (rename); a refusal
 // text that embeds `%v` of such an error must carry the same words.
 
-import { errorText } from '../errors/index.ts';
+import { errorText } from '@polyforge/kernel';
 
 /** glibc strerror texts Go's syscall.Errno.Error() answers on linux, by Node's error code. */
 const STRERROR: Readonly<Record<string, string>> = {

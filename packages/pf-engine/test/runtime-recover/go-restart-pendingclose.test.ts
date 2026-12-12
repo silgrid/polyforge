@@ -8,7 +8,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ERROR_CODES, type api, type protocol, wistatus } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import {
   FinishBlocked, FinishFailed, FinishPaused, FinishWrapped, RTFinished, close, newRuntime, stop, type Runtime,
 } from '@polyforge/pf-engine/runtime/core';

@@ -8,7 +8,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import {
   assembleCellIdentity,
   drainRefusal,

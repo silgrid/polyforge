@@ -7,7 +7,7 @@
 import { mkdirSync, readFileSync } from 'node:fs';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { write, writeAsync } from '@polyforge/pf-core/atomicfile';
+import { write, writeAsync } from '@polyforge/kernel';
 
 export const ResultRunning = 'running';
 export const ResultOK = 'ok';

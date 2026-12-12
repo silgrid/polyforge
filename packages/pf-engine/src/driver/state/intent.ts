@@ -8,7 +8,8 @@
 //   - rewind (to an agent step before this one): the owner's send-back path (ownerrewind.ts);
 //   - waive (a `waivable: true` gate's FAIL): no rewind, no charge, the next step (waive.ts).
 
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { DriverCore } from './core.ts';
 import { stamp } from './driver.ts';
 import { applyOwnerRewindLocked } from './ownerrewind.ts';

@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { stampCreateSource } from '../../src/cells/proxy.ts';
 import { stepFileSource, stepHubSink } from '../../src/step/index.ts';

@@ -14,7 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { decode, go, GoRawJSON } from '@polyforge/pf-core/contract';
 import { AihubClient } from '@polyforge/pf-core/aihub';
-import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError } from '@polyforge/kernel';
 import { privateKeyFromSeed } from '@polyforge/pf-core/machinesign';
 import { callEngine, DialError, newProxyClient, parseWireError, RequestError, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
 import { repoRoot } from './helpers.ts';

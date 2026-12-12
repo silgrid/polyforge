@@ -22,7 +22,7 @@ import {
 } from '@polyforge/pf-core/workflow';
 import type { CliContext, FlagSet } from '../../kernel/index.ts';
 import { readHostFacts } from '../../shared/lanes.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** An error carrying its cause (Go's fmt.Errorf with %w): a typed refusal inside stays the one rendered. */
 export class Wrapped extends Error {

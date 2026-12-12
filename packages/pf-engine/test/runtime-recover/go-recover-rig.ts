@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ERROR_CODES, type protocol } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { OBNeedsRecovery, applyOB, call, post, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { recoverCore } from '@polyforge/pf-engine/runtime/recover';
 import { StateRunning, jobOf, loadState, type JobCore, type jobRecord } from '@polyforge/pf-engine/runtime/state';

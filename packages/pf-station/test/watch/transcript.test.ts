@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { appendFile, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { marshal, protocol } from '@polyforge/pf-core/contract';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import {

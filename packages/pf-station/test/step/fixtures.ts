@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
 import { marshal } from '@polyforge/pf-core/contract';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';

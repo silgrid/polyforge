@@ -9,7 +9,7 @@
 // user@host, a home path — is only a warning: a command may legitimately name one, and loopback is never one. Neither
 // message repeats the literal, so a report never spreads what it found.
 
-import { PATTERNS } from '../secretpat/index.ts';
+import { PATTERNS } from '@polyforge/kernel';
 
 /** Where a repository keeps its environment declarations, from its root. */
 export const EnvDeclDir = '.polyforge/envs';

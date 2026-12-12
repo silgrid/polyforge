@@ -20,7 +20,7 @@ import { goQuote, trimSpace, decodeGoString, fsPath } from '../gostd/text.ts';
 import { isNotExist } from '../gostd/oserr.ts';
 import { join } from '../gostd/filepath.ts';
 import { mkdirAll, readFile } from '../gostd/fs.ts';
-import { write } from '../atomicfile/index.ts';
+import { write } from '@polyforge/kernel';
 
 export const LayoutVersionFile = 'layout-version';
 export const CurrentLayout = 'cells-v1';

@@ -5,7 +5,8 @@
 import { lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import { SharedDir, type Lane } from '@polyforge/pf-core/workflow';
 import type { driver } from '../seams/index.ts';
@@ -19,7 +20,7 @@ import {
   FinalBlocked, FinalCancelled, FinalCompleted, FinalFailedGate, FinalLimit, OutcomeBlocked, OutcomeFixup,
   OutcomeDone, OutcomeFail, validate, type Expect, type Outcome, type Scenario,
 } from './scenario.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 // The bounds of one run (Options' zero values).
 export const DefaultMaxDispatches = 200;

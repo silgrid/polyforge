@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { test } from 'node:test';
 import { ERROR_CODES, type api, type protocol } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import {
   EventCloseRefused, EventRetryExhausted, FinishBlocked, FinishPaused, FinishWrapped, RTFinished, fill, sessionPathFor, stop,
 } from '@polyforge/pf-engine/runtime/core';

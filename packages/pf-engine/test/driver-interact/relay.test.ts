@@ -6,7 +6,7 @@
 // TestDeliveryWatchProofs and TestOwnerMessagesPromptForms test D2b's functions and are D2b's ports.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import type { driver } from '../../src/seams/index.ts';
 import type { Delivery, Message } from '../../src/spawn/index.ts';
 import type { DriverCore, RelayRequest } from '../../src/driver/state/index.ts';

@@ -9,8 +9,8 @@
 
 import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
-import { pathError, pathErrorText } from '../gostd/oserr.ts';
-import { base, dir } from '../gostd/filepath.ts';
+import { pathError, pathErrorText } from '../../../pf-core/src/gostd/oserr.ts';
+import { base, dir } from '../../../pf-core/src/gostd/filepath.ts';
 import {
   closeQuiet,
   createTemp,
@@ -23,8 +23,8 @@ import {
   renameAsync,
   writeAll,
   writeAllAsync,
-} from '../gostd/fs.ts';
-import { fsPath } from '../gostd/text.ts';
+} from '../../../pf-core/src/gostd/fs.ts';
+import { fsPath } from '../../../pf-core/src/gostd/text.ts';
 
 /**
  * ErrDirSync marks a post-rename failure: the file was replaced but the

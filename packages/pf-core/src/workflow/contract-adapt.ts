@@ -7,7 +7,7 @@
 // An adapter rewrites only what parses as the shape it expects and leaves anything else to the loader's own checks, so
 // a malformed lane reports the same defects it would have reported as a current one.
 
-import { MappingNode, ScalarNode, SequenceNode, decodeInt, type Node } from '../yaml/index.ts';
+import { MappingNode, ScalarNode, SequenceNode, decodeInt, type Node } from '@polyforge/kernel';
 import { ContractVersion, MinContractVersion } from './contract.ts';
 
 /** One adapter: the lane key tree of contract `from` rewritten into contract `to` (= from + 1). */

@@ -4,7 +4,7 @@
 // counts on its own toward the class's own cap, which `pf step handoff` holds exactly like max_rewinds. The
 // mechanism is the lane's declaration alone.
 
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { rewindBudgetSpent } from './handoff.ts';
 import type { Workflow } from './workflow.ts';
 

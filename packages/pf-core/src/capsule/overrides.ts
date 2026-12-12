@@ -10,8 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, go, marshalIndent, type GoType } from '../contract/index.ts';
 import { compareGo } from '../gostd/text.ts';
-import { WrappedError } from '../errors/index.ts';
-import { writeAsync as atomicWrite } from '../atomicfile/index.ts';
+import { WrappedError, writeAsync as atomicWrite } from '@polyforge/kernel';
 
 /** The capsule-relative path of the step-overlay record (absent = no overlay). */
 export const StepOverridesJSON = 'runtime-state/step-overrides.json';

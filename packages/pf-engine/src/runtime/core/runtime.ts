@@ -17,8 +17,7 @@ import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@pol
 import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '@polyforge/pf-core/contract';
-import { at } from '@polyforge/pf-core/crashpoint';
-import { PfError, WrappedError, asPfError, errorText } from '@polyforge/pf-core/errors';
+import { at, PfError, WrappedError, asPfError, errorText } from '@polyforge/kernel';
 import {
   CodeLaneMissing, LaneSet, SharedDir, SourceBuiltinPin, SourceInstalled, SourcePublicPin, SourceWorkspace, WorkflowFile, asLoadError,
   laneDirHash, lanePresent, loadLane, pinFor, pinText, pinnedLaneDir, samePin, type Lane,

@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { EventCloseRefused, FinishSuperseded, RTFinished } from '@polyforge/pf-engine/runtime/core';
 import { EventSessionVerifyOutage, EventWorkItemGone, restart } from '@polyforge/pf-engine/runtime/recover';
 import {

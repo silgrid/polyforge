@@ -11,7 +11,7 @@ import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { go, type GoType } from '@polyforge/pf-core/contract';
 import { HandoffMD, type AskLine, type GoInt, type SpawnAccess } from '@polyforge/pf-core/capsule';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import { pathError, encodeGoString, trimSpace } from '@polyforge/pf-core/gostd';
 import { LangEN, bodySectionsOf, labelsOf, reentrySectionOf, sprintf } from './language.ts';
 import type { UsageSummary } from './usage.ts';

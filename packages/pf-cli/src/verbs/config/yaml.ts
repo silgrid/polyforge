@@ -10,7 +10,7 @@
 
 import { resolve } from 'node:path';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import {
   bundlelessKey, editStepsYAML, editWorkspaceYAMLFile, HostSet, loadWorkspaceYAMLBytes, parseStepKey, pathFor, resolvePath,
   StaleKeyHint, StepLeafBy, StepLeafParams, StepLeafSkip, stepLeafValue,

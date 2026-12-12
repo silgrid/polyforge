@@ -10,7 +10,7 @@ import { writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ERROR_CODES, type protocol } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { FinishBlocked, FinishWrapped, RTFinished, call, close, start, stop, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { boundedFail, recoverCore } from '@polyforge/pf-engine/runtime/recover';
 import {

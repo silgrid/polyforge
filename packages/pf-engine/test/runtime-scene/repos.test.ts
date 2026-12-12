@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { CapsuleJSON, DirRepos } from '@polyforge/pf-core/capsule';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { CarrierAlerts, EventTaskWIPNotApplied, commitPush, pushTaskWIP, taskRefName, taskWIPRefName } from '../../src/gitops/index.ts';
 import { reposSeams } from '../../src/runtime/scene/index.ts';
 import { checkoutWIPTree, taskGitEnv } from '../../src/runtime/scene/repos.ts';

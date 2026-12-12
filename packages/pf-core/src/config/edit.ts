@@ -19,19 +19,19 @@
 // fsync, mode kept, a new file 0600) are unchanged.
 
 import { readFileSync } from 'node:fs';
-import { write, writeHooked, readMode } from '../atomicfile/index.ts';
-import * as crashpoint from '../crashpoint/index.ts';
-import { WrappedError } from '../errors/index.ts';
+import {
+  write, writeHooked, readMode, WrappedError, parseSectionHeader, parseTableHeader, stripTOMLComment,
+  arrayClosed, isBareName, StepTiersSection, withWriteLock,
+} from '@polyforge/kernel';
+import * as crashpoint from '@polyforge/kernel';
 import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny } from '../gostd/text.ts';
 import { isNotExist, readFileError } from '../gostd/oserr.ts';
-import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
 import { normalizeCandidateList } from './tables.ts';
 import { RetiredModelSourceReason, type ConfigKey } from './keys.ts';
 import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from './memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
 import type { Plan } from './mapping.ts';
 import { pathFor, loadWorkspaceYAMLBytes } from './wsyaml.ts';
-import { withWriteLock } from './writelock.ts';
 
 /** The mutable line view of one file. */
 export class ConfigLines {

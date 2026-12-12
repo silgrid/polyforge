@@ -8,7 +8,7 @@ import { goQuote, trimSpace } from '../gostd/text.ts';
 import { isAbs, splitList } from '../gostd/filepath.ts';
 import { parseDuration } from '../gostd/duration.ts';
 import { atoi, parseFloat64, parseBool } from '../gostd/strconv.ts';
-import { coreFlatKeys, parseQuotedArray, parseQuotedValue, type KV } from './toml.ts';
+import { coreFlatKeys, parseQuotedArray, parseQuotedValue, type KV } from '@polyforge/kernel';
 
 export const LangEN = 'en';
 export const LangZhCN = 'zh-CN';

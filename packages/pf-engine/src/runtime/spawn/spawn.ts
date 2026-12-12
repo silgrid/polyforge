@@ -19,7 +19,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { EnvStepAccess, compileStep } from '@polyforge/harness/access';
 import { StderrDrainMs, attachPi, type ClaudeFrames, type PiFrames, type Stdio } from '@polyforge/harness/frame';
 import { createPiSelfCheck, type PiSelfCheck } from '@polyforge/harness/picompat';
-import { PfError, WrappedError, asError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError, asError, errorText } from '@polyforge/kernel';
 import * as harness from '@polyforge/pf-core/harness';
 import {
   StderrIncompleteNote, messageText, piSubagents,

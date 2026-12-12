@@ -7,7 +7,9 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { capsule, config, workflow } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as config from '@polyforge/pf-core/config';
+import * as workflow from '@polyforge/pf-core/workflow';
 import {
   CauseGateFailRewind,
   CauseInfraFailure,

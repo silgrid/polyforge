@@ -5,7 +5,7 @@
 // it does not map, an unbound Cell leaves the judgement to AIHub.
 
 import { UnmappedError, type Plan } from '@polyforge/pf-core/config';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 
 /** Go unboundProjectRequired: a project-taking verb without --project on an unbound Cell (nothing is sent). */

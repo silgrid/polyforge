@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { OversizeRefusal, type RefusedBlob } from '../../src/gitops/index.ts';
 import { EvPushFailed } from '../../src/observe/events.ts';
 import type { PushFunc } from '../../src/observe/monitor.ts';

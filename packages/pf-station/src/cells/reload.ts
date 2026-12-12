@@ -26,7 +26,7 @@ import {
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
-import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import type { CellCore } from './core.ts';
 import { KeyAppliedOutcome, KeyRemovedOutcome, checkConnectionChange, checkServerChange } from './drain.ts';
 

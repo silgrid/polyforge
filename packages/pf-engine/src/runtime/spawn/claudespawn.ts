@@ -27,7 +27,7 @@ import { join } from 'node:path';
 import { applyClaudeStep, compileStep } from '@polyforge/harness/access';
 import { ClaudeStreamInputArgs, ClaudeStreamOutputArgs, attachClaude } from '@polyforge/harness/frame';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError } from '@polyforge/kernel';
 import * as harness from '@polyforge/pf-core/harness';
 import type { Params, Spawner } from '../../spawn/index.ts';
 import { fillDefaults } from '../../supervise/index.ts';

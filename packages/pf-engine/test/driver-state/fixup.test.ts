@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { decode } from '@polyforge/pf-core/contract';
 import { stepOf, transition, type StepResult, type StepSpec } from '../../src/driver/state/index.ts';
 import { completedResult, gateSpec, mustInit, mustStart, spec, testEnv, type TestEnv } from './helpers.ts';

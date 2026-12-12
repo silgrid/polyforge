@@ -12,7 +12,7 @@ import { appendFile, mkdir, readFile, rename, stat, writeFile } from 'node:fs/pr
 import { join } from 'node:path';
 import { promisify } from 'node:util';
 import { DirRuntimeState, ExecutionJSON, SpawnJournalFile, type Execution } from '@polyforge/pf-core/capsule';
-import { at } from '@polyforge/pf-core/crashpoint';
+import { at } from '@polyforge/kernel';
 import { commitPush } from '@polyforge/pf-engine/gitops';
 import type { Runtime } from '@polyforge/pf-engine/runtime/core';
 import { processStartStamp } from '@polyforge/pf-engine/runtime/proc';

@@ -13,7 +13,7 @@
 import { readFile, rename } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, go, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync } from '@polyforge/kernel';
 import { stateFilePerm, type RuntimeCore } from './core.ts';
 import { isNotExist, readFileError } from '@polyforge/pf-core/gostd';
 

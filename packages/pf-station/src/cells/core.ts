@@ -13,7 +13,7 @@ import type { KeyObject } from 'node:crypto';
 import type { CallOptions, Forwarded } from '@polyforge/pf-core/aihub';
 import type { Config, LiveState, Plan } from '@polyforge/pf-core/config';
 import type { api, cli } from '@polyforge/pf-core/contract';
-import type { workflow } from '@polyforge/pf-core';
+import type * as workflow from '@polyforge/pf-core/workflow';
 import type { MachineKey } from './files.ts';
 import type { MachineFaceState } from './machineface.ts';
 import { AsyncLock } from './lock.ts';

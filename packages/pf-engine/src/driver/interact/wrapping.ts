@@ -3,10 +3,9 @@
 // another machine's re-claim marks it again. A hub that will not take it parks the work item with the reason rather
 // than run the wrap with the work item still showing running.
 
-import { asPfError, errorText } from '@polyforge/pf-core/errors';
+import { asPfError, errorText, abortableSleep } from '@polyforge/kernel';
 import { currentSpawnN } from '../loop/index.ts';
 import { TransBlocked, emit, transition, type DriverCore } from '../state/index.ts';
-import { abortableSleep } from '@polyforge/pf-core/wait';
 
 /** Attempts of a transient failure before the wrap parks (a typed refusal parks at once). */
 const WrappingAttempts = 3;

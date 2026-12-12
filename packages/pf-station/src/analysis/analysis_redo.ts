@@ -21,7 +21,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { ERROR_CODES, formatTime, go, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, dropPlanReviewSection, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { terminal } from '@polyforge/pf-engine/task';

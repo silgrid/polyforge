@@ -16,7 +16,7 @@
 import { goQuote, trimSpace, sortedGo } from '../gostd/text.ts';
 import {
   Decoder, MappingNode, ScalarNode, SequenceNode, decodeBool, decodeInt, unmarshal, unmarshalNode, y, YAMLError, type Node,
-} from '../yaml/index.ts';
+} from '@polyforge/kernel';
 import { normalizeCandidate, CandidateError } from './candidate.ts';
 import {
   CodeContractMissing, CodeContractRetired, CodeContractVersion, CodeDefinitionFront, CodeDefinitionMissing, CodeDescription,

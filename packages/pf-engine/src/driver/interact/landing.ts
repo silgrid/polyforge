@@ -6,12 +6,11 @@
 // cfg.intervalLeases (K0 driver.IntervalLeases, implemented by E4); tokens never reach a step, an event or a log.
 // leaseInterval is D2a's (driver/state).
 
-import { gostd } from '@polyforge/pf-core';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { driver } from '../../seams/index.ts';
 import { currentSpawnN, fact, snapshot } from '../loop/index.ts';
 import { TransLeaseMark, TransLeaseReentry, emit, leaseInterval, now, stepBlockedPrefix, transition, type DriverCore } from '../state/index.ts';
-import { WrappedError } from '@polyforge/pf-core/errors';
-import { abortableSleep } from '@polyforge/pf-core/wait';
+import { WrappedError, abortableSleep } from '@polyforge/kernel';
 
 /** Go's `hold.(leaseCycleInfo)`: the optional face a station lease group implements. */
 function cycleInfoOf(hold: driver.IntervalLease): driver.LeaseCycleInfo | null {

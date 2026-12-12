@@ -5,7 +5,6 @@
 
 export * from './cellcfg.ts';
 export * from './mapping.ts';
-export * from './toml.ts';
 export * from './daemon.ts';
 export * from './python.ts';
 export * from './tables.ts';
@@ -20,4 +19,3 @@ export * from './wsyaml.ts';
 export * from './compose.ts';
 export * from './pimodels.ts';
 export * from './yamledit.ts';
-export * from './writelock.ts';

@@ -12,7 +12,7 @@
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { go, GoTyped, marshal } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import { DefaultProfile, HostSet, initMemoryPolicy } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { init as initLayout, ScratchDir, WwwDir, type InitResult } from '@polyforge/pf-core/layout';

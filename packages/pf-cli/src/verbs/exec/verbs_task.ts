@@ -10,7 +10,7 @@
 // with the station (F1 calls them directly).
 
 import { cli as cliT, decode, go, marshal, quote, type GoType } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { workflow } from '@polyforge/pf-core';
+import * as workflow from '@polyforge/pf-core/workflow';
 import type { driver } from '../../src/seams/index.ts';
 import { Workflow } from '../../src/driver/state/index.ts';
 import {

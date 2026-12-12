@@ -14,10 +14,10 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeLockDir, asPfError } from '@polyforge/kernel';
 import {
-  defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, loadFileConfig, writeLockDir,
+  defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, loadFileConfig,
 } from '@polyforge/pf-core/config';
-import { asPfError } from '@polyforge/pf-core/errors';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { cellAdd, cellList, cellRemove, cellRotateKey, checkFileExpectation, expectsAbsent, parseConfigWriteArgs } from '../../src/verbs/config/index.ts';
 import { udsTransport } from '../../src/transport/index.ts';

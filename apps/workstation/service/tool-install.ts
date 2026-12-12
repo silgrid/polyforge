@@ -6,7 +6,7 @@ import { open } from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { record } from './http.ts';
 import { procStat } from './pi-extensions/common.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 // What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
 // pf doctor in host-health.ts): a failure with its page sentence

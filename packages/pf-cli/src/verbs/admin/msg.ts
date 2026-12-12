@@ -19,7 +19,7 @@
 // cut-list D2: `msg analyze` and `msg prompt` are gone (usage, refusals).
 
 import { api, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, printTable } from '../../render/index.ts';

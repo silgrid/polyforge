@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
 import { ErrClaimClosed } from '@polyforge/pf-engine/runtime/core';
 import type { runtime } from '@polyforge/pf-engine/seams';

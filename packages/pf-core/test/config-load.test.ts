@@ -10,8 +10,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { UnknownKeyError, asError } from '@polyforge/kernel';
 import {
-  AmbiguityError, DaemonKeyError, DuplicateError, HostSet, Plan, UnknownKeyError, asError, dataDir,
+  AmbiguityError, DaemonKeyError, DuplicateError, HostSet, Plan, dataDir,
   defaultConfigPath, defaultServer, loadCellFile, loadConfig, memoryPolicyFor, parseConfigText, parseDaemonTable,
   resolveContainerEngine, validateConfigForDaemon, zeroDaemonSettings, type Config,
 } from '../src/config/index.ts';

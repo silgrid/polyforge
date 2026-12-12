@@ -1,7 +1,7 @@
 // Gate G3 (polyforge#286 dev.29 D1f): a station killed with SIGKILL at each of the scene's crash points —
 // quarantine.between and the graft's adopt.published, adopt.carriers, adopt.retired — leaves a state the next claim
 // completes from, with the same result as an uninterrupted run, and a further claim changes nothing (idempotent).
-// The kill is the real one: a child process runs the operation under PF_CRASH_AT and @polyforge/pf-core/crashpoint
+// The kill is the real one: a child process runs the operation under PF_CRASH_AT and kernel's crash point
 // SIGKILLs it at the point.
 
 import { test } from 'node:test';

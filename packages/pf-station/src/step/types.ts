@@ -4,7 +4,7 @@
 // per Cell.
 
 import type { AihubClient } from '@polyforge/pf-core/aihub';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import type { token } from '@polyforge/pf-engine/seams';
 import type { Workflow } from '@polyforge/pf-engine/driver/state';
 import type { Cell } from '../routes/index.ts';

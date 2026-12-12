@@ -9,7 +9,7 @@
 // refusals are the accident guard before any wire call.
 
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { GroupData, GroupMgmt, type Command } from './command.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 

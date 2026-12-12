@@ -11,7 +11,7 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync, existsSync } from 'node
 import { join } from 'node:path';
 import { readStepOverrides, writeStepOverrides, type StepOverride, type StepOverrides } from '@polyforge/pf-core/capsule';
 import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import type { api } from '@polyforge/pf-core/contract';
 import type { CommitPushResult } from '@polyforge/pf-engine/gitops';
 import {

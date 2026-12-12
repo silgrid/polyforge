@@ -15,8 +15,8 @@
 // face read. The relay runs on the Cell's own signed machine face: no credential leaves the station.
 
 import { ERROR_CODES, api, decode, marshal, protocol, wistatus } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, errorText } from '@polyforge/pf-core/errors';
-import { gostd } from '@polyforge/pf-core';
+import { asPfError, PfError, errorText } from '@polyforge/kernel';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { stepOriginRefusal } from '../guard/index.ts';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { contextOf, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';

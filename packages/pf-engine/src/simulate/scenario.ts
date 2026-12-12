@@ -15,11 +15,11 @@
 
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { gostd } from '@polyforge/pf-core';
+import * as gostd from '@polyforge/pf-core/gostd';
 import type { Lane } from '@polyforge/pf-core/workflow';
 import {
   AliasNode, Decoder, decodeNode, MappingNode, nodeShortTag, ScalarNode, y, YAMLError, YAMLTypeError, type Node,
-} from '@polyforge/pf-core/yaml';
+} from '@polyforge/kernel';
 
 const { compareGo, goQuote } = gostd;
 

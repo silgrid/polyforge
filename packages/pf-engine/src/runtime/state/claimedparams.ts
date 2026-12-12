@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { DirWorkflows, readStepOverrides, writeStepOverrides, type StepOverride } from '@polyforge/pf-core/capsule';
 import { load as loadLane, paramValueProblem, type Step } from '@polyforge/pf-core/workflow';
 import { GoRawJSON } from '@polyforge/pf-core/contract';
-import { WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { WrappedError, errorText } from '@polyforge/kernel';
 import type { JobCore, RuntimeCore } from './core.ts';
 import {
   StepParamsKey, mergePendingAspects, publish, sprintContractErrors, stepParamsOfAttrs, type CommitPushFn, type StepParamAttr,

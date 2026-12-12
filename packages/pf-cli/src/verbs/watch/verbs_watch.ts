@@ -18,7 +18,7 @@
 
 import { pathEscape, queryEscape, GoValues, trimSpace } from '@polyforge/pf-core/gostd';
 import { api, decode, ERROR_CODES, marshal, protocol } from '@polyforge/pf-core/contract';
-import { PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import type { FlagSet } from '../../kernel/flag.ts';

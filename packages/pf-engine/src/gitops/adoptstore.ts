@@ -6,7 +6,7 @@
 // refs/pf-wip/*) into the work item's hub repo with the session credential,
 // so the claim restores the task repos from the hub as any re-claim does.
 
-import { PfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
 
 import { seams } from './seams.ts';

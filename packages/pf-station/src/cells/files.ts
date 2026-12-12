@@ -8,7 +8,7 @@ import { randomBytes, type KeyObject } from 'node:crypto';
 import { constants as fsc } from 'node:fs';
 import { link, open, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync } from '@polyforge/kernel';
 import { normalizeServer } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, marshal, marshalIndent, type GoType } from '@polyforge/pf-core/contract';

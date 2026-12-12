@@ -20,7 +20,7 @@ import { isNotExist } from '@polyforge/pf-core/gostd';
 import { liveJobs, scanRetainedDirs, terminalState, workItemStates, type RetainedDir } from './gitdirs.ts';
 import { ownsCapsule, proxyClient, type DoctorRun } from './ladder.ts';
 import { capRows, fmtSize, startStation, type Row } from './report.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** One removable directory of one prune run. */
 interface GCCandidate {

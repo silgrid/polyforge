@@ -11,16 +11,16 @@
 // them with an explicit stack, so depth costs heap, not native stack. Read
 // `x = yield this.f(a)` as Go's `x = p.f(a)`.
 
-import { parseDuration } from '../gostd/duration.ts';
+import { parseDuration } from '../../../pf-core/src/gostd/duration.ts';
 import { failf, goPanic, idx } from './errors.ts';
-import { decodeGoString, goQuote } from '../gostd/text.ts';
+import { decodeGoString, goQuote } from '../../../pf-core/src/gostd/text.ts';
 import { GoTime } from './gotime.ts';
 import {
   AliasNode, copyNode, DocumentNode, indicatedString, isZeroNode, MappingNode, nodeShortTag, ScalarNode, SequenceNode,
   zeroNode, type Node,
 } from './node.ts';
 import { binaryTag, mapTag, mergeTag, nullTag, resolve, seqTag, shortTag, strTag } from './resolve.ts';
-import { formatFloatG } from '../gostd/strconv.ts';
+import { formatFloatG } from '../../../pf-core/src/gostd/strconv.ts';
 import { GENERAL_MAP_TYPE, IFACE_SLICE_TYPE, STRING_MAP_TYPE, y, type YField, type YType } from './types.ts';
 import { GoAnyMap, goKey, GoUint, type GoValue } from './values.ts';
 

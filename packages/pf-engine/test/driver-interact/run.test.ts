@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import { marshal } from '@polyforge/pf-core/contract';
 import type { driver } from '../../src/seams/index.ts';
 import { append } from '../../src/stepcall/index.ts';
@@ -30,7 +30,7 @@ import {
 import { confirmedUser } from '../../src/driver/prompt/index.ts';
 import { DispositionQueued, DispositionStarted } from '../../src/spawn/index.ts';
 import { Link } from '../../src/supervise/index.ts';
-import { workflow } from '@polyforge/pf-core';
+import * as workflow from '@polyforge/pf-core/workflow';
 import { EventLog, FixedClock, asks, gateSpec, needs, readExec, rfc, spec, tempDir, testLane, waitUntil } from './helpers.ts';
 import { FakeSpawner, done, gateFAIL, piUserMessage, type FakeEntry } from './runkit.ts';
 

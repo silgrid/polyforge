@@ -11,11 +11,10 @@
 
 import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, PfError, errorText } from '@polyforge/kernel';
 import { ChildrenJSON, EpicChildren, EpicResume, EpicResumeJSON, TargetBranchJSON, type EpicChild } from '@polyforge/pf-core/capsule';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api } from '@polyforge/pf-core/contract';
-import { PfError, errorText } from '@polyforge/pf-core/errors';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
 import { isNotExist, readFileAsync } from '@polyforge/pf-core/gostd';
 import type { SceneHost } from './host.ts';

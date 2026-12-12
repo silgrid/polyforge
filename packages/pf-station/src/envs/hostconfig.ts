@@ -7,9 +7,8 @@
 
 import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
 import { envNameRe } from '@polyforge/pf-core/workflow';
 
 export type ValueKind = 'vars' | 'credentials';

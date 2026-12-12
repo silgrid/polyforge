@@ -14,8 +14,9 @@
 import { constants as fsc } from 'node:fs';
 import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { capsule, workflow } from '@polyforge/pf-core';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as workflow from '@polyforge/pf-core/workflow';
+import { writeAsync, WrappedError, errorText } from '@polyforge/kernel';
 import {
   DirArtifacts,
   DirDownloads,
@@ -30,7 +31,6 @@ import {
 } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { WrappedError, errorText } from '@polyforge/pf-core/errors';
 import * as harness from '@polyforge/pf-core/harness';
 import {
   SharedDir,

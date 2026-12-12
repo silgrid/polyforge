@@ -11,7 +11,7 @@
 
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { afterDependenciesOf, appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';
 import { milestoneAfterCutoff } from '@polyforge/pf-core/release';
 import { trimSpace } from '@polyforge/pf-core/gostd';

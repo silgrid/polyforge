@@ -1,7 +1,7 @@
 // crashchild.ts — a station stand-in the crash-window test kills
 // (polyforge#286 dev.29 D3a): it writes the ledger the way the station's
 // /step/call route and the pending-writes executor do, and dies by SIGKILL
-// at the crash point PF_CRASH_AT names (pf-core crashpoint.at, read once at
+// at the crash point PF_CRASH_AT names (kernel's at, read once at
 // start). Usage: node --conditions=source crashchild.ts <mode> <capsuleDir> <hubFile>
 //
 //   call    — append the hand-off's call line, crash at d3a.call (before the
@@ -13,7 +13,7 @@
 //             after the hub write and before its exec line.
 
 import { readFileSync, writeFileSync } from 'node:fs';
-import { at } from '@polyforge/pf-core/crashpoint';
+import { at } from '@polyforge/kernel';
 import { KindCall, KindResult, OutcomeOK, StatusDone, VerbHandoff, append, type Op } from '@polyforge/pf-engine/stepcall';
 import { execute } from '@polyforge/pf-engine/pendingwrites';
 

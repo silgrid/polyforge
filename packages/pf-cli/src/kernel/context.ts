@@ -23,7 +23,7 @@ import {
   loadFileConfig, matchCwd, unknownProfileDetail, validName, type Config, type CwdCandidate, type IndexEntry, type Plan,
 } from '@polyforge/pf-core/config';
 import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
-import { asPfError, PfError, WrappedError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { callEngine, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
 import type { Writer } from './flag.ts';
 import type { EngineTransport, OpContext, OpIdentity } from './op.ts';

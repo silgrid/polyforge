@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { lookPathSync } from '@polyforge/pf-core/exec';
+import { lookPathSync } from '@polyforge/kernel';
 import { gitIdentityCheck } from '../../src/verbs/doctor/gitident.ts';
 import { doctorChecks, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { seams } from '../../src/verbs/doctor/seams.ts';

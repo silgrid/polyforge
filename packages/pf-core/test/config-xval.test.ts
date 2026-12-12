@@ -33,9 +33,10 @@ import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot } from '../scripts/gen-contract.ts';
+import { asError } from '@polyforge/kernel';
 import {
   ApiError, AmbiguityError, AmbiguousCwdError, DaemonKeyError, DuplicateError, HostSet, KeyError, Plan, TableKeyError,
-  asError, conflicts, discover, editConfigFile, initMemoryPolicy, loadFileConfig, matchCwd,
+  conflicts, discover, editConfigFile, initMemoryPolicy, loadFileConfig, matchCwd,
   memoryPolicyFor, normalizeServer, parseConfigText, renderCellFile, validateConfigForDaemon,
   type Config, type Entry, type IndexEntry, type Party,
 } from '../src/config/index.ts';

@@ -13,7 +13,7 @@ import { ContractVersion, contractErrorText, LaneSet } from '@polyforge/pf-core/
 import { missingLanes, missingLanesText, projectLaneSets } from '../../shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** render.go itemList[WIView]. */
 const WIList: GoType<{ items: cli.WIView[] | null }> = go.struct('cli.itemList[WIView]', () => [go.field('items', go.slice(cli.WIView))]);

@@ -6,7 +6,7 @@
 // its stamps. Nobody concludes a note: the wrap marks it, and what needs a person goes to a work item.
 
 import { api, decode, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';

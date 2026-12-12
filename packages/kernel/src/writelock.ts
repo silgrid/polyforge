@@ -23,15 +23,15 @@
 // not start with ".polyforge.yaml." (the disposable-backup prefix
 // layout/workspace.ts strayEntries reports), so `pf doctor` never lists it.
 //
-// pf-core does not import pf-engine: the /proc reads are local.
+// Keep /proc reads local so kernel does not depend on the engine.
 
 import * as fs from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { base, dir, join } from '../gostd/filepath.ts';
-import { mkdirAll } from '../gostd/fs.ts';
-import { decodeGoString, fsPath } from '../gostd/text.ts';
-import { errnoCode, pathError } from '../gostd/oserr.ts';
-import { parseProcStat } from '../proc/index.ts';
+import { base, dir, join } from '../../pf-core/src/gostd/filepath.ts';
+import { mkdirAll } from '../../pf-core/src/gostd/fs.ts';
+import { decodeGoString, fsPath } from '../../pf-core/src/gostd/text.ts';
+import { errnoCode, pathError } from '../../pf-core/src/gostd/oserr.ts';
+import { parseProcStat } from './proc/index.ts';
 
 /** The suffix of a cli.toml / cli-<profile>.toml lock directory: `<file>.wlock`. */
 export const ConfigLockSuffix = '.wlock';

@@ -7,7 +7,7 @@
 //
 // conformance/tables/secretpat-vectors.json is written by
 // `PF_WRITE_B3_VECTORS=1 go test ./conformance/go/secretpatvec` and pinned
-// by the same test without the switch; packages/pf-core's
+// by the same test without the switch; packages/kernel's
 // test/secretpat.test.ts replays every vector. secretpat stays with AIHub
 // (its message write), so the package survives the Go engine's deletion.
 package secretpatvec

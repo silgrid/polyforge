@@ -10,7 +10,7 @@
 
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { protocol } from '@polyforge/pf-core/contract';
-import { WrappedError } from '@polyforge/pf-core/errors';
+import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import { type FlagSet, type Writer } from '../../kernel/flag.ts';
 import { goQuote, padRunes } from '@polyforge/pf-core/gostd';

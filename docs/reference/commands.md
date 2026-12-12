@@ -218,7 +218,7 @@ when it is stale):
 | `pf help` group | Verbs |
 | --- | --- |
 | Data-plane verbs (via the daemon to the Cell's aihub) | `file`, `queue`, `cancel`, `recall`, `remember`, `memory`, `fleet`, `feedback`, `msg` |
-| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume --host`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
+| Execution-plane verbs (local daemon UDS face) | `submit`, `answer`, `pause`, `resume`, `wrap`, `override`, `params`, `ops`, `watch`, `task`, `step` |
 | Management face (M1–M5) | `whoami`, `users`, `api-keys`, `machines`, `projects`, `backup`, `cell`, `config`, `workflows` |
 | Diagnostics | `doctor`, `version`, `init` |
 | Process | `aihub` |

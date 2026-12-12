@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import type { TestContext } from 'node:test';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { ExecutionJSON } from '@polyforge/pf-core/capsule';
 import type { RuntimeCore } from '../../src/runtime/state/index.ts';
 import {

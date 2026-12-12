@@ -12,7 +12,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ERROR_CODES, decode, wistatus, type api } from '@polyforge/pf-core/contract';
 import { CapsuleJSON, ExecutionJSON, Execution, Identity } from '@polyforge/pf-core/capsule';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 import { parsePrepReport, releasePlanOf } from '@polyforge/pf-core/workflow';
 import { StateRunning } from '@polyforge/pf-engine/task';
 import { pathName } from '@polyforge/pf-engine/runtime/core';

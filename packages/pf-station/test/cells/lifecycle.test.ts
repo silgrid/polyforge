@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Plan } from '@polyforge/pf-core/config';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { Router, answerJSON, type Identity } from '../../src/routes/index.ts';
 import {
   ExecDisabledNoWorkspace,

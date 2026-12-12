@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { capsule } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { Fixture, T, c4Body, writeLane } from './fixtures.ts';
 

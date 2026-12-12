@@ -29,7 +29,7 @@
 // Node errno in `code` (ENOENT = os.ErrNotExist).
 
 import { readFile } from 'node:fs/promises';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync } from '@polyforge/kernel';
 import { unmarshalAny } from './goio.ts';
 import { pathError, decodeGoString, trimSpace } from '@polyforge/pf-core/gostd';
 

@@ -9,7 +9,7 @@
 
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 
 /** Go proxyPrefix + "memories": the DECODED business path of the memory create the proxy stamps. */
 export const memoryCreateBizPath = '/api/v1/memories';

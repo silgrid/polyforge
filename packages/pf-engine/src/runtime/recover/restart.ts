@@ -22,8 +22,7 @@
 
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
-import { at } from '@polyforge/pf-core/crashpoint';
-import { PfError, asPfError, errorText } from '@polyforge/pf-core/errors';
+import { at, PfError, asPfError, errorText } from '@polyforge/kernel';
 import {
   EventCloseRefused, FinishBlocked, FinishPaused, RTFinished, call, claim, claimRefused, closeParked, closePending,
   closeRetryNote, dropJob, errAbandoned, errStopped, hubUnavailable, isStaleSession, newJob, parkKindRelease,

@@ -6,7 +6,7 @@
 // AIHub client for the Cell, its own dispatcher as the engine), so a check
 // the op makes cannot be bypassed by calling the station directly.
 //
-// Errors: an op throws; a typed refusal is a PfError (pf-core/errors, F1:
+// Errors: an op throws; a typed refusal is a PfError (kernel:
 // code/detail/extra), anything else is a plain Error ("pf: <message>",
 // exit 1 on the CLI). Go: the verbs' `error` return.
 

@@ -8,7 +8,8 @@ import { spawn } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { editConfigFile, writeLockDir, LockOwnerFile } from '@polyforge/pf-core/config';
+import { writeLockDir, LockOwnerFile } from '@polyforge/kernel';
+import { editConfigFile } from '@polyforge/pf-core/config';
 import { tempDir } from './harness.ts';
 
 const T = { timeout: 60_000 };

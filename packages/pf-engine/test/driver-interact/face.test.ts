@@ -3,7 +3,7 @@
 // D2d/interface.md §2) — and the entry exports exactly the frozen names.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import type { protocol } from '@polyforge/pf-core/contract';
 import type { driver, runtime } from '../../src/seams/index.ts';
 import type { WakeUp } from '../../src/supervise/index.ts';

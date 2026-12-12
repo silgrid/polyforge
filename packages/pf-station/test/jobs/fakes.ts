@@ -11,9 +11,9 @@ import * as wfLane from '@polyforge/pf-core/workflow';
 import { applyAspectAt, mutateOverlay } from '@polyforge/pf-engine/runtime/state';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { api, protocol } from '@polyforge/pf-core/contract';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import { appendAsk } from '@polyforge/pf-core/capsule';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import { AihubError } from '@polyforge/pf-core/aihub';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import type { Wake } from '@polyforge/pf-engine/driver/interact';
@@ -71,7 +71,7 @@ export class FakeRuntime implements runtime.RuntimeFacade {
   stageAdoptImpl: (item: api.WorkItem, bundle: string) => Promise<runtime.AdoptInfo> = async () => {
     throw new Error('stageAdopt not set');
   };
-  loadWorkspaceImpl: (project: string) => Promise<import('@polyforge/pf-core').config.WorkspaceConfig | null> = async () => null;
+  loadWorkspaceImpl: (project: string) => Promise<import('@polyforge/pf-core/config').WorkspaceConfig | null> = async () => null;
   checkBundleImpl: (wi: string, project: string, bundle: string) => Promise<void> = async () => {};
   applyImpl: (wi: string, ch: runtime.OverrideChange) => Promise<runtime.OverrideOutcome> = async () => {
     throw new Error('applyStepOverride not set');

@@ -1,4 +1,4 @@
-// crashpoints.ts — the crash points of the kill -9 tests (@polyforge/pf-core/crashpoint arms one by name): every
+// crashpoints.ts — the crash points of the kill -9 tests (kernel's at() arms one by name): every
 // point the Go pf named, with the package and file it lived in, and whether the TS rewrite keeps it under the same
 // name. Hand-maintained since dev.30 (polyforge#286 ROUTES); it was generated from the dev.28 Go pf's crash-point
 // registry until then.

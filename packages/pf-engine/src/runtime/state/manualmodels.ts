@@ -10,7 +10,7 @@
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, go, marshalIndent } from '@polyforge/pf-core/contract';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync } from '@polyforge/kernel';
 import { stateFilePerm, type RuntimeCore } from './core.ts';
 import { isNotExist } from '@polyforge/pf-core/gostd';
 

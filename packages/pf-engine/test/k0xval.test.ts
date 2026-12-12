@@ -5,7 +5,7 @@
 // was deleted; frozengo.ts).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { stepmem } from '@polyforge/pf-core';
+import * as stepmem from '@polyforge/pf-core/stepmem';
 import { envParamName, messageText, piSubagents } from '../src/spawn/index.ts';
 import { frozenGo } from './frozengo.ts';
 

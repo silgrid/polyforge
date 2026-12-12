@@ -8,7 +8,7 @@
 // station's /aihub proxy refuses a step or task token; a step agent holds no AIHub key.
 
 import { api, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
-import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError } from '@polyforge/kernel';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 

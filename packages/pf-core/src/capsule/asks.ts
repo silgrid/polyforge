@@ -8,7 +8,7 @@
 import { mkdir, open, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { decode, go, marshal, type GoType } from '../contract/index.ts';
-import { WrappedError } from '../errors/index.ts';
+import { WrappedError } from '@polyforge/kernel';
 import { goDecodeUTF8, trimSpace } from '../gostd/text.ts';
 import type { GoInt } from './layout.ts';
 

@@ -18,7 +18,7 @@
 
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, go, type GoType, type api } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
 import { ModePlanReview } from './prep.ts';
 import { StateRunning, type Task } from '@polyforge/pf-engine/task';

@@ -10,7 +10,7 @@ import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { ERROR_CODES, GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import {
   FinishBlocked, FinishPaused, FinishWrapped, OBNeedsRecovery, RTFinished, RTStarted, applyOB, call, close, hubUnavailable,
   newRuntime, sessionPathFor, start, stop, type Runtime,

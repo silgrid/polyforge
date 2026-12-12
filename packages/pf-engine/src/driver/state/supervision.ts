@@ -18,7 +18,8 @@
 // The streaks are read from the archived attempts within the streak era, so a crash-recovered driver decides
 // exactly as its predecessor would have.
 
-import { capsule, gostd } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
 import {
   CauseEndedWithoutResult,
   CauseHarnessSilent,
@@ -51,7 +52,7 @@ import {
   type TransitionRequest,
 } from './transition.ts';
 import { toolWindowMs, type StepSpec } from './workflow.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 // Failure causes recorded on attempts (Attempt.failure_cause): the supervisor verdict causes plus the driver's
 // own exit sub-classes.

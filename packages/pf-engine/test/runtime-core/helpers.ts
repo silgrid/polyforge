@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Plan } from '@polyforge/pf-core/config';
 import { ERROR_CODES, type api, type protocol } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import {
   StateClaiming, StateRunning, jobOf, persistLog, type Config, type JobCore,

@@ -16,7 +16,7 @@ import { asLoadError, ContractVersion } from '@polyforge/pf-core/workflow';
 import * as simulate from '@polyforge/pf-engine/simulate';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import { emitJSON, goAbs, loadLaneDir, onlyFlags, stringFlag, Wrapped } from './common.ts';
-import { errorText } from '@polyforge/pf-core/errors';
+import { errorText } from '@polyforge/kernel';
 
 /** simulateDoc is `pf workflows simulate`'s document. */
 export interface SimulateDoc {

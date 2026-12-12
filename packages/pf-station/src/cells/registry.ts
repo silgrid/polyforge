@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { DefaultProfile, cellFileName, conflicts, mappedWorkspaces, unknownProfileDetail, type CellConfig, type Plan } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '@polyforge/pf-core/contract';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import { cellDir } from '@polyforge/pf-core/layout';
 import type { Cell, CellResolver } from '../routes/index.ts';
 import type { CellCore } from './core.ts';

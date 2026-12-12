@@ -7,7 +7,7 @@
 // station's /aihub proxy refuses a step or task token; a step reports through `pf step followup` instead.
 
 import { api, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, errorText, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { AihubClient, FollowupFilter } from '@polyforge/pf-core/aihub';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, subFlags, type Writer } from '../../kernel/flag.ts';

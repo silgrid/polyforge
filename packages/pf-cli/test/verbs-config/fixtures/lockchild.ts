@@ -5,7 +5,8 @@
 //                                                               each a read-modify-write through editConfigFile
 //   node --conditions=source lockchild.ts sleep                 print "up", wait to be killed (a live stranger pid)
 
-import { editConfigFile, withWriteLock } from '@polyforge/pf-core/config';
+import { withWriteLock } from '@polyforge/kernel';
+import { editConfigFile } from '@polyforge/pf-core/config';
 
 const [mode, file, n] = process.argv.slice(2);
 

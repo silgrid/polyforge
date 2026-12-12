@@ -14,10 +14,10 @@
 //
 // Reach: step agents only (stepcall.ts), and only their own work item.
 
-import { gostd } from '@polyforge/pf-core';
+import * as gostd from '@polyforge/pf-core/gostd';
 import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
 import { ERROR_CODES, api, go, marshal, wistatus, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
-import { asPfError, PfError } from '@polyforge/pf-core/errors';
+import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerJSON } from '../routes/index.ts';
 import { decodeArgs } from './args.ts';

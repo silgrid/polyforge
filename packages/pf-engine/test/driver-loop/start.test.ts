@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import { workflow } from '@polyforge/pf-core';
+import * as workflow from '@polyforge/pf-core/workflow';
 import type { Handle as SpawnHandle, Params, Spawner } from '../../src/spawn/index.ts';
 import { Link, type StepStarted } from '../../src/supervise/index.ts';
 import { Handle, finishHandle, start } from '../../src/driver/loop/start.ts';

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import {
   FinishPaused, FinishWrapped, checkBundle, claim, coreSeams, loadWorkspace, refusedBundles, start, stop,
 } from '@polyforge/pf-engine/runtime/core';

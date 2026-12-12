@@ -17,7 +17,7 @@
 //   milliseconds and would reorder two stamps of one millisecond.
 // - execution.json's integers (version, attempt_seq, round, dispatch, wall_ms) are numbers.
 
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import type { driver } from '../../seams/index.ts';
 import type { Delivery } from '../../spawn/index.ts';
 import { Queue } from '../../supervise/index.ts';

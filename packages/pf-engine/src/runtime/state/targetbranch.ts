@@ -15,8 +15,7 @@ import { join } from 'node:path';
 import { TargetBranchJSON } from '@polyforge/pf-core/capsule';
 import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
-import { PfError, errorText } from '@polyforge/pf-core/errors';
+import { writeAsync, PfError, errorText } from '@polyforge/kernel';
 import { childrenBranchTarget, validBranchName, type Lane } from '@polyforge/pf-core/workflow';
 import type { JobCore, RuntimeCore } from './core.ts';
 

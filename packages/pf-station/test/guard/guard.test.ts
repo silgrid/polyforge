@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { TokenRegistry, type Claims } from '@polyforge/pf-engine/token';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { agentRefusal, guardRefusal, identify, stepOriginRefusal, taskOriginRefusal } from '../../src/guard/index.ts';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import { Router, answerJSON, type Identity, type StationRoute } from '../../src/routes/index.ts';

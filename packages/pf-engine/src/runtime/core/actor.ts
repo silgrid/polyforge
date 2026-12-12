@@ -13,7 +13,7 @@
 // await outside a turn of the work item's own queue.
 
 import { ERROR_CODES } from '@polyforge/pf-core/contract';
-import { PfError, errorText } from '@polyforge/pf-core/errors';
+import { PfError, errorText } from '@polyforge/kernel';
 import { canonicalID, type JobCore, type mailbox } from '../state/index.ts';
 import { EventRetryExhausted } from './lifecycle.ts';
 import type { Runtime } from './runtime.ts';

@@ -24,12 +24,11 @@ import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
 import { go, decode, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, errorText } from '@polyforge/kernel';
 import { DirDownloads, MaxBlobBytes, OversizeManifest } from '@polyforge/pf-core/capsule';
 import { fields, compareGo, formatRFC3339NanoUTC, isNotExist } from '@polyforge/pf-core/gostd';
 import { seams } from './seams.ts';
 import { optsEnv, pushedRef, type Opts } from './gitops.ts';
-import { errorText } from '@polyforge/pf-core/errors';
 
 /** The event raised when a chain commit leaves files out for their size (body: files, limit, manifest). */
 export const EventChainOversizeLeftOut = 'chain_oversize_left_out';

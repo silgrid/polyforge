@@ -22,10 +22,9 @@
 // Not ported: analysis_queue.go:520's `|| t.Spec.Synchronous` (TS-SPLIT §9.1 E-4: no synchronous task remains).
 
 import { readFile, rename } from 'node:fs/promises';
-import { writeAsync } from '@polyforge/pf-core/atomicfile';
+import { writeAsync, PfError, asPfError } from '@polyforge/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, formatTime, go, marshal, marshalIndent, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { analysisItemCount, analysisUnconfirmed, hasAnalysis, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import { ErrClosed, ErrLimit, ErrorCancelled, ErrorTransientCapped, StateCapped, StateCompleted, StateFailed, StateInterrupted, type Task } from '@polyforge/pf-engine/task';

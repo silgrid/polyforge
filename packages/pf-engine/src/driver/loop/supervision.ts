@@ -9,8 +9,8 @@
 // never swallows its event (WakeUp wakes every waiter at once).
 
 import { setTimeout as delay } from 'node:timers/promises';
-import { gostd } from '@polyforge/pf-core';
-import { asError, WrappedError, errorText } from '@polyforge/pf-core/errors';
+import * as gostd from '@polyforge/pf-core/gostd';
+import { asError, WrappedError, errorText } from '@polyforge/kernel';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
 import type { UsageSummary } from '../../stepcall/index.ts';

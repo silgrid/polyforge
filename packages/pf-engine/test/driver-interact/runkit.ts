@@ -6,7 +6,7 @@
 import type { driver } from '../../src/seams/index.ts';
 import { messageText, DispositionStarted, type Delivery, type Message } from '../../src/spawn/index.ts';
 import { newDeliveryWatch, type DeliveryWatch } from '../../src/driver/prompt/index.ts';
-import type { capsule } from '@polyforge/pf-core';
+import type * as capsule from '@polyforge/pf-core/capsule';
 import type { Handoff } from '../../src/stepcall/index.ts';
 
 /** Go: fakeEntry. */

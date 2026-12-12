@@ -10,9 +10,11 @@
 // match plus the job's project — a cursor or a sort value a caller may send is dropped, and the empty-q browse
 // shape is refused before anything is forwarded.
 
-import { capsule, gostd, stepmem } from '@polyforge/pf-core';
+import * as capsule from '@polyforge/pf-core/capsule';
+import * as gostd from '@polyforge/pf-core/gostd';
+import * as stepmem from '@polyforge/pf-core/stepmem';
 import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { readCapsuleExecution } from './lanegraph.ts';

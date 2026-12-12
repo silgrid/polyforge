@@ -15,7 +15,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { GoRawJSON, api, decode, marshal, protocol } from '@polyforge/pf-core/contract';
 import { AihubError } from '@polyforge/pf-core/aihub';
-import { PfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/kernel';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { STATION_ROUTES } from '../../src/engine/station.ts';
 import type { WatchCell, WatchCtx, WatchFace } from '../../src/watch/index.ts';

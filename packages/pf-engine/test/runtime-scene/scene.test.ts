@@ -12,7 +12,7 @@ import { spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ChildrenJSON, EpicResumeJSON, TargetBranchJSON } from '@polyforge/pf-core/capsule';
-import { asPfError } from '@polyforge/pf-core/errors';
+import { asPfError } from '@polyforge/kernel';
 import { ContractVersion, SourceInstalled, SourceWorkspace, contentHash, laneDirs, loadStrict, readDefinition, splitFrontmatter } from '@polyforge/pf-core/workflow';
 import { commitPush } from '../../src/gitops/index.ts';
 import {

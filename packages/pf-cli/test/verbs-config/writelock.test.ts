@@ -11,10 +11,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, uti
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import {
-  editConfigFile, editWorkspaceYAMLFile, holderAlive, LockOwnerFile, readLockHolder, selfHolder, withConfigWriter, withWriteLock,
-  writeLockDir,
-} from '@polyforge/pf-core/config';
+import { selfHolder, writeLockDir, holderAlive, readLockHolder, LockOwnerFile, withWriteLock } from '@polyforge/kernel';
+import { editConfigFile, editWorkspaceYAMLFile, withConfigWriter } from '@polyforge/pf-core/config';
 import { strayEntries } from '@polyforge/pf-core/layout';
 
 const CHILD = join(dirname(fileURLToPath(import.meta.url)), 'fixtures', 'lockchild.ts');
