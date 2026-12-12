@@ -1,8 +1,9 @@
-// carries: packages/shared/src/envelope.ts
+// carries: packages/shared/src/envelope.ts conformance/tables/envelope-vectors.json
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign, verify } from 'node:crypto';
+import { createHash, createPublicKey, generateKeyPairSync, sign, verify } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { EnvelopeError, maxEnvelopeBytes, openEnvelope } from '../src/envelope.ts';
+import { EnvelopeError, maxEnvelopeBytes, openEnvelope, readEnvelope } from '../src/envelope.ts';
 import type { EnvelopeExpect } from '../src/envelope.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -52,4 +53,34 @@ test('another key or a bad signature is signature-invalid, anything else manifes
   // A key the caller cannot even read refuses as a bad signature, not a crash.
   assert.equal((() => { try { openEnvelope(envelope(payload()), expect, () => { throw new Error('bad key'); }); } catch (error) { return (error as EnvelopeError).code; } })(),
     'signature-invalid');
+});
+
+type Vector = { name: string; envelope: string; padTo?: number; expect: EnvelopeExpect; payload?: unknown; error?: string; message?: string };
+const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/envelope-vectors.json', import.meta.url), 'utf8')) as
+  { publicKey: string; keyId: string; cases: Vector[] };
+
+test('the shared envelope vectors: what opens, and every refusal\'s code and message', { timeout: 10_000 }, () => {
+  const key = createPublicKey(vectors.publicKey);
+  const fingerprint = createHash('sha256').update(key.export({ type: 'spki', format: 'der' })).digest('hex').slice(0, 16);
+  const ed25519 = (payload: Uint8Array, signature: Uint8Array) => verify(null, payload, key, signature);
+  assert.equal(vectors.keyId, `dev-${fingerprint}`);
+  for (const c of vectors.cases) {
+    const bytes = Buffer.from(c.envelope.padEnd(c.padTo ?? 0, ' '));
+    const read = () => readEnvelope(bytes, c.expect, ed25519, name => `${name}-${fingerprint}`);
+    if (c.error) {
+      assert.throws(read, (error: unknown) => error instanceof EnvelopeError && error.code === c.error && error.message === c.message, c.name);
+    } else {
+      const { keyId, payloadBytes, payload } = read();
+      assert.deepEqual(payload, c.payload, c.name);
+      assert.equal(keyId, (JSON.parse(c.envelope) as { key: string }).key, c.name);
+      assert.deepEqual(JSON.parse(new TextDecoder().decode(payloadBytes)), c.payload, c.name);
+    }
+  }
+});
+
+test('without the caller\'s key id rule, a pinned key id alone decides the key', { timeout: 10_000 }, () => {
+  const pinned = vectors.cases.find(c => c.name === 'the key id of another key')!;
+  const key = createPublicKey(vectors.publicKey);
+  assert.throws(() => openEnvelope(Buffer.from(pinned.envelope), pinned.expect, (p, s) => verify(null, p, key, s)),
+    { code: 'signature-invalid', message: `Envelope key is dev-0000000000000000, expected ${vectors.keyId}.` });
 });

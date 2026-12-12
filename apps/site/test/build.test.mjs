@@ -6,6 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { releaseVersion } from '../../../packages/shared/src/versions.ts';
 import { build, BuildError, DOCS, PRIMARY } from '../build.mjs';
 import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey } from './fixture.mjs';
 
@@ -84,6 +85,19 @@ test('refuses envelopes that do not verify or do not describe a mac app', () => 
   rejects(/payload: bad version/, { version: '0.3.0-rc' });
   rejects(/bad minMacOS/, { minMacOS: '14; rm' });
   rejects(/bad signing/, { signing: 'none' });
+});
+
+test('a client version is a release version: the shared vectors\' versions open, their invalid spellings are refused', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/release-versions.json', import.meta.url), 'utf8'));
+  // An envelope admits SemVer versions only (envelope.ts), so X.dev.N never reaches the page.
+  for (const [version] of vectors.ordered.filter(([version]) => releaseVersion.test(version))) {
+    const { dir } = run({ version }, { android: { minHost: version } });
+    rmSync(dir, { recursive: true });
+  }
+  for (const version of vectors.invalidPayloads) {
+    rejects(/payload: bad version|Payload version is missing or invalid/, { version }, {});
+    rejects(/android payload: bad minHost/, {}, { android: { minHost: version } });
+  }
 });
 
 test('refuses bad options and a non-empty output directory', () => {

@@ -7,13 +7,14 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 import type { AihubPlatform } from './aihub.ts';
+import { releaseVersion } from '../../../packages/shared/src/versions.ts';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';
 export const sudo = '/usr/bin/sudo';
 export const tailscale = '/usr/bin/tailscale';
 export const units = ['polyforge-aihub.service', 'polyforge-station.service'] as const;
-export const versionName = (s: string) => s.length <= 64 && /^\d+\.\d+\.\d+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/.test(s);
+export const versionName = (s: string) => s.length <= 64 && releaseVersion.test(s);
 export const snapshotName = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/.test(s) && !s.endsWith('.partial');
 const denied = (message: string): never => { throw new OpError(message); };
 const missing = (e: unknown) => (e as NodeJS.ErrnoException).code === 'ENOENT';
