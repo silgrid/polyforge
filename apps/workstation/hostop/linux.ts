@@ -336,10 +336,19 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     },
     async schema(v) {
       const r = await hub(v, 'migrate', ['--check']);
-      if (r.code === 0) return 'current';
-      if (r.code === 3 && r.stderr.includes('aihub-schema-pending')) return 'pending';
-      if (r.code === 1 && r.stderr.includes('aihub-schema-newer')) return 'newer';
-      check(r, 'aihub-schema-check-failed');
+      if (r.stderr === '') {
+        if (r.code === 0 && r.stdout === 'aihub migrate: up to date\n') return 'current';
+        if (r.code === 3) {
+          // Match the built-in schema floor and spelling used by the AIHub migration command.
+          const lines = r.stdout.split('\n');
+          if (lines.pop() === '' && lines.length > 0 &&
+            lines.every(line => /^pending v0\.(?:[3-9]|[1-9][0-9]+)\.(?:0|[1-9][0-9]*)(?![\s\S])/.test(line))) return 'pending';
+        }
+      }
+      if (r.code === 1 && r.stdout === '') {
+        if (/^pf aihub migrate: aihub-schema-newer: the store carries schema version\(s\) \[[^\r\n]+\] this binary does not embed — nothing changed\n(?![\s\S])/.test(r.stderr)) return 'newer';
+        if (r.stderr === `pf aihub migrate: CORE-508: another aihub process holds ${data}/service.lock\n`) denied('aihub-lock-held');
+      }
       return denied('aihub-schema-check-failed');
     },
     async migrate(v) { check(await hub(v, 'migrate', []), 'aihub-migrate-failed'); },
