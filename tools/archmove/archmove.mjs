@@ -206,7 +206,8 @@ for (const file of files) {
   if (target === 'packages/contract/tsconfig.json') next = next.replace(/"types":\s*\[\]/, '"types": ["node"]');
   if (target === 'apps/station/bundle/build-station.mjs') {
     const entry = dest('apps/workstation/service/src.ts');
-    next = next.replace(/resolve\(here, '\.\.', 'service'\)/, `resolve(repo, '${dirname(entry)}')`);
+    next = next.replace(/export const service = resolve\((?:here, '\.\.', 'service'|repo, '[^']+')\)/,
+      `export const service = resolve(repo, '${dirname(entry)}')`);
   }
   if (file === 'tools/gate/groups.tsv') next = gate(next);
   if (file === 'tools/gate/ci-coverage.tsv' && lane === 'M09') next = next.replaceAll('packages/harness', 'packages/session');

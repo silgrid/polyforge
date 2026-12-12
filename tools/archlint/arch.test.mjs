@@ -100,7 +100,7 @@ test('moves rewrite imports, calculated paths, split path literals and whole wor
   const old = 'packages/pf-cli';
   const kernel = `${old}/src/kernel/command.ts`;
   const file = `${old}/src/verbs/doctor/host.ts`;
-  const boot = 'apps/workstation/bundle/build.mjs';
+  const boot = 'apps/workstation/bundle/build-station.mjs';
   const { run, git, read, write } = repo(t, {
     [kernel]: `const spec = '../verbs/' + dir + '/index.ts'; import './flags.ts';`,
     [`${old}/src/kernel/flags.ts`]: `export * from '../verbs/doctor/host.ts';`,
@@ -108,7 +108,8 @@ test('moves rewrite imports, calculated paths, split path literals and whole wor
     [file]: `import '../../kernel/flags.ts'; import 'node:http';`,
     [`${old}/package.json`]: '{"name":"@polyforge/pf-cli"}',
     'package.json': '{"workspaces":["packages/*"]}',
-    [boot]: `join(repo,'packages','pf-cli','src','kernel'); import '../../../packages/pf-cli/src/kernel/command.ts';`,
+    [boot]: `export const service = resolve(here, '..', 'service'); join(repo,'packages','pf-cli','src','kernel'); import '../../../packages/pf-cli/src/kernel/command.ts';`,
+    'apps/workstation/service/src.ts': 'export const entry = 1;',
     'AGENTS.md': file, 'tools/gate/groups.tsv': `bash tools/test-unit.sh ${old}`,
     '.polyforge/verify-scope.conf': `component=cli|${old}\n`,
     'test/path_test.go': `p := filepath.Join(root, "packages", "pf-cli", "src", "kernel")`,
@@ -117,7 +118,8 @@ test('moves rewrite imports, calculated paths, split path literals and whole wor
     ...['src/kernel/command.ts', 'src/kernel/flags.ts', 'src/verbs/doctor/index.ts', 'package.json']
       .map(p => [`${old}/${p}`, 'apps', 'M12', `apps/pf/${p}`, '-']),
     [file, 'host', 'M08', 'packages/host/src/doctor/host.ts', '-'],
-    [boot, 'apps', 'M08', 'apps/station/bundle/build.mjs', '-'],
+    [boot, 'apps', 'M08', 'apps/station/bundle/build-station.mjs', '-'],
+    ['apps/workstation/service/src.ts', 'apps', 'M12', 'apps/station/src/src.ts', '-'],
   ]);
   const before = run(lint, '--list');
   run(move, 'M08');
@@ -125,7 +127,9 @@ test('moves rewrite imports, calculated paths, split path literals and whole wor
   assert.match(read(`${old}/src/kernel/flags.ts`), /host\/src\/doctor\/host.ts/);
   assert.equal(run(lint, '--list'), before);
   run(move, 'M12');
-  assert.match(read('apps/station/bundle/build.mjs'), /'apps',\s*'pf',\s*'src',\s*'kernel'/);
+  const builder = read('apps/station/bundle/build-station.mjs');
+  assert.match(builder, /'apps',\s*'pf',\s*'src',\s*'kernel'/);
+  assert.match(builder, /resolve\(repo, 'apps\/station\/src'\)/);
   assert.match(read('test/path_test.go'), /"apps", "pf"/);
   assert.match(read('apps/pf/src/kernel/command.ts'), /\.\.\/verbs\//);
   assert.match(read('conformance/golden/x.meta.json'), /apps\/pf\/src\/kernel/);
