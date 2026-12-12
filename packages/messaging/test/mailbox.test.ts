@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { appendFileSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -32,8 +32,34 @@ function fixture(t: TestContext) {
     },
   });
   const service = start();
-  return { service, start, events, deliveries, sources, offline, owner: service.for(user, scope), agent: service.for(butler, scope) };
+  return { state, service, start, events, deliveries, sources, offline, owner: service.for(user, scope), agent: service.for(butler, scope) };
 }
+
+test('a partial last append cannot swallow the next owner card', async t => {
+  const { state, agent, start } = fixture(t);
+  await agent.send(me, 'owner', { text: 'before' });
+  appendFileSync(join(state, 'mailbox', 'owner.jsonl'), '{"text":"partial');
+  await start().for(butler, scope).send(me, 'owner', { text: 'after' });
+  const messages = await start().for(user, scope).inbox('owner');
+  assert.deepEqual(messages.map(m => m.text), ['before', 'after']);
+});
+
+test('concurrent confirmation retries only wake a butler once', async t => {
+  const { owner, agent, events } = fixture(t);
+  const { id } = await agent.send(me, 'owner', { text: 'ready?' });
+  await Promise.all([owner.ack('owner', id, 'yes'), owner.ack('owner', id, 'yes')]);
+  assert.equal(events.filter(e => e.kind === 'msg.to.butler').length, 1);
+});
+
+test('a failed reply remains pending; an empty body or invalid address creates no mail', async t => {
+  const { owner, agent } = fixture(t);
+  const { id } = await agent.send(me, 'owner', { text: 'ready?' });
+  await assert.rejects(owner.ack('owner', id, '  '), { code: 'CORE-400' });
+  assert.equal((await owner.inbox('owner', { unread: true })).length, 1);
+  await assert.rejects(owner.send('owner', 'session:', { text: 'oops' }), { code: 'CORE-400' });
+  await assert.rejects(owner.send('owner', me, { text: '\u0000' }), { code: 'CORE-400' });
+  assert.deepEqual(await agent.inbox(me), []);
+});
 
 test('offline mail wakes the session project and precedes resumed work in order', async t => {
   const { owner, offline, start, deliveries, events } = fixture(t);

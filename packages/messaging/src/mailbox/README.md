@@ -23,3 +23,20 @@ Do not expose the service's resume or bus snapshot hooks as step operations.
   Butler arrivals publish `msg.to.butler` with the message, other arrivals
   `msg.received`; `msg.ack` carries `{id}`. Acknowledge handled messages so a reset
   can pick up outstanding work. The durable source is `mailbox/<escaped-address>.jsonl`.
+
+## Project conversations
+
+For cross-machine delivery supply `network({hub, project})` returning the local
+`machine`, that project's registered `machines` and the hub's `client` (or return
+`undefined` for no network). Resolve remote sessions with `projectOf(id, machine)`.
+Send to `<address>@<machine>`. A reply retains its return machine. The receiving
+box is local, e.g. `owner`; its message carries `from: 'butler:red/demo@east'`.
+
+Call `await service.poll(scope)` on the station's polling tick. It makes no AIHub
+calls without another registered machine in the same hub/project. Sends reuse the
+`agents:<project>` group or create it with project contacts; as with all AIHub groups,
+creation needs another human member. The 4096-byte limit applies to the entire JSON
+body. A poll reads forward without moving any human read cursor. After restart it
+can reread history: local message ids suppress repeated arrivals. A failed poll can
+be retried on the next tick. These are ordinary group messages, visible to members;
+`to` selects delivery, not group visibility.

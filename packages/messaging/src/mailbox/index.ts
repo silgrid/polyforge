@@ -2,7 +2,9 @@ import { PfError } from '@polyforge/kernel';
 import { butlerAddress, localAddress, sameProject } from './model.ts';
 import type { Address, Content, LocalAddress, Mailbox, MailPrincipal, Message, Project } from './model.ts';
 import { mailboxStore } from './store.ts';
+import { split, transport, type MailNetwork } from './network.ts';
 
+export type { MailNetwork } from './network.ts';
 export * from './model.ts';
 
 export interface MailboxPorts {
@@ -11,7 +13,8 @@ export interface MailboxPorts {
     publish(topic: string, kind: string, data: unknown): void;
     snapshotOf(prefix: string, read: (topic: string) => Promise<unknown>): void;
   };
-  projectOf(session: string): Project | undefined;
+  network?(scope: Project): MailNetwork | undefined;
+  projectOf(session: string, machine?: string): Project | undefined;
   deliver(input: { id: string; text: string; sendId: string }): Promise<unknown>;
 }
 
@@ -20,7 +23,8 @@ function check(address: string): asserts address is LocalAddress {
   if (!localAddress(address)) throw new PfError('CORE-400', 'Invalid mailbox address.');
 }
 
-export function createMailbox({ state, bus, projectOf, deliver }: MailboxPorts) {
+export function createMailbox({ state, bus, projectOf, deliver, network }: MailboxPorts) {
+  const remote = transport(network ?? (() => undefined));
   const store = mailboxStore(state);
   bus.snapshotOf('mailbox', async topic => {
     const address = topic.slice('mailbox/'.length);
@@ -29,9 +33,10 @@ export function createMailbox({ state, bus, projectOf, deliver }: MailboxPorts) 
   });
 
   function save(message: Message) {
-    if (!store.put(message)) return;
+    if (!store.put(message)) return false;
     const kind = message.to.startsWith('butler:') ? 'msg.to.butler' : 'msg.received';
     bus.publish(`mailbox/${message.to}`, kind, message);
+    return true;
   }
   function mark(address: LocalAddress, id: string) {
     if (store.ack(address, id)) bus.publish(`mailbox/${address}`, 'msg.ack', { id });
@@ -51,22 +56,34 @@ export function createMailbox({ state, bus, projectOf, deliver }: MailboxPorts) 
     return turn;
   }
 
-  async function send(scope: Project, from: LocalAddress, to: Address, body: Content) {
-    check(to);
-    if (typeof body.text !== 'string' || !body.text.trim()) throw new PfError('CORE-400', 'Message text required.');
+  async function receive(msg: Message) {
+    const { to, text } = msg;
+    if (!to.startsWith('session:')) { save(msg); return; }
+    const session = to.slice('session:'.length);
+    const target = projectOf(session);
+    if (target && !sameProject(target, msg)) return;
+    if (!save(msg)) return;
+    try { await resume(session); }
+    catch {
+      save({ ...msg, id: crypto.randomUUID(), to: butlerAddress(msg), text: `${to} offline: ${text}` });
+    }
+  }
+
+  async function send(scope: Project, from: LocalAddress, address: Address, body: Content, id: string = crypto.randomUUID()) {
+    const { dest: to, machine } = split(address);
     const { text, ref, options } = body;
-    const id = crypto.randomUUID();
-    const session = to.startsWith('session:') ? to.slice('session:'.length) : undefined;
-    const { hub, project } = (session && projectOf(session)) || scope;
+    if (typeof text !== 'string' || !text.trim() || text.includes('\0')) throw new PfError('CORE-400', 'Invalid message text.');
+    let { hub, project } = scope;
+    if (to.startsWith('session:')) {
+      ({ hub, project } = projectOf(to.slice('session:'.length), machine) ?? scope);
+    } else if (to.startsWith('butler:')) {
+      const slash = to.indexOf('/');
+      hub = to.slice('butler:'.length, slash);
+      project = to.slice(slash + 1);
+    }
     const msg: Message = { hub, project, from, to, text, id, at: new Date().toISOString(), read: false,
       ...(ref && { ref }), ...(options && { options }) };
-    save(msg);
-    if (session) {
-      try { await resume(session); }
-      catch {
-        save({ ...msg, id: crypto.randomUUID(), to: butlerAddress(msg), text: `${to} offline: ${text}` });
-      }
-    }
+    if (!machine || !await remote.post({ hub, project }, from, to, machine, msg)) await receive(msg);
     return { id };
   }
 
@@ -84,7 +101,8 @@ export function createMailbox({ state, bus, projectOf, deliver }: MailboxPorts) 
         } else if (principal.kind === 'butler') {
           if (from !== own) deny();
           if (to.startsWith('session:')) {
-            const target = projectOf(to.slice('session:'.length));
+            const { dest, machine } = split(to);
+            const target = projectOf(dest.slice('session:'.length), machine);
             if (!target || !sameProject(target, scope)) deny();
           }
         } else if (principal.kind !== 'user' || from !== 'owner') deny();
@@ -99,10 +117,11 @@ export function createMailbox({ state, bus, projectOf, deliver }: MailboxPorts) 
         const msg = store.get(address, id);
         if (!msg) throw new PfError('CORE-404', 'Message not found.');
         if (msg.read) return;
-        if (reply !== undefined) await send(msg, address, msg.from, { text: reply, ref: msg.ref });
+        // Retries after a disconnect must address the very same reply.
+        if (reply !== undefined) await send(msg, address, msg.from, { text: reply, ref: msg.ref }, `reply:${id}`);
         mark(address, id);
       },
     };
   }
-  return { for: bind, resume };
+  return { for: bind, resume, poll: (scope: Project) => remote.poll(scope, receive) };
 }
