@@ -67,6 +67,19 @@ export class Guard {
 
   ledger(wi: string): LedgerEntry[] { return this.#store.ledger(wi); }
 
+  summary(wi: string) {
+    const run = this.get(wi);
+    let decisions = 0;
+    let requested = 0;
+    for (const { change } of this.ledger(wi)) {
+      if (change.kind !== 'decision') continue;
+      decisions++;
+      if (change.action === 'rework') requested++;
+    }
+    const { status, rework, step, round } = run;
+    return { wi, lane: run.lane.header.lane, status, rework, exhausted: requested > rework, decisions, step, round };
+  }
+
   open(wi: string, lane: LaneSnapshot, settings: FrozenSettings): Promise<Run> {
     const change = structuredClone({ kind: 'run.opened' as const, lane, settings });
     return this.#turn(wi, () => this.#runs.has(wi) ? this.get(wi) : this.#commit(wi, change));

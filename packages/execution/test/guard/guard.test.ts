@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { setImmediate as tick } from 'node:timers/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Guard, Slots, type GuardOptions, type LaneSnapshot } from '../../src/index.ts';
@@ -66,4 +67,149 @@ test('pause queues work, abort removes waiters and resume drains in order', asyn
   slots.resume();
   await c;
   assert.equal(slots.pause().running, 1);
+});
+
+test('owner checks block only their own ticket and never read message content', async t => {
+  const checking = Promise.withResolvers<void>();
+  const answer = Promise.withResolvers<void>();
+  const { g } = await fixture(t, { message: async id => {
+    switch (id) {
+      case 'other': return { wi: 'b', from: 'owner' };
+      case 'bot': return { wi: 'a', from: 'butler' };
+      case 'valid':
+        checking.resolve();
+        await answer.promise;
+        return { wi: 'a', from: 'owner', body: 'red' };
+    }
+  } });
+  const a = await g.open('a', lane, {});
+  const b = await g.open('b', lane, {});
+  await assert.rejects(g.apply('a', next), /expect/);
+  for (const perOwner of ['missing', 'other', 'bot']) {
+    await assert.rejects(g.apply('a', { ...next, perOwner }, a), /owner/);
+  }
+  assert.deepEqual(g.get('a'), a);
+  const first = g.apply('a', { ...next, perOwner: 'valid' }, a);
+  await checking.promise;
+  const second = g.apply('a', next, a);
+  assert.equal((await g.apply('b', next, b)).seq, 2);
+  assert.equal(g.get('a').seq, 1);
+  answer.resolve();
+  assert.equal((await first).seq, 2);
+  await assert.rejects(second, /Stale/);
+});
+
+test('open freezes inputs; back is advisory; third rework parks without advancing', async t => {
+  const { g } = await fixture(t);
+  const settings = { by: { build: 'local' } };
+  const initial = await g.open('w', lane, settings);
+  settings.by.build = 'changed';
+  initial.lane.header.max_rework = 0;
+  assert.deepEqual((await g.open('w', lane, settings)).settings, { by: { build: 'local' } });
+  const rework = { ...next, action: 'rework' } as const;
+  for (let i = 1; i <= 2; i++) {
+    const run = await g.apply('w', rework, g.get('w'));
+    assert.equal(run.status, 'active');
+    assert.equal(run.rework, i);
+    await assert.rejects(g.apply('w', next, { step: run.step, round: run.round - 1 }), /Stale/);
+  }
+  const parked = await g.apply('w', { ...rework, target: 'build' }, g.get('w'));
+  assert.equal(parked.status, 'needs_owner');
+  assert.equal(parked.step, 'review');
+  assert.equal(parked.rework, 2);
+  await assert.rejects(g.apply('w', next, parked));
+  assert.equal((await g.apply('w', { kind: 'run.resumed' })).awaiting, 'butler');
+});
+
+test('project exclusivity arbitrates concurrent opens and resumes, not other projects', async t => {
+  const { g } = await fixture(t);
+  const exclusive = { ...lane, header: { ...lane.header, exclusive: true } };
+  const both = await Promise.allSettled([g.open('a', exclusive, {}), g.open('b', lane, {})]);
+  assert.deepEqual(both.map(result => result.status), ['fulfilled', 'rejected']);
+  await g.open('c', { ...exclusive, project: 'q' }, {});
+  await g.apply('a', { kind: 'decision', action: 'park', why: 'hold' }, g.get('a'));
+  await g.open('b', lane, {});
+  await assert.rejects(g.apply('a', { kind: 'run.resumed' }), /Exclusive/);
+  await g.apply('b', { kind: 'decision', action: 'done', why: 'ok' }, g.get('b'));
+  await g.apply('a', { kind: 'run.resumed' });
+});
+
+test('step budget overrides host timeout; an ended session cannot time out its successor', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const stopped: string[] = [];
+  const { g, events } = await fixture(t, { stepTimeoutMs: 5000, stop: async (_, session) => { stopped.push(session); } });
+  const steps = [{ id: 'a', run: 'session', budget: '1.5s' }, { id: 'b', run: 'session' }];
+  await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
+  await g.apply('w', { kind: 'step.started', session: 'first', step: 'a' });
+  t.mock.timers.tick(1499);
+  await tick();
+  assert.deepEqual(stopped, []);
+  t.mock.timers.tick(1);
+  await tick();
+  assert.deepEqual(stopped, ['first']);
+  assert.equal(events.at(-1), 'step.overtime');
+  await g.apply('w', { kind: 'step.started', session: 'second', step: 'a' });
+  await g.apply('w', { kind: 'step.handed_off', session: 'second' });
+  await g.apply('w', { kind: 'step.started', session: 'third', step: 'b' });
+  await assert.rejects(g.apply('w', { kind: 'step.ended', session: 'second' }));
+  t.mock.timers.tick(4999);
+  await tick();
+  assert.equal(g.get('w').session, 'third');
+  t.mock.timers.tick(1);
+  await tick();
+  assert.deepEqual(stopped, ['first', 'third']);
+});
+
+test('decision summary counts accepted reworks, not rejected requests', async t => {
+  const { g, options } = await fixture(t);
+  await g.open('w', { ...lane, header: { ...lane.header, max_rework: 1 } }, {});
+  const back = { ...next, action: 'rework' } as const;
+  await g.apply('w', back, g.get('w'));
+  await g.apply('w', back, g.get('w'));
+  const fresh = new Guard(options);
+  await fresh.recover();
+  assert.deepEqual(fresh.summary('w'), {
+    wi: 'w', lane: 'example', status: 'needs_owner', rework: 1, exhausted: true,
+    decisions: 2, step: 'review', round: 2,
+  });
+});
+
+test('failed enqueue retries the same ledger sequence without holding the ticket', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const seqs: number[] = [];
+  const blocked = Promise.withResolvers<void>();
+  const { g } = await fixture(t, { pendingwrites: { enqueue: async comment => {
+    seqs.push(comment.ledgerSeq);
+    if (seqs.length === 1) await blocked.promise;
+  } } });
+  await g.open('w', lane, {});
+  await g.apply('w', next, g.get('w'));
+  await g.apply('w', { kind: 'step.started', step: 'build', session: 's' });
+  blocked.reject(new Error('offline'));
+  await tick();
+  t.mock.timers.tick(5000);
+  await tick();
+  assert.deepEqual(seqs, [2, 2]);
+});
+
+test('three independent queues enforce host-wide ceilings and FIFO across hubs', async () => {
+  const limits = { job: 2, task: 3, heavy: 1 };
+  const slots = new Slots(limits);
+  await Promise.all((['job', 'task', 'heavy'] as const).map(async kind => {
+    const order: number[] = [];
+    let count = 0;
+    let peak = 0;
+    await Promise.all(Array.from({ length: 12 }, async (_, i) => {
+      const key = `${i % 2 ? 'hub1' : 'hub2'}/${i}`;
+      await slots.acquire(kind, key);
+      order.push(i);
+      peak = Math.max(peak, ++count);
+      await tick();
+      count--;
+      slots.release(kind, key);
+    }));
+    assert.deepEqual(order, Array.from({ length: 12 }, (_, i) => i));
+    assert.equal(peak, limits[kind]);
+  }));
+  assert.equal(slots.pause().running, 0);
 });

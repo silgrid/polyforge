@@ -25,6 +25,7 @@ export class Landing {
   readonly #journal: LeaseJournal;
   readonly #lost: (wi: string) => void;
   readonly #holds = new Map<string, Hold>();
+  readonly #unreleased = new Map<string, string>();
 
   constructor(path: string, options: LandingOptions | undefined, lost: (wi: string) => void) {
     this.#journal = new LeaseJournal(path);
@@ -53,6 +54,7 @@ export class Landing {
   }
 
   async #acquire(wi: string, hold: Hold) {
+    for (const [id, ticket] of this.#unreleased) await this.#withdraw(ticket, id);
     const { client, branch, pollMs = 5000, renewMs = 30000 } = this.#options!;
     const cycle = 'lc_' + randomBytes(8).toString('hex');
     const signal = hold.abort.signal;
@@ -120,15 +122,29 @@ export class Landing {
   }
 
   async #release(wi: string, request_id: string, grant?: Grant): Promise<void> {
+    try {
+      await this.#withdraw(wi, request_id, grant);
+    } catch {
+      // Keep the journal entry until a new interval or startup can retry.
+      this.#unreleased.set(request_id, wi);
+    }
+  }
+
+  async #withdraw(wi: string, request_id: string, grant?: Grant) {
     const { client } = this.#options!;
     try {
       const key = grant?.key ?? (await client.lookupLease(request_id, wi)).key;
-      await client.releaseLease('landing', { key, request_id, work_item: wi, token: grant?.token });
+      const request = { key, request_id, work_item: wi };
+      if (grant) {
+        await client.releaseLease('landing', { ...request, token: grant.token })
+          .catch(() => client.releaseLease('landing', request));
+      } else await client.releaseLease('landing', request);
     } catch (err) {
       const code = asPfError(err)?.code;
-      if (code !== 'LEASE_NOT_QUEUED' && code !== 'CORE-404' && code !== 'LEASE_LOST') return;
+      if (code !== 'LEASE_NOT_QUEUED' && code !== 'CORE-404' && code !== 'LEASE_LOST') throw err;
     }
     await this.#journal.remove(request_id);
+    this.#unreleased.delete(request_id);
   }
 
   async recover(): Promise<void> {
