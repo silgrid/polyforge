@@ -336,6 +336,10 @@ test('saving puts a reviewed rev in place as an installed lane: a new name is th
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.deepEqual([done.body.rev, done.body.state], [2, 'user']);
   assert.equal(await readFile(join(f.builtin, 'notes', 'scripts', 'check.py'), 'utf8'), 'print("ok")\n');
+  // The draft's record was replaced whole, leaving no temporary file beside it.
+  const draftDir = join(f.state, 'workflows', 'drafts', notes);
+  assert.deepEqual((await readdir(draftDir)).sort(), ['draft.json', 'rev']);
+  assert.deepEqual(JSON.parse(await readFile(join(draftDir, 'draft.json'), 'utf8')).saved?.rev, 2);
   const list = (await f.served.raw(f.q('/api/workflows'))).body;
   assert.equal(list.writable, true);
   assert.deepEqual(list.builtin.map((row: Data) => [row.name, row.origin, row.state]), [['develop', 'factory', 'factory'], ['notes', 'user', 'user']]);
