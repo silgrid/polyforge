@@ -133,20 +133,31 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
   const unavailable = () => new NativeClientError('尚无受信的管理员批准通道；未启动首装。');
   async function startInstall(type: 'channel' | 'dev', select: (login: RootFetchPlan['login']) => {
     setup: RootFetchPlan; source: HostOpArtifact['source'];
-  }): Promise<void> {
+  }, retry = false): Promise<void> {
     if (!approval || !live(type)) throw unavailable();
-    if (await privateDirectory(fs, dir, false)) throw new NativeClientError('已有首装记录，请核对进度，不会自动重发。');
+    const previous = await load();
+    if (previous && (!retry || previous === 'unknown' || !previous.dev ||
+        !['approval-pending', 'declined'].includes(previous.phase))) {
+      throw new NativeClientError('已有首装记录，请查看进度。');
+    }
+    if (retry && !previous) throw new NativeClientError('没有可以重试的首装批准。');
     const account = await identity();
     const { setup, source } = select({ ...account, name: target.user });
     const { selection: { version, platform, minClient }, sha256 } = setup;
+    if (previous && (previous.account.uid !== account.uid || previous.account.home !== account.home ||
+        previous.op.to !== version || previous.op.releaseSource.sha256 !== sha256 || previous.dev?.platform !== platform ||
+        previous.dev.minClient !== minClient)) throw new NativeClientError('请使用原安装账户和原开发包重试。');
     if (!firstInstallVersion(version, type)) throw new NativeClientError('无效的首装制品版本。');
     if (compareHostVersions(version, NATIVE_MIN_HOST) < 0) throw new NativeClientError('选定制品早于客户端支持的原生版本。');
     const { install, state } = layout(account);
     const machine = await read(['/usr/bin/uname', '-sm']);
     if (machine !== (platform === 'linux/amd64' ? 'Linux x86_64' : 'Linux aarch64')) throw new NativeClientError('SSH 主机平台与选定制品不符。');
     for (const unit of setupUnits) {
-      const result = await transport.exec(['/usr/bin/systemctl', 'show', '--property=LoadState', '--', unit], null);
-      if ((result.code !== 0 && result.code !== 1) || result.stderr || result.stdout.trim() !== 'LoadState=not-found') {
+      const result = await transport.exec(['/usr/bin/systemctl', 'show', previous ? '--property=LoadState,User' : '--property=LoadState', '--', unit], null);
+      const properties = result.stdout.trim().split('\n').sort().join('\n');
+      const absent = properties === 'LoadState=not-found' || previous && properties === 'LoadState=not-found\nUser=';
+      const sameUnit = previous && result.code === 0 && properties === `LoadState=loaded\nUser=${target.user}`;
+      if ((result.code !== 0 && result.code !== 1) || result.stderr || (!absent && !sameUnit)) {
         throw new NativeClientError('主机已有或无法确认服务单元；此入口只支持首次安装。');
       }
     }
@@ -154,12 +165,12 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
       'org.freedesktop.login1.Manager', 'KillUserProcesses']);
     if (killUser !== 'b false') throw new NativeClientError('不能确认 SSH 退出后保留普通账户进程。');
     await read(['/bin/sh', '-c', firstInstall, 'ordinary-first-install', account.home, account.uid, install, state, type]);
-    const id = newId();
+    const id = previous?.op.id ?? newId();
     checkHostOpId(id);
     const op: InstallOp = { id, kind: 'install', to: version, releaseDir: `${install}/releases/${version}`, remote: true,
       client: 'desktop', releaseSource: { type, sha256 } };
     // An exclusive claim survives a lost reply and serializes even separate desktop processes.
-    await fs.mkdir(dir, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
+    if (!previous) await fs.mkdir(dir, { mode: 0o700 }).catch((error: NodeJS.ErrnoException) => {
       if (error.code === 'EEXIST') throw new NativeClientError('已有首装记录，请核对进度，不会自动重发。');
       throw error;
     });
@@ -178,7 +189,9 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
       await save({ ...intent, phase: 'declined' });
       throw new NativeClientError('管理员未批准；没有准备制品或启动安装。');
     }
-    if (outcome !== 'completed') throw new NativeClientError('管理员操作结果不明；不会自动重发或启动安装。');
+    if (outcome !== 'completed') throw new NativeClientError(type === 'dev' ?
+      '管理员操作结果不明或执行失败。请检查输入并选择同一开发包重试；不会自动重发。' :
+      '管理员操作结果不明；不会自动重发或启动安装。');
     await save({ ...intent, phase: 'preparing' });
     const ensureAccount = async () => {
       const fresh = await identity();
@@ -202,17 +215,31 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
       const candidate = { ...input, channel: { ...input.channel }, selection: { ...input.selection }, envelope: Buffer.from(input.envelope) };
       return startInstall('channel', login => ({ setup: verify(candidate, login, clientVersion), source: { type: 'channel', url: candidate.url } }));
     },
-    async startDev(build: HeldDevBuild): Promise<void> {
+    async account() {
+      if (!remembered()) throw unavailable();
+      return identity();
+    },
+    async installed() {
+      const intent = await load();
+      if (!intent || intent === 'unknown' || (await this.poll())?.status !== 'committed') {
+        throw new NativeClientError('请等待普通账户安装完成。');
+      }
+      return { hostDir: `${layout(intent.account).state}/host`, version: intent.op.to };
+    },
+    async startDev(build: HeldDevBuild, retry = false): Promise<void> {
       return startInstall('dev', login => {
         const setup = rootDevSetup(build, login, clientVersion);
         const { version, platform } = setup.selection;
         return { setup, source: { type: 'dev', path: ordinaryDevArchive(login.home, version, platform) } };
-      });
+      }, retry);
     },
     async poll(): Promise<NativeProgress | null> {
       const entry = await load();
       if (!entry) return null;
       if (entry === 'unknown') return blocked('首装记录不完整；请由管理员核对，不会重发。');
+      if (entry.dev && (entry.phase === 'approval-pending' || entry.phase === 'declined') && remembered()) {
+        return { ...blocked(entry.phase === 'declined' ? '管理员未批准。' : '管理员操作失败或未收到回执。'), retrySetup: true };
+      }
       if (entry.phase === 'approval-pending') return reconcile(entry.account);
       if (entry.phase === 'declined') return blocked('批准取消或确认未派发，尚未启动安装；原记录保留，不会重发。');
       if (entry.phase === 'preparing') return blocked('系统设置已确认；尚未确认普通账户安装启动，不表示主机就绪，不会重发。');

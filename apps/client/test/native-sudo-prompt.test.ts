@@ -7,12 +7,15 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { BaseWindow, BrowserWindowConstructorOptions, IpcMainInvokeEvent, WebContents, WebFrameMain } from 'electron';
 import { channelOf } from '../src/main/channel.ts';
-import { rootFetchSetup } from '../src/main/root-setup-staging.ts';
+import { holdDevBuild, rootFetchSetup } from '../src/main/root-setup-staging.ts';
 import { nativeUIFlow, startOrdinaryFromLauncher, type NativeDesktop } from '../src/main/remote-install-native.ts';
 import type { SetupChannel } from '../src/main/native-sudo-approval.ts';
 import type { SshConnection } from '../src/main/ssh-session.ts';
 import { nativeSudoPrompt, type PromptWindow } from '../src/main/native-sudo-prompt.ts';
 import { SUDO_PROMPT } from '../src/sudo-prompt/wire.ts';
+import { NativeRemote } from '../src/shared/native-remote.ts';
+import { NATIVE_SETUP } from '../src/launcher/bridge.ts';
+import { registerRemoteInstall, RemoteInstaller } from '../src/main/remote-install.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const channel = { ...channelOf('rc'), origin: 'https://fixture.invalid', keyId: 'isolated-fixture',
@@ -141,7 +144,7 @@ test('a new prompt invalidates the previous view and refuses a second turn for t
   assert.equal(f.windows.length, 2);
 });
 
-async function composition(t: TestContext) {
+async function composition(t: TestContext, dev = false) {
   const f = fixture();
   const userData = await mkdtemp(join(tmpdir(), 'native-prompt-fixture-'));
   t.after(() => rm(userData, { recursive: true, force: true }));
@@ -152,14 +155,15 @@ async function composition(t: TestContext) {
     frame: contents.mainFrame as unknown as WebFrameMain, localUrl: contents.mainFrame.url, replaced: f.stop.signal, shown: () => true };
   const target = request().target;
   const hostKey = request().hostKey;
+  const build = holdDevBuild({ ...selection, version: '0.3.0-rc.5-local.20261212T0500' }, Buffer.from('inert build bytes'));
   const calls = { catalogue: 0, dispatch: 0, finishInput: false };
   const channelOpened = Promise.withResolvers<AbortSignal>();
   const setupChannel: SetupChannel = async ({ target: where, hostKey: key, setup }, argv, output, signal) => {
     assert.deepEqual(where, target);
     assert.deepEqual(key, hostKey);
     assert.deepEqual(setup.login, { name: 'fixture', uid: '1000', home: '/home/fixture' });
-    assert.deepEqual(setup.selection, selection);
-    assert.equal(setup.sha256, sha256);
+    assert.deepEqual(setup.selection, dev ? build.selection : selection);
+    assert.equal(setup.sha256, dev ? build.sha256 : sha256);
     assert.equal(argv, setup.passwordArgv);
     calls.dispatch++;
     return {
@@ -174,6 +178,7 @@ async function composition(t: TestContext) {
   };
   const connection = {
     alive: true, closed: new Promise(() => {}), nativeSetupChannel: () => setupChannel,
+    matchesRememberedLogin: () => true,
     async execArgv(args: readonly string[], stdin: string | null) {
       assert.equal(stdin, null);
       const stdout = args[0] === '/usr/bin/uname' ? 'Linux x86_64' : args[0] === '/usr/bin/id' ? '1000' :
@@ -194,7 +199,7 @@ async function composition(t: TestContext) {
       return uri.includes('/rc/') ? new Response(new Uint8Array(envelope)) : new Response(null, { status: 404 });
     },
   };
-  return { f, calls, input, from, policy, channelOpened: channelOpened.promise, signal: new AbortController().signal };
+  return { f, calls, input, from, policy, build, channelOpened: channelOpened.promise, signal: new AbortController().signal };
 }
 
 test('no policy or wrong source frame cannot fetch, prompt or dispatch; root composition stays separate', async t => {
@@ -232,6 +237,57 @@ test('signed catalogue and exact launcher scope compose one isolated result, wit
   assert.equal(JSON.stringify(record).includes(JSON.stringify([...fixtureBytes()])), false);
   await assert.rejects(startOrdinaryFromLauncher(c.input, c.from, c.signal, c.policy), /批准通道/);
   assert.equal(c.calls.dispatch, 1);
+});
+
+test('ordinary entry accepts only a shown launcher session and explicit retry flag', async t => {
+  const c = await composition(t, true);
+  const handlers = new Map<string, Handler>();
+  const event = (c.from.contents as unknown as View).event();
+  const other = new View().event();
+  const install = t.mock.method(RemoteInstaller.prototype, 'ordinaryFirstInstall', async () => ({ ok: true as const }));
+  const connect = t.mock.method(RemoteInstaller.prototype, 'connect', async () => ({ ok: false as const, code: 'cancelled' as const, message: '' }));
+  let shown = true;
+  const host = { ready: Promise.resolve(), quitting: () => false, sender: () => undefined,
+    launcherSender: (from: IpcMainInvokeEvent) => from === event ? { shown } : undefined,
+    ordinarySetup: { origin: () => c.from, prompt: c.f.prompt, pickBuild: async () => c.build },
+    app: { on() {} }, ipc: { handle: (name: string, handler: Handler) => { handlers.set(name, handler); } },
+  } as unknown as Parameters<typeof registerRemoteInstall>[0];
+  registerRemoteInstall(host);
+  const launch = handlers.get(NATIVE_SETUP.installOrdinary)!;
+  assert.equal((await launch(other, 'session', false) as { ok: boolean }).ok, false);
+  assert.equal((await launch(event, 'session', { path: '/fixture.tar' }) as { ok: boolean }).ok, false);
+  shown = false;
+  assert.equal((await launch(event, 'session', true) as { ok: boolean }).ok, false);
+  assert.equal(install.mock.callCount(), 0);
+  shown = true;
+  await handlers.get(NATIVE_SETUP.connect)!(event, { host: 'fixture.invalid', port: 22, user: 'fixture', attempt: 'a'.repeat(32), auth: { method: 'password' } });
+  assert.deepEqual(connect.mock.calls[0]?.arguments[1], { host: 'fixture.invalid', port: 22, user: 'fixture', attempt: 'a'.repeat(32),
+    trust: undefined, auth: { method: 'key' } });
+  await launch(event, 'session', true);
+  assert.deepEqual(install.mock.calls[0]?.arguments.slice(1, 3), ['session', c.from]);
+  assert.equal((install.mock.calls[0]?.arguments[3] as { retry: boolean }).retry, true);
+});
+
+test('launcher picks a local build on the existing fixed approval path, not the signed catalogue', { timeout: 4000 }, async t => {
+  const c = await composition(t, true);
+  const preflight = t.mock.method(NativeRemote.prototype, 'preflight', async () => ({ checks: [], versions: [] }));
+  let picks = 0;
+  const policy = { prompt: c.f.prompt, retry: false, async pickBuild() { picks++; return c.build; } };
+  await assert.rejects(startOrdinaryFromLauncher(c.input, { ...c.from, shown: () => false }, c.signal, policy), /批准通道/);
+  assert.equal(picks, 0);
+  const result = startOrdinaryFromLauncher(c.input, c.from, c.signal, policy);
+  const rejected = assert.rejects(result, /重试/);
+  const window = await c.f.opened;
+  if (!window.visible) await once(window, 'shown');
+  const view = window.webContents;
+  assert(view.handlers.get(SUDO_PROMPT.review)!(view.event()));
+  assert.equal(view.handlers.get(SUDO_PROMPT.reply)!(view.event(), fixtureBytes()), true);
+  await c.channelOpened;
+  c.f.stop.abort();
+  await rejected;
+  assert.equal(picks, 1);
+  assert.deepEqual(preflight.mock.calls[0]?.arguments, [{ uid: '1000', home: '/home/fixture', user: 'fixture' }]);
+  assert.deepEqual(c.calls, { catalogue: 0, dispatch: 1, finishInput: true });
 });
 
 test('replacing the originating launcher while the prompt is visible invalidates the turn', { timeout: 4000 }, async t => {

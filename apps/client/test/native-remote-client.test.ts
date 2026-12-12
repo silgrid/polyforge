@@ -509,3 +509,17 @@ test('a compatible native station opens over its canonical HTTPS origin, retaini
   assert.deepEqual(await new NativeRemote(f.deps).connect('fixture'), { origin, version });
   assert.deepEqual(f.order, ['open']);
 });
+
+test('ordinary save uses the installed version and its own host directory, never the root key', async () => {
+  const f = fixture();
+  const install = { hostDir: '/home/fixture/.local/state/polyforge/station/host', version };
+  const exec = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => argv.at(-1) === `${install.hostDir}/host-key` ?
+    { code: 0, stderr: '', stdout: 'a-fixture-value\n' } : exec(argv, stdin);
+  const flow = new NativeRemote(f.deps);
+  await assert.rejects(flow.connect('fixture', { ...install, version: previous.current }), /版本声明/);
+  assert.deepEqual(f.order, []);
+  assert.deepEqual(await flow.connect('fixture', install), { origin, version });
+  assert.deepEqual(f.order, ['open']);
+  assert(!f.calls.some(argv => argv.at(-1) === `${hostDir}/host-key`));
+});

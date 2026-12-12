@@ -42,6 +42,7 @@ export type NativeProgress = {
   reason?: string;
   events: { step: string; ev: string; detail?: string; code?: string }[];
   requestTarget?: NativeRequestTarget;
+  retrySetup?: true;
 };
 export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
 export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery };
@@ -189,7 +190,7 @@ export class NativeRemote {
     return previous;
   }
 
-  private async gather() {
+  private async gather(ordinary?: { user: string; uid: string; home: string }) {
     const [machine, account, kernel, glibc, systemd, pid1, unit] = await Promise.all([
       this.output('uname', '-sm'), this.deps.exec(['id', '-u'], null), this.output('uname', '-r'), this.output('getconf', 'GNU_LIBC_VERSION'),
       this.output('systemctl', '--version'), this.output('ps', '-p', '1', '-o', 'comm='), this.deps.exec(stationService, null),
@@ -197,19 +198,24 @@ export class NativeRemote {
     const [origin, serve, ports, disk, tools, git] = await Promise.all([
       this.origin(), this.output('tailscale', 'serve', 'status', '--json'),
       this.output('ss', '-H', '-ltn', 'sport = :30141 or sport = :30142 or sport = :8420'),
-      this.output('df', '-Pk', '--', '/opt', '/var/lib'),
-      this.output('sh', '-c', 'for tool in curl tar sha256sum systemd-run; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
+      this.output('df', '-Pk', '--', ordinary?.home ?? '/opt', '/var/lib'),
+      this.output('sh', '-c', ordinary ? 'for tool in tar sha256sum sudo python3 setsid nohup; do command -v "$tool" >/dev/null || exit 1; done' :
+        'for tool in curl tar sha256sum systemd-run; do command -v "$tool" >/dev/null || exit 1; done'), this.output('git', '--version'),
     ]);
     const platform = machine === 'Linux x86_64' ? 'linux/amd64' : machine === 'Linux aarch64' ? 'linux/arm64' : undefined;
     const checks: NativeCheck[] = [];
     const check = (id: string, ok: unknown, yes: string, no: string, severity: 'warn' | 'fail' = 'fail') =>
       checks.push({ id, status: ok ? 'pass' : severity, message: ok ? yes : no });
     const libc = /^glibc (\d+)\.(\d+)$/.exec(glibc ?? '');
-    const { loaded, own } = stationOwner(unit);
+    const station = stationOwner(unit);
+    const { loaded } = station;
+    const own = ordinary ? unit.code === 0 && !unit.stderr && loaded === 'loaded' && /^User=(.*)$/m.exec(unit.stdout)?.[1] === ordinary.user : station.own;
     const root = isRoot(account);
     const diskRows = disk?.split('\n').slice(1);
     check('linux', platform, platform ?? '', '仅支持 Linux amd64 或 arm64。');
-    check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
+    if (ordinary) check('account', !root && account.code === 0 && !account.stderr && account.stdout.trim() === ordinary.uid,
+      `SSH 已以 ${ordinary.user} 登录。`, '无法确认普通账户。');
+    else check('root', root, 'SSH 已以 root 登录。', '此入口暂只支持 root；不会从普通账户提权。');
     check('systemd', systemd?.startsWith('systemd ') && pid1 === 'systemd', 'systemd 已运行。', '需要以 systemd 启动；WSL2 请开启 [boot] systemd=true。');
     if (/microsoft/i.test(kernel ?? '')) {
       const wsl = await this.output('cat', '--', '/etc/wsl.conf');
@@ -217,19 +223,21 @@ export class NativeRemote {
       check('wsl', /^\s*systemd\s*=\s*true\s*(?:[#;].*)?$/im.test(boot ?? ''), 'WSL2 已启用 systemd。', '请在 /etc/wsl.conf 的 [boot] 段开启 systemd=true 后重启 WSL2。');
     }
     check('glibc', libc && (+libc[1] > 2 || +libc[1] === 2 && +libc[2] >= 28), 'glibc 满足要求。', '需要 glibc 2.28 或更新版本，不支持 musl。');
-    check('tools', tools !== undefined, '安装工具齐全。', '请安装 curl、tar、sha256sum 和 systemd-run。');
+    check('tools', tools !== undefined, '安装工具齐全。', ordinary ? '请安装 tar、sha256sum、sudo、Python 3、setsid 和 nohup。' :
+      '请安装 curl、tar、sha256sum 和 systemd-run。');
     check('git', git, 'Git 已安装。', '建议安装 Git。', 'warn');
     check('tailscale', origin, origin ?? '', '请在客户端和主机加入同一 Tailscale 网络并开启 HTTPS 证书：https://tailscale.com/kb/1153/enabling-https');
     check('serve', origin && serveAvailable(json(serve ?? ''), new URL(origin).hostname), 'Serve 443/8443 可用。', '无法确认 Serve 443/8443 可用；请检查现有映射，客户端不会改动其他服务。');
     check('owner', loaded === 'not-found' || own, '没有其他账户的主机单元。', '无法核实主机单元归属，或主机由其他账户安装。');
     check('ports', ports !== undefined && (ports === '' || own), '已检查 30141、30142、8420。', '请确认 30141、30142 和 8420 未被占用，并安装 iproute2。');
-    check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。', '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
-    const artifacts = platform && root ? await this.catalog(platform) : [];
+    check('disk', diskRows?.length === 2 && diskRows.every(line => Number(line.trim().split(/\s+/)[3]) >= 1024 * 1024), '安装与状态磁盘各有至少 1 GiB 空间。',
+      ordinary ? '请在账户主目录和 /var/lib 所在磁盘各预留至少 1 GiB。' : '请在 /opt 和 /var/lib 所在磁盘各预留至少 1 GiB。');
+    const artifacts = platform && root && !ordinary ? await this.catalog(platform) : [];
     return { checks, artifacts, previous: root ? await this.previous() : undefined, own };
   }
 
-  async preflight(): Promise<NativePreflight> {
-    const { checks, artifacts, previous } = await this.gather();
+  async preflight(ordinary?: { user: string; uid: string; home: string }): Promise<NativePreflight> {
+    const { checks, artifacts, previous } = await this.gather(ordinary);
     return { checks, versions: artifacts.map(item => item.version), ...(previous && { previous }) };
   }
 
@@ -440,7 +448,7 @@ export class NativeRemote {
     return info.version;
   }
 
-  async connect(name: string): Promise<{ origin: string; version: string }> {
+  async connect(name: string, installed?: { hostDir: string; version: string }): Promise<{ origin: string; version: string }> {
     const issue = nameIssue(name, []);
     if (issue) throw new NativeClientError(issue.message);
     const origin = await this.origin();
@@ -454,8 +462,8 @@ export class NativeRemote {
       throw new NativeClientError(online === true ? 'Tailscale 节点可达，但主机服务未响应；请查看操作进度。' :
         online === false ? 'Tailscale 网络或机器不可达。' : '无法确认 Tailscale 网络或主机服务是否可达。');
     }
-    const version = this.checkCompatibility(info);
-    const result = await this.deps.exec(['cat', '--', `${hostDir}/host-key`], null);
+    const version = this.checkCompatibility(info, installed?.version);
+    const result = await this.deps.exec(['cat', '--', `${installed?.hostDir ?? hostDir}/host-key`], null);
     const key = result.stdout.replace(/\r?\n$/, '');
     if (result.code !== 0 || keyIssue(key)) throw new NativeClientError('无法读取原生主机密钥。');
     await this.deps.open(origin, name, key);
