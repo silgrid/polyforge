@@ -40,7 +40,14 @@ test('execution resolves to its source and exposes the capsule layout', async ()
   assert.equal(capsule.ExecutionJSON, 'runtime-state/execution.json');
 });
 
-for (const sub of ['config', 'layout', 'workflow', 'aihub', 'machinesign']) {
+test('the hub entry exposes the AIHub client and machine signing', async () => {
+  assert.equal(import.meta.resolve('@polyforge/hub'), new URL('hub/src/index.ts', packages).href);
+  const mod = await import('@polyforge/hub');
+  assert.equal(typeof mod.AihubClient, 'function');
+  assert.equal(typeof mod.sign, 'function');
+});
+
+for (const sub of ['config', 'layout', 'workflow']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import type { driver } from '../../src/seams/index.ts';
-import type { Sink } from '../../src/pendingwrites/index.ts';
+import type { Sink } from '@polyforge/hub';
 import { handoffOf, read as readLedger } from '../../src/stepcall/index.ts';
 import { stepOf } from '../../src/driver/state/index.ts';
 import {

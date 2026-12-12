@@ -19,7 +19,7 @@ import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../../../pf-station/src/routes/index.ts';
 import { readCapsuleExecution } from './lanegraph.ts';
-import type { StepCell, StepHub, StepJob } from './types.ts';
+import type { StepHubContext, StepHub, StepJob } from './types.ts';
 
 /** Go's refusal of a caller that is no step (peerStepOrigin's notStep). */
 export const notStep = 'serves step agents only (the caller is no step process of this daemon)';
@@ -29,7 +29,7 @@ export const notStep = 'serves step agents only (the caller is no step process o
  * (no token) or task identity is refused DAEMON-403, a dispatch whose work item has no live job on the routed Cell
  * DAEMON-404.
  */
-export function stepCaller(path: string, req: Pick<RouteRequest, 'identity'>, cell: StepCell | null): { j: StepJob } | { answer: EngineResponse } {
+export function stepCaller(path: string, req: Pick<RouteRequest, 'identity'>, cell: StepHubContext | null): { j: StepJob } | { answer: EngineResponse } {
   const id = req.identity;
   if (id.kind !== 'step') return { answer: answerError(ERROR_CODES.ErrDaemonForbidden, path + ': ' + notStep) };
   const c = id.claims;
@@ -41,7 +41,7 @@ export function stepCaller(path: string, req: Pick<RouteRequest, 'identity'>, ce
 }
 
 /** The Cell's AIHub client, or the error a call without one answers. */
-export function hubOf(cell: StepCell): StepHub {
+export function hubOf(cell: StepHubContext): StepHub {
   if (cell.hub === null) throw new Error('this Cell has no AIHub client');
   return cell.hub;
 }
@@ -58,7 +58,7 @@ export interface QueryGet {
  * answered as a keyword search of the q it carries, and an empty q is refused — a step agent never reaches AIHub's
  * browse mode. (E7's task memory search forwards through it too.)
  */
-export async function forwardMemorySearchQuery(cell: StepCell, q: QueryGet, project: string, who: string): Promise<EngineResponse> {
+export async function forwardMemorySearchQuery(cell: StepHubContext, q: QueryGet, project: string, who: string): Promise<EngineResponse> {
   const get = (k: string) => q.get(k) ?? '';
   const p = get('project');
   if (p !== '' && p !== project) {
@@ -79,7 +79,7 @@ function answerRawJSON(raw: Uint8Array | null): EngineResponse {
 const IDs: GoType<{ id?: string; project_id?: string }> = go.struct('', () => [go.field('id', go.string), go.field('project_id', go.string)]);
 
 /** Go forwardMemoryRead: one memory of project (MEM-404 for any other). */
-export async function forwardMemoryRead(cell: StepCell, id: string, project: string): Promise<EngineResponse> {
+export async function forwardMemoryRead(cell: StepHubContext, id: string, project: string): Promise<EngineResponse> {
   const fail = (err: unknown): EngineResponse => {
     const ae = asPfError(err);
     if (ae !== null && ae.httpStatus < 500) return answerError(ERROR_CODES.ErrMemNotFound, 'memory ' + id + ' not found in project ' + project);
@@ -141,7 +141,7 @@ const StoredID: GoType<{ ID?: string }> = go.struct('', () => [go.field('ID', go
  * "step" and the work item / step / attempt / model of the dispatch the token names (stepWriterModel) — the caller
  * cannot self-report a writer (its args are decoded strictly and carry none of the fields).
  */
-export async function stepRememberAs(cell: StepCell, j: StepJob, req: StepRememberRequest): Promise<EngineResponse> {
+export async function stepRememberAs(cell: StepHubContext, j: StepJob, req: StepRememberRequest): Promise<EngineResponse> {
   const project = req.Project ?? '';
   const workItem = req.work_item ?? '';
   if (project !== '' && project !== j.project) {

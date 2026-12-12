@@ -9,14 +9,14 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { LeaseJournal } from '@polyforge/pf-core/aihub';
+import { LeaseJournal } from '@polyforge/hub';
 import type { api } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { driver } from '@polyforge/pf-engine/seams';
 import {
   LeaseManager,
   LeaseSnapCache,
-  cellForge,
+  hubForge,
   claimRepoName,
   intervalLeasesOf,
   isLeaseGone,
@@ -420,7 +420,7 @@ test('cellForge: lockRepo holds the claim repo the merge-lock key names; command
   const { cap, origin } = cloneCapsule(t);
   const hub = new FakeLeaseHub();
   const [l] = manager(t, hub);
-  const forge = cellForge({ commandEnv: () => ['PATH=/usr/bin', 'GH_TOKEN=machine'], leases: intervalLeasesOf(l), wi: 'wi_1', capsuleDir: cap });
+  const forge = hubForge({ commandEnv: () => ['PATH=/usr/bin', 'GH_TOKEN=machine'], leases: intervalLeasesOf(l), wi: 'wi_1', capsuleDir: cap });
   assert.deepEqual(forge.commandEnv(), ['PATH=/usr/bin', 'GH_TOKEN=machine']);
   // the driver's key for a file:// origin is the cleaned path without .git
   const release = await forge.lockRepo(never, originIdentity('file://' + origin));

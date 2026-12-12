@@ -24,7 +24,8 @@
 import { join } from 'node:path';
 import { go, protocol, type GoType, type api } from '../../../../contract/index.ts';
 import type { CancelIntent } from '../../../../execution/src/capsule/index.ts';
-import type { LiveState, Plan } from '@polyforge/pf-core/config';
+import type { LiveState } from '@polyforge/hub';
+import type { Plan } from '@polyforge/pf-core/config';
 import { Queue } from '@polyforge/pf-engine/supervise';
 import type { Opts as GitOpts } from '../../../../execution/src/gitops/index.ts';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';

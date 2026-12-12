@@ -42,7 +42,7 @@ export function localRegistry(down: string): string {
     execution_disabled: down, running: 0, pending: 0, pending_change: '',
   }];
   const index = indexOf('default', set.host.mapping);
-  for (const cell of set.cells) {
+  for (const cell of set.hubs) {
     const valid = cell.invalid === '' && cell.cfg !== null;
     profiles.push({
       profile: cell.profile, file: cell.path, state: valid ? 'degraded' : 'invalid', valid, ...(valid ? {} : { reason: cell.invalid }),

@@ -7,7 +7,7 @@ import * as capsule from '../../../execution/src/capsule/index.ts';
 import { queryUnescape } from '@polyforge/pf-core/gostd';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';
-import type { WatchCell, WatchFns } from './deps.ts';
+import type { WatchHubContext, WatchFns } from './deps.ts';
 
 /**
  * Go r.URL.Query(): url.ParseQuery of the raw query with its errors dropped — a piece holding ';' or a malformed
@@ -76,6 +76,6 @@ export async function stepDispatchLive(ji: runtime.JobInfo, fns: Pick<WatchFns, 
  * Go holdsWI: THIS Cell holds the work item — a local queue entry or a local job. An aihub record alone never
  * counts (it would make the holder-side "not held here" refusal unreachable).
  */
-export function holdsWI(cell: Pick<WatchCell, 'queue' | 'rt'>, wi: string): boolean {
+export function holdsWI(cell: Pick<WatchHubContext, 'queue' | 'rt'>, wi: string): boolean {
   return cell.queue.isPending(wi) || cell.rt.info(wi) !== null;
 }

@@ -30,12 +30,12 @@ function describe(id: Identity): string {
 
 /** Every row answers who it served; GET /big answers `n` bytes; POST /jobs/{wi}/wrap sleeps `ms` first. */
 function router(): Router {
-  const r = new Router({ cells: { resolve: (profile: string) => ({ profile }) } });
+  const r = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
   for (const row of STATION_ROUTES) {
     r.registerRoute(row.method, row.path, row.scope, async (q: RouteRequest) => {
       if (row.path === '/jobs/{wi}/wrap') await new Promise((res) => setTimeout(res, Number(new URLSearchParams(q.rawQuery).get('ms') ?? 0)));
       if (row.path === '/jobs/{wi}/artifact') return answerJSON(200, JSON.stringify('x'.repeat(Number(new URLSearchParams(q.rawQuery).get('n')))));
-      return answerJSON(200, JSON.stringify({ route: `${row.scope} ${row.method} ${row.path}`, who: describe(q.identity), cell: q.cell?.profile ?? null }));
+      return answerJSON(200, JSON.stringify({ route: `${row.scope} ${row.method} ${row.path}`, who: describe(q.identity), cell: q.hub?.profile ?? null }));
     });
   }
   return r;

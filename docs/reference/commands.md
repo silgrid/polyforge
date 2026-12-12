@@ -900,7 +900,7 @@ A host whose version sends no summary is not listed. Inside a workflow
 step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb, and the station's `/aihub` proxy refuses a step or task
 token. The workstation service calls the same read in process
-(`fleetLive` in `@polyforge/pf-cli/verbs/fleet`).
+(`fleetLive` in `@polyforge/hub`).
 
 ## `pf fleet alerts` — alert records and settings
 
@@ -937,7 +937,7 @@ verb fails `HTTP-404: fleet alerts: this AIHub has no alerts (its alert
 route answered 404: it predates them) — upgrade the AIHub`. Inside a
 workflow step or a task agent the verb is refused `DAEMON-403` like every
 data-plane verb. The ops are `alertsList` and `alertsConfig` in
-`@polyforge/pf-cli/verbs/fleet`.
+`@polyforge/hub`.
 
 ## `pf file release` — version tickets, the release gate, the confirmation
 

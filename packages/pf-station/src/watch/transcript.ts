@@ -110,7 +110,7 @@ export function transcriptRoute(deps: WatchDeps): RouteHandler {
     if (reason !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, reason);
     const [q, qerr] = parseTranscriptQuery(queryValues(req.rawQuery));
     if (qerr !== null) return answerError(ERROR_CODES.ErrDaemonBadInput, 'transcript: ' + qerr.message);
-    const ctx = contextOf(deps, req.cell);
+    const ctx = contextOf(deps, req.hub);
     let [canonical, item] = await ctx.fns.resolveWI(ctx.cell, wi);
     if (canonical === '') canonical = wi;
     // a PfError (CORE-404) or the journal's read error answers through the router (Go writeErrOf)

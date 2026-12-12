@@ -7,7 +7,7 @@
 // (E2's daemon.go/overrides.go/paramsview.go helpers, the driver's blocked-reason readers, api.PathName):
 // watchFunctions binds the real ones; a test may hand in others.
 
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient } from '@polyforge/hub';
 import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type { api, cli, protocol } from '../../../contract/index.ts';
 import { cleanupFailedBlocked, stepBlocked, stepBlockedParts, writeFailedBlocked } from '@polyforge/pf-engine/driver/interact';
@@ -25,10 +25,10 @@ import {
   resolveOverrideScene,
   resolveWI,
   statusOf,
-  type JobsCell,
+  type JobsHubContext,
   type JobsObserve,
 } from '../jobs/index.ts';
-import type { Cell } from '../routes/index.ts';
+import type { Hub } from '../routes/index.ts';
 
 /** The observe lane's faces the watch face reads (D3d Observe satisfies it). */
 export interface WatchObserve extends JobsObserve {
@@ -60,7 +60,7 @@ export interface LeaseSnaps {
 export type WatchFace = Pick<AihubClient, 'inbox' | 'answerQuery' | 'progressQuery'>;
 
 /** One Cell's services the watch face reads, beyond E2's JobsCell. */
-export interface WatchCell extends JobsCell {
+export interface WatchHubContext extends JobsHubContext {
   /** Go d.obs (null = no observe lane): JobsObserve plus the progress and the event reads */
   obs: WatchObserve | null;
   /** Go d.statusJobs (E6): the Cell's jobs[] bookkeeping, as GET /status answers it */
@@ -129,7 +129,7 @@ export const watchFunctions: WatchFns = Object.freeze({
 /** registerWatch's dependencies. */
 export interface WatchDeps {
   /** the watch face's services of a routed Cell */
-  cell(c: Cell): WatchCell;
+  cell(c: Hub): WatchHubContext;
   /** default watchFunctions */
   fns?: WatchFns;
   /** the clock (the landing-lock stamps, the remote-snapshot cache, the retry backoff); default () => new Date() */
@@ -138,13 +138,13 @@ export interface WatchDeps {
 
 /** One request's view of the deps: the routed Cell's services, its remote-snapshot cache, the functions and the clock. */
 export interface WatchCtx {
-  cell: WatchCell;
+  cell: WatchHubContext;
   fns: WatchFns;
   now: () => Date;
 }
 
 /** The request's WatchCtx: the routed Cell's services (a Cell route always has one), the functions, the clock. */
-export function contextOf(deps: Pick<WatchDeps, 'cell' | 'fns' | 'now'>, cell: Cell | null): WatchCtx {
+export function contextOf(deps: Pick<WatchDeps, 'cell' | 'fns' | 'now'>, cell: Hub | null): WatchCtx {
   if (cell === null) throw new Error('the watch face serves Cell routes only');
   return { cell: deps.cell(cell), fns: deps.fns ?? watchFunctions, now: deps.now ?? (() => new Date()) };
 }

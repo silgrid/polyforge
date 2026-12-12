@@ -1,7 +1,7 @@
 // The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
 // Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
 // reaches none of them.
-import { cellNamePattern, projectNamePattern } from '../../../../packages/contract/src/index.ts';
+import { hubNamePattern, projectNamePattern } from '../../../../packages/contract/src/index.ts';
 import { record } from '../../../../packages/contract/src/index.ts';
 import { isoTime, validStep } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from './host-login.ts';
@@ -93,7 +93,7 @@ export function butlerRow(value: unknown): ButlerRow | undefined {
   const cell = text(row.cell);
   const project = text(row.project);
   const state = states.find(item => item === row.state);
-  if (!cell || !project || !cellNamePattern.test(cell) || !projectNamePattern.test(project) || !state) return;
+  if (!cell || !project || !hubNamePattern.test(cell) || !projectNamePattern.test(project) || !state) return;
   const context = record(row.context);
   const used = count(context.used);
   const threshold = count(context.threshold);

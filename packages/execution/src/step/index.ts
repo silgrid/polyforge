@@ -5,7 +5,7 @@ import type { Route, Router } from '../../../pf-station/src/routes/index.ts';
 import { stepCallHandler } from './stepcall.ts';
 import type { StepDeps } from './types.ts';
 
-export type { StepDeps, ResolvedStepDeps, StepCell, StepJob, StepJobInfo, StepHub, DriverReadings } from './types.ts';
+export type { StepDeps, ResolvedStepDeps, StepHubContext, StepJob, StepJobInfo, StepHub, DriverReadings } from './types.ts';
 export { defaultDriverReadings } from './driver.ts';
 export { stepCallHandler, stepCallChecks, stepRound, maxStepCallBytes, StepCall } from './stepcall.ts';
 export { decodeArgs } from './args.ts';
@@ -18,7 +18,7 @@ export {
 export { fileKeyed, ticketKeyLine } from './keyedfile.ts';
 export { recallSnapshot, memSearch, snapshotExcerptRunes, type MemSearchHit } from './memface.ts';
 export { stampSessionWriter, memoryCreateBizPath } from './writerstamp.ts';
-export { cellStepEnv, configFile, deployEnvPath, stepPathNow, commandPathNow, commandEnv, type CellEnvSource } from './stepenv.ts';
+export { hubStepEnv, configFile, deployEnvPath, stepPathNow, commandPathNow, commandEnv, type HubEnvSource } from './stepenv.ts';
 export { readCapsuleExecution, capsuleLaneGraph } from './lanegraph.ts';
 export { envVerb, capsuleCommits, VerbEnvDeploy } from './stepenvdeploy.ts';
 

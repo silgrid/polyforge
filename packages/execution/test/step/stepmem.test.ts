@@ -187,7 +187,7 @@ test('TestStepMemorySearchForwardsNoBrowseParameters: a browse-shaped or empty-q
 test('TestDaemonRouteSetHasNoWebRoute: a step token reaches no web face through the station (its own 404)', T, async (t) => {
   const f = stepFixture('wi_sm4');
   t.after(() => f.cleanup());
-  const router = new Router({ cells: { resolve: (profile: string) => ({ profile }) } });
+  const router = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
   registerStep(router, f.deps);
   for (const path of ['/view/', '/view/proj', '/view/proj/mem_1', '/web/', '/web/api/context', '/web/proj/work-items', '/web/machines']) {
     const a = answerOf(await router.dispatch({ method: 'GET', path }, { kind: 'step', claims: f.claims! }));

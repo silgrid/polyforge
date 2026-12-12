@@ -13,7 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as capsule from '../../src/capsule/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import * as pendingwrites from '@polyforge/pf-engine/pendingwrites';
+import { pendingwrites } from '@polyforge/hub';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { DEFAULT_PROFILE } from '../../../pf-station/src/routes/index.ts';
 import { defaultDriverReadings, handoffUsage, laneHubAllow, laneHubAttrs } from '../../src/step/index.ts';

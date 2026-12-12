@@ -8,12 +8,12 @@ import { readFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { defaultMaxConcurrentBars } from '@polyforge/pf-core/config';
-import { HostSlots, JobQueue, SETTLE_MS, VerifyQueue, cellAdmission, nextTurn, readLoadAvg, type SlotCell } from '../../src/resources/index.ts';
+import { HostSlots, JobQueue, SETTLE_MS, VerifyQueue, hubAdmission, nextTurn, readLoadAvg, type SlotCell } from '../../src/resources/index.ts';
 
 const T = { timeout: 20_000 };
 
 /** Go slotCell: a bare Cell — a profile and a queue (nothing running). */
-async function slotCell(profile: string, max: number, ...wis: string[]): Promise<SlotCell & { disabled: string }> {
+async function slotHub(profile: string, max: number, ...wis: string[]): Promise<SlotCell & { disabled: string }> {
   const q = new JobQueue(max, () => new Set());
   for (const wi of wis) await q.enqueue({ workItemID: wi });
   const c = { disabled: '', q, profile: () => profile, executionDisabled: () => c.disabled };
@@ -21,9 +21,9 @@ async function slotCell(profile: string, max: number, ...wis: string[]): Promise
 }
 
 test('TestHostSlotsBoundTheSumAndRoundRobin', T, async () => {
-  const def = await slotCell('default', 4, 'wi_d1', 'wi_d2', 'wi_d3');
-  const alpha = await slotCell('alpha', 1, 'wi_a1', 'wi_a2');
-  const empty = await slotCell('beta', 4);
+  const def = await slotHub('default', 4, 'wi_d1', 'wi_d2', 'wi_d3');
+  const alpha = await slotHub('alpha', 1, 'wi_a1', 'wi_a2');
+  const empty = await slotHub('beta', 4);
   const s = new HostSlots(3, () => [def, alpha, empty]);
   assert.equal(s.take(def), null, "default jumped alpha's turn");
   assert.equal(s.take(alpha)?.workItemID, 'wi_a1');
@@ -41,8 +41,8 @@ test('TestHostSlotsBoundTheSumAndRoundRobin', T, async () => {
 // Go TestTasksTakeNoExecutionSlot (the slot half): the Host and Cell counts are jobs only — HostSlots has no task
 // term at all; the task bound itself is the Host's (E6/E8).
 test('TestTasksTakeNoExecutionSlot', T, async () => {
-  const def = await slotCell('default', 4, 'wi_d1', 'wi_d2');
-  const alpha = await slotCell('alpha', 1, 'wi_a1');
+  const def = await slotHub('default', 4, 'wi_d1', 'wi_d2');
+  const alpha = await slotHub('alpha', 1, 'wi_a1');
   const s = new HostSlots(4, () => [def, alpha]);
   assert.equal(s.take(alpha)?.workItemID, 'wi_a1');
   assert.equal(def.q.busy() + alpha.q.busy(), 1);
@@ -63,9 +63,9 @@ test('TestNextTurn', T, () => {
 });
 
 test('TestW286ClosedCellTakesNoTurn', T, async () => {
-  const alpha = await slotCell('alpha', 4, 'wi_a1');
+  const alpha = await slotHub('alpha', 4, 'wi_a1');
   alpha.disabled = 'no workspace mapped';
-  const beta = await slotCell('beta', 4, 'wi_b1', 'wi_b2');
+  const beta = await slotHub('beta', 4, 'wi_b1', 'wi_b2');
   const s = new HostSlots(4, () => [alpha, beta]);
   for (let i = 0; i < 2; i++) assert.notEqual(s.take(beta), null, `start ${i + 1}: the open Cell waited for a closed Cell's turn`);
   assert.equal(alpha.q.lenPending(), 1, "a closed Cell's queue must be kept");
@@ -128,7 +128,7 @@ test('TestQueuedVerificationHoldsNoSlot', T, async () => {
   const filler = q.enter({ wi: 'wi_other' });
   assert.ok(await admitted(filler));
   const since = new Date(Date.UTC(2026, 10, 7, 12, 0, 0, 123));
-  const tk = cellAdmission(q).enter({ wi: 'wi_q', step: 'verification', since });
+  const tk = hubAdmission(q).enter({ wi: 'wi_q', step: 'verification', since });
   assert.equal(await admitted(tk), false);
   assert.ok(q.queuedFor('wi_q'));
   assert.deepEqual(q.statusFace('wi_q'), { position: 1, reason: 'heavy-run slots full (1/1 running)', since: '2026-11-07T12:00:00Z' });

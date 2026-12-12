@@ -73,7 +73,7 @@ function table(path: string, name: string): Route[] {
 }
 
 const socket: Route[] = evaluate(declarations('packages/pf-station/src/engine/station.ts', ['STATION_ROUTES']), 'STATION_ROUTES', {
-  CELLS_ROUTES: table('packages/pf-station/src/cells/index.ts', 'CELLS_ROUTES'),
+  HUBS_ROUTES: table('packages/hub/src/cells/index.ts', 'HUBS_ROUTES'),
   JOBS_ROUTES: table('packages/pf-station/src/jobs/index.ts', 'JOBS_ROUTES'),
   WATCH_ROUTES: table('packages/pf-station/src/watch/index.ts', 'WATCH_ROUTES'),
   STEP_ROUTES: table('packages/execution/src/step/index.ts', 'STEP_ROUTES'),
@@ -147,7 +147,7 @@ async function allows(route: Route, method: string, who: Principal) {
   if (guard.guardRefusal(method, path, identity, host)) return false;
   const handler = handlers[route.handler];
   if (!handler) return true;
-  const req = { identity, method, path, params: { wi: 'wi', id: 'sample' }, cell: {} };
+  const req = { identity, method, path, params: { wi: 'wi', id: 'sample' }, hub: {} };
   const state = route.handler === 'taskAnalysisWriteRoute' ? 'running' : 'done';
   const face = { boundTasks: () => ({ show: async () => ({ state, spec: { analysis_of: 'wi' } }) }) };
   try {

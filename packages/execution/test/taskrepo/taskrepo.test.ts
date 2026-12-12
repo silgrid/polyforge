@@ -121,6 +121,7 @@ test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
     'packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/harness/src',
     'packages/identity/src/token', 'packages/memory/src/runtime', 'packages/messaging/src/jobs', 'packages/messaging/src/verbs',
     'packages/workitem/src/jobs', 'packages/workitem/src/verbs',
+    'packages/hub/src/cells', 'packages/hub/src/engine', 'packages/hub/src/pendingwrites', 'packages/hub/src/verbs',
   ];
   const files: string[] = [];
   const walk = (dir: string): void => {

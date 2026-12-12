@@ -8,7 +8,7 @@
 
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { go, marshal, type GoType, api, wistatus } from '../../../contract/index.ts';
-import { Relation } from '@polyforge/pf-core/aihub';
+import { Relation } from '@polyforge/hub';
 import { WrappedError } from '@polyforge/kernel';
 import { jsonValid, unmarshalAny } from '../sessionjsonl/goio.ts';
 import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';

@@ -15,7 +15,7 @@
 // Reach: step agents only (stepcall.ts), and only their own work item.
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
+import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, api, go, marshal, wistatus, type GoType } from '../../../contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';

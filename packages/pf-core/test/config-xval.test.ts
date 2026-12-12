@@ -26,52 +26,21 @@
 // out as it was for Go (HOME, XDG_CONFIG_HOME and POLYFORGE_DATA_DIR inside
 // it); the TS side writes its own root as <root> before comparing.
 
-import { recordGolden, tempDir } from './config-helpers.ts';
+import { recordGolden } from './config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot } from '../../contract/scripts/gen-contract.ts';
-import { asError } from '@polyforge/kernel';
-import {
-  ApiError, AmbiguityError, AmbiguousCwdError, DaemonKeyError, DuplicateError, HostSet, KeyError, Plan, TableKeyError,
-  conflicts, discover, editConfigFile, initMemoryPolicy, loadFileConfig, matchCwd,
-  normalizeServer, parseConfigText, renderCellFile, validateConfigForDaemon,
-  type Config, type Entry, type IndexEntry, type Party,
-} from '../src/config/index.ts';
+import { env, expand, norm, q, sub, table, tsAnswer, type Answer, type Step, type PfRun } from '../../../conformance/config-fixture.mts';
+import { HostSet, Plan, editConfigFile, initMemoryPolicy, loadFileConfig, parseConfigText, renderHubFile, validateConfigForDaemon, type Config } from '../src/config/index.ts';
 import { assertPolicyVector } from '../../../conformance/memory-policy.mts';
 import { editConfigText } from './config-edit-text.ts';
-import { decodeGoString, encodeGoString, goQuote } from '../src/gostd/text.ts';
+import { decodeGoString, encodeGoString } from '../src/gostd/text.ts';
 import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 
 const T = { timeout: 120_000 };
-
-type Answer = Record<string, unknown>;
-interface Step { op: 'set' | 'unset'; key: string; value?: string; workspace?: string; apiKey?: string }
-/** One frozen cli.Run: exit code, stdout, stderr; file is the written file after it as a Go string (null: absent). */
-interface PfRun { code: number; stdout: string; stderr: string; file: string | null }
-interface Table {
-  read: { path: string; text: string; go: Answer }[];
-  write: { steps: Step[]; bases: { base: string; text: string; runs: (PfRun & { argv: string[]; stdin: string })[]; go_reads_final: Answer }[] };
-  cells: {
-    cases: { profile: string; server: string; key: string; model: string; ws: string; projects: string; argv: string[]; go: PfRun }[];
-    init: { host: string; argv: string[]; go: PfRun };
-    config_dir: Record<string, { mode: string; text: string }>;
-    hostset: Answer;
-  };
-  host_sets: { files: Record<string, string>; hostset: Answer; discover: Answer; validate: { file: string; go: Answer }[] };
-  cellcfg: {
-    normalize_server: { raw: string; go: Answer }[];
-    match_cwd: { index: IndexEntry[]; queries: { cwd: string; project: string; go: Answer }[] };
-    conflicts: { def: Party | null; named: Party[]; go: Answer }[];
-    mapping: { entries: Entry[]; cwd: string; go: Answer }[];
-    memory_policy_for: { path: string; text: string; cwd: string; cases: { project: string; go: Answer }[] };
-  };
-  wsyaml: { path: string; cases: { text: string; go: Answer }[] };
-}
-
-const table = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'b2-config-xval-vectors.json'), 'utf8')) as Table;
 
 /** One recorded write step: the editor's refusal ("" when it wrote) and the file after it (null: absent). */
 interface WriteAnswer { refusal: string; file: string | null }
@@ -99,28 +68,6 @@ function recordedPart(part: 'read' | 'write'): void {
   out.push(' ]', '}');
   writeFileSync(GOLDEN, out.join('\n') + '\n');
 }
-const root = realpathSync(tempDir('b2-xv-'));
-/** A directory of the frozen layout under the root. */
-const sub = (name: string) => {
-  const d = join(root, name);
-  mkdirSync(d);
-  return d;
-};
-const env = { HOME: join(sub('b2-xh-x'), 'home'), XDG_CONFIG_HOME: sub('b2-xx-x'), POLYFORGE_DATA_DIR: sub('b2-xd-x') };
-mkdirSync(env.HOME);
-Object.assign(process.env, env);
-
-/** v with every from in its strings (keys and values) replaced by to. */
-function swap<V>(v: V, from: string, to: string): V {
-  if (typeof v === 'string') return v.split(from).join(to) as V;
-  if (Array.isArray(v)) return v.map((x: unknown) => swap(x, from, to)) as V;
-  if (v !== null && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [swap(k, from, to), swap(x, from, to)])) as V;
-  return v;
-}
-/** A TS answer with this run's root written as the table's <root>. */
-const norm = <V>(v: V): V => swap(v, root, '<root>');
-/** A table input with <root> as this run's root. */
-const expand = <V>(v: V): V => swap(v, '<root>', root);
 /** A file's bytes as a Go string (null: absent). */
 const readText = (p: string): string | null => {
   try {
@@ -130,7 +77,6 @@ const readText = (p: string): string | null => {
   }
 };
 
-const q = goQuote;
 const qs = (l: readonly string[] | null) => (l === null ? null : l.map(q));
 const bits = (f: number) => {
   const v = new DataView(new ArrayBuffer(8));
@@ -155,7 +101,7 @@ function dumpConfig(c: Config): Record<string, unknown> {
       max_concurrent_jobs: String(d.maxConcurrentJobs), max_concurrent_tasks: String(d.maxConcurrentTasks),
       max_concurrent_bars: String(d.maxConcurrentBars), bar_load_threshold: bits(d.barLoadThreshold),
       command_path: q(d.commandPath), container_engine: q(d.containerEngine),
-      cell_max_concurrent_jobs: String(d.cellMaxConcurrentJobs), machine_id: q(d.machineID),
+      cell_max_concurrent_jobs: String(d.hubMaxConcurrentJobs), machine_id: q(d.machineID),
       heartbeat_every: String(d.heartbeatEvery), agent_language: q(d.agentLanguage),
       transient_error_patterns: qs(d.transientErrorPatterns), model_error_patterns: qs(d.modelErrorPatterns),
       slow_model_median_latency: String(d.slowModelMedianLatency), slow_model_p90_latency: String(d.slowModelP90Latency),
@@ -163,25 +109,6 @@ function dumpConfig(c: Config): Record<string, unknown> {
     memory_policy: mp,
     step_tiers: c.stepTiers === null ? null : Object.fromEntries([...c.stepTiers].map(([t, l]) => [q(t), qs(l)])),
   };
-}
-
-function errTypes(err: unknown): string[] {
-  const out: string[] = [];
-  for (const [name, cls] of [['AmbiguityError', AmbiguityError], ['DuplicateError', DuplicateError], ['KeyError', KeyError],
-    ['DaemonKeyError', DaemonKeyError], ['TableKeyError', TableKeyError], ['AmbiguousCwdError', AmbiguousCwdError]] as const) {
-    if (asError(err, cls as never)) out.push(name);
-  }
-  return out;
-}
-
-function tsAnswer(fn: () => Answer): Answer {
-  try {
-    return fn();
-  } catch (err) {
-    const a: Answer = { ok: false, error: q((err as Error).message), types: errTypes(err) };
-    if (err instanceof ApiError) a.code = q(err.code);
-    return a;
-  }
 }
 
 /** Members of Go's config dumps the TS config no longer carries: [summarize], the removed automatic-reply and warm-window keys and the retired [model] source. */
@@ -200,7 +127,7 @@ function dumpHostSet(path: string): Answer {
     const set = HostSet.load(path);
     return {
       ok: true, host: dumpConfig(set.host),
-      cells: set.cells.map((c) => (c.invalid === '' ? { profile: q(c.profile), path: q(c.path), invalid: q(''), config: dumpConfig(c.cfg!) } : { profile: q(c.profile), path: q(c.path), invalid: q(c.invalid) })),
+      cells: set.hubs.map((c) => (c.invalid === '' ? { profile: q(c.profile), path: q(c.path), invalid: q(''), config: dumpConfig(c.cfg!) } : { profile: q(c.profile), path: q(c.path), invalid: q(c.invalid) })),
       index: set.diskIndex().map((e) => ({ profile: q(e.profile), workspace: q(e.workspace), projects: qs(e.projects) })),
     };
   });
@@ -301,7 +228,7 @@ test('write: `pf cell add` and `pf init`\'s memory_policy block are the TS rende
     if (ws !== '') args.push('--workspace', ws, '--projects', c.projects);
     assert.deepEqual(norm(args), c.argv, `cell add ${c.profile}: the table's run`);
     const path = join(cfgDir, `cli-${c.profile}.toml`);
-    const want = renderCellFile({ server: c.server, apiKey: c.key.replace(/[\r\n]+$/, ''), workspace: ws, projects: c.projects });
+    const want = renderHubFile({ server: c.server, apiKey: c.key.replace(/[\r\n]+$/, ''), workspace: ws, projects: c.projects });
     let refusal = '';
     try {
       parseConfigText(path, want);
@@ -343,7 +270,6 @@ test('host sets: named Cells isolated, conflicts and symlinked workspaces judged
   for (const [n, body] of Object.entries(hs.files)) writeFileSync(join(dir, n), expand(body), { mode: 0o600 });
   mkdirSync(join(dir, 'cli-dir.toml'));
   assert.deepEqual(norm(dumpHostSet(join(dir, 'cli.toml'))), noSummarize(hs.hostset));
-  assert.deepEqual(norm({ ok: true, files: discover(dir).map((f) => ({ profile: q(f.profile), path: q(f.path), name_err: q(f.nameErr) })) }), hs.discover);
   // validation of every file
   for (const v of hs.validate) {
     const ts = tsAnswer(() => {
@@ -354,27 +280,8 @@ test('host sets: named Cells isolated, conflicts and symlinked workspaces judged
   }
 });
 
-test('cellcfg and mapping: normalize, match, conflicts and Build answer as Go did', T, () => {
+test('mapping and memory policy answer as Go did', T, () => {
   const cc = table.cellcfg;
-  for (const { raw, go } of cc.normalize_server) assert.deepEqual(tsAnswer(() => ({ ok: true, value: q(normalizeServer(raw)) })), go, JSON.stringify(raw));
-
-  const a = sub('b2-ma-x');
-  sub('b2-mb-x');
-  mkdirSync(join(a, 'deep', 'er'), { recursive: true });
-  symlinkSync(a, join(sub('b2-ml-x'), 'l'));
-  sub('b2-mx-x');
-  const index = expand(cc.match_cwd.index);
-  for (const m of cc.match_cwd.queries) {
-    assert.deepEqual(norm(tsAnswer(() => {
-      const p = matchCwd(index, expand(m.cwd), m.project);
-      return { ok: true, matched: p !== null, profile: q(p ?? '') };
-    })), m.go, `${m.cwd} ${m.project}`);
-  }
-
-  for (const c of cc.conflicts) {
-    const got = conflicts(expand(c.def), expand(c.named));
-    assert.deepEqual(norm({ ok: true, invalid: Object.fromEntries([...got].map(([k, v]) => [q(k), q(v)])) }), c.go, JSON.stringify(c.def));
-  }
 
   for (const x of cc.mapping) {
     assert.deepEqual(norm(tsAnswer(() => {

@@ -1,0 +1,182 @@
+// cellconfig.ts — one Cell's assembled configuration (Go daemon.Config) and its assembly from the launch and the
+// Cell's file (Go daemon/main.go: the base Config of Main, cellConfig, hostMachineID).
+// The identity half of cellConfig (daemon id, identity domain, effective connection) is E5's assembleCellIdentity.
+// (polyforge#286 dev.29 E6)
+
+import { hostname } from 'node:os';
+import { join } from 'node:path';
+import { defaultMaxConcurrentJobs, type Config, type Plan } from '@polyforge/pf-core/config';
+import { DefaultProfile } from '../config/cellcfg.ts';
+import { hubDir, HubsDirName } from '@polyforge/pf-core/layout';
+import { assembleHubIdentity } from '../cells/index.ts';
+
+/** The execution-disabled reason a Cell reports when it maps no workspace. */
+export const execDisabledNoWorkspace = 'no workspace configured — add a [workspace."<path>"] mapping to this Cell\'s file and reload';
+
+/** Go SupervisionConfig: the launch's supervision bounds (0 = the documented default). */
+export interface SupervisionConfig {
+  silenceWindowMs: number;
+  toolWindowMs: number;
+  stepTimeoutMs: number;
+  stallWindowMs: number;
+  modelErrorGraceMs: number;
+  revalidateEveryMs: number;
+}
+
+/** Go daemon.Config: one Cell's assembled configuration. */
+export interface HubConfig {
+  profile: string;
+  displayName: string;
+  socketPath: string;
+  /** the [daemon]/live keys an explicit launch flag pinned (Go FlagPinned) */
+  flagPinned: ReadonlySet<string>;
+  workflowsDir: string;
+  piBin: string;
+  claudeBin: string;
+  operatorAgentDir: string;
+  operatorAgentDirExplicit: boolean;
+  python: string;
+  containerEngine: string;
+  maxConcurrent: number;
+  hubMaxConcurrentJobs: number;
+  recallTopK: number;
+  heartbeatEveryMs: number;
+  launcher: string;
+  /** the retired POLYFORGE_* variables set to a differing value (GET /status env_warnings) */
+  envWarnings: string[];
+  supervision: SupervisionConfig;
+  /** the Cell's file */
+  configPath: string;
+  /** the file-only baseline the Cell started from */
+  startupFile: Config;
+  mapping: Plan | null;
+  server: string;
+  apiKey: string;
+  pendingAPIKey: string;
+  /** an AIHub address change the Cell resumes draining (normalized; absent = none) */
+  pendingServer?: string;
+  fileAPIKey: string;
+  /** cells/<profile> under the Host data dir */
+  dataDir: string;
+  /** "" = the Cell dir (filled by the runtime) */
+  harnessRoot: string;
+  gitRemoteBase: string;
+  machineID: string;
+  /** why the Cell's execution plane is closed ("" = open) */
+  executionDisabled: string;
+}
+
+/** Go cellBuildInput: what one Cell's Config is assembled from. */
+export interface HubBuildInput {
+  profile: string;
+  /** the Cell's file config (the Host file for default) */
+  file: Config;
+  hostRoot: string;
+  configPath: string;
+  /** the Host-only [daemon] harness_root ("" = the Cell dir) */
+  harnessRoot: string;
+  gitRemoteBase: string;
+  /** the test/dev launch flags; they address the default Cell only */
+  flagServer: string;
+  flagAPIKey: string;
+  flagMachineID: string;
+  flagClaudeBin: string;
+  flagStepTimeout: boolean;
+  flagStallWindow: boolean;
+  flagHeartbeat: boolean;
+}
+
+/** Go hostMachineID: "m-<short hostname, lowercased, [^a-z0-9-] → ->". */
+export function hostMachineID(): string {
+  const host = hostname().split('.')[0] ?? '';
+  return 'm-' + host.toLowerCase().replace(/[^a-z0-9-]/g, '-');
+}
+
+/** Go flagPinned: the [daemon]/live keys an explicit launch flag fixed. */
+export function flagPinned(set: ReadonlySet<string>): Set<string> {
+  const map: Record<string, string> = {
+    'max-concurrent-jobs': 'max_concurrent_jobs', 'step-timeout': 'step_timeout', 'stall-window': 'stall_window', 'claude-bin': 'claude_bin',
+    'harness-root': 'harness_root', 'operator-agent-dir': 'operator_agent_dir', 'api-key': 'api_key', server: 'server', socket: 'daemon_socket',
+  };
+  const out = new Set<string>();
+  for (const f of set) if (map[f] !== undefined) out.add(map[f]);
+  return out;
+}
+
+/** The Host-wide part every Cell's Config starts from (Go Main's `base`). */
+export type HubBase = Omit<HubConfig, 'profile' | 'configPath' | 'startupFile' | 'mapping' | 'server' | 'apiKey' | 'pendingAPIKey' | 'pendingServer' | 'fileAPIKey' |
+  'dataDir' | 'harnessRoot' | 'gitRemoteBase' | 'machineID' | 'executionDisabled' | 'hubMaxConcurrentJobs' | 'claudeBin'>;
+
+/** Go cellConfig: one Cell's Config from the Host base and its file (throws the refusal; the identity half is E5's). */
+export async function hubConfig(base: HubBase, inp: HubBuildInput): Promise<HubConfig> {
+  const c = inp.file;
+  const named = inp.profile !== DefaultProfile;
+  const supervision = { ...base.supervision };
+  // every Cell, named or not, runs on the default Cell's model credentials (the Settings › Harness ones)
+  const operatorAgentDir = base.operatorAgentDir;
+  const operatorAgentDirExplicit = base.operatorAgentDirExplicit;
+  let envWarnings = base.envWarnings;
+  let server = c.server;
+  let apiKey = c.apiKey;
+  let claudeBin = c.claudeBin;
+  const dataDir = hubDir(inp.hostRoot, inp.profile);
+  if (named) {
+    // a named Cell's knobs come from its own file only
+    supervision.stepTimeoutMs = Number(c.daemon.stepTimeout / 1_000_000n);
+    supervision.stallWindowMs = Number(c.daemon.stallWindow / 1_000_000n);
+    envWarnings = [];
+  } else {
+    if (inp.flagServer !== '') server = inp.flagServer;
+    if (inp.flagAPIKey !== '') apiKey = inp.flagAPIKey;
+    if (inp.flagClaudeBin !== '') claudeBin = inp.flagClaudeBin;
+  }
+  let heartbeatEveryMs = base.heartbeatEveryMs;
+  if (c.daemon.heartbeatEvery > 0n && !inp.flagHeartbeat) heartbeatEveryMs = Number(c.daemon.heartbeatEvery / 1_000_000n);
+  let maxConcurrent = base.maxConcurrent > 0 ? base.maxConcurrent : defaultMaxConcurrentJobs();
+  if (c.daemon.hubMaxConcurrentJobs > 0 && c.daemon.hubMaxConcurrentJobs < maxConcurrent) maxConcurrent = c.daemon.hubMaxConcurrentJobs;
+  // the Cell's machine identity: the launch flag for default, [daemon] machine_id, else the hostname default
+  let seed = c.daemon.machineID;
+  let explicit = seed !== '';
+  if (!named && inp.flagMachineID !== '') {
+    seed = inp.flagMachineID;
+    explicit = true;
+  }
+  if (seed === '') seed = hostMachineID() + (named ? `-${inp.profile}` : '');
+  const id = await assembleHubIdentity({
+    profile: inp.profile,
+    dataDir,
+    server,
+    apiKey,
+    flagAPIKey: named ? '' : inp.flagAPIKey,
+    seed,
+    explicit,
+  });
+  server = id.server; // the recorded address while an address change drains
+  let gitRemoteBase = inp.gitRemoteBase;
+  if (gitRemoteBase === '' || named) gitRemoteBase = (server.endsWith('/') ? server.slice(0, -1) : server) + '/git';
+  return {
+    ...base,
+    profile: inp.profile,
+    configPath: inp.configPath,
+    startupFile: c,
+    mapping: c.mapping,
+    server,
+    apiKey: id.apiKey,
+    pendingAPIKey: id.pendingAPIKey,
+    ...(id.pendingServer !== '' && { pendingServer: id.pendingServer }),
+    fileAPIKey: id.fileAPIKey,
+    claudeBin,
+    dataDir,
+    harnessRoot: inp.harnessRoot !== '' ? join(inp.harnessRoot, HubsDirName, inp.profile) : '',
+    supervision,
+    operatorAgentDir,
+    operatorAgentDirExplicit,
+    executionDisabled: '',
+    envWarnings,
+    heartbeatEveryMs,
+    maxConcurrent,
+    hubMaxConcurrentJobs: c.daemon.hubMaxConcurrentJobs,
+    machineID: id.machineID,
+    gitRemoteBase,
+  };
+}

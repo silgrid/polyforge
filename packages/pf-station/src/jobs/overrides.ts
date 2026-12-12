@@ -37,7 +37,7 @@ import type { runtime } from '@polyforge/pf-engine/seams';
 import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
 import { decodeStrict } from './body.ts';
 import { StatusParked, StatusPaused, laneOf, resolveWI } from './daemon.ts';
-import { ctxOf, type JobsCell, type JobsDeps, type JobsEngine } from './deps.ts';
+import { ctxOf, type JobsHubContext, type JobsDeps, type JobsEngine } from './deps.ts';
 import { queuedOverrideView } from './paramsview.ts';
 import { loadExecution, readExecutionFile } from './watchsnap.ts';
 
@@ -59,7 +59,7 @@ export interface OverrideScene {
 }
 
 /** The Cell services the scene resolution reads. */
-export type SceneCell = Pick<JobsCell, 'rt' | 'plan'>;
+export type SceneCell = Pick<JobsHubContext, 'rt' | 'plan'>;
 
 const conflict = (detail: string) => new PfError(ERROR_CODES.ErrDaemonConflict, detail);
 const badInput = (detail: string) => new PfError(ERROR_CODES.ErrDaemonBadInput, detail);
@@ -235,7 +235,7 @@ async function workspaceOf(rt: runtime.RuntimeFacade, project: string): Promise<
 }
 
 /** Go overrideView: the per-step overlay view of wi. */
-export async function overrideView(cell: JobsCell, wi: string, item: api.WorkItem | null, engine: JobsEngine): Promise<protocol.OverrideView> {
+export async function overrideView(cell: JobsHubContext, wi: string, item: api.WorkItem | null, engine: JobsEngine): Promise<protocol.OverrideView> {
   const scene = await resolveOverrideScene(cell, wi, item, engine);
   // polyforge#79: a queued work item owns no capsule here — its view composes from this machine's lane set
   if (scene.posture === OverridePosturePreparation) return queuedOverrideView(cell, wi, item!, scene);
@@ -526,7 +526,7 @@ const StepParamsValue = go.map(go.map(StepParamAttr));
  * that lands while the write does is detected by the re-read.
  */
 async function queuedParamWrite(
-  cell: JobsCell,
+  cell: JobsHubContext,
   wi: string,
   item: api.WorkItem,
   r: protocol.OverrideWriteRequest,

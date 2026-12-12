@@ -3,9 +3,9 @@
 // checks, the tickets its rulings name) and judging them (workflow/releasegate.ts). The CLI uses it.
 
 import { api, decode } from '../../../contract/index.ts';
-import type { AihubClient } from '../aihub/client.ts';
-import { AihubError } from '../aihub/client.ts';
-import type { WorkItemFilter } from '../aihub/types.ts';
+import type { AihubClient } from '@polyforge/hub';
+import { AihubError } from '@polyforge/hub';
+import type { WorkItemFilter } from '@polyforge/hub';
 import { BatchAttr, KnownRedAttr, RehearsalAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, rulingsOf, type GateNote, type GateWorkItem } from '../../../execution/src/workflow/releasegate.ts';
 import { releasePlanOf, type GateResult, type ReleasePlan } from '../../../contract/index.ts';
 

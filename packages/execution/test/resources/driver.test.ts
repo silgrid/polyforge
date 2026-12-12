@@ -17,7 +17,7 @@ import { EvLeaseGranted, EvLeaseQueued, EvLeaseReleased, ensureLease, releaseLea
 import { currentSpawnN } from '@polyforge/pf-engine/driver/loop';
 import { Workflow, loadExecution, newDriverCore, type DriverCore } from '@polyforge/pf-engine/driver/state';
 import type { driver } from '@polyforge/pf-engine/seams';
-import { LeaseManager, cellForge, intervalLeasesOf, leaseJournalFile, leaseKind, originIdentity, type LeaseHub } from '../../src/resources/index.ts';
+import { LeaseManager, hubForge, intervalLeasesOf, leaseJournalFile, leaseKind, originIdentity, type LeaseHub } from '../../src/resources/index.ts';
 
 const T = { timeout: 30_000 };
 const never = new AbortController().signal;
@@ -157,7 +157,7 @@ test('takeMergeLocks takes the single-dispatch lock through cellForge, by claim 
   const server = new FifoLeaseServer();
   const m = new LeaseManager(server.hub(), join(tempDir(t), leaseJournalFile), { pollMs: 2 });
   const leases = intervalLeasesOf(m);
-  const { d } = await driverOf(t, 'wi_m', { forge: cellForge({ commandEnv: () => [], leases, wi: 'wi_m', capsuleDir: cap }) }, cap);
+  const { d } = await driverOf(t, 'wi_m', { forge: hubForge({ commandEnv: () => [], leases, wi: 'wi_m', capsuleDir: cap }) }, cap);
   const release = await takeMergeLocks(d, never, [originIdentity('file://' + origin)]);
   // the capsule's fixed target (epic/7) wins over the clone's default branch
   assert.equal(server.keys.get('app\nepic/7')!.holder?.startsWith('lr_'), true);

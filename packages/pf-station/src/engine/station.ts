@@ -8,25 +8,15 @@
 import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
-import {
-  DefaultProfile,
-  HostSet,
-  deployEnvFileName,
-  loadCellFile,
-  loadFileConfig,
-  resolveContainerEngine,
-  validateMappingForDaemon,
-  type CellConfig as FileCellConfig,
-  type Config as FileConfig,
-  type Plan,
-} from '@polyforge/pf-core/config';
-import { AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
-import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCells, reinstallCell } from '../cells/index.ts';
+import { DefaultProfile, deployEnvFileName } from '@polyforge/hub';
+import { HostSet, loadHubFile, loadFileConfig, resolveContainerEngine, validateMappingForDaemon, type HubConfig as FileHubConfig, type Config as FileConfig, type Plan } from '@polyforge/pf-core/config';
+import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
+import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, registerHubs, reinstallHub } from '@polyforge/hub/host';
 import { ANALYSIS_ROUTES, registerAnalysis } from '../../../execution/src/analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
 import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../../../execution/src/envs/index.ts';
 import { HostSlots, VerifyQueue } from '../../../execution/src/resources/index.ts';
-import { Router, type Cell, type RoutePattern } from '../routes/index.ts';
+import { Router, type Hub, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
 import { STEP_ROUTES, registerStep } from '../../../execution/src/step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
@@ -34,8 +24,8 @@ import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '../../../identity/src/index.ts';
 import { defaultMaxConcurrentJobs, probePython, resolvePython } from '@polyforge/pf-core/config';
 import { lookPath } from '@polyforge/kernel';
-import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
-import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';
+import { HubEngine, NeedsOperatorError, wipLimitMs, type HostServices } from '@polyforge/hub/host';
+import { hubConfig, flagPinned, type HubBase, type HubConfig } from '@polyforge/hub/host';
 import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { InstalledLanesDir, isFactorySource, syncInstalled } from '@polyforge/pf-core/workflow';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
@@ -47,10 +37,10 @@ import { PULL_ROUTES } from './pull.ts';
  * Every row the station serves: the modules' tables in registration order (Station#register attaches each with its
  * module's dependencies). The route set's one declaration; test/engine/routes.test.ts pins it.
  */
-export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...CELLS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...PULL_ROUTES, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
+export const STATION_ROUTES: readonly RoutePattern[] = Object.freeze([...HUBS_ROUTES, ...JOBS_ROUTES, ...WATCH_ROUTES, ...STEP_ROUTES, ...ANALYSIS_ROUTES, ...PULL_ROUTES, ...ENVS_ROUTES, ...ENGINE_ROUTES]);
 
 /** Go cellStartBound: how long the Host waits for one Cell to reach its serving point. */
-export const cellStartBoundMs = 60_000;
+export const hubStartBoundMs = 60_000;
 
 /** Go DefaultConfigPath over the injected environment: $XDG_CONFIG_HOME (absolute only) or <home>/.config. */
 function defaultConfigPath(env: EngineOptions['env'], home: string): string {
@@ -103,7 +93,7 @@ async function stampServedLayout(dataDir: string, now: Date): Promise<void> {
   } catch {
     return; // no migration ran on this data dir: no window to close
   }
-  const path = join(cellDir(dataDir, DefaultProfile), AcceptedWorkMarker);
+  const path = join(hubDir(dataDir, DefaultProfile), AcceptedWorkMarker);
   try {
     await stat(path);
     return;
@@ -119,9 +109,9 @@ async function stampServedLayout(dataDir: string, now: Date): Promise<void> {
 }
 
 /** One registry entry's Cell as its engine (the Router's Cell objects are CellEngines). */
-function engineOf(cell: unknown): CellEngine {
-  if (!(cell instanceof CellEngine)) throw new Error('the station routed a request to an object that is not one of its Cells');
-  return cell;
+function engineOf(hub: unknown): HubEngine {
+  if (!(hub instanceof HubEngine)) throw new Error('the station routed a request to an object that is not one of its Cells');
+  return hub;
 }
 
 /** The assembled station (Go Host). */
@@ -132,14 +122,14 @@ class Station implements EngineHost {
   readonly done: Promise<number>;
   readonly #opts: EngineOptions;
   readonly #set: HostSet;
-  readonly #registry: CellRegistry;
+  readonly #registry: HubRegistry;
   readonly #tokens = new TokenRegistry();
   readonly #hostSlots: HostSlots;
   readonly #taskSlots = new Slots();
   readonly #admission: VerifyQueue;
   readonly #pause = new HostPause();
   readonly #harnesses: HarnessProvider;
-  readonly #build: (profile: string, file: FileConfig) => Promise<CellConfig>;
+  readonly #build: (profile: string, file: FileConfig) => Promise<HubConfig>;
   readonly #python: string;
   readonly #pfDir: string;
   #server: StationServer | null = null;
@@ -148,7 +138,7 @@ class Station implements EngineHost {
   #doneResolve!: (code: number) => void;
   #started = false;
 
-  constructor(opts: EngineOptions, set: HostSet, socket: string, dataDir: string, python: string, pfDir: string, build: (profile: string, file: FileConfig) => Promise<CellConfig>, maxConcurrent: number) {
+  constructor(opts: EngineOptions, set: HostSet, socket: string, dataDir: string, python: string, pfDir: string, build: (profile: string, file: FileConfig) => Promise<HubConfig>, maxConcurrent: number) {
     this.#opts = opts;
     this.#set = set;
     this.socket = socket;
@@ -158,21 +148,21 @@ class Station implements EngineHost {
     this.#build = build;
     this.#harnesses = opts.harnesses ?? null;
     this.done = new Promise((res) => (this.#doneResolve = res));
-    this.#hostSlots = new HostSlots(maxConcurrent > 0 ? maxConcurrent : defaultMaxConcurrentJobs(), () => this.#serving().map((c) => c.slotCell()));
+    this.#hostSlots = new HostSlots(maxConcurrent > 0 ? maxConcurrent : defaultMaxConcurrentJobs(), () => this.#serving().map((c) => c.slotHub()));
     this.#taskSlots.setMax(set.host.daemon.maxConcurrentTasks);
     this.#admission = new VerifyQueue(set.host.daemon.maxConcurrentBars, set.host.daemon.barLoadThreshold, { now: () => this.#now() });
-    this.#registry = new CellRegistry({
+    this.#registry = new HubRegistry({
       hostPath: set.hostPath,
       configDir: set.dir,
       dataDir,
-      coreOf: (cell) => engineOf(cell).core,
+      coreOf: (hub) => engineOf(hub).core,
       lifecycle: {
         assemble: (c) => this.#assembleNamed(c),
-        start: (cell) => this.#startCell(engineOf(cell)),
-        stop: (cell, cause) => engineOf(cell).shutdown(cause),
+        start: (hub) => this.#startHub(engineOf(hub)),
+        stop: (hub, cause) => engineOf(hub).shutdown(cause),
       },
     });
-    this.router = new Router({ cells: this.#registry });
+    this.router = new Router({ hubs: this.#registry });
     this.#register();
   }
 
@@ -183,12 +173,12 @@ class Station implements EngineHost {
   /** Every module's rows on the one Router (STATION_ROUTES, in its order). */
   #register(): void {
     const r = this.router;
-    registerCells(r, { registry: this.#registry });
-    registerJobs(r, { cell: (c) => engineOf(c).jobsCell, now: () => this.#now() });
-    registerWatch(r, { cell: (c) => engineOf(c).jobsCell, now: () => this.#now() });
+    registerHubs(r, { registry: this.#registry });
+    registerJobs(r, { cell: (c) => engineOf(c).jobsHub, now: () => this.#now() });
+    registerWatch(r, { cell: (c) => engineOf(c).jobsHub, now: () => this.#now() });
     registerStep(r, {
       cell: (c) => {
-        const sc = engineOf(c).stepCell;
+        const sc = engineOf(c).stepHub;
         return { ...sc, envDeploy: (req) => deployForStep(this.#envsContext(c), req) };
       },
       tokens: this.#tokens,
@@ -225,7 +215,7 @@ class Station implements EngineHost {
   #view(): HostView {
     return {
       registry: this.#registry,
-      cellOf: (c) => engineOf(c),
+      hubOf: (c) => engineOf(c),
       hostSlots: this.#hostSlots,
       taskSlots: this.#taskSlots,
       pause: this.#pause,
@@ -234,7 +224,7 @@ class Station implements EngineHost {
   }
 
   /** Go servingDaemons: the serving Cells in registry order. */
-  #serving(): CellEngine[] {
+  #serving(): HubEngine[] {
     return this.#registry.serving().map(engineOf);
   }
 
@@ -250,29 +240,29 @@ class Station implements EngineHost {
       hostStartupHold: () => this.#pause.startupHold(),
       defaultLive: () => {
         const e = this.#registry.entry(DefaultProfile);
-        return e === undefined || e.cell === null ? null : engineOf(e.cell).live;
+        return e === undefined || e.hub === null ? null : engineOf(e.hub).live;
       },
-      cellTargets: () => {
+      hubTargets: () => {
         const out = [];
         for (const e of this.#registry.sorted()) {
-          if (e.cell === null || e.removed) continue;
-          out.push({ profile: e.profile, server: engineOf(e.cell).cfg.server, deployEnv: join(dirname(e.file), deployEnvFileName(e.profile)) });
+          if (e.hub === null || e.removed) continue;
+          out.push({ profile: e.profile, server: engineOf(e.hub).cfg.server, deployEnv: join(dirname(e.file), deployEnvFileName(e.profile)) });
         }
         return out;
       },
-      reinstallCell: (profile: string, cause: string) => {
+      reinstallHub: (profile: string, cause: string) => {
         setImmediate(() => {
           if (this.#shutdown !== null) return; // the station is going down: the next start runs on the new address
-          reinstallCell(this.#registry, profile, cause).then(
+          reinstallHub(this.#registry, profile, cause).then(
             () => this.#opts.log(`daemon: Cell ${profile} restarted: ${cause}`),
             (err: unknown) => this.#opts.log(`daemon: Cell ${profile} restart (${cause}): ${(err as Error).message}`),
           );
         });
       },
-      crossCellConflict: (profile: string, proposed: Plan) => this.#registry.mappingConflict(profile, proposed),
+      crossHubConflict: (profile: string, proposed: Plan) => this.#registry.mappingConflict(profile, proposed),
       loadFile: (profile: string) => {
         const host = loadFileConfig(this.#set.hostPath);
-        return profile === DefaultProfile ? host : loadCellFile(host, this.#registry.cellPath(profile));
+        return profile === DefaultProfile ? host : loadHubFile(host, this.#registry.hubPath(profile));
       },
       env: this.#opts.env,
       piEnv: () => this.#opts.piEnv?.() ?? {},
@@ -284,27 +274,27 @@ class Station implements EngineHost {
   }
 
   /** Go NewHost's Cell assembly: the default Cell (its failure refuses the start), then every named Cell. */
-  async assembleCells(): Promise<void> {
-    let def: CellEngine;
+  async assembleHubs(): Promise<void> {
+    let def: HubEngine;
     try {
-      def = await CellEngine.assemble(await this.#build(DefaultProfile, this.#set.host), this.services(), this.#python);
+      def = await HubEngine.assemble(await this.#build(DefaultProfile, this.#set.host), this.services(), this.#python);
     } catch (err) {
       throw new EngineRefusal(`default Cell (${this.#set.hostPath}): ${(err as Error).message}`, ENGINE_EXIT.NEEDS_OPERATOR, { cause: err });
     }
-    this.#registry.install({ profile: DefaultProfile, file: this.#set.hostPath, cell: def, invalid: '', removed: false });
-    for (const c of this.#set.cells) {
+    this.#registry.install({ profile: DefaultProfile, file: this.#set.hostPath, hub: def, invalid: '', removed: false });
+    for (const c of this.#set.hubs) {
       try {
-        const cell = c.invalid !== '' ? null : await this.#assembleNamed(c);
-        this.#registry.install({ profile: c.profile, file: c.path, cell, invalid: c.invalid, removed: false });
+        const hub = c.invalid !== '' ? null : await this.#assembleNamed(c);
+        this.#registry.install({ profile: c.profile, file: c.path, hub, invalid: c.invalid, removed: false });
       } catch (err) {
-        this.#registry.install({ profile: c.profile, file: c.path, cell: null, invalid: `load failure: ${(err as Error).message}`, removed: false });
+        this.#registry.install({ profile: c.profile, file: c.path, hub: null, invalid: `load failure: ${(err as Error).message}`, removed: false });
       }
     }
     // a machine id names one Cell: a named Cell sharing one with another Cell is invalid
     const byID = new Map<string, string[]>();
     for (const e of this.#registry.sorted()) {
-      if (e.cell === null) continue;
-      const id = engineOf(e.cell).cfg.machineID;
+      if (e.hub === null) continue;
+      const id = engineOf(e.hub).cfg.machineID;
       byID.set(id, [...(byID.get(id) ?? []), e.profile]);
     }
     for (const [id, ps] of byID) {
@@ -313,31 +303,31 @@ class Station implements EngineHost {
       for (const p of ps) {
         if (p === DefaultProfile) continue;
         const e = this.#registry.entry(p)!;
-        this.#registry.install({ ...e, cell: null, invalid: machineIDConflict(p, id, ps) });
+        this.#registry.install({ ...e, hub: null, invalid: machineIDConflict(p, id, ps) });
       }
     }
   }
 
   /** Go assembleNamed's build + New for a named Cell valid on its own (rejects with the load failure). */
-  async #assembleNamed(c: FileCellConfig): Promise<Cell> {
+  async #assembleNamed(c: FileHubConfig): Promise<Hub> {
     if (c.cfg === null) throw new Error(c.invalid || 'the Cell file did not load');
-    return CellEngine.assemble(await this.#build(c.profile, c.cfg), this.services(), this.#python);
+    return HubEngine.assemble(await this.#build(c.profile, c.cfg), this.services(), this.#python);
   }
 
   /** Go startCell: run the Cell to its serving point within the bound; a Cell that ends first is isolated. */
-  async #startCell(c: CellEngine): Promise<void> {
+  async #startHub(c: HubEngine): Promise<void> {
     let timer: NodeJS.Timeout | undefined;
-    const bound = new Promise<'bound'>((r) => (timer = setTimeout(() => r('bound'), cellStartBoundMs)));
+    const bound = new Promise<'bound'>((r) => (timer = setTimeout(() => r('bound'), hubStartBoundMs)));
     try {
       const won = await Promise.race([c.run().then(() => 'ran' as const), bound]);
       if (won === 'bound') {
         void c.shutdown('Cell start exceeded its bound');
-        throw new Error(`Cell ${c.profile} did not start within ${cellStartBoundMs / 1000}s`);
+        throw new Error(`Cell ${c.profile} did not start within ${hubStartBoundMs / 1000}s`);
       }
     } finally {
       clearTimeout(timer);
     }
-    await cellStarted(c.core);
+    await hubStarted(c.core);
   }
 
   /** Go Host.Run up to serving: the data-dir guard, the served-layout stamp, the Cells (default first), the socket. */
@@ -355,21 +345,21 @@ class Station implements EngineHost {
       await stampServedLayout(this.dataDir, this.#now());
       if (this.#opts.hostPausedOnStart?.()) this.#pause.pauseOnStart();
       for (const e of this.#registry.sorted()) {
-        if (e.cell === null) continue;
-        const c = engineOf(e.cell);
+        if (e.hub === null) continue;
+        const c = engineOf(e.hub);
         try {
-          await this.#startCell(c);
+          await this.#startHub(c);
         } catch (err) {
           if (e.profile === DefaultProfile) throw err;
           log(`daemon: Cell ${e.profile} isolated: ${(err as Error).message}`);
-          this.#registry.install({ ...e, cell: null, invalid: `load failure: ${(err as Error).message}` });
+          this.#registry.install({ ...e, hub: null, invalid: `load failure: ${(err as Error).message}` });
         }
       }
       // a shutdown that arrived while the Cells started (a signal during startup) leaves nothing to serve
       if (this.#shutdown !== null) throw new EngineRefusal('the station shut down during its startup', ENGINE_EXIT.OK);
       this.#server = await listenStation({ socket: this.socket, router: this.router, tokens: this.#tokens });
     } catch (err) {
-      await this.#shutdownCells('default Cell start failure or socket refused');
+      await this.#shutdownHubs('default Cell start failure or socket refused');
       await this.#lock.release();
       const refusal = err instanceof EngineRefusal ? err : new EngineRefusal((err as Error).message, err instanceof NeedsOperatorError ? ENGINE_EXIT.NEEDS_OPERATOR : ENGINE_EXIT.FAILURE, { cause: err });
       this.#doneResolve(refusal.exitCode);
@@ -379,7 +369,7 @@ class Station implements EngineHost {
   }
 
   /** Go shutdownCells: every live Cell's shutdown in parallel, each bounded. */
-  async #shutdownCells(cause: string): Promise<void> {
+  async #shutdownHubs(cause: string): Promise<void> {
     await Promise.all(this.#serving().map(async (c) => {
       const t = new Promise((r) => setTimeout(r, wipLimitMs + 10_000).unref());
       await Promise.race([c.shutdown(cause), t]);
@@ -393,7 +383,7 @@ class Station implements EngineHost {
 
   async #runShutdown(cause: string): Promise<void> {
     this.#opts.log(`daemon: Host shutdown: cause=${cause}`);
-    await this.#shutdownCells(cause);
+    await this.#shutdownHubs(cause);
     await this.#server?.close().catch(() => {});
     const timedOut = this.#serving().filter((c) => c.drainTimedOut);
     if (this.#lock !== null) {
@@ -449,7 +439,7 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
   const maxConcurrent = !set_.has('max-concurrent-jobs') && host.daemon.maxConcurrentJobs > 0 ? host.daemon.maxConcurrentJobs : launch.maxConcurrentJobs;
   const envWarnings = retiredEnvWarnings(env, harnessRoot, dataDir, operatorAgentDir, opts.home);
   for (const w of envWarnings) opts.log(`pf daemon: WARNING: ${w}`);
-  const base: CellBase = {
+  const base: HubBase = {
     displayName,
     socketPath: socket,
     flagPinned: flagPinned(launch.set),
@@ -473,12 +463,12 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
       revalidateEveryMs: launch.revalidateEveryMs,
     },
   };
-  const build = (profile: string, file: FileConfig): Promise<CellConfig> =>
-    cellConfig(base, {
+  const build = (profile: string, file: FileConfig): Promise<HubConfig> =>
+    hubConfig(base, {
       profile,
       file,
       hostRoot: dataDir,
-      configPath: profile === DefaultProfile ? set.hostPath : set.cellPath(profile),
+      configPath: profile === DefaultProfile ? set.hostPath : set.hubPath(profile),
       harnessRoot,
       gitRemoteBase: launch.gitRemoteBase,
       flagServer: launch.server,
@@ -495,6 +485,6 @@ export async function assembleStation(launch: EngineLaunch, opts: EngineOptions)
   const pfDir = pf !== null ? dirname(pf) : '';
   await mkdir(dataDir, { recursive: true, mode: 0o755 });
   const st = new Station(opts, set, socket, dataDir, python, pfDir, build, maxConcurrent);
-  await st.assembleCells();
+  await st.assembleHubs();
   return st;
 }

@@ -5,9 +5,9 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PfError } from '@polyforge/kernel';
-import { addProfileRoute } from '../../src/cells/routes.ts';
-import type { CellsDeps } from '../../src/cells/index.ts';
-import type { CellEngine } from '../../src/engine/cell.ts';
+import { addProfileRoute } from '@polyforge/hub/host';
+import type { HubsDeps } from '@polyforge/hub/host';
+import type { HubEngine } from '@polyforge/hub/host';
 import { opsConfigRoute, type HostView } from '../../src/engine/status.ts';
 import type { RouteRequest } from '../../src/routes/index.ts';
 import { T, World } from '../../../execution/test/analysis/fixtures.ts';
@@ -15,7 +15,7 @@ import { T, World } from '../../../execution/test/analysis/fixtures.ts';
 function request(body: string, profile = ''): RouteRequest {
   return {
     method: 'POST', path: '/', rawQuery: '', params: {}, headers: {}, body: Buffer.from(body),
-    identity: { kind: 'user', profile }, cell: null, signal: new AbortController().signal,
+    identity: { kind: 'user', profile }, hub: null, signal: new AbortController().signal,
   };
 }
 
@@ -25,8 +25,8 @@ function answer(r: { status: number; body?: Uint8Array | string }): { status: nu
 }
 
 /** A Cell whose switch and slots only answer (the max-only body touches nothing else). */
-const fakeCell = { modes: { pulling: () => false }, q: { setMaxConcurrent: () => {}, maxConcurrent: () => 2 } } as unknown as CellEngine;
-const view = { registry: { resolve: () => 'alpha' }, cellOf: () => fakeCell } as unknown as HostView;
+const fakeCell = { modes: { pulling: () => false }, q: { setMaxConcurrent: () => {}, maxConcurrent: () => 2 } } as unknown as HubEngine;
+const view = { registry: { resolve: () => 'alpha' }, hubOf: () => fakeCell } as unknown as HostView;
 
 test('POST /ops/config: one Cell\'s request (a named profile) reads the same 8 MiB as the Host\'s', T, async () => {
   const big = JSON.stringify({ max: 2, pad: 'x'.repeat(3 << 19) }); // 1.5 MiB
@@ -45,7 +45,7 @@ test('POST /ops/config: a Cell\'s and the Host\'s request refuse a wrong-kind bo
 });
 
 test('a Cell route refuses a wrong-kind body with Go\'s UnmarshalTypeError text', T, async () => {
-  await assert.rejects(addProfileRoute({} as CellsDeps)(request('{"profile":5}')), (e: unknown) => {
+  await assert.rejects(addProfileRoute({} as HubsDeps)(request('{"profile":5}')), (e: unknown) => {
     assert.ok(e instanceof PfError);
     assert.deepEqual([e.code, e.detail], ['DAEMON-400', 'body: json: cannot unmarshal number into Go struct field addProfileBody.profile of type string']);
     return true;

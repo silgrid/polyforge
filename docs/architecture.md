@@ -61,10 +61,13 @@ the AIHub stays Go:
 | Package | Role |
 | --- | --- |
 | `packages/kernel` | Atomic file writes, typed errors, process and wait helpers, crash injection, secret patterns, YAML and TOML parsing, and write locks. |
-| `packages/pf-core` | The workflow lane loader, the config / cellcfg / workspace layout, the capsule, machinesign and stepmem. |
+| `packages/pf-core` | The workflow lane loader, config and workspace layout, and the capsule. |
+| `packages/memory` | Memory policy, step memory, recall snapshots and memory page services. |
+| `packages/identity` | Station authentication, origin checks and the per-dispatch token registry. |
+| `packages/hub` | AIHub connections and live configuration, machine signing, the client, proxy, heartbeat and pending writes, admin and fleet operations, and the users and projects services. |
 | `packages/pf-cli` | The `pf` command line: argv, the station socket client, the verbs and their rendering; bundled into the single-file `bin/pf` the image's Node runs. |
-| `packages/pf-engine` | The execution engine: the driver, the runtime, the step ledger (stepcall, pendingwrites), capsule git (gitops, taskrepo), supervision and observation, the task agents and the per-dispatch token registry. |
-| `packages/pf-station` | The station's socket face, the step-token guard, the routes and the engine assembly: cells, jobs, step, watch, analysis, resources. |
+| `packages/pf-engine` | The execution engine: the driver, the runtime, the step ledger (stepcall), capsule git (gitops, taskrepo), supervision and observation, and the task agents. |
+| `packages/pf-station` | The station's socket face, the step-token guard, the routes and the engine assembly: jobs, step, watch, analysis, resources. |
 | `packages/harness` | The harness adapters the station and the workstation share: stream parsing, framing, delivery, the Pi extension self-check, and the authorization model (`access`: the points, the presets and their pure compilers into each harness's arguments). |
 | `packages/contract` | `@polyforge/contract` (`src/index.ts`) shares wire types, route parsers, channel envelopes and version order between page and host without Node APIs. `@polyforge/contract/host` (`index.ts`) exposes the host protocol, Go-style JSON codec, error codes, crash point names, socket routes and `PF_*` environment. |
 | `apps/workstation` | The host Bundle's packer (`bundle/`), the host operations (`hostop/`), the channel's signer and downloader (`channel/`) and the workstation service. |

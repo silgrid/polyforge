@@ -10,7 +10,7 @@ import { randomBytes } from 'node:crypto';
 import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
-import { AihubError } from '@polyforge/pf-core/aihub';
+import { AihubError } from '@polyforge/hub';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows, type Finding, type LaneStats, type LaneStatsBlock, type RunSummary, type SampledCase, type Suggestion } from '../index.ts';

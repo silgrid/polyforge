@@ -4,9 +4,9 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient } from '@polyforge/hub';
 import type { Observe } from '@polyforge/pf-engine/observe';
-import { Router, type Cell } from '../../src/routes/index.ts';
+import { Router, type Hub } from '../../src/routes/index.ts';
 import type { LeaseSnapCache } from '../../../execution/src/resources/index.ts';
 import { WATCH_ROUTES, registerWatch, type LeaseSnaps, type WatchFace, type WatchObserve } from '../../src/watch/index.ts';
 import { T, fakeCell, station, stepIdentity, taskIdentity, user } from './fixtures.ts';
@@ -19,8 +19,8 @@ const cacheIsLeaseSnaps = (c: LeaseSnapCache): LeaseSnaps => c;
 void observeIsWatchObserve, clientIsWatchFace, cacheIsLeaseSnaps;
 
 test('registerWatch attaches the four Cell GET rows of the watch handlers, and nothing else', T, () => {
-  const cell: Cell = { profile: 'default' };
-  const router = new Router({ cells: { resolve: () => cell } });
+  const cell: Hub = { profile: 'default' };
+  const router = new Router({ hubs: { resolve: () => cell } });
   registerWatch(router, { cell: () => fakeCell() });
   const want = ['cell GET /jobs/{wi}/watch', 'cell GET /jobs/{wi}/params', 'cell GET /jobs/{wi}/artifact', 'cell GET /jobs/{wi}/transcript'];
   assert.deepEqual(router.routes().map((r) => `${r.scope} ${r.method} ${r.path}`), want);

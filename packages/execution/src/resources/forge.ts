@@ -8,7 +8,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
-import { AihubClient } from '@polyforge/pf-core/aihub';
+import { AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, Identity } from '../capsule/index.ts';
 import { decode } from '../../../contract/index.ts';
 import type { driver } from '@polyforge/pf-engine/seams';
@@ -30,7 +30,7 @@ export interface ForgeBinding {
  * dispatch, keyed by the CLAIM REPO NAME the merge-lock key (a normalized origin identity) resolves to, because
  * `pf step lock-check --repo <name>` is what every merge script calls before its real merge (decided Q6).
  */
-export function cellForge(b: ForgeBinding): driver.Forge {
+export function hubForge(b: ForgeBinding): driver.Forge {
   return {
     commandEnv: () => b.commandEnv(),
     lockRepo: async (signal, repo) => b.leases.holdRepo(signal, b.wi, b.capsuleDir, await claimRepoName(b.capsuleDir, repo)),

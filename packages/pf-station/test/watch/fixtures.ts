@@ -9,12 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import { type api } from '../../../contract/index.ts';
-import { AihubError } from '@polyforge/pf-core/aihub';
+import { AihubError } from '@polyforge/hub';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';
-import { Router, type Cell, type Identity } from '../../src/routes/index.ts';
-import { registerWatch, watchFunctions, type WatchCell, type WatchDeps, type WatchFns } from '../../src/watch/index.ts';
+import { Router, type Hub, type Identity } from '../../src/routes/index.ts';
+import { registerWatch, watchFunctions, type WatchHubContext, type WatchDeps, type WatchFns } from '../../src/watch/index.ts';
 
 export const T = { timeout: 15_000 };
 export const user: Identity = { kind: 'user', profile: '' };
@@ -95,7 +95,7 @@ export function fakeRT(jobs: runtime.JobInfo[] = [], opts: { aliases?: Record<st
 }
 
 /** An AIHub reader over a record map (keyed by id and by slug); an unknown id is aihub's CORE-404. */
-export function fakeHub(items: api.WorkItem[] = [], log: string[] = []): WatchCell['hub'] {
+export function fakeHub(items: api.WorkItem[] = [], log: string[] = []): WatchHubContext['hub'] {
   return {
     async getWorkItem(id: string) {
       log.push(id);
@@ -109,7 +109,7 @@ export function fakeHub(items: api.WorkItem[] = [], log: string[] = []): WatchCe
     doRaw: async () => {
       throw new Error('fakeHub: doRaw is not used by the watch face');
     },
-  } as WatchCell['hub'];
+  } as WatchHubContext['hub'];
 }
 
 /** An aihub work-item record with test defaults. */
@@ -140,7 +140,7 @@ export function workItem(over: Partial<api.WorkItem> & { id: string }): api.Work
 }
 
 /** The landing-lock cache (Go leaseSnapCache) with an injectable age. */
-export function fakeLeaseSnaps(now: () => Date = () => new Date()): WatchCell['leaseSnaps'] & { entries: Map<string, { lock: api.LeaseProjection; at: number }> } {
+export function fakeLeaseSnaps(now: () => Date = () => new Date()): WatchHubContext['leaseSnaps'] & { entries: Map<string, { lock: api.LeaseProjection; at: number }> } {
   const entries = new Map<string, { lock: api.LeaseProjection; at: number }>();
   return {
     entries,
@@ -164,7 +164,7 @@ export function fakeLeaseSnaps(now: () => Date = () => new Date()): WatchCell['l
 }
 
 /** A WatchCell: the fields the watch face reads from tables, the rest of JobsCell throwing. */
-export function fakeCell(over: Partial<WatchCell> = {}): WatchCell {
+export function fakeCell(over: Partial<WatchHubContext> = {}): WatchHubContext {
   const unused = (name: string) => () => {
     throw new Error(`fakeCell: ${name} is not used by the watch face`);
   };
@@ -198,9 +198,9 @@ export function fakeCell(over: Partial<WatchCell> = {}): WatchCell {
 }
 
 /** A Router serving one Cell (every profile) with the watch rows registered. */
-export function station(cell: WatchCell, deps: Partial<WatchDeps> = {}): { router: Router; get(path: string, identity?: Identity): Promise<EngineResponse> } {
-  const theCell: Cell = { profile: 'default' };
-  const router = new Router({ cells: { resolve: () => theCell } });
+export function station(cell: WatchHubContext, deps: Partial<WatchDeps> = {}): { router: Router; get(path: string, identity?: Identity): Promise<EngineResponse> } {
+  const theCell: Hub = { profile: 'default' };
+  const router = new Router({ hubs: { resolve: () => theCell } });
   registerWatch(router, { cell: () => cell, fns: testFns(), ...deps });
   return {
     router,

@@ -39,7 +39,7 @@ function listRoute(deps: EnvsRoutesDeps): RouteHandler {
     const why = agentRefused(req);
     if (why !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, why);
     try {
-      const c = deps.context(req.cell);
+      const c = deps.context(req.hub);
       const project = projectOf(c, query(req, 'project'));
       return answerJSON(200, json({ project, envs: await listEnvs(c, project) }));
     } catch (err) {
@@ -53,7 +53,7 @@ function showRoute(deps: EnvsRoutesDeps): RouteHandler {
     const why = agentRefused(req);
     if (why !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, why);
     try {
-      const c = deps.context(req.cell);
+      const c = deps.context(req.hub);
       const project = projectOf(c, query(req, 'project'));
       return answerJSON(200, json({ project, env: await showEnv(c, project, query(req, 'env')) }));
     } catch (err) {
@@ -66,7 +66,7 @@ function valueRoute(deps: EnvsRoutesDeps, kind: 'vars' | 'credentials'): RouteHa
   return async (req) => {
     try {
       const body = decodeBody(ValueBody, req.body);
-      const c = deps.context(req.cell);
+      const c = deps.context(req.hub);
       const project = projectOf(c, body.project ?? '');
       const env = body.env ?? '';
       const name = body.name ?? '';
@@ -84,7 +84,7 @@ function deployRoute(deps: EnvsRoutesDeps): RouteHandler {
   return async (req) => {
     try {
       const body = decodeBody(DeployBody, req.body);
-      const ans = await deployEnv(deps.context(req.cell), { project: body.project ?? '', env: body.env ?? '', commit: body.commit ?? '', wi: body.wi ?? '' });
+      const ans = await deployEnv(deps.context(req.hub), { project: body.project ?? '', env: body.env ?? '', commit: body.commit ?? '', wi: body.wi ?? '' });
       return answerJSON(200, json(ans));
     } catch (err) {
       return answerErrorOf(err);

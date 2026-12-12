@@ -8,7 +8,7 @@
 // routes call (Go: package driver's WakeOf & co., runtime.IsClaimDeferred, api.PathName): engineFunctions binds the
 // real ones; a test may hand in others.
 
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient } from '@polyforge/hub';
 import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type * as workflow from '@polyforge/pf-core/workflow';
 import type { protocol } from '../../../contract/index.ts';
@@ -26,7 +26,7 @@ import {
 } from '@polyforge/pf-engine/driver/interact';
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';
 import { isClaimDeferred, pathName } from '@polyforge/pf-engine/runtime/core';
-import type { Cell, RouteRequest } from '../routes/index.ts';
+import type { Hub, RouteRequest } from '../routes/index.ts';
 import type { SessionClaims } from '../../../workitem/index.ts';
 
 /** The AIHub calls the job routes make on the Cell's machine key (pf-core AihubClient satisfies it). */
@@ -83,7 +83,7 @@ export interface JobsObserve {
 }
 
 /** One Cell's services, as Go's one Daemon holds them. */
-export interface JobsCell {
+export interface JobsHubContext {
   /** Go d.rt */
   rt: runtime.RuntimeFacade;
   /** Go d.hub: the Cell's own AIHub client */
@@ -161,7 +161,7 @@ export const engineFunctions: JobsEngine = Object.freeze({
 /** registerJobs' dependencies. */
 export interface JobsDeps {
   /** the job routes' services of a routed Cell */
-  cell(c: Cell): JobsCell;
+  cell(c: Hub): JobsHubContext;
   /** default engineFunctions */
   engine?: JobsEngine;
   /** the clock (the owner message's and a queued param's stamps); default () => new Date() */
@@ -170,13 +170,13 @@ export interface JobsDeps {
 
 /** One request's view of the deps: the routed Cell's services, the engine functions and the clock. */
 export interface JobsCtx {
-  cell: JobsCell;
+  cell: JobsHubContext;
   engine: JobsEngine;
   now: () => Date;
 }
 
 /** The request's view of the deps. */
 export function ctxOf(deps: JobsDeps, req: RouteRequest): JobsCtx {
-  if (req.cell === null) throw new Error('the job routes are Cell routes: no Cell was routed');
-  return { cell: deps.cell(req.cell), engine: deps.engine ?? engineFunctions, now: deps.now ?? (() => new Date()) };
+  if (req.hub === null) throw new Error('the job routes are Cell routes: no Cell was routed');
+  return { cell: deps.cell(req.hub), engine: deps.engine ?? engineFunctions, now: deps.now ?? (() => new Date()) };
 }

@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { msgAck, msgContacts, projectsMembersSetRole } from '../../src/verbs/admin/index.ts';
+import { msgAck, msgContacts, projectsMembersSetRole } from '@polyforge/hub';
 import { newProxyClient } from '../../src/transport/index.ts';
 import type { OpContext } from '../../src/kernel/index.ts';
 import { fakeStation, runAt, type FakeStation } from './helpers.ts';

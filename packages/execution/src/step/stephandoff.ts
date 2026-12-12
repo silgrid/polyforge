@@ -21,7 +21,7 @@ import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerJSON } from '../../../pf-station/src/routes/index.ts';
 import { decodeArgs } from './args.ts';
 import { stepRound, type StepCall } from './stepcall.ts';
-import type { StepCell } from './types.ts';
+import type { StepHubContext } from './types.ts';
 
 /** Go fmt's %q. */
 const q = gostd.goQuote;
@@ -585,7 +585,7 @@ function roundToSecond(ns: bigint): bigint {
  * inclusion explicitly even when the sidecar directory is empty.
  */
 export async function handoffUsage(
-  locate: StepCell['locateTranscript'],
+  locate: StepHubContext['locateTranscript'],
   capsuleDir: string,
   step: string,
   spawn: number,

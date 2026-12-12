@@ -14,7 +14,7 @@ import {
 } from '../../src/runtime/proc/stepenv.ts';
 
 const bare: StepEnv = {
-  commandPath: '', pfDir: '', python: '', cell: '', cellServer: '', deployEnv: '', cellTargets: null, containerEngine: '',
+  commandPath: '', pfDir: '', python: '', hub: '', hubServer: '', deployEnv: '', hubTargets: null, containerEngine: '',
 };
 
 /** One derivation's environment as both adapters compose it: the additions over the station's base. */
@@ -89,9 +89,9 @@ test('TestEnvSanitizerUnit', { timeout: 10_000 }, () => {
 
 test('TestStepEnvVarsEncodeAllCellTargets', { timeout: 10_000 }, () => {
   const e: StepEnv = {
-    ...bare, python: '/usr/bin/python3', cell: 'public', cellServer: 'http://pub.example:8080',
+    ...bare, python: '/usr/bin/python3', hub: 'public', hubServer: 'http://pub.example:8080',
     deployEnv: '/cfg/deploy-public.env',
-    cellTargets: [
+    hubTargets: [
       { profile: 'default', server: 'http://in.example:8080', deployEnv: '/cfg/deploy.env' },
       { profile: 'public', server: 'http://pub.example:8080', deployEnv: '/cfg/deploy-public.env' },
     ],
@@ -103,7 +103,7 @@ test('TestStepEnvVarsEncodeAllCellTargets', { timeout: 10_000 }, () => {
     ['PF_DEPLOY_ENV', '/cfg/deploy-public.env'],
     ['PF_CELL_TARGETS', 'default\thttp://in.example:8080\t/cfg/deploy.env\npublic\thttp://pub.example:8080\t/cfg/deploy-public.env'],
   ]);
-  const got = Object.entries(stepEnvVars({ ...e, cellTargets: null }));
+  const got = Object.entries(stepEnvVars({ ...e, hubTargets: null }));
   assert.equal(got.length, 5);
   assert.deepEqual(got[4], ['PF_CELL_TARGETS', '']);
 });
@@ -121,8 +121,8 @@ test('TestStepEnvCarriesContainerEngine', { timeout: 10_000 }, () => {
 test('TestContainerEngineIsInjectedOnBothHarnesses', { timeout: 10_000 }, async () => {
   const cfg = {
     stepEnv: (): StepEnv => ({
-      ...bare, commandPath: '/opt/pf/bin:/usr/bin', pfDir: '/srv/pf', python: '/usr/bin/python3.12', cell: 'public',
-      cellServer: 'http://srv.example:8080', deployEnv: '/cfg/deploy-public.env', containerEngine: 'podman',
+      ...bare, commandPath: '/opt/pf/bin:/usr/bin', pfDir: '/srv/pf', python: '/usr/bin/python3.12', hub: 'public',
+      hubServer: 'http://srv.example:8080', deployEnv: '/cfg/deploy-public.env', containerEngine: 'podman',
     }),
   };
   const lane = '/c/workflows/develop';
@@ -140,8 +140,8 @@ test('TestStepEnvInjectedOnBothHarnesses', { timeout: 10_000 }, async () => {
   }
   const cfg = {
     stepEnv: (): StepEnv => ({
-      ...bare, commandPath: '/opt/pf/bin:/usr/bin', pfDir: '/srv/pf', python: '/usr/bin/python3.12', cell: 'public',
-      cellServer: 'http://srv.example:8080', deployEnv: '/cfg/deploy-public.env',
+      ...bare, commandPath: '/opt/pf/bin:/usr/bin', pfDir: '/srv/pf', python: '/usr/bin/python3.12', hub: 'public',
+      hubServer: 'http://srv.example:8080', deployEnv: '/cfg/deploy-public.env',
     }),
   };
   // neither harness binary resolves on the inherited PATH: no harness directory goes in

@@ -10,7 +10,7 @@
 // code/detail/extra), anything else is a plain Error ("pf: <message>",
 // exit 1 on the CLI). Go: the verbs' `error` return.
 
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient } from '@polyforge/hub';
 
 /**
  * json.RawMessage: a JSON value's bytes exactly as the server answered

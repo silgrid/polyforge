@@ -1,4 +1,4 @@
-// carries: packages/pf-station/src/cells/heartbeat.ts, packages/pf-station/src/engine/live.ts, packages/pf-station/src/watch/watchsnap.ts, internal/aihub/server/fleet.go
+// carries: packages/hub/src/cells/heartbeat.ts, packages/pf-station/src/engine/live.ts, packages/pf-station/src/watch/watchsnap.ts, internal/aihub/server/fleet.go
 package test
 
 // pf286_fleet_live_e2e_test.go (ARCH-TELEMETRY §6 acceptance 2): a job's

@@ -41,19 +41,19 @@ export const DEFAULT_PROFILE = 'default';
 
 /**
  * A serving Cell. Its fields belong to the assembly (E5/E6), which adds them by declaration merging:
- * `declare module '@polyforge/pf-station/routes' { interface Cell { … } }`.
+ * `declare module '@polyforge/pf-station/routes' { interface Hub { … } }`.
  */
-export interface Cell {
+export interface Hub {
   readonly profile: string;
 }
 
 /** The Host's Cell registry, as the dispatcher needs it (E5 implements; Go Host.routeTo). */
-export interface CellResolver {
+export interface HubResolver {
   /**
    * The serving Cell of a profile (DEFAULT_PROFILE for the default Cell). Throws a PfError — DAEMON-404 for an
    * unknown profile or a Cell with no live runtime, with Go's details — never answers another Cell.
    */
-  resolve(profile: string): Cell;
+  resolve(profile: string): Hub;
 }
 
 /** One request as a handler sees it. */
@@ -72,7 +72,7 @@ export interface RouteRequest {
   readonly body: Uint8Array;
   readonly identity: Identity;
   /** cell scope: the routed Cell; host scope: null */
-  readonly cell: Cell | null;
+  readonly hub: Hub | null;
   /** aborts when the caller is gone or the station stops */
   readonly signal: AbortSignal;
 }
@@ -115,22 +115,22 @@ export const MAX_BODY_BYTES = 32 << 20;
 
 /** The router's construction. */
 export interface RouterOptions {
-  cells: CellResolver;
+  hubs: HubResolver;
 }
 
 /** The station's route tables (the Host's, the Cells') and dispatcher. */
 export class Router {
-  readonly #cells: CellResolver;
+  readonly #hubs: HubResolver;
   readonly #host: Pattern<Served>[] = [];
-  readonly #cell: Pattern<Served>[] = [];
+  readonly #hub: Pattern<Served>[] = [];
 
   constructor(opts: RouterOptions) {
-    this.#cells = opts.cells;
+    this.#hubs = opts.hubs;
   }
 
   /** Serves handler at the row (method, path, scope). Throws when the row already has one. */
   registerRoute(method: string, path: string, scope: Scope, handler: RouteHandler): void {
-    const table = scope === 'host' ? this.#host : this.#cell;
+    const table = scope === 'host' ? this.#host : this.#hub;
     if (table.some((p) => p.method === method && p.row.route.path === path)) throw new Error(`registerRoute: ${scope} ${patternOf(method, path)} already has a handler`);
     const route: StationRoute = Object.freeze({ scope, method, path, userOnly: scope === 'host' && !(method === 'GET' && path === '/status') });
     table.push(compile({ route, handler }, method, path));
@@ -159,27 +159,27 @@ export class Router {
 
   /** The rows served, the Host's first, each table in registration order. */
   routes(): StationRoute[] {
-    return [...this.#host, ...this.#cell].map((p) => p.row.route);
+    return [...this.#host, ...this.#hub].map((p) => p.row.route);
   }
 
   /** Go Host.forward then the Cell's mux: the identity's Cell, then its table; hostAllow: the Host rows' methods for the path. */
   async #serveCell(ex: Exchange, hostAllow: readonly string[]): Promise<EngineResponse> {
     const named = ex.identity.kind === 'user' ? ex.identity.profile : ex.identity.claims.cell;
-    let cell: Cell;
+    let hub: Hub;
     try {
-      cell = this.#cells.resolve(named === '' ? DEFAULT_PROFILE : named);
+      hub = this.#hubs.resolve(named === '' ? DEFAULT_PROFILE : named);
     } catch (e) {
       return answerErrorOf(e);
     }
     // no second guard: dispatch judged this exchange's method, path and identity before either table
-    const m = match(this.#cell, ex.method, ex.target.segments);
-    if (m.row !== null) return this.#run(m.row, m.params, cell, ex);
+    const m = match(this.#hub, ex.method, ex.target.segments);
+    if (m.row !== null) return this.#run(m.row, m.params, hub, ex);
     const allow = [...new Set([...hostAllow, ...m.allow])].sort();
     if (allow.length > 0) return methodNotAllowed(allow);
     return NOT_FOUND;
   }
 
-  async #run(row: Served, params: Record<string, string>, cell: Cell | null, ex: Exchange): Promise<EngineResponse> {
+  async #run(row: Served, params: Record<string, string>, hub: Hub | null, ex: Exchange): Promise<EngineResponse> {
     const req: RouteRequest = {
       method: ex.method,
       path: ex.target.escaped,
@@ -188,7 +188,7 @@ export class Router {
       headers: ex.headers,
       body: ex.body,
       identity: ex.identity,
-      cell,
+      hub,
       signal: ex.signal,
     };
     try {

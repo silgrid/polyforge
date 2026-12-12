@@ -23,7 +23,7 @@ import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../../../pf-cli/src/kernel/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, printTable } from '../../../../pf-cli/src/render/index.ts';
-import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '../../../../pf-cli/src/verbs/admin/ops.ts';
+import { msgAck, msgContacts, msgConversations, msgGroupAdd, msgGroupCreate, msgGroupDelete, msgGroupLeave, msgMembers, msgMessages, msgSend, msgShow } from '@polyforge/hub';
 import { msgText, renderConversations, renderMembers, renderMessages } from '../../../../pf-cli/src/verbs/admin/render.ts';
 
 const actions = 'send|list|members|group|ack|show|contacts';

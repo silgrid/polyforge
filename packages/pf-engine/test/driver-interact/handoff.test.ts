@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import type { Sink } from '../../src/pendingwrites/index.ts';
+import type { Sink } from '@polyforge/hub';
 import { append, executions, handoffPath, labelsOf, read as readLedger, type Handoff, type Op } from '../../src/stepcall/index.ts';
 import { renderStepOrderLines } from '../../src/driver/prompt/index.ts';
 import {

@@ -124,8 +124,8 @@ test('TestClaudeTokenPrecedence (zero-credential half): no inherited ANTHROPIC_*
 test('command_path unset: a claude step\'s PATH is that of the environment the station hands the runtime', T, async (t) => {
   await claudeHome(t);
   const baseEnv = { ...process.env, PATH: `/fake/home/.local/bin:${process.env.PATH ?? ''}`, CLAUDECODE: '1' };
-  const cmd = await claude({ baseEnv: () => baseEnv, stepEnv: () => ({ commandPath: '', pfDir: '', python: '', cell: 'default', cellServer: '',
-    deployEnv: '', cellTargets: null, containerEngine: '' }) }).buildCmd({ capsuleDir: '/c', harnessSession: testSession }, 'pfst_x');
+  const cmd = await claude({ baseEnv: () => baseEnv, stepEnv: () => ({ commandPath: '', pfDir: '', python: '', hub: 'default', hubServer: '',
+    deployEnv: '', hubTargets: null, containerEngine: '' }) }).buildCmd({ capsuleDir: '/c', harnessSession: testSession }, 'pfst_x');
   assert.equal(cmd.env.PATH, baseEnv.PATH);
   assert.equal('CLAUDECODE' in cmd.env, false, 'the claude rule still drops the inherited marker');
 });

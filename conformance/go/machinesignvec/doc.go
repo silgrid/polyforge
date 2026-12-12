@@ -8,7 +8,7 @@
 //     NewReplayCache verdict sequence (the plan-pinned quota and TTL).
 //     `PF_WRITE_B3_VECTORS=1 go test ./conformance/go/machinesignvec`
 //     writes it, the same test without the switch pins it, and
-//     packages/pf-core's test/machinesign.test.ts replays it through the TS
+//     packages/hub/test/machinesign.test.ts replays it through the TS
 //     port.
 //   - conformance/tables/machinesign-ts-vectors.json is TS's side: the TS
 //     port's canonical strings and signatures over its own generated
