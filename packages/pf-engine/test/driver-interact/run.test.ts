@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { marshal } from '../../../contract/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import { append } from '../../src/stepcall/index.ts';

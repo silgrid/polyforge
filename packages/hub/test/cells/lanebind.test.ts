@@ -9,8 +9,8 @@ import { fileURLToPath } from 'node:url';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { laneBind } from '../../src/cells/index.ts';
 import { laneOf } from '../../../pf-station/src/jobs/index.ts';
-import { stepHubSink } from '../../../pf-station/src/step/index.ts';
-import { FakeHub as StepFakeHub } from '../../../pf-station/test/step/fixtures.ts';
+import { stepHubSink } from '../../../execution/src/step/index.ts';
+import { FakeHub as StepFakeHub } from '../../../execution/test/step/fixtures.ts';
 import { FakeHub, Plan, tempDir, testHubContext } from './harness.ts';
 
 const T = { timeout: 30_000 };

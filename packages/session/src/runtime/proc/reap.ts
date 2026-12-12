@@ -15,7 +15,7 @@
 // The daemon id is the machine id persisted per Cell (cells/<p>/daemon-id, daemon/identity.go:29), so it survives
 // the restart the markers are read after.
 
-import { readSpawnJournal } from '@polyforge/pf-core/capsule';
+import { readSpawnJournal } from '../../../../execution/src/capsule/index.ts';
 import { procEnviron, procStat } from './procinfo_linux.ts';
 import { cleanup, envHasMarkers, liveProcIDs, rootIdentityHolds } from './cleanup.ts';
 import { goList } from '@polyforge/pf-core/gostd';

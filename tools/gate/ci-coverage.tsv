@@ -19,6 +19,7 @@ ts-gates	npm run test:unit (packages/hub)	G8.unit-packages	packages/hub	per pack
 ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-packages	packages/pf-cli	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-engine: identity)	G8.unit-packages	packages/identity	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-packages	packages/pf-engine	per package (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/execution)	G8.unit-packages	packages/execution	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-station)	G8.unit-packages	packages/pf-station	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/session)	G8.unit-packages	packages/session	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/messaging)	G8.unit-packages	packages/messaging	per package (tools/test-unit.sh)

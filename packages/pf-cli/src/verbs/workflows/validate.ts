@@ -12,7 +12,8 @@
 // defect exits 1.
 
 import { go, type GoType } from '../../../../contract/index.ts';
-import { ContractErrorType, contractErrorText, ContractVersion, LaneSet, loadRehearsal, SourceWorkspace, type ContractError, type SetLane } from '@polyforge/pf-core/workflow';
+import { ContractErrorType, contractErrorText, ContractVersion, LaneSet, SourceWorkspace, type ContractError, type SetLane } from '@polyforge/pf-core/workflow';
+import { loadRehearsal } from '../../../../execution/src/index.ts';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';

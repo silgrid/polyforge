@@ -14,7 +14,7 @@
 import { constants as fsc } from 'node:fs';
 import { mkdir, open, readFile, stat } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../../execution/src/capsule/index.ts';
 import type * as workflow from '@polyforge/pf-core/workflow';
 import { writeAsync, WrappedError, errorText } from '@polyforge/kernel';
 import {
@@ -28,7 +28,7 @@ import {
   SpawnJournalEntry,
   SpawnJournalFile,
   readSpawnJournal,
-} from '@polyforge/pf-core/capsule';
+} from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, marshal, type GoType } from '../../../../contract/index.ts';
 import * as harness from '../../../../session/src/harness/index.ts';

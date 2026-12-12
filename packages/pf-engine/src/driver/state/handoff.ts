@@ -2,7 +2,7 @@
 // (polyforge#286 dev.29 D2a; interface.md §2): the step park's blocked reason the incomplete transition writes,
 // and the rewind budget the gate FAIL's hand-off is held to. The hand-off routing itself is D2d's.
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ReworkExhaustedPrefix, StepBlockedPrefix } from '../../stepcall/index.ts';
 import { agentRewindCount } from './ownerrewind.ts';

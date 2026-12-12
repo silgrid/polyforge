@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import type { CancelIntent } from '@polyforge/pf-core/capsule';
+import type { CancelIntent } from '../../../execution/src/capsule/index.ts';
 import { ERROR_CODES, type api, type protocol } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import {
@@ -17,7 +17,7 @@ import {
   type Runtime,
 } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, boundedFail, reconcileRecord, recoverCore, restart } from '@polyforge/pf-engine/runtime/recover';
-import { dirExists, quarantineCapsule, sceneSeams } from '@polyforge/pf-engine/runtime/scene';
+import { dirExists, quarantineCapsule, sceneSeams } from '../../../execution/src/runtime/scene/index.ts';
 import {
   StateEndPending, StateRecovering, StateRunning, jobOf, loadClaiming, loadState, noteClaiming, transition,
   type JobCore,

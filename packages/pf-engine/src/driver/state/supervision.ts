@@ -18,7 +18,7 @@
 // The streaks are read from the archived attempts within the streak era, so a crash-recovered driver decides
 // exactly as its predecessor would have.
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import {
   CauseEndedWithoutResult,

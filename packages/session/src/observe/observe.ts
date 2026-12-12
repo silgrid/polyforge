@@ -6,7 +6,7 @@
 // message is consumed (Config.agent).
 
 import type { protocol } from '../../../contract/index.ts';
-import { commitPush } from '../../../pf-engine/src/gitops/index.ts';
+import { commitPush } from '../../../execution/src/gitops/index.ts';
 import { DefaultModelErrorGrace, Link, type Defaults, type Queue, type Registry } from '../supervise/index.ts';
 import type { observe } from '../../../pf-engine/src/seams/index.ts';
 import { EvJobFinished, EvJobStopped, newEventLog, type EventLog } from './events.ts';

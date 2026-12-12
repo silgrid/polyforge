@@ -23,7 +23,7 @@
 import { lstatSync, readFileSync, rmSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { AihubClient } from '@polyforge/hub';
-import { CapsuleJSON, DirArtifacts, DirRepos, Identity } from '@polyforge/pf-core/capsule';
+import { CapsuleJSON, DirArtifacts, DirRepos, Identity } from '../../../../execution/src/capsule/index.ts';
 import { decode, wistatus } from '../../../../contract/index.ts';
 import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
 import { projectOfRef } from '../../../../pf-cli/src/kernel/context.ts';

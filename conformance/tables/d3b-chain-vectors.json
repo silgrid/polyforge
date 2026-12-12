@@ -1,7 +1,7 @@
 {
  "source": "conformance/go/d3bgitxval",
  "frozen_from": "266a068da95d05a4c3186ee7889e1402c43407be",
- "method": "packages/pf-engine/test/gitops/xval.test.ts's scenario with every step on the Go side (GGG: clone, publish v1, v2 and a clean tree, head, the task carrier restored; dates and identity pinned) ran through conformance/go/d3bgitxval (GOWORK=off; internal/polyforge/gitops) and its snapshot (per-step answers, the hub's refs, object set and shallow roots, the capsule tree and chain, info/exclude, the oversize manifest) was recorded; TTT is compared with it",
+ "method": "packages/execution/test/gitops/xval.test.ts's scenario with every step on the Go side (GGG: clone, publish v1, v2 and a clean tree, head, the task carrier restored; dates and identity pinned) ran through conformance/go/d3bgitxval (GOWORK=off; internal/polyforge/gitops) and its snapshot (per-step answers, the hub's refs, object set and shallow roots, the capsule tree and chain, info/exclude, the oversize manifest) was recorded; TTT is compared with it",
  "ggg": {
   "answers": [
    {

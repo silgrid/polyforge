@@ -1,5 +1,5 @@
 // realgit.test.ts — the close and the pause against D3b's real capsule git (polyforge#286 dev.29 D1d): the rig's
-// git seams are put back to @polyforge/pf-engine/gitops, the capsule is a real external-git-dir worktree and the
+// git seams are put back to packages/execution/src/gitops, the capsule is a real external-git-dir worktree and the
 // hub's bare repo a local path (Go: runtime_test.go's seal half of TestStartStopEndToEnd, v15_session_test.go
 // TestPauseCloseRetainsRecord's push). The scene's clone and materialize stay the rig's (D1f).
 
@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
-import { adoptCommit, commitPush, hasCommit, head, push } from '@polyforge/pf-engine/gitops';
+import { adoptCommit, commitPush, hasCommit, head, push } from '../../../execution/src/gitops/index.ts';
 import { FinishBlocked, FinishPaused, FinishWrapped, RTFinished, coreSeams, stop } from '@polyforge/pf-engine/runtime/core';
 import { StatePaused, jobOf, loadState } from '@polyforge/pf-engine/runtime/state';
 import { installOldAgent, newTestRuntime, seedJob, type Rig } from './helpers.ts';

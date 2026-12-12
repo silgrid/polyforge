@@ -13,11 +13,11 @@
 //   Go's memory-only readers, with no await between its read and its use).
 // - A refused apply throws (Go returns the error before persisting); transition rejects with it.
 // - The RFC3339Nano stamps of execution.json stay strings; where they are compared, the instant is a bigint of
-//   nanoseconds (pf-core capsule.parseRFC3339Nano), Go's zero time being GoZeroTimeNs — a Date keeps only
+//   nanoseconds (execution capsule.parseRFC3339Nano), Go's zero time being GoZeroTimeNs — a Date keeps only
 //   milliseconds and would reorder two stamps of one millisecond.
 // - execution.json's integers (version, attempt_seq, round, dispatch, wall_ms) are numbers.
 
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../../execution/src/capsule/index.ts';
 import type { driver } from '../../seams/index.ts';
 import type { Delivery } from '../../../../session/src/index.ts';
 import { Queue } from '../../../../session/src/supervise/index.ts';

@@ -6,7 +6,7 @@
 // hand-off body's headings and every label the daemon stamps on
 // artifacts/handoff.md in each language, live here.
 
-import { DefaultLanguage, LangEN, LangZhCN, isLanguage } from '@polyforge/pf-core/capsule';
+import { DefaultLanguage, LangEN, LangZhCN, isLanguage } from '../../../execution/src/capsule/index.ts';
 
 // The agent languages `[daemon] agent_language` accepts, and the one an absent key means.
 export { DefaultLanguage, LangEN, LangZhCN, isLanguage };

@@ -5,8 +5,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { readAsks } from '@polyforge/pf-core/capsule';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import { readAsks } from '../../../execution/src/capsule/index.ts';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import { FinishBlocked, StartClaimed, StartJoined, start, stop } from '@polyforge/pf-engine/runtime/core';
 import { StateClaiming, StateRunning, StateSealing, jobOf } from '@polyforge/pf-engine/runtime/state';
 import { Gate, newTestRuntime, pending, testCapsuleDir, waitFor, within } from './helpers.ts';

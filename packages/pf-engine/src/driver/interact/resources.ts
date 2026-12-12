@@ -6,7 +6,7 @@
 
 import * as gostd from '@polyforge/pf-core/gostd';
 import * as workflow from '@polyforge/pf-core/workflow';
-import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
+import { command, env as taskrepoEnv } from '../../../../execution/src/taskrepo/index.ts';
 import { currentSpawnN, fact, readWorkItemDoc, repoDir } from '../loop/index.ts';
 import { TransBlocked, emit, now, transition, type DriverCore } from '../state/index.ts';
 import { WrappedError } from '@polyforge/kernel';

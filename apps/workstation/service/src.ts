@@ -7,7 +7,7 @@ import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig, piVariables } from '../../../packages/settings/index.ts';
 import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { withUserBin } from '../../../packages/host/index.ts';
-import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
+import { engineDownText, engineRetryMs, engineRetrySoonMs } from '../../../packages/execution/src/engine-state.ts';
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
 import { errorText } from '@polyforge/kernel';

@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { TestContext } from 'node:test';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { newDriver, run } from '../../src/driver/loop/index.ts';
 import type { StepSpec } from '../../src/driver/state/index.ts';

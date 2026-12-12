@@ -8,7 +8,7 @@
 // watchFunctions binds the real ones; a test may hand in others.
 
 import type { AihubClient } from '@polyforge/hub';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type { api, cli, protocol } from '../../../contract/index.ts';
 import { cleanupFailedBlocked, stepBlocked, stepBlockedParts, writeFailedBlocked } from '@polyforge/pf-engine/driver/interact';
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';

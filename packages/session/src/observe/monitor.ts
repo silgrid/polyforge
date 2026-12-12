@@ -25,7 +25,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, GoTyped, protocol } from '../../../contract/index.ts';
 import * as harness from '../harness/index.ts';
@@ -37,7 +37,7 @@ import {
   type commitPush,
   type Opts,
   type PushTimings,
-} from '../../../pf-engine/src/gitops/index.ts';
+} from '../../../execution/src/gitops/index.ts';
 import type { observe } from '../../../pf-engine/src/seams/index.ts';
 import { copyReadonly } from '../sessionjsonl/index.ts';
 import {

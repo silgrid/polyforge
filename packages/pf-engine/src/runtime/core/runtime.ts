@@ -13,7 +13,7 @@
 import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
+import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '../../../../execution/src/capsule/index.ts';
 import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '../../../../contract/index.ts';
@@ -25,7 +25,7 @@ import {
 import { readFile } from 'node:fs/promises';
 import {
   CarrierAlerts, OversizeRefusal, adoptCommit, commitPush, hasCommit, head, push, pushFailureFacts, type Opts as GitOpts,
-} from '../../gitops/index.ts';
+} from '../../../../execution/src/gitops/index.ts';
 import { wrapAttrs as pendingWrapAttrs } from '@polyforge/hub';
 import type { runtime as seams } from '../../seams/index.ts';
 import {
@@ -37,7 +37,7 @@ import { buildRunSummary, countNotes, type NotesCount } from './runsummary.ts';
 import {
   RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
   sealReadOnly, stageAdopt, stageCheckedLane, type SceneHost,
-} from '../scene/index.ts';
+} from '../../../../execution/src/runtime/scene/index.ts';
 import { StateClaiming, StateDone, StateEndPending, StatePaused, StateRunning, StateSealing, canonicalID, claimAnswerID, clearClaiming, clearClaimingSession, gitEventSink, jobOf, loadClaiming, newRuntimeCore, noteClaiming, persistLog, plan, record, resolveJob, transition, type claimClose, type Config, type JobCore, type JobState, type laneStage, type RuntimeCore } from '../state/index.ts';
 import {
   clearManualModels, clearPendingOverrides, fixTargetBranch, saveManualModels, writeClaimedStepParams,

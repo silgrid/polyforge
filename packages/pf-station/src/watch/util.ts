@@ -3,7 +3,7 @@
 // stepDispatchLive; query.go holdsWI).
 
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { queryUnescape } from '@polyforge/pf-core/gostd';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';

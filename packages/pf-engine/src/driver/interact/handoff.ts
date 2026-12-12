@@ -11,9 +11,9 @@
 
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
-import * as workflow from '@polyforge/pf-core/workflow';
+import { acceptanceSection } from '../../../../execution/src/index.ts';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { go, marshal } from '../../../../contract/index.ts';
 import { at as crashAt, WrappedError } from '@polyforge/kernel';
@@ -36,7 +36,7 @@ import {
   type Handoff,
   type Labels,
 } from '../../stepcall/index.ts';
-import { git } from '../../taskrepo/index.ts';
+import { git } from '../../../../execution/src/taskrepo/index.ts';
 import { currentSpawnN, readWorkItemDoc, snapshot, stepRound, takeUnbooked } from '../loop/index.ts';
 import { renderStepOrderLines } from '../prompt/index.ts';
 import {
@@ -357,7 +357,7 @@ export async function writeHandoffOpening(d: DriverCore): Promise<void> {
   cell(l.lane, d.workflow.name);
   cell(l.goal, doc.goal ?? '');
   b += `\n## ${l.acceptance}\n\n`;
-  const acc = workflow.acceptanceSection(doc.content ?? '');
+  const acc = acceptanceSection(doc.content ?? '');
   if (acc.found && gostd.trimSpace(acc.text) !== '') {
     b += acc.text + '\n';
   } else {

@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { loadWorkspaceYAML, type WorkspaceConfig } from '../../../workspace/src/index.ts';
 import { ERROR_CODES, marshal, type api, type protocol } from '../../../contract/index.ts';

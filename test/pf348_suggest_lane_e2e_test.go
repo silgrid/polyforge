@@ -1,4 +1,4 @@
-// carries: packages/pf-station/src/analysis/*, packages/pf-cli/src/verbs/file/*, packages/workitem/src/verbs/file/*, packages/pf-core/src/workflow/prep.ts
+// carries: packages/execution/src/analysis/*, packages/pf-cli/src/verbs/file/*, packages/workitem/src/verbs/file/*, packages/execution/src/workflow/prep.ts, packages/contract/src/contract/prep-report.ts
 
 package test
 

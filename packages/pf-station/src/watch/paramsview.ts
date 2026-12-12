@@ -13,7 +13,7 @@
 // item holds no capsule: its lane comes from this Cell's lane set (the project's mapped workspace), so the view is
 // this Cell's answer — the machine that claims it may compose the project layer differently.
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import type * as config from '../../../settings/src/index.ts';
 import { stepParamSources } from '../../../settings/src/index.ts';
 import { marshal, protocol, type api } from '../../../contract/index.ts';

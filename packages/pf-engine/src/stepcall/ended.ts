@@ -6,7 +6,7 @@
 // handed off, with which status, and whether the hub writes a `done`
 // recorded are all made.
 
-import type { GoInt } from '@polyforge/pf-core/capsule';
+import type { GoInt } from '../../../execution/src/capsule/index.ts';
 import { ExecDone, executions, handoffOf, pendingOps, stepHandoffs, type Line } from './ledger.ts';
 
 /** The status the dispatch (step, spawn) handed off with, "" when the ledger records no accepted hand-off of it. */

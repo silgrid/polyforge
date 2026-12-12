@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { Plan } from '../../../workspace/src/index.ts';
 import { ERROR_CODES, type api, type protocol } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
+import type { CommitPushResult, Opts as GitOpts } from '../../../execution/src/gitops/index.ts';
 import {
   StateClaiming, StateRunning, jobOf, persistLog, type Config, type JobCore,
 } from '@polyforge/pf-engine/runtime/state';

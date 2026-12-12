@@ -12,7 +12,7 @@
 // caller fills has optional fields (undefined = Go's zero value), one the callee answers has required fields.
 
 import type { GoRawJSON } from '../../../kernel/src/index.ts';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type { Granularity } from '../../../session/src/index.ts';
 import type { Defaults, Link } from '../../../session/src/supervise/index.ts';
 import type { Outcome as StateOutcome, Workflow as StateWorkflow } from '../driver/state/index.ts';

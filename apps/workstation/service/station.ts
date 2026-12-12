@@ -49,8 +49,8 @@ import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '.
 import type { Harness, Session } from '../../../packages/session/src/store.ts';
 import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
 import { createWorkflows } from './workflows.ts';
-import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
-import { createLaneAnalysis } from './lane-analysis.ts';
+import { butlerPf, createButler, installedButlerFiles } from '../../../packages/execution/src/butler.ts';
+import { createLaneAnalysis } from '../../../packages/execution/src/lane-analysis.ts';
 import type { RouteHandler } from '../../../packages/workspace/src/index.ts';
 import { createWorkspaces } from '../../../packages/workspace/src/workspaces.ts';
 import { offlinePf, pfEnv } from './station-pf.ts';

@@ -12,7 +12,7 @@
 // Wording is harness-neutral and project-neutral; an undeclared step has no record and no text.
 
 import { canonicalActions, compileStep, expandActions, stepDefaults, type Action, type StepAccess } from '../../../../session/src/access/index.ts';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as harness from '../../../../session/src/harness/index.ts';
 
 /** The access a dispatch runs under as its journal line records it (null: the step declares none). */

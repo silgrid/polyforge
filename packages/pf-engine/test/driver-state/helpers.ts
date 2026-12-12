@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { go, marshal } from '../../../contract/index.ts';

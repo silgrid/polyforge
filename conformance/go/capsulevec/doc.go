@@ -9,7 +9,7 @@
 //
 // conformance/tables/capsule-vectors.json is written by
 // `PF_WRITE_B3_VECTORS=1 go test ./conformance/go/capsulevec` and pinned by
-// the same test without the switch; packages/pf-core's test/capsule.test.ts
+// the same test without the switch; packages/execution/test/capsule.test.ts
 // replays every vector through the TS port. The bytes being identical both
 // ways is what lets a capsule written by one implementation resume under the
 // other (plan-test G4). capsule stays with AIHub, so the package survives
