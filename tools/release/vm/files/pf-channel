@@ -56,7 +56,7 @@ CH_PAT = '(' + '|'.join(CHANNELS) + ')'
 # while the channel holds them (prune them first).
 SERIES = {'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base',
           'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', 'installer': 'installer', 'mac': 'mac-app', 'android': 'android-apk'}
-NATIVE_SERIES = ('bundle/linux-amd64', 'bundle/linux-arm64')
+NATIVE_SERIES = ('bundle/linux-amd64', 'bundle/linux-arm64', 'bundle/darwin-arm64')
 SERIES.update(dict.fromkeys(NATIVE_SERIES, 'native-host'))
 SERIES_ORDER = ['base/amd64', 'base/arm64', 'aihub/amd64', 'aihub/arm64', 'bundle/arm64', 'bundle/amd64', *NATIVE_SERIES,
                 'installer', 'mac', 'android']   # §4.4 rename order
