@@ -1,6 +1,6 @@
 // carries: apps/workstation/service/preview.ts apps/workstation/service/preview-frame.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/config.ts
-// The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; the tailnet
-// name's :8443 while 对外访问 is connected), reached through the same ingress and told apart by its Host. It answers
+// The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; a native station's
+// loopback address's next port), reached through the same ingress and told apart by its Host. It answers
 // /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
 // server's page there is of another origin than the host page: no parent's bridge, no same-origin login to /api.
 import assert from 'node:assert/strict';
@@ -30,7 +30,6 @@ const host = '127.0.0.1:30143';
 const preview = 'http://127.0.0.1:30144';
 const previewHost = '127.0.0.1:30144';
 const tailnet = 'polyforge.tail1234.ts.net';
-const owner = 'owner@example.com';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
 
@@ -110,7 +109,7 @@ test('PF_STATION_PREVIEW_ORIGIN: the origin\'s scheme and host name on another p
   }
 });
 
-test('match: each host origin\'s preview origin by its exact Host, the tailnet name\'s :8443 only while it is set', () => {
+test('match: each host origin\'s preview origin by its exact Host', () => {
   const origins = createOrigins(new URL(primary), { preview: new URL(preview) });
   const local = origins.match(incoming({ host: previewHost }));
   assert.equal(local?.origin.origin, preview);
@@ -118,21 +117,18 @@ test('match: each host origin\'s preview origin by its exact Host, the tailnet n
   assert.equal(origins.match(incoming({ host }))?.previewOf, undefined);
   assert.equal(origins.previewOf(new URL(primary))?.origin, preview);
   for (const other of ['127.0.0.1:30145', 'localhost:30144', `${tailnet}:8443`]) assert.equal(origins.match(incoming({ host: other })), undefined, other);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
-  const remote = origins.match(incoming({ host: `${tailnet}:8443` }));
-  assert.equal(remote?.origin.origin, `https://${tailnet}:8443`);
-  assert.equal(remote?.previewOf?.origin, `https://${tailnet}`);
-  assert.equal(remote?.remote?.login, owner, 'D2 holds on the tailnet name\'s preview origin too');
-  assert.equal(origins.previewOf(origins.remote!.origin)?.origin, `https://${tailnet}:8443`);
-  origins.setRemote(undefined);
-  assert.equal(origins.match(incoming({ host: `${tailnet}:8443` })), undefined);
-  // Without PF_STATION_PREVIEW_ORIGIN the primary has none; the tailnet name still has its own.
+  // A native station: the ts.net name's preview origin is PF_STATION_PREVIEW_ORIGIN, its loopback address's the next port.
+  const native = createOrigins(new URL(`https://${tailnet}`), { preview: new URL(`https://${tailnet}:8443`),
+    native: { local: new URL(primary), localPreview: new URL(preview) } });
+  const named = native.match(incoming({ host: `${tailnet}:8443` }));
+  assert.equal(named?.origin.origin, `https://${tailnet}:8443`);
+  assert.equal(named?.previewOf?.origin, `https://${tailnet}`);
+  assert.equal(native.match(incoming({ host: previewHost }))?.previewOf?.origin, primary);
+  assert.equal(native.previewOf(new URL(primary))?.origin, preview);
+  // Without PF_STATION_PREVIEW_ORIGIN the primary has none.
   const bare = createOrigins(new URL(primary));
   assert.equal(bare.previewOf(new URL(primary)), undefined);
   assert.equal(bare.match(incoming({ host: previewHost })), undefined);
-  const e2e = createOrigins(new URL(primary), { remoteHttp: true });
-  e2e.setRemote({ origin: e2e.remoteOrigin(tailnet) });
-  assert.equal(e2e.previewOf(e2e.remote!.origin)?.origin, `http://${tailnet}:8080`);
 });
 
 test('the preview origin answers /preview/ and the frame page only: no API, no page, and no dot segment reaches either', T, async t => {
@@ -230,13 +226,10 @@ test('the host origin\'s /preview/ is never framed (403) and keeps the dev serve
 });
 
 test('the page may frame its preview origin alone (CSP frame-src), and none without one', T, async t => {
-  const { port, cookie, served } = await station(t);
+  const { port, cookie } = await station(t);
   const page = await send(port, 'GET', '/app/', { host, cookie });
   assert.equal(page.status, 200);
   assert.equal(page.headers['content-security-policy'], `frame-src ${preview}`);
-  served.origins.setRemote({ origin: served.origins.remoteOrigin(tailnet), login: owner });
-  const remote = await send(port, 'GET', '/app/', { host: tailnet, 'tailscale-user-login': owner });
-  assert.equal(remote.headers['content-security-policy'], `frame-src https://${tailnet}:8443`);
   const bare = await station(t, {});
   const none = await send(bare.port, 'GET', '/app/', { host });
   assert.equal(none.headers['content-security-policy'], "frame-src 'none'");

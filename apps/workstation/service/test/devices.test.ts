@@ -21,7 +21,6 @@ const password = 'devices-fixture';
 const primary = 'http://127.0.0.1:30180';
 const tailnet = 'polyforge.tail1234.ts.net';
 const remote = `https://${tailnet}`;
-const owner = 'owner@example.com';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 
 type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any> };
@@ -34,9 +33,13 @@ async function stateDir(t: TestContext) {
   return root;
 }
 
-async function station(t: TestContext, root: string, { origin = primary, key = password, env = {} as Record<string, string> } = {}) {
-  const config = readConfig({ PF_STATION_PASSWORD: key, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
+/** `native`: a native station's two host origins, the ts.net name (`remote`) and its loopback address (`origin`). */
+async function station(t: TestContext, root: string, { origin = primary, key = password, env = {} as Record<string, string>, native = false } = {}) {
+  const read = readConfig({ PF_STATION_PASSWORD: key, PF_STATION_ORIGIN: native ? remote : origin, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf'), ...env });
+  const loopback = new URL(origin);
+  const config = native ? { ...read, native: { local: loopback, localPreview: new URL(`http://127.0.0.1:${Number(loopback.port) + 1}`),
+    installRoot: join(root, 'install'), release: { version: '0.3.0', minClient: '0.3.0' } } } : read;
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   await once(served.server, 'listening');
@@ -69,7 +72,7 @@ async function station(t: TestContext, root: string, { origin = primary, key = p
     req.on('error', reject);
     req.end();
   });
-  return { origins: served.origins, send, stream, close, port };
+  return { send, stream, close, port };
 }
 
 const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';', 1)[0];
@@ -293,12 +296,11 @@ test('a ticket expires after 5 minutes', async t => {
   assert.equal(expired.body.code, 'pairing-invalid');
 });
 
-test('a ticket is bound to its origin: the ts.net origin is preferred, a claim on another origin is refused and keeps the ticket; D2 comes first', async t => {
+test('a ticket is bound to the origin its page was opened on: a claim on another origin is refused and keeps the ticket', async t => {
   const root = await stateDir(t);
-  const { send, origins } = await station(t, root);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
-  const host = await hostLogin(send);
-  const ticket = await pair(send, host);
+  const { send } = await station(t, root, { native: true });
+  const ts = { host: tailnet };
+  const ticket = await pair(send, await hostLogin(send, remote, ts), remote, ts);
   assert.equal(ticket.body.origin, remote);
   assert.equal(ticket.body.cleartext, false);
   assert.match(ticket.body.url, /^https:\/\/polyforge\.tail1234\.ts\.net\/app\/pair#v1\./);
@@ -307,18 +309,13 @@ test('a ticket is bound to its origin: the ts.net origin is preferred, a claim o
   const elsewhere = await claim(send, secret);
   assert.equal(elsewhere.status, 403);
   assert.equal(elsewhere.body.code, 'pairing-origin-mismatch');
-  // D2: another Tailscale login never reaches the ticket check.
-  const stranger = await claim(send, secret, { host: tailnet, 'tailscale-user-login': 'guest@example.com' });
-  assert.equal(stranger.status, 403);
-  assert.equal(stranger.body.code, undefined);
-  const phone = await claim(send, secret, { host: tailnet, 'tailscale-user-login': owner });
+  const phone = await claim(send, secret, ts);
   assert.equal(phone.status, 200, JSON.stringify(phone.body));
   assert.match(String(phone.headers['set-cookie']), /; Path=\/; Max-Age=43200; Secure$/);
-  assert.equal((await send('GET', '/api/devices', { cookie: cookieOf(phone), host: tailnet, 'tailscale-user-login': owner })).body.devices[0].origin, remote);
+  assert.equal((await send('GET', '/api/devices', { cookie: cookieOf(phone), ...ts })).body.devices[0].origin, remote);
 
-  // Without 对外访问 the ticket names the page's own origin, plain HTTP included.
-  origins.setRemote(undefined);
-  const local = await pair(send, host);
+  // The loopback page's ticket names the loopback address, plain HTTP included.
+  const local = await pair(send, await hostLogin(send));
   assert.equal(local.body.origin, primary);
   assert.equal(local.body.cleartext, true);
 });
@@ -376,12 +373,8 @@ test('rotating the host key revokes every device (A3), also if the old key retur
 
 test('claims and device logins share the per-origin failure limit with the host-key login: 8 in 60 s, then 429 with Retry-After', async t => {
   const root = await stateDir(t);
-  const { send, origins } = await station(t, root);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
-  const host = await hostLogin(send);
-  origins.setRemote(undefined);
-  const ticket = ticketOf((await pair(send, host)).body.url);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
+  const { send } = await station(t, root, { native: true });
+  const ticket = ticketOf((await pair(send, await hostLogin(send))).body.url);
   for (let i = 0; i < 4; i++) assert.equal((await claim(send, randomBytes(32).toString('base64url'))).status, 401);
   for (let i = 0; i < 4; i++) assert.equal((await deviceLogin(send, '0123456789abcdef', randomBytes(32).toString('base64url'))).status, 401);
   const limited = await claim(send, ticket);
@@ -391,7 +384,7 @@ test('claims and device logins share the per-origin failure limit with the host-
   assert.equal((await deviceLogin(send, '0123456789abcdef', 'x'.repeat(43))).status, 429);
   assert.equal((await send('POST', '/api/web-auth', page(primary), { password })).status, 429);
   // Another origin may still try; the limited ticket was not used up.
-  const tailnetHost = await hostLogin(send, remote, { host: tailnet, 'tailscale-user-login': owner });
+  const tailnetHost = await hostLogin(send, remote, { host: tailnet });
   assert.ok(tailnetHost);
   t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
   t.mock.timers.tick(60_001);

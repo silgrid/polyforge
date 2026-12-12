@@ -141,7 +141,7 @@ unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./gradlew --offline :app
 # screen, back, re-auth, revoke, file chooser
 python3 -I e2e/run_e2e.py --work <dir>          # after s0/redroid.sh up and assembleRedroid; exit 0 = all steps pass
 # S9 end to end: the embedded node against the private Headscale and a real V station reachable only via the tailnet
-# (default mode, login, pairing, reverse bypass, background > 60 s, network change, D2, key expiry, logout, fallback)
+# (default mode, login, pairing, reverse bypass, background > 60 s, network change, key expiry, logout, fallback)
 python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
 ```
 

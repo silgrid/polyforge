@@ -1,4 +1,4 @@
-// carries: apps/workstation/bundle/build-station.mjs, apps/workstation/service/hub-key.ts, packages/pf-cli/scripts/third-party.mjs
+// carries: apps/workstation/bundle/build-station.mjs, packages/pf-cli/scripts/third-party.mjs
 // The station as one esbuild bundle (A1 H1, CONTRACT 附录 D): the files a module finds beside itself keep their places,
 // import.meta.main stays an entry's, the version is bin/pf's, and anything the bundle could not serve fails the build.
 import assert from 'node:assert/strict';
@@ -65,7 +65,7 @@ for (const [name, files, expected] of [
   });
 }
 
-test('the real station builds: station.mjs and hub-key.mjs load under node with nothing but node: modules', { timeout: 120_000 }, async t => {
+test('the real station builds: station.mjs loads under node with nothing but node: modules', { timeout: 120_000 }, async t => {
   const out = await mkdtemp(join(tmpdir(), 'pf-station-build-real-'));
   t.after(() => rm(out, { recursive: true, force: true }));
   const sizes = await buildStation({ out, version: 'v0.3.0-dev.29', commit: 'abc123' });
@@ -76,12 +76,6 @@ test('the real station builds: station.mjs and hub-key.mjs load under node with 
   const { version } = JSON.parse(readFileSync(join(yamlDir, 'package.json'), 'utf8'));
   const head = `/*! Third-party code in this file: yaml@${version} (ISC)\n\n${readFileSync(join(yamlDir, 'LICENSE'), 'utf8').trimEnd()}\n*/\n`;
   for (const file of Object.keys(STATION_ENTRIES)) assert.ok(readFileSync(join(out, file), 'utf8').startsWith(head), `${file} opens with npm yaml's license notice`);
-  // The launcher's imports (hub.mjs bindHubKey, and dev.31's probeHubKey): the module loads alone and exports the two
-  // functions.
-  const exported = execFileSync(process.execPath, ['--input-type=module', '-e',
-    `const m = await import(${JSON.stringify(pathToFileURL(join(out, 'hub-key.mjs')).href)}); process.stdout.write(Object.keys(m).join(',') + ':' + typeof m.bindHubKey + ',' + typeof m.probeHubKey);`],
-  { encoding: 'utf8', cwd: out });
-  assert.equal(exported, 'bindHubKey,probeHubKey:function,function');
 });
 
 // A Bundle is rebuilt and compared byte for byte (the release's bundle-check), so the station's bytes must not depend on

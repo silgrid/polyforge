@@ -14,8 +14,8 @@ import type { RouteHandler } from './workspace-index.ts';
 
 // The preview (polyforge#286 dev.31 PREVIEW): `/preview/<port>/…` of the station forwards to a dev server an agent
 // started inside the host, so a browser or a phone opens a prototype through whichever way it reaches the host (the
-// HTTPS front, 对外访问's ts.net name, the Mac app's loopback). The station's gate admits a request first — its Host,
-// 对外访问's D2, the same origin, the host login (station.ts) — and this module then picks the port's listener from the
+// ts.net name, the Mac app's loopback). The station's gate admits a request first — its Host, the same origin, the
+// host login (station.ts) — and this module then picks the port's listener from the
 // kernel's socket table and forwards to it, WebSocket upgrades included.
 //
 // The path is forwarded as it is, prefix and all: the dev server serves under the base /preview/<port>/ (the session

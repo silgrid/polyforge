@@ -1,7 +1,8 @@
+import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import type { Adapter } from '../../adapters/types.ts';
-import { readConfig } from '../../config.ts';
+import { contains, readConfig } from '../../config.ts';
 import { createStation } from '../../station.ts';
 import { SessionStore } from '../../store.ts';
 
@@ -15,6 +16,12 @@ const adapter: Adapter = {
 export async function serveWorkspaceShellFixture(root: string, workspace: string, sessions: Map<string, string>, frontend?: Frontend) {
   const config = readConfig({ PF_STATION_PASSWORD: fixturePassword, PF_STATION_ORIGIN: 'http://127.0.0.1',
     PF_STATION_STATE: join(root, 'station-state'), PF_STATION_WORKSPACE: workspace });
+  // A session's directory is a registered workspace: each real folder inside the root is one; the rest stay outside.
+  const registered = [...new Set(sessions.values())].filter(cwd => cwd !== config.workspace && contains(config.workspace, cwd) &&
+    lstatSync(cwd).isDirectory());
+  mkdirSync(config.state, { recursive: true });
+  writeFileSync(join(config.state, 'workspaces.json'), JSON.stringify({ version: 1, workspaces: registered.map(path =>
+    ({ path, name: basename(path), addedAt: '2026-12-01T00:00:00.000Z' })) }), { mode: 0o600 });
   const store = new SessionStore(config.state);
   const ids = new Map([...sessions].map(([label, cwd]) => [label, store.create('pi', cwd).id]));
   const station = createStation(config, { pi: adapter, claude: adapter });

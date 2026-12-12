@@ -2428,7 +2428,7 @@ test('cwd is constrained at creation and checked again before runtime startup', 
   assert.equal(calls.starts.length, 0);
 });
 
-test('configuration requires a password and an HTTP or HTTPS origin on any host name; the workspace host path is optional', async t => {
+test('configuration requires a password and an HTTP or HTTPS origin on any host name', async t => {
   const { workspace, state } = await setup(t);
   const env = { PF_STATION_PASSWORD: password, PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: state };
   assert.throws(() => readConfig({}), /PF_STATION_PASSWORD/);
@@ -2440,14 +2440,10 @@ test('configuration requires a password and an HTTP or HTTPS origin on any host 
   const result = readConfig({ ...env, PF_STATION_ORIGIN: 'http://127.0.0.1:30141' });
   assert.equal(result.host, '127.0.0.1');
   assert.equal(result.port, 30141);
-  assert.equal(result.workspaceHost, null);
   // A remote workstation may be reached over plain HTTP by any name, also from a listener on every address.
   const remote = readConfig({ ...env, PF_STATION_ORIGIN: 'http://office.example.test:30141', PF_STATION_HOST: '0.0.0.0' });
   assert.equal(remote.origin.origin, 'http://office.example.test:30141');
   assert.equal(readConfig({ ...env, PF_STATION_ORIGIN: 'http://192.168.1.20:8080/' }).origin.host, '192.168.1.20:8080');
-  const host = (value: string) => readConfig({ ...env, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE_HOST: value }).workspaceHost;
-  assert.equal(host('/home/owner/polyforge/workspace'), '/home/owner/polyforge/workspace');
-  for (const bad of ['', 'relative/dir', '/tab\there', `/${'x'.repeat(4096)}`]) assert.equal(host(bad), null, bad);
 });
 
 test('over plain HTTP the login cookie has no Secure flag, and Host and Origin are still checked', { timeout: 10_000 }, async t => {
@@ -2665,17 +2661,16 @@ test('workspace routes sit behind login, refuse writes during maintenance and re
   const cookie = await stationCookie(raw);
   const index = await jsonOf(await raw('/api/workspaces', { headers: { cookie } }));
   assert.equal(index.root, workspace);
-  // The test environment names no PF_STATION_WORKSPACE_HOST.
   assert.equal(index.hostRoot, null);
   assert.deepEqual(index.workspaces, [{ path: join(workspace, 'project'), name: 'project', bindings: [] }]);
   assert.match(index.unavailable, /DAEMON-410: the station engine is not running/);
   await expectMaintenance(await maintenance(raw, cookie, 'enter', { origin }), true);
-  // Adding a new folder is refused in maintenance and makes nothing; listing folders is a read and still answers.
-  const add = await raw('/api/workspaces', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-    body: JSON.stringify({ name: 'next', create: true, bindings: [] }) });
-  assert.equal(add.status, 409);
-  assert.equal(existsSync(join(workspace, 'next')), false);
-  assert.equal((await raw('/api/workspaces/folders', { headers: { cookie } })).status, 200);
+  // Registering is refused in maintenance and registers nothing; the index is a read and still answers.
+  await mkdir(join(workspace, 'next'));
+  const register = await raw('/api/workspaces/register', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
+    body: JSON.stringify({ path: join(workspace, 'next') }) });
+  assert.equal(register.status, 409);
+  assert.deepEqual((await jsonOf(await raw('/api/workspaces', { headers: { cookie } }))).workspaces.map((row: { name: string }) => row.name), ['project']);
 });
 
 test('the workflow list and the installed-lane routes need the host login, which a step agent never holds; no AIHub workflow route is left', { timeout: 20_000 }, async t => {
@@ -2950,7 +2945,7 @@ test('native deregistration refuses an in-use external workspace and leaves a st
   assert.equal((await jsonOf(await raw('/api/sessions', { headers: { cookie } }))).defaultCwd, workspace);
 });
 
-test('a disabled workspace takes no new session; a deleted workspace\'s sessions are read-only history that the one delete removes with their messages', { timeout: 10_000 }, async t => {
+test('a disabled workspace takes no new session; a deregistered workspace\'s sessions are read-only history that the one delete removes with their messages', { timeout: 10_000 }, async t => {
   const { config, state, workspace } = await setup(t);
   const project = join(workspace, 'project');
   const gone = join(workspace, 'gone');
@@ -2964,8 +2959,7 @@ test('a disabled workspace takes no new session; a deleted workspace\'s sessions
   await first.api.command(used.id, { type: 'prompt', message: '你好' });
   await events.until('agent_settled');
   await first.close();
-  // The owner disabled project and deleted gone (POST /api/workspaces/delete removed its folder).
-  await rm(gone, { recursive: true });
+  // The owner disabled project and deregistered gone; its folder stays.
   await writeFile(join(state, 'workspaces.json'), JSON.stringify({ version: 1,
     workspaces: [{ path: project, name: 'project', addedAt: '2026-11-30T00:00:00.000Z', disabled: true }],
     deleted: [{ path: gone, name: 'gone', deletedAt: '2026-12-01T00:00:00.000Z' }] }), { mode: 0o600 });
@@ -2980,7 +2974,7 @@ test('a disabled workspace takes no new session; a deleted workspace\'s sessions
   const prompt = await raw(`/api/agent/${used.id}`, { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'prompt', message: '继续' }) });
   assert.equal(prompt.status, 409);
-  assert.deepEqual(await prompt.json(), { error: '工作空间已删除，此会话只读：可以查看、复制，或另起新会话继续。', accepted: false });
+  assert.deepEqual(await prompt.json(), { error: '工作空间已注销，此会话只读：可以查看、复制，或另起新会话继续。', accepted: false });
   // A disabled workspace refuses a new session until it is enabled again.
   const created = await raw('/api/agent/new', { method: 'POST', headers: { cookie, origin, 'content-type': 'application/json' },
     body: JSON.stringify({ type: 'ensure_session', harness: 'pi', cwd: project }) });

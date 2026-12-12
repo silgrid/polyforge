@@ -1,15 +1,10 @@
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
-import { access, chmod, lstat, mkdir, readdir, rm, rmdir } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import { projectsGet, projectsList } from '@polyforge/pf-cli/verbs/admin';
 import { initWorkspace } from '@polyforge/pf-cli/verbs/config';
-import { opsStatus } from '@polyforge/pf-cli/verbs/exec';
 import { dataDir, defaultConfigPath, resolvePath } from '@polyforge/pf-core/config';
 import { matchWorkspace } from '@polyforge/shared';
-import type {
-  Binding, BindingConflict, BindingError, BuiltinState, CellRef, CellState, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder,
-  WorkspaceFolders, WorkspaceIndex,
-} from '@polyforge/shared';
+import type { Binding, BindingConflict, BuiltinState, CellRef, CellState, InitResult, Workspace, WorkspaceIndex } from '@polyforge/shared';
 import { cellRows, fileHash, readCellConfig, readRegistry, writeConfig } from './cells.ts';
 import { contains } from './config.ts';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
@@ -29,15 +24,13 @@ const maxWorkspaces = 64;
 /** Deleted workspaces remembered for their sessions; the oldest go first. */
 const maxDeleted = 256;
 const maxFileBytes = 512 * 1024;
-const maxEntries = 500;
 const cacheMs = 10_000;
 /** The project checks of a binding that run at once: a share of the station pf's service-wide limit (pfConcurrency 8). */
 const projectChecks = 4;
 /** A config write or init waits for the running daemon's reload (pf's own client gives that 120 s), so allow more. */
 const editTimeoutMs = 150_000;
 const hashPattern = /^(?:[a-f0-9]{64}|absent)$/;
-const route = /^\/api\/workspaces(?:\/(folders|init|projects|binding|delete|register|deregister))?$/;
-const isNativeWrite = (sub: string | undefined) => sub === 'register' || sub === 'deregister';
+const route = /^\/api\/workspaces(?:\/(init|projects|binding|register|deregister))?$/;
 const damagedRegistry = '工作空间登记表已损坏，下次修改时会重建。';
 const saveFailed = '无法保存工作空间登记表。';
 const configUnreadable = '当前无法读取该 AIHub 的配置。';
@@ -61,26 +54,6 @@ function validName(value: unknown): value is string {
 function validPath(value: unknown): value is string {
   return typeof value === 'string' && value.length <= 4096 && isAbsolute(value) &&
     resolve(value) === value && value.isWellFormed() && !/["\\\x00-\x1f\x7f]/.test(value);
-}
-
-/** A first-level folder name of the root: one path segment that is no dot folder (so neither . nor ..). */
-const validFolder = (value: unknown): value is string => validName(value) && !value.includes('/') && !value.startsWith('.');
-
-/** The add request's bindings: at most one per Cell, each with 1–64 distinct project names. */
-function requestedBindings(value: unknown): Binding[] {
-  const invalid = () => new HttpError(400, 'bindings 须为每个 AIHub 至多一项，每项含 1–64 个不重复的项目名。');
-  if (!Array.isArray(value) || value.length > 16) throw invalid();
-  const seen = new Set<string>();
-  return value.map(raw => {
-    const row = record(raw);
-    const profile = row?.profile;
-    const projects = row?.projects;
-    if (!row || Object.keys(row).sort().join(',') !== 'profile,projects' || typeof profile !== 'string' || !profilePattern.test(profile) ||
-        seen.has(profile) || !Array.isArray(projects) || !projects.length || projects.length > 64 || new Set(projects).size !== projects.length ||
-        !projects.every(name => typeof name === 'string' && projectPattern.test(name))) throw invalid();
-    seen.add(profile);
-    return { profile, projects: projects as string[] };
-  });
 }
 
 const writableState = (state: CellState | undefined) => state === 'serving' || state === 'degraded';
@@ -173,15 +146,14 @@ function withDisabled(entry: Entry, disabled: boolean): Entry {
 const conflictText = ({ profile, project, path, name }: BindingConflict) => `项目 ${project} 已绑定到工作空间 ${name ?? path}（AIHub ${profile}）。`;
 
 /**
- * `host`: where the root lives on the machine that runs the workstation (Config.workspaceHost), shown as the index's
- * hostRoot. `activity`: the station's sessions and terminals in a directory, for the delete's checks. `builtin`: the
+ * `activity`: the station's sessions and terminals in a directory, which hold its deregistration. `builtin`: the
  * default Cell's identity and the built-in AIHub's state (host-aihub.ts), marked on the index's default Cell.
+ * `installRoot`: a native host's install root, protected like the state directory; a source run has none.
  */
-export function createWorkspaces({ pf, root, state, host, activity, builtin, nativeInstall, now = Date.now }: {
-  pf: Pf; root: string; state: string; host?: string | null; activity?: WorkspaceActivity; nativeInstall?: string;
+export function createWorkspaces({ pf, root, state, activity, builtin, installRoot, now = Date.now }: {
+  pf: Pf; root: string; state: string; activity?: WorkspaceActivity; installRoot?: string;
   builtin?: () => Promise<DefaultCell>; now?: () => number;
 }) {
-  const hostRoot = host ?? null;
   const file = join(state, fileName);
   const initial = load(file);
   let entries = initial.entries;
@@ -189,7 +161,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
   let damaged = initial.damaged;
   let cached: { at: number; view: Promise<PfView> } | undefined;
   let writing = false;
-  const protectedRoots = nativeInstall === undefined ? [] : [state, nativeInstall, '/proc', '/sys', '/dev', join(root, 'Library'),
+  const protectedRoots = [state, ...installRoot === undefined ? [] : [installRoot], '/proc', '/sys', '/dev', join(root, 'Library'),
     dirname(defaultConfigPath()), dataDir(root)];
   const protectedPath = (path: string) => path === '/' || path === root || protectedRoots.some(dir => {
     const overlaps = (at: string) => at === path || nested(at, path);
@@ -297,13 +269,14 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     registry();
     const pfView = await view(fresh);
     const list = registry();
+    // hostRoot stays null on the wire until the client stops reading it.
+    const hostRoot = null;
     if ('unavailable' in pfView) {
       return { root, hostRoot, workspaces: list.map(entry => toWorkspace(pfView, entry)), unregistered: [], cells: [], unavailable: pfView.unavailable };
     }
     return {
       root, hostRoot, workspaces: list.map(entry => toWorkspace(pfView, entry)),
-      unregistered: pfView.mappings.filter(row => (nativeInstall === undefined
-        ? row.path !== root && contains(root, row.path) : !protectedPath(row.path)) && !list.some(entry => entry.path === row.path)),
+      unregistered: pfView.mappings.filter(row => !protectedPath(row.path) && !list.some(entry => entry.path === row.path)),
       cells: pfView.cells,
     };
   }
@@ -335,30 +308,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     finally { writing = false; }
   }
 
-  /** Whether the workstation may write a folder (and enter it); a folder it cannot is listed and refused as read-only. */
-  const writable = (path: string) => access(path, constants.W_OK | constants.X_OK).then(() => true, () => false);
-
-  /**
-   * GET /api/workspaces/folders: the root's first-level real folders (readdir never follows a symlink), without dot
-   * folders, registered ones and names the registry cannot take; at most 500, by name.
-   */
-  async function folders(): Promise<WorkspaceFolders> {
-    const list = current();
-    let dirents;
-    try { dirents = await readdir(root, { withFileTypes: true }); }
-    catch { throw new HttpError(503, '无法读取主机根目录。'); }
-    const names = dirents.filter(entry => entry.isDirectory() && validFolder(entry.name) && validPath(join(root, entry.name)) &&
-      !list.some(row => row.path === join(root, entry.name))).map(entry => entry.name).sort();
-    const pfView = await view();
-    const keyed = [...list.map(entry => entry.path), ...('unavailable' in pfView ? [] : pfView.mappings.map(row => row.path))];
-    const listed = await Promise.all(names.slice(0, maxEntries).map(async (name): Promise<WorkspaceFolder> => {
-      const path = join(root, name);
-      if (keyed.some(other => other !== path && contains(path, other))) return { name, state: 'contains' };
-      return { name, state: await writable(path) ? 'free' : 'readonly' };
-    }));
-    return { folders: listed, truncated: names.length > maxEntries };
-  }
-
   /**
    * Whether each project can be read through the Cell (`pf projects get`), a few at a time; 503 when no station or
    * AIHub answers, whichever the first such project met.
@@ -371,114 +320,8 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     return names.map((name, index) => ({ name, ok: !(results[index] instanceof PfRefusal) }));
   }
 
-  /**
-   * Every binding's Cell must be writable and readable, no project may be one the Cell maps to another directory, and
-   * each project must be readable through the Cell; else 422 naming each, nothing written.
-   */
-  async function checkBindings(pfView: PfView, path: string, wanted: Binding[]): Promise<void> {
-    if (!wanted.length) return;
-    if ('unavailable' in pfView) throw new HttpError(503, pfView.unavailable);
-    const problems: string[] = [];
-    for (const { profile, projects } of wanted) {
-      const cell = pfView.cells.find(row => row.profile === profile);
-      if (!writableCell(cell)) { problems.push(`AIHub ${profile} 当前不可写。`); continue; }
-      if (cell?.unreadable) { problems.push(`当前无法读取 AIHub ${profile} 的配置。`); continue; }
-      const block = builtinBlock(cell);
-      if (block) { problems.push(block); continue; }
-      problems.push(...conflictsOf(pfView, path, profile, projects).map(conflictText));
-      const missing = (await readableProjects(profile, projects)).filter(check => !check.ok).map(check => check.name);
-      if (missing.length) problems.push(`无法通过 AIHub ${profile} 读取项目 ${missing.join('、')}。`);
-    }
-    if (problems.length) throw new HttpError(422, `${problems.join('\n')}\n未做任何更改。`);
-  }
-
-  /** Maps the new workspace in one Cell: `config set` with the hash the service reads just before. A failure is pf's text. */
-  async function writeBinding(path: string, { profile, projects }: Binding): Promise<BindingError | undefined> {
-    const config = await readCell(profile);
-    if (!config) return { profile, error: configUnreadable };
-    const written = await settled(writeConfig(pf, { profile, cwd: root },
-      { set: true, key: `[workspace."${path}"]`, value: `projects=${projects.join(',')}`, expectHash: config.hash }, { timeoutMs: editTimeoutMs }));
-    if (!(written instanceof PfRefusal)) return;
-    const taken = takenBy(written.detail, profile);
-    if (taken) return { profile, error: conflictText(taken) };
-    return { profile, error: written.detail, ...(written.code ? { code: written.code } : {}) };
-  }
-
-  /**
-   * POST /api/workspaces {name, create, bindings}: every check comes first (the name, the folder, nesting, each
-   * binding's Cell and projects) and a refusal changes nothing. Then the folder is made (create, 0750), registered,
-   * each binding written (a failure lands in bindingErrors and keeps the registration), and pf init runs once per Cell
-   * that maps the folder, or once without --profile when none does.
-   */
-  async function add(body: Data, verify: () => void) {
-    const { name, create } = body;
-    if (Object.keys(body).sort().join(',') !== 'bindings,create,name' || typeof create !== 'boolean') {
-      throw new HttpError(400, '需要 name、create 与 bindings。');
-    }
-    if (!validFolder(name) || !validPath(join(root, name))) {
-      throw new HttpError(400, '名称须为 1–64 个字符，不含斜杠、反斜杠、引号或控制字符，也不能以 . 开头。');
-    }
-    const wanted = requestedBindings(body.bindings);
-    const path = join(root, name);
-    return exclusive(async () => {
-      const existing = await lstat(path).catch(() => undefined);
-      if (create && existing) throw new HttpError(409, '已存在同名文件夹或文件。');
-      if (!create) {
-        if (!existing) throw new HttpError(409, '文件夹不存在。');
-        if (existing.isSymbolicLink()) throw new HttpError(403, '工作空间不能是符号链接。');
-        if (!existing.isDirectory()) throw new HttpError(409, '该路径不是文件夹。');
-        if (!await writable(path)) throw new HttpError(403, '主机对该文件夹没有写权限。');
-      }
-      const list = current();
-      const known = list.find(entry => entry.path === path);
-      if (known) throw new HttpError(409, known.disabled ? '该文件夹已登记为工作空间（已停用，可在「设置 → 工作空间」启用）。' : '该文件夹已登记为工作空间。');
-      if (list.some(entry => nested(entry.path, path))) throw new HttpError(409, '工作空间不能与已登记的工作空间互相嵌套。');
-      if (list.length >= maxWorkspaces) throw new HttpError(409, `最多登记 ${maxWorkspaces} 个工作空间。`);
-      const pfView = await view(true);
-      if (!('unavailable' in pfView) && pfView.mappings.some(row => nested(row.path, path))) {
-        throw new HttpError(409, '工作空间不能与 AIHub 已映射的目录互相嵌套。');
-      }
-      await checkBindings(pfView, path, wanted);
-      verify();
-      if (create) {
-        try { await mkdir(path, { mode: 0o750 }); }
-        catch (error) {
-          throw (error as NodeJS.ErrnoException).code === 'EEXIST' ? new HttpError(409, '已存在同名文件夹或文件。') : new HttpError(503, '无法创建文件夹。');
-        }
-        // mkdir's mode is masked by the umask (an older stage 1's 077 leaves 0700): set 0750 explicitly, so the host
-        // user's group can read the folder on the host.
-        try { await chmod(path, 0o750); }
-        catch {
-          await rmdir(path).catch(() => undefined);
-          throw new HttpError(503, '无法创建文件夹。');
-        }
-      }
-      const entry = { path, name, addedAt: new Date(now()).toISOString() };
-      // A deleted workspace's sessions in this folder belong to the new workspace from now on.
-      try { save([...list, entry], (damaged ? [] : deleted).filter(row => row.path !== path && !nested(row.path, path))); }
-      catch (error) {
-        // The folder this request made is still empty: it goes again, so the refusal leaves nothing behind.
-        if (create) await rmdir(path).catch(() => undefined);
-        throw error;
-      }
-      const bindingErrors: BindingError[] = [];
-      for (const binding of wanted) {
-        const error = await writeBinding(path, binding);
-        if (error) bindingErrors.push(error);
-      }
-      const mapped = 'unavailable' in pfView ? [] : pfView.mappings.filter(row => row.path === path).map(row => row.profile);
-      const bound = wanted.map(binding => binding.profile).filter(profile => !bindingErrors.some(error => error.profile === profile));
-      const profiles = [...new Set([...mapped, ...bound])];
-      const results: InitResult[] = [];
-      for (const profile of profiles.length ? profiles : [null]) results.push(await init(path, profile));
-      invalidate();
-      const after = wanted.length ? await view(true) : pfView;
-      return { workspace: toWorkspace(after, entry), init: results, ...(bindingErrors.length ? { bindingErrors } : {}) };
-    });
-  }
-
   /** The directory's real path, refused when it or its real path is protected. */
-  function nativeDirectory(path: string): string {
+  function canonicalDirectory(path: string): string {
     const checkProtected = (candidate: string) => {
       if (protectedPath(candidate)) throw new HttpError(403, '不能登记或注销受保护的目录。');
     };
@@ -498,7 +341,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
 
   async function registerPath(path: string, verify: () => void) {
     return exclusive(async () => {
-      const canonical = nativeDirectory(path);
+      const canonical = canonicalDirectory(path);
       const name = basename(canonical);
       if (!validPath(canonical) || !validName(name)) throw new HttpError(400, '真实路径或目录名不受支持。');
       const list = current();
@@ -510,7 +353,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
       }
       if (list.length >= maxWorkspaces) throw new HttpError(409, `最多登记 ${maxWorkspaces} 个工作空间。`);
       const pfView = await view(true);
-      if ('unavailable' in pfView || mappingBlockers(pfView, true).length) throw new HttpError(503, '无法确认 AIHub 已映射的目录。');
+      if ('unavailable' in pfView || mappingBlockers(pfView).length) throw new HttpError(503, '无法确认 AIHub 已映射的目录。');
       for (const row of pfView.mappings) {
         const mapped = resolvePath(row.path);
         if (nested(mapped, canonical)) throw new HttpError(409, '工作空间不能与 AIHub 已映射的目录互相嵌套。');
@@ -553,55 +396,12 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     });
   }
 
-  /** One Cell's local work items on the projects it maps to `row.path`: any job record holds the folder (a capsule in it). */
-  async function heldWork(row: Mapping): Promise<string[]> {
-    const status = await read('ops status', row.profile, ctx => opsStatus(ctx));
-    const jobs = status instanceof PfRefusal ? undefined : record(jsonOf(status))?.jobs;
-    if (status instanceof PfRefusal || (jobs !== null && !Array.isArray(jobs))) {
-      return [`无法读取 AIHub ${row.profile} 的本地工单（${failure(status)}），暂不删除。`];
-    }
-    // A job record without its slug has an unknown project: it holds the folder too.
-    const held = (jobs ?? []).flatMap(raw => {
-      const job = record(raw);
-      const slug = typeof job?.slug === 'string' ? job.slug : '';
-      const id = typeof job?.work_item_id === 'string' ? job.work_item_id : '未知工单';
-      const project = slug.split('#')[0];
-      return !project || row.projects.includes(project) ? [slug || id] : [];
-    });
-    return held.length ? [`AIHub ${row.profile} 有在途工单 ${held.slice(0, 5).join('、')}${held.length > 5 ? ` 等 ${held.length} 个` : ''}，请先处理或取消。`] : [];
-  }
-
-  /** A capsule with only artifacts/ and capsule.json is pruned and no longer holds its workspace. */
-  async function capsulesOf(path: string): Promise<{ pruned: number; live: string[] } | undefined> {
-    const dir = join(path, 'capsules');
-    const stat = await lstat(dir).catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? null : undefined);
-    if (stat === null || stat?.isDirectory() === false) return { pruned: 0, live: [] };
-    if (!stat) return;
-    let items;
-    try { items = await readdir(dir, { withFileTypes: true }); } catch { return; }
-    let pruned = 0;
-    const live: string[] = [];
-    for (const item of items) {
-      if (!item.isDirectory()) continue;
-      const inside = await readdir(join(dir, item.name)).catch(() => undefined);
-      if (inside?.every(name => name === 'artifacts' || name === 'capsule.json')) pruned++;
-      else live.push(item.name);
-    }
-    return { pruned, live };
-  }
-
-  function mappingBlockers(pfView: PfView, ignoreRemoved = false): string[] {
+  /** Why the Cells' mappings are unknown: pf unreadable, or a Cell (a removed one aside) not serving or unreadable. */
+  function mappingBlockers(pfView: PfView): string[] {
     if ('unavailable' in pfView) return [`${pfView.unavailable}，无法确认此目录的映射。`];
-    return pfView.cells.flatMap(cell => ignoreRemoved && cell.state === 'removed' ? [] : !writableCell(cell)
+    return pfView.cells.flatMap(cell => cell.state === 'removed' ? [] : !writableCell(cell)
       ? [`AIHub ${cell.profile} 当前不可用（${cell.state}），无法确认它是否映射此目录。`]
       : cell.unreadable ? [`无法读取 AIHub ${cell.profile} 的配置，无法确认它是否映射此目录。`] : []);
-  }
-
-  function capsuleBlockers(capsules: Awaited<ReturnType<typeof capsulesOf>>): string[] {
-    if (!capsules) return ['无法读取此目录的 capsules。'];
-    if (!capsules.live.length) return [];
-    const named = capsules.live.slice(0, 5).join('、') + (capsules.live.length > 5 ? ' 等' : '');
-    return [`有 ${capsules.live.length} 个未精简的 capsule（${named}），请先处理或取消对应工单，或运行 pf doctor --prune-capsules。`];
   }
 
   function forget(entry: Entry): void {
@@ -620,100 +420,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
       const sessions = activity?.sessions(path) ?? 0;
       forget(entry);
       return { deregistered: true, sessions };
-    });
-  }
-
-  /**
-   * What deleting `entry` would do, and every reason it cannot now. The mappings are unknown while pf cannot be read,
-   * a Cell is not serving or degraded, or its config cannot be read; a mapping Cell's local work item on these
-   * projects, a live capsule, a running session or a terminal in the folder hold it. `configs`: each mapping Cell's
-   * config as read here, whose hash the delete's first write carries.
-   */
-  async function planDelete(entry: Entry, pfView: PfView): Promise<{ plan: WorkspaceDeletePlan; configs: Map<string, CellConfig> }> {
-    const blockers = mappingBlockers(pfView);
-    const configs = new Map<string, CellConfig>();
-    const mapped = 'unavailable' in pfView ? [] : pfView.mappings.filter(row => row.path === entry.path);
-    if (!('unavailable' in pfView)) {
-      for (const row of mapped) {
-        const config = await readCell(row.profile);
-        if (!config) { blockers.push(`无法读取 AIHub ${row.profile} 的配置。`); continue; }
-        configs.set(row.profile, config);
-        const unaddressable = config.declared(entry.path).filter(name => name.includes('.'));
-        if (unaddressable.length) {
-          blockers.push(`AIHub ${row.profile} 的项目名 ${unaddressable.join('、')} 含「.」，无法自动移除其记忆策略，请先手动删除。`);
-        }
-        blockers.push(...await heldWork(row));
-      }
-    }
-    const capsules = await capsulesOf(entry.path);
-    blockers.push(...capsuleBlockers(capsules));
-    blockers.push(...activity?.busy(entry.path) ?? []);
-    if (entry.path === root || !contains(root, entry.path)) blockers.push('此目录不在主机根目录内，不能删除。');
-    const stat = await lstat(entry.path).catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? null : undefined);
-    if (stat === undefined) blockers.push('无法读取此目录。');
-    else if (stat?.isSymbolicLink()) blockers.push('工作空间是符号链接，不能删除。');
-    else if (stat && !stat.isDirectory()) blockers.push('此路径不是文件夹。');
-    return { configs, plan: {
-      path: entry.path, name: entry.name, bindings: mapped.map(({ profile, projects }) => ({ profile, projects })),
-      expect: Object.fromEntries([...configs].map(([profile, config]) => [profile, config.hash])),
-      sessions: activity?.sessions(entry.path) ?? 0, capsules: capsules?.pruned ?? 0, blockers,
-    } };
-  }
-
-  /** GET /api/workspaces/delete?path=: the delete's plan, for its confirmation. */
-  async function deletePreview(url: URL): Promise<WorkspaceDeletePlan> {
-    const paths = url.searchParams.getAll('path');
-    if (paths.length !== 1 || [...url.searchParams.keys()].some(key => key !== 'path')) throw new HttpError(400, '需要一个 path。');
-    const entry = entryOf(paths[0]);
-    return (await planDelete(entry, await view(true))).plan;
-  }
-
-  /**
-   * POST /api/workspaces/delete {path, confirmName, expect}: deletes a workspace for good. Every check comes first
-   * (the typed name, the plan's blockers, each mapping Cell's config hash against `expect`) and a refusal changes
-   * nothing. Then the workspace is disabled, so no session starts in it; each Cell that maps it drops the path's
-   * memory_policy tables and unsets its section (one CAS chain per Cell, starting at `expect`); the folder is
-   * removed; last, the registration goes and the workspace is remembered as deleted, its sessions read-only history.
-   * A failure stops there with the workspace still registered (disabled): deleting again skips the Cells already
-   * unmapped and a folder already gone.
-   */
-  async function hardDelete(body: Data, verify: () => void) {
-    const { path, confirmName } = body;
-    const expect = record(body.expect);
-    if (Object.keys(body).sort().join(',') !== 'confirmName,expect,path' || typeof confirmName !== 'string' || !expect ||
-        !Object.entries(expect).every(([profile, hash]) => profilePattern.test(profile) && typeof hash === 'string' && hashPattern.test(hash))) {
-      throw new HttpError(400, '需要 path、confirmName 与 expect。');
-    }
-    return exclusive(async () => {
-      const entry = entryOf(path);
-      if (confirmName !== entry.name) throw new HttpError(400, '输入的名称与工作空间名称不一致，未删除。');
-      const { plan, configs } = await planDelete(entry, await view(true));
-      if (plan.blockers.length) throw new HttpError(409, plan.blockers.join('\n'), { blockers: plan.blockers });
-      const changed = Object.keys(plan.expect).filter(profile => expect[profile] !== plan.expect[profile]);
-      if (changed.length) throw new HttpError(409, `AIHub ${changed.join('、')} 的配置已变，请刷新后重试。`, { code: 'CORE-409' });
-      verify();
-      if (!entry.disabled) save(registry().map(row => row === entry ? withDisabled(row, true) : row));
-      // A session started while the plan read pf: disabling stops new ones, this catches one that slipped in.
-      const busy = activity?.busy(entry.path) ?? [];
-      if (busy.length) {
-        if (!entry.disabled) save(registry().map(row => row.path === entry.path ? withDisabled(row, false) : row));
-        throw new HttpError(409, busy.join('\n'), { blockers: busy });
-      }
-      const kept = '工作空间已停用并保留登记，处理后可重新删除。';
-      try {
-        for (const [profile, config] of configs) {
-          let hash = config.hash;
-          for (const name of config.declared(entry.path)) hash = await dropPolicy(profile, entry.path, name, hash);
-          await write(profile, { set: false, key: `[workspace."${entry.path}"]`, expectHash: hash });
-        }
-      } catch (error) {
-        throw error instanceof HttpError ? new HttpError(error.status, `${error.message}\n${kept}`, error.extra) : error;
-      } finally { invalidate(); }
-      // The plan saw no symlink here; rm never follows one below.
-      try { await rm(entry.path, { recursive: true, force: true }); }
-      catch { throw new HttpError(503, `已解除 AIHub 映射，但无法删除目录。${kept}`); }
-      forget(entry);
-      return { deleted: true, sessions: plan.sessions };
     });
   }
 
@@ -877,13 +583,9 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     if (!matched) return false;
     const sub = matched[1];
     const method = req.method;
-    const nativeWrite = isNativeWrite(sub);
-    // The old folder add/delete belong to Kiri until its station entry retires.
-    if ((nativeWrite && nativeInstall === undefined) || (nativeInstall !== undefined &&
-        (sub === 'delete' || sub === 'folders' || (!sub && method === 'POST')))) throw new HttpError(404, 'Not found.');
     const noQuery = () => { if (url.search) throw new HttpError(400, '此接口不接受查询参数。'); };
     let result: Data;
-    if (nativeWrite && method === 'POST') {
+    if ((sub === 'register' || sub === 'deregister') && method === 'POST') {
       // A host login only: no step or task token is one.
       noQuery();
       const body = await readJson(req, 16 * 1024);
@@ -891,14 +593,10 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
       if (Object.keys(body).length !== 1 || !validPath(body.path)) throw new HttpError(400, '需要绝对目录 path。');
       result = await (sub === 'register' ? registerPath : deregisterPath)(body.path, verify);
     } else if (!sub && method === 'GET') { noQuery(); result = await index(); }
-    else if (!sub && method === 'POST') { noQuery(); const body = await readJson(req, 64 * 1024); verify(); result = await add(body, verify); }
     else if (!sub && method === 'PATCH') { noQuery(); const body = await readJson(req, 320 * 1024); verify(); result = await patch(body, verify); }
-    else if (sub === 'folders' && method === 'GET') { noQuery(); result = await folders(); }
     else if (sub === 'init' && method === 'POST') { noQuery(); const body = await readJson(req, 16 * 1024); verify(); result = await initRoute(body, verify); }
     else if (sub === 'projects' && method === 'GET') result = await candidates(url);
     else if (sub === 'binding' && method === 'PUT') { noQuery(); const body = await readJson(req, 320 * 1024); verify(); result = await bind(body, verify); }
-    else if (sub === 'delete' && method === 'GET') result = await deletePreview(url);
-    else if (sub === 'delete' && method === 'POST') { noQuery(); const body = await readJson(req, 16 * 1024); verify(); result = await hardDelete(body, verify); }
     else throw new HttpError(405, 'Method not allowed.');
     verify();
     json(res, 200, result);

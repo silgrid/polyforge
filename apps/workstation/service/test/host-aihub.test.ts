@@ -160,12 +160,8 @@ test('workspaces: the index marks the built-in AIHub and the placeholder; bindin
     [['default', 'stopped', undefined], ['public', undefined, undefined]]);
   // Its project list is not asked for while it is down.
   assert.deepEqual((await served.raw('/api/workspaces/projects?profile=default')).body, { candidates: null, reason: 'stopped' });
-  // Adding a workspace bound to it is refused with the reason; nothing is written.
-  const add = await served.raw('/api/workspaces', { method: 'POST', body: { name: 'alpha', create: false,
-    bindings: [{ profile: 'default', projects: ['alpha'] }] } });
-  assert.equal(add.status, 422);
-  assert.match(add.body.error, /内置 AIHub 未运行，启动后才能绑定它的项目。/);
-  assert.equal((await served.raw('/api/workspaces', { method: 'POST', body: { name: 'alpha', create: false, bindings: [] } })).status, 200);
+  // Binding a workspace to it is refused with the reason; nothing is written.
+  assert.equal((await served.raw('/api/workspaces/register', { method: 'POST', body: { path: join(root, 'alpha') } })).status, 200);
   const { configHash } = (await index()).cells[0];
   const bind = await served.raw('/api/workspaces/binding', { method: 'PUT', body: { path: join(root, 'alpha'), profile: 'default',
     projects: ['alpha'], expectHash: configHash } });
