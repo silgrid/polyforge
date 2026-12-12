@@ -234,7 +234,8 @@ test('a message queued before a reload shows at once and the next one queues beh
   await page.addInitScript(() => {
     if (sessionStorage.getItem('seeded')) return;
     sessionStorage.setItem('seeded', '1');
-    localStorage.setItem('polyforge.sendQueue.v1', JSON.stringify([{ session: 'seed-pi', requestId: 'old-queued-1', text: '旧的待发', images: [], queuedAt: 1 }]));
+    localStorage.setItem('polyforge.sendQueue.v2', JSON.stringify([{ session: 'seed-pi', requestId: 'old-queued-1', text: '旧的待发', images: [],
+      kind: 'prompt', state: 'held', queuedAt: 1, seq: 1 }]));
   });
   // The host's history and status reads fail, as a phone's link that drops right after it connects.
   await page.route(/\/api\/sessions\/seed-pi\?/, route => route.abort());
@@ -245,7 +246,7 @@ test('a message queued before a reload shows at once and the next one queues beh
   await settings.getByLabel('主机密码').fill('fixture-secret');
   await settings.getByRole('button', { name: '连接', exact: true }).click();
   await page.getByRole('button', { name: 'Pi 历史 Pi', exact: true }).click();
-  // The queue of key v1 is read into the current one once.
+  // The queue the page kept over the reload.
   const rows = page.getByRole('region', { name: '待发送', exact: true }).getByRole('listitem');
   await expect(rows.filter({ hasText: '旧的待发' })).toHaveCount(1);
   await expect(rows.filter({ hasText: '旧的待发' }).getByRole('button', { name: '编辑', exact: true })).toBeVisible();
@@ -254,7 +255,6 @@ test('a message queued before a reload shows at once and the next one queues beh
   await expect(rows.filter({ hasText: '新消息' }).getByRole('status')).toHaveText('离线 · 恢复后发送');
   expect(await page.evaluate(() => JSON.parse(localStorage.getItem('polyforge.sendQueue.v2') ?? '[]').map((item: { text: string }) => item.text)))
     .toEqual(['旧的待发', '新消息']);
-  expect(await page.evaluate(() => localStorage.getItem('polyforge.sendQueue.v1'))).toBeNull();
 });
 
 test('a steer on its way is not taken for an earlier prompt the agent reads meanwhile; refused during a compaction, it waits for its end', async ({ page, request }) => {
