@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/index.ts';
 import { createGitHub } from '../src/github.ts';
 import type { GitHubTimeouts } from '../src/github.ts';
 import { HttpError } from '../../../apps/workstation/service/http.ts';

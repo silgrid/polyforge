@@ -17,7 +17,7 @@ import { dirname, join } from 'node:path';
 import { cli, decode, ERROR_CODES } from '../../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { hubFileName, DefaultProfile, normalizeServer, unknownProfileDetail, validName, validNamedProfile } from '@polyforge/hub';
-import { ConfigLines, defaultConfigPath, editConfigFile, mappingWriteConflict, parseConfigText, renderHubFile, withConfigWriter, writeConfigAtomic } from '@polyforge/pf-core/config';
+import { ConfigLines, defaultConfigPath, editConfigFile, mappingWriteConflict, parseConfigText, renderHubFile, withConfigWriter, writeConfigAtomic } from '../../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';

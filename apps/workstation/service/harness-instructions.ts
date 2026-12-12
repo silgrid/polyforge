@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 import { HttpError } from './http.ts';
 import type { Data } from './http.ts';
-import { readSmallFile, writeFileAtomic } from './state-file.ts';
+import { readSmallFile, writeFileAtomic } from '../../../packages/settings/src/index.ts';
 
 // 设置 › Harness › AGENTS.md: the global instructions file of each harness, the one its native sessions read at start
 // (and a `claude` or `pi` run in a terminal). Work-item steps and tasks never read it (Claude's --safe-mode, Pi's

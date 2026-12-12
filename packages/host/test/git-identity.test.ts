@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/index.ts';
 import { createGitIdentity, normalizeRemote, rulePatterns, supportsHasconfig, withoutRule } from '../src/git-identity.ts';
 import type { GitIdentityStatus } from '../src/git-identity.ts';
 import { HttpError } from '../../../apps/workstation/service/http.ts';

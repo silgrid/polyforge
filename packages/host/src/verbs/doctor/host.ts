@@ -11,7 +11,7 @@
 //   - "audit tools": the dependency-audit gate's tools on PATH, warn at most.
 
 import { lstatSync } from 'node:fs';
-import { minPythonString, resolvePython, type PythonProbe } from '@polyforge/pf-core/config';
+import { minPythonString, resolvePython, type PythonProbe } from '../../../../settings/src/index.ts';
 import { commit, version } from '../../../../pf-cli/src/kernel/version.ts';
 import { docChAuditTools, docChBuild, docChDevNull, docChPython, type DoctorCheck } from './report.ts';
 import { goModeString } from './gofs.ts';

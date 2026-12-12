@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import * as config from '@polyforge/pf-core/config';
+import * as config from '../../../settings/src/index.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import {
   CauseGateFailRewind,

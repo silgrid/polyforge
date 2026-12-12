@@ -6,7 +6,7 @@ import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { HttpError, json, readJson } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
-import type { RouteHandler } from '../../../apps/workstation/service/workspace-index.ts';
+import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // 设置 › 主机 › Git 与 GitHub: who the commits made on this host are by. The truth lives only in git's own files under the
 // station HOME — no state of ours: the default identity is ~/.gitconfig's user.name/user.email; each override rule is

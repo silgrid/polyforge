@@ -15,7 +15,7 @@ import { debugSessionRowsMax } from '../../contract/src/index.ts';
 import type { DebugSessionRow, DebugSnapshot } from '../../contract/src/index.ts';
 import { sse } from '../../contract/src/wire/client/wire.ts';
 import type { Adapter, Runtime } from '../../../apps/workstation/service/adapters/types.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { readConfig } from '../../settings/index.ts';
 import { debugSnapshot } from '../src/debug-snapshot.ts';
 import type { DebugSources } from '../src/debug-snapshot.ts';
 import { createEventStreams } from '../../../apps/workstation/service/event-stream.ts';

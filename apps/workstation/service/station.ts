@@ -12,10 +12,12 @@ import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
 import { Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from './claude-account.ts';
-import { createClientState, maxClientStateRequestBytes } from './client-state.ts';
+import {
+  createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
+  createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
+  createSessionDefaults, createSubagentSettings,
+} from '../../../packages/settings/index.ts';
 import { createDashboardRoute, createWorkItemsRoute } from '../../../packages/workitem/index.ts';
-import { authorizedCwd } from './config.ts';
-import type { Config } from './config.ts';
 import {
   readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload,
   sessionFileEntry, sessionFileText, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
@@ -30,9 +32,7 @@ import { createHostAihub } from '@polyforge/hub/host';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { createMemoryRoute, watchHostMemory } from '../../../packages/memory/index.ts';
-import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from './harness-instructions.ts';
-import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import { postedAccess } from './permissions.ts';
 import { claudeBackgroundTranscript } from './claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
@@ -41,11 +41,8 @@ import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from
 import { createProjectsRoute } from '@polyforge/hub/host';
 import { createUsersRoute } from '@polyforge/hub/host';
 import { createRequestIds } from './request-ids.ts';
-import { createSettingsService } from './settings-service.ts';
 import { linkSessionSkills, skillIssue } from './session-skills.ts';
-import { createSessionDefaults } from './session-defaults.ts';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
-import { createSubagentSettings } from './subagent-settings.ts';
 import { createEventStreams, streamRoute } from './event-stream.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
@@ -54,8 +51,8 @@ import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/me
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
 import { createLaneAnalysis } from './lane-analysis.ts';
-import type { RouteHandler } from './workspace-index.ts';
-import { createWorkspaces } from './workspaces.ts';
+import type { RouteHandler } from '../../../packages/workspace/src/index.ts';
+import { createWorkspaces } from '../../../packages/workspace/src/workspaces.ts';
 import { offlinePf, pfEnv } from './station-pf.ts';
 
 const maintenanceLeaseMs = 60_000;

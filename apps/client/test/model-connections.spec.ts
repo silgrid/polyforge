@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/ConnectionForm.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/client/src/renderer/settings/ModelPicker.tsx apps/client/src/renderer/settings/connection-types.ts apps/client/src/renderer/settings/connections.css apps/client/src/renderer/settings/inline.tsx apps/client/src/renderer/settings/workstation-connections-client.ts apps/client/src/renderer/settings-view.css apps/workstation/service/model-connections.ts
+// carries: apps/client/src/renderer/SettingsView.tsx apps/client/src/renderer/settings/ConnectionForm.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/client/src/renderer/settings/ModelPicker.tsx apps/client/src/renderer/settings/connection-types.ts apps/client/src/renderer/settings/connections.css apps/client/src/renderer/settings/inline.tsx apps/client/src/renderer/settings/workstation-connections-client.ts apps/client/src/renderer/settings-view.css packages/settings/src/model-connections.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -10,9 +10,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createServer as createVite } from 'vite';
 import { HttpError, json, readJson } from '../../workstation/service/http.ts';
-import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from '../../workstation/service/model-connections.ts';
+import {
+  createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
+} from '../../../packages/settings/index.ts';
 import { createHarnesses } from '../../workstation/service/harnesses.ts';
-import { createSettingsService } from '../../workstation/service/settings-service.ts';
 import { offlinePf } from '../../workstation/service/station-pf.ts';
 
 const route = '/api/settings/connections';

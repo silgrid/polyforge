@@ -1,5 +1,5 @@
 {
- "recording": "the TS config layer's answers to conformance/tables/b2-config-xval-vectors.json's read corpus and write sequences (packages/pf-core/test/config-xval.test.ts under PF_RECORD_GOLDEN=1)",
+ "recording": "the TS config layer's answers to conformance/tables/b2-config-xval-vectors.json's read corpus and write sequences (packages/settings/test/config-xval.test.ts under PF_RECORD_GOLDEN=1)",
  "commit": "ddf36b45bed8fc50e71752281674f2f0cf889607",
  "read": [
   {"ok":true,"config":{"server":"\"http://localhost:8420\"","api_key":"\"\"","daemon_socket":"\"<root>/b2-xd-x/daemon.sock\"","user_id":"\"\"","claude_bin":"\"\"","mapping":[],"daemon":{"step_timeout":"0","stall_window":"0","harness_root":"\"\"","operator_agent_dir":"\"\"","python":"\"\"","max_concurrent_jobs":"0","max_concurrent_tasks":"0","max_concurrent_bars":"0","bar_load_threshold":"0","command_path":"\"\"","container_engine":"\"\"","cell_max_concurrent_jobs":"0","machine_id":"\"\"","heartbeat_every":"0","agent_language":"\"\"","transient_error_patterns":null,"model_error_patterns":null,"slow_model_median_latency":"0","slow_model_p90_latency":"0"},"memory_policy":null,"step_tiers":null}},

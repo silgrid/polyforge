@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/**, apps/client/src/renderer/settings-view.css, apps/workstation/service/settings-service.ts, packages/contract/src/wire/client/workspace-wire.ts, apps/workstation/service/test/settings-station.ts
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/**, apps/client/src/renderer/settings-view.css, packages/settings/src/settings-service.ts, packages/contract/src/wire/client/workspace-wire.ts, packages/settings/test/settings-station.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,10 +12,10 @@ import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts'
 import { HttpError, readJson } from '../../workstation/service/http.ts';
 import {
   defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, HostSet, hostResources, withEnv,
-} from '@polyforge/pf-core/config';
-import { createSettingsService } from '../../workstation/service/settings-service.ts';
-import { settingsStation } from '../../workstation/service/test/settings-station.ts';
-import type { SettingsStation } from '../../workstation/service/test/settings-station.ts';
+} from '../../../packages/settings/src/index.ts';
+import { createSettingsService } from '../../../packages/settings/index.ts';
+import { settingsStation } from '../../../packages/settings/test/settings-station.ts';
+import type { SettingsStation } from '../../../packages/settings/test/settings-station.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';
 import { defaultPermission, descriptions, points } from './permission-views.ts';

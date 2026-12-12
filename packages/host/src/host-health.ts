@@ -10,7 +10,7 @@ import { nativeLinuxHealth } from './native-health.ts';
 import type { NativeLinuxHealthOptions, NativeServices, TailscaleHealth } from './native-health.ts';
 import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 import type { HarnessNodeView } from '../../../apps/workstation/service/harnesses.ts';
-import type { RouteHandler } from '../../../apps/workstation/service/workspace-index.ts';
+import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // Run doctor's synchronous filesystem walks off the page server. Native checks do not run prunes.
 // Only the signed-in host page can reach this route; POST also requires its Origin. Step agents lack the login cookie.

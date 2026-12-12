@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
-import { hubDir } from '@polyforge/pf-core/layout';
+import { hubDir } from '../../../workspace/src/layout/index.ts';
 import {
   DaemonIDFile,
   MachineKeyFile,

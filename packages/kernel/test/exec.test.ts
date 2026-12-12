@@ -8,7 +8,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { envObject, environ, lookPath, lookPathSync, startErrorText } from '../src/exec/index.ts';
-import { probePython, resolvePython } from '../../pf-core/src/config/python.ts';
+import { probePython, resolvePython } from '../../settings/src/config/python.ts';
 
 const T = { timeout: 30_000 };
 

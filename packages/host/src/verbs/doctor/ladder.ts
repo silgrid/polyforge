@@ -23,7 +23,8 @@
 
 import { statSync } from 'node:fs';
 import { AihubClient, DefaultProfile, resolvePath } from '@polyforge/hub';
-import { defaultConfigPath, HostSet, loadConfig, RetiredModelSourceReason, validateMappingForDaemon, type Config, type Plan } from '@polyforge/pf-core/config';
+import { defaultConfigPath, HostSet, loadConfig, RetiredModelSourceReason, validateMappingForDaemon, type Config } from '../../../../settings/src/index.ts';
+import type { Plan } from '../../../../workspace/src/index.ts';
 import { dirProjects } from '../../../../pf-cli/src/shared/mapping.ts';
 import { cli, decode, ERROR_CODES, type GoType } from '../../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';

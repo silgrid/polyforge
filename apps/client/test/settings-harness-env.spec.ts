@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/HarnessEnv.tsx apps/client/src/renderer/settings/SettingsModels.tsx apps/workstation/service/harness-env.ts
+// carries: apps/client/src/renderer/settings/HarnessEnv.tsx apps/client/src/renderer/settings/SettingsModels.tsx packages/settings/src/harness-env.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { secretLikeName } from '../../../packages/contract/src/index.ts';
