@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { posix } from 'node:path';
 import { checkHostOpId, hostOpPath, isHostOpId, isHostOpSource, isHostVersion, type HostOpSource } from './hostop-paths.ts';
 
@@ -70,7 +71,9 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
     if (!argv[0]?.startsWith(`${rootInstall}/releases/`) || argv.some(arg => /[$%]/.test(arg))) {
       throw new Error('invalid systemd host-op argument');
     }
-    return { method: 'exec', argv: ['/usr/bin/systemd-run', `--unit=polyforge-op-${id}`, '--collect', '--', ...argv] };
+    // One unit per launch: the host's claim alone decides which launch runs the operation. A unit named after the
+    // operation would refuse a second launch while the first is still starting, and the client would see that as an error.
+    return { method: 'exec', argv: ['/usr/bin/systemd-run', `--unit=polyforge-op-${id}-${randomBytes(4).toString('hex')}`, '--collect', '--', ...argv] };
   }
   if (mode !== 'linux-user') throw new Error('invalid host-op launch mode');
   return { method: 'exec', argv: ['/bin/sh', '-c', 'exec /usr/bin/setsid -f /usr/bin/nohup /usr/bin/env -u NODE_OPTIONS -u NODE_PATH "$@" </dev/null >/dev/null 2>&1',

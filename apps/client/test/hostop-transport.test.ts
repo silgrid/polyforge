@@ -134,9 +134,11 @@ test('launch plans preserve argument boundaries across root, user and local mode
   assert.deepEqual(argv, cmd);
   assert.throws(() => buildHostOpLaunch('linux-root', argv), /invalid systemd/);
   const root = buildHostOpArgv({ ...op, releaseDir: `/opt/polyforge/releases/${op.to}` });
-  assert.deepEqual(buildHostOpLaunch('linux-root', root), {
-    method: 'exec', argv: ['/usr/bin/systemd-run', `--unit=polyforge-op-${op.id}`, '--collect', '--', ...root],
-  });
+  const systemd = buildHostOpLaunch('linux-root', root);
+  assert.match(systemd.argv[1]!, new RegExp(`^--unit=polyforge-op-${op.id}-[0-9a-f]{8}$`));
+  assert.deepEqual(systemd, { method: 'exec', argv: ['/usr/bin/systemd-run', systemd.argv[1], '--collect', '--', ...root] });
+  // Two launches of one operation (a rerun from two clients) are two units; the host's claim picks the one that runs.
+  assert.notEqual(buildHostOpLaunch('linux-root', root).argv[1], systemd.argv[1]);
   assert.deepEqual(buildHostOpLaunch('linux-user', argv), {
     method: 'exec', argv: ['/bin/sh', '-c', 'exec /usr/bin/setsid -f /usr/bin/nohup /usr/bin/env -u NODE_OPTIONS -u NODE_PATH "$@" </dev/null >/dev/null 2>&1',
       'hostop', ...cmd],
