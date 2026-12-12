@@ -1,16 +1,12 @@
-// memorypolicy.ts — the claimed project's effective memory policy, written
-// into the capsule at claim for the driver's wrap prompt (polyforge#286
-// dev.29 D1a; Go: internal/polyforge/runtime/memorypolicy.go). The source
-// is the daemon's live cli.toml snapshot — the project's workspace path's
-// [memory_policy] block, else the built-in default.
+// Freeze the live policy at claim for the wrap prompt.
 
 import { join } from 'node:path';
 import { MemoryPolicyJSON } from '@polyforge/pf-core/capsule';
 import { go, marshal, type GoType } from '../../../../contract/index.ts';
-import { memoryPolicyFor, type MemoryPolicy as Policy, type PolicyEntry } from '@polyforge/pf-core/config';
+import { memoryPolicyFor, type MemoryPolicy as Policy, type PolicyEntry } from '../../config/memorypolicy.ts';
 import { writeAsync } from '@polyforge/kernel';
-import type { JobCore, RuntimeCore } from './core.ts';
-import { plan } from './info.ts';
+import type { JobCore, RuntimeCore } from '../../../../pf-engine/src/runtime/state/core.ts';
+import { plan } from '../../../../pf-engine/src/runtime/state/info.ts';
 
 /** workspace.MemoryPolicy's JSON shape (workspace/memorypolicy.go:18). */
 export const MemoryPolicy: GoType<Policy> = go.struct('workspace.MemoryPolicy', () => [

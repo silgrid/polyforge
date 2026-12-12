@@ -136,7 +136,6 @@ deep	apps/pf/src/verbs/queue/index.ts	packages/workitem/src/verbs/queue/lanes.ts
 deep	apps/pf/src/verbs/queue/index.ts	packages/workitem/src/verbs/queue/ops.ts
 deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/workflow/index.ts
-deep	apps/pf/src/verbs/step/verbs_step.ts	packages/memory/src/stepmem/index.ts
 deep	apps/pf/src/verbs/step/verbs_step.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/watch/render.ts	packages/execution/src/capsule/index.ts
 deep	apps/pf/src/verbs/watch/render.ts	packages/pf-core/src/gostd/index.ts
@@ -256,8 +255,6 @@ deep	apps/station/src/station.ts	packages/hub/src/users.ts
 deep	apps/station/src/station.ts	packages/identity/src/auth.ts
 deep	apps/station/src/station.ts	packages/identity/src/devices.ts
 deep	apps/station/src/station.ts	packages/identity/src/origins.ts
-deep	apps/station/src/station.ts	packages/memory/src/host-memory.ts
-deep	apps/station/src/station.ts	packages/memory/src/memory.ts
 deep	apps/station/src/station.ts	packages/messaging/src/alerts.ts
 deep	apps/station/src/station.ts	packages/messaging/src/team-messages.ts
 deep	apps/station/src/station.ts	packages/session/src/adapters/claude-fork.ts
@@ -438,7 +435,6 @@ deep	packages/execution/src/step/stephub.ts	packages/hub/src/aihub/index.ts
 deep	packages/execution/src/step/stephub.ts	packages/hub/src/pendingwrites/index.ts
 deep	packages/execution/src/step/stephub.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/stephub.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/execution/src/step/stepmem.ts	packages/memory/src/stepmem/index.ts
 deep	packages/execution/src/step/stepmem.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/src/step/stepnote.ts	packages/hub/src/aihub/index.ts
 deep	packages/execution/src/step/stepnote.ts	packages/pf-core/src/gostd/index.ts
@@ -765,13 +761,11 @@ deep	packages/memory/src/memory.ts	packages/workspace/src/workspace-index.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/execution/src/capsule/index.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/pf-engine/src/runtime/state/core.ts
 deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/pf-engine/src/runtime/state/info.ts
-deep	packages/memory/src/runtime/state/memorypolicy.ts	packages/settings/src/config/index.ts
 deep	packages/memory/src/runtime/state/recall.ts	packages/execution/src/capsule/index.ts
 deep	packages/memory/src/runtime/state/recall.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/memory/src/runtime/state/recall.ts	packages/pf-engine/src/runtime/state/core.ts
 deep	packages/memory/src/runtime/state/recall.ts	packages/pf-engine/src/runtime/state/state.ts
 deep	packages/memory/src/stepmem/index.ts	packages/pf-core/src/gostd/text.ts
-deep	packages/memory/test/host-memory.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/memory/test/host-memory.test.ts	packages/files/src/workspace-shell.ts
 deep	packages/messaging/src/alerts.ts	packages/hub/src/cells.ts
 deep	packages/messaging/src/alerts.ts	packages/workspace/src/workspace-index.ts
@@ -925,8 +919,6 @@ deep	packages/pf-engine/src/runtime/state/core.ts	packages/execution/src/gitops/
 deep	packages/pf-engine/src/runtime/state/core.ts	packages/session/src/runtime/proc/index.ts
 deep	packages/pf-engine/src/runtime/state/core.ts	packages/session/src/supervise/index.ts
 deep	packages/pf-engine/src/runtime/state/core.ts	packages/settings/src/config/index.ts
-deep	packages/pf-engine/src/runtime/state/index.ts	packages/memory/src/runtime/state/memorypolicy.ts
-deep	packages/pf-engine/src/runtime/state/index.ts	packages/memory/src/runtime/state/recall.ts
 deep	packages/pf-engine/src/runtime/state/index.ts	packages/workspace/src/runtime/state/claimedparams.ts
 deep	packages/pf-engine/src/runtime/state/index.ts	packages/workspace/src/runtime/state/manualmodels.ts
 deep	packages/pf-engine/src/runtime/state/index.ts	packages/workspace/src/runtime/state/skipsteps.ts
@@ -1053,7 +1045,6 @@ deep	packages/pf-engine/test/driver-state/transition.test.ts	packages/execution/
 deep	packages/pf-engine/test/driver-state/transition.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/pf-engine/test/driver-state/treehash.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-engine/test/driver-state/workflow.test.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/pf-engine/test/k0xval.test.ts	packages/memory/src/stepmem/index.ts
 deep	packages/pf-engine/test/k0xval.test.ts	packages/session/src/spawn/index.ts
 deep	packages/pf-engine/test/runtime-core/go-close.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-engine/test/runtime-core/go-sealresume.test.ts	packages/execution/src/gitops/index.ts
@@ -1360,7 +1351,6 @@ deep	packages/settings/src/config/edit.ts	packages/workspace/src/config/mapping.
 deep	packages/settings/src/config/edit.ts	packages/workspace/src/config/wsyaml.ts
 deep	packages/settings/src/config/index.ts	packages/hub/src/config/cellcfg.ts
 deep	packages/settings/src/config/index.ts	packages/hub/src/config/liveconfig.ts
-deep	packages/settings/src/config/index.ts	packages/memory/src/config/memorypolicy.ts
 deep	packages/settings/src/config/index.ts	packages/workitem/src/config/candidate.ts
 deep	packages/settings/src/config/index.ts	packages/workspace/src/config/mapping.ts
 deep	packages/settings/src/config/index.ts	packages/workspace/src/config/wsyaml.ts
@@ -1471,7 +1461,6 @@ deep	packages/workitem/test/work-items.test.ts	packages/workspace/src/workspace-
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/filepath.ts
 deep	packages/workspace/src/config/mapping.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workspace/src/config/mapping.ts	packages/settings/src/config/env.ts
-deep	packages/workspace/src/config/wsyaml.ts	packages/memory/src/config/memorypolicy.ts
 deep	packages/workspace/src/config/wsyaml.ts	packages/pf-core/src/gostd/filepath.ts
 deep	packages/workspace/src/config/wsyaml.ts	packages/pf-core/src/gostd/oserr.ts
 deep	packages/workspace/src/config/wsyaml.ts	packages/pf-core/src/gostd/text.ts
@@ -2036,7 +2025,6 @@ edge	memory	packages/memory/src/memory.ts	apps	apps/station/src/station-pf.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/execution/src/capsule/index.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/pf-engine/src/runtime/state/core.ts
 edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	execution	packages/pf-engine/src/runtime/state/info.ts
-edge	memory	packages/memory/src/runtime/state/memorypolicy.ts	settings	packages/settings/src/config/index.ts
 edge	memory	packages/memory/src/runtime/state/recall.ts	execution	packages/execution/src/capsule/index.ts
 edge	memory	packages/memory/src/runtime/state/recall.ts	execution	packages/pf-engine/src/runtime/state/core.ts
 edge	memory	packages/memory/src/runtime/state/recall.ts	execution	packages/pf-engine/src/runtime/state/state.ts
@@ -2239,7 +2227,6 @@ edge	settings	packages/settings/src/config/edit.ts	workspace	packages/workspace/
 edge	settings	packages/settings/src/config/edit.ts	workspace	packages/workspace/src/config/wsyaml.ts
 edge	settings	packages/settings/src/config/index.ts	hub	packages/hub/src/config/cellcfg.ts
 edge	settings	packages/settings/src/config/index.ts	hub	packages/hub/src/config/liveconfig.ts
-edge	settings	packages/settings/src/config/index.ts	memory	packages/memory/src/config/memorypolicy.ts
 edge	settings	packages/settings/src/config/index.ts	workitem	packages/workitem/src/config/candidate.ts
 edge	settings	packages/settings/src/config/index.ts	workspace	packages/workspace/src/config/mapping.ts
 edge	settings	packages/settings/src/config/index.ts	workspace	packages/workspace/src/config/wsyaml.ts
@@ -2467,7 +2454,6 @@ edge	workspace	packages/workspace/src/config/mapping.ts	gostd	packages/pf-core/s
 edge	workspace	packages/workspace/src/config/wsyaml.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workspace	packages/workspace/src/config/wsyaml.ts	gostd	packages/pf-core/src/gostd/oserr.ts
 edge	workspace	packages/workspace/src/config/wsyaml.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workspace	packages/workspace/src/config/wsyaml.ts	memory	packages/memory/src/config/memorypolicy.ts
 edge	workspace	packages/workspace/src/config/wsyaml.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	workspace	packages/workspace/src/config/wsyaml.ts	workitem	packages/workitem/src/config/candidate.ts
 edge	workspace	packages/workspace/src/config/yamledit.ts	gostd	packages/pf-core/src/gostd/text.ts
