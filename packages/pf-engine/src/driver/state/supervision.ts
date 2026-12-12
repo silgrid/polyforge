@@ -37,7 +37,7 @@ import {
   transientCause,
   TransientBackoffBase,
   TransientBackoffMax,
-} from '../../supervise/index.ts';
+} from '../../../../session/src/supervise/index.ts';
 import { beforeEra, candidatePointer, isModelClass, streakEra } from './candidates.ts';
 import { stepOf, type DriverCore } from './core.ts';
 import { effectiveCandidates, stamp } from './driver.ts';

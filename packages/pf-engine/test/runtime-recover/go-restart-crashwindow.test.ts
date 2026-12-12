@@ -21,7 +21,7 @@ import {
 import {
   StateEndPending, StatePaused, jobInfo, loadState, noteClaiming, type jobRecord,
 } from '@polyforge/pf-engine/runtime/state';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../session/src/supervise/index.ts';
 import { alive, owning, runMarker, until } from './procrig.ts';
 import {
   FakeEngine, FakeHub, fakeSession, newTestRuntime, recordOf, seedJob, settleOps, sleep, waitFor, writeStateFile, type Rig,

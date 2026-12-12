@@ -21,7 +21,7 @@ import { ensureSubagentDir } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { decode, go, marshal, type GoType } from '../../../../contract/index.ts';
-import { PiSubagentTool } from '../../supervise/index.ts';
+import { PiSubagentTool } from '../../../../session/src/supervise/index.ts';
 
 /** Go: piSubagentResult — one child of a subagent call. */
 interface PiSubagentResult {

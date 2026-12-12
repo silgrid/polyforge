@@ -1,6 +1,6 @@
 package test
 
-// carries: apps/workstation/service/butler.ts, apps/workstation/service/station.ts, apps/workstation/service/adapters/pi.ts, workflows/_butler/*, packages/workitem/src/verbs/file/butler.ts, packages/workitem/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, packages/pf-station/src/engine/pull.ts, test/fixtures/butler/*
+// carries: apps/workstation/service/butler.ts, apps/workstation/service/station.ts, packages/session/src/adapters/pi.ts, workflows/_butler/*, packages/workitem/src/verbs/file/butler.ts, packages/workitem/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, packages/pf-station/src/engine/pull.ts, test/fixtures/butler/*
 
 // pf479_butler_e2e_test.go — the butler end to end: a real AIHub, the station
 // started from the release entry (the workstation service: its pages, its

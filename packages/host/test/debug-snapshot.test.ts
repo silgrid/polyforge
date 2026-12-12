@@ -1,4 +1,4 @@
-// carries: packages/host/src/debug-snapshot.ts apps/workstation/service/event-stream.ts apps/workstation/service/host.ts packages/files/src/workspace-shell.ts apps/workstation/service/station.ts packages/contract/src/debug.ts
+// carries: packages/host/src/debug-snapshot.ts apps/workstation/service/event-stream.ts packages/session/src/host.ts packages/files/src/workspace-shell.ts apps/workstation/service/station.ts packages/contract/src/debug.ts
 // The 调试 panel's snapshot (GET /api/workstation/debug, README「调试快照」): who may read it, what it says, and that
 // reading it changes nothing — no session host made, no adapter or pf called (of a runtime only its in-memory options()),
 // no file written, no frame sent, no timer.
@@ -14,7 +14,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { debugSessionRowsMax } from '../../contract/src/index.ts';
 import type { DebugSessionRow, DebugSnapshot } from '../../contract/src/index.ts';
 import { sse } from '../../contract/src/wire/client/wire.ts';
-import type { Adapter, Runtime } from '../../../apps/workstation/service/adapters/types.ts';
+import type { Adapter, Runtime } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/index.ts';
 import { debugSnapshot } from '../src/debug-snapshot.ts';
 import type { DebugSources } from '../src/debug-snapshot.ts';

@@ -5,7 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { record } from '../../../apps/workstation/service/http.ts';
-import { procStat } from '../../../apps/workstation/service/pi-extensions/common.ts';
+import { procStat } from '../../session/src/pi-extensions/common.ts';
 import { errorText } from '@polyforge/kernel';
 
 // What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,

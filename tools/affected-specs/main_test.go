@@ -146,7 +146,7 @@ func TestRealRepositoryRendererComponent(t *testing.T) {
 	if _, ok := sel["apps/client/test/subagent-worktree.spec.ts"]; !ok {
 		t.Fatalf("SubagentWorktree.tsx must select subagent-worktree.spec.ts, got %v", sel)
 	}
-	sel, err = Select(root, []string{"apps/workstation/service/live-reply.ts"})
+	sel, err = Select(root, []string{"packages/session/src/live-reply.ts"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 
 // While the model writes a call's arguments (half a minute for a long Write) or thinks, the reply shows no text: the
-// turn's at-work line names what it is at, as the host reports it (workstation/service/adapters/call-progress.ts).
+// turn's at-work line names what it is at, as the host reports it (packages/session/src/adapters/call-progress.ts).
 
 const thread = (page: Page) => page.getByRole('region', { name: '会话历史' });
 const line = (page: Page) => thread(page).locator('.session-working');

@@ -4,7 +4,7 @@
 // implements. Everything else in supervision.go is D2a's (the failure decision) or D2c's (the loop's supervision).
 
 import type { driver } from '../../seams/index.ts';
-import { StderrIncompleteNote, StdoutIncompleteNote } from '../../spawn/index.ts';
+import { StderrIncompleteNote, StdoutIncompleteNote } from '../../../../session/src/spawn/index.ts';
 
 /** The fields of an ExitedError (its constructor's argument; absent = Go's zero value). */
 export interface ExitedErrorInit {

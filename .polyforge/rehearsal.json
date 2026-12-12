@@ -15,6 +15,7 @@
     "package-lock.json",
     "packages/pf-cli/scripts/**",
     "apps/workstation/service/**",
+    "packages/session/src/**",
     "packages/workitem/src/dashboard.ts",
     "packages/workitem/src/work-items.ts",
     "packages/workitem/test/dashboard.test.ts",

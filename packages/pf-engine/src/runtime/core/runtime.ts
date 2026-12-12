@@ -32,7 +32,7 @@ import {
   AcceptedRedsFile, ParkEngine, ParkEnv, Release, appendHandoff, handoffPath, labelsOf, laneChangedLabels, parkKindOf, parkNote, read as readLedger,
   readAcceptedReds, releases, sprintf, Waiver, waivers,
 } from '../../stepcall/index.ts';
-import { Queue } from '../../supervise/index.ts';
+import { Queue } from '../../../../session/src/supervise/index.ts';
 import { buildRunSummary, countNotes, type NotesCount } from './runsummary.ts';
 import {
   RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,

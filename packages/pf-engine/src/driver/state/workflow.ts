@@ -5,7 +5,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
-import type { StepAccess } from '@polyforge/harness/access';
+import type { StepAccess } from '../../../../session/src/access/index.ts';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { decode, go } from '../../../../contract/index.ts';

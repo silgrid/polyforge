@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
-import { EvQueueFetchDenied } from '@polyforge/pf-engine/observe';
+import { EvQueueFetchDenied } from '../../../session/src/observe/index.ts';
 import { executionDisabled, reloadConfig } from '@polyforge/hub/host';
 import { HubEngine, type HostServices } from '@polyforge/hub/host';
 import type { HubConfig } from '@polyforge/hub/host';

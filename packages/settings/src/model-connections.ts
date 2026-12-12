@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { piEfforts } from '../../contract/src/index.ts';
-import { minimumHarnessVersions } from '../../../apps/workstation/service/harnesses.ts';
+import { minimumHarnessVersions } from '../../session/src/harnesses.ts';
 import { HttpError, record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import { savedDefaultModel } from './session-defaults.ts';

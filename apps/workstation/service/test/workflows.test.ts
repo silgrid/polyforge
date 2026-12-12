@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workflows.ts apps/workstation/service/pi-extensions/workflow-author/index.ts apps/workstation/service/test/station-fake.ts
+// carries: apps/workstation/service/workflows.ts packages/session/src/pi-extensions/workflow-author/index.ts apps/workstation/service/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
@@ -7,9 +7,9 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { presets } from '@polyforge/harness/access';
+import { presets } from '../../../../packages/session/src/access/index.ts';
 import { buildOfficialSet, ContractVersion, OfficialFile, syncInstalled } from '@polyforge/pf-core/workflow';
-import type { Adapter, RuntimeInput } from '../adapters/types.ts';
+import type { Adapter, RuntimeInput } from '../../../../packages/session/src/adapters/types.ts';
 import type { Data } from '../http.ts';
 import { authorBridge, authorTools, createWorkflows } from '../workflows.ts';
 import { serveRoute, stubScope } from './data-routes.ts';
@@ -17,7 +17,7 @@ import { fakeStation, ok } from './station-fake.ts';
 
 const origin = 'https://station.test';
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
-const extension = fileURLToPath(new URL('../pi-extensions/workflow-author/index.ts', import.meta.url));
+const extension = fileURLToPath(new URL('../../../../packages/session/src/pi-extensions/workflow-author/index.ts', import.meta.url));
 
 async function lane(dir: string, files: Record<string, string>) {
   for (const [path, text] of Object.entries(files)) {
@@ -578,7 +578,7 @@ test('without the extension file (the station not started by src.ts) no author s
 });
 
 test('the workflow-author extension registers exactly the wf_* tools and asks the host through the bridge', async () => {
-  const { default: extension } = await import('../pi-extensions/workflow-author/index.ts');
+  const { default: extension } = await import('../../../../packages/session/src/pi-extensions/workflow-author/index.ts');
   const tools = new Map<string, { execute: Function; parameters: Data }>();
   const notified: string[] = [];
   const handlers = new Map<string, Function>();

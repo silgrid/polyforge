@@ -13,7 +13,7 @@ import { HttpError, json, readJson } from '../../workstation/service/http.ts';
 import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
 } from '../../../packages/settings/index.ts';
-import { createHarnesses } from '../../workstation/service/harnesses.ts';
+import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { offlinePf } from '../../workstation/service/station-pf.ts';
 
 const route = '/api/settings/connections';

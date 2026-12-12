@@ -1,8 +1,8 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { claudeEfforts, readCandidate } from '../../contract/src/index.ts';
 import type { Catalog } from '../../contract/src/index.ts';
-import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit } from '../../../apps/workstation/service/adapters/claude-subagents.ts';
-import type { ClaudeSubagentSettings } from '../../../apps/workstation/service/adapters/claude-subagents.ts';
+import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit } from '../../session/src/adapters/claude-subagents.ts';
+import type { ClaudeSubagentSettings } from '../../session/src/adapters/claude-subagents.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import { writeFileAtomic } from './state-file.ts';
 

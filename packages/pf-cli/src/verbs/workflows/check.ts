@@ -19,7 +19,7 @@ import {
   acceptanceCriteria, contractErrorText, ContractVersion, mappingNode, SkillsDir, SourceWorkspace, WorkflowFile,
   type Lane, type Step,
 } from '@polyforge/pf-core/workflow';
-import { relaxations } from '@polyforge/harness/access';
+import { relaxations } from '../../../../session/src/access/index.ts';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {
   cwdWorkspace, emitJSON, exists, goAbs, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,

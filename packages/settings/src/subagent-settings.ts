@@ -8,13 +8,13 @@ import { HttpError, record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';
 import { readHostConfig } from '../../hub/src/cells.ts';
 import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
-import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from '../../../apps/workstation/service/pi-extensions/subagents/settings.ts';
-import type { SubagentModel } from '../../../apps/workstation/service/pi-extensions/subagents/settings.ts';
+import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from '../../session/src/pi-extensions/subagents/settings.ts';
+import type { SubagentModel } from '../../session/src/pi-extensions/subagents/settings.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
-import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from '../../../apps/workstation/service/subagent-types.ts';
-import type { TypesListing } from '../../../apps/workstation/service/subagent-types.ts';
-import { isHarness } from '../../../apps/workstation/service/store.ts';
-import type { Harness } from '../../../apps/workstation/service/store.ts';
+import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from '../../session/src/subagent-types.ts';
+import type { TypesListing } from '../../session/src/subagent-types.ts';
+import { isHarness } from '../../session/src/store.ts';
+import type { Harness } from '../../session/src/store.ts';
 import { errorText } from '@polyforge/kernel';
 
 /**

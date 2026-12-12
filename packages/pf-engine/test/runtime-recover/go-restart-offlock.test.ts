@@ -20,7 +20,7 @@ import {
 import {
   StateClaiming, StatePaused, StateRunning, StateSealing, jobInfo, jobOf, loadClaiming, noteClaiming,
 } from '@polyforge/pf-engine/runtime/state';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../session/src/supervise/index.ts';
 import { FakeEngine, FakeHub, Gate, fakeSession, newTestRuntime, pending, settleOps, waitFor, within, type Rig } from './helpers.ts';
 
 /** promptly (claim_hub_offlock_test.go:24): the other work item's door did not wait on the hung call */

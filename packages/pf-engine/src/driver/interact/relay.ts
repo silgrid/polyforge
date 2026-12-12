@@ -15,8 +15,8 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import type { protocol } from '../../../../contract/index.ts';
 import { at as crashAt, WrappedError } from '@polyforge/kernel';
 import type { driver } from '../../seams/index.ts';
-import type { Delivery } from '../../../../harness/src/index.ts';
-import type { WakeUp } from '../../supervise/index.ts';
+import type { Delivery } from '../../../../session/src/index.ts';
+import type { WakeUp } from '../../../../session/src/supervise/index.ts';
 import { ownerMessageText, type RelayRun } from '../prompt/index.ts';
 import {
   StatusBlocked,

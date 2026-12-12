@@ -1,5 +1,5 @@
 // A model candidate `<harness>:<model>[:<effort>]`: pf's grammar (Go internal/common/harness ParseCandidate, the TS
-// pf's @polyforge/pf-core/harness), read here once for pf, the host service and the page.
+// pf's packages/session/src/harness), read here once for pf, the host service and the page.
 // conformance/tables/candidate-vectors.json pins every reading below, and the Go parse, to the same cases.
 import { claudeEfforts, piEfforts } from './harness-options.ts';
 

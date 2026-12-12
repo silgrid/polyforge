@@ -1,4 +1,4 @@
-import type { ImageAttachment } from '../../../apps/workstation/service/adapters/types.ts';
+import type { ImageAttachment } from '../../session/src/adapters/types.ts';
 import { HttpError, record } from '../../../apps/workstation/service/http.ts';
 
 const maxImages = 4;

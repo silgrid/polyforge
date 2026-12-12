@@ -46,7 +46,7 @@ var pf89Declared = map[string][]string{
 	"station-analysis": {"packages/pf-station/src/analysis", "packages/pf-station/test/analysis"},
 	"station-engine":   {"packages/pf-station"},
 	"shared":           {"packages/contract"},
-	"harness":          {"packages/harness"},
+	"session":          {"packages/session"},
 	"service":          {"apps/workstation/service"},
 	"workstation":      {"apps/workstation", "apps/station/bundle", "apps/hostop"},
 	"client-main":      {"apps/client/src/main", "apps/client/src/preload"},

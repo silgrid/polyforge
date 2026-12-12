@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/TurnActivity.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/pending-send.ts, apps/workstation/service/host.ts
+// carries: apps/client/src/renderer/TurnActivity.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/pending-send.ts, packages/session/src/host.ts
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';

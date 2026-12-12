@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionRows.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/session-activity.ts, apps/client/src/renderer/session-panes.css, apps/client/src/renderer/app-shell.css, apps/workstation/service/station.ts, apps/workstation/service/host.ts
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SessionRows.tsx, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/session-activity.ts, apps/client/src/renderer/session-panes.css, apps/client/src/renderer/app-shell.css, apps/workstation/service/station.ts, packages/session/src/host.ts
 // A session's status against a real host service (test/conn-host-server.mjs), in the sidebar row and in the session's
 // tab at once (owner 2026-12-05: the tab header shows pi-web's marks too): a spinner while it runs, amber while it waits
 // for an answer, a green dot for messages not seen yet — off while the tab is the one shown — from the host's own list

@@ -5,7 +5,7 @@ import { access, lstat, link, mkdir, open, opendir, realpath, rename, rmdir, unl
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import type { ImageAttachment } from '../../../apps/workstation/service/adapters/types.ts';
+import type { ImageAttachment } from '../../session/src/adapters/types.ts';
 import { authorizedCwd } from '../../settings/src/config.ts';
 import { HttpError, json, readJson } from '../../../apps/workstation/service/http.ts';
 import { matchesMime } from './images.ts';

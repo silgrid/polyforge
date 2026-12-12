@@ -6,7 +6,7 @@
 
 import type * as workflow from '@polyforge/pf-core/workflow';
 import type { api } from '../../../contract/index.ts';
-import type { Config, Manager, Slots } from '@polyforge/pf-engine/task';
+import type { Config, Manager, Slots } from '../../../session/src/task/index.ts';
 import type { Hub } from '../routes/index.ts';
 import type { StepHub } from '../step/index.ts';
 import type { AnalysisFace } from './face.ts';

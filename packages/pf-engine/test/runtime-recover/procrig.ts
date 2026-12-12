@@ -12,8 +12,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
-import { procStat } from '@polyforge/pf-engine/runtime/proc';
-import { scanEnvMarker } from '@polyforge/pf-engine/runtime/proc';
+import { procStat } from '../../../session/src/runtime/proc/index.ts';
+import { scanEnvMarker } from '../../../session/src/runtime/proc/index.ts';
 
 /** A marker value unique to this test run (the L4 scan reads the whole host's /proc). */
 export function runMarker(base: string): string {

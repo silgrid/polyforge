@@ -10,7 +10,7 @@ import { object } from '../../../../../packages/contract/src/index.ts';
 /*
  * 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a tab of each Harness since polyforge#314): the custom
  * subagent types Pi and Claude Code share, one Markdown file each in
- * the host's `<data root>/agents/` (workstation/service/subagent-types.ts; format: pi-extensions/PROTOCOL.md §10).
+ * the host's `<data root>/agents/` (packages/session/src/subagent-types.ts; format: pi-extensions/PROTOCOL.md §10).
  * The list comes with GET /api/settings/subagents (`types`); POST /api/settings/subagents/types saves
  * (`{action:'save', type, previous?}`) or deletes (`{action:'delete', name}`), answering the whole snapshot, or 400 with
  * `fields` (field → message) for a type that does not validate.

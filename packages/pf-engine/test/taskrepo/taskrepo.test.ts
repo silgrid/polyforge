@@ -124,7 +124,7 @@ const gitStartsAllowed = new Set([
 
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   const repoRoot = path.resolve(import.meta.dirname, '../../../..');
-  const roots = ['packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/harness/src'];
+  const roots = ['packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/session/src'];
   const files: string[] = [];
   const walk = (dir: string): void => {
     let ents: fs.Dirent[];
@@ -136,6 +136,8 @@ test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
     for (const e of ents) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
+        // Pi loads interactive extensions separately; they do not operate on engine task repos.
+        if (p === path.join(repoRoot, 'packages/session/src/pi-extensions')) continue;
         if (e.name !== 'testdata' && e.name !== 'node_modules') walk(p);
       } else if (/\.(ts|mts|mjs|js)$/.test(e.name) && !/\.test\.[mc]?[tj]s$/.test(e.name)) {
         files.push(p);

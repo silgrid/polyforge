@@ -22,7 +22,7 @@ import { join } from 'node:path';
 import { writeAsync, at as crashAt, WrappedError, errorText } from '@polyforge/kernel';
 import { formatRFC3339NanoUTC, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { decode, formatTime, go, GoTyped, GO_ZERO_TIME, marshalIndent, protocol } from '../../../contract/index.ts';
-import { EvSubmitDropped } from '@polyforge/pf-engine/observe';
+import { EvSubmitDropped } from '../../../session/src/observe/index.ts';
 import { StateClaiming } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 

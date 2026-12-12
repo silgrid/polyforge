@@ -8,8 +8,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as capsule from '@polyforge/pf-core/capsule';
 import type { driver } from '../../src/seams/index.ts';
-import type { Delivery } from '../../../harness/src/index.ts';
-import type { Message } from '../../src/spawn/index.ts';
+import type { Delivery } from '../../../session/src/index.ts';
+import type { Message } from '../../../session/src/spawn/index.ts';
 import type { DriverCore, RelayRequest } from '../../src/driver/state/index.ts';
 import {
   EvDelivered,

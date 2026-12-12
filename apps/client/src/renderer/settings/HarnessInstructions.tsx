@@ -10,8 +10,8 @@ import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › Harness › Pi / Claude Code › AGENTS.md: the Harness's global instructions file, from the host's
- * /api/settings/harness-instructions (workstation/service/harness-instructions.ts; kept in step by
- * client/test/settings-harness-instructions.spec.ts and the service's harness-instructions.test.ts).
+ * /api/settings/harness-instructions (packages/session/src/harness-instructions.ts; kept in step by
+ * client/test/settings-harness-instructions.spec.ts and packages/session/test/harness-instructions.test.ts).
  *
  * GET → { claude: side, pi: side }, side { file, exists, content, version, error? }. POST { harness, content, version }
  * → the read after it; a file changed since the read is refused (409) and the draft stays, so nothing is overwritten

@@ -29,11 +29,11 @@ import {
   EventCloseParked, FinishBlocked, FinishFailed, FinishWrapped, closeParked, closeParkedError, errEngineStopped,
   gitDirFor, post, releaseMonitor, send, stopOp, stopped, tap, unmappedProjectError, type Runtime,
 } from '../core/index.ts';
-import { cleanup, cleanupBoundMs, cleanupPollMs, reapOrphans } from '../proc/index.ts';
+import { cleanup, cleanupBoundMs, cleanupPollMs, reapOrphans } from '../../../../session/src/runtime/proc/index.ts';
 import {
   dirExists, ensureWorkItemFile, epicChildrenProvider, materializationComplete, writeCapsuleGitignore,
 } from '../scene/index.ts';
-import { syncLiveTranscript } from '../spawn/index.ts';
+import { syncLiveTranscript } from '../../../../session/src/runtime/spawn/index.ts';
 import { StateRecovering, StateRunning, jobOf, persist, persistLog, plan, transition, type JobCore, type JobState } from '../state/index.ts';
 import { loadManualModels, stepTiersCatalog } from '../../../../workspace/index.ts';
 import {

@@ -16,7 +16,7 @@ import {
   StateClaiming, StateRunning, jobOf, persistLog, type Config, type JobCore,
 } from '@polyforge/pf-engine/runtime/state';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../session/src/supervise/index.ts';
 import {
   EventCloseParked, closeParkedError, coreSeams, dropJob, errEngineStopped, newJob, newRuntime, post,
   sessionFingerprint, sessionPathFor, stopped, tap, type Lifecycle, type Runtime,

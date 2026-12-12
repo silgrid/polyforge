@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from './config/index.ts';
 import { nameProviders, readCandidate } from '../../contract/src/index.ts';
 import type { Catalog } from '../../contract/src/index.ts';
-import { piCatalog } from '../../../apps/workstation/service/adapters/pi-options.ts';
+import { piCatalog } from '../../session/src/adapters/pi-options.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
 import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '@polyforge/pf-cli/verbs/config';
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
