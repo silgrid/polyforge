@@ -1,7 +1,7 @@
 import { existsSync } from 'node:fs';
 import { readdir, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError, refused } from '../../../apps/workstation/service/http.ts';
+import { HttpError, refused } from '../../../apps/station/src/http.ts';
 import { piWorkDir, readPiRecord } from './pi-background.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import {

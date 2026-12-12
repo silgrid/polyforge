@@ -2093,16 +2093,16 @@ func TestW348UnknownOutcomeIsNotResent(t *testing.T) {
 func TestW348DaemonArgvMatchesOnlyTheDaemon(t *testing.T) {
 	dir := "/tmp/w348-host"
 	// the TS station: its entry, not a `daemon` word
-	ts := tsStationHost{argv: []string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts"}}
+	ts := tsStationHost{argv: []string{"/usr/bin/node", "--conditions=source", "/repo/apps/station/src/main.ts"}}
 	for _, c := range []struct {
 		argv []string
 		want bool
 	}{
-		{[]string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts", "--data-dir", dir}, true},
-		{[]string{"/usr/bin/node", "/repo/packages/pf-station/src/main.ts", "--data-dir=" + dir}, true},
+		{[]string{"/usr/bin/node", "--conditions=source", "/repo/apps/station/src/main.ts", "--data-dir", dir}, true},
+		{[]string{"/usr/bin/node", "/repo/apps/station/src/main.ts", "--data-dir=" + dir}, true},
 		{[]string{"/bin/pf", "daemon", "--data-dir", dir}, false},
 		{[]string{"docker", "ps", "--filter", "label=pf.verify.daemon=" + dir}, false},
-		{[]string{"/usr/bin/node", "--conditions=source", "/repo/packages/pf-station/src/main.ts", "--data-dir", dir + "-other"}, false},
+		{[]string{"/usr/bin/node", "--conditions=source", "/repo/apps/station/src/main.ts", "--data-dir", dir + "-other"}, false},
 	} {
 		if got := w348IsDaemonArgv(ts, c.argv, dir); got != c.want {
 			t.Errorf("w348IsDaemonArgv(ts, %q) = %v, want %v", c.argv, got, c.want)

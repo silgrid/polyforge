@@ -55,7 +55,7 @@ function yamlFiles(dir: string, out: string[] = []): string[] {
 test('every YAML file of the repository (and every skill and lane Markdown frontmatter) still reads', { timeout: 60_000 }, () => {
   const failures: string[] = [];
   let n = 0;
-  for (const dir of ['workflows', 'skills', 'internal', 'deploy', '.github', 'apps/workstation', 'docs']) {
+  for (const dir of ['workflows', 'skills', 'internal', 'deploy', '.github', 'apps/station', 'docs']) {
     let files: string[];
     try {
       files = yamlFiles(join(repoRoot, dir));

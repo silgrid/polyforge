@@ -6,9 +6,9 @@ import { fileURLToPath } from 'node:url';
 const packages = new URL('../../', import.meta.url);
 const wildcard = { source: './src/*/index.ts', default: './dist/*.mjs' };
 
-for (const name of ['pf-engine', 'pf-cli', 'pf-station', 'pf-core']) {
+for (const name of ['pf-engine', 'pf', 'pf-station', 'pf-core']) {
   test(`${name}: type module, wildcard exports`, { timeout: 10_000 }, () => {
-    const pkg = JSON.parse(readFileSync(new URL(`${name}/package.json`, packages), 'utf8'));
+    const pkg = JSON.parse(readFileSync(new URL(name === 'pf' ? '../apps/pf/package.json' : `${name}/package.json`, packages), 'utf8'));
     assert.equal(pkg.name, `@polyforge/${name}`);
     assert.equal(pkg.type, 'module');
     assert.deepEqual(pkg.exports['./*'], wildcard);

@@ -12,7 +12,7 @@
 
 import { GoValues, pathEscape, trimSpace } from '@polyforge/pf-core/gostd';
 import { api, decode, go, marshal, type GoType } from '../../../../contract/index.ts';
-import type { Op, OpContext, RawJSON } from '../../../../pf-cli/src/kernel/index.ts';
+import type { Op, OpContext, RawJSON } from '../../../../../apps/pf/src/kernel/index.ts';
 
 /** A server body as answered (null: an empty body). */
 export type Raw = RawJSON | null;

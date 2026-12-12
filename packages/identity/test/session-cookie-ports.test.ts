@@ -1,4 +1,4 @@
-// carries: packages/identity/src/auth.ts apps/workstation/service/station.ts packages/identity/src/devices.ts
+// carries: packages/identity/src/auth.ts apps/station/src/station.ts packages/identity/src/devices.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -11,11 +11,11 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/index.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 // Several hosts on one server (dev.31): a browser keeps cookies by host name, not port, so a login at an origin with an
 // explicit port also goes under pi_web_session_<port>, read first; native clients keep pi_web_session alone, as before
-// (apps/client/test/host-cookie-ports.spec.ts shows it in a real browser, two host services at one address).
+// (apps/desktop/test/host-cookie-ports.spec.ts shows it in a real browser, two host services at one address).
 
 const password = 'cookie-ports-fixture';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };

@@ -12,7 +12,7 @@ import { LiveState } from '../../src/config/liveconfig.ts';
 import { Plan, parseConfigText, type HubConfig, type Config } from '../../../settings/src/index.ts';
 import type { api } from '../../../contract/index.ts';
 import { ContractVersion, load as loadLane } from '@polyforge/pf-core/workflow';
-import type { Hub } from '../../../pf-station/src/routes/index.ts';
+import type { Hub } from '../../../../apps/station/src/routes/index.ts';
 import {
   HubCore,
   HubRegistry,

@@ -83,7 +83,7 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 
 	// `pf help file` is the fourth entry AC4 names: the one usage source
 	// (the TS pf's file verb, polyforge#286 dev.29) carries the same line.
-	usage := pf27Flat(pf27Read(t, filepath.Join("packages", "pf-cli", "src", "verbs", "file", "cli.ts")))
+	usage := pf27Flat(pf27Read(t, filepath.Join("apps", "pf", "src", "verbs", "file", "cli.ts")))
 	for _, want := range []string{
 		"pf file analysis redo <id>",
 		"旧分析",
@@ -106,7 +106,7 @@ func TestPF233AnalysisRedoDocumentation(t *testing.T) {
 		filepath.Join("docs", "reference", "commands.md"),
 		filepath.Join("docs", "reference", "uds-routes.md"),
 		filepath.Join("skills", "polyforge", "verbs", "file.md"),
-		filepath.Join("packages", "pf-cli", "src", "verbs", "file", "cli.ts"),
+		filepath.Join("apps", "pf", "src", "verbs", "file", "cli.ts"),
 	} {
 		flat := pf27Flat(pf27Read(t, rel))
 		for _, old := range []string{"this machine's daemon only", "guarantee is this machine's daemon's", "The strong guarantee is this daemon's"} {

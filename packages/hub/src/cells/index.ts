@@ -1,6 +1,6 @@
 // Only the station holds the AIHub key. No route returns it.
 
-import type { Route, Router } from '../../../pf-station/src/routes/index.ts';
+import type { Route, Router } from '../../../../apps/station/src/routes/index.ts';
 import type { SessionWriterStamp } from './proxy.ts';
 import type { HubRegistry } from './registry.ts';
 import { addProfileRoute, configCheckRoute, configReloadRoute, prepareServerRoute, profilesRoute, proxyRoute, verifyKeyRoute } from './routes.ts';

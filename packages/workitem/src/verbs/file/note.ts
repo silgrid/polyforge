@@ -8,10 +8,10 @@
 import { api, decode, marshal, type GoType } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { goQuote } from '@polyforge/pf-core/gostd';
-import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';
-import { parseCommandArgs, subFlags } from '../../../../pf-cli/src/kernel/flag.ts';
-import type { Op } from '../../../../pf-cli/src/kernel/op.ts';
-import { printJSON } from '../../../../pf-cli/src/render/index.ts';
+import type { CliContext } from '../../../../../apps/pf/src/kernel/context.ts';
+import { parseCommandArgs, subFlags } from '../../../../../apps/pf/src/kernel/flag.ts';
+import type { Op } from '../../../../../apps/pf/src/kernel/op.ts';
+import { printJSON } from '../../../../../apps/pf/src/render/index.ts';
 
 /** fileNoteList's input: one work item's notes (ref), or the notes the filter selects across work items. */
 export interface FileNoteListInput {

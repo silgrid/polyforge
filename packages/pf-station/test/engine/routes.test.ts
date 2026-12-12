@@ -11,10 +11,10 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createEngine, type EngineHost } from '../../src/engine/host.ts';
-import { parseEngineArgs } from '../../src/engine/launch.ts';
-import { STATION_ROUTES } from '../../src/engine/station.ts';
-import type { Identity } from '../../src/routes/index.ts';
+import { createEngine, type EngineHost } from '../../../../apps/station/src/engine/host.ts';
+import { parseEngineArgs } from '../../../../apps/station/src/engine/launch.ts';
+import { STATION_ROUTES } from '../../../../apps/station/src/engine/station.ts';
+import type { Identity } from '../../../../apps/station/src/routes/index.ts';
 
 const T = { timeout: 60_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));

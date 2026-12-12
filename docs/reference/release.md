@@ -873,7 +873,7 @@ python3 workflows/_shared/scripts/gate.py --isolation container  # the full veri
 make xrefs     # design-doc cross-references only
 go build ./...
 go test ./... -timeout 20m  # the same, e2e suite serial (over go's 10m default)
-npm ci                # the npm workspaces (apps/client, apps/workstation/service, packages/*), one root lockfile
+npm ci                # the npm workspaces (apps/desktop, apps/station, packages/*), one root lockfile
 npm run check         # typecheck + test:unit + test:station + make aihub-check
 make aihub-check      # webui build, then go build/vet/gofmt/test over cmd/ and internal/
 npm run test:browser  # client Playwright suites, in a loopback-only network namespace (tools/netns-run.sh)
@@ -898,8 +898,8 @@ them one after another with live output.
 `tools/netns-run.sh` needs root; `PF_NETNS=0`
 runs without the namespace, where the channel and site suites refuse to
 run beside a default route. `npm run build:pf` bundles the TypeScript
-`pf` CLI (`packages/pf-cli`) into one JavaScript file,
-`packages/pf-cli/dist/bin/pf` by default.
+`pf` CLI (`apps/pf`) into one JavaScript file,
+`apps/pf/dist/bin/pf` by default.
 
 `make fmt` lists tracked `.go` files only: an untracked tree (an older
 checkout's `pi-web/node_modules`) may carry stray `.go` files. The full

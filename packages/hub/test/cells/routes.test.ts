@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { Plan } from '../../../settings/src/index.ts';
 import { unknownProfileDetail } from '../../src/config/cellcfg.ts';
 import type { Claims } from '../../../identity/src/index.ts';
-import { Router, answerJSON, type Identity } from '../../../pf-station/src/routes/index.ts';
+import { Router, answerJSON, type Identity } from '../../../../apps/station/src/routes/index.ts';
 import { HUBS_ROUTES, loadOrCreateMachineKey, registerHubs, setMachineKey, writeIdentity } from '../../src/cells/index.ts';
 import { configOf, coreOf, keyUserHub, realHub, testHubContext, testHost } from './harness.ts';
 

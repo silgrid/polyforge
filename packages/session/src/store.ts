@@ -4,9 +4,9 @@ import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readF
 import { isAbsolute, join } from 'node:path';
 import { contextUsage, readPicks, usageStats } from '../../contract/src/index.ts';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '../../contract/src/index.ts';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
 import { isProfile, isProject } from '../../workspace/src/index.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';

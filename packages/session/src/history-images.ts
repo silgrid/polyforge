@@ -4,7 +4,7 @@
 import { constants } from 'node:fs';
 import { open } from 'node:fs/promises';
 import type { ImageAttachment } from './adapters/types.ts';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
 import type { RouteHandler } from '../../workspace/src/index.ts';
 
 export type ImageMime = ImageAttachment['mimeType'];

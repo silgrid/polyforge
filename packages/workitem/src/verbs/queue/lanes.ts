@@ -4,8 +4,8 @@
 // src/shared/lanes.ts.
 
 import type { Plan } from '../../../../workspace/src/index.ts';
-import { missingLanes, projectLaneSets, type FactsReader, type LaneMissing } from '../../../../pf-cli/src/shared/lanes.ts';
-import type { WIView } from '../../../../pf-cli/src/verbs/queue/render.ts';
+import { missingLanes, projectLaneSets, type FactsReader, type LaneMissing } from '../../../../../apps/pf/src/shared/lanes.ts';
+import type { WIView } from '../../../../../apps/pf/src/verbs/queue/render.ts';
 
 /**
  * queueMissingLanes: the WFC-123 rows of items through the mapping m; null when the station does not answer (its lane

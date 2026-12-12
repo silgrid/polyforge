@@ -14,7 +14,7 @@ import { createClaudeAdapter } from '../src/adapters/claude.ts';
 import { createPiAdapter } from '../src/adapters/pi.ts';
 import { readConfig } from '../../settings/src/config.ts';
 import { createHarnesses } from '../src/harnesses.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { presets } from '../src/access/index.ts';
 
 const origin = 'http://127.0.0.1:30143';
@@ -37,7 +37,7 @@ const checkFailed = (label: string, minimum: string, host = 'registry.npmmirror.
 const credentials = { CLAUDE_CODE_OAUTH_REFRESH_TOKEN: 'fixture-refresh-token', NPM_TOKEN: 'fixture-npm-token' };
 const piFixture = new URL('../src/adapters/fixtures/pi.mjs', import.meta.url).href;
 const claudeFixture = new URL('../src/adapters/fixtures/claude.mjs', import.meta.url).href;
-const accountFixture = new URL('../../../apps/workstation/service/test/fixtures/claude-account.mjs', import.meta.url).href;
+const accountFixture = new URL('../../../apps/station/test/fixtures/claude-account.mjs', import.meta.url).href;
 
 const foreignInstall = (id: string) => `~/.local/bin/${id} 不是主机安装的，请按原方式更新，或移走后由主机安装。`;
 /** A fixture tarball's bytes, and their SRI as a registry's dist.integrity names them. */
@@ -713,7 +713,7 @@ test('Pi runs on the owner\'s Node: none on PATH or one below its engines is ref
   await mkdir(old, { recursive: true });
   await writeFile(join(old, 'node'), '#!/bin/sh\necho v18.19.1\n', { mode: 0o755 });
   await writeFile(join(old, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  const { ownerNode } = await import('../../../apps/workstation/service/test/fixtures/owner-node.ts');
+  const { ownerNode } = await import('../../../apps/station/test/fixtures/owner-node.ts');
   const request = fakeRegistry(() => ({ latest: '1.8.0', versions: ['1.8.0'], engines: '>=22.19.0' }));
   const env: NodeJS.ProcessEnv = { PATH: join(root, 'empty') };
   const harnesses = createHarnesses({ workspace }, undefined, request, home, { env });

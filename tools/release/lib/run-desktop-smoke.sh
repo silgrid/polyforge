@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # The Electron smoke (npm run test:desktop) on Linux (xvfb) with the GTK and runtime libraries and the certutil the
 # earlier runs used.
-# Usage: run-desktop-smoke.sh source CLIENT OUT    CLIENT is <root>/apps/client of an installed checkout (snapshot_deps);
+# Usage: run-desktop-smoke.sh source CLIENT OUT    CLIENT is <root>/apps/desktop of an installed checkout (snapshot_deps);
 #                                                  copy it (without node_modules/out/release/.cache/test-results) to
-#                                                  OUT/source/apps/client in the same layout: <root>/tsconfig.base.json
+#                                                  OUT/source/apps/desktop in the same layout: <root>/tsconfig.base.json
 #                                                  (the client's extends), OUT/source/node_modules → <root>/node_modules
 #                                                  (the workspaces install), the client's node_modules linked; npm run
 #                                                  build, then the smoke
@@ -30,8 +30,8 @@ case $mode in
     rsync -a "${excludes[@]}" "$client" "$out/source/apps/"
     cp -p "$root/tsconfig.base.json" "$out/source/"
     ln -s "$root/node_modules" "$out/source/node_modules"
-    ln -s "$client/node_modules" "$out/source/apps/client/node_modules"
-    cd "$out/source/apps/client"
+    ln -s "$client/node_modules" "$out/source/apps/desktop/node_modules"
+    cd "$out/source/apps/desktop"
     npm run build
     ;;
   packaged)

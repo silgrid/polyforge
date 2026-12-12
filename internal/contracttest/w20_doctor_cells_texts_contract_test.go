@@ -1,6 +1,6 @@
 package test
 
-// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, skills/polyforge/verbs/init.md, packages/pf-cli/src/verbs/config/config.ts, packages/host/src/verbs/doctor/ladder.ts
+// carries: skills/polyforge/verbs/doctor.md, docs/reference/commands.md, docs/install.md, docs/user-guide.md, docs/concepts.md, docs/reference/config.md, skills/polyforge/verbs/init.md, apps/pf/src/verbs/config/config.ts, packages/host/src/verbs/doctor/ladder.ts
 
 // w20_doctor_cells_texts_contract_test.go (polyforge#20, AC7): the
 // shipped texts state the per-Cell doctor and the machine-wide ensure
@@ -109,7 +109,7 @@ func TestW20DoctorCellsTextsContract(t *testing.T) {
 			// pf config's empty-mapping note (the TS pf's since
 			// polyforge#286 dev.29; the Go daemon's ensure refusal, `pf help
 			// daemon` and the Go config writer's doc comment went with it)
-			"packages/pf-cli/src/verbs/config/config.ts",
+			"apps/pf/src/verbs/config/config.ts",
 			[]string{"this Cell is unbound — its reads are served, it executes no work item — bind one with"},
 			[]string{"the daemon refuses to start until one exists", "starts the daemon only once at least one Cell has one"},
 		},

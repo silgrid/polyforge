@@ -4,7 +4,7 @@
 // with a short cadence, and an AbortSignal stands in for Shutdown.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { version } from '@polyforge/pf-cli/kernel';
+import { version } from '../../../../apps/pf/src/kernel/index.ts';
 import { StateDone, StatePaused, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay } from '../../src/cells/index.ts';
 import { tempDir, testHubContext } from './harness.ts';

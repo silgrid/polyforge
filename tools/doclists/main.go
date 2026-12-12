@@ -136,7 +136,7 @@ var (
 // verbIndex is `pf help`'s grouping: its groups in print order, each with
 // its verbs in the command table's order.
 func verbIndex(root string) (string, error) {
-	src, err := os.ReadFile(filepath.Join(root, "packages", "pf-cli", "src", "kernel", "command.ts"))
+	src, err := os.ReadFile(filepath.Join(root, "apps", "pf", "src", "kernel", "command.ts"))
 	if err != nil {
 		return "", err
 	}

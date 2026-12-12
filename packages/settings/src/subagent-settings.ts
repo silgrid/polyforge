@@ -4,10 +4,10 @@ import { managedPiProvider, readCandidate } from '../../contract/src/index.ts';
 import type { Catalog } from '../../contract/src/index.ts';
 import { chainIssue, claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeValues, defaultChainOption, needsClaudeCatalog,
   publishClaude, resolveClaudeModel } from './claude-subagent-settings.ts';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import { readHostConfig } from '../../hub/src/cells.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from '../../session/src/pi-extensions/subagents/settings.ts';
 import type { SubagentModel } from '../../session/src/pi-extensions/subagents/settings.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';

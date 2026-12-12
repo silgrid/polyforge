@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import * as capsule from '../capsule/index.ts';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { HeavyLeaseGone, type HeavyAnswer, type HeavyDispatch } from '../resources/index.ts';
-import { answerError, answerJSON } from '../../../pf-station/src/routes/index.ts';
+import { answerError, answerJSON } from '../../../../apps/station/src/routes/index.ts';
 import { decodeArgs } from './args.ts';
 import type { StepCall } from './stepcall.ts';
 

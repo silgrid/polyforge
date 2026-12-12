@@ -5,8 +5,8 @@
 fast-gates	make build vet fmt xrefs	G0.make-fast	make build vet fmt xrefs	—
 ts-gates	npm ci --ignore-scripts --no-audit --no-fund	G8.verify	snapshot_deps	the release's install, in an archive of HEAD
 ts-gates	npm run typecheck	G8.typecheck-all	npm run typecheck	—
-ts-gates	npm run test:unit (apps/client)	G8.verify	VERIFY_ITEMS	verify's test-unit
-ts-gates	npm run test:unit (apps/workstation/service)	G8.verify	VERIFY_ITEMS	verify's service-test
+ts-gates	npm run test:unit (apps/desktop)	G8.verify	VERIFY_ITEMS	verify's test-unit
+ts-gates	npm run test:unit (apps/station)	G8.verify	VERIFY_ITEMS	verify's service-test
 ts-gates	npm run test:unit (packages/pf-core)	G8.unit-packages	packages/pf-core	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-core: kernel)	G8.unit-packages	packages/kernel	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/host)	G8.unit-packages	packages/host	per package (tools/test-unit.sh)
@@ -16,7 +16,7 @@ ts-gates	npm run test:unit (packages/contract)	G8.unit-packages	packages/contrac
 ts-gates	npm run test:unit (packages/memory)	G8.unit-packages	packages/memory	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/workitem)	G8.unit-packages	packages/workitem	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/hub)	G8.unit-packages	packages/hub	per package (tools/test-unit.sh)
-ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-packages	packages/pf-cli	per package (tools/test-unit.sh)
+ts-gates	npm run test:unit (apps/pf)	G8.unit-packages	apps/pf	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-engine: identity)	G8.unit-packages	packages/identity	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-packages	packages/pf-engine	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/execution)	G8.unit-packages	packages/execution	per package (tools/test-unit.sh)

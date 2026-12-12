@@ -9,7 +9,7 @@ those names, and in this page's tables, names the station's engine. The
 socket is created mode 0600, so only processes of the host account connect.
 
 **Face** marks who calls the route, decided by one guard before any route
-runs (`packages/pf-station/src/guard`): `user` = a request carrying no
+runs (`apps/station/src/guard`): `user` = a request carrying no
 token — the operator's CLI, a session, a terminal; `step` = a workflow step's
 process, identified by the per-dispatch token the engine handed it
 (`PF_STEP_TOKEN`, sent by `pf` as `Authorization: Bearer pfst_…`); `task` =
@@ -96,7 +96,7 @@ every Cell); `POST /ops/pause` and `POST /ops/resume` (the Host pause); `POST /p
 | GET | `/lane-analysis?project=<p>&lane=<name>` | The lane's records on this Cell, newest first, without their statistics. | user; step and task tokens refused |
 
 Authoritative source for this table is the code itself — the station's
-route set, `STATION_ROUTES` in `packages/pf-station/src/engine/station.ts`,
+route set, `STATION_ROUTES` in `apps/station/src/engine/station.ts`,
 which gathers each station module's own route table (cells, jobs, watch,
 step, analysis and the engine's); `packages/pf-station/test/engine/routes.test.ts`
 pins it. Against dev.28's mount list, dev.29 removed 17 rows with the verbs

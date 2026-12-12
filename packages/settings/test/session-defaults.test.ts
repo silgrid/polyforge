@@ -1,4 +1,4 @@
-// carries: packages/settings/src/session-defaults.ts, apps/workstation/service/{station,settings-service,model-connections,store,host,fork}.ts
+// carries: packages/settings/src/session-defaults.ts, apps/station/{station,settings-service,model-connections,store,host,fork}.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
@@ -15,7 +15,7 @@ import { pi } from '../../session/src/adapters/pi.ts';
 import { readConfig } from '../src/config.ts';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { createSessionDefaults } from '../src/session-defaults.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { SESSION_RULES } from '../../session/src/adapters/session-rules.ts';
 
 const defaultsPath = '/api/settings/session-defaults';

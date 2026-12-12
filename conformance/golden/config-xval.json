@@ -1,5 +1,5 @@
 {
- "recording": "the TS pf's answers to conformance/tables/c4-config-xval-vectors.json's bases, steps and init cases (packages/pf-cli/test/verbs-config/xval.test.ts under PF_RECORD_GOLDEN=1)",
+ "recording": "the TS pf's answers to conformance/tables/c4-config-xval-vectors.json's bases, steps and init cases (apps/pf/test/verbs-config/xval.test.ts under PF_RECORD_GOLDEN=1)",
  "commit": "0368626532c77215f8dba63432590e6c5b0ede5b",
  "bases": [
   {"base": "empty", "runs": [

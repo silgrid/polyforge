@@ -1,0 +1,110 @@
+// carries: apps/desktop/src/renderer/session-history.ts
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import type { History, HistoryNotice, HistoryTool, Message } from '../../../packages/contract/src/index.ts';
+import { historyBefore, keepLoadedHistory } from '../src/renderer/session-history.ts';
+
+const message = (entryId: string | undefined, text = entryId ?? 'live'): Message =>
+  ({ role: 'user', text, ...(entryId === undefined ? {} : { entryId }) });
+const tool = (entryId: string): HistoryTool => ({ entryId, key: `call-${entryId}`, name: 'bash', status: 'success' });
+const notice = (entryId: string): HistoryNotice => ({ entryId, source: 'background_task', text: `notice ${entryId}` });
+
+/** Rows `ids` in order: a message on each, a call on the ones in `tools`, a notice on the ones in `notices`. */
+function history(ids: string[], rest: Partial<History> & { toolIds?: string[]; noticeIds?: string[] } = {}): History {
+  const { toolIds = [], noticeIds, ...fields } = rest;
+  return {
+    entryIds: ids,
+    messages: ids.map(id => message(id)),
+    tools: toolIds.map(tool),
+    ...(noticeIds ? { notices: noticeIds.map(notice) } : {}),
+    hasMore: false,
+    ...fields,
+  };
+}
+const ids = (rows: { entryId?: string }[] | undefined) => rows?.map(row => row.entryId);
+
+test('a tail that holds the whole session, or meets no shown row under another cursor, replaces the shown pages as the same object', { timeout: 10_000 }, () => {
+  const shown = history(['a', 'b', 'c', 'd'], { hasMore: true, before: 'a', toolIds: ['b'], noticeIds: ['c'] });
+  const whole = history(['a', 'b', 'c', 'd', 'e']);
+  assert.equal(keepLoadedHistory(shown, whole), whole);
+  // A session rewritten under the page (a compaction, an edit): its tail starts at no shown row.
+  const moved = history(['x', 'y'], { hasMore: true, before: 'x' });
+  assert.equal(keepLoadedHistory(shown, moved), moved);
+  // An empty tail with a cursor of its own starts nowhere.
+  const blank = history([], { hasMore: true, before: 'z' });
+  assert.equal(keepLoadedHistory(shown, blank), blank);
+});
+
+test('an overlapping tail keeps the shown rows before its first row, its own rows after them, and the shown cursor', { timeout: 10_000 }, () => {
+  const live = message(undefined);
+  const shown = history(['a', 'b', 'c', 'd'], { hasMore: true, before: 'a', toolIds: ['a', 'c'], noticeIds: ['b', 'd'] });
+  shown.messages.splice(2, 0, live);
+  const tail = history(['c', 'd', 'e'], { hasMore: true, before: 'c', toolIds: ['e'], noticeIds: ['d'] });
+  const kept = keepLoadedHistory(shown, tail);
+  assert.deepEqual(kept.entryIds, ['a', 'b', 'c', 'd', 'e']);
+  // A shown row without a history id (a live message) is not kept: the tail is the truth from its first row on.
+  assert.deepEqual(ids(kept.messages), ['a', 'b', 'c', 'd', 'e']);
+  assert.deepEqual(ids(kept.tools), ['a', 'e']);
+  assert.deepEqual(ids(kept.notices), ['b', 'd']);
+  assert.equal(kept.before, 'a');
+  assert.equal(kept.hasMore, true);
+  // The rows keep their objects, so they do not render again (history-reuse.ts).
+  assert.equal(kept.messages[0], shown.messages[0]);
+  assert.equal(kept.tools[0], shown.tools[0]);
+  assert.equal(kept.notices?.[0], shown.notices?.[0]);
+  assert.equal(kept.messages[2], tail.messages[0]);
+  assert.equal(kept.tools[1], tail.tools[0]);
+  assert.equal(kept.notices?.[1], tail.notices?.[0]);
+  // The shown rows stay as they were.
+  assert.deepEqual(shown.entryIds, ['a', 'b', 'c', 'd']);
+});
+
+test('a tail under the shown cursor that starts at no shown row, or at the first one, keeps only its own rows', { timeout: 10_000 }, () => {
+  const shown = history(['a', 'b', 'c'], { hasMore: true, before: 'a', toolIds: ['b'], noticeIds: ['c'] });
+  for (const tail of [history(['x', 'y'], { hasMore: true, before: 'a', toolIds: ['y'] }), history(['a', 'q'], { hasMore: true, before: 'a' })]) {
+    const kept = keepLoadedHistory(shown, tail);
+    assert.notEqual(kept, tail);
+    assert.deepEqual(kept.entryIds, tail.entryIds);
+    assert.deepEqual(ids(kept.messages), tail.entryIds);
+    assert.deepEqual(kept.tools, tail.tools);
+    assert.deepEqual(kept.notices, []);
+    assert.equal(kept.before, 'a');
+    assert.equal(kept.hasMore, true);
+  }
+});
+
+test('notices missing on either side read as none once a tail is merged', { timeout: 10_000 }, () => {
+  const shown = history(['a', 'b', 'c'], { hasMore: true, before: 'a' });
+  const plain = keepLoadedHistory(shown, history(['b', 'c'], { hasMore: true, before: 'b' }));
+  assert.deepEqual(plain.notices, []);
+  const fromTail = keepLoadedHistory(shown, history(['b', 'c'], { hasMore: true, before: 'b', noticeIds: ['c'] }));
+  assert.deepEqual(ids(fromTail.notices), ['c']);
+  const fromShown = keepLoadedHistory(history(['a', 'b'], { hasMore: true, before: 'a', noticeIds: ['a', 'b'] }),
+    history(['b'], { hasMore: true, before: 'b' }));
+  assert.deepEqual(ids(fromShown.notices), ['a']);
+});
+
+test('「从此处编辑」 shows the rows before the edited one, under the same cursor', { timeout: 10_000 }, () => {
+  const shown = history(['a', 'b', 'c', 'd'], { hasMore: true, before: 'a', toolIds: ['a', 'b', 'c'], noticeIds: ['b', 'd'] });
+  shown.messages.push(message(undefined));
+  const cut = historyBefore(shown, 'c');
+  assert.deepEqual(cut.entryIds, ['a', 'b']);
+  assert.deepEqual(ids(cut.messages), ['a', 'b']);
+  assert.deepEqual(ids(cut.tools), ['a', 'b']);
+  assert.deepEqual(ids(cut.notices), ['b']);
+  assert.equal(cut.before, 'a');
+  assert.equal(cut.hasMore, true);
+  assert.equal(cut.messages[0], shown.messages[0]);
+  // From the first row nothing stays; notices the read did not carry stay absent.
+  const first = historyBefore(history(['a', 'b'], { toolIds: ['a'] }), 'a');
+  assert.deepEqual(first.entryIds, []);
+  assert.deepEqual(first.messages, []);
+  assert.deepEqual(first.tools, []);
+  assert.equal(first.notices, undefined);
+  assert.equal('notices' in first, true);
+});
+
+test('「从此处编辑」 on a row the history does not hold leaves it the same object', { timeout: 10_000 }, () => {
+  const shown = history(['a', 'b'], { noticeIds: ['a'] });
+  assert.equal(historyBefore(shown, 'z'), shown);
+});

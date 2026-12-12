@@ -2,8 +2,8 @@
 // already reads — the work item, its `pf watch` snapshot (the execution, its declared steps, rewinds, overrides and the
 // event log) and its lane as `pf workflows show` prints it. Nothing here is stored: every read composes it anew.
 
-import { record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 
 export type RunStepRow = { step: string; status: string; durationMs?: number; reason?: string };
 type LaneStep = { id: string; gate: boolean; on_fail: string; rewind_only: boolean; skippable: boolean; human_mergeable: boolean; fixup_only?: boolean };

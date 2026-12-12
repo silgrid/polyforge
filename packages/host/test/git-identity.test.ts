@@ -1,4 +1,4 @@
-// carries: packages/host/src/git-identity.ts apps/workstation/service/station.ts
+// carries: packages/host/src/git-identity.ts apps/station/src/station.ts
 // Every git here is a real git child process whose HOME is a temporary directory (no system config): nothing reads or
 // writes the machine's own ~/.gitconfig.
 import assert from 'node:assert/strict';
@@ -16,8 +16,8 @@ import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/index.ts';
 import { createGitIdentity, normalizeRemote, rulePatterns, supportsHasconfig, withoutRule } from '../src/git-identity.ts';
 import type { GitIdentityStatus } from '../src/git-identity.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 const T = { timeout: 60_000 };
 const verify = () => {};

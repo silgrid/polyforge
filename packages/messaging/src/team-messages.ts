@@ -2,14 +2,14 @@ import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { count, whoamiOf, whoamiUnsupported } from '@polyforge/hub/host';
 import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from '../../workspace/src/data-scope.ts';
-import { HttpError, json, readJson, record, requestAborted } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
+import { HttpError, json, readJson, record, requestAborted } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import type { CliContext, OpContext } from '../../../apps/pf/src/kernel/index.ts';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, projectsGet,
   whoami } from '@polyforge/hub';
 import { api } from '../../contract/index.ts';
-import { jsonOf, pfHttpError, PfRefusal, settled, wire } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import { jsonOf, pfHttpError, PfRefusal, settled, wire } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 import type { RouteHandler, WorkspaceScope } from '../../workspace/src/workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go

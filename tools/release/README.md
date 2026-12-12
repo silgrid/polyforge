@@ -80,7 +80,7 @@ host 去掉 mac、linux-client、android-smoke；client 去掉 pf、aihub、pack
 | bundle-check | 信封验签（`native-envelope.mjs verify`）；解包后 `.release.json`、pf、aihub、pf-pty、runtime、hostop、workflows、skills、web 与输入逐字节；页面 JS 无禁用文案 | `W/bundle-check/<平台>/` |
 | host-smoke | 见「host-smoke」 | `L/host-smoke.log`、`W/host-smoke/` |
 | mac | `package:mac`：adhoc 签名的应用本身（只另带 `Resources/release.json`），`verify-mac.py`、test:desktop（packaged）、交付目录 | `W/delivery/` |
-| linux-client | `package:linux`（`apps/client/scripts/package-linux.mjs`），核对归档只有一个版本目录、可执行文件、图标和 .desktop，交付为 `Polyforge-<版本>-linux-amd64.tar.gz` | `W/delivery/` |
+| linux-client | `package:linux`（`apps/desktop/scripts/package-linux.mjs`），核对归档只有一个版本目录、可执行文件、图标和 .desktop，交付为 `Polyforge-<版本>-linux-amd64.tar.gz` | `W/delivery/` |
 | android-smoke | 有 APK 时：同源重建核对、Redroid 冷启动；主机用本次（client 运行：频道上线）linux-amd64 原生 tar 里的 station 与 web | `W/android-smoke/` |
 | knob-audit | 测试开关清单（`lib/knobs.tsv`）；共享 AIHub 镜像、每个原生 tar 的 pf/web/station/hostop、Mac 的 app.asar、APK | `W/knob-audit/report.txt` |
 | stage、rehearse、publish-vm、prune-vm | 见「分发频道」 | `W/channel/` |
@@ -162,8 +162,8 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 `precheck.sh [--product-root V] [--client-out DIR] [--work DIR] [--ui-host ORIGIN --ui-session ID --ui-version V < 密码]`（V 默认本 checkout 的 `apps/`）：在冻结之前对 V 跑 kit 自己的检查，所有项都跑完再一起报，只读 V，只写 `--work`（默认 `SCRATCH/sessions/<UTC>-286-precheck-<hex>`），报告 `report.txt`：
 
-1. verify-mac 静态：`lib/smoke/verify-mac.py --static`（发布时 mac 步骤用的同一个 `client_build_checks`）对 V 的客户端构建；构建比 `client/src` 旧就判为过期（先 `npm run build`）。
-2. 界面字面量：`lib/smoke/ui-literals.py`，ui-check.mjs 要找的每个按钮名、标题、文字都得在 `client/src` 里作为完整字符串或文本节点出现（dev.27 的「主机版本」→「Bundle 版本」、「当前版本」→「Bundle 版本」这类改名会在这里一次列出）。
+1. verify-mac 静态：`lib/smoke/verify-mac.py --static`（发布时 mac 步骤用的同一个 `client_build_checks`）对 V 的客户端构建；构建比 `desktop/src` 旧就判为过期（先 `npm run build`）。
+2. 界面字面量：`lib/smoke/ui-literals.py`，ui-check.mjs 要找的每个按钮名、标题、文字都得在 `desktop/src` 里作为完整字符串或文本节点出现（dev.27 的「主机版本」→「Bundle 版本」、「当前版本」→「Bundle 版本」这类改名会在这里一次列出）。
 3. 开关清单：`lib/knob-audit.py inventory`，新的测试开关没登记就失败。
 4. 冒烟与门禁脚本的语法、扫描器自测。
 5. 给了 `--ui-host` 时：ui-check.mjs 以 keep-going 对一台运行中的本地主机跑（需要冒烟的种子数据；在主机所在的网络命名空间里跑）。
@@ -193,9 +193,9 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 **输入**写在 `lib/verify-items.sh` 里紧挨每项命令的 `inputs` 上（glob，`*` 跨目录）：产品路径＋它自己的测试文件＋它调用的 kit 文件；`--not` 后面是只属于别的项的测试文件（那一项的命令跑它，没有别的文件 import 它）。每项都另带 `verify-items.sh`、`common.sh`（命令与 runner）、根 `package.json` 与锁文件。根脚本也跑其中几项，所以 `tools/test-station.sh` 算 station 三项的输入，`tools/netns-run.sh` 算经它跑的 test-browser、test-e2e-workstation、bundle、segfetch、site 的输入（GATESPEED）。依据（grep 核对，dev.31 RELTOOLS；rc.1 GATESPEED 补了测试读到的仓库其他位置，并由守护用例钉住，见下）：
 
-- 客户端 5 项读 `apps/client/`、`@polyforge/*`（`packages/`）、`apps/hostop/state/`、`apps/station/bundle/native-layout.mjs`、它测试里 import 的 `apps/workstation/service/` 模块、`tsconfig.base.json`；test-unit 另读 `apps/brand/`、安卓的 `ic_launcher.xml`、主页的 `favicon.svg`（brand-icon）、原生主机的打包与布局（`bundle/`、`hostop/`）；test-browser 另读 `apps/brand/`、安卓外壳的 `ShellPolicy.kt`、iOS 的 `Bridge.swift`（android-shim、ios-shim 与两个 spec 照它们模拟外壳）；fixture 与 e2e 还读仓库的 `workflows/`、`skills/`（typecheck 不读这两个）；e2e 另读 `apps/workstation/`（从源码起主机服务）；desktop 另读 `lib/run-desktop-smoke.sh`。测试文件各归一项：`*.test.ts` → test-unit（也是 typecheck 的输入，tsconfig 含 test/），`*.spec.ts` 与 `playwright.config.ts` → test-browser（`playwright.config.ts` 也是 test-unit 的输入：playwright-slots 读它的 `SLOT_PORTS`），`workstation-e2e.mjs`、`desktop-smoke.mjs` 各归 e2e、desktop（`.mjs` 不在 tsc 里）；
-- service 两项读 `apps/workstation/service/`、`packages/`、`apps/client/src/`（测试 import 共享契约等）；service-test 另读 `workflows/`（station-engine 测试）、`skills/`、仓库的 `test/fixtures/transcripts/`（adapter 测试回放的录制）；
-- bundle 读 `apps/station/bundle/`、整个 `apps/workstation/`（bundle 打包 service）、`packages/`、`workflows/`、`skills/`、`deploy/` 的 Dockerfile 与 compose；segfetch 读 `apps/site/segfetch.sh` 与它的测试、测试服务器；site 读 `apps/site/`、`lib/envelope.mjs` 与 `packages/contract/src/`（build.mjs 内联 segfetch.sh、用 envelope.mjs 验签、按共用的发布版本规则准入版本），它的测试还读 `conformance/tables/release-versions.json`、 `apps/brand/icon-master.svg`（页面强调色）、首页链到的 `docs/` 标题，以及 `tools/release/vm/lib/stage.mjs` 和 `tools/release/vm/files/Caddyfile.tmpl`（VM 发布主页及路由规则）。
+- 客户端 5 项读 `apps/desktop/`、`@polyforge/*`（`packages/`、`apps/pf/`）、`apps/hostop/state/`、`apps/station/bundle/native-layout.mjs`、它测试里 import 的 `apps/station/` 模块、`tsconfig.base.json`；test-unit 另读 `apps/brand/`、安卓的 `ic_launcher.xml`、主页的 `favicon.svg`（brand-icon）、原生主机的打包与布局（`bundle/`、`hostop/`）；test-browser 另读 `apps/brand/`、安卓外壳的 `ShellPolicy.kt`、iOS 的 `Bridge.swift`（android-shim、ios-shim 与两个 spec 照它们模拟外壳）；fixture 与 e2e 还读仓库的 `workflows/`、`skills/`（typecheck 不读这两个）；e2e 另读 `apps/station/`（从源码起主机服务）；desktop 另读 `lib/run-desktop-smoke.sh`。测试文件各归一项：`*.test.ts` → test-unit（也是 typecheck 的输入，tsconfig 含 test/），`*.spec.ts` 与 `playwright.config.ts` → test-browser（`playwright.config.ts` 也是 test-unit 的输入：playwright-slots 读它的 `SLOT_PORTS`），`workstation-e2e.mjs`、`desktop-smoke.mjs` 各归 e2e、desktop（`.mjs` 不在 tsc 里）；
+- service 两项读 `apps/station/`、`packages/`、`apps/pf/`、`apps/desktop/src/`（测试 import 共享契约等）；service-test 另读 `workflows/`（station-engine 测试）、`skills/`、仓库的 `test/fixtures/transcripts/`（adapter 测试回放的录制）；
+- bundle 读 `apps/station/bundle/`、整个 `apps/station/`（bundle 打包 service）、`packages/`、`apps/pf/`、`workflows/`、`skills/`、`deploy/` 的 Dockerfile 与 compose；segfetch 读 `apps/site/segfetch.sh` 与它的测试、测试服务器；site 读 `apps/site/`、`lib/envelope.mjs` 与 `packages/contract/src/`（build.mjs 内联 segfetch.sh、用 envelope.mjs 验签、按共用的发布版本规则准入版本），它的测试还读 `conformance/tables/release-versions.json`、 `apps/brand/icon-master.svg`（页面强调色）、首页链到的 `docs/` 标题，以及 `tools/release/vm/lib/stage.mjs` 和 `tools/release/vm/files/Caddyfile.tmpl`（VM 发布主页及路由规则）。
 - **守护用例**（`test/inputs-reach.mjs`，自测里跑）：每个跑测试的项，它的测试文件（以及顺着引到的 `apps/` 下模块）用相对路径点名的（`'../x'`、`'./x'`），或从自己所在目录用字面量拼出来的（`join(here, '..', 'x')`、`resolve(import.meta.dirname, 'x')`、`new URL('x', import.meta.url)`）、仓库里存在的文件，都必须是该项的输入，否则逐条报出。看不到的：参数不全是字面量的拼接（`join(dir, name)`）、以别的目录为基准的拼接（`join(dir, 'x')`）、文件自己所在的上级目录（作拼接的基准）、`node_modules/`；两个 typecheck 项不在内（tsc 只读 import，已由 src 的 glob 覆盖）。
 
 **没有任何一项读的路径**（`VERIFY_NOT_INPUTS`，写死；上面点名的文件除外，输入优先）：`docs/`（site-test 除外；客户端测试里的 docs/ 只是夹具路径字符串）；`test/`（`test/fixtures/transcripts/` 除外）、`internal/`、`cmd/`、`webui/`、`go.mod`、`go.sum`、`Makefile`（Go 的 AIHub 与控制台）；`conformance/`（运行时没有读；pf-core 的生成代码在 packages/ 里）；`deploy/`；`.github/`、`.polyforge/`；`tools/`（kit 里各项调用的文件已在上面作为输入，先于这条判定）；`apps/android/`、`apps/ios/`、`apps/brand/`（上面点名给客户端与 site 的几个文件除外）；根上的说明文件与 `.gitignore`、`.nvmrc`（Node 版本在工具链指纹里）。**既不是任何项的输入、也不在这张表里的改动判断不了**：那份记录对所有项都不用（全量跑），原因写进计划。判法本身出错时也一样全跑，不复用：某项的输入表读不出（`verify_inputs` 失败或什么都没打印），或判法没给出结果（`verify_plan` 只认以空格或 `?` 开头的答案）。
@@ -204,7 +204,7 @@ kit 的代码里没有凭据和本机环境的具体值；它们在一个文件�
 
 **发版才跑的检查按路径登记**：仓库 `.polyforge/verify-scope.conf` 的 `release_check=` 把 test-desktop 和发布工具自测登记到它们的路径上，develop 车道的轻量验证碰到这些路径时在主机上跑 `lib/run-check.sh <项>`（与 verify 同一条命令、同一个 runner；要本机的发布配置，checkout 没装依赖时照 deps 装一次）。自测里的防漂移检查核对每条的名字是 verify 的一项（或发布工具自测）、路径都是该项的输入。build:web 每次都跑（它产出 Bundle 里的页面）；verify-installer、pf、package、bundle-check、六道门、各冒烟、drill、android-smoke、rehearse 都照跑。dry-run 的 verify 打印 `--commit`（或 HEAD）的计划，工具链取本 checkout 的安装。
 
-演练（dev.31，dry）：dev.30 的 `2bc997a4` 记录（14 项、test-local=1）对提交 `be3de369`：两者之间改的 13 个文件里只有 `apps/client/test/local-workstation-smoke.mjs` 是某项（test-local）的输入，其余是 `.polyforge/`、`docs/`、`test/*.go`、`lib/smoke/verify-mac.py`（不在 14 项里）→ 13 项复用、只跑 test-local；改一个 `apps/client/src` 文件 → 6 个客户端项与 import 它的 service 两项重跑；改锁文件 → 工具链不同，全部项都跑。
+演练（dev.31，dry）：dev.30 的 `2bc997a4` 记录（14 项、test-local=1）对提交 `be3de369`：两者之间改的 13 个文件里只有 `apps/desktop/test/local-workstation-smoke.mjs` 是某项（test-local）的输入，其余是 `.polyforge/`、`docs/`、`test/*.go`、`lib/smoke/verify-mac.py`（不在 14 项里）→ 13 项复用、只跑 test-local；改一个 `apps/desktop/src` 文件 → 6 个客户端项与 import 它的 service 两项重跑；改锁文件 → 工具链不同，全部项都跑。
 
 ### 分路并行
 
@@ -250,7 +250,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 
 仓库自己的演练程序是 `.polyforge/rehearse.sh`（由 `.polyforge/rehearsal.json` 声明）：在本 clone 的一次性 worktree 里检出要演练的主线提交，像发布那样先拼接升级说明片段（在 worktree 里本地提交，不推送），版本默认取上次发布的下一个号（`rehearsal_version`），等发布锁最多 `PF_REHEARSAL_LOCK_WAIT` 秒（默认 7200），然后跑上面的命令（带 `--keep-going`）。结果 JSON（`--out`，也打到标准输出）记下主线提交、拼接后的提交、版本，以及每一步和 verify 每个子项的 pass、fail、not-run。退出码：0 绿，1 红，2 出错（preflight、baseline、docker-restore 失败，等不到锁，提交不存在等）。`--rerun a,b` 只重跑这几项（步骤名，或 `verify:<子项>`），跑到其中最靠后的那一步为止。运行目录只留 `steps.tsv`、`release.env`、`source-commit.txt` 和 `gates/`，日志留着；演练目录超过 14 天就删。
 
-`.polyforge/rehearsal.json` 的 `release_paths` 除了发布工具，还盯着这些冒烟会碰到的产品路径：主机服务（`apps/workstation/service/**`、`packages/workitem/` 下的看板、工单路由及其测试、`packages/host/index.ts` 和 `packages/host/{src,test}` 直属的 TS 文件）、原生主机的打包与操作脚本（`apps/station/bundle/`、`apps/hostop/`）、client 的 main/preload 与本机页接口、主页、安卓。落地碰到其中任何一个就该马上演练，其余落地每天演练一次（由人或管家按 `decideRehearsal` 的判断建演练票）。版本票的发版门禁要求：本分支最近一次结束的演练是绿的，并且覆盖发版批次钉住的提交（演练记录里该仓库的 `covers` 列出了它：演练提交本身，或沿主线往前、到最近一次改发布路径的提交为止）。分支上从来没有演练记录时不要求。
+`.polyforge/rehearsal.json` 的 `release_paths` 除了发布工具，还盯着这些冒烟会碰到的产品路径：主机服务（`apps/station/**`、`packages/workitem/` 下的看板、工单路由及其测试、`packages/host/index.ts` 和 `packages/host/{src,test}` 直属的 TS 文件）、原生主机的打包与操作脚本（`apps/station/bundle/`、`apps/hostop/`）、client 的 main/preload 与本机页接口、主页、安卓。落地碰到其中任何一个就该马上演练，其余落地每天演练一次（由人或管家按 `decideRehearsal` 的判断建演练票）。版本票的发版门禁要求：本分支最近一次结束的演练是绿的，并且覆盖发版批次钉住的提交（演练记录里该仓库的 `covers` 列出了它：演练提交本身，或沿主线往前、到最近一次改发布路径的提交为止）。分支上从来没有演练记录时不要求。
 
 ## 失败了怎么续跑
 
@@ -283,7 +283,7 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 - `lib/smoke/`：host-smoke（`host-smoke.sh` 编排、`host-smoke.ts` 驱动、`host-smoke/` 的容器 Dockerfile 与 Tailscale 替身）、安卓冒烟、Mac 核对（`verify-mac.py`，`--static` 只查客户端构建）、界面字面量检查（`ui-literals.py`、`ui-check.mjs`）、keep-going 帮手（`keepgoing.mjs`）。来源见 `SOURCES.txt`。<br>**这些脚本里的功能断言随功能演进，要在这里修改，不改流程。**
 - `lib/envelope.mjs`：频道单文件信封 `{key, payload, signature}` 的签名、验签与 key id（`key-id`、`sign`、`verify` 三个子命令，私钥只从 stdin 读）。验签只有一份实现：`packages/contract/src/envelope.ts`（格式和规则写在它的文件头，客户端也用它；向量 `conformance/tables/envelope-vectors.json`），envelope.mjs 只用 Node 的 Ed25519 包一层，所以运行它的树要带上 `packages/contract/src`。stage.mjs、rehearse、publish-vm、门 2、`vm/vm-check.sh`、`native-envelope.mjs` 和主页的 build.mjs 都用它；冻结后用 `W/source/` 里的那份。测试 `test/envelope.test.mjs`（kit 自测里跑）。
 - `native-envelope.mjs`：原生主机信封的签名与验签（`sign` 的私钥只从 stdin 读；`verify` 核对 key id、频道、版本、平台、`minClient`，再用 `readNativeRelease` 比对整包摘要与 `.release.json`）。package 与 bundle-check 调它，`common.sh` 的 `live_native` 用它验镜像目录里线上的原生 tar。
-- `lib/run-desktop-smoke.sh`：Electron 冒烟 test:desktop（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/client`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
+- `lib/run-desktop-smoke.sh`：Electron 冒烟 test:desktop（source 和 packaged 两种模式；source 模式把 client 复制成同样的仓库布局：`apps/desktop`、根 `node_modules` 与 `tsconfig.base.json` 的链接或副本）。
 - `lib/templates/UPGRADE.md`：Mac 包的升级说明模板；`UPGRADE-<版本>.md`：该版本自己的说明（有就用它）。
 - `test/run-tests.sh`：只用合成发布配置，使用仓库内已公开的频道公钥针脚和临时生成的测试签名密钥，不读取默认 `release.env`。PATH 里放了假 docker；也跑 `test/channel/` 和 `envelope.test.mjs`。要 `jq`、`caddy`（2.10）、`rsync`、`zstd` 在 PATH 上。`test/inputs-reach.mjs`：按项输入的守护用例（见「按项复用」）。
 - `vm/`：分发 VM 的 kit（provision.sh、vm-check.sh、restore-from-mirror.sh（dev.31：从镜像目录重建新 VM 的频道）、files/ 里的 pf-channel、pf-channel-ssh、pf-vm-selfcheck 与 pf-vm-check.{service.tmpl,timer}（dev.31：VM 每日自检）、remote-restore.sh、channel-e2e.sh、lib/stage.mjs：`build` 常规上传、`site` 只发主页、`retain`、`verify-tree`，lib/root-ssh.sh：root 的 ssh 只信钉住的主机公钥），见 `vm/PROVISION.md`。
@@ -296,6 +296,6 @@ $R/dev-release.sh site --channel rc --until rehearse   # 演练完停下；之�
 ## 外部依赖与已知风险
 
 - **deps/**（`$PF_RELEASE_DATA_DIR/deps/`）：都是从原位置 `cp -a` 复制来的，sha256 已与原件逐文件核对：Playwright 浏览器、GTK 与 linux-libs、rcodesign、DMG 工具、certutil（trust-tools）。`SHA256SUMS` 和 `SYMLINKS.txt` 覆盖这些文件；`SOURCES.tsv` 记录每项来自哪里。脚本只从 deps/ 读取（lib/common.sh），preflight 每次都会核对 sha 和符号链接。不再读的旧夹具（Kiri 运行时归档 `kiri/`、对外访问 e2e 的 Tailscale 镜像与 Headscale 等）可以从 deps/ 删掉，同时改 `SHA256SUMS`、`SYMLINKS.txt`。
-- package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、.cache、test-results（与 `apps/client/release`）以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
+- package 前要求快照指纹不变。如果测试在快照里写了 node_modules、out、.cache、test-results（与 `apps/desktop/release`）以外的文件，这一步会失败，并给出漂移清单 `W/snapshot-drift.txt`。
 - host-smoke 要能起特权容器、能拉 `ubuntu:24.04` 与 apt 源；客户端还不能从频道装发布 tar，所以它验的是同一提交的 local 包，不是发布字节本身（发布字节由 bundle-check 与 gates 核对）。
 - Mac、WSL2 与 Linux 客户端的桌面不在门禁里：每次发布按 `apps/TESTING-real-devices.md` 走一遍真机清单。

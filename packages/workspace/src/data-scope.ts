@@ -1,6 +1,6 @@
 import { isAbsolute } from 'node:path';
 import { hubNamePattern, projectNamePattern } from '../../contract/src/index.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
 import type { Pair, WorkspaceScope } from './workspace-index.ts';
 
 // The (workspace, Cell, project) scope the data routes (memory, work items,

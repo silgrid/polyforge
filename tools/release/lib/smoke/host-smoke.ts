@@ -10,9 +10,9 @@ import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { login } from '../../../../apps/client/src/main/ssh-session.ts';
-import { nativeUIFlow } from '../../../../apps/client/src/main/remote-install-native.ts';
-import type { NativeProgress, NativeStart } from '../../../../apps/client/src/shared/native-remote.ts';
+import { login } from '../../../../apps/desktop/src/main/ssh-session.ts';
+import { nativeUIFlow } from '../../../../apps/desktop/src/main/remote-install-native.ts';
+import type { NativeProgress, NativeStart } from '../../../../apps/desktop/src/shared/native-remote.ts';
 
 const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));
 const { host, port, user, container, clientVersion, versions, work } = config;

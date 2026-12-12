@@ -20,7 +20,7 @@ import androidx.compose.ui.unit.sp
 
 /**
  * The shell's look (AND4, owner: match the Polyforge host page): the host page's tokens from
- * V/client/src/renderer/style.css (:root and [data-theme='dark']) mapped onto Material 3; system font; 8 dp cards.
+ * V/desktop/src/renderer/style.css (:root and [data-theme='dark']) mapped onto Material 3; system font; 8 dp cards.
  * Tweak colours here (PfPalette), sizes in PfType, radii in PfShapes; screens only use MaterialTheme / LocalPf.
  */
 @Immutable

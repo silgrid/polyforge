@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
 import { maxUploadBytes, storeUpload } from '../src/uploads.ts';
 
 const dirName = '.polyforge-attachments';

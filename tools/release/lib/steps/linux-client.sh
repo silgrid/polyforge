@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # linux-client (client, full): the Linux client from the snapshot (package:linux: a user-local tar.gz with the
-# .desktop entry; apps/client/scripts/package-linux.mjs), on this run's Electron. Checks: the archive holds one
+# .desktop entry; apps/desktop/scripts/package-linux.mjs), on this run's Electron. Checks: the archive holds one
 # top-level directory with the client executable, its icon and its .desktop entry; then
 #  W/delivery/Polyforge-<v>-linux-amd64.tar.gz (hard link; the channel's linux-client/linux-amd64/ file) + SHA256SUMS
 #  line. linux-amd64 only (LINUX_CLIENT_PLATFORMS).
@@ -9,8 +9,8 @@ set -euo pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
-client=$P/client
-client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$APPS/client/package.json")
+client=$P/desktop
+client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$APPS/desktop/package.json")
 built=polyforge-client_${client_version}_amd64.tar.gz
 delivered=Polyforge-$VERSION-linux-amd64.tar.gz
 run rm -f "$client/release/$built"

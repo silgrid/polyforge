@@ -15,7 +15,7 @@ if [[ $(cat "$impl/REV" 2> /dev/null) != "$rev" ]]; then
   bash tools/gate/lib/build-impl.sh "$rev" "$impl" || { echo "g4.sh: building $target failed"; exit 1; }
 fi
 mkdir -p "$GATE_OUT/g4-self" "$GATE_OUT/g4-other"
-entry() { printf '/usr/bin/env PF_STATION_PASSWORD=%s PF_STATION_WORKSPACE=%s %s --import %s --conditions=source %s/apps/workstation/service/src.ts' \
+entry() { printf '/usr/bin/env PF_STATION_PASSWORD=%s PF_STATION_WORKSPACE=%s %s --import %s --conditions=source %s/apps/station/src/src.ts' \
   "$1" "$2" "$GATE_NODE" "$PWD/tools/gate/lib/station-env.mjs" "$3"; }
 self=$(entry gate-station "$GATE_OUT/g4-self" "$PWD")
 echo "g4.sh: self $(git rev-parse --short=12 HEAD), other $target ($rev)"

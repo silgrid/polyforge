@@ -4,7 +4,7 @@ import {
   realpathSync, rmSync, writeFileSync, writeSync,
 } from 'node:fs';
 import { isAbsolute, join, resolve } from 'node:path';
-import { record } from '../../../../apps/workstation/service/http.ts';
+import { record } from '../../../../apps/station/src/http.ts';
 
 export type PiForkDestination = { id: string; stateDir: string };
 export type PiForkSource = PiForkDestination & { cwd: string };

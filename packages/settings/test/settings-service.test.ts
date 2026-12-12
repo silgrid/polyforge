@@ -1,4 +1,4 @@
-// carries: packages/settings/src/settings-service.ts packages/hub/src/cells.ts apps/workstation/service/station-pf.ts packages/settings/test/settings-station.ts
+// carries: packages/settings/src/settings-service.ts packages/hub/src/cells.ts apps/station/src/station-pf.ts packages/settings/test/settings-station.ts
 import assert from 'node:assert/strict';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,10 +6,10 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
-import { versionJSON } from '@polyforge/pf-cli/kernel';
+import { versionJSON } from '../../../apps/pf/src/kernel/index.ts';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '../src/config/index.ts';
 import { createSettingsService } from '../src/settings-service.ts';
-import { offlinePf, pfConcurrency } from '../../../apps/workstation/service/station-pf.ts';
+import { offlinePf, pfConcurrency } from '../../../apps/station/src/station-pf.ts';
 import { settingsStation } from './settings-station.ts';
 
 async function setup(context: TestContext) {
@@ -30,7 +30,7 @@ async function setup(context: TestContext) {
     if (previousHome === undefined) delete process.env.HOME;
     else process.env.HOME = previousHome;
   });
-  await copyFile(new URL('../../../apps/workstation/service/test/fixtures/pi-settings.mjs', import.meta.url), bin);
+  await copyFile(new URL('../../../apps/station/test/fixtures/pi-settings.mjs', import.meta.url), bin);
   await chmod(bin, 0o700);
   const station = settingsStation(cwd, configHome);
   const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });

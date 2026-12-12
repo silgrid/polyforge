@@ -10,10 +10,10 @@ import * as os from 'node:os';
 import { decode, ERROR_CODES, protocol } from '../../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import * as fb from '../../feedback/index.ts';
-import { version } from '../../../../pf-cli/src/kernel/version.ts';
-import type { OpContext } from '../../../../pf-cli/src/kernel/op.ts';
-import { callEngine } from '../../../../pf-cli/src/transport/index.ts';
-import { renderTranscript, watchOnce, watchTranscript } from '../../../../pf-cli/src/verbs/watch/index.ts';
+import { version } from '../../../../../apps/pf/src/kernel/version.ts';
+import type { OpContext } from '../../../../../apps/pf/src/kernel/op.ts';
+import { callEngine } from '../../../../../apps/pf/src/transport/index.ts';
+import { renderTranscript, watchOnce, watchTranscript } from '../../../../../apps/pf/src/verbs/watch/index.ts';
 
 export const IncludeValues = ['chat', 'code'] as const;
 

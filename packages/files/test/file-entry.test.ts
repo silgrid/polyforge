@@ -1,4 +1,4 @@
-// carries: packages/files/src/files.ts apps/workstation/service/station.ts packages/files/src/workspace-shell.ts apps/workstation/service/event-stream.ts
+// carries: packages/files/src/files.ts apps/station/src/station.ts packages/files/src/workspace-shell.ts apps/station/src/event-stream.ts
 // The file tree's row menu on the host: /api/sessions/<id>/file-entry creates a file or a folder (POST), renames one in
 // its folder (PATCH) and deletes one, a folder with everything in it (DELETE), under the session's working directory
 // only (files.ts sessionFileEntry): never through a symlink, never over a name already taken, never outside. Only the
@@ -17,7 +17,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';

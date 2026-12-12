@@ -2,15 +2,15 @@ import { issue, preview } from './verbs/feedback/ops.ts';
 import type { IssueResult, PreviewInput } from './verbs/feedback/ops.ts';
 import type { Draft } from './feedback/index.ts';
 import { item as draftItem } from './feedback/index.ts';
-import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
+import type { CliContext, OpContext } from '../../../apps/pf/src/kernel/index.ts';
 import {
   cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type RouteHandler,
   type WorkspaceScope,
 } from '../../workspace/src/index.ts';
-import { HttpError, json, readJson, record, refused, writeError } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import { pfHttpError, PfRefusal, settled } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import { HttpError, json, readJson, record, refused, writeError } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import { pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 
 // 反馈 (the page's FeedbackDialog): POST /api/feedback/preview builds the draft the user reviews, POST
 // /api/feedback/issue answers the reviewed one's prefilled GitHub issue link, which the page opens; the user submits

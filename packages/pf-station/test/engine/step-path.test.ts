@@ -1,5 +1,5 @@
 // The step PATH with [daemon] command_path unset (polyforge#286 dev.31): the station hands its engine an environment
-// whose PATH carries the owner's ~/.local/bin first (apps/workstation/service/src.ts withUserBin) — the process's own
+// whose PATH carries the owner's ~/.local/bin first (apps/station/src/src.ts withUserBin) — the process's own
 // PATH does not. GET /status's step_path, and so `pf doctor`'s 「daemon command path」 and 「host prerequisites」 rows,
 // read that environment's PATH: a real in-process engine (createEngine + start, a hermetic environment, an AIHub address
 // nothing listens on) and the real `pf doctor` as a child process on its socket. A fake `go` in ~/.local/bin stands for
@@ -12,12 +12,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
-import { createEngine } from '../../src/engine/host.ts';
-import { parseEngineArgs } from '../../src/engine/launch.ts';
+import { createEngine } from '../../../../apps/station/src/engine/host.ts';
+import { parseEngineArgs } from '../../../../apps/station/src/engine/launch.ts';
 
 const T = { timeout: 120_000 };
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
-const PF_MAIN = fileURLToPath(new URL('../../../pf-cli/src/main.ts', import.meta.url));
+const PF_MAIN = fileURLToPath(new URL('../../../../apps/pf/src/main.ts', import.meta.url));
 
 test('command_path unset: step_path is the PATH the station hands its engine, so pf doctor finds the go in ~/.local/bin', T, async (t) => {
   const dir = await mkdtemp(join(tmpdir(), 'pf-step-path-'));

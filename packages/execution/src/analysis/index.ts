@@ -13,8 +13,8 @@
 // No route here hands an agent an AIHub credential: every hub call runs on the Cell's own client — the analysis
 // rounds' signed lease calls and the fenced ticket writes included (rounds.ts).
 
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import type { Route, RouteRequest, Router } from '../../../pf-station/src/routes/index.ts';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import type { Route, RouteRequest, Router } from '../../../../apps/station/src/routes/index.ts';
 import { analysisEnqueueRoute } from './analysis_queue.ts';
 import { analysisRedoRoute } from './analysis_redo.ts';
 import { taskAnalysisWriteRoute } from './analysis_write.ts';

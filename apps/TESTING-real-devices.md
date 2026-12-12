@@ -1,6 +1,6 @@
 # 真机测试
 
-本文适用于 owner 在自己的 Mac、Linux 桌面、WSL2、Android 手机、iPhone 和远程 Linux 主机上验收一个版本，说明怎么拿到构建、怎么安装、每次发版查哪些项、出问题时收集什么、发回什么。主机是原生的（systemd 服务或 Mac 应用拉起的进程，不再有容器和镜像）。Linux 上的主机生命周期由发版的 host-smoke 在一次性 systemd 容器里自动验过（root 与 sudo 账户）；Mac 本机主机、Linux 客户端的桌面和 WSL2 不在门禁里，每次发版按本文走一遍，没有设备的项写明「待 owner 实测」，不拿交叉构建或 Linux 夹具代替。自动化测试和失败证据见 [client/README.md](client/README.md) 的「失败证据」「页面启动标记」两节。
+本文适用于 owner 在自己的 Mac、Linux 桌面、WSL2、Android 手机、iPhone 和远程 Linux 主机上验收一个版本，说明怎么拿到构建、怎么安装、每次发版查哪些项、出问题时收集什么、发回什么。主机是原生的（systemd 服务或 Mac 应用拉起的进程，不再有容器和镜像）。Linux 上的主机生命周期由发版的 host-smoke 在一次性 systemd 容器里自动验过（root 与 sudo 账户）；Mac 本机主机、Linux 客户端的桌面和 WSL2 不在门禁里，每次发版按本文走一遍，没有设备的项写明「待 owner 实测」，不拿交叉构建或 Linux 夹具代替。自动化测试和失败证据见 [desktop/README.md](desktop/README.md) 的「失败证据」「页面启动标记」两节。
 
 ## 1. 规则
 
@@ -75,7 +75,7 @@ lane 的专项检查单只需要在表后追加行，编号沿用设备前缀。
 |---|---|
 | Android App | 设置 → 关于 →「复制诊断」，主机页打不开时错误页上也有这个入口。内容包括连接记录、网络状态、内置 Tailscale 的计数和最近的节点日志，不含凭据、Cookie 和登录链接。复制后直接粘贴到消息里。调试版另有「S0 自检」→ Copy JSON，只在说明要求时才做 |
 | 主机页「调试」 | 桌面顶栏「调试」图标，或手机「设置 › 主机 › 调试」→「复制 JSON」，直接粘贴到消息里；不含会话内容、路径、地址和凭据。顺带记下「本页面 › 协议」一栏（iPhone 应用、Android 应用、经 tailnet 打开的手机浏览器各一次），用来确认是 http/1.1（每个源 6 个连接）还是 h2 |
-| 主机页「页面无法启动」 | 页面上的信息和「错误代码」（`asset-load`、`boot-error`、`render`）。代码含义见 client/README「页面启动标记」 |
+| 主机页「页面无法启动」 | 页面上的信息和「错误代码」（`asset-load`、`boot-error`、`render`）。代码含义见 desktop/README「页面启动标记」 |
 | Mac 应用 | 在终端里启动应用，让它的输出写进文件：`/Applications/Polyforge.app/Contents/MacOS/Polyforge > ~/polyforge-app.log 2>&1`（复现问题后退出应用）。崩溃报告在 `~/Library/Logs/DiagnosticReports/` 里以 `Polyforge` 开头的文件。安装问题发 `install-mac.sh` 的终端完整输出 |
 | Mac 本机主机 | 设置 › 主机 › 健康检查「复制」；主机操作的记录在本机状态目录的 `host/ops/<操作>.jsonl` 与 `host/host-op.last.json`（只有步骤与结果，不含凭据） |
 | 远程 Linux 主机、WSL2 | `journalctl -u polyforge-station -u polyforge-aihub -n 500 > polyforge-host.log`（普通账户安装用 `sudo`）；主机操作的记录在状态目录（root 安装 `/var/lib/polyforge/station`，普通账户 `~/.local/state/polyforge/station`）的 `host/ops/` 与 `host/host-op.last.json` |

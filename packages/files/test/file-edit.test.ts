@@ -1,4 +1,4 @@
-// carries: packages/files/src/files.ts apps/workstation/service/station.ts
+// carries: packages/files/src/files.ts apps/station/src/station.ts
 // The files panel's editor: GET file-preview names the whole file's version and whether the host may replace it, and
 // PUT /api/sessions/<id>/file-text?path=<relative> replaces one existing UTF-8 text file under the session's working
 // directory (files.ts writeSessionText): never a directory, a symlink, a special file, a binary or an oversized file or
@@ -23,7 +23,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';

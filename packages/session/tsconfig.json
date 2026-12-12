@@ -8,7 +8,7 @@
       "node"
     ]
   },
-  "include": ["src", "test", "../../apps/workstation/service/test/node-24.d.ts"],
+  "include": ["src", "test", "../../apps/station/test/node-24.d.ts"],
   // The guard uses Pi's runtime types; node runs its suites by type stripping (test:unit).
   "exclude": ["test/stepagentassets"]
 }

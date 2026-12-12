@@ -1,10 +1,10 @@
 import { machinesList, projectsGet, projectsList } from '@polyforge/hub';
-import { opsStatus } from '@polyforge/pf-cli/verbs/exec';
+import { opsStatus } from '../../../apps/pf/src/verbs/exec/index.ts';
 import { fileShow } from './verbs/file/ops.ts';
 import { fleetLive } from '@polyforge/hub';
 import { queue } from './verbs/queue/ops.ts';
-import { watchOnce } from '@polyforge/pf-cli/verbs/watch';
-import type { OpContext } from '@polyforge/pf-cli/kernel';
+import { watchOnce } from '../../../apps/pf/src/verbs/watch/index.ts';
+import type { OpContext } from '../../../apps/pf/src/kernel/index.ts';
 import { protocol, type api } from '../../contract/index.ts';
 import { hubRows, count, readRegistry } from '@polyforge/hub/host';
 import type {
@@ -14,11 +14,11 @@ import type {
 } from '../../contract/src/index.ts';
 import { isProfile, isProject, scopePairs } from '../../workspace/src/index.ts';
 import type { DefaultHub } from '@polyforge/hub/host';
-import { HttpError, json, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import { projectOf, readWhoami, whoamiOf } from '@polyforge/hub/host';
-import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf, ReadFailure } from '../../../apps/workstation/service/station-pf.ts';
+import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from '../../../apps/station/src/station-pf.ts';
+import type { Pf, ReadFailure } from '../../../apps/station/src/station-pf.ts';
 import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
 import type { Pair, RouteHandler, WorkspaceScope } from '../../workspace/src/index.ts';
 

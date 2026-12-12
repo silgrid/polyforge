@@ -12,7 +12,7 @@ package test
 // (unset = this tree's own build):
 //
 //	PF_UNDER_TEST=<path>      the pf CLI under test. Default: this tree's
-//	                          TS pf, bundled by packages/pf-cli/scripts/
+//	                          TS pf, bundled by apps/pf/scripts/
 //	                          build.mjs (its first line names this node). A
 //	                          native binary is linked into the run's bin dir
 //	                          like a built one; anything else (a script, a
@@ -116,7 +116,7 @@ func selectEngineHost(v string) engineHost {
 
 // tsStationHost is the TS station (polyforge#286 dev.29 E6, F20): one
 // node process serving the station's unix socket. Its dev entry takes the
-// engine flag vocabulary above unchanged (packages/pf-station/src/main.ts;
+// engine flag vocabulary above unchanged (apps/station/src/main.ts;
 // lanes/D29/E6/interface.md §2), the pf CLI addresses it by
 // PF_DAEMON_SOCKET, the UDS routes and their JSON are dev.28's (owner
 // 12-03: "CLI→引擎仍走工作站监听的 UDS、路由与 JSON 不变"), so cliEnv and
@@ -187,7 +187,7 @@ func (tsStationHost) prepare(cmd *exec.Cmd) {
 // stationPath answers env with its PATH (the last PATH entry, as exec
 // applies it) rewritten for the station: pfDir first, and no other
 // directory that holds a `pf` — the station takes the pf a step calls
-// from its own PATH (packages/pf-station/src/engine/station.ts, lookPath
+// from its own PATH (apps/station/src/engine/station.ts, lookPath
 // 'pf'), so a pf installed on the machine running the suite (e.g.
 // ~/.local/bin/pf) must never be the one it finds.
 func stationPath(env []string, pfDir string) []string {
@@ -351,7 +351,7 @@ func (tsStationHost) front(t *testing.T, hub, key, inner string) string {
 
 // tsStationDevEntry answers this tree's station dev entry: node (from
 // PATH; "node" when absent, so the start fails loudly) with the source
-// export condition on packages/pf-station/src/main.ts. The tests run with
+// export condition on apps/station/src/main.ts. The tests run with
 // cwd = test/, so the module root is "..".
 func tsStationDevEntry() []string {
 	node, err := exec.LookPath("node")
@@ -362,7 +362,7 @@ func tsStationDevEntry() []string {
 	if err != nil {
 		root = ".."
 	}
-	return []string{node, "--conditions=source", filepath.Join(root, "packages", "pf-station", "src", "main.ts")}
+	return []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "src", "main.ts")}
 }
 
 // commandPrefix answers the argv prefix of a switchable command: the

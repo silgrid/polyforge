@@ -17,13 +17,13 @@
     "@polyforge/kernel": "0.0.0",
     "@polyforge/memory": "0.0.0",
     "@polyforge/pf-engine": "0.0.0",
-    "@polyforge/pf-cli": "0.0.0",
+    "@polyforge/pf": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
     "@polyforge/pf-station": "0.0.0",
     "@polyforge/session": "0.0.0",
     "@polyforge/settings": "0.0.0",
     "@polyforge/workitem": "0.0.0",
     "@polyforge/workspace": "0.0.0",
-    "@polyforge/workstation-service": "0.3.0"
+    "@polyforge/station": "0.3.0"
   }
 }

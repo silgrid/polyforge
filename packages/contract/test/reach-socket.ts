@@ -72,7 +72,7 @@ function table(path: string, name: string): Route[] {
   return rows;
 }
 
-const socket: Route[] = evaluate(declarations('packages/pf-station/src/engine/station.ts', ['STATION_ROUTES']), 'STATION_ROUTES', {
+const socket: Route[] = evaluate(declarations('apps/station/src/engine/station.ts', ['STATION_ROUTES']), 'STATION_ROUTES', {
   HUBS_ROUTES: table('packages/hub/src/cells/index.ts', 'HUBS_ROUTES'),
   JOBS_ROUTES: table('packages/pf-station/src/jobs/index.ts', 'JOBS_ROUTES'),
   WATCH_ROUTES: table('packages/pf-station/src/watch/index.ts', 'WATCH_ROUTES'),
@@ -86,7 +86,7 @@ export const socketPaths = socket.map(r => `${r.method || '*'} ${r.path}`);
 
 const forbidden = Symbol('forbidden');
 const missing = Symbol('missing');
-const guard = evaluate(declarations('packages/pf-station/src/guard/index.ts', [
+const guard = evaluate(declarations('apps/station/src/guard/index.ts', [
   'STEP_CALL_PATH', 'TASK_ANALYSIS_WRITE_PATH', 'identify', 'guardRefusal', 'taskOriginRefusal',
   'stepOriginRefusal', 'agentRefusal', 'stepCaller', 'taskCaller',
 ]), '({identify, guardRefusal, agentRefusal, stepOriginRefusal})', {
@@ -95,7 +95,7 @@ const guard = evaluate(declarations('packages/pf-station/src/guard/index.ts', [
     constructor(code: symbol) { this.code = code; }
   },
 });
-const router = source('packages/pf-station/src/routes/index.ts');
+const router = source('apps/station/src/routes/index.ts');
 const userOnly = router.statements.filter(ts.isClassDeclaration).flatMap(cls => cls.members.filter(ts.isMethodDeclaration))
   .find(method => method.name.getText() === 'registerRoute');
 assert.ok(userOnly);

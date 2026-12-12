@@ -1,6 +1,6 @@
 // e2e.test.ts — TS pf against the TS station over the unix socket (polyforge#286 dev.29 E3, G2 ahead of E6's
 // assembly): the station is E0's socket face (listenStation) with the watch rows registered on the Go-golden Cell of
-// conformance/tables/e3-golden/; the CLI is C6's `pf watch` (@polyforge/pf-cli/kernel run) in a child process whose
+// conformance/tables/e3-golden/; the CLI is C6's `pf watch` (@polyforge/pf/kernel run) in a child process whose
 // environment is sealed to the test's temp dir (HOME, XDG_*, PF_DAEMON_SOCKET only: the real cli.toml and station
 // are out of reach). `--json` prints the station's body as-is, so stdout must equal the dev.28 daemon's recorded
 // answer byte for byte.
@@ -14,8 +14,8 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { api, decode } from '../../../contract/index.ts';
 import { execFile } from 'node:child_process';
-import { Router, answerJSON, type Hub } from '../../src/routes/index.ts';
-import { listenStation } from '../../src/server/index.ts';
+import { Router, answerJSON, type Hub } from '../../../../apps/station/src/routes/index.ts';
+import { listenStation } from '../../../../apps/station/src/server/index.ts';
 import { registerWatch, type WatchObserve } from '../../src/watch/index.ts';
 import { T, fakeCell, fakeHub, fakeRT, tempDir, testFns } from './fixtures.ts';
 

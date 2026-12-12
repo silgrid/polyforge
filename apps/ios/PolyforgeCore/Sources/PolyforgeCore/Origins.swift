@@ -174,7 +174,7 @@ public enum Origins {
     /// The page every host shows.
     public static func appURL(_ origin: String) -> String { origin + "/app/" }
 
-    /// Mac's allowsAppNavigation (client/src/main/workstation-url.ts): the active host's own origin, no user info, a
+    /// Mac's allowsAppNavigation (desktop/src/main/workstation-url.ts): the active host's own origin, no user info, a
     /// path under /app/ without encoded separators. Everything else leaves the WKWebView.
     public static func allowsAppNavigation(active: String?, url: String) -> Bool {
         guard let active, let u = URLParts.parse(url), u.userInfo == nil, origin(url) == active else { return false }

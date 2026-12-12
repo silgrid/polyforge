@@ -1,4 +1,4 @@
-// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts packages/settings/src/settings-service.ts apps/workstation/service/test/station-fake.ts packages/hub/test/projects-hub.ts
+// carries: packages/hub/src/host-aihub.ts packages/hub/src/projects.ts packages/workspace/src/workspaces.ts packages/settings/src/settings-service.ts apps/station/test/station-fake.ts packages/hub/test/projects-hub.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,13 +7,13 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createHostAihub, defaultHubFacts, defaultHubIdentity, isBuiltinServer, readBuiltinRecord } from '../src/host-aihub.ts';
 import type { DefaultHub } from '../src/host-aihub.ts';
-import type { HttpError } from '../../../apps/workstation/service/http.ts';
+import type { HttpError } from '../../../apps/station/src/http.ts';
 import { createProjectsRoute } from '../src/projects.ts';
 import { createSettingsService } from '../../settings/index.ts';
 import { createWorkspaces } from '../../workspace/src/workspaces.ts';
-import { serveRoute } from '../../../apps/workstation/service/test/data-routes.ts';
+import { serveRoute } from '../../../apps/station/test/data-routes.ts';
 import { projectsHub } from './projects-hub.ts';
-import { fakeStation, ok } from '../../../apps/workstation/service/test/station-fake.ts';
+import { fakeStation, ok } from '../../../apps/station/test/station-fake.ts';
 
 const linux = { skip: process.platform !== 'linux', timeout: 30_000 };
 const admin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };

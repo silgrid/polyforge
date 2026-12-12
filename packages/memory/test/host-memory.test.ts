@@ -1,4 +1,4 @@
-// carries: packages/memory/src/host-memory.ts apps/workstation/service/event-stream.ts
+// carries: packages/memory/src/host-memory.ts apps/station/src/event-stream.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { sse } from '../../contract/src/index.ts';
-import { createEventStreams } from '../../../apps/workstation/service/event-stream.ts';
+import { createEventStreams } from '../../../apps/station/src/event-stream.ts';
 import { memoryLimitMiB, oomKillCount, watchHostMemory } from '../src/host-memory.ts';
 import type { HostMemoryFrame } from '../src/host-memory.ts';
 

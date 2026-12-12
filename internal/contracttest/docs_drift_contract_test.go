@@ -7,9 +7,9 @@ package test
 // (polyforge#286 dev.29 GS). They read only repository files; the pf
 // surface they compare against is the TS pf's, read from its sources:
 //
-//   - the verbs: the rows of packages/pf-cli/src/kernel/command.ts (the
+//   - the verbs: the rows of apps/pf/src/kernel/command.ts (the
 //     table `pf help` prints), plus help;
-//   - the flags: the global flag set of packages/pf-cli/src/kernel/run.ts
+//   - the flags: the global flag set of apps/pf/src/kernel/run.ts
 //     and every flag a CLI or domain verb defines (`.string('x'`, `.bool('x'`,
 //     …) or matches as a literal ('--x'), plus the AIHub entry's own Go
 //     flag registrations (internal/aihub, `pf aihub` hands its arguments
@@ -122,7 +122,7 @@ func guideSlug(heading string) string {
 }
 
 // pfCLISrc is the TS pf CLI's source tree.
-const pfCLISrc = "packages/pf-cli/src"
+const pfCLISrc = "apps/pf/src"
 
 var (
 	pfVerbRowRe   = regexp.MustCompile(`(?m)^\s*(?:row|own)\('([a-z][a-z-]*)'`)

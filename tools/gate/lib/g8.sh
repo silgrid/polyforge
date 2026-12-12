@@ -20,10 +20,10 @@ item() { printf '%s\t%s\t%s\t%s\n' "$1" "$2" "$3" "${4:-run}" >> "$GATE_ITEMS"; 
 snapshot() {
   git archive --format=tar "$commit" | tar -x -C "$g/source" || return 1
   snapshot_deps "$g/source" "$g/deps" || return 1
-  (cd "$g/source/apps/client" && npm run build)
+  (cd "$g/source/apps/desktop" && npm run build)
 }
 if snapshot > "$g/snapshot.log" 2>&1; then item snapshot 0 "$g/snapshot.log"; else item snapshot 1 "$g/snapshot.log"; exit 0; fi
-bash tools/release/precheck.sh --product-root "$g/source/apps" --client-out "$g/source/apps/client/out" --work "$g/precheck" \
+bash tools/release/precheck.sh --product-root "$g/source/apps" --client-out "$g/source/apps/desktop/out" --work "$g/precheck" \
   > "$g/precheck.log" 2>&1
 item precheck $? "$g/precheck.log"
 VERIFY_OUT=$g/verify

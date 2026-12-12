@@ -1,5 +1,5 @@
 // Command affected-specs answers which of the desktop page's Playwright
-// specs (apps/client/test/**/*.spec.ts) a change reaches, so a check after a
+// specs (apps/desktop/test/**/*.spec.ts) a change reaches, so a check after a
 // merge, or a light verification, runs those specs instead of none or all.
 //
 //	go run ./tools/affected-specs [-C dir] [-why] [-run] [path ...]
@@ -12,7 +12,7 @@
 // path
 //
 //   - is the spec itself, or a runner file every spec runs under
-//     (apps/client/playwright.config.ts, apps/client/test/serve-fixture.mjs);
+//     (apps/desktop/playwright.config.ts, apps/desktop/test/serve-fixture.mjs);
 //   - matches a glob of the spec's opening carries: declaration;
 //   - lies in the spec's import closure: relative and @polyforge/* imports
 //     (static, dynamic, re-exports, require) followed transitively, and a
@@ -20,13 +20,13 @@
 //     through its script and style tags. The closure stops at the page's own
 //     entry, so a spec that opens the whole app reaches a shared file by its
 //     carries: or its name, never by the app's entry importing everything;
-//   - is a source file under apps/client/src whose name is distinctive (a
+//   - is a source file under apps/desktop/src whose name is distinctive (a
 //     PascalCase component, or a stem with a hyphen) and that name stands as
 //     a word in the spec or a test file of its closure.
 //
 // The output is one repository-relative spec path per line, sorted; -why
 // adds each spec's first reason after a tab. -run runs the selected specs
-// with the page's Playwright (npx playwright test <specs> in apps/client),
+// with the page's Playwright (npx playwright test <specs> in apps/desktop),
 // installing the workspace's dependencies first when node_modules is absent;
 // with none selected it says so and runs nothing. It reads the checkout and
 // never writes to it. Exit 0 on success, 1 when the paths cannot be read or
@@ -53,12 +53,12 @@ import (
 // The suite: the app whose Playwright runs the specs, where they live, and
 // the files every spec runs under.
 const (
-	appDir  = "apps/client"
-	testDir = "apps/client/test"
-	srcDir  = "apps/client/src/"
+	appDir  = "apps/desktop"
+	testDir = "apps/desktop/test"
+	srcDir  = "apps/desktop/src/"
 )
 
-var runnerFiles = []string{"apps/client/playwright.config.ts", "apps/client/test/serve-fixture.mjs"}
+var runnerFiles = []string{"apps/desktop/playwright.config.ts", "apps/desktop/test/serve-fixture.mjs"}
 
 func main() { os.Exit(run(os.Args[1:], os.Stdout, os.Stderr)) }
 

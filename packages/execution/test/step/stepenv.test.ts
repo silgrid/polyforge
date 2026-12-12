@@ -70,7 +70,7 @@ test('TestStepEnvIsTheCommandPathSource: the step env and the command env read t
 });
 
 test("command_path unset: the commands and a step run under the PATH of the environment the station hands its engine, never the process's own", T, async () => {
-  // the station's engine environment: the owner's ~/.local/bin first (apps/workstation/service/src.ts withUserBin)
+  // the station's engine environment: the owner's ~/.local/bin first (apps/station/src/src.ts withUserBin)
   const engineEnv = { ...process.env, PATH: '/engine/home/.local/bin:/usr/bin:/bin' };
   await withEnv({ PATH: '/process/own/bin:' + process.env.PATH }, async () => {
     const s = source({ env: engineEnv });

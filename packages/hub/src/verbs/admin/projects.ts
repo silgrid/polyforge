@@ -10,14 +10,14 @@
 // descriptions, as Go does.
 
 import { api } from '../../../../contract/index.ts';
-import { parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../../../pf-cli/src/kernel/index.ts';
+import { parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../../../../apps/pf/src/kernel/index.ts';
 import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import { finish, finishAs, finishLine, itemList, printJSON } from '../../../../pf-cli/src/render/index.ts';
+import { finish, finishAs, finishLine, itemList, printJSON } from '../../../../../apps/pf/src/render/index.ts';
 import {
   decodeStruct, MemberList, projectsCreate, projectsDeactivate, projectsDelete, projectsGet, projectsList, projectsMembersAdd, projectsMembersList,
   projectsMembersRemove, projectsMembersSetRole, projectsPatch, projectsRestore,
 } from './ops.ts';
-import { renderProjectMembers, renderProjects } from '../../../../pf-cli/src/verbs/admin/render.ts';
+import { renderProjectMembers, renderProjects } from '../../../../../apps/pf/src/verbs/admin/render.ts';
 import { parseRepoRefs, parseReposJSON } from './repos.ts';
 
 /**

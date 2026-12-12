@@ -7,7 +7,7 @@
 //
 // conformance/tables/c0-flag-vectors.json is written by
 // `PF_WRITE_C0_VECTORS=1 go test ./conformance/go/c0xval` and pinned by
-// the same test without the switch; packages/pf-cli's
+// the same test without the switch; apps/pf's
 // test/kernel/flag.test.ts replays every vector through the TS FlagSet.
 // The package imports only the standard library, so it survives the
 // dev.29 deletion of the Go CLI.

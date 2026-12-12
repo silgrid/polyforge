@@ -147,7 +147,7 @@ function inspect(path: string) {
   visit(file);
 }
 
-for (const file of globSync(['apps/workstation/service/*.ts', 'apps/station/src/**/*.ts', 'packages/*/src/**/*.ts'], { cwd: root })) {
+for (const file of globSync(['apps/station/*.ts', 'apps/station/src/**/*.ts', 'packages/*/src/**/*.ts'], { cwd: root })) {
   inspect(join(root, file));
 }
 export const httpPaths = [...operations];

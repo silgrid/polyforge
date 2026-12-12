@@ -1,4 +1,4 @@
-// carries: packages/memory/src/memory.ts packages/workspace/src/data-scope.ts apps/workstation/service/test/station-fake.ts
+// carries: packages/memory/src/memory.ts packages/workspace/src/data-scope.ts apps/station/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
@@ -8,10 +8,10 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { TestContext } from 'node:test';
 import { createMemoryReader, createMemoryRoute } from '../src/memory.ts';
-import { serveRoute, stubScope, unregistered } from '../../../apps/workstation/service/test/data-routes.ts';
-import { offlinePf, pfConcurrency } from '../../../apps/workstation/service/station-pf.ts';
-import { fakeStation, ok, refuse } from '../../../apps/workstation/service/test/station-fake.ts';
-import type { FakeReply, FakeRequest } from '../../../apps/workstation/service/test/station-fake.ts';
+import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
+import { offlinePf, pfConcurrency } from '../../../apps/station/src/station-pf.ts';
+import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
+import type { FakeReply, FakeRequest } from '../../../apps/station/test/station-fake.ts';
 
 const invalid = { ok: false, reason: 'invalid' };
 const unavailable = { ok: false, reason: 'unavailable' };

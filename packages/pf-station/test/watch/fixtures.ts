@@ -10,10 +10,10 @@ import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import { type api } from '../../../contract/index.ts';
 import { AihubError } from '@polyforge/hub';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { StateRunning } from '@polyforge/pf-engine/runtime/state';
-import { Router, type Hub, type Identity } from '../../src/routes/index.ts';
+import { Router, type Hub, type Identity } from '../../../../apps/station/src/routes/index.ts';
 import { registerWatch, watchFunctions, type WatchHubContext, type WatchDeps, type WatchFns } from '../../src/watch/index.ts';
 
 export const T = { timeout: 15_000 };

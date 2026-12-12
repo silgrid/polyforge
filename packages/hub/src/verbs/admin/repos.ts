@@ -10,7 +10,7 @@
 
 import { readFileSync } from 'node:fs';
 import type { api } from '../../../../contract/index.ts';
-import { type Reader } from '../../../../pf-cli/src/kernel/index.ts';
+import { type Reader } from '../../../../../apps/pf/src/kernel/index.ts';
 import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
 
 /**

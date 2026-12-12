@@ -4,7 +4,7 @@ name polyforge-client, no top-level productName: userData stays polyforge-client
 blockmap against the ZIP bytes; ad-hoc signature. Feature needles: update them here when a feature changes.
 Usage: verify-mac.py W ZIP_NAME VERSION   (W: the run directory; it writes W/mac-verify and W/mac-verify-asar)
        verify-mac.py --static CLIENT_OUT PACKAGE_JSON   (RELFLOW C, INTEG before the freeze: only the checks of the client
-build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)"""
+build, client_build_checks, on V/desktop/out and V/desktop/package.json; every failure listed, exit 1 on any)"""
 import base64, gzip, hashlib, json, os, plistlib, re, stat, subprocess, zipfile, zlib
 import sys
 
@@ -165,7 +165,7 @@ if sys.argv[1:2] == ['--static']:
 
 W, ZIP_NAME, VERSION = sys.argv[1:4]
 APPS = f'{W}/source/apps'  # the frozen commit's product tree (W/source is the whole checkout, its install at the root)
-rel = f'{APPS}/client/release'
+rel = f'{APPS}/desktop/release'
 zip_path = f'{rel}/{ZIP_NAME}'
 out = f'{W}/mac-verify'
 rcodesign = os.environ['RCODESIGN']  # mac.sh passes the kit's deps/ copy
@@ -187,7 +187,7 @@ print(f'PASS Resources/release.json = {release}')
 unpacked = f'{out}-asar'
 subprocess.run([asar, 'extract', f'{app}/Contents/Resources/app.asar', unpacked], check=True)
 for part in ('main/index.js', 'preload/index.js', 'preload/local-workstation.js', 'renderer/index.html'):
-    assert sha(f'{unpacked}/out/{part}') == sha(f'{APPS}/client/out/{part}'), part
+    assert sha(f'{unpacked}/out/{part}') == sha(f'{APPS}/desktop/out/{part}'), part
 ok_lines, bad = client_build_checks(f'{unpacked}/out', f'{unpacked}/package.json')
 for line in bad:
     print(f'FAIL {line}')

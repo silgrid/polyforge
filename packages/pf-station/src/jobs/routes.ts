@@ -5,7 +5,7 @@
 // Reach (every row here is a POST): the user face only — a step or task token is refused by the guard (DAEMON-403)
 // before any of these handlers.
 
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
@@ -17,7 +17,7 @@ import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { AdoptNotInPreparation, adoptRefusal } from '../../../execution/src/runtime/scene/index.ts';
 import { StatePaused } from '@polyforge/pf-engine/runtime/state';
 import { shuttingDownText } from '../../../execution/src/resources/index.ts';
-import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 import { capsuleLaneGraph } from '../../../execution/src/step/lanegraph.ts';
 import { decodeBody } from './body.ts';
 import { StatusParked, canonWI, isError, mapCloseErr, resolveWI, terminalStatus } from './daemon.ts';

@@ -1,4 +1,4 @@
-// carries: packages/host/src/github.ts apps/workstation/service/station.ts
+// carries: packages/host/src/github.ts apps/station/src/station.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { accessSync, constants, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
@@ -15,12 +15,12 @@ import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/index.ts';
 import { createGitHub } from '../src/github.ts';
 import type { GitHubTimeouts } from '../src/github.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
-import { later } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
+import { later } from '../../../apps/station/test/fixtures/teardown.ts';
 import { ghRelease } from './github-fixture.ts';
 
-const fakeGh = fileURLToPath(new URL('../../../apps/workstation/service/test/fixtures/gh-fake.sh', import.meta.url));
+const fakeGh = fileURLToPath(new URL('../../../apps/station/test/fixtures/gh-fake.sh', import.meta.url));
 type Status = Awaited<ReturnType<ReturnType<typeof createGitHub>['status']>>;
 
 async function fixture(t: TestContext, { timeouts = {} }: { timeouts?: Partial<GitHubTimeouts> } = {}) {

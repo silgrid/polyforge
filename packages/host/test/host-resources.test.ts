@@ -1,4 +1,4 @@
-// carries: packages/host/src/host-resources.ts packages/host/src/host-resource-history.ts apps/workstation/service/station.ts packages/contract/src/resources.ts
+// carries: packages/host/src/host-resources.ts packages/host/src/host-resource-history.ts apps/station/src/station.ts packages/contract/src/resources.ts
 // The 调试 panel's 主机资源 (GET /api/workstation/resources, README「主机资源」, polyforge#315): what the host container
 // may use and uses, read from cgroup v2, /proc and statfs — a Linux remote host's layout (its own limits), a Mac's
 // (Kiri: no limit on the container, so the virtual machine's), one where nothing is readable — and who may read it.
@@ -12,8 +12,8 @@ import { hostResourcesVersion } from '../../contract/src/index.ts';
 import type { HostResources } from '../../contract/src/index.ts';
 import { readConfig } from '../../settings/index.ts';
 import { cpusetCount, mountPoints, networkTotals, readHostResources } from '../src/host-resources.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
-import { offlinePf } from '../../../apps/workstation/service/station-pf.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
+import { offlinePf } from '../../../apps/station/src/station-pf.ts';
 
 async function scratch(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'host-resources-test-'));

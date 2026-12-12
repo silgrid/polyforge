@@ -26,7 +26,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | Q | 快检：[模块边界与测试名](../archlint/README.md)及搬迁工具自测、ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、mypy（3.12）、门禁自己的测试 | 每次 |
 | G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed、步骤脚本单测（Python 3.12） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、依赖审计（要联网，结果随公告变） | 每次 |
-| G1 | CLI 金样回放（`packages/pf-cli/test/replay/run.ts`）、Go `TestConformance*`（跑到 0 个算失败） | 每次 |
+| G1 | CLI 金样回放（`apps/pf/test/replay/run.ts`）、Go `TestConformance*`（跑到 0 个算失败） | 每次 |
 | G2 | pi 不低于钉值、`test/e2e-parallel.sh` 全量（netns，开发入口）、要联网的两例另跑 | 整棵树相同 |
 | G3 | 正式入口 kill -9 集（`test/suites/kill9.d/`，一次一个；跑到的个数必须等于名单） | 去掉 docs、tools/release、apps/android、apps/ios |
 | G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |

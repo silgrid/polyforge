@@ -13,7 +13,7 @@ test('package selection includes every workspace with units and stays in loopbac
   const hasUnits = path => readdirSync(path).includes('package.json') && JSON.parse(read(`${path}/package.json`)).scripts?.['test:unit'];
   const packages = readdirSync('packages').map(name => `packages/${name}`).filter(hasUnits);
   const selected = unit[5].split('bash tools/test-unit.sh ')[1].split(' ');
-  assert.deepEqual(selected.sort(), [...new Set([...packages, 'packages/pf-cli'])].sort());
+  assert.deepEqual(selected.sort(), [...new Set([...packages, 'apps/pf'])].sort());
   for (const path of selected) assert.ok(hasUnits(path), path);
   assert.deepEqual(unit.slice(3, 5), ['items', 'netns']);
   assert.match(groupsTsv, /^item\tQ\tarch-lint\tcmd\thost\tnode tools\/archlint\/archlint.mjs$/m);

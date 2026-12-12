@@ -1,5 +1,5 @@
-import { record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 
 // The content indices a page takes (packages/contract/src/wire/client/wire.ts message_update): an event naming another changes nothing.
 const maxIndex = 10_000;

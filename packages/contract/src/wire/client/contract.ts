@@ -69,7 +69,7 @@ export type SessionList = { sessions: Session[]; running: string[]; awaiting: st
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };
 export type ProjectCandidates =
   | { candidates: { name: string; description?: string }[] }
-  /** `stopped`: the host's built-in AIHub is not running (workstation/service/workspaces.ts). */
+  /** `stopped`: the host's built-in AIHub is not running (packages/workspace/src/workspaces.ts). */
   | { candidates: null; reason: 'unavailable' | 'stopped' };
 /** `release`: the directories that give the requested projects up first (「从 A 解绑后绑到这里」). */
 export type WorkspaceBinding = { path: string; profile: string; projects: string[]; expectHash: string | null; release?: string[] };

@@ -15,7 +15,7 @@ import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '../../c
 import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '../../contract/src/index.ts';
 import type { ResourceHistory } from './host-resource-history.ts';
 import { hostCgroup, oomKillCount } from '../../memory/src/host-memory.ts';
-import { HttpError, json } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json } from '../../../apps/station/src/http.ts';
 
 export const resourcesPath = '/api/workstation/resources';
 

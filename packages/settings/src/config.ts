@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { readSmallFile } from './state-file.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 
 export type Config = {
   password: string;

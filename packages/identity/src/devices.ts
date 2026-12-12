@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fingerprint, readKeyBound } from './auth.ts';
 import type { Auth } from './auth.ts';
-import { HttpError, json, readJson } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
 import { writeFileAtomic } from '../../settings/src/index.ts';
 import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
 

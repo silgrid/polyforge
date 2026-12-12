@@ -27,8 +27,8 @@ import { ERROR_CODES, decode, go, marshal, type GoType, type api, wistatus } fro
 import { WrappedError, asPfError } from '@polyforge/kernel';
 import type { Sink } from '@polyforge/hub';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { answerError, answerErrorOf, answerJSON } from '../../../pf-station/src/routes/index.ts';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import { answerError, answerErrorOf, answerJSON } from '../../../../apps/station/src/routes/index.ts';
 import { decodeArgs } from './args.ts';
 import { fileKeyed } from './keyedfile.ts';
 import { hubOf } from './stepmem.ts';

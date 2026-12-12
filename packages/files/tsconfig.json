@@ -10,6 +10,6 @@
   "include": [
     "src",
     "test",
-    "../../apps/workstation/service/test/node-24.d.ts"
+    "../../apps/station/test/node-24.d.ts"
   ]
 }

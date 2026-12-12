@@ -10,8 +10,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { run } from '../../../pf-cli/src/kernel/index.ts';
-import { assertIsolated } from '../../../pf-cli/test/isolation.ts';
+import { run } from '../../../../apps/pf/src/kernel/index.ts';
+import { assertIsolated } from '../../../../apps/pf/test/isolation.ts';
 
 /** A string sink (a Writer). */
 export class Sink {

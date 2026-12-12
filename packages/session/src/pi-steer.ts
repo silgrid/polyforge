@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { realpath, rename, unlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HttpError, record, refused } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record, refused } from '../../../apps/station/src/http.ts';
 import { openRecordFile, piWorkDir, readPiRecord } from './pi-background.ts';
 import { procStartTime } from './pi-extensions/common.ts';
 

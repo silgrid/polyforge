@@ -17,8 +17,8 @@ import { parsePrepReport, releasePlanOf } from '../../../contract/index.ts';
 import { StateRunning } from '../../../session/src/task/index.ts';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import { command } from '../taskrepo/index.ts';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { answerError, answerJSON, type RouteRequest } from '../../../pf-station/src/routes/index.ts';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import { answerError, answerJSON, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
 import type { AnalysisFace } from './face.ts';
 
 /** How far back finished work items are listed when the last release is more recent. */

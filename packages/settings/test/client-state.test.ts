@@ -1,4 +1,4 @@
-// carries: packages/settings/src/client-state.ts, packages/settings/src/state-file.ts, apps/workstation/service/station.ts
+// carries: packages/settings/src/client-state.ts, packages/settings/src/state-file.ts, apps/station/src/station.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import fs from 'node:fs';
@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../src/config.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 const password = 'fixture only';
 const path = '/api/client-state';

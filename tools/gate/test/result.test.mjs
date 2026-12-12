@@ -95,7 +95,7 @@ test('CLI: sign reads the key from stdin only and never overwrites; verify exits
 
 test('the pinned public key is the release signing key\'s (key id dev-1a312310322d2bf5, as the client pins it)', () => {
   const pem = readFileSync(join(gateDir, 'release-public.pem'), 'utf8');
-  const client = readFileSync(join(gateDir, '..', '..', 'apps', 'client', 'src', 'main', 'channel.ts'), 'utf8');
+  const client = readFileSync(join(gateDir, '..', '..', 'apps', 'desktop', 'src', 'main', 'channel.ts'), 'utf8');
   const pinned = client.match(/publicKeyPem: '([^']+)'/)[1].replace(/\\n/g, '\n');
   assert.equal(pem, pinned);
   const common = readFileSync(join(gateDir, '..', 'release', 'lib', 'common.sh'), 'utf8');

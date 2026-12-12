@@ -51,15 +51,15 @@ export PLAYWRIGHT_BROWSERS_PATH=$DEPS/playwright
 LINUX_LIBS_SYSROOT=$DEPS/linux-libs/root              # Electron's runtime libraries, unpacked as a sysroot
 DESKTOP_LIBS=$DEPS/gtk/usr/lib/x86_64-linux-gnu:$LINUX_LIBS_SYSROOT/usr/lib/x86_64-linux-gnu
 RCODESIGN=$DEPS/rcodesign/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodesign
-# package:mac's DMG beside the zip (owner 2026-12-03; V/client/scripts/mac-dmg.mjs, PF_DMG_TOOLS): libdmg-hfsplus `dmg` and
-# `hfsplus` built from mozilla/libdmg-hfsplus e18579b3 (V/client/README.md has the build) and hfsprogs' mkfs.hfsplus
+# package:mac's DMG beside the zip (owner 2026-12-03; V/desktop/scripts/mac-dmg.mjs, PF_DMG_TOOLS): libdmg-hfsplus `dmg` and
+# `hfsplus` built from mozilla/libdmg-hfsplus e18579b3 (V/desktop/README.md has the build) and hfsprogs' mkfs.hfsplus
 # (copied from /usr/sbin; needs the system libcrypto.so.3).
 DMG_TOOLS=$DEPS/dmg-tools/bin
 CERTUTIL=$DEPS/trust-tools/usr/bin/certutil
 # Build outputs and dependencies, never part of the snapshot's fingerprint: these names anywhere, and PRUNE_PATHS (the
 # client's electron-builder output; a tracked directory may be called release, tools/release and workflows/release are).
 PRUNE_NAMES=(node_modules out .cache test-results .build .swiftpm)
-PRUNE_PATHS=(apps/client/release)
+PRUNE_PATHS=(apps/desktop/release)
 # The local gate (tools/gate/gate.sh) records every run here, GATE_RECORDS/<commit>.txt, and signs a result of it,
 # <commit>.result; its group GATE_VERIFY_GROUP runs the verify step's checks (VERIFY_ITEMS, lib/verify-items.sh) on an
 # archive of HEAD. The verify step reuses a check of a record whose fingerprint (root lockfile, Node, npm, Go,
@@ -944,7 +944,7 @@ resume_source_ok() {
 # snapshot_deps SRC LOG_PREFIX: a snapshot's locked dependencies, installed as every lane installs them: npm ci at its
 # root (the workspaces' single lockfile) without install scripts (they would build ssh2's and cpu-features' Linux .node
 # files, which electron-vite then bundles into out/: test:desktop refuses any .node, a Mac package must not carry them;
-# dev.22 handoff §5.8); the client's node_modules/electron (client/test/desktop-smoke.mjs starts
+# dev.22 handoff §5.8); the client's node_modules/electron (desktop/test/desktop-smoke.mjs starts
 # ./node_modules/electron/dist/electron from client/, and the workspaces install hoists electron to SRC/node_modules:
 # a link to it); then the Electron binary (test:desktop, package:mac). Under the kit's umask 022 (dev-release.sh,
 # precheck.sh; a shell's 077 left node_modules 0700/0600): images' test-in-image.sh mounts node_modules into the image,
@@ -954,7 +954,7 @@ resume_source_ok() {
 # node_modules (package-lock.json's workspaces; the client's, with the electron link, among them) are removed first.
 # Dry-run aware: the deps step, the local gate's G8 (tools/gate/lib/g8.sh).
 snapshot_deps() {
-  local src=$1 log=$2 client=$1/apps/client ws list=''
+  local src=$1 log=$2 client=$1/apps/desktop ws list=''
   local -a workspaces=()
   if ! dry; then
     list=$(jq -r '.packages | keys[] | select(. != "" and (contains("node_modules") | not))' "$src/package-lock.json") ||

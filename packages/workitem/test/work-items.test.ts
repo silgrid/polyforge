@@ -1,4 +1,4 @@
-// carries: packages/workitem/src/work-items.ts apps/workstation/service/station-pf.ts packages/workitem/test/work-items-station.ts
+// carries: packages/workitem/src/work-items.ts apps/station/src/station-pf.ts packages/workitem/test/work-items-station.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -8,11 +8,11 @@ import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { deflateRawSync } from 'node:zlib';
-import { offlinePf, pfConcurrency } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import { offlinePf, pfConcurrency } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 import { createWorkItemsRoute, workRow } from '../src/work-items.ts';
 import type { Pair } from '../../workspace/src/index.ts';
-import { serveRoute, stubScope, unregistered } from '../../../apps/workstation/service/test/data-routes.ts';
+import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
 import { workItemsStation } from './work-items-station.ts';
 import type { WorkReply } from './work-items-station.ts';
 
@@ -620,7 +620,7 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
 });
 
 // `pf --json watch <wi> --once` as pf answered it against the PUBLIC AIHub (2026-12-02), scrubbed: test/fixtures.
-const snapshots: Record<string, Record<string, unknown>> = JSON.parse(await readFile(new URL('../../../apps/workstation/service/test/fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
+const snapshots: Record<string, Record<string, unknown>> = JSON.parse(await readFile(new URL('../../../apps/station/test/fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
 const snapshot = (prefix: string) => {
   const key = Object.keys(snapshots).find(name => name.startsWith(prefix));
   assert.ok(key, prefix);

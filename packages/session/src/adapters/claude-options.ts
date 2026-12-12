@@ -1,7 +1,7 @@
 import { spawn } from 'node:child_process';
 import { claudeCommands, claudeEfforts, label, modelRef, sessionCommands } from '../../../contract/src/index.ts';
 import type { Catalog, CatalogModel, HarnessPicks, SessionCommand } from '../../../contract/src/index.ts';
-import { record } from '../../../../apps/workstation/service/http.ts';
+import { record } from '../../../../apps/station/src/http.ts';
 
 export function claudeOptionArgs(requested: HarnessPicks | undefined): string[] {
   return [...(requested?.model ? ['--model', requested.model.id] : []),

@@ -27,7 +27,7 @@ import (
 	"testing"
 )
 
-// pf286TSVerbs is the TS pf's verb table (packages/pf-cli/src/kernel/command.ts
+// pf286TSVerbs is the TS pf's verb table (apps/pf/src/kernel/command.ts
 // `commands`) plus the kernel's own `help`.
 var pf286TSVerbs = map[string]bool{
 	"file": true, "queue": true, "cancel": true, "recall": true, "remember": true, "memory": true,

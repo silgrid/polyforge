@@ -255,7 +255,7 @@ class Station:
                "PF_STATION_STATE": os.path.join(self.dir, "state"), "PF_STATION_WORKSPACE": os.path.join(self.dir, "work"),
                "PF_STATION_WEB": os.path.join(WORK, "web"), "PF_STATION_PF": os.path.join(WORK, "absent-pf")}
         logf = open(os.path.join(OUT, f"station-{self.name}.log"), "a")
-        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", "--conditions=source", os.path.join(V, "workstation/service/src.ts")],
+        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", "--conditions=source", os.path.join(V, "station/src/src.ts")],
                                      env=env, stdout=logf, stderr=logf, cwd=self.dir, start_new_session=True)
         for _ in range(60):
             try:
@@ -335,7 +335,7 @@ def main():
     if not args.skip_web_build or not os.path.isdir(os.path.join(WORK, "web")):
         log("build the host page (client vite web build) into the work dir")
         r = run(["npx", "vite", "build", "--config", "vite.web.config.ts", "--outDir", os.path.join(WORK, "web"), "--emptyOutDir"],
-                cwd=os.path.join(V, "client"))
+                cwd=os.path.join(V, "desktop"))
         assert r.returncode == 0, r.stderr[-2000:]
     for name in ("station-a", "station-b"):
         shutil.rmtree(os.path.join(WORK, name), ignore_errors=True)

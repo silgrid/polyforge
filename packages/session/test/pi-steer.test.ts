@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-steer.ts apps/workstation/service/station.ts packages/session/src/pi-extensions.ts
+// carries: packages/session/src/pi-steer.ts apps/station/src/station.ts packages/session/src/pi-extensions.ts
 // The page's steer for a running Pi sub-agent: the inbox exchange with the extension (an answering stand-in here; the
 // extension's side is pi-extensions/test/subagents.test.ts), its refusals and unknown outcome, `steerable` on the
 // host's background_task, and the route behind the session's auth.
@@ -18,7 +18,7 @@ import { createPiAdapter } from '../src/adapters/pi.ts';
 import type { PiExtensions } from '../src/pi-extensions.ts';
 import { piBackgroundTask } from '../src/pi-extensions.ts';
 import { steerMessage, steerPiSubagent } from '../src/pi-steer.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { backgroundTask } from '../src/tool-projection.ts';
 
 const startTime = (pid: number) => {

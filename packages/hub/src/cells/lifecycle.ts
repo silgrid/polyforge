@@ -10,7 +10,7 @@ import { HostSet } from '../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError, errorText } from '@polyforge/kernel';
-import type { Hub } from '../../../pf-station/src/routes/index.ts';
+import type { Hub } from '../../../../apps/station/src/routes/index.ts';
 import { prepareServerChange, setConnNotice, verifyCandidateKey } from './drain.ts';
 import { identityMismatch, readEffective } from './files.ts';
 import { hubStarted } from './identity.ts';

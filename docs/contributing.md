@@ -470,7 +470,7 @@ landed.
 - **This repository's post-merge checks.** Three declarations reach what a
   merge used to leave for the release:
   - `scoped_command=*|GOWORK=off go run ./tools/affected-specs -run` runs
-    the desktop page's Playwright specs (`apps/client/test/**/*.spec.ts`)
+    the desktop page's Playwright specs (`apps/desktop/test/**/*.spec.ts`)
     the change reaches. `tools/affected-specs` reads the same diff as the
     scope engine (its `verify-scope --json` paths; `-base <rev>` or
     explicit paths instead) and selects a spec when a changed path is the
@@ -487,7 +487,7 @@ landed.
     `go run ./tools/affected-specs -base <the merge's first parent>` and
     hand the list to `npm run test:browser --`.
   - `release_check=test-desktop` is selected by the desktop app's main and
-    preload code (`apps/client/src/main/*`, `apps/client/src/preload/*`).
+    preload code (`apps/desktop/src/main/*`, `apps/desktop/src/preload/*`).
   - `check=fragments-composed|full|…` runs every internal package
     (`go test ./internal/...`) and the tests that pin the upgrade notes'
     text once more on HEAD with its fragments assembled (`tools/fragments

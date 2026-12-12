@@ -2,9 +2,9 @@ import { constants, fstatSync, openSync, readFileSync, closeSync } from 'node:fs
 import { join } from 'node:path';
 import type { AihubAdmin, AihubState, DefaultHubIdentity } from '../../contract/src/index.ts';
 import { readHubConfig } from './cells.ts';
-import { record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import { record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 
 // The host's built-in AIHub as the station sees it: pf's `default` Cell (cli.toml's root table, server
 // http://localhost:8420) and <state>/aihub/state.json, the record the host's AIHub operations write with its identity;

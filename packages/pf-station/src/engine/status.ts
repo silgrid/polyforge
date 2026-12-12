@@ -1,6 +1,6 @@
 // The status read is available to agents; the Host's write routes are not.
 
-import { contractRange, version } from '@polyforge/pf-cli/kernel';
+import { contractRange, version } from '../../../../apps/pf/src/kernel/index.ts';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '../../../contract/index.ts';
 import { PfError, environ } from '@polyforge/kernel';
@@ -11,10 +11,10 @@ import { faceStatus, reloadStatusSnapshot, type HubRegistry } from '@polyforge/h
 import { decodeBody } from '../jobs/body.ts';
 import { ClaimPaused } from '../../../workitem/index.ts';
 import { ErrShuttingDown } from '../../../execution/src/resources/index.ts';
-import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 import { commandPathNow, stepPathNow } from '../../../execution/src/step/index.ts';
 import type { HubEngine } from '@polyforge/hub/host';
-import type { HarnessCell } from './host.ts';
+import type { HarnessCell } from '../../../../apps/station/src/engine/host.ts';
 import type { cli as cliTypes } from '../../../contract/index.ts';
 
 /** POST /ops/config's body: max only; auto is read to refuse it (Go: struct { Auto *bool; Max *int }). */

@@ -10,14 +10,15 @@
 webui/dist/
 webui/node_modules/
 
-# The npm workspaces' install (package.json "workspaces": apps/client,
-# apps/workstation/service, packages/*) lands in one node_modules at the
+# The npm workspaces' install (package.json "workspaces": apps/desktop,
+# apps/station, apps/pf, packages/*) lands in one node_modules at the
 # root; never tracked.
 /node_modules/
 
-# The TS pf packages' build output (exports "default": ./dist/*.mjs; pf-cli's
+# The TS pf packages' build output (exports "default": ./dist/*.mjs; pf's
 # build): built, never tracked.
 packages/*/dist/
+/apps/pf/dist/
 
 # Python bytecode: the step scripts' tests leave none in a
 # clean run (entry scripts set sys.dont_write_bytecode), but a hand run of

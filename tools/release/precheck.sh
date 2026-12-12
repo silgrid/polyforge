@@ -5,9 +5,9 @@
 # checkout's apps/, or --product-root); writes only --work. Every check runs whatever
 # the others did; one report, WORK/report.txt; exit 1 when any check failed. The local gate's G8 runs it on an archive
 # of HEAD (tools/gate/lib/g8.sh), beside the verify step's checks.
-#  1. verify-mac 静态   lib/smoke/verify-mac.py --static on the client build (--client-out, default ROOT/client/out) and
-#                       ROOT/client/package.json; a build older than ROOT/client/src fails as stale (run npm run build first)
-#  2. 界面字面量       lib/smoke/ui-literals.py: every UI word ui-check.mjs looks for is in ROOT/client/src as a whole
+#  1. verify-mac 静态   lib/smoke/verify-mac.py --static on the client build (--client-out, default ROOT/desktop/out) and
+#                       ROOT/desktop/package.json; a build older than ROOT/desktop/src fails as stale (run npm run build first)
+#  2. 界面字面量       lib/smoke/ui-literals.py: every UI word ui-check.mjs looks for is in ROOT/desktop/src as a whole
 #                       string or text node
 #  3. 开关清单         lib/knob-audit.py inventory on ROOT (client, workstation, station, hostop, site, android, ios) and its sibling
 #                       packages/ (the TS pf): every test knob the product reads is registered in lib/knobs.tsv (a new one
@@ -53,9 +53,9 @@ while (( $# )); do
     *) die "未知参数：$1" ;;
   esac
 done
-[[ -d $root/client ]] || die "产品根没有 client/：$root"
+[[ -d $root/desktop ]] || die "产品根没有 client/：$root"
 [[ -z $ui_host || ( -n $ui_session && -n $ui_version ) ]] || die '--ui-host 要同时给 --ui-session 与 --ui-version（密码走 stdin）'
-client_out=${client_out:-$root/client/out}
+client_out=${client_out:-$root/desktop/out}
 work=${work:-$SESSIONS/$(date -u +%Y%m%dT%H%M%SZ)-286-precheck-$(od -An -N2 -tx1 /dev/urandom | tr -d ' \n')}
 install -d -m 0700 "$work" || die "建不了 $work"
 report=$work/report.txt
@@ -69,21 +69,21 @@ item() {   # item N NAME CMD...: one check, its output in WORK/N.log
 }
 
 mac_static() {
-  [[ -f $client_out/main/index.js ]] || { echo "没有客户端构建 $client_out/main/index.js：先在 $root/client 跑 npm run build（或给 --client-out）"; return 1; }
+  [[ -f $client_out/main/index.js ]] || { echo "没有客户端构建 $client_out/main/index.js：先在 $root/desktop 跑 npm run build（或给 --client-out）"; return 1; }
   local newer
-  newer=$(find "$root/client/src" -type f -newer "$client_out/main/index.js" -print -quit)
+  newer=$(find "$root/desktop/src" -type f -newer "$client_out/main/index.js" -print -quit)
   if [[ -n $newer ]]; then
-    echo "客户端构建过期：$newer 比 $client_out/main/index.js 新；先在 $root/client 跑 npm run build（或给 --client-out）"
-    python3 -I "$LIB/smoke/verify-mac.py" --static "$client_out" "$root/client/package.json"
+    echo "客户端构建过期：$newer 比 $client_out/main/index.js 新；先在 $root/desktop 跑 npm run build（或给 --client-out）"
+    python3 -I "$LIB/smoke/verify-mac.py" --static "$client_out" "$root/desktop/package.json"
     return 1
   fi
-  python3 -I "$LIB/smoke/verify-mac.py" --static "$client_out" "$root/client/package.json"
+  python3 -I "$LIB/smoke/verify-mac.py" --static "$client_out" "$root/desktop/package.json"
 }
 item 1 'verify-mac 静态（客户端构建的功能标记）' mac_static
 item 2 '界面字面量（ui-check 在客户端源码里）' \
-  python3 -I "$LIB/smoke/ui-literals.py" --root "$root/client/src" "$LIB/smoke/ui-check.mjs"
+  python3 -I "$LIB/smoke/ui-literals.py" --root "$root/desktop/src" "$LIB/smoke/ui-check.mjs"
 item 3 '开关清单（knob-audit inventory，lib/knobs.tsv）' python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" \
-  client="$root/client" workstation="$root/workstation" station="$root/station" hostop="$root/hostop" site="$root/site" android="$root/android" ios="$root/ios" \
+  client="$root/desktop" pf="$root/pf" station="$root/station" hostop="$root/hostop" site="$root/site" android="$root/android" ios="$root/ios" \
   packages="$(dirname -- "$root")/packages"
 scripts() {
   local f bad=0
@@ -99,7 +99,7 @@ if [[ -n $ui_host ]]; then
   password=$(cat)
   ui() {
     mkdir -p "$work/ui-check"
-    SMOKE_KEEP_GOING=1 SMOKE_CLIENT_DIR="$root/client" node "$LIB/smoke/ui-check.mjs" "$ui_host" "$work/ui-check" "$ui_session" "$ui_version" <<< "$password"
+    SMOKE_KEEP_GOING=1 SMOKE_CLIENT_DIR="$root/desktop" node "$LIB/smoke/ui-check.mjs" "$ui_host" "$work/ui-check" "$ui_session" "$ui_version" <<< "$password"
   }
   item 5 "ui-check 对 $ui_host（keep-going）" ui
 else
@@ -107,8 +107,8 @@ else
   printf '%s\n' "${lines[-1]}"
 fi
 page() {
-  (cd "$root/client" && npm run build:web -- --outDir "$work/web" --emptyOutDir) ||
-    { echo "build:web 失败：先在仓库根 npm ci（$root/client 的依赖装在仓库根 node_modules）"; return 1; }
+  (cd "$root/desktop" && npm run build:web -- --outDir "$work/web" --emptyOutDir) ||
+    { echo "build:web 失败：先在仓库根 npm ci（$root/desktop 的依赖装在仓库根 node_modules）"; return 1; }
   page_text_scan "$work/web" && echo "页面 JS 没有 ${PAGE_FORBIDDEN[*]}"
 }
 item 6 '页面禁用字样（build:web 后扫页面 JS，与 bundle-check 同一扫描）' page

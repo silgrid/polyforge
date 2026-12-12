@@ -26,8 +26,8 @@ import {
   promptSummary,
   reportTail,
 } from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../../../pf-station/src/routes/index.ts';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, type StepHubContext } from '../step/index.ts';
 import type { TaskManagerBase } from './deps.ts';
 import type { AnalysisFace } from './face.ts';

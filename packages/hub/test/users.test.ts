@@ -8,7 +8,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createUsersRoute } from '../src/users.ts';
-import { serveRoute } from '../../../apps/workstation/service/test/data-routes.ts';
+import { serveRoute } from '../../../apps/station/test/data-routes.ts';
 import { projectsHub } from './projects-hub.ts';
 
 const origin = new URL('https://station.test');

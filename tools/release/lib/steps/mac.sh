@@ -13,8 +13,8 @@ set -euo pipefail
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
 need_context
 
-client=$P/client
-client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$APPS/client/package.json")
+client=$P/desktop
+client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$APPS/desktop/package.json")
 built_zip=polyforge-client_${client_version}_mac_arm64-adhoc.zip
 delivered_zip=Polyforge-$VERSION-arm64.zip
 built_dmg=${built_zip%.zip}.dmg

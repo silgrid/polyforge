@@ -1,4 +1,4 @@
-// carries: packages/files/src/files.ts apps/workstation/service/station.ts
+// carries: packages/files/src/files.ts apps/station/src/station.ts
 // GET /api/sessions/<id>/file-search?path=<relative path>: the regular files below the session's working directory whose
 // path ends with the given path at a segment boundary (files.ts searchSessionFiles) — what a reply's file link falls back
 // to when its path is not found where it says. Read-only, limited to the working directory, capped in matches and in
@@ -21,7 +21,7 @@ import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
 import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '../src/files.ts';
 import type { WorkspacePlace } from '../src/files.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -93,19 +93,19 @@ test('the search stops at its match and scan caps and says the list is cut short
 
 test('a path of several names is looked up below each folder named like its first, however deep the file lies', linux, async t => {
   const { workspace, cwd, put } = await tree(t);
-  await put('.repo/polyforge/apps/client/src/renderer/FileView.tsx');
-  for (let index = 0; index < 10; index += 1) await put(`capsules/c${index}/repos/x/apps/client/src/renderer/FileView.tsx`);
+  await put('.repo/polyforge/apps/desktop/src/renderer/FileView.tsx');
+  for (let index = 0; index < 10; index += 1) await put(`capsules/c${index}/repos/x/apps/desktop/src/renderer/FileView.tsx`);
   // 2 + 1 + 10 entries listed, then .repo/polyforge's apps and its one lookup: the cap ends the walk before capsules/c0.
-  const found = await searchSessionFiles(workspace, cwd, query('apps/client/src/renderer/FileView.tsx'), { matches: 20, scanned: 15 });
-  assert.deepEqual(found, { path: 'apps/client/src/renderer/FileView.tsx', truncated: true,
-    matches: ['.repo/polyforge/apps/client/src/renderer/FileView.tsx'] });
+  const found = await searchSessionFiles(workspace, cwd, query('apps/desktop/src/renderer/FileView.tsx'), { matches: 20, scanned: 15 });
+  assert.deepEqual(found, { path: 'apps/desktop/src/renderer/FileView.tsx', truncated: true,
+    matches: ['.repo/polyforge/apps/desktop/src/renderer/FileView.tsx'] });
   // A folder of the first name without the rest below it is no match; a symlink on the way is not followed.
   await put('lib/apps/readme.md');
-  await symlink(join(cwd, '.repo', 'polyforge', 'apps', 'client'), join(cwd, 'lib', 'apps', 'client'));
-  const all = await searchSessionFiles(workspace, cwd, query('apps/client/src/renderer/FileView.tsx'));
+  await symlink(join(cwd, '.repo', 'polyforge', 'apps', 'desktop'), join(cwd, 'lib', 'apps', 'desktop'));
+  const all = await searchSessionFiles(workspace, cwd, query('apps/desktop/src/renderer/FileView.tsx'));
   assert.equal(all.truncated, false);
-  assert.deepEqual(all.matches, ['.repo/polyforge/apps/client/src/renderer/FileView.tsx',
-    ...Array.from({ length: 10 }, (_, index) => `capsules/c${index}/repos/x/apps/client/src/renderer/FileView.tsx`)]);
+  assert.deepEqual(all.matches, ['.repo/polyforge/apps/desktop/src/renderer/FileView.tsx',
+    ...Array.from({ length: 10 }, (_, index) => `capsules/c${index}/repos/x/apps/desktop/src/renderer/FileView.tsx`)]);
 });
 
 test('the search leaves out a folder it cannot read and goes on', linux, async t => {

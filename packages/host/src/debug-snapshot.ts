@@ -9,9 +9,9 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { debugSessionRowsMax, debugSnapshotVersion } from '../../contract/src/index.ts';
 import type { DebugHolds, DebugSessionRow, DebugSnapshot } from '../../contract/src/index.ts';
-import { heartbeatMs, maxBufferedBytes, maxStreams } from '../../../apps/workstation/service/event-stream.ts';
-import type { StreamsDebug } from '../../../apps/workstation/service/event-stream.ts';
-import { HttpError, json } from '../../../apps/workstation/service/http.ts';
+import { heartbeatMs, maxBufferedBytes, maxStreams } from '../../../apps/station/src/event-stream.ts';
+import type { StreamsDebug } from '../../../apps/station/src/event-stream.ts';
+import { HttpError, json } from '../../../apps/station/src/http.ts';
 import { maxWorkspaceShells } from '../../files/src/workspace-shell.ts';
 
 export const debugPath = '/api/workstation/debug';

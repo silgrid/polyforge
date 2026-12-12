@@ -87,7 +87,7 @@ try {
   }, { required: true });
 
   await section('品牌与 Bundle 版本弹层', async () => {
-    // The brand names the host's Bundle, 「Bundle 版本 X」 (client/src/renderer/App.tsx, the brand's trigger label), and
+    // The brand names the host's Bundle, 「Bundle 版本 X」 (desktop/src/renderer/App.tsx, the brand's trigger label), and
     // its popover is titled 「Polyforge」 (settings/SettingsVersionPopover.tsx, the panel's <h2>).
     await brand.locator('small').filter({ hasText: bundleVersion }).waitFor();
     await brandButton.click();

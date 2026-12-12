@@ -6,7 +6,7 @@ edits no file.
 
 Run `pf version` and relay the output: one line, the build-injected
 version string — the same value the global `pf --version` flag prints
-(stamped into bin/pf by its build, `packages/pf-cli/scripts/build.mjs`). The machine spelling is `pf --json version`
+(stamped into bin/pf by its build, `apps/pf/scripts/build.mjs`). The machine spelling is `pf --json version`
 (the global `--json` goes before the verb — the usage line in
 `pf help version`): exactly one machine line, `{"version":"<v>"}` —
 script against that shape, not the prose. Bundles come from three public
