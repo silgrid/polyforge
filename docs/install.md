@@ -167,6 +167,13 @@ operation). Once only file cleanup remains, no password is needed.
 Deleting data and managing the root archive are not offered by this flow. Removing a host from the desktop list is a separate
 operation and leaves the host unchanged.
 
+If the ordinary-account installer creates `~/.local/bin`, it uses `0755`
+or more restrictive permissions, depending on the umask. It leaves an
+existing directory's permissions alone. A group- or other-writable
+`~/.local/bin` blocks uninstall before the approval prompt. If it is a
+real directory owned by the install account and is not meant to be
+shared, run `chmod go-w "$HOME/.local/bin"` as that account, then retry.
+
 ### Health and interrupted operations
 
 On the Linux host, use `pf doctor` from the installed host account for

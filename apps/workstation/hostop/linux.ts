@@ -401,7 +401,8 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       const existing = node(key);
       if (!existing) await atomic(key, `${randomBytes(32).toString('base64url')}\n`, 0o600, true);
       else if (!existing.isFile() || existing.uid !== account.uid || (existing.mode & 0o777) !== 0o600) denied('hostop-host-key-invalid');
-      mkdirSync(dirname(entry), { recursive: true });
+      // Ordinary uninstall preflight rejects entry directories writable by group or others.
+      mkdirSync(dirname(entry), { recursive: true, mode: account.uid === 0 ? undefined : 0o755 });
       const wrapper = pfWrapper(install);
       if (!node(entry)) await atomic(entry, wrapper, 0o755, true);
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');

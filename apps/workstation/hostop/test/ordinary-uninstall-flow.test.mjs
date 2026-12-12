@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { chmodSync, mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import test from 'node:test';
 import { checkOrdinaryUninstallInstall } from '../ordinary-uninstall-linux.ts';
 import { runOrdinaryUninstall } from '../ordinary-uninstall.ts';
-import { accountPaths, pfWrapper } from '../linux.ts';
+import { accountPaths, linuxPlatform, pfWrapper, renderRootSetup, units } from '../linux.ts';
 import { claimHostOp, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
 
 const id = 'a'.repeat(32);
@@ -188,6 +189,56 @@ test('approved exit zero is sufficient even without optional Serve output', asyn
   assert.deepEqual(await f.run(), { status: 'committed' });
   assert.equal(f.calls.at(-1), 'cleanup');
 });
+
+for (const existing of [false, true]) {
+  const scenario = existing ? 'preserves an existing group-writable entry directory' : 'creates an entry directory that passes uninstall preflight';
+  test(`ordinary install ${scenario} under umask 0002`, { skip: process.platform !== 'linux' || process.getuid() === 0 }, async t => {
+    const home = mkdtempSync(join(tmpdir(), 'ordinary-install-'));
+    t.after(() => rmSync(home, { recursive: true, force: true }));
+    const account = { home, name: 'fixture', uid: process.getuid() };
+    const { install, state, entry } = accountPaths(account), entryDir = dirname(entry);
+    const bundle = join(install, 'releases', intent.from);
+    for (const path of [join(state, 'host'), join(bundle, 'bin')]) mkdirSync(path, { recursive: true, mode: 0o700 });
+    writeFileSync(join(bundle, 'bin/pf'), 'inert', { mode: 0o700 });
+    writeFileSync(join(bundle, '.release.json'), JSON.stringify({ version: intent.from, source: intent.source }), { mode: 0o600 });
+    const unrelated = join(entryDir, 'other-tool');
+    if (existing) {
+      mkdirSync(entryDir);
+      chmodSync(entryDir, 0o775);
+      writeFileSync(unrelated, 'keep');
+    }
+
+    const spec = renderRootSetup(account);
+    const unitFiles = new Map(units.map((unit, i) => [`/etc/systemd/system/${unit}`, i === 0 ? spec.hub : spec.station]));
+    const lstat = fs.lstatSync, readFile = fs.readFileSync;
+    const mockedLstat = t.mock.method(fs, 'lstatSync', (path, ...args) => unitFiles.has(path)
+      ? { isFile: () => true, uid: 0, mode: 0o644 } : lstat(path, ...args));
+    const mockedRead = t.mock.method(fs, 'readFileSync', (path, ...args) => unitFiles.has(path)
+      ? unitFiles.get(path) : readFile(path, ...args));
+    syncBuiltinESMExports();
+    const umask = process.umask(0o002);
+    try {
+      const platform = linuxPlatform(account, { kind: 'install', id, remote: false }, async () => { throw Error('unexpected command'); });
+      await platform.installFiles();
+      await platform.select(intent.from);
+    } finally {
+      process.umask(umask);
+      mockedLstat.mock.restore();
+      mockedRead.mock.restore();
+      syncBuiltinESMExports();
+    }
+
+    const mode = (statSync(entryDir).mode & 0o777).toString(8);
+    if (existing) {
+      assert.equal(mode, '775');
+      assert.equal(readFile(unrelated, 'utf8'), 'keep');
+      assert.throws(() => checkOrdinaryUninstallInstall(account, intent), /hostop-uninstall-installation-invalid/);
+    } else {
+      assert.doesNotThrow(() => checkOrdinaryUninstallInstall(account, intent), `new entry directory mode: ${mode}`);
+      assert.equal(mode, '755');
+    }
+  });
+}
 
 test('local preflight requires the fixed owned layout, expected release, and stock ports', { skip: process.getuid() === 0 }, t => {
   const home = mkdtempSync(`${tmpdir()}/ordinary-home-`);
