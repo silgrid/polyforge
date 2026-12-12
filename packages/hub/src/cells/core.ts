@@ -60,6 +60,7 @@ export interface HubHostSlots {
 
 /** What the engine assembly (E6) hands one Cell's face: the runtime pieces Go's *Daemon held. */
 export interface HubPorts {
+  publish?(topic: string, kind: 'hub.heartbeat', data: { last: string; operator: string }): void;
   /** Go d.hub: the Cell's own client (its effective key, its machine identity) */
   hub: HubClient;
   /**

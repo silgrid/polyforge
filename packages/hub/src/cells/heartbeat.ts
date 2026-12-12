@@ -182,11 +182,12 @@ export function noteHeartbeat(core: HubCore, operator: string, err: unknown): vo
   if (err !== null && err !== undefined) {
     core.hb.last = 'error: ' + errorText(err);
     if (hubFailure(err)) core.hb.degraded = errorText(err);
-    return;
+  } else {
+    core.hb.last = 'ok';
+    core.hb.degraded = '';
+    if (operator !== '') core.hb.operator = operator;
   }
-  core.hb.last = 'ok';
-  core.hb.degraded = '';
-  if (operator !== '') core.hb.operator = operator;
+  core.ports.publish?.(`hub/${core.profile}`, 'hub.heartbeat', heartbeatSnapshot(core));
 }
 
 /** Go heartbeatSnapshot: the last outcome and the hub-answered operator. */
