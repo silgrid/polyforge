@@ -14,7 +14,7 @@ import { bindingResult, initResult, projectCandidates, workspaceDeregistered, wo
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';
 // The side panel's lists: the host waits up to 65 s for a pf queue or task list on a slow link (listTimeout in
-// workstation/service/work-items.ts), and the cards read pf ops status and each job's watch first (10 s each).
+// packages/workitem/src/work-items.ts), and the cards read pf ops status and each job's watch first (10 s each).
 const listReadTimeout = 100_000;
 
 /** `GET`/`POST /api/harnesses`: each harness's install (with why a failed one failed) and the chosen npm registry. */

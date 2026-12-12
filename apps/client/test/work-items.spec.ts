@@ -7,7 +7,7 @@ import { join } from 'node:path';
 import { pickScope, scopeButton, scopeChoices, scopeGroup, scopeMenu } from './scope-picker.ts';
 import { viteHarness } from './vite-harness.ts';
 
-// The host's list rows (workstation/service/work-items.ts): the AIHub's status.
+// The host's list rows (packages/workitem/src/work-items.ts): the AIHub's status.
 type ListRow = { id: string; slug: string; project: string; goal: string; status: string; profile: string; bundle_name?: string;
   currentStep?: string; readonly updatedAt?: string;
   /** The AIHub summary row's child_count (polyforge#286): a work item with children is an epic. */
@@ -188,7 +188,7 @@ async function mock(page: Page, options: {
       dispatch.set(input.step, row);
       return send({ ok: true, result: { changed: true, posture: 'running', published: true, step: row } });
     }
-    // 待人回答 (workstation/service/work-items.ts POST /api/polyforge/prep): confirm makes it ready, answer sends it to draft.
+    // 待人回答 (packages/workitem/src/work-items.ts POST /api/polyforge/prep): confirm makes it ready, answer sends it to draft.
     if (pathname === '/api/polyforge/prep' && request.method() === 'POST') {
       const input = request.postDataJSON();
       preps.push(input);
@@ -655,7 +655,7 @@ test('执行步骤按工单所处状态如实说明：未开始、登记、在�
   await page.goto(url);
   const execution = detail(page).getByRole('region', { name: '执行步骤' });
   const open = async (ref: RegExp) => { await list(page).getByRole('button', { name: ref }).click(); };
-  // The host's notes (workstation/service/work-items.ts watchNote), each read from pf's real answer of that state.
+  // The host's notes (packages/workitem/src/work-items.ts watchNote), each read from pf's real answer of that state.
   const notes: [string, string, unknown][] = [
     ['wi_284', '还没有开始执行。', { status: null, note: '还没有开始执行。' }],
     ['wi_284', '登记工单只作记录，不会执行，没有执行步骤。', { status: null, note: '登记工单只作记录，不会执行，没有执行步骤。' }],
@@ -2129,7 +2129,7 @@ async function recordCopies(page: Page) {
   return () => page.evaluate(() => (window as unknown as { copies: string[] }).copies);
 }
 
-// The host's reasons, as workstation/service/work-items.ts words them: pf declined, pf timed out, pf printed broken JSON.
+// The host's reasons, as packages/workitem/src/work-items.ts words them: pf declined, pf timed out, pf printed broken JSON.
 const hostFailures = {
   declined: { reason: 'public·polyforge：pf 返回 CORE-404：project polyforge not found。', detail: ['public·polyforge', '步骤：读取工单队列',
     '命令：pf --profile public --json queue --project polyforge --status queued', '时限：65 秒', '错误码：CORE-404',

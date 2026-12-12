@@ -5,15 +5,15 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { claudeEfforts, piEfforts } from '../../../../packages/contract/src/index.ts';
-import { isClaudeModelId } from '../adapters/claude-subagents.ts';
-import { candidatePicks } from '../butler.ts';
-import { claudeCandidate } from '../claude-subagent-settings.ts';
-import { PI_THINKING_LEVELS } from '../pi-extensions/subagents/agent-files.ts';
-import { piCandidate } from '../subagent-settings.ts';
+import { claudeEfforts, piEfforts } from '../../contract/src/index.ts';
+import { isClaudeModelId } from '../../../apps/workstation/service/adapters/claude-subagents.ts';
+import { candidatePicks } from '../../../apps/workstation/service/butler.ts';
+import { claudeCandidate } from '../../../apps/workstation/service/claude-subagent-settings.ts';
+import { PI_THINKING_LEVELS } from '../../../apps/workstation/service/pi-extensions/subagents/agent-files.ts';
+import { piCandidate } from '../../../apps/workstation/service/subagent-settings.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
-const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
   efforts: { pi: string[]; claude: string[] };
   cases: { input: string; butler: Parts; loose: Parts }[];
 };

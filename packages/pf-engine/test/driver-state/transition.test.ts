@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import * as wfmod from '@polyforge/pf-core/workflow';
+import { parseCandidate } from '@polyforge/workitem';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { decode } from '../../../contract/index.ts';
 import {
@@ -137,7 +137,7 @@ test('TestTransitionStepStartOpensAFreshWindow', T, async () => {
     assert.equal(st.status, capsule.StepInProgress);
     assert.equal(Number(st.round), 1);
     assert.equal(Number(st.budget_consumed?.wall_ms ?? 0), 0);
-    assert.equal(wfmod.parseCandidate(st.candidate ?? '').model, 'prov/m1');
+    assert.equal(parseCandidate(st.candidate ?? '').model, 'prov/m1');
     assert.ok((st.step_started_at ?? '') > before, `a fresh measurement window: ${st.step_started_at}`);
     assert.equal(snap.current_step, 'a');
     assert.equal(snap.workflow_status, StatusRunning);

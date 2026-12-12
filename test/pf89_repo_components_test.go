@@ -30,7 +30,13 @@ import (
 // docs/ and the other first-level directories are left to the generic
 // division.
 var pf89Declared = map[string][]string{
+	"host":             {"packages/host"},
 	"kernel":           {"packages/kernel"},
+	"identity":         {"packages/identity"},
+	"memory":           {"packages/memory"},
+	"files":            {"packages/files"},
+	"messaging":        {"packages/messaging"},
+	"workitem":         {"packages/workitem"},
 	"core":             {"packages/pf-core"},
 	"cli":              {"packages/pf-cli"},
 	"engine":           {"packages/pf-engine"},
@@ -39,7 +45,7 @@ var pf89Declared = map[string][]string{
 	"shared":           {"packages/contract"},
 	"harness":          {"packages/harness"},
 	"service":          {"apps/workstation/service"},
-	"workstation":      {"apps/workstation"},
+	"workstation":      {"apps/workstation", "apps/station/bundle", "apps/hostop"},
 	"client-main":      {"apps/client/src/main", "apps/client/src/preload"},
 	"client-renderer":  {"apps/client"},
 	"android":          {"apps/android"},

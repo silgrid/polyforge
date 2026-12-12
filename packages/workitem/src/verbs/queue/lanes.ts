@@ -4,8 +4,8 @@
 // src/shared/lanes.ts.
 
 import type { Plan } from '@polyforge/pf-core/config';
-import { missingLanes, projectLaneSets, type FactsReader, type LaneMissing } from '../../shared/lanes.ts';
-import type { WIView } from './render.ts';
+import { missingLanes, projectLaneSets, type FactsReader, type LaneMissing } from '../../../../pf-cli/src/shared/lanes.ts';
+import type { WIView } from '../../../../pf-cli/src/verbs/queue/render.ts';
 
 /**
  * queueMissingLanes: the WFC-123 rows of items through the mapping m; null when the station does not answer (its lane

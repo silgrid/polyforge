@@ -20,7 +20,6 @@ import {
   TriggerLaneConflict,
   type Lane,
   type PrepReport,
-  analysisFactsOf,
   analysisText,
   analysisWaived,
   confirmAnalysisSection,
@@ -35,6 +34,7 @@ import {
   type WaitingEntry,
   afterDependenciesOf,
 } from '@polyforge/pf-core/workflow';
+import { analysisFactsOf } from '@polyforge/workitem';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoCloneDir } from '@polyforge/pf-core/layout';

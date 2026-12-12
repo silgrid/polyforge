@@ -15,10 +15,10 @@ import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { afterDependenciesOf, appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';
 import { milestoneAfterCutoff } from '../../../../host/src/release/index.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
-import type { Op, RawJSON } from '../../kernel/op.ts';
-import { callEngine } from '../../transport/index.ts';
-import { displayName } from '../../shared/wi.ts';
-import { decodeLoose } from '../exec/shared.ts';
+import type { Op, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
+import { callEngine } from '../../../../pf-cli/src/transport/index.ts';
+import { displayName } from '../../../../pf-cli/src/shared/wi.ts';
+import { decodeLoose } from '../../../../pf-cli/src/verbs/exec/shared.ts';
 
 /** The work-item states that end a work item. */
 const terminal = new Set(wistatus.TerminalStatuses);
