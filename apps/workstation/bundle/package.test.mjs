@@ -120,7 +120,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
 
   const stationNames = names.filter(name => name.startsWith('station/'));
   for (const expected of [
-    'station/station.mjs', 'station/hub-key.mjs', AIHUB_ENTRY, 'station/package.json',
+    'station/station.mjs', AIHUB_ENTRY, 'station/package.json',
     'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
     'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
     'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
@@ -159,8 +159,6 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   const servicePackage = await readFile(join(extracted, 'station', 'package.json'));
   assert.deepEqual(servicePackage, await readFile(join(source, 'package.json')));
   assert.equal(JSON.parse(servicePackage).type, 'module');
-  execFileSync(process.execPath, ['--input-type=module', '-e',
-    'const { bindHubKey } = await import("./station/hub-key.mjs"); if (typeof bindHubKey !== "function") process.exit(3);'], { cwd: extracted });
 
   // The station starts from the package alone (no node_modules, no service sources) and serves.
   const port = await freePort();

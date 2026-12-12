@@ -2,14 +2,11 @@
 // build-station.mjs — the station component's code as one esbuild bundle (polyforge#286 dev.29, A1 H1, CONTRACT
 // 附录 D): the station runs from station/station.mjs, its engine and every workspace package inside it, instead of
 // service/*.ts by type stripping (26 MB more RSS and twice the start time, A1 §2) and without node_modules (a Bundle
-// has none, and Node refuses to strip types under node_modules). Two entries, each one ESM file with node:* external:
-//   station.mjs   service/src.ts: the station process (launcher/components.mjs runs it);
-//   hub-key.mjs   service/hub-key.ts: the library calls the launcher makes to bind the built-in AIHub's key into the
-//                 default Cell (hub.mjs bindHubKey; O-a: `pf cell rotate-key` has no CLI verb any more) and, from
-//                 dev.31, to probe whether the hub still accepts it (probeHubKey, the 401 reissue).
+// has none, and Node refuses to strip types under node_modules). One entry, an ESM file with node:* external:
+//   station.mjs   service/src.ts: the station process.
 // The workspace packages resolve to their TypeScript sources (export condition "source"); __PF_VERSION__ and
 // __PF_COMMIT__ are stamped as bin/pf's build stamps them (packages/pf-cli/scripts/build.mjs), so the station's
-// /status reports the version `bin/pf --json version` does (launcher statusReady compares them).
+// /status reports the version `bin/pf --json version` does.
 //
 // The files the station finds beside its own sources stay where they were: a module of service/ at <rel> that reads
 // import.meta.url gets the URL of station/<rel> in the Bundle (adapters/pi.ts → station/adapters/pi.ts, whose
@@ -37,7 +34,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '..', '..', '..');
 export const service = resolve(here, '..', 'service');
 /** Output file → entry module under service/. */
-export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts', 'hub-key.mjs': 'hub-key.ts' });
+export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts' });
 
 const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
 

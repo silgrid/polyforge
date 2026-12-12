@@ -92,7 +92,7 @@ const STATION_FILES = Object.freeze(['pi-extensions/bg-tasks/index.ts', 'pi-exte
   'pi-extensions/policy/index.ts']);
 
 /**
- * The station tree but the AIHub and the skills: the two files build-station.mjs wrote into BUILT, package.json (for
+ * The station tree but the AIHub and the skills: what build-station.mjs wrote into BUILT, package.json (for
  * the Pi extensions' module type), the adapters loaded by path and the Pi extensions.
  */
 export async function stationEntries(built) {
