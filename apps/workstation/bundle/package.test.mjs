@@ -268,8 +268,7 @@ for (const arch of ['arm64', 'amd64']) {
     // Contents: stage 1, the skills and the Pi extensions are in the station component (and only in the Bundle).
     const stationNames = zipNames(join(out, 'components', 'station.zip'));
     for (const expected of [
-      'station/station.mjs', 'station/hub-key.mjs', AIHUB_ENTRY, 'station/src.ts', 'station/package.json', 'station/adapters/claude-workspace-mcp.mjs',
-      'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
+      'station/station.mjs', 'station/hub-key.mjs', AIHUB_ENTRY, 'station/src.ts', 'station/package.json',
       'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
       'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
       'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
@@ -284,9 +283,7 @@ for (const arch of ['arm64', 'amd64']) {
     assert.ok(stationNames.every(name => !/\.test\.(?:ts|mjs)$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(name)));
     // The service's TypeScript is inside station.mjs (build-station.mjs): only the Pi extensions and the placeholder are .ts.
     assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), ['station/src.ts']);
-    assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')),
-      ['station/adapters/claude-workspace-mcp.mjs', 'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs',
-        'station/adapters/workspace-worker.py']);
+    assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')), []);
     // The factory lanes ride in the Bundle beside the shared tree and their official set (a host installs them at its start).
     assert.deepEqual(zipNames(join(out, 'components', 'workflows.zip')), ['workflows/_official.json', 'workflows/_shared/scripts/step.py',
       'workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);

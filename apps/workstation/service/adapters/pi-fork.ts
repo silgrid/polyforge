@@ -43,7 +43,7 @@ export type PiSessionEntry = { id: string; parentId: string | null; line: string
 type Branch = { sessionFile: string; entries: PiSessionEntry[]; ids: ReadonlySet<string>; terminated: boolean };
 
 /**
- * The one parser of Pi's session files (version 3), for the fork here and the restricted start (pi-restricted.ts):
+ * The one parser of Pi's session files (version 3), for the fork here:
  * the header is the first record; each entry has a type and an id of its own, and its parent comes before it, which
  * also rules out broken chains and cycles. `branch` is the active one, root first: Pi (1.4.0, 1.7.0) rebuilds its leaf
  * from the last entry in append order. Throws on anything else; each caller checks what it needs beyond this.

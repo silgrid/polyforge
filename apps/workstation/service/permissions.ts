@@ -26,12 +26,14 @@ const reasonText: Partial<Record<ReasonCode, string>> = {
   'hard-needs-network-off': '隔离须断网。',
 };
 const noCapability = '运行时未报告可选的权限。';
+/** Why a hard point (项目内隔离, 只读隔离) cannot start: the adapters run no isolated session (their accessCapability). */
+export const hardIsolationUnavailable = '此主机不提供隔离权限，请换一种权限。';
 
 /** What `access` lets a session do on `harness`, in one or two sentences. */
 function describe(harness: Harness, access: Access): string {
   const { autonomy, files, network, confirm, deny, enforce } = access;
   if (enforce === 'hard') {
-    // The restricted profiles: the isolated file tools only. Claude asks before each of their calls (claude.ts approveRequest).
+    // A hard point as the access model defines it: the isolated file tools only, Claude asking before each of their calls.
     const asks = harness === 'claude' ? files === 'read-only' ? '每次读取前先问你' : '每次读写前先问你'
       : files === 'read-only' ? '' : autonomy === 'ask' ? '修改前先问你' : '可直接修改';
     return files === 'read-only' ? `只能读取项目文件${asks ? `，${asks}` : ''}；不能修改、运行命令或联网。`
@@ -136,27 +138,8 @@ export function storedAccess(harness: 'pi' | 'claude', access: Access | undefine
   return accessFromProfile(harness, profile);
 }
 
-/**
- * Whether a point is verified against the installed Harness at launch: a hard one, which runs the restricted profile
- * (adapters/claude-restricted.ts, pi-restricted.ts).
- */
+/** Whether a point is a hard one, which the adapters never start (hardIsolationUnavailable). */
 export function needsAttestation(access: Access | undefined): boolean {
   return access?.enforce === 'hard';
 }
 
-/**
- * Why updating `harness` in place is refused, if it is. Pi's restricted profiles take any 1.x from 1.4.0 on and an update
- * stays within 1.x; Claude's need their one verified version, so the saved new-session default or an open session that
- * would resume with a hard point holds the update back. An archived one does not: restored after an update, its start
- * refuses that profile and says how to go on (claude-restricted.ts prepareRestrictedClaude).
- */
-export function harnessUpdateBlock(harness: 'pi' | 'claude', defaultAccess: Access | undefined,
-  sessions: Iterable<{ harness: 'pi' | 'claude'; access?: Access; archived?: boolean }>): string | undefined {
-  if (harness === 'pi') return;
-  if (needsAttestation(defaultAccess)) return 'Harness update would make the saved default permission profile unavailable.';
-  for (const session of sessions) {
-    if (session.harness === harness && !session.archived && needsAttestation(session.access)) {
-      return 'Harness update would make an existing session’s saved permission profile unavailable for resume.';
-    }
-  }
-}

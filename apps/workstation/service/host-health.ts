@@ -4,16 +4,15 @@ import { join } from 'node:path';
 import type { HostResources } from '@polyforge/shared';
 import { savedRegistry } from './harnesses.ts';
 import { readHostResources } from './host-resources.ts';
-import { HttpError, record } from './http.ts';
+import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { nativeLinuxHealth } from './native-health.ts';
 import type { NativeLinuxHealthOptions, NativeServices, TailscaleHealth } from './native-health.ts';
-import { readImageChannel, hostRoute } from './supervisor.ts';
-import { readMirrorChoice, ubuntuArchive } from './system-packages.ts';
 import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
 import type { HarnessNodeView } from './harnesses.ts';
+import type { RouteHandler } from './workspace-index.ts';
 
-// Run doctor's synchronous filesystem walks off the page server. Native checks do not run prunes or try a container network.
+// Run doctor's synchronous filesystem walks off the page server. Native checks do not run prunes.
 // Only the signed-in host page can reach this route; POST also requires its Origin. Step agents lack the login cookie.
 
 export const hostHealthRoute = '/api/host/health';
@@ -29,19 +28,17 @@ export type DoctorItem = { subject?: string; name: string; status: 'pass' | 'fai
 export type DoctorRow = { name: string; status: 'pass' | 'fail' | 'warn' | 'skip'; detail: string; cell?: string; items?: DoctorItem[] };
 export type DoctorHarness = { found: boolean; version?: string; min_version?: string; version_error?: string };
 export type HealthReport = { ok: boolean; checks: DoctorRow[]; harnesses?: Record<string, DoctorHarness> };
-export type OriginId = 'ubuntu' | 'npm' | 'github' | 'channel';
+export type OriginId = 'npm' | 'github';
 export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: string };
 export type PruneTarget = 'scratch' | 'capsules' | 'rebuildables';
 const pruneTargets = new Set<string>(['scratch', 'capsules', 'rebuildables']);
 /** The state volume's filesystem: the mount point holding the state directory and its sizes (host-resources.ts HostDisk). */
 export type HealthDisk = { path: string; totalBytes: number; usedBytes: number; availableBytes: number };
-/** The container network's one try (container-network.ts): the row's status, its sentence, a command to copy, the engine's words. */
-export type ContainerNetworkView = { status: 'pass' | 'warn' | 'fail'; summary: string; command?: string; detail?: string };
 export type HealthRunView = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   /** 清理: the doctor prune this check ran. */
   prune?: PruneTarget;
-  doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetworkView;
+  doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk;
   native?: true; services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: HealthDisk;
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
@@ -102,21 +99,13 @@ export function healthReportOf(value: unknown): HealthReport | undefined {
   return { ok: doc.ok, checks, ...(harnesses && Object.keys(harnesses).length ? { harnesses } : {}) };
 }
 
-/** The origins this host downloads from: Ubuntu (per 下载源 and the architecture), npm (Harness), GitHub, the channel. */
-export function hostOrigins(state: string, arch = process.arch, platform = process.platform, native = false): { id: OriginId; url: string }[] {
-  const out: { id: OriginId; url: string }[] = [];
-  const deb = arch === 'x64' ? 'amd64' : arch === 'arm64' ? 'arm64' : undefined;
-  if (!native && platform === 'linux' && deb) out.push({ id: 'ubuntu', url: `${ubuntuArchive(deb, readMirrorChoice(state))}/` });
-  out.push({ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' });
-  if (native) return out;
-  const channel = readImageChannel();
-  const origin = channel?.format === 'current' ? channel.origins[0] : channel?.origin;
-  if (origin) out.push({ id: 'channel', url: `${origin}/` });
-  return out;
+/** The origins this host downloads from: npm (Harness) and GitHub. */
+export function hostOrigins(state: string): { id: OriginId; url: string }[] {
+  return [{ id: 'npm', url: savedRegistry(state) }, { id: 'github', url: 'https://github.com/' }];
 }
 
 export type HostHealthOptions = {
-  /** The station's state directory: the running doctor's pid file, 下载源 and the npm registry. */
+  /** The station's state directory: the running doctor's pid file and the npm registry. */
   state: string;
   /** The Bundle's pf (config.pf). */
   pf: string;
@@ -125,8 +114,6 @@ export type HostHealthOptions = {
   nativeLinux?: NativeLinuxHealthOptions;
   request?: typeof fetch;
   origins?: () => { id: OriginId; url: string }[];
-  /** The container network's one try; undefined when no engine runs (station.ts: container-network.ts). */
-  containerNetwork?: (signal: AbortSignal) => Promise<ContainerNetworkView | undefined>;
   /** The host's resources (host-resources.ts, the one reader); tests give a fixture. */
   resources?: () => Promise<HostResources>;
   umask?: () => string | undefined;
@@ -134,6 +121,33 @@ export type HostHealthOptions = {
   harnessNode?: () => Promise<HarnessNodeView>;
   timeouts?: Partial<HealthTimeouts>;
 };
+
+/**
+ * One host route's gates: no query; GET answers `get()` between two login checks; POST — a write, which station.ts
+ * admits — needs the workstation's own Origin and a JSON body of at most `bodyBytes`, and `post` answers its status and
+ * body; any other method is 405. `name` words the query refusal (`The <name> does not accept query parameters.`).
+ */
+function hostRoute(path: string, name: string, bodyBytes: number, { get, post }: {
+  get: () => Data | Promise<Data>;
+  post: (input: Data, verify: () => void) => Promise<[number, Data]>;
+}): RouteHandler {
+  return async (req, res, url, { verify, origin }) => {
+    if (url.pathname !== path) return false;
+    if (url.search) throw new HttpError(400, `The ${name} does not accept query parameters.`);
+    if (req.method === 'GET') {
+      verify();
+      const answer = await get();
+      verify();
+      json(res, 200, answer);
+      return true;
+    }
+    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
+    if (req.headers.origin !== origin.origin) throw new HttpError(403, 'Workstation Origin required.');
+    const [status, answer] = await post(await readJson(req, bodyBytes), verify);
+    json(res, status, answer);
+    return true;
+  };
+}
 
 /** This process's umask from /proc/self/status (process.umask() without an argument is deprecated); undefined when unread. */
 export function processUmask(): string | undefined {
@@ -154,9 +168,7 @@ export function diskHolding(disks: HostResources['disks'], path: string): Health
   return { path: best.mount, totalBytes, usedBytes, availableBytes };
 }
 
-export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
-  origins = () => hostOrigins(state, process.arch, process.platform, Boolean(nativeLinux)),
-  containerNetwork, resources = () => readHostResources(), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
+export function createHostHealth({ state, pf, env, nativeLinux, request = fetch, origins = () => hostOrigins(state), resources = () => readHostResources(), umask = processUmask, harnessNode, timeouts: overrides = {} }: HostHealthOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const pidFile = join(state, pidFileName);
   const closing = new AbortController();
@@ -170,7 +182,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     return { id: current.id, state: current.state, startedAt: current.startedAt,
       elapsedMs: Math.round((current.ended ?? now()) - current.started), ...(current.prune ? { prune: current.prune } : {}),
       ...(current.doctor ? { doctor: current.doctor } : {}), ...(current.origins ? { origins: current.origins } : {}),
-      ...(current.disk ? { disk: current.disk } : {}), ...(current.containerNetwork ? { containerNetwork: current.containerNetwork } : {}),
+      ...(current.disk ? { disk: current.disk } : {}),
       ...(current.native ? { native: true } : {}), ...(current.services ? { services: current.services } : {}),
       ...(current.tailscale ? { tailscale: current.tailscale } : {}), ...(current.installDisk ? { installDisk: current.installDisk } : {}),
       ...(current.umask ? { umask: current.umask } : {}), ...(current.harnessNode ? { harnessNode: current.harnessNode } : {}),
@@ -220,7 +232,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     const probes = (async () => {
       let list: { id: OriginId; url: string }[] = [];
       try { list = origins(); } catch (error) { console.warn(`[health] 读不到下载源：${messageOf(error)}`); }
-      current.origins = await Promise.all(list.filter(item => !nativeLinux || item.id === 'npm' || item.id === 'github').map(item => probe(item, signal)));
+      current.origins = await Promise.all(list.map(item => probe(item, signal)));
     })();
     const disk = resources().then(read => {
       const found = diskHolding(read.disks, state);
@@ -235,18 +247,13 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
       const found = await nativeLinuxHealth(state, nativeLinux.port, signal, nativeLinux.command);
       if (!signal.aborted) Object.assign(current, found);
     })();
-    const network = (async () => {
-      if (nativeLinux || !containerNetwork) return;
-      const found = await containerNetwork(signal);
-      if (found && !signal.aborted) current.containerNetwork = found;
-    })().catch(error => { if (!signal.aborted) console.warn(`[health] 容器网络没能检查：${messageOf(error)}`); });
     const node = (async () => {
       if (!harnessNode) return;
       const found = await harnessNode();
       if (!signal.aborted) current.harnessNode = found;
     })().catch(error => { if (!signal.aborted) console.warn(`[health] 读不到 Harness 用的 Node：${messageOf(error)}`); });
     // All end before the check does: a doctor that fails still leaves the origins' answers.
-    current.done = Promise.allSettled([doctor(current, signal), probes, disk, network, node, native]).then(([checked, probed, , , , nativeResult]) => {
+    current.done = Promise.allSettled([doctor(current, signal), probes, disk, node, native]).then(([checked, probed, , , nativeResult]) => {
       if (signal.aborted) {
         current.state = 'cancelled';
         return;
@@ -301,16 +308,5 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     await run?.done;
   }
 
-  /**
-   * 重建环境 (env-rebuild.ts): starts a check — or joins the one running — and answers it once it has ended, the same run
-   * the page shows.
-   */
-  async function checked(): Promise<HealthRunView> {
-    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
-    const current = run?.state === 'running' ? run : launch();
-    await current.done;
-    return runView(current);
-  }
-
-  return { handle, view: async () => view(), act, checked, close, get busy() { return run?.state === 'running'; } };
+  return { handle, view: async () => view(), act, close, get busy() { return run?.state === 'running'; } };
 }

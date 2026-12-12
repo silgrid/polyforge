@@ -8,10 +8,9 @@ import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
 import { piVariables } from './harness-env.ts';
 import { withUserBin } from './user-bin.ts';
-import { componentsMissingPrefix, engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
+import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
-import { stationPreflight } from './station-preflight.ts';
 import { errorText } from '@polyforge/pf-core/errors';
 
 /**
@@ -65,7 +64,6 @@ async function main(): Promise<void> {
     if (releaseRoot && launch) launch = { ...launch, workflowsDir: join(releaseRoot, 'workflows') };
     config = { ...readConfig(process.env, releaseRoot), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
       workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)),
-      ociFixup: fileURLToPath(new URL('./adapters/oci-fixup.mjs', import.meta.url)),
       // resolved as the engine resolves it (createEngine's cwd, the same default)
       ...(launch ? { factoryWorkflows: resolve(process.cwd(), launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows') } : {}) };
   }
@@ -74,12 +72,8 @@ async function main(): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  // The precondition reads the environment the image started the station with, before the deletions below. Both are
-  // transition code for older apps and images: delete at the v0.3.0 release (station-preflight.ts).
-  const stationIssue = config.native ? undefined : stationPreflight(config.state);
-  if (stationIssue) config.stationIssue = stationIssue;
   // Runtime children must never inherit the station login secret. Pi and Claude keep their configuration in the
-  // default ~/.pi/agent and ~/.claude: no child may be pointed elsewhere by an outdated image's variables.
+  // default ~/.pi/agent and ~/.claude: no child may be pointed elsewhere.
   delete process.env.PF_STATION_PASSWORD;
   delete process.env.PI_CODING_AGENT_DIR;
   delete process.env.CLAUDE_CONFIG_DIR;
@@ -114,7 +108,6 @@ async function main(): Promise<void> {
   try { station = createStation(config, adapters, harnesses); }
   catch { throw new Error('Could not open workstation session state.'); }
   const { server, close } = station;
-  station.onComponentsSettled(() => { if (down?.startsWith(componentsMissingPrefix)) schedule(engineRetrySoonMs); });
   // One stop: the engine first refuses new work and drains in its W72 order, the pages close beside it.
   const stop = async (cause: string) => {
     if (stopping) return;
@@ -133,16 +126,6 @@ async function main(): Promise<void> {
     if (!launch || engine || attempting || stopping) return;
     attempting = true;
     retry = undefined;
-    // Without the default system packages (git, python3, …) the engine would claim work it cannot do: it waits for
-    // them, and an install that ends tries again at once.
-    const missing = config.native ? undefined : await station.components().catch(() => undefined);
-    if (missing) {
-      attempting = false;
-      down = missing;
-      failures += 1;
-      schedule(engineRetryMs(failures));
-      return;
-    }
     const started = await startEngine(launch, harnesses, config, startup.signal, code => {
       engine = undefined;
       down = `stopped with exit code ${code}`;
