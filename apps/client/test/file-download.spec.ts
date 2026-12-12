@@ -1,5 +1,5 @@
-// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-download.ts, apps/client/src/renderer/save-file.ts, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, apps/workstation/service/files.ts
-// The files panel's 「下载」 against the real file routes (workstation/service/files.ts) over real files: a file row's
+// carries: apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/file-download.ts, apps/client/src/renderer/save-file.ts, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-view.css, packages/files/src/files.ts
+// The files panel's 「下载」 against the real file routes (packages/files/src/files.ts) over real files: a file row's
 // download button and the open file's 「下载」 hand the file to the browser's downloads (its bytes checked by sha256),
 // a refusal reads in words, and a phone (390) taps the same button without hovering. With a phone app that saves files
 // (dev.30 M-BRIDGE) the same button hands the app the host route instead, its failure in the panel's words. Screenshots go to
@@ -15,7 +15,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import { readSessionFiles, sessionFileDownload } from '../../workstation/service/files.ts';
+import { readSessionFiles, sessionFileDownload } from '../../../packages/files/src/index.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture, fixtureAssets } from './fixture.mjs';

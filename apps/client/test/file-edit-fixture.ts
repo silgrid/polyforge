@@ -1,6 +1,6 @@
 // A host whose session files the editor may change: previews name each whole file's version and whether it may be
 // replaced, and PUT file-text replaces a file's text when If-Match names its version (or is *), as
-// workstation/service/files.ts does (test/file-edit.test.ts there checks the real one).
+// packages/files/src/files.ts does (test/file-edit.test.ts there checks the real one).
 import { createHash } from 'node:crypto';
 import type { Locator, Page } from '@playwright/test';
 import { file, listing, preview, routeFiles } from './file-explorer-fixture.ts';

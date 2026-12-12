@@ -41,9 +41,6 @@ deep	apps/desktop/test/conn-host-server.mjs	packages/settings/src/config.ts
 deep	apps/desktop/test/connection-resume.test.ts	packages/session/src/adapters/types.ts
 deep	apps/desktop/test/connection-resume.test.ts	packages/settings/src/config.ts
 deep	apps/desktop/test/feedback.spec.ts	packages/host/src/feedback.ts
-deep	apps/desktop/test/file-download.spec.ts	packages/files/src/files.ts
-deep	apps/desktop/test/file-ide.spec.ts	packages/files/src/files.ts
-deep	apps/desktop/test/file-link.spec.ts	packages/files/src/files.ts
 deep	apps/desktop/test/fixture.mjs	packages/session/src/live-reply.ts
 deep	apps/desktop/test/git-identity-client.test.ts	packages/host/src/git-identity.ts
 deep	apps/desktop/test/git-identity.spec.ts	packages/host/src/git-identity.ts
@@ -54,7 +51,6 @@ deep	apps/desktop/test/host-cookie-ports.spec.ts	packages/settings/src/config.ts
 deep	apps/desktop/test/model-connections.spec.ts	packages/session/src/harnesses.ts
 deep	apps/desktop/test/model-connections.spec.ts	packages/settings/src/model-connections.ts
 deep	apps/desktop/test/model-connections.spec.ts	packages/settings/src/settings-service.ts
-deep	apps/desktop/test/preview.spec.ts	packages/files/src/preview-frame.ts
 deep	apps/desktop/test/session-running-detail.test.ts	packages/session/src/pi-background.ts
 deep	apps/desktop/test/settings.spec.ts	packages/settings/src/config/index.ts
 deep	apps/desktop/test/settings.spec.ts	packages/settings/src/settings-service.ts
@@ -85,7 +81,6 @@ deep	apps/pf/src/verbs/admin/index.ts	packages/hub/src/verbs/admin/admin.ts
 deep	apps/pf/src/verbs/admin/index.ts	packages/hub/src/verbs/admin/ops.ts
 deep	apps/pf/src/verbs/admin/index.ts	packages/hub/src/verbs/admin/projects.ts
 deep	apps/pf/src/verbs/admin/index.ts	packages/hub/src/verbs/admin/repos.ts
-deep	apps/pf/src/verbs/admin/index.ts	packages/messaging/src/verbs/admin/msg.ts
 deep	apps/pf/src/verbs/admin/render.ts	packages/hub/src/verbs/admin/ops.ts
 deep	apps/pf/src/verbs/admin/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/config/cas.ts	packages/pf-core/src/gostd/index.ts
@@ -215,7 +210,6 @@ deep	apps/station/src/engine/station.ts	packages/pf-station/src/watch/index.ts
 deep	apps/station/src/engine/station.ts	packages/session/src/task/index.ts
 deep	apps/station/src/engine/station.ts	packages/settings/src/config/index.ts
 deep	apps/station/src/engine/station.ts	packages/workspace/src/layout/index.ts
-deep	apps/station/src/event-stream.ts	packages/files/src/workspace-shell.ts
 deep	apps/station/src/event-stream.ts	packages/session/src/host.ts
 deep	apps/station/src/event-stream.ts	packages/session/src/store.ts
 deep	apps/station/src/guard/index.ts	packages/identity/src/token/index.ts
@@ -236,13 +230,6 @@ deep	apps/station/src/station-pf.ts	packages/session/src/harnesses.ts
 deep	apps/station/src/station-pf.ts	packages/settings/src/config/index.ts
 deep	apps/station/src/station.ts	packages/execution/src/butler.ts
 deep	apps/station/src/station.ts	packages/execution/src/lane-analysis.ts
-deep	apps/station/src/station.ts	packages/files/src/files.ts
-deep	apps/station/src/station.ts	packages/files/src/images.ts
-deep	apps/station/src/station.ts	packages/files/src/preview-frame.ts
-deep	apps/station/src/station.ts	packages/files/src/preview.ts
-deep	apps/station/src/station.ts	packages/files/src/uploads.ts
-deep	apps/station/src/station.ts	packages/files/src/workspace-shell.ts
-deep	apps/station/src/station.ts	packages/files/src/www.ts
 deep	apps/station/src/station.ts	packages/host/src/debug-snapshot.ts
 deep	apps/station/src/station.ts	packages/host/src/feedback.ts
 deep	apps/station/src/station.ts	packages/host/src/git-identity.ts
@@ -258,8 +245,6 @@ deep	apps/station/src/station.ts	packages/identity/src/devices.ts
 deep	apps/station/src/station.ts	packages/identity/src/origins.ts
 deep	apps/station/src/station.ts	packages/memory/src/host-memory.ts
 deep	apps/station/src/station.ts	packages/memory/src/memory.ts
-deep	apps/station/src/station.ts	packages/messaging/src/alerts.ts
-deep	apps/station/src/station.ts	packages/messaging/src/team-messages.ts
 deep	apps/station/src/station.ts	packages/session/src/adapters/claude-fork.ts
 deep	apps/station/src/station.ts	packages/session/src/adapters/types.ts
 deep	apps/station/src/station.ts	packages/session/src/claude-account.ts
@@ -323,7 +308,6 @@ deep	apps/station/test/station-engine-down.test.ts	packages/execution/src/engine
 deep	apps/station/test/station-fake.ts	packages/settings/src/config/index.ts
 deep	apps/station/test/station.test.ts	packages/contract/src/wire/client/contract.ts
 deep	apps/station/test/station.test.ts	packages/contract/src/wire/client/wire.ts
-deep	apps/station/test/station.test.ts	packages/files/src/uploads.ts
 deep	apps/station/test/station.test.ts	packages/session/src/access/index.ts
 deep	apps/station/test/station.test.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/station.test.ts	packages/session/src/store.ts
@@ -1129,7 +1113,6 @@ deep	packages/pf-station/src/jobs/deps.ts	packages/pf-engine/src/driver/prompt/i
 deep	packages/pf-station/src/jobs/deps.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/pf-station/src/jobs/deps.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/pf-station/src/jobs/deps.ts	packages/workitem/src/jobs/sessionclaim.ts
-deep	packages/pf-station/src/jobs/index.ts	packages/messaging/src/jobs/answer.ts
 deep	packages/pf-station/src/jobs/index.ts	packages/workspace/src/jobs/overrides.ts
 deep	packages/pf-station/src/jobs/index.ts	packages/workspace/src/jobs/paramsview.ts
 deep	packages/pf-station/src/jobs/placement.ts	packages/pf-core/src/gostd/index.ts

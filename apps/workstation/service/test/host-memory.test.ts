@@ -10,7 +10,7 @@ import { sse } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { createEventStreams } from '../event-stream.ts';
 import { memoryLimitMiB, oomKillCount, watchHostMemory } from '../host-memory.ts';
 import type { HostMemoryFrame } from '../host-memory.ts';
-import type { WorkspaceShell } from '../workspace-shell.ts';
+import type { WorkspaceShell } from '../../../../packages/files/src/workspace-shell.ts';
 
 const events = (kills: number) => `low 0\nhigh 0\nmax 12\noom 3\noom_kill ${kills}\noom_group_kill 0\n`;
 
