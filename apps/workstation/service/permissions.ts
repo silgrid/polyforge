@@ -142,4 +142,3 @@ export function storedAccess(harness: 'pi' | 'claude', access: Access | undefine
 export function needsAttestation(access: Access | undefined): boolean {
   return access?.enforce === 'hard';
 }
-
