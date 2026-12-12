@@ -4,9 +4,9 @@
 // listedInScope, configPath).
 
 import { dirname, join } from 'node:path';
-import { StepTiersSection } from '@polyforge/kernel';
+import { DefaultKey, StepTiersSection } from '@polyforge/kernel';
 import {
-  cellFileName, defaultConfigPath, DefaultKey, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
+  cellFileName, defaultConfigPath, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
   parseStepKey, type ConfigKey,
 } from '@polyforge/pf-core/config';
 import { goQuote } from '@polyforge/pf-core/gostd';

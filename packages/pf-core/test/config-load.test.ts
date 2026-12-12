@@ -13,9 +13,10 @@ import { join } from 'node:path';
 import { UnknownKeyError, asError } from '@polyforge/kernel';
 import {
   AmbiguityError, DaemonKeyError, DuplicateError, HostSet, Plan, dataDir,
-  defaultConfigPath, defaultServer, loadCellFile, loadConfig, memoryPolicyFor, parseConfigText, parseDaemonTable,
+  defaultConfigPath, defaultServer, loadCellFile, loadConfig, parseConfigText, parseDaemonTable,
   resolveContainerEngine, validateConfigForDaemon, zeroDaemonSettings, type Config,
 } from '../src/config/index.ts';
+import { assertProjectPolicies } from '../../../conformance/memory-policy.mts';
 import { formatDuration } from '../src/gostd/duration.ts';
 
 const MIN = 60_000_000_000n;
@@ -251,8 +252,7 @@ record = ["c"]
   const got = cfg.memoryPolicy!.get(tablesWS)!;
   assert.deepEqual(got.get('default'), { record: ['a', 'b'], skip: [] });
   assert.deepEqual(got.get('alpha'), { record: ['c'], skip: null });
-  assert.deepEqual(memoryPolicyFor(got, 'alpha'), { record: ['a', 'b', 'c'], skip: [] });
-  assert.deepEqual(memoryPolicyFor(got, 'beta').record, ['a', 'b']);
+  assertProjectPolicies(got);
 });
 
 test('TestMemoryPolicyFamilyRefusals', () => {
