@@ -847,7 +847,8 @@ ok '产品版本规则：生成产物与规则源逐字节一致' node "$KIT/gen
 ok '产品版本规则：JS 副本和 Python 段的漂移均会被拒，检查不改文件' bash -c '
   set -e
   repo=$1; copy=$2
-  files=(tools/release/gen-release-order.mjs packages/shared/src/release-order.mjs tools/release/vm/files/pf-channel)
+  files=(tools/release/gen-release-order.mjs packages/shared/src/release-order.mjs tools/release/vm/files/pf-channel
+    internal/docfrag/releaseorder.go)
   for file in "${files[@]}"; do
     mkdir -p "$copy/${file%/*}"
     cp "$repo/$file" "$copy/$file"

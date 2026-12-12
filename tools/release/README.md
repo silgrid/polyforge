@@ -44,7 +44,7 @@ git -C "$(dirname "$PR")/release" checkout --detach <新 sha>           # 下次
 - 发布途中要修 R：在 lane 分支改、合进集成分支、提交，再把发布 worktree 移到新提交。新旧提交之间的改动全部在 `tools/release/**` 里时可以直接 `--resume <step>`（用新的 R，快照仍是冻结的旧提交，dev-release.sh 会打印说明）；改到别处就只能 `--resume freeze`（重建快照，之后各步全部重跑），dev-release.sh 会拒绝更晚的续跑。
 - 只发主页（site）也从提交取 `apps/site`、`tools/release/lib/envelope.mjs`、`packages/shared/src`，同样要求干净、detached。
 
-版本准入与排序：`lib/release-version.mjs`（`version_valid`、`version_in_line`、`version_cmp`）与 `vm/lib/stage.mjs` 都从同一 checkout 导入 `packages/shared/src/release-order.mjs`；preflight 用 stage.mjs 比较镜像目录的上线系列，staging 另查 index 并计算保留顺序。它不替代服务端部署 SQL 的版本范围。规则源是 `tools/release/gen-release-order.mjs`；从仓库根用 `node tools/release/gen-release-order.mjs --write` 同步 JS（shared）和 `pf-channel` 内嵌的 Python 段，发版自测用 `--check` 检查漂移。不要手改生成物。
+版本准入与排序：`lib/release-version.mjs`（`version_valid`、`version_in_line`、`version_cmp`）与 `vm/lib/stage.mjs` 都从同一 checkout 导入 `packages/shared/src/release-order.mjs`；preflight 用 stage.mjs 比较镜像目录的上线系列，staging 另查 index 并计算保留顺序。它不替代服务端部署 SQL 的版本范围。规则源是 `tools/release/gen-release-order.mjs`；从仓库根用 `node tools/release/gen-release-order.mjs --write` 同步 JS（shared）、`pf-channel` 内嵌的 Python 段和 Go 的 `internal/docfrag/releaseorder.go`（升级说明碎片判断「最新 tag」用它），发版自测用 `--check` 检查漂移。不要手改生成物。
 
 ## 发布类型与产物
 
