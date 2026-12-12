@@ -1,4 +1,4 @@
-// carries: packages/files/src/files.ts apps/station/src/station.ts
+// carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts
 // GET /api/sessions/<id>/file-search?path=<relative path>: the regular files below the session's working directory whose
 // path ends with the given path at a segment boundary (files.ts searchSessionFiles) — what a reply's file link falls back
 // to when its path is not found where it says. Read-only, limited to the working directory, capped in matches and in
@@ -17,11 +17,11 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/src/config.ts';
-import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '../src/files.ts';
-import type { WorkspacePlace } from '../src/files.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '@polyforge/files';
+import type { WorkspacePlace } from '@polyforge/files';
+import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
@@ -313,8 +313,7 @@ test('GET workspace-search answers the other workspaces\' matches behind the hos
     headers: { cookie, origin, 'sec-fetch-site': 'same-origin', 'content-type': 'application/octet-stream' } })).status, 404);
 });
 
-// GET /api/sessions/<id>/file-index: the files the composer's 「@」 menu filters (files.ts indexSessionFiles; polyforge#286
-// dev.30 SLASHCMD), read inside the same boundary as the search.
+// GET /api/sessions/<id>/file-index: the files the composer's 「@」 menu filters (files.ts indexSessionFiles), read inside the same boundary as the search.
 test('the index lists the files below the working directory, shallow ones first, inside the search\'s boundary', linux, async t => {
   const { base, workspace, cwd, put } = await tree(t);
   await put('src/lib/file fuzzy.ts');

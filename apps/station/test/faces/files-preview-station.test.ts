@@ -1,5 +1,5 @@
-// carries: packages/files/src/preview.ts apps/station/src/station.ts apps/station/src/src.ts
-// The preview end to end (polyforge#286 dev.31 PREVIEW): the station as the launcher starts it (src.ts, its engine in
+// carries: apps/station/src/faces/files.ts packages/files/src/preview.ts apps/station/src/station.ts apps/station/src/src.ts
+// The preview end to end: the station as the launcher starts it (src.ts, its engine in
 // process), a small HTTP server with a WebSocket and the repository's own Vite as dev servers in processes of their
 // own, everything reached through /preview/<port>/ with the host login. Hermetic: HOME, the config and the data dir in
 // a fresh temp dir, no process.env inherited but PATH, an AIHub address nothing listens on.
@@ -15,14 +15,14 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { later, stop } from '../../../apps/station/test/fixtures/teardown.ts';
-import { openWebSocket } from './preview-ws.ts';
+import { later, stop } from '../fixtures/teardown.ts';
+import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 120_000 };
-const service = fileURLToPath(new URL('../../../apps/station', import.meta.url));
-const workflows = fileURLToPath(new URL('../../../workflows', import.meta.url));
-const vite = fileURLToPath(new URL('../../../node_modules/vite/bin/vite.js', import.meta.url));
-const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
+const service = fileURLToPath(new URL('../..', import.meta.url));
+const workflows = fileURLToPath(new URL('../../../../workflows', import.meta.url));
+const vite = fileURLToPath(new URL('../../../../node_modules/vite/bin/vite.js', import.meta.url));
+const upstreamScript = fileURLToPath(new URL('./files-preview-upstream.mjs', import.meta.url));
 const password = 'fixture preview password';
 const PATH = process.env.PATH ?? '/usr/bin:/bin';
 

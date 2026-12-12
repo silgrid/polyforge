@@ -1,12 +1,11 @@
-import type { ImageAttachment } from '../../session/src/adapters/types.ts';
-import { HttpError, record } from '../../../apps/station/src/http.ts';
+import { failure } from './access.ts';
 
 const maxImages = 4;
 const maxImageBytes = 2 * 1024 * 1024;
 const maxTotalBytes = 4 * 1024 * 1024;
 export const maxSessionCommandBytes = 6 * 1024 * 1024;
 
-type Mime = ImageAttachment['mimeType'];
+export type Mime = 'image/png' | 'image/jpeg' | 'image/gif' | 'image/webp';
 
 export function matchesMime(bytes: Buffer, mimeType: Mime): boolean {
   switch (mimeType) {
@@ -17,15 +16,15 @@ export function matchesMime(bytes: Buffer, mimeType: Mime): boolean {
   }
 }
 
-export function readImages(input: unknown): ImageAttachment[] {
+export function readImages(input: unknown): { type: 'image'; mimeType: Mime; data: string }[] {
   if (input === undefined) return [];
-  const invalid = () => new HttpError(400, '图片无效，请选择 PNG、JPEG、GIF 或 WebP。', { accepted: false });
-  const oversized = () => new HttpError(413, '最多发送 4 张图片，单张不超过 2 MiB，合计不超过 4 MiB。', { accepted: false });
+  const invalid = () => failure(400, '图片无效，请选择 PNG、JPEG、GIF 或 WebP。', { accepted: false });
+  const oversized = () => failure(413, '最多发送 4 张图片，单张不超过 2 MiB，合计不超过 4 MiB。', { accepted: false });
   if (!Array.isArray(input)) throw invalid();
   if (input.length > maxImages) throw oversized();
   let total = 0;
   return input.map(value => {
-    const image = record(value);
+    const image = value && typeof value === 'object' && !Array.isArray(value) ? value : undefined;
     const mimeType = image?.mimeType;
     const data = image?.data;
     if (image?.type !== 'image' || typeof data !== 'string' || data.length === 0 ||

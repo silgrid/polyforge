@@ -5,15 +5,13 @@ import { closeSync, constants, existsSync, openSync, readlinkSync } from 'node:f
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { authorizedCwd } from '../../settings/src/config.ts';
+import { PfError } from '@polyforge/kernel';
+import { authorizedCwd, failure } from './access.ts';
 import { relativeNames } from './files.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { nodeCompileCacheEnv } from '../../../apps/station/src/compile-cache.ts';
-import { withUserBin } from '../../host/src/user-bin.ts';
-import { pfConfigEnvironment } from '../../../apps/station/src/station-pf.ts';
 import { sessionMarker } from './preview.ts';
 
+type Data = Record<string, unknown>;
+type Environment = (home: string, path: string) => { path: string; env: NodeJS.ProcessEnv };
 /** Terminals the whole workstation runs at once, for every login and page (two windows of four). */
 export const maxWorkspaceShells = 8;
 const maxInputBytes = 16 * 1024;
@@ -205,13 +203,13 @@ export function shellSize(body: Data) {
   const { cols, rows } = body;
   if (typeof cols !== 'number' || !Number.isInteger(cols) || cols < 2 || cols > 400 ||
       typeof rows !== 'number' || !Number.isInteger(rows) || rows < 1 || rows > 200) {
-    throw new HttpError(400, 'Invalid terminal dimensions.');
+    throw failure(400, 'Invalid terminal dimensions.');
   }
   return { cols, rows };
 }
 
 /** A descriptor of `dir`, which must be a canonical path (no symlink anywhere) to a directory; else `refusal`. */
-function pin(dir: string, refusal: HttpError): number {
+function pin(dir: string, refusal: PfError): number {
   let fd: number | undefined;
   try {
     fd = openSync(dir, constants.O_RDONLY | constants.O_DIRECTORY | constants.O_NOFOLLOW);
@@ -223,19 +221,19 @@ function pin(dir: string, refusal: HttpError): number {
 
 function sessionDirectory(workspace: string, path: string): string {
   const cwd = authorizedCwd(workspace, path);
-  if (!cwd) throw new HttpError(403, 'Session directory must resolve inside the workstation workspace.');
+  if (!cwd) throw failure(403, 'Session directory must resolve inside the workstation workspace.');
   return cwd;
 }
 
-function pinDarwin(dir: string, refusal: HttpError, folder?: string): number {
+function pinDarwin(dir: string, refusal: PfError, folder?: string): number {
   // Darwin's O_NOFOLLOW_ANY (not exposed by Node) rejects symlinks in *every* component in one open.
   try {
     return openSync(folder === undefined ? dir : join(dir, folder), constants.O_RDONLY | constants.O_DIRECTORY | 0x20000000);
   } catch (error) {
     if (folder === undefined) throw refusal;
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EACCES' || code === 'EPERM') throw new HttpError(403, 'Cannot open the terminal in this folder.');
-    throw new HttpError(404, 'Terminal folder not found.');
+    if (code === 'EACCES' || code === 'EPERM') throw failure(403, 'Cannot open the terminal in this folder.');
+    throw failure(404, 'Terminal folder not found.');
   }
 }
 
@@ -255,8 +253,8 @@ function pinBelow(fd: number, folder: string): number {
   } catch (error) {
     closeSync(current);
     const code = (error as NodeJS.ErrnoException).code;
-    if (code === 'EACCES' || code === 'EPERM') throw new HttpError(403, 'Cannot open the terminal in this folder.');
-    throw new HttpError(404, 'Terminal folder not found.');
+    if (code === 'EACCES' || code === 'EPERM') throw failure(403, 'Cannot open the terminal in this folder.');
+    throw failure(404, 'Terminal folder not found.');
   }
 }
 
@@ -354,8 +352,11 @@ export class WorkspaceShell {
   private readonly shells = new Map<string, Shell>();
   private closing = false;
 
+  private readonly environment: Environment;
+
   constructor(workspace: string, isActive: (token: string) => boolean,
-    options: { detachedMs?: number; replayBytes?: number; lifetimeMs?: number; sessionRoot?: (cwd: string) => string; darwinPty?: string } = {}) {
+    options: { detachedMs?: number; replayBytes?: number; lifetimeMs?: number; sessionRoot?: (cwd: string) => string; darwinPty?: string; environment?: Environment } = {}) {
+    this.environment = options.environment ?? ((_, path) => ({ path, env: {} }));
     this.workspace = workspace;
     this.active = isActive;
     this.sessionRoot = options.sessionRoot ?? (() => workspace);
@@ -392,27 +393,27 @@ export class WorkspaceShell {
   }
 
   private authorize(token: string): void {
-    if (!this.active(token)) throw new HttpError(401, 'Workstation login required.');
-    if (this.closing) throw new HttpError(503, 'Workstation is shutting down.');
+    if (!this.active(token)) throw failure(401, 'Workstation login required.');
+    if (this.closing) throw failure(503, 'Workstation is shutting down.');
   }
 
   /** Terminal input (`{type:'input', data}`) or a new size (`{type:'resize', cols, rows}`). */
   write(id: string, token: string, body: Data): void {
     this.authorize(token);
     const shell = this.shells.get(id);
-    if (!shell || shell.stopping || shell.token !== token) throw new HttpError(404, 'Terminal not found.');
+    if (!shell || shell.stopping || shell.token !== token) throw failure(404, 'Terminal not found.');
     let message: Data;
     if (body.type === 'input' && typeof body.data === 'string' && body.data) {
-      if (Buffer.byteLength(body.data) > maxInputBytes) throw new HttpError(413, 'Terminal input is too large.');
+      if (Buffer.byteLength(body.data) > maxInputBytes) throw failure(413, 'Terminal input is too large.');
       message = { type: 'input', data: Buffer.from(body.data).toString('base64') };
     } else if (body.type === 'resize') {
       message = { type: 'resize', ...shellSize(body) };
     } else {
-      throw new HttpError(400, 'Expected terminal input or resize.');
+      throw failure(400, 'Expected terminal input or resize.');
     }
     const frame = `${JSON.stringify(message)}\n`;
     if (shell.child.stdin.writableLength + Buffer.byteLength(frame) > maxQueuedBytes) {
-      throw new HttpError(429, 'Terminal input is backed up.');
+      throw failure(429, 'Terminal input is backed up.');
     }
     shell.child.stdin.write(frame);
   }
@@ -448,9 +449,9 @@ export class WorkspaceShell {
     this.authorize(token);
     const shell = this.shells.get(id);
     // The code tells a page that the terminal is gone (reaped, stopped, a restarted host) from a stream it lost.
-    if (!shell || shell.stopping || shell.token !== token) throw new HttpError(404, 'Terminal not found.', { code: 'terminal-gone' });
+    if (!shell || shell.stopping || shell.token !== token) throw failure(404, 'Terminal not found.', { code: 'terminal-gone' });
     if (typeof since !== 'number' || !Number.isSafeInteger(since) || since < 0 || since > shell.output.total) {
-      throw new HttpError(400, 'Invalid terminal output offset.');
+      throw failure(400, 'Invalid terminal output offset.');
     }
     const previous = shell.sink;
     shell.sink = undefined;
@@ -474,38 +475,31 @@ export class WorkspaceShell {
   open(sink: ShellSink, token: string, sessionCwd: string | undefined, dimensions: ReturnType<typeof shellSize>, folder?: string): string {
     this.authorize(token);
     if (folder !== undefined && (sessionCwd === undefined || !relativeNames(folder))) {
-      throw new HttpError(400, 'Expected a folder relative to the session directory.');
+      throw failure(400, 'Expected a folder relative to the session directory.');
     }
     this.revokeInactive();
     const pty = process.platform === 'darwin' ? this.darwinPty : undefined;
     if (!existsSync(bash) || (pty ? !existsSync(pty) : process.platform !== 'linux' || !existsSync(python))) {
-      throw new HttpError(503, process.platform === 'darwin' ? 'Darwin terminal support is unavailable.' : 'Linux terminal support is unavailable.');
+      throw failure(503, process.platform === 'darwin' ? 'Darwin terminal support is unavailable.' : 'Linux terminal support is unavailable.');
     }
     if (this.shells.size >= maxWorkspaceShells) {
       const detached = [...this.shells.values()].filter(shell => !shell.stopping && !shell.sink).length;
-      throw new HttpError(429, `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。` +
+      throw failure(429, `主机最多同时运行 ${maxWorkspaceShells} 个终端，请先关闭其他终端。` +
         (detached ? `其中 ${detached} 个已断开连接，${this.detachedMs / 60_000} 分钟内没有页面接回会自动结束。` : ''));
     }
     const home = homedir();
-    if (!isAbsolute(home)) throw new HttpError(503, 'The workstation HOME is unavailable.');
+    if (!isAbsolute(home)) throw failure(503, 'The workstation HOME is unavailable.');
     const dir = sessionCwd === undefined ? this.workspace : sessionDirectory(this.sessionRoot(sessionCwd), sessionCwd);
-    const refusal = sessionCwd === undefined ? new HttpError(503, '工作空间根目录不可用，终端未启动。')
-      : new HttpError(409, 'Session directory changed while opening the terminal.');
+    const refusal = sessionCwd === undefined ? failure(503, '工作空间根目录不可用，终端未启动。')
+      : failure(409, 'Session directory changed while opening the terminal.');
     const pinned = pty ? pinDarwin(dir, refusal, folder) : pin(dir, refusal);
     const cwd = !pty && folder !== undefined ? pinBelow(pinned, folder) : pinned;
     const id = randomUUID();
     let child: Shell['child'];
     try {
-      // A fresh allowlist for the supervisor as well as for Bash: service variables (PF_STATION_PASSWORD and the like),
-      // auth tokens and agent sockets stay out. pf's own configuration comes in with the values the service's pf calls
-      // use (station-pf.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does. A host that runs
-      // as root has IS_SANDBOX=1 in its container environment; the terminal keeps it, as Claude Code's root check needs it.
-      const passed = Object.fromEntries([...pfConfigEnvironment, 'IS_SANDBOX'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
-      const systemPath = '/usr/local/bin:/usr/bin:/bin';
-      const path = withUserBin({ PATH: pty ? `${dirname(pty)}:${systemPath}` : systemPath }, home).PATH!;
-      // `pf` in the terminal starts from Node's compile cache, the one the station's step agents use (compile-cache.ts).
-      // PF_STATION_SESSION=terminal (preview.ts sessionMarker): 端口 names the terminal for a server started there.
-      const env = { ...passed, ...nodeCompileCacheEnv(), [sessionMarker]: 'terminal' };
+      const system = '/usr/local/bin:/usr/bin:/bin';
+      const { path, env: passed } = this.environment(home, pty ? `${dirname(pty)}:${system}` : system);
+      const env = { ...passed, [sessionMarker]: 'terminal' };
       const size = [String(dimensions.cols), String(dimensions.rows)];
       // The here-string needs no persistent rc file and leaves stdin free for terminal input.
       const args = pty

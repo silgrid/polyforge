@@ -1,4 +1,4 @@
-// carries: packages/files/src/workspace-shell.ts cmd/pf-pty/main_darwin.go
+// carries: apps/station/src/faces/files.ts packages/files/src/workspace-shell.ts cmd/pf-pty/main_darwin.go
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
@@ -6,11 +6,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { WorkspaceShell } from '../src/workspace-shell.ts';
+import { WorkspaceShell } from '../../src/faces/files.ts';
 
 const mac = process.platform === 'darwin';
 const size = { cols: 78, rows: 23 };
-const status = (code: number) => ({ status: code });
+const status = (code: number) => ({ httpStatus: code });
 
 test('native shell uses the bundled helper with pinned cwd, allowlisted env and terminal frames', {
   skip: !mac && process.platform !== 'linux', timeout: 30_000,
@@ -55,7 +55,7 @@ test('native shell uses the bundled helper with pinned cwd, allowlisted env and 
 
   if (mac) {
     execFileSync('go', ['build', '-o', pty, './cmd/pf-pty'], {
-      cwd: fileURLToPath(new URL('../../..', import.meta.url)), env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '0' },
+      cwd: fileURLToPath(new URL('../../../..', import.meta.url)), env: { ...process.env, GOWORK: 'off', CGO_ENABLED: '0' },
     });
     // The target of an intermediate folder symlink is still within the session, but it is not a folder choice.
     await symlink(folder, join(session, 'alias'));

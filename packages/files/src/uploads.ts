@@ -2,8 +2,8 @@ import { randomUUID } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import { lstat, mkdir, open, realpath, type FileHandle } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import { authorizedCwd } from '../../settings/src/config.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
+import { PfError } from '@polyforge/kernel';
+import { authorizedCwd, failure } from './access.ts';
 
 export const maxUploadBytes = 10 * 1024 * 1024;
 
@@ -12,8 +12,8 @@ const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_
 const fileFlags = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW;
 const maxNameBytes = 255 - 37; // Leave room for the UUID and hyphen.
 
-function changed(): HttpError {
-  return new HttpError(409, 'Upload path changed or is not a regular attachment path.');
+function changed(): PfError {
+  return failure(409, 'Upload path changed or is not a regular attachment path.');
 }
 
 function code(error: unknown): string | undefined {
@@ -52,17 +52,17 @@ async function openCwd(workspace: string, cwd: string): Promise<FileHandle> {
 }
 
 export async function storeUpload(workspace: string, cwd: string, name: string, body: Buffer, authorize?: () => void): Promise<string> {
-  if (body.length > maxUploadBytes) throw new HttpError(413, 'Attachment exceeds 10 MiB.');
+  if (body.length > maxUploadBytes) throw failure(413, 'Attachment exceeds 10 MiB.');
   if (typeof name !== 'string' || !name.trim() || name === '.' || name === '..' ||
       Buffer.byteLength(name, 'utf8') > maxNameBytes || /[/\\\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u.test(name)) {
-    throw new HttpError(400, 'Invalid attachment filename.');
+    throw failure(400, 'Invalid attachment filename.');
   }
   // Keep the returned path usable as an unquoted @ reference.
   const suffix = name.replace(/[^\p{L}\p{M}\p{N}._-]/gu, '_');
   if (!cwd || authorizedCwd(workspace, cwd) !== cwd) {
-    throw new HttpError(403, 'Working directory must resolve inside the workstation workspace.');
+    throw failure(403, 'Working directory must resolve inside the workstation workspace.');
   }
-  if (process.platform !== 'linux') throw new HttpError(503, 'Attachment storage requires Linux procfs.');
+  if (process.platform !== 'linux') throw failure(503, 'Attachment storage requires Linux procfs.');
 
   try {
     const initial = await lstat(cwd, { bigint: true });
@@ -103,10 +103,10 @@ export async function storeUpload(workspace: string, cwd: string, name: string, 
       // On failure, leave any created inode alone. A pathname unlink could remove a replacement.
       return `${attachmentsName}/${leaf}`;
     }
-    throw new HttpError(409, 'Could not allocate a unique attachment path.');
+    throw failure(409, 'Could not allocate a unique attachment path.');
   } catch (error) {
-    if (error instanceof HttpError) throw error;
+    if (error instanceof PfError) throw error;
     if (['ENOENT', 'ENOTDIR', 'ELOOP'].includes(code(error) ?? '')) throw changed();
-    throw new HttpError(500, 'Could not store attachment.');
+    throw failure(500, 'Could not store attachment.');
   }
 }

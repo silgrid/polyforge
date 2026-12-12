@@ -1,4 +1,4 @@
-// carries: packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
+// carries: apps/station/src/faces/files.ts packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
 // The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; a native station's
 // loopback address's next port), reached through the same ingress and told apart by its Host. It answers
 // /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
@@ -16,12 +16,12 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/src/config.ts';
-import { createOrigins } from '../../identity/index.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
-import { later, stop } from '../../../apps/station/test/fixtures/teardown.ts';
-import { openWebSocket } from './preview-ws.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createOrigins } from '../../../../packages/identity/index.ts';
+import { createStation } from '../../src/station.ts';
+import { later, stop } from '../fixtures/teardown.ts';
+import { openWebSocket } from './files-preview-ws.ts';
 
 const T = { timeout: 30_000 };
 const password = 'preview-origin-fixture';
@@ -31,7 +31,7 @@ const preview = 'http://127.0.0.1:30144';
 const previewHost = '127.0.0.1:30144';
 const tailnet = 'polyforge.tail1234.ts.net';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
-const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
+const upstreamScript = fileURLToPath(new URL('./files-preview-upstream.mjs', import.meta.url));
 
 type Reply = { status: number; headers: IncomingHttpHeaders; text: string };
 

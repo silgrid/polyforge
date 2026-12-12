@@ -2,21 +2,17 @@ import { execFile } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { constants, type Stats } from 'node:fs';
 import { access, lstat, link, mkdir, open, opendir, realpath, rename, rmdir, unlink, type FileHandle } from 'node:fs/promises';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
-import { pipeline } from 'node:stream/promises';
-import type { ImageAttachment } from '../../session/src/adapters/types.ts';
-import { authorizedCwd } from '../../settings/src/config.ts';
-import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
-import { matchesMime } from './images.ts';
+import { PfError } from '@polyforge/kernel';
+import { authorizedCwd, failure } from './access.ts';
+import { matchesMime, type Mime } from './images.ts';
 import { matchWorkspace } from '../../contract/src/index.ts';
-import type { RouteHandler } from '../../workspace/src/index.ts';
 
 const maxEntries = 200;
 const maxScannedEntries = 1_000;
 const maxPreviewBytes = 256 * 1024;
 /** The editor's cap: a file it edits came whole in one preview, and a save writes at most as much. */
-const maxEditBytes = maxPreviewBytes;
+export const maxEditBytes = maxPreviewBytes;
 const maxImageBytes = 5 * 1024 * 1024;
 const maxPathBytes = 4_096;
 const maxPathDepth = 64;
@@ -25,7 +21,7 @@ const directoryFlags = constants.O_RDONLY | constants.O_DIRECTORY | constants.O_
 const pathFlags = 0o10000000 | constants.O_NOFOLLOW;
 const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
 const textVersion = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
-const imageTypes = new Map<string, ImageAttachment['mimeType']>([
+const imageTypes = new Map<string, Mime>([
   ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'], ['.gif', 'image/gif'], ['.webp', 'image/webp'],
 ]);
 
@@ -48,7 +44,7 @@ function queryPath(query: string): string {
       value = decodeURIComponent(parts.join('='));
     }
   } catch {
-    throw new HttpError(400, 'Expected one valid file path.');
+    throw failure(400, 'Expected one valid file path.');
   }
   return value ?? '';
 }
@@ -62,7 +58,7 @@ export function relativeNames(path: string): boolean {
 function requestPath(query: string, file: boolean): string {
   const path = queryPath(query);
   if (!file && !path) return '';
-  if (!relativeNames(path)) throw new HttpError(400, 'Expected a path relative to the session directory.');
+  if (!relativeNames(path)) throw failure(400, 'Expected a path relative to the session directory.');
   return path;
 }
 
@@ -89,7 +85,7 @@ async function checkEntry(handle: FileHandle, path: string): Promise<void> {
   const opened = await handle.stat({ bigint: true });
   const named = await lstat(path, { bigint: true });
   if (opened.dev !== named.dev || opened.ino !== named.ino || await realpath(path) !== path) {
-    throw new HttpError(409, 'Session file path changed.');
+    throw failure(409, 'Session file path changed.');
   }
 }
 
@@ -122,8 +118,8 @@ async function listDirectory(directory: FileHandle, path: string, depth: number)
   return { path, entries, truncated };
 }
 
-function notFound(): HttpError {
-  return new HttpError(404, 'Session file or directory not found.');
+function notFound(): PfError {
+  return failure(404, 'Session file or directory not found.');
 }
 
 async function readBytes(file: FileHandle, length: number): Promise<Buffer> {
@@ -175,18 +171,18 @@ async function readFile(directory: FileHandle, leaf: string, location: string, p
   const { size } = await file.stat();
   if (image) {
     const mime = imageTypes.get(extname(leaf).toLowerCase());
-    if (!mime) throw new HttpError(415, 'Image preview requires a PNG, JPEG, GIF or WebP file.', { size });
-    if (size > maxImageBytes) throw new HttpError(413, 'Image preview is limited to 5 MiB.', { size });
+    if (!mime) throw failure(415, 'Image preview requires a PNG, JPEG, GIF or WebP file.', { size });
+    if (size > maxImageBytes) throw failure(413, 'Image preview is limited to 5 MiB.', { size });
     const bytes = await readBytes(file, size);
     await checkEntry(pinned, location);
-    if (!matchesMime(bytes, mime)) throw new HttpError(415, 'Image content does not match its file extension.', { size });
+    if (!matchesMime(bytes, mime)) throw failure(415, 'Image content does not match its file extension.', { size });
     return { path, mime, data: bytes.toString('base64'), size };
   }
   const bytes = await readBytes(file, maxPreviewBytes + 1);
   await checkEntry(pinned, location);
   const truncated = bytes.length > maxPreviewBytes;
   const text = textOf(bytes.subarray(0, maxPreviewBytes), truncated);
-  if (text === undefined) throw new HttpError(415, 'Preview requires UTF-8 text.', { size });
+  if (text === undefined) throw failure(415, 'Preview requires UTF-8 text.', { size });
   if (truncated) return { path, text, truncated, size };
   // The whole file is in hand: the editor saves against this version (writeSessionText).
   return { path, text, truncated, size, version: textVersion(bytes),
@@ -202,9 +198,9 @@ async function readFile(directory: FileHandle, leaf: string, location: string, p
 async function inSessionDirectory<T>(workspace: string, cwd: string, segments: string[],
   use: (directory: FileHandle, location: string, recheck: () => Promise<void>) => Promise<T>): Promise<T> {
   if (authorizedCwd(workspace, cwd) !== cwd) {
-    throw new HttpError(403, 'Session working directory is no longer authorized.');
+    throw failure(403, 'Session working directory is no longer authorized.');
   }
-  if (process.platform !== 'linux') throw new HttpError(503, 'Session file reads require Linux procfs.');
+  if (process.platform !== 'linux') throw failure(503, 'Session file reads require Linux procfs.');
   try {
     await using root = await openDirectory(workspace, relative(workspace, cwd).split(sep).filter(Boolean));
     await checkEntry(root, cwd);
@@ -217,11 +213,11 @@ async function inSessionDirectory<T>(workspace: string, cwd: string, segments: s
       if (nested) await checkEntry(root, cwd);
     });
   } catch (error) {
-    if (error instanceof HttpError) throw error;
+    if (error instanceof PfError) throw error;
     const code = (error as NodeJS.ErrnoException).code;
     if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') throw notFound();
-    if (code === 'EACCES' || code === 'EPERM') throw new HttpError(403, 'Cannot access session file path.');
-    throw new HttpError(500, 'Could not read session files.');
+    if (code === 'EACCES' || code === 'EPERM') throw failure(403, 'Cannot access session file path.');
+    throw failure(500, 'Could not read session files.');
   }
 }
 
@@ -323,7 +319,7 @@ function gitListing(location: string): Promise<{ files: Set<string>; folders: Se
  * `truncated` says a cap cut the list short.
  */
 export async function indexSessionFiles(workspace: string, cwd: string, query: string, limits = indexLimits) {
-  if (query) throw new HttpError(400, 'The file index does not accept query parameters.');
+  if (query) throw failure(400, 'The file index does not accept query parameters.');
   return inSessionDirectory(workspace, cwd, [], async (root, location, recheck) => {
     const git = await gitListing(location);
     const files: string[] = [];
@@ -450,7 +446,7 @@ export async function searchWorkspaces(workspace: string | ((cwd: string) => str
     const holder = places.find(place => place.path === matchWorkspace(places, absolute));
     if (!holder) return { path, matches: [], truncated: false };
     const below = absolute.slice(holder.path.length).replace(/^\//, '');
-    if (below && !relativeNames(below)) throw new HttpError(400, 'Expected a file path.');
+    if (below && !relativeNames(below)) throw failure(400, 'Expected a file path.');
     return { path, matches: [match(holder, below)], truncated: false };
   }
   requestPath(query, true);
@@ -467,7 +463,7 @@ export async function searchWorkspaces(workspace: string | ((cwd: string) => str
     try {
       found = await searchSessionFiles(typeof workspace === 'string' ? workspace : workspace(place.path), place.path, query, { ...limits, matches: limits.matches - matches.length, deadline });
     } catch (error) {
-      if (error instanceof HttpError && error.status !== 500) continue;
+      if (error instanceof PfError && error.httpStatus !== 500) continue;
       throw error;
     }
     matches.push(...found.matches.map(below => match(place, below)));
@@ -477,23 +473,19 @@ export async function searchWorkspaces(workspace: string | ((cwd: string) => str
 }
 
 const downloadChunkBytes = 256 * 1024;
+type Location = { workspace: string; cwd: string; query: string };
+type Checked = Location & { verify(): void };
+type Span = { start: number; end: number };
+type Download = Checked & {
+  range?: string;
+  ifRange?: string;
+  head?: boolean;
+  send(meta: { name: string; size: number; etag: string; modified: string; range?: Span | 'unsatisfiable' },
+    chunks: AsyncIterable<Buffer>): Promise<void>;
+};
 
-/** RFC 6266 with the exact name in RFC 8187 UTF-8 (`filename*`); the quoted fallback keeps printable ASCII only. */
-function contentDisposition(name: string): string {
-  const fallback = name.replace(/[^\x20-\x7e]|["\\%]/gu, '_');
-  const exact = encodeURIComponent(name).replace(/['()*]/g, char => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-  return `attachment; filename="${fallback}"; filename*=UTF-8''${exact}`;
-}
-
-/**
- * The one byte range a GET asks for (RFC 9110 §14): a span, 'unsatisfiable', or undefined for the whole file — also for
- * several ranges, a malformed one, an If-Range that names another version, and an empty file.
- */
-function byteRange(req: IncomingMessage, size: number, etag: string, modified: string) {
-  const header = req.headers.range;
-  if (req.method !== 'GET' || header === undefined || size === 0) return;
-  const ifRange = req.headers['if-range'];
-  if (ifRange !== undefined && ifRange !== etag && ifRange !== modified) return;
+function byteRange(header: string | undefined, size: number) {
+  if (!header || size === 0) return;
   const match = /^bytes=(\d{0,15})-(\d{0,15})$/.exec(header.trim());
   if (!match || (!match[1] && !match[2])) return;
   if (!match[1]) {
@@ -506,16 +498,9 @@ function byteRange(req: IncomingMessage, size: number, etag: string, modified: s
   return start < size ? { start, end: Math.min(last, size - 1) } : 'unsatisfiable' as const;
 }
 
-/**
- * The files panel's 「下载」: one regular file under the session's working directory, found as the previews find theirs
- * (a directory, a symlink, a special file or a path outside the directory is refused), streamed with its UTF-8 name,
- * length and validators; a GET may ask for one byte range (a resumed download). `verify` checks the host login before
- * the reply and before each chunk: a download ends with its login. A file that shrinks meanwhile cuts the reply off,
- * so it never ends as a short complete file.
- */
-async function sendSessionFile(workspace: string, cwd: string, req: IncomingMessage, res: ServerResponse, url: URL,
-  verify: () => void): Promise<void> {
-  const path = requestPath(url.search, true);
+async function download(_principal: unknown, input: Download, signal: AbortSignal) {
+  const { workspace, cwd, verify } = input;
+  const path = requestPath(input.query, true);
   const segments = path.split('/');
   const leaf = segments.pop()!;
   await inSessionDirectory(workspace, cwd, segments, async (directory, location, recheck) => {
@@ -531,48 +516,25 @@ async function sendSessionFile(workspace: string, cwd: string, req: IncomingMess
     const size = Number(bytes);
     const etag = `"${createHash('sha256').update(`${dev}:${ino}:${bytes}:${mtimeNs}`).digest('hex').slice(0, 32)}"`;
     const modified = new Date(Number(mtimeMs)).toUTCString();
-    const range = byteRange(req, size, etag, modified);
-    if (range === 'unsatisfiable') {
-      res.setHeader('content-range', `bytes */${size}`);
-      throw new HttpError(416, 'Requested range not satisfiable.');
-    }
-    const { start, end } = range ?? { start: 0, end: size - 1 };
-    const length = end - start + 1;
-    res.writeHead(range ? 206 : 200, {
-      'content-type': 'application/octet-stream', 'content-length': String(length), 'content-disposition': contentDisposition(leaf),
-      'accept-ranges': 'bytes', etag, 'last-modified': modified, ...(range && { 'content-range': `bytes ${start}-${end}/${size}` }),
-    });
-    if (req.method === 'HEAD' || length === 0) {
-      res.end();
-      return;
-    }
-    let sent = 0;
-    await pipeline(file.createReadStream({ start, end, highWaterMark: downloadChunkBytes, autoClose: false }), async function* (chunks) {
-      for await (const chunk of chunks as AsyncIterable<Buffer>) {
+    const range = input.head || (input.ifRange !== undefined && input.ifRange !== etag && input.ifRange !== modified)
+      ? undefined : byteRange(input.range, size);
+    async function* chunks() {
+      if (input.head || range === 'unsatisfiable' || !size) return;
+      const { start, end } = range ?? { start: 0, end: size - 1 };
+      let sent = 0;
+      for await (const chunk of file.createReadStream({ start, end, signal, highWaterMark: downloadChunkBytes, autoClose: false })) {
         verify();
         sent += chunk.length;
-        yield chunk;
+        yield chunk as Buffer;
       }
-      if (sent !== length) throw new HttpError(409, 'Session file changed during the download.');
-    }, res);
+      if (sent !== end - start + 1) throw failure(409, 'Session file changed during the download.');
+    }
+    await input.send({ name: leaf, size, etag, modified, range }, chunks());
   });
 }
 
-/** GET or HEAD /api/sessions/<id>/file-download?path=<relative path>: a session file's download (sendSessionFile). */
-export function sessionFileDownload(workspace: string | ((cwd: string) => string), session: (id: string) => { cwd: string } | undefined): RouteHandler {
-  return async (req, res, url, { verify }) => {
-    const match = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-download$/.exec(url.pathname);
-    if (!match) return false;
-    if (req.method !== 'GET' && req.method !== 'HEAD') throw new HttpError(405, 'Method not allowed.');
-    const found = session(match[1]);
-    if (!found) throw new HttpError(404, 'Session not found.');
-    await sendSessionFile(typeof workspace === 'string' ? workspace : workspace(found.cwd), found.cwd, req, res, url, verify);
-    return true;
-  };
-}
-
-function changedSince(): HttpError {
-  return new HttpError(412, 'Session file changed since it was read.');
+function changedSince(): PfError {
+  return failure(412, 'Session file changed since it was read.');
 }
 
 /**
@@ -595,12 +557,12 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
     await using file = await open(fdPath(pinned), constants.O_RDONLY);
     const unchanged = async () => {
       const bytes = await readBytes(file, maxEditBytes + 1);
-      if (bytes.length > maxEditBytes) throw new HttpError(413, 'Editing is limited to 256 KiB.');
-      if (textOf(bytes) === undefined) throw new HttpError(415, 'Editing requires UTF-8 text.');
+      if (bytes.length > maxEditBytes) throw failure(413, 'Editing is limited to 256 KiB.');
+      if (textOf(bytes) === undefined) throw failure(415, 'Editing requires UTF-8 text.');
       if (match !== '*' && textVersion(bytes) !== match) throw changedSince();
     };
     await unchanged();
-    if (!await replaceable(directory, pinned, stats)) throw new HttpError(403, 'The workstation cannot replace this file as it is.');
+    if (!await replaceable(directory, pinned, stats)) throw failure(403, 'The workstation cannot replace this file as it is.');
     const temporary = `${fdPath(directory)}/.pf-edit-${randomUUID()}.tmp`;
     verify();
     const created = await open(temporary, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600);
@@ -624,8 +586,8 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
       await unlink(temporary).catch(() => undefined);
       // inSessionDirectory answers a vanished path (404) and a refused one (403); anything else failed the write.
       const code = (error as NodeJS.ErrnoException).code ?? '';
-      if (error instanceof HttpError || ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM'].includes(code)) throw error;
-      throw new HttpError(500, 'Could not write the session file.');
+      if (error instanceof PfError || ['ENOENT', 'ENOTDIR', 'ELOOP', 'EACCES', 'EPERM'].includes(code)) throw error;
+      throw failure(500, 'Could not write the session file.');
     }
     // The rename itself survives a crash once the directory is synced.
     await directory.sync().catch(() => undefined);
@@ -633,60 +595,7 @@ async function writeSessionText(workspace: string, cwd: string, query: string, m
   });
 }
 
-/** The body of a request, refused with 413 past `limit` bytes. */
-async function readBody(req: IncomingMessage, limit: number, message: string): Promise<Buffer> {
-  if (Number(req.headers['content-length']) > limit) throw new HttpError(413, message);
-  let size = 0;
-  const chunks: Buffer[] = [];
-  for await (const chunk of req.iterator({ destroyOnReturn: false }) as AsyncIterable<Buffer>) {
-    size += chunk.length;
-    if (size > limit) throw new HttpError(413, message);
-    chunks.push(chunk);
-  }
-  return Buffer.concat(chunks, size);
-}
-
-/**
- * PUT /api/sessions/<id>/file-text?path=<relative path>: the files panel's 「保存」 (writeSessionText). The body is the
- * new text (`text/plain`, UTF-8), `If-Match` the quoted version the preview named, or `*` (「仍然覆盖」). `readOnly`
- * names why a session's files may not change (its workspace was deleted), 409.
- */
-export function sessionFileText(workspace: string | ((cwd: string) => string), session: (id: string) => { cwd: string } | undefined,
-  readOnly: (cwd: string) => string | undefined): RouteHandler {
-  return async (req, res, url, { verify }) => {
-    const route = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-text$/.exec(url.pathname);
-    if (!route) return false;
-    try {
-      if (req.method !== 'PUT') throw new HttpError(405, 'Method not allowed.');
-      const found = session(route[1]);
-      if (!found) throw new HttpError(404, 'Session not found.');
-      const refusal = readOnly(found.cwd);
-      if (refusal) throw new HttpError(409, refusal);
-      const [type, ...parameters] = (req.headers['content-type'] ?? '').split(';').map(part => part.trim().toLowerCase());
-      if (type !== 'text/plain' || parameters.some(parameter => parameter.startsWith('charset=') && parameter !== 'charset=utf-8')) {
-        throw new HttpError(415, 'Expected text/plain in UTF-8.');
-      }
-      const precondition = req.headers['if-match'];
-      if (precondition === undefined) throw new HttpError(428, 'Expected If-Match: the version from the file preview, or *.');
-      const match = precondition === '*' ? '*' : /^"([0-9a-f]{64})"$/.exec(precondition)?.[1];
-      if (!match) throw new HttpError(400, 'Expected If-Match: the version from the file preview, or *.');
-      const text = await readBody(req, maxEditBytes, 'Editing is limited to 256 KiB.');
-      if (textOf(text) === undefined) throw new HttpError(415, 'The new text must be UTF-8 without control characters.');
-      verify();
-      json(res, 200, await writeSessionText(typeof workspace === 'string' ? workspace : workspace(found.cwd), found.cwd, url.search, match, text, () => {
-        verify();
-        const blocked = readOnly(found.cwd);
-        if (blocked) throw new HttpError(409, blocked);
-      }));
-      return true;
-    } catch (error) {
-      if (!req.complete && !res.destroyed) res.setHeader('connection', 'close');
-      throw error;
-    }
-  };
-}
-
-const entryTaken = (name: string) => new HttpError(409, `已有同名的文件或文件夹：${name}`);
+const entryTaken = (name: string) => failure(409, `已有同名的文件或文件夹：${name}`);
 const entryKinds = new Set(['file', 'directory']);
 
 /** The kind of `leaf` in `directory` as the tree lists it, never through a symlink; a symlink or a special file is 404. */
@@ -703,7 +612,7 @@ async function entryKind(directory: FileHandle, leaf: string): Promise<'file' | 
  * Names stay raw bytes: a name that is not UTF-8 is removed too.
  */
 async function removeTree(parent: FileHandle, leaf: Buffer, depth: number): Promise<void> {
-  if (depth > maxPathDepth) throw new HttpError(413, `文件夹层级超过 ${maxPathDepth} 层，不能在这里删除。`);
+  if (depth > maxPathDepth) throw failure(413, `文件夹层级超过 ${maxPathDepth} 层，不能在这里删除。`);
   const under = (handle: FileHandle, name: Buffer) => Buffer.concat([Buffer.from(`${fdPath(handle)}/`), name]);
   {
     await using directory = await open(under(parent, leaf), directoryFlags);
@@ -729,25 +638,24 @@ type EntryRequest =
   | { op: 'rename'; path: string; name: string }
   | { op: 'delete'; path: string };
 
-function parseEntryRequest(method: string | undefined, query: string, body: Record<string, unknown> | undefined): EntryRequest {
+function parseEntryRequest(op: EntryRequest['op'], query: string, body: Record<string, unknown> | undefined): EntryRequest {
   const name = (value: unknown) => {
-    if (typeof value !== 'string' || !validName(value)) throw new HttpError(400, '名称不能为空，也不能含有 / 或控制字符，不能是 . 或 ..。');
+    if (typeof value !== 'string' || !validName(value)) throw failure(400, '名称不能为空，也不能含有 / 或控制字符，不能是 . 或 ..。');
     return value;
   };
   const path = (value: unknown, root: boolean) => {
     if (typeof value !== 'string' || (value === '' ? !root : !relativeNames(value))) {
-      throw new HttpError(400, 'Expected a path relative to the session directory.');
+      throw failure(400, 'Expected a path relative to the session directory.');
     }
     return value;
   };
-  if (method === 'DELETE') return { op: 'delete', path: path(queryPath(query), false) };
-  if (query) throw new HttpError(400, 'Expected the request in its body.');
-  if (method === 'POST') {
-    if (!entryKinds.has(body?.kind as string)) throw new HttpError(400, 'Expected kind file or directory.');
+  if (op === 'delete') return { op: 'delete', path: path(queryPath(query), false) };
+  if (query) throw failure(400, 'Expected the request in its body.');
+  if (op === 'create') {
+    if (!entryKinds.has(body?.kind as string)) throw failure(400, 'Expected kind file or directory.');
     return { op: 'create', parent: path(body?.parent, true), name: name(body?.name), kind: body!.kind as 'file' | 'directory' };
   }
-  if (method === 'PATCH') return { op: 'rename', path: path(body?.path, false), name: name(body?.name) };
-  throw new HttpError(405, 'Method not allowed.');
+  return { op: 'rename', path: path(body?.path, false), name: name(body?.name) };
 }
 
 /**
@@ -830,38 +738,27 @@ async function changeSessionEntry(workspace: string, cwd: string, request: Entry
   });
 }
 
-/**
- * /api/sessions/<id>/file-entry: the file tree's 新建文件 / 新建文件夹 (POST {parent, name, kind}), 重命名 (PATCH
- * {path, name}) and 删除 (DELETE ?path=, a folder with all inside it; nothing goes to a trash). It sits behind the host
- * login like every route in the list, so a step agent, which holds no host login, gets 401. `readOnly` names why a
- * session's files may not change (its workspace was deleted), 409.
- */
-export function sessionFileEntry(workspace: string | ((cwd: string) => string), session: (id: string) => { cwd: string } | undefined,
-  readOnly: (cwd: string) => string | undefined): RouteHandler {
-  return async (req, res, url, { verify }) => {
-    const route = /^\/api\/sessions\/([A-Za-z0-9_-]{1,128})\/file-entry$/.exec(url.pathname);
-    if (!route) return false;
-    const body = req.method === 'POST' || req.method === 'PATCH' ? await readJson(req, 16 * 1024) : undefined;
-    const request = parseEntryRequest(req.method, url.search, body);
-    const found = session(route[1]);
-    if (!found) throw new HttpError(404, 'Session not found.');
-    const refusal = readOnly(found.cwd);
-    if (refusal) throw new HttpError(409, refusal);
+export const files = {
+  download,
+  async save(_principal: unknown, { workspace, cwd, query, text, match, verify }: Checked & { text: Buffer; match: string }, signal: AbortSignal) {
+    if (text.length > maxEditBytes) throw failure(413, 'Editing is limited to 256 KiB.');
+    if (textOf(text) === undefined) throw failure(415, 'The new text must be UTF-8 without control characters.');
+    signal.throwIfAborted();
+    verify();
+    return writeSessionText(workspace, cwd, query, match, text, verify);
+  },
+  async entry(_principal: unknown, input: Checked & { op: EntryRequest['op']; body?: Record<string, unknown> }, signal: AbortSignal) {
+    const request = parseEntryRequest(input.op, input.query, input.body);
+    signal.throwIfAborted();
     try {
-      const { status, body: answer } = await changeSessionEntry(typeof workspace === 'string' ? workspace : workspace(found.cwd), found.cwd, request, () => {
-        verify();
-        const blocked = readOnly(found.cwd);
-        if (blocked) throw new HttpError(409, blocked);
-      });
-      json(res, status, answer);
+      return await changeSessionEntry(input.workspace, input.cwd, request, input.verify);
     } catch (error) {
-      if (error instanceof HttpError) throw error;
+      if (error instanceof PfError) throw error;
       const code = (error as NodeJS.ErrnoException).code ?? '';
       if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'ELOOP') throw notFound();
-      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw new HttpError(403, '主机没有权限修改这个位置。');
-      if (code === 'ENAMETOOLONG') throw new HttpError(400, '名称太长。');
-      throw new HttpError(500, '文件操作失败。');
+      if (code === 'EACCES' || code === 'EPERM' || code === 'EROFS') throw failure(403, '主机没有权限修改这个位置。');
+      if (code === 'ENAMETOOLONG') throw failure(400, '名称太长。');
+      throw failure(500, '文件操作失败。');
     }
-    return true;
-  };
-}
+  },
+};

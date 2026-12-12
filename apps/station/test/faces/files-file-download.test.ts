@@ -1,4 +1,4 @@
-// carries: packages/files/src/files.ts apps/station/src/station.ts
+// carries: apps/station/src/faces/files.ts packages/files/src/files.ts apps/station/src/station.ts
 // GET/HEAD /api/sessions/<id>/file-download?path=<relative>: the files panel's 「下载」 (files.ts sendSessionFile). One
 // regular file under the session's working directory, streamed with its UTF-8 name, length, validators and single
 // byte ranges; behind the host login, never a directory, a symlink, a special file or a path outside the directory.
@@ -14,9 +14,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/src/config.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
+import type { Adapter } from '@polyforge/session/service';
+import { readConfig } from '@polyforge/settings/service';
+import { createStation } from '../../src/station.ts';
 
 const password = 'fixture only';
 const origin = 'https://station.test';
