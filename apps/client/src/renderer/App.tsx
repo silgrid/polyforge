@@ -184,6 +184,8 @@ const DebugPanel = lazyView(() => import('./debug/DebugPanel.tsx').then(module =
     </section>);
 const WorkstationDialog = lazyView(() => import('./settings/WorkstationDialog.tsx').then(module => module.WorkstationDialog),
   ({ onClose }, failed) => <LoadDialog view={WORKSTATION_COPY.dialog.addTitle} failed={failed} onClose={onClose} />);
+const NativeHostUpdate = lazyView(() => import('./NativeHostUpdateCard.tsx').then(module => module.NativeHostUpdate),
+  () => null);
 const NativeRemoteDialog = lazyView(() => import('./settings/NativeRemoteDialog.tsx').then(module => module.NativeRemoteDialog),
   ({ onClose }, failed) => <LoadDialog view="远程 Linux 原生主机" failed={failed} onClose={onClose} />);
 
@@ -2009,6 +2011,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     {dialog === 'workstation' && hosts && <WorkstationDialog hosts={hosts}
       onClose={() => setDialog(undefined)} />}
     {dialog === 'native-remote' && nativeRemote && <NativeRemoteDialog bridge={nativeRemote} ssh={nativeSsh} onClose={() => setDialog(undefined)} />}
+    {typeof nativeRemote?.update === 'function' && nativeAvailable && <NativeHostUpdate bridge={nativeRemote} />}
     {dialog === 'choose' && connection && <Dialog title="在当前窗格打开会话" onClose={() => setDialog(undefined)}
       footer={<Button kind="primary" disabled={!canCreate} onClick={() => newSession(dialogPane.current)}>新建会话</Button>}>
       <SessionPicker rows={pickable} removedWorkspaceTitle={removedWorkspaceTitle} icon={Icon} describe={row => `${groupLabel(row)} · ${harnessLabel(row.harness)}`}

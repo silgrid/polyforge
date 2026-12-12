@@ -11,22 +11,15 @@ verify:test-desktop	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh�
 verify:service-typecheck	step	verify,gate G8.verify	G8：根 typecheck 含 service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:service-test	step	verify,gate G8.verify	G8：units apps/workstation/service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:kiri-bundle-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:boot-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:launcher-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 verify:channel-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
-verify:migrate-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 verify:site-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
 npm:test	step	verify-items.sh（service-test）	G8：units apps/workstation/service	—
 npm:test:unit	step	verify-items.sh（test-unit）	G8：units apps/client	—
 npm:test:browser	step	verify-items.sh（test-browser）	G8：browser	—
 npm:test:e2e:workstation	step	verify-items.sh（test-e2e-workstation）	G8：e2e	—
 workstation/bundle/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
-workstation/boot/*.test.mjs	step	verify-items.sh（boot-test）	G8.verify（boot）	—
-workstation/boot/test/vectors/*.test.mjs	step	verify-items.sh（boot-test）	G8.verify（boot）	—
-workstation/launcher/test/*.test.mjs	step	verify-items.sh（launcher-test）	G8.verify（launcher）	—
 workstation/channel/envelope.test.mjs	step	verify-items.sh（channel-test）	G8.verify（channel）	—
 workstation/channel/test/run-tests.sh	step	verify-items.sh（channel-test）	G8.verify（channel）	—
-workstation/migrate-v02/test/*.test.mjs	step	verify-items.sh（migrate-test）	G8.verify（migrate）	—
 site/test/build.test.mjs	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-mac.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-linux.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—

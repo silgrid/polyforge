@@ -102,6 +102,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     nativeRemote: {
       available: () => ipc.invoke(NATIVE_REMOTE_IPC.available),
       action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
+      update: action => ipc.invoke(NATIVE_REMOTE_IPC.update, action),
     },
     onHostUpdateRequest,
     onSettingsRequest,

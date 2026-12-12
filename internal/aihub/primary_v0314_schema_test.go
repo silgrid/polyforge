@@ -4,7 +4,7 @@ package aihub
 // primary machine) through the built-in AIHub's executor: a store from before
 // it migrates with `pf aihub migrate`, and a store that records it is
 // refused as aihub-schema-newer by a pf that does not embed it (rc.2's) —
-// the signal the launcher's revert reads before it restores the snapshot
+// the signal a host rollback reads before it restores the snapshot
 // taken before the upgrade.
 
 import (

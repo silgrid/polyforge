@@ -54,39 +54,31 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 ### 远程 Linux 原生首装
 
-首次打开桌面应用时，启动器的「安装远程 Linux 原生主机」不需要已有连接。填写 SSH 地址、端口和账户；先在服务器上为该账户授权界面显示的客户端公钥。首次连接须与服务器上独立取得的指纹核对；指纹变化时启动器拒绝替换。预检后从该账户的 `~/.polyforge/dev-builds/host/` 开发版列表选择可信的原生包（同名 `.sha256` 给出摘要），点「安装或修复」并确认。关闭对话框不会停止已启动的主机操作，重新连接同一主机可以查看进度。操作完成后输入主机名称，点「通过 HTTPS 保存并打开」；地址、TLS 或版本校验失败时不保存新连接。「连接已有主机」的地址和密钥表单、已签入主机页的原生管理入口、本机 Kiri 启动均保留。
+首次打开桌面应用时，启动器的「安装远程 Linux 原生主机」不需要已有连接。填写 SSH 地址、端口和账户；先在服务器上为该账户授权界面显示的客户端公钥。首次连接须与服务器上独立取得的指纹核对；指纹变化时启动器拒绝替换。预检后选择版本：频道版本（客户端所选更新频道加更稳定的频道里、满足 `minClient` 的最新一个，已验签）或该账户 `~/.polyforge/dev-builds/host/` 里的开发版（同名 `.sha256` 给出摘要，不签名），点「安装或修复」并确认。读不到频道时预检只给一条警告，仍可装开发版。关闭对话框不会停止已启动的主机操作，重新连接同一主机可以查看进度。操作完成后输入主机名称，点「通过 HTTPS 保存并打开」；地址、TLS 或版本校验失败时不保存新连接。「连接已有主机」的地址和密钥表单、已签入主机页的原生管理入口、本机 Kiri 启动均保留。
 
 两个入口共用原生对话框和主进程安装流程。首装桥只接受当前显示的本地启动器的顶层 frame；主机页不能借用这个桥，仍走其现有的来源及可见性门禁。浏览器和步骤 agent 无此入口。启动器限于公钥登录、预检、安装、进度和 HTTPS 打开，不发起升级、回滚、卸载或强制操作。SSH 私钥和读取的主机密钥都留在主进程；进度使用同一脱敏投影，不返回远端原始输出。
 
-普通账户（非 root）安装和卸载各要一次 sudo：对话框里有「sudo 密码」输入框（免密 sudo 可留空），密码随这一次操作经现有 IPC 交给主进程，只写进 `sudo -S` 的标准输入，不保存、不进日志和参数。主进程先用 `sudo -n true` 探测免密；结果分三种：成功、密码错误（提示重输）、其他失败（显示原因，可重试）。首装先以普通账户把开发包准备进 `~/.local/lib/polyforge/releases/`，再用这一次 sudo 让 root 把归档复制到 root 私有目录、核对 SHA-256、运行其中的 `hostop root-setup`（写两个 unit、sudoers、固定卸载程序，设 Tailscale operator），最后以普通账户脱离会话启动 `hostop install`。sudo 失败时不启动操作；再点「安装或修复」会复用已准备的包。
+普通账户（非 root）安装和卸载各要一次 sudo：对话框里有「sudo 密码」输入框（免密 sudo 可留空），密码随这一次操作经现有 IPC 交给主进程，只写进 `sudo -S` 的标准输入，不保存、不进日志和参数。主进程先用 `sudo -n true` 探测免密；结果分三种：成功、密码错误（提示重输）、其他失败（显示原因，可重试）。首装先以普通账户取包：频道版本由主机自己下载到 `~/.local/lib/polyforge/releases/.dl/<版本>.tar` 并 `sha256sum -c`，开发版就地 `sha256sum -c`，再解包到 `releases/<版本>/`（root 账户同样，路径在 `/opt/polyforge`）；再用这一次 sudo 让 root 把归档复制到 root 私有目录、核对 SHA-256、运行其中的 `hostop root-setup`（写两个 unit、sudoers、固定卸载程序，设 Tailscale operator），最后以普通账户脱离会话启动 `hostop install`。sudo 失败时不启动操作；再点「安装或修复」会复用已准备的包。
 
-普通账户升级、回滚和 root 一样：预检列出比当前版本新的开发包，有上一版快照时可选择回滚，确认后以本账户启动，不需要 sudo。中途断线后，重新连接时客户端发现主机操作进程已不在，就原样重跑记录的命令（加 `--resume`），由主机端决定是否继续；同一步连续中断 3 次后停下。
+普通账户升级、回滚和 root 一样：预检列出比当前版本新的开发包和频道版本，有上一版快照时可选择回滚，确认后以本账户启动，不需要 sudo。中途断线后，重新连接时客户端发现主机操作进程已不在，就原样重跑记录的命令（加 `--resume`），由主机端决定是否继续；同一步连续中断 3 次后停下。
 
 保留数据卸载（两种账户）：在管理对话框检查是否可卸载，确认后启动 `hostop uninstall`。普通账户的操作停服务后进入等待，界面提示输入 sudo 密码，点「用 sudo 密码继续卸载」运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`，再续跑原操作删入口和安装目录。安装目录已删、脚本跑不起来时，客户端直接 `rm -rf` 补完。状态、AIHub 数据、工作空间和主机列表条目保留；Serve 映射关闭失败只提示一条警告。
 
-**阶段 C 原生主机目录集成契约（尚未接入产品入口）：** `src/main/native-host-catalogue.ts` 只供桌面主进程调用，不暴露给 renderer、IPC 或步骤 agent。在既有钉定的 HTTPS 频道根下读 `channels/{release,rc}/bundle/<平台>/manifest.json`；`<平台>` 目前为 `linux-amd64` 或 `linux-arm64`，信封中的 `platform` 分别为 `linux/amd64` 或 `linux/arm64`。`release` 只查自身，`rc` 也查 `release`；404 跳过，其他获取或验签错误、重定向、签名内容和请求不符或同版本摘要/最低客户端版本冲突时，整次检查失败。按共享发布顺序返回满足 `minClient` 的最新制品，无兼容项返回 `null`；相同版本且制品一致时保留所选频道。
-
-阶段 C 应将原始 tar 放在同源路径 `channels/<频道>/bundle/<平台>/<签名版本>/polyforge-host-<签名版本>-<平台>.tar`，版本不加 `v` 也不改写。读取器只从已验签的 schema 1 `native-host` 信封确定版本、平台和归档摘要，不读附加索引、重定向、sidecar、旧 `bundle` 信封或额外信任根。它返回版本/平台/最低客户端版本、命中频道的钉定配置、归档 URI、SHA-256 和原始信封字节，不下载归档。后续调用方须拒绝归档重定向，核对完整 tar 的签名摘要和 `.release.json`，并向普通账户编排传入对应频道、选择、原始信封和未经重打包的归档。
+频道目录（`src/main/native-host-catalogue.ts`，只在主进程）读 `channels/<频道>/bundle/<平台>/manifest.json`（`release` 只查自身，`rc` 也查 `release`；404 跳过），验 Ed25519 签名，取满足 `minClient` 的最新版本；归档在同目录的 `<版本>/polyforge-host-<版本>-<平台>.tar`。版本兼容见主机的 `.release.json` / `/api/version` 里的 `minClient` 与客户端的 `NATIVE_MIN_HOST`：客户端太旧提示「请先更新客户端」，主机太旧提示「请先升级主机」。
 
 首装的浏览器夹具为 `test/native-first-use.spec.ts`。在 Linux 上构建桌面客户端后，可用本地 Electron 和 Xvfb 运行 `CLIENT_FIXTURE_ELECTRON=/path/to/electron ../../tools/netns-run.sh xvfb-run -a node test/native-first-use-electron.mjs`（在 `apps/client`，使用隔离 HOME）。该夹具使用全新应用配置和回环服务，不执行远端命令。
 
-### 原生主机升级准备（仅桌面主进程）
+### 原生主机更新卡片
 
-`nativeUIFlow.prepareRootUpgrade(version, authorized, scope)`、`dismissRootUpgrade(handle)` 和 `activateRootUpgrade(handle)` 只供受信的桌面主进程调用，主机页面、preload、renderer、IPC 和步骤 agent 都不能调用。本入口不选版本：调用方须在已授权的主机操作范围内串行调用，带同一条固定主机、端口、root 账户、记忆指纹的公钥 SSH 连接和针对该范围的授权有效性检查；不代替应用的可见性或操作门禁。只接受比当前安装新的本地开发包，不走签名频道入口。
+主机页面（桌面客户端里）打开时和之后每 5 分钟，经该主机保存的 SSH 目标在后台准备更新：取主机开发版目录和频道里比当前版本新的最新一个（上一次以 rolled-back 结束的同版本同摘要不再提示），在主机上取包解包，写 `<状态>/host/prepared.json`：
 
-准备复用手动入口的预检、开发包路径/所有权、归档摘要和兼容声明校验，以及 release 的路径/所有权/来源核对。即使可复用暂存 release，亦会核对所选归档的字节；不会用列表、包内的未核验声明或已落包记录单独证明准备完成。检查前后当前安装来源和版本、会话、客户端既有意图、主机活动记录/hold 与最近归档结果；同版本同摘要的最近升级已回滚时不提示，手动入口不变。完整准备凭据只存在同一个主进程控制器内，绑定原登录、当前安装/来源、主机操作记录与目标摘要；展示只含随机句柄、版本和 dev 来源。句柄不是锁或启动许可。准备不弹确认、不写操作意图、不发请求、不暂停、不启动或恢复操作；只可能留下经现有机制原子落地的 release，不写 `prepared.json`、不清理旧候选。
+```json
+{"v":1,"version":"0.3.0-rc.6","source":{"type":"channel","channel":"rc","sha256":"…"},"release":"/opt/polyforge/releases/0.3.0-rc.6"}
+```
 
-显式激活有效句柄才调用现有桌面确认；该次句柄随后作废，不论接受、拒绝或结果不明。稍后只撤销句柄，新一次准备会取代旧句柄。切换/关闭视图须由调用方立即撤销 `scope`（切回不能恢复旧授权）。确认后复核相同登录、已安装版本/来源及操作状态、选定归档与已暂存 release 的准确版本和摘要，不重新落包；再写原操作意图、沿用原派发。如果确定尚未派发就失去授权，恢复原意图；派发结果不明时保留新意图，交给原进度查询，不自动重发。
+开发版的 `source` 是 `{"type":"dev","sha256":"…"}`。它不是锁：任何操作都能直接开始，下一次准备直接覆盖它，并删掉上一份没点的版本（当前、上一版本和操作记录里提到的除外）；版本不比当前新、或 release 的来源对不上时视为没有。左下角 `NativeHostUpdateCard` 显示「主机有新版本 X（频道/开发版），点击更新」；点击后经应用确认启动 `hostop upgrade`，卡片每 2 s 查询一次，进度条按步骤前进，验证一段显示倒计时；页面重载后会接着显示进行中的升级。「稍后」只隐藏到下一个版本。
 
-尚无产品调用方。现有 host-page 守卫证明发送者是当前主机页面，但原生管理对话框可选另一台 SSH 目标，入站的 `shown` 检查不涵盖确认期间，且手动请求返回即断开 SSH。后续接线仍须证明同目标且限定在管理视图，排除首装、无关页面、普通账户与本机 Kiri，持续核对可见性并接入既有每主机忙槽。主机事务锁仍是最终门禁；不得把普通 `start(version)` 当作对特定已准备摘要的确认。频道升级、调度、卡片接线及真机验证不在此切片。
-
-### 原生主机升级提示（仅隔离 renderer）
-
-`NativeHostUpdateCard` 是左下角非模态提示，不遮罩、不抢焦点。只有调用方传入 `PreparedNativeUpgrade` 才呈现；版本号原样显示，来源区分频道（可选频道名）和本地构建。只有已知有说明的频道版本显示「查看更新日志」，使用版本弹层已有的固定发布页 `releasesUrl`；不探测或接收外部地址，本地构建没有说明链接。「稍后」只关闭提示；「更新并重启」只在用户激活时调用传入的异步回调，等待期间不重复调用。操作接管进度后由调用方撤下提示；回调拒绝时卡片不自动重试，也不推断主机没有变更。
-
-本切片不接入产品。预检/版本列表、版本消息、首装签名目录和操作进度都不是原生升级准备信号。上面的 root 开发包切片提供主进程内的准备结果；实际接线仍需可信桌面上下文投影绑定当前已授权原生主机及制品的候选。调用方负责在切换主机或候选失效时撤卡（按主机和候选标识重新挂载），按候选记录「稍后」的界面状态，提供运行中步骤上下文，并在用户确认时由既有可信升级流程重新核对目标与门禁；卡片的类型不是授权凭证。
-
-用已安装的 Chromium 从仓库根运行 `env -u NODE_ENV npm run test:browser -w polyforge-client -- --config=test/native-host-update-card.config.ts`。该配置只在环回地址服务单页 fixture，不启动主机和桌面桥，截图保存在测试输出目录。`0.121.0` 只是浅色截图样本。446×306 的裁剪检查卡片和主按钮的边界、字号、内边距及动作排列；260px 深色裁剪检查紧凑排版下长版本可完整换行、操作按钮仍能同排。用例也覆盖键盘、稍后和等待中的防重复调用。这不是桌面安装包或真机验收。
+隔离夹具：`env -u NODE_ENV npm run test:browser -w polyforge-client -- --config=test/native-host-update-card.config.ts`（只在环回地址服务单页，不启动主机和桌面桥）。
 
 ### Playwright 并行
 
@@ -153,11 +145,17 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 - 分块和主脚本一样放在 `assets/` 下、按内容哈希命名，主机的静态服务同样压缩并长期缓存；service worker 安装时只预缓存首屏文件，分块在第一次使用时缓存。
 - 测试：`test/lazy-views.spec.ts`（桌面：每个入口、占位、404、文件栏焦点、Mac 应用的添加远程主机）和 `test/mobile-lazy-views.spec.ts`（手机三档）。
 
-### Darwin 原生主机监督（仅主进程，未接入）
+### Mac 原生本机主机（仅主进程）
 
-`src/main/darwin-supervisor.ts` 由 Electron 主进程创建；不提供 preload、IPC、renderer 或步骤 agent 入口。接线方提供 `<状态>/host/hold` 路径，以及每次启动时从 `current` 取得的 AIHub、station 命令参数和环境。内核先拉起 AIHub，等回环 `/api/v1/me` 就绪再拉起 station。脚本只需创建或删除原有的 `hold`；创建后等待 station 退出再停 AIHub，删除后按原顺序启动。非预期退出按组件从 1 秒起倍增、最多 30 秒；5 分钟内累计第 3 次非预期退出调用 `onCrashLoop`，通知与菜单表现由接线方处理。
+打包的 Apple Silicon 应用里，没有内置 Kiri 的包、或本机已装原生主机（`~/.local/lib/polyforge/current` 存在）时，本机主机走原生，Kiri 入口隐藏；否则仍按 Kiri 方式启动。入口都在 Electron 主进程（`darwin-host*.ts`），没有 preload、IPC、renderer 或步骤 agent 入口。
 
-接线方从既有主机操作流程提供同步 `hostOpActive`；`quit()` 在操作进行中返回 `false`，否则永久停止本实例，并在子进程按序退出后返回 `true`。它不读取或续跑操作记录，也不负责窗口、登录项或防睡眠。Linux 夹具见 `test/darwin-supervisor.test.ts`；当前应用仍按原方式启动本机主机，未进行 Mac 真机验证。
+- **拉起**：应用启动时先结束上次留下、监听 8420 和主机端口（`host.json`，默认 30143）且程序在安装目录下的子进程；`host-op.json` 显示进行中而进程已不在（且不是 stuck）时，原样重跑记录的命令加 `--resume`；然后由 `darwin-supervisor.ts` 先起 `current/bin/pf aihub`，就绪后起 `current/runtime/bin/node --env-file=<状态>/host/station.env current/station/station.mjs`。`hold` 存在时两者都停、不再拉起；崩溃退避 1–30 秒，5 分钟内崩 3 次发通知、菜单显示「反复崩溃」。
+- **窗口与菜单栏**：关窗只隐藏，主机继续跑；菜单栏有「打开 Polyforge」（打开本机主机页面，用 `host-key` 登录）、「暂停接活 / 恢复接活」（`pf pause|resume --host`）、「安装本机主机 / 更新本机主机到 X」、「回到上一版本」、「卸载本机主机…」、「开机自启」（`app.setLoginItemSettings`；由登录项打开时不弹窗口）、「退出（停止本机主机）」——有步骤在跑时先确认；主机操作进行中不退出。`pf --json ops status` 显示有工单步骤或任务轮次在跑时开 `powerSaveBlocker('prevent-app-suspension')`，合盖睡眠挡不住。
+- **首装、升级、回滚**：候选取频道签名信封里的 `bundle/darwin-arm64`（验签与 sha256）和 `~/.polyforge/dev-builds/host/` 里带 `.sha256` 的最新开发版，取较新者。客户端把包下载或复制到 `releases/.dl/`，用打包工具的验包核对 sha256 与布局，解到 `releases/<版本>.partial`、写入来源后改名发布；然后脱离应用启动该版本自带的 `runtime/bin/node hostop/hostop.mjs install|upgrade|rollback`。hostop 在 Mac 上停/起服务就是建/删 `hold` 并等端口上的监听者消失或稳定，`current` 用 rename(2) 切换，快照、迁移、验证（四项就绪后稳定 5 秒）、回滚与 Linux 共用同一流程和 `host-op.json` / `ops/<op>.jsonl` 格式；结果按最后一个事件发通知。另一组件已准备好的版本（`<状态>/host/prepared.json`，且 `releases/<版本>` 已在）也作为候选，没有就跳过。
+- **卸载**：同一个 hostop 的 `uninstall`：暂停、建 `hold` 等子进程停下，删 `~/.local/bin/pf` 和安装目录；提交后应用关掉登录项，勾选「同时删除主机数据」时最后删 `<状态>`；工作空间目录永不删。
+- **应用自更新**：开始替换前，主机操作进行中就不更新；否则先 `pf pause --host`，主机不空闲时可「强制继续」、继续等或取消（取消即 `pf resume --host`）。新应用起来时主机重新启动，暂停随之清除。
+
+Linux 夹具：`test/darwin-host.test.ts`、`test/darwin-supervisor.test.ts`、`../workstation/hostop/test/darwin-host.test.mjs`；未在 Mac 真机验证。
 
 ### macOS Apple Silicon（macOS 13+）
 
