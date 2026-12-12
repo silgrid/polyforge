@@ -136,7 +136,7 @@ export interface SessionCommand {
   source: SessionCommandSource;
 }
 
-/** A session's commands; `unavailable` says why the Harness's own are not offered (a restricted permission profile). */
+/** A session's commands; `unavailable` says why the Harness's own are not offered (a workflow-author or butler session). */
 export interface SessionCommands {
   commands: SessionCommand[];
   unavailable?: string;

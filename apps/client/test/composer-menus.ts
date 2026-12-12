@@ -175,12 +175,12 @@ export async function checkSlashPalette(page: Page, request: APIRequestContext, 
 }
 
 /**
- * A session whose Harness offers no commands (a restricted permission profile, the workflow-author session) lists the
- * page's own but /compact, which its runtime refuses, and says why; /compact typed out is stopped in the page (SLASHFIX B1).
+ * A session whose Harness offers no commands (a workflow-author or butler session) lists the page's own but /compact,
+ * which its runtime refuses, and says why; /compact typed out is stopped in the page.
  */
-export async function checkRestrictedPalette(page: Page, request: APIRequestContext, kind: Kind) {
+export async function checkCommandlessPalette(page: Page, request: APIRequestContext, kind: Kind) {
   await openComposerSession(page, request);
-  const reason = '受限权限档的会话不提供扩展命令与技能。';
+  const reason = '工作流编写会话和管家会话不提供扩展命令与技能。';
   await page.route('**/api/agent/seed-pi', route => route.request().postDataJSON()?.type === 'get_commands'
     ? route.fulfill({ json: { commands: [], unavailable: reason } }) : route.fallback());
   const message = box(page);

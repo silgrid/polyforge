@@ -215,35 +215,3 @@ test('the data-dir lock: a live holder refuses the start naming its pid; nothing
     await rm(w.dir, { recursive: true, force: true });
   }
 });
-
-function postJSON(sock: string, path: string, body: string): Promise<{ status: number; body: string }> {
-  return new Promise((resolve, reject) => {
-    const req = request({ socketPath: sock, path, method: 'POST', headers: { Connection: 'close', 'Content-Type': 'application/json' } }, (res) => {
-      let b = '';
-      res.on('data', (d: Buffer) => (b += d.toString()));
-      res.on('end', () => resolve({ status: res.statusCode ?? 0, body: b }));
-    });
-    req.on('error', reject);
-    req.end(body);
-  });
-}
-
-test('the upgrade drain: an idle Host answers upgrading; new work is then refused DAEMON-409 naming only entries that exist', T, async () => {
-  const w = await world();
-  const r = station(w, flags(w));
-  try {
-    await waitStatus(r, w.sock);
-    const d = await postJSON(w.sock, '/ops/drain', '{"upgrade":true}');
-    assert.equal(d.status, 200, d.body);
-    assert.deepEqual(Object.keys(JSON.parse(d.body)), ['detail', 'forced', 'upgrading']);
-    const c = await postJSON(w.sock, '/jobs/wi_drainprobe01/claim', '{}');
-    assert.equal(c.status, 409, c.body);
-    assert.match(c.body, /DAEMON-409.*draining for an upgrade/);
-    assert.match(c.body, /run the update again from Settings → 主机 → 「检查更新」, or restart the host container/);
-    assert.doesNotMatch(c.body, /pf ops shutdown|pf daemon ensure/, 'no deleted verb is named');
-    assert.equal(await stop(r), 0, r.stderr());
-  } finally {
-    await stop(r);
-    await rm(w.dir, { recursive: true, force: true });
-  }
-});

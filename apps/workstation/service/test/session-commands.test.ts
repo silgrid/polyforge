@@ -143,11 +143,11 @@ test('a Claude session answers get_commands without starting it, then by the nam
   ] });
 });
 
-test('a session under a restricted permission profile offers none of the Harness\'s commands and starts nothing to say so', { timeout: 10_000 }, async t => {
+test('every authorization point lists the Harness\'s commands natively; a butler session offers none and starts nothing to say so', { timeout: 10_000 }, async t => {
   const { serve } = await fixture(t);
   const starts: RuntimeInput[] = [];
   let listed = 0;
-  const restricted = (): Adapter => ({
+  const adapter = (): Adapter => ({
     available: async () => true,
     accessCapability: async () => ({ refusal: () => undefined }),
     commands: async () => { listed++; return [{ name: 'review', source: 'command' }]; },
@@ -157,23 +157,26 @@ test('a session under a restricted permission profile offers none of the Harness
         commands: async () => { listed++; return [{ name: 'review', source: 'extension' }]; } };
     },
   });
-  const station = await serve({ pi: restricted(), claude: restricted() });
-  const reason = '受限权限档的会话不提供扩展命令与技能。';
-  // Every hard point runs a restricted profile (dev.30's Pi 按需确认 among them); the soft points — Claude's and Pi's
-  // 按需确认 and 防误操作 (Pi's under the access policy extension) — run natively and list their commands.
-  for (const [harness, profile, refused, access] of [['pi', 'workspace', true, presets.workspace],
-    ['pi', 'confirm', true, { ...presets.workspace, autonomy: 'ask' }], ['claude', 'read-only', true, presets['read-only']],
-    ['claude', 'confirm', false, presets.ask], ['claude', 'guard', false, presets.guard],
-    ['pi', 'ask', false, presets.ask], ['pi', 'guard', false, presets.guard]] as const) {
+  const station = await serve({ pi: adapter(), claude: adapter() });
+  // Claude's and Pi's 按需确认 and 防误操作 (Pi's under the access policy extension) run natively and list their commands.
+  for (const [harness, access] of [['claude', presets.ask], ['claude', presets.guard], ['pi', presets.ask], ['pi', presets.guard]] as const) {
     const id = await station.create(harness);
     const set = await station.post(`/api/sessions/${id}/permissions`, { access });
     assert.equal(set.status, 200, JSON.stringify(set.value));
     const { status, value } = await station.command(id, 'get_commands');
     assert.equal(status, 200);
-    if (refused) assert.deepEqual(value, { commands: [], unavailable: reason }, `${harness} ${profile}`);
-    else assert.deepEqual(value, { commands: [{ name: 'review', source: 'command' }] }, `${harness} ${profile}`);
+    assert.deepEqual(value, { commands: [{ name: 'review', source: 'command' }] }, `${harness} ${JSON.stringify(access)}`);
   }
-  // Only the soft points, which run natively, were asked; no runtime started for the question.
+  // Each was asked without a runtime started for the question.
+  assert.equal(listed, 4);
+  assert.equal(starts.length, 0);
+
+  const dir = await mkdtemp(join(tmpdir(), 'station-butler-commands-'));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const store = new SessionStore(join(dir, 'state'));
+  const butler = store.create('pi', dir, undefined, { kind: 'butler', butler: { cell: 'main', project: 'demo', generation: 1 } });
+  const host = new SessionHost(store, butler, adapter(), dir);
+  assert.deepEqual(await host.commands(() => {}), { commands: [], unavailable: '工作流编写会话和管家会话不提供扩展命令与技能。' });
   assert.equal(listed, 4);
   assert.equal(starts.length, 0);
 });
@@ -317,7 +320,7 @@ test('a model change while the palette\'s start is in progress waits for it; a p
   const start = await h.started(1);
   let settled = false;
   const changed = h.host.configureHarness({ model: { provider: 'fixture', id: 'pi-fast' } }, () => {}).finally(() => { settled = true; });
-  await assert.rejects(h.host.configurePermissions(presets.workspace, () => {}), h.busy);
+  await assert.rejects(h.host.configurePermissions(presets.guard, () => {}), h.busy);
   await setImmediate();
   assert.equal(settled, false);
   start.resolve();

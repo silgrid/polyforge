@@ -104,7 +104,7 @@ interface IndexRead {
 
 /** indexUnreadable (profile.go:165, the remedy reworded for dev.29): the Cell is unknown, nothing is sent (DAEMON-410). */
 export function indexUnreadable(cause: Error): PfError {
-  return new PfError(ERROR_CODES.ErrDaemonGone, `the Host's effective workspace index could not be read (GET /profiles: ${cause.message}), so this command's Cell is unknown and nothing was sent — start or repair the station (the workstation launcher runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it`);
+  return new PfError(ERROR_CODES.ErrDaemonGone, `the Host's effective workspace index could not be read (GET /profiles: ${cause.message}), so this command's Cell is unknown and nothing was sent — start or repair the station (the host's service manager runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it`);
 }
 
 /** Go projectOfRef: the project of a <project>#<seq> or <project>-<seq> reference ("" for a wi_ id or any other shape). */

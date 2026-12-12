@@ -282,6 +282,6 @@ function ClaudeSubagentsSection({ values, save, onOpenDefaultChain }: {
       description={<span data-effective={values.model.effective.kind}>{claudeModelDescription(values.model)}</span>}
       onChange={saveModel} />
     <ChainLink kind={values.model.effective.kind} onOpenDefaultChain={onOpenDefaultChain} />
-    <LearnMore>子代理不能再派子代理；项目内隔离和只读隔离始终没有子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。</LearnMore>
+    <LearnMore>子代理不能再派子代理。超出数量上限时，Claude 拒绝新的子代理；改动对之后启动的会话生效。</LearnMore>
   </>;
 }

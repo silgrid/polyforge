@@ -12,9 +12,9 @@ import {
   ConfigLines, ConfigLive, ConfigNextClaim, ConfigRestartOnly, ConfigCLIOnly, appendDefaultPolicyBlock, classOfKey,
   configClassOf, configKeys, configSchema, configSetValue, defaultMemoryPolicy, parseConfigKey,
   parseConfigText, parseDaemonTable, parseProjectsValue, policyHeader, renderCellFile, unmarshalStringList,
-  withConfigWriter, writeConfigAtomic, readConfigText, initMemoryPolicy, editConfigFile, planConfigEdit,
+  withConfigWriter, writeConfigAtomic, readConfigText, initMemoryPolicy, editConfigFile,
 } from '../src/config/index.ts';
-import { editConfigText } from './config-edit-text.ts';
+import { editConfigText, planConfigEdit } from './config-edit-text.ts';
 
 test('TestConfigEditBytePreserving', () => {
   const orig = '# top comment\n\nserver = "http://old"\n# keep me\nuser_id = "u1"\n\n[workspace."/srv/ws"]\nprojects = ["a"]\n';

@@ -84,8 +84,8 @@ export interface CellPorts {
   hostSlots: CellHostSlots;
   /** Go d.verifyQ.SetLimits (the heavy-run admission) */
   setVerifyLimits(maxBars: number, threshold: number): void;
-  /** Go d.upgradeDrain.refusal(): the Host-wide upgrade drain's refusal (E6), null when none */
-  upgradeDrainRefusal(): Error | null;
+  /** the Host pause's refusal, null when the Host is not paused */
+  hostPauseRefusal(): Error | null;
   /** Go cfg.LoadFile: this Cell's file config (the Host file over a named Cell's) — throws its refusal */
   loadFile(): Config;
   /** Go cfg.CrossCellConflict: why proposed conflicts with another serving Cell's live mapping ("" = none) */

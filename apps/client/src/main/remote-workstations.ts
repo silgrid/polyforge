@@ -6,13 +6,12 @@
 import { randomBytes } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { join } from 'node:path';
-import type { WorkstationId, WorkstationInstall } from '../shared/client-app-bridge.ts';
-import { httpsMove, installPathIssue, keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } from '../shared/workstation-install.ts';
+import type { WorkstationId } from '../shared/client-app-bridge.ts';
+import { keyIssue, MAX_KEY_BYTES, nameIssue, parseOrigin } from '../shared/workstation-install.ts';
 import type { WorkstationIssue } from '../shared/workstation-install.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { hostCa } from './host-trust.ts';
-import type { ProxyMode } from './host-trust.ts';
+import type { ProxyMode } from './host-proxy.ts';
 import { privateDirectory, readPrivateFile, serialQueue, writePrivateAtomic } from './private-file.ts';
 
 export const REMOTE_LIST_FILE = 'remote-workstations.json';
@@ -23,31 +22,16 @@ export const LOCAL_ID = 'local';
 const remoteId = /^r-[0-9a-f]{16}$/;
 const maxListBytes = 1024 * 1024;
 
-/**
- * A saved remote host. `proxy: 'direct'` reaches it without this Mac's system proxy (absent: through it). `ca`: the root
- * certificate (PEM) of an HTTPS host's internal CA, read over SSH (remote-install.ts), which its page partition trusts
- * (host-trust.ts); only on an https origin, and dropped with a new address, as `install` is.
- */
-export type RemoteRecord = {
-  id: WorkstationId; name: string; origin: string; install?: WorkstationInstall; proxy?: 'direct'; ca?: string;
-};
+/** A saved remote host. `proxy: 'direct'` reaches it without this Mac's system proxy (absent: through it). */
+export type RemoteRecord = { id: WorkstationId; name: string; origin: string; proxy?: 'direct' };
 /** What add and update may set besides the name, address and key. */
-type Network = { proxy?: ProxyMode; ca?: string };
+type Network = { proxy?: ProxyMode };
 /** The file-system calls the store makes; a test replaces one to make it fail. */
 export type StoreFs = Pick<typeof fsPromises, 'open' | 'writeFile' | 'rename' | 'rm' | 'mkdir' | 'readdir' | 'lstat'>;
 type StoreResult<T> = ({ ok: true } & T) | WorkstationIssue;
 
 export function isRemoteId(id: unknown): id is WorkstationId {
   return typeof id === 'string' && remoteId.test(id);
-}
-
-function sameInstall(value: unknown): WorkstationInstall | undefined {
-  const install = value as WorkstationInstall;
-  if (!install || typeof install !== 'object' || Object.keys(install).length !== 5) return undefined;
-  const { scheme, host, port, dataDir, workspaceDir } = install;
-  if ((scheme !== 'https' && scheme !== 'http') || typeof host !== 'string' || !Number.isInteger(port) || port < 1 || port > 65535 ||
-      installPathIssue(dataDir, workspaceDir)) return undefined;
-  return { scheme, host, port, dataDir, workspaceDir };
 }
 
 /** A saved row exactly as this module writes it, or undefined. */
@@ -58,24 +42,15 @@ function record(value: unknown): RemoteRecord | undefined {
   if (!isRemoteId(row.id) || typeof row.name !== 'string' || row.name !== row.name.trim() || nameIssue(row.name, [])) return undefined;
   const address = parseOrigin(row.origin);
   if (!address.ok || address.origin !== row.origin || address.origin === LOCAL_ORIGIN) return undefined;
-  const install = row.install === undefined ? undefined : sameInstall(row.install);
-  if (row.install !== undefined && !install) return undefined;
   if (row.proxy !== undefined && row.proxy !== 'direct') return undefined;
-  if (row.ca !== undefined && (address.scheme !== 'https' || hostCa(row.ca)?.pem !== row.ca)) return undefined;
-  const optional = [install, row.proxy, row.ca].filter(item => item !== undefined).length;
-  if (keys.length !== 3 + optional) return undefined;
-  return {
-    id: row.id, name: row.name, origin: row.origin, ...(install && { install }), ...(row.proxy === 'direct' && { proxy: 'direct' as const }),
-    ...(typeof row.ca === 'string' && { ca: row.ca }),
-  };
+  if (keys.length !== (row.proxy === undefined ? 3 : 4)) return undefined;
+  return { id: row.id, name: row.name, origin: row.origin, ...(row.proxy === 'direct' && { proxy: 'direct' as const }) };
 }
 
-/** The network fields of a row: `proxy` only when direct, `ca` only as hostCa writes it and only on an https origin. */
-function network(origin: string, change: Network): Pick<RemoteRecord, 'proxy' | 'ca'> | undefined {
+/** The network field of a row: `proxy` only when direct. */
+function network(change: Network): Pick<RemoteRecord, 'proxy'> | undefined {
   if (change.proxy !== undefined && change.proxy !== 'system' && change.proxy !== 'direct') return undefined;
-  const ca = change.ca === undefined ? undefined : hostCa(change.ca)?.pem;
-  if (change.ca !== undefined && (!ca || !origin.startsWith('https://'))) return undefined;
-  return { ...(change.proxy === 'direct' && { proxy: 'direct' as const }), ...(ca && { ca }) };
+  return change.proxy === 'direct' ? { proxy: 'direct' } : {};
 }
 
 function invalidList(): never {
@@ -102,7 +77,7 @@ export class RemoteWorkstations {
 
   /** The saved remote hosts, in the order added. */
   list(): RemoteRecord[] {
-    return this.rows.map(row => ({ ...row, ...(row.install && { install: { ...row.install } }) }));
+    return this.rows.map(row => ({ ...row }));
   }
 
   get(id: WorkstationId): RemoteRecord | undefined {
@@ -203,19 +178,15 @@ export class RemoteWorkstations {
   }
 
   /** Saves a new host: its key first, then the list; a failed list write removes the key again. */
-  add(input: { name: string; origin: string; key: string; install?: WorkstationInstall } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
+  add(input: { name: string; origin: string; key: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
       const found = this.issue(input.name, input.origin) ?? keyIssue(input.key);
       if (found) return found;
-      const install = input.install && sameInstall(input.install);
-      if (input.install && !install) return { ok: false, code: 'invalid', field: 'dataDir', message: WORKSTATION_COPY.err.dataDir } as const;
       const address = parseOrigin(input.origin);
       if (!address.ok) return address;
-      const settings = network(address.origin, input);
+      const settings = network(input);
       if (!settings) return { ok: false, code: 'invalid', field: 'address', message: WORKSTATION_COPY.err.network } as const;
-      const row: RemoteRecord = {
-        id: `r-${randomBytes(8).toString('hex')}`, name: input.name.trim(), origin: address.origin, ...(install && { install }), ...settings,
-      };
+      const row: RemoteRecord = { id: `r-${randomBytes(8).toString('hex')}`, name: input.name.trim(), origin: address.origin, ...settings };
       await this.writeKey(row.id, input.key);
       try {
         await this.writeList([...this.rows, row]);
@@ -227,11 +198,7 @@ export class RemoteWorkstations {
     });
   }
 
-  /**
-   * Changes a host's name, origin, key (an empty or missing key keeps the saved one), proxy mode or CA; the id stays. A
-   * new address drops the install parameters and the CA (they describe the host at the old one) unless `ca` comes with it;
-   * the installer's move of an HTTP host to HTTPS on the same host and port (httpsMove) keeps them, as HTTPS.
-   */
+  /** Changes a host's name, origin, key (an empty or missing key keeps the saved one) or proxy mode; the id stays. */
   update(id: WorkstationId, change: { name?: string; origin?: string; key?: string } & Network): Promise<StoreResult<{ record: RemoteRecord }>> {
     return this.serial(async () => {
       const index = this.rows.findIndex(row => row.id === id);
@@ -240,16 +207,10 @@ export class RemoteWorkstations {
       if (found) return found;
       const current = this.rows[index];
       const origin = change.origin === undefined ? current.origin : (parseOrigin(change.origin) as { origin: string }).origin;
-      const settings = network(origin, { proxy: change.proxy ?? current.proxy ?? 'system', ca: change.ca ?? (origin === current.origin ? current.ca : undefined) });
+      const settings = network({ proxy: change.proxy ?? current.proxy ?? 'system' });
       if (!settings) return { ok: false, code: 'invalid', field: 'address', message: WORKSTATION_COPY.err.network } as const;
-      const { proxy: _proxy, ca: _ca, ...rest } = current;
+      const { proxy: _proxy, ...rest } = current;
       const row: RemoteRecord = { ...rest, ...(change.name !== undefined && { name: change.name.trim() }), origin, ...settings };
-      // The install parameters describe the address the host was installed with; a new address drops them, except the
-      // installer's own move to HTTPS, which changes only the scheme.
-      if (origin !== current.origin) {
-        if (row.install && httpsMove(current.origin, origin)) row.install = { ...row.install, scheme: 'https' };
-        else delete row.install;
-      }
       if (change.key) await this.writeKey(id, change.key);
       if (JSON.stringify(row) !== JSON.stringify(current)) await this.writeList(this.rows.map(other => other.id === id ? row : other));
       return { ok: true, record: { ...row } };

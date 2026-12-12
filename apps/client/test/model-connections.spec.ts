@@ -157,11 +157,10 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     await expect(protocol).toHaveValue('openai-completions');
     await expect(protocol.getByRole('option')).toHaveText(['OpenAI 兼容（Chat Completions）', 'OpenAI Responses', 'Anthropic Messages']);
     await form.getByLabel('显示名称').fill(piName);
-    // Pi's restricted profiles run only Chat Completions connections; the form says so once another protocol is picked.
-    const restricted = '隔离权限（项目内隔离、只读隔离）只支持 Chat Completions 协议。';
-    await expect(form.getByRole('note')).toHaveCount(0);
+    // Every protocol serves every permission: the form adds no note when another one is picked.
     await protocol.selectOption('openai-responses');
-    await expect(form.getByRole('note')).toHaveText(restricted);
+    await expect(protocol).toHaveValue('openai-responses');
+    await expect(form.getByRole('note')).toHaveCount(0);
     await form.getByLabel('接口地址').fill(`${gateway}/v1`);
     await expect(form.getByText('HTTP 会以明文传输 API Key 和会话内容。', { exact: false })).toBeVisible();
     await expect(picker.getByRole('button', { name: '读取模型列表' })).toBeDisabled();
@@ -206,7 +205,7 @@ test('third-party connections: Pi speaks three protocols, Claude Code one gatewa
     const card = auth.getByRole('region', { name: `连接 ${piName}` });
     const editor = card.getByRole('group', { name: `编辑连接 ${piName}` });
     await expect(editor.getByRole('combobox', { name: '接口协议' })).toHaveValue('openai-responses');
-    await expect(editor.getByRole('note')).toHaveText(restricted);
+    await expect(editor.getByRole('note')).toHaveCount(0);
     await expect(editor.getByLabel('API Key', { exact: true })).toHaveAttribute('placeholder', '已配置');
     await harnessTab(page, '模型');
     await expect(models.getByRole('region', { name: `已配置连接 · ${piName}` }).getByText('2 个模型', { exact: true })).toBeVisible();

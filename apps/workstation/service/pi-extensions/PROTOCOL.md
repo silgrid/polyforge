@@ -18,7 +18,6 @@
   - 其他软约束点：`--tools` 用编译出的内置工具（`files: read-only` 去掉 `edit`、`write`）加上面 7 个，Bundle 扩展的 `-e` 之后再加
     `-e <pi-extensions/policy/index.ts>`，环境里放 `PF_PI_POLICY` 与 `PF_PI_POLICY_NONCE`（§12）。必须收到策略扩展的启动证明；
     **启动失败（包括策略或 Bundle 扩展加载失败）就是本会话失败，不退回不带扩展启动**（Bundle 扩展的失败照样记进自检，之后的会话不再带它们，但仍带策略）。
-  - 硬隔离点：不启动（两个适配器的 `accessCapability` 都拒绝）。
   - 主机自己的环境里即使有 `PF_PI_POLICY`/`PF_PI_POLICY_NONCE` 也会被删掉：只有软约束点的启动才设置它们。
 - 终端里的 `pi`、工作项步骤的 Pi（pf 自己的 agent 目录）都不加载：加载点只有主机原生会话
   （`adapters/pi.ts` 的 `nativeArgs`），以及策略下的子代理（§8、§12.5）。
@@ -472,7 +471,7 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 
 ## 12. 访问策略扩展 `policy/`（polyforge#286 dev.31）
 
-会话授权点（`@polyforge/harness/access`）不是「全部放行」、也不是硬隔离（hard 不启动）时，
+会话授权点（`@polyforge/harness/access`）不是「全部放行」时，
 原生 Pi 会话多加载一个扩展 `policy/index.ts`，在 `tool_call` 上逐个判定工具调用：放行、先问人、或拦下。
 **它防的是 agent 惯常写法的事故，不是安全边界**：shell 命令照样能写工作目录以外、照样能间接执行被禁的动作
 （脚本、`bash -c`、`git -C`）。

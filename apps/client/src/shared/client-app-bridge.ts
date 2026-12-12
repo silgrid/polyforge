@@ -36,18 +36,6 @@ export type WindowChrome = {
 /** 'local' is this Mac's own host; a remote host is 'r-' and 16 lowercase hex digits, kept when its address changes. */
 export type WorkstationId = string;
 
-/**
- * How a Docker host made from the add dialog was installed: install-workstation.sh's --scheme, --host, --port (the
- * published port), --data-dir and --workspace-dir. A path is absolute or starts with '~/' (the installing user's home).
- */
-export type WorkstationInstall = {
-  scheme: 'https' | 'http';
-  host: string;
-  port: number;
-  dataDir: string;
-  workspaceDir: string;
-};
-
 export type WorkstationStatus = 'online' | 'offline' | 'host-mismatch' | 'unchecked';
 
 /** One row of the host list. A row never carries the key. */
@@ -64,11 +52,6 @@ export type ClientWorkstation = {
    * and the host's page uses it at once. Absent for this Mac's host (always direct) and in a Mac app before dev.29.
    */
   proxy?: 'system' | 'direct';
-  /**
-   * An HTTPS host with a saved internal CA: its SHA-256 fingerprint ('AB:CD:…'), which only this host's page trusts.
-   * Absent when none is saved.
-   */
-  ca?: { fingerprint: string };
 };
 
 export type WorkstationFailureCode =

@@ -29,16 +29,16 @@ function versionMethod(): ts.MethodDeclaration {
   }
   throw new Error('registered native version probe not found');
 }
-const versionFactory = new Function('hostNetwork', 'netCall', 'net', 'session', 'NativeClientError',
+const versionFactory = new Function('netCall', 'net', 'session', 'NativeClientError',
   `${stripTypeScriptTypes(`const version = ({ ${versionMethod().getText(source)} }).version;`)}\nreturn version;`);
 
 type Reply = { status: number; body?: string } | Error;
-function fixture(reply: Reply, customCa = false) {
+function fixture(reply: Reply) {
   const requests: unknown[] = [];
   const operations: string[] = [];
   const profile = {};
   const version: NativeDesktop['version'] = versionFactory(
-    (got: string) => { assert.equal(got, origin); return { ca: customCa }; }, netCall,
+    netCall,
     { request(options: unknown) {
       requests.push(options);
       const request = new EventEmitter();
@@ -119,9 +119,6 @@ test('TLS, redirect, and network failures retain their own diagnosis without pro
     assert.deepEqual(f.requests, [f.expectedRequest]);
     assert.deepEqual(f.operations, ping ? ['tailscale status --json', 'ping'] : ['tailscale status --json']);
   }
-  const custom = fixture({ status: 401 }, true);
-  await assert.rejects(custom.flow.connect('待检查的主机'), /原生主机只使用系统信任/);
-  assert.deepEqual(custom.requests, []);
 });
 
 test('public metadata still reaches the existing compatibility decision unchanged', async () => {

@@ -57,7 +57,7 @@ test('an AIHub whose receipt carries no telemetry_version never gets live: no be
 test('negotiated: the first beat carries no live, the receipt\'s telemetry_version brings the next beat forward with the summary', T, async (t) => {
   const c = liveCell(t, 60_000, 40, 5);
   c.rt.liveJobs = [job('wi_a', 'running', 'build')];
-  c.rt.upgradeRefusal = null;
+  c.rt.hostPauseRefusal = null;
   c.start();
   await waitFor('the early second beat', 3_000, () => c.hub.beats.length >= 2);
   assert.equal(c.hub.beats[0]!.live, undefined, 'no receipt seen yet: the first beat carries no live');
@@ -184,7 +184,7 @@ test('liveKey keys each job by (wi, state, step) in a stable order; liveDrain na
 
   const tc = testCell({ dataDir: '/nonexistent-live-drain' });
   assert.equal(liveDrain(tc.core), '');
-  tc.rt.upgradeRefusal = new Error('draining for an upgrade');
+  tc.rt.hostPauseRefusal = new Error('this Host is paused');
   assert.equal(liveDrain(tc.core), 'upgrade');
   tc.core.pendingKey = 'k-new';
   assert.equal(liveDrain(tc.core), 'connection', 'a pending key rotation drains the Cell first');

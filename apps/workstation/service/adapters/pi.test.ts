@@ -204,15 +204,6 @@ test('Settings learns the extensions\' state from the adapter, for the Pi it wou
   assert.deepEqual(asked, ['/fixture/pi']);
 });
 
-test('a session with a permission profile never asks for the Bundle extensions', { timeout: 5_000 }, async t => {
-  const { input } = await fixture(t);
-  const asked: string[] = [];
-  const extensions: PiExtensions = { ...checkedExtensions(), launch: async binary => { asked.push(binary); return undefined; } };
-  // The fixture has no restricted configuration, so readiness fails; the extensions are not consulted on the way.
-  await assert.rejects(createPiAdapter(undefined, extensions).start({ ...input, access: presets['read-only'] }));
-  assert.deepEqual(asked, []);
-});
-
 /** Lines the wrapped fixture writes before it starts, as Pi would forward them. */
 const emit = (...events: object[]) => events.map(event => `process.stdout.write(${JSON.stringify(JSON.stringify(event))} + '\\n');`).join('\n');
 const customEntry = (customType: string, data: Record<string, unknown>) => ({ type: 'entry_appended', entry: { type: 'custom', customType, data, id: 'e', parentId: null } });
@@ -480,7 +471,7 @@ test('a policy in the station\'s own environment never reaches a Pi: only a soft
   assert.deepEqual(await envs(), [{ policy: null, nonce: null }]);
 });
 
-test('every soft point can start on this host, none without Pi but 全部放行; a hard one never', { timeout: 10_000 }, async t => {
+test('every point can start on this host, none without Pi but 全部放行', { timeout: 10_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pi-soft-capability-'));
   later(t, () => rm(dir, { recursive: true, force: true }));
   const binary = join(dir, 'pi');
@@ -489,7 +480,6 @@ test('every soft point can start on this host, none without Pi but 全部放行;
   for (const access of [presets['allow-all'], presets.ask, presets.guard, normalize({ ...presets['allow-all'], files: 'read-only', deny: ['push'] })]) {
     assert.equal(capability.refusal(access), undefined, JSON.stringify(access));
   }
-  assert.equal(capability.refusal(presets.workspace), '此主机不提供隔离权限，请换一种权限。');
   const missing = await createPiAdapter(() => undefined).accessCapability!(dir);
   assert.equal(missing.refusal(presets.ask), '需要已安装的 Pi 1.x（不低于 1.4.0）。');
   assert.equal(missing.refusal(presets['allow-all']), undefined);

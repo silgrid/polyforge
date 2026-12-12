@@ -1,18 +1,14 @@
-// pi.ts — the Pi compilers (polyforge#286 dev.31 AUTH-CORE; auth-model §2.2, §2.3).
+// pi.ts — the Pi compilers (auth-model §2.2, §2.3).
 //
-// A session: the built-in `--tools` list (dev.30's native list; read-only drops edit and write) and the policy
-// extension's input for any point other than allow-all — allow-all loads no policy extension, so its argv is
-// dev.30's byte for byte. A hard point keeps the existing restricted Pi (pi-restricted.ts): read-only → read-only;
-// workspace with ask → confirm (dev.30's Pi 按需确认, OD-AM4); workspace otherwise → workspace (no shell under hard,
-// so edits asks nothing more than full).
+// A session: the built-in `--tools` list (the native list; read-only drops edit and write) and the policy extension's
+// input for any point other than allow-all — allow-all loads no policy extension, so its argv is the native one.
 //
 // A step: the PF_STEP_ACCESS value the step guard reads (an environment value, not a credential and not an entry
 // point); nothing when the step changes nothing. network open has no Pi form: recorded as degraded (OD-WD10).
 
 import { posix } from 'node:path';
 import { actionsVersion, expandActions } from './actions.ts';
-import { AccessError, absoluteDir, absolutePath } from './normalize.ts';
-import { validate } from './order.ts';
+import { absoluteDir, absolutePath } from './normalize.ts';
 import type {
   Access, Degradation, PiPolicyConfig, PiSessionCompiled, PiSessionContext, PiStepCompiled, PiStepPolicy, StepAccess,
   StepContext,
@@ -29,14 +25,8 @@ export const piReadOnlyTools: readonly string[] = Object.freeze(['read', 'grep',
 
 const piWriteTools: readonly string[] = Object.freeze(['edit', 'write']);
 
-/** A session point → the Pi tool list and the policy extension's input (or the restricted profile to keep). */
+/** A session point → the Pi tool list and the policy extension's input. */
 export function compilePiSession(access: Access, ctx: PiSessionContext): PiSessionCompiled {
-  const problems = validate(access);
-  if (problems.length > 0) throw new AccessError('bad-value', 'enforce', `access cannot be compiled: ${problems.join(', ')}`);
-  if (access.enforce === 'hard') {
-    const restricted = access.files === 'read-only' ? 'read-only' : access.autonomy === 'ask' ? 'confirm' : 'workspace';
-    return { restricted, tools: [] };
-  }
   const tools = access.files === 'read-only' ? piSessionTools.filter(t => !piWriteTools.includes(t)) : piSessionTools;
   const allowAll = access.autonomy === 'full' && access.files === 'any' && access.network === 'open' &&
     access.confirm.length === 0 && access.deny.length === 0;

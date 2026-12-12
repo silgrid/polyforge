@@ -58,7 +58,7 @@ export function pendingChange(core: CellCore): string {
   return 'api_key rotation (same identity) waits for the Cell to go idle';
 }
 
-/** Go drainRefusal: the one refusal of new work while a change drains (PfError DAEMON-409), the upgrade drain's, or null. */
+/** Go drainRefusal: the one refusal of new work while a change drains (PfError DAEMON-409), the Host pause's, or null. */
 export function drainRefusal(core: CellCore): Error | null {
   const p = pendingChange(core);
   if (p !== '') {
@@ -68,7 +68,7 @@ export function drainRefusal(core: CellCore): Error | null {
         '): new submits, automatic claims and task spawns are refused and nothing is queued — retry once the Cell switched; queries, answers, resume and cancel of existing work go on',
     );
   }
-  return core.ports.upgradeDrainRefusal();
+  return core.ports.hostPauseRefusal();
 }
 
 /**

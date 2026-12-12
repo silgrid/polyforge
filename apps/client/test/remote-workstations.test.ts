@@ -10,12 +10,9 @@ import {
 } from '../src/main/remote-workstations.ts';
 import type { StoreFs } from '../src/main/remote-workstations.ts';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
-import { hostCa } from '../src/main/host-trust.ts';
-import { ipLeaf, otherRoot, root } from './host-trust-certs.ts';
 
 const { err } = WORKSTATION_COPY;
 const profile = () => mkdtemp(join(tmpdir(), 'remote-workstations-'));
-const install = { scheme: 'https' as const, host: 'office.example.com', port: 8443, dataDir: '~/polyforge/data', workspaceDir: '~/polyforge/workspace' };
 const listed = async (dir: string) => JSON.parse(await readFile(join(dir, REMOTE_LIST_FILE), 'utf8'));
 const mode = async (path: string) => (await stat(path)).mode & 0o777;
 
@@ -30,10 +27,10 @@ test('adding saves the list (0600, no key) and one key file per host (0600 in a 
   const store = new RemoteWorkstations(dir);
   assert.deepEqual(await store.load(), {});
   assert.deepEqual(store.list(), []);
-  const office = await added(store, { name: ' 办公室 Linux ', origin: 'https://Office.Example.com:8443/', key: 'k-1 secret', install });
+  const office = await added(store, { name: ' 办公室 Linux ', origin: 'https://Office.Example.com:8443/', key: 'k-1 secret' });
   const lan = await added(store, { name: '实验室', origin: 'http://10.0.0.5:30141', key: '密钥 two' });
   assert.match(office.id, /^r-[0-9a-f]{16}$/);
-  assert.deepEqual(office, { id: office.id, name: '办公室 Linux', origin: 'https://office.example.com:8443', install });
+  assert.deepEqual(office, { id: office.id, name: '办公室 Linux', origin: 'https://office.example.com:8443' });
   assert.deepEqual(store.list(), [office, { id: lan.id, name: '实验室', origin: 'http://10.0.0.5:30141' }]);
   assert.deepEqual(await listed(dir), { schema: 1, workstations: store.list() });
   const text = await readFile(join(dir, REMOTE_LIST_FILE), 'utf8');
@@ -89,11 +86,11 @@ test('concurrent adds run one after the other: the second with the same name is 
   assert.equal((await readdir(join(dir, REMOTE_KEYS_DIR))).length, 1);
 });
 
-test('updating keeps the id; a new address drops the install parameters; an empty key keeps the saved one', async () => {
+test('updating keeps the id; an empty key keeps the saved one', async () => {
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
   await store.load();
-  const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'old', install });
+  const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'old' });
   const other = await added(store, { name: '别处', origin: 'https://other.example.com', key: 'other' });
   assert.deepEqual(await store.update(office.id, { name: '别处' }), { ok: false, code: 'duplicate', field: 'name', message: err.nameTaken });
   assert.deepEqual(await store.update(office.id, { origin: other.origin }), { ok: false, code: 'duplicate', field: 'address', message: err.duplicate });
@@ -109,67 +106,38 @@ test('updating keeps the id; a new address drops the install parameters; an empt
   assert.equal((await store.update('r-0000000000000000', { name: 'x' })).ok, false);
 });
 
-test('the installer\'s move of an HTTP host to HTTPS on the same host and port keeps its install parameters, as HTTPS, with the CA', async () => {
+test('each host\'s proxy mode is saved with it, read back at start, and checked', async () => {
   const dir = await profile();
   const store = new RemoteWorkstations(dir);
   await store.load();
-  const ca = hostCa(root.pem)!.pem;
-  const http = { ...install, scheme: 'http' as const, port: 8080 };
-  const office = await added(store, { name: '办公室', origin: 'http://office.example.com:8080', key: 'k', install: http, proxy: 'direct' });
-  const moved = await store.update(office.id, { origin: 'https://office.example.com:8080', ca });
-  assert.deepEqual(moved, { ok: true, record: { id: office.id, name: '办公室', origin: 'https://office.example.com:8080',
-    install: { ...http, scheme: 'https' }, proxy: 'direct', ca } });
-  assert.equal(await store.readKey(office.id), 'k');
-  // Port 80 keeps its number over HTTPS.
-  const lab = await added(store, { name: '实验室', origin: 'http://10.0.0.5', key: 'k', install: { ...http, host: '10.0.0.5', port: 80 } });
-  assert.deepEqual(await store.update(lab.id, { origin: 'https://10.0.0.5:80' }), { ok: true, record: { id: lab.id, name: '实验室',
-    origin: 'https://10.0.0.5:80', install: { ...http, scheme: 'https', host: '10.0.0.5', port: 80 } } });
-  // Another host or port is another host: its install parameters go.
-  const third = await added(store, { name: '别处', origin: 'http://other.example.com:8080', key: 'k', install: { ...http, host: 'other.example.com' } });
-  assert.deepEqual(await store.update(third.id, { origin: 'https://other.example.com:8443' }),
-    { ok: true, record: { id: third.id, name: '别处', origin: 'https://other.example.com:8443' } });
-  const again = new RemoteWorkstations(dir);
-  assert.deepEqual(await again.load(), {});
-  assert.equal(again.list().length, 3);
-});
-
-test('each host\'s proxy mode and an HTTPS host\'s CA are saved with it, read back at start, and checked', async () => {
-  const dir = await profile();
-  const store = new RemoteWorkstations(dir);
-  await store.load();
-  const ca = hostCa(root.pem)!.pem;
   const network = { code: 'invalid', field: 'address', message: err.network };
-  // Added through its system proxy (no field), with the CA the SSH install read.
-  const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k', install, ca });
-  assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443', install, ca });
+  // Added through its system proxy (no field).
+  const office = await added(store, { name: '办公室', origin: 'https://office.example.com:8443', key: 'k' });
+  assert.deepEqual(office, { id: office.id, name: '办公室', origin: 'https://office.example.com:8443' });
   const lab = await added(store, { name: '实验室', origin: 'http://10.0.0.5:30141', key: 'k', proxy: 'direct' });
   assert.deepEqual(lab, { id: lab.id, name: '实验室', origin: 'http://10.0.0.5:30141', proxy: 'direct' });
-  // A CA only on HTTPS, and only a CA certificate; a proxy mode only system or direct.
-  for (const input of [{ origin: 'http://10.0.0.6', ca }, { origin: 'https://10.0.0.6', ca: ipLeaf.pem }, { origin: 'https://10.0.0.6', ca: 'x' },
-    { origin: 'https://10.0.0.6', proxy: 'pac' }]) {
-    assert.deepEqual(await store.add({ name: '别处', key: 'k', ...input } as Parameters<RemoteWorkstations['add']>[0]), { ok: false, ...network });
-  }
+  // A proxy mode only system or direct.
+  assert.deepEqual(await store.add({ name: '别处', key: 'k', origin: 'https://10.0.0.6', proxy: 'pac' } as unknown as Parameters<RemoteWorkstations['add']>[0]),
+    { ok: false, ...network });
   // 直连 on and off: saved as the field, then none.
   assert.deepEqual(await store.update(office.id, { proxy: 'direct' }), { ok: true, record: { ...office, proxy: 'direct' } });
   assert.deepEqual((await listed(dir)).workstations[0], { ...office, proxy: 'direct' });
   assert.deepEqual(await store.update(office.id, { proxy: 'system' }), { ok: true, record: office });
   assert.deepEqual((await listed(dir)).workstations[0], office);
   assert.deepEqual(await store.update(office.id, { proxy: 'auto' as 'direct' }), { ok: false, ...network });
-  // A CA read again replaces the saved one; a name or key change keeps both.
-  const other = hostCa(otherRoot.pem)!.pem;
-  assert.deepEqual(await store.update(office.id, { ca: other }), { ok: true, record: { ...office, ca: other } });
-  assert.deepEqual(await store.update(lab.id, { ca: other }), { ok: false, ...network });
+  // A name or key change keeps the proxy mode.
   assert.deepEqual(await store.update(lab.id, { name: '实验室 2', key: 'k2' }), { ok: true, record: { ...lab, name: '实验室 2' } });
   // Read back at start as saved.
   const again = new RemoteWorkstations(dir);
   await again.load();
-  assert.deepEqual(again.list(), [{ ...office, ca: other }, { ...lab, name: '实验室 2' }]);
-  // A new address describes another host: its CA goes, as its install parameters do; the proxy mode stays.
+  assert.deepEqual(again.list(), [office, { ...lab, name: '实验室 2' }]);
+  // A new address keeps the proxy mode.
   await again.update(office.id, { proxy: 'direct' });
   assert.deepEqual(await again.update(office.id, { origin: 'https://office.example.com:9443' }),
     { ok: true, record: { id: office.id, name: '办公室', origin: 'https://office.example.com:9443', proxy: 'direct' } });
-  // A list a later or damaged app wrote with other values is not taken.
-  for (const row of [{ proxy: 'system' }, { proxy: 'pac' }, { ca: 'x' }, { ca: ipLeaf.pem }, { ca: hostCa(root.pem)!.pem.replace('\n', '\r\n') }]) {
+  // A list with other fields or values is not taken.
+  for (const row of [{ proxy: 'system' }, { proxy: 'pac' }, { ca: '-----BEGIN CERTIFICATE-----' },
+    { install: { scheme: 'https', host: 'office.example.com', port: 8443, dataDir: '~/d', workspaceDir: '~/w' } }]) {
     const damaged = await profile();
     await writeFile(join(damaged, REMOTE_LIST_FILE), JSON.stringify({ schema: 1, workstations: [{ ...office, ...row }] }), { mode: 0o600 });
     const store2 = new RemoteWorkstations(damaged);

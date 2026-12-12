@@ -74,7 +74,7 @@ export async function openLookSession(page: Page, request: APIRequestContext) {
   expect((await request.post('/__fixture/reset', { data: { usage: { usedTokens: 41_200, contextWindow: 200_000 } } })).ok()).toBe(true);
   await page.route(/\/api\/sessions\/seed-pi(?:\/context)?\?/, route => route.fulfill({ json: { sessionId: 'seed-pi', context: {
     messages: rows.map(([, row]) => row), entryIds: rows.map(([id]) => id), oldestEntryId: rows[0][0], hasMore: false } } }));
-  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'workspace', active: 'workspace' }) }));
+  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'guard', active: 'guard' }) }));
   await page.route('**/api/agent/*', route => {
     const body = route.request().postDataJSON();
     if (body?.type !== 'get_harness_options') return route.continue();

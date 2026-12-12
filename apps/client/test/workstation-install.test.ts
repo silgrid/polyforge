@@ -9,7 +9,7 @@ import { CLIENT_REMOTE_INSTALL } from '../src/shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import {
-  authorizedKeyCommand, draftIssue, hostKeyCheckCommand, httpsMove, installPathIssue, issueFailure, keyIssue,
+  authorizedKeyCommand, draftIssue, hostKeyCheckCommand, issueFailure, keyIssue,
   loopbackHost, nameIssue, parseAddress, parseOrigin, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS,
   splitPastedAddress, sshAuthIssue,
 } from '../src/shared/workstation-install.ts';
@@ -42,17 +42,6 @@ test('an address takes HTTP or HTTPS on any host name; a loopback host is known 
   for (const host of ['localhost.example.com', '10.0.0.5', '128.0.0.1', '[::]', '[::2]', '127.example.com']) assert.equal(loopbackHost(host), false, host);
 });
 
-test('the installer\'s move of an HTTP host to HTTPS: the same host and port, any spelling of the default port', () => {
-  assert.equal(httpsMove('http://office.example.com:8080', 'https://office.example.com:8080'), true);
-  assert.equal(httpsMove('http://10.0.0.5', 'https://10.0.0.5:80'), true);
-  assert.equal(httpsMove('http://[2001:db8::1]:8080', 'https://[2001:db8::1]:8080'), true);
-  for (const [from, to] of [['http://office.example.com:8080', 'https://office.example.com:8443'], ['http://office.example.com:8080', 'https://other.example.com:8080'],
-    ['https://office.example.com:8080', 'https://office.example.com:8080'], ['http://office.example.com', 'https://office.example.com'],
-    ['https://office.example.com:8080', 'http://office.example.com:8080'], ['nope', 'https://office.example.com']]) {
-    assert.equal(httpsMove(from, to), false, `${from} ${to}`);
-  }
-});
-
 test('an address must be a root origin: a path, query, fragment or credentials are refused', () => {
   for (const text of ['h.example/app/', 'h.example/x', 'h.example?x=1', 'h.example/?', 'h.example#f', 'user:pw@h.example', '@h.example',
     'h.example/./', 'h.example\\x']) {
@@ -65,32 +54,6 @@ test('an address must be a root origin: a path, query, fragment or credentials a
   for (const value of [undefined, 42, 'h.example', 'ws://h.example', `https://${'a'.repeat(2048)}`]) {
     assert.equal(parseOrigin(value).ok, false);
   }
-});
-
-test('install directories: absolute or ~/, not /, no control character, ":", "//", "." or ".." segment', () => {
-  assert.equal(installPathIssue('~/polyforge/office/data', '~/polyforge/office/workspace'), undefined);
-  assert.equal(installPathIssue('/srv/pf/data/', ' /srv/pf/workspace '), undefined);
-  for (const bad of ['', 'srv/pf', '/', '~', '~/', '~user/pf', '/srv:pf', '/srv//pf', '/srv/./pf', '/srv/../pf', '/srv/..', '/srv/p\nf',
-    '/srv/\u0007pf', 42]) {
-    assert.equal(installPathIssue(bad, '/srv/ws')?.message, err.dataDir, JSON.stringify(bad));
-    assert.equal(installPathIssue('/srv/data', bad)?.message, err.workspaceDir, JSON.stringify(bad));
-  }
-});
-
-test('install directories stay clear of /run, /proc, /sys and /dev and of each other', () => {
-  for (const dir of ['/run', '/run/pf', '/proc/x', '/sys', '/dev/shm/pf']) {
-    assert.deepEqual(installPathIssue(dir, '/srv/ws'), { ok: false, code: 'invalid', field: 'dataDir', message: err.protected }, dir);
-    assert.equal(installPathIssue('/srv/data', dir)?.field, 'workspaceDir', dir);
-  }
-  assert.equal(installPathIssue('/running/pf', '/devices/ws'), undefined);
-  for (const [data, workspace] of [['/srv/pf', '/srv/pf'], ['/srv/pf', '/srv/pf/ws'], ['/srv/pf/ws/data', '/srv/pf/ws'],
-    ['~/pf', '~/pf/'], ['~/pf', '~/pf/ws'], ['~/pf/ws/data', '~/pf/ws']]) {
-    assert.deepEqual(installPathIssue(data, workspace),
-      { ok: false, code: 'invalid', field: 'workspaceDir', message: err.workspaceOverlap }, `${data} ${workspace}`);
-  }
-  assert.equal(installPathIssue('/srv/pf', '/srv/pfx'), undefined);
-  // The home directory is only known on the host, which checks the resolved paths again.
-  assert.equal(installPathIssue('~/pf', '/home/op/pf/ws'), undefined);
 });
 
 test('a key is not blank, has no control character, is at most 4096 bytes, and is never trimmed', () => {

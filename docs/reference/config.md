@@ -309,8 +309,8 @@ the cwd there.
 
 The Host root (`--data-dir`, default `~/.local/share/polyforge`) keeps the
 Host state — the socket, `migration/` — and the read-only `layout-version`
-(`cells-v1`). dev.28's `daemon.lock` is no longer written (the launcher
-keeps one station per host) and its decision feed's `decisions.json` is
+(`cells-v1`). dev.28's `daemon.lock` is no longer written (the host's
+service manager keeps one station per host) and its decision feed's `decisions.json` is
 no longer read or written (cut-list D1); a rollback to dev.28 finds both as
 dev.28 left them. Every Cell runs the host's installed lanes,
 `workflows/`: the factory lanes the host Bundle ships, brought in at
@@ -559,8 +559,7 @@ a JSON list of strings. `pf config get` refuses all three families and points at
 (`printf '%s\n' "$KEY" | pf config set api_key`; a tty prompts with echo
 off), never on argv, and no `get`/`list`/error/event ever emits the
 value. `pf config set api_key` writes first and the reload then judges the
-key; a key rotation (the host page's settings, and the launcher's key
-binding) has the Host verify the key against the Cell's AIHub identity
+key; a key rotation (the host page's settings) has the Host verify the key against the Cell's AIHub identity
 first (`POST /profiles/{profile}/verify-key`,
 [uds-routes](uds-routes.md)), so a refused key never reaches the file. A write whose result the shared validator refuses (an unusable
 workspace, an invalid `[daemon]` value, a removal that would strand an

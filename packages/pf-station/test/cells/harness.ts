@@ -87,7 +87,7 @@ export interface FakeRuntime {
   hostMax: number;
   hostTaskMax: number;
   verifyLimits: [number, number] | null;
-  upgradeRefusal: Error | null;
+  hostPauseRefusal: Error | null;
   file: () => Config;
   conflict: (p: Plan) => string;
   logs: string[];
@@ -143,7 +143,7 @@ export function fakePorts(hub: CellHub, live: LiveState, rt: FakeRuntime, newHub
     setVerifyLimits: (a, b) => {
       rt.verifyLimits = [a, b];
     },
-    upgradeDrainRefusal: () => rt.upgradeRefusal,
+    hostPauseRefusal: () => rt.hostPauseRefusal,
     loadFile: () => rt.file(),
     crossCellConflict: (p) => rt.conflict(p),
     reportUserLanes: () => {
@@ -232,7 +232,7 @@ export function testCell(o: TestCellOptions): TestCell {
     hostMax: 4,
     hostTaskMax: 0,
     verifyLimits: null,
-    upgradeRefusal: null,
+    hostPauseRefusal: null,
     file: () => file,
     conflict: () => '',
     logs: [],

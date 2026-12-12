@@ -91,7 +91,7 @@ test('no station: a lane named by name is refused (no release fallback, C-4); si
   mkdirSync(join(home, 'data', 'release', 'current', 'workflows', 'develop'), { recursive: true });
   const show = spawnSync(process.execPath, [bin, '--config', cfg, 'workflows', 'show', 'develop'], { cwd: dir, encoding: 'utf8', env });
   assert.equal(show.stdout, '');
-  assert.equal(show.stderr, 'pf: workflows show: no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)\n');
+  assert.equal(show.stderr, 'pf: workflows show: no lane set — the station does not answer or names no workflows dir; start the station (the host\'s service manager runs it)\n');
   assert.equal(show.status, 1);
   const sim = spawnSync(process.execPath, [bin, '--config', cfg, 'workflows', 'simulate', 'x', '--auto'], { cwd: dir, encoding: 'utf8', env });
   assert.equal(sim.stderr, 'pf: workflows simulate: x is not a lane directory\n');

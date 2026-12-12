@@ -13,7 +13,6 @@ import { promisify } from 'node:util';
 import { chromium, expect } from '@playwright/test';
 import { expectBooted } from './boot-marker.mjs';
 import { smokeEvidence } from './smoke-evidence.mjs';
-import { withoutHostImage } from '../../workstation/test-host.mjs';
 
 const clientDir = fileURLToPath(new URL('../', import.meta.url));
 const serviceDir = fileURLToPath(new URL('../../workstation/service/', import.meta.url));
@@ -631,12 +630,9 @@ async function run() {
     // The station as the launcher starts it (launcher/components.mjs startStation): the engine's launch flags, the
     // engine in process; ready once the pages listen and the engine's socket answers GET /status.
     async function startService() {
-      // On a polyforge host the station must not see the machine's own image (/opt/polyforge/bootstrap/base.json) or
-      // engine gate (/run/polyforge): withoutHostImage runs it where those are empty (polyforge#299).
-      const [command, ...argv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
+      const child = spawn(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning', 'src.ts',
         '--config', join(configDir, 'cli.toml'), '--data-dir', data, '--workflows-dir', laneDir, '--git-remote-base', gitRemotes,
-        '--pi-bin', stepHarness], root);
-      const child = spawn(command, argv, {
+        '--pi-bin', stepHarness], {
         cwd: serviceDir, stdio: ['ignore', 'pipe', 'pipe'], env: {
           // Node's directory, the fixtures', then the system's (python3, flock, sh beside a Node that is not /usr/bin's)
           PATH: `${dirname(process.execPath)}:${join(root, 'bin')}:/usr/bin:/bin`,
@@ -784,21 +780,21 @@ async function run() {
       // Before the runtime reports, the model title names only the requested model.
       await check(model).not.toHaveAttribute('title', /运行时/);
       const permission = page.getByRole('button', { name: /^会话权限，/ });
-      // The menu is the host's preset table for this harness (GET …/permissions): the five presets by name and
-      // strength tag, the soft ones startable here (Pi's under the policy extension), a preset this host cannot start
-      // listed, not choosable, with the host's own reason.
+      // The menu is the host's preset table for this harness (GET …/permissions): the presets by name and strength
+      // tag, all startable here (Pi's under the policy extension); a preset this host cannot start would be listed, not
+      // choosable, with the host's own reason.
       const permissionsRead = await page.request.get(`${origin}/api/sessions/${id}/permissions`);
       assert.equal(permissionsRead.status(), 200);
       const table = await permissionsRead.json();
       const caption = preset => preset.tag ? `${preset.label} · ${preset.tag}` : preset.label;
       assert.deepEqual(table.presets.map(preset => [preset.id, caption(preset)]), [['allow-all', '全部放行'], ['ask', '按需确认 · 软约束'],
-        ['guard', '防误操作 · 软约束'], ['workspace', '项目内隔离 · 隔离'], ['read-only', '只读隔离 · 隔离']]);
-      assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id).slice(0, 3), ['allow-all', 'ask', 'guard']);
+        ['guard', '防误操作 · 软约束']]);
+      assert.deepEqual(table.presets.filter(preset => preset.available).map(preset => preset.id), ['allow-all', 'ask', 'guard']);
       assert.equal(table.requested.id, 'allow-all');
       assert.equal(table.active, null);
       await permission.click();
       const permissionMenu = page.getByRole('menu', { name: `${pi ? 'pi' : 'Claude Code'} · 会话权限`, exact: true });
-      await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(5);
+      await check(permissionMenu.getByRole('menuitemradio')).toHaveCount(3);
       for (const preset of table.presets) {
         const item = permissionMenu.getByRole('menuitemradio', { name: caption(preset), exact: true });
         await check(item).toHaveAttribute('aria-checked', String(preset.id === 'allow-all'));
@@ -1514,10 +1510,9 @@ async function run() {
     // engine, which records it, opens the parked door and claims the work item again — the AIHub sees those and the
     // current step's mark, nothing else — and the step's woken dispatch runs. Async: the AIHub fixture runs in this process.
     const writesBefore = hubWrites().length;
-    const [pfNode, ...pfArgv] = withoutHostImage([process.execPath, '--conditions=source', '--disable-warning=ExperimentalWarning',
+    const replied = await promisify(execFile)(process.execPath, ['--conditions=source', '--disable-warning=ExperimentalWarning',
       '--input-type=module', '-e', `import { main } from ${JSON.stringify(join(repoDir, 'packages/pf-cli/src/main.ts'))}; await main(process.argv.slice(1));`,
-      '--', '--json', '--profile', 'default', 'answer', localItem.id, '--text=继续修复。'], root);
-    const replied = await promisify(execFile)(pfNode, pfArgv, { cwd: project, timeout: 60_000, env: {
+      '--', '--json', '--profile', 'default', 'answer', localItem.id, '--text=继续修复。'], { cwd: project, timeout: 60_000, env: {
       PATH: `${dirname(process.execPath)}:/usr/bin:/bin`, HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data,
       PF_DAEMON_SOCKET: socket } });
     const ack = JSON.parse(replied.stdout);
@@ -1535,34 +1530,6 @@ async function run() {
     await page.goto(`${origin}/app/`);
     // The reload reopens this workstation's last panes and tabs.
     await check(page.getByRole('tab', { selected: true }).first()).toBeVisible();
-    // The selected fixture model must exist in Pi's literal provider snapshot to offer a restricted profile.
-    const modelsPath = join(piConfig, 'models.json');
-    const modelConfig = JSON.parse(await readFile(modelsPath, 'utf8'));
-    const testProvider = { baseUrl: 'https://fixture.invalid/v1', api: 'openai-completions', apiKey: 'local-fixture-only',
-      models: [{ id: 'pi-standard' }] };
-    await writeFile(modelsPath, JSON.stringify({ ...modelConfig, providers: { ...modelConfig.providers, fixture: testProvider } }));
-    const isolatedPi = await createSession(page, 'project', 'pi');
-    const profiles = await page.request.get(`${origin}/api/sessions/${isolatedPi}/permissions`);
-    assert.equal(profiles.status(), 200);
-    if ((await profiles.json()).presets.some(preset => preset.id === 'read-only' && preset.available)) {
-      const isolatedPermission = page.getByRole('button', { name: /^会话权限，/ });
-      await isolatedPermission.click();
-      await page.getByRole('menuitemradio', { name: '只读隔离 · 隔离', exact: true }).click();
-      await check(isolatedPermission).toHaveAccessibleName('会话权限，已请求 只读隔离 · 隔离，当前生效 未报告');
-      const stored = await page.request.get(`${origin}/api/sessions/${isolatedPi}/permissions`);
-      assert.equal((await stored.json()).requested.id, 'read-only');
-      await writeFile(modelsPath, JSON.stringify(modelConfig));
-      await page.reload();
-      const refreshed = page.waitForResponse(response => new URL(response.url()).pathname === `/api/sessions/${isolatedPi}/permissions`);
-      await page.getByRole('complementary', { name: '会话导航', exact: true }).getByRole('button', { name: '新会话 Pi', exact: true }).first().click();
-      assert.equal((await refreshed).status(), 200);
-      await isolatedPermission.click();
-      const restore = page.getByRole('menuitemradio', { name: '全部放行', exact: true });
-      await check(restore).toBeEnabled();
-      await restore.click();
-      await check(isolatedPermission).toHaveAccessibleName(/^会话权限，已请求 全部放行，/);
-      console.log('PASS browser saves Pi read-only and can clear it after the selected model becomes unavailable');
-    }
 
     // Every Cell reached only its own AIHub, with only its own key, and asked nothing the fixtures do not answer.
     assert.deepEqual([...hubs.keys].sort(), ['default Bearer fixture-key-default', 'memory-e2e Bearer fixture-key-memory',

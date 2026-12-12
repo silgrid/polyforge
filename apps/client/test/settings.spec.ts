@@ -435,17 +435,17 @@ test('switches Harness installation and defaults independently on a narrow scree
   const rows: SettingsHarnessDefaults[] = [
     { harness: 'pi', model: 'fixture / swift', modelOptions: [{ value: 'fixture / swift', label: 'Fast Model' }],
       effort: 'medium', effortOptions: [{ value: 'medium', label: '中' }] },
-    // The host's preset table for Claude's new sessions: no session to resume yet, so no hard point.
+    // The host's preset table for Claude's new sessions, one preset it cannot start.
     { harness: 'claude', model: 'sonnet', modelOptions: [{ value: 'sonnet', label: 'Sonnet' }],
       effort: 'high', effortOptions: [{ value: 'high', label: '高' }],
-      permission: defaultPermission('claude', 'allow-all', { workspace: '需要可续接的 Claude 会话。', 'read-only': '需要可续接的 Claude 会话。' }) },
+      permission: defaultPermission('claude', 'allow-all', { ask: '需要可续接的 Claude 会话。' }) },
   ];
   const defaultsUrl = `${origin}/api/settings/session-defaults`;
   await page.route(defaultsUrl, async route => {
     if (route.request().method() === 'GET') return route.fulfill({ json: { harnessDefaults: rows } });
     const saved = route.request().postDataJSON();
     expect(saved).toEqual({ harness: 'claude', access: points.guard });
-    rows[1].permission = defaultPermission('claude', 'guard', { workspace: '需要可续接的 Claude 会话。', 'read-only': '需要可续接的 Claude 会话。' });
+    rows[1].permission = defaultPermission('claude', 'guard', { ask: '需要可续接的 Claude 会话。' });
     await route.fulfill({ json: { harnessDefaults: rows, saved } });
   });
   await signIn(page);
@@ -487,10 +487,9 @@ test('switches Harness installation and defaults independently on a narrow scree
   const permission = defaults.getByRole('combobox', { name: /新会话默认权限/ });
   await expect(permission).toHaveValue('allow-all');
   // The host's words: each preset with its tag, one this host cannot start listed but not choosable, and why.
-  await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束', '防误操作 · 软约束', '项目内隔离 · 隔离（本机不可用）',
-    '只读隔离 · 隔离（本机不可用）']);
-  await expect(permission.locator('option[value="workspace"]')).toHaveAttribute('disabled', '');
-  await expect(defaults).toContainText('本机不可用——项目内隔离：需要可续接的 Claude 会话。');
+  await expect(permission.locator('option')).toHaveText(['全部放行', '按需确认 · 软约束（本机不可用）', '防误操作 · 软约束']);
+  await expect(permission.locator('option[value="ask"]')).toHaveAttribute('disabled', '');
+  await expect(defaults).toContainText('本机不可用——按需确认：需要可续接的 Claude 会话。');
   await expect(defaults).toContainText(descriptions.claude['allow-all']);
   await permission.selectOption('guard');
   await expect(permission).toHaveValue('guard');

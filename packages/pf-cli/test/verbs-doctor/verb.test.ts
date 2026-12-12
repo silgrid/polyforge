@@ -140,7 +140,7 @@ test('TestDoctorConnectivityFailsDistinctly', T, async (tt) => {
     assert.equal(r.doc.ok, false);
     assert.deepEqual(find(r.doc, 'daemon socket'), {
       status: 'fail',
-      detail: `daemon socket ${dead} does not answer GET /status: Get "http://daemon/status": dial unix ${dead}: connect: no such file or directory — the daemon is not running: start the station (the workstation launcher runs it)`,
+      detail: `daemon socket ${dead} does not answer GET /status: Get "http://daemon/status": dial unix ${dead}: connect: no such file or directory — the daemon is not running: start the station (the host's service manager runs it)`,
     });
     assert.deepEqual(r.doc.cells, { default: { probe_error: `Get "http://daemon/status?harnesses=1": dial unix ${dead}: connect: no such file or directory` } });
   });
@@ -225,7 +225,7 @@ test('TestDoctorReloadRow', T, () => {
   st.reload = { pending: ['server'], overridden: ['claude_bin'] };
   assert.deepEqual(reloadCheck(run({ status: st })), [
     'warn',
-    'pending restart: server; overridden by flag: claude_bin — apply a pending change by restarting the station (the workstation launcher runs it)',
+    'pending restart: server; overridden by flag: claude_bin — apply a pending change by restarting the station (the host\'s service manager runs it)',
   ]);
   const empty = zeroStatus();
   empty.reload = {};

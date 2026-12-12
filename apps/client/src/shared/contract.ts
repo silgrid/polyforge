@@ -26,14 +26,12 @@ export type HarnessInstallations =
   | { kind: 'expired' };
 /**
  * A session's authorization point as the host sends it (@polyforge/harness/access, normalized): autonomy × files ×
- * network × confirm/deny × enforce. The page never builds one; it posts back a point the host gave it.
+ * network × confirm/deny. The page never builds one; it posts back a point the host gave it.
  */
-export type AccessPoint = {
-  autonomy: string; files: string; network: string; confirm: readonly string[]; deny: readonly string[]; enforce: string;
-};
+export type AccessPoint = { autonomy: string; files: string; network: string; confirm: readonly string[]; deny: readonly string[] };
 /**
- * A point worded by the host for one harness: its preset (`allow-all`, `ask`, `guard`, `workspace`, `read-only`) or
- * `custom`, the name, the strength tag (软约束 / 隔离; none on 全部放行) and what it lets the session do there.
+ * A point worded by the host for one harness: its preset (`allow-all`, `ask`, `guard`) or `custom`, the name, the
+ * strength tag (软约束; none on 全部放行) and what it lets the session do there.
  */
 export type PermissionChoice = { id: string; label: string; tag?: string; description: string; access: AccessPoint };
 /** A preset on one harness: whether this host can start it, why not, and how each dimension is enforced. */

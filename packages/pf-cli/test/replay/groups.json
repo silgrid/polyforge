@@ -144,9 +144,6 @@
   "TestMsgContactsEmptyAndStepRefusal",
   "TestMsgContactsUnionDedupUnreadableAndReload"
  ],
- "ops_drain": [
-  "TestUpgradeDrainVerb"
- ],
  "override_tier": [
   "TestOverrideTierCLI"
  ],

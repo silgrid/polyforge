@@ -10,7 +10,7 @@ import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';
 import { LiveReply, Writing } from './live-reply.ts';
-import { needsAttestation, permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
+import { permissionChoice, permissionPresets, permissionRefusal } from './permissions.ts';
 import { toolResultText } from './store.ts';
 import type { Session, SessionStore, ToolProjection } from './store.ts';
 import { backgroundTask, subagentProjection, toolArgs, toolDiff } from './tool-projection.ts';
@@ -60,7 +60,7 @@ const killedExit = /\bexited \((?:SIGKILL|137)\)/;
 /** An event type the 调试 panel shows as it is; any other reads `other`. */
 const plainEventType = /^[a-z_]{1,40}$/;
 const killedMessage = '会话运行时被系统强制结束（SIGKILL），本轮未完成。可能因为内存不足。';
-const restrictedCommands = '受限权限档的会话不提供扩展命令与技能。';
+const noHarnessCommands = '工作流编写会话和管家会话不提供扩展命令与技能。';
 const startFailure = () => new HttpError(502, 'Could not start the session runtime.', { accepted: false });
 
 /** A session's model or Effort change: exactly one of the two, valid for the harness (readPicks). */
@@ -247,14 +247,12 @@ export class SessionHost {
    * An adapter that reads them without a session (Claude) describes them (a list read is kept 30 s, a failure is not),
    * and a live runtime's own list then says which of them the session has; neither read is 502. Otherwise the session's
    * runtime is asked (Pi's get_commands), started as 恢复 starts it, and a message or model change sent during that
-   * start waits for it (prompt, configureHarness). A hard point (which never starts) and the workflow-author session run
-   * none of the Harness's commands: nothing is started or read, and `unavailable` says why.
+   * start waits for it (prompt, configureHarness). The workflow-author and butler sessions run none of the Harness's
+   * commands: nothing is started or read, and `unavailable` says why.
    */
   async commands(verify: () => void): Promise<SessionCommands> {
     this.authorizeCommand();
-    if (this.session.kind || needsAttestation(this.session.access)) {
-      return { commands: [], unavailable: restrictedCommands };
-    }
+    if (this.session.kind) return { commands: [], unavailable: noHarnessCommands };
     let commands: SessionCommand[];
     if (this.adapter.commands) {
       if (!this.commandRead || this.commandRead.expiresAt <= Date.now()) {
@@ -311,19 +309,19 @@ export class SessionHost {
 
   /**
    * GET/POST /api/sessions/<id>/permissions: the requested point and the one the runtime confirmed, worded for this
-   * harness, the five presets and whether each can start here, and what to say about the pair.
+   * harness, the presets and whether each can start here, and what to say about the pair.
    */
   private permissionsSnapshot(capability: AccessCapability | undefined) {
     const harness = this.session.harness;
     const requested = this.session.access ?? allowAll;
     const runtime = this.slot?.runtime;
     const active = this.slot?.retiring ? undefined : runtime?.access?.();
-    const refusal = permissionRefusal(harness, requested, capability);
+    const refusal = permissionRefusal(requested, capability);
     const pending = active ? !sameAccess(requested, active) : !sameAccess(requested, allowAll);
     const state = refusal ? `已请求的权限不可用：${refusal}`
       : pending ? runtime && !this.slot?.retiring ? '运行时未确认已请求的权限。' : '下次启动会话时生效。' : '';
     // Claude echoes its mode and the tools a deny removed, never its ask/deny rules themselves.
-    const rules = harness === 'claude' && active && active.enforce === 'soft' && compileClaudeSession(active).permissions
+    const rules = harness === 'claude' && active && compileClaudeSession(active).permissions
       ? claudeRules : '';
     const reason = state + rules;
     return {
@@ -343,7 +341,7 @@ export class SessionHost {
     verify();
     this.authorizeCommand();
     if (this.slot !== slot || this.session.requested !== picks || this.optionsSnapshot().locked || runtime?.permissionsBusy?.()) throw this.busy();
-    const refusal = permissionRefusal(this.session.harness, access, capability);
+    const refusal = permissionRefusal(access, capability);
     if (refusal) throw new HttpError(409, refusal, { ...this.permissionsSnapshot(capability), reason: refusal, accepted: false });
     const requested = this.session.access ?? allowAll;
     const active = this.slot?.retiring ? undefined : runtime?.access?.();
@@ -401,7 +399,7 @@ export class SessionHost {
         verify();
         this.authorizeCommand();
         if (slot !== this.slot || this.turn || runtime?.options?.().busy || this.status().awaitingInput) throw this.busy();
-        const refusal = permissionRefusal(this.session.harness, access, capability);
+        const refusal = permissionRefusal(access, capability);
         if (refusal) throw new HttpError(409, refusal, { accepted: false });
       }
       if (runtime) {
@@ -647,7 +645,7 @@ export class SessionHost {
         },
       });
     } catch (error) {
-      // A refusal of the service's own (an Effort the model does not take, a hard point)
+      // A refusal of the service's own (an Effort the model does not take, say)
       // keeps its status and words; anything else is the runtime's business and reads as a failed start.
       const refusal = error instanceof HttpError ? new HttpError(error.status, error.message, { accepted: false }) : startFailure();
       if (this.slot === slot && this.turn && !this.turn.started) this.slot = undefined;

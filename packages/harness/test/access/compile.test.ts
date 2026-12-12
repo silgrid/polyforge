@@ -25,7 +25,7 @@ const dev30PiNativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write
 const guardAsk = bash([...actionGlobs.push, ...actionGlobs.destructive]);
 const guardSettings = JSON.stringify({ permissions: { blockWritesOutsideWorkingDirectories: true, ask: guardAsk } });
 
-test('Claude session goldens: the five presets', T, () => {
+test('Claude session goldens: the presets', T, () => {
   const want: Record<PresetId, ClaudeSessionCompiled> = {
     'allow-all': { permissionMode: 'bypassPermissions', args: dev30ClaudeNoProfile,
       expect: { permissionMode: 'bypassPermissions', absentTools: [] } },
@@ -34,10 +34,6 @@ test('Claude session goldens: the five presets', T, () => {
       permissions: { blockWritesOutsideWorkingDirectories: true, ask: guardAsk },
       args: [...dev30ClaudeNoProfile, '--settings', guardSettings],
       expect: { permissionMode: 'bypassPermissions', absentTools: [] } },
-    workspace: { restricted: 'workspace', permissionMode: 'default', args: dev30ClaudeProfile,
-      expect: { permissionMode: 'default', absentTools: [] } },
-    'read-only': { restricted: 'read-only', permissionMode: 'default', args: dev30ClaudeProfile,
-      expect: { permissionMode: 'default', absentTools: [] } },
   };
   for (const [id, golden] of Object.entries(want)) assert.deepEqual(compileClaudeSession(presets[id as PresetId]), golden, id);
 });
@@ -77,13 +73,6 @@ test('Claude session: each soft value lands where auth-model §2.1 puts it', T, 
   }
 });
 
-test('Claude session: a hard point keeps the existing restricted profile and compiles no rule', T, () => {
-  const got = compileClaudeSession(normalize({ autonomy: 'ask', files: 'workspace', network: 'off', enforce: 'hard', deny: ['push'] }));
-  assert.deepEqual(got, { restricted: 'workspace', permissionMode: 'default', args: dev30ClaudeProfile,
-    expect: { permissionMode: 'default', absentTools: [] } });
-  assert.throws(() => compileClaudeSession(normalize({ enforce: 'hard' })), AccessError);
-});
-
 test('claudeEchoMismatches: the init frame must echo the mode and lack every removed tool', T, () => {
   const expect = compileClaudeSession(normalize({ autonomy: 'edits', files: 'read-only', network: 'off' })).expect;
   assert.deepEqual(claudeEchoMismatches(expect, { permissionMode: 'acceptEdits', tools: ['Bash', 'Read', 'Glob'] }), []);
@@ -93,7 +82,7 @@ test('claudeEchoMismatches: the init frame must echo the mode and lack every rem
   assert.deepEqual(claudeEchoMismatches(compileClaudeSession(presets['allow-all']).expect, { permissionMode: 'bypassPermissions' }), []);
 });
 
-test('Pi session goldens: the five presets, and dev.30 Pi confirm', T, () => {
+test('Pi session goldens: the presets', T, () => {
   const cwd = '/work/proj';
   const readOnlyTools = ['read', 'grep', 'find', 'ls', 'ask_question'];
   const policy = (a: Partial<NonNullable<PiSessionCompiled['policy']>>) => ({
@@ -107,19 +96,9 @@ test('Pi session goldens: the five presets, and dev.30 Pi confirm', T, () => {
       files: 'workspace', writeRoots: [cwd],
       confirm: [{ action: 'push', globs: actionGlobs.push }, { action: 'destructive', globs: actionGlobs.destructive }],
     }) },
-    workspace: { restricted: 'workspace', tools: [] },
-    'read-only': { restricted: 'read-only', tools: [] },
   };
   for (const [id, golden] of Object.entries(want)) assert.deepEqual(compilePiSession(presets[id as PresetId], { cwd }), golden, id);
   assert.deepEqual(piSessionTools, dev30PiNativeTools);
-  // dev.30 Pi confirm migrates to {ask, workspace, off, hard} (OD-AM4) and keeps its restricted profile
-  assert.deepEqual(compilePiSession(normalize({ autonomy: 'ask', files: 'workspace', network: 'off', enforce: 'hard' }), { cwd }),
-    { restricted: 'confirm', tools: [] });
-  // edits has no shell to ask about under hard: the workspace profile; read-only never writes: the read-only profile
-  assert.deepEqual(compilePiSession(normalize({ autonomy: 'edits', files: 'workspace', network: 'off', enforce: 'hard' }), { cwd }),
-    { restricted: 'workspace', tools: [] });
-  assert.deepEqual(compilePiSession(normalize({ autonomy: 'ask', files: 'read-only', network: 'off', enforce: 'hard' }), { cwd }),
-    { restricted: 'read-only', tools: [] });
 });
 
 test('Pi session: read-only drops edit and write; every non-allow-all point loads the policy; the extensions\' read-only tools join', T, () => {

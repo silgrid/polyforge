@@ -3,7 +3,7 @@
   "step": "start confirm",
   "events": [],
   "result": {
-   "permissionProfile": "confirm"
+   "access": "ask"
   }
  },
  {

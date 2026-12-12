@@ -2,16 +2,14 @@
 // types; the main process checks every request again with the same functions, since the page may be a different
 // version. The authorized_keys line the SSH login adds is built here too, so the page's copy and what the main process
 // runs are one text.
-import type { RemoteInstallField, SshFailure, SshTarget, WorkstationDraft, WorkstationFailure, WorkstationInstall } from './client-app-bridge.ts';
+import type { RemoteInstallField, SshFailure, SshTarget, WorkstationDraft, WorkstationFailure } from './client-app-bridge.ts';
 import { LOCAL_ORIGIN } from './local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from './workstation-copy.ts';
 
 const { err } = WORKSTATION_COPY;
 
-export type WorkstationScheme = WorkstationInstall['scheme'];
+export type WorkstationScheme = 'https' | 'http';
 
-/** Host directories neither install directory of a saved record may overlap. */
-export const PROTECTED_DIRS = ['/run', '/proc', '/sys', '/dev'] as const;
 /** The key file holds at most this many UTF-8 bytes; the host accepts at most 4096 characters. */
 export const MAX_KEY_BYTES = 4096;
 export const MAX_NAME_LENGTH = 60;
@@ -19,8 +17,8 @@ const maxOriginLength = 2048;
 
 /** One rule the input breaks, with the sentence to show under `field`; 'duplicate' is a name or address in use. */
 export type FieldIssue<F extends string> = { ok: false; code: 'invalid' | 'duplicate'; field: F; message: string };
-/** The add dialog's host fields, and a saved record's install directories (remote-workstations.ts). */
-export type WorkstationField = 'name' | 'address' | 'port' | 'dataDir' | 'workspaceDir' | 'key';
+/** The add dialog's host fields. */
+export type WorkstationField = 'name' | 'address' | 'port' | 'key';
 export type WorkstationIssue = FieldIssue<WorkstationField>;
 /** A root origin and its parts. `port` is explicit or the scheme's default. */
 export type WorkstationAddress = { origin: string; scheme: WorkstationScheme; host: string; port: number };
@@ -30,7 +28,7 @@ function issue<F extends string>(field: F, message: string, code: FieldIssue<F>[
 }
 
 const failureFields = {
-  name: 'name', address: 'origin', port: 'install', dataDir: 'install', workspaceDir: 'install', key: 'key',
+  name: 'name', address: 'origin', port: 'install', key: 'key',
 } as const satisfies Record<WorkstationField, WorkstationFailure['field']>;
 
 /** The bridge failure the main process returns for an issue it finds in a request. */
@@ -111,54 +109,8 @@ export function loopbackHost(host: string): boolean {
   return host === 'localhost' || host.endsWith('.localhost') || host === '[::1]' || (ipv4.test(host) && host.startsWith('127.'));
 }
 
-/**
- * Whether `to` is where install-workstation.sh moved the HTTP host at `from`: the same host and port over HTTPS (an
- * HTTP install published on a non-loopback address, upgraded since dev.31). Both are origins as parseOrigin writes them.
- */
-export function httpsMove(from: string, to: string): boolean {
-  const before = parseOrigin(from);
-  const after = parseOrigin(to);
-  return before.ok && after.ok && before.scheme === 'http' && after.scheme === 'https' && before.host === after.host &&
-    before.port === after.port;
-}
-
 function validPort(port: unknown): port is number {
   return Number.isInteger(port) && (port as number) >= 1 && (port as number) <= 65535;
-}
-
-/** Surrounding blanks and trailing slashes dropped; the form stores and the command carries this form. */
-export function normalizeInstallPath(path: string): string {
-  return path.trim().replace(/\/+$/, '');
-}
-
-/** An install directory: `home` for a '~/' path, whose `path` is then the part after '~'. */
-function installPath(value: unknown): { home: boolean; path: string } | undefined {
-  if (typeof value !== 'string') return undefined;
-  const text = normalizeInstallPath(value);
-  const home = text.startsWith('~/');
-  const path = home ? text.slice(1) : text;
-  // install-workstation.sh's valid_path: absolute, not '/', no control character or ':', no '//', no '.' or '..' segment.
-  const valid = path.startsWith('/') && !/[\p{Cc}:]/u.test(path) && !path.includes('//') &&
-    !`${path}/`.includes('/./') && !`${path}/`.includes('/../');
-  return valid ? { home, path } : undefined;
-}
-
-function overlaps(a: string, b: string) {
-  return a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
-}
-
-/**
- * The data and workspace directories, as install-workstation.sh checks them before resolving symlinks. A '~/' path
- * is checked as written: the home directory is only known on the host, which checks both again once resolved.
- */
-export function installPathIssue(dataDir: unknown, workspaceDir: unknown): WorkstationIssue | undefined {
-  const data = installPath(dataDir);
-  if (!data) return issue('dataDir', err.dataDir);
-  if (!data.home && PROTECTED_DIRS.some(dir => overlaps(data.path, dir))) return issue('dataDir', err.protected);
-  const workspace = installPath(workspaceDir);
-  if (!workspace) return issue('workspaceDir', err.workspaceDir);
-  if (!workspace.home && PROTECTED_DIRS.some(dir => overlaps(workspace.path, dir))) return issue('workspaceDir', err.protected);
-  if (data.home === workspace.home && overlaps(data.path, workspace.path)) return issue('workspaceDir', err.workspaceOverlap);
 }
 
 /**

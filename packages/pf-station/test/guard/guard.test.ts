@@ -54,7 +54,7 @@ test('no Authorization header is the user face, routed by X-PF-Profile', T, () =
   assert.deepEqual(identify('POST', '/jobs/wi_a/claim', undefined, undefined, reg), { kind: 'user', profile: '' });
   assert.deepEqual(identify('POST', '/jobs/wi_a/claim', undefined, 'alpha', reg), { kind: 'user', profile: 'alpha' });
   assert.equal(guardRefusal('POST', '/jobs/wi_a/claim', { kind: 'user', profile: '' }, null), '');
-  assert.equal(guardRefusal('POST', '/ops/drain', { kind: 'user', profile: '' }, hostRow('POST', '/ops/drain')), '');
+  assert.equal(guardRefusal('POST', '/ops/pause', { kind: 'user', profile: '' }, hostRow('POST', '/ops/pause')), '');
 });
 
 test('a token ignores X-PF-Profile: its Cell is its claims', T, () => {
@@ -146,7 +146,7 @@ test('the Host routes a step or task agent never reaches, read or write (agentRe
   const userOnly = ROWS.filter((r) => r.scope === 'host' && r.userOnly);
   assert.deepEqual(
     userOnly.map((r) => `${r.method} ${r.path}`).sort(),
-    [' /aihub/{path...}', 'GET /profiles', 'POST /config/reload', 'POST /ops/config', 'POST /ops/drain', 'POST /ops/pause', 'POST /ops/resume', 'POST /profiles', 'POST /profiles/{profile}/prepare-server', 'POST /profiles/{profile}/verify-key'],
+    [' /aihub/{path...}', 'GET /profiles', 'POST /config/reload', 'POST /ops/config', 'POST /ops/pause', 'POST /ops/resume', 'POST /profiles', 'POST /profiles/{profile}/prepare-server', 'POST /profiles/{profile}/verify-key'],
   );
   assert.deepEqual(ROWS.filter((r) => r.scope === 'host' && !r.userOnly).map((r) => `${r.method} ${r.path}`), ['GET /status']);
   assert.equal(ROWS.some((r) => r.scope === 'cell' && r.userOnly), false);
@@ -155,8 +155,8 @@ test('the Host routes a step or task agent never reaches, read or write (agentRe
     'GET /profiles refused: the caller (step s1, spawn 1) belongs to the step process tree of work item wi_a — this route serves a human session only',
   );
   assert.equal(
-    decide(reg, 'POST', '/ops/drain', tk, hostRow('POST', '/ops/drain')),
-    'POST /ops/drain refused: the caller belongs to the task process tree of task_7 — this route serves a human session only',
+    decide(reg, 'POST', '/ops/pause', tk, hostRow('POST', '/ops/pause')),
+    'POST /ops/pause refused: the caller belongs to the task process tree of task_7 — this route serves a human session only',
   );
   assert.equal(
     decide(reg, 'GET', '/aihub/api/v1/memories', step, hostRow('', '/aihub/{path...}')),

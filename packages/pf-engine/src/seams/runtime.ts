@@ -150,7 +150,7 @@ export interface JobInfo {
   agentPID: number;
   agentStartedAt: string;
   origin: protocol.Origin | null;
-  /** A SETTLED operator pause (in memory, not a jobRecord field): the upgrade drain counts only it as idle. */
+  /** A SETTLED operator pause (in memory, not a jobRecord field): the Host pause counts only it as idle. */
   pauseSettled: boolean;
 }
 

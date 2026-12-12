@@ -15,7 +15,6 @@ import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './cla
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
 import { withUserBin } from '../user-bin.ts';
 import { HttpError } from '../http.ts';
-import { hardIsolationUnavailable } from '../permissions.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
@@ -255,12 +254,11 @@ function childEnv(): NodeJS.ProcessEnv {
 async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime> {
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
   // The session's point compiled (@polyforge/harness/access, auth-model §2.1): the permission mode with the host's prompt
-  // flags, the rules for an inline --settings, what the init frame must echo; this host starts no hard point.
+  // flags, the rules for an inline --settings, what the init frame must echo.
   // 全部放行 compiles to dev.30's flags and no rule: its launch is dev.30's byte for byte and nothing is checked.
   const access = input.access ?? allowAll;
   const native = sameAccess(access, allowAll);
   const compiled = compileClaudeSession(access);
-  if (compiled.restricted) throw new HttpError(409, hardIsolationUnavailable);
   const mode = compiled.permissionMode;
   if (!native) input.authorizePermissionApplication?.();
   const executable = await select();
@@ -1469,9 +1467,9 @@ type SelectClaude = () => string | undefined | Promise<string | undefined>;
 /** `select` finds the Claude CLI: the station passes its Harness lookup (harnesses.ts). */
 export function createClaudeAdapter(select: SelectClaude): Adapter {
   return {
-    // Every soft point: Claude's own modes and rules (files workspace needs Claude Code ≥ 2.1.314, below the supported
-    // minimum, harnesses.ts minimumHarnessVersions.claude); no hard one.
-    accessCapability: async () => ({ refusal: access => access.enforce === 'hard' ? hardIsolationUnavailable : undefined }),
+    // Every point: Claude's own modes and rules (files workspace needs Claude Code ≥ 2.1.314, below the supported
+    // minimum, harnesses.ts minimumHarnessVersions.claude).
+    accessCapability: async () => ({ refusal: () => undefined }),
     available: async () => !!await select(),
     async catalog(cwd) {
       const executable = await select();
