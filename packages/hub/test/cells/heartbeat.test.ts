@@ -6,11 +6,23 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { version } from '../../../../apps/pf/src/kernel/index.ts';
 import { StateDone, StatePaused, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
-import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay } from '../../src/cells/index.ts';
+import { cappedBackoff, heartbeatLoop, heartbeatSnapshot, liveWIIDs, nextHeartbeatDelay, noteHeartbeat } from '../../src/cells/index.ts';
 import { tempDir, testHubContext } from './harness.ts';
 import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
 
 const T = { timeout: 20_000 };
+
+test('heartbeat notifications use the hub name and the current outcome', t => {
+  const { core } = testHubContext({ dataDir: tempDir(t), profile: 'demo' });
+  const events: unknown[] = [];
+  core.ports.publish = (...args) => events.push(args);
+  noteHeartbeat(core, 'operator', null);
+  noteHeartbeat(core, '', new Error('offline'));
+  assert.deepEqual(events, [
+    ['hub/demo', 'hub.heartbeat', { last: 'ok', operator: 'operator' }],
+    ['hub/demo', 'hub.heartbeat', heartbeatSnapshot(core)],
+  ]);
+});
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 test('Go TestLiveWIIDs: claiming/running/recovering/sealing are live, sorted; paused and done are not; never null', T, () => {

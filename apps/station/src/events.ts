@@ -1,5 +1,29 @@
-import type { Bus, Cursor, Message } from '@polyforge/events';
+import { topics, type Bus, type Cursor, type Message } from '@polyforge/events';
+import type { Guard, Slots } from '@polyforge/execution';
+import type { Sessions } from '@polyforge/session/service';
 import { HttpError, record } from './http.ts';
+
+export function bindEventSources(bus: Bus, sources: {
+  guard(hub: string): Guard;
+  slots: Slots;
+  sessions: Sessions;
+  principal: Parameters<Sessions['history']>[0];
+}) {
+  bus.snapshotOf('run', async topic => {
+    const [, hub, wi] = topic.split('/');
+    return sources.guard(hub).get(wi);
+  });
+  bus.snapshotOf('session', async topic => sources.sessions.history(sources.principal, { id: topic.slice('session/'.length) }));
+  bus.snapshotOf('host', async () => sources.slots.snapshot());
+  return {
+    submitted(hub: string, project: string, wi: string) {
+      return bus.publish(topics.wi(hub, project), 'wi.submitted', { hub, project, wi });
+    },
+    progress(hub: string, wi: string, data: unknown) {
+      return bus.publish(topics.run(hub, wi), 'step.progress', data);
+    },
+  };
+}
 
 export function selection(topics: unknown, since: unknown) {
   if (!Array.isArray(topics) || !topics.length || !topics.every(t => typeof t === 'string' && t.trim())) {
