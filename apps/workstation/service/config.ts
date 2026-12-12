@@ -48,31 +48,11 @@ export type Config = {
   factoryWorkflows?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
   workflowAuthorExtension?: string;
-  /** oci-fixup.mjs (adapters/; src.ts sets it), which linkCli copies beside Kiri's docker CLI (container-engine-install.ts). */
-  ociFixup?: string;
-  /**
-   * The failed start precondition (station-preflight.ts) that src.ts found, if any: an outdated Mac app or image.
-   * Transition code: delete at the v0.3.0 release.
-   */
-  stationIssue?: string;
   /**
    * Where the workspace root lives on the machine that runs the container (PF_STATION_WORKSPACE_HOST, set by the
    * installer); shown to the owner, never opened. null when unset or malformed (an older image or the Mac app).
    */
   workspaceHost?: string | null;
-  /**
-   * Where the state directory lives on the machine that runs the container (PF_STATION_STATE_HOST, set by the Linux
-   * installer): the built-in AIHub's data location is shown under it (host-aihub.ts), never opened. null when unset or
-   * malformed (the Mac app, an older installer).
-   */
-  stateHost?: string | null;
-  /** The Bundle bootstrap whose `upgrade` the host update runs (host-update.ts); unset in production, tests set a fake. */
-  bootstrap?: string;
-  /**
-   * Where Caddy hands out its internal CA's root certificate inside the compose network (PF_STATION_HTTPS_CA_URL,
-   * compose.linux.yaml; host-ca.ts): the host's own HTTPS CA that phones pin when they pair. Unset: none of its own.
-   */
-  httpsCa?: URL;
 };
 
 export function contains(root: string, path: string): boolean {
@@ -133,13 +113,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   }
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
-  let httpsCa: URL | undefined;
-  if (env.PF_STATION_HTTPS_CA_URL) {
-    try { httpsCa = new URL(env.PF_STATION_HTTPS_CA_URL); } catch { /* checked below */ }
-    if (httpsCa?.protocol !== 'http:' && httpsCa?.protocol !== 'https:') throw new Error('PF_STATION_HTTPS_CA_URL must be an HTTP or HTTPS URL.');
-  }
-  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, previewOrigin, web, pf, httpsCa,
-    remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST), stateHost: hostPath(env.PF_STATION_STATE_HOST) };
+  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, previewOrigin, web, pf,
+    remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST) };
 }
 
 function readHostKey(state: string): string {

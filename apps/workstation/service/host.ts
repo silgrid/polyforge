@@ -247,7 +247,7 @@ export class SessionHost {
    * An adapter that reads them without a session (Claude) describes them (a list read is kept 30 s, a failure is not),
    * and a live runtime's own list then says which of them the session has; neither read is 502. Otherwise the session's
    * runtime is asked (Pi's get_commands), started as 恢复 starts it, and a message or model change sent during that
-   * start waits for it (prompt, configureHarness). A restricted permission profile and the workflow-author session run
+   * start waits for it (prompt, configureHarness). A hard point (which never starts) and the workflow-author session run
    * none of the Harness's commands: nothing is started or read, and `unavailable` says why.
    */
   async commands(verify: () => void): Promise<SessionCommands> {
@@ -647,7 +647,7 @@ export class SessionHost {
         },
       });
     } catch (error) {
-      // A refusal of the service's own (an Effort the model does not take, a restricted profile this host cannot run)
+      // A refusal of the service's own (an Effort the model does not take, a hard point)
       // keeps its status and words; anything else is the runtime's business and reads as a failed start.
       const refusal = error instanceof HttpError ? new HttpError(error.status, error.message, { accepted: false }) : startFailure();
       if (this.slot === slot && this.turn && !this.turn.started) this.slot = undefined;

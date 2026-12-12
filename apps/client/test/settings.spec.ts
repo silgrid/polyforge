@@ -10,7 +10,6 @@ import type { Locator, Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings, settingsEntry, settingsList } from './settings-nav.ts';
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
-import { createHostImage } from '../../workstation/service/host-image.ts';
 import {
   defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, HostSet, hostResources, withEnv,
 } from '@polyforge/pf-core/config';
@@ -133,22 +132,11 @@ test.beforeAll(async ({}, info) => {
     '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
   const assets = fixtureAssets();
   server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
-  // The real image route (workstation/service/host-image.ts) on an M image's base.json: GET /api/host/image end to end.
-  writeFileSync(join(root, 'base.json'), JSON.stringify({ level: 1, version: '0.3.0-dev.26', platform: 'linux/amd64' }));
-  const hostImage = createHostImage({ baseFile: join(root, 'base.json'), channelFile: join(root, 'no-channel.json'),
-    host: {} });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);
   server.on('request', async (request, response) => {
     const url = new URL(request.url ?? '/', origin);
     const { pathname } = url;
-    if (pathname === '/api/host/image' || pathname === '/api/host/image/check') {
-      const verify = () => {
-        if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
-      };
-      return hostImage.handle(request, response, url, { token: 'fixture.token', verify, origin: new URL(origin) }).catch(error =>
-        json(response, { error: (error as Error).message, ...(error instanceof HttpError ? error.extra : {}) }, error instanceof HttpError ? error.status : 500));
-    }
     if (pathname !== '/api/settings' && !pathname.startsWith('/api/settings/')) return fallback.call(server, request, response);
     const verify = () => {
       if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
@@ -167,10 +155,6 @@ test.beforeAll(async ({}, info) => {
             effort: 'medium', effortOptions: [{ value: 'medium', label: '中' }] },
           { harness: 'claude', model: '', modelOptions: [], effort: '', effortOptions: [] },
         ] });
-      }
-      if (pathname === '/api/settings/components' && request.method === 'GET') return json(response, await service.checkComponents(verify));
-      if (pathname === '/api/settings/components' && request.method === 'POST') {
-        return json(response, await service.checkComponents(verify, { now: true }));
       }
       if (pathname === '/api/settings/config' && request.method === 'POST') {
         const input = await readJson(request, 24 * 1024);
@@ -209,7 +193,7 @@ test.afterEach(() => {
 
 test.beforeEach(async ({ page }, info) => {
   const cwd = info.outputPath('station');
-  // The installed Bundle's pf path (it tells the Bundle) is the fake Pi the settings probe.
+  // The fake Pi the settings probe.
   const bin = join(cwd, 'components', 'releases', currentBundle.id, 'bin', 'pf');
   mkdirSync(dirname(bin), { recursive: true });
   copyFileSync(resolve('../workstation/service/test/fixtures/pi-settings.mjs'), bin);
@@ -221,7 +205,7 @@ test.beforeEach(async ({ page }, info) => {
   originalConfigHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = configHome;
   station = settingsStation(cwd, configHome);
-  service = createSettingsService({ pf: station.pf, bin, cwd, selectPi: () => bin, state: cwd });
+  service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin, state: cwd });
   rejectReads = false;
   expect((await page.request.post(`${origin}/__fixture/reset`, { data: {} })).ok()).toBe(true);
 });
@@ -366,141 +350,6 @@ test('opens the general, Harness and version surfaces with honest availability',
   await expect(trigger).toBeFocused();
   await expect(settings(page)).toBeVisible();
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
-});
-
-// Once on each kind of screen, the design's values through ./screens.ts (a 普通屏 shows them at 13/12).
-for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
-  test.use({ deviceScaleFactor: screen.deviceScaleFactor });
-  test('「检查 Bundle 更新」 opens the version popover under it and checks at once; Esc or a click outside closes it @host30', async ({ page }, info) => {
-    writeFileSync(info.outputPath('station', 'components', 'selection.json'), JSON.stringify({ current: currentBundle, previous: null, pending: null }));
-    let latest = currentBundle.version;
-    const checks: string[] = [];
-    await page.route(`${origin}/api/settings/components`, route => {
-      checks.push(latest);
-      return route.fulfill({ json: { kind: 'bundle', current: currentBundle.version, latest, upgradable: latest !== currentBundle.version } });
-    });
-
-    await signIn(page);
-    await openWorkstationPage(page);
-    const environment = versions(page);
-    const trigger = versionTrigger(page);
-    const panel = versionPanel(page);
-    // The read-state line above the page shifts the layout until every settings read settles.
-    await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
-    // The button is the Bundle 版本 row's (the 镜像版本 row above has the image's own 「检查镜像更新」).
-    await expect(environment.locator('.pf-settings-row', { hasText: 'Bundle 版本' }).getByRole('button')).toHaveText('检查 Bundle 更新');
-    await expect(environment.locator('.pf-settings-row', { hasText: '镜像版本' }).getByRole('button')).toHaveText('检查镜像更新');
-    const button = (await trigger.boundingBox())!;
-    // The page's background check on connecting (the brand's newer-version mark, polyforge#313), then the popover's own.
-    await expect.poll(() => checks).toEqual([currentBundle.version]);
-    await trigger.click();
-    await expect(panel.getByRole('status')).toHaveText('已是最新版本');
-    expect(checks).toEqual([currentBundle.version, currentBundle.version]);
-    // Under the button, right edges aligned, about 245px wide (10% under the former 272, owner 2026-12-03), in the menu's
-    // radius and shadow.
-    const box = (await panel.boundingBox())!;
-    expect(box.y - (button.y + button.height)).toBeGreaterThan(0);
-    expect(box.y - (button.y + button.height)).toBeLessThan(10);
-    expect(Math.abs(box.x + box.width - (button.x + button.width))).toBeLessThan(1);
-    expect(box.width).toBeGreaterThanOrEqual(240);
-    expect(box.width).toBeLessThanOrEqual(250);
-    await expect(panel).toHaveCSS('border-radius', '7px');
-    await expect(panel.getByRole('heading', { name: 'Bundle 版本', exact: true })).toBeVisible();
-    // Layout rounds a scaled height to 1/64 px.
-    const check = panel.getByRole('button', { name: '检查更新', exact: true });
-    await expect.poll(async () => parseFloat(await check.evaluate(node => getComputedStyle(node).height))).toBeCloseTo(28 * screen.scale, 1);
-    // Up to date: the version alone, large and bold, with a green round check.
-    await expect(versionNumber(page)).toHaveText(currentBundle.version);
-    await expect(versionNumber(page)).toHaveCSS('font-size', fontSize(screen, 24));
-    await expect(versionNumber(page)).toHaveCSS('font-weight', fontWeight(screen, 700, 24));
-    const badge = panel.locator('.pf-version-latest');
-    await expect(badge).toBeVisible();
-    await expect(badge).toHaveCSS('background-color', 'rgb(22, 100, 75)');
-    expect((await badge.boundingBox())!.width).toBe(18);
-    await expect(panel.getByText(/主机版本|Client App|自动更新/)).toHaveCount(0);
-    await expect(panel.getByRole('button', { name: /^更新/ })).toHaveCount(0);
-    // 查看发布: a GitHub mark before it, the secondary text colour, no underline.
-    const releases = panel.getByRole('link', { name: '查看发布', exact: true });
-    await expect(releases).toHaveAttribute('href', 'https://github.com/silgrid/polyforge/releases');
-    await expect(releases).toHaveCSS('text-decoration-line', 'none');
-    await expect(releases).toHaveCSS('color', 'rgb(73, 73, 79)');
-    await expect(releases.locator('svg')).toHaveCount(1);
-    // 版本回退 starts collapsed, a clock before it and a chevron after it.
-    const rollback = panel.locator('details.pf-version-rollback');
-    await expect(rollback).not.toHaveAttribute('open');
-    await expect(rollback.locator('summary svg')).toHaveCount(2);
-    await expect(panel.getByText('主机无上一版记录。', { exact: true })).toBeHidden();
-    await page.screenshot({ path: info.outputPath('version-latest.png') });
-    // Esc closes the popover alone and hands focus back to the button.
-    await page.keyboard.press('Escape');
-    await expect(panel).toBeHidden();
-    await expect(trigger).toBeFocused();
-    await expect(settings(page)).toBeVisible();
-
-    // An update: 「可更新到 X」, no badge, and 「更新到 X」, which asks first (K6; the host's update route, host-update.spec.ts).
-    latest = '0.3.0-dev.7';
-    await trigger.click();
-    await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.7');
-    expect(checks).toEqual([currentBundle.version, currentBundle.version, '0.3.0-dev.7']);
-    await expect(versionNumber(page)).toHaveText(currentBundle.version);
-    await expect(badge).toHaveCount(0);
-    await panel.getByRole('button', { name: '更新到 0.3.0-dev.7', exact: true }).click();
-    await expect(panel.getByRole('alert')).toHaveText('更新会重启主机服务，页面会重新连接。');
-    await panel.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(panel.getByRole('button', { name: '更新到 0.3.0-dev.7', exact: true })).toBeVisible();
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.screenshot({ path: info.outputPath('version-updatable-dark.png') });
-    await page.emulateMedia({ colorScheme: 'light' });
-    // A click outside closes it and focus goes back to the button.
-    await environment.getByRole('heading', { name: '版本', exact: true }).click();
-    await expect(panel).toBeHidden();
-    await expect(trigger).toBeFocused();
-    await expect(settings(page)).toBeVisible();
-  });
-});
-
-test('the version popover shows the installed previous version on every opening, even when the channel check fails', async ({ page }, info) => {
-  const selection = info.outputPath('station', 'components', 'selection.json');
-  const previous = { id: '00000000-0000-4000-8000-000000000005', version: '0.3.0-dev.5' };
-  writeFileSync(selection, JSON.stringify({ current: currentBundle, previous, pending: null }));
-  let checks = 0;
-  await page.route(`${origin}/api/settings/components`, async route => {
-    checks++;
-    await route.abort();
-  });
-
-  await signIn(page);
-  await openWorkstationPage(page);
-  const trigger = versionTrigger(page);
-  const panel = versionPanel(page);
-  const rollback = panel.getByText('版本回退', { exact: true });
-  // The failed check reads the host's settings again: the read-state line above the page shows until it settles and the
-  // popover, under its button, moves with the page. A click aimed before the line goes lands beside the popover and
-  // closes it (a click outside), so each click waits for the read to settle.
-  const settled = () => expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
-  // The page's background check on connecting failed too (polyforge#313): no mark, no message, no settings read.
-  await expect.poll(() => checks).toBe(1);
-  for (let opening = 1; opening <= 2; opening++) {
-    await trigger.click();
-    await expect(panel.getByRole('alert')).toBeVisible();
-    await settled();
-    expect(checks).toBe(opening + 1);
-    await expect(versionNumber(page)).toHaveText('0.3.0-dev.6');
-    const shown = panel.getByText('上一版本 0.3.0-dev.5。', { exact: true });
-    await expect(shown).toBeHidden();
-    await rollback.click();
-    await expect(shown).toBeVisible();
-    await trigger.click();
-    await expect(panel).toBeHidden();
-  }
-
-  // A failed check still reads the installed versions again.
-  writeFileSync(selection, JSON.stringify({ current: currentBundle, previous: null, pending: null }));
-  await trigger.click();
-  await expect(panel.getByRole('alert')).toBeVisible();
-  await settled();
-  await rollback.click();
-  await expect(panel.getByText('主机无上一版记录。', { exact: true })).toBeVisible();
 });
 
 test('checks the workstation channel and refreshes installed versions @host30', async ({ page }) => {
@@ -957,12 +806,6 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   // version with its popover, each with a check of its own name (K9).
   const environment = versions(page);
   await expect(environment.locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', '更新频道', 'Harness']);
-  await expect(row('版本', '镜像版本').locator('code')).toHaveText('0.3.0-dev.26 · base level 1 · 启动器 v1');
-  // Its check reaches the real route too: an image whose channel.json is unreadable cannot be checked, and says so.
-  await row('版本', '镜像版本').getByRole('button', { name: '检查镜像更新', exact: true }).click();
-  await expect(settings(page).getByRole('group', { name: '镜像版本' }).getByRole('alert'))
-    .toHaveText('主机镜像的频道文件（channel.json）缺失或无效，无法检查镜像更新。');
-  await expect(row('版本', 'Bundle 版本').locator('code')).toHaveText(currentBundle.version);
   await expect(row('版本', 'Bundle 版本').getByRole('button')).toHaveText('检查 Bundle 更新');
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
   await expect(settingsList(page, '主机').getByRole('button', { name: '此主机', exact: true })).toBeVisible();

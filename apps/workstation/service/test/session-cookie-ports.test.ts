@@ -29,7 +29,6 @@ async function station(t: TestContext, origin: string) {
   await mkdir(join(root, 'work'));
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_STATE: join(root, 'state'),
     PF_STATION_WORKSPACE: join(root, 'work'), PF_STATION_PF: join(root, 'absent-pf') });
-  config.bootstrap = join(root, 'absent-bundle.mjs');
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   await once(served.server, 'listening');

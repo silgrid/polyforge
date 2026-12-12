@@ -7,8 +7,8 @@ import { stripVTControlCharacters } from 'node:util';
 import { record } from './http.ts';
 import { errorText } from '@polyforge/pf-core/errors';
 
-// What the host's on-demand tool installs share (gh in github.ts, Tailscale in tailscale-install.ts and host-remote.ts,
-// Pi and Claude Code in harnesses.ts, the Bundle bootstrap's runner in host-update.ts): a failure with its page sentence
+// What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
+// pf doctor in host-health.ts): a failure with its page sentence
 // and 「复制详情」 detail, the network reason of a failed request, a bounded https GET and a download with a stall timer,
 // short and long child processes (a long one in its own process group, its pid recorded so the next station can kill
 // a leftover), and the redacted tail of a tool's output.

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { SshFailure } from '../../shared/client-app-bridge.ts';
-import type { NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
+import type { NativeManage, NativePreflight, NativeProgress, NativeRequestAction } from '../../shared/native-remote.ts';
 import type { NativeRemoteAction, NativeRemoteBridge, NativeSetupSsh } from '../../shared/native-remote-bridge.ts';
 import { parsePort, parseSshTarget } from '../../shared/workstation-install.ts';
 import { settleRemote } from '../client-workstations.ts';
@@ -29,7 +29,10 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const [error, setError] = useState('');
   const [requestNotice, setRequestNotice] = useState('');
   const [check, setCheck] = useState<NativePreflight>();
-  const [uninstallVersion, setUninstallVersion] = useState<string | null>();
+  const [manage, setManage] = useState<NativeManage>();
+  const [deleteData, setDeleteData] = useState(false);
+  const [typedHost, setTypedHost] = useState('');
+  const [snapshot, setSnapshot] = useState('');
   const [candidate, setCandidate] = useState('');
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
@@ -83,7 +86,12 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       setProgress(result.progress);
       setAuto(result.progress !== null && !terminal(result.progress));
     }
-    if (result.uninstallVersion !== undefined) setUninstallVersion(result.uninstallVersion);
+    if (result.manage) {
+      setManage(result.manage);
+      setSnapshot(result.manage.snapshots[0] ?? '');
+      setDeleteData(false);
+      setTypedHost('');
+    }
     if (result.opened) onClose();
     return result;
   }
@@ -100,14 +108,14 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); });
   };
-  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'continue' }>) {
+  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'aihub' | 'continue' }>) {
     if (!session) return;
     // The password is sent once with the action that needs sudo and is not kept in the dialog afterwards.
-    const sudo = ordinary && input.action !== 'uninstall' && password ? { password } : {};
+    const sudo = ordinary && (input.action === 'start' || input.action === 'continue') && password ? { password } : {};
     setPassword('');
     void run(async () => {
       setRequestNotice('');
-      setUninstallVersion(undefined);
+      setManage(undefined);
       try { await request(session, { ...input, ...sudo }); }
       finally { setAuto(true); }
     });
@@ -162,11 +170,31 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
           {check.previous && <Button disabled={pending || auto || (ordinary && !allowed)} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
         </>}
       </>}
-      {!installOnly && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
-        {uninstallVersion && <Button kind="danger" disabled={pending || auto}
-          onClick={() => start({ action: 'uninstall', version: uninstallVersion })}>卸载并保留数据（{uninstallVersion}）</Button>}
-        {uninstallVersion === null && <span>未发现可卸载的当前原生安装。</span>}
-      </p>}
+      {!installOnly && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查卸载与 AIHub 数据</Button></p>}
+      {!installOnly && manage && (manage.version === null ? <p>未发现可卸载的当前原生安装。</p> : <>
+        <Field label={`输入主机名 ${manage.hostname} 以启用删除操作`}>
+          <input value={typedHost} autoComplete="off" disabled={pending} onChange={event => setTypedHost(event.target.value)} />
+        </Field>
+        <p>
+          <label className="workstation-dialog-check">
+            <input type="checkbox" checked={deleteData} disabled={pending} onChange={event => setDeleteData(event.target.checked)} />同时删除数据（主机状态与 AIHub；工作空间保留）
+          </label>{' '}
+          <Button kind="danger" disabled={pending || auto || (deleteData && typedHost !== manage.hostname)}
+            onClick={() => start({ action: 'uninstall', version: manage.version!, ...(deleteData && { deleteData }) })}>
+            {deleteData ? '卸载并删除数据' : '卸载并保留数据'}（{manage.version}）</Button>
+        </p>
+        <p>
+          {manage.snapshots.length ? <><Field label="AIHub 快照"><select value={snapshot} onChange={event => setSnapshot(event.target.value)}>
+            {manage.snapshots.map(name => <option key={name}>{name}</option>)}
+          </select></Field>
+          <Button disabled={pending || auto || !snapshot} onClick={() => start({ action: 'aihub', kind: 'aihub-restore', snapshot })}>从快照恢复</Button>{' '}</>
+            : <span>没有 AIHub 快照。</span>}
+          <Button kind="danger" disabled={pending || auto || typedHost !== manage.hostname}
+            onClick={() => start({ action: 'aihub', kind: 'aihub-delete' })}>删除 AIHub 数据</Button>{' '}
+          <Button kind="danger" disabled={pending || auto || typedHost !== manage.hostname}
+            onClick={() => start({ action: 'aihub', kind: 'aihub-clear' })}>清空隔离区</Button>
+        </p>
+      </>)}
       {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p><ol>{progress.events.map((event, i) =>
         <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}
       {progress?.needsSudo && <Button disabled={pending} onClick={() => start({ action: 'continue' })}>用 sudo 密码继续卸载</Button>}

@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { buildHostOpArgv, inspectHostOp, startHostOp, type HostOpRequest, type HostOpTransport } from '../src/main/hostop-transport.ts';
 import { lifecycleRequestOffer, sendLifecycleRequest } from '../src/main/remote-install-lifecycle.ts';
 import { nativeProgress } from '../src/main/remote-install-native.ts';
-import { NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
+import { deletedReason, NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
 
 const hostDir = '/var/lib/polyforge/station/host';
 const from = '0.3.0-rc.5';
@@ -52,6 +52,7 @@ test('uninstall reads the current release, persists its intent after confirmatio
     async exec(args: readonly string[]) {
       if (args[0] === 'readlink') return result(`releases/${from}\n`);
       if (args.join(' ') === `cat -- ${releaseDir}/.release.json`) return result(JSON.stringify({ version: from, source }));
+      if (args.join(' ') === 'uname -n') return result('box\n');
       return result('', 1);
     },
     readIntent: async () => intent,
@@ -59,7 +60,7 @@ test('uninstall reads the current release, persists its intent after confirmatio
     start: async (given: HostOpRequest) => { assert.deepEqual(given, intent?.op); order.push('start'); },
   } as unknown as NativeDeps;
   const flow = new NativeRemote(deps);
-  assert.equal(await flow.uninstallVersion(), from);
+  assert.deepEqual(await flow.manage(), { version: from, hostname: 'box', snapshots: [] });
   await assert.rejects(flow.uninstall('0.3.0-rc.4', async () => true), /已变更/);
   assert.equal(await flow.uninstall(from, async () => false), false);
   assert.equal(intent, null);
@@ -97,4 +98,70 @@ test('terminal uninstall says the host was removed, with one warning when Serve 
   assert.match(warned.reason ?? '', /Serve 443\/8443 映射未能关闭/);
   const olderTerminal = await inspectHostOp(transport, op, files({}, [{ ...committed, attempt: 1 }]));
   assert.notEqual(olderTerminal.status, 'terminal');
+});
+
+const snapshots = '/var/lib/polyforge/station/aihub/snapshots';
+function managed() {
+  let intent: NativeIntent | null = null;
+  const calls: string[] = [];
+  const host = { state: true, progress: { status: 'running', events: [] } as Awaited<ReturnType<NativeDeps['poll']>> };
+  const deps = {
+    newId: () => op.id,
+    async exec(args: readonly string[]) {
+      const line = args.join(' ');
+      calls.push(line);
+      if (args[0] === 'readlink') return result(`releases/${from}\n`);
+      if (line === `cat -- ${releaseDir}/.release.json`) return result(JSON.stringify({ version: from, source }));
+      if (line === 'uname -n') return result('box\n');
+      if (line.startsWith(`find ${snapshots} `)) return result('20261211T093210Z-a/manifest.json\n20261212T093210Z-b/manifest.json\nx.partial/manifest.json\n');
+      if (line === 'test -e /var/lib/polyforge/station') return result('', host.state ? 0 : 1);
+      if (line === 'rm -rf -- /var/lib/polyforge/station') { host.state = false; return result(); }
+      return result('', 1);
+    },
+    readIntent: async () => intent,
+    writeIntent: async (given: NativeIntent) => { intent = given; },
+    start: async () => {},
+    poll: async () => host.progress,
+  } as unknown as NativeDeps;
+  return { flow: new NativeRemote(deps), calls, host, get intent() { return intent; } };
+}
+
+test('AIHub operations and a data-deleting uninstall launch the current release with their own flags', async () => {
+  const f = managed();
+  assert.deepEqual(await f.flow.manage(), { version: from, hostname: 'box', snapshots: ['20261212T093210Z-b', '20261211T093210Z-a'] });
+  await assert.rejects(f.flow.aihub('aihub-restore', 'missing', async () => true), /快照不存在/);
+  assert.equal(await f.flow.aihub('aihub-delete', undefined, async () => false), false);
+  assert.equal(f.intent, null);
+  const confirmed: string[] = [];
+  assert.equal(await f.flow.aihub('aihub-restore', '20261211T093210Z-a', async version => { confirmed.push(version); return true; }), true);
+  assert.deepEqual(confirmed, [from]);
+  const restore = f.intent!.op as HostOpRequest;
+  assert.deepEqual(buildHostOpArgv(restore), [...argv.slice(0, 2), 'aihub-restore', '--op', op.id, '--client', 'desktop', '--snapshot', '20261211T093210Z-a']);
+  f.host.progress = { status: 'committed', events: [] };
+  await f.flow.aihub('aihub-clear', undefined, async () => true);
+  assert.deepEqual(buildHostOpArgv(f.intent!.op as HostOpRequest), [...argv.slice(0, 2), 'aihub-clear', '--op', op.id, '--client', 'desktop']);
+  await f.flow.uninstall(from, async () => true, true);
+  assert.deepEqual(buildHostOpArgv(f.intent!.op as HostOpRequest), [...argv, '--delete-data']);
+  const aihubOp = { ...restore, kind: 'aihub-delete' } as HostOpRequest;
+  const pausing = { ...state, kind: 'aihub-delete', step: 'aihub-pause' };
+  const { transport } = fixture();
+  assert.deepEqual(lifecycleRequestOffer(aihubOp, await inspectHostOp(transport, aihubOp, files(pausing))), { id: op.id, attempt: 2 });
+});
+
+test('a data-deleting uninstall finishes by removing <state>, and a host without <state> reads as done', async () => {
+  const f = managed();
+  f.host.progress = { status: 'committed', events: [] };
+  await f.flow.uninstall(from, async () => true, true);
+  f.host.progress = { status: 'committed', reason: deletedReason, events: [] };
+  assert.equal((await f.flow.poll())?.reason, deletedReason);
+  assert.equal(f.host.state, false);
+  assert(f.calls.includes('rm -rf -- /var/lib/polyforge/station'));
+  f.calls.length = 0;
+  f.host.progress = { status: 'waiting', events: [] };
+  assert.deepEqual(await f.flow.poll(), { status: 'committed', reason: deletedReason, events: [] });
+  assert(!f.calls.some(line => line.startsWith('rm ')));
+  f.host.state = true;
+  assert.equal((await f.flow.poll())?.status, 'waiting');
+  const terminal = nativeProgress({ status: 'terminal', event: { ...wait, ev: 'committed' }, events: [] }, async () => {}, { ...op, deleteData: true });
+  assert.equal(terminal.reason, deletedReason);
 });

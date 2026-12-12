@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { allowAll, presetIds, presets } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
-import { accessFromProfile, harnessUpdateBlock, needsAttestation, permissionChoice, permissionPresets, permissionRefusal, postedAccess, rollbackProfile,
+import { accessFromProfile, needsAttestation, permissionChoice, permissionPresets, permissionRefusal, postedAccess, rollbackProfile,
   storedAccess } from '../permissions.ts';
 import type { PermissionProfile } from '../permissions.ts';
 
@@ -78,16 +78,6 @@ test('a hard point is verified against the installed Harness; a soft one, 按需
   assert.equal(needsAttestation(presets.guard), false);
   assert.equal(needsAttestation(presets.workspace), true);
   assert.equal(needsAttestation(piConfirm), true);
-});
-
-test('a Claude update waits for a saved hard default or an open session with one; an archived session does not hold it', () => {
-  const session = (access?: Access, archived?: boolean) => ({ harness: 'claude' as const, access, ...(archived ? { archived } : {}) });
-  assert.equal(harnessUpdateBlock('claude', undefined, [session(), session(presets.ask), session(presets.guard)]), undefined);
-  assert.match(harnessUpdateBlock('claude', presets.workspace, []) ?? '', /saved default permission profile/);
-  assert.match(harnessUpdateBlock('claude', presets.ask, [session(presets['read-only'])]) ?? '', /existing session’s saved permission profile/);
-  assert.equal(harnessUpdateBlock('claude', presets.ask, [session(presets.workspace, true), session(presets['read-only'], true)]), undefined);
-  // Pi's restricted profiles take any 1.x, so nothing holds a Pi update back.
-  assert.equal(harnessUpdateBlock('pi', presets['read-only'], [{ harness: 'pi', access: presets.workspace }]), undefined);
 });
 
 test('the host words each preset for its harness: name, strength tag (none on 全部放行), what it lets the session do', () => {

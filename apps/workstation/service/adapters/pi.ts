@@ -19,9 +19,8 @@ import { POLICY_EXTENSION, policyDigest } from '../pi-extensions/policy/index.ts
 import { POLICY_ENV, POLICY_NONCE_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
-import { prepareRestrictedPi, restrictedPiCapability, restrictedPiMissing, restrictedPiProfile } from './pi-restricted.ts';
-import type { RestrictedPi } from './pi-restricted.ts';
-import { record } from '../http.ts';
+import { HttpError, record } from '../http.ts';
+import { hardIsolationUnavailable } from '../permissions.ts';
 import { withUserBin } from '../user-bin.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { SESSION_RULES } from './session-rules.ts';
@@ -53,15 +52,17 @@ const childEnv = () => {
   return env;
 };
 // Without a permission profile Pi runs natively: it loads the operator's skills (the Bundle's polyforge skill among
-// them) and has a shell whose commands run without a per-command confirmation. The restricted profiles keep neither.
+// them) and has a shell whose commands run without a per-command confirmation.
 // A native session also loads the Bundle's Pi extensions (pi-extensions.ts) when they passed their self-check; the
 // allowlist then names their tools too, since `--tools` filters extension tools as well.
 const nativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question'];
+/** Why a point other than 全部放行 cannot start while Pi is not installed. */
+const piMissing = '需要已安装的 Pi 1.x（不低于 1.4.0）。';
 // In a Bundle the station runs from <release>/station, whose pi-extensions/ holds the extensions; from source the same
 // relative path holds them.
 const bundledExtensions = createPiExtensions({ root: fileURLToPath(new URL('../pi-extensions/', import.meta.url)) });
 // It also gets the host's session rules (session-rules.ts), with or without the extensions: Pi rebuilds its system
-// prompt for every run, so a compaction never drops them. A restricted or hosted session keeps its own fixed prompt.
+// prompt for every run, so a compaction never drops them. A hosted session keeps its own fixed prompt.
 const nativeArgs = (extensions?: PiExtensionLaunch, builtins: readonly string[] = nativeTools) => [
   '--tools', [...builtins, ...(extensions?.tools ?? [])].join(','), '--append-system-prompt', SESSION_RULES, ...(extensions?.args ?? [])];
 // A soft point other than 全部放行 (auth-model §2.2) runs the native Pi under the access policy extension
@@ -154,7 +155,6 @@ class PiRuntime implements Runtime {
 
   private readonly input: RuntimeInput;
   private readonly child: ChildProcessWithoutNullStreams;
-  private readonly childClosed: Promise<void>;
   private readonly closed = Promise.withResolvers<void>();
   // The shared RPC frames (@polyforge/harness/frame attachPi): bounded stdout lines decoded by decodePi, commands
   // paired with their responses by id, the exit reported once stdout caught up. Aborting `stopping` (with the reason)
@@ -177,8 +177,6 @@ class PiRuntime implements Runtime {
   private stop?: Promise<void>;
   private assistantError?: string;
   private observed: RuntimeOptions = {};
-  private restrictedReady = false;
-  private readonly restricted?: RestrictedPi;
   private readonly hosted?: HostToolsLaunch;
   private hostedReady = false;
   private readonly policy?: PolicyLaunch;
@@ -188,31 +186,29 @@ class PiRuntime implements Runtime {
   /** Keeps an image with the session's history (RuntimeInput.saveImage), when the host offers it. */
   private readonly save?: SaveImage;
 
-  constructor(input: RuntimeInput, stateDir: string, binary: string, restricted?: RestrictedPi, extensions?: PiExtensionLaunch,
+  constructor(input: RuntimeInput, stateDir: string, binary: string, extensions?: PiExtensionLaunch,
     policy?: PolicyLaunch, variables: Readonly<Record<string, string>> = {}) {
     this.input = input;
     if (input.saveImage) this.save = image => input.saveImage!(image);
-    this.restricted = restricted;
-    const hosted = restricted ? undefined : input.hosted;
+    const hosted = input.hosted;
     this.hosted = hosted;
-    this.policy = restricted || hosted ? undefined : policy;
+    this.policy = hosted ? undefined : policy;
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
-    const launch = { command: restricted?.bin ?? binary, args: [
-      '--mode', 'rpc', '--session-dir', stateDir,
-      ...(restricted ? [] : ['--session-id', input.id]),
-      '--offline', '--no-approve', '--no-mcp', ...(restricted ? ['--no-skills'] : []), '--no-prompt-templates',
-      ...(restricted?.args ?? (hosted ? hostedArgs(hosted) : native)),
+    const launch = { command: binary, args: [
+      '--mode', 'rpc', '--session-dir', stateDir, '--session-id', input.id,
+      '--offline', '--no-approve', '--no-mcp', '--no-prompt-templates',
+      ...(hosted ? hostedArgs(hosted) : native),
     ] };
     const policyEnv = this.policy ? { [POLICY_ENV]: this.policy.text, [POLICY_NONCE_ENV]: this.policy.nonce } : {};
     // The owner's variables (设置 › Harness › 环境变量) go over the station's own; the launch's own protocol variables
     // over them, and last the session's marker (preview.ts sessionMarker), by which 端口 names this session for a server
-    // its tools start. A restricted Pi keeps its minimal environment (it has no shell).
-    this.child = spawn(launch.command, launch.args, { cwd: restricted?.cwd ?? hosted?.cwd ?? input.cwd,
-      env: restricted?.env ?? { ...childEnv(), ...variables, ...input.env, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
+    // its tools start.
+    this.child = spawn(launch.command, launch.args, { cwd: hosted?.cwd ?? input.cwd,
+      env: { ...childEnv(), ...variables, ...input.env, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
-    // The end of stderr is the exit's diagnostic; a restricted Pi's is not kept.
+    // The end of stderr is the exit's diagnostic.
     this.frames = attachPi(this.child, record => this.read(record), {
-      maxLineBytes: rpcLineLimit, stderrBytes: restricted ? 0 : 2048,
+      maxLineBytes: rpcLineLimit, stderrBytes: 2048,
       log: text => console.warn(`[pi] ${text}`),
       onOverlong: () => { if (!this.closing) this.shutdown(new Error('Pi RPC record exceeds the size limit')); },
       onExit: info => void this.exited(info.stderrTail),
@@ -221,7 +217,6 @@ class PiRuntime implements Runtime {
     this.child.stdin.on('error', error => this.shutdown(error));
     this.child.stdout.on('error', error => this.shutdown(error));
     this.child.stderr.on('error', error => this.shutdown(error));
-    this.childClosed = this.closed.promise;
   }
 
   /** The frames reported the exit (every record of the process went through read()). */
@@ -234,7 +229,6 @@ class PiRuntime implements Runtime {
     }
     this.closing = true;
     this.clear(error ?? new Error('Pi RPC exited'));
-    if (this.restricted) await this.restricted.cleanup().catch(() => {});
     this.closed.resolve();
     if (this.ready) this.input.onExit(error);
   }
@@ -245,17 +239,10 @@ class PiRuntime implements Runtime {
       const response = await this.request('get_state');
       const state = record(response.data);
       if (state?.sessionId !== this.input.id || typeof state.sessionFile !== 'string' ||
-          (this.restricted ? state.sessionFile !== this.restricted.sessionFile : dirname(resolve(state.sessionFile)) !== stateDir)) {
+          dirname(resolve(state.sessionFile)) !== stateDir) {
         throw new Error('Pi RPC returned a different session or session directory');
       }
       this.observed = piRuntimeOptions(state);
-      if (this.restricted) {
-        const commands = record((await this.request('get_commands')).data)?.commands;
-        if (!this.restrictedReady || !Array.isArray(commands) || commands.length ||
-            !sameModel(this.restricted.selected, this.observed.model) || !this.restrictedModelMatches(state)) {
-          throw new Error('Pi did not confirm the restricted tools, commands and model.');
-        }
-      }
       if (this.hosted) {
         const commands = record((await this.request('get_commands')).data)?.commands;
         if (!this.hostedReady || !Array.isArray(commands) || commands.length) throw new Error('Pi did not confirm the session\'s only tools and commands.');
@@ -263,12 +250,10 @@ class PiRuntime implements Runtime {
       // Pi runs session_start before it reads stdin: the policy's startup proof came before this first response.
       if (this.policy && !this.policyReady) throw new Error('Pi did not prove the session\'s access policy.');
       if (this.input.requested) await this.configure(this.input.requested);
-      if (this.restricted) this.input.authorizePermissionApplication?.();
       if (this.closing) throw new Error('Pi RPC closed during startup');
       this.ready = true;
     } catch (error) {
       this.close();
-      if (this.restricted) await this.childClosed;
       throw error;
     } finally {
       clearTimeout(deadline);
@@ -277,9 +262,9 @@ class PiRuntime implements Runtime {
 
   options(): RuntimeOptions { return { ...this.observed, busy: this.running || this.observed.busy }; }
 
-  /** The launch's point once it runs: a restricted Pi's once its startup proved the profile; none for a hosted session. */
+  /** The launch's point once it runs: a policy's once its startup proved it; none for a hosted session. */
   access() {
-    if (!this.ready || this.closing || this.hosted || (this.restricted && !this.restrictedReady) || (this.policy && !this.policyReady)) {
+    if (!this.ready || this.closing || this.hosted || (this.policy && !this.policyReady)) {
       return undefined;
     }
     return this.input.access ?? allowAll;
@@ -303,16 +288,7 @@ class PiRuntime implements Runtime {
     this.input.onEvent(task);
   }
 
-  private restrictedModelMatches(state: unknown) {
-    const native = record(record(state)?.model);
-    const permitted = this.restricted?.models.find(model => model.provider === native?.provider && model.id === native?.id);
-    return permitted !== undefined && native?.api === 'openai-completions' && native.baseUrl === permitted.baseUrl;
-  }
-
   async configure(picks: HarnessPicks): Promise<void> {
-    if (this.restricted && picks.model && !this.restricted.models.some(model => sameModel(model, picks.model))) {
-      throw new Error('Model is outside the restricted Pi configuration.');
-    }
     const deadline = setTimeout(() => this.shutdown(new Error('Pi RPC options timed out')), 5000);
     try {
       const before = piRuntimeOptions((await this.request('get_state')).data);
@@ -323,24 +299,20 @@ class PiRuntime implements Runtime {
       if (picks.effort) await this.request('set_thinking_level', { level: picks.effort });
     } finally {
       try {
-        const native = (await this.request('get_state')).data;
-        if (this.restricted && !this.restrictedModelMatches(native)) throw new Error('Pi returned an unverified model endpoint.');
-        const state = piRuntimeOptions(native);
+        const state = piRuntimeOptions((await this.request('get_state')).data);
         this.observed = state;
         // Active runtime capabilities can differ from the isolated workstation catalog.
         const levels = record((await this.request('get_available_thinking_levels').catch(() => undefined))?.data)?.levels;
         if (Array.isArray(levels)) state.efforts = piEfforts.filter(level => levels.includes(level));
       } catch {
         this.observed = {};
-        if (this.restricted) this.shutdown(new Error('Pi could not confirm its restricted model.'));
       } finally { clearTimeout(deadline); }
     }
-    if (this.restricted && this.closing) throw new Error('Pi could not confirm its restricted model.');
     if (picks.model && !sameModel(picks.model, this.observed.model)) throw new Error('Pi did not report the selected model');
   }
 
   private validatePrompt(text: string): void {
-    if ((this.restricted || this.hosted) && text.trimStart().startsWith('/')) throw new Error('Slash commands are disabled in restricted Pi.');
+    if (this.hosted && text.trimStart().startsWith('/')) throw new Error('Slash commands are disabled in hosted Pi.');
   }
 
   async prompt(text: string, images?: readonly ImageAttachment[]): Promise<void> {
@@ -501,18 +473,7 @@ class PiRuntime implements Runtime {
 
   private receive(event: RecordValue) {
     if (event.type === 'extension_ui_request') {
-      if (this.restricted) {
-        if (!this.ready && event.method === 'notify' && typeof event.message === 'string') {
-          let startup: RecordValue | undefined;
-          try { startup = record(JSON.parse(event.message)); } catch { /* not an attestation */ }
-          if (startup?.nonce === this.restricted.nonce && startup.profile === this.restricted.profile && startup.hasUI === true &&
-              Array.isArray(startup.tools) && startup.tools.length === this.restricted.tools.length &&
-              this.restricted.tools.every(tool => (startup.tools as unknown[]).includes(tool))) this.restrictedReady = true;
-          return;
-        }
-        if (!this.ready || this.restricted.profile !== 'confirm' || event.method !== 'confirm' ||
-            event.title !== 'Approve workspace write') return;
-      } else if (this.hosted) {
+      if (this.hosted) {
         if (this.hostedCall(event)) return;
       } else if (this.policyProof(event) || piExtensionHandshake(event)) {
         // The policy's startup proof, or a Bundle extension announcing itself (checked by pi-extensions.ts); not a
@@ -531,7 +492,7 @@ class PiRuntime implements Runtime {
         this.toolInputs.set(toolCallId, event.args);
       } else if (event.type === 'tool_execution_update') {
         if (!Object.hasOwn(event, 'partialResult')) return;
-        if (!this.restricted) agent = piForegroundAgent(toolName, event.partialResult);
+        agent = piForegroundAgent(toolName, event.partialResult);
         event = { ...event, partialResult: boundedToolResult(event.partialResult) };
       } else {
         if (typeof event.isError !== 'boolean' || !Object.hasOwn(event, 'result')) return;
@@ -540,9 +501,9 @@ class PiRuntime implements Runtime {
         // Pi's edit reports a unified patch in its details. A write reports none.
         const patch = record(record(event.result)?.details)?.patch;
         const diff = event.isError ? undefined : typeof patch === 'string' ? patch : argumentDiff(toolName, args);
-        if (!this.restricted) agent = piForegroundAgent(toolName, event.result);
+        agent = piForegroundAgent(toolName, event.result);
         // An isolated Agent call names its worktree in the details, which bounding drops (SA4).
-        const worktree = this.restricted ? undefined : piAgentWorktree(toolName, event.result);
+        const worktree = piAgentWorktree(toolName, event.result);
         // A read of a picture returns it inline: the host keeps it, the event carries its reference (history-images.ts).
         const { result, images: lifted } = liftImages(event.result, this.save);
         const images = toolImages(lifted);
@@ -557,7 +518,7 @@ class PiRuntime implements Runtime {
       return;
     }
     const turn = this.turn;
-    if (event.type === 'entry_appended' && !this.restricted) this.backgroundEntry(event.entry);
+    if (event.type === 'entry_appended') this.backgroundEntry(event.entry);
     if (event.type === 'agent_start') {
       this.running = true;
       if (turn) turn.settled = undefined;
@@ -626,10 +587,10 @@ class PiRuntime implements Runtime {
       // since those settings may turn it back on. Otherwise Pi's switch and the global reserve decide.
       let autoCompact: number | false | undefined;
       const enabled = native?.autoCompactionEnabled;
-      if (typeof enabled === 'boolean' && !await piProjectCompaction(this.restricted?.cwd ?? this.input.cwd).catch(() => true)) {
+      if (typeof enabled === 'boolean' && !await piProjectCompaction(this.input.cwd).catch(() => true)) {
         if (!enabled) autoCompact = false;
         else if (model?.provider && contextWindow) {
-          const agentDir = this.restricted?.env.PI_CODING_AGENT_DIR ?? join(homedir(), '.pi', 'agent');
+          const agentDir = join(homedir(), '.pi', 'agent');
           const reserve = await piReserveTokens(agentDir, { provider: model.provider, id: model.id }).catch(() => undefined);
           if (reserve !== undefined && contextWindow > reserve) autoCompact = contextWindow - reserve;
         }
@@ -737,10 +698,11 @@ class PiRuntime implements Runtime {
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions,
   policyExtension = bundledPolicy, variables: () => Readonly<Record<string, string>> = () => ({})): Adapter {
   return {
-    accessCapability(cwd, requested, stateDir) {
-      const binary = select();
-      return binary ? restrictedPiCapability(binary, cwd, requested, stateDir)
-        : Promise.resolve({ refusal: access => sameAccess(access, allowAll) ? undefined : restrictedPiMissing });
+    // A soft point (全部放行 natively, any other under the policy extension) once Pi is installed; no hard one.
+    async accessCapability() {
+      const installed = Boolean(select());
+      return { refusal: access => access.enforce === 'hard' ? hardIsolationUnavailable
+        : installed || sameAccess(access, allowAll) ? undefined : piMissing };
     },
     async extensionStatus() {
       const binary = select();
@@ -764,14 +726,14 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const stateDir = resolve(input.stateDir);
       if (input.hosted) {
         // Its one extension is the launch's, not the Bundle's (no self-check); no permission profile applies.
-        const runtime = new PiRuntime(input, stateDir, binary, undefined, undefined, undefined, variables());
+        const runtime = new PiRuntime(input, stateDir, binary, undefined, undefined, variables());
         await runtime.initialize(stateDir);
         return runtime;
       }
-      // The point's dev.30 path: 全部放行 → the native Pi; a hard point → the restricted Pi (pi-restricted.ts).
+      // 全部放行 → the native Pi; this host starts no hard point.
       if (input.access === undefined || sameAccess(input.access, allowAll)) {
         const native = async (launch?: PiExtensionLaunch) => {
-          const runtime = new PiRuntime(input, stateDir, binary, undefined, launch, undefined, variables());
+          const runtime = new PiRuntime(input, stateDir, binary, launch, undefined, variables());
           await runtime.initialize(stateDir);
           return runtime;
         };
@@ -785,43 +747,27 @@ export function createPiAdapter(select = executable as () => string | undefined,
           return native();
         }
       }
-      const profile = restrictedPiProfile(input.access);
-      if (!profile) {
-        // A soft point: the native Pi under the policy extension. Its startup proof is required, and a start that dies
-        // (the policy failing to load among them) is the session's failure — never a start without the policy.
-        input.authorizePermissionApplication?.();
-        const launch = await extensions.launch(binary);
-        const compiled = compilePiSession(input.access, {
-          cwd: input.cwd, readOnlyTools: (launch?.tools ?? []).filter(tool => bundleReadOnlyTools.includes(tool)),
-        });
-        if (compiled.restricted || !compiled.policy) throw new Error('Unsupported Pi permission point');
-        const builtins = compiled.tools;
-        const policy: PolicyLaunch = { extension: policyExtension, text: JSON.stringify(compiled.policy), nonce: randomUUID(),
-          builtins, tools: [...builtins, ...(launch?.tools ?? [])] };
-        try {
-          const runtime = new PiRuntime(input, stateDir, binary, undefined, launch, policy, variables());
-          await runtime.initialize(stateDir);
-          return runtime;
-        } catch (error) {
-          // A Bundle extension it died on is left out of later starts (pi-extensions.ts); this one still fails.
-          await extensions.startFailed(binary, error);
-          throw error;
-        }
-      }
+      if (input.access.enforce === 'hard') throw new HttpError(409, hardIsolationUnavailable);
+      // A soft point: the native Pi under the policy extension. Its startup proof is required, and a start that dies
+      // (the policy failing to load among them) is the session's failure — never a start without the policy.
       input.authorizePermissionApplication?.();
-      const restricted = await prepareRestrictedPi(input, stateDir, binary, profile);
-      let runtime: PiRuntime;
+      const launch = await extensions.launch(binary);
+      const compiled = compilePiSession(input.access, {
+        cwd: input.cwd, readOnlyTools: (launch?.tools ?? []).filter(tool => bundleReadOnlyTools.includes(tool)),
+      });
+      if (compiled.restricted || !compiled.policy) throw new Error('Unsupported Pi permission point');
+      const builtins = compiled.tools;
+      const policy: PolicyLaunch = { extension: policyExtension, text: JSON.stringify(compiled.policy), nonce: randomUUID(),
+        builtins, tools: [...builtins, ...(launch?.tools ?? [])] };
       try {
-        input.authorizePermissionApplication?.();
-        await restricted.prepareSession();
-        input.authorizePermissionApplication?.();
-        runtime = new PiRuntime(input, stateDir, binary, restricted);
+        const runtime = new PiRuntime(input, stateDir, binary, launch, policy, variables());
+        await runtime.initialize(stateDir);
+        return runtime;
       } catch (error) {
-        await restricted.cleanup();
+        // A Bundle extension it died on is left out of later starts (pi-extensions.ts); this one still fails.
+        await extensions.startFailed(binary, error);
         throw error;
       }
-      await runtime.initialize(stateDir);
-      return runtime;
     },
   };
 }

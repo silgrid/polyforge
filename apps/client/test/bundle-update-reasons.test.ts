@@ -1,7 +1,6 @@
-// carries: apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/maintenance-holds.ts, apps/client/src/renderer/settings/remote-client.ts, apps/workstation/service/host-containers.ts
+// carries: apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/maintenance-holds.ts, apps/client/src/renderer/settings/remote-client.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { codeText as containersText } from '../../workstation/service/host-containers.ts';
 import { remoteReason } from '../src/renderer/settings/remote-client.ts';
 import { aihubReason, rollbackReason, updateRefusal } from '../src/shared/bundle-update-reasons.ts';
 
@@ -38,12 +37,6 @@ const aihub = ['invalid-command', 'operation-in-progress', 'operation-failed', '
 // remoteReason's (renderer/settings/remote-client.ts). invalid-command is an old launcher: the page's unsupported.
 const tailscale = ['tailscale-not-installed', 'tailscale-hostname-invalid', 'tailscale-start-failed', 'tailscale-not-ready',
   'tailscale-update-failed', 'operation-in-progress', 'invalid-command', 'operation-failed'];
-// 设置 → 主机 → 开发环境 → 容器引擎 (dev.31): a refused `containers start|restart` (the control socket's {error}) or a
-// failed engine's status reason, through the host's /api/host/containers. The station words them itself
-// (workstation/service/host-containers.ts codeText, the view's `message` SettingsContainers shows), so their sentences
-// are checked there, engine-not-privileged too.
-const containers = ['engine-not-installed', 'engine-start-failed', 'engine-not-ready', 'engine-exited', 'engine-busy',
-  'engine-gate-unavailable', 'engine-data-invalid'];
 // The 对外访问 route's own codes (states, refusals, the station's word on the launcher): not the runtime's, so only their
 // sentences are checked here.
 const remoteRoute = ['not-supervised', 'launcher-outdated', 'key-expired', 'logged-out', 'download-failed', 'verify-failed',
@@ -59,11 +52,6 @@ test('every code a page can meet reads as a sentence of its own', () => {
   assert.doesNotMatch(aihubReason('aihub-restore-interrupted'), /操作未完成/);
   for (const code of aihub) assert.doesNotMatch(aihubReason(code), /操作未完成/, code);
   for (const code of [...tailscale, ...remoteRoute]) assert.doesNotMatch(remoteReason(code), /操作未完成/, code);
-  // The container engine's codes: the station's own sentence, a whole one, in the page's words.
-  for (const code of [...containers, 'engine-not-privileged']) {
-    assert.match(containersText[code] ?? '', /^\S.*。$/, code);
-    assert.doesNotMatch(containersText[code], /工作站|客户端|宿主机|Cell/, code);
-  }
   // A running work item holds the upgrade until it ends or its pause settles (GATE28: launcher components.mjs idleStatus).
   assert.equal(updateRefusal('daemon-busy', '主机'), '主机未更新：pf 还有任务在运行。请等任务结束，或先暂停工单（pf pause）并等暂停完成，再重试。');
   assert.match(aihubReason('daemon-idle-unconfirmed'), /无法确认/);

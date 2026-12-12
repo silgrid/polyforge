@@ -45,7 +45,7 @@ export function darwinServices(home: string, cmd: Command = command, wait = slee
   };
 }
 
-/** The Mac uninstall: no system files or Serve to remove; the state directory is the client's to delete, last. */
+/** The Mac uninstall: no system files or Serve to remove. */
 export function darwinUninstallPlatform(account: Account, layout: ReturnType<typeof accountPaths>, version: string,
   cmd: Command = command, services = darwinServices(account.home, cmd)): UninstallPlatform {
   const host = join(layout.state, 'host');
@@ -76,5 +76,6 @@ export function darwinUninstallPlatform(account: Account, layout: ReturnType<typ
       rmSync(layout.entry, { force: true });
       rmSync(layout.install, { recursive: true, force: true });
     },
+    async removeState() { rmSync(layout.state, { recursive: true, force: true }); },
   };
 }

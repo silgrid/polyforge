@@ -348,6 +348,9 @@ export type RemoteInstallEvent =
   /** After a Docker install the page runs precheck again for the versions. */
   | { run: string; kind: 'docker'; type: 'done'; result: SshResult };
 
+/** A directory on a remote host and its subdirectories' names. */
+export type HostDirectories = { path: string; home: string; directories: string[]; truncated: boolean };
+
 /** Present on each host page's main frame in a Mac app with SSH install; absent in older apps and browsers. */
 export type RemoteInstall = {
   /** The app's SSH public key, created on first use. */
@@ -410,6 +413,11 @@ export type RemoteInstall = {
    * it. Refused for an HTTP host or one without a saved SSH target. Absent before dev.29.
    */
   fetchHostCa?(host: WorkstationId): Promise<SshResult<{ fingerprint: string }>>;
+  /**
+   * The subdirectories of `path` ('.' the login's home) on the saved host `host`, read over SFTP with its saved SSH
+   * target and the app key; read-only. Refused for a host without a saved SSH target.
+   */
+  listDirectories?(host: WorkstationId, path: string): Promise<SshResult<HostDirectories>>;
   /** Calls `listener` with each change of any host's job (null: dismissed); returns the unsubscribe function. */
   onImageUpgrade?(listener: (host: WorkstationId, job: ImageUpgradeJob | null) => void): () => void;
   /** The shared AIHubs' SSH targets saved in this Mac app, by AIHub address (aihubAddress). Absent before rc.1. */
@@ -707,6 +715,7 @@ export const CLIENT_REMOTE_INSTALL = {
   imageUpgradeJob: 'client-remote-install:image-upgrade-job',
   dismissImageUpgrade: 'client-remote-install:dismiss-image-upgrade',
   fetchHostCa: 'client-remote-install:fetch-host-ca',
+  listDirectories: 'client-remote-install:list-directories',
   aihubTargets: 'client-remote-install:aihub-targets',
   saveAihubTarget: 'client-remote-install:save-aihub-target',
   forgetAihubTarget: 'client-remote-install:forget-aihub-target',

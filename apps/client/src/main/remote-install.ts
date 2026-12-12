@@ -17,9 +17,9 @@ import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../sha
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
-import type { NativePrepared, NativePreflight, NativeProgress } from '../shared/native-remote.ts';
+import type { NativeManage, NativePrepared, NativePreflight, NativeProgress } from '../shared/native-remote.ts';
 import type {
-  DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
+  DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostDirectories, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
   PrecheckResult, RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
   InstallerSource, WorkstationId, WorkstationInstall, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
@@ -1006,11 +1006,11 @@ export class RemoteInstaller {
 
   // A shown desktop surface acts on its own SSH session. Lifecycle mutations also need app confirmation.
   async nativeAction(owner: number, id: unknown, action: unknown): Promise<SshResult<{
-    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; uninstallVersion?: string | null;
+    check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; manage?: NativeManage;
   }>> {
     const desktop = this.deps.native;
     const input = record(action);
-    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'request', 'continue'].includes(input.action)) return failure('not-found');
+    if (!desktop || typeof input.action !== 'string' || !['check', 'start', 'poll', 'open', 'check-uninstall', 'uninstall', 'aihub', 'request', 'continue'].includes(input.action)) return failure('not-found');
     const password = typeof input.password === 'string' && input.password !== '' ? input.password : undefined;
     if (password !== undefined && (password.length > 1024 || /[\0\r\n]/.test(password))) return failure('remote-failed', { message: 'sudo 密码不能包含换行。' });
     return this.request(owner, id, session => this.withLogin(session, async connection => {
@@ -1030,11 +1030,20 @@ export class RemoteInstaller {
         if (input.action === 'check') return { ok: true as const, check: await remote.preflight() };
         if (input.action === 'poll') return { ok: true as const, progress: await remote.poll() };
         if (input.action === 'open' && typeof input.name === 'string') return { ok: true as const, opened: await remote.connect(input.name) };
-        if (input.action === 'check-uninstall') return { ok: true as const, uninstallVersion: await remote.uninstallVersion() };
+        if (input.action === 'check-uninstall') return { ok: true as const, manage: await remote.manage() };
         if (input.action === 'uninstall') {
-          if (typeof input.version !== 'string') return failure('remote-failed');
+          if (typeof input.version !== 'string' || (input.deleteData !== undefined && input.deleteData !== true)) return failure('remote-failed');
+          const deleteData = input.deleteData === true;
           const started = await remote.uninstall(input.version, async version =>
-            await desktop.confirm(session.target, { kind: 'uninstall', version }) && this.live(session));
+            await desktop.confirm(session.target, { kind: 'uninstall', version, ...(deleteData && { deleteData }) }) && this.live(session), deleteData);
+          return started ? { ok: true as const } : failure('cancelled');
+        }
+        if (input.action === 'aihub') {
+          const { kind, snapshot } = input;
+          if ((kind !== 'aihub-restore' && kind !== 'aihub-delete' && kind !== 'aihub-clear') ||
+              (kind === 'aihub-restore') !== (typeof snapshot === 'string')) return failure('remote-failed');
+          const started = await remote.aihub(kind, snapshot as string | undefined, async version =>
+            await desktop.confirm(session.target, { kind, version, ...(kind === 'aihub-restore' && { snapshot: snapshot as string }) }) && this.live(session));
           return started ? { ok: true as const } : failure('cancelled');
         }
         if (input.action === 'continue') return await remote.continueUninstall() ? { ok: true as const } : failure('not-found');
@@ -1362,6 +1371,22 @@ export class RemoteInstaller {
         if (!this.live(session)) return failure('cancelled');
         const trusted = await this.deps.trustCa!(host.id, ca.pem);
         return trusted.ok ? { ok: true as const, fingerprint: ca.fingerprint } : failure('remote-failed', { message: trusted.message });
+      });
+    } finally { this.sessions.delete(session.id); }
+  }
+
+  /** RemoteInstall.listDirectories: one SFTP read on the saved host `id`'s saved SSH target. */
+  async listDirectories(owner: number, id: unknown, path: unknown): Promise<SshResult<HostDirectories>> {
+    if (typeof id !== 'string' || !/^r-[0-9a-f]{16}$/.test(id) || typeof path !== 'string' || !path || path.length > 4096 ||
+        /[\0\n]/.test(path) || (path !== '.' && !path.startsWith('/'))) return failure('invalid');
+    const target = this.deps.saved().some(row => row.id === id) && (await this.targets())[id];
+    if (!target) return failure('not-found', { message: WORKSTATION_COPY.fail.notFound });
+    const session: Session = { id: newId(), owner, target, hostKey: { algorithm: '', fingerprint: '' }, busy: true };
+    this.sessions.set(session.id, session);
+    try {
+      return await this.withLogin(session, async connection => {
+        try { return { ok: true as const, ...await connection.listDirectories(path) }; }
+        catch { return failure('remote-failed', { message: '无法读取这个目录，请确认它存在且 SSH 账户有权访问。' }); }
       });
     } finally { this.sessions.delete(session.id); }
   }
@@ -1906,6 +1931,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.imageUpgradeJob, false, (_owner, id) => core.imageUpgradeJob(id));
   handle(channel.dismissImageUpgrade, false, (_owner, id) => { core.dismissImageUpgrade(id); });
   handle(channel.fetchHostCa, true, (owner, id) => core.fetchHostCa(owner, id));
+  handle(channel.listDirectories, true, (owner, id, path) => core.listDirectories(owner, id, path));
   // A shared AIHub's SSH target and upgrade (polyforge#302): the jobs are the app's, like the image upgrade's; their run
   // is detached on the server, so neither a closed page nor quitting stops it (no quit question). Only the Mac app's
   // pages reach these; a step agent has no way to this process.

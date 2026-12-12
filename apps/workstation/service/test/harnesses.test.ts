@@ -68,7 +68,7 @@ function fakeRegistry(answer: (name: string, origin: string) => { latest: string
 }
 const noLookup: typeof fetch = async () => assert.fail('a harness the workstation does not manage is never looked up on npm');
 
-// The harnesses run on the owner's Node, the node and npm PATH finds (node-install.ts): this file's own Node and an npm
+// The harnesses run on the owner's Node, the node and npm PATH finds (harnesses.ts probeNode): this file's own Node and an npm
 // stand-in come first on PATH for every case (the installs themselves are fakes).
 const ownerBin = await mkdtemp(join(tmpdir(), 'station-harness-node-'));
 await symlink(process.execPath, join(ownerBin, 'node'));
@@ -100,9 +100,8 @@ test('HTTP installs and updates both harnesses under ~/.local, keeps working ver
   const claudeConfig = join(home, '.claude');
   const env = { HOME: home, PF_STATION_CLAUDE_FIXTURE_LOG: nativeLog,
     PF_CLAUDE_ACCOUNT_FIXTURE_MODE: 'signed-out', PF_CLAUDE_ACCOUNT_FIXTURE_PID: join(root, 'login.pid'), ...credentials };
-  // The restricted Claude probe refuses ambient Claude credentials before it checks the executable, so a
-  // developer shell that runs through a gateway would change the refusal reason asserted below. A harness
-  // override would bypass the managed installation.
+  // A developer shell's Claude credentials or a harness override would change what is asserted below: an override
+  // bypasses the managed installation.
   const ambient = Object.keys(process.env).filter(key => /^(ANTHROPIC_|CLAUDE_CODE_)|^PF_STATION_(PI|CLAUDE)$/.test(key));
   const restore = restoreEnv([...Object.keys(env), ...ambient]);
   // A failed install or update is written to the host's log (console.error); other errors still print.
@@ -330,7 +329,7 @@ if (args.includes('--version')) {
   const capability = await app.ok(permissions);
   const startable = (snapshot: Record<string, any>) => (snapshot.presets as { id: string; available: boolean }[]).filter(row => row.available).map(row => row.id);
   assert.deepEqual(startable(capability), ['allow-all', 'ask', 'guard']);
-  if (process.arch === 'x64') assert.match(capability.presets[3].reason, /root 安装/);
+  assert.equal(capability.presets[3].reason, '此主机不提供隔离权限，请换一种权限。');
   assert.equal((await app.send(permissions, { access: presets.workspace })).status, 409);
   await app.ok(permissions, { access: presets.ask });
   await app.ok(`/api/agent/${sessionId}`, { type: 'prompt', message: 'fixture run' });
@@ -403,30 +402,20 @@ if (args.includes('--version')) {
   const resumed = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.ok(resumed.some(row => row.args.includes(piSession) && row.bin === join(prefix, 'lib', 'node_modules', piPackage, 'dist/bundle/cli.js')));
   assert.ok(resumed.some(row => row.args.includes('--resume') && row.args.includes(sessionId) && row.bin === native.bin));
-  // Pi's soft points run under the policy extension; its hard ones need the restricted Pi's prerequisites, unmet here.
+  // Pi's soft points run under the policy extension; a hard one never starts on this host.
   assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all', 'ask', 'guard']);
   assert.equal((await restarted.send(`/api/sessions/${piSession}/permissions`, { access: presets['read-only'] })).status, 409);
   assert.equal((await restarted.send(permissions, { access: presets.workspace })).status, 409);
   await restarted.station.close();
 
-  // Pi's restricted profiles accept every 1.x from 1.4.0 on, so a session saved with one does not hold Pi back.
+  // A session saved with a hard point does not hold an update back.
   const sessions = new SessionStore(state);
   sessions.update(sessions.sessions.get(piSession)!, { access: presets['read-only'] });
-  // Claude's restricted profiles need their one verified version: a session saved with one blocks the in-place update
-  // before npm runs.
-  sessions.update(sessions.sessions.get(sessionId)!, { access: presets.workspace });
   const guarded = await serve();
   await guarded.auth();
   piTag = '1.9.0';
-  claudeNewest = '2.1.340';
   await guarded.send(harnessPath, piUpdate);
   assert.deepEqual((await settle(guarded)).harnesses[0], { id: 'pi', state: 'ready', version: '1.9.0', updateStatus: 'updated' });
-  await guarded.send(harnessPath, { harness: 'claude', action: 'update' });
-  const blocked = (await settle(guarded)).harnesses[1];
-  assert.equal(blocked.state, 'ready');
-  assert.equal(blocked.version, latestClaude);
-  assert.equal(blocked.updateStatus, 'failed');
-  assert.match(blocked.error, /saved permission profile unavailable for resume/);
   // The service's own refusal keeps its status (409) rather than reading as a failed start (host.ts).
   assert.equal((await guarded.send(`/api/agent/${piSession}`, { type: 'resume' })).status, 409);
   assert.equal(calls.length, 9);
@@ -455,11 +444,11 @@ test('an override or an operator-installed command is reported from its version;
   await harnesses.initialize('claude', () => {});
   assert.equal(harnesses.executable('pi'), compat);
   assert.equal(harnesses.executable('claude'), native);
-  await harnesses.update('pi', () => {}, () => undefined);
+  await harnesses.update('pi', () => {});
   assert.deepEqual((await harnesses.snapshot()).harnesses[0], { id: 'pi', state: 'ready', version: '1.4.3', updateStatus: 'failed',
     error: 'This harness is set by PF_STATION_PI; manage it outside the workstation.' });
   // The official installer's Claude keeps working and is updated its own way, never replaced by npm.
-  await harnesses.update('claude', () => {}, () => undefined);
+  await harnesses.update('claude', () => {});
   assert.deepEqual((await harnesses.snapshot()).harnesses[1], { id: 'claude', state: 'ready', version: '2.1.330', updateStatus: 'failed',
     error: foreignInstall('claude') });
   assert.equal(harnesses.busy, false);
@@ -496,7 +485,7 @@ test('a command at ~/.local/bin the workstation did not install is neither insta
     { id: 'claude', state: 'failed', error: 'Claude Code 的命令没有报告受支持的版本。' }]);
   for (const id of ['pi', 'claude'] as const) {
     await harnesses.initialize(id, () => {});
-    await harnesses.update(id, () => {}, () => undefined);
+    await harnesses.update(id, () => {});
   }
   assert.equal(harnesses.busy, false);
   assert.deepEqual((await harnesses.snapshot()).harnesses, ['pi', 'claude'].map(id => ({ id, state: 'failed', error: foreignInstall(id),
@@ -719,84 +708,7 @@ test('a failure\'s detail keeps the last 40 lines with credentials and private p
   ].join('\n'));
 });
 
-test('重建环境 installs a missing harness as 初始化 does and gets its row back once the install has ended', { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-harness-rebuild-'));
-  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
-  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
-  delete process.env.PF_STATION_PI;
-  delete process.env.PF_STATION_CLAUDE;
-  t.mock.method(console, 'error', () => {});
-  const workspace = join(root, 'workspace');
-  const home = join(root, 'home');
-  await mkdir(workspace, { recursive: true });
-  let npm: 'down' | 'up' = 'down';
-  const request = fakeRegistry(() => npm === 'down' ? 503 : { latest: '1.7.0', versions: ['1.7.0'] });
-  const specs: string[] = [];
-  const harnesses = createHarnesses({ workspace }, async ({ spec }, prefix) => {
-    specs.push(spec);
-    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
-    await mkdir(dirname(bin), { recursive: true });
-    await writeFile(bin, '#!/bin/sh\nprintf "1.7.0\\n"\n', { mode: 0o700 });
-  }, request, home);
-  t.after(() => harnesses.close());
-  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'failed', error: checkFailed('Pi', '1.4.0') });
-  npm = 'up';
-  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'ready', version: '1.7.0' });
-  // Ready already: nothing is installed again.
-  assert.deepEqual(await harnesses.ensure('pi'), { id: 'pi', state: 'ready', version: '1.7.0' });
-  assert.deepEqual(specs, [`${piPackage}@1.7.0`]);
-});
-
-test('重建环境\'s cancel stops the install its ensure started, leaving no failure; an install already running goes on', { timeout: 30_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'station-harness-rebuild-cancel-'));
-  const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
-  t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
-  delete process.env.PF_STATION_PI;
-  delete process.env.PF_STATION_CLAUDE;
-  t.mock.method(console, 'error', () => {});
-  const workspace = join(root, 'workspace');
-  const home = join(root, 'home');
-  await mkdir(workspace, { recursive: true });
-  const request = fakeRegistry(() => ({ latest: '1.7.0', versions: ['1.7.0'] }));
-  // npm, held until `release` (then the package lands) or until its signal stops it.
-  let release = () => {};
-  const signals: AbortSignal[] = [];
-  const harnesses = createHarnesses({ workspace }, async (_spec, prefix, _scratch, signal) => {
-    signals.push(signal);
-    await new Promise<void>((resolve, reject) => {
-      release = resolve;
-      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
-    });
-    const bin = join(prefix, 'lib/node_modules', piPackage, 'dist/bundle/cli.js');
-    await mkdir(dirname(bin), { recursive: true });
-    await writeFile(bin, '#!/bin/sh\nprintf "1.7.0\n"\n', { mode: 0o700 });
-  }, request, home);
-  t.after(() => harnesses.close());
-  const waitForNpm = async (count: number) => { for (let i = 0; i < 400 && signals.length < count; i++) await delay(10); };
-
-  // Its own install: the rebuild's cancel stops it, and Settings shows no failure for it.
-  const cancel = new AbortController();
-  const own = harnesses.ensure('pi', cancel.signal);
-  await waitForNpm(1);
-  cancel.abort();
-  assert.equal((await own).state, 'missing');
-  assert.equal(signals[0]!.aborted, true);
-  assert.equal(harnesses.busy, false);
-
-  // One already running (the page's 初始化): the rebuild stops waiting for it, never stops it.
-  const page = harnesses.ensure('pi');
-  await waitForNpm(2);
-  const other = new AbortController();
-  const waiting = harnesses.ensure('pi', other.signal);
-  other.abort();
-  await waiting;
-  assert.equal(signals[1]!.aborted, false);
-  assert.equal(signals.length, 2);
-  release();
-  assert.deepEqual(await page, { id: 'pi', state: 'ready', version: '1.7.0' });
-});
-
-test('Pi runs on the owner\'s Node: none on PATH or one below its engines is refused with 「安装 Node.js」, which installs one Pi then runs on', { timeout: 60_000 }, async t => {
+test('Pi runs on the owner\'s Node: none on PATH or one below its engines is refused; one the owner puts on PATH installs Pi, which runs on it', { timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'station-harness-owner-node-'));
   const restore = restoreEnv(['PF_STATION_PI', 'PF_STATION_CLAUDE']);
   t.after(async () => { restore(); await rm(root, { recursive: true, force: true }); });
@@ -811,12 +723,10 @@ test('Pi runs on the owner\'s Node: none on PATH or one below its engines is ref
   await mkdir(old, { recursive: true });
   await writeFile(join(old, 'node'), '#!/bin/sh\necho v18.19.1\n', { mode: 0o755 });
   await writeFile(join(old, 'npm'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
-  const { nodeDist, officialDist, mirrorDist } = await import('./fixtures/node-dist.ts');
-  const dist = await nodeDist();
-  const registry = fakeRegistry(() => ({ latest: '1.8.0', versions: ['1.8.0'], engines: '>=22.19.0' }));
-  const request: typeof fetch = async (url, init) => String(url).startsWith(officialDist) ? dist(url, init) : registry(url, init);
+  const { ownerNode } = await import('./fixtures/owner-node.ts');
+  const request = fakeRegistry(() => ({ latest: '1.8.0', versions: ['1.8.0'], engines: '>=22.19.0' }));
   const env: NodeJS.ProcessEnv = { PATH: join(root, 'empty') };
-  const harnesses = createHarnesses({ workspace }, undefined, request, home, { env, nodeDist: { official: officialDist, mirror: mirrorDist } });
+  const harnesses = createHarnesses({ workspace }, undefined, request, home, { env });
   t.after(() => harnesses.close());
   const initialize = async () => {
     const settled = new Promise<void>(resolve => harnesses.onSettled(resolve));
@@ -825,19 +735,16 @@ test('Pi runs on the owner\'s Node: none on PATH or one below its engines is ref
     return (await harnesses.snapshot()).harnesses[0];
   };
 
-  // No Node at all: refused before the registry is asked, with the offer.
-  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', offerNode: true,
-    error: 'PATH 上没有 Node.js（node）。可以点「安装 Node.js」，或自己装好后把 node 放到 PATH 上。' });
+  // No Node at all: refused before the registry is asked.
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', error: 'PATH 上没有 Node.js（node）。请装好后把 node 放到 PATH 上。' });
   // Ubuntu's Node 18: Pi 1.8.0 asks for >=22.19.0.
   env.PATH = old;
-  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed', offerNode: true,
-    error: `PATH 上的 Node.js 是 18.19.1（${join(old, 'node')}），Pi 要 Node.js >=22.19.0。可以点「安装 Node.js」装新的 LTS，或自己换一个版本。` });
+  assert.deepEqual(await initialize(), { id: 'pi', state: 'failed',
+    error: `PATH 上的 Node.js 是 18.19.1（${join(old, 'node')}），Pi 要 Node.js >=22.19.0。请换一个满足要求的版本。` });
   assert.equal((await harnesses.snapshot()).node.version, '18.19.1');
 
-  // 「安装 Node.js」: the LTS lands in ~/.local/bin, first on the image's PATH.
-  harnesses.installNode(() => {});
-  while ((await harnesses.snapshot()).node.install?.state === 'running') await delay(20);
-  assert.equal((await harnesses.snapshot()).node.install?.state, 'done');
+  // The owner's own Node in ~/.local/bin, first on PATH.
+  await ownerNode(join(home, '.local'), 'v24.99.0');
   env.PATH = `${join(home, '.local/bin')}:${old}`;
   // Now npm (the installed one, by PATH) installs Pi, and Pi answers its version on that Node.
   assert.deepEqual(await initialize(), { id: 'pi', state: 'ready', version: '1.8.0' });

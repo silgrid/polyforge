@@ -33,7 +33,7 @@ async function setup(context: TestContext) {
   await copyFile(new URL('./fixtures/pi-settings.mjs', import.meta.url), bin);
   await chmod(bin, 0o700);
   const station = settingsStation(cwd, configHome);
-  const service = createSettingsService({ pf: station.pf, bin, cwd, selectPi: () => bin });
+  const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin });
   /** The station requests so far: `<profile>|<METHOD> <path>[?query][ body]`. */
   const trace = () => station.seen;
   /** The default Cell's file (and the host default chain in it). */
@@ -50,7 +50,7 @@ test('projects the native catalog and pf settings without secrets and checks aut
   const data = await service.read(verify);
   assert.equal(data.version, JSON.parse(versionJSON()).version);
   assert.equal('capabilities' in data, false);
-  assert.equal(data.issues.station, undefined);
+  assert.equal('station' in data.issues, false);
   assert.equal(data.canAddCells, true);
   assert.equal(data.issues.cellAdd, undefined);
   assert.equal(data.cells?.[0]?.limit, 2);
@@ -80,8 +80,8 @@ test('projects the native catalog and pf settings without secrets and checks aut
 
 test('keeps unavailable and empty catalogs distinct and does not create or repair Pi auth storage', async context => {
   const { cwd } = await setup(context);
-  const unavailable = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => { throw new Error('fixture-secret'); } });
-  const empty = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [] }) });
+  const unavailable = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogClaude: async () => { throw new Error('fixture-secret'); } });
+  const empty = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [] }) });
   const dir = join(cwd, '.pi', 'agent');
   const path = join(dir, 'auth.json');
   const missing = await unavailable.read(verify);
@@ -100,7 +100,7 @@ test('keeps unavailable and empty catalogs distinct and does not create or repai
 
 test('projects Claude effort metadata while keeping internal catalog fields private', async context => {
   const { cwd } = await setup(context);
-  const service = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [
+  const service = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined, catalogClaude: async () => ({ models: [
     { id: 'reported', name: 'Reported', efforts: ['low'], resolvedModel: 'fixture-secret' },
     { id: 'disabled', name: 'Disabled', efforts: [] },
     { id: 'unknown', name: 'Unknown' },
@@ -162,7 +162,7 @@ test('finds the host default chain and lane steps that name each Pi model, by pr
   assert.deepEqual(await service.modelReferences('polyforge-gateway', ['swift']), new Map([['swift', ['主机默认回退链']]]));
   // An older release's other [step_tiers] row is never read (polyforge#316), so it references nothing.
   assert.deepEqual(await service.modelReferences('fixture', ['other']), new Map([['other', []]]));
-  const unconfigured = createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined });
+  const unconfigured = createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined });
   assert.equal(await unconfigured.modelReferences('fixture', ['swift']), undefined);
 });
 
@@ -179,12 +179,6 @@ test('refuses a Cell timeout that keeps the same duration with its own message',
     { kind: 'cell-timeout', id: 'default', key: 'step_timeout', value: '1h30m0s' });
 });
 
-test('a host the Bundle does not run has no update check, and pf is not asked for one', async context => {
-  const { service, trace } = await setup(context);
-  await assert.rejects(service.checkComponents(verify), { status: 502, message: '无法读取主机版本或频道。' });
-  assert.deepEqual(trace(), []);
-});
-
 test('a read pf could not answer names pf\'s cause and what 「复制详情」 copies, beside the page\'s own sentence', async context => {
   const { cwd, service } = await setup(context);
   const healthy = await service.read(verify);
@@ -197,7 +191,7 @@ test('a read pf could not answer names pf\'s cause and what 「复制详情」 c
   assert.match(data.failures?.cells?.detail ?? '',
     /^AIHub 列表\n步骤：读取 AIHub 列表\n调用：进程内调用 cell list（目录 .+）\n时限：10 秒\n原因：pf 返回 DAEMON-503：fixture-daemon-diagnostic\n错误码：DAEMON-503\n信息：fixture-daemon-diagnostic$/);
   // Without a running engine every pf read says so.
-  const unconfigured = await createSettingsService({ pf: offlinePf(), bin: join(cwd, 'absent-pf'), cwd, selectPi: () => undefined }).read(verify);
+  const unconfigured = await createSettingsService({ pf: offlinePf(), cwd, selectPi: () => undefined }).read(verify);
   assert.deepEqual(Object.fromEntries(Object.entries(unconfigured.failures ?? {}).map(([key, value]) => [key, value.reason])), {
     cells: 'AIHub 列表：pf 返回 DAEMON-410：the station engine is not running。', tiers: '主机默认回退链：pf 返回 DAEMON-410：the station engine is not running。',
     version: 'Polyforge 版本：pf 返回 DAEMON-410：the station engine is not running。',
@@ -592,7 +586,7 @@ test('passes pf\'s refusal of a Cell removal on as is', async context => {
 test('a Cell add, token rotation or removal, refused or not, tells the workspace index to read the Cells again', async context => {
   const { cwd, station, bin } = await setup(context);
   let changed = 0;
-  const service = createSettingsService({ pf: station.pf, bin, cwd, selectPi: () => bin, onCellsChanged: () => { changed++; } });
+  const service = createSettingsService({ pf: station.pf, cwd, selectPi: () => bin, onCellsChanged: () => { changed++; } });
   await service.write(rotate, verify);
   assert.equal(changed, 1);
   await assert.rejects(service.write({ ...rotate, apiKey: 'fixture-other-user' }, verify), { status: 409 });
@@ -604,19 +598,12 @@ test('a Cell add, token rotation or removal, refused or not, tells the workspace
   assert.equal(changed, 3);
 });
 
-test('reports the station start precondition as issues.station', async context => {
-  const { cwd, station, bin } = await setup(context);
-  const stationIssue = '需要更新 Mac 应用/主机镜像：fixture';
-  const service = createSettingsService({ pf: station.pf, bin, cwd, selectPi: () => bin, stationIssue });
-  assert.equal((await service.read(verify)).issues.station, stationIssue);
-});
-
 test('names a managed connection\'s Pi models by the connection, never by its internal provider key', async context => {
   const { cwd, station, bin } = await setup(context);
   const managed = 'polyforge-303e0d39-c89f-47b2-82b9-303985308626';
   await writeFile(join(cwd, 'managed-model'), managed);
   const project = async (names?: Map<string, string>) => {
-    const data = await createSettingsService({ pf: station.pf, bin, cwd, selectPi: () => bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
+    const data = await createSettingsService({ pf: station.pf, cwd, selectPi: () => bin, ...(names && { piConnectionNames: () => names }) }).read(verify);
     return {
       catalog: data.harnessCatalogs?.pi?.map(({ provider, providerName, id }) => ({ provider, providerName, id })),
       option: data.harnessDefaults?.[0]?.modelOptions.find(option => option.value === `${managed} / team-chat`)?.label,
@@ -632,81 +619,4 @@ test('names a managed connection\'s Pi models by the connection, never by its in
   assert.equal(unnamed.catalog?.at(-1)?.providerName, '第三方网关');
   assert.equal(unnamed.option, 'Team Chat · 第三方网关');
   assert.equal((await project(new Map())).option, 'Team Chat · 第三方网关');
-});
-
-test('the update check passes on stage 1\'s base-required refusal (blocked, requiredBase), pointing at the image layer', async context => {
-  const root = await mkdtemp(join(tmpdir(), 'pf-station-check-'));
-  context.after(() => rm(root, { recursive: true, force: true }));
-  const state = join(root, 'state');
-  const id = '0b1c2d3e-4f50-4a6b-8c7d-9e0f1a2b3c4d';
-  const bin = join(state, 'components', 'releases', id, 'bin', 'pf');
-  await mkdir(join(bin, '..'), { recursive: true });
-  await writeFile(join(state, 'components', 'selection.json'), JSON.stringify({
-    current: { version: '0.3.0-dev.26', id }, previous: null, pending: null }));
-  // The bootstrap (stage 0, which hands `check` to stage 1's cli.mjs) prints <state>/check.json and logs its argv.
-  const bootstrap = join(root, 'bootloader.mjs');
-  await writeFile(bootstrap, `#!${process.execPath}
-import { appendFileSync, readFileSync } from 'node:fs';
-const state = process.env.PF_STATION_STATE;
-appendFileSync(state + '/argv.jsonl', JSON.stringify(process.argv.slice(2)) + '\\n');
-process.stdout.write(readFileSync(state + '/check.json'));
-`, { mode: 0o755 });
-  const answer = (value: unknown) => writeFile(join(state, 'check.json'), `${JSON.stringify(value)}\n`);
-  const check = () => createSettingsService({ pf: offlinePf(), bin, cwd: root, selectPi: () => undefined, state, bootstrap }).checkComponents(() => {});
-  const base = { current: '0.3.0-dev.26', previous: null, kind: 'bundle' };
-
-  // An old launcher's answer, and stage 1's when the newest release fits this image: as before.
-  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true });
-  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.27', upgradable: true });
-  assert.deepEqual(JSON.parse((await readFile(join(state, 'argv.jsonl'), 'utf8')).trim()), ['check']);
-  // Stage 1's answer always names blocked (null here), the release's base level and this image's.
-  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, baseLevel: 1 });
-  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.27', upgradable: true });
-  // The newest release needs a newer base image (I4): not upgradable here; the sentence sends the page to the image
-  // layer (设置 › 主机 › 此主机 ›「镜像版本」, host-image.ts), on the Mac and on Linux alike.
-  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    baseLevel: 1 });
-  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.40 需要 base level 2 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。' });
-  // A later stage 1's other refusal: its code, in a general sentence.
-  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full' });
-  assert.deepEqual(await check(), { ...base, latest: '0.3.0-dev.40', upgradable: false, blocked: 'disk-full',
-    blockedMessage: '0.3.0-dev.40 暂时不能在应用内更新（disk-full）。' });
-  // A refusal that says it may upgrade, a code that is none, or a base-required without a level is no answer.
-  for (const odd of [
-    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: true, blocked: 'base-required', requiredBase: 2 },
-    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'Disk Full' },
-    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required', requiredBase: 0 },
-    { current: '0.3.0-dev.26', latest: '0.3.0-dev.40', upgradable: false, blocked: 'base-required' },
-  ]) {
-    await answer(odd);
-    await assert.rejects(check(), { status: 502, message: '无法读取主机版本或频道。' }, JSON.stringify(odd));
-  }
-  // The channel the newest release is on and its background download pass on; a staged release only with an update.
-  const service = createSettingsService({ pf: offlinePf(), bin, cwd: root, selectPi: () => undefined, state, bootstrap });
-  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, channel: 'rc', staged: 'ready' });
-  assert.deepEqual(await service.checkComponents(() => {}, { now: true }), { ...base, latest: '0.3.0-dev.27', upgradable: true, channel: 'rc', staged: 'ready' });
-  assert.deepEqual(JSON.parse((await readFile(join(state, 'argv.jsonl'), 'utf8')).trim().split('\n').at(-1)!), ['check', '--now']);
-  // No room on the state volume: not downloaded, and the answer says how much it needs.
-  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.27', upgradable: true, blocked: null, requiredBase: 1, channel: 'rc',
-    space: { needBytes: 900, availableBytes: 100 } });
-  assert.deepEqual(await service.checkComponents(() => {}, { now: true }), { ...base, latest: '0.3.0-dev.27', upgradable: true, channel: 'rc',
-    space: { needBytes: 900, availableBytes: 100 } });
-  await answer({ current: '0.3.0-dev.26', latest: '0.3.0-dev.26', upgradable: false, blocked: null, requiredBase: 1, channel: 'beta', staged: 'ready' });
-  assert.deepEqual(await service.checkComponents(() => {}), { ...base, latest: '0.3.0-dev.26', upgradable: false });
-});
-
-test('the image layer\'s own description names the settings path the blocked sentence sends the page to', async () => {
-  // Since Settings' second round (polyforge#314) there is no 常规 group: the image row is 设置 › 主机 › 此主机 ›「镜像版本」.
-  // Only the source is read: a document read here would have to be one of service-test's inputs (verify-items.sh).
-  const path = '主机 › 此主机 ›「镜像版本」';
-  for (const file of ['../host-image.ts']) {
-    const text = await readFile(new URL(file, import.meta.url), 'utf8');
-    const named = text.split('\n').filter(line => line.includes('「镜像版本」') && /host-image|image as the page/.test(line));
-    assert.ok(named.length > 0, file);
-    for (const line of named) {
-      assert.ok(line.includes(path), `${file}: ${line.slice(0, 160)}`);
-      assert.ok(!line.includes('常规'), `${file}: ${line.slice(0, 160)}`);
-    }
-  }
 });

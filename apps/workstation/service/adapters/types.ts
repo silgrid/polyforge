@@ -20,7 +20,7 @@ export interface RuntimeInput {
   hosted?: HostToolsLaunch;
   /**
    * Variables the host sets for this session's runtime over its own (a butler session's PF_ACTOR and PF_PROFILE,
-   * butler.ts); a restricted runtime keeps its minimal environment.
+   * butler.ts).
    */
   env?: Readonly<Record<string, string>>;
   /**
@@ -75,7 +75,7 @@ export interface Runtime {
   options?(): RuntimeOptions;
   configure?(picks: HarnessPicks): Promise<void>;
   /**
-   * The point this runtime runs under, once it verified that (a restricted profile's tool list, Claude's mode echo) —
+   * The point this runtime runs under, once it verified that (a policy's startup proof, Claude's mode echo) —
    * the launch's `access`, allow-all for a launch without one; undefined before that and once it is closing or exited.
    */
   access?(): Access | undefined;
@@ -103,7 +103,7 @@ export interface Runtime {
 
 /**
  * What this host can start for a session in `cwd` with `requested` (a new-session default has no `stateDir`):
- * `refusal(access)` words why the point cannot start here (a restricted profile's prerequisites, a Harness version),
+ * `refusal(access)` words why the point cannot start here (a hard point, Pi not installed),
  * undefined when it can. The host asks it for each preset and for the saved point (host.ts, session-defaults.ts).
  */
 export type AccessCapability = { refusal(access: Access): string | undefined };

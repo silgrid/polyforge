@@ -16,9 +16,7 @@
 # knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.
 SEGFETCH_BACKOFF	env	test	env	site/segfetch.sh	retry backoff seconds; SIZE and SHA256 stay mandatory
 SEGFETCH_STALL_SECONDS	env	test	env	site/segfetch.sh	stall timeout; SIZE and SHA256 stay mandatory
-PF_STATION_TAILSCALE_LOGIN_SERVER	env	trust	env	workstation/service/host-remote.ts	Headscale URL for `tailscale up --login-server` (the e2e)
-PF_STATION_TAILSCALE_SERVE	env	trust	env	workstation/service/config.ts,workstation/service/host-remote.ts	=http: the remote origin is http://<name> (serve --http=80), no TLS (the e2e)
-PF_STATION_TAILSCALE_PKGS	env	trust	env	workstation/service/tailscale-install.ts,workstation/service/host-remote.ts	a local pkgs.tailscale.com mirror directory; distsign signatures and sha256 are still checked against Tailscale's pinned roots
+PF_STATION_TAILSCALE_SERVE	env	trust	env	workstation/service/config.ts	=http: the remote origin is http://<name>, no TLS (the e2e)
 PF_TSBRIDGE_VERBOSE	env	test	none	android/tsbridge/tsbridge.go	=1 keeps tsnet's backend log (Go tests; an Android app process has no settable environment)
 fetchRoots	marker	test	none	android/tsbridge/fetch.go	Go tests replace the native fetch's root pool (nil = system roots)
 directDial	marker	test	none	ios/tsbridge-ios/fetch_direct.go	Go tests replace the iOS direct dialer

@@ -13,14 +13,13 @@ import { compareVersions, satisfiesRange } from '@polyforge/shared';
 import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
-import { messageOf, readCapped, redactedTail as redact, StepFailure, urlCredentials } from './tool-install.ts';
-import { createNodeInstall, harnessPath, installedEngines, nodeRefusal, probeNode } from './node-install.ts';
-import type { HarnessNode, NodeInstallJob } from './node-install.ts';
+import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from './tool-install.ts';
 
 // Pi and Claude Code are ordinary user installs under the user prefix `$HOME/.local`: npm puts the package in
 // `~/.local/lib/node_modules/<package>` and the command is `~/.local/bin/<pi|claude>` (the image's PATH includes
 // it, so the pf daemon finds the same harness). They are the owner's tools on the owner's Node: the `node` and `npm`
-// PATH finds (node-install.ts), checked against the release's engines.node before npm runs; npm gets every setting
+// PATH finds, never the Node the Bundle brings (that one runs only Polyforge's own programs, by path), checked against
+// the release's engines.node before npm runs; the host installs no Node itself; npm gets every setting
 // on its command line (--prefix, --registry, a scratch userconfig and globalconfig) and no npmrc is ever written. Their configuration stays in the default `~/.pi/agent` and
 // `~/.claude`. Settings → install/update checks and upgrades this one installation in place. Any other command at
 // `~/.local/bin/<id>` (Claude's official installer links it to `~/.local/share/claude/versions/<v>`) belongs to
@@ -48,6 +47,48 @@ const unavailable = (id: Harness) => `${labels[id]} 的命令没有报告受支�
 const checkFailed = (id: Harness, from: string) => `无法从 npm 源 ${new URL(from).host} 查询 ${labels[id]} 的最新受支持版本` +
   `（不低于 ${minimumHarnessVersions[id]}），请检查主机网络或换一个 npm 源后重试。`;
 const tooOld = (id: Harness, version: string) => `已安装的 ${labels[id]} ${version} 低于最低支持版本 ${minimumHarnessVersions[id]}。`;
+const fixedPath = '/usr/local/bin:/usr/bin:/bin';
+
+/** The `node` and `npm` a harness runs on: what PATH finds, node's version, or why it does not answer. */
+export type HarnessNode = { node?: string; version?: string; npm?: string; error?: string };
+
+/** The PATH a harness child gets: the directory of PATH's node first, then the fixed system path. */
+export function harnessPath(found: HarnessNode): string {
+  return found.node ? `${dirname(found.node)}:${fixedPath}` : fixedPath;
+}
+
+/** PATH's node and npm (as found, links not followed: an nvm link in ~/.local/bin stays that link) and node's version. */
+export async function probeNode(env: NodeJS.ProcessEnv = process.env, timeoutMs = 10_000): Promise<HarnessNode> {
+  const path = env.PATH ?? '';
+  const node = lookPathSync('node', path) ?? undefined;
+  const npm = lookPathSync('npm', path) ?? undefined;
+  if (!node) return npm ? { npm } : {};
+  const ran = await runFile(node, ['--version'], { timeoutMs, env: { PATH: fixedPath, LC_ALL: 'C.UTF-8' } });
+  const version = /^v(\d+\.\d+\.\d+)\s*$/.exec(ran.stdout)?.[1];
+  return { node, ...(npm ? { npm } : {}),
+    ...(version ? { version } : { error: `${node} --version 没有报告版本（${ran.code !== null ? `退出码 ${ran.code}` : ran.error ?? '没有退出'}）。` }) };
+}
+
+/** Why a harness that asks for Node `range` (its engines.node; none: any) cannot be installed on `found`; undefined when it can. */
+export function nodeRefusal(label: string, range: string | undefined, found: HarnessNode): string | undefined {
+  const wants = range ? `，${label} 要 Node.js ${range}` : '';
+  if (!found.node) return `PATH 上没有 Node.js（node）${wants}。请装好后把 node 放到 PATH 上。`;
+  if (!found.version) return found.error ?? `PATH 上的 ${found.node} 不能运行。`;
+  if (range) {
+    const ok = satisfiesRange(found.version, range);
+    if (ok === undefined) return `读不懂 ${label} 要求的 Node.js 版本「${range}」，没有安装。`;
+    if (!ok) return `PATH 上的 Node.js 是 ${found.version}（${found.node}）${wants}。请换一个满足要求的版本。`;
+  }
+  if (!found.npm) return `PATH 上有 Node.js ${found.version}，但没有 npm${wants ? `（${wants.slice(1)}）` : ''}。请装好 npm 后放到 PATH 上。`;
+}
+
+/** The engines.node of the package installed at `dir` (its package.json), if it names one. */
+function installedEngines(dir: string): string | undefined {
+  try {
+    const engines = record(record(JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8')))?.engines);
+    return typeof engines?.node === 'string' && engines.node.trim() ? engines.node.trim() : undefined;
+  } catch { return; }
+}
 // A slow registry (a large native package over a slow link) gets ten minutes for the download and as much for npm.
 const npmTimeoutMs = 600_000;
 // Pi's first start compiles its bundle (Node's compile cache lives in a TMPDIR the check makes afresh): 4–6 s on a slow
@@ -79,10 +120,9 @@ function registryChoice(url: string): RegistryChoice {
  * Why an install or update failed: `error` is the one line Settings shows under 「安装失败」 / 「更新失败」, `detail` what its
  * 「复制详情」 copies — the step, its error and the redacted end of the tool's output. Both also go to the host's log.
  */
-type Failure = { error: string; detail?: string; offerNode?: boolean };
-const raise = ({ error, detail, offerNode }: Failure) => new StepFailure(offerNode ? 'harness-node' : 'harness', error, detail);
-const failureOf = (error: StepFailure): Failure => ({ error: error.message, ...(error.detail ? { detail: error.detail } : {}),
-  ...(error.reason === 'harness-node' ? { offerNode: true } : {}) });
+type Failure = { error: string; detail?: string };
+const raise = ({ error, detail }: Failure) => new StepFailure('harness', error, detail);
+const failureOf = (error: StepFailure): Failure => ({ error: error.message, ...(error.detail ? { detail: error.detail } : {}) });
 function fail(error: string, detail?: string): never {
   throw raise({ error, detail });
 }
@@ -143,12 +183,11 @@ function foreignInstall(id: Harness): string {
 
 type HarnessExecutable = (id: Harness) => string | undefined;
 /** `startedAt`: when an install or update in progress began (epoch ms), for the page's elapsed time. */
-/** `offerNode`: the failure is the harness's Node, which 「安装 Node.js」 would fix. */
 type Row = { id: Harness; state: 'missing' | 'installing' | 'ready' | 'failed'; version?: string; error?: string; detail?: string;
-  offerNode?: boolean; updateStatus?: UpdateResult['updateStatus'] | 'updating'; startedAt?: number };
-type UpdateResult = { updateStatus: 'up-to-date' | 'updated' | 'failed'; error?: string; detail?: string; offerNode?: boolean };
+  updateStatus?: UpdateResult['updateStatus'] | 'updating'; startedAt?: number };
+type UpdateResult = { updateStatus: 'up-to-date' | 'updated' | 'failed'; error?: string; detail?: string };
 /** The harnesses' Node as Settings and 健康检查 show it: PATH's node and npm, and what each installed harness asks for. */
-export type HarnessNodeView = HarnessNode & { requirements: { harness: Harness; range: string; ok?: boolean }[]; install?: NodeInstallJob };
+export type HarnessNodeView = HarnessNode & { requirements: { harness: Harness; range: string; ok?: boolean }[] };
 /**
  * Installs `spec` (`<name>@<version>`) from its verified `tarball` globally under `prefix` (npm's `--global --prefix`),
  * its dependencies from `registry`, using `scratch` for npm's cache and config, with PATH's `npm` on the harness PATH.
@@ -160,7 +199,6 @@ type Installer = (target: { spec: string; tarball: string; registry: string; npm
  * Node it asks for (engines.node).
  */
 type Release = { version: string; tarball: string; integrity?: string; engines?: string };
-type UpdateBlock = () => string | undefined;
 
 /** A stable release of the harness's major version (Pi 1.x, Claude Code 2.x). */
 function releaseVersion(id: Harness, version: unknown): version is string {
@@ -536,17 +574,14 @@ function omitEmpty(status: cli.HarnessStatus): cli.HarnessStatus {
     key === 'bin' || key === 'found' || (value !== '' && value !== false && value !== undefined))) as cli.HarnessStatus;
 }
 
-/** `state`: where the chosen npm registry is kept (harness-registry.json); without one the choice lives in memory. */
 /**
- * `env`: where PATH's node and npm are looked up (the station's); `nodeDist`: where 「安装 Node.js」 downloads from
- * (tests serve their own).
+ * `state`: where the chosen npm registry is kept (harness-registry.json); without one the choice lives in memory.
+ * `env`: where PATH's node and npm are looked up (the station's).
  */
 export function createHarnesses({ workspace, state }: { workspace: string; state?: string },
   install: Installer = installWithNpm, request: typeof fetch = fetch, home = homedir(),
-  { probeTimeout = probeTimeoutMs, env = process.env, nodeDist }: { probeTimeout?: number; env?: NodeJS.ProcessEnv;
-    nodeDist?: { official: string; mirror: string } } = {}) {
+  { probeTimeout = probeTimeoutMs, env = process.env }: { probeTimeout?: number; env?: NodeJS.ProcessEnv } = {}) {
   const prefix = join(home, '.local');
-  const nodeInstall = createNodeInstall({ home, state, request, env, ...(nodeDist ? { dist: nodeDist } : {}) });
   const jobs = new Map<Harness, { pending: Promise<void>; previousVersion?: string; startedAt: number }>();
   let registry = savedRegistry(state);
   const probes = new Map<string, Promise<string | undefined>>();
@@ -648,7 +683,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
         .catch(error => fail(`无法创建 ~/.local/bin：${redactedTail(messageOf(error), paths())}`));
       const node = await probeNode(env, probeTimeout);
       const refused = nodeRefusal(labels[id], release.engines, node);
-      if (refused) throw raise({ error: refused.error, offerNode: refused.offer });
+      if (refused) fail(refused);
       scratch = await mkdtemp(join(tmpdir(), 'pf-harness-')).catch(error => fail(`无法创建临时目录：${messageOf(error)}`));
       const tarball = join(scratch, 'package.tgz');
       note = await verifiedTarball(id, pkg, release, from, tarball, paths(), signal);
@@ -729,9 +764,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     return latestRelease(id, pkg, from, signal, request).catch(() => undefined);
   }
 
-  /** `signal`: the module's own, or (重建环境's ensure) one that also stops this install alone; stopped so, no failure stays. */
-  async function performInstall(id: Harness, signal: AbortSignal = abort.signal) {
-    const stopped = () => signal.aborted && !abort.signal.aborted;
+  async function performInstall(id: Harness) {
     const pkg = packageFor(id);
     if (!pkg) {
       failures.set(id, { error: `此平台不支持安装 ${labels[id]}。` });
@@ -740,20 +773,17 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     // Without a Node on PATH npm cannot run at all: say so before asking the registry.
     const absent = nodeRefusal(labels[id], undefined, await probeNode(env, probeTimeout));
     if (absent) {
-      failures.set(id, { error: absent.error, offerNode: absent.offer });
+      failures.set(id, { error: absent });
       return;
     }
     // No fallback: without an answer from the chosen registry nothing is installed.
     const from = registry;
-    const release = await newestRelease(id, pkg, from, signal);
-    if (stopped()) return;
+    const release = await newestRelease(id, pkg, from);
     if (!release) {
       failures.set(id, { error: checkFailed(id, from) });
       return;
     }
-    await installVersion(id, pkg, release, from, signal).catch(error => {
-      if (!stopped()) failures.set(id, failed(id, '安装', error));
-    });
+    await installVersion(id, pkg, release, from).catch(error => { failures.set(id, failed(id, '安装', error)); });
   }
 
   function startJob(id: Harness, task: Promise<void>, previousVersion?: string) {
@@ -763,29 +793,28 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     }), previousVersion, startedAt: Date.now() });
   }
 
-  async function initialize(id: Harness, authorize: () => void, signal: AbortSignal = abort.signal): Promise<boolean> {
-    if (jobs.has(id)) return false;
+  async function initialize(id: Harness, authorize: () => void): Promise<void> {
+    if (jobs.has(id)) return;
     const current = await detected(id);
     authorize();
-    if (current.state === 'ready' || jobs.has(id)) return false;
+    if (current.state === 'ready' || jobs.has(id)) return;
     const refused = unmanaged(id);
     if (refused) {
       failures.set(id, { error: refused });
-      return false;
+      return;
     }
     failures.delete(id);
     updates.delete(id);
-    startJob(id, performInstall(id, signal));
-    return true;
+    startJob(id, performInstall(id));
   }
 
   function failUpdate(id: Harness, failure: string | Failure) {
     updates.set(id, { updateStatus: 'failed', ...typeof failure === 'string' ? { error: failure } : failure });
   }
 
-  async function performUpdate(id: Harness, pkg: Package, previousVersion: string, checkSessions: UpdateBlock) {
+  async function performUpdate(id: Harness, pkg: Package, previousVersion: string) {
     const absent = nodeRefusal(labels[id], undefined, await probeNode(env, probeTimeout));
-    if (absent) return failUpdate(id, { error: absent.error, offerNode: absent.offer });
+    if (absent) return failUpdate(id, absent);
     const from = registry;
     const release = await newestRelease(id, pkg, from);
     if (!release) return failUpdate(id, checkFailed(id, from));
@@ -793,9 +822,6 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       updates.set(id, { updateStatus: 'up-to-date' });
       return;
     }
-    // The installation is replaced in place, so the session guard runs before npm touches it.
-    const blocked = checkSessions();
-    if (blocked) return failUpdate(id, blocked);
     try {
       await installVersion(id, pkg, release, from);
       updates.set(id, { updateStatus: 'updated' });
@@ -804,7 +830,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     }
   }
 
-  async function update(id: Harness, authorize: () => void, checkSessions: UpdateBlock): Promise<void> {
+  async function update(id: Harness, authorize: () => void): Promise<void> {
     if (jobs.has(id)) return;
     const current = await detected(id);
     authorize();
@@ -814,35 +840,10 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
     const pkg = packageFor(id);
     if (!pkg) return failUpdate(id, `此平台不支持更新 ${labels[id]}。`);
     if (current.state !== 'ready' || !current.version) return failUpdate(id, `请先装好 ${labels[id]} 再更新。`);
-    startJob(id, performUpdate(id, pkg, current.version, checkSessions), current.version);
+    startJob(id, performUpdate(id, pkg, current.version), current.version);
   }
 
-  /**
-   * 重建环境: installs a missing harness as 初始化 does and answers its row once that install has ended. `signal` (the
-   * rebuild's cancel) stops only an install this call started; one already running (the page's) is waited for and, when
-   * `signal` fires, left to go on.
-   */
-  async function ensure(id: Harness, signal?: AbortSignal): Promise<Row> {
-    const own = new AbortController();
-    const stop = () => own.abort();
-    signal?.addEventListener('abort', stop, { once: true });
-    if (signal?.aborted) stop();
-    try {
-      // The install initialize starts carries `own` and is waited for to its end (stopped, it ends at once); one already
-      // running is not touched, only no longer waited for once `signal` fires.
-      const started = await initialize(id, () => {}, AbortSignal.any([abort.signal, own.signal]));
-      const pending = jobs.get(id)?.pending;
-      if (pending && signal && !started) {
-        await Promise.race([pending, new Promise<void>(resolve => {
-          if (signal.aborted) resolve();
-          else signal.addEventListener('abort', () => resolve(), { once: true });
-        })]);
-      } else await pending;
-    } finally { signal?.removeEventListener('abort', stop); }
-    return status(id);
-  }
-
-  /** PATH's node and npm, what each installed harness asks for (its package.json engines.node), and 「安装 Node.js」's job. */
+  /** PATH's node and npm, and what each installed harness asks for (its package.json engines.node). */
   async function nodeView(): Promise<HarnessNodeView> {
     const found = await probeNode(env, probeTimeout);
     const requirements = ids.flatMap(id => {
@@ -852,14 +853,7 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
       const ok = found.version ? satisfiesRange(found.version, range) : false;
       return [{ harness: id, range, ...(ok === undefined ? {} : { ok }) }];
     });
-    const install = nodeInstall.view();
-    return { ...found, requirements, ...(install ? { install } : {}) };
-  }
-
-  /** 「安装 Node.js」 (POST /api/harnesses {node:'install'}): starts it unless one runs; a failed harness install is retried by the owner. */
-  function installNode(authorize: () => void): void {
-    authorize();
-    nodeInstall.start();
+    return { ...found, requirements };
   }
 
   async function snapshot() {
@@ -932,12 +926,11 @@ export function createHarnesses({ workspace, state }: { workspace: string; state
 
   async function close() {
     abort.abort();
-    await nodeInstall.close();
     const pendingJobs = [...jobs.values()].map(job => job.pending);
     await Promise.allSettled([...pendingJobs, ...probes.values(), ...claudeProbe ? [claudeProbe.reply] : []]);
   }
   /** `listener` runs when an install or update has ended, whatever its outcome. */
   const onSettled = (listener: () => void) => { settled.add(listener); };
-  return { executable, revision, ready, initialize, ensure, update, snapshot, setRegistry, statuses, close, onSettled, nodeView, installNode,
-    get busy() { return jobs.size > 0 || nodeInstall.busy; } };
+  return { executable, revision, ready, initialize, update, snapshot, setRegistry, statuses, close, onSettled, nodeView,
+    get busy() { return jobs.size > 0; } };
 }

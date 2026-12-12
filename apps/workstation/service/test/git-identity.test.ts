@@ -226,13 +226,8 @@ test('withoutRule removes only the sections that name the rule file', T, () => {
   assert.equal(withoutRule(text, id), `[user]\n\temail = a@b\n# keep me\n${mixed}${other}`);
 });
 
-test('an outdated image only reads; the station serves the route to a signed-in page', T, async t => {
+test('the station serves the route to a signed-in page', T, async t => {
   const h = await home(t, ownerSample);
-  const readOnly = createGitIdentity({ home: h.home, env: { PATH: process.env.PATH }, stationIssue: '需要更新主机镜像。' });
-  assert.equal((await readOnly.status()).issue, '需要更新主机镜像。');
-  await assert.rejects(readOnly.act({ action: 'default', name: 'X', email: 'x@example.com' }, verify),
-    (error: HttpError) => error.status === 409 && error.message === '需要更新主机镜像。');
-  assert.equal(await readFile(h.file, 'utf8'), ownerSample);
 
   const previousHome = process.env.HOME;
   process.env.HOME = h.home;

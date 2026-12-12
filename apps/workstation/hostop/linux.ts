@@ -6,6 +6,7 @@ import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
 import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
+import type { AihubPlatform } from './aihub.ts';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';
@@ -149,7 +150,7 @@ export type AppServices = { lang: string } &
   { [K in 'start' | 'stop' | 'isActive' | 'restartIdentity']: (port: number) => ReturnType<HostPlatform[K]> };
 
 export function linuxPlatform(account: Account, options: { kind: string; id: string; port?: number; remote: boolean }, cmd: Command = command,
-  app?: AppServices): HostPlatform {
+  app?: AppServices): HostPlatform & AihubPlatform {
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
@@ -185,13 +186,14 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       const split = line.indexOf('='); return [line.slice(0, split), line.slice(split + 1)];
     })));
   };
-  const both = async (action: 'start' | 'stop') => {
-    for (const unit of action === 'start' ? units : [...units].reverse()) {
+  const control = async (action: 'start' | 'stop', list: readonly string[]) => {
+    for (const unit of list) {
       const args = [action, unit];
       const r = account.uid === 0 ? await call(systemctl, args, 120_000) : await call(sudo, ['-n', '--', systemctl, ...args], 120_000);
       if (r.code) denied(`hostop-systemctl-${action}-failed`);
     }
   };
+  const both = (action: 'start' | 'stop') => control(action, action === 'start' ? units : [...units].reverse());
   const current = () => {
     try {
       const target = readlinkSync(selected), v = target.slice('releases/'.length);
@@ -207,6 +209,22 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     // Go can finish a pending rename before consulting --aside; that alone may be the manual restore.
     if (!node(aside)) check(await hub(version, 'restore', args), 'aihub-restore-failed');
     if (!node(aside) || !regular(join(data, 'aihub.db'))) denied('aihub-restore-incomplete');
+  };
+  const quarantine = join(aihub, 'quarantine');
+  // `keep`: the administrator a new empty store must have, so the default Cell keeps its user; only the key is reissued.
+  const init = async (v: string, keep?: string) => {
+    mkdirSync(aihub, { recursive: true, mode: 0o700 });
+    const r = await hub(v, 'init', ['--key-out', initKey, ...keep ? ['--user-id', keep] : []]);
+    if (r.stderr.includes('aihub-identity-mismatch')) denied('aihub-identity-mismatch');
+    check(r, 'aihub-init-failed');
+    const user = /\busr_[A-Za-z0-9]{1,64}\b/.exec(r.stdout)?.[0];
+    const key = regular(initKey) ? readFileSync(initKey, 'utf8').trim() : '';
+    if (!user || !key || (keep && user !== keep)) return denied('aihub-init-failed');
+    // The default Cell signs in to the new built-in AIHub; pf config is the one cli.toml writer and takes the key on stdin only.
+    for (const [name, value, input] of [['server', [builtinServer]], ['api_key', [], `${key}\n`], ['user_id', [user]]] as const) {
+      if ((await pf(v, ['config', 'set', name, ...value], 20_000, input)).code) denied('hostop-identity-failed');
+    }
+    rmSync(initKey, { force: true });
   };
   const remoteOrigins = async () => {
     const status = await call(tailscale, ['status', '--json']);
@@ -295,19 +313,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (r.code || obj(parse(r.stdout)).paused !== false) denied('hostop-resume-failed');
     },
     hasData: () => regular(join(data, 'aihub.db')),
-    async init(v) {
-      mkdirSync(aihub, { recursive: true, mode: 0o700 });
-      const r = await hub(v, 'init', ['--key-out', initKey]);
-      check(r, 'aihub-init-failed');
-      const user = /\busr_[A-Za-z0-9]{1,64}\b/.exec(r.stdout)?.[0];
-      const key = regular(initKey) ? readFileSync(initKey, 'utf8').trim() : '';
-      if (!user || !key) denied('aihub-init-failed');
-      // The default Cell signs in to the new built-in AIHub; pf config is the one cli.toml writer and takes the key on stdin only.
-      for (const [name, value, input] of [['server', [builtinServer]], ['api_key', [], `${key}\n`], ['user_id', [user]]] as const) {
-        if ((await pf(v, ['config', 'set', name, ...value], 20_000, input)).code) denied('hostop-identity-failed');
-      }
-      rmSync(initKey, { force: true });
-    },
+    init: v => init(v),
     async snapshotReady(name) {
       const dir = snapshotPath(name), dbPath = join(dir, 'aihub.db');
       if (!node(dir)?.isDirectory() || !regular(join(dir, 'manifest.json'))) return false;
@@ -363,6 +369,43 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (!ids.every(x => x?.ActiveState === 'active' && /^\d+$/.test(x.NRestarts ?? '') && /^[a-f0-9]{32}$/.test(x.InvocationID ?? '') && !/^0+$/.test(x.InvocationID))) return null;
       return ids.map(x => `${x?.InvocationID}:${x?.NRestarts}`).join('/');
     }),
+    // The Mac app stops both services while the hold file exists; it starts them again once it is gone.
+    stopHub: app ? () => app.stop(hostConfig().port) : () => control('stop', [units[0]]),
+    startHub: app ? async () => {
+      for (let i = 0; !await app.isActive(hostConfig().port); i++) {
+        if (i >= 120) denied('hostop-app-start-timeout');
+        await sleep(1_000);
+      }
+    } : () => control('start', [units[0]]),
+    async restoreSnapshot(v, name) {
+      if (node(asidePath('manual')) && regular(join(data, 'aihub.db'))) return;
+      await restore(v, name, 'manual');
+    },
+    async deleteStore(v) {
+      const entry = join(quarantine, `${id}-deleted`), partial = `${entry}.partial`;
+      if (!node(entry)) {
+        mkdirSync(partial, { recursive: true, mode: 0o700 });
+        for (const [name, path] of [['data', data], ['data.restore', `${data}.restore`], ['snapshots', join(aihub, 'snapshots')]]) {
+          if (node(path)) renameSync(path, join(partial, name));
+        }
+        sync(partial);
+        renameSync(partial, entry);
+        sync(quarantine);
+      }
+      const current = await pf(v, ['--json', 'config', 'get', 'user_id']);
+      const keep = obj(parse(current.stdout)).value;
+      if (current.code || (keep !== undefined && keep !== null && keep !== '' && (typeof keep !== 'string' || !/^usr_[A-Za-z0-9]{1,64}$/.test(keep)))) {
+        denied('hostop-identity-failed');
+      }
+      // A replay of init finds the same user and issues a fresh key.
+      await init(v, typeof keep === 'string' && keep ? keep : undefined);
+      if (!regular(join(data, 'aihub.db'))) denied('aihub-init-incomplete');
+    },
+    async clearQuarantine() { rmSync(quarantine, { recursive: true, force: true }); },
     async recordPrevious(from, to, snapshot) { await atomic(previous, `${JSON.stringify({ version: from, current: to, snapshot })}\n`); },
+    dropPrepared(version) {
+      const path = join(host, 'prepared.json');
+      if (regular(path) && obj(json(path)).version === version) { rmSync(path); sync(host); }
+    },
   };
 }

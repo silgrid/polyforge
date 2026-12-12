@@ -7,7 +7,7 @@ import type { HostOpInspection, HostOpRequest, HostOpTransport } from './hostop-
 export function lifecycleRequestOffer(op: HostOpRequest, inspection: HostOpInspection): NativeRequestTarget | undefined {
   if (inspection.status !== 'running') return;
   const { state, events } = inspection;
-  if (state.requestsClosed || state.step !== (op.kind === 'uninstall' ? 'uninstall-pause' : 'pause')) return;
+  if (state.requestsClosed || state.step !== (op.kind === 'uninstall' ? 'uninstall-pause' : op.kind.startsWith('aihub-') ? 'aihub-pause' : 'pause')) return;
   if (events.at(-1)?.ev !== 'wait') return;
   return { id: state.id, attempt: state.attempt };
 }

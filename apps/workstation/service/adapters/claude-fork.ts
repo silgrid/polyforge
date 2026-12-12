@@ -1,8 +1,7 @@
 import { constants } from 'node:fs';
 import { link, lstat, mkdtemp, open, readdir, realpath, rm } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { basename, dirname, isAbsolute, join, normalize, relative, sep } from 'node:path';
-import { contains } from '../config.ts';
+import { dirname, isAbsolute, join } from 'node:path';
 import { record } from '../http.ts';
 import type { RuntimeInput } from './types.ts';
 
@@ -66,14 +65,7 @@ async function lstatIfPresent(path: string) {
   catch (error) { if (errno(error) !== 'ENOENT') throw error; }
 }
 
-const validNativeCwd = (value: unknown, source: ClaudeForkSource): boolean => {
-  if (value === source.cwd) return true;
-  if (typeof value !== 'string' || !isAbsolute(source.stateDir) || normalize(value) !== value) return false;
-  // The isolated launcher mints these directories inside this session's private state.
-  // Closed launches remove the directories, so validate the stored names lexically.
-  const parts = relative(source.stateDir, value).split(sep);
-  return parts.length === 2 && /^claude-restricted-[A-Za-z0-9]{6}$/.test(parts[0]) && parts[1] === 'cwd';
-};
+const validNativeCwd = (value: unknown, source: ClaudeForkSource): boolean => value === source.cwd;
 
 async function requireProtectedDirectory(path: string): Promise<void> {
   const uid = process.getuid?.();
@@ -177,10 +169,9 @@ function userContent(frame: Frame): ClaudeForkEntry['content'] | undefined {
 
 /**
  * The conversation rows of transcript `text` and its active chain, root first. Every row must belong to session
- * `source` and its cwd, with a unique UUID and its parent before it; anything else throws `invalid-transcript`. The v0.2
- * import (import-v02-sessions.ts) checks a moved transcript with it before publishing.
+ * `source` and its cwd, with a unique UUID and its parent before it; anything else throws `invalid-transcript`.
  */
-export function conversation(text: string, source: ClaudeForkSource) {
+function conversation(text: string, source: ClaudeForkSource) {
   const rows = new Map<string, Row>();
   let explicitLeaf: string | undefined;
   let last: Row | undefined;
@@ -225,25 +216,6 @@ export function conversation(text: string, source: ClaudeForkSource) {
   for (let row = anchor; row; row = row.parent) chain.push(row);
   chain.reverse();
   return { rows, chain };
-}
-
-/** Resolve the existing authoritative native file in the protected account directory. */
-export async function locateClaudeResumeTranscript(source: ClaudeForkSource, config: string): Promise<string | undefined> {
-  if (basename(source.stateDir) !== 'runtime' || basename(dirname(source.stateDir)) !== source.id) {
-    throw invalid('Claude transcript requires the workstation-owned runtime directory for this session.');
-  }
-  if (!isAbsolute(config) || !isAbsolute(source.cwd) || await realpath(source.cwd) !== source.cwd ||
-      [config, source.stateDir].some(path => contains(source.cwd, path) || contains(path, source.cwd))) {
-    throw invalid('Claude transcript and runtime directories must be outside the authorized project.');
-  }
-  await requireProtectedDirectory(source.stateDir);
-  const project = await locate(source, undefined, config);
-  if (!project) return;
-  const path = join(project, `${source.id}.jsonl`);
-  const { chain } = conversation(await readTranscript(path, true), source);
-  const firstPrompt = chain.find(row => userContent(row.frame));
-  if (!firstPrompt || firstPrompt.frame.cwd !== source.cwd) throw invalid('Claude transcript needs an original prompt in the authorized project.');
-  return path;
 }
 
 /** List native prompt UUIDs in active-chain order, using the workstation history content shape. */

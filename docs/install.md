@@ -129,7 +129,10 @@ ordinary account.
 After signing into the Linux host page as its owner, open **设置 → 工作空间**
 (Settings → Workspaces) and choose **添加工作空间** (Add workspace). Enter an
 existing, absolute directory path on the Linux host, not on the desktop
-running the client. The page does not browse the host filesystem. The host
+running the client. In the desktop app, for a host it saved an SSH target
+for, **浏览主机文件夹…** (browse host folders) lists the host's directories
+over SFTP as the SSH account sees them; any directory under `/` except `/`
+itself can be chosen. A browser only takes a typed path. The host
 checks access, rejects protected or overlapping paths, and registers the
 real directory without creating files, initializing it or changing project
 bindings.
@@ -172,7 +175,7 @@ The phase A Mac local host still uses Kiri's workspace workflow.
 This option requires both a desktop build with the lifecycle controls and
 an installed native bundle that supports uninstall. Reopen
 **远程 Linux 原生主机…** using the original trusted SSH connection. Choose
-**检查是否可卸载** (check whether uninstall is available), then **卸载并保留数据**
+**检查卸载与 AIHub 数据** (check uninstall and AIHub data), then **卸载并保留数据**
 (uninstall and keep data) if offered. Confirm the target and version and
 watch the operation over SSH. A page going offline does not mean the
 operation has finished.
@@ -187,9 +190,30 @@ an ordinary-account installation, the operation stops once the services
 are stopped and asks for the sudo password: choose **用 sudo 密码继续卸载**
 (continue the uninstall with the sudo password) to run the root uninstall
 program and resume the same operation. If the connection drops, reconnect;
-the desktop resumes the same operation by itself. Deleting data is not
-offered by this flow. Removing a host from the desktop list is a separate
-operation and leaves the host unchanged.
+the desktop resumes the same operation by itself. Removing a host from
+the desktop list is a separate operation and leaves the host unchanged.
+
+To delete the data as well, tick **同时删除数据** (also delete data) and
+type the host name the dialog shows before the button
+**卸载并删除数据** is enabled. After `committed` the host state directory
+(`/var/lib/polyforge/station` or `~/.local/state/polyforge/station`, with
+the built-in AIHub store, its snapshots and quarantine) is removed last;
+if the operation stops before that, the desktop removes it on its next
+progress check. Workspaces and the desktop list entry are kept.
+
+### Built-in AIHub: restore, delete, clear
+
+The same dialog lists the built-in AIHub's snapshots after
+**检查卸载与 AIHub 数据**. **从快照恢复** (restore from snapshot) replaces
+the current store with the chosen snapshot and moves the current one into
+quarantine. **删除 AIHub 数据** (delete AIHub data) moves the store and
+all snapshots into quarantine and creates an empty store for the same
+administrator with a new key. **清空隔离区** (clear quarantine) deletes
+the quarantine permanently. Delete and clear are enabled only after typing
+the host name. Each runs the current release's `hostop`: it pauses the
+host, stops only the AIHub, applies the change, starts it and resumes; a
+failure after the stop leaves the operation stuck with the AIHub held,
+and the desktop's retry resumes the same operation.
 
 ### Health and interrupted operations
 

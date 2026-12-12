@@ -1,12 +1,12 @@
 // carries: claude-fork.ts fixtures/claude-fork.jsonl
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { chmod, copyFile, link, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { chmod, copyFile, mkdir, mkdtemp, readFile, readdir, realpath, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { claude } from './fixtures/claude-adapter.ts';
-import { ClaudeForkError, forkClaudeSession, listClaudeForkEntries, locateClaudeResumeTranscript } from './claude-fork.ts';
+import { ClaudeForkError, forkClaudeSession, listClaudeForkEntries } from './claude-fork.ts';
 
 const fixture = new URL('./fixtures/claude-fork.jsonl', import.meta.url);
 const executableFixture = new URL('./fixtures/claude.mjs', import.meta.url);
@@ -201,42 +201,6 @@ test('refuses malformed JSONL, mismatched ownership, ambiguous project matches a
   await rm(h.sourceFile);
   await symlink(h.projection, h.sourceFile);
   await assert.rejects(listClaudeForkEntries(h.source), failure('invalid-transcript'));
-  assert.deepEqual(await readFile(h.projection), h.projectionBytes);
-});
-
-test('restricted resume accepts only an authoritative transcript outside the project', async t => {
-  const h = await setup(t, true);
-  assert.equal(await locateClaudeResumeTranscript(h.source, h.config), h.sourceFile);
-  const privateCwd = join(h.source.stateDir, 'claude-restricted-A1B2C3', 'cwd');
-  const rows = parse(h.native);
-  const later = rows.find(row => row.uuid === id(6));
-  later.cwd = privateCwd;
-  await writeFile(h.sourceFile, jsonl(rows));
-  assert.equal(await locateClaudeResumeTranscript(h.source, h.config), h.sourceFile);
-  await forkClaudeSession(h.source, h.destination, id(12));
-  assert(parse(await readFile(h.destinationFile)).every(row => row.cwd === h.source.cwd));
-
-  later.cwd = join(dirname(h.source.stateDir), 'claude-restricted-A1B2C3', 'cwd');
-  await writeFile(h.sourceFile, jsonl(rows));
-  await assert.rejects(locateClaudeResumeTranscript(h.source, h.config), /authorized session and cwd/);
-  await writeFile(h.sourceFile, h.native.replace(h.source.id, randomUUID()));
-  await assert.rejects(locateClaudeResumeTranscript(h.source, h.config), /different session ID/);
-  await writeFile(h.sourceFile, h.native);
-  await assert.rejects(locateClaudeResumeTranscript(h.source, h.source.cwd), /outside the authorized project/);
-  await assert.rejects(locateClaudeResumeTranscript({ ...h.source, stateDir: h.destination.stateDir }, h.config), /runtime directory/);
-
-  const another = join(h.config, 'projects', 'another-project');
-  await mkdir(another);
-  await writeFile(join(another, `${h.source.id}.jsonl`), h.native);
-  await assert.rejects(locateClaudeResumeTranscript(h.source, h.config), /unique regular file/);
-  await rm(another, { recursive: true });
-  const alias = join(h.project, 'native-link.jsonl');
-  await link(h.sourceFile, alias);
-  await assert.rejects(locateClaudeResumeTranscript(h.source, h.config), /single-link/);
-  await rm(alias);
-  await rm(h.sourceFile);
-  await symlink(h.projection, h.sourceFile);
-  await assert.rejects(locateClaudeResumeTranscript(h.source, h.config), /unique regular file/);
   assert.deepEqual(await readFile(h.projection), h.projectionBytes);
 });
 

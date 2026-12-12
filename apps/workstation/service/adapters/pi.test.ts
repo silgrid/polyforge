@@ -480,7 +480,7 @@ test('a policy in the station\'s own environment never reaches a Pi: only a soft
   assert.deepEqual(await envs(), [{ policy: null, nonce: null }]);
 });
 
-test('every soft point can start on this host; a hard one still needs the restricted Pi', { timeout: 10_000 }, async t => {
+test('every soft point can start on this host, none without Pi but 全部放行; a hard one never', { timeout: 10_000 }, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'pi-soft-capability-'));
   later(t, () => rm(dir, { recursive: true, force: true }));
   const binary = join(dir, 'pi');
@@ -489,7 +489,10 @@ test('every soft point can start on this host; a hard one still needs the restri
   for (const access of [presets['allow-all'], presets.ask, presets.guard, normalize({ ...presets['allow-all'], files: 'read-only', deny: ['push'] })]) {
     assert.equal(capability.refusal(access), undefined, JSON.stringify(access));
   }
-  assert.notEqual(capability.refusal(presets.workspace), undefined);
+  assert.equal(capability.refusal(presets.workspace), '此主机不提供隔离权限，请换一种权限。');
+  const missing = await createPiAdapter(() => undefined).accessCapability!(dir);
+  assert.equal(missing.refusal(presets.ask), '需要已安装的 Pi 1.x（不低于 1.4.0）。');
+  assert.equal(missing.refusal(presets['allow-all']), undefined);
 });
 
 test('a native start that dies loading a Bundle extension starts the same session once more without them', { timeout: 5_000 }, async t => {
@@ -774,24 +777,6 @@ test('preserves a normal settlement when abort races a pending prompt response',
   assert.ok(stop);
   await stop;
   assert.deepEqual(events.filter(event => event.type === 'prompt_done'), [{ type: 'prompt_done' }]);
-});
-
-test('permission profiles name the Pi versions they need instead of silently going missing', { timeout: 10_000 }, async t => {
-  const dir = await mkdtemp(join(tmpdir(), 'pi-restricted-versions-'));
-  later(t, () => rm(dir, { recursive: true, force: true }));
-  const cwd = join(dir, 'work');
-  await mkdir(cwd);
-  const capability = async (version: string) => {
-    const binary = join(dir, `pi-${version.length}-${Buffer.from(version).toString('hex')}`);
-    await writeFile(binary, `#!/bin/sh\nprintf '%s\\n' '${version}'\n`, { mode: 0o700 });
-    return (await createPiAdapter(() => binary).accessCapability!(cwd)).refusal(presets.workspace) ?? '';
-  };
-  const outside = (version: string) => `项目内隔离和只读隔离需要 Pi 1.x（不低于 1.4.0），当前 Pi ${version}。`;
-  for (const version of ['1.3.9', '1.0.0', '2.0.0', '0.74.2', '1.4']) assert.equal(await capability(version), outside(version));
-  assert.equal(await capability(''), outside('未报告版本'));
-  // A supported version passes this gate; what follows (Landlock, models) decides the rest.
-  for (const version of ['1.4.0', '1.7.0', '1.12.3']) assert.doesNotMatch(await capability(version), /需要 Pi 1\.x/);
-  assert.equal((await createPiAdapter(() => undefined).accessCapability!(cwd)).refusal(presets.workspace), '需要已安装的 Pi 1.x（不低于 1.4.0）。');
 });
 
 test('rejects a wrong native state directory and a missing executable', { timeout: 5_000 }, async t => {
