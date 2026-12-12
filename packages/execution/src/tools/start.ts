@@ -1,0 +1,155 @@
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import type { Dispatch, Harness, Start } from '@polyforge/session/service';
+import type { Run } from '../guard/index.ts';
+import type { Pin, Repo, Snapshot, ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
+
+export type ToolHeader = {
+  lane: string; exclusive?: boolean; branch?: string; max_rework?: number; params?: Record<string, string>;
+  steps: readonly { id: string; run: string; brief?: string; budget?: string; hub?: { verbs: string[]; attrs?: string[] };
+    access?: { files?: string; network?: string; deny?: string[] }; owes?: readonly (string | Record<string, string>)[] }[];
+};
+export type ProjectSettings = {
+  step?: Record<string, { by?: string; skip?: boolean; params?: Record<string, string>; model?: string; harness?: Harness }>;
+  [key: string]: unknown;
+};
+export type Claim = {
+  project: string; lane: string; pin?: Pin; settings: ProjectSettings; seq?: number; content?: string;
+  repos: { name: string; source: string; target: string; branch?: string; adopt?: string }[];
+};
+type Issued = { env: Record<string, string>; revoke(): void; bind?(session: string): void };
+export type StartOptions = {
+  claim?(wi: string, signal?: AbortSignal): Promise<Claim>;
+  snapshot?(lane: string, destination: string, pin?: Pin): Promise<{ header: ToolHeader; pin: Pin }>;
+  pin?(wi: string, pin: Pin): Promise<void>;
+  sessions?: {
+    start(p: ToolPrincipal, input: Start & { profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
+    resume(p: ToolPrincipal, input: { id: string; profile: Dispatch }, signal?: AbortSignal): Promise<{ id: string }>;
+    deliver(p: ToolPrincipal, input: { id: string; text: string }, signal?: AbortSignal): Promise<unknown>;
+    stop(p: ToolPrincipal, input: { id: string }): void | Promise<void>;
+  };
+  mailbox?: { resume(id: string): Promise<unknown> };
+  dispatch?(wi: string, step: string, round: number, hub: { verbs: string[]; attrs?: string[] }): Issued;
+  candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
+};
+const exec = promisify(execFile);
+async function materialize(root: string, wi: string, claim: Claim, header: ToolHeader, signal?: AbortSignal) {
+  const repos: Repo[] = [];
+  const git = async (cwd: string, ...args: string[]) => (await exec('git', args, { cwd, signal })).stdout.trim();
+  for (const { source, name, branch = `pf/${wi}`, target, adopt } of claim.repos) {
+    if (!name || name.includes('/') || name === '..' || name === '.') throw new Error('Invalid repository name');
+    const dir = join(root, 'repos', name);
+    if (!existsSync(join(dir, '.git'))) await git(root, 'clone', '--no-hardlinks', '--', source, dir);
+    const base = await git(dir, 'rev-parse', `refs/remotes/origin/${target}`);
+    if (!await git(dir, 'branch', '--list', branch)) {
+      const remote = `refs/remotes/origin/${branch}`;
+      const revision = adopt || (await git(dir, 'branch', '-r', '--list', `origin/${branch}`) ? remote : base);
+      await git(dir, 'switch', '--no-track', '-c', branch, revision);
+    } else await git(dir, 'switch', branch);
+    repos.push({ name, dir, branch, target, base });
+  }
+  const childrenBranch = header.branch?.replaceAll('{seq}', String(claim.seq ?? wi.split('#').at(-1)));
+  return { repos, childrenBranch };
+}
+
+export function lifecycle(options: ToolOptions, cleanup: (session: string) => void) {
+  const { root, hub, guard, sessions } = options;
+  const issued = new Map<string, Issued>();
+  const jobs = new Map<string, Promise<Run & { lane: Snapshot }>>();
+  const key = (wi: string) => `${hub}/${wi}`;
+  const release = (wi: string) => guard.slots.release('job', key(wi));
+  async function claimRun(wi: string, signal?: AbortSignal) {
+    if (!wi || wi === '.' || wi === '..' || wi.includes('/')) throw new Error('Invalid work item');
+    const open = guard.list().find(r => r.wi === wi);
+    if (open && open.status !== 'active') return open as Run & { lane: Snapshot };
+    await guard.slots.acquire('job', key(wi), signal);
+    if (open) return open as Run & { lane: Snapshot };
+    try {
+      if (!options.claim || !options.snapshot || !options.pin) throw new Error('Claim service unavailable');
+      const dir = join(root, wi);
+      mkdirSync(join(dir, 'artifacts'), { recursive: true });
+      const file = join(dir, 'claim.json');
+      let frozen: { lane: Snapshot; settings: ProjectSettings };
+      if (existsSync(file)) frozen = JSON.parse(readFileSync(file, 'utf8'));
+      else {
+        const claim = await options.claim(wi, signal);
+        const { header, pin } = await options.snapshot(claim.lane, join(dir, 'lane'), claim.pin);
+        if (claim.pin && claim.pin.hash !== pin.hash) throw new Error('Pinned lane differs');
+        if (claim.content !== undefined) writeFileSync(join(dir, 'work-item.md'), claim.content);
+        const scene = await materialize(dir, wi, claim, header, signal);
+        frozen = { lane: { project: claim.project, header, lane_pin: pin, ...scene }, settings: claim.settings };
+        writeFileSync(file + '.tmp', JSON.stringify(frozen), { flush: true });
+        renameSync(file + '.tmp', file);
+      }
+      await options.pin(wi, frozen.lane.lane_pin);
+      return await guard.open(wi, frozen.lane, frozen.settings) as Run & { lane: Snapshot };
+    } catch (err) { release(wi); throw err; }
+  }
+  function start({ wi }: ToolInputs['/run/start'], _: ToolPrincipal, signal?: AbortSignal) {
+    const pending = jobs.get(wi) ?? claimRun(wi, signal).finally(() => jobs.delete(wi));
+    jobs.set(wi, pending);
+    return pending;
+  }
+  async function close(session: string) {
+    cleanup(session);
+    issued.get(session)?.revoke();
+    issued.delete(session);
+    await sessions?.stop({ kind: 'user' }, { id: session });
+  }
+  async function ended(session: string, cause?: string) {
+    const run = guard.list().find(r => r.session === session);
+    if (!run) return;
+    await close(session);
+    if (guard.get(run.wi).session === session) await guard.apply(run.wi, { kind: 'step.ended', session, cause });
+  }
+  async function stop({ wi }: ToolInputs['/run/stop']) {
+    const { session } = guard.get(wi);
+    if (session) await ended(session, 'stopped');
+    return guard.get(wi);
+  }
+  async function step({ wi, step, resume, note, model }: ToolInputs['/run/step'], p: ToolPrincipal, signal?: AbortSignal) {
+    if (!sessions || !options.dispatch) throw new Error('Step session service unavailable');
+    const run = guard.get(wi);
+    if (run.awaiting !== 'butler') throw new Error('Run is busy');
+    const header = run.lane.header as ToolHeader;
+    const spec = header.steps.find(s => s.id === step);
+    if (!spec?.brief || !['session', 'tool:sync'].includes(spec.run)) throw new Error(`Unknown session step: ${step}`);
+    const last = guard.ledger(wi).map(e => e.change).findLast(c => c.kind === 'step.started' && c.step === step);
+    if (resume && last?.kind !== 'step.started') throw new Error('No previous session');
+    const cwd = join(root, wi);
+    const lane = join(cwd, 'lane');
+    const read = (name: string) => readFileSync(join(lane, name), 'utf8');
+    const text = [`${wi} · ${step}@${run.round + 1}`, read('LANE.md'), read(spec.brief), `Handoffs: ${join(cwd, 'handoff.md')}`, note].filter(Boolean).join('\n\n');
+    const settings = (run.settings as ProjectSettings).step?.[step];
+    const params = Object.entries({ ...header.params, ...settings?.params }).map(([k, v]) => [`PF_PARAM_${k.toUpperCase()}`, v]);
+    const choice = model ?? settings?.model;
+    const candidate = options.candidate?.(choice, run, step) ?? { harness: settings?.harness ?? 'pi', requested: choice ? { model: { id: choice } } : undefined };
+    await guard.slots.acquire('job', key(wi), signal);
+    const dispatch = options.dispatch(wi, step, run.round + 1, spec.hub ?? { verbs: [] });
+    const profile: Dispatch = { kind: 'step', access: spec.access as Dispatch['access'], capsuleDir: cwd, env: {
+      ...dispatch.env, PF_WI_ID: wi, PF_CAPSULE: cwd, PF_LANE_DIR: lane, PF_STEP: step,
+      PF_ROUND: String(run.round + 1), ...Object.fromEntries(params),
+    } };
+    let id: string | undefined;
+    try {
+      const session = resume && last?.kind === 'step.started'
+        ? await sessions.resume(p, { id: last.session, profile }, signal)
+        : await sessions.start(p, { ...candidate, profile, cwd }, signal);
+      id = session.id;
+      dispatch.bind?.(id);
+      issued.set(id, dispatch);
+      const active = await guard.apply(wi, { kind: 'step.started', step, session: id }, run);
+      if (resume) await options.mailbox?.resume(id);
+      await sessions.deliver(p, { id, text }, signal);
+      return { session: id, step, round: active.round };
+    } catch (error) {
+      if (id && guard.get(wi).session === id) await ended(id, 'delivery failed');
+      else if (id) await close(id);
+      else dispatch.revoke();
+      throw error;
+    }
+  }
+  return { start, step, stop, ended, close, release };
+}

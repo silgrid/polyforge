@@ -1,3 +1,13 @@
+import { projectTools, type ProjectServices } from './project.ts';
+import { gitTool, type ToolForge } from './git.ts';
+export type { ToolForge, ForgeInput } from './git.ts';
+import { commands, type CommandInput } from './commands.ts';
+import { lifecycle, type StartOptions } from './start.ts';
+import { plan } from './plan.ts';
+export { plan, type PlanCommand } from './plan.ts';
+import { check } from './check.ts';
+export type { Claim, ToolHeader, ProjectSettings } from './start.ts';
+export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 import type { Guard, Decision, Expect, Run, LaneSnapshot } from '../guard/index.ts';
@@ -6,10 +16,10 @@ import { evidence, handoff, handoffs, type HandoffInput, type Heads } from './re
 export type { Evidence, Handoff, HandoffInput, Heads } from './records.ts';
 export type ToolPrincipal = { kind: string; wi?: string; session?: string };
 export type Repo = { name: string; dir: string; branch: string; target: string; base: string };
-export type Pin = { source: string; name: string; version: string; hash: string };
+export type Pin = { source: 'factory' | 'registry' | 'workspace'; name: string; version: number; hash: string };
 export type Snapshot = LaneSnapshot & { repos: Repo[]; lane_pin: Pin };
-export type ToolOptions = {
-  root: string; hub: string; guard: Guard;
+export type ToolOptions = StartOptions & ProjectServices & {
+  root: string; hub: string; guard: Guard; forge?: ToolForge;
   questions?(wi: string): Promise<unknown[]>;
 };
 type Ticket = { wi: string };
@@ -29,9 +39,14 @@ export type ToolInputs = {
   '/run/landings': { project: string; from?: string; to?: string };
   '/run/release-object': { project: string };
   '/step/plan': { tier?: 'fast' | 'light' | 'full'; repo?: string; checkCarries?: boolean };
-  '/step/run': { phase: 'begin' | 'end'; heavy?: boolean; id?: string; exit?: number };
+  '/step/run': CommandInput;
   '/step/handoff': HandoffInput;
 };
+
+export function auditEnabled(run: Run, step: string) {
+  const settings = run.settings as import('./start.ts').ProjectSettings;
+  return (settings.step?.[step]?.params?.audit ?? (run.lane.header as import('./start.ts').ToolHeader).params?.audit) !== 'off';
+}
 
 export function heads(run: Run): Heads {
   return Object.fromEntries((run.lane as Snapshot).repos.map(({ name, dir }) => {
@@ -43,7 +58,22 @@ export function heads(run: Run): Heads {
 export function runTools(options: ToolOptions) {
   const { root, guard } = options;
   const dir = (wi: string) => join(root, wi);
+  const { command, cleanup } = commands(options);
+  const life = lifecycle(options, cleanup);
   const handlers = {
+    ...projectTools(options),
+    '/run/start': life.start,
+    '/run/sync': gitTool(options, 'sync'),
+    '/run/publish': gitTool(options, 'publish'),
+    '/run/merge': gitTool(options, 'merge'),
+    '/run/step': life.step,
+    '/run/stop': life.stop,
+    '/run/check': ({ wi, step }: ToolInputs['/run/check']) => check(guard.get(wi), dir(wi), step),
+    '/step/run': command,
+    '/step/plan': (input: ToolInputs['/step/plan'], p: ToolPrincipal) => {
+      const run = guard.get(p.wi!);
+      return plan((run.lane as Snapshot).repos, dir(run.wi), input, auditEnabled(run, run.step));
+    },
     '/run/show': async ({ wi }: Ticket) => {
       const { lane, ...run } = guard.get(wi);
       const last = handoffs(dir(wi)).at(-1);
@@ -55,12 +85,14 @@ export function runTools(options: ToolOptions) {
     '/run/evidence': ({ wi, ...filter }: ToolInputs['/run/evidence']) => evidence(dir(wi), filter),
     '/run/decide': async ({ wi, expect, ...decision }: ToolInputs['/run/decide']) => {
       const run = await guard.apply(wi, { ...decision, kind: 'decision' }, expect);
+      if (run.status !== 'active') life.release(wi);
       return { run, ledgerSeq: run.seq };
     },
     '/step/handoff': async (input: HandoffInput, p: ToolPrincipal) => {
       const run = guard.get(p.wi!);
       const row = handoff(dir(run.wi), run, heads(run), input);
       await guard.apply(run.wi, { kind: 'step.handed_off', session: row.session });
+      await life.close(row.session);
       return row;
     },
   };
@@ -73,5 +105,5 @@ export function runTools(options: ToolOptions) {
     const handler = handlers[path] as unknown as (body: ToolInputs[K], p: ToolPrincipal, signal?: AbortSignal) => ReturnType<typeof handlers[K]>;
     return await handler(input, principal, signal);
   }
-  return { call, paths: Object.keys(handlers) as Path[] };
+  return { call, ended: life.ended, close: life.close, paths: Object.keys(handlers) as Path[] };
 }

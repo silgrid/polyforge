@@ -1,0 +1,166 @@
+import { execFileSync } from 'node:child_process';
+import { existsSync, statSync } from 'node:fs';
+import { dirname, join, relative, resolve } from 'node:path';
+import { declarations, goScope, matches, sourceTests, suites, text, type Scope } from './scope.ts';
+import type { Repo, ToolInputs } from './index.ts';
+
+type Options = ToolInputs['/step/plan'];
+export type PlanCommand = {
+  name: string; repo: string; cwd: string; argv: string[]; heavy: boolean; timeout?: string;
+  phase: 'fast' | 'full' | 'scoped' | 'supplement'; group?: string; requiresEnv?: string[]; requiresCmd?: string[];
+};
+const declaration = '.polyforge/verify-scope.conf';
+function analyzer(root: string) {
+  const stacks = Object.entries({ npm: ['package.json'], go: ['go.mod'], python: ['pyproject.toml', 'requirements.txt'], rust: ['Cargo.toml'] })
+    .filter(([, files]) => files.some(f => existsSync(join(root, f))));
+  return stacks.length === 1 ? stacks[0][0] : 'none';
+}
+function forced(stack: string, file: string) {
+  const triggers: Record<string, RegExp> = { go: /^go\.(mod|sum|work|work\.sum)$/, npm: /^(package(-lock)?\.json|npm-shrinkwrap\.json|tsconfig.*\.json|yarn\.lock|pnpm-lock\.yaml)$/,
+    python: /^(pyproject\.toml|requirements.*\.txt|setup\.py|setup\.cfg|pytest\.ini|tox\.ini|conftest\.py)$/, rust: /^(Cargo\.(lock|toml)|build\.rs|rust-toolchain.*)$/ };
+  return triggers[stack]?.test(file) ?? false;
+}
+function analyze(s: Scope, repo: Repo, tier: Options['tier'], audit: boolean) {
+  const { root, files, stack, conf, diagnostics, paths } = s;
+  const commands: PlanCommand[] = [];
+  const counts = { fast: 0, full: 0, scoped: 0, supplement: 0 };
+  function add(phase: PlanCommand['phase'], script: string, id?: string) {
+    const name = id || `${phase}-${++counts[phase]}`;
+    if (commands.some(c => c.name === name)) throw new Error(`Duplicate check: ${name}`);
+    const fields = (key: string) => conf.all(key).filter(v => v.startsWith(name + '|')).map(v => v.slice(name.length + 1));
+    const group = conf.all('group').find(v => v.split('|')[1] === name)?.split('|')[0];
+    commands.push({ name, repo: repo.name, cwd: root, phase, argv: ['sh', '-c', script], heavy: conf.all('heavy').includes(name),
+      timeout: fields('check_timeout')[0], requiresEnv: fields('check_requires_env'), requiresCmd: fields('check_requires_cmd'), group });
+  }
+  const configured = { fast: [] as [string, string?][], full: [] as [string, string?][] };
+  const scoped: [string, string?][] = [];
+  for (const [key, value] of conf.lines) {
+    let bad = !value;
+    if (key === 'fast_gate' && value) configured.fast.push([value]);
+    if (key === 'full_command' && value) configured.full.push([value]);
+    if (key === 'check') {
+      const m = /^([\w.-]+)\|(fast|full)\|(.+)$/.exec(value);
+      if (m) configured[m[2] as 'fast' | 'full'].push([m[3], m[1]]);
+      else bad = true;
+    }
+    if (key === 'scoped_command' || key === 'release_check') {
+      const m = (key === 'release_check' ? /^([\w.-]+)\|([^|]+)\|(.+)$/ : /^()([^|]+)\|(.+)$/).exec(value);
+      if (!m || m[2].split(',').some(g => !g)) bad = true;
+      else if (paths.some(p => m[2].split(',').some(g => matches(g, p)))) scoped.push([m[3], m[1]]);
+    }
+    if (bad) { diagnostics.push(`invalid declaration: ${key}`); s.full = true; }
+  }
+  if (paths.some(p => forced(stack, p))) { diagnostics.push(`${stack} configuration changed`); s.full = true; }
+  if (stack === 'none' || !['python', 'npm', 'go', 'rust'].includes(stack)) { diagnostics.push('no analyzer'); s.full = true; }
+  const scripts: Record<string, string> = {};
+  if (stack === 'npm') {
+    try { Object.assign(scripts, JSON.parse(text(root, 'package.json') || '{}').scripts); }
+    catch { diagnostics.push('invalid package.json'); s.full = true; }
+  }
+  const extra = ['npm', 'rust', 'python'].includes(stack) ? suites(s) : undefined;
+  const narrowed = stack === 'go' ? goScope(s) : sourceTests(s);
+  if (configured.fast.length) for (const [cmd, id] of configured.fast) add('fast', cmd, id);
+  else if (stack === 'go') for (const cmd of ['GOWORK=off go build ./...', 'GOWORK=off go vet ./...', 'test -z "$(gofmt -l .)"']) add('fast', cmd);
+  else if (stack === 'python') add('fast', 'python -m compileall -q');
+  else if (stack === 'rust') add('fast', 'cargo build --all-targets');
+  else if (stack === 'npm') {
+    if (!existsSync(join(root, 'node_modules'))) add('fast', 'npm ci');
+    if (scripts.lint) add('fast', 'npm run lint');
+    if (files.includes('tsconfig.json')) add('fast', 'node_modules/.bin/tsc --noEmit');
+    if (scripts.test) add('fast', 'npm test');
+  }
+  if (tier !== 'fast') {
+    if (!s.full && tier !== 'full') {
+      for (const c of narrowed) add('scoped', c);
+      if (extra) for (const c of extra.commands(extra.selected, true)) add('scoped', c);
+      for (const [cmd, id] of scoped) add('scoped', cmd, id);
+    } else {
+      if (!s.full && extra?.smoke.length && paths.length && !extra.uncovered.length) {
+        for (const c of extra.commands([...new Set([...extra.smoke, ...extra.selected])].sort(), false)) add('full', c);
+      } else if (configured.full.length) for (const [cmd, id] of configured.full) add('full', cmd, id);
+      else if (stack === 'go') add('full', 'GOWORK=off go test -count=1 ./...');
+      else if (stack === 'python') add('full', 'pytest');
+      else if (stack === 'rust') add('full', 'cargo test');
+      else if (stack === 'npm' && extra) {
+        const refs = new Set<string>();
+        for (const [name, cmd] of Object.entries(scripts).sort()) {
+          const hits = extra.all.filter(f => cmd.includes(f));
+          if (!hits.length) continue;
+          if (!['lint', 'test'].includes(name) || configured.fast.length) add('full', `npm run ${name}`);
+          for (const f of hits) refs.add(f);
+        }
+        for (const c of extra.commands(extra.all.filter(f => !refs.has(f)), false)) add('full', c);
+      }
+      const surfaces = files.includes('go.mod') ? ['--go'] : [];
+      for (const dir of new Set(files.filter(f => /(^|\/)(package-lock|npm-shrinkwrap)\.json$/.test(f)).map(dirname))) surfaces.push(`--npm '${dir}'`);
+      if (audit && stack !== 'none' && surfaces.length) {
+        if (conf.one('audit_prod_level')) surfaces.push('--npm-prod-level ' + conf.one('audit_prod_level'));
+        if (root !== repo.dir) surfaces.push(`--ledger '${relative(root, repo.dir)}/.polyforge/audit-exemptions.conf'`);
+        add('full', `sh tools/audit-deps ${surfaces.join(' ')}`, 'audit');
+      }
+    }
+  }
+  const image = conf.one('runner');
+  if (image === 'container' || image?.startsWith('container:')) {
+    const tag = `pf-verify-${repo.name.toLowerCase()}`;
+    for (const cmd of commands) cmd.argv = ['docker', 'run', '--rm', '-v', `${root}:/repo`, '-w', '/repo', tag, ...cmd.argv];
+    commands.unshift({ name: 'build', repo: repo.name, cwd: root, heavy: true, phase: 'fast', argv: ['docker', 'build', '-f', '.polyforge/Dockerfile.verify', '-t', tag, '.'] });
+  }
+  return { commands, uncovered: extra?.uncovered ?? [] };
+}
+function supplement(repos: Repo[], dir: string, only?: string): PlanCommand[] {
+  const raw = text(dir, 'artifacts/build/change-analysis.json');
+  if (!raw) return [];
+  const analysis = JSON.parse(raw);
+  const tests = analysis.tests ?? [];
+  const limit = analysis.supplement_limit ?? 10;
+  if (!Array.isArray(tests) || !Number.isInteger(limit) || limit < 1 || tests.length > limit) throw new Error('Invalid tests or supplement limit exceeded');
+  const result: PlanCommand[] = [];
+  const names = new Set<string>();
+  for (const [i, test] of tests.entries()) {
+    const repo = repos.find(r => r.name === test.repo);
+    const name = test.id ?? `a${i + 1}`;
+    const strings = (v: unknown) => typeof v === 'string' && v.trim().length;
+    if (!repo || !strings(name) || names.has(name) || !strings(test.file) || !strings(test.why) || !strings(test.marker) ||
+      !Array.isArray(test.argv) || !strings(test.argv[0]) || !test.argv.every((a: unknown) => typeof a === 'string')) throw new Error(`Invalid supplement ${name}`);
+    names.add(name);
+    const cwd = resolve(repo.dir, test.cwd ?? '.');
+    if (relative(repo.dir, cwd).startsWith('..') || !statSync(cwd).isDirectory() || !text(repo.dir, test.file).includes(test.marker)) throw new Error(`Missing test marker in ${test.file}`);
+    if (!only || only === test.repo) result.push({ name, repo: repo.name, phase: 'supplement', argv: test.argv, cwd, heavy: false });
+  }
+  return result;
+}
+export function plan(repos: Repo[], dir: string, options: Options, audit = true) {
+  const { tier = 'light', repo: only, checkCarries } = options;
+  if (!['light', 'full', 'fast'].includes(tier)) throw new Error('Unknown tier');
+  if (only && !repos.some(r => r.name === only)) throw new Error(`Unknown repository: ${only}`);
+  const commands: PlanCommand[] = [];
+  const diagnostics: string[] = [];
+  const uncovered: Record<string, string[]> = {};
+  for (const repo of repos) {
+    if (only && only !== repo.name) continue;
+    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo.dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 << 20 }).split('\0').filter(Boolean);
+    const files = git('ls-files', '-z', '--cached', '--others', '--exclude-standard');
+    let paths: string[];
+    let full = false;
+    try { paths = git('diff', '--name-only', '-z', '--no-renames', repo.base, 'HEAD'); }
+    catch { full = true; diagnostics.push('cannot resolve diff base'); paths = files; }
+    if (!paths.length && !only && !checkCarries && tier === 'light') continue;
+    const roots = ['', ...files.filter(f => f.endsWith('/' + declaration)).map(f => f.slice(0, -declaration.length))];
+    for (const prefix of roots) {
+      const root = join(repo.dir, prefix);
+      const conf = declarations(text(root, declaration));
+      const stack = conf.one('stack') || analyzer(root);
+      const local = (items: string[]) => items.filter(f => f.startsWith(prefix)).map(f => f.slice(prefix.length))
+        .filter(f => !conf.all('exclude').some(g => matches(g, f)) && !/(^|\/)(node_modules|vendor|testdata)\//.test(f));
+      const scope = { root, conf, stack, paths: local(paths), files: local(files), full, diagnostics };
+      if (prefix && !scope.paths.length && !checkCarries) continue;
+      const report = analyze(scope, repo, tier, audit);
+      commands.push(...report.commands);
+      uncovered[repo.name + (prefix ? '/' + prefix : '')] = report.uncovered;
+    }
+  }
+  if (checkCarries && diagnostics.some(d => /carries|suite_glob|e2e_/.test(d))) throw new Error(diagnostics.join('; '));
+  if (tier !== 'fast') commands.push(...supplement(repos, dir, only));
+  return { commands, diagnostics, uncovered };
+}
