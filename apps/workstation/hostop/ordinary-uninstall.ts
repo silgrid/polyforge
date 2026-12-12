@@ -7,12 +7,12 @@ export type OrdinaryUninstallIntent = Readonly<{
 }>;
 export interface OrdinaryUninstallPlatform {
   readonly hostDir: string;
-  preflight(intent: OrdinaryUninstallIntent, mayHaveHold: boolean): Promise<HostOpState['ordinaryRetirement']>;
+  preflight(intent: OrdinaryUninstallIntent, mayHaveHold: boolean): Promise<void>;
   pause(): Promise<boolean>;
   resume(): Promise<void>;
   sleep(ms: number): Promise<void>;
   hold(enabled: boolean): Promise<void>;
-  cleanupKeepData: CleanupKeepData;
+  cleanupKeepData(): Promise<void>;
 }
 
 export type SystemResult = { status: 'not-dispatched' | 'partial' | 'failed' | 'unknown' } |
@@ -20,20 +20,16 @@ export type SystemResult = { status: 'not-dispatched' | 'partial' | 'failed' | '
 export interface OrdinaryUninstallSystem {
   // Only trusted composition may supply replies, bound to the approved peer, account and fixed command.
   apply(token: string, signal: AbortSignal): Promise<SystemResult>;
-  status(token: string, signal: AbortSignal): Promise<SystemResult>;
 }
-
-// Only the exact system receipt authorizes this repeatable, same-UID cleanup.
-export type CleanupKeepData = (intent: OrdinaryUninstallIntent, run: HostOpRun) => Promise<'installation-retained'>;
 
 const serveCodes = ['removed', 'absent', 'preserved', 'off-failed', 'unverified', 'not-configured'] as const;
 type ServeCode = typeof serveCodes[number];
 type Serve = Record<443 | 8443, ServeCode>;
 type Status = 'busy' | 'blocked' | 'cancelled' | 'not-dispatched' | 'failed' | 'partial' | 'unknown' | 'cleanup-pending';
-export type OrdinaryUninstallResult = { status: Status } | { status: 'committed'; serve: Serve; cleanup: 'installation-retained' } |
+export type OrdinaryUninstallResult = { status: Status } | { status: 'committed'; serve?: Serve } |
   { status: 'finished'; terminal: HostOpTerminalEvent };
 
-function readReceipt(token: string, reply: SystemResult): Serve | undefined {
+function readServeResults(token: string, reply: SystemResult): Serve | undefined {
   if (reply?.status !== 'reply' || reply.code !== 0 || reply.stderr !== '' || typeof reply.stdout !== 'string' || reply.stdout.length > 128) return;
   const m = /^polyforge-root-uninstall-completed:([a-f0-9]{32}):443=([a-z-]+),8443=([a-z-]+)\n$/.exec(reply.stdout);
   const first = serveCodes.find(code => code === m?.[2]), second = serveCodes.find(code => code === m?.[3]);
@@ -85,15 +81,6 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
     cursor = name;
     run.append({ ev: 'start' });
   };
-  const preflight = async (mayHaveHold: boolean) => {
-    const expected = await p.preflight(intent, mayHaveHold);
-    const { ordinaryRetirement: previous } = run.read();
-    if (!expected || (previous && (previous.uid !== expected.uid || previous.name !== expected.name || previous.home !== expected.home ||
-        previous.install !== expected.install || previous.bundle !== expected.bundle || previous.entry !== expected.entry ||
-        previous.moving || previous.removingEntry)))
-      throw new OpError('hostop-uninstall-retirement-mismatch');
-    if (!previous) run.update({ ordinaryRetirement: expected });
-  };
   const cancel = async (noDispatch: boolean) => {
     if (noDispatch) { run.read(); await p.hold(false); }
     run.read();
@@ -105,11 +92,11 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
   try {
     if (cursor === 'claim' || cursor === 'ordinary-preflight') {
       step('ordinary-preflight');
-      await preflight(false);
+      await p.preflight(intent, false);
       step('ordinary-drain');
     }
     if (cursor === 'ordinary-drain') {
-      if (intent.resume && !run.read().requestsClosed) await preflight(false);
+      if (intent.resume && !run.read().requestsClosed) await p.preflight(intent, false);
       while (!run.read().requestsClosed) {
         const idle = await p.pause();
         const { request } = run.read();
@@ -124,31 +111,35 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
     }
     if (cursor === 'ordinary-cancel' || cursor === 'ordinary-no-dispatch') return await cancel(cursor === 'ordinary-no-dispatch');
 
-    const dispatch = cursor === 'ordinary-hold';
     if (!run.read().requestsClosed) throw new OpError('hostop-uninstall-request-window-open');
-    if (dispatch) await preflight(true);
-    await p.hold(true);
-    if (dispatch) step('ordinary-system');
-    run.read();
-    const result = await bounded(signal => dispatch ? system.apply(token, signal) : system.status(token, signal));
-    run.read();
-    if (dispatch && result.status === 'not-dispatched') {
-      step('ordinary-no-dispatch');
-      return await cancel(true);
+    let serve: Serve | undefined;
+    if (cursor !== 'ordinary-cleanup') {
+      const firstDispatch = cursor === 'ordinary-hold';
+      if (firstDispatch) await p.preflight(intent, true);
+      run.read();
+      await p.hold(true);
+      if (firstDispatch) step('ordinary-system');
+      run.read();
+      const result = await bounded(signal => system.apply(token, signal));
+      run.read();
+      if (firstDispatch && result.status === 'not-dispatched') {
+        step('ordinary-no-dispatch');
+        return await cancel(true);
+      }
+      if (result.status !== 'reply' || result.code !== 0) {
+        const status = result.status === 'reply' || result.status === 'failed' ? 'failed' : result.status === 'partial' ? 'partial' : 'unknown';
+        run.append({ ev: 'wait', code: `system-${status}` });
+        return { status };
+      }
+      // Output annotates the operation; authorization is the approved invocation's successful exit.
+      serve = readServeResults(token, result);
+      if (serve) for (const port of [443, 8443] as const) run.append({ ev: 'done', code: `serve-${port}-${serve[port]}` });
+      step('ordinary-cleanup');
     }
-    const serve = readReceipt(token, result);
-    if (!serve) {
-      const status = result.status === 'failed' || result.status === 'partial' ? result.status : 'unknown';
-      run.append({ ev: 'wait', code: `system-${status}` });
-      return { status };
-    }
-    step('ordinary-cleanup');
-    for (const port of [443, 8443] as const) run.append({ ev: 'done', step: 'ordinary-system', code: `serve-${port}-${serve[port]}` });
     run.read();
-    const cleanup = await p.cleanupKeepData(intent, run);
-    if (cleanup !== 'installation-retained') throw new OpError('hostop-uninstall-cleanup-incomplete');
-    run.finish({ ev: 'committed', code: 'hostop-installation-retained' });
-    return { status: 'committed', serve, cleanup };
+    await p.cleanupKeepData();
+    run.finish({ ev: 'committed' });
+    return { status: 'committed', ...(serve && { serve }) };
   } catch {
     const state = run.read();
     if (state.step === 'ordinary-preflight') {

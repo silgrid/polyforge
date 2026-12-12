@@ -11,7 +11,6 @@ import { claimHostOp, readHostOp, readHostOpEvents, requestHostOp } from '../sta
 
 const id = 'a'.repeat(32);
 const intent = { id, from: '0.3.0-rc.5', source: { type: 'dev', sha256: 'b'.repeat(64) }, cmd: ['fixture'], client: 'fixture' };
-const proof = { uid: 1000, name: 'fixture', home: '/home/fixture', install: '1:2', entry: '1:3', bundle: '1:4' };
 const receipt = (token = id, tail = '443=preserved,8443=off-failed\n') => ({ status: 'reply', code: 0, stderr: '',
   stdout: `polyforge-root-uninstall-completed:${token}:${tail}` });
 
@@ -21,8 +20,8 @@ function fixture(t) {
   const calls = [], state = () => readHostOp(hostDir);
   const platform = {
     hostDir,
-    preflight: async (_intent, mayHaveHold) => { calls.push(mayHaveHold ? 'recheck' : 'preflight'); return proof; },
-    cleanupKeepData: async () => { calls.push('cleanup'); return 'installation-retained'; },
+    preflight: async (_intent, mayHaveHold) => { calls.push(mayHaveHold ? 'recheck' : 'preflight'); },
+    cleanupKeepData: async () => { calls.push('cleanup'); },
     pause: async () => { calls.push('pause'); return true; },
     resume: async () => { calls.push('resume'); },
     sleep: async () => { calls.push('sleep'); },
@@ -37,7 +36,6 @@ function fixture(t) {
       assert.equal(calls.at(-1), 'hold:true');
       calls.push('apply'); return receipt();
     },
-    status: async () => { assert.fail('unexpected reconciliation'); },
   };
   const run = () => runOrdinaryUninstall(intent, platform, system);
   return { calls, state, platform, run, system };
@@ -52,7 +50,7 @@ test('a busy operation prevents all foreground side effects', async t => {
 
 test('close the request window and establish hold before dispatch; bounded warnings do not block cleanup', async t => {
   const f = fixture(t);
-  assert.deepEqual(await f.run(), { status: 'committed', serve: { 443: 'preserved', 8443: 'off-failed' }, cleanup: 'installation-retained' });
+  assert.deepEqual(await f.run(), { status: 'committed', serve: { 443: 'preserved', 8443: 'off-failed' } });
   assert.deepEqual(f.calls, ['preflight', 'pause', 'recheck', 'hold:true', 'apply', 'cleanup']);
   assert.equal(f.state(), null);
   assert.equal(readHostOpEvents(f.platform.hostDir, id).at(-1).ev, 'committed');
@@ -80,7 +78,7 @@ test('preflight refusal or port drift cannot reach the system half', async t => 
   assert.equal(f.state(), null);
 
   const g = fixture(t);
-  g.platform.preflight = async (_intent, mayHaveHold) => { if (mayHaveHold) throw Error('port changed'); return proof; };
+  g.platform.preflight = async (_intent, mayHaveHold) => { if (mayHaveHold) throw Error('port changed'); };
   assert.equal((await g.run()).status, 'failed');
   assert.deepEqual(g.calls, ['pause']);
   assert.equal(g.state().step, 'ordinary-hold');
@@ -122,11 +120,9 @@ test('deadline expiry aborts the adapter and ignores a late completion', async t
   assert.deepEqual(f.calls, ['preflight', 'pause', 'recheck', 'hold:true', 'apply']);
 });
 
-test('partial, unknown, or an inexact completion does not clean, resume, or release hold', async t => {
+test('partial, unknown, or nonzero system exit does not clean, resume, or release hold', async t => {
   for (const [result, status] of [[{ status: 'partial' }, 'partial'], [{ status: 'failed' }, 'failed'],
-    [{ status: 'unknown' }, 'unknown'], [receipt('c'.repeat(32)), 'unknown'], [receipt(id, '443=made-up,8443=absent\n'), 'unknown'],
-    [receipt(id, '443=removed,8443=absent\n\n'), 'unknown'],
-    [{ ...receipt(), stderr: 'diagnostic' }, 'unknown'], [{ ...receipt(), code: 1 }, 'unknown']]) {
+    [{ status: 'unknown' }, 'unknown'], [{ ...receipt(), code: 1 }, 'failed']]) {
     const f = fixture(t);
     f.system.apply = async () => { f.calls.push('apply'); return result; };
     assert.equal((await f.run()).status, status);
@@ -143,7 +139,7 @@ function ownerExited(hostDir, result, kill = false) {
     import { runOrdinaryUninstall } from ${JSON.stringify(module)};
     const [intent, reply, hostDir, kill] = JSON.parse(process.argv[1]);
     const result = await runOrdinaryUninstall(intent, {
-      hostDir, preflight: async () => (${JSON.stringify(proof)}), hold: async () => {}, pause: async () => true,
+      hostDir, preflight: async () => {}, hold: async () => {}, pause: async () => true,
       cleanupKeepData: async () => { throw Error('cleanup interrupted'); },
     }, { apply: async () => {
       if (kill) process.kill(process.pid, 'SIGKILL');
@@ -157,34 +153,40 @@ function ownerExited(hostDir, result, kill = false) {
   return JSON.parse(child.stdout);
 }
 
-test('after owner loss only same-operation reconciliation can resume; the system half is never resent', async t => {
+test('same-operation retry repeats the approved system call only until it has succeeded', async t => {
   for (const [prior, step, status] of [[{ status: 'unknown' }, 'ordinary-system', 'unknown'], [receipt(), 'ordinary-cleanup', 'cleanup-pending']]) {
+    const expected = step === 'ordinary-system' ? ['hold:true', 'apply', 'cleanup'] : ['cleanup'];
     const f = fixture(t);
     assert.deepEqual(ownerExited(f.platform.hostDir, prior), { status });
     assert.equal(f.state().step, step);
     assert.equal((await f.run()).status, 'blocked');
     const retry = (change = {}) => runOrdinaryUninstall({ ...intent, resume: true, ...change }, f.platform, f.system);
-    f.system.apply = async () => assert.fail('must not dispatch again');
-    f.system.status = async token => { assert.equal(token, id); f.calls.push('status'); return receipt(); };
+    f.system.apply = async token => { assert.equal(token, id); f.calls.push('apply'); return receipt(); };
     assert.equal((await retry({ cmd: ['different'] })).status, 'blocked');
     assert.equal((await retry({ id: 'd'.repeat(32) })).status, 'blocked');
     assert.deepEqual(f.calls, []);
     assert.equal((await retry()).status, 'committed');
-    assert.deepEqual(f.calls, ['hold:true', 'status', 'cleanup']);
+    assert.deepEqual(f.calls, expected);
     assert.equal((await retry()).terminal.ev, 'committed');
-    assert.deepEqual(f.calls, ['hold:true', 'status', 'cleanup']);
+    assert.deepEqual(f.calls, expected);
   }
 });
 
-test('reconciliation saying not dispatched is not proof of no earlier dispatch', async t => {
+test('a retry that is not dispatched cannot undo the earlier possible dispatch', async t => {
   const f = fixture(t);
   ownerExited(f.platform.hostDir, null, true);
-  f.system.status = async () => ({ status: 'not-dispatched' });
-  f.platform.cleanupKeepData = async () => assert.fail('cleanup');
+  f.system.apply = async () => ({ status: 'not-dispatched' });
   assert.deepEqual(await runOrdinaryUninstall({ ...intent, resume: true }, f.platform, f.system),
     { status: 'unknown' });
   assert.equal(f.state().step, 'ordinary-system');
   assert.deepEqual(f.calls, ['hold:true']);
+});
+
+test('approved exit zero is sufficient even without optional Serve output', async t => {
+  const f = fixture(t);
+  f.system.apply = async () => ({ status: 'reply', code: 0, stdout: '', stderr: '' });
+  assert.deepEqual(await f.run(), { status: 'committed' });
+  assert.equal(f.calls.at(-1), 'cleanup');
 });
 
 test('local preflight requires the fixed owned layout, expected release, and stock ports', { skip: process.getuid() === 0 }, t => {
@@ -192,10 +194,7 @@ test('local preflight requires the fixed owned layout, expected release, and sto
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const account = { home, name: 'fixture', uid: process.getuid() };
   const { install, state, entry } = accountPaths(account), host = join(state, 'host'), bundle = join(install, 'releases', intent.from);
-  for (const path of [host, join(bundle, 'bin'), join(bundle, 'runtime/bin'), join(bundle, 'hostop'), join(home, '.local/bin')])
-    mkdirSync(path, { recursive: true });
-  writeFileSync(join(bundle, 'runtime/bin/node'), 'inert', { mode: 0o755 });
-  writeFileSync(join(bundle, 'hostop/hostop.mjs'), 'inert');
+  for (const path of [host, join(bundle, 'bin'), join(home, '.local/bin')]) mkdirSync(path, { recursive: true });
   symlinkSync(`releases/${intent.from}`, join(install, 'current'));
   writeFileSync(join(bundle, 'bin/pf'), 'inert', { mode: 0o755 });
   writeFileSync(entry, pfWrapper(install), { mode: 0o755 });

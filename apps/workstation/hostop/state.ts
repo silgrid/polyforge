@@ -33,10 +33,9 @@ export interface HostOpState extends HostOpOwner, Omit<NewHostOp, 'resume'> {
   attempt: number;
   request?: HostOpRequest;
   requestsClosed?: true;
-  ordinaryRetirement?: { uid: number; name: string; home: string; install: string; bundle: string; entry: string; moving?: true; removingEntry?: true };
 }
 
-const patchKeys = ['phase', 'step', 'touched', 'snapshot', 'created', 'ordinaryRetirement'] as const;
+const patchKeys = ['phase', 'step', 'touched', 'snapshot', 'created'] as const;
 export type HostOpPatch = Partial<Pick<HostOpState, (typeof patchKeys)[number]>>;
 
 interface EventDetail {
