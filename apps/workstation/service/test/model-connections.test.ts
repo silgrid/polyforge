@@ -356,7 +356,6 @@ test('Pi set-models refuses removing the default or a referenced model by name a
 test('one set-models write reads pf once however many models it removes, and a referenced one still refuses the whole write', async t => {
   const fx = await isolated(t);
   // The settings station: its Cell files under a config home of the sandbox.
-  const pf = join(fx.root, 'fake-pf');
   const station = settingsStation(fx.cwd, join(fx.root, 'config'));
   const configHome = process.env.XDG_CONFIG_HOME;
   process.env.XDG_CONFIG_HOME = join(fx.root, 'config');
@@ -364,7 +363,7 @@ test('one set-models write reads pf once however many models it removes, and a r
     if (configHome === undefined) delete process.env.XDG_CONFIG_HOME;
     else process.env.XDG_CONFIG_HOME = configHome;
   });
-  const settings = createSettingsService({ pf: station.pf, bin: pf, cwd: fx.cwd, selectPi: () => undefined });
+  const settings = createSettingsService({ pf: station.pf, cwd: fx.cwd, selectPi: () => undefined });
   const service = createModelConnections({ ...fx, modelReferences: (provider, modelIds) => settings.modelReferences(provider, modelIds) });
   // One read of the host default chain (the Host's file, in process) and one of the lanes (the registry and the station facts).
   const pfCalls = async () => [...station.seen].sort();

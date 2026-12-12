@@ -120,8 +120,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
 
   const stationNames = names.filter(name => name.startsWith('station/'));
   for (const expected of [
-    'station/station.mjs', 'station/hub-key.mjs', AIHUB_ENTRY, 'station/package.json', 'station/adapters/claude-workspace-mcp.mjs',
-    'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs', 'station/adapters/workspace-worker.py',
+    'station/station.mjs', 'station/hub-key.mjs', AIHUB_ENTRY, 'station/package.json',
     'station/skills/polyforge/SKILL.md', 'station/skills/polyforge/hooks/claude-session-start.sh', 'station/skills/output-format/SKILL.md',
     'station/pi-extensions/SOURCE.md', 'station/pi-extensions/PROTOCOL.md', 'station/pi-extensions/common.ts',
     'station/pi-extensions/bg-tasks/index.ts', 'station/pi-extensions/bg-tasks/supervisor.ts',
@@ -131,9 +130,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   assert.ok(names.every(name => !/\.test\.(?:ts|mjs)$|\.d\.mts$|(?:^|\/)(?:fixtures|test)\/|unrelated\.txt$/.test(name)));
   // The service's TypeScript is inside station.mjs (build-station.mjs): only the Pi extensions are .ts.
   assert.deepEqual(stationNames.filter(name => name.endsWith('.ts') && !name.startsWith('station/pi-extensions/')), []);
-  assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')).sort(),
-    ['station/adapters/claude-workspace-mcp.mjs', 'station/adapters/oci-fixup.mjs', 'station/adapters/pi-restricted-extension.mjs',
-      'station/adapters/workspace-worker.py']);
+  assert.deepEqual(stationNames.filter(name => name.startsWith('station/adapters/')), []);
   // The factory lanes ride in the package beside the shared tree and their official set (a host installs them at its start).
   assert.deepEqual(names.filter(name => name.startsWith('workflows/')).sort(), ['workflows/_official.json', 'workflows/_shared/scripts/step.py',
     'workflows/micro/run.sh', 'workflows/micro/workflow.yaml']);

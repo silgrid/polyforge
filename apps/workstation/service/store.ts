@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
-  truncateSync, utimesSync, writeFileSync } from 'node:fs';
+  truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import { contextUsage, readPicks, usageStats } from '@polyforge/shared';
 import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/shared';
@@ -621,96 +621,4 @@ export class SessionStore {
       hasMore, oldestEntryId: page[0]?.id,
     };
   }
-
-  /**
-   * Stages a session brought over from another host (the v0.2 import, import-v02-sessions.ts): as stage(), with its
-   * original creation time and name. The caller writes the native transcript (Pi's into `stateDir`, Claude's under its
-   * own config) before publish(), which writes the history projection, dates history and metadata to the last message
-   * (the list shows when the conversation happened, not when it was imported), and answers the session with the
-   * fingerprint removeImported() compares.
-   */
-  importSession(harness: Harness, cwd: string, { createdAt, title, requested, access: imported }: ImportOptions) {
-    const session: Session = { id: randomUUID(), harness, cwd, createdAt, inFlight: false };
-    const access = keptAccess(imported);
-    if (requested) session.requested = { ...requested, ...(requested.model ? { model: { ...requested.model } } : {}) };
-    if (access) session.access = access;
-    if (title) session.title = title;
-    const staging = mkdtempSync(join(this.root, '.new-'));
-    const stateDir = join(staging, 'runtime');
-    const discard = () => rmSync(staging, { recursive: true, force: true });
-    try { mkdirSync(stateDir, { mode: 0o700 }); }
-    catch (error) { discard(); throw error; }
-    return {
-      id: session.id, stateDir, discard,
-      publish: (rows: readonly ImportedRow[]): { session: Session; fingerprint: ImportFingerprint } => {
-        const history: Entry[] = rows.map(({ message, at }) => ({ id: randomUUID(), message, ...(at !== undefined ? { at } : {}) }));
-        for (const { message } of rows) {
-          const text = message.role === 'user' ? message.content.find(block => block.type === 'text')?.text.trim() : undefined;
-          if (!text) continue;
-          session.firstMessage = text.slice(0, 160);
-          break;
-        }
-        const files = [join(staging, 'meta.json')];
-        if (history.length) {
-          files.push(join(staging, 'history.jsonl'));
-          writeFileSync(files[1], history.map(row => JSON.stringify(row) + '\n').join(''), { mode: 0o600, flag: 'wx' });
-        }
-        writeFileSync(files[0], sessionMeta(session), { mode: 0o600, flag: 'wx' });
-        const last = new Date(rows.reduce((latest, row) => Math.max(latest, row.at ?? 0), 0) || createdAt);
-        for (const file of files) utimesSync(file, last, last);
-        // Taken in the staging directory: the published session is the same files under its id.
-        const fingerprint = importFingerprint(staging, session);
-        renameSync(staging, join(this.root, session.id));
-        this.sessions.set(session.id, session);
-        return { session, fingerprint };
-      },
-    };
-  }
-
-  /**
-   * Removes session `id` of an import (importSession) if it is still as publish() left it — the same history
-   * projection, runtime directory and metadata but for the owner's last-seen time and archive mark — through `drop`
-   * (remove() unless the caller has more to drop with it). The caller checked that nothing runs it. Answers 'missing'
-   * for a session already gone and 'changed' for one it keeps.
-   */
-  removeImported(id: string, expected: ImportFingerprint, drop: (id: string) => void = gone => this.remove(gone)): 'removed' | 'changed' | 'missing' {
-    const session = this.sessions.get(id);
-    if (!session) return 'missing';
-    if (!sameFingerprint(importFingerprint(join(this.root, id), session), expected)) return 'changed';
-    drop(id);
-    return 'removed';
-  }
 }
-
-/** A session importSession() stages: its original creation time and name, and the options a new session starts with. */
-export type ImportOptions = SessionInitialOptions & { createdAt: number; title?: string };
-/** One history row of an imported session; `at` is its native time in epoch ms. */
-export type ImportedRow = { message: MessageProjection | NoticeProjection; at?: number };
-/** The sha256 of an imported session's history projection, its runtime directory, and its metadata but seenAt and archived. */
-export type ImportFingerprint = { history: string; runtime: string; meta: string };
-
-const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
-const byName = (a: { name: string }, b: { name: string }) => a.name < b.name ? -1 : a.name > b.name ? 1 : 0;
-/** JSON with every object's keys sorted: the same value always reads the same, whatever order its keys were set in. */
-const canonical = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => record(item)
-  ? Object.fromEntries(Object.entries(item as Data).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)) : item);
-
-/**
- * What removeImported() compares for the session in directory `dir`: history.jsonl's bytes ('absent' without one), the
- * runtime directory's names and its files' bytes (a native transcript the harness wrote to), and the metadata without
- * the owner's last-seen time and archive mark (reading or archiving it is no change; a rename, a prompt or a new model is).
- */
-export function importFingerprint(dir: string, session: Session): ImportFingerprint {
-  let history = 'absent';
-  try { history = sha256(readFileSync(join(dir, 'history.jsonl'))); }
-  catch (error) { if (!missing(error)) throw error; }
-  const runtime = createHash('sha256');
-  for (const entry of readdirSync(join(dir, 'runtime'), { withFileTypes: true }).sort(byName)) {
-    const content = entry.isFile() ? sha256(readFileSync(join(dir, 'runtime', entry.name))) : entry.isDirectory() ? 'directory' : 'other';
-    runtime.update(`${JSON.stringify(entry.name)} ${content}\n`);
-  }
-  return { history, runtime: runtime.digest('hex'), meta: sha256(canonical({ ...session, seenAt: undefined, archived: undefined })) };
-}
-
-export const sameFingerprint = (a: ImportFingerprint, b: ImportFingerprint) =>
-  a.history === b.history && a.runtime === b.runtime && a.meta === b.meta;

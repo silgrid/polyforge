@@ -1,7 +1,7 @@
-// carries: apps/workstation/service/host-health.ts, apps/workstation/service/native-health.ts, apps/workstation/service/system-packages.ts, apps/workstation/service/station.ts
+// carries: apps/workstation/service/host-health.ts, apps/workstation/service/native-health.ts, apps/workstation/service/station.ts
 // 设置 › 主机 › 健康检查: a check runs the Bundle's `pf --json doctor` (a fake pf here) with the environment the station's pf
-// gets, keeps its report (its rows' items too), reads the state volume's disk, asks the container
-// network once, reports the station's umask (what terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
+// gets, keeps its report (its rows' items too), reads the state volume's disk, reports the station's umask (what
+// terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
 // the page's sentence; one check at a time; cancel; 清理 runs the check with one of doctor's three prunes.
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
@@ -56,8 +56,7 @@ esac
   return { pf, mode: (mode: string) => writeFileSync(join(dir, 'mode'), mode), seen: () => readFileSync(join(dir, 'seen'), 'utf8') };
 }
 
-async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000,
-  containerNetwork = undefined as HostHealthOptions['containerNetwork'], umask = undefined as HostHealthOptions['umask'],
+async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20_000, umask = undefined as HostHealthOptions['umask'],
   nativeLinux = undefined as HostHealthOptions['nativeLinux'], harnessNode = undefined as HostHealthOptions['harnessNode'] } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-'));
   t.after(() => rm(root, { recursive: true, force: true }));
@@ -70,11 +69,15 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     return new Response(null, { status: 404 });
   }) as typeof fetch;
   const health = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
-    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, containerNetwork, umask, nativeLinux, harnessNode,
-    origins: () => [{ id: 'ubuntu', url: 'https://mirrors.ustc.edu.cn/ubuntu/' }, { id: 'npm', url: 'https://registry.npmmirror.com/' },
-      { id: 'github', url: 'https://github.com/' }] });
+    env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux, harnessNode,
+    origins: () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
   t.after(() => health.close());
-  return { root, fake, asked, health };
+  /** Starts a check and answers it once it has ended. */
+  const checked = async () => {
+    await health.act({ action: 'run' }, verify);
+    return until(() => health.view(), ended);
+  };
+  return { root, fake, asked, health, checked };
 }
 
 async function until(read: () => Promise<{ run?: HealthRunView }>, done: (run: HealthRunView) => boolean, ms = 15_000) {
@@ -115,33 +118,26 @@ test('a check runs pf --json doctor with the station pf\'s environment, keeps th
   // The state volume's disk: the host resources' disk that holds the state directory.
   assert.ok(run.disk?.path && root.startsWith(run.disk.path) && run.disk.totalBytes > 0 && run.disk.usedBytes <= run.disk.totalBytes,
     JSON.stringify(run.disk));
-  // No engine: no container network row.
-  assert.equal(run.containerNetwork, undefined);
   // The umask is this process's own, as /proc/self/status gives it.
   assert.equal(run.umask, /^Umask:\s*([0-7]{4})$/m.exec(readFileSync('/proc/self/status', 'utf8'))?.[1]);
   // Any HTTP answer counts as reachable; a host that does not resolve says so as the installs do.
   assert.deepEqual(run.origins, [
-    { id: 'ubuntu', host: 'mirrors.ustc.edu.cn', ok: true },
     { id: 'npm', host: 'registry.npmmirror.com', ok: true },
     { id: 'github', host: 'github.com', ok: false,
       message: '连接 github.com 失败：主机解析不了 github.com 的地址（DNS）（ENOTFOUND）。请检查主机网络或代理后重试。' },
   ]);
-  assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://mirrors.ustc.edu.cn/ubuntu/', 'HEAD https://registry.npmmirror.com/']);
+  assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.match(run.startedAt, /^\d{4}-\d\d-\d\dT/);
   assert.equal(typeof run.elapsedMs, 'number');
   // The next check replaces it; the origins are probed again only then.
   const again = await health.act({ action: 'run' }, verify);
   assert.notEqual(again.run?.id, run.id);
   await until(() => health.view(), ended);
-  assert.equal(asked.length, 6);
+  assert.equal(asked.length, 4);
 });
 
-test('a check keeps the rows\' items and asks the container network once', unix, async t => {
-  const asked: string[] = [];
-  const { root, fake, health } = await fixture(t, { containerNetwork: async signal => {
-    asked.push(signal.aborted ? 'aborted' : 'asked');
-    return { status: 'fail', summary: '容器的 bridge 网络和端口映射用不了。', command: 'modprobe nft_masq nft_nat', detail: 'network: os error 2' };
-  } });
+test('a check keeps the rows\' items', unix, async t => {
+  const { root, fake, health } = await fixture(t);
   const items = [{ subject: 'app (/ws)', name: 'go', status: 'fail', detail: 'probe `go version` exited 1', hint: 'install Go' }, { name: 'x', status: 'pass' }];
   writeFileSync(join(root, 'report.json'), JSON.stringify({ ok: false, checks: [{ name: 'host prerequisites', status: 'fail', detail: 'unmet', cell: 'default', items },
     { name: 'pf build', status: 'pass', detail: 'v', items: [{ name: 7 }] }] }));
@@ -150,9 +146,6 @@ test('a check keeps the rows\' items and asks the container network once', unix,
   const run = await until(() => health.view(), ended);
   assert.deepEqual(run.doctor?.checks, [{ name: 'host prerequisites', status: 'fail', detail: 'unmet', cell: 'default', items },
     { name: 'pf build', status: 'pass', detail: 'v' }]);
-  assert.deepEqual(run.containerNetwork, { status: 'fail', summary: '容器的 bridge 网络和端口映射用不了。', command: 'modprobe nft_masq nft_nat',
-    detail: 'network: os error 2' });
-  assert.deepEqual(asked, ['asked']);
 });
 
 test('native health uses fixed queries and reports unit, marker, Tailscale and disk states', unix, async t => {
@@ -166,8 +159,7 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
   let serveOutput = JSON.stringify(serve);
   let brokenSystemd = false;
   let missing = false;
-  let networkCalls = 0;
-  const { root, fake, asked, health } = await fixture(t, {
+  const { root, fake, asked, health, checked } = await fixture(t, {
     nativeLinux: { port: 25000, command: async (file: string, args: string[]) => {
       calls.push([file, args]);
       if (file === '/usr/bin/systemctl') {
@@ -178,19 +170,16 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
       if (missing) return { missing: true };
       return { stdout: args[0] === 'status' ? JSON.stringify(backend) : serveOutput };
     } },
-    containerNetwork: async () => { networkCalls += 1; return undefined; },
   });
   const host = join(root, 'host');
   await mkdir(host);
   writeFileSync(join(host, 'prepared.json'), 'private-secret');
   writeFileSync(join(host, 'host-op.last.json'), 'private-secret');
-  const first = await health.checked();
+  const first = await checked();
   assert.equal(first.native, true);
   assert.deepEqual(first.services, { aihub: { active: 'active', enabled: true }, station: { active: 'failed', enabled: false },
     hold: false, unfinished: false });
   assert.equal(first.tailscale, 'serving');
-  assert.equal(first.containerNetwork, undefined);
-  assert.equal(networkCalls, 0);
   assert.ok(first.installDisk?.path && first.disk?.path);
   assert.deepEqual(asked.sort(), ['HEAD https://github.com/', 'HEAD https://registry.npmmirror.com/']);
   assert.deepEqual(calls, [
@@ -203,31 +192,31 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
   writeFileSync(join(host, 'hold'), 'private-secret');
   writeFileSync(join(host, 'host-op.json'), 'not even JSON: private-secret');
   brokenSystemd = true;
-  const second = await health.checked();
+  const second = await checked();
   assert.deepEqual(second.services, { aihub: { active: 'unknown', enabled: null }, station: { active: 'unknown', enabled: null },
     hold: true, unfinished: true });
   assert.equal(second.tailscale, 'serving');
   const wrongPort = structuredClone(serve);
   wrongPort.Web[`${dns}:8443`]!.Handlers['/'].Proxy = 'http://127.0.0.1:25000';
   serveOutput = JSON.stringify(wrongPort);
-  assert.equal((await health.checked()).tailscale, 'serve-not-ready');
+  assert.equal((await checked()).tailscale, 'serve-not-ready');
   assert.equal(readFileSync(join(host, 'host-op.json'), 'utf8'), 'not even JSON: private-secret');
   serveOutput = 'not JSON';
-  assert.equal((await health.checked()).tailscale, 'serve-unavailable');
+  assert.equal((await checked()).tailscale, 'serve-unavailable');
   for (const absent of ['{}', 'null']) {
     serveOutput = absent;
-    assert.equal((await health.checked()).tailscale, 'serve-not-ready');
+    assert.equal((await checked()).tailscale, 'serve-not-ready');
   }
   backend = { BackendState: 'Running', Self: { DNSName: `${dns}.` }, CertDomains: null };
-  assert.equal((await health.checked()).tailscale, 'no-certificate');
+  assert.equal((await checked()).tailscale, 'no-certificate');
   backend = { BackendState: 'NeedsLogin', AuthURL: 'https://example.invalid/private-secret' };
   calls.length = 0;
-  assert.equal((await health.checked()).tailscale, 'signed-out');
+  assert.equal((await checked()).tailscale, 'signed-out');
   assert.equal(calls.length, 3);
   backend = { BackendState: 'private-secret' };
-  assert.equal((await health.checked()).tailscale, 'unavailable');
+  assert.equal((await checked()).tailscale, 'unavailable');
   missing = true;
-  assert.equal((await health.checked()).tailscale, 'missing');
+  assert.equal((await checked()).tailscale, 'missing');
 });
 
 test('the umask row is the station process\'s: four octal digits, or no row when it does not read', { ...unix, skip: process.platform !== 'linux' && 'reads /proc' }, async t => {
@@ -306,21 +295,7 @@ test('one check at a time; cancel stops it; a bad action is a 400', unix, async 
   assert.equal((await refused(health.act({ action: 'run', extra: 1 }, verify))).status, 400);
 });
 
-test('重建环境 starts a check (or joins the running one) and gets it back once it has ended, as the page sees it', unix, async t => {
-  const { fake, health } = await fixture(t);
-  const run = await health.checked();
-  assert.equal(run.state, 'done');
-  assert.deepEqual(run.doctor?.checks.filter(row => row.status === 'fail').map(row => row.name), ['host prerequisites']);
-  assert.deepEqual((await health.view()).run?.id, run.id);
-  fake.mode('stall');
-  const page = await health.act({ action: 'run' }, verify);
-  const joined = health.checked();
-  await delay(50);
-  await health.act({ action: 'cancel' }, verify);
-  assert.deepEqual([(await joined).id, (await joined).state], [page.run?.id, 'cancelled']);
-});
-
-test('the station serves /api/host/health and /api/host/system-packages to a signed-in page only (station.ts)', { ...unix, timeout: 60_000 }, async t => {
+test('the station serves /api/host/health to a signed-in page only (station.ts)', { ...unix, timeout: 60_000 }, async t => {
   const root = await mkdtemp(join(tmpdir(), 'pf-host-health-station-'));
   const previous = process.env.HOME;
   process.env.HOME = join(root, 'home');
@@ -356,17 +331,9 @@ test('the station serves /api/host/health and /api/host/system-packages to a sig
     });
   }
   const api = await startStation(config);
-  for (const path of ['/api/host/health', '/api/host/system-packages']) {
-    assert.equal((await api(path)).code, 401, path);
-    assert.equal((await api(path, '', { action: 'run' })).code, 401, path);
-  }
+  assert.equal((await api('/api/host/health')).code, 401);
+  assert.equal((await api('/api/host/health', '', { action: 'run' })).code, 401);
   const { cookie } = await api('/api/web-auth', '', { password });
-  // This development host is no host container: the list reads, nothing installs.
-  const packages = await api('/api/host/system-packages', cookie);
-  assert.deepEqual([packages.code, packages.body.support, packages.body.reason], [200, 'unsupported', 'not-supervised']);
-  const install = await api('/api/host/system-packages', cookie, { action: 'install', names: ['jq'] });
-  assert.deepEqual([install.code, install.body.code], [409, 'not-supervised']);
-  assert.equal((await api('/api/host/system-packages?x=1', cookie)).code, 400);
   assert.deepEqual((await api('/api/host/health', cookie)).body, {});
   const started = await api('/api/host/health', cookie, { action: 'run' });
   assert.equal(started.code, 200);

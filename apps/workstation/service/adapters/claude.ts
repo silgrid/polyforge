@@ -13,9 +13,9 @@ import type { ClaudePermissionRules } from '@polyforge/harness/access';
 import { claudeTranscript } from './claude-fork.ts';
 import { claudeOptionArgs, probeClaudeCatalog, probeClaudeCommands } from './claude-options.ts';
 import { claudeSubagentArgs, readClaudeSubagents } from './claude-subagents.ts';
-import { claudeAccessCapability, confirmsRestrictedClaude, prepareRestrictedClaude } from './claude-restricted.ts';
-import { workspaceAllowed, workspaceRequest, workspaceServer, workspaceToolNames } from './claude-workspace-mcp.mjs';
 import { withUserBin } from '../user-bin.ts';
+import { HttpError } from '../http.ts';
+import { hardIsolationUnavailable } from '../permissions.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { argumentDiff, boundToolResult, subagentArgsBudget, toolArgs } from '../tool-projection.ts';
@@ -255,48 +255,41 @@ function childEnv(): NodeJS.ProcessEnv {
 async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime> {
   if (!uuid.test(input.id)) throw new Error('Claude requires the workstation session UUID');
   // The session's point compiled (@polyforge/harness/access, auth-model §2.1): the permission mode with the host's prompt
-  // flags, the rules for an inline --settings, what the init frame must echo; a hard point keeps the restricted profile.
+  // flags, the rules for an inline --settings, what the init frame must echo; this host starts no hard point.
   // 全部放行 compiles to dev.30's flags and no rule: its launch is dev.30's byte for byte and nothing is checked.
   const access = input.access ?? allowAll;
   const native = sameAccess(access, allowAll);
   const compiled = compileClaudeSession(access);
+  if (compiled.restricted) throw new HttpError(409, hardIsolationUnavailable);
   const mode = compiled.permissionMode;
   if (!native) input.authorizePermissionApplication?.();
-  const selected = await select();
-  const restricted = compiled.restricted ? await prepareRestrictedClaude(input, compiled.restricted, selected ?? '') : undefined;
-  const executable = restricted?.bin ?? selected;
+  const executable = await select();
   if (!executable) throw new Error('Claude executable not found.');
-  const cwd = restricted?.cwd ?? input.cwd;
-  // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start. A restricted
-  // Claude has no tools that start processes and keeps its own environment.
-  const env = restricted?.env ?? { ...childEnv(), ...input.env, [sessionMarker]: input.id };
+  const cwd = input.cwd;
+  // The session's marker (preview.ts sessionMarker): 端口 names this session for a server its tools start.
+  const env = { ...childEnv(), ...input.env, [sessionMarker]: input.id };
   // Claude owns the transcript under its native config. A launch with no transcript (a session closed before its first
   // prompt, say) still uses --session-id.
-  const resume = restricted ? restricted.transcript : (await claudeTranscript(input.id))?.size ? input.id : undefined;
-  try {
-    if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
-    if (!native) input.authorizePermissionApplication?.();
-  } catch (error) { await restricted?.dispose(); throw error; }
+  const resume = (await claudeTranscript(input.id))?.size ? input.id : undefined;
+  if (input.resumeAt !== undefined && !resume) throw new Error('A truncating resume needs a Claude transcript');
+  if (!native) input.authorizePermissionApplication?.();
   // Native stderr can contain provider diagnostics or credentials. Report only exit status.
   // Owner ruling: a session without a profile runs with full native permissions (no per-command
   // confirmation), like Pi's native default; the profiles stay opt-in restrictions. Claude refuses
-  // bypassPermissions as root outside a declared sandbox: a host that runs as root (its workspace directory is
-  // root's) has IS_SANDBOX=1 in its container environment (install-workstation.sh), which this child inherits.
+  // bypassPermissions as root outside a declared sandbox: a host that runs as root has IS_SANDBOX=1 in its station
+  // environment, which this child inherits.
   const launch = { command: executable, args: [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
-    // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start, and the point's rules in the same --settings. A
-    // restricted profile has no Agent tool (`--tools ''`) and no rule.
-    ...(restricted ? [] : withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions)),
-    // The host's session rules (session-rules.ts), the text Pi's native start appends too. A restricted profile reaches
-    // no file outside its workspace and keeps its own fixed prompt.
-    ...(restricted ? [] : ['--append-system-prompt', SESSION_RULES]),
+    // 设置 → Harness → 子代理 (claude-subagents.ts), read at each start, and the point's rules in the same --settings.
+    ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
+    // The host's session rules (session-rules.ts), the text Pi's native start appends too.
+    '--append-system-prompt', SESSION_RULES,
     // --permission-mode <mode> --permission-prompts host --permission-prompt-tool stdio on every mode: an explicit ask
     // rule prompts even under bypassPermissions (防误操作), through the host's dialog.
     ...compiled.args.slice(0, compiled.args.includes('--settings') ? compiled.args.indexOf('--settings') : undefined),
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
-    ...(restricted?.args ?? []),
   ] };
   const child = spawn(launch.command, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
   // The shared frames (@polyforge/harness/frame) read stdout in bounded lines, each decoded by decodeClaude, write stdin
@@ -326,14 +319,13 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   let interruptTimer: ReturnType<typeof setTimeout> | undefined;
   let model: string | undefined;
   let effort: string | undefined;
-  // Whether Claude confirmed the point: a restricted profile's tool list in the init frame; any other point's mode in
-  // the launch's set_permission_mode reply and in each init frame, whose tools then lack every tool a deny removed.
+  // Whether Claude confirmed the point: its mode in the launch's set_permission_mode reply and in each init frame, whose
+  // tools then lack every tool a deny removed.
   let verified = false;
   let echoed = false;
   // The names the last init frame listed after 「/」 (each turn starts with one), less those the palette never offers
   // (claudeCommands); its skills are among them.
   let listed: SessionCommand[] | undefined;
-  const restrictedTools: readonly string[] = restricted ? workspaceToolNames(restricted.profile) : [];
   let optionRequest: { id: string; finish: (error?: Error, value?: Frame) => void } | undefined;
   let replyAt = 0;
   const blocks = new Map<number, string>();
@@ -350,8 +342,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   const ownCalls = new Set<string>();
   const agents = new Map<string, Subagent>();
   const approvals = new Map<string, Approval>();
-  // Restricted requests the file worker is still checking, by native id: a cancel drops one before its dialog.
-  const checking = new Set<string>();
   const nativeTasks = new Set<string>();
   const shellTasks = new Map<string, ShellTask>();
   // Claude's `local_agent` tasks by task id: what the agent was asked to do, the call that started it, when, and whether
@@ -1020,26 +1010,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   }
 
   function approveRequest(nativeId: string, request: Frame): void {
-    if (approvals.has(nativeId) || checking.has(nativeId)) return;
-    if (!restricted) return presentRequest(nativeId, request);
-    const server = record(request.mcp_server);
-    const toolName = typeof request.tool_name === 'string' ? request.tool_name : '';
-    const action = verified && server.name === workspaceServer && server.source === 'dynamic' &&
-      !request.agent_id && restrictedTools.includes(toolName)
-      ? workspaceRequest(restricted.profile, toolName.slice(`mcp__${workspaceServer}__`.length), request.input) : undefined;
-    const outside = () => void respond(nativeId, request.tool_use_id,
-      { behavior: 'deny', message: 'Claude workspace request is outside the verified tool policy' }).catch(fail);
-    if (!action) return outside();
-    // The worker owns the path policy; what it refuses is never put to the user.
-    checking.add(nativeId);
-    void workspaceAllowed(restricted.profile, action).then(allowed => {
-      if (!checking.delete(nativeId) || closing || exited) return;
-      if (allowed) presentRequest(nativeId, request);
-      else outside();
-    });
-  }
-
-  function presentRequest(nativeId: string, request: Frame): void {
     const ask = request.tool_name === 'AskUserQuestion' && object(request.input) ? questions(request.input) : [];
     if (!turn?.nativeActive || interrupt || typeof request.tool_name !== 'string' || !request.tool_name || !object(request.input) ||
         (request.tool_name === 'AskUserQuestion' && !ask.length)) {
@@ -1172,7 +1142,6 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (raw.type === 'control_cancel_request' && typeof raw.request_id === 'string') {
       const approval = approvals.get(raw.request_id);
       if (approval) drop(approval);
-      checking.delete(raw.request_id);
       return;
     }
     if (raw.type === 'control_response') {
@@ -1250,13 +1219,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
       agentTask(raw);
     }
     if (raw.type === 'system' && raw.subtype === 'init') {
-      if (restricted) {
-        if (raw.session_id !== input.id || !confirmsRestrictedClaude(raw, restricted.profile)) {
-          fail(new Error('Claude 未确认受限权限档的工具清单。'));
-          return;
-        }
-        verified = true;
-      } else if (!native) {
+      if (!native) {
         // The point's echo: a removed tool listed, or another mode in the launch's first init frame, ends the session; a
         // later change of mode (Claude entering plan mode, say) leaves the point unconfirmed, as below.
         const wrong = claudeEchoMismatches(compiled.expect, raw);
@@ -1273,14 +1236,10 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
           Array.isArray(raw.terminal_slash_commands) ? raw.terminal_slash_commands : []);
       }
       askUsage = summaryUsage(raw.claude_code_version);
-    } else if (restricted && !verified && (raw.type === 'result' || raw.type === 'assistant')) {
-      fail(new Error('Claude 未确认受限权限档已启用。'));
-      return;
     }
     if (raw.type === 'system' && (raw.subtype === 'init' || raw.subtype === 'status') &&
         typeof raw.permissionMode === 'string' && raw.permissionMode !== mode) {
       verified = false;
-      if (restricted) { fail(new Error('Claude 超出了受限权限档。')); return; }
     }
     if (raw.type === 'system' && raw.subtype === 'init') wake();
     if (raw.type === 'command_lifecycle') return lifecycle(raw);
@@ -1339,14 +1298,12 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     if (!closing) flushReply();
     tools.clear();
     for (const approval of approvals.values()) drop(approval);
-    if (restricted) void restricted.dispose().finally(() => { if (started) input.onExit(error); });
-    else if (started) input.onExit(error);
+    if (started) input.onExit(error);
   }
-  try { await once(child, 'spawn'); }
-  catch (error) { await restricted?.dispose(); throw error; }
+  await once(child, 'spawn');
   // A soft point (按需确认, 防误操作, …) takes effect once Claude echoes the mode it was launched in; its rules are not
   // echoed (the page says Claude enforces what was sent), the tools a deny removed are checked in each init frame.
-  if (!native && !restricted) {
+  if (!native) {
     try {
       input.authorizePermissionApplication?.();
       const unconfirmed = () => { verified = false; };
@@ -1512,9 +1469,9 @@ type SelectClaude = () => string | undefined | Promise<string | undefined>;
 /** `select` finds the Claude CLI: the station passes its Harness lookup (harnesses.ts). */
 export function createClaudeAdapter(select: SelectClaude): Adapter {
   return {
-    async accessCapability(cwd, requested, stateDir) {
-      return claudeAccessCapability(cwd, requested, stateDir, await select() ?? '');
-    },
+    // Every soft point: Claude's own modes and rules (files workspace needs Claude Code ≥ 2.1.314, below the supported
+    // minimum, harnesses.ts minimumHarnessVersions.claude); no hard one.
+    accessCapability: async () => ({ refusal: access => access.enforce === 'hard' ? hardIsolationUnavailable : undefined }),
     available: async () => !!await select(),
     async catalog(cwd) {
       const executable = await select();

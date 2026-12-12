@@ -15,7 +15,6 @@ import { createDashboardRoute } from './dashboard.ts';
 import { debugPath, handleDebug } from './debug-snapshot.ts';
 import type { DebugSources } from './debug-snapshot.ts';
 import { createDevices } from './devices.ts';
-import { hostCaReader } from './host-ca.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
 import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileEntry, sessionFileText, workspacePlaceId } from './files.ts';
@@ -24,22 +23,13 @@ import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
 import { createGitIdentity } from './git-identity.ts';
-import { createEnvRebuild } from './env-rebuild.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
-import { createHostContainers, dockerSocket } from './host-containers.ts';
-import { dockerApi, probeContainerNetwork } from './container-network.ts';
-import { hostKind } from './supervisor.ts';
 import { createHostHealth } from './host-health.ts';
-import { createHostRemote } from './host-remote.ts';
-import { createHostImage } from './host-image.ts';
-import { createHostInfo } from './host-info.ts';
-import { createHostUpdate } from './host-update.ts';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
-import { importV02Sessions } from './import-v02-sessions.ts';
 import { createMemoryRoute } from './memory.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
@@ -49,12 +39,12 @@ import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from './harness-instructions.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
 import type { Access } from '@polyforge/harness/access';
-import { harnessUpdateBlock, needsAttestation, postedAccess } from './permissions.ts';
+import { needsAttestation, postedAccess } from './permissions.ts';
 import { claudeBackgroundTranscript } from './claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
-import { createProjectsRoute, projectRepos } from './projects.ts';
+import { createProjectsRoute } from './projects.ts';
 import { createUsersRoute } from './users.ts';
 import { createRequestIds } from './request-ids.ts';
 import { createSettingsService } from './settings-service.ts';
@@ -81,15 +71,11 @@ import { createLaneAnalysis } from './lane-analysis.ts';
 import type { RouteHandler } from './workspace-index.ts';
 import { createWorkspaces } from './workspaces.ts';
 import { offlinePf, pfEnv } from './station-pf.ts';
-import { createSystemPackages } from './system-packages.ts';
 
 const maintenanceLeaseMs = 60_000;
 // Refusals a client shows as is (a work item answer, the dispatch settings).
 const loginRequired = '主机登录已失效，请重新登录。';
 const shuttingDown = '主机正在关闭，请稍后再试。';
-const remoteReconnecting = '主机正在重新连接 Tailscale，请稍后重试。';
-/** Retry-After (s) while 对外访问 reconnects: tailscaled's restart with a Bundle switch takes some 10–20 s. */
-const remoteRetrySeconds = 2;
 const readOnlySession = '工作空间已删除，此会话只读：可以查看、复制，或另起新会话继续。';
 const agentRoute = /^\/api\/agent\/([A-Za-z0-9_-]{1,128})(\/lease)?$/;
 /** Fetch Metadata destinations that embed the answer in another page. */
@@ -115,12 +101,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const auth = new Auth(config.password, state);
   // A workspace's delete is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
-  // The host's built-in AIHub (host-aihub.ts): its status, start and stop through the Bundle supervisor, and the
-  // default Cell's identity and state the project and workspace routes share.
   // The station's pf (station-pf.ts): every pf call below runs in this process.
   const pf = config.pfCalls ?? offlinePf();
-  const aihub = createHostAihub({ state, pf, cwd: workspace, stateHost: config.stateHost,
-    bootstrap: config.bootstrap, onChanged: () => workspaces.invalidate() });
+  // The default Cell's identity the project and workspace routes share (host-aihub.ts).
+  const aihub = createHostAihub({ state, pf, cwd: workspace });
   const workspaces = createWorkspaces({ pf, root: workspace, state, host: config.workspaceHost, nativeInstall: config.native?.installRoot,
     builtin: aihub.defaultCell, activity: {
     busy: path => {
@@ -164,19 +148,19 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     // 反馈: pf feedback's preview and issue link for the page's dialog (feedback.ts).
     createFeedbackRoute({ pf, cwd: workspace, scope: workspaces.scope })];
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
-  // Paired phones (devices.ts): claim, device login and the host's own CA (host-ca.ts) run before the session check; the
-  // rest are session routes. A removed device's streams, terminals and Claude logins end at once.
-  const devices = createDevices({ state, password: config.password, auth, origins, hostCa: hostCaReader(config.httpsCa), revoked: () => {
+  // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
+  // removed device's streams, terminals and Claude logins end at once.
+  const devices = createDevices({ state, password: config.password, auth, origins, revoked: () => {
     claudeAccount.revokeInactive();
     workspaceShell.revokeInactive();
     events.revokeInactive();
   } });
   routes.push(devices.handle);
   // 设置 → 主机 → Git 与 GitHub, GitHub 账号 and gh (github.ts): this host's gh and its github.com login, shared with the terminal and the steps.
-  const github = createGitHub({ state, workspace, stationIssue: config.stationIssue });
+  const github = createGitHub({ state, workspace });
   routes.push(github.handle);
   // 设置 → 主机 → Git 与 GitHub, 提交身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
-  routes.push(createGitIdentity({ stationIssue: config.stationIssue }).handle);
+  routes.push(createGitIdentity().handle);
   const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), config.native ? {
     darwinPty: join(dirname(config.pf), 'pf-pty'),
     sessionRoot: cwd => {
@@ -185,68 +169,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       return writeRoot(cwd);
     },
   } : undefined);
-  // The page's update of its own host (host-update.ts): the Bundle bootstrap's upgrade, run detached; it closes the
-  // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
-  // The Bundle layer of the page's two-layer update; the image layer is the next route.
-  if (!config.native) routes.push(createHostUpdate({ state, terminals: workspaceShell, bootstrap: config.bootstrap,
-    maintaining: () => currentMaintenance() !== undefined, components: () => systemPackages.components() }).handle);
-  // GET/POST /api/settings/host-info (host-info.ts): 开发版 and the update channel, chosen in 设置 › 主机; a change has
-  // stage 1 check again at once.
-  const hostInfo = createHostInfo({ state, changed: () => void settings.checkComponents(() => {}, { now: true }).catch(() => {}) });
-  if (!config.native) {
-    hostInfo.ensure();
-    routes.push(hostInfo.handle);
-  }
-  // GET /api/host/image and /api/host/image/check (host-image.ts): the image facts (base.json, a legacy image), the
-  // newest image of the channel the Bundle check names and whether it is an image update; that check's requires.base
-  // gate rides along.
-  if (!config.native) routes.push(createHostImage({ host: { stateHost: config.stateHost, workspaceHost: config.workspaceHost },
-    checkBundle: () => settings.checkComponents(() => {}) }).handle);
-  // GET/POST /api/host/aihub: the built-in AIHub's status, start and stop; a POST is admitted as a write.
-  if (!config.native) routes.push(aihub.handle);
-  // GET/POST /api/host/remote (对外访问, host-remote.ts): Tailscale through the Bundle launcher; every status read sets
-  // or clears the remote origin. A POST is admitted as a write.
-  const remote = config.native ? undefined : createHostRemote({ state, origins, serveHttp: config.remoteHttp, bootstrap: config.bootstrap });
-  if (remote) routes.push(remote.handle);
-  // GET/POST /api/host/containers (开发环境 › 容器引擎, host-containers.ts): Kiri installed on demand, run by the Bundle
-  // launcher through the image's engine gate. Host login cookie only (no step agent); a POST is admitted as a write.
-  const containers = createHostContainers({ state, bootstrap: config.bootstrap, stationIssue: config.stationIssue, fixup: config.ociFixup });
-  if (!config.native) routes.push(containers.handle);
-  // GET/POST /api/host/system-packages (开发环境 › 系统软件包, system-packages.ts): Ubuntu packages with apt-get into this
-  // container, by a station that runs as root; their names on the state volume. Host login cookie only (no step agent);
-  // a POST is admitted as a write. Its startup() below reinstalls, once and in the background, what a rebuilt container lacks.
-  const systemPackages = createSystemPackages({ state, bootstrap: config.bootstrap, gh: github,
-    workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path) });
-  if (!config.native) routes.push(systemPackages.handle);
   // Only a signed-in page can read host health; step agents have no host login cookie.
   const health = createHostHealth({ state, pf: config.pf, env: pfEnv(), harnessNode: () => harnesses.nodeView(),
-    ...(config.native ? (process.platform === 'linux' ? { nativeLinux: { port: config.port } } : {}) : {
-      containerNetwork: async (signal: AbortSignal) => {
-        if ((await containers.view()).state !== 'running') return;
-        const platform = hostKind({ stateHost: config.stateHost, workspaceHost: config.workspaceHost }).platform;
-        return probeContainerNetwork({ call: dockerApi(dockerSocket), platform, signal });
-      },
-    }),
-  });
+    ...(config.native && process.platform === 'linux' ? { nativeLinux: { port: config.port } } : {}) });
   routes.push(health.handle);
-  // GET/POST /api/host/rebuild (重建环境, env-rebuild.ts): a workspace's environment rebuilt from its repositories'
-  // declarations, each step through the module above that owns it. Host login cookie only (a step agent never holds one,
-  // so it cannot reach this route); a POST is admitted as a write.
-  const rebuild = createEnvRebuild({ state, systemPackages, harnesses, health,
-    workspaces: () => workspaces.registered()?.filter(entry => !workspaces.disabledAt(entry.path)).map(entry => entry.path),
-    projectRepos: async path => {
-      const pairs = await workspaces.scope.pairs(path).catch(() => undefined);
-      if (!pairs) return { repos: [], error: '读不到这个工作空间绑定的 AIHub 项目，缺的项目仓库没有列出。' };
-      const repos: { name: string; url: string }[] = [];
-      const failed: string[] = [];
-      for (const pair of pairs) {
-        const read = await projectRepos(pf, workspace, pair.profile, pair.project);
-        if (!Array.isArray(read)) failed.push(pair.project);
-        else for (const repo of read) if (!repos.some(item => item.name === repo.name)) repos.push({ name: repo.name, url: repo.url });
-      }
-      return { repos, ...(failed.length ? { error: `读不到项目 ${failed.join('、')} 的仓库列表，它们缺的仓库没有列出。` } : {}) };
-    } });
-  if (!config.native) routes.push(rebuild.handle);
   // 预览 (preview.ts): /preview/<port>/ to a dev server inside the host behind the host login, never to the host's own
   // services; GET /api/preview/ports is the page's list and names the preview origin the 网页 tab loads a port from
   // (origins.ts). Step agents hold no host login: none of them answers them, the preview origins included.
@@ -273,22 +199,17 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const { adapters, ...sessionDefaults } = createSessionDefaults({ state, cwd: workspace, adapters: namedAdapters,
     readPiGatewayNames: piConnectionNames,
   });
-  // 设置 → Harness → 子代理 (subagent-settings.ts): published where the Pi extensions read it, unless nothing may be
-  // written under HOME (stationIssue, below).
-  const subagentSettings = createSubagentSettings({ state, cwd: workspace, pf,
-    dataRoot: config.stationIssue ? undefined : polyforgeDataRoot(homedir()),
+  // 设置 → Harness → 子代理 (subagent-settings.ts): published where the Pi extensions read it.
+  const subagentSettings = createSubagentSettings({ state, cwd: workspace, pf, dataRoot: polyforgeDataRoot(homedir()),
     catalog: async () => await adapters.pi.catalog?.(workspace) ?? null,
     claudeCatalog: async () => await adapters.claude.catalog?.(workspace) ?? null });
   void subagentSettings.refresh();
   // Every start links the Bundle's polyforge skill for the harness sessions; after a Bundle switch the new release's
-  // station moves the links to its own copy. An outdated Mac app or image (stationIssue) has HOME off the state
-  // volume or names other configuration directories: nothing is written under that HOME. (stationIssue is transition
-  // code: delete at the v0.3.0 release, station-preflight.ts.)
-  const { stationIssue } = config;
+  // station moves the links to its own copy.
   const home = homedir();
-  const sessionSkills = config.skill && !stationIssue ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
-  const settings = createSettingsService({ pf, bin: config.pf, cwd: workspace, state, bootstrap: config.bootstrap,
-    selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames, stationIssue,
+  const sessionSkills = config.skill ? linkSessionSkills({ skill: config.skill, home }) : Promise.resolve([]);
+  const settings = createSettingsService({ pf, cwd: workspace, state,
+    selectPi: () => executable('pi'), catalogClaude: cwd => adapters.claude.catalog?.(cwd), piConnectionNames,
     engineIssue: config.engineDown, skillIssue: async () => skillIssue(await sessionSkills, home), onCellsChanged: () => workspaces.invalidate() });
   const store = new SessionStore(state);
   const hosts = new Map<string, SessionHost>();
@@ -389,8 +310,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     return {
       writes: { count: writes.size, oldest: oldest && { ...oldest } },
       harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, github: github.busy,
-      remote: remote?.busy ?? false, containers: containers.busy, systemPackages: systemPackages.busy,
-      rebuild: rebuild.busy,
+      remote: false, containers: false, systemPackages: false, rebuild: false,
     };
   }
 
@@ -602,21 +522,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   /**
    * What every request, and every preview upgrade, passes before any route: the station is not closing, the one Host
-   * names an origin of this station (while 对外访问 reconnects, a retryable 503), 对外访问's D2, a plain path.
+   * names an origin of this station, 对外访问's D2, a plain path.
    */
-  function admit(req: IncomingMessage, refused: (status: number, message: string, extra?: Data) => HttpError,
-    setHeader: (name: string, value: string) => void): { origin: URL; url: URL; previewOf?: URL } {
+  function admit(req: IncomingMessage, refused: (status: number, message: string, extra?: Data) => HttpError):
+    { origin: URL; url: URL; previewOf?: URL } {
     if (closing) throw refused(503, shuttingDown);
     const matched = origins.match(req);
-    if (!matched) {
-      // 对外访问 reconnecting (tailscaled restarting with a Bundle switch): retryable, never the 403 a phone reads as D2.
-      const host = req.headersDistinct.host;
-      if (host?.length === 1 && remote?.reconnecting(host[0])) {
-        setHeader('retry-after', String(remoteRetrySeconds));
-        throw refused(503, remoteReconnecting, { code: 'remote-reconnecting' });
-      }
-      throw refused(403, '请求的 Host 地址不属于此主机。');
-    }
+    if (!matched) throw refused(403, '请求的 Host 地址不属于此主机。');
     const outsider = remoteRefusal(req, matched);
     if (outsider) throw refused(403, outsider);
     const { origin, previewOf } = matched;
@@ -668,7 +580,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const write = method !== 'GET' && method !== 'HEAD';
     const refused = (status: number, message: string, extra: Data = {}) =>
       new HttpError(status, message, write ? { ...extra, ok: false, outcome: 'refused' } : extra);
-    const { origin, url, previewOf } = admit(req, refused, (name, value) => res.setHeader(name, value));
+    const { origin, url, previewOf } = admit(req, refused);
     if (previewOf) return previewOrigin(req, res, url, origin, previewOf);
     const path = url.pathname;
     // A preview (preview.ts) writes nothing of the host's: no request IDs, no write admission, no maintenance refusal.
@@ -733,8 +645,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     }
 
     if (await devices.handleOpen(req, res, path, origin)) return;
-    // The v0.2 import's session routes (import-v02-sessions.ts) take the import's own token, never the host login.
-    if (!config.native && await importV02Sessions(req, res, url, { state, store, initial: harness => sessionDefaults.initialOptions(harness), busy: sessionBusy, stop: id => hosts.get(id)?.stopForDelete(), drop: dropSession })) return;
 
     const token = auth.authenticated(req);
     if (!token) throw refused(401, loginRequired, { accepted: false });
@@ -790,12 +700,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         if (Object.keys(input).length !== 1) throw new HttpError(400, 'Expected only the registry.');
         const refused = await harnesses.setRegistry(input.registry, () => authorizeRequest(token));
         if (refused) throw new HttpError(400, refused);
-      } else if (input && Object.hasOwn(input, 'node')) {
-        // `{node:'install'}` (「安装 Node.js」, node-install.ts): nodejs.org's LTS into ~/.local, the harnesses' default Node.
-        if (Object.keys(input).length !== 1 || input.node !== 'install') throw new HttpError(400, 'Expected only node: install.');
-        if (stationIssue) throw new HttpError(409, stationIssue);
-        if (config.native) throw new HttpError(404, 'Not found.');
-        harnesses.installNode(() => authorizeRequest(token));
       } else if (input) {
         const { harness, action } = input;
         const count = Object.keys(input).length;
@@ -803,14 +707,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
         if (!isHarness(harness) || (count !== 1 && !updating)) {
           throw new HttpError(400, 'Expected a supported harness and optional update action.');
         }
-        // The harnesses install under HOME, which an outdated Mac app or image keeps off the state volume.
-        if (stationIssue) throw new HttpError(409, stationIssue);
         requested = harness;
         const verify = () => authorizeRequest(token);
-        if (updating) {
-          await harnesses.update(harness, verify, () =>
-            harnessUpdateBlock(harness, sessionDefaults.initialOptions(harness)?.access, store.sessions.values()));
-        }
+        if (updating) await harnesses.update(harness, verify);
         else await harnesses.initialize(harness, verify);
       }
       const snapshot = await harnesses.snapshot();
@@ -907,13 +806,10 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       }
       throw new HttpError(405, 'Method not allowed.');
     }
-    if (path === '/api/settings' || path === '/api/settings/config' || path === '/api/settings/components') {
+    if (path === '/api/settings' || path === '/api/settings/config') {
       const verify = () => authorizeRequest(token);
       if (url.search) throw new HttpError(400, 'Settings routes do not accept query parameters.');
       if (path === '/api/settings' && method === 'GET') return json(res, 200, await settings.read(verify));
-      if (path === '/api/settings/components' && method === 'GET') return json(res, 200, await settings.checkComponents(verify));
-      // The same answer from a check of the channels made now; like every settings route, the host login only.
-      if (path === '/api/settings/components' && method === 'POST') return json(res, 200, await settings.checkComponents(verify, { now: true }));
       if (path === '/api/settings/config' && method === 'POST') {
         const input = await readJson(req, 24 * 1024);
         if ((input.kind === 'cell-add' || input.kind === 'cell-rotate-key' || input.kind === 'cell-server' || input.kind === 'cell-remove') && req.headers.origin !== origin.origin) {
@@ -991,7 +887,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
           ...(deleted && { deletedWorkspace: deleted }),
         };
       });
-      return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: workspace, ...(stationIssue && { stationIssue }) });
+      return json(res, 200, { sessions, runningSessionIds, awaitingSessionIds, backgroundSessionIds, defaultCwd: workspace });
     }
     // POST /api/sessions {kind:'workflow-author', draftId}: the draft's one workflow-author session, made on the first
     // call (workflows.ts; lanes/D26-dist/WFS/interface.md §5). Its cwd is the draft's workspace; Pi runs in the draft.
@@ -1297,16 +1193,15 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   };
   const onUpgrade = (req: IncomingMessage, socket: Duplex, head: Buffer) => {
     socket.on('error', () => socket.destroy());
-    const headers: Record<string, string> = {};
     try {
-      const { origin, url, previewOf } = admit(req, (status, message) => new HttpError(status, message), (name, value) => { headers[name] = value; });
+      const { origin, url, previewOf } = admit(req, (status, message) => new HttpError(status, message));
       if (config.native && !previewOf) return rawReply(socket, 404, 'Not found.');
       const refusal = previewOf ? previewOriginRefusal(req, origin, previewOf, false) : previewRefusal(req, origin);
       if (refusal) return rawReply(socket, refusal, refusal === 401 ? loginRequired : '请求来源不被允许。');
       void preview.upgrade(req, socket, head, url, origin).catch(() => socket.destroy());
     } catch (error) {
       const { status, value } = failure(error);
-      rawReply(socket, status, String(value.error), headers);
+      rawReply(socket, status, String(value.error));
     }
   };
   const server = createServer(serverOptions, onRequest).on('upgrade', onUpgrade);
@@ -1318,15 +1213,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     const harnessesClosed = harnesses.close();
     const accountClosed = claudeAccount.close();
     const githubClosed = github.close();
-    // A login's or serve's CLI ends with the station; tailscaled is the launcher's and stays.
-    const remoteClosed = remote?.close();
-    // An install stops (its scratch directory goes); the engine is the launcher's and stays.
-    const containersClosed = containers.close();
-    // An apt job and a check stop with the station (the next one's dpkg --configure -a finishes an interrupted install).
-    const packagesClosed = systemPackages.close();
     const healthClosed = health.close();
-    // A rebuild's own command stops (its pid file stays only if the station is killed, for the next one to stop).
-    const rebuildClosed = rebuild.close();
     // Terminals tell their pages why (an exit frame) before the streams end.
     const shellClosed = workspaceShell.close();
     hostMemory.stop();
@@ -1341,12 +1228,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
       listener.close(() => resolve());
       listener.closeAllConnections();
     })));
-    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, remoteClosed, containersClosed, packagesClosed, healthClosed, rebuildClosed, shellClosed, ...forks]);
+    await Promise.allSettled([harnessesClosed, accountClosed, githubClosed, healthClosed, shellClosed, ...forks]);
   }
 
-  // 主机启动后自动重装 (system-packages.ts): never awaited, never on the start's path.
-  if (!config.native) systemPackages.startup();
   void butler.reconcile();
-  return { server, previewServer, close, origins, components: () => systemPackages.components(),
-    onComponentsSettled: (listener: () => void) => systemPackages.onSettled(listener) };
+  return { server, previewServer, close, origins };
 }

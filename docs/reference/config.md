@@ -4,8 +4,7 @@ The one authority for Polyforge's two configuration files: `cli.toml`
 (the CLI and daemon config) and `.polyforge.yaml` (the workspace-level
 per-step settings) — plus the per-repository verification bar,
 `.polyforge/verify-scope.conf`, its dependency-audit exemption ledger,
-`.polyforge/audit-exemptions.conf`, its environment declaration,
-`.polyforge/environment.json`, its deployable environments,
+`.polyforge/audit-exemptions.conf`, its deployable environments,
 `.polyforge/envs/<name>.json`, its landing-subject patterns,
 `.polyforge/landings.conf`, its ticket-branch sweep,
 `.polyforge/branch-sweep.conf`, and the lanes the butler files ready,
@@ -1702,51 +1701,6 @@ draft a person approves.
 `#` lines and blank lines are ignored, and so is any other key. The check
 is a guard against the butler's slips, not a boundary: AIHub files a
 `butler` create `ready` on any lane.
-
-## `.polyforge/environment.json` — the environment declaration
-
-A repository says here what its development, gates and releases need on a
-host beyond the code, so that a host can rebuild that environment from the
-declaration alone: 重建环境 (the workspace menu's 「⋯ → 重建环境」, the
-workstation's `GET/POST /api/host/rebuild`, see
-`apps/workstation/README.md`) lists every entry of every repository under
-the workspace's `.repo/`, skips what the host already has, and installs the
-rest the owner ticked. A fresh host and an imported one (polyforge#319) use
-the same declaration; a migration package carries only data.
-
-Developer toolchains (Go, Node.js versions, Rust, Java…) are not in this
-file and no host installs them: the owner installs them. A tool a
-repository's commands need on the host is a `host_requires=` line of its
-`.polyforge/verify-scope.conf`, which `pf doctor` (健康检查) probes. A
-`tools` key here is refused like any other unknown key. A repository
-without this file has nothing to rebuild.
-
-The file is JSON, `"format": "pf-environment/1"`; every other key is
-optional:
-
-| Key | Value | What 重建环境 does |
-|---|---|---|
-| `systemPackages` | Debian package names (`jq`, `openssh-server`) | installs the missing ones through 系统软件包 and adds them to its list. Apart from 重建环境, the station also installs every enabled workspace's declared names in the background after it starts (with the default list and the owner's list, while 「主机启动后自动重装」 is on), without writing them to the list |
-| `images` | `{ref, purpose}` plus exactly one of `pull: "<repo>@sha256:<digest>"`, `build: {context, file}` (paths in the repository) or `carry: true` with `id: "sha256:<id>"` | pulls by digest and tags `ref` (skipped when `ref` already has that digest); builds `ref` (skipped when it exists); a carried image is only checked by ID — one that is missing or differs is listed as 「需从旧主机搬」, never fetched |
-| `harnesses` | `"pi"`, `"claude"` | installs a missing harness as 设置 › Harness does |
-| `skills` | `{name, path}`, `path` a directory of the repository (not its root `.`) | copies it to `~/.claude/skills/<name>` and `~/.pi/agent/skills/<name>`; skipped when the content is the same; one whose files cannot be read is listed as a manual step with why |
-| `piPackages` | `"npm:<name>@<version>"` | `pi install` of that exact version; skipped when Pi's settings already list it |
-| `claudePlugins` | `{name, marketplace}` | listed as a manual step (`/plugin` in Claude Code); never installed by the host |
-| `setup` | `{id, label, check, run}`, two shell commands | shown verbatim; when ticked, runs `check` in the repository as the host user and `run` only when `check` fails |
-| `credentials` | `{name, purpose}` | listed as what to log in to or bring over by hand; never a value |
-
-A key or a value the host does not know refuses the whole file, naming the
-field: a newer shape is a new `format` string, never a field an older host
-skips. No declared command runs while the list is read: `setup` checks run
-only when the owner starts the rebuild, and only for the entries ticked.
-
-An import of a migration package may leave the old host's snapshot,
-`v02-import/<package>/environment-snapshot.json`
-(`"format": "pf-environment-snapshot/1"`: `takenAt`, `systemPackages` —
-Debian name to version, `images` — `ref`,
-`id`, `repoDigests`, `harnesses` — version by harness). 重建环境 shows its
-versions beside each entry for comparison; another format reads as no
-snapshot.
 
 ## `.polyforge/envs/<name>.json` — environment declarations
 

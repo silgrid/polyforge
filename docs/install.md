@@ -127,7 +127,10 @@ ordinary account.
 After signing into the Linux host page as its owner, open **设置 → 工作空间**
 (Settings → Workspaces) and choose **添加工作空间** (Add workspace). Enter an
 existing, absolute directory path on the Linux host, not on the desktop
-running the client. The page does not browse the host filesystem. The host
+running the client. In the desktop app, for a host it saved an SSH target
+for, **浏览主机文件夹…** (browse host folders) lists the host's directories
+over SFTP as the SSH account sees them; any directory under `/` except `/`
+itself can be chosen. A browser only takes a typed path. The host
 checks access, rejects protected or overlapping paths, and registers the
 real directory without creating files, initializing it or changing project
 bindings.

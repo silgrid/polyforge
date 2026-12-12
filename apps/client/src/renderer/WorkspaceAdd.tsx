@@ -12,6 +12,8 @@ import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
 import type { ProjectCandidates, Transport, WorkspaceAdded } from '../shared/contract.ts';
 import { validFolderName, validNativeWorkspacePath } from '../shared/workspace-wire.ts';
 import { aihubName, projectLabel } from './aihub-label.ts';
+import type { HostDirectories, SshResult, WorkstationId } from '../shared/client-app-bridge.ts';
+import { remoteInstallBridge, settleRemote, workstationsBridge } from './client-workstations.ts';
 import { call } from './transport.ts';
 import { settingsPath } from './settings/terms.ts';
 import { Button, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
@@ -46,10 +48,6 @@ export function hostLocation(index: Pick<WorkspaceIndex, 'root' | 'hostRoot'>, p
   return path.startsWith(prefix) ? `${childPrefix(base)}${path.slice(prefix.length)}` : path;
 }
 
-/**
- * 「在访达中显示」: the Mac app's own workstation shows a workspace folder (a first-level name, or the whole
- * workspace directory for null) in Finder. Absent everywhere else, so nothing renders.
- */
 function RetryButton({ retry }: { retry: () => Promise<void> }) {
   const [pending, setPending] = useState(false);
   return <Button size="small" disabled={pending} onClick={() => {
@@ -170,6 +168,60 @@ function bindingsOf(index: WorkspaceIndex | undefined, picked: ReadonlySet<strin
   });
 }
 
+/** The directory above `path` ('/' stays '/'), and `name` inside `path`. */
+export const parentDirectory = (path: string) => path.slice(0, Math.max(path.lastIndexOf('/'), 0)) || '/';
+export const childDirectory = (path: string, name: string) => `${path === '/' ? '' : path}/${name}`;
+
+/**
+ * The remote host this page shows, when the Mac app saved its SSH target and can list its folders over SFTP; the
+ * host checks the chosen directory against its protected list when it registers it.
+ */
+type ListFolders = (path: string) => Promise<SshResult<HostDirectories>>;
+function useFolderSource(): ListFolders | undefined {
+  const [source, setSource] = useState<{ host: WorkstationId }>();
+  useEffect(() => {
+    const remote = remoteInstallBridge(), hosts = workstationsBridge();
+    if (!remote?.listDirectories || !hosts) return;
+    let active = true;
+    void Promise.all([hosts.list(), remote.targets()]).then(([rows, targets]) => {
+      const row = rows.find(item => item.current && !item.local);
+      if (active && row && Object.hasOwn(targets, row.id)) setSource({ host: row.id });
+    }, () => {});
+    return () => { active = false; };
+  }, []);
+  const list = remoteInstallBridge()?.listDirectories;
+  return source && list ? path => list(source.host, path) : undefined;
+}
+
+/** 「浏览主机文件夹」: any directory under / of the Linux host except / itself; one SFTP read per step. */
+function HostFolderBrowser({ list, onPick }: { list: ListFolders; onPick: (path: string) => void }) {
+  const [view, setView] = useState<HostDirectories>();
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  async function open(path: string) {
+    setBusy(true);
+    const result = await settleRemote(() => list(path));
+    setBusy(false);
+    if (!result.ok) { setError(result.message); return; }
+    setError('');
+    setView(result);
+  }
+  useEffect(() => { void open('.'); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the home once per opened browser
+  return <div className="workspace-add-folders" role="group" aria-label="主机文件夹" aria-busy={busy || undefined}>
+    {view && <p className="workspace-add-note"><code>{view.path}</code></p>}
+    <div>
+      <Button size="small" disabled={busy || !view || view.path === '/'} onClick={() => view && void open(parentDirectory(view.path))}>上一级</Button>{' '}
+      <Button size="small" disabled={busy || !view} onClick={() => view && void open(view.home)}>家目录</Button>{' '}
+      <Button size="small" kind="primary" disabled={busy || !view || view.path === '/'} onClick={() => view && onPick(view.path)}>选这个目录</Button>
+    </div>
+    {view?.directories.map(name => <button type="button" key={name} className="workspace-add-folder" disabled={busy}
+      onClick={() => void open(childDirectory(view.path, name))}><span>{name}</span></button>)}
+    {view && !view.directories.length && <p className="workspace-add-note">没有子目录。</p>}
+    {view?.truncated && <p className="workspace-add-note">子目录较多，仅列出前 1000 个。</p>}
+    {error && <p className="desktop-form-error" role="alert">{error}</p>}
+  </div>;
+}
+
 export function NativeWorkspaceAdd({ transport, connectionKey, initialPath, onAdded, onUnknown, onClose }: Connected & {
   initialPath?: string;
   onAdded: (workspace: WorkspaceAdded['workspace'], closed: boolean) => void;
@@ -181,6 +233,8 @@ export function NativeWorkspaceAdd({ transport, connectionKey, initialPath, onAd
   const [error, setError] = useState('');
   const [added, setAdded] = useState<WorkspaceAdded['workspace']>();
   const closed = useClosed();
+  const folders = useFolderSource();
+  const [browsing, setBrowsing] = useState(false);
   const ready = validNativeWorkspacePath(path) && !busy;
   async function submit() {
     if (!ready) return;
@@ -211,7 +265,9 @@ export function NativeWorkspaceAdd({ transport, connectionKey, initialPath, onAd
       <input value={path} maxLength={4096} spellCheck={false} autoComplete="off" autoCapitalize="off" disabled={busy} data-autofocus=""
         placeholder="例如 /srv/projects/my-project" onChange={event => { setPath(event.target.value); setError(''); }} />
     </Field>
-    <p className="workspace-add-note">请填写此 Linux 主机上已存在且主机服务有权限访问和写入的目录，不是客户端电脑上的路径。暂不支持浏览主机文件夹。</p>
+    {folders && !browsing && <Button size="small" disabled={busy} onClick={() => setBrowsing(true)}>浏览主机文件夹…</Button>}
+    {folders && browsing && <HostFolderBrowser list={folders} onPick={picked => { setPath(picked); setError(''); setBrowsing(false); }} />}
+    <p className="workspace-add-note">请{folders ? '选择或' : ''}填写此 Linux 主机上已存在且主机服务有权限访问和写入的目录，不是客户端电脑上的路径。</p>
     <p className="workspace-add-note">不能选 /、服务账户的家目录本身，或与安装、状态、pf 配置和数据、/proc、/sys、/dev、~/Library 等受保护目录重叠的路径。不能重复登记，也不能与现有工作空间或 pf 映射目录互相嵌套。主机核验并登记真实路径。</p>
     <p className="workspace-add-note">仅登记目录，不创建文件夹、不运行初始化，也不更改项目绑定。</p>
     {error && <p className="desktop-form-error" role="alert">{error}</p>}

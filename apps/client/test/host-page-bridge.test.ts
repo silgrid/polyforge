@@ -13,7 +13,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   setThemeSource: [],
   workstations: ['abort', 'add', 'generateKey', 'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update'],
   remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget',
-    'identity', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
+    'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
   nativeRemote: ['action', 'available', 'update'],
   onHostUpdateRequest: [],
   onSettingsRequest: [],
