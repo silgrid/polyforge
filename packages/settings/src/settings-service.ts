@@ -489,7 +489,7 @@ export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaud
     const issues = {
       engine: engineIssue?.(),
       cells: cells ? undefined : '无法读取 AIHub 列表。',
-      hubAdd: hubAdd.issue,
+      cellAdd: hubAdd.issue,
       tiers: tiers ? undefined : '无法读取主机默认回退链。',
       capacity: capacity ? undefined : '无法读取运行容量。',
       version: version ? undefined : '无法读取 Polyforge 版本。',

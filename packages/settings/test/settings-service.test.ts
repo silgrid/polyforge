@@ -52,7 +52,7 @@ test('projects the native catalog and pf settings without secrets and checks aut
   assert.equal('capabilities' in data, false);
   assert.equal('station' in data.issues, false);
   assert.equal(data.canAddCells, true);
-  assert.equal(data.issues.hubAdd, undefined);
+  assert.equal(data.issues.cellAdd, undefined);
   assert.equal(data.cells?.[0]?.limit, 2);
   assert.equal(data.tiers?.find(tier => tier.id === 'default')?.candidates[0], 'pi:fixture/swift:high');
   // The lanes are the 工作流 page's (workflows.ts), not part of the settings snapshot.
@@ -381,8 +381,8 @@ test('refuses before writes when the registry or shared writable configuration i
     await writeFile(join(cwd, flag), '1');
     const data = await service.read(verify);
     assert.equal(data.canAddCells, false);
-    assert.match(data.issues.hubAdd ?? '', flag === 'other-config' ? /可写的 AIHub 配置目录/ : /Polyforge 服务/);
-    await assert.rejects(service.write(newCell, verify), { status: 503, message: data.issues.hubAdd });
+    assert.match(data.issues.cellAdd ?? '', flag === 'other-config' ? /可写的 AIHub 配置目录/ : /Polyforge 服务/);
+    await assert.rejects(service.write(newCell, verify), { status: 503, message: data.issues.cellAdd });
     await rm(join(cwd, flag));
   }
   // a file of that name (here a dangling link): the station lists the Cell (invalid), so the name is taken
