@@ -480,10 +480,8 @@ landed.
     `TestVerifyImageShipsThePageSpecsBrowser`). After a merge, run
     `go run ./tools/affected-specs -base <the merge's first parent>` and
     hand the list to `npm run test:browser --`.
-  - `release_check=test-local` is selected by the Mac host start
-    (`apps/workstation/kiri/start.mjs`), the host service it runs
-    (`apps/workstation/service/*`), the preload (`apps/client/src/preload/*`)
-    and the local page interfaces (`apps/client/src/*/local-*.ts`).
+  - `release_check=test-desktop` is selected by the desktop app's main and
+    preload code (`apps/client/src/main/*`, `apps/client/src/preload/*`).
   - `check=fragments-composed|full|…` runs every internal package
     (`go test ./internal/...`) and the tests that pin the upgrade notes'
     text once more on HEAD with its fragments assembled (`tools/fragments

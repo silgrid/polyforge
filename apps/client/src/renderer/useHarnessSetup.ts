@@ -32,10 +32,8 @@ export type HarnessSetup = {
   setRegistry?: (registry: string) => Promise<void>;
   /** The Pi extensions' state as of the last read (GET/POST /api/harnesses); absent when the host does not report it. */
   piExtensions?: PiExtensionsState;
-  /** The harnesses' Node (PATH's node and npm) and the running or last 「安装 Node.js」. */
+  /** The harnesses' Node (PATH's node and npm). */
   node?: HarnessNodeState;
-  /** 「安装 Node.js」; rejects with the host's reason. */
-  installNode?: () => Promise<void>;
 };
 
 const installed = (rows: readonly HarnessInstallation[] | undefined) =>
@@ -83,7 +81,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         key: scope,
         setup: { rows, readError, installErrors: { ...installErrors }, pending: [...pending], updating: [...updating], updateFeedback,
           loading: reading && !answered, checking: reading, refresh, install, update,
-          ...(registry ? { registry, setRegistry } : {}), ...(piExtensions ? { piExtensions } : {}), ...(node ? { node, installNode } : {}) },
+          ...(registry ? { registry, setRegistry } : {}), ...(piExtensions ? { piExtensions } : {}), ...(node ? { node } : {}) },
       });
     }
 
@@ -112,21 +110,6 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         const result = await transport.setHarnessRegistry(scope, signal, choice);
         if (signal.aborted) return;
         apply(result);
-        publish();
-      });
-      queue = done.catch(() => undefined);
-      return done;
-    }
-
-    /** 「安装 Node.js」, in request order with the reads; polled like an install while it runs. */
-    function installNode(): Promise<void> {
-      const done = queue.then(async () => {
-        if (signal.aborted) throw new Error('主机连接已切换。');
-        const result = await transport.installHarnessNode(scope, signal);
-        if (signal.aborted) return;
-        apply(result);
-        clearTimeout(timer);
-        if (node?.install?.state === 'running') timer = setTimeout(() => whenShown(refresh, signal), pollInterval);
         publish();
       });
       queue = done.catch(() => undefined);
@@ -186,7 +169,7 @@ export function useHarnessSetup(transport: Transport, key: string | undefined, o
         }
         if (!signal.aborted) {
           // While one installs: read again after pollInterval, deferred while the page is hidden (poll.ts).
-          if (!reading && (rows?.some(row => row.state === 'installing') || node?.install?.state === 'running')) {
+          if (!reading && rows?.some(row => row.state === 'installing')) {
             timer = setTimeout(() => whenShown(refresh, signal), pollInterval);
           }
           publish();

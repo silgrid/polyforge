@@ -289,29 +289,6 @@ test('an uninitialized first-level directory opens the dialog on it; a deeper on
   await expect(loose).toHaveCount(0);
 });
 
-test('on the Mac app\'s own workstation 「在访达中显示」 shows the folder and says when Finder cannot', async ({ page }) => {
-  await page.addInitScript(() => {
-    const state = window as unknown as { revealed: (string | null)[]; revealAnswer: boolean };
-    state.revealed = [];
-    state.revealAnswer = true;
-    Object.assign(window, { polyforgeLocalWorkstation: {
-      revealWorkspace: async (name: string | null) => { state.revealed.push(name); return state.revealAnswer; },
-    } });
-  });
-  await openAdd(page);
-  const reveal = dialog(page).getByRole('button', { name: '在访达中显示', exact: true });
-  // A new folder does not exist yet: Finder opens the workspace directory itself.
-  await nameField(page).fill('fresh');
-  await reveal.click();
-  await mode(page, '选择已有文件夹').click();
-  await folders(page).getByRole('radio', { name: 'alpha', exact: true }).check();
-  await reveal.click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { revealed: unknown[] }).revealed)).toEqual([null, 'alpha']);
-  await page.evaluate(() => { (window as unknown as { revealAnswer: boolean }).revealAnswer = false; });
-  await reveal.click();
-  await expect(page.getByText('访达里暂时看不到这个文件夹，请确认本机正在运行。')).toBeVisible();
-});
-
 test('the dialog in light and dark', async ({ page }, testInfo) => {
   for (const colorScheme of ['light', 'dark'] as const) {
     // Each pass signs in afresh.

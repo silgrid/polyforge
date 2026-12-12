@@ -564,52 +564,6 @@ test('without a workspace the sidebar says so in one line, and an empty list add
   await expect(rail(page).getByText('暂无会话')).toHaveCount(0);
 });
 
-test('a local workstation update shows its steps in the window and ends with a toast; without the bridge nothing shows', async ({ page }) => {
-  const strip = page.locator('.local-update-status');
-  const notice = page.locator('.desktop-toast');
-  await expect(strip).toHaveCount(0);
-  // The desktop client's preload: update events, and the outcome of the update that reloaded this page, handed once.
-  await page.addInitScript(() => {
-    type Listener = (value: unknown) => void;
-    const phases = new Set<Listener>();
-    const results = new Set<Listener>();
-    let pending: unknown = { status: 'switched', message: '本机已更新到 0.3.1。' };
-    Object.assign(window, {
-      polyforgeLocalWorkstation: {
-        update: async () => {},
-        onUpdatePhase(listener: Listener) { phases.add(listener); return () => { phases.delete(listener); }; },
-        onUpdateResult(listener: Listener) {
-          results.add(listener);
-          queueMicrotask(() => { if (pending && results.size) { const result = pending; pending = undefined; listener(result); } });
-          return () => { results.delete(listener); };
-        },
-      },
-      fixtureLocalUpdate: { phase: (value: unknown) => phases.forEach(listener => listener(value)),
-        result: (value: unknown) => results.forEach(listener => listener(value)) },
-    });
-  });
-  await page.reload();
-  await expect(notice).toHaveText('本机已更新到 0.3.1。');
-  await expect(notice).toHaveAttribute('data-tone', 'info');
-  const send = (kind: 'phase' | 'result', value: unknown) => page.evaluate(([which, payload]) =>
-    (window as unknown as { fixtureLocalUpdate: Record<string, (value: unknown) => void> }).fixtureLocalUpdate[which as string](payload), [kind, value] as const);
-  await send('phase', { step: 'downloading', text: '正在下载本机 v0.3.2…' });
-  await expect(strip).toHaveText('正在下载本机 v0.3.2…');
-  await expect(strip.getByRole('progressbar', { name: '本机更新进度' })).toHaveAttribute('aria-valuenow', '2');
-  await send('phase', { step: 'installing', text: '正在安装新镜像，服务会短暂中断…' });
-  await expect(strip.getByRole('progressbar')).toHaveAttribute('aria-valuenow', '3');
-  await send('result', { status: 'rolled-back', message: '本机更新失败，已恢复更新前的版本。' });
-  await expect(strip).toHaveCount(0);
-  await expect(notice).toHaveText('本机更新失败，已恢复更新前的版本。');
-  await expect(notice).toHaveAttribute('data-tone', 'error');
-  // A cancelled update only clears the strip.
-  await send('phase', { step: 'checking', text: '正在检查本机更新…' });
-  await expect(strip).toBeVisible();
-  await send('result', { status: 'cancelled', message: '' });
-  await expect(strip).toHaveCount(0);
-  await expect(notice).toHaveText('本机更新失败，已恢复更新前的版本。');
-});
-
 test('side panels take focus, close with Esc, keep a choice per page, and make covered panes inert', async ({ page }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Pi 历史', exact: false }).click();

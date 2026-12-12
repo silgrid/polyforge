@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { ClaudeLogin } from './ClaudeLogin.tsx';
 import { AppearancePage, appearanceSummary, PreferencesPage, TerminalPage, terminalSummary } from './SettingsInterface.tsx';
-import { SettingsEnvironment } from './SettingsEnvironment.tsx';
 import { SettingsFeedback } from './SettingsFeedback.tsx';
 import { SettingsGitPage } from './SettingsGitHub.tsx';
 import { SettingsHealth } from './SettingsHealth.tsx';
@@ -110,7 +109,6 @@ export const settingsNav: readonly SettingsNavGroup[] = [
     { id: 'github', label: 'Git 与 GitHub', icon: 'link', scope: 'host', render: ({ props }) => <SettingsGitPage connected={connected(props)} /> },
     // 对外访问 (owner 12-06, polyforge#314): sections 'tailscale' and 'devices' (手机; focus 'pair' its 添加手机).
     { id: 'remote', label: '对外访问', icon: 'globe', scope: 'host', render: ({ props }) => <SettingsRemoteAccess connected={connected(props)} /> },
-    { id: 'environment', label: '开发环境', icon: 'code', desktopOnly: true, scope: 'host', render: ({ props }) => <SettingsEnvironment connected={connected(props)} /> },
     { id: 'debug', label: '调试', icon: 'bug', shown: () => onPhone(), remember: false, render: ({ props, active }) => props.debugPanel?.(active) },
   ] },
   { id: 'agents', pages: [

@@ -1,10 +1,8 @@
 // carries: apps/client/src/renderer/debug/*, apps/workstation/service/host-resources*
 // The 调试 panel's 主机资源 card on a desktop (client README「调试面板」, polyforge#315): on top of the side panel, one
-// GET /api/workstation/resources every 5 s while it shows and the page is visible; a Linux host's own limits, a Mac's
-// virtual machine's, nothing readable, a host without the route; the sentence that this is not the machine under the
-// host, with 「去设置」 in the Mac app (设置 › 此主机 › 资源与安装) and the docker update command in a browser; the time
-// choice beside the title, its history from the host on opening and on each switch, remembered for the host, and the
-// note when the window reaches back before the host started.
+// GET /api/workstation/resources every 5 s while it shows and the page is visible; a host's own limits, nothing
+// readable, a host without the route; the time choice beside the title, its history from the host on opening and on each
+// switch, remembered for the host, and the note when the window reaches back before the host started.
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 
@@ -17,18 +15,6 @@ const panel = (page: Page) => page.getByRole('complementary', { name: '调试', 
 const card = (page: Page) => panel(page).getByRole('region', { name: '主机资源', exact: true });
 const tile = (page: Page, name: string) => card(page).getByRole('region', { name, exact: true });
 const resourceReads = (seen: string[]) => seen.filter(path => path === '/api/workstation/resources');
-
-/** A page in the Mac app showing this Mac's own host (its host list: that one row, current and local). */
-async function macApp(page: Page) {
-  await page.addInitScript(() => {
-    const rows = [{ id: 'local', local: true, name: '本机', origin: location.origin, current: true, status: 'online' }];
-    Object.assign(window, { polyforgeClient: { setThemeSource() {}, workstations: {
-      list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: async () => 'k', test: async () => ({ ok: true }),
-      add: async () => ({ ok: true }), open: async () => ({ ok: true }), update: async () => ({ ok: true }), remove: async () => ({ ok: true }),
-      signInAgain: async () => ({ ok: true }), installerSource: async () => null,
-    } } });
-  });
-}
 
 async function signedIn(page: Page, resources: string, more: Record<string, unknown> = {}) {
   expect((await page.request.post('/__fixture/reset', { data: { resources, ...more } })).ok()).toBe(true);
@@ -52,9 +38,8 @@ async function hide(page: Page, hidden: boolean) {
   }, hidden);
 }
 
-test("a Linux host in a browser: its own limits, curves after two reads, each disk once, and the server's command", async ({ page, context }) => {
+test('a Linux host in a browser: its own limits, curves after two reads, each disk once', async ({ page }) => {
   await page.clock.install();
-  await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await signedIn(page, 'linux');
   const log = recorder(page);
   await page.getByRole('button', { name: '调试', exact: true }).click();
@@ -79,13 +64,7 @@ test("a Linux host in a browser: its own limits, curves after two reads, each di
   await expect(tile(page, 'CPU').locator('.debug-tile-head > span')).toHaveText(/核$/, { timeout: 12_000 });
   await expect(tile(page, '网络')).toContainText(/接收 [\d.]+ [KM]B\/s/);
   await expect(tile(page, '网络').getByRole('img')).toHaveAccessibleName(/^网络，最近 5 分钟/);
-  // Not the machine under the host: in a browser, the command for the server, with the limits it has now.
-  const hint = card(page).locator('.debug-resources-hint');
-  await expect(hint).toContainText('不代表宿主机的资源，如要调整可在 Mac 应用的设置里调整，或在服务器上执行：');
-  await expect(hint.locator('pre')).toContainText('docker update --cpus 2.8 --memory 6144m --memory-swap 6144m "$station"');
-  await expect(card(page).getByRole('button', { name: '去设置' })).toHaveCount(0);
-  await hint.getByRole('button', { name: /复制/ }).click();
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('label=com.docker.compose.service=station');
+  await expect(card(page).locator('.debug-resources-hint')).toHaveCount(0);
   // About one read in 5 s.
   const from = resourceReads(log.seen).length;
   await page.clock.runFor(10_500);
@@ -94,23 +73,6 @@ test("a Linux host in a browser: its own limits, curves after two reads, each di
   expect(reads).toBeLessThanOrEqual(3);
   if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-linux.png` });
   log.stop();
-});
-
-test("a Mac's own host in the Mac app: the virtual machine's limits, 「去设置」 opens 此主机 on 资源与安装", async ({ page }) => {
-  await macApp(page);
-  await signedIn(page, 'mac');
-  await page.getByRole('button', { name: '调试', exact: true }).click();
-  await expect(tile(page, 'CPU')).toContainText('上限 4 核（虚拟机上限）');
-  await expect(tile(page, '内存')).toContainText('上限 8 GB（虚拟机上限）');
-  await expect(card(page)).toContainText('不代表宿主机的资源，如要调整可去设置里调整');
-  await expect(card(page).locator('pre')).toHaveCount(0);
-  await expect(tile(page, 'CPU').locator('.debug-tile-head > span')).toHaveText(/核$/, { timeout: 12_000 });
-  if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-mac.png` });
-  await card(page).getByRole('button', { name: '去设置', exact: true }).click();
-  const settings = page.getByRole('dialog', { name: '设置', exact: true });
-  await expect(settings.getByRole('heading', { name: '此主机' })).toBeVisible();
-  await expect(settings.getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab', { name: '资源与安装', exact: true }))
-    .toHaveAttribute('aria-selected', 'true');
 });
 
 test('nothing readable: 读不到 CPU 上限, 读不到内存上限, no network, no curve; the rest of the panel stays', async ({ page }) => {
@@ -122,7 +84,6 @@ test('nothing readable: 读不到 CPU 上限, 读不到内存上限, no network,
   await expect(tile(page, '网络')).toHaveCount(0);
   await expect(tile(page, '读写')).toHaveCount(0);
   await expect(card(page).locator('.debug-chart, .debug-ring')).toHaveCount(0);
-  await expect(card(page).locator('pre')).toContainText('docker update --cpus 4 --memory 8192m');
   await expect(panel(page).getByRole('region', { name: '本页面', exact: true })).toContainText('浏览器');
   if (shots) await page.screenshot({ path: `${shots}/desktop-1440-resources-none.png` });
 });

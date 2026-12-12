@@ -1,5 +1,5 @@
-// The SSH install's login (main/remote-install.ts) against the fake host of remote-install-fixture.ts: host keys,
-// password and key logins, unreachable targets, and what a closed dialog, a quit or a hung server leave behind.
+// The SSH login (main/remote-install.ts) against the fake host of remote-install-fixture.ts: host keys, password and
+// key logins, unreachable targets, and what a closed dialog leaves behind.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { generateKeyPairSync } from 'node:crypto';
@@ -8,20 +8,9 @@ import { createServer } from 'node:net';
 import type { AddressInfo, Socket } from 'node:net';
 import { join } from 'node:path';
 import test from 'node:test';
-import { hostTagVersion } from '../src/main/remote-install.ts';
 import { fingerprint } from '../src/main/ssh-session.ts';
 import { KNOWN_HOSTS_FILE, SSH_DIR } from '../src/main/ssh-identity.ts';
-import { code, hostKey, sshServer, source, plan, installer, session, within, started, until, type Server } from './remote-install-fixture.ts';
-
-test('a host image tag names its version: any release of the release order (dev, rc, the bridge, X.dev.N); nothing else', { timeout: 10_000 }, () => {
-  for (const [tag, version] of [
-    ['polyforge-base:0.3.0-dev.26', 'v0.3.0-dev.26'], ['polyforge-base:0.3.0-rc.1', 'v0.3.0-rc.1'], ['polyforge-base:0.3.0', 'v0.3.0'],
-    ['polyforge-base:0.3.0-rc.3.1', 'v0.3.0-rc.3.1'], ['polyforge-base:0.3.0-rc.4.dev.1', 'v0.3.0-rc.4.dev.1'],
-    ['polyforge-base:0.3.0-rc.3.2', undefined],
-    ['ghcr.io/silgrid/polyforge-workstation:v0.3.0-dev.18', 'v0.3.0-dev.18'], ['polyforge-base:0.3.0-beta.1', undefined],
-    ['polyforge-base:latest', undefined], ['other:0.3.0-rc.1', undefined],
-  ] as const) assert.equal(hostTagVersion(tag), version, tag);
-});
+import { code, hostKey, sshServer, installer, session, within, until, type Server } from './remote-install-fixture.ts';
 
 test('an unknown server asks for its fingerprint first; the confirmed key is remembered after the key exchange', async () => {
   const server = await sshServer();
@@ -147,46 +136,6 @@ test('nothing reaches the SSH port: unreachable; a bad target or auth is a form 
   assert.equal(code(await core.connect(1, { host: 'h.example.com', port: 22, user: 'root', auth: { method: 'password', password: ' ' } })), 'invalid');
 });
 
-test('a cancel, then the quit: each waits its own time, so the quit ends within its own wait, not the cancel\'s', async () => {
-  const server = await sshServer({ env: { FAKE_INSTALL: 'stubborn' } });
-  const { core, events, done } = installer();
-  try {
-    const id = await session(core, server);
-    const run = await core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
-    assert.equal(run.ok, true);
-    if (!run.ok) return;
-    while (!started(events, run.run)) await new Promise(resolve => setTimeout(resolve, 20));
-    // ⌘W (or 取消) first: the page's close waits up to 100 s for the Ctrl-C.
-    void core.cancel(1, run.run);
-    const began = Date.now();
-    assert.equal(await within(8000, core.cancelAll(1000).then(() => 'ended')), 'ended');
-    assert.ok(Date.now() - began < 5000, `${Date.now() - began} ms`);
-    assert.equal(code(await done(run.run)), 'cancelled');
-    assert.equal(core.running, false);
-    assert.equal(server.execs.filter(exec => exec.script.startsWith('kill -INT')).length, 1);
-  } finally { await server.close(); }
-});
-
-test('a page that goes away while a request still reads the server starts nothing: cancelled, no run', async () => {
-  const server = await sshServer();
-  let release!: () => void;
-  const gate = new Promise<void>(resolve => { release = resolve; });
-  let reads = 0;
-  // The second read is inside the request (found), after the key login.
-  const { core, calls } = installer({ installerSource: async () => { if (++reads === 2) await gate; return source; } });
-  try {
-    const id = await session(core, server);
-    const pending = core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } });
-    while (reads < 2) await new Promise(resolve => setTimeout(resolve, 20));
-    core.closeOwner(1);
-    release();
-    assert.equal(code(await pending), 'cancelled');
-    assert.equal(core.running, false);
-    assert.ok(!server.execs.some(exec => exec.script.includes('install-workstation.sh')));
-    assert.deepEqual(calls.add, []);
-  } finally { await server.close(); }
-});
-
 test('closing the dialog abandons its login: close(attempt) drops the connection at once, and no session is left', async () => {
   // A server that takes the TCP connection, reads and never says a word: the login would wait for its ready timeout.
   const sockets = new Set<Socket>();
@@ -219,43 +168,4 @@ test('closing the dialog abandons its login: close(attempt) drops the connection
     for (const socket of sockets) socket.destroy();
     await new Promise(resolve => silent.close(resolve));
   }
-});
-
-test('closing the dialog during the precheck drops its SSH connection at once: cancelled, the session gone', async () => {
-  // dockerd hangs: without the close the precheck would wait for reportWait.
-  const server = await sshServer({ env: { FAKE_DOCKER_HANG: '1' } });
-  const { core } = installer({ reportWait: 30_000 });
-  try {
-    const id = await session(core, server);
-    const precheck = core.precheck(1, id, plan);
-    assert.ok(await until(() => server.execs.length > 0 && server.open > 0));
-    const began = Date.now();
-    await core.close(1, id);
-    assert.equal(code(await within(3000, precheck) as object), 'cancelled');
-    assert.ok(Date.now() - began < 3000, `${Date.now() - began} ms`);
-    assert.ok(await until(() => server.open === 0), 'the server still has the connection');
-    assert.equal(code(await core.precheck(1, id, plan)), 'not-found');
-  } finally { await server.close(); }
-});
-
-test('a report the server never finishes (a hung dockerd) ends as a timeout and frees the session', async () => {
-  const server = await sshServer({ env: { FAKE_DOCKER_HANG: '1' } });
-  const { core } = installer({ reportWait: 500 });
-  try {
-    const id = await session(core, server);
-    const hosts = await within(8000, core.hosts(1, id));
-    assert.equal(code(hosts as object), 'timeout');
-    // Not busy any more: the next request runs (and meets the same hung Docker).
-    assert.equal(code(await within(8000, core.precheck(1, id, plan)) as object), 'timeout');
-  } finally { await server.close(); }
-});
-
-test('an install without the app\'s own installer source says so, not that the form is wrong', async () => {
-  const server = await sshServer();
-  const { core } = installer({ installerSource: async () => null });
-  try {
-    const id = await session(core, server);
-    assert.deepEqual(await core.install(1, id, { name: '办公室', plan, key: { kind: 'new', key: 'k-0123456789' } }),
-      { ok: false, code: 'remote-failed', message: '读不到本应用自带的安装包信息，请重试；仍失败时重新安装 Mac 应用。' });
-  } finally { await server.close(); }
 });

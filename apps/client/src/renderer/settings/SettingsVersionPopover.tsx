@@ -5,17 +5,13 @@ import { releasesUrl } from '../../shared/client-app-bridge.ts';
 import { updateRefusal } from '../../shared/bundle-update-reasons.ts';
 import { clientApp } from '../client-workstations.ts';
 import { cancelHostUpdate, confirmHostUpdate, hostUpdateText, probeHostUpdate, startHostUpdate, useHostUpdate } from '../host-update.ts';
-import { localBridge } from '../LocalUpdateStatus.tsx';
 import { installAppUpdate, useUpdateNews } from '../update-watch.ts';
 import type { SettingsComponentsCheck, SettingsSnapshot } from './types.ts';
 import { Button, Icon, useSettingsAction } from './ui.tsx';
-import { closeTerminals, readHostInfo, runningTerminals } from './workstation-settings-client.ts';
-import { channelNames } from './SettingsHostUpdateChannel.tsx';
 import './settings-version.css';
 
-// The Bundle layer of the two-layer update (owner 2026-12-03): the rail's version is the Bundle, checked and updated in
-// the container (host-update.ts), no container swap. A newer Bundle that needs a newer base image says 「需要先更新镜像」
-// and opens 设置 › 主机 › 此主机 ›「镜像版本」, the image layer. The Mac app checks and installs itself from its menu.
+// The rail's version is the host's Bundle, checked and updated by the host (host-update.ts). The Mac app checks and
+// installs itself from its menu.
 // 「更新到 X」 names the version and asks first (K6): the update restarts the host's service.
 type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> & {
   loading: boolean;
@@ -32,17 +28,11 @@ type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> &
    * asks for it): one popover per page takes it, the rail's brand.
    */
   fromMenu?: boolean;
-  /**
-   * 「需要先更新镜像」's button: opens 设置 › 主机 › 此主机 at 「镜像版本」 (the image layer, owner 2026-12-03). Without
-   * it the popover only says so.
-   */
-  onOpenImage?: () => void;
 };
 
 /**
- * The update of the page's host. The desktop client updates its local workstation itself (the bridge); any other page
- * asks its host to update itself (host-update.ts). An update closes the workstation's terminals: with some running, `run`
- * first asks (`terminals`, their count) and `confirm` closes them before the update starts.
+ * The update of the page's host: the page asks its host to update itself (host-update.ts). An update closes the
+ * workstation's terminals: `terminals` (their count) asks first and `confirm` closes them before the update starts.
  */
 type HostUpdateControl = {
   run: (version: string) => void; confirm: () => void; cancel: () => void; terminals?: number; pending: boolean; error: string;
@@ -78,26 +68,8 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
       element.focus();
     });
   }, [fromMenu]);
-  // Outlives the popover, so a running local update still shows when it opens again.
-  const update = useSettingsAction();
-  // The running terminals the user is asked about before an update closes them.
-  const [terminals, setTerminals] = useState<number>();
-  const bridge = localBridge();
   const host = useHostUpdate();
-  const hostUpdate: HostUpdateControl = typeof bridge?.update === 'function' ? {
-    run: () => void update.run(async () => {
-      const running = await runningTerminals();
-      if (running) setTerminals(running);
-      else await bridge.update!();
-    }),
-    confirm: () => void update.run(async () => {
-      setTerminals(undefined);
-      await closeTerminals();
-      await bridge.update!();
-    }),
-    cancel: () => setTerminals(undefined),
-    terminals, pending: update.pending, error: update.error, progress: '正在更新本机…',
-  } : {
+  const hostUpdate: HostUpdateControl = {
     run: version => void startHostUpdate(version),
     confirm: confirmHostUpdate,
     cancel: cancelHostUpdate,
@@ -184,7 +156,7 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
   </>;
 }
 
-function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, onOpenImage, titleId, hostUpdate: update }: Props & {
+function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, titleId, hostUpdate: update }: Props & {
   titleId: string; hostUpdate: HostUpdateControl;
 }) {
   const action = useSettingsAction();
@@ -195,25 +167,7 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   const request = useRef<AbortController>(null);
   const checked = useRef(false);
   const [report, setReport] = useState<SettingsComponentsCheck>();
-  const [channelName, setChannelName] = useState<string | null>();
-  useEffect(() => {
-    const controller = new AbortController();
-    let saved = false;
-    readHostInfo(controller.signal).then(state => { if (!saved) setChannelName(state.channel); }, () => {});
-    const changed = (event: Event) => {
-      saved = true;
-      controller.abort();
-      request.current?.abort();
-      setReport(undefined);
-      setAsking(false);
-      setChannelName((event as CustomEvent<string | null>).detail);
-    };
-    window.addEventListener('pf-host-update-channel-changed', changed);
-    return () => {
-      controller.abort(); request.current?.abort();
-      window.removeEventListener('pf-host-update-channel-changed', changed);
-    };
-  }, []);
+  useEffect(() => () => request.current?.abort(), []);
   // A host update another window started shows from the first opening on.
   useEffect(() => { update.probe?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   // Opening checks at once, as soon as the workstation's settings are read.
@@ -229,13 +183,11 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
   const previous = bundlePreviousVersion === undefined ? bundleReport?.previous : bundlePreviousVersion;
   const pending = action.pending || loading;
   // The channel's answer: `latest` when this version is the newest, else the version to update to.
-  let channel: { latest: true } | { update: string } | { note: string } | { blocked: string; message?: string; image?: { level?: number } } | undefined;
+  let channel: { latest: true } | { update: string } | { note: string } | { blocked: string; message?: string } | undefined;
   if (bundleReport) {
-    const { current, latest, upgradable, blocked, blockedMessage, requiredBase } = bundleReport;
+    const { current, latest, upgradable, blocked, blockedMessage } = bundleReport;
     channel = upgradable ? { update: latest } : latest === current ? { latest: true }
-      // A newer release that needs a newer base image (M's stage 1 `blocked: 'base-required'`): the image layer first.
-      : blocked === 'base-required' ? { blocked: `有新版本 ${latest}，需要先更新镜像`, image: { level: requiredBase } }
-      // Any other refusal: the host's sentence says why.
+      // A refusal: the host's sentence says why.
       : blocked ? { blocked: `有新版本 ${latest}，暂时不能在应用内更新`,
         message: blockedMessage ?? updateRefusal(blocked, '主机') ?? `${latest} 暂时不能在应用内更新（${blocked}）。` }
       : { note: `暂无可用更新（频道 ${latest}）` };
@@ -281,13 +233,7 @@ function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, 
       <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
         {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>
       {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{line.text}</p>}
-      {channelName && <p className="pf-version-channel">更新频道：{channelNames[channelName] ?? channelName}</p>}
       {channel && 'blocked' in channel && !update.pending && channel.message && <p className="pf-version-blocked" role="note">{channel.message}</p>}
-      {channel && 'blocked' in channel && channel.image && !update.pending && <>
-        <p className="pf-version-blocked" role="note">{channel.image.level
-          ? `需 base level ${channel.image.level} 的镜像：先在「镜像版本」更新。` : '需更新的镜像：先在「镜像版本」更新。'}</p>
-        {onOpenImage && <Button kind="primary" size="small" onClick={onOpenImage}>前往镜像设置</Button>}
-      </>}
       {updateTo && (update.terminals ? <div className="pf-version-confirm">
         <p role="alert">有 {update.terminals} 个终端在运行，更新会关闭它们。</p>
         <Button size="small" onClick={update.cancel}>取消</Button>

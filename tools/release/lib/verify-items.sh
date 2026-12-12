@@ -25,7 +25,7 @@ sub() {
 }
 
 # The checks, in the order verify runs and reports them.
-VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test
+VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop service-typecheck service-test
   kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test)
 
 # ---------------------------------------------------------------- inputs (owner 12-05)
@@ -49,19 +49,18 @@ CLIENT_SPEC_FILES=('apps/client/test/*.spec.ts')
 CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/client/playwright.config.ts)
 CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
-CLIENT_LOCAL=(apps/client/test/local-workstation-smoke.mjs apps/client/test/local-workstation-update-smoke.mjs)
 # what the client's tests read outside apps/client (test/inputs-reach.mjs keeps these lists whole): the unit tests the
 # brand icons, the Android launcher icon and the home page's favicon (brand-icon), the stage 0 and launcher sources
-# they read (bundle-update-reasons), the installer (workstation-install), the Mac start (package-mac via its test); the
+# they read (bundle-update-reasons), the installer (workstation-install); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  'internal/bootloader/*' 'apps/workstation/launcher/*' apps/workstation/install-workstation.sh apps/workstation/kiri/start.mjs)
+  'internal/bootloader/*' 'apps/workstation/launcher/*' apps/workstation/install-workstation.sh)
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the host checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/service/adapters/*.test.ts'
   'apps/workstation/service/pi-extensions/test/*.test.ts')
-WS_KIRI_BUNDLE_TESTS=('apps/workstation/kiri/*.test.mjs' 'apps/workstation/bundle/*.test.mjs')
+WS_KIRI_BUNDLE_TESTS=('apps/workstation/bundle/*.test.mjs')
 WS_BOOT_TESTS=('apps/workstation/boot/*.test.mjs')   # boot/*.test.mjs and boot/test/vectors/*.test.mjs
 WS_LAUNCHER_TESTS=('apps/workstation/launcher/test/*.test.mjs')
 WS_LAUNCHER_READS=('internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum apps/workstation/bundle/station-src.ts apps/workstation/test-host.mjs)
@@ -106,33 +105,24 @@ verify_item() {
   local -a pidns=(unshare -n -p -f --mount-proc sh -c 'ip link set lo up && exec "$@"' netns)   # the same, own pid namespace too
   case $name in
     # tsc over src/ and test/*.ts (tsconfig include): the unit and browser test files are its inputs, the .mjs smokes not
-    typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
+    typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub typecheck "$client" npm run typecheck ;;
     test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_SPEC_FILES[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
-        "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" &&
+        "${WS_SERVICE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" &&
       sub test-unit "$client" npm run test:unit ;;
     # VERIFY_BROWSER_WORKERS: the Playwright workers (CLIENT_BROWSER_WORKERS, the client's playwright.config.ts) when given
     test-browser) inputs "${CLIENT_IN[@]}" "${CLIENT_BROWSER_READS[@]}" "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_E2E[@]}" \
-        "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
+        "${CLIENT_DESKTOP[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-browser "$client" "${netns[@]}" env CLIENT_FIXTURE_PORT=4490 \
         ${VERIFY_BROWSER_WORKERS:+"CLIENT_BROWSER_WORKERS=$VERIFY_BROWSER_WORKERS"} npm run test:browser -- --reporter=line \
         --output="$VERIFY_OUT/test-results" ;;
     # the e2e starts the host service from source with the repo's workflows (and the rest of apps/workstation it reads)
     test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/workstation/*' "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
-        "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_TESTS[@]}" &&
+        "${CLIENT_DESKTOP[@]}" "${WS_TESTS[@]}" &&
       sub test-e2e-workstation "$client" "${netns[@]}" npm run test:e2e:workstation ;;
     test-desktop) inputs "${CLIENT_IN[@]}" tools/release/lib/run-desktop-smoke.sh --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
-        "${CLIENT_E2E[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
+        "${CLIENT_E2E[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-desktop "$work" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/desktop" ;;
-    # The two local Kiri smokes (client test:local): the Mac's own host start and its Bundle update against fixtures;
-    # they listen on the fixed 127.0.0.1:30143 (a host listener there would fail them) and load it in Electron's Chromium.
-    # run-desktop-smoke.sh copies apps/workstation for them (../workstation/kiri/start.mjs and its fixtures).
-    # Also in their own pid namespace: the app tells its bundled Kiri daemon from another's by /bin/ps -A
-    # (local-resources.ts), so a Kiri running on this machine (a polyforge host's own engine) would show as another's
-    # and fail the limits steps; there ps sees only the smoke's stand-in daemons (rc.1).
-    test-local) inputs "${CLIENT_IN[@]}" 'apps/workstation/*' tools/release/lib/run-desktop-smoke.sh --not "${CLIENT_UNIT[@]}" \
-        "${CLIENT_SPECS[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${WS_TESTS[@]}" &&
-      sub test-local "$work" "${pidns[@]}" bash "$LIB/run-desktop-smoke.sh" source "$client" "$work/local" test:local ;;
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
@@ -143,14 +133,14 @@ verify_item() {
         'test/fixtures/transcripts/*' &&
       sub service-test "$apps/workstation/service" npm test ;;
     # M (two-stage launcher): the image's stage 0 (boot/, with its power-loss matrix and the frozen vectors), stage 1
-    # (launcher/test, two-stage with the real bootloader), the Mac start/export (kiri/), packaging (bundle/), the channel's
+    # (launcher/test, two-stage with the real bootloader), packaging (bundle/), the channel's
     # signer and downloader (channel/: envelope.mjs, segfetch.sh in dash and bash), the v0.2 migration (migrate-v02/),
     # the home page and install-mac.sh (site/).
     # bundle/ packages the service, launcher, pf (packages/), workflows/ and the skills: all of apps/workstation
     kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' 'internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" \
         "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}" &&
-      sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/kiri/*.test.mjs workstation/bundle/*.test.mjs' ;;
+      sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs' ;;
     boot-test) inputs 'apps/workstation/boot/*' 'apps/workstation/channel/*' 'apps/workstation/launcher/*' \
         'internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum "${GATE_STATION[@]}" \
         --not "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
@@ -331,8 +321,8 @@ VERIFY_LANES=(test-browser launcher-test channel-test 'kiri-bundle-test boot-tes
 # heavy lock for them all. They share nothing: the browser lane is in a network namespace of its own (its fixture port
 # 4490, the specs' servers), writes VERIFY_OUT/test-results and the client's .cache/browser-fixture-4490*; the station
 # checks serve HTTP in namespaces of their own or on ports the system picks, every temporary directory a mkdtemp
-# (tools/test-station.sh runs the same commands at once); test-desktop and test-local build copies of the client under
-# WORK; the e2e's build:web writes its own directory; Xvfb (desktop, local) picks a free display. Serial instead when
+# (tools/test-station.sh runs the same commands at once); test-desktop builds a copy of the client under WORK; the e2e's
+# build:web writes its own directory; Xvfb picks a free display. Serial instead when
 # VERIFY_PARALLEL=0, when only one lane has checks, or when the 1-minute load average is above
 # VERIFY_PARALLEL_MAX_LOAD (default 3/4 of the CPUs) still after up to 2 minutes of waiting for it to drop (the load a
 # gate's previous group leaves decays within that; a machine busy with other work stays above it). The browser lane's Playwright workers: VERIFY_BROWSER_WORKERS

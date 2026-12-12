@@ -151,8 +151,8 @@ async function fakeHost(label, hostKey, { tls = false, hostName = '127.0.0.1', b
   return host;
 }
 
-const launcherApi = ['addWorkstation', 'cancel', 'dark', 'forceQuit', 'localAvailability', 'nativeSetup', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations',
-  'openWorkstation', 'startLocal', 'workstations'];
+const launcherApi = ['addWorkstation', 'dark', 'forceQuit', 'nativeSetup', 'onQuit', 'onStatus', 'onTheme', 'onWorkstations',
+  'openWorkstation', 'workstations'];
 const addressKey = 'polyforge.workstation.address';
 const partition = origin => `workstation-${createHash('sha256').update(origin).digest('hex')}`;
 const field = (launcher, label) => launcher.getByLabel(label, { exact: true });
@@ -499,18 +499,15 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook, the hosts, the SSH install, the menu's host update, 设置, the app's newer release
+  // The page bridge: the theme hook, the hosts, the SSH login, the menu's host update, 设置, the app's newer release
   // (the rail's mark reads it; installing stays the app menu's 「检查更新…」) and the update channel.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
     ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'appUpdate', 'updateChannel']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
-  // An older Bundle's page reports dev eligibility on every check, unguarded: the app takes it and does nothing.
-  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.updateChannel).sort()), ['eligible', 'get', 'set']);
-  assert.equal(await remote.evaluate(() => window.polyforgeClient.updateChannel.eligible(true)), undefined);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.updateChannel).sort()), ['get', 'set']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
-    'cancel', 'checkAihubUpgrade', 'close', 'connect', 'connectExisting', 'dismissAihubUpgrade', 'dismissImageUpgrade', 'fetchHostCa',
-    'forgetAihubTarget', 'hosts', 'identity', 'imageUpgradeJob', 'install', 'installDocker', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade',
-    'precheck', 'saveAihubTarget', 'startAihubUpgrade', 'startExisting', 'startImageUpgrade', 'targets', 'updateResources']);
+    'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'onAihubUpgrade', 'saveAihubTarget',
+    'startAihubUpgrade', 'targets']);
   // A shared AIHub's SSH target and upgrade (polyforge#302) answer through the main process: none saved, so no job, and a
   // check or start is refused before any login; a session that is not this page's saves nothing.
   assert.deepEqual(await remote.evaluate(() => window.polyforgeClient.remoteInstall.aihubTargets()), {});
@@ -519,12 +516,8 @@ try {
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startAihubUpgrade('https://hub.example.test',
     { kind: 'drill', version: '0.3.0-rc.1' }))).code, 'not-found');
   assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.saveAihubTarget('0123456789abcdef', 'https://hub.example.test'))).code, 'not-found');
-  // The image upgrade jobs answer through the main process: none for a host, a start for a host not saved is refused.
-  assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.imageUpgradeJob('r-00000000000000ff')), null);
-  assert.equal((await remote.evaluate(() => window.polyforgeClient.remoteInstall.startImageUpgrade('r-00000000000000ff'))).code, 'not-found');
-  assert.equal(await remote.evaluate(() => window.polyforgeClient.remoteInstall.dismissImageUpgrade('r-00000000000000ff')), undefined);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.workstations).sort()), ['abort', 'add', 'generateKey',
-    'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'removeCurrent', 'signInAgain', 'test', 'update']);
+    'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update']);
   // 测试 and 添加 that the page abandons (its add dialog closed, owner 12-03): the request to the host stops at once
   // instead of after its 5 s probe wait, 添加 saves nothing, and an id another page or no call has changes nothing.
   const abandoned = await remote.evaluate(async origin => {
@@ -549,9 +542,7 @@ try {
   const officeRow = { id: officeId, local: false, name: '办公室', origin: office.origin, status: 'online', proxy: 'system' };
   assert.deepEqual(await client(remote, 'list()'), [{ ...officeRow, current: true }]);
   assert.match(await client(remote, 'generateKey()'), /^[A-Za-z0-9_-]{43}$/);
-  // This app has no own host image (Linux): no installer source, so the page hides 「新建 Docker 主机」.
-  assert.equal(await client(remote, 'installerSource()'), null);
-  // The SSH install runs ssh2 in the bundled main process, pure JavaScript: no .node file in the build, and both
+  // The SSH login runs ssh2 in the bundled main process, pure JavaScript: no .node file in the build, and both
   // optional native requires still sit in their try blocks. index.js leaves ssh2 to a chunk loaded on first use.
   if (appDir) {
     const main = resolve(appDir, 'out/main');
@@ -665,8 +656,6 @@ try {
   await expect.poll(backgrounds).toEqual(['#ecf3f0']);
   await expect(remote.getByText('已登录')).toBeVisible();
   assert.deepEqual(await client(remote, `open('local')`), { ok: false, code: 'not-found', message: '找不到这个主机，它可能已被移除。' });
-  // No 本机 in this app (Linux): removing the shown host has nowhere to switch to first, so nothing is deleted.
-  assert.deepEqual(await client(remote, `removeCurrent(${JSON.stringify(officeId)})`), { ok: false, code: 'busy', message: '请先切换到其他主机，再移除它。' });
   assert.deepEqual(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.name), ['办公室', '实验室']);
   await expect.poll(() => visible(app)).toEqual([officeApp]);
   // 「检查主机更新…」 for a remote host: off until the shown page listens (polyforgeClient.onHostUpdateRequest), then it

@@ -16,7 +16,7 @@ type Event = { preventDefault(): void; prevented: boolean };
 const event = (): Event => ({ prevented: false, preventDefault() { this.prevented = true; } });
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
-function harness(options: { local?: boolean; remote?: boolean; held?: () => boolean; mode?: () => HostMode } = {}) {
+function harness(options: { local?: boolean; remote?: boolean; mode?: () => HostMode } = {}) {
   const local = options.local ?? true;
   let resolveStop!: () => void;
   let rejectStop!: (error: Error) => void;
@@ -24,9 +24,7 @@ function harness(options: { local?: boolean; remote?: boolean; held?: () => bool
   const calls = { begin: 0, quit: 0, exit: 0, hide: 0 };
   // Whether each begin kept this Mac's host running (the background mode's quit).
   const kept: boolean[] = [];
-  // What a forced quit does before it exits (index.ts: the copied host key leaves the clipboard), in order.
   const forced: string[] = [];
-  let finishCleanup!: () => void;
   const views: QuitView[] = [];
   let now = 0;
   const tickers = new Set<() => void>();
@@ -61,7 +59,6 @@ function harness(options: { local?: boolean; remote?: boolean; held?: () => bool
   };
   const flow = quitFlow({
     mode: options.mode ?? (() => 'foreground'),
-    held: options.held ?? (() => false),
     begin(keep) {
       calls.begin++;
       kept.push(keep);
@@ -71,10 +68,6 @@ function harness(options: { local?: boolean; remote?: boolean; held?: () => bool
     show: view => views.push(view),
     quit: () => app.quit(),
     exit: () => { forced.push('exit'); app.exit(); },
-    cleanup: () => {
-      forced.push('cleanup');
-      return new Promise<void>(resolve => { finishCleanup = resolve; });
-    },
     clock: {
       now: () => now,
       every(_ms, tick) {
@@ -83,13 +76,11 @@ function harness(options: { local?: boolean; remote?: boolean; held?: () => bool
       },
     },
   });
-  // remote-install.ts's quit gate comes first and prevents the quit while its question is up.
-  beforeQuit.push(event => { if (options.held?.()) event.preventDefault(); });
   beforeQuit.push(event => flow.beforeQuit(event));
   windowClose.push(event => flow.closeWindow(event));
   // The menu's ⌘W and ⌘Q (app-menu.ts) by their roles, as Electron runs them.
   const menu = applicationMenu('darwin', {
-    openSettings() {}, connectionSettings() {}, reloadWorkstation() {}, updateWorkstation() {}, cancelLocalUpdate() {},
+    openSettings() {}, connectionSettings() {}, reloadWorkstation() {}, updateWorkstation() {},
   });
   const roles = menu.flatMap(item => item.submenu as MenuItemConstructorOptions[]).map(item => item.role);
   const role = (name: 'close' | 'quit') => {
@@ -101,7 +92,7 @@ function harness(options: { local?: boolean; remote?: boolean; held?: () => bool
     for (const tick of [...tickers]) tick();
   };
   return {
-    flow, app, calls, kept, views, state, closeWindow, role, advance, tickers, forced, finishCleanup: () => finishCleanup(),
+    flow, app, calls, kept, views, state, closeWindow, role, advance, tickers, forced,
     resolveStop: () => resolveStop(), rejectStop: (error: Error) => rejectStop(error),
   };
 }
@@ -159,14 +150,8 @@ test('a stop that takes longer than the patience offers 强制退出 while it st
   assert.deepEqual(h.views.at(-1), { phase: 'slow', seconds: QUIT_PATIENCE_MS / 1_000, remote: false });
   assert.deepEqual(h.state, { ended: false, windowOpen: true });
   h.flow.forceQuit();
-  // app.exit() skips will-quit and its cleanup: the forced quit runs it first and exits only once it is done.
-  assert.deepEqual(h.forced, ['cleanup']);
-  assert.equal(h.state.ended, false);
   h.flow.forceQuit();
-  assert.deepEqual(h.forced, ['cleanup']);
-  h.finishCleanup();
-  await settle();
-  assert.deepEqual(h.forced, ['cleanup', 'exit']);
+  assert.deepEqual(h.forced, ['exit']);
   assert.equal(h.calls.exit, 1);
   assert.equal(h.state.ended, true);
   assert.equal(h.tickers.size, 0);
@@ -186,9 +171,7 @@ test('a stop that fails says why and offers 强制退出; the app does not quit 
   assert.deepEqual(h.state, { ended: false, windowOpen: true });
   assert.equal(h.tickers.size, 0);
   h.flow.forceQuit();
-  h.finishCleanup();
-  await settle();
-  assert.deepEqual(h.forced, ['cleanup', 'exit']);
+  assert.deepEqual(h.forced, ['exit']);
   assert.equal(h.state.ended, true);
 
   // After a failure there is nothing left to wait for: closing or quitting again quits.
@@ -220,35 +203,6 @@ test('a remote host is never stopped: with only remote pages the app quits at on
   assert.equal(copy.title, '正在保存本机现场…');
   assert.match(copy.remote, /^远程主机只断开连接，不会停止。$/);
   assert.equal(copy.force, '强制退出');
-});
-
-test('an image upgrade\'s question holds the quit: nothing stops until it is confirmed', { timeout: 10_000 }, async () => {
-  let held = true;
-  const h = harness({ held: () => held });
-  h.closeWindow();
-  assert.equal(h.calls.begin, 0);
-  assert.equal(h.flow.quitting, false);
-  assert.deepEqual(h.state, { ended: false, windowOpen: true });
-  // Confirmed (remote-install.ts quits again): the same quit as any other.
-  held = false;
-  h.app.quit();
-  assert.equal(h.calls.begin, 1);
-  h.resolveStop();
-  await settle();
-  assert.equal(h.state.ended, true);
-});
-
-test('a cleanup that never ends does not keep 强制退出 from exiting: it exits after at most 2 s', { timeout: 10_000 }, async () => {
-  const h = harness();
-  h.role('quit')();
-  h.rejectStop(new Error('无法停止本机，请检查本地运行环境。'));
-  await settle();
-  const started = Date.now();
-  h.flow.forceQuit();
-  await new Promise(resolve => setTimeout(resolve, 2_200));
-  assert.deepEqual(h.forced, ['cleanup', 'exit']);
-  assert.ok(Date.now() - started >= 1_900);
-  assert.equal(h.state.ended, true);
 });
 
 // The background mode: the red button and ⌘W only close the window — the app stays in

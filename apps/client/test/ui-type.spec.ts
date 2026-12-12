@@ -88,12 +88,6 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
     await rail.getByRole('button', { name, exact: true }).click();
     await check(`page ${name}`);
   }
-  // 数据迁移 opens only from a workspace: its 「⋯ → 导入」.
-  await rail.locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
-  await rail.locator('summary[aria-label="work 工作空间菜单"]').click();
-  await rail.getByRole('menu', { name: 'work 工作空间菜单' }).getByRole('menuitem', { name: '导入', exact: true }).click();
-  await expect(page.getByRole('main', { name: '数据迁移' })).toBeVisible();
-  await check('page 数据迁移');
   // 重建环境, from the same menu, with a list of every kind (its route scripted).
   await page.route('**/api/host/rebuild?*', route => route.fulfill({ json: rebuildList('/fixture/work') }));
   await rail.locator('.shell-directory-head').filter({ has: page.locator('summary[aria-label="work 工作空间菜单"]') }).hover();
@@ -104,12 +98,12 @@ test('on a 普通屏 small interface text takes the regular weight, its bold tit
   await rail.getByRole('button', { name: '设置', exact: true }).click();
   const settings = page.getByRole('dialog', { name: '设置', exact: true });
   await expect(settings).toBeVisible();
-  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'Git 与 GitHub', '对外访问', '开发环境', 'Harness',
+  for (const name of ['外观', '使用偏好', '终端', '此主机', '健康检查', 'Git 与 GitHub', '对外访问', 'Harness',
     '连接', '工作空间']) {
     await goToSettings(page, name);
     await check(`设置 ${name}`);
   }
-  expect(views).toHaveLength(23);
+  expect(views).toHaveLength(21);
   expect(problems).toEqual([]);
 });
 

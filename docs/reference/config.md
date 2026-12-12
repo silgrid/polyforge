@@ -46,7 +46,6 @@ Native station reads the host login key from the first line of
 The existence of `<state>/host/host-op.json` starts the engine paused;
 `pf resume --host` changes only the running engine. See the
 [service README](../../apps/workstation/service/README.md) for readiness probes.
-Launcher-managed Kiri keeps its own configuration.
 
 Native workspace registrations are kept in the existing private
 `<state>/workspaces.json` registry. The service account's `HOME` is still
@@ -58,8 +57,7 @@ trees, and the other protected locations in the
 [workspace API reference](../../apps/workstation/service/README.md#workspaces)
 are not selectable. Deregistration does not alter `cli.toml`, named Cell
 files, or anything in the workspace directory. Its existing `[workspace]`
-mappings and memory policies stay until changed separately. Kiri retains
-its first-level workspace picker and existing workspace management.
+mappings and memory policies stay until changed separately.
 
 On a first install of a new built-in AIHub store, `hostop install` runs
 `pf aihub init` and then writes `server` (the built-in AIHub's numerical
@@ -1473,7 +1471,7 @@ post-merge checks"):
 
 ```
 scoped_command=*|GOWORK=off go run ./tools/affected-specs -run
-release_check=test-local|apps/workstation/kiri/start.mjs,apps/workstation/service/*,apps/client/src/preload/*,apps/client/src/*/local-*.ts|bash tools/release/lib/run-check.sh test-local
+release_check=test-desktop|apps/client/src/main/*,apps/client/src/preload/*|bash tools/release/lib/run-check.sh test-desktop
 check=fragments-composed|full|GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && …"
 ```
 
@@ -1717,8 +1715,7 @@ rest the owner ticked. A fresh host and an imported one (polyforge#319) use
 the same declaration; a migration package carries only data.
 
 Developer toolchains (Go, Node.js versions, Rust, Java…) are not in this
-file and no host installs them: the owner installs them into `~/.local`
-(设置 › 开发环境 › 开发工具 has the prompt to give an AI agent). A tool a
+file and no host installs them: the owner installs them. A tool a
 repository's commands need on the host is a `host_requires=` line of its
 `.polyforge/verify-scope.conf`, which `pf doctor` (健康检查) probes. A
 `tools` key here is refused like any other unknown key. A repository

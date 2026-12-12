@@ -11,7 +11,6 @@ function actions() {
   const all: MenuActions = {
     checkClientUpdate: record('checkClientUpdate'), openSettings: record('openSettings'), connectionSettings: record('connectionSettings'),
     reloadWorkstation: record('reloadWorkstation'), updateWorkstation: record('updateWorkstation'),
-    cancelLocalUpdate: record('cancelLocalUpdate'),
   };
   return { all, calls };
 }
@@ -56,10 +55,10 @@ test('the edit and workstation menus keep their items; other platforms have no a
   assert.deepEqual(items(edit), ['undo:撤销', 'redo:重做', '—', 'cut:剪切', 'copy:复制', 'paste:粘贴', 'selectAll:全选']);
   assert.deepEqual(items(workstation), [
     'open-settings:设置…', 'connection-settings:切换主机', 'reload-workstation:刷新主机界面', 'update-workstation:检查主机更新…',
-    'cancel-local-update:取消本机更新', '—', 'close:关闭窗口', 'quit:退出 Polyforge',
+    '—', 'close:关闭窗口', 'quit:退出 Polyforge',
   ]);
   for (const item of workstation.submenu as MenuItemConstructorOptions[]) (item.click as (() => void) | undefined)?.();
-  assert.deepEqual(calls, ['openSettings', 'connectionSettings', 'reloadWorkstation', 'updateWorkstation', 'cancelLocalUpdate']);
+  assert.deepEqual(calls, ['openSettings', 'connectionSettings', 'reloadWorkstation', 'updateWorkstation']);
   const entries = workstation.submenu as MenuItemConstructorOptions[];
   assert.equal(entries.find(item => item.id === 'open-settings')?.accelerator, 'CmdOrCtrl+,');
   assert.equal(entries.find(item => item.id === 'connection-settings')?.accelerator, undefined);

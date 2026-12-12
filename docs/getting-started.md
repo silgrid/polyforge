@@ -32,8 +32,7 @@ on one AIHub (shown as "AIHub · project"). The full glossary is
 ## Platform support
 
 - **macOS on Apple silicon (arm64) is the verified platform for the Mac
-  app.** The app bundles its container engine (Kiri) and runs the local host
-  as a linux/arm64 container; an Intel Mac gets no Mac app.
+  app.** The app runs the local host natively; an Intel Mac gets no Mac app.
 - **A remote host is Linux amd64 with Docker and Compose v2** — the
   add-remote-host wizard checks the server and can install Docker for you.
   Linux arm64 servers are not verified as remote hosts.

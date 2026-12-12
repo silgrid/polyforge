@@ -450,54 +450,6 @@ function createProjectsHub(options = {}, aihub, created) {
   return { route, usersRoute, mutate };
 }
 
-// 数据迁移 (workstation/service/import-v02-upload.ts): `reset({ migration })` takes `{ kit?: null | {url, sha256, size},
-// dropped?: { <workspace path>: [package names] }, noHarness? }`. GET /api/import-v02/kit answers the published export
-// skill (null: none) and the contract; POST /api/import-v02/import takes the one package dropped into the workspace's
-// v02-import/ (none or several refused with the service's codes and sentences) and opens the import conversation as the
-// host does. POST /__fixture/migration `{ dropped }` replaces what lies in the workspaces' v02-import/ (the owner copied a
-// package there); GET answers the requests the routes took.
-const migrationSha = '3e43dcb3'.repeat(8);
-function createMigration(options = {}, spaces, startSession) {
-  const kit = options.kit === null ? null
-    : { url: `https://polyforge.silgrid.ai/export-v02/${migrationSha}.tar`, sha256: migrationSha, size: 107_520, ...(options.kit ?? {}) };
-  let dropped = structuredClone(options.dropped ?? {});
-  const requests = [];
-  const send = (response, value, status = 200) => {
-    response.writeHead(status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(value));
-    return true;
-  };
-  function route(response, method, pathname, input) {
-    if (pathname !== '/api/import-v02/kit' && pathname !== '/api/import-v02/import') return false;
-    requests.push({ method, path: pathname, body: input ?? null });
-    if (pathname === '/api/import-v02/kit') {
-      if (method !== 'GET') return send(response, { error: 'Method not allowed.' }, 405);
-      return send(response, { contract: 'pf-v02-export/2', kit });
-    }
-    if (method !== 'POST') return send(response, { error: 'Method not allowed.' }, 405);
-    const workspace = spaces.list.find(item => item.path === input?.workspace);
-    if (!workspace) return send(response, { error: '工作空间未登记。', code: 'workspace-missing' }, 404);
-    const names = dropped[workspace.path] ?? [];
-    if (!names.length) return send(response, { error: 'v02-import/ 里没有数据包：请把导出的 .tar.gz 放进去再点「导入」。', code: 'no-package' }, 409);
-    if (names.length > 1) {
-      return send(response, { error: `v02-import/ 里有 ${names.length} 个数据包（${names.join('、')}），请只留要导入的那一个。`, code: 'several-packages',
-        packages: names }, 409);
-    }
-    const importId = createHash('sha256').update(names[0]).digest('hex');
-    const pkg8 = importId.slice(0, 8);
-    dropped[workspace.path] = [];
-    const landed = { importId, dir: `v02-import/${pkg8}`, importJson: `v02-import/${pkg8}/import.json`,
-      package: { path: `v02-import/${pkg8}/package/${names[0]}`, name: names[0], size: 2_048, sha256: importId } };
-    if (options.noHarness) return send(response, { import: landed, duplicate: false, session: { error: '主机上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。' } });
-    const title = `导入 v0.2 数据 · ${pkg8}`;
-    return send(response, { import: landed, duplicate: false, session: { id: startSession(workspace.path, title, pkg8), title, harness: 'pi' } });
-  }
-  function control(input) {
-    if (input?.dropped) dropped = structuredClone(input.dropped);
-  }
-  return { route, control, read: () => ({ requests: structuredClone(requests) }) };
-}
-
 /**
  * The renderer as the Playwright web server built it (playwright.config.ts CLIENT_FIXTURE_ASSETS), for a spec's own
  * fixture server: built once per run, before any spec, so no spec's hook builds it again.
@@ -513,7 +465,6 @@ export function createFixture({ tls, assets } = {}) {
   let projectsHub; // 设置 → 项目 (createProjectsHub)
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
   let remote; // 设置 → 常规 → 对外访问 (createRemote)
-  let migration; // 数据迁移 (createMigration)
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
@@ -572,14 +523,6 @@ export function createFixture({ tls, assets } = {}) {
     settingsRead = structuredClone(options.settings ?? { cells: [] });
     aihub = createAihub(options.aihub, settingsRead);
     remote = createRemote(options.remote);
-    // An import starts its conversation as the host does: a session in the workspace, listed with its first message.
-    migration = createMigration(options.migration, spaces, (cwd, title, pkg8) => {
-      const id = `fixture-${++next}`;
-      const now = Date.now();
-      rows.set(id, { id, harness: 'pi', name: title, cwd, context: [user(`用 import-v02 skill 导入 v02-import/${pkg8}/import.json`)], running: false,
-        lastMessageAt: now, counted: 1, seenAt: now, archived: false });
-      return id;
-    });
     projectsHub = createProjectsHub(options.projects, aihub, (profile, name) => {
       spaces.known.add(name);
       if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
@@ -1197,8 +1140,6 @@ export function createFixture({ tls, assets } = {}) {
         projectsHub.mutate(input ?? {});
         return json(response, { ok: true });
       }
-      if (pathname === '/__fixture/migration' && method === 'POST') { migration.control(input); return json(response, { ok: true }); }
-      if (pathname === '/__fixture/migration' && method === 'GET') return json(response, migration.read());
       if (pathname === '/__fixture/outage' && method === 'POST') {
         offline = input.offline;
         if (input.missedText) rows.get(input.id).context.push(assistant(input.missedText));
@@ -1309,18 +1250,6 @@ export function createFixture({ tls, assets } = {}) {
             wi: job.wi, slug: job.slug, workflowStatus: 'running', currentStep: 'build',
             steps: [{ name: 'build', status: 'in_progress' }, { name: 'review', status: 'queued' }],
           } });
-        }
-        if (migration.route(response, method, pathname, input)) return;
-        // 「⋯ → 导出」 (workstation/service/import-v02-upload.ts): the host opens the export conversation in the workspace.
-        if (pathname === '/api/import-v02/export' && method === 'POST') {
-          const workspace = spaces.list.find(item => item.path === input?.workspace);
-          if (!workspace) return json(response, { ok: false, error: 'Workspace not found.' }, 404);
-          const id = `fixture-${++next}`;
-          const now = Date.now();
-          const title = `导出数据 · ${workspace.name}`;
-          rows.set(id, { id, harness: 'pi', name: title, cwd: workspace.path, context: [user(`用 export-v02 skill 导出当前工作空间 ${workspace.path}`)], running: false,
-            lastMessageAt: now, counted: 1, seenAt: now, archived: false });
-          return json(response, { session: { id, title, harness: 'pi' } });
         }
         if (pathname === '/api/host/aihub') return aihub.route(request, response, method, input);
         if (pathname === '/api/host/remote') return remote.route(request, response, method, input);

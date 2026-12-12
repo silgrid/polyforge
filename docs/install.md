@@ -7,9 +7,8 @@
   [Linux native host operations](#linux-native-host-operations) for setup,
   upgrades and recovery. This is not an in-place update of a container host.
 - **Mac local host and existing container hosts:** start with the Mac app
-  in [getting started](getting-started.md). The local Mac host still runs
-  in Kiri during the transition. The container instructions below do not
-  apply to the Linux native preview.
+  in [getting started](getting-started.md). The container instructions
+  below do not apply to the Linux native preview.
 
 This is the ops page for installing and upgrading hosts: the platform
 support matrix, how a host is installed and upgraded, the shared team AIHub,
@@ -55,9 +54,8 @@ workspace) are defined on the [concepts page](concepts.md).
 This is an opt-in development preview, not a channel install or a
 real-host acceptance result. It requires a desktop build with the native
 remote-host entry and a trusted, manually selected Linux development
-bundle. On a Mac the desktop app manages the remote Linux host; the
-**local** host still uses transitional Kiri. There is no native Mac install
-or standalone CLI installer. For existing container hosts, use the
+bundle. On a Mac the desktop app manages the remote Linux host and runs the
+local host itself. There is no standalone CLI installer. For existing container hosts, use the
 [legacy instructions](#install-a-container-host).
 
 The native client–host compatibility window starts at the first native
@@ -132,7 +130,6 @@ To remove it from the workspace list, choose **维护 → 注销工作空间**
 (Maintenance → Deregister workspace). This preserves directories, files,
 capsules, and pf mappings; the sessions become read-only history. Removing
 the registration does not stop pf from taking work for an existing mapping.
-The phase A Mac local host still uses Kiri's workspace workflow.
 
 ### Upgrade and roll back
 

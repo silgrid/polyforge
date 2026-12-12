@@ -9,8 +9,7 @@ type Naming = { getPath(name: 'userData'): string; setName(name: string): void; 
 
 /**
  * Names the app APP_NAME and keeps userData where Electron put it from package.json's name ("polyforge-client"): it
- * holds the local workstation password, the theme cache and the installed Kiri runtime with its limits. Returns that
- * directory.
+ * holds the theme cache, the remote hosts and their keys. Returns that directory.
  */
 export function nameApp(app: Naming): string {
   const userData = app.getPath('userData');
@@ -31,18 +30,16 @@ export type MenuActions = {
    */
   openSettings(): void;
   /**
-   * 「切换主机」: the launcher's host list, in the same window; the host pages stay and the local host keeps running. The
+   * 「切换主机」: the launcher's host list, in the same window; the host pages stay. The
    * way to another host now that closing the window quits the app (app-quit.ts).
    */
   connectionSettings(): void;
   reloadWorkstation(): void;
   /**
-   * 「检查主机更新…」, for the host shown: the local host's update (the app runs it), or a remote host's page's own
-   * (its version popover). Enabled by index.ts refreshUpdateMenu: the local host's page shown, or a remote host's page
-   * that said it can (onHostUpdateRequest).
+   * 「检查主机更新…」, for the host shown: its page's own (its version popover). Enabled by index.ts refreshUpdateMenu: a
+   * host page that said it can (onHostUpdateRequest).
    */
   updateWorkstation(): void;
-  cancelLocalUpdate(): void;
 };
 
 export function applicationMenu(platform: string, actions: MenuActions): MenuItemConstructorOptions[] {
@@ -78,7 +75,6 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
       { id: 'update-workstation', label: '检查主机更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
         click: actions.updateWorkstation },
-      { id: 'cancel-local-update', label: '取消本机更新', enabled: false, click: actions.cancelLocalUpdate },
       { type: 'separator' },
       // ⌘W closes the window as the red button does: the app quits (app-quit.ts).
       { role: 'close', label: '关闭窗口' },

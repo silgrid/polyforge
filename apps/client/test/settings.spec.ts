@@ -10,7 +10,6 @@ import type { Locator, Page, TestInfo } from '@playwright/test';
 import { aihubRows, expectSettingsPage, goToSettings, settingsEntry, settingsList } from './settings-nav.ts';
 import type { SettingsHarnessDefaults } from '../src/renderer/settings/types.ts';
 import { HttpError, readJson } from '../../workstation/service/http.ts';
-import { createHostImage } from '../../workstation/service/host-image.ts';
 import {
   defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, HostSet, hostResources, withEnv,
 } from '@polyforge/pf-core/config';
@@ -133,22 +132,11 @@ test.beforeAll(async ({}, info) => {
     '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=IP:127.0.0.1', '-days', '1'], { stdio: 'ignore' });
   const assets = fixtureAssets();
   server = createFixture({ assets, tls: { key: readFileSync(key), cert: readFileSync(cert) } });
-  // The real image route (workstation/service/host-image.ts) on an M image's base.json: GET /api/host/image end to end.
-  writeFileSync(join(root, 'base.json'), JSON.stringify({ level: 1, version: '0.3.0-dev.26', platform: 'linux/amd64' }));
-  const hostImage = createHostImage({ baseFile: join(root, 'base.json'), channelFile: join(root, 'no-channel.json'),
-    host: {} });
   const fallback = server.listeners('request')[0] as (request: IncomingMessage, response: ServerResponse) => void;
   server.removeListener('request', fallback);
   server.on('request', async (request, response) => {
     const url = new URL(request.url ?? '/', origin);
     const { pathname } = url;
-    if (pathname === '/api/host/image' || pathname === '/api/host/image/check') {
-      const verify = () => {
-        if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
-      };
-      return hostImage.handle(request, response, url, { token: 'fixture.token', verify, origin: new URL(origin) }).catch(error =>
-        json(response, { error: (error as Error).message, ...(error instanceof HttpError ? error.extra : {}) }, error instanceof HttpError ? error.status : 500));
-    }
     if (pathname !== '/api/settings' && !pathname.startsWith('/api/settings/')) return fallback.call(server, request, response);
     const verify = () => {
       if (!/(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '')) throw new HttpError(401, 'Fixture login required.');
@@ -387,9 +375,7 @@ for (const screen of screens) test.describe(`on a ${screen.name}`, () => {
     const panel = versionPanel(page);
     // The read-state line above the page shifts the layout until every settings read settles.
     await expect(settings(page).getByText('正在读取主机设置…')).toHaveCount(0);
-    // The button is the Bundle 版本 row's (the 镜像版本 row above has the image's own 「检查镜像更新」).
     await expect(environment.locator('.pf-settings-row', { hasText: 'Bundle 版本' }).getByRole('button')).toHaveText('检查 Bundle 更新');
-    await expect(environment.locator('.pf-settings-row', { hasText: '镜像版本' }).getByRole('button')).toHaveText('检查镜像更新');
     const button = (await trigger.boundingBox())!;
     // The page's background check on connecting (the brand's newer-version mark, polyforge#313), then the popover's own.
     await expect.poll(() => checks).toEqual([currentBundle.version]);
@@ -583,59 +569,7 @@ test('checks the workstation channel and refreshes installed versions @host30', 
   await expect(check).toBeEnabled();
 });
 
-test('updates an owned local workstation from the version popover with an older seed, after asking @host30', async ({ page }, info) => {
-  const firstUpdate = Promise.withResolvers<void>();
-  let updates = 0;
-  await page.exposeFunction('requestLocalWorkstationUpdate', async () => {
-    if (++updates === 1) await firstUpdate.promise;
-    else throw new Error('无法启动本机更新。');
-  });
-  await page.addInitScript(() => {
-    Object.defineProperty(window, 'polyforgeLocalWorkstation', {
-      value: { update: Reflect.get(window, 'requestLocalWorkstationUpdate') },
-    });
-  });
-  await page.route(`${origin}/api/settings/components`, route =>
-    route.fulfill({ json: { kind: 'bundle', current: 'v0.2.26', latest: 'v0.2.27', upgradable: true } }));
-
-  await signIn(page);
-  await openWorkstationPage(page);
-  const trigger = versionTrigger(page);
-  await trigger.click();
-  const panel = versionPanel(page);
-  const update = panel.getByRole('button', { name: '更新到 v0.2.27', exact: true });
-  const confirm = panel.getByRole('button', { name: '确认更新', exact: true });
-  await expect(panel.getByRole('status')).toHaveText('可更新到 v0.2.27');
-  await expect(versionNumber(page)).toHaveText('v0.2.26');
-  await expect(update).toBeEnabled();
-  // 28px on a 高清屏; this spec's device scale 1 is a 普通屏 (./screens.ts), layout rounding to 1/64 px.
-  await expect.poll(async () => parseFloat(await update.evaluate(node => getComputedStyle(node).height))).toBeCloseTo(28 * screens[0].scale, 1);
-  await page.screenshot({ path: info.outputPath('version-local-updatable.png') });
-  expect(updates).toBe(0);
-
-  await update.click();
-  await expect(panel.getByRole('alert')).toHaveText('更新会重启主机服务，页面会重新连接。');
-  expect(updates).toBe(0);
-  await confirm.click();
-  await expect(update).toBeDisabled();
-  await expect(panel.getByRole('status')).toHaveText('正在更新本机…');
-  await expect.poll(() => updates).toBe(1);
-  await trigger.click();
-  await expect(panel).toBeHidden();
-  await trigger.click();
-  await expect(update).toBeDisabled();
-  firstUpdate.resolve();
-  await expect(update).toBeEnabled();
-  expect(updates).toBe(1);
-
-  await update.click();
-  await confirm.click();
-  await expect(panel.getByRole('alert')).toHaveText('无法启动本机更新。');
-  await expect(update).toBeEnabled();
-  expect(updates).toBe(2);
-});
-
-test('此主机 signs a browser out at its end after asking; the Mac app\'s local workstation signs in by itself and has no sign-out @host30', async ({ page, context }) => {
+test('此主机 signs a browser out at its end after asking @host30', async ({ page }) => {
   let refuse = true;
   await page.route(`${origin}/api/web-auth`, route => route.request().method() !== 'DELETE' ? route.fallback()
     : refuse ? route.fulfill({ status: 503, json: { error: '主机暂时无法退出登录。' } })
@@ -668,16 +602,6 @@ test('此主机 signs a browser out at its end after asking; the Mac app\'s loca
   await confirm.getByRole('button', { name: '退出', exact: true }).click();
   await expect(settings(page)).toHaveCount(0);
   await expect(page.getByRole('heading', { name: '连接主机', exact: true })).toBeVisible();
-
-  await context.clearCookies();
-  const local = await context.newPage();
-  await local.addInitScript(() => Object.defineProperty(window, 'polyforgeLocalWorkstation', { value: { update: async () => {} } }));
-  await signIn(local);
-  await openWorkstationPage(local);
-  await expect(settings(local).getByText('已连接', { exact: true })).toBeVisible();
-  // The 版本 section reads itself again (C7); no page-wide 「刷新配置」 (K7).
-  await expect(versions(local).getByRole('button', { name: '刷新', exact: true })).toBeVisible();
-  await expect(settings(local).getByRole('button', { name: /刷新配置|退出登录|退出此浏览器|断开连接|退出主机/ })).toHaveCount(0);
 });
 
 test('the settings dialog is 88% of the window\'s width, 96.8% of its height, and every page fits at 1280x800 and 1440x900', async ({ page }, info) => {
@@ -953,15 +877,9 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   // On 此主机 its rows say 名称 and 地址: the page says whose (UI-COPY A25).
   await expect(row('连接', '地址')).toHaveText(/127\.0\.0\.1:\d+$/);
   await expect(settings(page).getByRole('region', { name: '连接', exact: true }).locator('.pf-settings-row-label')).toHaveText(['名称', '地址']);
-  // Two layers (owner 2026-12-03): 镜像版本 (the real GET /api/host/image on an M image's base.json) and the Bundle's
-  // version with its popover, each with a check of its own name (K9).
+  // The Bundle's version with its popover.
   const environment = versions(page);
-  await expect(environment.locator('.pf-settings-row-label')).toHaveText(['镜像版本', 'Bundle 版本', '更新频道', 'Harness']);
-  await expect(row('版本', '镜像版本').locator('code')).toHaveText('0.3.0-dev.26 · base level 1 · 启动器 v1');
-  // Its check reaches the real route too: an image whose channel.json is unreadable cannot be checked, and says so.
-  await row('版本', '镜像版本').getByRole('button', { name: '检查镜像更新', exact: true }).click();
-  await expect(settings(page).getByRole('group', { name: '镜像版本' }).getByRole('alert'))
-    .toHaveText('主机镜像的频道文件（channel.json）缺失或无效，无法检查镜像更新。');
+  await expect(environment.locator('.pf-settings-row-label')).toHaveText(['Bundle 版本', 'Harness']);
   await expect(row('版本', 'Bundle 版本').locator('code')).toHaveText(currentBundle.version);
   await expect(row('版本', 'Bundle 版本').getByRole('button')).toHaveText('检查 Bundle 更新');
   // Without the Mac app there is no host list, no 「添加远程主机」 and no line about updating the app.
@@ -971,7 +889,7 @@ test('此主机 shows the host, its two layers and a pointer to Harness instead 
   // The Harness install states are the Harness page's alone (S4): here one line and the way there.
   await expect(settings(page).getByRole('region', { name: 'Harness', exact: true })).toHaveCount(0);
   await expect(row('版本', 'Harness')).toContainText('安装状态、更新与模型都在 Harness 页。');
-  // The Bundle is named once, as 「Bundle 版本」 (the two layers); pf and the runtime are not listed on their own.
+  // The Bundle is named once, as 「Bundle 版本」; pf and the runtime are not listed on their own.
   await expect(row('版本', 'Bundle 版本').getByText(/Bundle/)).toHaveText(['Bundle 版本', '检查 Bundle 更新']);
   await expect(settings(page).getByRole('region', { name: '此主机设置' }).getByText(/pf 版本|运行时/)).toHaveCount(0);
   // Every label stays on one line.
@@ -1935,8 +1853,6 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
   await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
   await expect(detail.locator('.pf-settings-page-head p')).toHaveText('主机位置：/srv/polyforge/workspace/work');
-  // Finder is the Mac app's own workstation's only.
-  await expect(detail.getByRole('button', { name: '在访达中显示' })).toHaveCount(0);
   // The bindings are the workspace's 项目绑定 tab (dev.31 SETLAYOUT).
   await detail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   await expect(detail.getByRole('region', { name: 'AIHub default' })).toBeVisible();
@@ -2003,39 +1919,6 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await expect(legacy.getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
   await expect(list.getByRole('button', { name: /^legacy/ })).toBeVisible();
   await expect(list.getByRole('button', { name: /^未登记的映射/ })).toHaveText(/^未登记的映射1$/);
-});
-
-test('on the Mac app\'s own workstation a workspace\'s page shows it in Finder, read-only, and says when Finder cannot', async ({ page }) => {
-  expect((await page.request.post(`${origin}/__fixture/reset`, { data: { workspaces: {
-    list: [{ path: '/fixture/work', name: 'work', bindings: [] }, { path: '/fixture/team/app', name: 'app', bindings: [] }],
-  } } })).ok()).toBe(true);
-  await page.addInitScript(() => {
-    const state = window as unknown as { revealed: (string | null)[]; revealAnswer: boolean };
-    state.revealed = [];
-    state.revealAnswer = true;
-    Object.defineProperty(window, 'polyforgeLocalWorkstation', { value: {
-      revealWorkspace: async (name: string | null) => { state.revealed.push(name); return state.revealAnswer; },
-    } });
-  });
-  await signIn(page);
-  await openSettings(page);
-  await goToSettings(page, '连接');
-  await goToSettings(page, '工作空间');
-  const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
-  // Without a host path the location is the workstation's own root.
-  await expect(list.getByRole('button')).toHaveText([/^work\/fixture\/work/, /^app\/fixture\/team\/app/, '添加工作空间']);
-  const detail = settings(page).getByRole('region', { name: '工作空间详情' });
-  await expect(detail.locator('.pf-settings-page-head p')).toHaveText('主机位置：/fixture/work');
-  const reveal = detail.getByRole('button', { name: '在访达中显示', exact: true });
-  await reveal.click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { revealed: unknown[] }).revealed)).toEqual(['work']);
-  await page.evaluate(() => { (window as unknown as { revealAnswer: boolean }).revealAnswer = false; });
-  await reveal.click();
-  await expect(page.getByText('访达里暂时看不到这个文件夹，请确认本机正在运行。')).toBeVisible();
-  // A workspace below the first level has no single folder name to show.
-  await list.getByRole('button', { name: /^app/ }).click();
-  await expect(detail.getByRole('heading', { name: 'app', exact: true })).toBeVisible();
-  await expect(reveal).toHaveCount(0);
 });
 
 test('clearing a Cell\'s only workspace unbinds it: the Cell may be left with no workspace', async ({ page }) => {
@@ -2378,7 +2261,7 @@ test('a read failure shows atop only the pages that read it', async ({ page }) =
   const dialog = settings(page);
   // The page's top read state, in its one notice place (a section's own read state shares its look).
   const readState = dialog.locator('.pf-settings-notices .pf-settings-read-state');
-  for (const name of ['此主机', 'Git 与 GitHub', '对外访问', '开发环境']) {
+  for (const name of ['此主机', 'Git 与 GitHub', '对外访问']) {
     await goToSettings(page, name);
     await expectSettingsPage(page, name);
     await expect(readState, name).toHaveCount(0);

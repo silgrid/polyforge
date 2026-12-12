@@ -1,15 +1,12 @@
 // Closing and quitting the Mac app. In the foreground mode (the default) the red button and ⌘W (the window's 'close')
-// and ⌘Q (before-quit) are one quit: this Mac's host stops — kept, not removed (local-workstation.ts close()) — while
-// the window shows 「正在保存本机现场…」 (the launcher's quit view), then the app quits. In the background mode the red button and ⌘W only close the window (the app stays in the
-// menu bar, the host runs on) and ⌘Q quits the app without stopping the host; the menu bar's 「停止本机并退出」
-// (stopAndQuit) is the foreground's quit. A remote host's page only closes: the host is never stopped. A stop past
-// QUIT_PATIENCE_MS, or one that fails, offers 「强制退出」 with the reason. An image upgrade's question
-// (remote-install.ts imageUpgradeQuitGate, the first before-quit listener) holds the quit until it is answered. Pure:
-// index.ts gives it the app, the host and the window.
+// and ⌘Q (before-quit) are one quit: this Mac's host stops while the window shows the launcher's quit view, then the
+// app quits. In the background mode the red button and ⌘W only close the window (the app stays in the menu bar, the
+// host runs on) and ⌘Q quits the app without stopping the host; stopAndQuit is the foreground's quit. A remote host's
+// page only closes: the host is never stopped. A stop past QUIT_PATIENCE_MS, or one that fails, offers 「强制退出」 with
+// the reason. Pure: index.ts gives it the app, the host and the window.
 import type { QuitView } from '../launcher/bridge.ts';
-import type { LocalHostMode } from '../shared/local-workstation-bridge.ts';
 
-export type HostMode = LocalHostMode;
+export type HostMode = 'foreground' | 'background';
 export type CloseAction = 'quit' | 'hide';
 
 export function closeAction(mode: HostMode): CloseAction {
@@ -21,8 +18,6 @@ export function closeAction(mode: HostMode): CloseAction {
 
 /** How long a stop runs before the box offers 「强制退出」 (it keeps waiting and quits once the host has stopped). */
 export const QUIT_PATIENCE_MS = 30_000;
-/** How long 「强制退出」 waits for cleanup before it exits anyway. */
-const CLEANUP_MS = 2_000;
 /** The box's 「已等待 N 秒」 counts in these steps. */
 const TICK_MS = 1_000;
 
@@ -34,8 +29,6 @@ export type QuitFlowDeps = {
    * mode; anything in progress (a start, an update, an export) quits as in the foreground, which waits for it.
    */
   mode(): HostMode;
-  /** An image upgrade's question holds this quit (it prevented the event already). */
-  held(): boolean;
   /**
    * The quit starts: the app stops taking requests and, unless `keep`, this Mac's host starts stopping. `stop` is that
    * stop (undefined when no local host runs or it is kept), `remote` whether a remote host's page was open (it only
@@ -50,11 +43,6 @@ export type QuitFlowDeps = {
   quit(): void;
   /** app.exit(0): 「强制退出」, without waiting for the stop. */
   exit(): void;
-  /**
-   * What the normal quit's will-quit does and app.exit() skips (index.ts: the copied host key leaves the clipboard,
-   * local-host-key.ts): run before exit, which waits for it at most CLEANUP_MS.
-   */
-  cleanup(): Promise<void>;
   clock?: { now(): number; every(ms: number, tick: () => void): () => void };
 };
 
@@ -111,7 +99,6 @@ export function quitFlow(deps: QuitFlowDeps) {
     get quitting() { return phase !== 'idle'; },
     /** The app's before-quit (⌘Q, the menu's 退出, the Dock's, the menu bar's, a system logout, and closeWindow's quit). */
     beforeQuit(event: Cancelable) {
-      if (deps.held()) return;
       if (phase === 'idle') start(event);
       else if (waiting()) event.preventDefault();
       else if (phase === 'failed') phase = 'done';
@@ -138,18 +125,12 @@ export function quitFlow(deps: QuitFlowDeps) {
       stopping = true;
       deps.quit();
     },
-    /** The box's 「强制退出」: only once it is offered (a slow or failed stop); the cleanup first, then the exit. */
+    /** The box's 「强制退出」: only once it is offered (a slow or failed stop). */
     forceQuit() {
       if (phase !== 'slow' && phase !== 'failed') return;
       stopTicking();
       phase = 'done';
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      const limit = new Promise<void>(resolve => { timer = setTimeout(resolve, CLEANUP_MS); });
-      let cleaning: Promise<void>;
-      try { cleaning = deps.cleanup().catch(() => {}); }
-      catch { cleaning = Promise.resolve(); }
-      void Promise.race([cleaning, limit])
-        .finally(() => { clearTimeout(timer); deps.exit(); });
+      deps.exit();
     },
   };
 }

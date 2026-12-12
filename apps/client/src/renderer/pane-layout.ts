@@ -12,17 +12,17 @@ export type Axis = 'columns' | 'rows';
  */
 export type WebTab = { kind: 'web'; id: string; port: number; path: string; title: string };
 /**
- * A page tab: 数据迁移 or 重建环境 of one workspace on this host (MigrationPanel.tsx, RebuildPanel.tsx), one per page and
- * workspace, so opening it again only brings it forward. It stays mounted behind other tabs: what it was choosing
- * survives a look at a session. Its id `<page>:<workspace path>` names no session either.
+ * A page tab: 重建环境 of one workspace on this host (RebuildPanel.tsx), one per workspace, so opening it again only
+ * brings it forward. It stays mounted behind other tabs: what it was choosing survives a look at a session. Its id
+ * `<page>:<workspace path>` names no session either.
  */
-export type PageKind = 'migration' | 'rebuild';
+export type PageKind = 'rebuild';
 export type PageTab = { kind: 'page'; page: PageKind; id: string; workspace: string; title: string };
 export type Tab = Session | WebTab | PageTab;
 export const isWebTab = (tab: Tab | undefined): tab is WebTab => (tab as WebTab | undefined)?.kind === 'web';
 export const isPageTab = (tab: Tab | undefined): tab is PageTab => (tab as PageTab | undefined)?.kind === 'page';
 export const isSessionTab = (tab: Tab | undefined): tab is Session => Boolean(tab) && !isWebTab(tab) && !isPageTab(tab);
-export const pageLabels: Record<PageKind, string> = { migration: '数据迁移', rebuild: '重建环境' };
+export const pageLabels: Record<PageKind, string> = { rebuild: '重建环境' };
 export const pageTabId = (page: PageKind, workspace: string) => `${page}:${workspace}`;
 const validWorkspace = (path: string) => path.startsWith('/') && path.length <= 4_096 && !/[\0\n\r]/.test(path);
 const lastSegment = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
@@ -286,7 +286,7 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       for (const id of node.tabs) {
         const saved = typeof id === 'string' ? /^web:([1-9][0-9]{0,4})(\/.*)$/s.exec(id) : null;
         const web = saved && validPort(Number(saved[1])) && validWebPath(Number(saved[1]), saved[2]) ? webTab(Number(saved[1]), saved[2]) : undefined;
-        const page = typeof id === 'string' ? /^(migration|rebuild):(\/.*)$/s.exec(id) : null;
+        const page = typeof id === 'string' ? /^(rebuild):(\/.*)$/s.exec(id) : null;
         const opened = web ?? (page && validWorkspace(page[2]) ? pageTab(page[1] as PageKind, page[2]) : undefined);
         const row = opened ? (placed.has(opened.id) ? undefined : opened)
           : typeof id === 'string' && !saved && !page && !placed.has(id) ? rows.get(id) : undefined;

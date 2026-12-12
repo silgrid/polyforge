@@ -13,7 +13,7 @@ import type { UsersAccessRead } from './users-client.ts';
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'health' | 'github' | 'remote' | 'environment'
+  | 'workstation' | 'health' | 'github' | 'remote'
   | 'models'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'
@@ -189,19 +189,11 @@ export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'cap
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
-/**
- * The host's 开发版 and update channel (GET/POST /api/settings/host-info): the channel its checks start from and what may
- * be picked here — 开发版 only on a 开发版 host; all null and none on a host the Bundle does not run.
- */
-export type SettingsHostInfo = { dev: boolean | null; channel: string | null; choices: string[] };
 /** The host's Bundle against its channel (GET /api/settings/components); a host not run by the Bundle has no check. */
 export type SettingsComponentsCheck = SettingsComponentVersions & {
   kind: 'bundle'; upgradable: boolean;
-  /**
-   * From M's stage 1: why the newest release cannot be installed in the app (`base-required`: it needs a newer base
-   * image, level `requiredBase`), and the host's sentence saying how to get it (a new Mac app or the installer's --upgrade).
-   */
-  blocked?: string; requiredBase?: number; blockedMessage?: string;
+  /** Why the newest release cannot be installed in the app, and the host's sentence saying how to get it. */
+  blocked?: string; blockedMessage?: string;
   /** The channel `latest` is on (the host checks its channel and every steadier one). */
   channel?: string;
   /** The host's download of `latest`: going on, or installed and waiting for 「更新到 X」. */

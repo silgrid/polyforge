@@ -56,9 +56,6 @@ import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
 import { WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
-import { exportWorkspace } from './migration/migration-api.ts';
-import type { StartedSession } from './migration/migration-api.ts';
-import './lazy-styles.ts?of=./migration/MigrationPanel.tsx';
 import './lazy-styles.ts?of=./rebuild/RebuildPanel.tsx';
 import { hostBackground, onHostBackground } from '../shared/background-store.ts';
 import { backgroundSessions, sessionActivity, sessionsInView, unread } from './session-activity.ts';
@@ -68,7 +65,6 @@ import { WorkspaceShell } from './WorkspaceShell.tsx';
 import { lazyView, loadCopy, LoadDialog, LoadState } from './lazy-view.tsx';
 import { installationLabels, useHarnessSetup } from './useHarnessSetup.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
-import { localBridge } from './LocalUpdateStatus.tsx';
 import { onPhone, phoneShell, useBackLayer, usePhone } from './mobile-shell.ts';
 import { Button, ConfirmActionDialog, Dialog, ErrorDetail, Field, setAppThemeSource, toast, useConfirmAction, useDocumentTheme } from './ui/index.ts';
 import { ThemeMenu } from './ThemeMenu.tsx';
@@ -148,7 +144,6 @@ const icons = {
   archive: 'M2 3h12v3H2zM3 6v7h10V6M6.5 8.5h3',
   // Two steps and the one after them: a lane's DAG.
   flow: 'M2 3h3.5v3H2zM10.5 3H14v3h-3.5zM6.2 10h3.6v3H6.2zM5.5 4.5h5M3.8 6v1.8c0 .7.5 1.2 1.2 1.2H8v1M12.2 6v1.8c0 .7-.5 1.2-1.2 1.2H8',
-  // Two boxes and the arrow between them: 数据迁移.
   // A window and the arrow out of it: 端口, a dev server's page in a new tab.
   preview: 'M9 2.5h4.5V7m0-4.5-6 6M12 9.5v4H2.5V4h4',
   // A window with its left column and an arrow out of it or into it: 收起侧栏, 展开侧栏.
@@ -170,7 +165,6 @@ const MemoryView = lazyView(() => import('./MemoryView.tsx').then(module => modu
 const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowsView = lazyView(() => import('./WorkflowsView.tsx').then(module => module.WorkflowsView), pageState('工作流'));
 const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
-const MigrationPanel = lazyView(() => import('./migration/MigrationPanel.tsx').then(module => module.MigrationPanel), pageState('数据迁移'));
 const RebuildPanel = lazyView(() => import('./rebuild/RebuildPanel.tsx').then(module => module.RebuildPanel), pageState('重建环境'));
 const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
@@ -985,24 +979,18 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */
-  /** `importData`: 「从旧环境导入数据」 was checked: the new workspace's migration page opens (unless the dialog was closed first). */
   /**
-   * `bound`: it was bound to projects (and not importing): 重建环境 opens on it behind the dialog, which keeps its own
-   * result (pf init, projects not linked); its 完成 then shows the page that brings the repositories and their tools.
+   * `bound`: it was bound to projects: 重建环境 opens on it behind the dialog, which keeps its own result (pf init,
+   * projects not linked); its 完成 then shows the page that brings the repositories and their tools.
    */
-  async function addedWorkspace(path: string, closed: boolean, importData: boolean, bound = false) {
+  async function addedWorkspace(path: string, closed: boolean, bound = false) {
     if (!connection || currentConnectionKey.current !== connection.key) return;
     if (!closed) {
       setExpandedGroup(workspaceKey(path));
       setWorkspacesExpanded(true);
     }
     await refresh(connection.key, true);
-    if (importData && !closed) {
-      setDialog(undefined);
-      showMigration(path);
-    } else if (bound && !closed) {
-      showRebuild(path);
-    }
+    if (bound && !closed) showRebuild(path);
   }
 
   /**
@@ -1107,8 +1095,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setCenterPage('conversation');
   }
 
-  /** 数据迁移 into a workspace on this host: its 「⋯ → 导入」, or one 添加工作空间 just made with 「从旧环境导入数据」. */
-  const showMigration = (workspace: string) => showPage('migration', workspace);
   /** 重建环境 of a workspace: its repositories' declared environment, checked against this host and rebuilt. */
   const showRebuild = (workspace: string) => showPage('rebuild', workspace);
 
@@ -1128,36 +1114,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     else setGeneralExpanded(true);
     if (place.workspace) setWorkspacesExpanded(true);
     if (place.deletedWorkspace) clientStore.update({ deletedWorkspacesFolded: false });
-  }
-
-  /** A session the host started for 「导出」 or 数据迁移's 「导入」: listed at once (as listed, when it is) and opened in the selected pane. */
-  function openStarted(session: StartedSession, workspace: string) {
-    if (!connection) return;
-    const row: Session = sessionsById.get(session.id) ?? { ...session, archived: false, workspace, general: false };
-    setCreated(current => [row, ...current.filter(item => item.id !== row.id)]);
-    openSession(row);
-    void refresh(connection.key);
-  }
-
-  async function exportFrom(workspace: Workspace) {
-    try { openStarted(await exportWorkspace(workspace.path), workspace.path); }
-    catch (error) { toast(`未能开始导出：${errorText(error)}`, { tone: 'error' }); }
-  }
-
-  /**
-   * 数据迁移's import conversation, beside its tab, which stays: in another pane when the layout is split (both in view),
-   * else a new tab right after it. A layout is never split for it.
-   */
-  function openImport(session: StartedSession, tab: PageTab, owner: Pane) {
-    if (!connection) return;
-    const row: Session = sessionsById.get(session.id) ?? { ...session, archived: false, workspace: session.cwd, general: false };
-    setCreated(current => [row, ...current.filter(item => item.id !== row.id)]);
-    revealInNavigation(row);
-    const other = phone ? undefined : panes.find(pane => pane.id !== owner.id);
-    dispatchPanes(other ? { type: 'open', row, pane: other.id } : { type: 'open', row, pane: owner.id, after: tab.id });
-    setCenterPage('conversation');
-    setMobileNav(false);
-    void refresh(connection.key);
   }
 
   function openSession(row: Session, pane = layout.selected) {
@@ -1558,8 +1514,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
             { label: '配置项目', run: () => configureWorkspace(path) },
             { label: '重新初始化', run: () => openSettings('workspaces', { workspace: path, section: 'maintenance' }) },
             { label: '停用', run: () => openSettings('workspaces', { workspace: path, focus: 'enabled' }) },
-            { label: '导入', run: () => showMigration(path) },
-            { label: '导出', run: () => void exportFrom(workspace) },
             { label: '重建环境', run: () => showRebuild(path) },
           ]} />}
           <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
@@ -1584,13 +1538,12 @@ export function App({ transport }: { transport: BrowserTransport }) {
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
-      {/* The brand names the host's Bundle version (the Bundle layer of the two-layer update, owner 2026-12-03), marked
-          「· B ↑」 when a newer one is known (BrandVersion.tsx); a click checks and applies the online Bundle update. A
-          Bundle that needs a newer image sends the user to 设置 › 主机 › 此主机. */}
+      {/* The brand names the host's Bundle version, marked 「· B ↑」 when a newer one is known (BrandVersion.tsx); a click
+          checks and applies the online Bundle update. */}
       <div className="shell-brand">{connection
         ? <SettingsVersionPopover bundleVersion={workstationSettings.bundleVersion} bundlePreviousVersion={workstationSettings.bundlePreviousVersion}
           loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
-          onOpenImage={() => openSettings('workstation', { section: 'image' })} trigger={{ className: 'shell-brand-button',
+          trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
             title: railTitle(workstationSettings.bundleVersion ? `Polyforge ${workstationSettings.bundleVersion}` : 'Polyforge'),
             description: newsDescription(updateNews),
@@ -1778,13 +1731,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
-            renderPage={(pane, tab, shown) => <div className="pane-page" hidden={!shown}>{tab.page === 'migration'
-              ? <MigrationPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} localStation={localStation}
-                root={workspaceIndex?.root ?? root} hostRoot={workspaceIndex?.hostRoot ?? null}
-                workspace={tab.workspace} name={workspaceName(tab.workspace)} visible={shown && onConversationPage} blocked={dataBlocked}
-                onOpenSession={started => openImport(started, tab, pane)} />
-              : <RebuildPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} workspace={tab.workspace}
-                name={workspaceName(tab.workspace)} visible={shown && onConversationPage} />}</div>}
+            renderPage={(_pane, tab, shown) => <div className="pane-page" hidden={!shown}>
+              <RebuildPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} workspace={tab.workspace}
+                name={workspaceName(tab.workspace)} visible={shown && onConversationPage} /></div>}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}
               // A deleted workspace's session is read-only history, shown as an archived one.
               session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}
@@ -1927,7 +1876,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           quoteTarget={quoteTarget?.title} insertion={composers?.teamInsertion} onQuote={quoteTeamMessage} onOpenWorkItem={openWorkItem} />
         {/* 调试 (debug/DebugPanel.tsx) reads only while it shows: another panel or a closed one unmounts it, its reads dropped. */}
         {panelOpen && panel === 'debug' && <DebugPanel variant="side" active titleOf={sessionTitle} versions={debugVersions} onClose={closePanel}
-          resources={{ local: localStation, onAdjust: clientApp() ? () => openSettings('workstation', { section: 'resources' }) : undefined }} />}
+          resources />}
         {/* Keyed by the connection only: another panel, a collapsed panel or another session leaves its terminal running. */}
         <WorkspaceShell key={connection ? `shell:${connection.key}` : 'shell:disconnected'} hidden={!(panelOpen && panel === 'shell')}
           session={connection && session ? { id: session.id, cwd: session.cwd } : undefined}
@@ -1987,7 +1936,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       aihubQuarantineSeen={clientState.aihubQuarantineSeen} onSeeAihubQuarantine={name => clientStore.save({ aihubQuarantineSeen: name })}
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
-      onSignOut={connection && !localBridge() && !clientApp() ? signOut : undefined}
+      onSignOut={connection && !clientApp() ? signOut : undefined}
       // A preference's ✓ in 设置 waits for the host to store it; one it did not store says why (clientStore.save). Only
       // the keys a change names are saved: two changes in one tick (two sliders coming to rest as 设置 closes) both stay.
       preferences={{ theme, ...preferences }} onChangePreferences={patch => {
@@ -2081,12 +2030,11 @@ export function App({ transport }: { transport: BrowserTransport }) {
         addedFromSettings.current = undefined;
         if (added && settings) setSettings({ page: 'workspaces', workspace: added });
       };
-      const onAdded = (workspace: Workspace, closed: boolean, importData = false) => {
+      const onAdded = (workspace: Workspace, closed: boolean) => {
         if (currentConnectionKey.current !== connection.key) return;
-        const bound = workspaceMode === 'kiri' && !importData && !settings && workspace.bindings.length > 0;
-        void addedWorkspace(workspace.path, closed, importData, bound);
-        if (importData && !closed) setSettings(undefined);
-        else if (!closed && settings) addedFromSettings.current = workspace.path;
+        const bound = workspaceMode === 'kiri' && !settings && workspace.bindings.length > 0;
+        void addedWorkspace(workspace.path, closed, bound);
+        if (!closed && settings) addedFromSettings.current = workspace.path;
       };
       const props = { transport, connectionKey: connection.key, initialPath: addPath, onClose, onAdded };
       return workspaceMode === 'native'

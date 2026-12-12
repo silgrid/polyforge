@@ -101,7 +101,7 @@ test('AIHub on a phone: 运行态势 and 我的工单 only, its actions under �
 
 test('设置 lists no desktop page; 外观, 连接 and Git 与 GitHub show no desktop row @phone-390-only', async ({ page }) => {
   await fromDrawer(page, '设置');
-  for (const name of ['使用偏好', '开发环境', '项目', '用户', '工作空间']) {
+  for (const name of ['使用偏好', '项目', '用户', '工作空间']) {
     await expect(settingsNav(page).getByRole('button', { name, exact: true }), name).toHaveCount(0);
   }
   await settingsNav(page).getByRole('button', { name: '外观', exact: true }).click();
@@ -156,15 +156,15 @@ test('wide, a tablet: a split the host saved shows its selected pane alone @phon
   await expect(page.locator('.pane-tabbar:visible :is(summary[aria-label="窗格布局"], summary[aria-label="切换会话窗格"], .pane-close)')).toHaveCount(0);
 });
 
-test('a 数据迁移 tab the host saved is a tab of the phone\'s tab bar too: switched to, its page shown, switched back', async ({ page }) => {
-  const layout = { tree: { kind: 'pane', id: 0, tabs: ['seed-pi', 'migration:/fixture/work'], active: 'seed-pi' }, selected: 0, nextId: 1 };
+test('a 重建环境 tab the host saved is a tab of the phone\'s tab bar too: switched to, its page shown, switched back', async ({ page }) => {
+  const layout = { tree: { kind: 'pane', id: 0, tabs: ['seed-pi', 'rebuild:/fixture/work'], active: 'seed-pi' }, selected: 0, nextId: 1 };
   await openPhoneApp(page, { ...phoneReset, clientState: { paneLayout: layout } }, page => page.locator('.conversation-pane').first());
   const tabs = page.getByRole('tablist', { name: '会话标签' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史', '数据迁移 · work']);
-  await tabs.getByRole('tab', { name: '数据迁移 · work', exact: true }).click();
-  await expect(page.getByRole('main', { name: '数据迁移', exact: true })).toBeVisible();
-  await expect(page.getByRole('main', { name: '数据迁移', exact: true }).getByRole('heading', { level: 1 })).toBeInViewport();
+  await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史', '重建环境 · work']);
+  await tabs.getByRole('tab', { name: '重建环境 · work', exact: true }).click();
+  await expect(page.getByRole('main', { name: '重建环境', exact: true })).toBeVisible();
+  await expect(page.getByRole('main', { name: '重建环境', exact: true }).getByRole('heading', { level: 1 })).toBeInViewport();
   await tabs.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
-  await expect(page.getByRole('main', { name: '数据迁移', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('main', { name: '重建环境', exact: true })).toHaveCount(0);
   await expect(page.getByRole('textbox', { name: '消息', exact: true }).first()).toBeVisible();
 });

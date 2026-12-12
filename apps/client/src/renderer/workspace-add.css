@@ -40,7 +40,6 @@
 
 .workspace-add-location { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; margin: 0; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workspace-add-location code { color: var(--text); font: calc(12px * var(--pf-ui-scale, 1))/1.4 var(--pf-font-mono); }
-.workspace-reveal.desktop-button { min-height: 24px; padding: 2px 6px; color: var(--blue); font-size: calc(12px * var(--pf-ui-scale, 1)); }
 .workspace-add-binding-errors { display: grid; gap: 6px; }
 .workspace-add-binding-errors > p { margin: 0; font-size: calc(12px * var(--pf-ui-scale, 1)); }
 

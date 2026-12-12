@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { HostResourcePoint, HostResources } from '@polyforge/shared';
 import {
-  addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, resourcesCopy, sinceNote, updateCommand,
+  addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, resourcesCopy, sinceNote,
 } from '../src/renderer/debug/resources-state.ts';
 
 // The 主机资源 card's pure part (renderer/debug/resources-state.ts; client README「调试面板」, polyforge#315): the host's
@@ -62,13 +62,9 @@ test('a failed read keeps the curves and says why', { timeout: 5_000 }, () => {
   assert.equal(addReading(readFailed(series, null, 'network'), read({ now: now + 10_000 })).failure, null);
 });
 
-test('limits and the browser command', { timeout: 5_000 }, () => {
-  assert.equal(limitNote('cgroup', true), undefined);
-  assert.equal(limitNote('kernel', true), '虚拟机上限');
-  assert.equal(limitNote('kernel', false), '未设上限，按整台服务器');
-  assert.match(updateCommand(read()), /docker update --cpus 2\.8 --memory 8192m --memory-swap 8192m "\$station"$/);
-  assert.match(updateCommand(null), /--cpus 4 --memory 8192m --memory-swap 8192m/);
-  assert.match(updateCommand(null), /label=com\.docker\.compose\.service=station/);
+test('limits', { timeout: 5_000 }, () => {
+  assert.equal(limitNote('cgroup'), undefined);
+  assert.equal(limitNote('kernel'), '未设上限，按整台服务器');
 });
 
 test('a long gap (a hidden page, a lost connection) is a break in the curves, not one point averaged over it', { timeout: 5_000 }, () => {

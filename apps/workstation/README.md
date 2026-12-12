@@ -6,11 +6,11 @@ Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回�
 
 保留数据卸载由配套桌面启动 `hostop uninstall`（root 经 `systemd-run`，普通账户脱离会话以本账户运行）：暂停、停服务后删系统文件——root 直接运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`；普通账户的 hostop 记一条 `needs-sudo` 等待事件并以退出码 3 结束，桌面用一次 sudo 运行同一程序后对原操作 `--resume`——再只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态、AIHub 数据和工作空间都不动。
 
-以下容器路径仍适用于本机 Kiri 与旧容器主机，不是 Linux 原生包的安装方式。
+以下容器路径只描述旧容器主机，不是原生包的安装方式；主机镜像的构建文件已删除。
 
-Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
+旧容器主机的镜像（本目录名仍为 `workstation/`）由基础镜像 B（每个 level 构建一次）叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
-**阶段 A：** 上文的镜像与下文的安装器仅适用于过渡期 Mac 本机 Kiri 和旧 Linux 容器主机。Linux 远程原生预览走另一条路径：从桌面经 root 或普通账户 SSH 手选可信开发包，由系统服务直接运行，不经过引导程序或 launcher；旧主机需手工切换，不做原地转换。见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)；仅配套客户端和主机包都支持时才提供[保留数据卸载](../../docs/install.md#uninstall-and-keep-data)。
+**阶段 A：** 上文的镜像与下文的安装器仅适用于旧 Linux 容器主机。Linux 远程原生预览走另一条路径：从桌面经 root 或普通账户 SSH 手选可信开发包，由系统服务直接运行，不经过引导程序或 launcher；旧主机需手工切换，不做原地转换。见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)；仅配套客户端和主机包都支持时才提供[保留数据卸载](../../docs/install.md#uninstall-and-keep-data)。
 
 ## 持久化与 harness
 
@@ -212,7 +212,7 @@ docker exec "$station" /opt/polyforge/bootstrap/bootloader aihub start
 
 #### 在主机里用容器：和 Docker 的差异
 
-Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习惯写的脚本和测试在主机里会碰到。`kiri/compat-probe.sh --image <本地镜像> [--prefix <前缀>] [--dind-image <DinD 镜像>]` 逐条探一遍，每条输出一行 JSON：`same` 表示和 Docker 一样，`differs` 表示这里列的差异，`untested` 表示没测。它只建以前缀命名的容器、网络和卷，退出时按名字删掉。
+Kiri 兼容 Docker 的命令，但下面几处行为不同。照 Docker 的习惯写的脚本和测试在主机里会碰到。
 
 | 差异 | 碰到的情形 | 处理 / 替代写法 |
 |---|---|---|
@@ -344,7 +344,6 @@ office.example.com {
 - **端口检查**：预览端口和 `--port` 一样在改动任何东西之前检查（见「同一台服务器上的多台主机」）。新装时被占就退出：`install-workstation: 预览端口 <N> 已被…，请用 --preview-port 换一个（或换一个 --port）。这次没有改动任何东西。`。`--upgrade`（含 Mac 应用的「升级镜像」）没给 `--preview-port` 时只打印一行原因，这次不发布预览端口，主机照常升级；之后的页面不开网页标签，端口改在新页面打开，直到换一个空闲端口重跑 `--upgrade --preview-port <端口>`。
 - **防火墙与外层代理**：预览端口和主机端口一样要放行；经外层代理（「HTTPS 与外层代理」）或 SSH 隧道访问时也要多转一个端口，且两边端口号相同（浏览器带的 Host 要与 `PF_STATION_PREVIEW_ORIGIN` 一致，主机端口本来就有同样的要求），例如 `ssh -L 3027:127.0.0.1:3027 -L 3028:127.0.0.1:3028 服务器`。没转时网页标签里会说预览端口连不上，并给「在新窗口打开」。
 - **对外访问**：ts.net 地址的预览来源是同名的 `:8443`（`tailscale serve` 的 HTTPS 只能用 443、8443、10000），由主机自己发布，不经安装器。
-- **Mac 本机主机**：Kiri 多发布 `127.0.0.1:30144`（见 [Kiri 说明](kiri/README.md)）。
 - 更早装的主机没有预览端口：在新版安装包上 `--upgrade` 一次即可（Mac 应用升级镜像时会跑）；在那之前，桌面浏览器里也不开网页标签，端口改在新页面打开。
 
 ### 同一台服务器上的多台主机

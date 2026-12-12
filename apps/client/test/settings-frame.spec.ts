@@ -75,14 +75,14 @@ test('设置 opens on the page shown last, after a reload too', async ({ page })
   await page.keyboard.press('Escape');
   await open(page);
   await expect(nav(page).getByRole('button', { name: '工作空间', exact: true })).toHaveAttribute('aria-current', 'page');
-  await go(page, '开发环境');
+  await go(page, '对外访问');
   await page.keyboard.press('Escape');
   // Kept in the host's client state: a new page load opens on it as well, in 主机's list.
-  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.settingsPage).toBe('environment');
+  await expect.poll(async () => (await (await page.request.get('/api/client-state')).json()).state.settingsPage).toBe('remote');
   await page.reload();
   await expect(page.getByRole('heading', { name: '选择会话' })).toBeVisible();
   await open(page);
-  await expectSettingsPage(page, '开发环境');
+  await expectSettingsPage(page, '对外访问');
 });
 
 // polyforge#316: 能力档 is gone; a client state that remembers it opens Harness › 默认值 at the host default chain.

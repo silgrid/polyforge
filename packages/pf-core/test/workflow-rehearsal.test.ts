@@ -91,7 +91,7 @@ test('this repository\'s release paths take the product surface its release smok
   const own = loadRehearsal(readFileSync(join(repo, RehearsalRel), 'utf8')).rehearsal!;
   for (const f of [
     'apps/workstation/service/work-items.ts', 'apps/workstation/service/adapters/x.ts', 'apps/workstation/test-host.mjs',
-    'apps/workstation/kiri/start.mjs', 'apps/workstation/migrate-v02/x.mjs', 'apps/android/app/build.gradle',
+    'apps/workstation/migrate-v02/x.mjs', 'apps/android/app/build.gradle',
     'apps/client/src/launcher/bridge.ts', 'apps/client/src/shared/local-workstation-bridge.ts',
     'apps/client/src/renderer/browser-transport.ts', 'apps/client/src/renderer/local-update-status.ts',
   ]) {

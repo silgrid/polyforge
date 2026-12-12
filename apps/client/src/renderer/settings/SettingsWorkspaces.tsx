@@ -12,7 +12,7 @@ import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts'
 import { errorText } from '../../shared/contract.ts';
 import { validProjectName } from '../../shared/workspace-wire.ts';
 import { aihubName, mappedProjects } from '../aihub-label.ts';
-import { hostLocation, InitResults, RevealInFinder, takenText, topFolder } from '../WorkspaceAdd.tsx';
+import { hostLocation, InitResults, takenText, topFolder } from '../WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, Field, toast, useClosed } from '../ui/index.ts';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from './inline.tsx';
 import { writeProject } from './projects-client.ts';
@@ -141,12 +141,11 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
   const [tab, setTab] = usePageTab<typeof workspaceTabs[number]['id']>(workspaceTabs, section);
   if (!index || !workspace) return <Empty>此工作空间已不在登记中</Empty>;
   const cells = bindable(index.cells);
-  const folder = props.workspaceMode === 'kiri' && topFolder(index.root, workspace.path);
   const { onRenameWorkspace, onSetWorkspaceDisabled } = props;
   const mapped = mappedProjects(index.cells, workspace.bindings);
   return <>
     <PageHead object title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined}
-      description={`主机位置：${hostLocation(index, workspace.path)}`} actions={folder && <RevealInFinder name={folder} />} />
+      description={`主机位置：${hostLocation(index, workspace.path)}`} />
     <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'basics'}>
     <Section title="基本信息" scope="host" className="pf-settings-workspace-basics">

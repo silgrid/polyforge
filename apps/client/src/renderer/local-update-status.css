@@ -1,4 +1,4 @@
-/* A local workstation update in progress: a small surface centred under the toolbar, in the menu's radius and shadow
+/* A host update in progress: a small surface centred under the toolbar, in the menu's radius and shadow
    (desktop-surfaces.css), 12px text over a thin blue progress line. */
 .local-update-status {
   position: fixed;

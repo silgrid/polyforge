@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/settings/SettingsVersionPopover.tsx, apps/client/src/renderer/settings/SettingsHostUpdateChannel.tsx, apps/client/src/renderer/update-watch.ts, apps/client/src/renderer/BrandVersion.tsx
+// carries: apps/client/src/renderer/settings/SettingsVersionPopover.tsx, apps/client/src/renderer/update-watch.ts, apps/client/src/renderer/BrandVersion.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -134,106 +134,6 @@ test('Settings → 主机\'s version popover closes on a click outside, its butt
   await expect(settings(page)).toBeVisible();
 });
 
-test('the Bundle popover reads the host channel but never edits it; this host owns the independent selector @host30', async ({ page }) => {
-  let view = { dev: true, channel: 'rc', choices: ['release', 'rc', 'dev'] };
-  const writes: unknown[] = [];
-  await page.route('**/api/settings/host-info', async route => {
-    if (route.request().method() === 'POST') {
-      const change = route.request().postDataJSON() as { channel: string };
-      writes.push(change);
-      view = { ...view, ...change };
-    }
-    await route.fulfill({ json: view });
-  });
-  await signIn(page);
-  await rail(page).locator('.shell-brand-button').click();
-  await expect(panel(page).getByText('更新频道：预览版')).toBeVisible();
-  await expect(panel(page).getByRole('combobox')).toHaveCount(0);
-  await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '此主机');
-  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
-  await expect(selector).toHaveValue('rc');
-  await expect(settings(page).getByRole('switch', { name: '开发版' })).toBeChecked();
-  await selector.selectOption('dev');
-  await expect(selector).toHaveValue('dev');
-  expect(writes).toEqual([{ channel: 'dev' }]);
-  await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
-  await expect(panel(page).getByText('更新频道：开发版')).toBeVisible();
-  await expect(panel(page).getByRole('combobox')).toHaveCount(0);
-});
-
-test('a 开发版 host lists three channels, any other two; turning 开发版 off is the host\'s answer @host30', async ({ page }) => {
-  let view = { dev: true, channel: 'dev', choices: ['release', 'rc', 'dev'] };
-  await page.route('**/api/settings/host-info', async route => {
-    if (route.request().method() === 'POST' && (route.request().postDataJSON() as { dev?: boolean }).dev === false) {
-      view = { dev: false, channel: 'rc', choices: ['release', 'rc'] };
-    }
-    await route.fulfill({ json: view });
-  });
-  await signIn(page);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '此主机');
-  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
-  await expect(selector.locator('option')).toHaveText(['正式版', '预览版', '开发版']);
-  // The switch shows what the host saved: it turns off once the host answered.
-  await settings(page).getByRole('switch', { name: '开发版' }).click();
-  await expect(selector).toHaveValue('rc');
-  await expect(selector.locator('option')).toHaveText(['正式版', '预览版']);
-  await expect(settings(page).getByRole('switch', { name: '开发版' })).not.toBeChecked();
-});
-
-test('saving the host channel clears the old background answer and the next check reads the new channel @host30', async ({ page }) => {
-  let channel = 'rc';
-  const checks: string[] = [];
-  await page.route('**/api/settings/host-info', async route => {
-    if (route.request().method() === 'POST') channel = (route.request().postDataJSON() as { channel: string }).channel;
-    await route.fulfill({ json: { dev: false, channel, choices: ['release', 'rc'] } });
-  });
-  await page.route('**/api/settings/components', async route => {
-    checks.push(channel);
-    await route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.19', latest: channel === 'rc' ? '0.3.0-dev.20' : '0.3.0-dev.19',
-      upgradable: channel === 'rc' } });
-  });
-  await signIn(page);
-  await expect(rail(page).locator('.shell-brand-news')).toBeVisible();
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '此主机');
-  await settings(page).getByRole('combobox', { name: '更新频道' }).selectOption('release');
-  await expect(rail(page).locator('.shell-brand-news')).toHaveCount(0);
-  await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
-  await expect(panel(page).getByText('更新频道：正式版')).toBeVisible();
-  await expect(panel(page).getByRole('status')).toHaveText('已是最新版本');
-  expect(checks).toContain('release');
-});
-
-test('host channel refuses a failed save and keeps what the host holds @host30', async ({ page }) => {
-  let view = { dev: false, channel: 'rc', choices: ['release', 'rc'] };
-  let fail = true;
-  await page.route('**/api/settings/host-info', async route => {
-    if (route.request().method() === 'POST') {
-      if (fail) return route.fulfill({ status: 409, json: { message: '频道保存失败' } });
-      view = { ...view, channel: (route.request().postDataJSON() as { channel: string }).channel };
-    }
-    return route.fulfill({ json: view });
-  });
-  await signIn(page);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '此主机');
-  const selector = settings(page).getByRole('combobox', { name: '更新频道' });
-  await expect(selector).toHaveValue('rc');
-  await selector.selectOption('release');
-  await expect(settings(page).getByRole('alert').filter({ hasText: /HTTP 409/ })).toBeVisible();
-  await expect(selector).toHaveValue('rc');
-  fail = false;
-  await selector.selectOption('release');
-  await expect(selector).toHaveValue('release');
-  await page.reload();
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '此主机');
-  await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveValue('release');
-});
-
 test('the host\'s download reads 「正在下载 X」, then 「X 已下载，可更新」; no room reads why @host30', async ({ page }) => {
   let staged = 'downloading';
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
@@ -254,39 +154,17 @@ test('the host\'s download reads 「正在下载 X」, then 「X 已下载，可
   await expect(panel(page).getByRole('status')).toHaveText('0.3.0-dev.20 没有下载：状态卷剩余空间不够');
 });
 
-test('a host without an update image has no channel selector or popover channel @host30', async ({ page }) => {
-  await page.route('**/api/settings/host-info', route => route.fulfill({ json: { dev: null, channel: null, choices: [] } }));
-  await signIn(page);
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  await goToSettings(page, '此主机');
-  await expect(settings(page).getByRole('combobox', { name: '更新频道' })).toHaveCount(0);
-  await expect(settings(page).getByRole('switch', { name: '开发版' })).toHaveCount(0);
-  await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
-  await expect(panel(page).getByText(/更新频道/)).toHaveCount(0);
-});
-
-test('a newer release that needs a newer host image (blocked: base-required) offers no 更新: 「需要先更新镜像」 and the way to the image row @host30', async ({ page }) => {
-  await page.route('**/api/settings/components', route => route.fulfill({ json: {
-    kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'base-required', requiredBase: 2,
-    blockedMessage: '0.3.0-dev.27 需要 base level 2 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。',
-  } }));
-  // A rail of 224 px has room for these two long versions beside the desktop's 34.5 px icon; a narrower one keeps 「A ↑」.
-  await page.setViewportSize({ width: 1440, height: 800 });
-  await signIn(page);
-  // Marked as any newer Bundle (polyforge#313): the popover says what comes first.
-  await expect(rail(page).locator('.shell-brand small')).toHaveText('0.3.0-dev.19 · dev.27 ↑');
-  const trigger = rail(page).locator('.shell-brand-button');
-  await trigger.click();
-  await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，需要先更新镜像');
-  await expect(panel(page).getByRole('note')).toHaveText('需 base level 2 的镜像：先在「镜像版本」更新。');
-  await expect(panel(page).getByRole('button', { name: '前往镜像设置', exact: true })).toBeVisible();
-  await expect(panel(page).getByRole('button', { name: /^更新/ })).toHaveCount(0);
-  // Another code: the host's own sentence, still no in-app update.
+test('a newer release the host cannot install in the app offers no 更新: the host\'s own sentence says why @host30', async ({ page }) => {
   await page.route('**/api/settings/components', route => route.fulfill({ json: {
     kind: 'bundle', current: '0.3.0-dev.19', latest: '0.3.0-dev.27', upgradable: false, blocked: 'held-by-owner',
     blockedMessage: '0.3.0-dev.27 暂时不能在应用内更新（held-by-owner）。',
   } }));
-  await panel(page).getByRole('button', { name: '检查更新', exact: true }).click();
+  // A rail of 224 px has room for these two long versions beside the desktop's 34.5 px icon; a narrower one keeps 「A ↑」.
+  await page.setViewportSize({ width: 1440, height: 800 });
+  await signIn(page);
+  // Marked as any newer Bundle: the popover says why it is not offered.
+  await expect(rail(page).locator('.shell-brand small')).toHaveText('0.3.0-dev.19 · dev.27 ↑');
+  await rail(page).locator('.shell-brand-button').click();
   await expect(panel(page).getByRole('status')).toHaveText('有新版本 0.3.0-dev.27，暂时不能在应用内更新');
   await expect(panel(page).getByRole('note')).toHaveText('0.3.0-dev.27 暂时不能在应用内更新（held-by-owner）。');
   await expect(panel(page).getByRole('button', { name: /^更新/ })).toHaveCount(0);

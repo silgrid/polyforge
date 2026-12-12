@@ -2,29 +2,22 @@
 // may use and uses — CPU against its limit, memory used and cached, the network, each disk and the container's reads
 // and writes — from GET /api/workstation/resources every 5 s while it shows and the page is visible. The
 // curves cover the chosen window: one read with `?window=` brings the host's history, the reads after it append. The
-// window is this host's choice (its origin's localStorage). It says that this is not the machine under the host: the
-// Mac app goes to 设置 › 此主机 › 资源与安装, a browser gets the docker update command for the server.
+// window is this host's choice (its origin's localStorage).
 import { useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { hostResourceWindowMs, hostResourceWindows } from '@polyforge/shared';
 import type { HostDisk, HostResourceHistory, HostResources as Resources, HostResourceWindow } from '@polyforge/shared';
-import { CopyButton } from '../CopyButton.tsx';
 import { formatBytes } from '../format.ts';
 import { usePoll } from '../poll.ts';
-import { Button } from '../ui/index.ts';
 import {
   addHistory, addReading, defaultWindow, emptySeries, formatClock, formatCores, formatRate, isWindow, limitNote, linePath, parseHostResources, readFailed,
-  resourcesCopy as copy, resourcesGapSeconds, resourcesPollMs, resourcesPollTimeoutMs, sinceNote, updateCommand,
+  resourcesCopy as copy, resourcesGapSeconds, resourcesPollMs, resourcesPollTimeoutMs, sinceNote,
 } from './resources-state.ts';
 import type { ResourcePoint, ResourceSeries } from './resources-state.ts';
 
 export type HostResourcesProps = {
   /** Whether it shows: reads only then. */
   active: boolean;
-  /** The Mac's own host (its limit without a cgroup one is the virtual machine's). */
-  local: boolean;
-  /** The Mac app: opens 设置 › 此主机 › 资源与安装; undefined in a browser, which shows the command instead. */
-  onAdjust?: () => void;
 };
 
 // Each host page has its own origin, so its localStorage keeps the window per host.
@@ -41,7 +34,7 @@ function storeWindow(window: HostResourceWindow): void {
   try { globalThis.localStorage?.setItem(windowKey, window); } catch { /* storage denied: this page only */ }
 }
 
-export function HostResources({ active, local, onAdjust }: HostResourcesProps) {
+export function HostResources({ active }: HostResourcesProps) {
   const [series, setSeries] = useState<ResourceSeries>(emptySeries);
   const [window, setWindow] = useState<HostResourceWindow>(storedWindow);
   const lastReadAt = useRef(0);
@@ -86,8 +79,8 @@ export function HostResources({ active, local, onAdjust }: HostResourcesProps) {
       : !read ? <p className="debug-resources-note" role="status">{copy.waiting}</p>
       : note && <p className="debug-resources-note">{note}</p>}
     {read && range && <div className="debug-resources-grid">
-      <Cpu read={read} points={points} point={point} local={local} range={range} />
-      <Memory read={read} local={local} />
+      <Cpu read={read} points={points} point={point} range={range} />
+      <Memory read={read} />
       {read.network && <Tile title={copy.network}
         value={`${copy.receive} ${formatRate(point?.rxPerSec ?? null)} · ${copy.send} ${formatRate(point?.txPerSec ?? null)}`}
         sub={read.network.interfaces.join('、') || undefined}>
@@ -99,7 +92,6 @@ export function HostResources({ active, local, onAdjust }: HostResourcesProps) {
         <Lines label="读写" points={points} range={range} lines={[{ key: 'readPerSec', name: copy.read }, { key: 'writePerSec', name: copy.write }]} />
       </Tile>}
     </div>}
-    <Hint read={read} onAdjust={onAdjust} />
   </section>;
 }
 
@@ -111,11 +103,11 @@ function Tile({ title, value, sub, tone, children }: { title: string; value: str
   </section>;
 }
 
-function Cpu({ read, points, point, local, range }: { read: Resources; points: ResourcePoint[]; point?: ResourcePoint; local: boolean; range: Range }) {
+function Cpu({ read, points, point, range }: { read: Resources; points: ResourcePoint[]; point?: ResourcePoint; range: Range }) {
   const { limitCores, limitSource, throttledPeriods } = read.cpu;
   const used = point?.cpuCores ?? null;
   const value = used === null ? '—' : formatCores(used);
-  const note = limitNote(limitSource, local);
+  const note = limitNote(limitSource);
   const sub = [limitCores === null ? copy.noCpuLimit : `上限 ${formatCores(limitCores)}${note ? `（${note}）` : ''}`,
     throttledPeriods ? `累计被限流 ${throttledPeriods} 次` : ''].filter(Boolean).join(' · ');
   if (read.cpu.usageUsec === null) return <Tile title={copy.cpu} value={value} sub={sub} />;
@@ -124,9 +116,9 @@ function Cpu({ read, points, point, local, range }: { read: Resources; points: R
   </Tile>;
 }
 
-function Memory({ read, local }: { read: Resources; local: boolean }) {
+function Memory({ read }: { read: Resources }) {
   const { limitBytes, limitSource, currentBytes, anonBytes, kernelBytes, fileBytes, oomKills } = read.memory;
-  const note = limitNote(limitSource, local);
+  const note = limitNote(limitSource);
   const limitText = limitBytes === null ? copy.noMemoryLimit : `上限 ${formatBytes(limitBytes)}${note ? `（${note}）` : ''}`;
   const used = anonBytes !== null || kernelBytes !== null ? (anonBytes ?? 0) + (kernelBytes ?? 0) : null;
   const sub = [limitText, oomKills ? `累计因内存不足结束 ${oomKills} 次进程` : ''].filter(Boolean).join(' · ');
@@ -210,15 +202,4 @@ function Disks({ disks }: { disks: HostDisk[] }) {
         <span style={{ width: `${Math.min(100, disk.usedBytes / disk.totalBytes * 100)}%` }} /></span>}
     </li>)}</ul>
   </section>;
-}
-
-function Hint({ read, onAdjust }: { read: Resources | null; onAdjust?: () => void }) {
-  if (onAdjust) {
-    return <p className="debug-resources-hint">{copy.notHost}<Button size="small" onClick={onAdjust}>{copy.adjust}</Button></p>;
-  }
-  const command = updateCommand(read);
-  return <div className="debug-resources-hint">
-    <p>{copy.notHostBrowser}</p>
-    <div className="debug-command"><pre>{command}</pre><CopyButton text={command} title="复制命令" className="debug-command-copy" /></div>
-  </div>;
 }
