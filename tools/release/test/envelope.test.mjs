@@ -1,4 +1,4 @@
-// carries: tools/release/lib/envelope.mjs
+// carries: tools/release/lib/envelope.mjs packages/shared/src/envelope.ts conformance/tables/envelope-vectors.json
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { EnvelopeError, MAX_ENVELOPE_BYTES, checkPayload, createEnvelope, keyIdFor, verifyEnvelope } from '../lib/envelope.mjs';
+import { EnvelopeError, maxEnvelopeBytes, checkPayload, createEnvelope, keyIdFor, verifyEnvelope } from '../lib/envelope.mjs';
 
 const script = fileURLToPath(new URL('../lib/envelope.mjs', import.meta.url));
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
@@ -29,6 +29,21 @@ function tmp(t) {
 }
 const run = (args, input) => spawnSync(process.execPath, [script, ...args], { input, encoding: 'utf8' });
 const rewrap = (bytes, change) => Buffer.from(JSON.stringify(change(JSON.parse(bytes))));
+const vectors = JSON.parse(readFileSync(new URL('../../../conformance/tables/envelope-vectors.json', import.meta.url), 'utf8'));
+
+test('verification follows the shared envelope vectors, refusal messages included', () => {
+  for (const c of vectors.cases) {
+    const bytes = Buffer.from(c.envelope.padEnd(c.padTo ?? 0, ' '));
+    if (c.error) {
+      assert.throws(() => verifyEnvelope(bytes, vectors.publicKey, c.expect), error => error instanceof EnvelopeError && error.message === c.message, c.name);
+    } else {
+      const { keyId, payloadBytes, payload } = verifyEnvelope(bytes, vectors.publicKey, c.expect);
+      assert.deepEqual(payload, c.payload, c.name);
+      assert.equal(keyId, JSON.parse(c.envelope).key, c.name);
+      assert.ok(Buffer.isBuffer(payloadBytes) && payloadBytes.equals(Buffer.from(JSON.parse(c.envelope).payload, 'base64')), c.name);
+    }
+  }
+});
 
 test('key id is NAME-<first 16 hex of sha256(SPKI DER)>, the same from the private and the public key', () => {
   assert.equal(keyIdFor(publicKey, 'dev'), `dev-${fingerprint}`);
@@ -67,7 +82,7 @@ test('verification refuses tampering, another key, a wrong key id and malformed 
     'missing field': rewrap(bytes, ({ signature, ...e }) => e),
     'array': Buffer.from('[]'),
     'not JSON': Buffer.from('{'),
-    'too large': Buffer.alloc(MAX_ENVELOPE_BYTES + 1, 0x20),
+    'too large': Buffer.alloc(maxEnvelopeBytes + 1, 0x20),
   };
   for (const [name, candidate] of Object.entries(cases)) {
     assert.throws(() => verifyEnvelope(candidate, publicPem), EnvelopeError, name);
@@ -94,7 +109,7 @@ test('payload must carry schema, kind, channel, version and published', () => {
   }
   for (const raw of ['[]', 'null', '"x"', '{', '\xff']) assert.throws(() => checkPayload(Buffer.from(raw, 'latin1')), EnvelopeError, raw);
   assert.throws(() => createEnvelope(Buffer.from('{}'), privateKey, 'dev'), EnvelopeError, 'refuses to sign an incomplete payload');
-  assert.throws(() => createEnvelope(Buffer.from(JSON.stringify({ ...good, pad: 'x'.repeat(MAX_ENVELOPE_BYTES) })), privateKey, 'dev'), EnvelopeError, 'size limit');
+  assert.throws(() => createEnvelope(Buffer.from(JSON.stringify({ ...good, pad: 'x'.repeat(maxEnvelopeBytes) })), privateKey, 'dev'), EnvelopeError, 'size limit');
   assert.throws(() => createEnvelope(payloadBytes, publicKey, 'dev'), EnvelopeError, 'public key cannot sign');
 });
 

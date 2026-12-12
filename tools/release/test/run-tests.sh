@@ -847,7 +847,8 @@ ok '产品版本规则：生成产物与规则源逐字节一致' node "$KIT/gen
 ok '产品版本规则：JS 副本和 Python 段的漂移均会被拒，检查不改文件' bash -c '
   set -e
   repo=$1; copy=$2
-  files=(tools/release/gen-release-order.mjs packages/shared/src/release-order.mjs tools/release/vm/files/pf-channel)
+  files=(tools/release/gen-release-order.mjs packages/shared/src/release-order.mjs tools/release/vm/files/pf-channel
+    internal/docfrag/releaseorder.go)
   for file in "${files[@]}"; do
     mkdir -p "$copy/${file%/*}"
     cp "$repo/$file" "$copy/$file"
@@ -1378,6 +1379,7 @@ openssl genpkey -algorithm ed25519 -out "$GT/keys/private.pem" 2> /dev/null && c
 openssl pkey -in "$GT/keys/private.pem" -pubout -out "$GT/keys/public.pem" 2> /dev/null
 cp "$GT/keys/public.pem" "$GTM/dl/keys/test.pem"
 cp "$LIB/envelope.mjs" "$GT/w/source/tools/release/lib/"
+mkdir -p "$GT/w/source/packages/shared" && cp -a "$REPO/packages/shared/src" "$GT/w/source/packages/shared/"
 sed -e "s#^PF_RELEASE_STATE_DIR=.*#PF_RELEASE_STATE_DIR=$GT/state#" -e "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=$GT/mirror#" "$T/release.env" > "$GT/release.env"
 chmod 600 "$GT/release.env"
 printf '#!/bin/sh\necho "PASS  stub vm-check"\nexit "${STUB_VM_RC:-0}"\n' > "$GT/vm-check.sh"

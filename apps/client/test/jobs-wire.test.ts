@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
   runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
 } from '../src/shared/jobs-wire.ts';
+import { isCandidateParts } from '@polyforge/shared';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
@@ -158,6 +160,18 @@ test('candidates parse the way pf does: a trailing word of the harness effort se
   assert.deepEqual(parseCandidate('pi:ollama/llama3:8b'), { harness: 'pi', model: 'ollama/llama3:8b' });
   assert.deepEqual(parseCandidate('pi:ollama/llama3:8b:off'), { harness: 'pi', model: 'ollama/llama3:8b', effort: 'off' });
   for (const value of ['codex:gpt', 'claude:opus:off', 'pi:', 'opus', 'pi:a b']) assert.equal(parseCandidate(value), undefined, value);
+});
+
+test('the page reads the shared candidate cases in their canonical spelling only, and validates the parts the host does', () => {
+  const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+    cases: { input: string; page: { harness: string; model: string; effort: string } | null }[];
+    parts: { value: unknown; valid: boolean }[];
+  };
+  assert.ok(doc.cases.length > 0 && doc.parts.length > 0);
+  for (const { input, page } of doc.cases) {
+    assert.deepEqual(parseCandidate(input), page ? { harness: page.harness, model: page.model, ...(page.effort ? { effort: page.effort } : {}) } : undefined, input);
+  }
+  for (const { value, valid } of doc.parts) assert.equal(isCandidateParts(value), valid, JSON.stringify(value));
 });
 
 test('dispatch view, write answer and change are validated before they reach the editor or the workstation', () => {
