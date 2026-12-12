@@ -7349,7 +7349,7 @@
       "path": "data"
      },
      "go": {
-      "err": "\"rename <root>/35/data/.layout-version.tmp-N <root>/35/data/layout-version: file exists\""
+      "err": "\"rename <root>/35/data/.layout-version.N.tmp <root>/35/data/layout-version: file exists\""
      }
     },
     {
