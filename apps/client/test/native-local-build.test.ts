@@ -38,7 +38,7 @@ test('the desktop pins the exact validated local archive without using a sidecar
   const hostop = await put('hostop.mjs', 'export {};');
   const archive = execFileSync(process.execPath, [packer, '--unsigned', '--os', 'linux', '--arch', 'amd64',
     '--version', selection.version, '--min-client', selection.minClient, '--pf-artifact', join(dir, 'pf-artifact'),
-    '--aihub-sha256', hash(elf), '--runtime', join(dir, 'runtime'), '--web', join(dir, 'web'),
+    '--runtime', join(dir, 'runtime'), '--web', join(dir, 'web'),
     '--hostop', hostop, '--out', join(dir, 'out')], { encoding: 'utf8' }).trim();
   await writeFile(archive + '.sha256', 'untrusted fixture sidecar');
   const held = await readLocalDevBuild(archive);

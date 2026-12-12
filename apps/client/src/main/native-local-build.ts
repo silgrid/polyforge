@@ -6,7 +6,7 @@ import { basename, join } from 'node:path';
 import { NativeClientError } from '../shared/native-remote.ts';
 import { holdDevBuild, type RootSetupSelection } from './root-setup-staging.ts';
 // @ts-expect-error -- The packer's JavaScript verifier has no declarations.
-import { verifyNativeTar } from '../../../workstation/bundle/native-layout.mjs';
+import { readNativeRelease } from '../../../workstation/bundle/native-layout.mjs';
 
 /** Main only: the path is chosen by the native file dialog, never sent by a renderer or a host. */
 export async function readLocalDevBuild(path: string) {
@@ -29,7 +29,7 @@ export async function readLocalDevBuild(path: string) {
     try {
       const snapshot = join(temp, 'host.tar');
       await writeFile(snapshot, bytes, { mode: 0o600, flag: 'wx' });
-      const { release } = verifyNativeTar(snapshot, createHash('sha256').update(bytes).digest('hex')) as { release: RootSetupSelection };
+      const release = readNativeRelease(snapshot, createHash('sha256').update(bytes).digest('hex')) as RootSetupSelection;
       if (basename(path) !== `polyforge-host-${release.version}-${release.platform.replace('/', '-')}.tar`) throw new Error('archive name mismatch');
       return holdDevBuild(release, bytes);
     } finally { await rm(temp, { recursive: true, force: true }); }
