@@ -13,6 +13,7 @@ import {
   checkReportJSON, diffFiles as fileDiffs, ShowDocT, ValidateReportT, workflowsCheckFor, workflowsList, WorkflowsDocT, workflowsShowFor,
   workflowsSimulateDoc, workflowsValidateFor,
 } from '@polyforge/pf-cli/verbs/workflows';
+import { writeFileAtomic } from './state-file.ts';
 import { PfRefusal, settled, wire, wireDoc } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
 import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
@@ -582,7 +583,8 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       if (!preview.ok) throw refuse(409, 'checks-failed', `不能保存：${preview.blockers.join('；')}`, { findings: preview.findings, blockers: preview.blockers });
       const { local } = await installedTarget(preview.workspace);
       saveInstalled(revLane(draft, preview.rev), local, draft.lane);
-      await writeDraft({ ...draft, editing: true, saved: { rev: preview.rev, contentHash: preview.contentHash } });
+      writeFileAtomic(join(draftDir(draft.id), 'draft.json'),
+        JSON.stringify({ ...draft, editing: true, saved: { rev: preview.rev, contentHash: preview.contentHash } } satisfies DraftRecord));
       broadcast({ type: 'workflow-draft', draftId: draft.id, workspace: draft.workspace, lane: draft.lane, change: 'saved', head: await head(draft) });
       broadcast({ type: 'workflows', workspace: draft.workspace, lane: draft.lane, change: 'saved' });
       return { ok: true, lane: draft.lane, rev: preview.rev, contentHash: preview.contentHash, state: installedRow(local, draft.lane)?.state ?? null };
@@ -617,12 +619,6 @@ export function createWorkflows({ state, pf, registered, scope, broadcast, sessi
       broadcast({ type: 'workflows', workspace: ws, lane, change });
       return { ok: true, lane, state: installedRow(local, lane)?.state ?? null };
     });
-  }
-
-  async function writeDraft(value: DraftRecord): Promise<void> {
-    const file = join(draftDir(value.id), 'draft.json');
-    await writeFile(`${file}.tmp`, JSON.stringify(value));
-    await rename(`${file}.tmp`, file);
   }
 
   // ---- reads ----
