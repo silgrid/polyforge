@@ -111,9 +111,8 @@ export interface HostServices {
   hostSlots: HostSlots;
   taskSlots: Slots;
   admission: VerifyQueue;
-  /** the Host-wide upgrade drain's refusal (null when not set) */
-  upgradeDrainRefusal(): Error | null;
-  hostPauseRefusal?(): Error | null;
+  /** the Host pause's refusal (null when the Host is not paused) */
+  hostPauseRefusal(): Error | null;
   hostStartupHold?(): Promise<void> | undefined;
   /** the default Cell's live state (a named Cell reads the Host-only keys from it); null while it has none */
   defaultLive(): LiveState | null;
@@ -466,7 +465,7 @@ export class CellEngine implements Cell {
       runSignal: () => this.runCtl.signal,
       shuttingDown: () => this.modes.shuttingDown(),
       drainRefusal: () => drainRefusal(this.core),
-      hostPauseRefusal: () => this.host.hostPauseRefusal?.() ?? null,
+      hostPauseRefusal: () => this.host.hostPauseRefusal(),
       beginAdmit: () => beginAdmit(this.core),
       execDisabledRefusal: () => this.execDisabledRefusal(),
       queue: jobsQueueOf(this.q, this.waits, () => this.dispatch()),
@@ -535,7 +534,7 @@ export class CellEngine implements Cell {
       heartbeatMode: () => this.modes.heartbeatMode(),
       hostSlots: { max: () => host.hostSlots.max(), setMax: (n) => host.hostSlots.setMax(n), setTaskMax: (n) => host.taskSlots.setMax(n) },
       setVerifyLimits: (bars, threshold) => this.verifyQ.setLimits(bars, threshold),
-      upgradeDrainRefusal: () => host.upgradeDrainRefusal(),
+      hostPauseRefusal: () => host.hostPauseRefusal(),
       loadFile: () => host.loadFile(this.profile),
       crossCellConflict: (plan) => host.crossCellConflict(this.profile, plan),
       reportUserLanes: () => void this.reportUserLanes(),
@@ -717,7 +716,7 @@ export class CellEngine implements Cell {
       throw new PfError(ERROR_CODES.ErrDaemonBadInput, `ops pull: this Cell maps no project ${JSON.stringify(project)} (pf doctor shows the mapping)`);
     }
     this.modes.notePull();
-    if (this.#waving || this.modes.shuttingDown() || this.host.hostPauseRefusal?.()) return { enqueued: [], held: [] };
+    if (this.#waving || this.modes.shuttingDown() || this.host.hostPauseRefusal()) return { enqueued: [], held: [] };
     this.#waving = true;
     try {
       return await this.fetchAutoWave(project);

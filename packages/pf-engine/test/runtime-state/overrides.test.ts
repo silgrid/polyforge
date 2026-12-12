@@ -17,8 +17,8 @@ import type { CommitPushResult } from '@polyforge/pf-engine/gitops';
 import {
   OverridePostureParked, OverridePosturePaused, OverridePostureRunning, StatePaused, StateRunning, StepParamsKey,
   applyAspect, applyAspectAt, applyStepOverrideTurn, clearPendingOverrides, jobFromRecord, mergePendingAspects, mergedStepOverrides,
-  newRuntimeCore, overrideSeams, pendingOverridesPath, pendingStepOverrides, readPendingOverrides, savePendingOverrides,
-  writeClaimedStepParams, writePendingStepOverrides,
+  newRuntimeCore, overrideSeams, pendingOverridesPath, pendingStepOverrides, readPendingOverrides,
+  writeClaimedStepParams, writePendingOverrides, writePendingStepOverrides,
   type CommitPushFn, type JobCore, type OverrideChange, type RuntimeCore,
 } from '../../src/runtime/state/index.ts';
 import { fakeHub } from './hub.ts';
@@ -30,6 +30,15 @@ const T = { timeout: 30_000 };
 
 function core(hub = fakeHub()): RuntimeCore {
   return newRuntimeCore({ dataDir: join(tmp(), 'data') }, hub);
+}
+
+/** Records wi's pending overlay entries, as a pending override this daemon took before the claim. */
+function savePendingOverrides(r: RuntimeCore, wi: string, entries: Record<string, StepOverride | null> | null): Promise<void> {
+  return r.pendingMu.run(async () => {
+    const m = await readPendingOverrides(r);
+    m.set(wi, entries);
+    await writePendingOverrides(r, m);
+  });
 }
 
 const ok = (pushed = true): CommitPushResult => ({ sha: 'abc', pushed, timings: { commitMs: 0, pushMs: 0 }, err: null });

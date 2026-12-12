@@ -484,15 +484,6 @@ export async function writePendingOverrides(r: RuntimeCore, m: PendingRecord): P
   await writeAsync(pendingOverridesPath(r), Buffer.from(marshalIndent(pendingOverridesFile, m, '', '  ')), 0o600);
 }
 
-/** Runtime.savePendingOverrides: records wi's pending overlay entries. */
-export function savePendingOverrides(r: RuntimeCore, wi: string, entries: Record<string, StepOverride | null> | null): Promise<void> {
-  return r.pendingMu.run(async () => {
-    const m = await readPendingOverrides(r);
-    m.set(wi, entries);
-    await writePendingOverrides(r, m);
-  });
-}
-
 /**
  * Runtime.PendingStepOverrides: wi's pending entries by step (null when
  * none or when the record does not read). A null entry a hand-edited file

@@ -56,7 +56,7 @@ export function daemonCommandPathCheck(daemonUp: boolean, path: string, goRepos:
   const c: DoctorCheck = { name: docChCommandPath, status: '', detail: '' };
   if (!daemonUp) {
     c.status = 'skip';
-    c.detail = 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station — the workstation launcher runs it — then re-run the doctor)';
+    c.detail = 'not run: the daemon is unreachable, so the PATH its steps run under is unknown (start the station — the host\'s service manager runs it — then re-run the doctor)';
     return c;
   }
   const tools = ['pf', 'git'];

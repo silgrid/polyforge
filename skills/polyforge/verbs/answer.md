@@ -112,7 +112,7 @@ work item is woken — <how it continues>`.
 | `DAEMON-403` (step process — the only 403) | The caller runs inside a step agent's process tree (polyforge#122: the daemon checks the UDS peer, its ancestors and its process group for the step markers) | Questions are a human's to answer — a step agent never answers; answer from your own session. |
 | `DAEMON-404` | No local job for this work item | The work item is not running on this machine — answer from the machine that runs it. |
 | (no code) `answer: --text is required` / `… identity required` | Local usage refusal | Fill in the required flags; no request left the machine. |
-| `dial unix …` | The station is not answering | Tell the owner to start the station (the workstation launcher runs it) (or check `--socket`). |
+| `dial unix …` | The station is not answering | Tell the owner to start the station (the host's service manager runs it) (or check `--socket`). |
 
 A step asks no question while it runs: a decision only a
 person can take parks the work item, its question in the park's reason, and

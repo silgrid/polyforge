@@ -290,7 +290,7 @@ came back on the spot or at a later claim.
 | `DAEMON-409` `ADOPT_NOT_IN_PREPARATION` / `ADOPT_LANE_MISMATCH` / `ADOPT_LANE_UNFIT` (`--adopt-capsule`) | The ticket is not an unclaimed registration ticket in preparation; it is bound to another lane than the chain's; or this machine's lane cannot continue the chain (exit 1, nothing changed). `ADOPT_LANE_MISMATCH` at the claim instead: re-bound since the staging — the ticket ends parked, nothing published | See "Adopting an exported capsule chain": keep it a registration ticket; never re-bind the lane to force it. |
 | `DAEMON-409` `ADOPT_CHAIN_NOT_EMPTY` (`--adopt-capsule`) | At the claim: the ticket's AIHub chain holds other history (the ticket ends parked; nothing overwritten) | Tell the owner; `pf cancel <id>` and adopt into a new registration ticket. |
 | `DAEMON-516` | (surfaces as a `submit_rejected` event) re-claim clone refusal: the capsule clone failed for a work item with published progress, so a local init that would restart at step 1 is refused | Fix aihub reachability / credentials, then `pf answer <id>`. |
-| `dial unix …` | The station is not answering on this machine | Nothing was submitted — tell the owner to start the station (the workstation launcher runs it) (or check `--socket` / `PF_DAEMON_SOCKET`). |
+| `dial unix …` | The station is not answering on this machine | Nothing was submitted — tell the owner to start the station (the host's service manager runs it) (or check `--socket` / `PF_DAEMON_SOCKET`). |
 
 ## Adopting an exported capsule chain (`--adopt-capsule`)
 

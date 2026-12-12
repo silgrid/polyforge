@@ -42,7 +42,6 @@ export type Checks = [
   Assignable<(d: D, run: driver.StepRun, hold: driver.IntervalLease, stop: S) => Promise<void>, typeof I.watchLease>,
   Assignable<(d: D, signal: S, stepID: string) => Promise<boolean>, typeof I.ensureLease>,
   Assignable<(d: D, signal: S, stepID: string) => Promise<() => void>, typeof I.acquireStepResources>,
-  Assignable<(d: D, stepID: string) => boolean, typeof I.stepDeclaresResources>,
   Assignable<(d: D, stepID: string, cause: unknown) => Promise<boolean>, typeof I.blockOnResources>,
   // the station's answer route binds the driver's owner-message face through D2c's Handle
   Assignable<runtime.DriverAnswerFace['ownerMessage'], (signal: S, text: string, by: string) => ReturnType<typeof I.ownerMessage>>,
@@ -128,7 +127,6 @@ test('driver/interact exports the frozen names', { timeout: 10_000 }, async () =
     'ownerMessageLine',
     'ownerMessagesOf',
     'ownerMessagesOfRound',
-    'ownerMessagesOfRoundLocked',
     'parkCleanupFailed',
     'parkKeepsGate',
     'parkedDispatch',
@@ -150,7 +148,6 @@ test('driver/interact exports the frozen names', { timeout: 10_000 }, async () =
     'stepAskLines',
     'stepBlocked',
     'stepBlockedParts',
-    'stepDeclaresResources',
     'stepEndedSweep',
     'stepOrderLines',
     'takeMergeLocks',

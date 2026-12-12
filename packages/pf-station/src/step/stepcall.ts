@@ -86,11 +86,6 @@ export class StepCall {
   }
 }
 
-/** A JSON answer of a value of Go type t (Go writeJSON: json.Encoder, HTML escaped, trailing newline). */
-export function answerValue<T>(status: number, t: GoType<T>, v: T): EngineResponse {
-  return answerJSON(status, marshal(t, v));
-}
-
 /** Go stepRound: step's round on the execution record (0 when none). */
 export function stepRound(ex: capsule.Execution | null, step: string): number {
   const st = ex?.steps?.[step];

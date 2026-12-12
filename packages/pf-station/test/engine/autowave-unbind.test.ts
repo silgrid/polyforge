@@ -45,7 +45,7 @@ function engine(t: TestContext, clock: { now: number } = { now: Date.now() }, lo
     env: {},
     pfDir: '',
     defaultLive: () => null,
-    upgradeDrainRefusal: () => null,
+    hostPauseRefusal: () => null,
     loadFile: () => configOf(readFileSync(configPath, 'utf8'), configPath),
     crossCellConflict: () => '',
     log: (line: string) => void logs.push(line),

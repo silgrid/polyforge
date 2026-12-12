@@ -23,7 +23,7 @@ import {
   loadWorkflow,
   premisesDue,
   rewindBudgetSpent,
-  reworkExhausted,
+  reworkExhaustedPrefix,
   StatusBlocked,
   StatusFailedGate,
   StatusRunning,
@@ -95,7 +95,7 @@ test('a gate FAIL on a spent budget rewinds once more and parks the work item in
     await driveEdge(d, 'build', 'check-b', 5);
     const x = await readExec(execPath);
     assert.equal(x.workflow_status, StatusBlocked);
-    assert.ok(reworkExhausted(x.blocked_reason ?? ''), x.blocked_reason);
+    assert.ok((x.blocked_reason ?? '').startsWith(reworkExhaustedPrefix), x.blocked_reason);
     assert.match(x.blocked_reason ?? '', /2 of max_rewinds 2/);
     assert.match(x.blocked_reason ?? '', /check-b/);
     assert.equal(x.current_step, 'build', 'the resume reworks from the rewind target');
@@ -119,7 +119,7 @@ test('the uncounted class past its own cap parks the same way', T, async () => {
     await failMoved(3);
     const x = await readExec(execPath);
     assert.equal(x.workflow_status, StatusBlocked);
-    assert.ok(reworkExhausted(x.blocked_reason ?? ''), x.blocked_reason);
+    assert.ok((x.blocked_reason ?? '').startsWith(reworkExhaustedPrefix), x.blocked_reason);
     assert.match(x.blocked_reason ?? '', /uncounted_rewinds\.max 1/);
   });
 });

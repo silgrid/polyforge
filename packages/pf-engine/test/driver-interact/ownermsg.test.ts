@@ -4,13 +4,15 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { capsule } from '@polyforge/pf-core';
-import { transition, stamp, IntentRetry, type DriverCore } from '../../src/driver/state/index.ts';
+import { stepOf, transition, stamp, IntentRetry, type DriverCore } from '../../src/driver/state/index.ts';
 import {
   EvOwnerMessage,
   dispositionResume,
   ownerMessage,
   ownerMessageAt,
-  ownerMessagesOfRoundLocked,
+  ownerMessagesOf,
+  roundStart,
+  stepAskLines,
 } from '../../src/driver/interact/index.ts';
 import {
   asks,
@@ -55,7 +57,7 @@ async function appendLine(d: DriverCore, l: capsule.AskLine): Promise<string> {
 async function failDeliver(d: DriverCore, n: number, lines: (gateSpawn: number) => Promise<void>): Promise<boolean> {
   await secondRound(d, deliverStepID, n);
   await lines(n + 1);
-  const owned = (await ownerMessagesOfRoundLocked(d, deliverStepID)).length > 0;
+  const owned = ownerMessagesOf(await stepAskLines(d, deliverStepID), roundStart(stepOf(d.exec, deliverStepID))).length > 0;
   await transition(d, {
     kind: 'step_result',
     stepID: deliverStepID,

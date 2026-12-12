@@ -294,12 +294,12 @@ fixed, not a judgment call.
 `DAEMON-503` naming the Cell means that Cell's AIHub is not reachable (the
 daemon forwards every business call; other Cells keep serving) — check the
 Cell's `server` and whether AIHub is running. `DAEMON-410` means the
-station itself is down: tell the owner to start it (the workstation
-launcher runs it).
+station itself is down: tell the owner to start it (the host's service
+manager runs it).
 
 Transport: like every data-plane verb this one goes through the local daemon
 to the resolved Cell's AIHub connection (`--profile NAME` / `PF_PROFILE` /
 the cwd's mapped Cell / `default`); `--server`, `--api-key`, `PF_SERVER` and
 `PF_API_KEY` are refused, and with the station down it fails with
-`DAEMON-410` (tell the owner to start the station — the workstation
-launcher runs it).
+`DAEMON-410` (tell the owner to start the station — the host's service
+manager runs it).

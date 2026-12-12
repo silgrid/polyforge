@@ -78,18 +78,6 @@ export const ConfigReloadResponse: GoType<ConfigReloadResponse> = go.struct("cli
   go.field("overridden", go.slice(go.string), 'omitempty'),
 ]);
 
-/** cli.DrainResponse */
-export interface DrainResponse {
-  upgrading: boolean; // Upgrading bool
-  forced: boolean; // Forced bool
-  detail: string; // Detail string
-}
-export const DrainResponse: GoType<DrainResponse> = go.struct("cli.DrainResponse", () => [
-  go.field("upgrading", go.bool),
-  go.field("forced", go.bool),
-  go.field("detail", go.string),
-]);
-
 /** cli.HarnessDir */
 export interface HarnessDir {
   path?: string; // Path string

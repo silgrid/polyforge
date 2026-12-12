@@ -53,12 +53,6 @@ export function closesRound(cause: string | undefined): boolean {
   return c !== CauseInfraFailure && c !== CauseIntentRetry;
 }
 
-/** Go: ownerMessagesOfRoundLocked — the owner's messages to step in its current round (reads the record). */
-export async function ownerMessagesOfRoundLocked(d: DriverCore, step: string): Promise<capsule.AskLine[]> {
-  const since = roundStart(stepOf(d.exec, step));
-  return ownerMessagesOf(await stepAskLines(d, step), since);
-}
-
 /** Go: ownerMessageAt — the owner message of step's current round stamped at (a copy), or null. */
 export async function ownerMessageAt(d: DriverCore, step: string, at: string): Promise<capsule.AskLine | null> {
   const since = await d.mu.run(() => roundStart(stepOf(d.exec, step)));

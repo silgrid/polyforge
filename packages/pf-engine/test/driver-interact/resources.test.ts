@@ -20,7 +20,6 @@ import {
   mergeLockKey,
   mergeLockKeys,
   originKey,
-  stepDeclaresResources,
 } from '../../src/driver/interact/index.ts';
 import { needs, readExec, spec, tempDir, testEnv, mustInit, mustStart } from './helpers.ts';
 
@@ -166,10 +165,6 @@ test('a step declaring nothing holds nothing; heavy asks the queue; merge withou
     lockInterval: { enter: 'land', exit: 'after' },
   });
   const { d } = await testEnv(t, [], {}, { workflow: wf });
-  assert.equal(stepDeclaresResources(d, 'plain'), false);
-  assert.equal(stepDeclaresResources(d, 'verify'), true);
-  assert.equal(stepDeclaresResources(d, 'land'), true);
-  assert.equal(stepDeclaresResources(d, 'nope'), false);
   (await acquireStepResources(d, never, 'plain'))();
   const adm = new FakeAdmission(true);
   d.cfg.admission = adm;

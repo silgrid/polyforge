@@ -14,14 +14,8 @@ export const workItemStatuses = [
   { value: 'canceled', label: '已取消' },
   { value: 'failed', label: '失败' },
 ] as const;
-export type WorkItemStatus = (typeof workItemStatuses)[number]['value'];
 
 /** The terminal statuses: the work item runs no more. */
 export const terminalWorkItemStatuses: readonly string[] = ['done', 'canceled', 'failed'];
 /** The unfinished statuses, in display order. */
 export const unfinishedWorkItemStatuses: readonly string[] = workItemStatuses.map(s => s.value).filter(s => !terminalWorkItemStatuses.includes(s));
-
-/** The label of a status (the value itself when it is no status). */
-export function workItemStatusLabel(status: string): string {
-  return workItemStatuses.find(s => s.value === status)?.label ?? status;
-}

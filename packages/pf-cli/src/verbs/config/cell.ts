@@ -191,7 +191,7 @@ export const cellRotateKey: Op<CellRotateKeyInput, RotateKeyResult> = async (ctx
     raw = await callEngine(ctx.engine, 'POST', `/profiles/${profile}/verify-key`, { body: { api_key: key }, signal: ctx.signal });
   } catch (err) {
     if (!noStationAnswer(err)) throw err;
-    throw new PfError(ERROR_CODES.ErrDaemonGone, `cell rotate-key: no daemon answers (${(err as Error).message}), so the new api key cannot be verified against Cell ${profile}'s AIHub identity — nothing was written; start the station (the workstation launcher runs it) and retry`);
+    throw new PfError(ERROR_CODES.ErrDaemonGone, `cell rotate-key: no daemon answers (${(err as Error).message}), so the new api key cannot be verified against Cell ${profile}'s AIHub identity — nothing was written; start the station (the host's service manager runs it) and retry`);
   }
   let v: cli.KeyVerifyResponse;
   try {

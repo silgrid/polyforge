@@ -161,10 +161,3 @@ export function parseEngineArgs(argv: readonly string[]): EngineLaunch {
   out.set = set;
   return out;
 }
-
-/** Parses a Go duration string ("90m", "1h30m", "500ms", "-1s", "0") into ms; throws EngineUsageError. */
-export function parseGoDuration(s: string): number {
-  const v = parseDurationMs(s);
-  if (v === null) throw new EngineUsageError(`time: invalid duration ${JSON.stringify(s)}`);
-  return v;
-}
