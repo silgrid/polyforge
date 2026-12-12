@@ -69,7 +69,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await tabOut(page, trigger);
   // Esc hands focus back to its button.
   await open(page, trigger);
-  await panel(page).getByRole('button', { name: '检查更新', exact: true }).focus();
+  await panel(page).getByRole('link', { name: '查看发布', exact: true }).focus();
   await page.keyboard.press('Escape');
   await closed(page, trigger);
   await expect(trigger).toBeFocused();
@@ -79,7 +79,7 @@ test('the brand\'s version popover closes on a click outside, its button, Tab, E
   await closed(page, trigger);
   // A click on its own text keeps it open.
   await open(page, trigger);
-  await panel(page).locator('.pf-version-number').click();
+  await panel(page).locator('.pf-version-head h2').click();
   await expect(panel(page)).toBeVisible();
 });
 

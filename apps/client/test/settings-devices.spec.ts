@@ -121,7 +121,7 @@ test.use({ viewport: { width: 1280, height: 900 } });
 test('添加手机 shows the one-time QR code with its countdown and the cleartext warning; 重新生成 replaces it; the phone that scans it shows up @host30', async ({ page }, testInfo) => {
   const devices = await open(page);
   await expect(settings(page).getByRole('region', { name: '对外访问设置', exact: true }).getByRole('heading', { level: 3 }))
-    .toHaveText(['连接状态', '手机']);
+    .toHaveText(['手机']);
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toHaveAttribute('href', 'https://polyforge.silgrid.ai/#android');
   const advanced = settings(page).locator('.pf-settings-remote-advanced');
   await expect(advanced).toHaveJSProperty('open', false);

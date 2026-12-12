@@ -128,7 +128,7 @@ test('the one-click step says which half failed: a refused create binds nothing;
   await expect(builtinBinding(page).getByRole('alert')).toHaveCount(0);
 });
 
-test('a remote host stays off by default: no prompt, the placeholder default is not offered, no one-click create', async ({ page }) => {
+test('a remote host stays off by default: no built-in row, the placeholder default is not offered, no one-click create', async ({ page }) => {
   await open(page, {
     settings: { cells: [{ ...builtinSettingsCell, state: 'degraded', identity: 'placeholder' },
       { id: 'public', name: 'public', state: 'serving', server: 'https://hub.example.test/', limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] }],
@@ -138,7 +138,7 @@ test('a remote host stays off by default: no prompt, the placeholder default is 
       { profile: 'public', state: 'serving', configHash: 'sha-p' }], candidates: { public: [{ name: 'web' }] },
     list: [{ path: '/fixture/work', name: 'work', bindings: [] }] },
   });
-  await expect(aihubRows(page).first()).toContainText('未启用');
+  await expect(aihubRows(page)).toHaveText([/^public/]);
   await expect(intro(page)).toHaveCount(0);
   await goToSettings(page, tab('工作空间'));
   await showBindings(page);
