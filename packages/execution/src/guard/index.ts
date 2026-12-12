@@ -1,0 +1,186 @@
+import { join } from 'node:path';
+import { Landing, type LandingOptions } from './landing.ts';
+import {
+  project, type Run, type LedgerEntry, type DecisionComment, type Expect, type Change,
+  type FrozenSettings, type LaneSnapshot,
+} from './model.ts';
+import { type GuardBus, Slots } from './slots.ts';
+import { Store } from './store.ts';
+
+export * from './model.ts';
+export * from './slots.ts';
+export { Landing, type LandingOptions } from './landing.ts';
+
+export type Crashpoint = 'beforeAppend' | 'afterAppend' | 'afterSnapshot' | 'afterEvent' | 'afterStop';
+export interface GuardOptions {
+  root: string;
+  hub: string;
+  bus: GuardBus;
+  slots: Slots;
+  stepTimeoutMs: number;
+  stop(wi: string, session: string): Promise<void>;
+  message(id: string): Promise<{ from: string; wi: string } | undefined>;
+  /** The hub queue deduplicates by ticket and ledgerSeq, including completed writes. */
+  pendingwrites: { enqueue(comment: DecisionComment): Promise<void> };
+  landing?: LandingOptions;
+  crashpoint?(point: Crashpoint, wi: string, kind: LedgerEntry['change']['kind']): void;
+}
+
+function budget(run: Run, fallback: number) {
+  const text = run.lane.header.steps.find(s => s.id === run.step)?.budget;
+  if (text === undefined) return fallback;
+  const units: Record<string, number> = { h: 3600000, m: 60000, s: 1000, ms: 1 };
+  let ms = 0;
+  const rest = text.replace(/(\d+(?:\.\d+)?)(ms|h|m|s)/g, (_, n, unit) => {
+    ms += Number(n) * units[unit];
+    return '';
+  });
+  if (rest || !ms) throw new Error('Invalid step budget');
+  return ms;
+}
+
+/** One hub per guard. Complete recovery before accepting work. */
+export class Guard {
+  readonly slots: Slots;
+  readonly landing: Landing;
+  readonly #options: GuardOptions;
+  readonly #store: Store;
+  readonly #runs = new Map<string, Run>();
+  readonly #tails = new Map<string, Promise<unknown>>();
+  readonly #timers = new Map<string, NodeJS.Timeout>();
+
+  constructor(options: GuardOptions) {
+    this.#options = options;
+    this.slots = options.slots;
+    this.#store = new Store(options.root);
+    this.landing = new Landing(join(options.root, 'landing-leases.json'), options.landing,
+      wi => this.#emit(wi, 'landing.lost', { wi }));
+  }
+
+  get(wi: string): Run {
+    const run = this.#runs.get(wi);
+    if (!run) throw new Error(`Run not open: ${wi}`);
+    return structuredClone(run);
+  }
+
+  list(): Run[] { return structuredClone([...this.#runs.values()]); }
+
+  ledger(wi: string): LedgerEntry[] { return this.#store.ledger(wi); }
+
+  open(wi: string, lane: LaneSnapshot, settings: FrozenSettings): Promise<Run> {
+    const change = structuredClone({ kind: 'run.opened' as const, lane, settings });
+    return this.#turn(wi, () => this.#runs.has(wi) ? this.get(wi) : this.#commit(wi, change));
+  }
+
+  apply(wi: string, change: Change, expect?: Expect): Promise<Run> {
+    const input = structuredClone(change);
+    const cas = expect && { step: expect.step, round: expect.round };
+    return this.#turn(wi, async () => {
+      const run = this.get(wi);
+      if (cas && (cas.step !== run.step || cas.round !== run.round)) throw new Error('Stale step@round');
+      if (input.kind === 'decision') {
+        if (!cas) throw new Error('Decision requires expect');
+        if (input.perOwner !== undefined) {
+          const msg = await this.#options.message(input.perOwner);
+          if (!msg || msg.from !== 'owner' || msg.wi !== wi) throw new Error('Expected owner message for this ticket');
+        }
+      }
+      return this.#commit(wi, input);
+    });
+  }
+
+  async #turn<T>(wi: string, fn: () => Promise<T> | T): Promise<T> {
+    const tail = this.#tails.get(wi) ?? Promise.resolve();
+    const next = tail.then(fn, fn);
+    this.#tails.set(wi, next);
+    try { return await next; }
+    finally { if (this.#tails.get(wi) === next) this.#tails.delete(wi); }
+  }
+
+  #emit(wi: string, kind: string, data: unknown) {
+    this.#options.bus.publish(`run/${this.#options.hub}/${wi}`, kind, data);
+  }
+
+  async #commit(wi: string, change: LedgerEntry['change']): Promise<Run> {
+    const prev = this.#runs.get(wi);
+    const entry = { seq: (prev?.seq ?? 0) + 1, at: new Date().toISOString(), change };
+    const run = project(wi, prev, entry);
+    const timeout = run.session ? budget(run, this.#options.stepTimeoutMs) : 0;
+    if (run.status === 'active' && prev?.status !== 'active') {
+      for (const other of this.#runs.values()) {
+        if (other.status === 'active' && other.lane.project === run.lane.project &&
+          (run.lane.header.exclusive || other.lane.header.exclusive)) throw new Error('Exclusive project run');
+      }
+    }
+    const point = (p: Crashpoint) => this.#options.crashpoint?.(p, wi, change.kind);
+    point('beforeAppend');
+    this.#store.append(wi, entry);
+    point('afterAppend');
+    this.#runs.set(wi, run);
+    this.#store.snapshot(run);
+    point('afterSnapshot');
+    clearTimeout(this.#timers.get(wi));
+    this.#timers.delete(wi);
+    if (run.session) this.#watch(run, timeout);
+    const kind = change.kind === 'decision' ? 'run.decided' : change.kind;
+    this.#emit(wi, kind, { wi, seq: run.seq, status: run.status, step: run.step, round: run.round,
+      ...('cause' in change && { cause: change.cause }) });
+    point('afterEvent');
+    if (prev) this.#comment(prev, entry);
+    if (run.status !== 'active' || (change.kind === 'tool.done' && change.tool === 'merge')) {
+      await this.landing.leave(wi);
+    }
+    return this.get(wi);
+  }
+
+  #watch(run: Run, ms: number) {
+    const { wi, session } = run;
+    const timer = setTimeout(() => {
+      void this.#turn(wi, async () => {
+        if (this.#timers.get(wi) !== timer) return;
+        await this.#options.stop(wi, session!);
+        this.#options.crashpoint?.('afterStop', wi, 'step.overtime');
+        await this.#commit(wi, { kind: 'step.overtime', session: session! });
+      }).catch(() => {
+        if (this.#timers.get(wi) === timer) this.#watch(run, 1000);
+      });
+    }, ms).unref();
+    this.#timers.set(wi, timer);
+  }
+
+  #comment(prev: Run, { seq, change }: LedgerEntry) {
+    if (change.kind !== 'decision') return;
+    const { wi, step, round } = prev;
+    const comment = { wi, step, round, ledgerSeq: seq, decision: structuredClone(change) };
+    const submit = () => {
+      void this.#options.pendingwrites.enqueue(comment).catch(() => setTimeout(submit, 5000).unref());
+    };
+    submit();
+  }
+
+  async recover(): Promise<void> {
+    await this.landing.recover();
+    for (const wi of this.#store.tickets()) {
+      await this.#turn(wi, async () => {
+        let run: Run | undefined;
+        for (const entry of this.ledger(wi)) {
+          const prev = run;
+          run = project(wi, prev, entry);
+          if (prev) this.#comment(prev, entry);
+        }
+        if (!run) return;
+        this.#store.snapshot(run);
+        this.#runs.set(wi, run);
+        if (run.status !== 'active') return;
+        if (run.session) {
+          await this.#options.stop(wi, run.session);
+          this.#options.crashpoint?.('afterStop', wi, 'step.ended');
+          run = await this.#commit(wi, { kind: 'step.ended', session: run.session, cause: 'station_restart' });
+        } else if (run.tool) {
+          run = await this.#commit(wi, { kind: 'tool.done', tool: run.tool, cause: 'station_restart' });
+        }
+        this.#emit(wi, 'run.recovered', { wi, seq: run.seq });
+      });
+    }
+  }
+}

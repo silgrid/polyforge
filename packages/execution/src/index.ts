@@ -1,3 +1,4 @@
+export * from './guard/index.ts';
 export * as capsule from './capsule/index.ts';
 export {
   acceptanceCriteria, acceptanceItems, acceptanceSection, hasAcceptance, isAcceptanceHeading,
