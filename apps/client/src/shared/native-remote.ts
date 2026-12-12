@@ -114,6 +114,15 @@ export function nativeStart(value: unknown): NativeStart | undefined {
   }
 }
 
+/**
+ * The version to offer: the newest of `candidates` (the earlier one on a tie), when it is newer than `current` ('' before
+ * the first install). The local Mac host and a remote host's update card both choose this way.
+ */
+export function pickOffer<T extends { version: string }>(current: string, ...candidates: (T | null | undefined)[]): T | undefined {
+  const best = candidates.filter((c): c is T => !!c).sort((a, b) => compareHostVersions(b.version, a.version))[0];
+  return best && (!current || compareHostVersions(best.version, current) > 0) ? best : undefined;
+}
+
 function nativePrevious(value: unknown): NativePrevious | undefined {
   if (!isRecord(value)) return;
   const { version, current, snapshot } = value;
@@ -417,8 +426,8 @@ export class NativeRemote {
     const platform = platformOf(await this.output('uname', '-sm'));
     if (!current || !platform) return null;
     const [dev, channel] = await Promise.all([this.catalog(platform), this.deps.catalogue(platform).catch(() => null)]);
-    const newest = dev[0] && (!channel || compareHostVersions(dev[0].version, channel.version) > 0) ? dev[0] : channel;
-    if (!newest || compareHostVersions(newest.version, current) <= 0) return null;
+    const newest = pickOffer<NativeChannelCandidate | typeof dev[number]>(current, channel, dev[0]);
+    if (!newest) return null;
     const artifact: Artifact = 'url' in newest ? { version: newest.version, sha256: newest.sha256, source: { type: 'channel', url: newest.url } }
       : { version: newest.version, sha256: await this.devDigest(newest), source: { type: 'dev', path: newest.path } };
     if (await this.rolledBack(artifact.version, artifact.sha256)) return null;

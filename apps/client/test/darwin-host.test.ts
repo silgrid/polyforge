@@ -6,7 +6,8 @@ import { test, type TestContext } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
 import { clearStaleChildren, darwinHostPaths, darwinMenuItems, powerGuard, resumeInterruptedOp, startDarwinHost } from '../src/main/darwin-host.ts';
 import { darwinLocalHost } from '../src/main/darwin-host-app.ts';
-import { newestDevBuild, pickOffer, prepareDarwinRelease } from '../src/main/darwin-host-release.ts';
+import { newestDevBuild, prepareDarwinRelease } from '../src/main/darwin-host-release.ts';
+import { pickOffer } from '../src/shared/native-remote.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
 const sha = (c: string) => c.repeat(64);

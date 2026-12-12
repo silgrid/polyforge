@@ -3,8 +3,9 @@ import { readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { MenuItemConstructorOptions } from 'electron';
 import { darwinMenuItems, hostBusy, powerGuard, resumeInterruptedOp, setHostPaused, startDarwinHost, type DarwinHostPaths, type DarwinMenuState } from './darwin-host.ts';
-import { currentRelease, darwinOp, newestDevBuild, pickOffer, prepareDarwinRelease, preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact } from './darwin-host-release.ts';
+import { currentRelease, darwinOp, newestDevBuild, prepareDarwinRelease, preparedRelease, readDarwinOp, startDarwinOp, type DarwinArtifact } from './darwin-host-release.ts';
 import { readLoginItem, writeLoginItem, type LoginItemApp } from './host-mode.ts';
+import { pickOffer } from '../shared/native-remote.ts';
 
 export type DarwinAppDeps = {
   paths: DarwinHostPaths;
