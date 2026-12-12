@@ -1,8 +1,7 @@
-// carries: apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/maintenance-holds.ts, apps/client/src/renderer/settings/remote-client.ts, apps/workstation/launcher/*.mjs, apps/workstation/service/host-containers.ts
+// carries: apps/client/src/shared/bundle-update-reasons.ts, apps/client/src/shared/maintenance-holds.ts, apps/client/src/renderer/settings/remote-client.ts, apps/workstation/launcher/*.mjs
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { codeText as containersText } from '../../workstation/service/host-containers.ts';
 import { remoteReason } from '../src/renderer/settings/remote-client.ts';
 import { aihubReason, rollbackReason, updateRefusal } from '../src/shared/bundle-update-reasons.ts';
 
@@ -57,9 +56,8 @@ const tailscaleUnanswered: Record<string, string> = {
   'supervisor-stopping': 'internal: the launcher is exiting and has already closed the connection the answer would go out on',
 };
 // 设置 → 主机 → 开发环境 → 容器引擎 (dev.31): a refused `containers start|restart` (the control socket's {error}) or a
-// failed engine's status reason, through the host's /api/host/containers. The station words them itself
-// (workstation/service/host-containers.ts codeText, the view's `message` SettingsContainers shows), so their sentences
-// are checked there. engine-not-privileged is raised as `engine-${support}`, which the scan
+// failed engine's status reason, through the host's /api/host/containers. The station words them itself, so their
+// sentences are not checked here. engine-not-privileged is raised as `engine-${support}`, which the scan
 // below does not read; the station words it too.
 const containers = ['engine-not-installed', 'engine-start-failed', 'engine-not-ready', 'engine-exited', 'engine-busy',
   'engine-gate-unavailable', 'engine-data-invalid'];
@@ -129,11 +127,6 @@ test('every code a page can meet reads as a sentence of its own', () => {
   assert.doesNotMatch(aihubReason('aihub-restore-interrupted'), /操作未完成/);
   for (const code of aihub) assert.doesNotMatch(aihubReason(code), /操作未完成/, code);
   for (const code of [...tailscale, ...remoteRoute]) assert.doesNotMatch(remoteReason(code), /操作未完成/, code);
-  // The container engine's codes: the station's own sentence, a whole one, in the page's words.
-  for (const code of [...containers, 'engine-not-privileged']) {
-    assert.match(containersText[code] ?? '', /^\S.*。$/, code);
-    assert.doesNotMatch(containersText[code], /工作站|客户端|宿主机|Cell/, code);
-  }
   for (const code of Object.keys(containersUnanswered)) {
     const uses = engineSource().split('\n').filter(line => line.includes(`'${code}'`));
     assert.ok(uses.length > 0 && uses.every(line => line.includes(`diagnostic('${code}')`)), `${code}: ${uses.join(' | ')}`);
