@@ -3,13 +3,18 @@ import { closeSync, constants, fstatSync, openSync, readSync } from 'node:fs';
 import { parseHostVersion, parseReleasePayloadVersion } from '../../../packages/shared/src/versions.ts';
 
 export const machines = new Map([['amd64', 62], ['arm64', 183]]);
-export const requiredFiles = Object.freeze({
+export const PTY_ENTRY = 'bin/pf-pty';
+const executableEntries = ['runtime/bin/node', 'station/aihub/aihub', PTY_ENTRY];
+export const linuxUnits = Object.freeze({
+  'units/polyforge-aihub.service.in': 0o644, 'units/polyforge-station.service.in': 0o644,
+  'units/sudoers.in': 0o644, 'units/pf.in': 0o644,
+});
+const commonFiles = Object.freeze({
   'bin/pf': 0o755, 'bin/pf.mjs': 0o644, 'runtime/bin/node': 0o755, 'runtime/LICENSE': 0o644,
   'station/station.mjs': 0o644, 'station/hub-key.mjs': 0o644, 'station/aihub/aihub': 0o755, 'station/package.json': 0o644,
   'station/skills/polyforge/SKILL.md': 0o644, 'station/skills/output-format/SKILL.md': 0o644,
   'hostop/hostop.mjs': 0o644, 'web/index.html': 0o644, 'workflows/_official.json': 0o644,
-  'units/polyforge-aihub.service.in': 0o644, 'units/polyforge-station.service.in': 0o644,
-  'units/sudoers.in': 0o644, 'units/pf.in': 0o644, '.release.json': 0o644, 'manifest.json': 0o644,
+  '.release.json': 0o644, 'manifest.json': 0o644,
 });
 const limit = 512 * 1024 * 1024;
 const metadataLimit = 8192;
@@ -18,9 +23,13 @@ const zero = Buffer.alloc(block);
 const hex = /^[a-f0-9]{64}$/;
 const namePart = /^[A-Za-z0-9_][A-Za-z0-9_.-]*$/;
 
-export function nativeFilename(version, arch) {
-  if (!parseHostVersion(version) || !machines.has(arch)) throw new Error('Invalid native host version or architecture');
-  return `polyforge-host-${version}-linux-${arch}.tar`;
+function supportedTarget(os, arch) {
+  return os === 'linux' ? machines.has(arch) : os === 'darwin' && arch === 'arm64';
+}
+
+export function nativeFilename(version, arch, os = 'linux') {
+  if (!parseHostVersion(version) || !supportedTarget(os, arch)) throw new Error('Invalid native host version or architecture for target OS');
+  return `polyforge-host-${version}-${os}-${arch}.tar`;
 }
 
 export function nativeTree(files) {
@@ -40,6 +49,13 @@ export function nativeElf(bytes, arch, name) {
   }
 }
 
+function nativeMachO(bytes, name) {
+  if (bytes.length < 32 || bytes.readUInt32LE(0) !== 0xfeedfacf ||
+      bytes.readUInt32LE(4) !== 0x0100000c || bytes.readUInt32LE(12) !== 2) {
+    throw new Error(`${name}: expected a 64-bit Darwin arm64 Mach-O executable`);
+  }
+}
+
 function field(header, offset, length) {
   const bytes = header.subarray(offset, offset + length);
   const end = bytes.indexOf(0);
@@ -55,7 +71,7 @@ function octal(header, offset, length) {
   return Number.parseInt(value, 8);
 }
 
-function checkPath(path) {
+function checkPath(path, requiredFiles) {
   if (Object.hasOwn(requiredFiles, path)) return;
   if (!/^(?:web\/assets|workflows|station\/(?:adapters|pi-extensions|skills\/(?:polyforge|output-format)))\//.test(path) ||
       path.split('/').some(part => !namePart.test(part))) throw new Error(`Invalid native tar path: ${path}`);
@@ -97,13 +113,10 @@ export function verifyNativeTar(path, expectedSha256) {
       const prefix = field(header, 345, 155);
       const name = field(header, 0, 100);
       const member = prefix ? `${prefix}/${name}` : name;
-      checkPath(member);
       if (files.has(member)) throw new Error(`Duplicate native tar entry: ${member}`);
       if (files.size >= 20000) throw new Error('Too many native tar entries');
       const mode = octal(header, 100, 8);
-      if (![0o644, 0o755].includes(mode) || (Object.hasOwn(requiredFiles, member) && mode !== requiredFiles[member])) {
-        throw new Error(`Invalid permissions for ${member}`);
-      }
+      if (![0o644, 0o755].includes(mode)) throw new Error(`Invalid permissions for ${member}`);
       const size = octal(header, 124, 12);
       const hash = createHash('sha256');
       if (member === '.release.json' || member === 'manifest.json') {
@@ -116,7 +129,7 @@ export function verifyNativeTar(path, expectedSha256) {
       } else {
         for (let left = size; left > 0;) {
           const bytes = read(Math.min(left, buffer.length));
-          if (left === size && (member === 'runtime/bin/node' || member === 'station/aihub/aihub')) heads.set(member, Buffer.from(bytes.subarray(0, 64)));
+          if (left === size && executableEntries.includes(member)) heads.set(member, Buffer.from(bytes.subarray(0, 64)));
           hash.update(bytes);
           left -= bytes.length;
         }
@@ -129,20 +142,27 @@ export function verifyNativeTar(path, expectedSha256) {
       if (read(Math.min(stat.size - offset, buffer.length)).some(byte => byte !== 0)) throw new Error('Trailing data after USTAR end marker');
     }
     if (archive.digest('hex') !== expectedSha256) throw new Error('Native tar SHA-256 mismatch');
-    for (const name of Object.keys(requiredFiles)) {
-      if (!files.get(name)?.size) throw new Error(`Missing or empty native tar entry: ${name}`);
+    const [os, arch] = typeof release?.platform === 'string' ? release.platform.split('/') : [];
+    if (!parseHostVersion(release?.version) || !supportedTarget(os, arch) || release.platform !== `${os}/${arch}` ||
+        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(release.commit) || !parseReleasePayloadVersion(release.minClient)) {
+      throw new Error('Invalid native release metadata');
+    }
+    const requiredFiles = { ...commonFiles, ...(os === 'linux' ? linuxUnits : { [PTY_ENTRY]: 0o755 }) };
+    for (const [name, mode] of Object.entries(requiredFiles)) {
+      const file = files.get(name);
+      if (!file?.size) throw new Error(`Missing or empty native tar entry: ${name}`);
+      if (file.mode !== mode) throw new Error(`Invalid permissions for ${name}`);
     }
     for (const name of files.keys()) {
+      checkPath(name, requiredFiles);
       for (let i = name.indexOf('/'); i !== -1; i = name.indexOf('/', i + 1)) {
         if (files.has(name.slice(0, i))) throw new Error(`File used as directory: ${name}`);
       }
     }
-    const arch = release?.platform?.split?.('/')?.[1];
-    if (!parseHostVersion(release?.version) || !machines.has(arch) || release.platform !== `linux/${arch}` ||
-        !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(release.commit) || !parseReleasePayloadVersion(release.minClient)) {
-      throw new Error('Invalid native release metadata');
+    for (const [name, bytes] of heads) {
+      if (os === 'linux') nativeElf(bytes, arch, name);
+      else nativeMachO(bytes, name);
     }
-    for (const [name, bytes] of heads) nativeElf(bytes, arch, name);
     files.delete('manifest.json');
     const expanded = [...files.values()].reduce((sum, file) => sum + file.size, 0);
     if (manifest?.algorithm !== 'pf-tree-v1' || manifest.files !== files.size || manifest.expanded !== expanded || manifest.tree !== nativeTree(files)) {

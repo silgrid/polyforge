@@ -9,12 +9,11 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { parseHostVersion, parseReleasePayloadVersion } from '../../../packages/shared/src/versions.ts';
 import { buildStation } from './build-station.mjs';
-import { nativeFilename, nativeTree, requiredFiles, verifyNativeTar } from './native-layout.mjs';
+import { linuxUnits, nativeFilename, nativeTree, PTY_ENTRY, verifyNativeTar } from './native-layout.mjs';
 import { AIHUB_ENTRY, bundleInputs, stationEntries } from './package.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const units = Object.entries(requiredFiles).filter(([path]) => path.startsWith('units/'));
-const usage = 'Usage: node native-package.mjs --unsigned --version V --min-client V --arch amd64|arm64\n'
+const usage = 'Usage: node native-package.mjs --unsigned --version V --min-client V [--os linux|darwin] --arch amd64|arm64\n'
   + '  --pf-artifact DIR --aihub-sha256 HEX --runtime DIR --web DIR --hostop FILE --out DIR [--official-history FILE] [--prune-dev]';
 
 async function hashFile(path) {
@@ -35,7 +34,7 @@ function occupied(path) {
   }
 }
 
-function publish(out, stage, name, pruneDev) {
+function publish(out, stage, name, pruneDev, os) {
   const tar = join(stage, name), sidecar = `${tar}.sha256`;
   const dest = join(out, name);
   sync(tar);
@@ -53,8 +52,8 @@ function publish(out, stage, name, pruneDev) {
     if (pruneDev) {
       const published = readdirSync(out, { withFileTypes: true }).flatMap(entry => {
         if (!entry.isFile()) return [];
-        const match = /^polyforge-host-(.+)-linux-(amd64|arm64)\.tar$/.exec(entry.name);
-        const time = match && parseHostVersion(match[1])?.local;
+        const match = /^polyforge-host-(.+)-(linux|darwin)-(amd64|arm64)\.tar$/.exec(entry.name);
+        const time = match?.[2] === os && parseHostVersion(match[1])?.local;
         return time && existsSync(join(out, `${entry.name}.sha256`)) ? [{ name: entry.name, time }] : [];
       });
       published.sort((a, b) => a.time === b.time ? (a.name < b.name ? 1 : -1) : (a.time < b.time ? 1 : -1));
@@ -71,11 +70,11 @@ async function main() {
   const mandatory = ['version', 'min-client', 'arch', 'pf-artifact', 'aihub-sha256', 'runtime', 'web', 'hostop', 'out'];
   const { values: o } = parseArgs({ options: {
     ...Object.fromEntries([...mandatory, 'official-history'].map(key => [key, { type: 'string' }])),
-    unsigned: { type: 'boolean' }, 'prune-dev': { type: 'boolean' },
+    os: { type: 'string', default: 'linux' }, unsigned: { type: 'boolean' }, 'prune-dev': { type: 'boolean' },
   } });
   if (!o.unsigned || mandatory.some(key => !o[key])) throw new Error(usage);
-  const { arch, version } = o;
-  const name = nativeFilename(version, arch);
+  const { arch, os, version } = o;
+  const name = nativeFilename(version, arch, os);
   const minClient = o['min-client'];
   if (!parseReleasePayloadVersion(minClient)) throw new Error('Expected --min-client as a Polyforge release version');
   if (!/^[a-f0-9]{64}$/.test(o['aihub-sha256'])) throw new Error('Expected a pinned lowercase SHA-256 for aihub');
@@ -87,6 +86,13 @@ async function main() {
     if (!hostopInfo.isFile() || !hostopInfo.size) throw new Error('Expected a nonempty bundled hostop.mjs');
     execFileSync(process.execPath, ['--check', hostop], { stdio: ['ignore', 'ignore', 'pipe'] });
     const { artifact, web, runtime, stamp, entries } = await bundleInputs(o, built);
+    if (os === 'linux') {
+      entries.push(...Object.entries(linuxUnits).map(([file, mode]) => [join(here, file), file, mode]));
+    } else {
+      const pty = join(artifact, 'pf-pty');
+      if (!lstatSync(pty, { throwIfNoEntry: false })?.isFile()) throw new Error('Expected --pf-artifact/pf-pty for Darwin');
+      entries.push([pty, PTY_ENTRY, 0o755]);
+    }
     if (stamp.version !== version || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(stamp.commit)) {
       throw new Error('The pf artifact must report the exact native package version and a Git commit');
     }
@@ -99,9 +105,8 @@ async function main() {
     if (occupied(join(out, name))) throw new Error(`Native archive already exists: ${join(out, name)}`);
     await buildStation({ out: built, ...stamp });
     const release = join(built, '.release.json');
-    writeFileSync(release, JSON.stringify({ version, platform: `linux/${arch}`, commit: stamp.commit, minClient }) + '\n');
-    entries.push(...await stationEntries(built), [release, '.release.json', 0o644], [hostop, 'hostop/hostop.mjs', 0o644],
-      ...units.map(([file, mode]) => [join(here, file), file, mode]));
+    writeFileSync(release, JSON.stringify({ version, platform: `${os}/${arch}`, commit: stamp.commit, minClient }) + '\n');
+    entries.push(...await stationEntries(built), [release, '.release.json', 0o644], [hostop, 'hostop/hostop.mjs', 0o644]);
     const tree = join(built, 'tree');
     const files = new Map();
     let expanded = 0;
@@ -132,7 +137,7 @@ async function main() {
       writeFileSync(`${tar}.sha256`, `${sha256}  ${name}\n`);
       chmodSync(tar, 0o644);
       chmodSync(`${tar}.sha256`, 0o644);
-      publish(out, stage, name, o['prune-dev']);
+      publish(out, stage, name, o['prune-dev'], os);
       console.log(join(out, name));
     } finally { rmSync(stage, { recursive: true, force: true }); }
   } finally { rmSync(built, { recursive: true, force: true }); }
