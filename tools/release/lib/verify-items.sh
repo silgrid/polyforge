@@ -49,7 +49,7 @@ CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 # brand icons, the Android launcher icon and the home page's favicon (brand-icon), the native host packer, its layout
 # and what it packs (native-local-build, native-ordinary-uninstall); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
-CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
+CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
   'apps/workstation/bundle/*' 'apps/workstation/hostop/*')
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
@@ -119,7 +119,7 @@ verify_item() {
       sub service-typecheck "$apps/workstation/service" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
     service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' 'workflows/*' 'skills/*' \
-        'test/fixtures/transcripts/*' &&
+        'test/fixtures/transcripts/*' conformance/tables/candidate-vectors.json &&
       sub service-test "$apps/workstation/service" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).
