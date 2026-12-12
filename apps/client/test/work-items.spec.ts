@@ -415,7 +415,7 @@ test('工单按编号、状态、项目筛选，并从历史步骤打开运行�
   expect(lists).toContain(`GET /api/polyforge/work-items${scoped({ status: 'done' })}`);
   expect(requests.filter(line => !line.startsWith('GET /api/polyforge/work-items?'))).toEqual([
     `GET /api/polyforge/work-items/wi_286?${new URLSearchParams({ profile: 'public', workspace: home })}`, `GET /api/polyforge/watch${cell('wi_286')}`,
-    `GET /api/polyforge/override${cell('wi_286')}`, 'GET /api/settings']);
+    `GET /api/polyforge/override${cell('wi_286')}`, 'GET /api/settings', 'GET /api/version']);
   // No 「返回会话」 (owner 2026-12-02): the sidebar's session row leaves the page.
   await expect(page.getByRole('button', { name: '返回会话' })).toHaveCount(0);
   await page.getByRole('navigation', { name: 'Fixture 导航' }).getByRole('button', { name: '当前会话' }).click();

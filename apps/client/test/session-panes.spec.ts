@@ -57,19 +57,20 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await message(upper).fill('右上 Claude 的草稿');
   await split(upper, '上下分屏');
   // A new session starts in a registered workspace: add a new one beside the seeds' and reread the sidebar.
-  expect((await page.request.post('/api/workspaces', { data: { name: 'third-pane', create: true, bindings: [] } })).ok()).toBe(true);
+  const origin = new URL(page.url()).origin;
+  expect((await page.request.post('/api/workspaces/register', { headers: { origin }, data: { path: '/fixture/alpha' } })).ok()).toBe(true);
   // The list rereads by a wheel pulled past its top (the station menu has no refresh item).
   const list = page.getByLabel('会话列表', { exact: true });
   await list.evaluate(el => { el.scrollTop = 0; });
   await list.hover();
   await page.waitForTimeout(350);
   await page.mouse.wheel(0, -120);
-  await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toBeVisible();
+  await expect(sidebar(page).getByTitle('/fixture/alpha', { exact: true })).toBeVisible();
   // The lower pane is selected; a workspace's 「+」 opens the new tab there at once.
   await lower.getByRole('button', { name: '选择会话', exact: true }).click();
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  await sidebar(page).getByRole('button', { name: '在 third-pane 新建会话', exact: true }).click();
+  await sidebar(page).getByRole('button', { name: '在 alpha 新建会话', exact: true }).click();
   await expect(selected(page)).toHaveAttribute('data-session', 'fixture-1');
   await expect(lower).toHaveAttribute('data-session', 'fixture-1');
   await message(lower).fill('右下新会话的草稿');
@@ -111,10 +112,10 @@ test('1440×980 split geometry, pane selection and tab ownership survive merge',
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');
   await expect.poll(() => viewport.evaluate(node => node.scrollLeft)).toBeGreaterThan(0);
 
-  // Creating the third-pane session expanded its project and folded the others.
+  // Creating the alpha session expanded its project and folded the others.
   const work = sidebar(page).getByTitle('/fixture/work', { exact: true });
   await expect(work).toHaveAttribute('aria-expanded', 'false');
-  await expect(sidebar(page).getByTitle('/fixture/third-pane', { exact: true })).toHaveAttribute('aria-expanded', 'true');
+  await expect(sidebar(page).getByTitle('/fixture/alpha', { exact: true })).toHaveAttribute('aria-expanded', 'true');
   await work.click();
   await open(page, 'Pi 历史');
   await expect(selected(page)).toHaveAttribute('data-session', 'seed-pi');

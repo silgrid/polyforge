@@ -119,7 +119,7 @@ async function connectedThenSilent() {
 
 test('a read whose time ran out reaches the page as no answer (unavailable), as one without any answer does', { timeout: 10_000 }, async () => {
   const { workstation, key } = await connectedThenSilent();
-  const reply = await workstation.call('workspaceFolders', { key }, AbortSignal.timeout(30));
+  const reply = await workstation.call('workspaces', { key }, AbortSignal.timeout(30));
   assert.deepEqual(reply, { ok: false, error: '主机请求超时或已取消。', unavailable: true });
   workstation.close();
 });

@@ -173,28 +173,17 @@ test('工作空间: pf\'s placeholder default is not offered for binding', async
 });
 
 // D1 (owner 2026-12-02) and Q8 #10: a project of the built-in AIHub reads 「内置 AIHub·项目」, any other Cell's as before.
-test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the delete plan, the data views\' scope and the add dialog', async ({ page }) => {
+test('the built-in AIHub reads 「内置 AIHub」 wherever its projects are named: the data views\' scope', async ({ page }) => {
   await open(page, { aihub: { view: running }, workspaces: {
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-d', builtin: 'running' }, { profile: 'public', state: 'serving', configHash: 'sha-p' }],
     candidates: { default: [{ name: 'notes' }], public: [{ name: 'web' }] },
     list: [{ path: '/fixture/work', name: 'work', bindings: [{ profile: 'default', projects: ['notes'] }, { profile: 'public', projects: ['web'] }] }],
   } }, '工作空间');
-  await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('tab', { name: '维护', exact: true }).click();
-  await settings(page).getByRole('region', { name: '工作空间详情' }).getByRole('button', { name: '删除工作空间', exact: true }).click();
-  const remove = page.getByRole('dialog', { name: '删除工作空间' });
-  await expect(remove.getByRole('list', { name: '删除内容' }).getByRole('listitem').first()).toHaveText('解除映射：内置 AIHub·notes、AIHub public·web');
-  await remove.getByRole('button', { name: '取消', exact: true }).click();
   await settings(page).getByRole('button', { name: '关闭设置', exact: true }).click();
 
   const rail = page.getByRole('complementary', { name: '会话导航' });
   await rail.getByRole('button', { name: '记忆', exact: true }).click();
   expect(Object.values(await scopeChoices(page))).toEqual([['内置 AIHub·notes', 'public.web']]);
-
-  await rail.getByRole('button', { name: '添加工作空间', exact: true }).click();
-  const add = page.getByRole('dialog', { name: '添加工作空间' });
-  await add.getByRole('textbox', { name: '名称', exact: true }).fill('gamma');
-  await add.getByRole('checkbox', { name: /^关联 AIHub · 项目/ }).check();
-  await expect(add.getByRole('group', { name: 'AIHub · 项目' }).locator('label > span')).toHaveText(['内置 AIHub·notes', 'public.web']);
 });
 
 // 连接's AIHub details (dev.30): its name and state as the title, the config file a row (K26), removal in 危险操作 behind a

@@ -1,25 +1,23 @@
 // 设置 › 工作空间, edited in place: each registered workspace's name, whether it is enabled, its projects per writable
 // Cell (pf's [workspace."<path>"] section, written by the workstation through pf config set; a tick saves), running pf
-// init there again (维护), and deleting it for good (危险操作); the disabled workspaces (停用) listed apart; and the pf
-// mappings whose directory the workstation has not registered. 「＋ 添加工作空间」 at the list's end opens the sidebar's
-// dialog over 设置. A workspace reads as its host location.
+// init there again (维护), and deregistering it (注销); the disabled workspaces (停用) listed apart; and the pf mappings
+// whose directory the workstation has not registered. 「＋ 添加工作空间」 at the list's end opens the sidebar's dialog
+// over 设置. A workspace reads as its host path.
 import { useEffect, useRef, useState } from 'react';
 import { newProjectName, takenProjects } from '@polyforge/shared';
-import type {
-  BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex,
-} from '@polyforge/shared';
+import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceIndex } from '@polyforge/shared';
 import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts';
 import { errorText } from '../../shared/contract.ts';
 import { validProjectName } from '../../shared/workspace-wire.ts';
 import { aihubName, mappedProjects } from '../aihub-label.ts';
-import { hostLocation, InitResults, takenText, topFolder } from '../WorkspaceAdd.tsx';
-import { Dialog, ErrorDetail, Field, toast, useClosed } from '../ui/index.ts';
+import { InitResults, takenText } from '../WorkspaceAdd.tsx';
+import { Dialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
 import { GroupField, InlineAdd, InlineChecks, InlineField, InlineSwitch } from './inline.tsx';
 import { writeProject } from './projects-client.ts';
 import { suggestedProject } from './aihub-first-use.ts';
 import { builtinBadge } from './SettingsAihub.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
-import { Button, DangerZone, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
+import { Button, Empty, failureDetail, Help, Icon, PageHead, PageTabs, ReadState, Row, Section, SectionHead, StatusBadge, useDetailLevel,
   usePageTab, useSettingsAction } from './ui.tsx';
 import type { PageTab } from './ui.tsx';
 import './aihub-intro.css';
@@ -90,7 +88,7 @@ export function WorkspaceNav({ props, selected, hidden, onSelect }: {
   const disabled = workspaces?.workspaces.filter(workspace => workspace.disabled) ?? [];
   const row = (workspace: Workspace) => <button type="button" key={workspace.path} className="pf-settings-list-row"
     aria-pressed={selected === workspace.path} onClick={() => onSelect(workspace.path)}>
-    <span className="pf-settings-grow">{workspace.name}<small className="pf-settings-cell-url">{hostLocation(workspaces!, workspace.path)}</small></span>
+    <span className="pf-settings-grow">{workspace.name}<small className="pf-settings-cell-url">{workspace.path}</small></span>
     {!workspace.disabled && <small>{workspace.bindings.length ? `${workspace.bindings.length} 个 AIHub` : '未配置项目'}</small>}
   </button>;
   return <nav className="pf-settings-workspace-nav" aria-label="工作空间列表" hidden={hidden}>
@@ -99,7 +97,6 @@ export function WorkspaceNav({ props, selected, hidden, onSelect }: {
     {workspaces && workspaces.workspaces.length > 0 && !enabled.length && <Empty>工作空间均已停用</Empty>}
     {!workspaces && (props.workstation?.connected === false || !workspacesRead ? <Empty>未连接主机</Empty>
       : <ReadState loading={workspacesRead.loading} error={workspacesRead.error && '无法读取工作空间。'} detail={workspacesRead.error} what="工作空间" />)}
-    {props.workspaceModeError && <p className="pf-settings-error" role="alert">无法确认工作空间操作方式：{props.workspaceModeError}</p>}
     {props.onAddWorkspace && <button type="button" className="pf-inline-add-button pf-settings-workspace-add" onClick={props.onAddWorkspace}>
       <Icon name="plus" />添加工作空间</button>}
     {disabled.length > 0 && <section className="pf-settings-disabled-workspaces" aria-label="已停用">
@@ -123,13 +120,13 @@ const workspaceTabs = [
   { id: 'upkeep', label: '维护', sections: ['maintenance'] },
 ] as const satisfies readonly PageTab<string>[];
 
-/** One workspace, edited in place; `onDeleted` after a delete. `section`: the one it opens at (a desktop shows its tab). */
+/** One workspace, edited in place; `onDeleted` after it is deregistered. `section`: the one it opens at (a desktop shows its tab). */
 export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
   props: SettingsViewProps; path: string; navigate: Navigate; onDeleted?: () => void; section?: string;
 }) {
   const index = props.workspaces;
   const workspace = index?.workspaces.find(item => item.path === path);
-  const [removal, setRemoval] = useState<'kiri' | 'native'>();
+  const [removing, setRemoving] = useState(false);
   const [tab, setTab] = usePageTab<typeof workspaceTabs[number]['id']>(workspaceTabs, section);
   if (!index || !workspace) return <Empty>此工作空间已不在登记中</Empty>;
   const cells = bindable(index.cells);
@@ -137,7 +134,7 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
   const mapped = mappedProjects(index.cells, workspace.bindings);
   return <>
     <PageHead object title={workspace.name} badge={workspace.disabled ? { label: '已停用', tone: 'amber' } : undefined}
-      description={`主机位置：${hostLocation(index, workspace.path)}`} />
+      description={`主机位置：${workspace.path}`} />
     <PageTabs label={`${workspace.name} 设置`} tabs={workspaceTabs} value={tab} onChange={setTab} />
     <div role="tabpanel" hidden={tab !== 'basics'}>
     <Section title="基本信息" scope="host" className="pf-settings-workspace-basics">
@@ -171,19 +168,12 @@ export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
     <Maintenance props={props} workspace={workspace} />
     {props.onDeregisterWorkspace && <Section title="注销">
       <Row label="注销工作空间" help="仅移除登记，保留目录、文件、capsule 和 pf 映射；会话留作只读历史。">
-        <Button size="small" onClick={() => setRemoval('native')}>注销工作空间</Button>
+        <Button size="small" onClick={() => setRemoving(true)}>注销工作空间</Button>
       </Row>
     </Section>}
-    {props.workspaceMode === 'kiri' && <DangerZone>
-      <Row label="删除工作空间" help="解除全部映射并删除目录，无法恢复；会话留作只读历史。">
-        <Button size="small" disabled={!props.onDeleteWorkspace || !props.onWorkspaceDeletePlan} onClick={() => setRemoval('kiri')}>删除工作空间</Button>
-      </Row>
-    </DangerZone>}
     </div>
-    {removal === 'kiri' && props.workspaceMode === 'kiri' && <DeleteWorkspace props={props} index={index} workspace={workspace}
-      onClose={() => setRemoval(undefined)} onDeleted={() => { setRemoval(undefined); onDeleted?.(); }} />}
-    {removal === 'native' && props.onDeregisterWorkspace && <DeregisterWorkspace workspace={workspace} deregister={props.onDeregisterWorkspace}
-      onClose={() => setRemoval(undefined)} onRemoved={() => { setRemoval(undefined); onDeleted?.(); }} />}
+    {removing && props.onDeregisterWorkspace && <DeregisterWorkspace workspace={workspace} deregister={props.onDeregisterWorkspace}
+      onClose={() => setRemoving(false)} onRemoved={() => { setRemoving(false); onDeleted?.(); }} />}
   </>;
 }
 
@@ -420,86 +410,6 @@ function ProjectChecks({ names, descriptions, listed, taken, bound, onSave }: {
     })} />;
 }
 
-/**
- * Deleting a workspace for good, behind its typed name: the plan (what goes, what stays, why it cannot now) is read
- * when it opens and again on 「重新检查」; the workstation checks it all once more before any write. ×, Esc and 取消 close
- * it at any time (owner 12-03): a delete under way goes on, and a toast says how it ended.
- */
-function DeleteWorkspace({ props, index, workspace, onClose, onDeleted }: {
-  props: SettingsViewProps; index: WorkspaceIndex; workspace: Workspace; onClose: () => void; onDeleted: () => void;
-}) {
-  const { onWorkspaceDeletePlan, onDeleteWorkspace } = props;
-  const [plan, setPlan] = useState<WorkspaceDeletePlan | { error: string }>();
-  const [typed, setTyped] = useState('');
-  const action = useSettingsAction();
-  const closed = useClosed();
-  // The plan read under way: a read, so 重新检查 and closing the dialog abort it (owner 12-03).
-  const read = useRef<AbortController>(undefined);
-  // No answer is the connection bar's to say: the check stays under way and runs again once the connection is back.
-  const planLost = useReadAgain(() => check());
-  function check() {
-    if (!onWorkspaceDeletePlan) return;
-    read.current?.abort();
-    const controller = new AbortController();
-    read.current = controller;
-    setPlan(undefined);
-    onWorkspaceDeletePlan(workspace.path, controller.signal).then(value => { if (!controller.signal.aborted) setPlan(value); },
-      failure => {
-        if (controller.signal.aborted) return;
-        if (connectionLost(failure)) planLost();
-        else setPlan({ error: errorText(failure) });
-      });
-  }
-  useEffect(() => {
-    check();
-    return () => read.current?.abort();
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per opened dialog
-  const ready = plan && 'blockers' in plan && !plan.blockers.length;
-  const canDelete = Boolean(ready && typed === workspace.name && !action.pending && onDeleteWorkspace);
-  const unbinding = plan && 'bindings' in plan ? mappedProjects(index.cells, plan.bindings) : [];
-  return <Dialog title="删除工作空间" size="small" onClose={onClose} onSubmit={() => {
-    if (!canDelete || !plan || !('expect' in plan)) return;
-    void action.run(async () => {
-      try {
-        await onDeleteWorkspace!({ path: workspace.path, confirmName: typed, expect: plan.expect });
-      } catch (failure) {
-        if (!closed.current) throw failure;
-        toast(`删除工作空间 ${workspace.name} 出错：${errorText(failure)}`, { tone: 'error' });
-        return;
-      }
-      // Closed meanwhile: a toast only; the page stays on what the owner picked since.
-      if (closed.current) toast(`已删除工作空间 ${workspace.name}`);
-      else onDeleted();
-    });
-  }} footer={<>
-    <Button onClick={onClose}>取消</Button>
-    <Button kind="danger" type="submit" disabled={!canDelete}>{action.pending ? '正在删除…' : '永久删除'}</Button>
-  </>}>
-    <p>永久删除工作空间 <strong>{workspace.name}</strong>？无法恢复。要留文件，请先在侧栏「⋯ → 导出」。</p>
-    {!plan ? <p className="pf-settings-muted" role="status">正在检查能否删除…</p>
-      : 'error' in plan ? <ErrorDetail className="pf-settings-error" detail={plan.error}>无法检查能否删除。</ErrorDetail>
-      : <>
-        <ul className="pf-settings-delete-plan" aria-label="删除内容">
-          <li>解除映射：{unbinding.length ? unbinding.join('、') : '无'}</li>
-          <li>删除目录 <code>{hostLocation(index, workspace.path)}</code>{plan.capsules ? `（含 ${plan.capsules} 个已精简的 capsule）` : ''}</li>
-          <li>{plan.sessions ? `${plan.sessions} 个会话保留为只读历史，在侧栏「已删除的工作空间」里查看或单独删除` : '此工作空间下没有会话'}</li>
-        </ul>
-        {plan.blockers.length > 0 && <div className="pf-settings-error" role="alert">
-          <p>暂不能删除：</p>
-          <ul className="workspace-reasons">{plan.blockers.map(line => <li key={line}>{line}</li>)}</ul>
-        </div>}
-      </>}
-    {/* 重新检查 beside why it cannot go now (B38): the plan read again. */}
-    {plan && ('error' in plan || plan.blockers.length > 0) &&
-      <Button size="small" icon={<Icon name="refresh" />} disabled={action.pending} onClick={check}>重新检查</Button>}
-    <Field label={`输入工作空间名称「${workspace.name}」以确认`}>
-      <input value={typed} spellCheck={false} autoComplete="off" disabled={action.pending || !ready} maxLength={80}
-        onChange={event => setTyped(event.target.value)} />
-    </Field>
-    {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
-  </Dialog>;
-}
-
 function DeregisterWorkspace({ workspace, deregister, onClose, onRemoved }: {
   workspace: Workspace; deregister: NonNullable<SettingsViewProps['onDeregisterWorkspace']>; onClose: () => void; onRemoved: () => void;
 }) {
@@ -534,51 +444,17 @@ function InitBlock({ props, path, result, onRetried }: {
   } : undefined} />;
 }
 
-/**
- * pf maps these directories, but the workstation has not registered them; registering runs pf init there. Only a
- * first-level folder of the root can be registered, as every workspace now is.
- */
+/** pf maps these directories, but the workstation has not registered them; 「登记此目录」 opens 添加工作空间 at one. */
 export function UnregisteredMappings({ props }: { props: SettingsViewProps }) {
-  // A registered row leaves the index's unregistered list; it stays here to show its pf init.
-  const [registered, setRegistered] = useState<ReadonlyMap<string, Mapping[]>>(new Map());
-  const rows = props.workspaces?.unregistered ?? [];
   const pending = new Map<string, Mapping[]>();
-  for (const { path, ...binding } of rows) pending.set(path, [...pending.get(path) ?? [], binding]);
-  const paths = [...new Set([...pending.keys(), ...registered.keys()])];
+  for (const { path, ...binding } of props.workspaces?.unregistered ?? []) pending.set(path, [...pending.get(path) ?? [], binding]);
   return <>
     <PageHead object title={unregisteredTitle} description="已映射 AIHub · 项目、但未登记为工作空间的目录。" />
-    {paths.length ? paths.map(path => <RegisterRow key={path} props={props} path={path} name={props.workspaceMode === 'kiri' ? topFolder(props.workspaces?.root ?? '', path) : undefined}
-      bindings={pending.get(path) ?? registered.get(path) ?? []}
-      onRegistered={() => setRegistered(current => new Map(current).set(path, pending.get(path) ?? []))} />)
-      : <Empty>暂无未登记的映射</Empty>}
+    {pending.size ? [...pending].map(([path, bindings]) => <Section key={path} title={path} className="pf-settings-unregistered">
+      <Help>{bindings.map(binding => `${aihubName(props.workspaces?.cells, binding.profile)}·${binding.projects.join(', ') || '无项目'}`).join('；')}</Help>
+      {props.onChooseWorkspacePath && <Button size="small" onClick={() => props.onChooseWorkspacePath?.(path)}>登记此目录</Button>}
+    </Section>) : <Empty>暂无未登记的映射</Empty>}
   </>;
 }
 
 type Mapping = { profile: string; projects: string[] };
-
-function RegisterRow({ props, path, name, bindings, onRegistered }: {
-  props: SettingsViewProps; path: string; name?: string; bindings: Mapping[]; onRegistered: () => void;
-}) {
-  const action = useSettingsAction();
-  const [init, setInit] = useState<InitResult[]>();
-  const { onRegisterWorkspace, onInitWorkspace } = props;
-  return <Section title={path} className="pf-settings-unregistered">
-    <Help>{bindings.map(binding => `${aihubName(props.workspaces?.cells, binding.profile)}·${binding.projects.join(', ') || '无项目'}`).join('；')}</Help>
-    {props.onChooseWorkspacePath && <Button size="small" onClick={() => props.onChooseWorkspacePath?.(path)}>登记此目录</Button>}
-    {props.workspaceMode === 'kiri' && !init && !name && <p className="pf-settings-note" role="note">只有主机根目录下的一级文件夹能登记，此目录不能。</p>}
-    {!init && name && <Button size="small" disabled={!onRegisterWorkspace || action.pending} onClick={() => onRegisterWorkspace &&
-      void action.run(async () => {
-        const result = await onRegisterWorkspace(name);
-        setInit(result.init);
-        onRegistered();
-      })}>{action.pending ? '正在登记…' : '登记'}</Button>}
-    {action.error && <ErrorDetail className="pf-settings-error" detail={action.detail}>{action.error}</ErrorDetail>}
-    {init && <div role="status"><p className="pf-settings-muted">已登记为工作空间。</p>
-      <InitResults results={init} cells={props.workspaces?.cells} onRetry={onInitWorkspace ? async index => {
-        let result: InitResult;
-        try { result = await onInitWorkspace(path, init[index].profile); }
-        catch (failure) { result = { ok: false, profile: init[index].profile, error: errorText(failure) }; }
-        setInit(current => current?.map((item, at) => at === index ? result : item));
-      } : undefined} /></div>}
-  </Section>;
-}

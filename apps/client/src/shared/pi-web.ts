@@ -1,5 +1,5 @@
-import { contextUsage, harnessChange, parseHarnessOptions, parseHostVersion, sessionCommands } from '@polyforge/shared';
-import type { InitResult, SessionCommands, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex } from '@polyforge/shared';
+import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
+import type { InitResult, SessionCommands, WorkspaceIndex } from '@polyforge/shared';
 import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
@@ -8,11 +8,8 @@ import { trackedFetch } from './page-debug.ts';
 import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
 import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
 import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceBinding, WorkspaceDeleted, WorkspaceMode } from './contract.ts';
-import {
-  bindingResult, initResult, projectCandidates, workspaceAdded, workspaceDeleted, workspaceDeletePlan, workspaceDeregistered,
-  workspaceFolders, workspaceIndex, workspaceRegistered,
-} from './workspace-wire.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceBinding } from './contract.ts';
+import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from './workspace-wire.ts';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';
@@ -372,18 +369,6 @@ export class PiWeb {
     }
   }
 
-  async workspaceMode(signal?: AbortSignal): Promise<WorkspaceMode> {
-    try {
-      const release = await this.json('/api/version', 'GET', undefined, 15_000, signal);
-      if (parseHostVersion(release.version) && parseHostVersion(release.minClient)) return 'native';
-      throw new Error('主机未返回有效的原生版本声明。');
-    } catch (error) {
-      // Only the Kiri station's route absence counts; an intermediary's 404 does not establish host mode.
-      if (error instanceof HttpError && error.status === 404 && error.payload.error === 'Not found.') return 'kiri';
-      throw error;
-    }
-  }
-
   private async nativeWorkspaceWrite<T>(action: 'register' | 'deregister', path: string, read: (value: unknown) => T, unknownText: string): Promise<T> {
     try { return read(await this.workspaceJson(`/api/workspaces/${action}`, 'POST', { path }, 65_000)); }
     catch (error) {
@@ -404,24 +389,6 @@ export class PiWeb {
     return workspaceIndex(await this.workspaceJson('/api/workspaces', 'GET', undefined, 25_000, signal));
   }
 
-  async workspaceFolders(signal?: AbortSignal): Promise<WorkspaceFolders> {
-    return workspaceFolders(await this.workspaceJson('/api/workspaces/folders', 'GET', undefined, 25_000, signal));
-  }
-
-  /**
-   * Adding checks first and writes nothing on a refusal (the workstation's own text); then it may make the folder,
-   * write a mapping per Cell and run pf init once per Cell, each bounded by the service, so a lost answer is unknown.
-   */
-  async addWorkspace({ name, create, bindings }: WorkspaceAddRequest): Promise<WorkspaceAdded> {
-    let data: Record<string, unknown>;
-    try { data = await this.workspaceJson('/api/workspaces', 'POST', { name, create, bindings }, 305_000); }
-    catch (error) {
-      if (error instanceof HttpError) throw error;
-      throw new CommandOutcomeUnknown('无法确认工作空间是否已添加，请刷新后核对。', { cause: error });
-    }
-    return workspaceAdded(data);
-  }
-
   async renameWorkspace(path: string, name: string): Promise<WorkspaceIndex> {
     return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, name }));
   }
@@ -429,25 +396,6 @@ export class PiWeb {
   /** 停用 or 启用: the registry only (pf's mappings and the folder stay). */
   async setWorkspaceDisabled(path: string, disabled: boolean): Promise<WorkspaceIndex> {
     return workspaceIndex(await this.workspaceJson('/api/workspaces', 'PATCH', { path, disabled }));
-  }
-
-  async workspaceDeletePlan(path: string, signal: AbortSignal): Promise<WorkspaceDeletePlan> {
-    return workspaceDeletePlan(await this.workspaceJson(`/api/workspaces/delete?${new URLSearchParams({ path })}`, 'GET', undefined, 65_000, signal));
-  }
-
-  /**
-   * Deletes a workspace for good. A refusal (the typed name, a blocker, a changed Cell, pf's own) is the workstation's
-   * text; unmapping waits for each Cell's reload, so a lost answer is unknown.
-   */
-  async deleteWorkspace(path: string, confirmName: string, expect: Record<string, string>): Promise<WorkspaceDeleted> {
-    if (await this.workspaceMode() !== 'kiri') throw new Error('原生主机只能注销工作空间。');
-    let data: Record<string, unknown>;
-    try { data = await this.workspaceJson('/api/workspaces/delete', 'POST', { path, confirmName, expect }, 905_000); }
-    catch (error) {
-      if (error instanceof HttpError) throw error;
-      throw new CommandOutcomeUnknown('无法确认工作空间是否已删除，请刷新后核对。', { cause: error });
-    }
-    return workspaceDeleted(data);
   }
 
   async initWorkspace(path: string, profile: string | null): Promise<InitResult> {

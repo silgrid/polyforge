@@ -17,34 +17,28 @@ const seeds = [
 ];
 const baseRows = structuredClone(seeds);
 
-// Workspaces (wave2 C): the workstation root, its registration, pf's mappings per Cell and the
-// directories on its disk the add dialog lists. `reset({ workspaces })` overrides any part of it.
+// Workspaces: the workstation root, its registration, pf's mappings per Cell and the directories on its disk a
+// registration finds. `reset({ workspaces })` overrides any part of it.
 const workspaceRoot = '/fixture';
 function fixtureWorkspaces(options = {}) {
   return {
-    native: options.native === true,
     aliases: options.aliases ?? {},
     list: structuredClone(options.list ?? [{ path: '/fixture/work', name: 'work', bindings: [] }]),
     unregistered: structuredClone(options.unregistered ?? []),
     cells: structuredClone(options.cells ?? [{ profile: 'default', state: 'serving', configHash: 'sha-1' }]),
     unavailable: options.unavailable,
-    // PF_STATION_WORKSPACE_HOST: where the root lives on the machine that runs the workstation (null: not named).
-    hostRoot: options.hostRoot ?? null,
     // Plain directories under the root (registered paths and every ancestor are directories too).
-    directories: new Set(options.directories ?? ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner', '/fixture/readonly']),
-    readonly: new Set(options.readonly ?? ['/fixture/readonly']),
+    directories: new Set(options.directories ?? ['/fixture/alpha', '/fixture/beta', '/fixture/beta/inner']),
     // Project candidates per Cell; `{ reason }` answers candidates: null.
     candidates: options.candidates ?? { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }] },
     // Projects that pass `pf projects get`.
     known: new Set(options.known ?? ['polyforge', 'sandbox', 'docs']),
-    // Cells whose mapping write pf refuses when a workspace is added (the add answers bindingErrors).
-    bindingFailures: options.bindingFailures ?? [],
     // The next N pf init runs fail with this text.
     initFailures: options.initFailures ?? 0,
     initError: options.initError ?? 'pf: init: open /fixture/x/AGENTS.md: permission denied',
     // Deleted workspaces `{ path, name }`: their sessions are read-only history (workspaces.ts deletedAt).
     deleted: structuredClone(options.deleted ?? []),
-    // Why a workspace cannot be deleted now, by path (the plan's blockers: a work item, a live capsule, a running session).
+    // Why a workspace cannot be deregistered now, by path (a running session, an open terminal).
     deleteBlockers: options.deleteBlockers ?? {},
     // The next binding writes pf refuses, each `{ error, code? }` answered 409 once (PUT /api/workspaces/binding).
     bindRefusals: structuredClone(options.bindRefusals ?? []),
@@ -634,7 +628,7 @@ export function createFixture({ tls, assets } = {}) {
     // The built-in AIHub's Cell carries the hub's state (workspaces.ts asks host-aihub.ts).
     const hub = aihub.view();
     const cells = spaces.cells.map(cell => cell.builtin && hub ? { ...cell, builtin: hub.pending ? 'starting' : hub.state } : cell);
-    return { root: workspaceRoot, hostRoot: spaces.hostRoot, workspaces: spaces.list, unregistered: spaces.unregistered, cells,
+    return { root: workspaceRoot, hostRoot: null, workspaces: spaces.list, unregistered: spaces.unregistered, cells,
       ...(spaces.unavailable ? { unavailable: spaces.unavailable } : {}) };
   }
   function init(profile) {
@@ -657,12 +651,8 @@ export function createFixture({ tls, assets } = {}) {
     // A directory exists when it, or one below it, is listed or registered.
     const known = path => [...spaces.directories, ...spaces.list.map(item => item.path)].some(item => insideOf(item, path));
     const registered = path => spaces.list.find(item => item.path === path);
-    // Like the workstation (workspaces.ts folders): registered workspaces and pf mappings below a folder keep it out.
-    const keyed = () => [...spaces.list, ...spaces.unregistered].map(item => item.path);
     if (pathname === '/api/workspaces' && method === 'GET') return json(response, index());
-    if (spaces.native && (pathname === '/api/workspaces/delete' || pathname === '/api/workspaces/folders' ||
-        (pathname === '/api/workspaces' && method === 'POST'))) return json(response, { error: 'Not found.' }, 404);
-    if (spaces.native && ['/api/workspaces/register', '/api/workspaces/deregister'].includes(pathname) && method === 'POST') {
+    if (['/api/workspaces/register', '/api/workspaces/deregister'].includes(pathname) && method === 'POST') {
       const origin = `${tls ? 'https' : 'http'}://${request.headers.host}`;
       if (origin !== request.headers.origin) return json(response, { error: '请求来源不被允许。' }, 403);
       if (searchParams.size || Object.keys(input ?? {}).join(',') !== 'path') return json(response, { error: '需要 path。' }, 400);
@@ -688,58 +678,6 @@ export function createFixture({ tls, assets } = {}) {
       const sessions = [...rows.values()].filter(row => insideOf(row.cwd, path)).length;
       return json(response, { deregistered: true, sessions });
     }
-    if (pathname === '/api/workspaces/folders' && method === 'GET') {
-      const names = [...new Set([...spaces.directories, ...spaces.list.map(item => item.path)]
-        .filter(item => item.startsWith(`${workspaceRoot}/`)).map(item => item.slice(workspaceRoot.length + 1).split('/')[0]))]
-        .filter(name => !name.startsWith('.') && !registered(`${workspaceRoot}/${name}`)).sort();
-      return json(response, { truncated: false, folders: names.map(name => {
-        const path = `${workspaceRoot}/${name}`;
-        return { name, state: keyed().some(other => other !== path && insideOf(other, path)) ? 'contains' : spaces.readonly.has(path) ? 'readonly' : 'free' };
-      }) });
-    }
-    if (pathname === '/api/workspaces' && method === 'POST') {
-      // Like the workstation (workspaces.ts add): every check comes first and a refusal changes nothing.
-      const { name, create, bindings } = input ?? {};
-      if (Object.keys(input ?? {}).sort().join(',') !== 'bindings,create,name' || typeof create !== 'boolean' || !Array.isArray(bindings)) {
-        return json(response, { error: '需要 name、create 与 bindings。' }, 400);
-      }
-      if (typeof name !== 'string' || !name.trim() || name.length > 64 || name.startsWith('.') || /["/\\\p{Cc}]/u.test(name)) {
-        return json(response, { error: '名称须为 1–64 个字符，不含斜杠、反斜杠、引号或控制字符，也不能以 . 开头。' }, 400);
-      }
-      const path = `${workspaceRoot}/${name}`;
-      if (create && known(path)) return json(response, { error: '已存在同名文件夹或文件。' }, 409);
-      if (!create && !known(path)) return json(response, { error: '文件夹不存在。' }, 409);
-      if (!create && spaces.readonly.has(path)) return json(response, { error: '主机对该文件夹没有写权限。' }, 403);
-      if (registered(path)) return json(response, { error: '该文件夹已登记为工作空间。' }, 409);
-      if (spaces.list.some(item => insideOf(item.path, path))) return json(response, { error: '工作空间不能与已登记的工作空间互相嵌套。' }, 409);
-      if (spaces.unregistered.some(item => item.path !== path && insideOf(item.path, path))) {
-        return json(response, { error: '工作空间不能与 AIHub 已映射的目录互相嵌套。' }, 409);
-      }
-      const problems = bindings.flatMap(({ profile, projects }) => {
-        const cell = spaces.cells.find(item => item.profile === profile);
-        if (cell?.state !== 'serving' && cell?.state !== 'degraded') return [`AIHub ${profile} 当前不可写。`];
-        if (cell.unreadable) return [`当前无法读取 AIHub ${profile} 的配置。`];
-        const missing = projects.filter(project => !spaces.known.has(project));
-        // Like pf: a project maps to one directory per Cell.
-        return [...conflictsOf(path, profile, projects).map(conflictText),
-          ...missing.length ? [`无法通过 AIHub ${profile} 读取项目 ${missing.join('、')}。`] : []];
-      });
-      if (problems.length) return json(response, { error: [...problems, '未做任何更改。'].join('\n') }, 422);
-      if (create) spaces.directories.add(path);
-      const mapped = spaces.unregistered.filter(item => item.path === path).map(({ profile, projects }) => ({ profile, projects }));
-      spaces.unregistered = spaces.unregistered.filter(item => item.path !== path);
-      const failed = bindings.filter(item => spaces.bindingFailures.includes(item.profile));
-      const written = bindings.filter(item => !failed.includes(item)).map(({ profile, projects }) => ({ profile, projects }));
-      for (const { profile } of written) {
-        const cell = spaces.cells.find(item => item.profile === profile);
-        cell.configHash = `${cell.configHash}+`;
-      }
-      const workspace = { path, name, bindings: [...mapped.filter(item => !written.some(row => row.profile === item.profile)), ...written] };
-      spaces.list.push(workspace);
-      const profiles = workspace.bindings.map(item => item.profile);
-      return json(response, { workspace, init: profiles.length ? profiles.map(init) : [init(null)], ...(failed.length ? { bindingErrors:
-        failed.map(({ profile }) => ({ profile, error: `config ${profile}: [workspace."${path}"] refused by fixture`, code: 'CORE-400' })) } : {}) });
-    }
     if (pathname === '/api/workspaces' && method === 'PATCH') {
       const workspace = registered(input?.path);
       if (!workspace) return json(response, { error: 'Workspace not found.' }, 404);
@@ -752,29 +690,6 @@ export function createFixture({ tls, assets } = {}) {
       if (typeof input.name !== 'string' || !input.name.trim()) return json(response, { error: 'Invalid name.' }, 400);
       workspace.name = input.name;
       return json(response, index());
-    }
-    // Like the workstation (workspaces.ts planDelete / hardDelete).
-    if (pathname === '/api/workspaces/delete') {
-      const path = method === 'GET' ? searchParams.get('path') : input?.path;
-      const workspace = registered(path);
-      if (!workspace) return json(response, { error: '未登记的工作空间。' }, 404);
-      const bindings = workspace.bindings.map(({ profile, projects }) => ({ profile, projects }));
-      const expect = Object.fromEntries(bindings.map(({ profile }) => [profile, spaces.cells.find(cell => cell.profile === profile)?.configHash]));
-      const blockers = spaces.deleteBlockers[workspace.path] ?? [];
-      const sessions = [...rows.values()].filter(row => insideOf(row.cwd, workspace.path)).length;
-      if (method === 'GET') return json(response, { path: workspace.path, name: workspace.name, bindings, expect, sessions, capsules: 0, blockers });
-      if (method !== 'POST') return json(response, { error: 'Method not allowed.' }, 405);
-      if (input.confirmName !== workspace.name) return json(response, { error: '输入的名称与工作空间名称不一致，未删除。' }, 400);
-      if (blockers.length) return json(response, { error: blockers.join('\n'), blockers }, 409);
-      for (const { profile } of bindings) {
-        const cell = spaces.cells.find(item => item.profile === profile);
-        if (input.expect?.[profile] !== cell.configHash) return json(response, { error: `AIHub ${profile} 的配置已变，请刷新后重试。`, code: 'CORE-409' }, 409);
-        cell.configHash = `${cell.configHash}+`;
-      }
-      spaces.list = spaces.list.filter(item => item !== workspace);
-      for (const dir of [...spaces.directories]) if (insideOf(dir, workspace.path)) spaces.directories.delete(dir);
-      spaces.deleted = [...spaces.deleted.filter(item => item.path !== workspace.path), { path: workspace.path, name: workspace.name }];
-      return json(response, { deleted: true, sessions });
     }
     if (pathname === '/api/workspaces/init' && method === 'POST') {
       if (!registered(input?.path)) return json(response, { error: 'Workspace not found.' }, 404);
@@ -1003,8 +918,7 @@ export function createFixture({ tls, assets } = {}) {
         if (offline) return json(response, { error: 'Fixture workstation unavailable' }, 503);
         // The workstation's browser login (service/station.ts, auth.ts): only the session cookie authenticates.
         const auth = /(?:^|; )pi_web_session=fixture\.token(?:;|$)/.test(request.headers.cookie ?? '');
-        if (pathname === '/api/version') return spaces.native ? json(response, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' })
-          : json(response, { error: 'Not found.' }, 404);
+        if (pathname === '/api/version') return json(response, { version: '0.3.0-rc.5', minClient: '0.3.0-rc.5' });
         if (pathname === '/api/web-auth') {
           // The token stays fixed (specs wrapping this fixture match it), so signing out only expires the cookie.
           const cookie = (value, age) => `pi_web_session=${value}; HttpOnly; SameSite=Strict; Path=/; Max-Age=${age}${tls ? '; Secure' : ''}`;

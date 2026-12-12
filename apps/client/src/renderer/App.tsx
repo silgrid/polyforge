@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from 'react';
 import { matchWorkspace } from '@polyforge/shared';
 import type { Workspace, WorkspaceIndex } from '@polyforge/shared';
 import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
-import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport, WorkspaceMode } from '../shared/contract.ts';
+import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport } from '../shared/contract.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';
@@ -50,7 +50,7 @@ import { useHighDpi } from './screen-density.ts';
 import { useClientState, withFileTabs, withFileTree } from './client-state.ts';
 import { filterSessions } from './session-filter.ts';
 import { usePullRefresh } from './pull-refresh.ts';
-import { NativeWorkspaceAdd, topFolder, WorkspaceAdd } from './WorkspaceAdd.tsx';
+import { WorkspaceAdd } from './WorkspaceAdd.tsx';
 import { PortsButton, PortsPopover, PreviewDialog } from './PreviewDialog.tsx';
 import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
 import { WorkRefs } from './SafeSessionMarkdown.tsx';
@@ -97,7 +97,7 @@ type ShellDialog = 'connect' | 'choose' | 'workstation' | 'native-remote' | 'wor
 type WorkspaceRead = { key: string; index?: WorkspaceIndex; error?: string; lost?: true; loading: boolean };
 /** A sidebar group: `w:<path>` a workspace, `d:<cwd>` an uninitialized directory. */
 const workspaceKey = (path: string) => `w:${path}`;
-/** A group of 已删除的工作空间: the sessions of one deleted workspace, by its name. */
+/** A group of 已注销的工作空间: the sessions of one deleted workspace, by its name. */
 const deletedKey = (name: string) => `x:${name}`;
 const directoryKey = (cwd: string) => `d:${cwd}`;
 // The workstation keeps each page's side panel choice under its own key.
@@ -304,7 +304,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     return () => { active = false; };
   }, [nativeRemote]);
   const [workspaceRead, setWorkspaceRead] = useState<WorkspaceRead>();
-  const [workspaceHost, setWorkspaceHost] = useState<{ key: string; mode?: WorkspaceMode; error?: string }>();
   const workspaceRequest = useRef(0);
   // The data views' workspace signal (useScope): bumped when an operation changed the workspaces, their Cell projects or
   // a Cell's access, and when the workspace index read here changed. The views read again on it; none remounts.
@@ -417,7 +416,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     setWorkspacesExpanded(true);
     ++workspaceRequest.current;
     setWorkspaceRead(undefined);
-    setWorkspaceHost(undefined);
     restoredView.current = undefined;
     setRunningJobs(undefined);
     setListError('');
@@ -503,11 +501,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     if (changed) workspaceChanged.current = true;
     const keep = (current?: WorkspaceRead) => current?.key === key ? current.index : undefined;
     setWorkspaceRead(current => ({ key, index: keep(current), loading: true }));
-    void call(transport, 'workspaceMode', { key }).then(mode => {
-      if (currentConnectionKey.current === key && workspaceRequest.current === revision) setWorkspaceHost({ key, mode });
-    }, failure => {
-      if (currentConnectionKey.current === key && workspaceRequest.current === revision) setWorkspaceHost({ key, error: errorText(failure) });
-    });
     for (let attempt = 0; ; attempt++) {
       try {
         const index = await call(transport, 'workspaces', { key });
@@ -627,9 +620,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const railTitle = (name: string) => railFolded ? name : undefined;
   const workspaceState = connection && workspaceRead?.key === connection.key ? workspaceRead : undefined;
   const workspaceIndex = workspaceState?.index;
-  const workspaceMode = workspaceHost?.key === connection?.key ? workspaceHost?.mode : undefined;
-  const workspaceModeError = workspaceHost?.key === connection?.key ? workspaceHost?.error : undefined;
-  const removedWorkspaceLabel = workspaceMode === 'native' ? '已注销' : workspaceMode === 'kiri' ? '已删除' : '已移除';
+  const removedWorkspaceLabel = '已注销';
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
   const runWorkspaces = useMemo(() => registered.filter(item => !item.disabled).map(item => item.path), [registered]);
@@ -708,7 +699,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   useEffect(() => { if (!archivedCount) setShowArchived(false); }, [archivedCount]);
   const workspaceRows = new Map<string, Session[]>(registered.filter(item => !item.disabled).map(item => [item.path, []]));
   const directoryRows = new Map<string, Session[]>();
-  // 已删除的工作空间: read-only history, one group per deleted workspace name.
+  // 已注销的工作空间: read-only history, one group per deleted workspace name.
   const deletedRows = new Map<string, Session[]>();
   const generalRows: Session[] = [];
   for (const row of byLatest([...visible])) {
@@ -730,7 +721,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const generalOpen = generalExpanded || Boolean(term);
   const workspacesOpen = workspacesExpanded || Boolean(term);
   const polyforgeOpen = !clientState.polyforgeFolded;
-  // 已删除的工作空间 folds like 工作空间, its fold kept in the host's page state so a reload keeps it (polyforge#330).
+  // 已注销的工作空间 folds like 工作空间, its fold kept in the host's page state so a reload keeps it.
   const deletedOpen = !clientState.deletedWorkspacesFolded || Boolean(term);
   const shownCount = generalRows.length + [...directoryRows.values(), ...deletedRows.values(), ...workspaceGroups.map(group => group.rows)]
     .reduce((count, rows) => count + rows.length, 0);
@@ -765,7 +756,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     : { label: signInLabel, run: signIn } : undefined;
   // The data pages' 「尚未添加工作空间」 empty state opens the same dialog as the sidebar's 「+」.
   // Adding a workspace is a desktop's (polyforge#318): a phone's empty state says so instead.
-  const addWorkspaceAction = connection && workspaceMode && !phone ? () => openWorkspaceAdd() : undefined;
+  const addWorkspaceAction = connection && !phone ? () => openWorkspaceAdd() : undefined;
   const connectPolyforgeHint = restoring ? '正在检查主机登录状态…' : '请先登录主机。';
   // The data pages and panels (工单, 记忆, 团队消息) need a signed-in host.
   const dataBlocked = !connection ? connectPolyforgeHint : undefined;
@@ -1464,8 +1455,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
     <button className="shell-button shell-icon-button shell-filter-toggle" aria-label="筛选会话" aria-expanded={showFilter} disabled={!connection}
       onClick={() => { if (showFilter) setFilter(''); setShowFilter(!showFilter); }}><Icon name="search" /></button>
     {/* Managing workspaces (add, 「⋯」, 添加为工作空间) is a desktop's: a phone does not render it. */}
-    {!phone && <button className="shell-button shell-icon-button" aria-label="添加工作空间" title={workspaceMode === 'kiri' ? '在主机根目录下添加工作空间' : '添加工作空间'}
-      disabled={!connection || !workspaceMode}
+    {!phone && <button className="shell-button shell-icon-button" aria-label="添加工作空间" title="添加工作空间" disabled={!connection}
       onClick={() => openWorkspaceAdd()}><Icon name="plus" /></button>}
   </>;
   const filterField = <label className="shell-filter"><Icon name="search" /><input ref={filterInput} aria-label="筛选会话" placeholder="筛选会话"
@@ -1560,8 +1550,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
         </div>
         <span className="shell-visually-hidden" role="status">{pulledRefresh ? '正在刷新会话列表' : ''}</span>
         {listError && <p className="shell-list-note" role="alert">{listError}</p>}
-        {workspaceModeError && <div className="shell-list-note" role="alert">无法确认工作空间操作方式：{workspaceModeError}
-          <button type="button" className="shell-button shell-inline-action" onClick={() => connection && void loadWorkspaces(connection.key)}>重试</button></div>}
         {workspaceState?.error && <div className="shell-list-note" role="alert">无法读取工作空间：{workspaceState.error}
           <button type="button" className="shell-button shell-inline-action" disabled={workspaceState.loading}
             onClick={() => connection && void loadWorkspaces(connection.key)}>重试</button></div>}
@@ -1597,8 +1585,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
                   data-current={onConversationPage && sessionPlace && groupKey(sessionPlace) === key} title={cwd} onClick={() => toggleGroup(key)}>
                   <span>{directoryLabel(cwd)}</span><small className="shell-group-count">{rows.length}</small>
                 </button>
-                {/* Only a first-level folder of the root can be a workspace. */}
-                {(workspaceMode === 'native' || (workspaceMode === 'kiri' && topFolder(root, cwd))) && !phone && <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
+                {!phone && <button className="shell-button shell-icon-button" aria-label={`将 ${cwd} 添加为工作空间`}
                   title="添加为工作空间" disabled={!connection} onClick={() => openWorkspaceAdd(cwd)}>
                   <Icon name="workspace" /></button>}
               </div>
@@ -1611,7 +1598,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
           : restoring ? '正在连接主机…' : '未连接主机'}</p>}
         </>}
         </div>
-        {/* At the list's foot (owner 12-06, polyforge#330): 已删除的工作空间, a deleted workspace's sessions as read-only
+        {/* At the list's foot: 已注销的工作空间, a deleted workspace's sessions as read-only
             history to view, copy, continue in a new session, or delete one by one, folded as 工作空间 is; then the note on
             the sessions the sidebar filter leaves out. */}
         {!archiveOpen && (deletedRows.size > 0 || (connection && (filteredCount > 0 || agedCount > 0))) && <div className="shell-list-foot">
@@ -1920,9 +1907,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
       })}
       workspaces={workspaceIndex} workspacesRead={workspaceState && { loading: workspaceState.loading, error: workspaceState.error }}
       onRefreshWorkspaces={connection ? () => void loadWorkspaces(connection.key) : undefined}
-      workspaceMode={workspaceMode} workspaceModeError={workspaceModeError}
-      onAddWorkspace={connection && workspaceMode ? () => openWorkspaceAdd(undefined, true) : undefined}
-      onChooseWorkspacePath={workspaceMode === 'native' ? path => openWorkspaceAdd(path, true) : undefined}
+      onAddWorkspace={connection ? () => openWorkspaceAdd(undefined, true) : undefined}
+      onChooseWorkspacePath={connection ? path => openWorkspaceAdd(path, true) : undefined}
       usersAccess={usersAccess}
       onLoadProjects={connection ? profile => call(transport, 'workspaceProjects', { key: connection.key, profile }) : undefined}
       onBindWorkspace={connection ? async input => {
@@ -1931,11 +1917,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
           void loadWorkspaces(connection.key, true);
           setJobsRevision(value => value + 1);
         }
-        return result;
-      } : undefined}
-      onRegisterWorkspace={connection && workspaceMode === 'kiri' ? async name => {
-        const result = await call(transport, 'addWorkspace', { key: connection.key, name, create: false, bindings: [] });
-        void refresh(connection.key, true);
         return result;
       } : undefined}
       onInitWorkspace={connection ? async (path, profile) => {
@@ -1955,16 +1936,9 @@ export function App({ transport }: { transport: BrowserTransport }) {
         setWorkspaceRead({ key: connection.key, index, loading: false });
         takeWorkspaces(connection.key, index, true);
       } : undefined}
-      onDeregisterWorkspace={connection && workspaceMode === 'native' ? async path => {
+      onDeregisterWorkspace={connection ? async path => {
         try { return await call(transport, 'deregisterWorkspace', { key: connection.key, path }); }
         finally { if (currentConnectionKey.current === connection.key) void refresh(connection.key, true); }
-      } : undefined}
-      onWorkspaceDeletePlan={connection && workspaceMode === 'kiri' ? (path, signal) => transport.workspaceDeletePlan(connection.key, signal, path) : undefined}
-      onDeleteWorkspace={connection && workspaceMode === 'kiri' ? async input => {
-        const result = await call(transport, 'deleteWorkspace', { key: connection.key, ...input });
-        // The sessions now read as the deleted workspace's history.
-        void refresh(connection.key, true);
-        return result;
       } : undefined} />
     {dialog === 'connect' && <Dialog title="主机设置" onClose={closeConnect}
       onSubmit={() => void configure()} footer={<Button kind="primary" type="submit" disabled={busy}>{busy ? '连接中…' : '连接'}</Button>}>
@@ -1990,7 +1964,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
         }} />
     </Dialog>}
     {dialog === 'preview' && connection && <PreviewDialog key={connection.key} sessionTitle={sessionTitle} onClose={() => setDialog(undefined)} />}
-    {dialog === 'workspace-add' && connection && workspaceMode && (() => {
+    {dialog === 'workspace-add' && connection && (() => {
       const onClose = () => {
         setDialog(undefined);
         // Added from 设置: 工作空间 shows the new workspace once this dialog closes.
@@ -2003,12 +1977,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
         void addedWorkspace(workspace.path, closed);
         if (!closed && settings) addedFromSettings.current = workspace.path;
       };
-      const props = { transport, connectionKey: connection.key, initialPath: addPath, onClose, onAdded };
-      return workspaceMode === 'native'
-        ? <NativeWorkspaceAdd key={connection.key} {...props} onUnknown={() => {
+      return <WorkspaceAdd key={connection.key} transport={transport} connectionKey={connection.key} initialPath={addPath} onClose={onClose}
+        onAdded={onAdded} onUnknown={() => {
           if (currentConnectionKey.current === connection.key) void refresh(connection.key, true);
-        }} />
-        : <WorkspaceAdd key={connection.key} root={root} {...props} />;
+        }} />;
     })()}
     {erasingSession && connection && <ConfirmActionDialog action={erasure} title="删除会话？" confirmLabel="删除" onConfirm={eraseSession}
       body={<>

@@ -1590,7 +1590,6 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
     unregistered: [{ path: '/fixture/legacy', profile: 'default', projects: ['docs'] },
       { path: '/fixture/team/deep', profile: 'manual', projects: ['docs'] }],
     directories: ['/fixture/legacy', '/fixture/team/deep'],
-    hostRoot: '/srv/polyforge/workspace',
     cells: [{ profile: 'default', state: 'serving', configHash: 'sha-1' }, { profile: 'manual', state: 'degraded', configHash: 'sha-2' },
       { profile: 'broken', state: 'invalid', configHash: null }, { profile: 'locked', state: 'serving', configHash: null, unreadable: true }],
     candidates: { default: [{ name: 'polyforge', description: '主仓库' }, { name: 'sandbox' }], manual: { reason: 'unavailable' } },
@@ -1601,13 +1600,13 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await goToSettings(page, '工作空间');
   const list = settings(page).getByRole('navigation', { name: '工作空间列表' });
   // Each workspace reads as where it lives on the host.
-  await expect(list.getByRole('button')).toHaveText([/^work\/srv\/polyforge\/workspace\/work.*1 个 AIHub$/, '添加工作空间', /^未登记的映射2$/]);
+  await expect(list.getByRole('button')).toHaveText([/^work\/fixture\/work.*1 个 AIHub$/, '添加工作空间', /^未登记的映射2$/]);
   // The 工作空间 tab opens on the first workspace.
   await expect(list.getByRole('button', { name: /^work/ })).toHaveAttribute('aria-pressed', 'true');
   await list.getByRole('button', { name: /^work/ }).click();
   const detail = settings(page).getByRole('region', { name: '工作空间详情' });
   await expect(detail.getByRole('heading', { name: 'work', exact: true })).toBeVisible();
-  await expect(detail.locator('.pf-settings-page-head p')).toHaveText('主机位置：/srv/polyforge/workspace/work');
+  await expect(detail.locator('.pf-settings-page-head p')).toHaveText('主机位置：/fixture/work');
   // The bindings are the workspace's 项目绑定 tab (dev.31 SETLAYOUT).
   await detail.getByRole('tab', { name: '项目绑定', exact: true }).click();
   await expect(detail.getByRole('region', { name: 'AIHub default' })).toBeVisible();
@@ -1660,18 +1659,19 @@ test('binds workspace projects per Cell in place, from candidates or by hand, ma
   await expect(names).toHaveValue('sandbox');
 
   await list.getByRole('button', { name: /^未登记的映射/ }).click();
-  // Only a first-level folder of the root can be registered; a deeper mapping says so and offers nothing.
+  // Any mapped directory, at any depth, offers 「登记此目录」: the add dialog opens on its path.
   const deep = settings(page).getByRole('region', { name: '/fixture/team/deep', exact: true });
   await expect(deep).toContainText('manual·docs');
-  await expect(deep.getByRole('note')).toHaveText('只有主机根目录下的一级文件夹能登记，此目录不能。');
-  await expect(deep.getByRole('button', { name: '登记', exact: true })).toHaveCount(0);
+  await expect(deep.getByRole('button', { name: '登记此目录', exact: true })).toBeVisible();
   const legacy = settings(page).getByRole('region', { name: '/fixture/legacy', exact: true });
   await expect(legacy).toContainText('default·docs');
-  const registered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces' && request.method() === 'POST');
-  await legacy.getByRole('button', { name: '登记', exact: true }).click();
-  expect((await registered).postDataJSON()).toEqual({ name: 'legacy', create: false, bindings: [] });
-  await expect(legacy.getByRole('status')).toContainText('已登记为工作空间。');
-  await expect(legacy.getByRole('list', { name: '初始化结果' })).toHaveText(['AIHub default已初始化，并写入默认记忆策略。']);
+  await legacy.getByRole('button', { name: '登记此目录', exact: true }).click();
+  const add = page.getByRole('dialog', { name: '添加工作空间' });
+  await expect(add.getByLabel('主机目录的绝对路径')).toHaveValue('/fixture/legacy');
+  const registered = page.waitForRequest(request => new URL(request.url()).pathname === '/api/workspaces/register');
+  await add.getByRole('button', { name: '登记', exact: true }).click();
+  expect((await registered).postDataJSON()).toEqual({ path: '/fixture/legacy' });
+  await add.getByRole('button', { name: '完成', exact: true }).click();
   await expect(list.getByRole('button', { name: /^legacy/ })).toBeVisible();
   await expect(list.getByRole('button', { name: /^未登记的映射/ })).toHaveText(/^未登记的映射1$/);
 });

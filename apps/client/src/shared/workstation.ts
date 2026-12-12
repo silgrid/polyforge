@@ -10,7 +10,7 @@ import { PageStream, terminalEvent } from './page-stream.ts';
 import type { ChannelListener } from './page-stream.ts';
 import { PiWeb, refusedAtLogin, TimedOut, validId } from './pi-web.ts';
 import { agentEvent, epochMs, randomUuid, record, validRequestId } from './wire.ts';
-import { validFolderName, validNativeWorkspacePath, validProjectName, validWorkspacePath } from './workspace-wire.ts';
+import { validNativeWorkspacePath, validProjectName, validWorkspacePath } from './workspace-wire.ts';
 
 
 const maxWatches = 4;
@@ -150,14 +150,6 @@ export class Workstation {
 
   async setHarnessRegistry(key: string, signal: AbortSignal, registry: string) {
     return this.harnessRead(key, signal, api => api.setHarnessRegistry(signal, registry));
-  }
-
-  /** The delete's plan on connection `key`: a read that `signal` aborts (its dialog closed). */
-  async workspaceDeletePlan(key: string, signal: AbortSignal, path: string) {
-    const state = this.active;
-    if (!state || state.key !== key) throw new Error('主机连接已切换。');
-    if (!validWorkspacePath(path)) throw new Error('工作空间路径无效。');
-    return state.api.workspaceDeletePlan(path, signal);
   }
 
   /** A harness request on the connection `key`; its snapshot becomes the connection's. */
@@ -494,27 +486,10 @@ export class Workstation {
     };
     switch (action) {
       case 'workspaces': return api.workspaces(signal);
-      case 'workspaceMode': return api.workspaceMode(signal);
       case 'registerWorkspace':
       case 'deregisterWorkspace': {
         if (!validNativeWorkspacePath(input.path)) throw new Error('工作空间路径无效。');
         return api[action](input.path);
-      }
-      case 'workspaceFolders': return api.workspaceFolders(signal);
-      case 'addWorkspace': {
-        const { name, create, bindings } = input;
-        if (!validFolderName(name)) throw new Error('名称须为 1–64 个字符，不含斜杠、反斜杠、引号或控制字符，也不能以 . 开头。');
-        if (typeof create !== 'boolean') throw new Error('添加方式无效。');
-        const profiles = new Set<string>();
-        if (!Array.isArray(bindings) || bindings.length > 16 || !bindings.every(item => {
-          const { profile, projects } = record(item);
-          const ok = validProfile(profile) && !profiles.has(profile) && Array.isArray(projects) && projects.length > 0 && projects.length <= 64 &&
-            projects.every(validProjectName) && new Set(projects).size === projects.length;
-          if (ok) profiles.add(profile);
-          return ok;
-        })) throw new Error('关联的 AIHub · 项目无效或重复。');
-        const valid = bindings.map(item => { const { profile, projects } = record(item); return { profile, projects } as { profile: string; projects: string[] }; });
-        return api.addWorkspace({ name, create, bindings: valid });
       }
       case 'renameWorkspace': {
         const name = typeof input.name === 'string' ? input.name.trim() : '';
@@ -524,15 +499,6 @@ export class Workstation {
       case 'setWorkspaceDisabled': {
         if (typeof input.disabled !== 'boolean') throw new Error('停用状态无效。');
         return api.setWorkspaceDisabled(path(), input.disabled);
-      }
-      case 'deleteWorkspace': {
-        const { confirmName, expect } = input;
-        const hashes = record(expect);
-        if (typeof confirmName !== 'string' || confirmName.length > 64) throw new Error('请输入工作空间名称。');
-        if (!Object.entries(hashes).every(([cell, hash]) => validProfile(cell) && typeof hash === 'string' && hash.length <= 128)) {
-          throw new Error('AIHub 配置版本无效。');
-        }
-        return api.deleteWorkspace(path(), confirmName, hashes as Record<string, string>);
       }
       case 'initWorkspace': return api.initWorkspace(path(), input.profile === null ? null : profile());
       case 'workspaceProjects': return api.workspaceProjects(profile(), signal);

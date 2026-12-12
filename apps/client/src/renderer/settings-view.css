@@ -549,8 +549,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 /* 已停用 and 未登记: small sections under the workspace list. */
 .pf-settings-disabled-workspaces { margin-top: 14px; }
 .pf-settings-note { margin: 6px 0 0; padding: 6px 8px; border-radius: 6px; background: var(--sub); color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-delete-plan { display: grid; gap: 4px; margin: 0 0 4px; padding-inline-start: 1.2em; font-size: calc(12px * var(--pf-ui-scale, 1)); }
-.pf-settings-delete-plan code { overflow-wrap: anywhere; }
 .pf-settings-projects + .pf-settings-muted, .pf-settings .desktop-dialog-body > small { display: block; }
 .pf-settings .desktop-field input[aria-invalid] { border-color: var(--red); }
 /* A download's bar (settings/ui.tsx DownloadBar). */

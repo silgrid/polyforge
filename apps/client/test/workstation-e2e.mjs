@@ -704,24 +704,28 @@ async function run() {
     assert.deepEqual(Object.fromEntries(harnesses.map(({ id, state }) => [id, state])), { pi: 'ready', claude: 'ready' });
     console.log('PASS workstation detects both existing harnesses without installing');
 
-    // Register the workspace, an existing first-level folder of the root. The work-item Cell (default) and the memory
-    // Cell already map it in their files, so adding runs the real pf init once per mapping Cell.
+    // Register the workspace, an existing directory pf already maps, by its path; registering runs no pf init, so
+    // 设置 › 工作空间 › 维护 then runs the real pf init once per mapping Cell.
     const sidebar = page.getByRole('complementary', { name: '会话导航', exact: true });
     await sidebar.getByRole('button', { name: '添加工作空间', exact: true }).click();
     const addDialog = page.getByRole('dialog', { name: '添加工作空间', exact: true });
-    await addDialog.getByRole('button', { name: '选择已有文件夹', exact: true }).click();
-    // The service lists the root's own first-level folders; a pf-mapped folder is free to add.
-    await addDialog.getByRole('radiogroup', { name: '已有文件夹' }).getByRole('radio', { name: 'project', exact: true }).check();
-    await check(addDialog.getByRole('textbox', { name: '名称', exact: true })).toHaveValue('project');
-    // Without PF_STATION_WORKSPACE_HOST the host location is the service's own root.
-    await check(addDialog.locator('.workspace-add-location')).toHaveText(`主机位置：${await realpath(workspace)}/project`);
-    const added = await postResponse(page, '/api/workspaces', null, () => addDialog.getByRole('button', { name: '添加', exact: true }).click());
+    await addDialog.getByLabel('主机目录的绝对路径').fill(project);
+    const added = await postResponse(page, '/api/workspaces/register', null, () => addDialog.getByRole('button', { name: '登记', exact: true }).click());
     assert.equal(added.status(), 200);
-    assert.deepEqual(added.request().postDataJSON(), { name: 'project', create: false, bindings: [] });
-    await check(addDialog.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
-      .toHaveText([/^AIHub default已初始化，并写入默认记忆策略。$/, /^AIHub memory-e2e已初始化，并写入默认记忆策略。$/]);
+    assert.deepEqual(added.request().postDataJSON(), { path: project });
+    await check(addDialog.locator('.workspace-add-location')).toHaveText(`主机位置：${await realpath(project)}`);
     await addDialog.getByRole('button', { name: '完成', exact: true }).click();
     await check(sidebar.getByTitle(project, { exact: true })).toContainText('default·polyforge memory-e2e·sandbox');
+    await sidebar.getByRole('button', { name: '设置', exact: true }).click();
+    const initDialog = page.getByRole('dialog', { name: '设置', exact: true });
+    await initDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '工作空间', exact: true }).click();
+    await initDialog.getByRole('navigation', { name: '工作空间列表', exact: true }).getByRole('button', { name: /^project/ }).click();
+    const initDetail = initDialog.getByRole('region', { name: '工作空间详情' });
+    await initDetail.getByRole('tab', { name: '维护', exact: true }).click();
+    await initDetail.getByRole('button', { name: '重新初始化', exact: true }).click();
+    await check(initDetail.getByRole('list', { name: '初始化结果' }).getByRole('listitem'))
+      .toHaveText([/^AIHub default已初始化，并写入默认记忆策略。$/, /^AIHub memory-e2e已初始化，并写入默认记忆策略。$/]);
+    await initDialog.getByRole('button', { name: '关闭设置', exact: true }).click();
     // pf init's work, once per mapping Cell: each mapping Cell's file gains the workspace's memory policy (messages-e2e,
     // mapping nothing, none), the directory the managed notes block and the workspace layout.
     const policy = `[memory_policy.${JSON.stringify(project)}.default]`;
@@ -731,7 +735,7 @@ async function run() {
     assert.match(await readFile(join(project, 'AGENTS.md'), 'utf8'), /^<!-- polyforge:managed:version="1\.0" -->\n<!-- polyforge:layout -->\n/);
     for (const dir of ['capsules', 'scratch/raw', 'scratch/tasks', 'scratch/sessions']) assert.ok((await stat(join(project, dir))).isDirectory(), dir);
     assert.ok(JSON.parse(await readFile(join(root, 'state', 'workspaces.json'), 'utf8')).workspaces.some(row => row.path === project));
-    console.log('PASS the add dialog registers a pf-mapped directory and runs the real pf init once per mapping Cell');
+    console.log('PASS the add dialog registers a pf-mapped directory and 维护 runs the real pf init once per mapping Cell');
 
     // The team-message Cell maps the workspace from its project candidates (its AIHub's projects); the workstation
     // writes the mapping into the Cell's file through pf.
