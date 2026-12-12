@@ -12,6 +12,7 @@ export interface OrdinaryUninstallPlatform {
   resume(): Promise<void>;
   sleep(ms: number): Promise<void>;
   hold(enabled: boolean): Promise<void>;
+  cleanupKeepData(): Promise<void>;
 }
 
 export type SystemResult = { status: 'not-dispatched' | 'partial' | 'failed' | 'unknown' } |
@@ -19,20 +20,16 @@ export type SystemResult = { status: 'not-dispatched' | 'partial' | 'failed' | '
 export interface OrdinaryUninstallSystem {
   // Only trusted composition may supply replies, bound to the approved peer, account and fixed command.
   apply(token: string, signal: AbortSignal): Promise<SystemResult>;
-  status(token: string, signal: AbortSignal): Promise<SystemResult>;
 }
-
-// Repeatable same-UID cleanup may remove only fixed install artifacts, not data, hold, or the pre-commit replay entry.
-export type CleanupKeepData = () => Promise<void>;
 
 const serveCodes = ['removed', 'absent', 'preserved', 'off-failed', 'unverified', 'not-configured'] as const;
 type ServeCode = typeof serveCodes[number];
 type Serve = Record<443 | 8443, ServeCode>;
 type Status = 'busy' | 'blocked' | 'cancelled' | 'not-dispatched' | 'failed' | 'partial' | 'unknown' | 'cleanup-pending';
-export type OrdinaryUninstallResult = { status: Status } | { status: 'committed'; serve: Serve } |
+export type OrdinaryUninstallResult = { status: Status } | { status: 'committed'; serve?: Serve } |
   { status: 'finished'; terminal: HostOpTerminalEvent };
 
-function readReceipt(token: string, reply: SystemResult): Serve | undefined {
+function readServeResults(token: string, reply: SystemResult): Serve | undefined {
   if (reply?.status !== 'reply' || reply.code !== 0 || reply.stderr !== '' || typeof reply.stdout !== 'string' || reply.stdout.length > 128) return;
   const m = /^polyforge-root-uninstall-completed:([a-f0-9]{32}):443=([a-z-]+),8443=([a-z-]+)\n$/.exec(reply.stdout);
   const first = serveCodes.find(code => code === m?.[2]), second = serveCodes.find(code => code === m?.[3]);
@@ -59,7 +56,7 @@ function matches(state: HostOpState | null, intent: OrdinaryUninstallIntent) {
 }
 
 export async function runOrdinaryUninstall(intent: OrdinaryUninstallIntent, platform: OrdinaryUninstallPlatform,
-  system: OrdinaryUninstallSystem, cleanupKeepData: CleanupKeepData): Promise<OrdinaryUninstallResult> {
+  system: OrdinaryUninstallSystem): Promise<OrdinaryUninstallResult> {
   if (!/^[a-f0-9]{32}$/.test(intent.id) || !versionName(intent.from) || !/^[a-f0-9]{64}$/.test(intent.source.sha256) ||
       (intent.source.type !== 'channel' && intent.source.type !== 'dev')) throw new OpError('hostop-invalid-operation');
   if (intent.resume) {
@@ -72,11 +69,11 @@ export async function runOrdinaryUninstall(intent: OrdinaryUninstallIntent, plat
   if (!('run' in claim)) return { status: claim.status };
   const current = claim.run.read();
   if (!matches(current, intent)) throw new OpError('hostop-invalid-operation');
-  return runSteps(claim.run, platform, system, cleanupKeepData, { id, from, source: { ...source }, client, cmd: [...cmd], resume: intent.resume });
+  return runSteps(claim.run, platform, system, { id, from, source: { ...source }, client, cmd: [...cmd], resume: intent.resume });
 }
 
 async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: OrdinaryUninstallSystem,
-  cleanupKeepData: CleanupKeepData, intent: OrdinaryUninstallIntent): Promise<OrdinaryUninstallResult> {
+  intent: OrdinaryUninstallIntent): Promise<OrdinaryUninstallResult> {
   const token = intent.id;
   let cursor = run.read().step;
   const step = (name: typeof steps[number]) => {
@@ -114,33 +111,35 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
     }
     if (cursor === 'ordinary-cancel' || cursor === 'ordinary-no-dispatch') return await cancel(cursor === 'ordinary-no-dispatch');
 
-    const dispatch = cursor === 'ordinary-hold';
     if (!run.read().requestsClosed) throw new OpError('hostop-uninstall-request-window-open');
-    if (dispatch) {
-      await p.preflight(intent, true);
+    let serve: Serve | undefined;
+    if (cursor !== 'ordinary-cleanup') {
+      const firstDispatch = cursor === 'ordinary-hold';
+      if (firstDispatch) await p.preflight(intent, true);
       run.read();
+      await p.hold(true);
+      if (firstDispatch) step('ordinary-system');
+      run.read();
+      const result = await bounded(signal => system.apply(token, signal));
+      run.read();
+      if (firstDispatch && result.status === 'not-dispatched') {
+        step('ordinary-no-dispatch');
+        return await cancel(true);
+      }
+      if (result.status !== 'reply' || result.code !== 0) {
+        const status = result.status === 'reply' || result.status === 'failed' ? 'failed' : result.status === 'partial' ? 'partial' : 'unknown';
+        run.append({ ev: 'wait', code: `system-${status}` });
+        return { status };
+      }
+      // Output annotates the operation; authorization is the approved invocation's successful exit.
+      serve = readServeResults(token, result);
+      if (serve) for (const port of [443, 8443] as const) run.append({ ev: 'done', code: `serve-${port}-${serve[port]}` });
+      step('ordinary-cleanup');
     }
-    await p.hold(true);
-    if (dispatch) step('ordinary-system');
     run.read();
-    const result = await bounded(signal => dispatch ? system.apply(token, signal) : system.status(token, signal));
-    run.read();
-    if (dispatch && result.status === 'not-dispatched') {
-      step('ordinary-no-dispatch');
-      return await cancel(true);
-    }
-    const serve = readReceipt(token, result);
-    if (!serve) {
-      const status = result.status === 'failed' || result.status === 'partial' ? result.status : 'unknown';
-      run.append({ ev: 'wait', code: `system-${status}` });
-      return { status };
-    }
-    step('ordinary-cleanup');
-    for (const port of [443, 8443] as const) run.append({ ev: 'done', step: 'ordinary-system', code: `serve-${port}-${serve[port]}` });
-    run.read();
-    await cleanupKeepData();
+    await p.cleanupKeepData();
     run.finish({ ev: 'committed' });
-    return { status: 'committed', serve };
+    return { status: 'committed', ...(serve && { serve }) };
   } catch {
     const state = run.read();
     if (state.step === 'ordinary-preflight') {
