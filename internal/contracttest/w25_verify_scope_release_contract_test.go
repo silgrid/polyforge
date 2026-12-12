@@ -29,13 +29,3 @@ func TestW25ReleaseTreeEngineAndLaneShipTogether(t *testing.T) {
 		t.Fatalf("workflows/_shared/scripts/verify-scope must be executable: mode %v", info.Mode())
 	}
 }
-
-// w25ReadLane reads one lane text file of the verification lane.
-func w25ReadLane(t *testing.T, root string, path string) string {
-	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(root, path))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(raw)
-}

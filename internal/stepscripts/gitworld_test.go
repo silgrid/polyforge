@@ -115,10 +115,6 @@ func (w *gitWorld) originMain(repo string) string {
 	return gitT(w.t, w.root, "--git-dir="+filepath.Join(w.origins, repo+".git"), "rev-parse", "refs/heads/main")
 }
 
-func (w *gitWorld) originBranch(repo, branch string) string {
-	return gitT(w.t, w.root, "--git-dir="+filepath.Join(w.origins, repo+".git"), "rev-parse", "refs/heads/"+branch)
-}
-
 // mainMoves lands a commit on origin's main of repo: files, plus an
 // upgrade section appended when section is not empty.
 func (w *gitWorld) mainMoves(repo string, files map[string]string, section string) string {

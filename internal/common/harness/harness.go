@@ -37,14 +37,6 @@ const (
 // Valid reports whether name is a harness of the closed set.
 func Valid(name string) bool { return name == Pi || name == Claude }
 
-// Of normalizes an absent harness to Pi.
-func Of(name string) string {
-	if name == "" {
-		return Pi
-	}
-	return name
-}
-
 // The closed thinking-effort set (polyforge#176): the union of the
 // levels the two harnesses accept. Verified 2026-10-16 against the
 // installed binaries' --help: pi `--thinking <level>  Set thinking

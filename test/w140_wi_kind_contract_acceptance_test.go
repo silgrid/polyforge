@@ -190,16 +190,6 @@ func w140SegIDs(m map[string]any, key string) []string {
 	return ids
 }
 
-// w140HasID reports membership.
-func w140HasID(ids []string, id string) bool {
-	for _, x := range ids {
-		if x == id {
-			return true
-		}
-	}
-	return false
-}
-
 // w140Race runs two operations concurrently (one barrier release) and
 // returns their errors.
 func w140Race(doA, doB func() error) (error, error) {

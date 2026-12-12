@@ -550,17 +550,6 @@ func w404Plan() []map[string]any {
 	return []map[string]any{w404Action("collect"), w404Action("land"), w404Action("full-gate"), w404Action("close")}
 }
 
-// w404PRCount answers the fake gh's PR count of the demo repo (the
-// landings and the repair PRs alike).
-func w404PRCount(t *testing.T, w *w404World) int {
-	t.Helper()
-	entries, err := os.ReadDir(filepath.Join(w.state, "demo", "prs"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return len(entries)
-}
-
 // record answers the batch's integration_batch record from its wrap.
 func (w *w404World) record(t *testing.T, batch string) map[string]any {
 	t.Helper()
@@ -597,19 +586,6 @@ func w404Made(t *testing.T, capDir, step, verb string) []stepcall.Line {
 	for _, l := range w404Ledger(t, capDir, stepcall.KindExec, step) {
 		if l.Verb == stepcall.VerbHubPrefix+verb && l.Outcome == stepcall.ExecDone {
 			out = append(out, l)
-		}
-	}
-	return out
-}
-
-// w404Handoffs answers a step's accepted hand-offs on the call ledger, in
-// order.
-func w404Handoffs(t *testing.T, capDir, step string) []*stepcall.Handoff {
-	t.Helper()
-	var out []*stepcall.Handoff
-	for _, l := range w404Ledger(t, capDir, stepcall.KindResult, step) {
-		if l.Verb == stepcall.VerbHandoff && l.Outcome == stepcall.OutcomeOK && l.Handoff != nil {
-			out = append(out, l.Handoff)
 		}
 	}
 	return out

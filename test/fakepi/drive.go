@@ -15,7 +15,6 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -1241,13 +1240,6 @@ func (d *driveEnv) capsuleRoot() string {
 		return "."
 	}
 	return cwd
-}
-
-func parseIntDefault(s string, def int64) int64 {
-	if n, err := strconv.ParseInt(s, 10, 64); err == nil {
-		return n
-	}
-	return def
 }
 
 // spawnNumber answers this derivation's counter (the spawn-journal

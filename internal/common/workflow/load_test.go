@@ -398,28 +398,6 @@ func write(t *testing.T, p, s string) {
 	}
 }
 
-func copyTree(t *testing.T, from, to string) {
-	t.Helper()
-	err := filepath.Walk(from, func(p string, info os.FileInfo, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, _ := filepath.Rel(from, p)
-		out := filepath.Join(to, rel)
-		if info.IsDir() {
-			return os.MkdirAll(out, 0o755)
-		}
-		raw, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		return os.WriteFile(out, raw, 0o644)
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-}
-
 // TestContentHashCoversPathsAndBytes: the snapshot hash changes with any
 // file's bytes or path, never with the order the paths are listed in.
 func TestContentHashCoversPathsAndBytes(t *testing.T) {

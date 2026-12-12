@@ -729,7 +729,7 @@ Every dispatch's prompt is six parts, in this order, and nothing else:
    hook or a command-running git config key, never touch another work
    item's capsule or a workspace file outside the capsule, never kill a
    process the agent did not start. A soft mitigation (owner, 2026-11-10):
-   nothing enforces it. Its text is `harness.StepProhibitedActions`; a
+   nothing enforces it. Its text is `harness.stepProhibitedActions`; a
    lane cannot change it. Beside the list rides the concise
    output-discipline rule — `harness.ConciseRule`, the one short rule the
    harness context files and every task input also carry; a lane cannot
