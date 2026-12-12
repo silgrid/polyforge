@@ -76,7 +76,8 @@ export type NativeDesktop = {
 export function nativeUIFlow(input: {
   desktop: NativeDesktop; userData: string; target: SshTarget; hostKey: SshHostKey; connection: SshConnection; open: NativeDeps['open'];
   ordinaryApproval?: Omit<NativeSetupApproval, 'open'> & {
-    open(connection: SshConnection, ...args: Parameters<NativeSetupApproval['open']>): ReturnType<NativeSetupApproval['open']>;
+    /** Main composition must establish trusted remote dispatch and input auditing for this login. */
+    allowInput(connection: SshConnection): boolean;
   };
 }) {
   const { desktop, userData, target, hostKey, connection, open, ordinaryApproval } = input;
@@ -116,14 +117,15 @@ export function nativeUIFlow(input: {
     minHost: NATIVE_MIN_HOST,
     open,
   });
-  // Ordinary SSH exec does not establish a safe server-side path for authentication input.
+  const approvalLive = () => connection.alive && !!ordinaryApproval && ordinaryApproval.live() && ordinaryApproval.allowInput(connection);
+  const setupChannel = ordinaryApproval && approvalLive() ? connection.nativeSetupChannel(target, hostKey, approvalLive) : undefined;
   const ordinary = target.user !== 'root' ? ordinaryInstallFlow({
-    approval: ordinaryApproval && {
+    approval: ordinaryApproval && setupChannel ? {
       channel: ordinaryApproval.channel,
-      live: () => connection.alive && ordinaryApproval.live(),
+      live: approvalLive,
       prompt: request => ordinaryApproval.prompt(request),
-      open: (...args) => ordinaryApproval.open(connection, ...args),
-    }, transport, userData, target, hostKey, clientVersion: desktop.clientVersion, newId,
+      open: setupChannel,
+    } : undefined, transport, userData, target, hostKey, clientVersion: desktop.clientVersion, newId,
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
   return { root, ordinary };
