@@ -32,8 +32,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   reports a recovery only when a probe fails (error state with 「重试」 after 3 failures) — a loaded page shows it in its
   own connection bar (CONN-BAR: the bridge's `onConnection`, its 「立即重试」 back as `retryConnection`; no native bar
   over the page), the loading screen says 「网络有变化，正在恢复连接…」 while no page is loaded; no checks
-  while in the background (Android 15+ blocks a background app's network); 503 remote-reconnecting is retried
-  (Retry-After, ≤ 60 s); every trigger lands in 复制诊断 (`reconnect`, `networks`); a host's 403 on a tailnet address is
+  while in the background (Android 15+ blocks a background app's network); every trigger lands in 复制诊断 (`reconnect`, `networks`); a host's 403 on a tailnet address is
   explained as D2 (another Tailscale account).
   ANDLOAD: opening a host shows a native loading screen until the page's first screen (`PageLoad.kt`, pure, JVM
   tests): steps 连接 Tailscale / 登录主机 / 下载主机页面 (bytes and speed through the proxy's tunnels) / 启动页面, the
@@ -46,10 +45,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 - **主机列表的状态 (dev.31 ANDSTATUS, `HostChecks.kt`, pure, JVM tests)**: each row's 在线 / 离线 · <reason> / 被拒绝 /
   检查中… comes from the device API's status probe (`GET /api/web-auth`, 5 s; a tailnet host through the embedded node).
   A probe without an answer is tried again (pauses 1, 2, 4, 4… s, up to 20 s) while the row says 检查中…, and only then
-  says 离线 with the last reason; an answer (online, a refusal, TLS) settles at once. A host answering 503
-  remote-reconnecting (rc.1, #307 B15) shows 「主机正在重新连接，稍后自动恢复」 and is looked at again after its Retry-After
-  (1–10 s) until it answers otherwise, for up to 60 s; then the row says it is still reconnecting and points to
-  「⋯ › 刷新状态」. The host list
+  says 离线 with the last reason; an answer (online, a refusal, TLS, the host's own error) settles at once. The host list
   looks at every host when it is shown, when the app comes back to it, when the embedded node's state changes (the
   rows of the tailnet hosts: its sentence, or a look once it is Running) and 2 s after network changes while it is
   shown; 「⋯ › 刷新状态」 looks at that host now (starting the embedded node if a tailnet host needs it). A new look
@@ -64,13 +60,12 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   in as before). `DeviceAuth.holds` keeps, in memory, which host's login each place in the WebView holds (the host name's
   plain cookie, an origin's port cookie) and until when (its Max-Age): opening or switching to a host whose own login is
   still there, with more than 5 min left, needs no device login (`HostSwitch.Plan.Show`); a login the host ended meanwhile
-  is a 401 the page's reauth answers, and a host reconnecting (503) is the page's to wait for: no device login runs, so
-  the login's 「主机正在重新连接，稍后自动重试…」 is not shown then. Revoking or removing a host clears what its cookies
+  is a 401 the page's reauth answers. Revoking or removing a host clears what its cookies
   held, the host name's plain cookie included. After a restart the first open logs in, as before. A preview of the active host
   (`/preview/<port>/`, dev.31 PREVIEW; `Origins.isPreviewPage`, the Mac app's rule) opens in `PreviewActivity`: a WebView
   of its own, not exported, no bridge, no file access, no permission, no new window, with the host page's login (the
   global CookieManager) and the embedded node's proxy (process-wide); it stays on that host's `/preview/` pages, other
-  http(s) links go to a Custom Tab, a host with its own CA is verified as the host page is, back goes back and then closes
+  http(s) links go to a Custom Tab, a TLS error is refused as on the host page, back goes back and then closes
   it; the render process the app's WebViews share going away closes it (the host page recovers as before). Before, a
   preview went to a Custom Tab, which had no login (and, through the embedded node, no way to the host).
 - **告警通知 (rc.2, `AlertWatch.kt` pure with JVM tests, `AlertPoller.kt`)**: while the app runs — in the foreground, or in
@@ -86,33 +81,15 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
   then from the row. No push service: a phone whose process is gone hears nothing until the app runs again.
 - **设置**: 「Tailscale 连接方式」, account / tailnet / node name / key expiry, 退出登录, node name before the first login,
   高级 → custom control server (Headscale tests), 开源许可 (generated, `Licenses.kt`), 复制诊断 (no secrets; `paths` says how the node reaches each tailnet host — `direct`, `peer-relay` or `derp` with its region, online, the last handshake's age, bytes each way — never an address: `tsbridge/paths.go`).
-- **主机自己签发的证书 (dev.31 HTTPS-PHONE, `PinnedCa.kt`)**: a host on an IP address serves HTTPS under Caddy's internal
-  CA, which no phone trusts. Its pairing code is `…/app/pair#v1.<ticket>.<pin>`, `pin` the CA certificate's SHA-256
-  (base64url); the confirm screen says so with the first 8 bytes of the fingerprint. Before the ticket leaves the phone
-  the app reads the CA (`GET /api/devices/ca`, `HostApi.hostCa`, over a connection that verifies nothing and sends
-  nothing secret) and keeps it only when its hash is the pin (else 「与二维码不符」, nothing sent); `hosts.json` keeps it
-  per host (`ca`, PEM). From then on that host — and only it — trusts, besides the system's roots, a certificate issued
-  under that CA for the host's address and valid at the handshake: the native client through
-  `HttpUrlTransport(Tls.Pinned)`; the WebView in `onReceivedSslError` (the only hook it has: it hands over the server's
-  own certificate, not the chain), where the shell reads the chain the server sends with a handshake of its own, runs
-  PKIX with the CA as the only anchor, checks the address itself (WebView reports a wrong address under an unknown CA as
-  "untrusted") and only then `proceed()`s — WebView remembers that for the host and that exact chain, so the page's
-  fetch/XHR, EventSource, WebSocket (`wss://`) and downloads follow without asking; Caddy's renewed certificates ask once
-  more. Any other origin, another CA (the host's Caddy volume replaced), an expired or not-yet-valid certificate, or one
-  for another address is refused with a sentence naming a way that works (re-pair from a new code, or the ts.net
-  address). 设置 → 主机证书 lists the pinned hosts with their fingerprints and 「移除信任」 (the host stays; WebView forgets
-  the chains it accepted). Not covered: a 100.x host with its own CA through the embedded node (its fetch verifies the
-  system's roots: `Failure.PinnedViaEmbedded`, use the ts.net address or the phone's Tailscale app), and a typed address
-  (「手动填写」 has no pin: no trust on first use). Measured on Redroid (WebView 128) before it was built: every request
-  type above, a renewed certificate mid-page, a replaced CA, an expired certificate, another address.
+- **TLS**: every https host is verified against the system's roots alone (a remote host's ts.net address carries the
+  public certificate `tailscale serve` gets); the native client, the host page and the preview refuse any TLS error.
 - **S0 spike screen** (`app/src/s0`, `S0Activity` + self-check): debug build types only, opened from 设置 → S0 自检 or
   by `s0/run-s0.sh`.
 
 | Shell file (`app/src/main/kotlin/dev/polyforge/android/`) | What |
 |---|---|
 | `Origins.kt` | origins, the strict pairing-link parser (AH §3.1), manual address, navigation policy, 「明文」 rule |
-| `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code`; `HttpUrlTransport` (system / pinned / reading TLS) |
-| `PinnedCa.kt` | a host's own CA: parse, pin, PKIX check against it alone, the native client's system-or-pinned trust, reading a server's chain |
+| `HostApi.kt` | native client of the pairing/device API (AH §3), failures by `code`; `HttpUrlTransport` (the system's roots) |
 | `DeviceAuth.kt` | pair (QR / key), device login (one at a time), revoke, remove, which host's login the WebView holds (`holds`); `CookieJar` interface |
 | `PreviewActivity.kt` | a host's `/preview/<port>/` page in a WebView of its own (no bridge), with the host's login (rc.1 B4) |
 | `CredentialStore.kt`, `KeystoreBox.kt`, `HostStore.kt` | `cred-<id>.enc` (AES-256-GCM, AAD per host), `hosts.json`, both in noBackupFilesDir |
@@ -123,7 +100,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 | `HostChecks.kt` | the host list's look at each host (ANDSTATUS): retries without an answer, one look per host at a time, network-change re-look |
 | `Theme.kt`, `Ui.kt`, `Symbols.kt` | AND4 look: the host page's tokens on Material 3 (light/dark), building blocks, Material Symbols icons |
 | `AlertWatch.kt`, `AlertPoller.kt` | alert notifications: the read, what to post and what recovered, the mute (pure); the minute loop and the shade (`NotificationShade`) |
-| `Reconnect.kt`, `KeepAliveService.kt` | connection watch + 503 retry + background policy (pure); 「后台保持连接」 foreground service |
+| `Reconnect.kt`, `KeepAliveService.kt` | connection watch + background policy (pure); 「后台保持连接」 foreground service |
 | `ShellTestHooks.kt` | in-process seams filled only by `src/redroid` (TestHookActivity, RedroidApp test CA, Previews): the owner's debug APK has no test hook |
 | `PolyforgeApp.kt` | stores, `AppSettings` (Tailscale mode, control server, node name, learned MagicDNS suffix), `WebCookieJar`, `api(origin)` |
 | `EmbeddedTs.kt`, `Tailnet.kt` | the embedded node in the shell (start/stop, proxy override, transport, gates, diagnostics); pure rules (JVM tests) |
@@ -157,8 +134,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 ## Tests
 
 ```sh
-# JVM unit tests (credential store, URL/origin rules, pairing client against a fake host, policies, QR decoder; the pinned
-# CA against keytool-made certificates and a local HTTPS server, TestPki.kt)
+# JVM unit tests (credential store, URL/origin rules, pairing client against a fake host, policies, QR decoder)
 unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./gradlew --offline :app:testDebugUnitTest
 # Redroid end to end against two real local stations (V service, throwaway state): pairing via the app's ZXing
 # decoder (Redroid has no camera), manual entry, switching (A→B→A without a device login), a preview in the preview
@@ -167,17 +143,11 @@ python3 -I e2e/run_e2e.py --work <dir>          # after s0/redroid.sh up and ass
 # S9 end to end: the embedded node against the private Headscale and a real V station reachable only via the tailnet
 # (default mode, login, pairing, reverse bypass, background > 60 s, network change, D2, key expiry, logout, fallback)
 python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <redroid.sh WORK>
-# dev.31 HTTPS-PHONE: a host on an IP address behind the real Caddy front (Caddyfile.linux) and the real V station, a
-# Redroid of its own: QR pairing with the CA's pin, the page through the pinned CA, 设置 → 主机证书 removal, a new scan,
-# a replaced CA refused. The redroid APK built WITHOUT -Ppf.testCa; containers/network/volumes named <prefix>-*, removed after
-# The station listens on the gateway at 30141 unless --station-port / PF_E2E_STATION_PORT names another, free port (when
-# this machine's own station holds 30141).
-python3 -I e2e/run_e2e_pinned_ca.py --work <dir> --prefix <name prefix> [--subnet 172.31.231] [--adb-port 15631] [--station-port <port>]
 ```
 
 ```sh
 # AND4: reconnect scenarios (network flap with a second network, LinkProperties, eth0 down (断网, eth[:seconds]), tailnet path outage,
-# host restart (restart[:seconds]: the station process stops and starts again, the page must come back by itself), 503,
+# host restart (restart[:seconds]: the station process stops and starts again, the page must come back by itself),
 # background 2/15 min, idle, 后台保持连接, hostlist: the host list's row after a background close and with the host's
 # path back only 5.5 s after the node is Running, 「⋯ › 刷新状态」, a network change); screenshots of every shell screen;
 # the security gate on the built APKs (no hook in the owner's APK)
@@ -185,7 +155,7 @@ python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work <redroid.sh WORK> [--
 python3 -I e2e/shots_and4.py --work <dir> --s0-work <redroid.sh WORK> --out <dir>
 # ANDLOAD: opening a host page over a slow link (https tailnet host, --rate bytes/s shared like one radio link):
 # loading screen from the tap, never blank, no reload after a background spell, stall → reason + 重试, HTTP cache on
-# the second open, 503 at login, fatal boot marker, a dev.26 page; --expect baseline records an older build
+# the second open, fatal boot marker, a dev.26 page; --expect baseline records an older build
 python3 -I e2e/run_e2e_slow.py --work <dir> --s0-work <redroid.sh WORK> [--scenarios ...] [--old-web <dev.26 web dir>]
 python3 -I e2e/check_apk_hooks.py --owner app/build/outputs/apk/debug/app-debug.apk --redroid app/build/outputs/apk/redroid/app-redroid.apk
 ```

@@ -9,7 +9,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/** AND4: the reconnect state machine, the 503 retry budget and the background settings. */
+/** AND4: the reconnect state machine and the background settings. */
 class ReconnectTest {
     private var t = 1_000_000L
     private val w = ConnectionWatch({ t })
@@ -214,22 +214,6 @@ class ReconnectTest {
         repeat(500) { w.note("n$it") }
         assertEquals(w.cfg.logSize, w.log.size)
         assertTrue(w.log.last().endsWith("n499"))
-    }
-
-    // ---------------------------------------------------------------- 503 remote-reconnecting
-
-    @Test fun unavailableHonoursRetryAfterUpToSixtySeconds() {
-        val r = UnavailableRetry({ t })
-        assertEquals(2_000L, r.next(2)); t += 2_000
-        assertEquals(10_000L, r.next(120)); t += 10_000 // clamped
-        assertEquals(1_000L, r.next(0)); t += 1_000
-        assertEquals(2_000L, r.next(null))
-        t += 44_000                              // 57 s waited
-        assertEquals(2_000L, r.next(2)); t += 2_000 // 59 s
-        assertNull(r.next(2))                    // 61 s would pass the 60 s cap
-        r.reset()
-        assertFalse(r.waiting)
-        assertEquals(2_000L, r.next(2))
     }
 
     // ---------------------------------------------------------------- background settings
