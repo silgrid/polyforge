@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, mkdir, writeFile, readFile, rm, readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { contentHash, workflow, type LaneFiles } from '../src/index.ts';
+import { contentHash, workflow, type LaneFiles } from '../index.ts';
 
 const factory = join(import.meta.dirname, '../../../workflows');
 

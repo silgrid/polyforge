@@ -2,9 +2,8 @@ import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import type { LaneEntry, LaneVersion } from '@polyforge/contract';
-import { formatLane, splitLane } from '../model/index.ts';
 import { dirname, join } from 'node:path';
-import { laneName, parseHeader, relativeFile, validateHeader, type LaneFiles, type LanePin } from '../model/index.ts';
+import { formatLane, splitLane, laneName, parseHeader, relativeFile, validateHeader, type LaneFiles, type LanePin } from '../model/header.ts';
 
 export type WorkflowOptions = {
   factory: string;

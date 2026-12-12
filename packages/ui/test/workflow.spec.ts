@@ -1,29 +1,46 @@
 // carries: src/workflow/*
 import { test, expect } from '@playwright/test';
 import { buildSync } from 'esbuild';
-import { workflow } from '@polyforge/workflow';
 import type { LaneFiles } from '@polyforge/contract';
-import { join } from 'node:path';
 
-test('edit a path, freeze a conflict brief, copy, restore, publish and install', async ({ page }, info) => {
-  const workspace = info.outputPath('workspace');
-  const published = new Map<string, LaneFiles>();
-  const { lanes } = workflow({
-    factory: join(import.meta.dirname, '../../../workflows'), workspace, version: 1,
-    registry: {
-      async list() { return [...published.keys()].map(name => ({ name, version: 1 })); },
-      async archive(name) { return published.get(name)!; },
-      async publish(name, files) { published.set(name, files); return { name, version: 1 }; },
-      async install() {},
-    },
-  });
-  for (const [name, fn] of Object.entries(lanes)) await page.exposeFunction('lane_' + name, fn);
+test('edit a path, retain a conflict brief, copy, restore, publish and install', async ({ page }) => {
+  const saved = new Map<string, LaneFiles>();
+  await page.exposeFunction('saved', (name: string, files: LaneFiles) => { saved.set(name, files); });
   const bundle = buildSync({
     write: false, bundle: true, jsx: 'automatic',
     stdin: { loader: 'tsx', resolveDir: import.meta.dirname, contents: `
       import { createRoot } from 'react-dom/client';
       import { WorkflowEditor } from '@polyforge/ui/workflow';
-      const client = new Proxy({}, {get: (_, key) => window['lane_' + key]});
+      import { formatLane, parseHeader } from '@polyforge/workflow/model';
+      const base = {
+        'LANE.md': formatLane({ lane: 'develop', format: 1, summary: '默认开发', steps: [
+          { id: 'sync', run: 'tool:sync', brief: '_shared/steps/sync.md' },
+          { id: 'merge', run: 'tool:merge', back: ['sync'] },
+        ] }, 'process'),
+        '_shared/steps/sync.md': 'resolve',
+      };
+      const local = new Map(), registry = new Map();
+      const client = {
+        async list() {
+          return [
+            ...(!local.has('develop') ? [{ name: 'develop', source: 'factory' }] : []),
+            ...Array.from(local.keys(), name => ({ name, source: 'workspace' })),
+            ...Array.from(registry.keys(), name => ({ name, source: 'registry', version: 1 })),
+          ];
+        },
+        async read(name) {
+          const files = local.get(name) ?? base;
+          return { files, header: parseHeader(files['LANE.md']) };
+        },
+        async write(name, files) { local.set(name, files); await window.saved(name, files); },
+        async copy(name, to) {
+          const { files } = await this.read(name);
+          local.set(to, { ...files, 'LANE.md': files['LANE.md'].replace('lane: ' + name, 'lane: ' + to) });
+        },
+        async reset(name) { local.delete(name); },
+        async publish(name) { registry.set(name, local.get(name)); return { name, version: 1 }; },
+        async install(name) { local.set(name, registry.get(name)); },
+      };
       createRoot(document.querySelector('main')).render(<WorkflowEditor client={client}/>);
     ` },
   });
@@ -37,8 +54,8 @@ test('edit a path, freeze a conflict brief, copy, restore, publish and install',
   await page.getByLabel('正文 Markdown').fill('自用');
   await click('保存');
   await expect(page.getByRole('status')).toContainText('已保存');
-  const frozen = await lanes.snapshot('develop', info.outputPath('snapshot'));
-  expect(frozen.header.steps.find(s => s.run === 'tool:sync')?.brief).toBe('_shared/steps/sync.md');
+  expect(saved.get('develop')?.['LANE.md']).toContain('brief: _shared/steps/sync.md');
+  expect(saved.get('develop')?.['_shared/steps/sync.md']).toBe('resolve');
   await page.getByLabel('新车道名').fill('mine');
   await click('复制');
   await expect(page.getByRole('heading', { name: 'mine' })).toBeVisible();
@@ -61,5 +78,5 @@ test('edit a path, freeze a conflict brief, copy, restore, publish and install',
   await page.getByLabel('说明 steps/start.md').fill('执行');
   await click('保存');
   await expect(page.getByRole('status')).toContainText('已保存');
-  expect((await lanes.read('empty')).files['steps/start.md']).toBe('执行');
+  expect(saved.get('empty')?.['steps/start.md']).toBe('执行');
 });

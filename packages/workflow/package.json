@@ -8,8 +8,8 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "exports": {
-    ".": "./src/index.ts",
-    "./model": "./src/model/index.ts"
+    ".": "./index.ts",
+    "./model": "./src/index.ts"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",

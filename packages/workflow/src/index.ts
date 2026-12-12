@@ -1,2 +1,1 @@
-export * from './model/index.ts';
-export * from './service/index.ts';
+export * from './model/header.ts';

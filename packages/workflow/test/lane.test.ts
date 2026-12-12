@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { validateHeader, workflow } from '../src/index.ts';
+import { validateHeader, workflow } from '../index.ts';
 
 const text = `---
 format: 1
