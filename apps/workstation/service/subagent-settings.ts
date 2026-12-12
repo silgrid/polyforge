@@ -129,7 +129,7 @@ async function readDefaultChain(pf: Pf | undefined, cwd: string): Promise<string
 }
 
 /** `pi:<provider>/<model>[:<effort>]` as pf's harness.ParseCandidate splits it; undefined for another harness. */
-function piCandidate(candidate: string): { model: string; thinking?: string } | undefined {
+export function piCandidate(candidate: string): { model: string; thinking?: string } | undefined {
   const [harness, ...parts] = candidate.split(':');
   if (harness.trim() !== 'pi' || !parts.length) return;
   const thinking = parts.length > 1 && piEfforts.includes(parts.at(-1)!.trim()) ? parts.pop()!.trim() : undefined;

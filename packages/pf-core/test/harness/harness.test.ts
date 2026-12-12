@@ -3,6 +3,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -137,6 +138,19 @@ test('TestParseCandidateEffort', { timeout: 5_000 }, () => {
     harness.parseCandidate('pi:m:' + e);
   }
   assert.ok(!harness.validEffort('') && !harness.validEffort('ultra'));
+});
+
+test('TestCandidateVectors: parseCandidate gives the Go parse and refusal of every shared case', { timeout: 5_000 }, () => {
+  const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+    efforts: { pi: string[] };
+    cases: { input: string; pf: { harness: string; model: string; effort: string } | { error: string } }[];
+  };
+  assert.deepEqual(harness.Efforts, doc.efforts.pi);
+  assert.ok(doc.cases.length > 0);
+  for (const { input, pf } of doc.cases) {
+    if ('error' in pf) assert.throws(() => harness.parseCandidate(input), (e: Error) => e instanceof harness.CandidateError && e.message === pf.error, input);
+    else assert.deepEqual({ ...harness.parseCandidate(input) }, pf, input);
+  }
 });
 
 test('TestEffortArgs', { timeout: 5_000 }, () => {
