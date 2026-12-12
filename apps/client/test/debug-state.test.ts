@@ -27,8 +27,7 @@ function snapshot(change: (value: DebugSnapshot) => void = () => undefined): Deb
   const value: DebugSnapshot = {
     version: 2, now: now - 100,
     service: { startedAt: now - 3_600_000, maintenance: false },
-    holds: { writes: { count: 0, oldest: null }, harnesses: false, terminals: false, claudeAccount: false, github: false, remote: false,
-      containers: false, systemPackages: false, rebuild: false },
+    holds: { writes: { count: 0, oldest: null }, harnesses: false, terminals: false, claudeAccount: false, github: false },
     streams: { max: 64, heartbeatMs: 10_000, maxQueuedBytes: 4 * 1024 * 1024, total: 2, others: 0, opened: 5, refused: 0, cut: 0,
       mine: [{ self: true, openedAt: now - 60_000, lastWriteAt: now - 2_000, watches: 1, terminals: 0, queuedBytes: 0 },
         { self: false, openedAt: now - 30_000, lastWriteAt: now - 3_000, watches: 1, terminals: 0, queuedBytes: 0 }] },
@@ -264,7 +263,7 @@ test('only an answer of the snapshot shape is read, rebuilt field by field: unkn
   assert.deepEqual(parsed, value);
   assert.ok(!JSON.stringify(parsed).includes('CANARY') && !JSON.stringify(parsed).includes(streamId));
   for (const broken of [null, [], { ...value, version: 1 }, { ...value, now: -1 }, { ...value, streams: { ...value.streams, mine: [{}] } },
-    { ...value, holds: undefined }, { ...value, holds: { ...value.holds, containers: 'yes' } },
+    { ...value, holds: undefined }, { ...value, holds: { ...value.holds, github: 'yes' } },
     { ...value, holds: { ...value.holds, writes: { count: 1, oldest: { route: '/api/agent/abc def', since: now } } } },
     { ...value, sessions: { rows: [{ ...row('x'), locked: undefined }], omitted: 0 } },
     { ...value, sessions: { rows: [{ ...row('x'), runtime: 'flying' }], omitted: 0 } }, { ...value, terminals: undefined }]) {

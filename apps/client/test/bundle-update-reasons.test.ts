@@ -76,17 +76,17 @@ test('invalid-command reads true for this Mac\'s host and a remote one: the host
 });
 
 test('a maintenance-busy refusal with its detail names what held the host; a detail of any other shape keeps the general sentence', () => {
-  const detail = 'writes,session:0c9e2d4a-1111-4222-8333-444455556666:turn+runtimeBusy,containers';
+  const detail = 'writes,session:0c9e2d4a-1111-4222-8333-444455556666:turn+runtimeBusy,github';
   assert.equal(updateRefusal('maintenance-busy', '主机', detail),
-    '主机未更新：主机正忙：有请求正在写入、会话 0c9e2d4a（本轮运行中、运行时报告忙）、容器引擎的操作在进行。请等它们结束后重试；「调试」面板里可以看到它们现在的状态。');
+    '主机未更新：主机正忙：有请求正在写入、会话 0c9e2d4a（本轮运行中、运行时报告忙）、GitHub 操作在进行。请等它们结束后重试；「调试」面板里可以看到它们现在的状态。');
   assert.equal(updateRefusal('maintenance-busy', '本机', 'session:s-1:retiring'),
     '本机未更新：主机正忙：会话 s-1（运行时退出中）。请等它们结束后重试；「调试」面板里可以看到它们现在的状态。');
   // A hold this page does not know yet reads as its name.
   assert.match(updateRefusal('maintenance-busy', '主机', 'newHold')!, /主机正忙：newHold。/);
   const general = updateRefusal('maintenance-busy', '主机');
-  for (const odd of [undefined, '', 'containers,', 'Containers', 'session:x y:turn', 'session:abc:', '<b>', 42, ['containers']]) {
+  for (const odd of [undefined, '', 'github,', 'Github', 'session:x y:turn', 'session:abc:', '<b>', 42, ['github']]) {
     assert.equal(updateRefusal('maintenance-busy', '主机', odd), general, String(odd));
   }
   // Only maintenance-busy takes a detail.
-  assert.equal(updateRefusal('daemon-busy', '主机', 'containers'), updateRefusal('daemon-busy', '主机'));
+  assert.equal(updateRefusal('daemon-busy', '主机', 'github'), updateRefusal('daemon-busy', '主机'));
 });

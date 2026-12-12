@@ -1,13 +1,12 @@
 // What holds a host off maintenance, in the page's words: the 调试 panel's host holds and session rows (renderer/debug/)
 // and the `detail` of a declined update (shared/bundle-update-reasons.ts), which the Bundle runtime words as
-// comma-separated items — a hold's name (`containers`) or `session:<id>:<hold>+<hold>` (workstation/launcher busyDetail).
+// comma-separated items — a hold's name (`github`) or `session:<id>:<hold>+<hold>` (workstation/launcher busyDetail).
 import { hostHolds, sessionHolds } from '@polyforge/shared';
 import type { HostHold, SessionHold } from '@polyforge/shared';
 
 export const hostHoldLabels: Record<HostHold, string> = {
   writes: '有请求正在写入', harnesses: 'Harness 正在安装或更新', terminals: '终端在运行', claudeAccount: 'Claude 登录在进行',
-  github: 'GitHub 操作在进行', remote: '对外访问的操作在进行', containers: '容器引擎的操作在进行',
-  systemPackages: '系统软件包在安装', rebuild: '重建环境在运行',
+  github: 'GitHub 操作在进行',
 };
 
 export const sessionHoldLabels: Record<SessionHold, string> = {
@@ -29,7 +28,7 @@ export function sessionHoldText(id: string, holds: readonly string[]): string {
 }
 
 /**
- * A declined update's `detail` as one phrase, e.g. 「会话 0c9e2d4a（运行时报告忙）、容器引擎的操作在进行」; undefined for
+ * A declined update's `detail` as one phrase, e.g. 「会话 0c9e2d4a（运行时报告忙）、GitHub 操作在进行」; undefined for
  * anything else (no detail, or one not worded as the Bundle runtime words it).
  */
 export function holdsText(detail: unknown): string | undefined {
