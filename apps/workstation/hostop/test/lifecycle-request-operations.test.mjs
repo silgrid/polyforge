@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { constants, copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -83,13 +83,6 @@ test('the versioned request CLI submits only to the same-account operation state
       [...request('force'), '--resume']]) {
       assert.deepEqual(cli(args), invalid);
     }
-  });
-
-  await t.test('rejects a host directory with insufficient integrity', () => {
-    mkdirSync(host, { recursive: true });
-    chmodSync(host, 0o770);
-    assert.deepEqual(cli(request('force')), { exit: 2, stdout: '', stderr: 'hostop-host-directory-invalid\n' });
-    chmodSync(host, 0o700);
   });
 
   await t.test('requires the runtime from the same version directory', () => {

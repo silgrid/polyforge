@@ -78,13 +78,14 @@ test('a failed auth probe rolls back the candidate and restores data before resu
   assert(f.calls.indexOf('restore:automatic') < f.calls.indexOf('resume'));
 });
 
-test('a first install that fails verification stops both services and retries from start', async () => {
+test('a first install that fails verification stays stuck at that step with the services left running', async () => {
   const f = fixture('install', '', B);
   f.platform.authReady = async () => false;
   assert.equal(await f.exec(), 'failed');
-  assert.equal(f.disk.hold, true);
-  assert.equal(f.disk.active, false);
-  assert.equal(f.state.step, 'start');
+  assert.equal(f.disk.hold, false);
+  assert.equal(f.disk.active, true);
+  assert.equal(f.state.phase, 'stuck');
+  assert.equal(f.state.step, 'verify');
   f.platform.authReady = async () => true;
   assert.equal(await f.exec(), 'committed');
   assert.equal(f.calls.filter(x => x === 'init').length, 1);

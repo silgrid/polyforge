@@ -143,13 +143,6 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     return finish('rolled-back', code);
   };
 
-  const stopFailedInstall = async (code: string) => {
-    try { await stop(); }
-    catch (error) { return finish('failed', reason(error)); }
-    run.update({ phase: 'stuck', step: 'start' });
-    return finish('failed', code);
-  };
-  if (initial.step === 'install-stop') return stopFailedInstall('hostop-install-interrupted');
   if (initial.step === 'cancel' || initial.step?.startsWith('undo-')) return recovery(initial.step === 'cancel' ? 'cancelled' : 'rollback-resumed');
   const steps: Step[] = [
     ['preflight', async () => {
@@ -231,11 +224,6 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     }
     if (s.step === 'preflight' && (kind !== 'install' || !initial.snapshot)) return finish('failed', code);
     if (kind === 'install' || s.step === 'commit') {
-      if (kind === 'install' && (s.step === 'start' || s.step === 'publish' || s.step === 'verify')) {
-        // A failed first install must not leave an unverified host available.
-        run.update({ phase: 'stuck', step: 'install-stop' });
-        return stopFailedInstall(code);
-      }
       run.update({ phase: 'stuck' });
       return finish('failed', code);
     }

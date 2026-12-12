@@ -10,7 +10,7 @@ import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.t
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';
-const sudo = '/usr/bin/sudo';
+export const sudo = '/usr/bin/sudo';
 export const tailscale = '/usr/bin/tailscale';
 export const units = ['polyforge-aihub.service', 'polyforge-station.service'] as const;
 const exec = promisify(execFile);
@@ -264,8 +264,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       const existing = node(key);
       if (!existing) await atomic(key, `${randomBytes(32).toString('base64url')}\n`, 0o600, true);
       else if (!existing.isFile() || existing.uid !== account.uid || (existing.mode & 0o777) !== 0o600) denied('hostop-host-key-invalid');
-      // Ordinary uninstall preflight rejects entry directories writable by group or others.
-      mkdirSync(dirname(entry), { recursive: true, mode: account.uid === 0 ? undefined : 0o755 });
+      mkdirSync(dirname(entry), { recursive: true });
       const wrapper = pfWrapper(install);
       if (!node(entry)) await atomic(entry, wrapper, 0o755, true);
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
