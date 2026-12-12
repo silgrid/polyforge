@@ -1,19 +1,17 @@
-import { execFile, spawnSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { accessSync, chmodSync, closeSync, constants, createReadStream, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, createReadStream, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { promisify } from 'node:util';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
-import { adminDir, adminHelper, adminJournal, adminLock, ensureAdminHelper } from './admin-uninstall.ts';
+import { adminDir, adminHelper, adminUninstallScript } from './admin-uninstall.ts';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';
-const sudo = '/usr/bin/sudo';
+export const sudo = '/usr/bin/sudo';
 export const tailscale = '/usr/bin/tailscale';
 export const units = ['polyforge-aihub.service', 'polyforge-station.service'] as const;
-const exec = promisify(execFile);
 export const versionName = (s: string) => s.length <= 64 && /^\d+\.\d+\.\d+(?:-[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*)?$/.test(s);
 export const snapshotName = (s: string) => /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/.test(s) && !s.endsWith('.partial');
 const denied = (message: string): never => { throw new OpError(message); };
@@ -25,18 +23,17 @@ const regular = (path: string) => node(path)?.isFile() === true;
 const json = (path: string) => parse(readFileSync(path, 'utf8'));
 
 interface Result { code: number; stdout: string; stderr: string }
-export type Command = (file: string, args: string[], home: string, timeout?: number) => Promise<Result>;
-export const command: Command = async (file, args, home, timeout = 20_000) => {
-  try {
-    const { stdout, stderr } = await exec(file, args, {
-      env: { HOME: home, PATH: systemPath, LANG: 'C.UTF-8' }, cwd: '/', timeout, killSignal: 'SIGKILL', maxBuffer: 512 * 1024,
-    });
-    return { code: 0, stdout, stderr };
-  } catch (e) {
-    const err = e as { code?: number; stdout?: string; stderr?: string };
-    return { code: typeof err.code === 'number' ? err.code : -1, stdout: err.stdout ?? '', stderr: err.stderr ?? '' };
-  }
-};
+export type Command = (file: string, args: string[], home: string, timeout?: number, input?: string) => Promise<Result>;
+export const command: Command = (file, args, home, timeout = 20_000, input = '') => new Promise(resolve => {
+  const child = execFile(file, args, {
+    env: { HOME: home, PATH: systemPath, LANG: 'C.UTF-8' }, cwd: '/', timeout, killSignal: 'SIGKILL', maxBuffer: 512 * 1024,
+  }, (error, stdout, stderr) => {
+    const code = (error as { code?: unknown } | null)?.code;
+    resolve({ code: !error ? 0 : typeof code === 'number' ? code : -1, stdout, stderr });
+  });
+  child.stdin?.on('error', () => {});
+  child.stdin?.end(input);
+});
 
 export interface Account { name: string; home: string; uid: number }
 export function accountPaths(account: Account) {
@@ -58,12 +55,6 @@ export async function nssAccount(key: string, cmd: Command = command): Promise<A
   const account = { name: fields[0], uid: Number(fields[2]), home: fields[5] };
   if (!Number.isSafeInteger(account.uid) || account.uid >= 4294967295 || (key !== account.name && key !== String(account.uid))) denied('hostop-account-invalid');
   accountPaths(account);
-  return account;
-}
-export async function lookupAccount(key: string, cmd: Command = command): Promise<Account> {
-  const account = await nssAccount(key, cmd);
-  const dir = node(account.home);
-  if (realpathSync(account.home) !== account.home || !dir?.isDirectory() || dir.uid !== account.uid || (dir.mode & 0o022)) denied('hostop-home-invalid');
   return account;
 }
 
@@ -92,13 +83,10 @@ export function renderRootSetup(account: Account) {
   const end = '\nRestart=always\nRestartSec=2\n[Install]\nWantedBy=multi-user.target\n';
   const hub = `[Unit]\nDescription=Polyforge built-in AIHub\nAfter=network-online.target\nWants=network-online.target\n${common}` +
     `Environment=PF_AIHUB_BUILTIN=1\nExecStart=${install}/current/bin/pf aihub --data-dir ${state}/aihub/data --listen 127.0.0.1:8420\nTimeoutStopSec=20\nUMask=0077${end}`;
-  // For ordinary accounts, read their writable environment only after systemd switches UID.
-  const envFile = `${state}/host/station.env`;
   const station = `[Unit]\nDescription=Polyforge station\nAfter=network-online.target ${units[0]}\nWants=network-online.target ${units[0]}\n${common}` +
-    `${account.uid === 0 ? `EnvironmentFile=${envFile}\n` : ''}ExecStart=${install}/current/runtime/bin/node${account.uid === 0 ? '' : ` --env-file=${envFile}`} ${install}/current/station/station.mjs\n` +
+    `EnvironmentFile=${state}/host/station.env\nExecStart=${install}/current/runtime/bin/node ${install}/current/station/station.mjs\n` +
     `KillMode=mixed\nTimeoutStopSec=95\nUMask=0022\nLimitNOFILE=65536${end}`;
-  const grants = ['start', 'stop', 'restart', 'is-active'].flatMap(action =>
-    [[units[0]], [units[1]], [...units], [...units].reverse()].map(names => `${systemctl} ${action} ${names.join(' ')}`));
+  const grants = ['start', 'stop', 'restart', 'is-active'].flatMap(action => units.map(unit => `${systemctl} ${action} ${unit}`));
   return { hub, station, sudoers: `${account.name} ALL=(root) NOPASSWD: ${grants.join(', ')}\n` };
 }
 
@@ -111,156 +99,31 @@ export function requireRootControlled(path: string) {
   }
 }
 
-const setupPython = '/usr/bin/python3';
-const setupFlock = '/usr/bin/flock';
 const visudo = '/usr/sbin/visudo';
-
-const homeMetadata = String.raw`
-# Fail before setup if the installed helper's standard library is incomplete.
-import fcntl, json, os, pwd, re, stat, subprocess, sys, tempfile
-
-if sys.version_info < (3, 9):
-    sys.exit(3)
-
-# O_PATH pins directory metadata without opening account files or following links.
-flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
-fd = os.open('/', flags)
-try:
-    for part in sys.argv[1][1:].split('/'):
-        child = os.open(part, flags, dir_fd=fd)
-        os.close(fd)
-        fd = child
-    st = os.fstat(fd)
-    if not stat.S_ISDIR(st.st_mode) or st.st_uid != int(sys.argv[2]) or st.st_mode & 0o022:
-        sys.exit(4)
-except OSError:
-    sys.exit(4)
-finally:
-    os.close(fd)
-`;
-
-function requireSetupExecutable(file: string) {
-  try {
-    requireRootControlled(dirname(file));
-    let target = file;
-    const atPath = node(file);
-    if (file === setupPython && atPath?.isSymbolicLink()) {
-      const link = readlinkSync(file);
-      if (atPath.uid !== 0 || !/^(?:\/usr\/bin\/)?python3\.[0-9]+$/.test(link)) denied('hostop-admin-prerequisite-unavailable');
-      target = join('/usr/bin', posix.basename(link));
-    }
-    if (!node(target)?.isFile()) denied('hostop-admin-prerequisite-unavailable');
-    requireRootControlled(target);
-    accessSync(target, constants.X_OK);
-  } catch { denied('hostop-admin-prerequisite-unavailable'); }
-}
-
-async function verifySetupAccount(expected: Account, lookup: typeof nssAccount) {
-  const matches = (actual: Account) => actual.name === expected.name && actual.uid === expected.uid && actual.home === expected.home;
-  const byName = await lookup(expected.name);
-  if (!matches(byName) || !matches(await lookup(String(expected.uid)))) denied('hostop-root-account-mismatch');
-  return byName;
-}
-
-export async function resolveApprovedSetupAccount(expected: Account, caller: { uid?: string; name?: string }, lookup = nssAccount) {
-  if (expected.uid === 0 || caller.uid !== String(expected.uid) || caller.name !== expected.name) denied('hostop-root-account-mismatch');
-  return verifySetupAccount(expected, lookup);
-}
-
-async function verifySetupHome(account: Account, run: Command) {
-  const r = await run(setupPython, ['-I', '-S', '-c', homeMetadata, account.home, String(account.uid)], '/');
-  if (r.code === 4) denied('hostop-home-invalid');
-  if (r.code !== 0 || r.stdout || r.stderr) denied('hostop-admin-python-unavailable');
-}
-
-export async function preflightAdminSetup(account: Account, remote: boolean,
-  { lookup, executable, run } = { lookup: nssAccount, executable: requireSetupExecutable, run: command }) {
-  accountPaths(account);
-  if (!Number.isInteger(account.uid) || account.uid < 1 || account.uid >= 4294967295) denied('hostop-root-account-mismatch');
-  await verifySetupAccount(account, lookup);
-  for (const file of [setupPython, setupFlock, visudo, systemctl, ...(remote ? [tailscale] : [])]) executable(file);
-  await verifySetupHome(account, run);
-  await verifySetupAccount(account, lookup);
-}
-
 const unitPath = (unit: string) => join('/etc/systemd/system', unit);
 export const sudoersPath = '/etc/sudoers.d/polyforge';
 export const pfWrapper = (install: string) => `#!/bin/sh\nexec ${install}/current/bin/pf "$@"\n`;
 export function installed(path: string, content: string, mode: number): boolean {
   const st = node(path);
-  if (!st) return false;
-  if (!st.isFile() || st.uid !== 0 || (st.mode & 0o7777) !== mode || readFileSync(path, 'utf8') !== content) denied('hostop-system-file-conflict');
-  return true;
+  return !!st?.isFile() && (st.mode & 0o7777) === mode && readFileSync(path, 'utf8') === content;
 }
-async function withAdminSetup<T>(turn: () => Promise<T>): Promise<T> {
-  for (const [dir, mode] of [[dirname(adminDir), 0o755], [adminDir, 0o700]] as const) {
-    requireRootControlled(dirname(dir));
-    try { mkdirSync(dir, { mode }); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
-    requireRootControlled(dir);
-    const st = node(dir);
-    if (!st?.isDirectory() || (dir === adminDir && (st.mode & 0o7777) !== mode)) denied('hostop-admin-directory-invalid');
-    sync(dirname(dir));
-  }
-  requireSetupExecutable(setupFlock);
-  const fd = openSync(adminLock, constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDWR, 0o600);
-  try {
-    const st = fstatSync(fd);
-    if (!st.isFile() || st.uid !== 0 || st.nlink !== 1 || (st.mode & 0o7777) !== 0o600) denied('hostop-admin-lock-invalid');
-    const lock = spawnSync(setupFlock, ['-nx', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
-    if (lock.status !== 0) denied('hostop-admin-lock-unavailable');
-    fsyncSync(fd);
-    sync(adminDir);
-    return await turn();
-  } finally { closeSync(fd); }
+async function put(path: string, content: string, mode: number, validate?: (file: string) => Promise<void>) {
+  if (!installed(path, content, mode)) await atomic(path, content, mode, false, validate);
 }
 
+/** Root only. Rerunning it rewrites only what differs. */
 export async function rootSetup(account: Account, remote: boolean) {
-  if (account.uid === 0) return setupUnits(account, remote);
-  if (process.getuid?.() !== 0 || process.geteuid?.() !== 0) denied('hostop-root-required');
-  if (process.env.SUDO_UID !== String(account.uid)) denied('hostop-root-account-mismatch');
-  return withAdminSetup(async () => {
-    if (node(adminJournal)) denied('hostop-admin-uninstall-record-present');
-    await preflightAdminSetup(account, remote);
-    await setupUnits(account, remote, () => preflightAdminSetup(account, remote));
-    await verifySetupAccount(account, nssAccount);
-  });
-}
-
-async function setupUnits(account: Account, remote: boolean, beforeUnits?: () => Promise<void>) {
   if (process.getuid?.() !== 0) denied('hostop-root-required');
   const spec = renderRootSetup(account);
-  const files = [[unitPath(units[1]), spec.station, 0o644], [unitPath(units[0]), spec.hub, 0o644]] as const;
-  requireRootControlled('/etc/systemd/system');
-  if (account.uid !== 0) requireRootControlled('/etc/sudoers.d');
-  const existingUnits = files.map(([path, content, mode]) => installed(path, content, mode));
   if (account.uid !== 0) {
-    const existingGrant = installed(sudoersPath, spec.sudoers, 0o440);
-    const present = node(adminHelper);
-    if (present && present.nlink !== 1) denied('hostop-admin-helper-invalid');
-    // An identical unit file alone does not prove which UID installed it.
-    const bound = await ensureAdminHelper(account, spec, remote, existingGrant || existingUnits.some(Boolean), {
-      matches: text => installed(adminHelper, text, 0o700),
-      create: text => atomic(adminHelper, text, 0o700),
-    });
-    if (!bound) denied('hostop-admin-installation-unbound');
-    sync(adminDir);
-  }
-  const put = async (path: string, text: string, mode: number, validate?: (file: string) => Promise<void>) => {
-    if (installed(path, text, mode)) return;
-    try { await atomic(path, text, mode, true, validate); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !installed(path, text, mode)) throw error; }
-  };
-  const writeUnits = async () => {
-    if (beforeUnits) await beforeUnits();
-    for (const [path, content, mode] of files) await put(path, content, mode);
-  };
-  if (account.uid !== 0 && !installed(sudoersPath, spec.sudoers, 0o440)) {
     await put(sudoersPath, spec.sudoers, 0o440, async file => {
       if ((await command(visudo, ['-cf', file], '/')).code) denied('hostop-visudo-failed');
-      await writeUnits();
     });
-  } else await writeUnits();
+  }
+  await put(unitPath(units[1]), spec.station, 0o644);
+  await put(unitPath(units[0]), spec.hub, 0o644);
+  mkdirSync(adminDir, { recursive: true, mode: 0o700 });
+  await put(adminHelper, adminUninstallScript, 0o700);
   if ((await command(systemctl, ['daemon-reload'], '/')).code || (await command(systemctl, ['enable', ...units], '/')).code) denied('hostop-systemctl-setup-failed');
   if (remote && account.uid !== 0 && (await command(tailscale, ['set', `--operator=${account.name}`], '/')).code) denied('hostop-tailscale-operator-failed');
 }
@@ -285,6 +148,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   const { install, state, entry } = accountPaths(account);
   const host = join(state, 'host'), selected = join(install, 'current');
   const aihub = join(state, 'aihub'), data = join(aihub, 'data'), initKey = join(aihub, 'hostop-init.key');
+  const builtinServer = 'http://127.0.0.1:8420';
   const configPath = join(host, 'host.json'), previous = join(host, 'previous.json');
   const { id } = options;
   if (!/^[A-Za-z0-9_-]{1,96}$/.test(id)) denied('hostop-id-invalid');
@@ -294,7 +158,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
   };
   const call = (file: string, args: string[], timeout?: number) => cmd(file, args, account.home, timeout);
   const release = (v: string) => versionName(v) ? join(install, 'releases', v) : denied('hostop-version-invalid');
-  const pf = (v: string, args: string[], timeout?: number) => call(join(release(v), 'bin/pf'), args, timeout);
+  const pf = (v: string, args: string[], timeout?: number, input?: string) => cmd(join(release(v), 'bin/pf'), args, account.home, timeout, input);
   const hub = (v: string, action: string, args: string[]) => pf(v, ['aihub', action, '--data-dir', data, ...args], 15 * 60_000);
   const check = (r: Result, error: string) => {
     if (r.code && /CORE-508|\bLOCK_HELD\b/.test(r.stderr)) denied('aihub-lock-held');
@@ -376,9 +240,6 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         const dir = release(v);
         if (realpathSync(dir) !== dir || obj(json(join(dir, '.release.json'))).version !== v || !regular(join(dir, 'bin/pf')) ||
           !regular(join(dir, 'runtime/bin/node')) || !regular(join(dir, 'station/station.mjs'))) denied('hostop-release-invalid');
-        if (account.uid === 0) {
-          for (const file of ['bin/pf', 'runtime/bin/node', 'station/station.mjs']) requireRootControlled(join(dir, file));
-        }
       }
       hostConfig();
       if (options.kind === 'rollback') {
@@ -401,8 +262,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       const existing = node(key);
       if (!existing) await atomic(key, `${randomBytes(32).toString('base64url')}\n`, 0o600, true);
       else if (!existing.isFile() || existing.uid !== account.uid || (existing.mode & 0o777) !== 0o600) denied('hostop-host-key-invalid');
-      // Ordinary uninstall preflight rejects entry directories writable by group or others.
-      mkdirSync(dirname(entry), { recursive: true, mode: account.uid === 0 ? undefined : 0o755 });
+      mkdirSync(dirname(entry), { recursive: true });
       const wrapper = pfWrapper(install);
       if (!node(entry)) await atomic(entry, wrapper, 0o755, true);
       else if (!regular(entry) || readFileSync(entry, 'utf8') !== wrapper) denied('hostop-pf-entry-conflict');
@@ -429,10 +289,18 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (r.code || obj(parse(r.stdout)).paused !== false) denied('hostop-resume-failed');
     },
     hasData: () => regular(join(data, 'aihub.db')),
-    hasInitKey: () => regular(initKey),
     async init(v) {
       mkdirSync(aihub, { recursive: true, mode: 0o700 });
-      check(await hub(v, 'init', ['--key-out', initKey]), 'aihub-init-failed');
+      const r = await hub(v, 'init', ['--key-out', initKey]);
+      check(r, 'aihub-init-failed');
+      const user = /\busr_[A-Za-z0-9]{1,64}\b/.exec(r.stdout)?.[0];
+      const key = regular(initKey) ? readFileSync(initKey, 'utf8').trim() : '';
+      if (!user || !key) denied('aihub-init-failed');
+      // The default Cell signs in to the new built-in AIHub; pf config is the one cli.toml writer and takes the key on stdin only.
+      for (const [name, value, input] of [['server', [builtinServer]], ['api_key', [], `${key}\n`], ['user_id', [user]]] as const) {
+        if ((await pf(v, ['config', 'set', name, ...value], 20_000, input)).code) denied('hostop-identity-failed');
+      }
+      rmSync(initKey, { force: true });
     },
     async snapshotReady(name) {
       const dir = snapshotPath(name), dbPath = join(dir, 'aihub.db');
@@ -457,19 +325,10 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     },
     async schema(v) {
       const r = await hub(v, 'migrate', ['--check']);
-      if (r.stderr === '') {
-        if (r.code === 0 && r.stdout === 'aihub migrate: up to date\n') return 'current';
-        if (r.code === 3) {
-          // Match the built-in schema floor and spelling used by the AIHub migration command.
-          const lines = r.stdout.split('\n');
-          if (lines.pop() === '' && lines.length > 0 &&
-            lines.every(line => /^pending v0\.(?:[3-9]|[1-9][0-9]+)\.(?:0|[1-9][0-9]*)(?![\s\S])/.test(line))) return 'pending';
-        }
-      }
-      if (r.code === 1 && r.stdout === '') {
-        if (/^pf aihub migrate: aihub-schema-newer: the store carries schema version\(s\) \[[^\r\n]+\] this binary does not embed — nothing changed\n(?![\s\S])/.test(r.stderr)) return 'newer';
-        if (r.stderr === `pf aihub migrate: CORE-508: another aihub process holds ${data}/service.lock\n`) denied('aihub-lock-held');
-      }
+      if (r.code === 0) return 'current';
+      if (r.code === 3) return 'pending';
+      if (/CORE-508|\bLOCK_HELD\b/.test(r.stderr)) denied('aihub-lock-held');
+      if (r.code === 1 && r.stderr.includes('aihub-schema-newer')) return 'newer';
       return denied('aihub-schema-check-failed');
     },
     async migrate(v) { check(await hub(v, 'migrate', []), 'aihub-migrate-failed'); },

@@ -4,7 +4,6 @@ import { test } from 'node:test';
 import { maxEnvelopeBytes } from '@polyforge/shared';
 import { readNativeHostCatalogue } from '../src/main/native-host-catalogue.ts';
 import type { Channel } from '../src/main/channel.ts';
-import { rootFetchSetup } from '../src/main/root-setup-staging.ts';
 import { testChannel } from './fixtures/channel-keys.ts';
 
 const { channel, envelope } = testChannel('dev');
@@ -31,7 +30,7 @@ function fixture(entries: Record<string, () => Response>, selection: Options = o
 const missing = () => new Response('not a manifest', { status: 404 });
 const signed = (patch: object = {}) => () => response(envelope(payload(patch)));
 
-test('selects by release order and returns the original signed bytes for ordinary setup', async () => {
+test('selects by release order and returns the original signed bytes', async () => {
   const version = '0.3.0-rc.10';
   const platform = 'linux/arm64';
   const p = payload({ platform, version });
@@ -49,8 +48,6 @@ test('selects by release order and returns the original signed bytes for ordinar
   assert.equal(found.sha256, p.sha256);
   assert.equal(found.url, `${channel.origin}/channels/rc/bundle/linux-arm64/${version}/polyforge-host-${version}-linux-arm64.tar`);
   assert.deepEqual(found.envelope, original);
-  const setup = rootFetchSetup(pin('rc'))(found, { name: 'fixture', uid: '1000', home: '/home/fixture' }, options.clientVersion);
-  assert.equal(setup.sha256, found.sha256);
 });
 
 test('checks the selected and steadier channels, skips 404, and chooses a newer release', async () => {

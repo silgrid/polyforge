@@ -45,8 +45,6 @@ import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
-import { nativeSudoPrompt } from './native-sudo-prompt.ts';
-import { readLocalDevBuild } from './native-local-build.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
 import { NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -233,11 +231,6 @@ let switching = false;
 let localSwitch: ((result: WorkstationResult) => void) | undefined;
 let installer: { channel: string; source: Promise<InstallerSource | null> } | undefined;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
-let launcherReplaced = new AbortController();
-function replaceLauncherScope() {
-  launcherReplaced.abort();
-  launcherReplaced = new AbortController();
-}
 // The outcome of the update that reloaded the local page; its next page load takes it (LOCAL_UPDATE_PENDING).
 let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
 let quitting = false;
@@ -586,7 +579,6 @@ function mainStage(): Stage {
   // window closes (app-quit.ts).
   window.on('close', event => appQuit.closeWindow(event));
   window.on('closed', () => {
-    if (stage === current) replaceLauncherScope();
     settleLocalSwitch(switchFailure());
     closeHosts();
     current.close(view);
@@ -617,7 +609,6 @@ function showLauncherPage() {
  * (and then closing) an older page of the same host.
  */
 function present(host: HostView) {
-  replaceLauncherScope();
   const replaced = hosts.get(host.id);
   if (opening.get(host.id) === host) {
     opening.delete(host.id);
@@ -912,7 +903,6 @@ async function openLocal(from: 'page' | 'launcher'): Promise<WorkstationResult> 
 function loadLauncherPage(url: string) {
   mainStage();
   if (launcherPage?.url === url) return launcherPage;
-  replaceLauncherScope();
   return launcherPage = { url, ready: launcher!.webContents.loadURL(url) };
 }
 
@@ -1131,7 +1121,6 @@ const appQuit = quitFlow({
   held: () => remoteInstall.quitHeld(),
   begin(keep) {
     quitting = true;
-    replaceLauncherScope();
     appNews?.stop();
     settleLocalSwitch(switchFailure());
     syncMenuBar();
@@ -1458,33 +1447,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const window = stage?.window;
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
-  ordinaryUninstallScope(event) {
-    const parent = stage?.window, frame = event.senderFrame;
-    const host = senderHost(event);
-    if (!parent || !frame) return;
-    return { parent, live: () => !quitting && !parent.isDestroyed() && parent.isVisible() && event.senderFrame === frame &&
-      (host ? currentHost() === host && senderHost(event) === host : fromLauncher(event) && currentId === undefined) };
-  },
-  ordinarySetup: {
-    async pickBuild(parent) {
-      const chosen = await dialog.showOpenDialog(parent, { title: '选择受信任的本机开发包', properties: ['openFile'],
-        filters: [{ name: 'Linux TAR', extensions: ['tar'] }],
-        message: '仅选你信任的本机原始构建。请先把同一归档复制到安装账户的 ~/.polyforge/dev-builds/host/，不要改名。' });
-      if (!chosen.canceled && chosen.filePaths[0]) return readLocalDevBuild(chosen.filePaths[0]);
-    },
-    origin(event) {
-      const parent = stage?.window;
-      const view = launcher;
-      const page = launcherPage;
-      const frame = event.senderFrame;
-      if (!parent || !view || !frame || !page || !fromLauncher(event)) return;
-      return { parent, contents: view.webContents, frame, localUrl: page.url, replaced: launcherReplaced.signal,
-        shown: () => !quitting && stage?.window === parent && launcher === view && launcherPage === page &&
-          currentId === undefined && !parent.isDestroyed() && parent.isVisible() && parent.contentView.children.at(-1) === view };
-    },
-    prompt: nativeSudoPrompt(options => new BrowserWindow(options), join(__dirname, '../renderer/sudo-prompt.html'),
-      join(__dirname, '../preload/native-sudo-prompt.js')),
-  }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
+  installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   async version(origin) {
     if (hostNetwork(origin).ca) throw new NativeClientError('该地址保存了自定义 CA；原生主机只使用系统信任，请先移除旧记录。');
@@ -1500,8 +1463,8 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   async confirm(target, input) {
     if (input.kind === 'uninstall') {
       const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 ${target.user}@${target.host}:${target.port} 上的原生主机 ${input.version}？`,
-        detail: target.user === 'root' ? '将停用并卸载主机服务。数据、工作空间、主机列表条目都保留；安装文件将留在 /opt/polyforge.uninstalled。只会关闭已核对属于该主机的 Serve 映射。' :
-          '将停用主机服务并删除安装文件，保留状态、AIHub 数据、工作空间和主机列表条目。',
+        detail: '将停用并删除主机服务和安装文件；状态、AIHub 数据、工作空间和主机列表条目都保留。只会关闭指向该主机端口的 Serve 映射。' +
+          (target.user === 'root' ? '' : '服务停止后需要输入一次 sudo 密码。'),
         buttons: ['返回', '卸载并保留数据'], defaultId: 0, cancelId: 0 });
       return response === 1;
     }

@@ -6,12 +6,12 @@ export default defineConfig({
   // node_modules) falls back to plain JavaScript, as it does for ssh2's own sshcrypto.node.
   main: { build: { lib: { entry: 'src/main/index.ts' }, externalizeDeps: { include: ['cpu-features'] } } },
   preload: {
-    build: { lib: { entry: { index: 'src/preload/index.ts', 'local-workstation': 'src/preload/local-workstation.ts',
-      'native-sudo-prompt': 'src/preload/native-sudo-prompt.ts' } } },
+    build: { lib: { entry: { index: 'src/preload/index.ts', 'local-workstation': 'src/preload/local-workstation.ts' } } },
   },
   renderer: {
     root: 'src/launcher',
     base: './',
-    build: { minify: true, rollupOptions: { input: { launcher: resolve('src/launcher/index.html'), prompt: resolve('src/launcher/sudo-prompt.html') } } },
+    // The launcher's page, at out/renderer/index.html (main/index.ts loads it from there).
+    build: { minify: true, rollupOptions: { input: resolve('src/launcher/index.html') } },
   },
 });

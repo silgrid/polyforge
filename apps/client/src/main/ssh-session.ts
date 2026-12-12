@@ -7,23 +7,13 @@ import ssh2Module from 'ssh2';
 import { createHash } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
-import { NativeSetupNotDispatched, type SetupChannel } from './native-sudo-approval.ts';
-import { isRootFetchPlan, isRootUninstallPlan, type NativeApprovalPlan } from './root-setup-staging.ts';
-import { isHostVersion } from './hostop-paths.ts';
 
 /** An ssh2 key (utils.parseKey). */
 export type Ssh2Key = { type: string; comment: string; isPrivateKey(): boolean; getPublicSSH(): Buffer };
-type Ssh2Channel = EventEmitter & {
-  stderr: EventEmitter;
-  write(data: string): boolean;
-  end(): void;
-  end(callback: (error?: Error) => void): void;
-  end(data: Buffer, callback: (error?: Error) => void): void;
-  close(): void;
-};
+type Ssh2Channel = EventEmitter & { stderr: EventEmitter; write(data: string): boolean; end(): void; close(): void };
 type Ssh2Client = EventEmitter & {
   connect(config: object): void;
-  exec(command: string, options: object, callback: (error: (Error & { reason?: number }) | undefined, channel: Ssh2Channel) => void): boolean;
+  exec(command: string, options: object, callback: (error: Error | undefined, channel: Ssh2Channel) => void): boolean;
   end(): void;
   destroy(): void;
 };
@@ -92,9 +82,6 @@ export type LoginOptions = { readyTimeout?: number; keepaliveInterval?: number; 
  */
 export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy, options: LoginOptions = {},
   signal?: AbortSignal): Promise<LoginResult> {
-  target = { ...target };
-  policy = { ...policy, known: policy.known && Buffer.from(policy.known) };
-  const keyLogin = 'privateKey' in auth;
   return new Promise(resolve => {
     if (signal?.aborted) return resolve({ ok: false, code: 'cancelled' });
     const client = new ssh2.Client();
@@ -132,10 +119,7 @@ export function login(target: SshTarget, auth: LoginAuth, policy: HostKeyPolicy,
       settled = true;
       signal?.removeEventListener('abort', abandon);
       const learn = learnt();
-      const key = hostKey(accepted!);
-      const connection = new SshConnection(client);
-      if (keyLogin && policy.known?.equals(accepted!)) pinnedLogins.set(connection, { target, key: { ...key } });
-      resolve({ ok: true, connection, hostKey: key, ...(learn && { learn }) });
+      resolve({ ok: true, connection: new SshConnection(client), hostKey: hostKey(accepted!), ...(learn && { learn }) });
     });
     client.on('error', (error: NodeJS.ErrnoException & { level?: string }) => {
       if (refused) return fail(refused);
@@ -223,9 +207,6 @@ function lines(emit: (line: string) => void) {
   };
 }
 
-type PinnedLogin = Readonly<{ target: Readonly<SshTarget>; key: Readonly<SshHostKey> }>;
-const pinnedLogins = new WeakMap<SshConnection, PinnedLogin>();
-const setupDispatched = new WeakSet<NativeApprovalPlan>();
 const execCommand = (argv: readonly string[]): string => `exec ${argv.map(arg => `'${arg.replaceAll("'", "'\\''")}'`).join(' ')}`;
 
 export class SshConnection {
@@ -252,139 +233,6 @@ export class SshConnection {
   }
 
   get alive() { return this.open && !this.closing; }
-
-  /** Main only: binds a read-only observer to the same previously remembered public-key login. */
-  matchesRememberedLogin(target: Readonly<SshTarget>, key: Readonly<SshHostKey>): boolean {
-    return target.user !== 'root' && this.matchesPinnedLogin(target, key);
-  }
-
-  matchesPinnedRootLogin(target: Readonly<SshTarget>, key: Readonly<SshHostKey>): boolean {
-    return target.user === 'root' && this.matchesPinnedLogin(target, key);
-  }
-
-  private matchesPinnedLogin(target: Readonly<SshTarget>, key: Readonly<SshHostKey>): boolean {
-    const pinned = pinnedLogins.get(this);
-    return this.alive && !!pinned && target.host === pinned.target.host &&
-      target.port === pinned.target.port && target.user === pinned.target.user &&
-      key.fingerprint === pinned.key.fingerprint && key.algorithm === pinned.key.algorithm;
-  }
-
-  /** Main only, after the caller establishes that dispatch and input auditing on this host are safe. */
-  nativeSetupChannel(target: SshTarget, key: SshHostKey, live: () => boolean): SetupChannel<NativeApprovalPlan> | undefined {
-    if (!this.matchesRememberedLogin(target, key) || !live()) return;
-    return (request, argv, output, signal) => {
-      const { setup } = request;
-      if (signal.aborted || !this.matchesRememberedLogin(request.target, request.hostKey) || !live() || (!isRootFetchPlan(setup) && !isRootUninstallPlan(setup)) ||
-          setup.login.name !== request.target.user || (argv !== setup.passwordArgv && argv !== setup.nonInteractiveArgv)) {
-        return Promise.reject(new NativeSetupNotDispatched());
-      }
-      if (setupDispatched.has(setup)) return Promise.reject(new Error('Native setup already dispatched.'));
-      setupDispatched.add(setup);
-      const command = execCommand(argv);
-      return new Promise((resolve, reject) => {
-        let stream: Ssh2Channel | undefined;
-        let finish: (code: number | null) => void = () => {};
-        let cancelled = false;
-        let opening = true;
-        const cleanup = () => {
-          signal.removeEventListener('abort', cancel);
-          this.lost.delete(cancel);
-        };
-        const cancel = () => {
-          if (cancelled) return;
-          cancelled = true;
-          cleanup();
-          finish(null);
-          reject(new Error('Native setup channel interrupted.'));
-          if (stream) stream.close();
-          // ssh2 does not expose a pending session; abort the login rather than let its exec be sent late.
-          else if (opening && signal.aborted && this.alive) this.destroy();
-        };
-        signal.addEventListener('abort', cancel, { once: true });
-        this.lost.add(cancel);
-        try {
-          this.client.exec(command, { pty: false, allowHalfOpen: true }, (error, channel) => {
-            opening = false;
-            if (error) {
-              cleanup();
-              // ssh2 only exposes a numeric reason for CHANNEL_OPEN_FAILURE; exec rejection and unacknowledged close share an error.
-              reject(Number.isInteger(error.reason) && !cancelled && this.alive ?
-                new NativeSetupNotDispatched() : new Error('Native setup channel unavailable.'));
-              return;
-            }
-            stream = channel;
-            if (cancelled || !this.alive || !live()) { if (cancelled) stream.close(); else cancel(); return; }
-            const done = new Promise<number | null>(resolveDone => { finish = resolveDone; });
-            let ended = false;
-            let stdoutClosed = false;
-            let stderrClosed = false;
-            let code: number | null = null;
-            const receipt = Buffer.from(setup.receipt);
-            let offset = 0;
-            const finishIfClosed = () => {
-              if (!stdoutClosed || !stderrClosed || cancelled) return;
-              cleanup();
-              cancelled = true;
-              finish(code);
-            };
-            stream.on('exit', (status: number | null, signalled?: string) => { code = signalled || !Number.isInteger(status) ? null : status; });
-            stream.once('close', () => { stdoutClosed = true; finishIfClosed(); });
-            stream.stderr.once('close', () => { stderrClosed = true; finishIfClosed(); });
-            stream.on('error', cancel);
-            stream.stderr.on('error', cancel);
-            stream.on('data', (chunk: Buffer) => {
-              if (cancelled) return;
-              if (isRootFetchPlan(setup) && !chunk.equals(receipt.subarray(offset, offset + chunk.length))) { cancel(); return; }
-              offset += chunk.length;
-              output('stdout', chunk);
-            });
-            stream.stderr.on('data', (chunk: Buffer) => {
-              if (chunk.length && isRootFetchPlan(setup)) cancel();
-              else if (!cancelled) output('stderr', chunk);
-            });
-            resolve({
-              done,
-              close: cancel,
-              end: line => {
-                const password = argv === setup.passwordArgv;
-                if (ended || cancelled || !this.alive || !live() || signal.aborted ||
-                    (password ? !Buffer.isBuffer(line) || line.length < 2 || line.length > 256 || line.at(-1) !== 10 ||
-                      line.subarray(0, -1).some(byte => byte === 0 || byte === 10 || byte === 13) : line !== null)) {
-                  return Promise.reject(new Error('Native setup input not sent.'));
-                }
-                ended = true;
-                return new Promise<void>((written, fail) => {
-                  const closed = () => fail(new Error('Native setup input interrupted.'));
-                  void done.then(closed);
-                  const eof = (error?: Error) => error ? closed() : written();
-                  if (line) channel.end(line, eof);
-                  else channel.end(eof);
-                });
-              },
-            });
-          });
-        } catch { cancel(); }
-      });
-    };
-  }
-
-  /** Only the ordinary uninstall subprocess uses this duplex channel; it never carries authentication input. */
-  ordinaryUninstall(home: string, uid: string, version: string, id: string, resume: boolean, onReady: () => void) {
-    if (!/^[a-f0-9]{32}(?![\s\S])/.test(id) || !/^[1-9]\d{0,9}(?![\s\S])/.test(uid) || !isHostVersion(version) || !this.alive) {
-      throw new Error('invalid ordinary uninstall request');
-    }
-    const dir = `${home}/.local/lib/polyforge/releases/${version}`;
-    const script = '[ "$(/usr/bin/id -u)" = "$1" ] && [ "$(/usr/bin/id -ru)" = "$1" ] || exit 1; shift; exec "$@"';
-    const expected = Buffer.from(`polyforge-ordinary-uninstall-apply ${id}\n`);
-    let offset = 0;
-    return this.execute(execCommand(['/bin/sh', '-c', script, 'ordinary-uninstall', uid, '/usr/bin/env', '-u', 'NODE_OPTIONS', '-u', 'NODE_PATH',
-      `${dir}/runtime/bin/node`, `${dir}/hostop/hostop.mjs`, 'uninstall', '--op', id, '--from', version, '--client', 'desktop', ...(resume ? ['--resume'] : [])]),
-    chunk => {
-      if (offset >= expected.length || !chunk.equals(expected.subarray(offset, offset + chunk.length))) { offset = expected.length + 1; return; }
-      offset += chunk.length;
-      if (offset === expected.length) onReady();
-    }, () => {});
-  }
 
   /** Runs `script` without a pty (stdin is not echoed; stdout and stderr stay apart). */
   exec(script: string, handlers: ExecHandlers = {}): Promise<Execution> {

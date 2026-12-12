@@ -1,43 +1,16 @@
 import { NativeClientError } from '../shared/native-remote.ts';
 import type { NativeRequestTarget, NativeRequestAction } from '../shared/native-remote.ts';
-import { isHostVersion } from './hostop-paths.ts';
-import { buildHostOpArgv, isRootHostOpAccount, pollHostOp, readHostOpFiles, readHostOpReleaseSource, requestHostOp, rootHostDir,
-  rootInstall, rootInstallSlots, verifyRelease } from './hostop-transport.ts';
+import { buildHostOpArgv, isRootHostOpAccount, pollHostOp, requestHostOp, rootHostDir, rootInstall, verifyRelease } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpTransport } from './hostop-transport.ts';
 
 // These flags identify the bundled parser without executing a command to test for support.
 const flags = {
   request: 'kind === "request" ? ["--op", "--attempt", "--action"]',
-  uninstall: 'kind === "uninstall" ? ["--op", "--from", "--client", "--resume"]',
 };
 
 async function supports(transport: HostOpTransport, script: string, kind: keyof typeof flags): Promise<boolean> {
   const r = await transport.exec(['grep', '-Fq', '--', flags[kind], script], null);
   return r.code === 0 && r.stdout === '' && r.stderr === '';
-}
-
-export async function inspectUninstall(transport: HostOpTransport) {
-  if (!await isRootHostOpAccount(transport)) return;
-  const { original, retired } = await rootInstallSlots(transport);
-  if (!original || retired) return;
-  const r = await transport.exec(['readlink', '--', `${rootInstall}/current`], null);
-  const version = /^releases\/([^\n]+)\n(?![\s\S])/.exec(r.stdout)?.[1];
-  if (r.code !== 0 || r.stderr || !isHostVersion(version)) return;
-  const dir = `${rootInstall}/releases/${version}`;
-  const source = await readHostOpReleaseSource(transport, 'linux-root', dir, version).catch(() => undefined);
-  if (!source || !await supports(transport, `${dir}/hostop/hostop.mjs`, 'uninstall')) return;
-  return { version, source };
-}
-
-export async function verifyUninstallStart(transport: HostOpTransport, op: Extract<HostOpRequest, { kind: 'uninstall' }>) {
-  const current = await inspectUninstall(transport);
-  if (!current || current.version !== op.from || current.source.type !== op.releaseSource.type ||
-      current.source.sha256 !== op.releaseSource.sha256) {
-    throw new NativeClientError('当前安装记录已变更、不支持卸载，或固定留档位置已占用；未启动卸载。');
-  }
-  if ((await readHostOpFiles(transport, rootHostDir, op.id)).stateJson !== null) {
-    throw new NativeClientError('主机还有操作记录未结束；未启动卸载。');
-  }
 }
 
 export async function lifecycleRequestOffer(transport: HostOpTransport, op: HostOpRequest, inspection: HostOpInspection,

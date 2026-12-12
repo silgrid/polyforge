@@ -12,9 +12,7 @@ import { componentsMissingPrefix, engineDownText, engineRetryMs, engineRetrySoon
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
 import { stationPreflight } from './station-preflight.ts';
-import { dataDir, defaultConfigPath } from '@polyforge/pf-core/config';
 import { errorText } from '@polyforge/pf-core/errors';
-import { bindNativeAihub } from './native-aihub.ts';
 
 /**
  * The station's engine in this process (polyforge#286 dev.29 F1, plan-arch §1): the launcher's flags (--config,
@@ -29,10 +27,6 @@ async function startEngine(launch: EngineLaunch, harnesses: ReturnType<typeof cr
   // spawns find the tools the owner installed there.
   const env = withUserBin({ ...process.env });
   try {
-    if (config.native) {
-      await bindNativeAihub(config.state, config.native.release.version, defaultConfigPath(env), dataDir(homedir(), env), signal);
-      signal.throwIfAborted();
-    }
     // GET /status?harnesses=1 answers each Cell's harness facts from the station's own probes (harnesses.ts statuses).
     const engine = await createEngine(launch, { env, home: homedir(), cwd: process.cwd(), log: line => process.stderr.write(`${line}\n`),
       harnesses: cell => harnesses.statuses(cell),
