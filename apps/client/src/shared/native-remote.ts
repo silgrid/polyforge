@@ -22,6 +22,14 @@ type UpgradePreparation = {
   live(): boolean;
   observe(current: string, candidate?: PreparedRelease): Promise<NativeUpgradeObservation>;
 };
+export type RootUpgradeProof = Readonly<{
+  version: string; current: string; currentSource: Readonly<ReleaseSource>; source: Readonly<DevSource>;
+  history: string; platform: NativePlatform; minClient: string;
+}>;
+
+function requireLive(live: () => boolean) {
+  if (!live()) throw new NativeClientError('原生主机会话已失效。');
+}
 export type NativeOp = { id: string; releaseDir: string; releaseSource: ReleaseSource; client: string } & (
   { to: string } & ({ kind: 'install'; remote: true } | { kind: 'upgrade' } | { kind: 'rollback'; snapshot: string; targetSource: ReleaseSource }) |
   { kind: 'uninstall'; from: string }
@@ -41,10 +49,11 @@ export type NativeDeps = {
   exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
   prepare(dir: string, artifact: { version: string; platform: NativePlatform; sha256: string; source: { type: 'dev'; path: string } },
     verifyBytes?: 'verify-dev-bytes'): Promise<string>;
-  start(op: NativeOp): Promise<void>;
+  start(op: NativeOp, beforeDispatch?: () => void): Promise<void>;
   poll(dir: string, op: NativeOp, recovery?: NativeRecovery): Promise<NativeProgress & { resume?: { run(): Promise<void>; recovery: NativeRecovery } }>;
   readIntent(): Promise<NativeIntent | null>;
   writeIntent(intent: NativeIntent): Promise<void>;
+  restoreUndispatchedIntent?(op: NativeOp, previous: NativeIntent | null): Promise<void>;
   inspectUninstall?(): Promise<{ version: string; source: ReleaseSource } | undefined>;
   verifyUninstall?(op: Extract<NativeOp, { kind: 'uninstall' }>): Promise<void>;
   request?(hostDir: string, op: NativeOp, target: NativeRequestTarget, action: NativeRequestAction): Promise<boolean>;
@@ -236,6 +245,7 @@ export class NativeRemote {
         throw new NativeClientError('上一次操作尚未结束；请先查看进度。');
       }
     }
+    return saved;
   }
 
   async uninstall(version: string, confirm: (version: string) => Promise<boolean>): Promise<boolean> {
@@ -264,22 +274,16 @@ export class NativeRemote {
     return current && parseHostVersion(current) ? current : undefined;
   }
 
-  private async prepareDev(input: { kind: 'install' | 'upgrade'; version: string }, policy?: UpgradePreparation) {
-    const live = () => {
-      if (policy && !policy.live()) throw new NativeClientError('原生主机会话已失效。');
-    };
+  private async selectDev(version: string, live?: () => boolean) {
     const { checks, artifacts, own } = await this.gather();
-    live();
-    if (failed(checks) || (policy && !own)) throw new NativeClientError('主机预检未通过，请重新检查。');
-    const to = input.version;
-    const artifact = artifacts.find(item => item.version === to);
+    if (live) requireLive(live);
+    if (failed(checks) || (live && !own)) throw new NativeClientError('主机预检未通过，请重新检查。');
+    const artifact = artifacts.find(item => item.version === version);
     if (!artifact) throw new NativeClientError('找不到选定的开发版，请重新检查。');
-    const from = input.kind === 'upgrade' ? await this.currentVersion() : undefined;
-    if (input.kind === 'upgrade' && (!from || compareHostVersions(to, from) <= 0)) {
-      throw new NativeClientError('升级需要一个比当前版本更新的开发版。');
-    }
-    const before = policy && from ? await policy.observe(from) : undefined;
-    live();
+    return artifact;
+  }
+
+  private async devDigest(artifact: { path: string; file: string }) {
     const sidecar = `${artifact.path}.sha256`;
     if (await this.output('sh', '-c', rootArtifactCheck, 'check-dev-artifact', artifact.path, sidecar, installDir) === undefined) {
       throw new NativeClientError('开发包与校验文件必须由 root 掌控，且路径不得含符号链接或其他用户可写目录。');
@@ -287,8 +291,21 @@ export class NativeRemote {
     const digest = await this.output('cat', '--', sidecar);
     const match = /^([a-fA-F0-9]{64})(?:[ \t]+\*?([^\r\n]+))?$/.exec(digest ?? '');
     if (!match || match[2] && match[2] !== artifact.file) throw new NativeClientError('开发版的 SHA-256 文件不存在或格式无效。');
+    return match[1].toLowerCase();
+  }
+
+  private async prepareDev(input: { kind: 'install' | 'upgrade'; version: string }, policy?: UpgradePreparation) {
+    const live = () => { if (policy) requireLive(policy.live); };
+    const to = input.version;
+    const artifact = await this.selectDev(to, policy?.live);
+    const from = input.kind === 'upgrade' ? await this.currentVersion() : undefined;
+    if (input.kind === 'upgrade' && (!from || compareHostVersions(to, from) <= 0)) {
+      throw new NativeClientError('升级需要一个比当前版本更新的开发版。');
+    }
+    const before = policy && from ? await policy.observe(from) : undefined;
     live();
-    const sha256 = match[1].toLowerCase();
+    const sha256 = await this.devDigest(artifact);
+    live();
     const releaseDir = await this.deps.prepare(releases, { version: to, platform: artifact.platform, sha256, source: { type: 'dev', path: artifact.path } },
       policy ? 'verify-dev-bytes' : undefined);
     live();
@@ -298,32 +315,68 @@ export class NativeRemote {
     const source = releaseSource(meta);
     if (source?.type !== 'dev' || source.sha256 !== sha256) throw new NativeClientError('安装记录与开发包摘要不符。');
     const prepared = { releaseDir, releaseSource: { type: source.type, sha256 } };
+    let proof: RootUpgradeProof | undefined;
     if (policy && from && before) {
-      await this.requireIdle();
-      const [uid, unit] = await Promise.all([this.deps.exec(['id', '-u'], null), this.deps.exec(stationService, null)]);
-      live();
-      if (!isRoot(uid) || !stationOwner(unit).own) {
-        throw new NativeClientError('当前安装或账户已变更。');
-      }
       if (!isRecord(meta) || typeof meta.minClient !== 'string') throw new NativeClientError('无法确认原生主机的版本声明。');
-      const after = await policy.observe(from, { ...prepared, platform: artifact.platform, minClient: meta.minClient });
-      const current = await this.currentVersion();
-      live();
-      if (current !== from || before.history !== after.history || before.currentSource.type !== after.currentSource.type ||
-          before.currentSource.sha256 !== after.currentSource.sha256) throw new NativeClientError('当前安装或操作记录已变更。');
+      proof = { version: to, current: from, ...before, source: prepared.releaseSource, platform: artifact.platform, minClient: meta.minClient };
+      await this.recheckUpgrade(proof, policy);
     }
-    return { to, ...prepared, from, currentSource: before?.currentSource };
+    return { to, ...prepared, proof };
   }
 
-  /** Main-only seam; the policy must retain the original authorized login for this entire request. */
-  async prepareUpgrade(version: string, policy: UpgradePreparation) {
-    if (!policy.live()) throw new NativeClientError('原生主机会话已失效。');
+  private async recheckUpgrade(proof: RootUpgradeProof, policy: UpgradePreparation) {
+    const saved = await this.requireIdle();
+    requireLive(policy.live);
+    const [uid, unit] = await Promise.all([this.deps.exec(['id', '-u'], null), this.deps.exec(stationService, null)]);
+    requireLive(policy.live);
+    if (!isRoot(uid) || !stationOwner(unit).own) throw new NativeClientError('当前安装或账户已变更。');
+    const after = await policy.observe(proof.current, { releaseDir: `${releases}/${proof.version}`, releaseSource: proof.source,
+      platform: proof.platform, minClient: proof.minClient });
+    const current = await this.currentVersion();
+    requireLive(policy.live);
+    if (current !== proof.current || proof.history !== after.history || proof.currentSource.type !== after.currentSource.type ||
+        proof.currentSource.sha256 !== after.currentSource.sha256) throw new NativeClientError('当前安装或操作记录已变更。');
+    return saved;
+  }
+
+  /** The desktop controller must retain the proof and the same authorized login. */
+  async prepareUpgrade(version: string, policy: UpgradePreparation): Promise<RootUpgradeProof> {
+    requireLive(policy.live);
     if (!parseHostVersion(version)?.local) throw new NativeClientError('只可准备选定的开发版。');
     await this.requireIdle();
-    if (!policy.live()) throw new NativeClientError('原生主机会话已失效。');
-    const { from, currentSource, releaseSource: source } = await this.prepareDev({ kind: 'upgrade', version }, policy);
-    if (!from || !currentSource) throw new NativeClientError('无法确认当前原生安装。');
-    return { version, current: from, currentSource, source };
+    requireLive(policy.live);
+    const { proof } = await this.prepareDev({ kind: 'upgrade', version }, policy);
+    if (!proof) throw new NativeClientError('无法确认当前原生安装。');
+    return proof;
+  }
+
+  /** Main-only: the controller calls this after consuming the handle and obtaining desktop confirmation. */
+  async activatePreparedUpgrade(proof: RootUpgradeProof, policy: UpgradePreparation): Promise<void> {
+    const live = () => requireLive(policy.live);
+    live();
+    const artifact = await this.selectDev(proof.version, policy.live);
+    const digest = await this.devDigest(artifact);
+    live();
+    if (artifact.platform !== proof.platform || digest !== proof.source.sha256) throw new NativeClientError('已准备的开发包已变更。');
+    // Activation must not restage a release that disappeared or was replaced during confirmation.
+    const bytes = await this.deps.exec(['sha256sum', '--', artifact.path], null);
+    if (bytes.code !== 0 || bytes.stderr || bytes.stdout !== `${digest}  ${artifact.path}\n`) {
+      throw new NativeClientError('无法复核已准备的开发包摘要。');
+    }
+    this.checkCompatibility({ version: proof.version, minClient: proof.minClient }, proof.version);
+    const previous = await this.recheckUpgrade(proof, policy);
+    live();
+    const op = { id: this.deps.newId(), client: 'desktop', kind: 'upgrade', to: proof.version,
+      releaseDir: `${releases}/${proof.version}`, releaseSource: proof.source } as const;
+    let dispatched = false;
+    try {
+      await this.deps.writeIntent({ op });
+      live();
+      await this.deps.start(op, () => { live(); dispatched = true; });
+    } catch (error) {
+      if (!dispatched) await this.deps.restoreUndispatchedIntent?.(op, previous);
+      throw error;
+    }
   }
 
   async start(input: NativeStart): Promise<void> {
