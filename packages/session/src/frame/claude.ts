@@ -1,7 +1,3 @@
-// claude.ts — Go: internal/polyforge/runtime/claudespawn.go claudeUserMessage and the stream-json transport flags,
-// spawn.go writeClaudeUser, sendClaudeMessage, observeLifecycle and classify (claude half); V:
-// packages/session/src/adapters/claude.ts write, configureOption and lifecycle (polyforge#286 dev.29 HX2, F12b).
-//
 // Claude Code headless and interactive (`-p` + ClaudeStreamOutputArgs + ClaudeStreamInputArgs): stdin carries one
 // stream-json user message per line, whose `uuid` claude echoes in its `command_lifecycle` records (queued, started,
 // completed); `control_request` / `control_response` carry the host protocol both ways, routed by the sink's owner.

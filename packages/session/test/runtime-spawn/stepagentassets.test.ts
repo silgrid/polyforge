@@ -1,5 +1,5 @@
 // stepagentassets.test.ts — the generated src/runtime/spawn/stepagentassets.ts is the embed set of
-// packages/session/stepagentassets, byte for byte (polyforge#286 dev.29 D1c): the same keys as the generator's
+// packages/session/stepagentassets, byte for byte: the same keys as the generator's
 // embedPatterns over that tree, the same bytes per key, and the module text is what the generator writes now (a hand
 // edit or a stale run fails here).
 

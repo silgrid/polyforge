@@ -1,6 +1,3 @@
-// packages/session/src/parse — Go: internal/polyforge/supervise/{claude,pi}.go, internal/polyforge/task/{usage,context}.go;
-// V: packages/session/src/adapters/{claude,pi}.ts record reading (polyforge#286 dev.29 HX1, F12 parse half).
-//
 // The harness stdout parse shared by the station's engine and the workstation (cut-list O3: V's parser is the
 // reference): decodeClaude / decodePi turn one line into one normalized record; the translators fold records into the
 // supervise Sink signals (F11); StreamParser and ContextTracker are a task's usage and context folds; the

@@ -1,6 +1,3 @@
-// lines.ts — Go: internal/polyforge/runtime/spawn.go readBoundedLine, maxRecordLineBytes; V:
-// packages/session/src/pi-extensions/common.ts LineSplitter (polyforge#286 dev.29 HX2, F12b).
-//
 // The harness stdout is one record per line. The reader keeps at most maxBytes bytes of one line's content (the
 // station must not balloon on a hostile harness): a longer line is counted and skipped through its newline, and the
 // reading goes on (Go). Bytes are counted, not UTF-16 units; a complete line is decoded as UTF-8 with its trailing

@@ -1,4 +1,4 @@
-// packages/session/src/supervise — Go: internal/polyforge/supervise (polyforge#286 dev.29 D3c): the
+// packages/session/src/supervise — Go: internal/polyforge/supervise: the
 // driver <-> supervisor contract (facts, verdicts, the per-WI Link), the harness translator seam (Sink,
 // Translator, ExitInfo), the global bounds (Defaults), the per-dispatch Tracker, the judging rules and the
 // wait-call counter. The harness translators (Go claude.go, pi.go) live in the harness package (HX1).

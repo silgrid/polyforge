@@ -1,5 +1,4 @@
-// packages/session/src/harness (polyforge#286 dev.29 D2b): ports of internal/common/harness/harness_test.go — all
-// seven Go tests, by name — plus the concise rule and the prohibited-actions section, pinned byte for byte.
+// The concise rule and prohibited-actions section must match the Go prompts byte for byte.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

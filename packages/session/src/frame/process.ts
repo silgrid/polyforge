@@ -1,7 +1,3 @@
-// process.ts — Go: internal/polyforge/runtime/spawn.go proc (stdout reader, stderr tail, stdin channel, exit
-// catch-up and ExitInfo); V: packages/session/src/adapters/{pi,claude}.ts process wiring (polyforge#286 dev.29
-// HX2, F12b).
-//
 // The frame layer sits on the stdio of a process the caller already spawned: the caller owns the binary path (so a
 // test injects fakepi), argv, environment, cwd, setsid and the teardown; the frames own reading, writing and the
 // exit report. attachStdio is the harness-neutral core under attachPi, attachClaude and attachOnce:

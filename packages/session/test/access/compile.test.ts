@@ -14,12 +14,10 @@ const T = { timeout: 30_000 };
 const bash = (globs: readonly string[]) => globs.map(g => `Bash(${g})`);
 const prompts = ['--permission-prompts', 'host', '--permission-prompt-tool', 'stdio'];
 
-// dev.30's Claude session argv: packages/session/src/adapters/claude.ts:240-242 (dev.30 b655eeda) —
-// `'--permission-mode', profile ? 'default' : 'bypassPermissions', '--permission-prompts', 'host',
-// '--permission-prompt-tool', 'stdio'`, no --settings.
+// Claude's permission prompts stay on stdio without --settings.
 const dev30ClaudeNoProfile = ['--permission-mode', 'bypassPermissions', ...prompts];
 const dev30ClaudeProfile = ['--permission-mode', 'default', ...prompts];
-// dev.30's Pi native tool list: packages/session/src/adapters/pi.ts:50 (nativeTools).
+// Must agree with nativeTools in src/adapters/pi.ts.
 const dev30PiNativeTools = ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', 'ask_question'];
 
 const guardAsk = bash([...actionGlobs.push, ...actionGlobs.destructive]);

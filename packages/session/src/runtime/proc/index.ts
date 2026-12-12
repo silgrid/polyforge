@@ -1,4 +1,4 @@
-// packages/session/src/runtime/proc — the runtime's process layer (polyforge#286 dev.29 D1b):
+// packages/session/src/runtime/proc — the runtime's process layer:
 // the step environment (F8: stepenv.ts, env.ts), the /proc reads (procinfo_linux.ts), the L1–L5 cleanup
 // (cleanup.ts) and the orphan reap (reap.ts). cleanup.ts's walk seam and layer helpers stay module-internal.
 
