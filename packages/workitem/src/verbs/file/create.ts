@@ -22,18 +22,18 @@ import { cli as clic, decode, go, marshal, type GoType, wistatus } from '../../.
 import { WrappedError } from '@polyforge/kernel';
 import { LaneSet, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import { SuggestLaneAttr, SuggestLaneValue } from '../../../../contract/index.ts';
-import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';
-import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../../../pf-cli/src/kernel/flag.ts';
+import type { CliContext } from '../../../../../apps/pf/src/kernel/context.ts';
+import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../../../../apps/pf/src/kernel/flag.ts';
 import { goList, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import type { OpContext, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
-import { finishAs } from '../../../../pf-cli/src/render/index.ts';
-import { readStdin, readValueOrStdin } from '../../../../pf-cli/src/shared/input.ts';
-import { readHostFacts } from '../../../../pf-cli/src/shared/lanes.ts';
-import { checkPlacementProject, unboundProjectRequired } from '../../../../pf-cli/src/shared/placement.ts';
+import type { OpContext, RawJSON } from '../../../../../apps/pf/src/kernel/op.ts';
+import { finishAs } from '../../../../../apps/pf/src/render/index.ts';
+import { readStdin, readValueOrStdin } from '../../../../../apps/pf/src/shared/input.ts';
+import { readHostFacts } from '../../../../../apps/pf/src/shared/lanes.ts';
+import { checkPlacementProject, unboundProjectRequired } from '../../../../../apps/pf/src/shared/placement.ts';
 import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from './ops.ts';
-import { isButler } from '../../../../pf-cli/src/kernel/stepctx.ts';
+import { isButler } from '../../../../../apps/pf/src/kernel/stepctx.ts';
 import { checkButlerReady } from './butler.ts';
-import { renderWIDetail } from '../../../../pf-cli/src/verbs/file/render.ts';
+import { renderWIDetail } from '../../../../../apps/pf/src/verbs/file/render.ts';
 
 /** The #113 required-flag error (the default Cell's shape: the Host file). */
 export const requiredProjectFlagError =

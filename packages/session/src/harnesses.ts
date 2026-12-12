@@ -10,7 +10,7 @@ import type { cli } from '../../contract/index.ts';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from './runtime/spawn/index.ts';
 import { compareVersions, satisfiesRange } from '../../contract/src/index.ts';
 import { contains } from '../../settings/src/config.ts';
-import { record } from '../../../apps/workstation/service/http.ts';
+import { record } from '../../../apps/station/src/http.ts';
 import type { Harness } from './store.ts';
 import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from '../../host/src/tool-install.ts';
 

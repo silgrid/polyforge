@@ -7,7 +7,7 @@ import type { AihubClient } from '@polyforge/hub';
 import type * as capsule from '../capsule/index.ts';
 import type { token } from '@polyforge/pf-engine/seams';
 import type { Workflow } from '@polyforge/pf-engine/driver/state';
-import type { Hub } from '../../../pf-station/src/routes/index.ts';
+import type { Hub } from '../../../../apps/station/src/routes/index.ts';
 import type { HeavyLeases } from '../resources/index.ts';
 import type { StepDeployAnswer, StepDeployRequest } from '../envs/index.ts';
 

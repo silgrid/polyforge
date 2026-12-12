@@ -89,12 +89,12 @@ import {
   type ModesHub,
   type QEntry,
 } from '../../../execution/src/resources/index.ts';
-import type { Hub } from '../../../pf-station/src/routes/index.ts';
+import type { Hub } from '../../../../apps/station/src/routes/index.ts';
 import { capsuleLaneGraph, hubStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type HubEnvSource, type StepHubContext } from '../../../execution/src/step/index.ts';
 import { capsuleWorkflow, execFaces, queryLoop, type WatchHubContext } from '../../../pf-station/src/watch/index.ts';
 import type { HubConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
-import { liveJob, type LiveRow } from '../../../pf-station/src/engine/live.ts';
+import { liveJob, type LiveRow } from '../../../../apps/station/src/engine/live.ts';
 import { stepMarkLog } from '../../../pf-station/src/engine/stepmark.ts';
 
 /** Go wipLimit: the waiting part of the shutdown (agent teardown, the WIP pushes, the runtime drain). */

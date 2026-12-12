@@ -158,7 +158,7 @@ test('the package carries pf, its Node, the station, the skills, the page and th
   assert.deepEqual(stationNames.filter(name => name.startsWith('station/skills/output-format/')), ['station/skills/output-format/SKILL.md']);
   assert.deepEqual(await readFile(join(extracted, 'station', 'skills', 'output-format', 'SKILL.md')), await readFile(join(formatSkill, 'SKILL.md')));
   const servicePackage = await readFile(join(extracted, 'station', 'package.json'));
-  assert.deepEqual(servicePackage, await readFile(join(source, 'package.json')));
+  assert.deepEqual(servicePackage, await readFile(join(source, '..', 'package.json')));
   assert.equal(JSON.parse(servicePackage).type, 'module');
 
   // The station starts from the package alone (no node_modules, no service sources) and serves.

@@ -3839,7 +3839,7 @@ packages/pf-station/src/engine/cell.ts	hub	M05	packages/hub/src/engine/cell.ts	-
 packages/pf-station/src/engine/cellconfig.ts	hub	M05	packages/hub/src/engine/cellconfig.ts	-
 packages/pf-station/src/engine/datalock.ts	execution	-	packages/pf-station/src/engine/datalock.ts	C01
 packages/pf-station/src/engine/host.ts	apps	M12	apps/station/src/engine/host.ts	-
-packages/pf-station/src/engine/index.ts	execution	-	packages/pf-station/src/engine/index.ts	C01
+packages/pf-station/src/engine/index.ts	apps	M12	apps/station/src/engine/index.ts	C01
 packages/pf-station/src/engine/launch.ts	apps	M12	apps/station/src/engine/launch.ts	-
 packages/pf-station/src/engine/live.ts	apps	M12	apps/station/src/engine/live.ts	-
 packages/pf-station/src/engine/pull.ts	execution	-	packages/pf-station/src/engine/pull.ts	C01

@@ -1,4 +1,4 @@
-// carries: packages/workspace/src/workspaces.ts packages/hub/src/cells.ts apps/workstation/service/station-pf.ts packages/workspace/src/workspace-index.ts packages/contract/src/workspaces.ts apps/workstation/service/test/station-fake.ts
+// carries: packages/workspace/src/workspaces.ts packages/hub/src/cells.ts apps/station/src/station-pf.ts packages/workspace/src/workspace-index.ts packages/contract/src/workspaces.ts apps/station/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -10,10 +10,10 @@ import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { HostSet, withEnv } from '../../settings/src/index.ts';
-import { HttpError, json } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json } from '../../../apps/station/src/http.ts';
 import type { WorkspaceActivity } from '../src/workspace-index.ts';
 import { createWorkspaces } from '../src/workspaces.ts';
-import { fakeStation, ok, refuse } from '../../../apps/workstation/service/test/station-fake.ts';
+import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
 
 type Reply = { status: number; body: Record<string, any> };
 /** A Cell of the fixture: as its file says, or degraded (the registry says so), or invalid (its file does not parse). */

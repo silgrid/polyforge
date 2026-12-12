@@ -1,4 +1,4 @@
-// carries: packages/session/src/pi-worktree.ts apps/workstation/service/station.ts packages/session/src/pi-extensions.ts packages/session/src/tool-projection.ts packages/session/src/host.ts packages/session/src/adapters/pi.ts packages/contract/src/wire/client/wire.ts
+// carries: packages/session/src/pi-worktree.ts apps/station/src/station.ts packages/session/src/pi-extensions.ts packages/session/src/tool-projection.ts packages/session/src/host.ts packages/session/src/adapters/pi.ts packages/contract/src/wire/client/wire.ts
 // SA4: an isolated Pi sub-agent's worktree on the host — its state and the owner's removal (temporary git repositories,
 // the record as the extension writes it), the checks before anything is touched, the route behind the session's auth,
 // and the worktree on the host's background_task and on the Agent call's tool row (saved in the history).
@@ -24,10 +24,10 @@ import { createWorktree } from '../src/pi-extensions/subagents/worktree.ts';
 import type { WorktreeInfo } from '../src/pi-extensions/subagents/worktree.ts';
 import { gitIn, workstation } from '../src/pi-extensions/test/isolation-helpers.ts';
 import { piSubagentWorktree, removePiSubagentWorktree } from '../src/pi-worktree.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { SessionStore } from '../src/store.ts';
 import { backgroundTask } from '../src/tool-projection.ts';
-import { later } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { later } from '../../../apps/station/test/fixtures/teardown.ts';
 
 const startTime = (pid: number) => {
   const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');

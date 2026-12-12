@@ -1,4 +1,4 @@
-// carries: packages/session/src/host.ts, apps/workstation/service/station.ts, packages/contract/src/session-tools.ts, packages/session/src/adapters/fixtures/pi.mjs
+// carries: packages/session/src/host.ts, apps/station/src/station.ts, packages/contract/src/session-tools.ts, packages/session/src/adapters/fixtures/pi.mjs
 // carries: packages/session/src/adapters/pi.ts, packages/session/src/adapters/claude.ts, packages/session/src/adapters/claude-options.ts
 // The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD): POST /api/agent/<id> {type: 'get_commands'}.
 import assert from 'node:assert/strict';
@@ -17,9 +17,9 @@ import { pi } from '../src/adapters/pi.ts';
 import { claude } from '../src/adapters/fixtures/claude-adapter.ts';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
 import { SessionHost } from '../src/host.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { SessionStore } from '../src/store.ts';
 
 async function fixture(t: TestContext) {

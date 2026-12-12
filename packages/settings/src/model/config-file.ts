@@ -1,4 +1,4 @@
-import { candidateString, hubNamePattern, projectNamePattern, readCandidate } from '@polyforge/contract';
+import { candidateString, hubNamePattern, projectNamePattern, readCandidate } from '../../../contract/src/index.ts';
 
 export interface HostConfig {
   socket?: string;

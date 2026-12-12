@@ -88,7 +88,7 @@ if [[ $os == darwin ]]; then
 fi
 tar --extract "$compression" --file "$runtime_tarball" -C "$runtime" --strip-components=1 -- "$node_dir/bin/node" "$node_dir/LICENSE"
 
-node packages/pf-cli/scripts/build.mjs --outfile "$artifact/pf" --version "$version" --commit "$commit"
+node apps/pf/scripts/build.mjs --outfile "$artifact/pf" --version "$version" --commit "$commit"
 GOWORK=off CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$artifact/aihub" ./cmd/aihub
 git archive "$commit" workflows skills/polyforge skills/output-format | tar -x -C "$artifact"
 npm run build:web -w polyforge-client -- --outDir "$work/web"

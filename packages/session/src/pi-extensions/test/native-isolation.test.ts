@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { later } from '../../../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { later } from '../../../../../apps/station/test/fixtures/teardown.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 
 type Wire = Record<string, any>;

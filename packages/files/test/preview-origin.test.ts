@@ -1,4 +1,4 @@
-// carries: packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/workstation/service/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
+// carries: packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/station/src/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts packages/settings/src/config.ts
 // The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; a native station's
 // loopback address's next port), reached through the same ingress and told apart by its Host. It answers
 // /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
@@ -19,8 +19,8 @@ import { Script } from 'node:vm';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
 import { createOrigins } from '../../identity/index.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
-import { later, stop } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
+import { later, stop } from '../../../apps/station/test/fixtures/teardown.ts';
 import { openWebSocket } from './preview-ws.ts';
 
 const T = { timeout: 30_000 };

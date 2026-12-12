@@ -9,8 +9,8 @@ import { createClaudeAdapter } from '../../session/src/adapters/claude.ts';
 import { pi } from '../../session/src/adapters/pi.ts';
 import { readConfig } from '../src/config.ts';
 import { createHarnessEnv, piVariables } from '../src/harness-env.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 // Values a read must never carry: a gateway token and two of the owner's own.
 const token = 'synthetic-gateway-token-326';

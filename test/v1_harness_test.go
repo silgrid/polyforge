@@ -69,7 +69,7 @@ func v1Root(t *testing.T) string {
 }
 
 // v1Bins builds pf (this tree's TS pf, bundled by
-// packages/pf-cli/scripts/build.mjs with this node on its first line),
+// apps/pf/scripts/build.mjs with this node on its first line),
 // aihub (./cmd/aihub) and fakepi (./test/fakepi) into a shared temp dir.
 // The TS pf bundle needs the root workspaces' installed dependencies (`npm
 // ci` at the root); without them the build fails and says so. When
@@ -153,7 +153,7 @@ func v1Bins(t *testing.T) string {
 	return v1BinDir
 }
 
-// buildTSPf bundles this tree's TS pf into out (packages/pf-cli/scripts/
+// buildTSPf bundles this tree's TS pf into out (apps/pf/scripts/
 // build.mjs), its first line this run's node. NODE_ENV is dropped: under
 // a production NODE_ENV npm leaves out the devDependencies the bundler is.
 func buildTSPf(root, out string) error {
@@ -164,7 +164,7 @@ func buildTSPf(root, out string) error {
 	if _, err := os.Stat(filepath.Join(root, "node_modules", "esbuild")); err != nil {
 		return fmt.Errorf("build the TS pf: the root workspaces' dependencies are not installed (run `npm ci` at %s first): %w", root, err)
 	}
-	cmd := exec.Command(node, filepath.Join(root, "packages", "pf-cli", "scripts", "build.mjs"), "--outfile", out, "--shebang", node)
+	cmd := exec.Command(node, filepath.Join(root, "apps", "pf", "scripts", "build.mjs"), "--outfile", out, "--shebang", node)
 	cmd.Dir = root
 	for _, kv := range os.Environ() {
 		if !strings.HasPrefix(kv, "NODE_ENV=") {
@@ -172,7 +172,7 @@ func buildTSPf(root, out string) error {
 		}
 	}
 	if b, err := cmd.CombinedOutput(); err != nil {
-		return fmt.Errorf("build the TS pf (packages/pf-cli/scripts/build.mjs): %v: %s", err, b)
+		return fmt.Errorf("build the TS pf (apps/pf/scripts/build.mjs): %v: %s", err, b)
 	}
 	return nil
 }

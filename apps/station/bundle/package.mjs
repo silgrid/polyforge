@@ -92,7 +92,7 @@ const STATION_FILES = Object.freeze(['pi-extensions/bg-tasks/index.ts', 'pi-exte
  * the Pi extensions' module type), the adapters loaded by path and the Pi extensions.
  */
 export async function stationEntries(built) {
-  const entries = [await fileEntry(join(service, 'package.json'), 'station/package.json', 0o644)];
+  const entries = [await fileEntry(join(service, '..', 'package.json'), 'station/package.json', 0o644)];
   for (const file of Object.keys(STATION_ENTRIES)) entries.push(await fileEntry(join(built, file), `station/${file}`, 0o644));
   const adapters = await directory(join(session, 'adapters'));
   const runtime = [];

@@ -1,4 +1,4 @@
-// carries: packages/host/src/host-health.ts, packages/host/src/native-health.ts, apps/workstation/service/station.ts
+// carries: packages/host/src/host-health.ts, packages/host/src/native-health.ts, apps/station/src/station.ts
 // 设置 › 主机 › 健康检查: a check runs the Bundle's `pf --json doctor` (a fake pf here) with the environment the station's pf
 // gets, keeps its report (its rows' items too), reads the state volume's disk, reports the station's umask (what
 // terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
@@ -18,9 +18,9 @@ import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/index.ts';
 import { createHostHealth, diskHolding, processUmask } from '../src/host-health.ts';
 import type { HealthRunView, HostHealthOptions } from '../src/host-health.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 const unix = { skip: process.platform === 'win32' && 'needs sh', timeout: 30_000 };
 const verify = () => {};

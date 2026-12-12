@@ -2,6 +2,6 @@
   "commit": "3ababfdf32645cba01c53281ee61a31b048c2981",
   "describe": "v0.3.0-rc.2-369-g3ababfdf3",
   "pf_under_test": "this tree's pf",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
   "recorded_at": "2026-12-08T14:15:55.898Z"
 }

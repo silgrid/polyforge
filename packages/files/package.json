@@ -15,6 +15,6 @@
     "@polyforge/session": "0.0.0",
     "@polyforge/settings": "0.0.0",
     "@polyforge/workspace": "0.0.0",
-    "@polyforge/workstation-service": "0.3.0"
+    "@polyforge/station": "0.3.0"
   }
 }

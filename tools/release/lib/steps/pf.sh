@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # pf: this release's pf artifact in W/pf-artifact, the one every later step uses, built from the frozen commit itself:
 #   <platform>/pf      the TS pf, one JavaScript file (the Bundle's bin/pf.mjs, run by bin/pf on the release's own
-#                      Node), the same bytes for every platform: packages/pf-cli/scripts/build.mjs of the snapshot
+#                      Node), the same bytes for every platform: apps/pf/scripts/build.mjs of the snapshot
 #                      W/source (its dependencies are the deps step's npm ci), stamped <version> (no v: the native
 #                      packer compares it with the Bundle's version) and the commit;
 #   <platform>/aihub   the built-in AIHub (station/aihub/aihub in the Bundle; `pf aihub` hands over to it): the freeze's
@@ -22,7 +22,7 @@ commit=$(dryval "$(release_head 2> /dev/null || echo HEAD)" source_commit)   # a
 run rm -rf "$dest" "$W/pf-src"
 run mkdir -p "$W/pf-src" "$dest"
 run tar -x -C "$W/pf-src" -f "$W/source.tar"
-run_to "$L/pf-build-ts.log" flock "$HEAVY_LOCK" node "$W/source/packages/pf-cli/scripts/build.mjs" --outfile "$dest/pf.js" \
+run_to "$L/pf-build-ts.log" flock "$HEAVY_LOCK" node "$W/source/apps/pf/scripts/build.mjs" --outfile "$dest/pf.js" \
   --version "$VERSION" --commit "$commit" || die "TS pf 打包失败（见 $L/pf-build-ts.log）"
 sums=()
 for platform in "${PLATFORMS[@]}"; do

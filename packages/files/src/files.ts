@@ -7,7 +7,7 @@ import { extname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { ImageAttachment } from '../../session/src/adapters/types.ts';
 import { authorizedCwd } from '../../settings/src/config.ts';
-import { HttpError, json, readJson } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
 import { matchesMime } from './images.ts';
 import { matchWorkspace } from '../../contract/src/index.ts';
 import type { RouteHandler } from '../../workspace/src/index.ts';

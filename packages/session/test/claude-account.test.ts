@@ -1,4 +1,4 @@
-// carries: packages/session/src/claude-account.ts apps/workstation/service/station.ts
+// carries: packages/session/src/claude-account.ts apps/station/src/station.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -12,8 +12,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../src/adapters/types.ts';
 import { ClaudeAccount } from '../src/claude-account.ts';
 import { readConfig } from '../../settings/src/config.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
-import { later } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
+import { later } from '../../../apps/station/test/fixtures/teardown.ts';
 
 const origin = 'https://station.test';
 const password = 'fixture password';
@@ -27,7 +27,7 @@ async function fixture(t: TestContext) {
   later(t, () => rm(root, { recursive: true, force: true }));
   const binary = join(root, "claude fixture ' $binary.mjs");
   const pidFile = join(root, 'login.pid');
-  await copyFile(new URL('../../../apps/workstation/service/test/fixtures/claude-account.mjs', import.meta.url), binary);
+  await copyFile(new URL('../../../apps/station/test/fixtures/claude-account.mjs', import.meta.url), binary);
   await chmod(binary, 0o700);
   const env = {
     PF_STATION_CLAUDE: binary, PF_CLAUDE_ACCOUNT_FIXTURE_PID: pidFile,

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { run } from '@polyforge/pf-cli/kernel';
+import { run } from '../../../apps/pf/src/kernel/index.ts';
 
 const scripts = fileURLToPath(new URL('../../../workflows/_butler/', import.meta.url));
 

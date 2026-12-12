@@ -22,8 +22,8 @@ import { ERROR_CODES, GO_ZERO_TIME, decode, marshal, protocol, type api } from '
 import { PfError } from '@polyforge/kernel';
 import * as harness from '../../../session/src/harness/index.ts';
 import { timeline } from '../../../session/src/sessionjsonl/index.ts';
-import { stepOriginRefusal } from '../guard/index.ts';
-import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { stepOriginRefusal } from '../../../../apps/station/src/guard/index.ts';
+import { answerError, answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
 import { pidAlive, queryGet, queryValues, stepDispatchLive, wireInt } from './util.ts';
 

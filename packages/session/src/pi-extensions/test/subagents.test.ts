@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
-import { later, stop } from '../../../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { later, stop } from '../../../../../apps/station/test/fixtures/teardown.ts';
 import { subagentProjection } from '../../tool-projection.ts';
 import { procStartTime } from '../common.ts';
 import type { ToolResult } from '../common.ts';

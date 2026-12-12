@@ -12,5 +12,5 @@ git archive "$rev" package.json package-lock.json tsconfig.base.json packages ap
 (cd "$dir/tree" && npm ci --prefer-offline --ignore-scripts --no-audit --no-fund)
 # the real node: pf's shebang runs under a test's throwaway HOME, where a version manager's shim finds no configuration
 node=$(node -e 'process.stdout.write(process.execPath)')
-"$node" "$dir/tree/packages/pf-cli/scripts/build.mjs" --outfile "$dir/pf" --shebang "$node"
+"$node" "$dir/tree/apps/pf/scripts/build.mjs" --outfile "$dir/pf" --shebang "$node"
 printf '%s\n' "$rev" > "$dir/REV"

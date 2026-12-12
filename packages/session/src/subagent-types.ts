@@ -2,8 +2,8 @@ import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { claudeAgentsFile } from './adapters/claude-subagents.ts';
 import type { ClaudeEffective } from '../../settings/src/claude-subagent-settings.ts';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import { AGENTS_DIR, PI_AGENT_TOOLS, PI_THINKING_LEVELS, RESERVED_TYPE_NAMES, listAgentFiles, parseAgentFile, serializeAgent, validateAgent }
   from './pi-extensions/subagents/agent-files.ts';
 import type { AgentFile, AgentInput, AgentType } from './pi-extensions/subagents/agent-files.ts';

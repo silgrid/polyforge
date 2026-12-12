@@ -11,13 +11,13 @@ import { join } from 'node:path';
 import { api, go, type GoType } from '../../../../contract/index.ts';
 import { dataDir } from '../../../../settings/src/index.ts';
 import { privateKeyFromSeed, publicKeyRaw } from '../../machinesign/index.ts';
-import { parseCommandArgs, subFlags, type Verb } from '../../../../pf-cli/src/kernel/index.ts';
+import { parseCommandArgs, subFlags, type Verb } from '../../../../../apps/pf/src/kernel/index.ts';
 import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
-import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../../../pf-cli/src/render/index.ts';
+import { finish, finishAs, finishLine, finishOrRaw, itemList, printJSON } from '../../../../../apps/pf/src/render/index.ts';
 import {
   apiKeysCreate, apiKeysList, apiKeysRevoke, backup, machinesList, machinesPrimary, machinesRekey, usersCreate, usersGet, usersList, usersPatch, usersSearch, whoami,
 } from './ops.ts';
-import { renderApiKeys, renderMachines, renderUsers, renderUserSearch, UserSummaryList } from '../../../../pf-cli/src/verbs/admin/render.ts';
+import { renderApiKeys, renderMachines, renderUsers, renderUserSearch, UserSummaryList } from '../../../../../apps/pf/src/verbs/admin/render.ts';
 
 // ---- whoami (polyforge#286) ----------------------------------------------------
 

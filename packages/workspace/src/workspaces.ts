@@ -1,6 +1,6 @@
 import { accessSync, constants, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
-import { initWorkspace } from '@polyforge/pf-cli/verbs/config';
+import { initWorkspace } from '../../../apps/pf/src/verbs/config/index.ts';
 import { dataDir, defaultConfigPath } from '../../settings/src/index.ts';
 import { matchWorkspace } from '../../contract/src/index.ts';
 import type { Binding, BindingConflict, BuiltinState, CellRef, HubState, InitResult, Workspace, WorkspaceIndex } from '../../contract/src/index.ts';
@@ -8,12 +8,12 @@ import { hubRows, fileHash, projectsGet, projectsList, resolvePath, readHubConfi
 import { contains } from '../../settings/src/config.ts';
 import { mapLimited, profileName as profilePattern, projectName as projectPattern } from './data-scope.ts';
 import type { DefaultHub } from '../../hub/src/host-aihub.ts';
-import { HttpError, json, readJson, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import { jsonOf, pfHttpError, PfRefusal, settled, wireDoc } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
-import type { OpContext } from '@polyforge/pf-cli/kernel';
-import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
+import { HttpError, json, readJson, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import { jsonOf, pfHttpError, PfRefusal, settled, wireDoc } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import type { OpContext } from '../../../apps/pf/src/kernel/index.ts';
+import type { ConfigWriteInput } from '../../../apps/pf/src/verbs/config/index.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from '../../settings/src/index.ts';
 import type { Pair, RouteHandler, WorkspaceActivity, WorkspaceScope } from './workspace-index.ts';
 

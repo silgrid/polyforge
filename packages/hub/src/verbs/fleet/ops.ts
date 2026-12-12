@@ -10,7 +10,7 @@
 import { api, decode, ERROR_CODES } from '../../../../contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { goQuote } from '@polyforge/pf-core/gostd';
-import type { Op, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
+import type { Op, RawJSON } from '../../../../../apps/pf/src/kernel/op.ts';
 
 /** `--mine`'s values (AIHub's api.Mine*): reported = I filed it, assigned = it is assigned to me, ran = it runs on a machine I operate, any = one of them. */
 export const MineValues: readonly string[] = ['any', 'reported', 'assigned', 'ran'];

@@ -7,7 +7,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { compareVersions } from '../../contract/src/index.ts';
 import { contains } from '../../settings/index.ts';
-import { HttpError, json, readJson, record } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json, readJson, record } from '../../../apps/station/src/http.ts';
 import {
   download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds,
   StepFailure, urlCredentials,

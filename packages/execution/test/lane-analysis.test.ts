@@ -1,4 +1,4 @@
-// carries: packages/execution/src/lane-analysis.ts apps/workstation/service/test/station-fake.ts
+// carries: packages/execution/src/lane-analysis.ts apps/station/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,8 +6,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createLaneAnalysis } from '../src/lane-analysis.ts';
-import { serveRoute, stubScope } from '../../../apps/workstation/service/test/data-routes.ts';
-import { fakeStation, ok, refuse } from '../../../apps/workstation/service/test/station-fake.ts';
+import { serveRoute, stubScope } from '../../../apps/station/test/data-routes.ts';
+import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
 
 const origin = 'https://station.test';
 

@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import type { protocol } from '../../../contract/index.ts';
-import { listenStation } from '../../src/server/index.ts';
+import { listenStation } from '../../../../apps/station/src/server/index.ts';
 import { T, bench, benchCell, jobInfo, tempDir } from './fakes.ts';
 
 /** One request over the socket; the answer's status and body (the station closes the connection). */

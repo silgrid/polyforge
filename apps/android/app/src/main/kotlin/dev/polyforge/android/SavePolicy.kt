@@ -109,7 +109,7 @@ object DataUrls {
  */
 object ClipboardGate {
     const val WINDOW_MS = 1_500L
-    /** As the contract's CLIPBOARD_MAX_CHARS (V/client/src/shared/client-app-bridge.ts). */
+    /** As the contract's CLIPBOARD_MAX_CHARS (V/desktop/src/shared/client-app-bridge.ts). */
     const val MAX_CHARS = 262_144
 
     /** `now` and `lastTouchUp` on one clock (SystemClock.uptimeMillis, MotionEvent.eventTime); 0 = no touch yet. */

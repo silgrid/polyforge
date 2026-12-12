@@ -3,8 +3,8 @@ import type { ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { stripVTControlCharacters } from 'node:util';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 
 export const maxClaudeLoginRequestBytes = 4 * 1024;
 const maxInputBytes = 2048;

@@ -3,9 +3,9 @@
 // 附录 D): the station runs from station/station.mjs, its engine and every workspace package inside it, instead of
 // service/*.ts by type stripping (26 MB more RSS and twice the start time, A1 §2) and without node_modules (a Bundle
 // has none, and Node refuses to strip types under node_modules). One entry, an ESM file with node:* external:
-//   station.mjs   service/src.ts: the station process.
+//   station.mjs   src/src.ts: the station process.
 // The workspace packages resolve to their TypeScript sources (export condition "source"); __PF_VERSION__ and
-// __PF_COMMIT__ are stamped as bin/pf's build stamps them (packages/pf-cli/scripts/build.mjs), so the station's
+// __PF_COMMIT__ are stamped as bin/pf's build stamps them (apps/pf/scripts/build.mjs), so the station's
 // /status reports the version `bin/pf --json version` does.
 //
 // The files the station finds beside its own sources stay where they were: a service or session adapter module at <rel> that reads
@@ -14,8 +14,8 @@
 // extensions, the skills) at the same paths. import.meta.main is true only in an entry. Any other import.meta use, an
 // import.meta.url outside those roots (its file is not in a Bundle), an import esbuild cannot resolve, or a dynamic
 // import of a computed specifier (it would resolve against station/ at run time) fails the build — but one: the pf
-// kernel's source-mode verb loading (pf-cli kernel/command.ts), which never runs here because kernel/verbs-index.ts is
-// replaced by the table of the verb modules present, as bin/pf's build replaces it (packages/pf-cli/scripts/build.mjs).
+// kernel's source-mode verb loading (apps/pf/src/kernel/command.ts), which never runs here because kernel/verbs-index.ts is
+// replaced by the table of the verb modules present, as bin/pf's build replaces it (apps/pf/scripts/build.mjs).
 //
 //   node build-station.mjs --out DIR [--version V] [--commit C] [--metafile F]
 //
@@ -27,12 +27,12 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSy
 import { dirname, extname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { alias, notice } from '../../../packages/pf-cli/scripts/third-party.mjs';
+import { alias, notice } from '../../pf/scripts/third-party.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 /** The repository root: esbuild's working directory, so the bundle's module comments name sources relative to it. */
 const repo = resolve(here, '..', '..', '..');
-export const service = resolve(repo, 'apps/workstation/service');
+export const service = resolve(repo, 'apps/station/src');
 export const session = join(repo, 'packages', 'session', 'src');
 /** Output file → entry module under service/. */
 export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts' });
@@ -42,7 +42,7 @@ const loaders = { '.ts': 'ts', '.mts': 'ts', '.mjs': 'js', '.js': 'js' };
 const metaPattern = /\bimport\.meta(\.\w+)/g;
 // A dynamic import whose specifier is not a string literal (a comment's "import(" followed by a name counts too).
 const computedImport = /\bimport\(\s*[A-Za-z_$]/;
-const pfKernel = join(repo, 'packages', 'pf-cli', 'src', 'kernel');
+const pfKernel = join(repo, 'apps', 'pf', 'src', 'kernel');
 /** The modules allowed a computed dynamic import (see the header). */
 const computedAllowed = new Set([join(pfKernel, 'command.ts')]);
 
@@ -109,7 +109,7 @@ export async function buildStation({ out, version = 'dev', commit = '', metafile
     target: 'node24',
     conditions: ['source'],
     alias,
-    // the license notice of the third-party code bundled (packages/pf-cli/scripts/third-party.mjs)
+    // the license notice of the third-party code bundled (apps/pf/scripts/third-party.mjs)
     banner: { js: notice() },
     define: { __PF_VERSION__: JSON.stringify(version), __PF_COMMIT__: JSON.stringify(commit) },
     legalComments: 'none',

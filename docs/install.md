@@ -28,7 +28,7 @@ workspace) are defined on the [concepts page](concepts.md).
   acceptance on both architectures.
 - **The Linux desktop app** is an amd64 archive unpacked to
   `~/.local/lib/polyforge-client/<version>/`
-  ([client README](../apps/client/README.md), 「Linux amd64 桌面客户端」). On a
+  ([client README](../apps/desktop/README.md), 「Linux amd64 桌面客户端」). On a
   system with `kernel.apparmor_restrict_unprivileged_userns=1` (the Ubuntu
   24.04 default) its Chromium sandbox needs the AppArmor profile shipped in
   the archive: the app's `launch.sh` does not start until
@@ -315,7 +315,7 @@ with its internal CA; `--scheme http` is accepted only for a loopback bind
 the install passes `--aihub` or it is started later from the host's
 settings. Every parameter — resource limits, the HTTPS front, offline
 installs, reinstalling, moving a host — is documented in
-[apps/workstation/README.md](../apps/workstation/README.md) (in Chinese),
+[apps/station/README.md](../apps/station/README.md) (in Chinese),
 the installer's reference.
 
 Behind a proxy, set the proxy variables (`https_proxy`, `no_proxy`, upper

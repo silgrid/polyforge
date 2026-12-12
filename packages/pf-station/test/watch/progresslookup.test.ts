@@ -18,7 +18,7 @@ import { api, decode, marshal, protocol } from '../../../contract/index.ts';
 import { AihubError } from '@polyforge/hub';
 import { PfError } from '@polyforge/kernel';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import { STATION_ROUTES } from '../../src/engine/station.ts';
+import { STATION_ROUTES } from '../../../../apps/station/src/engine/station.ts';
 import type { WatchHubContext, WatchCtx, WatchFace } from '../../src/watch/index.ts';
 import { RemoteSnapCache, maybeRemoteSnapshot, remoteSnapCap, remoteSnapTTL } from '../../src/watch/progresslookup.ts';
 import { T, dec, fakeCell, fakeHub, fakeRT, jobInfo, json, station, stepIdentity, tempDir, testFns, workItem } from './fixtures.ts';

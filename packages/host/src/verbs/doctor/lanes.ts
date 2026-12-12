@@ -10,7 +10,7 @@
 
 import { cli, decode, go, type GoType, wistatus } from '../../../../contract/index.ts';
 import { ContractVersion, contractErrorText, LaneSet } from '@polyforge/pf-core/workflow';
-import { missingLanes, missingLanesText, projectLaneSets } from '../../../../pf-cli/src/shared/lanes.ts';
+import { missingLanes, missingLanesText, projectLaneSets } from '../../../../../apps/pf/src/shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';
 import type { Row } from './report.ts';
 import { errorText } from '@polyforge/kernel';

@@ -1,7 +1,7 @@
 // Reach: POST /step/call serves step agents only — the caller is the dispatch its step token names; a task token
 // is refused by the guard, the user face by the route (DAEMON-403). No other entry point here is a route.
 
-import type { Route, Router } from '../../../pf-station/src/routes/index.ts';
+import type { Route, Router } from '../../../../apps/station/src/routes/index.ts';
 import { stepCallHandler } from './stepcall.ts';
 import type { StepDeps } from './types.ts';
 

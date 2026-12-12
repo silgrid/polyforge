@@ -15,7 +15,7 @@ import { build } from '../build.mjs';
 import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey } from './fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const { chromium } = createRequire(join(here, '..', '..', 'client', 'package.json'))('playwright');
+const { chromium } = createRequire(join(here, '..', '..', 'desktop', 'package.json'))('playwright');
 
 // The site block of the VM Caddyfile: SITE_CADDYFILE names it (the release kit's vm/files/Caddyfile.tmpl), else the
 // comparison is skipped.

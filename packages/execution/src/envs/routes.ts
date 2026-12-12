@@ -8,7 +8,7 @@
 
 import { ERROR_CODES, go, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
-import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, type RouteRequest } from '../../../pf-station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
 import { deployEnv, listEnvs, projectOf, showEnv, type EnvsContext } from './deploy.ts';
 import { checkTarget, setHostValue } from './hostconfig.ts';
 

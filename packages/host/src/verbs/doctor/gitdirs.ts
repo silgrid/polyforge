@@ -26,7 +26,7 @@ import type { AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, DirArtifacts, DirRepos, Identity } from '../../../../execution/src/capsule/index.ts';
 import { decode, wistatus } from '../../../../contract/index.ts';
 import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
-import { projectOfRef } from '../../../../pf-cli/src/kernel/context.ts';
+import { projectOfRef } from '../../../../../apps/pf/src/kernel/context.ts';
 import { readDir, walkDir } from './gofs.ts';
 import { isNotExist, pathError } from '@polyforge/pf-core/gostd';
 import { ownsCapsule, proxyClient, type DoctorRun, type Env } from './ladder.ts';

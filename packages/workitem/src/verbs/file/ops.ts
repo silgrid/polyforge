@@ -16,10 +16,10 @@ import { afterDependenciesOf } from '@polyforge/pf-core/workflow';
 import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '../../../../contract/index.ts';
 import { milestoneAfterCutoff } from '../../../../host/src/release/index.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
-import type { Op, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
-import { callEngine } from '../../../../pf-cli/src/transport/index.ts';
-import { displayName } from '../../../../pf-cli/src/shared/wi.ts';
-import { decodeLoose } from '../../../../pf-cli/src/verbs/exec/shared.ts';
+import type { Op, RawJSON } from '../../../../../apps/pf/src/kernel/op.ts';
+import { callEngine } from '../../../../../apps/pf/src/transport/index.ts';
+import { displayName } from '../../../../../apps/pf/src/shared/wi.ts';
+import { decodeLoose } from '../../../../../apps/pf/src/verbs/exec/shared.ts';
 
 /** The work-item states that end a work item. */
 const terminal = new Set(wistatus.TerminalStatuses);

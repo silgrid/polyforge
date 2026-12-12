@@ -25,7 +25,7 @@ VERIFY_OUT=$L/verify
 codes=$VERIFY_OUT/exit-codes.tsv
 all=("${VERIFY_ITEMS[@]}" build-web)
 run mkdir -p "$VERIFY_OUT"
-build_web() { sub build-web "$P/client" npm run build:web -- --outDir "$W/web" --emptyOutDir; }
+build_web() { sub build-web "$P/desktop" npm run build:web -- --outDir "$W/web" --emptyOutDir; }
 last_rc() { awk -F '\t' -v s="$1" '$1 == s { rc = $2 } END { print rc }' "$codes" 2> /dev/null; }
 
 if dry; then

@@ -670,8 +670,8 @@ func TestW254NewDocsClean(t *testing.T) {
 func TestW254InTreePointersFollowMoves(t *testing.T) {
 	root := w254Root(t)
 	var stale []string
-	if cli := w254Read(t, "packages/pf-cli/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {
-		stale = append(stale, "packages/pf-cli/src/kernel/command.ts's extension-point pointer strings still name no docs/extending.md location")
+	if cli := w254Read(t, "apps/pf/src/kernel/command.ts"); !strings.Contains(cli, "docs/extending.md") {
+		stale = append(stale, "apps/pf/src/kernel/command.ts's extension-point pointer strings still name no docs/extending.md location")
 	}
 	if ext := w254Read(t, "skills/polyforge/verbs/extensions.md"); !strings.Contains(ext, "docs/extending.md") {
 		stale = append(stale, "skills/polyforge/verbs/extensions.md points at no docs/extending.md location")

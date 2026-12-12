@@ -1,4 +1,4 @@
-// carries: packages/files/src/www.ts apps/workstation/service/station.ts packages/files/src/preview.ts
+// carries: packages/files/src/www.ts apps/station/src/station.ts packages/files/src/preview.ts
 // Static files: /files/<workspace>/<path> of a registered workspace's www/, served on the preview origin alone behind
 // the host login, read-only, never a listing, never a path out of www/.
 import assert from 'node:assert/strict';
@@ -13,9 +13,9 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { contentType } from '../src/www.ts';
-import { later } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { later } from '../../../apps/station/test/fixtures/teardown.ts';
 
 const T = { timeout: 30_000 };
 const password = 'www-fixture';

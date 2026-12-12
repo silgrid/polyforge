@@ -15,5 +15,8 @@
   "scripts": {
     "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@polyforge/station": "0.3.0"
   }
 }

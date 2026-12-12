@@ -31,7 +31,7 @@ func TestGeneratedDocListsAreFresh(t *testing.T) {
 func copyTree(t *testing.T) string {
 	t.Helper()
 	src, dst := repoRoot(t), t.TempDir()
-	files := []string{"docs/reference/commands.md", "packages/pf-cli/src/kernel/command.ts"}
+	files := []string{"docs/reference/commands.md", "apps/pf/src/kernel/command.ts"}
 	for _, rel := range files {
 		raw, err := os.ReadFile(filepath.Join(src, rel))
 		if err != nil {

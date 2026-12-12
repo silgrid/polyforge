@@ -2,6 +2,6 @@
   "commit": "051eae9ba00334dcc309c188aff19108470579db",
   "describe": "v0.3.0-rc.2-314-g051eae9ba",
   "pf_under_test": "this tree's pf",
-  "command": "node packages/pf-cli/test/replay/record.ts --pf '<pf>' --only TestAihubServerVerbHelpOnlyExitGoldens,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
+  "command": "node apps/pf/test/replay/record.ts --pf '<pf>' --only TestAihubServerVerbHelpOnlyExitGoldens,TestHelpRegistryListsTheExtensionsTopic,TestUsageErrors",
   "recorded_at": "2026-12-08T12:21:51.521Z"
 }

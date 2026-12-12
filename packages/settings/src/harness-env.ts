@@ -4,8 +4,8 @@ import { dirname, join } from 'node:path';
 import { claudeStepEnv } from '../../session/src/runtime/spawn/index.ts';
 import { secretLikeName } from '../../contract/src/index.ts';
 import { claudeManagedSettingsEnv, claudeSignInEnv } from '../../session/src/adapters/claude-auth-env.ts';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import { configObject, markerKey, readNative, writePrivate } from './model-connections.ts';
 import type { NativeFile } from './model-connections.ts';
 

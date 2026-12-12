@@ -391,7 +391,7 @@ VF=$(VERIFY_PARALLEL=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-
 VFP=$(VERIFY_PARALLEL_MAX_LOAD=100000 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 ok 'verify（dry-run，分路）：test-browser（Playwright workers 4）、segfetch-test、其余 station 两项、其余 6 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
   [[ $1 == *"4 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 4） | segfetch-test | bundle-test site-test | typecheck test-unit test-e2e-workstation test-desktop service-typecheck service-test"* &&
-     $1 == *"CLIENT_BROWSER_WORKERS=4 npm run test:browser"* && $1 == *"(cd /w/source/apps/client && npm run typecheck)"* &&
+     $1 == *"CLIENT_BROWSER_WORKERS=4 npm run test:browser"* && $1 == *"(cd /w/source/apps/desktop && npm run typecheck)"* &&
      $1 != *"flock $2 unshare"* ]]' _ "$VFP" "$HEAVY_LOCK"
 VFPO=$(VERIFY_PARALLEL_MAX_LOAD=100000 VERIFY_BROWSER_WORKERS=3 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
 ok 'verify（dry-run，分路）：VERIFY_BROWSER_WORKERS 可覆盖默认值' bash -c '
@@ -699,28 +699,28 @@ ok '实跑 run_to 返回命令的退出码' bash -c '. "$1"; DRY=0; run_to /dev/
 # is drift. The snapshot is a whole checkout (W/source): a tracked directory called release (tools/release,
 # workflows/release) is part of it.
 SN=$T/snap
-mkdir -p "$SN/source/apps/client/src" "$SN/source/apps/client/node_modules/x" "$SN/source/apps/workstation/service" \
+mkdir -p "$SN/source/apps/desktop/src" "$SN/source/apps/desktop/node_modules/x" "$SN/source/apps/station" \
   "$SN/source/workflows/release" "$SN/source/node_modules/y"
-echo a > "$SN/source/apps/client/src/a.ts"
-echo b > "$SN/source/apps/workstation/service/b.ts"
+echo a > "$SN/source/apps/desktop/src/a.ts"
+echo b > "$SN/source/apps/station/b.ts"
 echo w > "$SN/source/workflows/release/workflow.yaml"
-echo m > "$SN/source/apps/client/node_modules/x/m.js"
+echo m > "$SN/source/apps/desktop/node_modules/x/m.js"
 echo y > "$SN/source/node_modules/y/y.js"
-ln -s src/a.ts "$SN/source/apps/client/link"
+ln -s src/a.ts "$SN/source/apps/desktop/link"
 fp=$(fingerprint_snapshot "$SN/source" "$SN")
 eq '指纹 = 清单的 sha256' "$fp" bash -c 'sha256sum "$1" | cut -d " " -f1' _ "$SN/source-files.sha256"
 eq '清单有 3 个文件（node_modules 不算，workflows/release 算）' 3 bash -c 'wc -l < "$1"' _ "$SN/source-files.sha256"
 ok '清单含 workflows/release（名为 release 的跟踪目录）' grep -q '  ./workflows/release/workflow.yaml$' "$SN/source-files.sha256"
-eq '符号链接单独记录' 'symlink ./apps/client/link -> src/a.ts' cat "$SN/source-symlinks.txt"
+eq '符号链接单独记录' 'symlink ./apps/desktop/link -> src/a.ts' cat "$SN/source-symlinks.txt"
 ok '未改动：快照不变' assert_snapshot "$SN"
-mkdir -p "$SN/source/apps/client/out" "$SN/source/apps/client/.cache" "$SN/source/apps/client/release"
-echo o > "$SN/source/apps/client/out/main.js"; echo c > "$SN/source/apps/client/.cache/c"; echo r > "$SN/source/apps/client/release/r.zip"
-echo m2 > "$SN/source/apps/client/node_modules/x/m2.js"
+mkdir -p "$SN/source/apps/desktop/out" "$SN/source/apps/desktop/.cache" "$SN/source/apps/desktop/release"
+echo o > "$SN/source/apps/desktop/out/main.js"; echo c > "$SN/source/apps/desktop/.cache/c"; echo r > "$SN/source/apps/desktop/release/r.zip"
+echo m2 > "$SN/source/apps/desktop/node_modules/x/m2.js"
 ok '构建产物与依赖不算改动（client 的 release/ 也不算）' assert_snapshot "$SN"
 echo changed > "$SN/source/workflows/release/workflow.yaml"
 no 'workflows/release 被改：快照变了' assert_snapshot "$SN"
 echo w > "$SN/source/workflows/release/workflow.yaml"
-echo changed > "$SN/source/apps/client/src/a.ts"
+echo changed > "$SN/source/apps/desktop/src/a.ts"
 no '源文件被改：快照变了' assert_snapshot "$SN"
 ok '漂移清单已写出' test -s "$SN/snapshot-drift.txt"
 
@@ -728,10 +728,10 @@ ok '漂移清单已写出' test -s "$SN/snapshot-drift.txt"
 # The snapshot is a workspaces checkout: electron in the root node_modules, the client's node_modules/electron a link
 # to it (snapshot_deps), the client's tsconfig extending the root tsconfig.base.json.
 RD=$T/rds
-mkdir -p "$RD/bin" "$RD/src/node_modules/electron/dist" "$RD/src/apps/client/node_modules"
+mkdir -p "$RD/bin" "$RD/src/node_modules/electron/dist" "$RD/src/apps/desktop/node_modules"
 printf '#!/bin/sh\nexit 0\n' > "$RD/src/node_modules/electron/dist/electron"
-ln -s ../../../node_modules/electron "$RD/src/apps/client/node_modules/electron"
-echo '{}' > "$RD/src/apps/client/package.json"
+ln -s ../../../node_modules/electron "$RD/src/apps/desktop/node_modules/electron"
+echo '{}' > "$RD/src/apps/desktop/package.json"
 echo '{}' > "$RD/src/tsconfig.base.json"
 # The build needs the root node_modules (npm's PATH and node's resolution walk up to it) and tsconfig.base.json; it
 # succeeds then; every call is logged.
@@ -739,13 +739,13 @@ printf '#!/bin/sh\necho "npm $* @ $(pwd)" >> "%s/npm-calls"\ncase "$2" in build)
 printf '#!/bin/sh\n[ "$1" = -a ] && shift\nexec "$@"\n' > "$RD/bin/xvfb-run"
 chmod +x "$RD/bin/npm" "$RD/bin/xvfb-run" "$RD/src/node_modules/electron/dist/electron"
 ok 'run-desktop-smoke：源码副本保持仓库布局（根 node_modules 与 tsconfig.base.json）' \
-  env PATH="$RD/bin:$PATH" bash "$LIB/run-desktop-smoke.sh" source "$RD/src/apps/client" "$RD/out"
-ok 'run-desktop-smoke：先 build 再 test:desktop（在副本的 apps/client 里）' bash -c '
-  [[ $(cat "$1/npm-calls") == "npm run build @ $1/out/source/apps/client"$'"'"'\n'"'"'"npm run test:desktop @ $1/out/source/apps/client" ]]' _ "$RD"
+  env PATH="$RD/bin:$PATH" bash "$LIB/run-desktop-smoke.sh" source "$RD/src/apps/desktop" "$RD/out"
+ok 'run-desktop-smoke：先 build 再 test:desktop（在副本的 apps/desktop 里）' bash -c '
+  [[ $(cat "$1/npm-calls") == "npm run build @ $1/out/source/apps/desktop"$'"'"'\n'"'"'"npm run test:desktop @ $1/out/source/apps/desktop" ]]' _ "$RD"
 ok 'run-desktop-smoke：副本的根 node_modules、client 的 node_modules 是指向快照的链接' bash -c '
-  [[ $(readlink "$1/out/source/node_modules") == "$1/src/node_modules" && $(readlink "$1/out/source/apps/client/node_modules") == "$1/src/apps/client/node_modules" ]]' _ "$RD"
+  [[ $(readlink "$1/out/source/node_modules") == "$1/src/node_modules" && $(readlink "$1/out/source/apps/desktop/node_modules") == "$1/src/apps/desktop/node_modules" ]]' _ "$RD"
 ok 'run-desktop-smoke：test:desktop 在副本 client 里找到 node_modules/electron/dist/electron（经链接到根）' \
-  env PATH="$RD/bin:$PATH" bash "$LIB/run-desktop-smoke.sh" source "$RD/src/apps/client" "$RD/out2"
+  env PATH="$RD/bin:$PATH" bash "$LIB/run-desktop-smoke.sh" source "$RD/src/apps/desktop" "$RD/out2"
 
 # ---------------------------------------------------------------- distribution channel (vm/, steps stage rehearse publish-vm prune-vm)
 for s in stage rehearse publish-vm prune-vm; do
@@ -932,22 +932,22 @@ ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 s
   grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1" && ! grep -q "\"src.ts\")" "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
 ok '指纹不算 SwiftPM 构建产物（.build、.swiftpm）' bash -c '[[ " ${0} " == *" .build "* && " ${0} " == *" .swiftpm "* ]]' "${PRUNE_NAMES[*]}"
-ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、station、hostop、site、android、ios、packages）' \
-  python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/client" workstation="$APPS/workstation" station="$APPS/station" hostop="$APPS/hostop" \
+ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（desktop、pf、station、hostop、site、android、ios、packages）' \
+  python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/desktop" pf="$APPS/pf" station="$APPS/station" hostop="$APPS/hostop" \
   site="$APPS/site" android="$APPS/android" ios="$APPS/ios" packages="$REPO/packages"
 KT=$T/knobs
-mkdir -p "$KT/ws/service/test" "$KT/ws/hub"
-printf 'const a = process.env.PF_NEW_TEST_KNOB;\n' > "$KT/ws/service/x.ts"
-printf 'const a = process.env.PF_ONLY_IN_TESTS_TEST;\n' > "$KT/ws/service/test/y.test.ts"
-printf 'const b = process.env.PF_ONLY_IN_TESTS_TEST;\n' > "$KT/ws/service/z.test.ts"
+mkdir -p "$KT/ws/src/test" "$KT/ws/hub"
+printf 'const a = process.env.PF_NEW_TEST_KNOB;\n' > "$KT/ws/src/x.ts"
+printf 'const a = process.env.PF_ONLY_IN_TESTS_TEST;\n' > "$KT/ws/src/test/y.test.ts"
+printf 'const b = process.env.PF_ONLY_IN_TESTS_TEST;\n' > "$KT/ws/src/z.test.ts"
 printf '# name\tkind\tclass\treach\twhere\tnote\n' > "$KT/empty.tsv"
-printf 'PF_NEW_TEST_KNOB\tenv\ttest\tenv\tworkstation/service/x.ts\tfixture\n' > "$KT/reg.tsv"
-no 'inventory：产品代码读未登记的测试开关 → 失败' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/empty.tsv" workstation="$KT/ws"
-ok 'inventory：登记后通过（测试文件里的开关不算）' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/reg.tsv" workstation="$KT/ws"
+printf 'PF_NEW_TEST_KNOB\tenv\ttest\tenv\tstation/src/x.ts\tfixture\n' > "$KT/reg.tsv"
+no 'inventory：产品代码读未登记的测试开关 → 失败' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/empty.tsv" station="$KT/ws"
+ok 'inventory：登记后通过（测试文件里的开关不算）' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/reg.tsv" station="$KT/ws"
 printf '// Test knob: tune me\nconst x = 1;\n' > "$KT/ws/hub/new.mjs"
-no 'inventory：新文件有测试专用标记而 knobs.tsv 没覆盖 → 失败' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/reg.tsv" workstation="$KT/ws"
+no 'inventory：新文件有测试专用标记而 knobs.tsv 没覆盖 → 失败' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/reg.tsv" station="$KT/ws"
 printf 'PF_X_TEST\tenv\tnope\tenv\tw/x\tbad class\n' > "$KT/bad.tsv"
-no 'knobs.tsv：未知 class → 拒绝' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/bad.tsv" workstation="$KT/ws"
+no 'knobs.tsv：未知 class → 拒绝' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/bad.tsv" station="$KT/ws"
 jq -n '[{Config: {Env: ["PATH=/bin", "SEGFETCH_STALL_SECONDS=1"], Cmd: ["/x"], Entrypoint: null}}]' > "$KT/inspect-bad.json"
 jq -n '[{Config: {Env: ["PATH=/bin", "NODE_ENV=production"], Cmd: ["/opt/polyforge/station/station.mjs"], Entrypoint: ["/e.sh"]}}]' > "$KT/inspect-ok.json"
 no 'image-inspect：镜像 Env 设了 SEGFETCH_STALL_SECONDS → 失败' python3 -I "$LIB/knob-audit.py" image-inspect --registry "$LIB/knobs.tsv" "$KT/inspect-bad.json"
@@ -1037,7 +1037,7 @@ ok 'android-smoke（dry-run）：本次 linux-amd64 原生 tar 的 station/web�
      $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
 ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三个原生 tar 的解包、Mac 的 app.asar、APK 都查' bash -c '
-  for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation station=/w/source/apps/station hostop=/w/source/apps/hostop site=/w/source/apps/site" \
+  for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/desktop pf=/w/source/apps/pf station=/w/source/apps/station hostop=/w/source/apps/hostop site=/w/source/apps/site" \
     "packages=/w/source/packages" "/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.tar.zst" "/w/aihub/polyforge-aihub-0.3.0-dev.26-amd64.tar.zst" \
     "/w/bundle-check/darwin-arm64/bin /w/bundle-check/darwin-arm64/web /w/bundle-check/darwin-arm64/station /w/bundle-check/darwin-arm64/hostop" \
     "/w/mac-verify-asar/out" "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
@@ -1046,7 +1046,7 @@ ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三�
 # Bundle's pf component (bin/pf, one node script without an extension) is shipped JS like web and station.
 KW=$T/knob-run
 X=$KW/w/bundle-check/linux-amd64
-mkdir -p "$KW/w/source/apps/workstation" "$KW/w/source/apps/station" "$KW/w/source/apps/hostop" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" "$X/bin" "$X/web" "$X/station" "$X/hostop"
+mkdir -p "$KW/w/source/apps/pf" "$KW/w/source/apps/station" "$KW/w/source/apps/hostop" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" "$X/bin" "$X/web" "$X/station" "$X/hostop"
 printf 'export const x = 1;\n' > "$KW/w/source/packages/pf-x/src/x.ts"
 printf 'const t = process.env.PF_PKG_ONLY_IN_TESTS_TEST;\n' > "$KW/w/source/packages/pf-x/test/x.test.ts"
 printf '<!doctype html>\n' > "$X/web/index.html"; printf 'export const s = 1;\n' > "$X/station/station.mjs"; printf 'export {};\n' > "$X/hostop/hostop.mjs"
@@ -1867,21 +1867,21 @@ no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' 
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
-mkdir -p "$PV/client/src/renderer" "$PV/client/out" "$PV/workstation" "$PV/station" "$PV/hostop" "$PV/site" "$PV/android" "$PV/ios"
-cp -a "$VMS/out/." "$PV/client/out/" && cp "$VMS/package.json" "$PV/client/package.json"
-sed -i '/^autoUpdater$/d; $ a 检查更新…' "$PV/client/out/main/index.js"
+mkdir -p "$PV/desktop/src/renderer" "$PV/desktop/out" "$PV/pf" "$PV/station" "$PV/hostop" "$PV/site" "$PV/android" "$PV/ios"
+cp -a "$VMS/out/." "$PV/desktop/out/" && cp "$VMS/package.json" "$PV/desktop/package.json"
+sed -i '/^autoUpdater$/d; $ a 检查更新…' "$PV/desktop/out/main/index.js"
 # A probe beside ui-check.mjs: a literal held in a constant and used as hasText (ui-literals.py's ASSIGNED case).
 printf 'const wanted = `旧版镜像（${seed}）`;\nawait row.locator("code").filter({ hasText: wanted }).waitFor();\n' > "$T/ui-probe.mjs"
 python3 -I "$LIB/smoke/ui-literals.py" --list "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs" > "$T/pv-literals.txt"
-awk '{ print "export const t = \"" $0 "\";" }' "$T/pv-literals.txt" > "$PV/client/src/renderer/all.ts"
-ok 'ui-literals.py：ui-check 与探针的界面字面量都在客户端源码里 → 0' python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/client/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs"
-sed -i '/Bundle 版本/d; /旧版镜像/d' "$PV/client/src/renderer/all.ts"
-UL_OUT=$(python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/client/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs" 2>&1)
+awk '{ print "export const t = \"" $0 "\";" }' "$T/pv-literals.txt" > "$PV/desktop/src/renderer/all.ts"
+ok 'ui-literals.py：ui-check 与探针的界面字面量都在客户端源码里 → 0' python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/desktop/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs"
+sed -i '/Bundle 版本/d; /旧版镜像/d' "$PV/desktop/src/renderer/all.ts"
+UL_OUT=$(python3 -I "$LIB/smoke/ui-literals.py" --root "$PV/desktop/src" "$LIB/smoke/ui-check.mjs" "$T/ui-probe.mjs" 2>&1)
 UL_RC=$?
 ok 'ui-literals.py：改名后的按钮与常量（dev.27 的「主机版本」→「Bundle 版本」那类）一次全列出来 → 1' bash -c '[[ $1 == 1 && $2 == *"Bundle 版本"* && $2 == *"旧版镜像（"* ]]' _ "$UL_RC" "$UL_OUT"
 printf 'await page.getByText(`Bundle 版本 0.3.0-rc.1`).waitFor();\n' > "$T/ui-rc.mjs"
 eq 'ui-literals.py：rc 版本号与 dev 版本号一样是数据，不是界面文字' 'Bundle 版本' python3 -I "$LIB/smoke/ui-literals.py" --list "$T/ui-rc.mjs"
-ok 'ui-literals.py：真 V 的客户端源码里能找到全部字面量（冻结前的状态）' python3 -I "$LIB/smoke/ui-literals.py" --root "$APPS/client/src" "$LIB/smoke/ui-check.mjs"
+ok 'ui-literals.py：真 V 的客户端源码里能找到全部字面量（冻结前的状态）' python3 -I "$LIB/smoke/ui-literals.py" --root "$APPS/desktop/src" "$LIB/smoke/ui-check.mjs"
 PC_OUT=$(env PF_RELEASE_CONFIG="$T/release.env" bash "$KIT/precheck.sh" --product-root "$PV" --work "$T/pc" 2>&1)
 PC_RC=$?
 ok 'precheck.sh：冻结前对 V 跑 R 的检查（verify-mac 静态、界面字面量、开关清单、冒烟脚本语法），失败一次全列出，退出码 1' bash -c '
@@ -1956,26 +1956,26 @@ ok 'dev-release.sh 经看门狗跑每一步，失败时打印看门狗的原因'
 # handoff on it, no network, no Docker; npm, node, unshare and xvfb-run are stubs (VS) that log, build a page, install
 # a node_modules and fail the checks VS/fail names.
 FR=$T/frepo
-mkdir -p "$FR/tools" "$FR/apps/client/src" "$FR/apps/workstation/service" "$FR/apps/site/test" "$FR/workflows/release"
+mkdir -p "$FR/tools" "$FR/apps/desktop/src" "$FR/apps/station" "$FR/apps/site/test" "$FR/workflows/release"
 mkdir -p "$FR/tools/release" && tar -C "$KIT" --exclude=./state --exclude=__pycache__ -cf - . | tar -x -C "$FR/tools/release"
-printf '{"name": "polyforge", "workspaces": ["apps/client"]}\n' > "$FR/package.json"
+printf '{"name": "polyforge", "workspaces": ["apps/desktop"]}\n' > "$FR/package.json"
 printf '{"lockfileVersion": 3, "packages": {"": {}}}\n' > "$FR/package-lock.json"
 echo '{}' > "$FR/tsconfig.base.json"
 printf 'node_modules/\n' > "$FR/.gitignore"
-printf '{"name": "polyforge-client", "version": "0.3.0"}\n' > "$FR/apps/client/package.json"
-printf '{"name": "polyforge-station"}\n' > "$FR/apps/workstation/service/package.json"
-echo 'export const x = 1;' > "$FR/apps/client/src/a.ts"
+printf '{"name": "polyforge-client", "version": "0.3.0"}\n' > "$FR/apps/desktop/package.json"
+printf '{"name": "polyforge-station"}\n' > "$FR/apps/station/package.json"
+echo 'export const x = 1;' > "$FR/apps/desktop/src/a.ts"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/segfetch.test.sh"
 printf '#!/bin/sh\nexit 0\n' > "$FR/apps/site/test/install-mac.test.sh"
 chmod +x "$FR/apps/site/test/segfetch.test.sh" "$FR/apps/site/test/install-mac.test.sh"
 echo 'name: release' > "$FR/workflows/release/workflow.yaml"
 mkdir -p "$FR/workflows/_shared/scripts" "$FR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FR/workflows/_shared/scripts/"
 printf 'env_umask=022\nenv_tool=bash\n' > "$FR/.polyforge/verify-scope.conf"
-ln -s ../client/src/a.ts "$FR/apps/workstation/link.ts"
+ln -s ../desktop/src/a.ts "$FR/apps/station/link.ts"
 fr_git() { git -C "$FR" -c user.name=t -c user.email=t@example.invalid "$@"; }
 fr_git init -q -b main && fr_git add -A && fr_git commit -qm 'first'
 FR_C1=$(git -C "$FR" rev-parse HEAD)
-echo 'export const x = 2;' > "$FR/apps/client/src/a.ts"
+echo 'export const x = 2;' > "$FR/apps/desktop/src/a.ts"
 fr_git commit -qam 'second'
 FR_C2=$(git -C "$FR" rev-parse HEAD)
 mkdir -p "$FR/node_modules/ignored"   # ignored: a checkout with an install is still clean
@@ -1995,12 +1995,12 @@ no 'freeze：HEAD 不是 --commit → 拒绝' frz WANT_COMMIT="$FR_C1"
 ok 'freeze：干净、detached、HEAD = --commit → 整仓 git archive 成快照' frz WANT_COMMIT="$FR_C2" LAST_COMMIT="$FR_C1" LAST_VERSION=0.3.0-dev.28
 eq 'freeze：W/source-commit.txt 是 HEAD' "$FR_C2" cat "$FW/w/source-commit.txt"
 ok 'freeze：快照是整个提交（apps、根锁文件、tools/release、workflows/release、符号链接），不带被忽略的 node_modules' bash -c '
-  [[ -f $1/source/apps/client/package.json && -f $1/source/package-lock.json && -f $1/source/tools/release/dev-release.sh &&
-     -f $1/source/workflows/release/workflow.yaml && -L $1/source/apps/workstation/link.ts && ! -e $1/source/node_modules && -s $1/source.tar ]]' _ "$FW/w"
+  [[ -f $1/source/apps/desktop/package.json && -f $1/source/package-lock.json && -f $1/source/tools/release/dev-release.sh &&
+     -f $1/source/workflows/release/workflow.yaml && -L $1/source/apps/station/link.ts && ! -e $1/source/node_modules && -s $1/source.tar ]]' _ "$FW/w"
 ok 'freeze：指纹清单含 tools/release 与 workflows/release，符号链接单独记' bash -c '
   grep -q "  ./tools/release/dev-release.sh$" "$1/source-files.sha256" && grep -q "  ./workflows/release/workflow.yaml$" "$1/source-files.sha256" &&
-  grep -qx "symlink ./apps/workstation/link.ts -> ../client/src/a.ts" "$1/source-symlinks.txt"' _ "$FW/w"
-eq 'freeze：与上次发布的提交比（git diff --name-status）' $'M\tapps/client/src/a.ts' cat "$FW/w/source-changes-vs-last.txt"
+  grep -qx "symlink ./apps/station/link.ts -> ../desktop/src/a.ts" "$1/source-symlinks.txt"' _ "$FW/w"
+eq 'freeze：与上次发布的提交比（git diff --name-status）' $'M\tapps/desktop/src/a.ts' cat "$FW/w/source-changes-vs-last.txt"
 ok 'freeze：没有上次的提交（dev.28 及以前）→ 说明不比较' bash -c 'frz_out=$(env DRY=0 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W="$1/w2" L="$1/l" bash "$2/lib/steps/freeze.sh" 2>&1) &&
   [[ $frz_out == *"没有记录提交号"* && ! -e $1/w2/source-changes-vs-last.txt ]]' _ "$FW" "$FRK"
 eq 'resume_source_ok：同一个提交' '' bash -c '. "$1"; resume_source_ok "$2" "$2"' _ "$FRK/lib/common.sh" "$FR_C2"
@@ -2011,32 +2011,32 @@ ok 'freeze（dry-run）：git archive 本 checkout 的 HEAD → /w/source.tar �
 DPD=$(DRY=1 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=x W=/w L=/l bash "$LIB/steps/deps.sh" 2>&1)
 ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 node_modules/electron 链到根，再装 Electron 二进制' bash -c '
   [[ $1 == *"(cd /w/source && flock "*" npm ci --include=dev --ignore-scripts --no-audit --no-fund) > /l/deps-npm-ci.log"* &&
-     $1 == *"ln -s ../../../node_modules/electron /w/source/apps/client/node_modules/electron"* &&
-     $1 == *"(cd /w/source/apps/client && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
+     $1 == *"ln -s ../../../node_modules/electron /w/source/apps/desktop/node_modules/electron"* &&
+     $1 == *"(cd /w/source/apps/desktop && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
 # rc.1: a release shell's umask 077 left node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
 # snapshot's node_modules mounted) could not resolve @polyforge/session; a deps re-run kept the 0700 directory (npm ci
 # empties node_modules, it does not recreate it). The kit runs under umask 022 now (dev-release.sh, precheck.sh: the
 # entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory
 # kept); the stub node is electron's install.js (the binary under the root's node_modules/electron, through the link).
 SD=$T/sdeps
-mkdir -p "$SD/bin" "$SD/src/apps/client" "$SD/src/packages/session"
-echo '{"packages": {"": {}, "apps/client": {}, "packages/session": {}, "node_modules/electron": {}}}' > "$SD/src/package-lock.json"
+mkdir -p "$SD/bin" "$SD/src/apps/desktop" "$SD/src/packages/session"
+echo '{"packages": {"": {}, "apps/desktop": {}, "packages/session": {}, "node_modules/electron": {}}}' > "$SD/src/package-lock.json"
 printf '#!/bin/sh\nmkdir -p node_modules/@polyforge/session node_modules/electron && echo {} > node_modules/@polyforge/session/package.json\n' > "$SD/bin/npm"
 printf '#!/bin/sh\nmkdir -p node_modules/electron/dist && printf "#!/bin/sh\\n" > node_modules/electron/dist/electron && chmod +x node_modules/electron/dist/electron\n' > "$SD/bin/node"
 chmod +x "$SD/bin/npm" "$SD/bin/node"
 # an earlier install under umask 077: the root's, a workspace's and the client's node_modules 0700, a stale entry
-(umask 077; mkdir -p "$SD/src/node_modules/stale" "$SD/src/packages/session/node_modules/x" "$SD/src/apps/client/node_modules" &&
-  ln -s ../../../node_modules/electron "$SD/src/apps/client/node_modules/electron")
+(umask 077; mkdir -p "$SD/src/node_modules/stale" "$SD/src/packages/session/node_modules/x" "$SD/src/apps/desktop/node_modules" &&
+  ln -s ../../../node_modules/electron "$SD/src/apps/desktop/node_modules/electron")
 ok 'snapshot_deps：之前 077 装过（node_modules 0700），在发布工具的 umask 022 下重装成其他用户可读' bash -c '
   . "$1"; umask 022; PATH="$2/bin:$PATH" DRY=0 snapshot_deps "$2/src" "$2/deps" || exit 1
-  [[ -z $(find "$2/src/node_modules" "$2/src/apps/client/node_modules" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) &&
+  [[ -z $(find "$2/src/node_modules" "$2/src/apps/desktop/node_modules" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) &&
      $(stat -c %a "$2/src/node_modules") == 755 && $(stat -c %a "$2/src/node_modules/@polyforge/session/package.json") == 644 ]]' _ "$LIB/common.sh" "$SD"
 ok 'snapshot_deps：重装前清掉旧的 node_modules（根与各 workspace 的），Electron 二进制经 client 的链接就位' bash -c '
-  [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/session/node_modules && -L $1/src/apps/client/node_modules/electron &&
-     -x $1/src/apps/client/node_modules/electron/dist/electron ]]' _ "$SD"
+  [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/session/node_modules && -L $1/src/apps/desktop/node_modules/electron &&
+     -x $1/src/apps/desktop/node_modules/electron/dist/electron ]]' _ "$SD"
 ok 'deps（dry-run）：先删掉 node_modules 再 npm ci' bash -c '[[ $1 == *"$ rm -rf /w/source/node_modules"*"npm ci --include=dev"* ]]' _ "$DPD"
 ok 'verify（dry-run）：不再复制 pi-web 夹具（整仓快照里本来就有），service 在 apps/ 下，先说明复用门禁记录' bash -c '
-  [[ $1 != *"pi-web"* && $1 == *"(cd /w/source/apps/workstation/service && flock "* && $1 == *"按项复用门禁记录"* && $1 == *"build:web -- --outDir /w/web"* ]]' _ "$VF"
+  [[ $1 != *"pi-web"* && $1 == *"(cd /w/source/apps/station && flock "* && $1 == *"按项复用门禁记录"* && $1 == *"build:web -- --outDir /w/web"* ]]' _ "$VF"
 eq 'VERIFY_ITEMS：verify 的 10 项' 10 bash -c '. "$1"; echo "${#VERIFY_ITEMS[@]}"' _ "$LIB/common.sh"
 ok 'verify-items.sh：每个 VERIFY_ITEMS 都有命令，未知子项报错' bash -c '. "$1"; . "$2"; DRY=1 VERIFY_OUT=/o
   for n in "${VERIFY_ITEMS[@]}"; do [[ $(verify_item "$n" /s /w) == *"> /o/$n.log"* ]] || exit 1; done; ! verify_item nope /s /w 2> /dev/null' _ "$LIB/common.sh" "$LIB/verify-items.sh"
@@ -2074,7 +2074,7 @@ chmod +x "$VS/bin/"*
 : > "$VS/fail"
 # the frozen snapshot installed as the deps step leaves it (snapshot_deps with the stub npm)
 (cd "$FW/w/source" && env VS="$VS" "$VS/bin/npm" ci > /dev/null)
-mkdir -p "$FW/w/source/apps/client/node_modules" && ln -s ../../../node_modules/electron "$FW/w/source/apps/client/node_modules/electron"
+mkdir -p "$FW/w/source/apps/desktop/node_modules" && ln -s ../../../node_modules/electron "$FW/w/source/apps/desktop/node_modules/electron"
 vrf() {   # vrf [VAR=value...]: the real verify step on FW/w with the stubs (its lanes whatever the load); its output on stdout
   env PATH="$VS/bin:$PATH" VS="$VS" DRY=0 MODE=bundle VERSION=0.3.0-dev.29 TAG=dev29 PFX=pf286-dev29- W="$FW/w" L="$FW/l" \
     VERIFY_PARALLEL_MAX_LOAD=100000 "$@" bash "$FRK/lib/steps/verify.sh"
@@ -2093,7 +2093,7 @@ VRF_RC=$?
 ok 'verify：test-browser 失败 → 步骤失败，提示只重跑它' bash -c '[[ $1 != 0 && $2 == *"--resume verify --only test-browser"* ]]' _ "$VRF_RC" "$VRF_OUT"
 : > "$VS/calls"
 no 'verify --only test-unit（失败的 test-browser 沿用本次结果）→ 仍失败' vrf VERIFY_ONLY=test-unit
-ok 'verify --only test-unit：只跑了 test:unit' bash -c '[[ $(cat "$1") == "npm run test:unit @ "*"/apps/client" ]]' _ "$VS/calls"
+ok 'verify --only test-unit：只跑了 test:unit' bash -c '[[ $(cat "$1") == "npm run test:unit @ "*"/apps/desktop" ]]' _ "$VS/calls"
 : > "$VS/fail"; : > "$VS/calls"
 ok 'verify --only test-browser（修好后）→ 只重跑它，全部 0 才通过' vrf VERIFY_ONLY=test-browser
 ok 'verify --only：只调用了 test:browser，其余沿用' bash -c '[[ $(wc -l < "$1") == 1 ]] && grep -q "npm run test:browser" "$1"' _ "$VS/calls"
@@ -2119,17 +2119,17 @@ eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright，再接
   bash -c 'bash "$1" "$2" | cut -f1 | tr "\n" " " | sed "s/ $//"' _ "$LIB/toolchain-fingerprint.sh" "$FW/w/source"
 # Per-check reuse (owner 12-05): what a changed path is an input of (lib/verify-items.sh)
 vh() { bash -c '. "$1"; . "$2"; verify_hits "$3"' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"; }
-eq 'verify_hits：test-desktop 自己的测试文件只是 test-desktop 的输入' test-desktop vh apps/client/test/desktop-smoke.mjs
-eq 'verify_hits：别的客户端测试只属于各自的项（.test.ts 另算进 typecheck）' 'typecheck test-unit' vh apps/client/test/app-menu.test.ts
-ok 'verify_hits：apps/client/src 的文件是全部 5 个客户端项的输入' bash -c '
-  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop; do [[ " $1 " == *" $n "* ]] || exit 1; done' _ "$(vh apps/client/src/main/index.ts)"
+eq 'verify_hits：test-desktop 自己的测试文件只是 test-desktop 的输入' test-desktop vh apps/desktop/test/desktop-smoke.mjs
+eq 'verify_hits：别的客户端测试只属于各自的项（.test.ts 另算进 typecheck）' 'typecheck test-unit' vh apps/desktop/test/app-menu.test.ts
+ok 'verify_hits：apps/desktop/src 的文件是全部 5 个客户端项的输入' bash -c '
+  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop; do [[ " $1 " == *" $n "* ]] || exit 1; done' _ "$(vh apps/desktop/src/main/index.ts)"
 ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 10 && $(wc -w <<< "$2") == 10 ]]' _ \
   "$(vh package-lock.json)" "$(vh tools/release/lib/verify-items.sh)"
 eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题），kit 的别的文件不是任何项的输入' 'site-test -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
 eq 'verify_hits：site 测试读取的 VM stage 和 Caddy 模板只触发 site-test' 'site-test site-test' bash -c 'echo "$1 $2"' _ \
   "$(vh tools/release/vm/lib/stage.mjs)" "$(vh tools/release/vm/files/Caddyfile.tmpl)"
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
-eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/station.test.ts
+eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/station/test/station.test.ts
 # What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
 # native host packer and host operator sources the client's unit tests read, the transcripts the
 # service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.
@@ -2147,7 +2147,7 @@ eq 'verify_hits：tools/test-station.sh 是 station 三项的输入（门禁的 
 eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station 三项的输入' \
   'test-browser test-e2e-workstation bundle-test segfetch-test site-test' vh tools/netns-run.sh
 eq 'verify_hits：playwright.config.ts 也是 test-unit 的输入（playwright-slots.test.ts 读它的 SLOT_PORTS）' yes has \
-  "$(vh apps/client/playwright.config.ts)" test-unit
+  "$(vh apps/desktop/playwright.config.ts)" test-unit
 # The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
 # is one of its inputs (test/inputs-reach.mjs; it reads the globs verify_inputs prints).
 for n in "${VERIFY_ITEMS[@]}"; do verify_inputs "$n" | sed "s|^|$n\t|"; done > "$T/inputs.tsv"
@@ -2280,11 +2280,11 @@ fr_move() {   # fr_move FROM TO: a commit on top of C2 that moves FROM to TO (sa
     GIT_INDEX_FILE=$idx git -C "$FR" update-index --force-remove "$1" && tree=$(GIT_INDEX_FILE=$idx git -C "$FR" write-tree) &&
     fr_git commit-tree "$tree" -p "$FR_C2" -m "move $1"
 }
-FR_MOVE=$(fr_move apps/client/src/a.ts docs/a.ts)
+FR_MOVE=$(fr_move apps/desktop/src/a.ts docs/a.ts)
 FR_DOC=$(fr_commit docs/x.md 'docs only')
 FR_GO=$(fr_commit internal/x.go 'package x')   # a path no check reads
-FR_DESKTOPTEST=$(fr_commit apps/client/test/desktop-smoke.mjs '// changed smoke')
-FR_SRC=$(fr_commit apps/client/src/b.ts 'export const b = 1;')
+FR_DESKTOPTEST=$(fr_commit apps/desktop/test/desktop-smoke.mjs '// changed smoke')
+FR_SRC=$(fr_commit apps/desktop/src/b.ts 'export const b = 1;')
 FR_ODD=$(fr_commit somewhere/new.txt 'what is this')
 ok 'verify_plan：同一提交、同一工具链、10 项全 0 → 10 项复用' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 10 ]]' _ "$(vp "$FR_C2")"
 # The environment is part of the fingerprint: a record made under another umask (gates under 022, a kit under 077:
@@ -2300,7 +2300,7 @@ cp "$T/rec-env.keep" "$REC"
 ok 'verify_plan：只改 docs/ → site-test 跑，其余 9 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 9 && " $1 " == *" site-test:run "* ]] &&
   [[ $(grep -v "^site-test" "$2" | cut -f4 | sort -u) == "$3" ]]' _ "$(vp "$FR_DOC")" "$T/vp.tsv" "$FR_C2"
 eq 'verify_plan：只改 test-desktop 的测试 → 9 项复用、只跑 test-desktop' 'test-desktop:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_DESKTOPTEST")"
-eq 'verify_plan：改 apps/client/src → 5 个客户端项与 import 它的 service 都跑' \
+eq 'verify_plan：改 apps/desktop/src → 5 个客户端项与 import 它的 service 都跑' \
   'typecheck:run test-unit:run test-browser:run test-e2e-workstation:run test-desktop:run service-typecheck:run service-test:run' \
   bash -c 'tr " " "\n" <<< "$1" | grep ":run$" | tr "\n" " " | sed "s/ $//"' _ "$(vp "$FR_SRC")"
 ok 'verify_plan：把客户端源码挪进 docs/（git 会认作改名）→ 原路径也算改动，客户端各项都跑' bash -c '
@@ -2339,7 +2339,7 @@ ok 'release_check：路径不是那一项的输入、名字不是 verify 的项 
   [[ $1 == *"test-desktop: apps/site/src/* is not one of its inputs"* && $1 == *"nope: not a check of verify"* ]]' _ "$(rc_drift "$T/rc-drift.conf")"
 : > "$VS/calls"; : > "$VS/fail"
 ok 'run-check.sh test-unit：在 checkout 上跑 verify 的同一条命令（npm run test:unit），退出码是它的' env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/lib/run-check.sh" test-unit
-ok 'run-check.sh：只跑了那一项' bash -c '[[ $(cat "$1") == "npm run test:unit @ $2/apps/client" ]]' _ "$VS/calls" "$FR"
+ok 'run-check.sh：只跑了那一项' bash -c '[[ $(cat "$1") == "npm run test:unit @ $2/apps/desktop" ]]' _ "$VS/calls" "$FR"
 echo test:unit > "$VS/fail"
 eq 'run-check.sh：那一项红 → 退出码 1' 1 bash -c 'env PATH="$1/bin:$PATH" VS="$1" bash "$2" test-unit > /dev/null 2>&1; echo $?' _ "$VS" "$FRK/lib/run-check.sh"
 : > "$VS/fail"
@@ -2426,8 +2426,8 @@ no 'page_text_scan：没有 assets → 失败（页面没构建）' page_text_sc
 ok 'bundle-check 用同一个页面扫描（precheck 冻结前已跑过）' grep -q 'page_text_scan "$x/web"' "$LIB/steps/bundle-check.sh"
 ok 'preflight：检查发布 worktree 干净、detached、HEAD = --commit；不再有 pf 输入' bash -c '
   grep -q "verdict .发布 worktree 干净" "$1" && grep -q "checkout_detached" "$1" && grep -q "head_is \"\$WANT_COMMIT\"" "$1" && ! grep -q "pf_input\|PF_KIND" "$1"' _ "$LIB/steps/preflight.sh"
-ok 'verify-mac.py：发布包在冻结提交的 apps/client/release，asar 取自根 node_modules（workspaces 安装）' bash -c '
-  grep -qF "{APPS}/client/release" "$1" && grep -qF "{W}/source/node_modules/.bin/asar" "$1" && ! grep -q "source/client" "$1"' _ "$LIB/smoke/verify-mac.py"
+ok 'verify-mac.py：发布包在冻结提交的 apps/desktop/release，asar 取自根 node_modules（workspaces 安装）' bash -c '
+  grep -qF "{APPS}/desktop/release" "$1" && grep -qF "{W}/source/node_modules/.bin/asar" "$1" && ! grep -q "source/client" "$1"' _ "$LIB/smoke/verify-mac.py"
 ok '运行上下文不再有 pf 输入（PF_KIND、PF_ARG、LAST_PF_*），有 WANT_COMMIT 与 LAST_COMMIT' bash -c '
   [[ " ${0} " != *" PF_KIND "* && " ${0} " != *" LAST_PF_DIR "* && " ${0} " == *" WANT_COMMIT "* && " ${0} " == *" LAST_COMMIT "* ]]' "${CONTEXT_VARS[*]}"
 ok '发布工具不再引用 $V、PF_REPO、FREEZE_DIRS（P = W/source/apps，APPS = 本 checkout 的 apps/）' bash -c '

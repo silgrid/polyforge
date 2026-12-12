@@ -16,9 +16,9 @@ import * as capsule from '../../src/capsule/index.ts';
 import { PfError } from '@polyforge/kernel';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
-import { identify } from '../../../pf-station/src/guard/index.ts';
-import { DEFAULT_PROFILE, Router } from '../../../pf-station/src/routes/index.ts';
-import { listenStation } from '../../../pf-station/src/server/index.ts';
+import { identify } from '../../../../apps/station/src/guard/index.ts';
+import { DEFAULT_PROFILE, Router } from '../../../../apps/station/src/routes/index.ts';
+import { listenStation } from '../../../../apps/station/src/server/index.ts';
 import { registerStep } from '../../src/step/index.ts';
 import { Fixture, T, answerOf, c4Body } from './fixtures.ts';
 

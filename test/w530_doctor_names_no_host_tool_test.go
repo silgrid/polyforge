@@ -1,4 +1,4 @@
-// carries: .polyforge/verify-scope.conf, packages/pf-cli/src/verbs/doctor/*, packages/host/src/verbs/doctor/*
+// carries: .polyforge/verify-scope.conf, apps/pf/src/verbs/doctor/*, packages/host/src/verbs/doctor/*
 
 package test
 
@@ -131,7 +131,7 @@ func TestW530DoctorCodeNamesNoDeclaredHostTool(t *testing.T) {
 		bad = append(bad, w530Hits(rel, string(raw), words)...)
 		return nil
 	}
-	for _, tree := range []string{"packages/pf-cli/src/verbs/doctor", "packages/host/src/verbs/doctor"} {
+	for _, tree := range []string{"apps/pf/src/verbs/doctor", "packages/host/src/verbs/doctor"} {
 		before := scanned
 		if err := filepath.WalkDir(filepath.Join(root, tree), scan); err != nil {
 			t.Fatalf("scan %s: %v", tree, err)

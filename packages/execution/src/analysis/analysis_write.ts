@@ -23,8 +23,8 @@ import { planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sec
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis } from '../../../contract/index.ts';
 import { ModePlanReview } from './prep.ts';
 import { StateRunning, type Task } from '../../../session/src/task/index.ts';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { answerError, type RouteRequest } from '../../../pf-station/src/routes/index.ts';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
+import { answerError, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';
 import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
 import type { AnalysisFace } from './face.ts';

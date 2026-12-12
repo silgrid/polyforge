@@ -9,10 +9,10 @@
 import { api, decode, go, marshal, type GoType } from '../../../../contract/index.ts';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { AihubClient, FollowupFilter } from '@polyforge/hub';
-import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';
-import { parseCommandArgs, subFlags, type Writer } from '../../../../pf-cli/src/kernel/flag.ts';
-import { emit, orDash, printTable, truncate } from '../../../../pf-cli/src/render/index.ts';
-import { readValueOrStdin } from '../../../../pf-cli/src/shared/input.ts';
+import type { CliContext } from '../../../../../apps/pf/src/kernel/context.ts';
+import { parseCommandArgs, subFlags, type Writer } from '../../../../../apps/pf/src/kernel/flag.ts';
+import { emit, orDash, printTable, truncate } from '../../../../../apps/pf/src/render/index.ts';
+import { readValueOrStdin } from '../../../../../apps/pf/src/shared/input.ts';
 
 /** The AIHub's own text for a ledger route it lacks (the router's plain-text 404). */
 function ledgerAbsent(what: string, e: unknown): unknown {

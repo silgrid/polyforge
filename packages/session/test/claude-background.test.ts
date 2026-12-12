@@ -1,4 +1,4 @@
-// carries: packages/session/src/claude-background.ts packages/session/src/host.ts apps/workstation/service/station.ts packages/session/src/tool-projection.ts
+// carries: packages/session/src/claude-background.ts packages/session/src/host.ts apps/station/src/station.ts packages/session/src/tool-projection.ts
 // A Claude session's background work beyond the turn that started it: a background sub-agent's card told how it ended,
 // its own session read from Claude's sidecar, a background command's output tail and its stop through the runtime, and
 // the routes behind the host login.
@@ -13,7 +13,7 @@ import { setImmediate, setTimeout as delay } from 'node:timers/promises';
 import type { Adapter, RuntimeInput } from '../src/adapters/types.ts';
 import { claudeBackgroundTranscript } from '../src/claude-background.ts';
 import { coalesceMs, SessionHost } from '../src/host.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { SessionStore } from '../src/store.ts';
 
 type Event = Record<string, any>;

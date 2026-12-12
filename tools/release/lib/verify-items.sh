@@ -35,17 +35,17 @@ VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop
 # common.sh), the workspaces' package.json and the lockfile (also in the toolchain fingerprint). Shared groups:
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh package.json package-lock.json)
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
-# (apps/workstation/service/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
-CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' 'apps/hostop/state/*' apps/station/bundle/native-layout.mjs tsconfig.base.json)
+# (apps/station/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
+CLIENT_TS=('apps/desktop/*' 'packages/*' 'apps/pf/*' 'apps/station/*' 'apps/hostop/state/*' apps/station/bundle/native-layout.mjs tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
 # the client's test files, each the one check's whose command runs it (no other file imports them)
-CLIENT_UNIT=('apps/client/test/*.test.ts')
+CLIENT_UNIT=('apps/desktop/test/*.test.ts')
 # (the Playwright config is the browser check's, yet a unit test reads it too: playwright-slots)
-CLIENT_SPEC_FILES=('apps/client/test/*.spec.ts')
-CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/client/playwright.config.ts)
-CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
-CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
-# what the client's tests read outside apps/client (test/inputs-reach.mjs keeps these lists whole): the unit tests the
+CLIENT_SPEC_FILES=('apps/desktop/test/*.spec.ts')
+CLIENT_SPECS=("${CLIENT_SPEC_FILES[@]}" apps/desktop/playwright.config.ts)
+CLIENT_E2E=(apps/desktop/test/workstation-e2e.mjs)
+CLIENT_DESKTOP=(apps/desktop/test/desktop-smoke.mjs)
+# what the client's tests read outside apps/desktop (test/inputs-reach.mjs keeps these lists whole): the unit tests the
 # brand icons, the Android launcher icon and the home page's favicon (brand-icon), the native host packer, its layout
 # and what it packs (native-local-build, native-ordinary-uninstall); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
@@ -54,7 +54,7 @@ CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the station checks' own test files (the globs their commands run)
-WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts')
+WS_SERVICE_TESTS=('apps/station/test/*.test.ts')
 WS_BUNDLE_TESTS=('apps/station/bundle/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_BUNDLE_TESTS[@]}")
 SITE_SEGFETCH_TESTS=(apps/site/test/segfetch.test.sh)
@@ -86,7 +86,7 @@ inputs() {
 # under VERIFY_OUT/test-results.
 verify_item() {
   local name=$1 src=$2 work=$3
-  local apps=$src/apps client=$src/apps/client
+  local apps=$src/apps client=$src/apps/desktop
   # The Chromium checks run in a network namespace with only lo: Docker starting and stopping containers on this host
   # changes its interfaces, and Chromium then fails requests in flight with ERR_NETWORK_CHANGED, loopback ones too
   # (dev.22). The local-HTTP ones run there too (their own headers ask for it).
@@ -104,8 +104,8 @@ verify_item() {
       sub test-browser "$client" "${netns[@]}" env CLIENT_FIXTURE_PORT=4490 \
         ${VERIFY_BROWSER_WORKERS:+"CLIENT_BROWSER_WORKERS=$VERIFY_BROWSER_WORKERS"} npm run test:browser -- --reporter=line \
         --output="$VERIFY_OUT/test-results" ;;
-    # the e2e starts the host service from source with the repo's workflows (and the rest of apps/workstation it reads)
-    test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/workstation/*' "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
+    # the e2e starts the host service from source with the repo's workflows (and the rest of apps/station it reads)
+    test-e2e-workstation) inputs "${CLIENT_IN[@]}" 'apps/station/*' "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
         "${CLIENT_DESKTOP[@]}" "${WS_TESTS[@]}" &&
       sub test-e2e-workstation "$client" "${netns[@]}" npm run test:e2e:workstation ;;
     test-desktop) inputs "${CLIENT_IN[@]}" tools/release/lib/run-desktop-smoke.sh --not "${CLIENT_UNIT[@]}" "${CLIENT_SPECS[@]}" \
@@ -114,16 +114,16 @@ verify_item() {
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
-    service-typecheck) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' tsconfig.base.json &&
-      sub service-typecheck "$apps/workstation/service" npm run typecheck ;;
+    service-typecheck) inputs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' tsconfig.base.json &&
+      sub service-typecheck "$apps/station" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
-    service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' 'workflows/*' 'skills/*' \
+    service-test) inputs 'apps/station/*' 'packages/*' 'apps/pf/*' 'apps/desktop/src/*' 'workflows/*' 'skills/*' \
         'test/fixtures/transcripts/*' conformance/tables/candidate-vectors.json &&
-      sub service-test "$apps/workstation/service" npm test ;;
+      sub service-test "$apps/station" npm test ;;
     # Packaging (bundle/), install-mac.sh's downloader (site/segfetch.sh in dash and bash), the home page and
     # install-mac.sh (site/).
-    # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/workstation
-    bundle-test) inputs 'apps/station/bundle/*' 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
+    # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/station
+    bundle-test) inputs 'apps/station/bundle/*' 'apps/station/*' 'packages/*' 'apps/pf/*' 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" &&
       sub bundle-test "$apps" "${netns[@]}" bash -c 'node --test station/bundle/*.test.mjs' ;;

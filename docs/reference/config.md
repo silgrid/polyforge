@@ -44,7 +44,7 @@ Native station reads the host login key from the first line of
 `<state>/host/host-key`, not from an environment variable.
 The existence of `<state>/host/host-op.json` starts the engine paused;
 `pf resume --host` changes only the running engine. See the
-[service README](../../apps/workstation/service/README.md) for readiness probes.
+[service README](../../apps/station/service.md) for readiness probes.
 
 Native workspace registrations are kept in the existing private
 `<state>/workspaces.json` registry. The service account's `HOME` is still
@@ -53,7 +53,7 @@ Register an existing writable directory through the authenticated station
 API; the registry records its canonical absolute path. The filesystem root,
 `HOME` itself, the station's install and state trees, pf's config and data
 trees, and the other protected locations in the
-[workspace API reference](../../apps/workstation/service/README.md#workspaces)
+[workspace API reference](../../apps/station/service.md#workspaces)
 are not selectable. Deregistration does not alter `cli.toml`, named Cell
 files, or anything in the workspace directory. Its existing `[workspace]`
 mappings and memory policies stay until changed separately.
@@ -1469,7 +1469,7 @@ post-merge checks"):
 
 ```
 scoped_command=*|GOWORK=off go run ./tools/affected-specs -run
-release_check=test-desktop|apps/client/src/main/*,apps/client/src/preload/*|bash tools/release/lib/run-check.sh test-desktop
+release_check=test-desktop|apps/desktop/src/main/*,apps/desktop/src/preload/*|bash tools/release/lib/run-check.sh test-desktop
 check=fragments-composed|full|GOWORK=off go run ./tools/fragments composed -with webui/dist "GOWORK=off go test -count=1 ./internal/... && …"
 ```
 

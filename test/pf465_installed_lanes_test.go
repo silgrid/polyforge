@@ -1,5 +1,5 @@
 // carries: packages/pf-core/src/workflow/installed.ts, packages/pf-core/src/workflow/lanepin.ts
-// carries: packages/pf-station/src/engine/station.ts, packages/pf-engine/src/runtime/core/runtime.ts
+// carries: apps/station/src/engine/station.ts, packages/pf-engine/src/runtime/core/runtime.ts
 
 package test
 

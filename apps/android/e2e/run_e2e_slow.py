@@ -140,7 +140,7 @@ class WebStation(E.Station):
                "PF_STATION_STATE": os.path.join(self.dir, "state"), "PF_STATION_WORKSPACE": os.path.join(self.dir, "work"),
                "PF_STATION_WEB": self.web, "PF_STATION_PF": os.path.join(E.WORK, "absent-pf")}
         logf = open(os.path.join(E.OUT, f"station-{self.name}.log"), "a")
-        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", "--conditions=source", os.path.join(E.V, "workstation/service/src.ts")],
+        self.proc = subprocess.Popen(["node", "--disable-warning=ExperimentalWarning", "--conditions=source", os.path.join(E.V, "station/src/src.ts")],
                                      env=env, stdout=logf, stderr=logf, cwd=self.dir, start_new_session=True)
         for _ in range(60):
             try:
@@ -437,7 +437,7 @@ def main():
     if not args.skip_web_build or not os.path.isdir(os.path.join(E.WORK, "web")):
         log("build the host page (client vite web build) into the work dir")
         r = E.run(["npx", "vite", "build", "--config", "vite.web.config.ts", "--outDir", os.path.join(E.WORK, "web"), "--emptyOutDir"],
-                  cwd=os.path.join(E.V, "client"))
+                  cwd=os.path.join(E.V, "desktop"))
         assert r.returncode == 0, r.stderr[-2000:]
     os.makedirs(os.path.join(E.WORK, "bin"), exist_ok=True)
     r = E.run(["go", "build", "-trimpath", "-o", os.path.join(E.WORK, "bin", "e2e-forward"), "./cmd/e2e-forward"],

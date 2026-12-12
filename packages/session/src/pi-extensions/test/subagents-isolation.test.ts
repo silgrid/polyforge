@@ -12,7 +12,7 @@ import type { PiContext, ToolResult } from '../common.ts';
 import { registerSubagents } from '../subagents/index.ts';
 import { SUBAGENT_ENTRY_TYPE, SUBAGENT_NOTIFICATION_TYPE, parseAgentParams } from '../subagents/runtime.ts';
 import { WORKTREES_DIR } from '../subagents/worktree.ts';
-import { later } from '../../../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { later } from '../../../../../apps/station/test/fixtures/teardown.ts';
 import { fakePi, pollUntil } from './helpers.ts';
 import { gitIn, workstation } from './isolation-helpers.ts';
 

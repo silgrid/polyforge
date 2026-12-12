@@ -11,11 +11,11 @@
 // No handler hands an agent the Cell's AIHub key: verify-key takes a key in and never echoes it; the proxy forwards
 // on the Cell's own client inside the station.
 
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { DefaultProfile } from '../config/cellcfg.ts';
 import { cli, go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../../../pf-station/src/jobs/body.ts';
-import { answerJSON, type RouteHandler, type RouteRequest } from '../../../pf-station/src/routes/index.ts';
+import { answerJSON, type RouteHandler, type RouteRequest } from '../../../../apps/station/src/routes/index.ts';
 import type { HubsDeps } from './index.ts';
 import { applyProfile, prepareHubServer, verifyHubKey } from './lifecycle.ts';
 import { profilesResponse } from './profiles.ts';

@@ -1,0 +1,13 @@
+// carries: apps/desktop/src/renderer/SessionView.tsx, apps/desktop/src/renderer/SessionMessage.tsx, apps/desktop/src/shared/pi-web.ts
+// 「从此处编辑」 where it cannot run, on a phone at 390 (edit-refusal.ts); session-edit-refusal.spec.ts on desktop.
+import { test } from '@playwright/test';
+import { backgroundWorkLocksEdit, refusedEditSaysWhy } from './edit-refusal.ts';
+
+test('background work still running locks 从此处编辑, saying why, until it ends', async ({ page, request }) => {
+  test.setTimeout(30_000);
+  await backgroundWorkLocksEdit(page, request);
+});
+test('an edit the host refuses says the host\'s reason, not an HTTP status', async ({ page, request }) => {
+  test.setTimeout(30_000);
+  await refusedEditSaysWhy(page, request);
+});

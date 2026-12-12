@@ -7,11 +7,11 @@ import { dirname, isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { authorizedCwd } from '../../settings/src/config.ts';
 import { relativeNames } from './files.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import { nodeCompileCacheEnv } from '../../../apps/workstation/service/compile-cache.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import { nodeCompileCacheEnv } from '../../../apps/station/src/compile-cache.ts';
 import { withUserBin } from '../../host/src/user-bin.ts';
-import { pfConfigEnvironment } from '../../../apps/workstation/service/station-pf.ts';
+import { pfConfigEnvironment } from '../../../apps/station/src/station-pf.ts';
 import { sessionMarker } from './preview.ts';
 
 /** Terminals the whole workstation runs at once, for every login and page (two windows of four). */

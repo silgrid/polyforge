@@ -1,8 +1,8 @@
 import { constants } from 'node:fs';
 import { open, readdir, realpath, rm } from 'node:fs/promises';
 import { join } from 'node:path';
-import { HttpError, record, refused } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record, refused } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import { isPathSegment, polyforgeDataRoot, procStartTime } from './pi-extensions/common.ts';
 import { projectMessage } from './store.ts';
 import { toolArgs } from './tool-projection.ts';

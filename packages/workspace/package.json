@@ -16,11 +16,14 @@
     "@polyforge/execution": "0.0.0",
     "@polyforge/hub": "0.0.0",
     "@polyforge/kernel": "0.0.0",
-    "@polyforge/pf-cli": "0.0.0",
+    "@polyforge/pf": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
     "@polyforge/pf-engine": "0.0.0",
     "@polyforge/pf-station": "0.0.0",
     "@polyforge/settings": "0.0.0",
     "@polyforge/workitem": "0.0.0"
+  },
+  "devDependencies": {
+    "@polyforge/station": "0.3.0"
   }
 }

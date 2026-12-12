@@ -1,4 +1,4 @@
-// carries: packages/files/src/preview.ts apps/workstation/service/station.ts apps/workstation/service/src.ts
+// carries: packages/files/src/preview.ts apps/station/src/station.ts apps/station/src/src.ts
 // The preview end to end (polyforge#286 dev.31 PREVIEW): the station as the launcher starts it (src.ts, its engine in
 // process), a small HTTP server with a WebSocket and the repository's own Vite as dev servers in processes of their
 // own, everything reached through /preview/<port>/ with the host login. Hermetic: HOME, the config and the data dir in
@@ -15,11 +15,11 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { later, stop } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { later, stop } from '../../../apps/station/test/fixtures/teardown.ts';
 import { openWebSocket } from './preview-ws.ts';
 
 const T = { timeout: 120_000 };
-const service = fileURLToPath(new URL('../../../apps/workstation/service', import.meta.url));
+const service = fileURLToPath(new URL('../../../apps/station', import.meta.url));
 const workflows = fileURLToPath(new URL('../../../workflows', import.meta.url));
 const vite = fileURLToPath(new URL('../../../node_modules/vite/bin/vite.js', import.meta.url));
 const upstreamScript = fileURLToPath(new URL('./preview-upstream.mjs', import.meta.url));
@@ -71,7 +71,7 @@ test('a WebSocket server and Vite in the host open through the real station\'s /
   const port = await freePort();
   const host = `127.0.0.1:${port}`;
   const origin = `http://${host}`;
-  await start(t, ['--conditions=source', '--disable-warning=ExperimentalWarning', join(service, 'src.ts'),
+  await start(t, ['--conditions=source', '--disable-warning=ExperimentalWarning', join(service, 'src/src.ts'),
     '--config', config, '--data-dir', data, '--workflows-dir', workflows, '--server', 'http://127.0.0.1:9', '--api-key', 'k-preview',
     '--machine-id', 'm-preview', '--pi-bin', '/nonexistent/pi', '--claude-bin', '/nonexistent/claude', '--heartbeat-every', '0'], dir, {
     HOME: home, XDG_CONFIG_HOME: join(home, '.config'), POLYFORGE_DATA_DIR: data, PF_DAEMON_SOCKET: join(dir, 'station.sock'), PATH,

@@ -7,8 +7,8 @@ import { connect } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { TokenRegistry } from '../../../identity/src/index.ts';
-import { DEFAULT_PROFILE } from '../../../pf-station/src/routes/index.ts';
-import { listenStation } from '../../../pf-station/src/server/index.ts';
+import { DEFAULT_PROFILE } from '../../../../apps/station/src/routes/index.ts';
+import { listenStation } from '../../../../apps/station/src/server/index.ts';
 import { T, World } from './fixtures.ts';
 
 /** One raw HTTP/1.1 exchange over the unix socket: write, no end; Connection: close (chunked answers decoded). */

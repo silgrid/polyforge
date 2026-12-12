@@ -118,7 +118,7 @@ const gitStartsAllowed = new Set([
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   const repoRoot = path.resolve(import.meta.dirname, '../../../..');
   const roots = [
-    'packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/session/src',
+    'packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'apps/pf/src', 'packages/session/src',
     'packages/host/src/verbs', 'packages/workspace/src/jobs', 'packages/workspace/src/runtime',
     'packages/identity/src/token', 'packages/memory/src/runtime', 'packages/messaging/src/jobs', 'packages/messaging/src/verbs',
     'packages/workitem/src/jobs', 'packages/workitem/src/verbs',

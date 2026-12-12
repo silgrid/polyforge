@@ -1,4 +1,4 @@
-// carries: packages/hub/src/projects.ts apps/workstation/service/station-pf.ts packages/hub/test/projects-hub.ts
+// carries: packages/hub/src/projects.ts apps/station/src/station-pf.ts packages/hub/test/projects-hub.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,8 +7,8 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createProjectsRoute } from '../src/projects.ts';
-import { offlinePf } from '../../../apps/workstation/service/station-pf.ts';
-import { serveRoute } from '../../../apps/workstation/service/test/data-routes.ts';
+import { offlinePf } from '../../../apps/station/src/station-pf.ts';
+import { serveRoute } from '../../../apps/station/test/data-routes.ts';
 import { projectsHub } from './projects-hub.ts';
 
 const origin = new URL('https://station.test');

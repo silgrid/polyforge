@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const MAIN = fileURLToPath(new URL('../../src/main.ts', import.meta.url));
+const MAIN = fileURLToPath(new URL('../../../../apps/station/src/main.ts', import.meta.url));
 const WORKFLOWS = fileURLToPath(new URL('../../../../workflows', import.meta.url));
 const ROUNDS = 100;
 const PARALLEL = 4;

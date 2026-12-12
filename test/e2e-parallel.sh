@@ -6,7 +6,7 @@
 # HOME, its own bin dir and its own process sweep (test/proc_hygiene_test.go),
 # so the package's serial assumptions (no t.Parallel, process-wide env and
 # goroutine counts) hold inside each process. The binaries — the TS pf
-# bundled from packages/pf-cli (it needs the root `npm ci`), aihub from
+# bundled from apps/pf (it needs the root `npm ci`), aihub from
 # ./cmd/aihub, fakepi from ./test/fakepi — are built once and handed in
 # through PFV1_PREBUILT_BINS (test/v1_harness_test.go); the station under
 # test is this tree's TS station unless ENGINE_UNDER_TEST names another
@@ -70,10 +70,10 @@ mkdir -p "$work/bin"
 go build -o "$work/bin/" $pkgs
 if [ -z "${PF_UNDER_TEST:-}" ]; then
 	if [ ! -d node_modules/esbuild ]; then
-		echo "e2e-parallel: the TS pf is bundled from packages/pf-cli and needs the root workspaces' dependencies: run \`npm ci\` at $root first" >&2
+		echo "e2e-parallel: the TS pf is bundled from apps/pf and needs the root workspaces' dependencies: run \`npm ci\` at $root first" >&2
 		exit 2
 	fi
-	env -u NODE_ENV node packages/pf-cli/scripts/build.mjs --outfile "$work/bin/pf" --shebang "$(command -v node)" >/dev/null
+	env -u NODE_ENV node apps/pf/scripts/build.mjs --outfile "$work/bin/pf" --shebang "$(command -v node)" >/dev/null
 fi
 mkdir -p "$work/logs"
 : >"$work/rc"

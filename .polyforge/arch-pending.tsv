@@ -127,7 +127,6 @@ deep	apps/station/src/engine/station.ts	packages/session/src/task/index.ts
 deep	apps/station/src/event-stream.ts	packages/session/src/host.ts
 deep	apps/station/src/event-stream.ts	packages/session/src/store.ts
 deep	apps/station/src/src.ts	packages/execution/src/engine-state.ts
-deep	apps/station/src/src.ts	packages/pf-station/src/engine/index.ts
 deep	apps/station/src/src.ts	packages/session/src/adapters/claude.ts
 deep	apps/station/src/src.ts	packages/session/src/adapters/pi.ts
 deep	apps/station/src/src.ts	packages/session/src/harnesses.ts
@@ -1294,8 +1293,6 @@ edge	execution	packages/pf-engine/test/runtime-recover/procrig.ts	gostd	packages
 edge	execution	packages/pf-engine/test/runtime-state/overrides.test.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/pf-engine/test/stepcall/ledger-xval.test.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/pf-engine/test/stepcall/stepcall-xval.test.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	execution	packages/pf-station/src/engine/index.ts	apps	apps/station/src/engine/host.ts
-edge	execution	packages/pf-station/src/engine/index.ts	apps	apps/station/src/engine/launch.ts
 edge	execution	packages/pf-station/src/engine/pull.ts	apps	apps/station/src/routes/index.ts
 edge	execution	packages/pf-station/src/engine/status.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/pf-station/src/engine/status.ts	apps	apps/station/src/engine/host.ts

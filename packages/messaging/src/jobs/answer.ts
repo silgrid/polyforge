@@ -7,7 +7,7 @@
 // answer a question"), a task token with the task wording (DAEMON-403), before this handler.
 
 import { join } from 'node:path';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, go, marshal, protocol, type GoType, type api } from '../../../contract/index.ts';
 import { ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk } from '../../../execution/src/capsule/index.ts';
@@ -20,7 +20,7 @@ import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';
 import { StatePaused, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { shuttingDownText } from '../../../execution/src/resources/index.ts';
-import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../../../pf-station/src/routes/index.ts';
+import { answerError, answerErrorOf, answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 import { decodeStrict } from '../../../pf-station/src/jobs/body.ts';
 import { StatusParked, StatusPaused, isError, resolveWI, tapRuntimeEvent } from '../../../pf-station/src/jobs/daemon.ts';
 import { ctxOf, type JobsCtx, type JobsDeps } from '../../../pf-station/src/jobs/deps.ts';

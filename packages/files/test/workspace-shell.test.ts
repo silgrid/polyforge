@@ -7,8 +7,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { StringDecoder } from 'node:string_decoder';
-import { fixturePassword, serveWorkspaceShellFixture } from '../../../apps/workstation/service/test/fixtures/workspace-shell.ts';
-import { maxStreamTerminals } from '../../../apps/workstation/service/event-stream.ts';
+import { fixturePassword, serveWorkspaceShellFixture } from '../../../apps/station/test/fixtures/workspace-shell.ts';
+import { maxStreamTerminals } from '../../../apps/station/src/event-stream.ts';
 import { detachedGraceMs, maxWorkspaceShells, terminalLifetimeMs, WorkspaceShell } from '../src/workspace-shell.ts';
 
 const skip = process.platform !== 'linux' || !existsSync('/usr/bin/python3') || !existsSync('/bin/bash');

@@ -18,7 +18,7 @@ import type * as config from '../../../settings/src/index.ts';
 import { stepParamSources } from '../../../settings/src/index.ts';
 import { marshal, protocol, type api } from '../../../contract/index.ts';
 import { OverridePosturePreparation, mergedStepOverrides, overrideSource, type OverrideScene } from '../../../workspace/index.ts';
-import { answerJSON, type RouteHandler } from '../routes/index.ts';
+import { answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
 
 type Below = Map<string, Map<string, config.StepParamSource>> | null;

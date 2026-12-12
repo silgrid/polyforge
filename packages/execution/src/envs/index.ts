@@ -1,7 +1,7 @@
 // envs — declared environments deployed by this station: the host's values, the deploy runner, its records and the
 // routes behind `pf ops envs`.
 
-import type { Router } from '../../../pf-station/src/routes/index.ts';
+import type { Router } from '../../../../apps/station/src/routes/index.ts';
 import { ENVS_ROUTES, type EnvsRoutesDeps } from './routes.ts';
 
 export * from './hostconfig.ts';

@@ -1,6 +1,6 @@
 import { join } from 'node:path';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 
 // The /app/ page keeps its UI state (theme, layout, panel widths …) here instead of in browser

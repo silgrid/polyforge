@@ -9,7 +9,7 @@
 
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, decode, go, marshal, protocol, type GoType, type api, wistatus } from '../../../contract/index.ts';
 import { CapsuleJSON, DirWorkflows, ExecutionJSON, Identity, StepDone, StepInProgress, StepPending, StepSkipped, readStepOverrides } from '../../../execution/src/capsule/index.ts';
@@ -23,7 +23,7 @@ import { effectiveSkips, loadWorkflowGraph, readSkippedSteps, type StepSpec, typ
 import { OverridePostureParked, OverridePosturePaused, OverridePosturePreparation, OverridePostureRunning, StepParamAttr, StepParamsKey, mergedStepOverrides, stepParamsOfAttrs, type PendingAspects } from '../runtime/state/stepoverrides.ts';
 import { StatePaused, StateRunning } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import { answerError, answerJSON, type RouteHandler } from '../../../pf-station/src/routes/index.ts';
+import { answerError, answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 import { decodeStrict } from '../../../pf-station/src/jobs/body.ts';
 import { StatusParked, StatusPaused, laneOf, resolveWI } from '../../../pf-station/src/jobs/daemon.ts';
 import { ctxOf, type JobsHubContext, type JobsDeps, type JobsEngine } from '../../../pf-station/src/jobs/deps.ts';

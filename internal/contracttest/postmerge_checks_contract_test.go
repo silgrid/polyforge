@@ -40,7 +40,7 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 		glob, cmd, _ := strings.Cut(s, "|")
 		if strings.Contains(cmd, "go run ./tools/affected-specs -run") {
 			found = true
-			if !confGlob(glob).MatchString("apps/client/src/renderer/App.tsx") || !confGlob(glob).MatchString("packages/contract/src/index.ts") {
+			if !confGlob(glob).MatchString("apps/desktop/src/renderer/App.tsx") || !confGlob(glob).MatchString("packages/contract/src/index.ts") {
 				t.Errorf("the affected-specs scoped_command must be selected by page and shared-package changes, its glob is %q", glob)
 			}
 		}
@@ -50,9 +50,9 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	}
 
 	for _, p := range []string{
-		"apps/client/src/main/index.ts",
-		"apps/client/src/preload/index.ts",
-		"apps/client/src/preload/local-workstation.ts",
+		"apps/desktop/src/main/index.ts",
+		"apps/desktop/src/preload/index.ts",
+		"apps/desktop/src/preload/local-workstation.ts",
 	} {
 		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
 			t.Errorf("%s: %v (the list names files the desktop smoke runs)", p, err)

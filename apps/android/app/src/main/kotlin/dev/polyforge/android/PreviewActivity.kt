@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * B4 (#307): a host's preview (dev.31 PREVIEW: the station forwards /preview/<port>/ to a dev server inside it) in the
- * app's own screen, as the Mac app opens one in a window of its own (client/src/main/index.ts openPreview). A Custom Tab
+ * app's own screen, as the Mac app opens one in a window of its own (desktop/src/main/index.ts openPreview). A Custom Tab
  * had no login (the host asked for one again) and, through the embedded Tailscale node, no way to the host at all.
  *
  * Its own WebView: the global CookieManager gives it the host page's login, and the embedded node's proxy override

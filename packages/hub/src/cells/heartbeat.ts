@@ -11,7 +11,7 @@
 // as before, and no early beat cuts a backoff short.
 
 import { setTimeout as sleep } from 'node:timers/promises';
-import { version } from '@polyforge/pf-cli/kernel';
+import { version } from '../../../../apps/pf/src/kernel/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';

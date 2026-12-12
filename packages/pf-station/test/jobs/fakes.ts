@@ -9,7 +9,7 @@ import { basename, dirname } from 'node:path';
 import { readStepOverrides } from '../../../execution/src/capsule/index.ts';
 import * as wfLane from '@polyforge/pf-core/workflow';
 import { applyAspectAt, mutateOverlay } from '../../../workspace/index.ts';
-import type { EngineResponse } from '@polyforge/pf-cli/kernel';
+import type { EngineResponse } from '../../../../apps/pf/src/kernel/index.ts';
 import type { api, protocol } from '../../../contract/index.ts';
 import type * as capsule from '../../../execution/src/capsule/index.ts';
 import { appendAsk } from '../../../execution/src/capsule/index.ts';
@@ -18,8 +18,8 @@ import { AihubError } from '@polyforge/hub';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import type { Wake } from '@polyforge/pf-engine/driver/interact';
 import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
-import { DEFAULT_PROFILE, Router, type Hub, type Identity } from '../../src/routes/index.ts';
-import { identify } from '../../src/guard/index.ts';
+import { DEFAULT_PROFILE, Router, type Hub, type Identity } from '../../../../apps/station/src/routes/index.ts';
+import { identify } from '../../../../apps/station/src/guard/index.ts';
 import {
   registerJobs,
   type JobsHubContext,

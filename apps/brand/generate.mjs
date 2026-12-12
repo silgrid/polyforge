@@ -239,18 +239,18 @@ const catalog = `{
 /** [path under apps/, kind, …]: png (svg, size, opaque), icns (entries), text. */
 const OUTPUTS = [
   // Mac app (electron-builder mac.icon): the macOS grid.
-  ['client/assets/icon.icns', 'icns', [
+  ['desktop/assets/icon.icns', 'icns', [
     ['icp4', 16], ['icp5', 32], ['ic11', 32], ['ic12', 64], ['ic07', 128], ['ic13', 256], ['ic08', 256], ['ic14', 512], ['ic09', 512], ['ic10', 1024],
   ]],
   // Linux desktop (electron-builder linux.icon, a set by size): the master as drawn.
-  ...[16, 24, 32, 48, 64, 128, 256, 512].map(size => [`client/assets/linux/${size}x${size}.png`, 'png', pick(size).text, size, false]),
+  ...[16, 24, 32, 48, 64, 128, 256, 512].map(size => [`desktop/assets/linux/${size}x${size}.png`, 'png', pick(size).text, size, false]),
   // Host page as an installed web app (pwa-manifest.mjs).
-  ['client/src/renderer/pwa/icon-192.png', 'png', master.text, 192, false],
-  ['client/src/renderer/pwa/icon-512.png', 'png', master.text, 512, false],
-  ['client/src/renderer/pwa/icon-maskable-512.png', 'png', scaled(master, MASKABLE_SCALE), 512, true],
-  ...[152, 167, 180].map(size => [`client/src/renderer/pwa/apple-touch-icon-${size}.png`, 'png', square(master), size, true]),
-  ['client/src/renderer/pwa/favicon.svg', 'text', `${small.text}\n`],
-  ['client/src/renderer/pwa/favicon-32.png', 'png', small.text, 32, false],
+  ['desktop/src/renderer/pwa/icon-192.png', 'png', master.text, 192, false],
+  ['desktop/src/renderer/pwa/icon-512.png', 'png', master.text, 512, false],
+  ['desktop/src/renderer/pwa/icon-maskable-512.png', 'png', scaled(master, MASKABLE_SCALE), 512, true],
+  ...[152, 167, 180].map(size => [`desktop/src/renderer/pwa/apple-touch-icon-${size}.png`, 'png', square(master), size, true]),
+  ['desktop/src/renderer/pwa/favicon.svg', 'text', `${small.text}\n`],
+  ['desktop/src/renderer/pwa/favicon-32.png', 'png', small.text, 32, false],
   // Android adaptive icon (manifest android:icon="@mipmap/ic_launcher").
   ['android/app/src/main/res/mipmap-anydpi/ic_launcher.xml', 'text', adaptiveIcon],
   ['android/app/src/main/res/values/ic_launcher.xml', 'text', adaptiveColour],
@@ -264,7 +264,7 @@ const OUTPUTS = [
   ['site/src/favicon.svg', 'text', `${small.text}\n`],
 ];
 // The Mac launcher's mark (34 px, inline: the launcher's CSP loads no image), between its two marker comments.
-const LAUNCHER = 'client/src/launcher/index.html';
+const LAUNCHER = 'desktop/src/launcher/index.html';
 
 // ---- rasterising and encoding -------------------------------------------------------------------------------------
 
@@ -362,7 +362,7 @@ try {
     if (!cache.has(key)) cache.set(key, encodePng(size, await rasterise(page, text, size), opaque));
     return cache.get(key);
   };
-  rmSync(join(apps, 'client/assets/linux'), { recursive: true, force: true });
+  rmSync(join(apps, 'desktop/assets/linux'), { recursive: true, force: true });
   for (const [path, kind, ...args] of OUTPUTS) {
     let bytes;
     if (kind === 'png') bytes = await png(...args);

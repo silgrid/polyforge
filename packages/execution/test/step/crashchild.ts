@@ -1,7 +1,7 @@
 // crashchild.ts — a station step face in its own process (gates.test.ts kills it -9 mid-call): serves one
 // hand-off of (argv[3] step, argv[4] spawn) for the work item whose capsule is argv[2], and stops inside the verb —
 // after the call line is on the ledger, before the section and the result line — printing "in-verb" there.
-import { DEFAULT_PROFILE } from '../../../pf-station/src/routes/index.ts';
+import { DEFAULT_PROFILE } from '../../../../apps/station/src/routes/index.ts';
 import { stepCallHandler } from '../../src/step/index.ts';
 import { testDriver } from './driver.ts';
 import { c4Body, stepRequest } from './fixtures.ts';

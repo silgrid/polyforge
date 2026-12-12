@@ -9,8 +9,8 @@ import { createClaudeAdapter } from '../src/adapters/claude.ts';
 import { pi } from '../src/adapters/pi.ts';
 import { readConfig } from '../../settings/src/config.ts';
 import { createHarnessInstructions } from '../src/harness-instructions.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 const status = (expected: number) => (error: unknown) => error instanceof HttpError && error.status === expected;
 

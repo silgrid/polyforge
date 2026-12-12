@@ -11,7 +11,7 @@ import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { Plan } from '../../../settings/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
-import { Router, answerJSON, type Identity } from '../../../pf-station/src/routes/index.ts';
+import { Router, answerJSON, type Identity } from '../../../../apps/station/src/routes/index.ts';
 import {
   ExecDisabledNoWorkspace,
   applyProfile,

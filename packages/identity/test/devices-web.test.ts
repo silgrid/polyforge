@@ -1,4 +1,4 @@
-// carries: packages/identity/src/devices.ts packages/identity/src/auth.ts apps/workstation/service/station.ts apps/workstation/service/static.ts apps/workstation/service/app-worker.ts
+// carries: packages/identity/src/devices.ts packages/identity/src/auth.ts apps/station/src/station.ts apps/station/src/static.ts apps/station/src/app-worker.ts
 import assert from 'node:assert/strict';
 import { randomBytes } from 'node:crypto';
 import { once } from 'node:events';
@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/index.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 
 // A phone browser pairs as a device of its own (platform "web", the PWA lane, dev.27): the pairing QR opened in Safari or
 // Chrome claims the ticket and signs the browser in with a 30-day sliding device session, as an HttpOnly cookie only (the

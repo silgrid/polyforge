@@ -17,8 +17,8 @@
 import { ERROR_CODES, api, decode, marshal, protocol, wistatus } from '../../../contract/index.ts';
 import { asPfError, PfError, errorText } from '@polyforge/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { stepOriginRefusal } from '../guard/index.ts';
-import { answerError, answerJSON, type RouteHandler } from '../routes/index.ts';
+import { stepOriginRefusal } from '../../../../apps/station/src/guard/index.ts';
+import { answerError, answerJSON, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 import { contextOf, type WatchHubContext, type WatchCtx, type WatchDeps } from './deps.ts';
 import { readArtifact } from './query.ts';
 import { holdsWI, queryGet, queryValues } from './util.ts';

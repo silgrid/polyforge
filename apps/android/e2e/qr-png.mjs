@@ -1,4 +1,4 @@
-// The host page's QR code as a PNG (same encoder and options as client/src/renderer/settings/qr.ts: uqr, ECC M,
+// The host page's QR code as a PNG (same encoder and options as desktop/src/renderer/settings/qr.ts: uqr, ECC M,
 // two-module quiet zone), for feeding the app's ZXing decoder on a device without a camera (Redroid).
 //   node e2e/qr-png.mjs <out.png>   (the text is read from stdin, so a ticket never appears in a process list)
 import { writeFileSync, readFileSync } from 'node:fs';
@@ -6,7 +6,7 @@ import { deflateSync, crc32 } from 'node:zlib';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 
-const require = createRequire(fileURLToPath(new URL('../../client/package.json', import.meta.url)));
+const require = createRequire(fileURLToPath(new URL('../../desktop/package.json', import.meta.url)));
 const { encode } = await import(require.resolve('uqr'));
 const text = readFileSync(0, 'utf8').trim();
 const { size, data } = encode(text, { ecc: 'M', border: 2 });

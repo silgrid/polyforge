@@ -370,7 +370,7 @@ func TestV29ReleaseLaneRunsTheProceduresItself(t *testing.T) {
 	wantCwd := filepath.Join(capDir, "repos", v29Repo)
 	// the station takes the pf a step calls from its own PATH, the link
 	// itself (never its target: a linked pf under test stays <bin>/pf;
-	// packages/pf-station/src/engine/station.ts), and the harness puts the
+	// apps/station/src/engine/station.ts), and the harness puts the
 	// pf under test first there (engine_host_test.go stationPath)
 	pfDir, harnessDir := filepath.Dir(inst.pfPath), filepath.Dir(inst.fakepiPath)
 	for i, c := range calls {

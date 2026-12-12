@@ -1,4 +1,4 @@
-// carries: packages/host/src/debug-snapshot.ts apps/workstation/service/event-stream.ts packages/session/src/host.ts packages/files/src/workspace-shell.ts apps/workstation/service/station.ts packages/contract/src/debug.ts
+// carries: packages/host/src/debug-snapshot.ts apps/station/src/event-stream.ts packages/session/src/host.ts packages/files/src/workspace-shell.ts apps/station/src/station.ts packages/contract/src/debug.ts
 // The 调试 panel's snapshot (GET /api/workstation/debug, README「调试快照」): who may read it, what it says, and that
 // reading it changes nothing — no session host made, no adapter or pf called (of a runtime only its in-memory options()),
 // no file written, no frame sent, no timer.
@@ -18,10 +18,10 @@ import type { Adapter, Runtime } from '../../session/src/adapters/types.ts';
 import { readConfig } from '../../settings/index.ts';
 import { debugSnapshot } from '../src/debug-snapshot.ts';
 import type { DebugSources } from '../src/debug-snapshot.ts';
-import { createEventStreams } from '../../../apps/workstation/service/event-stream.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
-import { offlinePf } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import { createEventStreams } from '../../../apps/station/src/event-stream.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
+import { offlinePf } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 import { WorkspaceShell } from '../../files/src/workspace-shell.ts';
 
 type Frame = { type?: string; id?: string; channel?: string; event?: Record<string, unknown> };
@@ -186,7 +186,7 @@ test('reading the snapshot 20 times changes nothing: no host made, no adapter or
   const originals = { setTimeout: globalThis.setTimeout, setInterval: globalThis.setInterval };
   for (const name of ['setTimeout', 'setInterval'] as const) {
     t.mock.method(globalThis, name, function (this: unknown, ...args: unknown[]) {
-      if (/apps\/workstation\/service\/(?!test\/)/.test((new Error().stack ?? '').split('\n').slice(2).join('\n'))) started.push(name);
+      if (/(?:apps\/station|packages\/[^/]+)\/src\//.test((new Error().stack ?? '').split('\n').slice(2).join('\n'))) started.push(name);
       return (originals[name] as (...items: unknown[]) => unknown).apply(this, args);
     });
   }

@@ -4,8 +4,8 @@ import { mkdir, open, readFile, realpath, rename, rm, stat } from 'node:fs/promi
 import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HttpError, json, readJson } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
 import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // 设置 › 主机 › Git 与 GitHub: who the commits made on this host are by. The truth lives only in git's own files under the

@@ -1,7 +1,7 @@
 import { readFile, rm } from 'node:fs/promises';
 import { ClaudeForkError, claudeRewindPoint, forkClaudeSession, listClaudeForkEntries } from './adapters/claude-fork.ts';
 import { PiForkError, forkPiSession, forkPreview, listPiForkAnchors, rewindPiSession } from './adapters/pi-fork.ts';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
 import { projectMessage, spoken } from './store.ts';
 import type { MessageProjection, Session, SessionStore } from './store.ts';
 

@@ -471,7 +471,7 @@ pf [global flags] <verb> [verb flags] [positional args]
   body raw, as-is (machine consumption).
 - **Errors**: every non-2xx answer — from AIHub AND from the daemon — is the
   SAME typed envelope, `{code, detail}` at the top level (`internal/common/api`; the CLI's daemon client in
-  `packages/pf-cli/src/transport/` is the authority). Human mode prints
+  `apps/pf/src/transport/` is the authority). Human mode prints
   `pf: CORE-409: <detail>` — the typed code prominent, never doubled, never
   a stack trace; `--json` prints the raw envelope on stderr. Exit codes: 0
   success, 1 client-class failure (4xx wire answers, local validation, and

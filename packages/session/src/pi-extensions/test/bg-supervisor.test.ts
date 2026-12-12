@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { procStartTime } from '../common.ts';
 import { BG_LOG_MAX_BYTES } from '../bg-tasks/protocol.ts';
 import { spawnBgSupervisedTask } from '../bg-tasks/supervisor.ts';
-import { later, stop } from '../../../../../apps/workstation/service/test/fixtures/teardown.ts';
+import { later, stop } from '../../../../../apps/station/test/fixtures/teardown.ts';
 import { groupAlive, pollUntil } from './helpers.ts';
 
 async function spawnTask(t: { after(fn: () => unknown): void }, command: string, logMaxBytes?: number) {

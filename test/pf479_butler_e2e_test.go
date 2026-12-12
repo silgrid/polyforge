@@ -1,6 +1,6 @@
 package test
 
-// carries: packages/execution/src/butler.ts, apps/workstation/service/station.ts, packages/session/src/adapters/pi.ts, workflows/_butler/*, packages/workitem/src/verbs/file/butler.ts, packages/workitem/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, packages/pf-station/src/engine/pull.ts, test/fixtures/butler/*
+// carries: packages/execution/src/butler.ts, apps/station/src/station.ts, packages/session/src/adapters/pi.ts, workflows/_butler/*, packages/workitem/src/verbs/file/butler.ts, packages/workitem/src/verbs/file/create.ts, packages/workitem/src/verbs/file/ops.ts, packages/pf-station/src/engine/pull.ts, test/fixtures/butler/*
 
 // pf479_butler_e2e_test.go — the butler end to end: a real AIHub, the station
 // started from the release entry (the workstation service: its pages, its
@@ -107,7 +107,7 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 	h := &butlerHost{state: t.TempDir(), control: t.TempDir()}
 	port := freeLoopbackPort(t)
 	h.origin = fmt.Sprintf("http://127.0.0.1:%d", port)
-	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(root, "apps", "workstation", "service", "src.ts")}}
+	entry := tsStationHost{argv: []string{node, "--conditions=source", filepath.Join(root, "apps", "station", "src", "src.ts")}}
 	h.d = newV1Daemon(t, inst, append([]daemonOpt{optEntry(entry)}, opts...)...)
 	if yaml != "" {
 		w079Yaml(t, h.d.workspace, yaml)

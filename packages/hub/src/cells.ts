@@ -1,12 +1,12 @@
 import { isIP } from 'node:net';
-import { hubList, configList, configScope, configWrite, configWriteDoc } from '@polyforge/pf-cli/verbs/config';
-import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
+import { hubList, configList, configScope, configWrite, configWriteDoc } from '../../../apps/pf/src/verbs/config/index.ts';
+import type { ConfigWriteInput } from '../../../apps/pf/src/verbs/config/index.ts';
 import { profileName } from '../../workspace/src/data-scope.ts';
 import { localRegistry } from '../../execution/src/engine-state.ts';
-import { record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import { jsonOf, wireDoc } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf, PfCallOptions } from '../../../apps/workstation/service/station-pf.ts';
+import { record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import { jsonOf, wireDoc } from '../../../apps/station/src/station-pf.ts';
+import type { Pf, PfCallOptions } from '../../../apps/station/src/station-pf.ts';
 import type { HubState } from '../../contract/src/index.ts';
 
 export { projectsGet, projectsList } from './verbs/admin/ops.ts';

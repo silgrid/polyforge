@@ -18,11 +18,11 @@ const [repo, table] = process.argv.slice(2);
 if (!repo || !table) { console.error('usage: inputs-reach.mjs REPO INPUTS.TSV'); process.exit(2); }
 // The check, the directory its command runs in, its test files (the globs its command runs, verify-items.sh).
 const checks = {
-  'test-unit': ['apps/client', ['apps/client/test/*.test.ts']],
-  'test-browser': ['apps/client', ['apps/client/test/*.spec.ts', 'apps/client/playwright.config.ts']],
-  'test-e2e-workstation': ['apps/client', ['apps/client/test/workstation-e2e.mjs']],
-  'test-desktop': ['apps/client', ['apps/client/test/desktop-smoke.mjs']],
-  'service-test': ['apps/workstation/service', ['apps/workstation/service/test/*.test.ts']],
+  'test-unit': ['apps/desktop', ['apps/desktop/test/*.test.ts']],
+  'test-browser': ['apps/desktop', ['apps/desktop/test/*.spec.ts', 'apps/desktop/playwright.config.ts']],
+  'test-e2e-workstation': ['apps/desktop', ['apps/desktop/test/workstation-e2e.mjs']],
+  'test-desktop': ['apps/desktop', ['apps/desktop/test/desktop-smoke.mjs']],
+  'service-test': ['apps/station', ['apps/station/test/*.test.ts']],
   'bundle-test': ['apps', ['apps/station/bundle/*.test.mjs']],
   'segfetch-test': ['apps', ['apps/site/test/segfetch.test.sh']],
   'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh']],
@@ -40,11 +40,11 @@ const isInput = (check, path) => {
   const own = inputs.get(check);
   return !!own && own.take.some(re => re.test(path)) && !own.drop.some(re => re.test(path));
 };
-// the files one test glob names (the glob's * only in its last part)
+// Bash's * also covers nested station tests.
 const filesOf = glob => {
   const dir = dirname(glob);
   const re = pattern(glob.slice(dir.length + 1));
-  return existsSync(join(repo, dir)) ? readdirSync(join(repo, dir)).filter(name => re.test(name)).map(name => `${dir}/${name}`) : [];
+  return existsSync(join(repo, dir)) ? readdirSync(join(repo, dir), { recursive: true }).filter(name => re.test(name)).map(name => `${dir}/${name}`) : [];
 };
 const literal = /['"`]((?:\.\.?\/)+[\w@.\-/]*)/g;
 // join(here, 'a', 'b') / resolve(import.meta.dirname, …): the file's directory, then literal pieces only

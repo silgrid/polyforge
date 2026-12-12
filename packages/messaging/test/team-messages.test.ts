@@ -1,4 +1,4 @@
-// carries: packages/messaging/src/team-messages.ts packages/workspace/src/data-scope.ts apps/workstation/service/test/station-fake.ts
+// carries: packages/messaging/src/team-messages.ts packages/workspace/src/data-scope.ts apps/station/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -8,12 +8,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pfConcurrency } from '../../../apps/workstation/service/station-pf.ts';
+import { pfConcurrency } from '../../../apps/station/src/station-pf.ts';
 import { createTeamMessagesRoute } from '../src/team-messages.ts';
 import type { Pair } from '../../workspace/src/workspace-index.ts';
-import { serveRoute, stubScope, unregistered } from '../../../apps/workstation/service/test/data-routes.ts';
-import { fakeStation, ok, refuse as refusal } from '../../../apps/workstation/service/test/station-fake.ts';
-import type { FakeReply, FakeRequest } from '../../../apps/workstation/service/test/station-fake.ts';
+import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
+import { fakeStation, ok, refuse as refusal } from '../../../apps/station/test/station-fake.ts';
+import type { FakeReply, FakeRequest } from '../../../apps/station/test/station-fake.ts';
 
 const api = '/api/team-messages';
 const groupsApi = '/api/team-groups';

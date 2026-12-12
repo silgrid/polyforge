@@ -9,7 +9,7 @@ import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
 import { sessionCookie } from '../../identity/index.ts';
 import { contains } from '../../settings/src/config.ts';
-import { HttpError, json } from '../../../apps/workstation/service/http.ts';
+import { HttpError, json } from '../../../apps/station/src/http.ts';
 import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // The preview (polyforge#286 dev.31 PREVIEW): `/preview/<port>/…` of the station forwards to a dev server an agent

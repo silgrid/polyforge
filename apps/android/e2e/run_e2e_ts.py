@@ -201,7 +201,7 @@ def main():
     if not args.skip_web_build or not os.path.isdir(os.path.join(E.WORK, "web")):
         log("build the host page (client vite web build) into the work dir")
         r = E.run(["npx", "vite", "build", "--config", "vite.web.config.ts", "--outDir", os.path.join(E.WORK, "web"), "--emptyOutDir"],
-                  cwd=os.path.join(E.V, "client"))
+                  cwd=os.path.join(E.V, "desktop"))
         assert r.returncode == 0, r.stderr[-2000:]
     os.makedirs(os.path.join(E.WORK, "bin"), exist_ok=True)
     r = E.run(["go", "build", "-trimpath", "-o", os.path.join(E.WORK, "bin", "e2e-forward"), "./cmd/e2e-forward"],

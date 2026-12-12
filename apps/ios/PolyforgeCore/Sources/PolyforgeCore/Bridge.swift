@@ -1,6 +1,6 @@
 import Foundation
 
-/// `window.polyforgeClient` on the active host's page (plan-ios §3; contract V/client/src/shared/client-app-bridge.ts,
+/// `window.polyforgeClient` on the active host's page (plan-ios §3; contract V/desktop/src/shared/client-app-bridge.ts,
 /// AS3 + R401): `platform: 'ios'`, `version`, `onBack(listener)`, `reauth(): Promise<boolean>`, `setThemeSource`. A
 /// document-start WKUserScript (main frame only, page content world) that checks it runs on the host's origin; it talks
 /// to the shell through the `polyforgeIOS` WKScriptMessageHandlerWithReply, which in turn checks the sending frame

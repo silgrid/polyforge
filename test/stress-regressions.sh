@@ -128,7 +128,7 @@ if [ "${1:-}" = "__builtin" ]; then
       mkdir -p "$STRESS_BIN" || exit 1
       GOWORK=off go test -c -o "$STRESS_BIN/e2e.test" ./test || exit 1
       GOWORK=off go build -o "$STRESS_BIN/" ./cmd/aihub ./test/fakepi || exit 1
-      env -u NODE_ENV node packages/pf-cli/scripts/build.mjs --outfile "$STRESS_BIN/pf" --shebang "$(command -v node)" >/dev/null || exit 1
+      env -u NODE_ENV node apps/pf/scripts/build.mjs --outfile "$STRESS_BIN/pf" --shebang "$(command -v node)" >/dev/null || exit 1
       ;;
     go-round)
       cd "$STRESS_REPO/test" || exit 1

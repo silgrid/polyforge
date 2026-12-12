@@ -12,7 +12,7 @@
 //   - queryLoop: no local entry — it dials out on the Cell's signed machine face.
 // No route here hands out an AIHub credential: the relay and the hub reads run on the Cell's own client.
 
-import type { Hub, Route, Router } from '../routes/index.ts';
+import type { Hub, Route, Router } from '../../../../apps/station/src/routes/index.ts';
 import type { WatchDeps } from './deps.ts';
 import { paramsViewRoute } from './paramsview.ts';
 import { RemoteSnapCache, artifactRoute, remoteSnapCap, remoteSnapTTL } from './progresslookup.ts';

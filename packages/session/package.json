@@ -25,5 +25,9 @@
     "test": "npm run test:unit",
     "test:unit": "node --conditions=source --test \"test/**/*.test.ts\" && node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 src/adapters/*.test.ts src/pi-extensions/test/*.test.ts",
     "typecheck": "tsc -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@polyforge/station": "0.3.0",
+    "polyforge-client": "0.3.0"
   }
 }

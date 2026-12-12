@@ -1,4 +1,4 @@
-// carries: packages/execution/src/envs/*, packages/pf-cli/src/verbs/exec/envs.ts, packages/pf-station/src/engine/station.ts
+// carries: packages/execution/src/envs/*, apps/pf/src/verbs/exec/envs.ts, apps/station/src/engine/station.ts
 
 package test
 

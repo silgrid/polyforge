@@ -77,7 +77,7 @@ struct RootView: View {
     }
 }
 
-/// The host page's tokens (V/client/src/renderer/style.css :root / [data-theme='dark']), so the app's own screens look
+/// The host page's tokens (V/desktop/src/renderer/style.css :root / [data-theme='dark']), so the app's own screens look
 /// like the host page (AND4: shell screens in the host page's style).
 enum Theme {
     static func dyn(_ light: UInt32, _ dark: UInt32) -> Color {

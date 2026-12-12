@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workflows.ts packages/session/src/adapters/pi.ts packages/session/src/store.ts apps/workstation/service/station.ts apps/client/src/shared/workstation.ts apps/client/src/shared/pi-web.ts apps/workstation/service/test/station-fake.ts
+// carries: apps/station/src/workflows.ts packages/session/src/adapters/pi.ts packages/session/src/store.ts apps/station/src/station.ts apps/desktop/src/shared/workstation.ts apps/desktop/src/shared/pi-web.ts apps/station/test/station-fake.ts
 // The workflow-author session: Pi started with only the wf_* tools (adapters/pi.ts HostToolsLaunch, against a fake Pi),
 // and its wiring in the station (POST /api/sessions, the session list, the draft's deletion).
 import assert from 'node:assert/strict';
@@ -15,14 +15,14 @@ import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Connection, EventPacket, Session } from '../../contract/src/wire/client/contract.ts';
-import { PiWeb } from '../../../apps/client/src/shared/pi-web.ts';
-import { Workstation } from '../../../apps/client/src/shared/workstation.ts';
+import { PiWeb } from '../../../apps/desktop/src/shared/pi-web.ts';
+import { Workstation } from '../../../apps/desktop/src/shared/workstation.ts';
 import { createPiAdapter } from '../src/adapters/pi.ts';
 import type { Adapter, HostToolsLaunch, RuntimeInput } from '../src/adapters/types.ts';
 import { readConfig } from '../../settings/src/config.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
-import { authorBridge, authorTools } from '../../../apps/workstation/service/workflows.ts';
-import { fakeStation, ok } from '../../../apps/workstation/service/test/station-fake.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
+import { authorBridge, authorTools } from '../../../apps/station/src/workflows.ts';
+import { fakeStation, ok } from '../../../apps/station/test/station-fake.ts';
 
 const authorExtension = fileURLToPath(new URL('../src/pi-extensions/workflow-author/index.ts', import.meta.url));
 
@@ -356,7 +356,7 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   skip: process.env.PF_STATION_PI_TEST_REAL !== '1', timeout: 60_000,
 }, async t => {
   const { createServer } = await import('node:http');
-  const { createWorkflows } = await import('../../../apps/workstation/service/workflows.ts');
+  const { createWorkflows } = await import('../../../apps/station/src/workflows.ts');
   const root = await mkdtemp(join(tmpdir(), 'pf-author-native-'));
   const home = join(root, 'home');
   const agentDir = join(home, '.pi', 'agent');
@@ -417,9 +417,9 @@ test('a real Pi runs the workflow-author session with exactly the wf_* tools, th
   });
   const sessionId = randomUUID();
   let draftId = '';
-  const workflows = createWorkflows({ state, pf: laneStation(root, builtin).pf, extension: authorExtension, registered: () => [{ path: ws }], scope: (await import('../../../apps/workstation/service/test/data-routes.ts')).stubScope([], [ws]).scope, broadcast: () => {},
+  const workflows = createWorkflows({ state, pf: laneStation(root, builtin).pf, extension: authorExtension, registered: () => [{ path: ws }], scope: (await import('../../../apps/station/test/data-routes.ts')).stubScope([], [ws]).scope, broadcast: () => {},
     sessions: { of: () => [sessionId], draftOf: () => draftId, busy: () => false, drop: () => {} } });
-  const { serveRoute } = await import('../../../apps/workstation/service/test/data-routes.ts');
+  const { serveRoute } = await import('../../../apps/station/test/data-routes.ts');
   const served = await serveRoute(t, workflows.handle);
   const created = await served.raw('/api/workflow-drafts', { method: 'POST', body: { workspace: ws, name: 'notes', from: { source: 'blank' } } });
   assert.equal(created.status, 201, JSON.stringify(created.body));

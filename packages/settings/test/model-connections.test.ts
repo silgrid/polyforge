@@ -16,9 +16,9 @@ import { readConfig } from '../src/config.ts';
 import { createHarnesses } from '../../session/src/harnesses.ts';
 import { createModelConnections } from '../src/model-connections.ts';
 import type { ModelConnection } from '../src/model-connections.ts';
-import { HttpError } from '../../../apps/workstation/service/http.ts';
+import { HttpError } from '../../../apps/station/src/http.ts';
 import { createSettingsService } from '../src/settings-service.ts';
-import { createStation } from '../../../apps/workstation/service/station.ts';
+import { createStation } from '../../../apps/station/src/station.ts';
 import { settingsStation } from './settings-station.ts';
 
 const chatModel = 'fixture/team-chat';

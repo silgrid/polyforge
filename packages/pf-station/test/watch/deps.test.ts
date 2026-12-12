@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/hub';
 import type { Observe } from '../../../session/src/observe/index.ts';
-import { Router, type Hub } from '../../src/routes/index.ts';
+import { Router, type Hub } from '../../../../apps/station/src/routes/index.ts';
 import type { LeaseSnapCache } from '../../../execution/src/resources/index.ts';
 import { WATCH_ROUTES, registerWatch, type LeaseSnaps, type WatchFace, type WatchObserve } from '../../src/watch/index.ts';
 import { T, fakeCell, station, stepIdentity, taskIdentity, user } from './fixtures.ts';

@@ -35,7 +35,7 @@ var c5IntegratRoots = []string{
 	"packages/pf-station/src",
 	"packages/pf-engine/src",
 	"packages/execution/src",
-	"packages/pf-cli/src",
+	"apps/pf/src",
 	"packages/pf-core/src",
 	"packages/settings/src",
 	"packages/workspace/src",

@@ -4,6 +4,6 @@ node_modules/
 .cache/
 test-results/
 playwright-report/
-/client/out/
-/client/release/
-/client/dist/
+/desktop/out/
+/desktop/release/
+/desktop/dist/

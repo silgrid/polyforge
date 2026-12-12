@@ -9,7 +9,7 @@
 //   - GET /jobs/{wi}/overrides is a read any caller may make, a step or task agent included (as Go's GET).
 // No route here gives a step agent an AIHub credential: the hub calls run on the Cell's own client.
 
-import type { Route, Router } from '../routes/index.ts';
+import type { Route, Router } from '../../../../apps/station/src/routes/index.ts';
 import { answerRoute } from '../../../messaging/index.ts';
 import type { JobsDeps } from './deps.ts';
 import { overrideViewRoute, overrideWriteRoute } from '../../../workspace/index.ts';

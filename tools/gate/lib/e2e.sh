@@ -22,7 +22,7 @@ case $mode in
     want=$(grep -c . <<< "$names")
     ws=$GATE_OUT/station-workspace-${2%.d}
     mkdir -p "$ws"
-    engine="ts /usr/bin/env PF_STATION_PASSWORD=gate-station PF_STATION_WORKSPACE=$ws $GATE_NODE --import $PWD/tools/gate/lib/station-env.mjs --conditions=source $PWD/apps/workstation/service/src.ts"
+    engine="ts /usr/bin/env PF_STATION_PASSWORD=gate-station PF_STATION_WORKSPACE=$ws $GATE_NODE --import $PWD/tools/gate/lib/station-env.mjs --conditions=source $PWD/apps/station/src/src.ts"
     log=$GATE_OUT/e2e-${2%.d}.out
     env "${env[@]}" E2E_JOBS=1 E2E_LOGS="$GATE_OUT/e2e-${2%.d}.d" E2E_RUN="^($(paste -sd'|' <<< "$names"))\$" ENGINE_UNDER_TEST="$engine" \
       sh test/e2e-parallel.sh > "$log" 2>&1

@@ -8,7 +8,7 @@
 
 import { go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../jobs/body.ts';
-import { answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
+import { answerErrorOf, answerJSON, type Route, type RouteHandler } from '../../../../apps/station/src/routes/index.ts';
 
 /** One work item a pull left to another host, and why. */
 export interface PullHeld {

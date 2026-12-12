@@ -20,9 +20,9 @@ import { POLICY_EXTENSION, policyDigest } from '../pi-extensions/policy/index.ts
 import { POLICY_ENV, POLICY_NONCE_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
-import { HttpError, record } from '../../../../apps/workstation/service/http.ts';
+import { HttpError, record } from '../../../../apps/station/src/http.ts';
 import { withUserBin } from '../../../host/src/user-bin.ts';
-import { nodeCompileCacheEnv } from '../../../../apps/workstation/service/compile-cache.ts';
+import { nodeCompileCacheEnv } from '../../../../apps/station/src/compile-cache.ts';
 import { SESSION_RULES } from './session-rules.ts';
 import { argumentDiff, boundToolResult } from '../tool-projection.ts';
 import { keepImage, maxToolImages, toolImages } from '../history-images.ts';

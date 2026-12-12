@@ -93,14 +93,14 @@ test('this repository\'s release paths take the product surface its release smok
     'packages/workitem/src/work-items.ts', 'packages/session/src/adapters/x.ts', 'apps/hostop/main.ts',
     'apps/station/bundle/package.mjs', 'packages/host/src/host-health.ts', 'packages/host/test/github.test.ts',
     'apps/android/app/build.gradle',
-    'apps/client/src/launcher/bridge.ts', 'apps/client/src/shared/local-workstation-bridge.ts',
-    'apps/client/src/renderer/browser-transport.ts', 'apps/client/src/renderer/local-update-status.ts',
+    'apps/desktop/src/launcher/bridge.ts', 'apps/desktop/src/shared/local-workstation-bridge.ts',
+    'apps/desktop/src/renderer/browser-transport.ts', 'apps/desktop/src/renderer/local-update-status.ts',
   ]) {
     assert.equal(releasePathHit([{ sha: 'a', files: [f] }], own.releasePaths), f, f);
     const d = decideRehearsal(input({ now: new Date('2026-12-07T09:00:00Z'), rehearsal: own, landings: [{ sha: 'h2', files: ['docs/x.md', f] }] }));
     assert.deepEqual([d.fire, d.trigger], [true, 'release_paths'], f);
   }
-  for (const f of ['apps/client/src/renderer/App.tsx', 'docs/concepts.md', 'packages/pf-core/src/x.ts']) {
+  for (const f of ['apps/desktop/src/renderer/App.tsx', 'docs/concepts.md', 'packages/pf-core/src/x.ts']) {
     assert.equal(releasePathHit([{ sha: 'a', files: [f] }], own.releasePaths), '', f);
   }
 });

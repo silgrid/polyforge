@@ -9,17 +9,17 @@ import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrent
 import { nameProviders, readCandidate } from '../../contract/src/index.ts';
 import type { Catalog } from '../../contract/src/index.ts';
 import { piCatalog } from '../../session/src/adapters/pi-options.ts';
-import { versionJSON } from '@polyforge/pf-cli/kernel';
-import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '@polyforge/pf-cli/verbs/config';
-import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
+import { versionJSON } from '../../../apps/pf/src/kernel/index.ts';
+import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '../../../apps/pf/src/verbs/config/index.ts';
+import { workflowsList, WorkflowsDocT } from '../../../apps/pf/src/verbs/workflows/index.ts';
 import { hubRows, count, fileHash, readHubConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from '../../hub/src/cells.ts';
 import { profileName as profilePattern } from '../../workspace/src/data-scope.ts';
 import { engineTextPrefix } from '../../execution/src/engine-state.ts';
 import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '../../hub/src/host-aihub.ts';
-import { HttpError, record } from '../../../apps/workstation/service/http.ts';
-import type { Data } from '../../../apps/workstation/service/http.ts';
-import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from '../../../apps/workstation/service/station-pf.ts';
-import type { Pf } from '../../../apps/workstation/service/station-pf.ts';
+import { HttpError, record } from '../../../apps/station/src/http.ts';
+import type { Data } from '../../../apps/station/src/http.ts';
+import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from '../../../apps/station/src/station-pf.ts';
+import type { Pf } from '../../../apps/station/src/station-pf.ts';
 
 const maxBytes = 4 * 1024 * 1024;
 const tierPattern = /^step_tiers\.([a-z][a-z0-9-]{0,39})$/;
