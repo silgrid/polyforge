@@ -337,7 +337,7 @@ export function createFixture({ tls, assets } = {}) {
   // The first frame's `mine` on every page stream (`reset({ loginStreams })`, the host's count of the login's streams
   // that the HTTP/1.1 hint reads); none by default, as a host before it.
   let loginStreams;
-  let previewPorts; // 端口's list (GET /api/preview/ports, workstation/service/preview.ts): `previewPorts`, none by default
+  let previewPorts; // 端口's list (GET /api/preview/ports, packages/files/src/preview.ts): `previewPorts`, none by default
   // Ports whose dev server does not answer: the host's 502 page with its pf-preview-error marker (`previewDown`, PORTS);
   // ports the host refuses (`previewDenied`: another user's, the host's own): its 403 page. A port in neither and not in
   // previewPorts is the host's 404 page, as nothing listens there.
@@ -1166,7 +1166,7 @@ export function createFixture({ tls, assets } = {}) {
           item.worktree.state !== 'removed');
         if (family === 'sessions' && resource === 'file-index' && method === 'GET') {
           if (!row) return json(response, { error: 'Session not found.' }, 404);
-          // The composer's 「@」 menu (workstation/service/files.ts indexSessionFiles).
+          // The composer's 「@」 menu (packages/files/src/files.ts indexSessionFiles).
           return json(response, { files: ['README.md', 'docs/plan.md', 'docs/my notes/todo.md', 'src/app.ts', 'src/lib/chat.ts',
             'src/components/ChatInput.tsx'], truncated: false });
         }

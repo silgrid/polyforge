@@ -1,10 +1,10 @@
-// carries: apps/client/src/renderer/FileLinks.tsx, apps/client/src/renderer/preview-link.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-upload.ts, apps/client/src/renderer/open-in-files.ts, apps/workstation/service/files.ts
+// carries: apps/client/src/renderer/FileLinks.tsx, apps/client/src/renderer/preview-link.ts, apps/client/src/renderer/FileExplorer.tsx, apps/client/src/renderer/FileView.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/file-explorer.css, apps/client/src/renderer/file-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/session-markdown.css, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/renderer/session-upload.ts, apps/client/src/renderer/open-in-files.ts, packages/files/src/files.ts
 // A reply's file paths open in the files panel (owner 12-04): inline code that reads as a path and a Markdown link to a
 // local file are links named 「在文件浏览器中打开 X」; a click finds the file (the session directory, else the host's search
 // by suffix) and opens it there at its line; several matches are offered, a miss and a path outside the workspace are
 // said; web links stay web links. A path the session's workspace lacks is looked up in the host's other registered
 // workspaces and opens there, the files panel marked 「来自工作空间 <名>」 (FILELINK2, the owner's osp-wx/gmi-ws case). Real
-// file routes over real files (workstation/service/files.ts); screenshots go to PF_FILELINK_SHOTS when it is set.
+// file routes over real files (packages/files/src/files.ts); screenshots go to PF_FILELINK_SHOTS when it is set.
 import { once } from 'node:events';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
@@ -14,7 +14,7 @@ import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import react from '@vitejs/plugin-react';
 import { build } from 'vite';
-import { readSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, workspacePlaceId } from '../../workstation/service/files.ts';
+import { readSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, workspacePlaceId } from '../../../packages/files/src/index.ts';
 import { HttpError } from '../../workstation/service/http.ts';
 // @ts-expect-error The existing workstation fixture is JavaScript.
 import { createFixture } from './fixture.mjs';

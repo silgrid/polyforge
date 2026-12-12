@@ -10,7 +10,7 @@ import type { Data } from './http.ts';
 import { completeLength, lastLineStarting, linesBackward, linesWith, withFile } from './history-tail.ts';
 import { historyImage, imageFile, imageFileName, imageSize, isImageMime, maxHistoryImageBytes, maxSessionImageBytes } from './history-images.ts';
 import type { HistoryImage, OmittedImage, StoredImage } from './history-images.ts';
-import { matchesMime } from './images.ts';
+import { matchesMime } from '../../../packages/files/src/images.ts';
 import { allowAll, sameAccess } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
 import { storedAccess } from './permissions.ts';

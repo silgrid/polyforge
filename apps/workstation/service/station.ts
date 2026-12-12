@@ -18,8 +18,12 @@ import {
 import { createDashboardRoute } from './dashboard.ts';
 import { debugPath, handleDebug } from './debug-snapshot.ts';
 import type { DebugSources } from './debug-snapshot.ts';
-import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileEntry, sessionFileText, workspacePlaceId } from './files.ts';
-import type { WorkspacePlace } from './files.ts';
+import {
+  readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload,
+  sessionFileEntry, sessionFileText, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
+  createPreview, hostPorts, isPreviewTarget, rawReply, serveFrame, createWww, isFilesPath, WorkspaceShell,
+  maxUploadBytes, storeUpload,
+} from '../../../packages/files/src/index.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createGitHub } from './github.ts';
@@ -30,11 +34,7 @@ import { createHostAihub } from './host-aihub.ts';
 import { createHostHealth } from './host-health.ts';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
-import { maxSessionCommandBytes, readImages } from './images.ts';
 import { createMemoryRoute, watchHostMemory } from '../../../packages/memory/index.ts';
-import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
-import { serveFrame } from './preview-frame.ts';
-import { createWww, isFilesPath } from './www.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from './harness-instructions.ts';
 import { postedAccess } from './permissions.ts';
 import { claudeBackgroundTranscript } from './claude-background.ts';
@@ -46,17 +46,14 @@ import { createUsersRoute } from './users.ts';
 import { createRequestIds } from './request-ids.ts';
 import { linkSessionSkills, skillIssue } from './session-skills.ts';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
-import { WorkspaceShell } from './workspace-shell.ts';
 import { createEventStreams, streamRoute } from './event-stream.ts';
 import { startResourceSampler } from './host-resource-history.ts';
 import { handleResources, resourcesPath } from './host-resources.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
 import type { Harness, Session } from './store.ts';
-import { createTeamMessagesRoute } from './team-messages.ts';
-import { createAlertsRoute } from './alerts.ts';
+import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
 import { createFeedbackRoute } from './feedback.ts';
-import { maxUploadBytes, storeUpload } from './uploads.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from './butler.ts';

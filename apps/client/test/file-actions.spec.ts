@@ -2,7 +2,7 @@
 // The file tree's row menu: a right click (a trackpad's two-finger press) or a row's 「⋯」 opens 新建文件, 新建文件夹,
 // 重命名, 删除, 复制路径 and 在终端打开; a name is typed in place, a delete is confirmed first and a name already taken
 // is refused where it was typed. A row lights up whole, as a sidebar row. The host's /api/sessions/<id>/file-entry is a
-// fake tree in the page (workstation/service/files.ts is its own suite's).
+// fake tree in the page (packages/files/src/files.ts is its own suite's).
 import { expect, test } from '@playwright/test';
 import type { Page, Request } from '@playwright/test';
 import { routeFiles } from './file-explorer-fixture.ts';

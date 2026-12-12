@@ -9,7 +9,7 @@ import type { FilesWorkspace, OpenInFilesRequest, OpenInFilesResult } from './op
 
 export type FileLinkTarget = { path: string; line?: number; column?: number };
 
-// The host's limits on a path (workstation/service/files.ts).
+// The host's limits on a path (packages/files/src/files.ts).
 const maxPathBytes = 4_096;
 const maxNameBytes = 255;
 const bytes = (text: string) => new TextEncoder().encode(text).byteLength;
@@ -182,7 +182,7 @@ export type FileLinkDeps = {
 
 /**
  * The static page address of `absolute` when it lies in the www/ folder of the workspace whose folder is `root`:
- * /files/<root's name>/<the path below www/> (workstation/service/www.ts), each name escaped; undefined elsewhere.
+ * /files/<root's name>/<the path below www/> (packages/files/src/www.ts), each name escaped; undefined elsewhere.
  */
 export function wwwAddress(root: string, absolute: string): string | undefined {
   const below = sessionRelativePath(root, absolute);
