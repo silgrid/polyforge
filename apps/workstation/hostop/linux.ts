@@ -206,13 +206,15 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
     if (!node(aside) || !regular(join(data, 'aihub.db'))) denied('aihub-restore-incomplete');
   };
   const quarantine = join(aihub, 'quarantine');
-  const init = async (v: string) => {
+  // `keep`: the administrator a new empty store must have, so the default Cell keeps its user; only the key is reissued.
+  const init = async (v: string, keep?: string) => {
     mkdirSync(aihub, { recursive: true, mode: 0o700 });
-    const r = await hub(v, 'init', ['--key-out', initKey]);
+    const r = await hub(v, 'init', ['--key-out', initKey, ...keep ? ['--user-id', keep] : []]);
+    if (r.stderr.includes('aihub-identity-mismatch')) denied('aihub-identity-mismatch');
     check(r, 'aihub-init-failed');
     const user = /\busr_[A-Za-z0-9]{1,64}\b/.exec(r.stdout)?.[0];
     const key = regular(initKey) ? readFileSync(initKey, 'utf8').trim() : '';
-    if (!user || !key) return denied('aihub-init-failed');
+    if (!user || !key || (keep && user !== keep)) return denied('aihub-init-failed');
     // The default Cell signs in to the new built-in AIHub; pf config is the one cli.toml writer and takes the key on stdin only.
     for (const [name, value, input] of [['server', [builtinServer]], ['api_key', [], `${key}\n`], ['user_id', [user]]] as const) {
       if ((await pf(v, ['config', 'set', name, ...value], 20_000, input)).code) denied('hostop-identity-failed');
@@ -305,7 +307,7 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
       if (r.code || obj(parse(r.stdout)).paused !== false) denied('hostop-resume-failed');
     },
     hasData: () => regular(join(data, 'aihub.db')),
-    init,
+    init: v => init(v),
     async snapshotReady(name) {
       const dir = snapshotPath(name), dbPath = join(dir, 'aihub.db');
       if (!node(dir)?.isDirectory() || !regular(join(dir, 'manifest.json'))) return false;
@@ -378,8 +380,13 @@ export function linuxPlatform(account: Account, options: { kind: string; id: str
         renameSync(partial, entry);
         sync(quarantine);
       }
+      const current = await pf(v, ['--json', 'config', 'get', 'user_id']);
+      const keep = obj(parse(current.stdout)).value;
+      if (current.code || (keep !== undefined && keep !== null && keep !== '' && (typeof keep !== 'string' || !/^usr_[A-Za-z0-9]{1,64}$/.test(keep)))) {
+        denied('hostop-identity-failed');
+      }
       // A replay of init finds the same user and issues a fresh key.
-      await init(v);
+      await init(v, typeof keep === 'string' && keep ? keep : undefined);
       if (!regular(join(data, 'aihub.db'))) denied('aihub-init-incomplete');
     },
     async clearQuarantine() { rmSync(quarantine, { recursive: true, force: true }); },

@@ -116,22 +116,27 @@ test('cancel during the pause resumes the host without stopping the hub; a stopp
   assert.deepEqual(s.calls, ['stop', 'clear', 'start']);
 });
 
-test('the Linux store changes: delete moves data and snapshots into one entry, restore and clear are replay-safe', async t => {
+test('the Linux store changes: delete moves data and snapshots into one entry for the same administrator, restore and clear are replay-safe', async t => {
   const home = mkdtempSync(join(tmpdir(), 'hostop-aihub-'));
   t.after(() => rmSync(home, { recursive: true, force: true }));
   const aihub = join(home, '.local/state/polyforge/station/aihub'), data = join(aihub, 'data');
   const save = (path, text) => { mkdirSync(join(path, '..'), { recursive: true }); writeFileSync(path, text); };
   save(join(data, 'aihub.db'), 'old');
   save(join(aihub, 'snapshots/snap-1/manifest.json'), '{}');
-  const calls = [];
+  const calls = [], sets = [];
   const cmd = async (file, args, _home, _timeout, input) => {
     calls.push(args.slice(0, 2).join(' '));
     if (args[0] === 'aihub' && args[1] === 'init') {
+      assert.equal(args[args.indexOf('--user-id') + 1], 'usr_kept');
       save(join(data, 'aihub.db'), 'new');
       writeFileSync(args[args.indexOf('--key-out') + 1], 'key\n');
-      return { code: 0, stdout: 'created usr_fixture\n', stderr: '' };
+      return { code: 0, stdout: 'created usr_kept\n', stderr: '' };
     }
-    if (args[0] === 'config') return { code: input === undefined || args[2] === 'api_key' ? 0 : 1, stdout: '', stderr: '' };
+    if (args.join(' ') === '--json config get user_id') return { code: 0, stdout: '{"key":"user_id","value":"usr_kept","source":"file"}\n', stderr: '' };
+    if (args[0] === 'config') {
+      sets.push(args.slice(2).join(' '));
+      return { code: input === undefined || args[2] === 'api_key' ? 0 : 1, stdout: '', stderr: '' };
+    }
     if (args[0] === 'aihub' && args[1] === 'restore') {
       save(join(args[args.indexOf('--aside') + 1], 'aihub.db'), 'replaced');
       save(join(data, 'aihub.db'), 'restored');
@@ -149,6 +154,8 @@ test('the Linux store changes: delete moves data and snapshots into one entry, r
   await p.deleteStore(version);
   assert.equal(readFileSync(join(entry, 'data/aihub.db'), 'utf8'), 'old');
   assert.equal(calls.filter(call => call === 'aihub init').length, 2);
+  // The administrator stays: only the reissued key changes in cli.toml.
+  assert.deepEqual(sets.filter(set => !set.startsWith('api_key')), Array(2).fill(['server http://127.0.0.1:8420', 'user_id usr_kept']).flat());
 
   const r = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-restore', id: 'op_restore', remote: false }, cmd);
   await r.restoreSnapshot(version, 'snap-1');
