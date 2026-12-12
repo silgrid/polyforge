@@ -1,7 +1,7 @@
 import { unlinkSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { homedir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Duplex } from 'node:stream';
 import { backgroundId, matchWorkspace, nameProviders } from '@polyforge/shared';
@@ -178,11 +178,14 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   routes.push(github.handle);
   // 设置 → 主机 → Git 与 GitHub, 提交身份 (git-identity.ts): the default identity and per-remote rules in this host's ~/.gitconfig.
   routes.push(createGitIdentity({ stationIssue: config.stationIssue }).handle);
-  const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), config.native ? { sessionRoot: cwd => {
-    if (workspaces.deletedAt(cwd)) throw new HttpError(409, removedSession);
-    if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用。');
-    return writeRoot(cwd);
-  } } : undefined);
+  const workspaceShell = new WorkspaceShell(workspace, token => auth.active(token), config.native ? {
+    darwinPty: join(dirname(config.pf), 'pf-pty'),
+    sessionRoot: cwd => {
+      if (workspaces.deletedAt(cwd)) throw new HttpError(409, removedSession);
+      if (workspaces.disabledAt(cwd)) throw new HttpError(409, '工作空间已停用。');
+      return writeRoot(cwd);
+    },
+  } : undefined);
   // The page's update of its own host (host-update.ts): the Bundle bootstrap's upgrade, run detached; it closes the
   // terminals once the page confirmed, and reports `switching` while the update holds the maintenance lease.
   // The Bundle layer of the page's two-layer update; the image layer is the next route.
