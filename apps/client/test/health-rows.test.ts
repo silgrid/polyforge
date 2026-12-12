@@ -102,6 +102,7 @@ const blocks: [id: string, block: 'host' | 'workspace'][] = [
   ['system-packages', 'host'], ['system-packages-unlisted', 'host'], ['system-packages-gh', 'host'], ['declared-packages', 'workspace'],
   ['image', 'host'], ['aihub', 'host'], ['containers', 'host'], ['remote', 'host'], ['state-disk', 'host'], ['update-space', 'host'], ['umask', 'host'],
   ['origin:ubuntu', 'host'], ['origin:npm', 'host'], ['origin:github', 'host'], ['origin:channel', 'host'], ['container-network', 'host'],
+  ['linux-sandbox', 'host'],
 ];
 
 test('every row is in exactly one of the 2 blocks, as the assignment list says', () => {
@@ -121,6 +122,7 @@ test('every row is in exactly one of the 2 blocks, as the assignment list says',
     disk: { path: '/s', totalBytes: 100, usedBytes: 1, availableBytes: 99 }, umask: '0022',
     origins: (['ubuntu', 'npm', 'github', 'channel'] as const).map(id => ({ id, host: `${id}.example`, ok: true })),
     containerNetwork: { status: 'pass', summary: 'ok' },
+    linuxSandbox: { restricted: false, profile: false, template: '/t' },
   });
   assert.equal(new Set(rows.map(row => row.id)).size, rows.length);
   const sort = (list: [string, string][]) => [...list].sort(([a], [b]) => a.localeCompare(b));
@@ -418,13 +420,30 @@ test('image, built-in AIHub, container engine, remote access and download origin
   assert.equal(byId(healthRows({ aihub: { supported: true, enabled: false, state: 'disabled', dataPath: null, snapshots: [] } as never }), 'aihub'), undefined);
 });
 
+test('the Linux app row: the AppArmor install command where the system restricts user namespaces and the profile is missing', () => {
+  const sandbox = (restricted: boolean, profile: boolean) =>
+    byId(healthRows({ native: true, linuxSandbox: { restricted, profile, template: '/home/u/.local/lib/polyforge-client/1.0.0/polyforge-client.apparmor' } }),
+      'linux-sandbox')!;
+  const command = "sudo install -m 644 '/home/u/.local/lib/polyforge-client/1.0.0/polyforge-client.apparmor' /etc/apparmor.d/polyforge-client" +
+    ' && sudo apparmor_parser -r /etc/apparmor.d/polyforge-client';
+  const missing = sandbox(true, false);
+  assert.deepEqual([missing.title, missing.group, missing.status, missing.action, missing.detail],
+    ['此电脑的应用沙盒', 'host', 'warn', { kind: 'copy', label: '复制命令', text: command }, command]);
+  for (const [restricted, profile] of [[true, true], [false, false], [false, true]]) {
+    const row = sandbox(restricted, profile);
+    assert.deepEqual([row.status, row.action], ['pass', undefined]);
+  }
+  assert.equal(byId(healthRows({ native: true }), 'linux-sandbox'), undefined);
+});
+
 test('every title, summary and label says no banned word', () => {
   const texts: string[] = [];
   for (const entry of Object.values(doctorTable)) texts.push(entry.title, ...Object.values(entry.fix ?? {}));
   const rows = healthRows({ doctor: { ok: false, checks: [...structuredClone(doctor).checks.filter(check => check.name !== 'host prerequisites'),
     structuredClone(prerequisites)] as never }, packages: { ...structuredClone(packages), unlisted: ['sl'], declared: [{ repo: 'w/a', names: ['jq', 'sl'] },
     { repo: 'w/b', error: 'x' }] } as never,
-    disk: { path: '/s', totalBytes: 100, usedBytes: 99, availableBytes: 1 }, umask: '0077' });
+    disk: { path: '/s', totalBytes: 100, usedBytes: 99, availableBytes: 1 }, umask: '0077',
+    linuxSandbox: { restricted: true, profile: false, template: '/t' } });
   for (const row of rows) {
     texts.push(row.title, row.summary, row.detail ?? '', row.connection ?? '', row.action?.label ?? '');
     if (row.action?.kind === 'prune') texts.push(row.action.confirm);
