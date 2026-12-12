@@ -38,7 +38,6 @@ const editTimeoutMs = 150_000;
 const hashPattern = /^(?:[a-f0-9]{64}|absent)$/;
 const route = /^\/api\/workspaces(?:\/(folders|init|projects|binding|delete|register|deregister))?$/;
 const isNativeWrite = (sub: string | undefined) => sub === 'register' || sub === 'deregister';
-export const nativeWorkspaceWrite = (path: string): boolean => isNativeWrite(route.exec(path)?.[1]);
 const damagedRegistry = '工作空间登记表已损坏，下次修改时会重建。';
 const saveFailed = '无法保存工作空间登记表。';
 const configUnreadable = '当前无法读取该 AIHub 的配置。';
@@ -233,9 +232,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
       : defaultCell?.identity === 'placeholder' ? { placeholder: true as const } : {};
     if (listed instanceof PfRefusal) return { unavailable: `无法读取 AIHub 列表（${failure(listed)}）` };
     const registry = cellRows(listed);
-    if (!registry || (nativeInstall !== undefined && registry.length !== (listed.profiles as unknown[]).length)) {
-      return { unavailable: '无法读取 AIHub 列表（返回结果无法识别）' };
-    }
+    if (!registry) return { unavailable: '无法读取 AIHub 列表（返回结果无法识别）' };
     const rows = registry.map(({ profile, state }) => ({ profile, state }));
     const configs = await Promise.all(rows.map(row => writableState(row.state) ? readCell(row.profile, fresh) : undefined));
     const cells: CellRef[] = [];
@@ -480,7 +477,8 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     });
   }
 
-  function nativeDirectory(path: string) {
+  /** The directory's real path, refused when it or its real path is protected. */
+  function nativeDirectory(path: string): string {
     const checkProtected = (candidate: string) => {
       if (protectedPath(candidate)) throw new HttpError(403, '不能登记或注销受保护的目录。');
     };
@@ -488,8 +486,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     try {
       const canonical = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(realpathSync.native(path, { encoding: 'buffer' }));
       checkProtected(canonical);
-      const stat = statSync(canonical, { bigint: true });
-      if (stat.isDirectory()) return { path: canonical, dev: stat.dev, ino: stat.ino };
+      if (statSync(canonical).isDirectory()) return canonical;
     } catch (error) {
       if (error instanceof HttpError) throw error;
       if (['EACCES', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) {
@@ -499,20 +496,9 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     throw new HttpError(409, '目录不存在或无法确认。');
   }
 
-  function sameDirectory(before: ReturnType<typeof nativeDirectory>, after: ReturnType<typeof nativeDirectory>): boolean {
-    return before.path === after.path && before.dev === after.dev && before.ino === after.ino;
-  }
-
-  function checkNativeEntry(path: string) {
-    const dir = nativeDirectory(path);
-    if (dir.path !== path) throw new HttpError(409, '目录已变，请确认真实路径。');
-    return dir;
-  }
-
   async function registerPath(path: string, verify: () => void) {
     return exclusive(async () => {
-      const directory = nativeDirectory(path);
-      const canonical = directory.path;
+      const canonical = nativeDirectory(path);
       const name = basename(canonical);
       if (!validPath(canonical) || !validName(name)) throw new HttpError(400, '真实路径或目录名不受支持。');
       const list = current();
@@ -531,7 +517,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
         if (mapped === canonical && row.path !== canonical) throw new HttpError(409, '请先把 AIHub 映射改为真实路径。');
       }
       verify();
-      if (!sameDirectory(directory, nativeDirectory(path))) throw new HttpError(409, '目录已变，请重新选择。');
       try { accessSync(canonical, constants.W_OK | constants.X_OK); }
       catch { throw new HttpError(403, '主机对该文件夹没有写权限。'); }
       const entry = { path: canonical, name, addedAt: new Date(now()).toISOString() };
@@ -573,7 +558,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     const status = await read('ops status', row.profile, ctx => opsStatus(ctx));
     const jobs = status instanceof PfRefusal ? undefined : record(jsonOf(status))?.jobs;
     if (status instanceof PfRefusal || (jobs !== null && !Array.isArray(jobs))) {
-      return [`无法读取 AIHub ${row.profile} 的本地工单（${failure(status)}），暂不${nativeInstall === undefined ? '删除' : '注销'}。`];
+      return [`无法读取 AIHub ${row.profile} 的本地工单（${failure(status)}），暂不删除。`];
     }
     // A job record without its slug has an unknown project: it holds the folder too.
     const held = (jobs ?? []).flatMap(raw => {
@@ -590,7 +575,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
   async function capsulesOf(path: string): Promise<{ pruned: number; live: string[] } | undefined> {
     const dir = join(path, 'capsules');
     const stat = await lstat(dir).catch((error: NodeJS.ErrnoException) => error.code === 'ENOENT' ? null : undefined);
-    if (nativeInstall !== undefined && stat?.isSymbolicLink()) return;
     if (stat === null || stat?.isDirectory() === false) return { pruned: 0, live: [] };
     if (!stat) return;
     let items;
@@ -598,7 +582,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     let pruned = 0;
     const live: string[] = [];
     for (const item of items) {
-      if (nativeInstall !== undefined && item.isSymbolicLink()) { live.push(item.name); continue; }
       if (!item.isDirectory()) continue;
       const inside = await readdir(join(dir, item.name)).catch(() => undefined);
       if (inside?.every(name => name === 'artifacts' || name === 'capsule.json')) pruned++;
@@ -626,23 +609,13 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     save(registry().filter(row => row.path !== entry.path), [...deleted.filter(row => row.path !== entry.path), tombstone].slice(-maxDeleted));
   }
 
+  /** Deregistering keeps the folder and its mappings; only a running session or terminal in it holds it. */
   async function deregisterPath(path: string, verify: () => void) {
     return exclusive(async () => {
       if (protectedPath(path)) throw new HttpError(403, '不能登记或注销受保护的目录。');
       const entry = entryOf(path);
-      const directory = checkNativeEntry(path);
-      const pfView = await view(true);
-      const blockers = mappingBlockers(pfView, true);
-      if (!('unavailable' in pfView)) {
-        for (const row of pfView.mappings) {
-          const mapped = resolvePath(row.path);
-          if (mapped === path || nested(mapped, path)) blockers.push(...await heldWork(row));
-        }
-      }
-      blockers.push(...capsuleBlockers(await capsulesOf(path)));
       verify();
-      if (!sameDirectory(directory, checkNativeEntry(path))) throw new HttpError(409, '目录已变，请确认真实路径。');
-      blockers.push(...activity?.busy(path) ?? []);
+      const blockers = activity?.busy(path) ?? [];
       if (blockers.length) throw new HttpError(409, blockers.join('\n'), { blockers });
       const sessions = activity?.sessions(path) ?? 0;
       forget(entry);
@@ -758,7 +731,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
         }
       }
       verify();
-      if (nativeInstall !== undefined) checkNativeEntry(entry.path);
       const result = await init(entry.path, profile);
       invalidate();
       return { init: result };
@@ -866,7 +838,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
         throw new HttpError(409, `项目名 ${[...new Set(unaddressable)].join('、')} 含「.」，无法自动移除其记忆策略，请先手动删除。`);
       }
       verify();
-      if (nativeInstall !== undefined) checkNativeEntry(entry.path);
       const section = (at: string) => `[workspace."${at}"]`;
       const map = (at: string, keep: readonly string[], hash: string) => write(profile, keep.length
         ? { set: true, key: section(at), value: `projects=${keep.join(',')}`, expectHash: hash }
@@ -891,7 +862,6 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
         }
       } finally { invalidate(); }
       // A mapped workspace gets its default memory_policy block in this Cell's file.
-      if (names.length && nativeInstall !== undefined) checkNativeEntry(entry.path);
       const result = names.length ? await init(entry.path, profile) : null;
       invalidate();
       const after = await view(true);
@@ -902,7 +872,7 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     });
   }
 
-  const handle: RouteHandler = async (req, res, url, { verify, origin }) => {
+  const handle: RouteHandler = async (req, res, url, { verify }) => {
     const matched = route.exec(url.pathname);
     if (!matched) return false;
     const sub = matched[1];
@@ -914,21 +884,12 @@ export function createWorkspaces({ pf, root, state, host, activity, builtin, nat
     const noQuery = () => { if (url.search) throw new HttpError(400, '此接口不接受查询参数。'); };
     let result: Data;
     if (nativeWrite && method === 'POST') {
-      // Station admits only an owner session on the page listener; no step/task token is a host login.
-      const sent = req.headersDistinct.origin;
-      if (sent?.length !== 1 || sent[0] !== origin.origin) throw new HttpError(403, '需要与页面一致的 Origin。');
-      try {
-        noQuery();
-        const body = await readJson(req, 16 * 1024);
-        verify();
-        if (Object.keys(body).length !== 1 || !validPath(body.path)) throw new HttpError(400, '需要绝对目录 path。');
-        result = await (sub === 'register' ? registerPath : deregisterPath)(body.path, verify);
-      } catch (error) {
-        if (error instanceof HttpError && error.status < 500) {
-          throw new HttpError(error.status, error.message, { ...error.extra, accepted: false });
-        }
-        throw error;
-      }
+      // A host login only: no step or task token is one.
+      noQuery();
+      const body = await readJson(req, 16 * 1024);
+      verify();
+      if (Object.keys(body).length !== 1 || !validPath(body.path)) throw new HttpError(400, '需要绝对目录 path。');
+      result = await (sub === 'register' ? registerPath : deregisterPath)(body.path, verify);
     } else if (!sub && method === 'GET') { noQuery(); result = await index(); }
     else if (!sub && method === 'POST') { noQuery(); const body = await readJson(req, 64 * 1024); verify(); result = await add(body, verify); }
     else if (!sub && method === 'PATCH') { noQuery(); const body = await readJson(req, 320 * 1024); verify(); result = await patch(body, verify); }

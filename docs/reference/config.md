@@ -41,8 +41,8 @@ ordinary `HOME` for `~/.config/polyforge/cli.toml` and
 | `PF_STATION_ORIGIN` | Origin served on the page listener in addition to its loopback origin; defaults to the loopback origin. For system Tailscale Serve, set the HTTPS origin with no path. |
 | `PF_STATION_PREVIEW_ORIGIN` | Preview origin for that page, with the same scheme and host but a different port. Defaults to the loopback preview origin for a loopback page, or port 8443 of the configured page origin. |
 
-Native station reads the host login key from `<state>/host/host-key`, a
-private file owned by the service account, not an environment variable.
+Native station reads the host login key from the first line of
+`<state>/host/host-key`, not from an environment variable.
 The existence of `<state>/host/host-op.json` starts the engine paused;
 `pf resume --host` changes only the running engine. See the
 [service README](../../apps/workstation/service/README.md) for readiness probes.
