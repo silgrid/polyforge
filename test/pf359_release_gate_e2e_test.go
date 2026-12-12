@@ -1,4 +1,4 @@
-// carries: packages/pf-core/src/release/index.ts, packages/pf-core/src/workflow/releasegate.ts, packages/pf-cli/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
+// carries: packages/pf-core/src/release/index.ts, packages/pf-core/src/workflow/releasegate.ts, packages/workitem/src/verbs/file/release.ts, internal/aihub/server/release.go, internal/aihub/core/knownred.go
 package test
 
 // pf359_release_gate_e2e_test.go: a milestone's version ticket through the

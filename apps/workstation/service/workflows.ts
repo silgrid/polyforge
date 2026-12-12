@@ -7,7 +7,7 @@ import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { ContractVersion, hasInstalledRecord, installedState, isFactorySource, keepMine, removeInstalled, restoreFactory, saveInstalled,
   type InstalledRow } from '@polyforge/pf-core/workflow';
-import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
+import { stationWorkflowsDir } from '@polyforge/workitem';
 import type { CliContext } from '@polyforge/pf-cli/kernel';
 import {
   checkReportJSON, diffFiles as fileDiffs, ShowDocT, ValidateReportT, workflowsCheckFor, workflowsList, WorkflowsDocT, workflowsShowFor,

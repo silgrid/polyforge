@@ -15,7 +15,7 @@ import {
   createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes, createSettingsService,
   createSessionDefaults, createSubagentSettings,
 } from '../../../packages/settings/index.ts';
-import { createDashboardRoute } from './dashboard.ts';
+import { createDashboardRoute, createWorkItemsRoute } from '../../../packages/workitem/index.ts';
 import { debugPath, handleDebug } from './debug-snapshot.ts';
 import type { DebugSources } from './debug-snapshot.ts';
 import {
@@ -54,7 +54,6 @@ import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '.
 import type { Harness, Session } from './store.ts';
 import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
 import { createFeedbackRoute } from './feedback.ts';
-import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
 import { createLaneAnalysis } from './lane-analysis.ts';

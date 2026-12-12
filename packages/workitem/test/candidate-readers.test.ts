@@ -1,19 +1,19 @@
-// carries: butler.ts, subagent-settings.ts, claude-subagent-settings.ts, pi-extensions/subagents/agent-files.ts
+// carries: apps/workstation/service/butler.ts, packages/settings/src/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts, apps/workstation/service/pi-extensions/subagents/agent-files.ts
 // The host's readers of a chain candidate against the cases pf's parse shares (conformance/tables/candidate-vectors.json):
 // the butler splits off only its harness's own efforts; the sub-agent settings read pf's split without its refusals
 // and keep what their harness can run.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { claudeEfforts, piEfforts } from '../../../../packages/contract/src/index.ts';
-import { isClaudeModelId } from '../adapters/claude-subagents.ts';
-import { candidatePicks } from '../butler.ts';
-import { claudeCandidate } from '../../../../packages/settings/src/claude-subagent-settings.ts';
-import { PI_THINKING_LEVELS } from '../pi-extensions/subagents/agent-files.ts';
-import { piCandidate } from '../../../../packages/settings/src/subagent-settings.ts';
+import { claudeEfforts, piEfforts } from '../../contract/src/index.ts';
+import { isClaudeModelId } from '../../../apps/workstation/service/adapters/claude-subagents.ts';
+import { candidatePicks } from '../../../apps/workstation/service/butler.ts';
+import { claudeCandidate } from '../../settings/src/claude-subagent-settings.ts';
+import { PI_THINKING_LEVELS } from '../../../apps/workstation/service/pi-extensions/subagents/agent-files.ts';
+import { piCandidate } from '../../settings/src/subagent-settings.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
-const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
   efforts: { pi: string[]; claude: string[] };
   cases: { input: string; butler: Parts; loose: Parts }[];
 };

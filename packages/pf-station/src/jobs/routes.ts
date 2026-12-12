@@ -24,7 +24,7 @@ import { StatusParked, canonWI, isError, mapCloseErr, resolveWI, terminalStatus 
 import { ctxOf, type JobsCtx, type JobsDeps, type SubmitWait } from './deps.ts';
 import { ReqOrigin, originOf } from './identity.ts';
 import { placementFor, type SubmitPlacement } from './placement.ts';
-import type { SessionClaims } from './sessionclaim.ts';
+import type { SessionClaims } from '../../../workitem/index.ts';
 
 /** Go reasonPaused: the pause close reason (protocol.FinishPaused). */
 export const reasonPaused = FinishPaused;

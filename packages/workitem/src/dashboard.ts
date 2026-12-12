@@ -1,24 +1,24 @@
 import { machinesList, projectsGet, projectsList } from '@polyforge/pf-cli/verbs/admin';
 import { opsStatus } from '@polyforge/pf-cli/verbs/exec';
-import { fileShow } from '@polyforge/pf-cli/verbs/file';
+import { fileShow } from './verbs/file/ops.ts';
 import { fleetLive } from '@polyforge/pf-cli/verbs/fleet';
-import { queue } from '@polyforge/pf-cli/verbs/queue';
+import { queue } from './verbs/queue/ops.ts';
 import { watchOnce } from '@polyforge/pf-cli/verbs/watch';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
-import { protocol, type api } from '../../../packages/contract/index.ts';
-import { cellRows, count, readRegistry } from './cells.ts';
+import { protocol, type api } from '../../contract/index.ts';
+import { cellRows, count, readRegistry } from '../../../apps/workstation/service/cells.ts';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
   DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
-} from '../../../packages/contract/src/index.ts';
-import { isProfile, isProject, scopePairs, type Pair, type RouteHandler, type WorkspaceScope } from '../../../packages/workspace/src/index.ts';
-import type { DefaultCell } from './host-aihub.ts';
-import { HttpError, json, record } from './http.ts';
-import type { Data } from './http.ts';
-import { projectOf, readWhoami, whoamiOf } from './projects.ts';
-import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
-import type { Pf, ReadFailure } from './station-pf.ts';
+} from '../../contract/src/index.ts';
+import { isProfile, isProject, scopePairs, type Pair, type RouteHandler, type WorkspaceScope } from '../../workspace/src/index.ts';
+import type { DefaultCell } from '../../../apps/workstation/service/host-aihub.ts';
+import { HttpError, json, record } from '../../../apps/workstation/service/http.ts';
+import type { Data } from '../../../apps/workstation/service/http.ts';
+import { projectOf, readWhoami, whoamiOf } from '../../../apps/workstation/service/projects.ts';
+import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from '../../../apps/workstation/service/station-pf.ts';
+import type { Pf, ReadFailure } from '../../../apps/workstation/service/station-pf.ts';
 import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
 
 // The left rail's AIHub page (AIHub 大盘, polyforge#286 dev.30, design v2 §13; README「AIHub 大盘」; shapes in

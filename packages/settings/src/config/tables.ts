@@ -6,7 +6,7 @@
 
 import { base as basename } from '../../../pf-core/src/gostd/filepath.ts';
 import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-import { normalizeCandidate } from '../../../pf-core/src/config/candidate.ts';
+import { normalizeCandidate } from '../../../workitem/src/config/candidate.ts';
 import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from '../../../pf-core/src/config/cellcfg.ts';
 import type { Plan } from '../../../workspace/src/config/mapping.ts';
 import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';

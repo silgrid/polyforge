@@ -27,7 +27,7 @@ import {
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';
 import { isClaimDeferred, pathName } from '@polyforge/pf-engine/runtime/core';
 import type { Cell, RouteRequest } from '../routes/index.ts';
-import type { SessionClaims } from './sessionclaim.ts';
+import type { SessionClaims } from '../../../workitem/index.ts';
 
 /** The AIHub calls the job routes make on the Cell's machine key (pf-core AihubClient satisfies it). */
 export type JobsHub = Pick<AihubClient, 'getWorkItem' | 'writeAttrs' | 'doRaw'>;

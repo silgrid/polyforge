@@ -20,18 +20,18 @@ import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { cli as clic, decode, go, marshal, type GoType, wistatus } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { hasAnalysis, LaneSet, requiresAcceptance, SuggestLaneAttr, SuggestLaneValue, type Lane } from '@polyforge/pf-core/workflow';
-import type { CliContext } from '../../kernel/context.ts';
-import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
+import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';
+import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../../../pf-cli/src/kernel/flag.ts';
 import { goList, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
-import type { OpContext, RawJSON } from '../../kernel/op.ts';
-import { finishAs } from '../../render/index.ts';
-import { readStdin, readValueOrStdin } from '../../shared/input.ts';
-import { readHostFacts } from '../../shared/lanes.ts';
-import { checkPlacementProject, unboundProjectRequired } from '../../shared/placement.ts';
+import type { OpContext, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
+import { finishAs } from '../../../../pf-cli/src/render/index.ts';
+import { readStdin, readValueOrStdin } from '../../../../pf-cli/src/shared/input.ts';
+import { readHostFacts } from '../../../../pf-cli/src/shared/lanes.ts';
+import { checkPlacementProject, unboundProjectRequired } from '../../../../pf-cli/src/shared/placement.ts';
 import { analysisEnqueue, cutoffMilestone, fileCreate, fileToReady } from './ops.ts';
-import { isButler } from '../../kernel/stepctx.ts';
+import { isButler } from '../../../../pf-cli/src/kernel/stepctx.ts';
 import { checkButlerReady } from './butler.ts';
-import { renderWIDetail } from './render.ts';
+import { renderWIDetail } from '../../../../pf-cli/src/verbs/file/render.ts';
 
 /** The #113 required-flag error (the default Cell's shape: the Host file). */
 export const requiredProjectFlagError =
