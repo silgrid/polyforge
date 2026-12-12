@@ -17,7 +17,7 @@ import { PfError, asPfError } from '@polyforge/kernel';
 import { AihubError } from '@polyforge/pf-core/aihub';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import type { Wake } from '@polyforge/pf-engine/driver/interact';
-import { TokenRegistry, type Claims } from '@polyforge/pf-engine/token';
+import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
 import { DEFAULT_PROFILE, Router, type Cell, type Identity } from '../../src/routes/index.ts';
 import { identify } from '../../src/guard/index.ts';
 import {

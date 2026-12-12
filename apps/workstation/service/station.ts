@@ -8,7 +8,7 @@ import { backgroundId, matchWorkspace, nameProviders } from '../../../packages/c
 import type { DebugHolds, MaintenanceHold } from '../../../packages/contract/src/index.ts';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import type { Adapter } from './adapters/types.ts';
-import { Auth, sameOrigin } from './auth.ts';
+import { Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from './claude-account.ts';
 import {
   createClientState, maxClientStateRequestBytes, authorizedCwd, type Config, createHarnessEnv, maxHarnessEnvRequestBytes,
@@ -18,7 +18,6 @@ import {
 import { createDashboardRoute } from './dashboard.ts';
 import { debugPath, handleDebug } from './debug-snapshot.ts';
 import type { DebugSources } from './debug-snapshot.ts';
-import { createDevices } from './devices.ts';
 import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileEntry, sessionFileText, workspacePlaceId } from './files.ts';
 import type { WorkspacePlace } from './files.ts';
 import { sessionImageRoute } from './history-images.ts';
@@ -33,7 +32,6 @@ import { compressedJson, HttpError, json, readJson, refused, requestAborted } fr
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { createMemoryRoute, watchHostMemory } from '../../../packages/memory/index.ts';
-import { createOrigins } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
 import { serveFrame } from './preview-frame.ts';
 import { createWww, isFilesPath } from './www.ts';

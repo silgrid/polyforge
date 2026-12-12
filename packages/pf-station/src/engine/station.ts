@@ -24,7 +24,7 @@ import { listenStation, type StationServer } from '../server/index.ts';
 import { STEP_ROUTES, registerStep } from '../step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
-import { TokenRegistry } from '@polyforge/pf-engine/token';
+import { TokenRegistry } from '../../../identity/src/index.ts';
 import { lookPath } from '@polyforge/kernel';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';

@@ -7,7 +7,7 @@ import type { Duplex } from 'node:stream';
 import { pipeline } from 'node:stream';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
-import { sessionCookie } from './auth.ts';
+import { sessionCookie } from '../../../packages/identity/index.ts';
 import { contains } from '../../../packages/settings/src/config.ts';
 import { HttpError, json } from './http.ts';
 import type { RouteHandler } from '../../../packages/workspace/src/index.ts';

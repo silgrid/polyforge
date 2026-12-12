@@ -1,5 +1,5 @@
 // A phone browser signs itself in with a pairing ticket (PWA lane, dev.27): POST /api/devices/claim with platform "web"
-// (workstation/service/devices.ts). The host answers with an HttpOnly session cookie only — 30 days, renewed whenever
+// (packages/identity/src/devices.ts). The host answers with an HttpOnly session cookie only — 30 days, renewed whenever
 // the page opens — so the page keeps nothing; the device shows up in 设置 → 对外访问 → 手机 under its browser's name.
 import { cleartextOrigin, loopbackOrigin } from './settings/devices-client.ts';
 
