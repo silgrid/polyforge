@@ -214,18 +214,16 @@ ok 'retain：普通 RC 和开发号均按预期保留，且与 Python promoter �
   jq -e '\''.retained.mac == ["0.3.0-rc.10","0.3.0-rc.4","0.3.0-rc.4.dev.10","0.3.0-rc.4.dev.2","0.3.0-rc.4.dev.1"]'\'' "$root/retain.json"
   [[ $(jq -S .retained "$root/retain.json") == "$(jq -S .retained "$root/prune.json")" ]]' _ "$T/rc-retain" "$STAGE_MJS" "$ENV" "$T/key.pem" "$PF_CHANNEL"
 SV=$T/sv
-mkdir -p "$SV/workstation/channel" "$SV/workstation/migrate-v02/skills/export-v02"
+mkdir -p "$SV/workstation/channel"
 cp -a "$APPS/site" "$SV/site"
 cp "$APPS/workstation/channel/envelope.mjs" "$APPS/workstation/channel/segfetch.sh" "$SV/workstation/channel/"
-cp "$APPS/workstation/migrate-v02/kit.mjs" "$APPS/workstation/migrate-v02/export-v02.mjs" "$SV/workstation/migrate-v02/"
-cp "$APPS/workstation/migrate-v02/skills/export-v02/SKILL.md" "$SV/workstation/migrate-v02/skills/export-v02/"
 site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
   node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null
 }
 ok 'site：线上主页与重建相同 → stage 成功' site_only "$T/s1"
 ok 'site：无变化 → noop（plan.noop、没有 upload/）' bash -c '
-  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 9" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
+  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 8" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
 printf '\n/* siteonly test */\n' >> "$SV/site/src/style.css"
 mkdir -p "$M/site/old"; printf 'x\n' > "$M/site/old/gone.html"
 ok 'site：改了 style.css → stage 成功' site_only "$T/s2"

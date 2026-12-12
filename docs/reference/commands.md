@@ -3330,8 +3330,7 @@ opening the store for service. Damage refuses startup with
 `aihub-integrity-failed`; a ten-minute deadline logs
 `aihub-check-timeout` and allows startup to continue. A clean stop clears
 the marker after closing SQLite. The deployed shared AIHub does not opt
-in, and Kiri still uses its own launcher check
-(`apps/workstation/launcher/README.md`).
+in.
 
 ## `pf aihub` upkeep — the repos' weekly gc and the snapshot retention
 

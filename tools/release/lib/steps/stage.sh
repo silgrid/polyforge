@@ -25,12 +25,11 @@
 #
 # stage.sh --site-only (dev-release.sh site; replaces PUBREL's site-only.sh): only the home page, nothing signed, the
 # private key never read. VERSION is the mirror's live index version (dev-release.sh reads it).
-#  1. W/source/apps/{site/, workstation/channel/{envelope.mjs,segfetch.sh}, workstation/migrate-v02/{kit.mjs,
-#     export-v02.mjs,skills/export-v02/SKILL.md}} ← the commit (HEAD of this checkout, clean, detached, = --commit, with
+#  1. W/source/apps/{site/, workstation/channel/{envelope.mjs,segfetch.sh}} ← the commit (HEAD of this checkout, clean,
+#     detached, = --commit, with
 #     the local gate's valid signed result, common.sh gate_result_check; git archive of those paths, W/source-commit.txt;
 #     the pipeline test gives a product tree in SITE_V instead) and its fingerprint (W/source-files.sha256);
-#     rehearse/publish-vm verify with that envelope.mjs. The migrate-v02 files are the export skill build.mjs publishes
-#     (export-v02/<sha256>.tar).
+#     rehearse/publish-vm verify with that envelope.mjs.
 #  2. The VM's site files (`status --json`) must equal the mirror's (an out-of-band page change stops the run).
 #  3. stage.mjs site: build.mjs builds the page from the mirror's live client envelopes (it verifies them with
 #     DIST_PUBKEY); only built files whose bytes differ from the mirror's site/ go up (W/channel/upload); plan.json
@@ -66,8 +65,7 @@ if [[ ${1:-} == --site-only ]]; then
   }
   # site_snapshot DIR: DIR/apps/{site/, the SITE_FILES} from the commit (git archive of HEAD, those paths only) or, set by
   # the pipeline test, from the product tree SITE_V; prints the commit (or SITE_V=…).
-  SITE_FILES=(workstation/channel/envelope.mjs workstation/channel/segfetch.sh workstation/migrate-v02/kit.mjs
-    workstation/migrate-v02/export-v02.mjs workstation/migrate-v02/skills/export-v02/SKILL.md)
+  SITE_FILES=(workstation/channel/envelope.mjs workstation/channel/segfetch.sh)
   site_snapshot() {
     local dir=$1 f commit
     local -a excludes=()
@@ -117,7 +115,7 @@ if [[ ${1:-} == --site-only ]]; then
   mkdir -p "$MIRROR/snapshots"
   from=$(site_snapshot "$W/source") || die '只发主页：取不到主页源码'
   [[ $from == SITE_V=* ]] || printf '%s\n' "$from" > "$W/source-commit.txt"
-  say "快照 W/source（$from 的 site + envelope.mjs + segfetch.sh + 导出 skill）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
+  say "快照 W/source（$from 的 site + envelope.mjs + segfetch.sh）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
   # The VM's page must be the mirror's: the diff below is against the mirror, publish-vm compares channels only.
   pub_ssh status --json > "$L/site-vm-status.json" || die '只发主页：取不到 VM 状态'
   pfc_at "$MIRROR_ROOT" status --json > "$L/site-mirror-status.json"

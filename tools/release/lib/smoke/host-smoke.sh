@@ -102,7 +102,7 @@ host() {
     --arg container "$name" --arg client "$version" --arg a "${versions[0]}" --arg b "${versions[1]}" --arg c "${versions[2]}" \
     --arg work "$work/$1" --arg dir "$work" \
     '{host: "127.0.0.1", port: ($port | tonumber), user: $user, hostKey: $key, privateKey: "\($dir)/key", password: "\($dir)/password",
-      container: $container, clientVersion: $client, versions: {a: $a, b: $b, c: $c}, local: "\($dir)/builds", work: $work}' > "$work/$1.json"
+      container: $container, clientVersion: $client, versions: {a: $a, b: $b, c: $c}, work: $work}' > "$work/$1.json"
   printf '%s\n' "$work/$1.json"
 }
 

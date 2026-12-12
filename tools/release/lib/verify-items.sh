@@ -26,7 +26,7 @@ sub() {
 
 # The checks, in the order verify runs and reports them.
 VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop test-local service-typecheck service-test
-  kiri-bundle-test boot-test launcher-test channel-test migrate-test site-test)
+  kiri-bundle-test channel-test site-test)
 
 # ---------------------------------------------------------------- inputs (owner 12-05)
 # A check's result holds for its inputs. Next to each command below, `inputs` names them: globs relative to the
@@ -34,13 +34,9 @@ VERIFY_ITEMS=(typecheck test-unit test-browser test-e2e-workstation test-desktop
 # there and nothing here reads them). Every check also has VERIFY_KIT_IN: its command and runner (this file,
 # common.sh), the workspaces' package.json and the lockfile (also in the toolchain fingerprint). Shared groups:
 VERIFY_KIT_IN=(tools/release/lib/verify-items.sh tools/release/lib/common.sh package.json package-lock.json)
-# the export skill's builder (and the two files it packs), which the host service imports to name the published kit
-EXPORT_KIT=(apps/workstation/migrate-v02/kit.mjs apps/workstation/migrate-v02/kit.d.mts apps/workstation/migrate-v02/export-v02.mjs
-  'apps/workstation/migrate-v02/skills/export-v02/*')
 # the client and what it builds and imports: @polyforge/* (packages/), the host service's modules its tests import
-# (apps/workstation/service/) and what they import (EXPORT_KIT), the shared tsconfig; its fixtures and e2e also read the
-# repo's workflows/ and skills/
-CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' "${EXPORT_KIT[@]}" tsconfig.base.json)
+# (apps/workstation/service/), the shared tsconfig; its fixtures and e2e also read the repo's workflows/ and skills/
+CLIENT_TS=('apps/client/*' 'packages/*' 'apps/workstation/service/*' tsconfig.base.json)
 CLIENT_IN=("${CLIENT_TS[@]}" 'workflows/*' 'skills/*')
 # the client's test files, each the one check's whose command runs it (no other file imports them)
 CLIENT_UNIT=('apps/client/test/*.test.ts')
@@ -51,26 +47,19 @@ CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 CLIENT_LOCAL=(apps/client/test/local-workstation-smoke.mjs apps/client/test/local-workstation-update-smoke.mjs)
 # what the client's tests read outside apps/client (test/inputs-reach.mjs keeps these lists whole): the unit tests the
-# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the stage 0 and launcher sources
-# they read (bundle-update-reasons), the Mac start (package-mac via its test), the native host packer, its layout and
-# what it packs (native-local-build, native-ordinary-uninstall); the browser specs the Android and iOS shells' sources
-# their shims mirror (android-shim, ios-shim) and the brand mark
+# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the Mac start (package-mac via its
+# test), the native host packer, its layout and what it packs (native-local-build, native-ordinary-uninstall); the
+# browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  'internal/bootloader/*' 'apps/workstation/launcher/*' apps/workstation/kiri/start.mjs 'apps/workstation/bundle/*'
-  'apps/workstation/hostop/*' apps/workstation/channel/envelope.mjs 'apps/workstation/migrate-v02/*')
+  apps/workstation/kiri/start.mjs 'apps/workstation/bundle/*' 'apps/workstation/hostop/*' apps/workstation/channel/envelope.mjs)
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the host checks' own test files (the globs their commands run)
 WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/service/adapters/*.test.ts'
   'apps/workstation/service/pi-extensions/test/*.test.ts')
 WS_KIRI_BUNDLE_TESTS=('apps/workstation/kiri/*.test.mjs' 'apps/workstation/bundle/*.test.mjs')
-WS_BOOT_TESTS=('apps/workstation/boot/*.test.mjs')   # boot/*.test.mjs and boot/test/vectors/*.test.mjs
-WS_LAUNCHER_TESTS=('apps/workstation/launcher/test/*.test.mjs')
-WS_LAUNCHER_READS=('internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum apps/workstation/bundle/station-src.ts apps/workstation/test-host.mjs)
 WS_CHANNEL_TESTS=(apps/workstation/channel/envelope.test.mjs apps/workstation/channel/test/run-tests.sh)
-WS_MIGRATE_TESTS=('apps/workstation/migrate-v02/test/*.test.mjs')
-WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}"
-  "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}")
+WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_KIRI_BUNDLE_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}")
 # The root's runners some checks share with `npm run test:station` and the netns runs: they count for the checks they run.
 GATE_STATION=(tools/test-station.sh)
 GATE_NETNS=(tools/netns-run.sh)
@@ -97,7 +86,6 @@ inputs() {
 # verify_item NAME SRC WORK: check NAME (one of VERIFY_ITEMS) through sub on the installed snapshot SRC (a checkout's
 # root, dependencies installed by snapshot_deps), its scratch under WORK (desktop/, local/), the browser test results
 # under VERIFY_OUT/test-results.
-# shellcheck disable=SC2016  # launcher-test's bash -c works out its own concurrency (6 on 8 CPUs or more, else 1)
 verify_item() {
   local name=$1 src=$2 work=$3
   local apps=$src/apps client=$src/apps/client
@@ -111,7 +99,7 @@ verify_item() {
     typecheck) inputs "${CLIENT_TS[@]}" --not "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub typecheck "$client" npm run typecheck ;;
     test-unit) inputs "${CLIENT_IN[@]}" "${CLIENT_UNIT_READS[@]}" --not "${CLIENT_SPEC_FILES[@]}" "${CLIENT_E2E[@]}" "${CLIENT_DESKTOP[@]}" \
-        "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" &&
+        "${CLIENT_LOCAL[@]}" "${WS_SERVICE_TESTS[@]}" &&
       sub test-unit "$client" npm run test:unit ;;
     # VERIFY_BROWSER_WORKERS: the Playwright workers (CLIENT_BROWSER_WORKERS, the client's playwright.config.ts) when given
     test-browser) inputs "${CLIENT_IN[@]}" "${CLIENT_BROWSER_READS[@]}" "${GATE_NETNS[@]}" --not "${CLIENT_UNIT[@]}" "${CLIENT_E2E[@]}" \
@@ -138,46 +126,26 @@ verify_item() {
     # The service runs its .ts files with Node 24's type stripping; its tsc (the root install's typescript and
     # @types/node) also rejects what stripping cannot run (erasableSyntaxOnly; dev.22 crashed on a parameter property).
     # Both import @polyforge/* and the client's src/ (shared contract, wire, migration copy); the tests read workflows/.
-    service-typecheck) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "${EXPORT_KIT[@]}" tsconfig.base.json &&
+    service-typecheck) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' tsconfig.base.json &&
       sub service-typecheck "$apps/workstation/service" npm run typecheck ;;
     # the adapter tests replay the repo's recorded transcripts (test/fixtures/transcripts/)
-    service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' "${EXPORT_KIT[@]}" 'workflows/*' 'skills/*' \
+    service-test) inputs 'apps/workstation/service/*' 'packages/*' 'apps/client/src/*' 'workflows/*' 'skills/*' \
         'test/fixtures/transcripts/*' &&
       sub service-test "$apps/workstation/service" npm test ;;
-    # M (two-stage launcher): the image's stage 0 (boot/, with its power-loss matrix and the frozen vectors), stage 1
-    # (launcher/test, two-stage with the real bootloader), the Mac start/export (kiri/), packaging (bundle/), the channel's
-    # signer and downloader (channel/: envelope.mjs, segfetch.sh in dash and bash), the v0.2 migration (migrate-v02/),
-    # the home page and install-mac.sh (site/).
-    # bundle/ packages the service, launcher, pf (packages/), workflows/ and the skills: all of apps/workstation
-    kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' 'internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum \
+    # The Mac start/export (kiri/), packaging (bundle/), the channel's signer and downloader (channel/: envelope.mjs,
+    # segfetch.sh in dash and bash), the home page and install-mac.sh (site/).
+    # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/workstation
+    kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
         deploy/Dockerfile deploy/docker-compose.yml \
-        "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" \
-        "${WS_BOOT_TESTS[@]}" "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}" &&
+        "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/kiri/*.test.mjs workstation/bundle/*.test.mjs' ;;
-    boot-test) inputs 'apps/workstation/boot/*' 'apps/workstation/channel/*' 'apps/workstation/launcher/*' \
-        'internal/bootloader/*' 'cmd/bootloader/*' go.mod go.sum "${GATE_STATION[@]}" \
-        --not "${WS_LAUNCHER_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
-      sub boot-test "$apps" bash -c 'node --test workstation/boot/*.test.mjs workstation/boot/test/vectors/*.test.mjs' ;;
-    # the launcher's tests also start the image's engine gate (hub-run), put the bundle's station placeholder in a
-    # fake release (fixtures) and keep the machine's own host out (test-host.mjs)
-    launcher-test) inputs 'apps/workstation/launcher/*' 'apps/workstation/boot/*' 'apps/workstation/channel/*' \
-        "${WS_LAUNCHER_READS[@]}" "${GATE_STATION[@]}" \
-        --not "${WS_BOOT_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
-      sub launcher-test "$apps" bash -c 'node --test --test-concurrency=$(( $(getconf _NPROCESSORS_ONLN) < 8 ? 1 : 6 )) workstation/launcher/test/*.test.mjs' ;;
     channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
       sub channel-test "$apps" "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh' ;;
-    # migrate's harness test imports the host's session import (service TS): the workspace packages run from source.
-    # Inputs: migrate-v02/, the service modules it reaches and their @polyforge/* (packages/), the client's src/ it imports.
-    migrate-test) inputs 'apps/workstation/migrate-v02/*' 'apps/workstation/service/*' 'apps/client/src/*' 'packages/*' \
-        "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
-        --not "${WS_SERVICE_TESTS[@]}" &&
-      sub migrate-test "$apps" "${netns[@]}" bash -c 'node --conditions=source --test --test-timeout=120000 workstation/migrate-v02/test/*.test.mjs' ;;
     # build.mjs inlines channel/segfetch.sh and verifies with channel/envelope.mjs; its test reads the brand master (the
-    # page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules; build.mjs also
-    # publishes the export skill it builds from the migrate-v02 directory.
-    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/workstation/migrate-v02/*' 'apps/brand/*' 'docs/*' \
+    # page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
+    site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/brand/*' 'docs/*' \
         tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
-        --not "${WS_CHANNEL_TESTS[@]}" "${WS_MIGRATE_TESTS[@]}" &&
+        --not "${WS_CHANNEL_TESTS[@]}" &&
       sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac
@@ -327,8 +295,8 @@ verify_plan_apply() {
 
 # ---------------------------------------------------------------- lanes
 # The lanes verify_items_run runs side by side, each one's checks one after another in this order: Playwright, the two
-# longest station checks each alone, the other station checks, and every check not named here in the last lane.
-VERIFY_LANES=(test-browser launcher-test channel-test 'kiri-bundle-test boot-test migrate-test site-test')
+# longest station check alone, the other station checks, and every check not named here in the last lane.
+VERIFY_LANES=(test-browser channel-test 'kiri-bundle-test site-test')
 
 # verify_items_run SRC WORK NAME...: the named checks, in the lanes of VERIFY_LANES at once, under one hold of the
 # heavy lock for them all. They share nothing: the browser lane is in a network namespace of its own (its fixture port

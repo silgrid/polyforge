@@ -40,7 +40,6 @@ import { compressedJson, HttpError, json, readJson, refused, requestAborted } fr
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { importV02Sessions } from './import-v02-sessions.ts';
-import { createImportV02Upload } from './import-v02-upload.ts';
 import { createMemoryRoute } from './memory.ts';
 import { createOrigins, remoteRefusal } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
@@ -341,8 +340,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     butlerAlign.unref?.();
   };
   harnesses.onSettled(alignButlers);
-  // 数据迁移 and the sidebar workspace menu's 「导出」 (import-v02-upload.ts); the export skill is the Bundle's migrate-v02.
-  if (!config.native) routes.push(createImportV02Upload({ state, station: config, workspaces, store, available, initialOptions: harness => sessionDefaults.initialOptions(harness), prompt: (session, text) => hostFor(session).prompt(text), kit: config.skill && join(config.skill, '..', '..', 'migrate-v02') }).handle);
   // The registered workspaces by their place ids (FILELINK2): besides a session's directory, the files panel reads
   // another workspace's folder, where a reply's file link was found (files.ts searchWorkspaces).
   const workspacePlaces = (): WorkspacePlace[] =>

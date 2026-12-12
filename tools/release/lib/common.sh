@@ -188,7 +188,7 @@ step_title() {   # step_title STEP [MODE]
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
-    verify) echo '核心全量各项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；门禁记录指纹一致且全 0 则复用）+ build:web' ;;
+    verify) echo '核心全量各项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/channel/site 测试；门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     pf) echo 'pf 制品：TS pf（快照的 build.mjs，各平台同一份字节）、每个平台的 AIHub（W/source.tar 的 make dev-build：linux-amd64、linux-arm64、darwin-arm64）与 darwin 的 pf-pty，workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
     aihub) echo '共享 AIHub 的频道文件（两个架构）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo 'native-package.mjs：三个平台的原生主机 tar（含 runtime.json 钉住的 Node 与 hostop）+ native-envelope.mjs 签信封（私钥只走 stdin）' ;;
@@ -987,20 +987,6 @@ page_text_scan() {
     elif (( rc != 1 )); then echo "页面 JS 扫描失败（grep 退出码 $rc）"; return 1; fi
   done
   return "$bad"
-}
-# exporter_registered MIGRATE LAST_RUN: a kit users took from the last release still imports (MIG-IMP): the last
-# release's export-v02.mjs (as LAST_RUN's snapshot list recorded it) is MIGRATE/export-v02.mjs or one of
-# MIGRATE/import-v02.mjs's KNOWN_EXPORTER_SHAS. Nothing to compare without a last release.
-exporter_registered() {
-  local migrate=$1 last_run=$2 last now
-  [[ -n $last_run && -f $last_run/source-files.sha256 ]] || { echo '没有上次发布的快照清单可比'; return 0; }
-  last=$(awk '$2 ~ /(^|\/)workstation\/migrate-v02\/export-v02\.mjs$/ { print $1 }' "$last_run/source-files.sha256")
-  now=$(sha256sum "$migrate/export-v02.mjs" | cut -d ' ' -f1) || return 1
-  if [[ -n $last && $last != "$now" ]] && ! grep -qF "'$last'" "$migrate/import-v02.mjs"; then
-    echo "export-v02.mjs 改了：上次发布的 $last（$last_run）要追加进 import-v02.mjs 的 KNOWN_EXPORTER_SHAS"
-    return 1
-  fi
-  echo "export-v02.mjs：上次 ${last:-（没有）}，本次 $now（相同或已登记）"
 }
 # ---------------------------------------------------------------- the gate record and its signed result
 # gate_fingerprint COMMIT SRC: what a gate result holds for, one "key<TAB>value" line each: the commit, then the

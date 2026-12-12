@@ -26,10 +26,7 @@ const checks = {
   'service-test': ['apps/workstation/service', ['apps/workstation/service/test/*.test.ts',
     'apps/workstation/service/adapters/*.test.ts', 'apps/workstation/service/pi-extensions/test/*.test.ts']],
   'kiri-bundle-test': ['apps', ['apps/workstation/kiri/*.test.mjs', 'apps/workstation/bundle/*.test.mjs']],
-  'boot-test': ['apps', ['apps/workstation/boot/*.test.mjs', 'apps/workstation/boot/test/vectors/*.test.mjs']],
-  'launcher-test': ['apps', ['apps/workstation/launcher/test/*.test.mjs']],
   'channel-test': ['apps', ['apps/workstation/channel/envelope.test.mjs', 'apps/workstation/channel/test/run-tests.sh']],
-  'migrate-test': ['apps', ['apps/workstation/migrate-v02/test/*.test.mjs']],
   'site-test': ['apps', ['apps/site/test/build.test.mjs', 'apps/site/test/install-mac.test.sh']],
 };
 // a bash [[ == ]] glob: * spans /, ? one character

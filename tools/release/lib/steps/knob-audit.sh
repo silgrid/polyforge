@@ -2,7 +2,7 @@
 # knob-audit: every test-only switch of the product is listed in lib/knobs.tsv and inert in this release's artefacts
 # (lane TESTA, Lody item 6; lib/knob-audit.py does the checks, one PASS/WARN/FAIL line each):
 #  1. inventory: the frozen commit's sources (W/source/apps: client, workstation, site, ios; W/source/packages: the TS pf,
-#     its engine and station packages; W/source/internal/bootloader: the image's stage 0) and the Android source the APK was checked against (W/android-src from
+#     its engine and station packages) and the Android source the APK was checked against (W/android-src from
 #     android-smoke, else apps/android): every knob the product reads is registered
 #     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
 #  2. images: Config.Env, Entrypoint and Cmd of the shared AIHub's image tars (W/aihub, aihub/<arch>) set no knob.
@@ -38,9 +38,9 @@ run mkdir -p "$out"
 
 android_root=$P/android
 [[ -d $W/android-src ]] && android_root=$W/android-src
-note "1. 清单：冻结提交的 apps/ 下 client/workstation/site/ios、packages/（TS pf）、internal/bootloader（镜像的 stage 0）+ Android 源码（W/android-src，没有就是 apps/android）"
+note "1. 清单：冻结提交的 apps/ 下 client/workstation/site/ios、packages/（TS pf）+ Android 源码（W/android-src，没有就是 apps/android）"
 audit inventory client="$P/client" workstation="$P/workstation" site="$P/site" \
-  android="$android_root" ios="$P/ios" packages="$W/source/packages" bootloader="$W/source/internal/bootloader"
+  android="$android_root" ios="$P/ios" packages="$W/source/packages"
 
 note '2. AIHub 镜像的 Env/Entrypoint/Cmd'
 if stages_kind "$MODE" aihub; then
