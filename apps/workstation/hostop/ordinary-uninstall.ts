@@ -7,11 +7,12 @@ export type OrdinaryUninstallIntent = Readonly<{
 }>;
 export interface OrdinaryUninstallPlatform {
   readonly hostDir: string;
-  preflight(intent: OrdinaryUninstallIntent, mayHaveHold: boolean): Promise<void>;
+  preflight(intent: OrdinaryUninstallIntent, mayHaveHold: boolean): Promise<HostOpState['ordinaryRetirement']>;
   pause(): Promise<boolean>;
   resume(): Promise<void>;
   sleep(ms: number): Promise<void>;
   hold(enabled: boolean): Promise<void>;
+  cleanupKeepData: CleanupKeepData;
 }
 
 export type SystemResult = { status: 'not-dispatched' | 'partial' | 'failed' | 'unknown' } |
@@ -22,14 +23,14 @@ export interface OrdinaryUninstallSystem {
   status(token: string, signal: AbortSignal): Promise<SystemResult>;
 }
 
-// Repeatable same-UID cleanup may remove only fixed install artifacts, not data, hold, or the pre-commit replay entry.
-export type CleanupKeepData = () => Promise<void>;
+// Only the exact system receipt authorizes this repeatable, same-UID cleanup.
+export type CleanupKeepData = (intent: OrdinaryUninstallIntent, run: HostOpRun) => Promise<'installation-retained'>;
 
 const serveCodes = ['removed', 'absent', 'preserved', 'off-failed', 'unverified', 'not-configured'] as const;
 type ServeCode = typeof serveCodes[number];
 type Serve = Record<443 | 8443, ServeCode>;
 type Status = 'busy' | 'blocked' | 'cancelled' | 'not-dispatched' | 'failed' | 'partial' | 'unknown' | 'cleanup-pending';
-export type OrdinaryUninstallResult = { status: Status } | { status: 'committed'; serve: Serve } |
+export type OrdinaryUninstallResult = { status: Status } | { status: 'committed'; serve: Serve; cleanup: 'installation-retained' } |
   { status: 'finished'; terminal: HostOpTerminalEvent };
 
 function readReceipt(token: string, reply: SystemResult): Serve | undefined {
@@ -59,7 +60,7 @@ function matches(state: HostOpState | null, intent: OrdinaryUninstallIntent) {
 }
 
 export async function runOrdinaryUninstall(intent: OrdinaryUninstallIntent, platform: OrdinaryUninstallPlatform,
-  system: OrdinaryUninstallSystem, cleanupKeepData: CleanupKeepData): Promise<OrdinaryUninstallResult> {
+  system: OrdinaryUninstallSystem): Promise<OrdinaryUninstallResult> {
   if (!/^[a-f0-9]{32}$/.test(intent.id) || !versionName(intent.from) || !/^[a-f0-9]{64}$/.test(intent.source.sha256) ||
       (intent.source.type !== 'channel' && intent.source.type !== 'dev')) throw new OpError('hostop-invalid-operation');
   if (intent.resume) {
@@ -72,17 +73,26 @@ export async function runOrdinaryUninstall(intent: OrdinaryUninstallIntent, plat
   if (!('run' in claim)) return { status: claim.status };
   const current = claim.run.read();
   if (!matches(current, intent)) throw new OpError('hostop-invalid-operation');
-  return runSteps(claim.run, platform, system, cleanupKeepData, { id, from, source: { ...source }, client, cmd: [...cmd], resume: intent.resume });
+  return runSteps(claim.run, platform, system, { id, from, source: { ...source }, client, cmd: [...cmd], resume: intent.resume });
 }
 
 async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: OrdinaryUninstallSystem,
-  cleanupKeepData: CleanupKeepData, intent: OrdinaryUninstallIntent): Promise<OrdinaryUninstallResult> {
+  intent: OrdinaryUninstallIntent): Promise<OrdinaryUninstallResult> {
   const token = intent.id;
   let cursor = run.read().step;
   const step = (name: typeof steps[number]) => {
     run.update({ step: name });
     cursor = name;
     run.append({ ev: 'start' });
+  };
+  const preflight = async (mayHaveHold: boolean) => {
+    const expected = await p.preflight(intent, mayHaveHold);
+    const { ordinaryRetirement: previous } = run.read();
+    if (!expected || (previous && (previous.uid !== expected.uid || previous.name !== expected.name || previous.home !== expected.home ||
+        previous.install !== expected.install || previous.bundle !== expected.bundle || previous.entry !== expected.entry ||
+        previous.moving || previous.removingEntry)))
+      throw new OpError('hostop-uninstall-retirement-mismatch');
+    if (!previous) run.update({ ordinaryRetirement: expected });
   };
   const cancel = async (noDispatch: boolean) => {
     if (noDispatch) { run.read(); await p.hold(false); }
@@ -95,11 +105,11 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
   try {
     if (cursor === 'claim' || cursor === 'ordinary-preflight') {
       step('ordinary-preflight');
-      await p.preflight(intent, false);
+      await preflight(false);
       step('ordinary-drain');
     }
     if (cursor === 'ordinary-drain') {
-      if (intent.resume && !run.read().requestsClosed) await p.preflight(intent, false);
+      if (intent.resume && !run.read().requestsClosed) await preflight(false);
       while (!run.read().requestsClosed) {
         const idle = await p.pause();
         const { request } = run.read();
@@ -116,10 +126,7 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
 
     const dispatch = cursor === 'ordinary-hold';
     if (!run.read().requestsClosed) throw new OpError('hostop-uninstall-request-window-open');
-    if (dispatch) {
-      await p.preflight(intent, true);
-      run.read();
-    }
+    if (dispatch) await preflight(true);
     await p.hold(true);
     if (dispatch) step('ordinary-system');
     run.read();
@@ -138,9 +145,10 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
     step('ordinary-cleanup');
     for (const port of [443, 8443] as const) run.append({ ev: 'done', step: 'ordinary-system', code: `serve-${port}-${serve[port]}` });
     run.read();
-    await cleanupKeepData();
-    run.finish({ ev: 'committed' });
-    return { status: 'committed', serve };
+    const cleanup = await p.cleanupKeepData(intent, run);
+    if (cleanup !== 'installation-retained') throw new OpError('hostop-uninstall-cleanup-incomplete');
+    run.finish({ ev: 'committed', code: 'hostop-installation-retained' });
+    return { status: 'committed', serve, cleanup };
   } catch {
     const state = run.read();
     if (state.step === 'ordinary-preflight') {
