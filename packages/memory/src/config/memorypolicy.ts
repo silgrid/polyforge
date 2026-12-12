@@ -5,8 +5,7 @@
 // built-in one; a project's lists are appended (duplicates dropped); a
 // declared empty list governs as empty.
 
-/** The per-project key of the project default entry. */
-export const DefaultKey = 'default';
+import { DefaultKey } from '@polyforge/kernel';
 
 /** One declared entry; null = the list is not declared. */
 export interface PolicyEntry {

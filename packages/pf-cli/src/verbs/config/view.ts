@@ -5,9 +5,10 @@
 
 import { dirname, join } from 'node:path';
 import { GoTyped, go } from '../../../../contract/index.ts';
-import { type WorkspaceSection, type KV, parseConfigTOML } from '@polyforge/kernel';
+import { DefaultKey, type WorkspaceSection, type KV, parseConfigTOML } from '@polyforge/kernel';
 import { hubFileName, DefaultProfile } from '@polyforge/hub';
-import { defaultDaemonSocket, DefaultKey, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, defaultBarLoadThreshold, defaultMemoryPolicy, defaultServer, loadFileConfig, parseConfigText, readConfigText, resolveContainerEngine, type Config, type DaemonSettings } from '@polyforge/pf-core/config';
+import { defaultDaemonSocket, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, defaultBarLoadThreshold, defaultServer, loadFileConfig, parseConfigText, readConfigText, resolveContainerEngine, type Config, type DaemonSettings } from '@polyforge/pf-core/config';
+import { defaultMemoryPolicy } from '../../../../memory/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import { sha256Hex } from './common.ts';

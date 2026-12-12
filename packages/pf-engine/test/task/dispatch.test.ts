@@ -19,7 +19,7 @@ import { procEnviron } from '../../src/runtime/proc/procinfo_linux.ts';
 import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 import { isStepEnvPfName } from '../../src/runtime/proc/stepenv.ts';
 import { claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs } from '../../src/runtime/spawn/index.ts';
-import { TokenRegistry } from '../../src/token/index.ts';
+import { TokenRegistry } from '../../../identity/src/index.ts';
 import {
   ExecRunner, RunFailure, StuckError, TaskClaudeTools, TaskPiTools, resolveBin, type ExecRunnerOptions, type RunExitFacts, type RunSpec,
 } from '../../src/task/index.ts';

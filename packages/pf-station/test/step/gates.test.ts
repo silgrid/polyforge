@@ -15,7 +15,7 @@ import { fileURLToPath } from 'node:url';
 import * as capsule from '@polyforge/pf-core/capsule';
 import { PfError } from '@polyforge/kernel';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
-import { TokenRegistry, type Claims } from '@polyforge/pf-engine/token';
+import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
 import { identify } from '../../src/guard/index.ts';
 import { DEFAULT_PROFILE, Router } from '../../src/routes/index.ts';
 import { listenStation } from '../../src/server/index.ts';

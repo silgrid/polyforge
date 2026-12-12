@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 import { WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 
 // The host broadcasts `{type:'host-memory', oomKills, limitMiB}` on every open page stream after an OOM kill in its
-// cgroup (workstation/service/host-memory.ts); the page shows one toast per count.
+// cgroup (packages/memory/src/host-memory.ts); the page shows one toast per count.
 
 const text = WORKSTATION_COPY.resources.oom;
 

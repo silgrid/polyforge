@@ -10,10 +10,11 @@ import { readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   ConfigLines, ConfigLive, ConfigNextClaim, ConfigRestartOnly, ConfigCLIOnly, appendDefaultPolicyBlock, classOfKey,
-  configClassOf, configKeys, configSchema, configSetValue, defaultMemoryPolicy, parseConfigKey,
+  configClassOf, configKeys, configSchema, configSetValue, parseConfigKey,
   parseConfigText, parseDaemonTable, parseProjectsValue, policyHeader, renderHubFile, unmarshalStringList,
   withConfigWriter, writeConfigAtomic, readConfigText, initMemoryPolicy, editConfigFile,
 } from '../src/config/index.ts';
+import { assertBuiltinPolicy } from '../../../conformance/memory-policy.mts';
 import { editConfigText, planConfigEdit } from './config-edit-text.ts';
 
 test('TestConfigEditBytePreserving', () => {
@@ -256,9 +257,7 @@ test('TestInitMemoryPolicyWritesTheBuiltinBlockOnce', async () => {
   const raw = readFileSync(path, 'utf8');
   assert.ok(raw.startsWith(orig) && raw.includes('# memory_policy:'));
   assert.equal(raw, appendDefaultPolicyBlock(orig, ws));
-  const builtin = defaultMemoryPolicy();
-  const got = parseConfigText(path, raw).memoryPolicy!.get(ws)!.get('default')!;
-  assert.deepEqual([got.record, got.skip], [builtin.record, builtin.skip]);
+  assertBuiltinPolicy(parseConfigText(path, raw).memoryPolicy!.get(ws)!.get('default')!);
   assert.equal(await initMemoryPolicy(path, ws), 'unchanged');
   assert.equal(readFileSync(path, 'utf8'), raw);
   const own = orig + `\n[memory_policy."${ws}".alpha]\nrecord = ["mine"]\n`;

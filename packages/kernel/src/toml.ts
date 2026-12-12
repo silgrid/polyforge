@@ -25,6 +25,9 @@ import { goQuote, trimSpace, containsAny } from '../../pf-core/src/gostd/text.ts
 /** The known flat keys (root-level wherever they appear outside a table). */
 export const coreFlatKeys: ReadonlySet<string> = new Set(['server', 'api_key', 'daemon_socket', 'user_id', 'claude_bin']);
 
+/** Shared by memory policy and workspace step defaults. */
+export const DefaultKey = 'default';
+
 /** The catalog's section name. */
 export const StepTiersSection = 'step_tiers';
 

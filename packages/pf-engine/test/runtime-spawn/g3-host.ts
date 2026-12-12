@@ -5,7 +5,7 @@
 //
 //   node --conditions=source g3-host.ts <capsuleDir> <wi> <piBin> <dataDir> <operatorAgentDir>
 import { PiSpawner } from '../../src/runtime/spawn/index.ts';
-import { TokenRegistry } from '../../src/token/index.ts';
+import { TokenRegistry } from '../../../identity/src/index.ts';
 import { journalTo } from './gates.ts';
 
 const [capsuleDir, wi, piBin, dataDir, operatorAgentDir] = process.argv.slice(2) as [string, string, string, string, string];

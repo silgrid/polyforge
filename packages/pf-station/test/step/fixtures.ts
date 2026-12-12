@@ -13,7 +13,7 @@ import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { marshal } from '../../../contract/index.ts';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
-import { TokenRegistry, type Claims } from '@polyforge/pf-engine/token';
+import { TokenRegistry, type Claims } from '../../../identity/src/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DEFAULT_PROFILE, type RouteRequest } from '../../src/routes/index.ts';
 import { stepCallHandler, type DriverReadings, type StepHubContext, type StepDeps, type StepJobInfo } from '../../src/step/index.ts';

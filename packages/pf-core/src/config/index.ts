@@ -6,7 +6,6 @@ export * from './keys.ts';
 export * from './load.ts';
 export * from './env.ts';
 export * from './edit.ts';
-export * from './memorypolicy.ts';
 export * from './candidate.ts';
 export * from './wsyaml.ts';
 export * from './compose.ts';

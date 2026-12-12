@@ -41,7 +41,7 @@ import type { driver, runtime } from '@polyforge/pf-engine/seams';
 import type { HubTarget } from '@polyforge/pf-engine/runtime/proc';
 import { Queue, Registry, type Defaults } from '@polyforge/pf-engine/supervise';
 import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engine/task';
-import type { TokenRegistry } from '@polyforge/pf-engine/token';
+import type { TokenRegistry } from '../../../identity/src/index.ts';
 import { AnalysisFace, newTaskManager } from '../../../pf-station/src/analysis/index.ts';
 import {
   HubCore,

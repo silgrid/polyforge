@@ -10,8 +10,13 @@
 
 import { statSync } from 'node:fs';
 import { cli as wire, decode, go, GoTyped } from '../../../../contract/index.ts';
-import { WrappedError, StepTiersSection } from '@polyforge/kernel';
-import { ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, DefaultKey, DefaultLanguage, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey, parseConfigText, projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel, validateConfigForDaemon, type Config, type ConfigClass, type ConfigKey, type Plan } from '@polyforge/pf-core/config';
+import { DefaultKey, WrappedError, StepTiersSection } from '@polyforge/kernel';
+import {
+  ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf,
+  DefaultLanguage, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
+  parseConfigText, projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel, validateConfigForDaemon,
+  type Config, type ConfigClass, type ConfigKey, type Plan,
+} from '@polyforge/pf-core/config';
 import { DefaultProfile } from '@polyforge/hub';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';

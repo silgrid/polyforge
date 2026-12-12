@@ -10,7 +10,7 @@
 // identity (the X-PF-Profile of the user face, the token's claims of an agent), never from a request header.
 
 import type { EngineRequest, EngineResponse } from '@polyforge/pf-cli/kernel';
-import type { Claims } from '@polyforge/pf-engine/token';
+import type { Claims } from '../../../identity/src/index.ts';
 import { ERROR_CODES, envelopeLine } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import { guardRefusal } from '../guard/index.ts';

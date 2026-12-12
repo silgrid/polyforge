@@ -34,7 +34,8 @@ import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from '
 import { join } from 'node:path';
 import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { env, expand, norm, q, sub, table, tsAnswer, type Answer, type Step, type PfRun } from '../../../conformance/config-fixture.mts';
-import { HostSet, Plan, editConfigFile, initMemoryPolicy, loadFileConfig, memoryPolicyFor, parseConfigText, renderHubFile, validateConfigForDaemon, type Config } from '../src/config/index.ts';
+import { HostSet, Plan, editConfigFile, initMemoryPolicy, loadFileConfig, parseConfigText, renderHubFile, validateConfigForDaemon, type Config } from '../src/config/index.ts';
+import { assertPolicyVector } from '../../../conformance/memory-policy.mts';
 import { editConfigText } from './config-edit-text.ts';
 import { decodeGoString, encodeGoString } from '../src/gostd/text.ts';
 import { WorkspaceError, loadWorkspaceYAMLBytes, projectKeys, type WorkspaceConfig } from '../src/config/wsyaml.ts';
@@ -297,8 +298,7 @@ test('mapping and memory policy answer as Go did', T, () => {
   const ws = expand(mp.cwd);
   writeFileSync(path, expand(mp.text));
   for (const { project, go } of mp.cases) {
-    const eff = memoryPolicyFor(loadFileConfig(path).memoryPolicy?.get(ws) ?? null, project);
-    assert.deepEqual(norm({ ok: true, record: qs(eff.record), skip: qs(eff.skip) }), go, project);
+    assertPolicyVector(loadFileConfig(path).memoryPolicy?.get(ws) ?? null, project, go, norm, qs);
   }
 });
 

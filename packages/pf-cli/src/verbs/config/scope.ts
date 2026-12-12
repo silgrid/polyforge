@@ -4,9 +4,9 @@
 // listedInScope, configPath).
 
 import { dirname, join } from 'node:path';
-import { StepTiersSection } from '@polyforge/kernel';
+import { DefaultKey, StepTiersSection } from '@polyforge/kernel';
 import { hubFileName, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames } from '@polyforge/hub';
-import { defaultConfigPath, DefaultKey, parseConfigKey, parseStepKey, type ConfigKey } from '@polyforge/pf-core/config';
+import { defaultConfigPath, parseConfigKey, parseStepKey, type ConfigKey } from '@polyforge/pf-core/config';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';

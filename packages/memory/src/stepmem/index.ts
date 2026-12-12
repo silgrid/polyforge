@@ -1,9 +1,8 @@
-// @polyforge/pf-core/stepmem — the one memory a workflow step writes, its work item's experience.wrap summary,
-// validated for the CLI and the station alike (polyforge#286 dev.29 K0; Go: internal/common/stepmem/stepmem.go).
+// CLI and station must agree on the single experience.wrap summary a step can write.
 // The regular expressions are RE2's: ASCII classes and an ASCII \b, which JavaScript's non-unicode mode matches
 // the same way; the title is trimmed and quoted the Go way (strings.TrimSpace, %q).
 
-import { goQuote, trimSpace } from '../gostd/text.ts';
+import { goQuote, trimSpace } from '../../../pf-core/src/gostd/text.ts';
 
 /** the only type a step writes */
 export const WrapType = 'experience.wrap';

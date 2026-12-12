@@ -1,12 +1,7 @@
-// Go internal/polyforge/liveconfig tests replayed on the TS port
-// (liveconfig_test, step_tiers_test, autoanswer_test,
-// w501_agent_language_inheritance_test) and workspace/memorypolicy_test.go. TestStateConcurrent has no TS
-// counterpart: the station's live state lives on one event loop.
-
 import { tempDir } from '../../pf-core/test/config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { DefaultKey, Plan, defaultMemoryPolicy, memoryPolicyFor, type PolicyEntry } from '../../pf-core/src/config/index.ts';
+import { Plan } from '../../pf-core/src/config/index.ts';
 import { LiveState } from '../src/config/liveconfig.ts';
 
 const MIN = 60_000_000_000n;
@@ -94,32 +89,4 @@ test('failure-classification rules: each pattern is plain text, matched case-ins
   s.setSlowModelMedianLatency(MIN);
   s.setSlowModelP90Latency(3n * MIN);
   assert.deepEqual([s.getSlowModelMedianLatency(), s.getSlowModelP90Latency()], [MIN, 3n * MIN]);
-});
-
-// --- internal/polyforge/workspace/memorypolicy_test.go (TestParseTrailingContentReason is the YAML loader's: pending the YAML module)
-
-test('TestMemoryPolicyBuiltinDefault', () => {
-  const d = defaultMemoryPolicy();
-  assert.ok(d.record.length === 3 && d.record[0]!.includes('踩坑和根因') && d.skip.length === 4 && d.skip[3] === '密钥和凭据的值');
-  assert.deepEqual(memoryPolicyFor(null, 'e2e'), d);
-  d.record[0] = 'x';
-  assert.notEqual(defaultMemoryPolicy().record[0], 'x');
-});
-
-test('TestMemoryPolicyMerge', () => {
-  const entries = new Map<string, PolicyEntry>([
-    [DefaultKey, { record: ['r1', 'r2'], skip: null }],
-    ['e2e', { record: ['r2', 'r3'], skip: ['s1'] }],
-    ['other', { record: null, skip: [] }],
-  ]);
-  const builtinSkip = defaultMemoryPolicy().skip;
-  let got = memoryPolicyFor(entries, 'e2e');
-  assert.deepEqual(got, { record: ['r1', 'r2', 'r3'], skip: [...builtinSkip, 's1'] });
-  got = memoryPolicyFor(entries, 'other');
-  assert.deepEqual(got, { record: ['r1', 'r2'], skip: builtinSkip });
-  assert.deepEqual(memoryPolicyFor(entries, 'third').record, ['r1', 'r2']);
-  assert.deepEqual(memoryPolicyFor(new Map([[DefaultKey, { record: null, skip: [] }]]), 'e2e').skip, []);
-  got = memoryPolicyFor(new Map([['e2e', { record: ['extra'], skip: null }]]), 'e2e');
-  assert.equal(got.record.length, 4);
-  assert.equal(got.record[3], 'extra');
 });
