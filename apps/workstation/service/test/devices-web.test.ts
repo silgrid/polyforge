@@ -22,7 +22,6 @@ import { createStation } from '../station.ts';
 const password = 'devices-web-fixture';
 const tailnet = 'polyforge.tail1234.ts.net';
 const remote = `https://${tailnet}`;
-const owner = 'owner@example.com';
 const day = 24 * 3600_000;
 const webAge = 30 * 24 * 3600;
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
@@ -74,7 +73,7 @@ async function station(t: TestContext, root: string, { origin = 'http://127.0.0.
     req.on('error', reject);
     req.end();
   });
-  return { origins: served.origins, send, stream, close };
+  return { send, stream, close };
 }
 
 const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';', 1)[0];
@@ -100,9 +99,8 @@ const browserClaim = (send: Send, secret: string, origin: string, extra: Headers
 
 test('a phone browser claims a ts.net ticket as a "web" device: a 30-day Secure HttpOnly cookie, no credential, listed by its user agent summary', async t => {
   const root = await stateDir(t);
-  const first = await station(t, root);
-  first.origins.setRemote({ origin: first.origins.remoteOrigin(tailnet), login: owner });
-  const ts = { host: tailnet, 'tailscale-user-login': owner };
+  const first = await station(t, root, { origin: remote });
+  const ts = { host: tailnet };
   const host = await hostLogin(first.send, remote, ts);
   const secret = await ticket(first.send, host, remote, ts);
   const before = Date.now();
@@ -129,8 +127,7 @@ test('a phone browser claims a ts.net ticket as a "web" device: a 30-day Secure 
 
   // The session outlives a restart (session file v2 keeps its 30-day expiry).
   await first.close();
-  const second = await station(t, root);
-  second.origins.setRemote({ origin: second.origins.remoteOrigin(tailnet), login: owner });
+  const second = await station(t, root, { origin: remote });
   assert.equal((await second.send('GET', '/api/sessions', { cookie: browser, ...ts })).status, 200);
   const sessions = JSON.parse(await readFile(join(root, 'state', 'auth-sessions.json'), 'utf8'));
   const stored = sessions.sessions.find((row: Record<string, unknown>) => row.device === claimed.body.deviceId);

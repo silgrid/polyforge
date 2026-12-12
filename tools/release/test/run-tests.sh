@@ -954,9 +954,9 @@ printf '// Test knob: tune me\nconst x = 1;\n' > "$KT/ws/hub/new.mjs"
 no 'inventory：新文件有测试专用标记而 knobs.tsv 没覆盖 → 失败' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/reg.tsv" workstation="$KT/ws"
 printf 'PF_X_TEST\tenv\tnope\tenv\tw/x\tbad class\n' > "$KT/bad.tsv"
 no 'knobs.tsv：未知 class → 拒绝' python3 -I "$LIB/knob-audit.py" inventory --registry "$KT/bad.tsv" workstation="$KT/ws"
-jq -n '[{Config: {Env: ["PATH=/bin", "PF_STATION_TAILSCALE_SERVE=http"], Cmd: ["/x"], Entrypoint: null}}]' > "$KT/inspect-bad.json"
+jq -n '[{Config: {Env: ["PATH=/bin", "SEGFETCH_STALL_SECONDS=1"], Cmd: ["/x"], Entrypoint: null}}]' > "$KT/inspect-bad.json"
 jq -n '[{Config: {Env: ["PATH=/bin", "NODE_ENV=production"], Cmd: ["/opt/polyforge/station/station.mjs"], Entrypoint: ["/e.sh"]}}]' > "$KT/inspect-ok.json"
-no 'image-inspect：镜像 Env 设了 PF_STATION_TAILSCALE_SERVE（去掉 TLS）→ 失败' python3 -I "$LIB/knob-audit.py" image-inspect --registry "$LIB/knobs.tsv" "$KT/inspect-bad.json"
+no 'image-inspect：镜像 Env 设了 SEGFETCH_STALL_SECONDS → 失败' python3 -I "$LIB/knob-audit.py" image-inspect --registry "$LIB/knobs.tsv" "$KT/inspect-bad.json"
 ok 'image-inspect：干净的镜像通过' python3 -I "$LIB/knob-audit.py" image-inspect --registry "$LIB/knobs.tsv" "$KT/inspect-ok.json"
 mk_image_tar() {   # mk_image_tar OUT ENV-JSON: a docker-save tar (manifest.json + config), zstd
   local d=$T/imgtar
@@ -970,8 +970,8 @@ mk_image_tar "$KT/ok.tar.zst" '["PATH=/bin","PF_STATION_STATE=/var/lib/polyforge
 no 'image-tar：发布的镜像 tar 的 config 设了 SEGFETCH_BACKOFF → 失败' python3 -I "$LIB/knob-audit.py" image-tar --registry "$LIB/knobs.tsv" "$KT/bad.tar.zst"
 ok 'image-tar：干净的镜像 tar 通过' python3 -I "$LIB/knob-audit.py" image-tar --registry "$LIB/knobs.tsv" "$KT/ok.tar.zst"
 ok 'launch：Mac start.mjs 不设也不传测试开关' python3 -I "$LIB/knob-audit.py" launch --registry "$LIB/knobs.tsv" "$APPS/workstation/kiri/start.mjs"
-printf 'services:\n  station:\n    environment:\n      PF_STATION_TAILSCALE_SERVE: http\n' > "$KT/compose.yaml"
-no 'launch：compose 设 PF_STATION_TAILSCALE_SERVE（去掉 TLS 的测试开关）→ 失败' python3 -I "$LIB/knob-audit.py" launch --registry "$LIB/knobs.tsv" "$KT/compose.yaml"
+printf 'services:\n  station:\n    environment:\n      SEGFETCH_STALL_SECONDS: 1\n' > "$KT/compose.yaml"
+no 'launch：compose 设 SEGFETCH_STALL_SECONDS（测试开关）→ 失败' python3 -I "$LIB/knob-audit.py" launch --registry "$LIB/knobs.tsv" "$KT/compose.yaml"
 # android_snapshot: what android-pin.sh archives and android-smoke builds from.
 AS=$T/android-tree
 mkdir -p "$AS/app/build/outputs" "$AS/.gradle" "$AS/build/tsbridge" "$AS/build/reports" "$AS/e2e/__pycache__"

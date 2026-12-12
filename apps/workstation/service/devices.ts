@@ -4,7 +4,6 @@ import { join } from 'node:path';
 import { fingerprint, readKeyBound } from './auth.ts';
 import type { Auth } from './auth.ts';
 import { HttpError, json, readJson } from './http.ts';
-import type { Origins } from './origins.ts';
 import { writeFileAtomic } from './state-file.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
@@ -89,8 +88,8 @@ function load(path: string, password: string): { salt: Buffer; devices: Map<stri
   return { salt: stored.salt, devices };
 }
 
-export function createDevices({ state, password, auth, origins, revoked }: {
-  state: string; password: string; auth: Auth; origins: Origins;
+export function createDevices({ state, password, auth, revoked }: {
+  state: string; password: string; auth: Auth;
   /** Ends what a removed device still holds open: its event streams, terminals and Claude logins. */
   revoked: () => void;
 }) {
@@ -202,7 +201,7 @@ export function createDevices({ state, password, auth, origins, revoked }: {
     json(res, 200, { ok: true, device: { id: device.id, name: device.name }, expiresAt });
   }
 
-  /** POST /api/devices/claim and /login, before any session exists (station.ts runs them after Host, D2 and sameOrigin). */
+  /** POST /api/devices/claim and /login, before any session exists (station.ts runs them after Host and sameOrigin). */
   async function handleOpen(req: IncomingMessage, res: ServerResponse, path: string, origin: URL): Promise<boolean> {
     if (path !== '/api/devices/claim' && path !== '/api/devices/login') return false;
     if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
@@ -237,8 +236,7 @@ export function createDevices({ state, password, auth, origins, revoked }: {
       ctx.verify();
       // A4: a device never pairs another device; only the host key's own login does.
       if (auth.device(ctx.token) !== undefined) throw refuse(403, '只有用主机密钥登录的页面能添加手机。', 'pairing-needs-host-key');
-      // The ts.net address while 对外访问 is connected (D2 guards it), else the address this page was opened on.
-      const target = origins.remote?.origin ?? ctx.origin;
+      const target = ctx.origin;
       const now = Date.now();
       sweep(now);
       // 重新生成 replaces this session's ticket; beyond 4 live ones the oldest goes.

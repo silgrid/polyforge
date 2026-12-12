@@ -11,14 +11,13 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
-import { createOrigins, remoteRefusal, remoteRefused } from '../origins.ts';
+import { createOrigins } from '../origins.ts';
 import { createStation } from '../station.ts';
 
 const password = 'origins-fixture';
-const primary = 'http://127.0.0.1:30143';
 const tailnet = 'polyforge.tail1234.ts.net';
-const remote = `https://${tailnet}`;
-const owner = 'owner@example.com';
+const primary = `https://${tailnet}`;
+const loopback = 'http://127.0.0.1:30143';
 const adapter: Adapter = { available: async () => true, async start() { throw new Error('No agent in these tests.'); } };
 
 /** Only the headers the origin checks read. */
@@ -26,83 +25,32 @@ const incoming = (headers: Record<string, string | string[]>) => ({
   headersDistinct: Object.fromEntries(Object.entries(headers).map(([name, value]) => [name, [value].flat()])),
 }) as unknown as IncomingMessage;
 
-test('the remote origin is an https FQDN without port, path or IP, never the primary host; PF_STATION_TAILSCALE_SERVE=http makes it http', async t => {
-  const origins = createOrigins(new URL(primary));
-  assert.equal(origins.remoteOrigin(`${tailnet}.`).href, `${remote}/`);
-  assert.equal(origins.remoteOrigin('PolyForge.Tail1234.TS.net').origin, remote);
-  for (const name of ['polyforge', '100.64.0.1', '[fd7a:115c:a1e0::1]', 'fd7a::1', `${tailnet}:8443`, `${tailnet}/app`,
-    `user@${tailnet}`, `${tailnet}?x`, '', '127.0.0.1:30143', '-bad.ts.net', 'a..b']) {
-    assert.throws(() => origins.remoteOrigin(name), TypeError, name);
-  }
-  for (const origin of [`http://${tailnet}`, `${remote}:8443`, `${remote}/app`, `https://u:p@${tailnet}`, 'https://100.64.0.1']) {
-    assert.throws(() => origins.setRemote({ origin: new URL(origin) }), TypeError, origin);
-  }
-  for (const login of ['', 'a\nb', 'x'.repeat(513), 7]) {
-    assert.throws(() => origins.setRemote({ origin: new URL(remote), login: login as string }), TypeError);
-  }
-  assert.equal(origins.remote, undefined);
-  // The primary's host is never a second origin.
-  assert.throws(() => createOrigins(new URL('https://station.test')).remoteOrigin('station.test'), TypeError);
+test('match: exact Host only; a native station answers its loopback address beside the primary', () => {
+  const source = createOrigins(new URL(loopback));
+  assert.equal(source.match(incoming({ host: '127.0.0.1:30143' }))?.origin.origin, loopback);
+  for (const host of [tailnet, '127.0.0.1', 'localhost:30143', 'polyforge', '100.64.0.1']) assert.equal(source.match(incoming({ host })), undefined, host);
+  assert.equal(source.match(incoming({ host: ['127.0.0.1:30143', '127.0.0.1:30143'] })), undefined);
+  assert.equal(source.match(incoming({})), undefined);
 
-  const e2e = createOrigins(new URL(primary), { remoteHttp: true });
-  assert.equal(e2e.remoteOrigin(`${tailnet}.`).origin, `http://${tailnet}`);
-  assert.throws(() => e2e.setRemote({ origin: new URL(remote) }), TypeError);
-  const dir = await mkdtemp(join(tmpdir(), 'pf-origins-config-'));
-  t.after(() => rm(dir, { recursive: true, force: true }));
-  const env = { PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_STATE: join(dir, 'state'), PF_STATION_WORKSPACE: dir };
-  assert.equal(readConfig(env).remoteHttp, false);
-  assert.equal(readConfig({ ...env, PF_STATION_TAILSCALE_SERVE: 'http' }).remoteHttp, true);
-  assert.equal(readConfig({ ...env, PF_STATION_TAILSCALE_SERVE: 'https' }).remoteHttp, false);
-});
-
-test('match: exact Host only, the remote one only while it is set; D2 lets only the host login through on the remote origin', () => {
-  const origins = createOrigins(new URL(primary));
-  assert.equal(origins.match(incoming({ host: '127.0.0.1:30143' }))?.origin.origin, primary);
-  assert.equal(origins.match(incoming({ host: '127.0.0.1:30143' }))?.remote, undefined);
-  for (const host of [tailnet, '127.0.0.1', 'localhost:30143', 'polyforge', '100.64.0.1']) assert.equal(origins.match(incoming({ host })), undefined, host);
-  assert.equal(origins.match(incoming({ host: ['127.0.0.1:30143', '127.0.0.1:30143'] })), undefined);
-  assert.equal(origins.match(incoming({})), undefined);
-
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
-  const matched = origins.match(incoming({ host: tailnet.toUpperCase() }));
-  assert.equal(matched?.origin.origin, remote);
-  assert.equal(matched?.remote?.origin.href, `${remote}/`);
-  assert.equal(matched?.remote?.login, owner);
-  assert.equal(matched?.remote?.allowAllMembers, undefined);
-  for (const host of ['polyforge', `${tailnet}:443`, `${tailnet}.`, '100.64.0.1']) assert.equal(origins.match(incoming({ host })), undefined, host);
-
-  const gate = (headers: Record<string, string | string[]>) => remoteRefusal(incoming(headers), origins.match(incoming({ host: tailnet, ...headers }))!);
-  assert.equal(gate({ 'tailscale-user-login': owner }), undefined);
-  assert.equal(gate({ 'tailscale-user-login': 'guest@example.com' }), remoteRefused);
-  assert.equal(gate({ 'tailscale-user-login': owner.toUpperCase() }), remoteRefused);
-  assert.equal(gate({}), remoteRefused);
-  assert.equal(gate({ 'tailscale-user-login': [owner, owner] }), remoteRefused);
-  // It names where the widening is: 设置 → 主机 → 对外访问 (polyforge#314: 对外访问 is a page of 主机).
-  assert.match(remoteRefused, /「设置 → 主机 → 对外访问」/);
-  // The primary origin never reads the header, forged or not.
-  assert.equal(remoteRefusal(incoming({ 'tailscale-user-login': 'guest@example.com' }), origins.match(incoming({ host: '127.0.0.1:30143' }))!), undefined);
-
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner, allowAllMembers: true });
-  assert.equal(gate({ 'tailscale-user-login': 'guest@example.com' }), undefined);
-  assert.equal(gate({}), undefined);
-  // Without a login and without the widening, nobody passes.
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet) });
-  assert.equal(gate({ 'tailscale-user-login': owner }), remoteRefused);
-
-  origins.setRemote(undefined);
-  assert.equal(origins.remote, undefined);
-  assert.equal(origins.match(incoming({ host: tailnet })), undefined);
+  const native = createOrigins(new URL(primary), { native: { local: new URL(loopback), localPreview: new URL('http://127.0.0.1:30144') } });
+  assert.equal(native.match(incoming({ host: tailnet.toUpperCase() }))?.origin.origin, primary);
+  assert.equal(native.match(incoming({ host: '127.0.0.1:30143' }))?.origin.origin, loopback);
+  assert.equal(native.match(incoming({ host: '127.0.0.1:30144' }))?.previewOf?.origin, loopback);
+  for (const host of ['polyforge', `${tailnet}:443`, `${tailnet}.`, '100.64.0.1', 'localhost:30143']) assert.equal(native.match(incoming({ host })), undefined, host);
 });
 
 type Reply = { status: number; headers: IncomingMessage['headers']; body: Record<string, any> };
 
-async function station(t: TestContext, env: Record<string, string> = {}) {
+async function station(t: TestContext) {
   const root = await mkdtemp(join(tmpdir(), 'pf-origins-test-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const workspace = join(root, 'work');
   await mkdir(workspace);
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_STATE: join(root, 'state'),
-    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), ...env });
+  // A native station's two host origins: the ts.net name and its own loopback address.
+  const config = { ...readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_STATE: join(root, 'state'),
+    PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf') }),
+  native: { local: new URL(loopback), localPreview: new URL('http://127.0.0.1:30144'), installRoot: join(root, 'install'),
+    release: { version: '0.3.0', minClient: '0.3.0' } } };
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   t.after(() => served.close());
@@ -123,72 +71,36 @@ async function station(t: TestContext, env: Record<string, string> = {}) {
     req.on('error', reject);
     req.end(data);
   });
-  return { origins: served.origins, send };
+  return { send };
 }
 
-const local = { host: '127.0.0.1:30143', origin: primary };
-const phone = { host: tailnet, origin: remote, 'tailscale-user-login': owner };
+const local = { host: '127.0.0.1:30143', origin: loopback };
+const phone = { host: tailnet, origin: primary };
 const cookieOf = (reply: Reply) => String(reply.headers['set-cookie']).split(';', 1)[0];
 
-test('a remote origin set at run time is answered beside the primary, each with its own cookie flags, and refused again once cleared', async t => {
-  const { origins, send } = await station(t);
-  assert.deepEqual((await send('GET', '/api/web-auth', phone)).body, { error: '请求的 Host 地址不属于此主机。' });
-
-  origins.setRemote({ origin: origins.remoteOrigin(`${tailnet}.`), login: owner });
+test('each host origin logs in by itself, with its own cookie flags: Secure on the https ts.net name only', async t => {
+  const { send } = await station(t);
   const there = await send('POST', '/api/web-auth', phone, { password });
   assert.equal(there.status, 200);
   assert.match(String(there.headers['set-cookie']), /HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+; Secure$/);
   const here = await send('POST', '/api/web-auth', local, { password });
   assert.equal(here.status, 200);
   assert.match(String(here.headers['set-cookie']), /HttpOnly; SameSite=Strict; Path=\/; Max-Age=\d+$/);
-  const remoteCookie = cookieOf(there);
-  assert.deepEqual((await send('GET', '/api/web-auth', { ...phone, cookie: remoteCookie })).body, { enabled: true, authenticated: true });
-  assert.equal((await send('GET', '/api/sessions', { ...phone, cookie: remoteCookie })).status, 200);
+  const phoneCookie = cookieOf(there);
+  assert.deepEqual((await send('GET', '/api/web-auth', { ...phone, cookie: phoneCookie })).body, { enabled: true, authenticated: true });
+  assert.equal((await send('GET', '/api/sessions', { ...phone, cookie: phoneCookie })).status, 200);
   assert.equal((await send('GET', '/api/sessions', { ...local, cookie: cookieOf(here) })).status, 200);
-  const out = await send('DELETE', '/api/web-auth', { ...phone, cookie: remoteCookie });
+  const out = await send('DELETE', '/api/web-auth', { ...phone, cookie: phoneCookie });
   assert.match(String(out.headers['set-cookie']), /Max-Age=0; Secure$/);
-  assert.equal((await send('GET', '/api/sessions', { ...phone, cookie: remoteCookie })).status, 401);
-
-  const again = cookieOf(await send('POST', '/api/web-auth', phone, { password }));
-  origins.setRemote(undefined);
-  const gone = await send('GET', '/api/sessions', { ...phone, cookie: again });
-  assert.equal(gone.status, 403);
-  assert.equal(gone.body.error, '请求的 Host 地址不属于此主机。');
+  assert.equal((await send('GET', '/api/sessions', { ...phone, cookie: phoneCookie })).status, 401);
   assert.equal((await send('GET', '/api/sessions', { ...local, cookie: cookieOf(here) })).status, 200);
-  // Another tailnet name replaces the first one.
-  origins.setRemote({ origin: origins.remoteOrigin('polyforge-1.tail1234.ts.net'), login: owner });
-  assert.equal((await send('GET', '/api/web-auth', phone)).status, 403);
-  assert.equal((await send('GET', '/api/web-auth', { ...phone, host: 'polyforge-1.tail1234.ts.net', origin: 'https://polyforge-1.tail1234.ts.net' })).status, 200);
-});
-
-test('D2: on the remote origin only the host login passes, before any login; allowAllMembers widens it; the primary never reads the header', async t => {
-  const { origins, send } = await station(t);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
-  const cookie = cookieOf(await send('POST', '/api/web-auth', phone, { password }));
-  const logins: Record<string, string | string[]>[] = [{ 'tailscale-user-login': 'guest@example.com' }, {},
-    { 'tailscale-user-login': [owner, 'guest@example.com'] }];
-  for (const login of logins) {
-    const { 'tailscale-user-login': _, ...rest } = phone;
-    for (const [method, path, body] of [['GET', '/api/web-auth'], ['POST', '/api/web-auth', { password }], ['GET', '/api/sessions'], ['GET', '/app/']] as const) {
-      const reply = await send(method, path, { ...rest, ...login, cookie }, body);
-      assert.equal(reply.status, 403, `${method} ${path} ${JSON.stringify(login)}`);
-      assert.equal(reply.body.error, remoteRefused);
-      assert.equal(reply.headers['set-cookie'], undefined);
-    }
-  }
-  assert.equal((await send('GET', '/api/sessions', { ...phone, cookie })).status, 200);
-  // A forged header on the primary origin changes nothing.
-  assert.equal((await send('POST', '/api/web-auth', { ...local, 'tailscale-user-login': 'guest@example.com' }, { password })).status, 200);
-
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner, allowAllMembers: true });
-  assert.equal((await send('POST', '/api/web-auth', { ...phone, 'tailscale-user-login': 'guest@example.com' }, { password })).status, 200);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet) });
-  assert.equal((await send('GET', '/api/web-auth', phone)).body.error, remoteRefused);
+  const other = await send('GET', '/api/web-auth', { host: 'polyforge-1.tail1234.ts.net', origin: 'https://polyforge-1.tail1234.ts.net' });
+  assert.equal(other.status, 403);
+  assert.equal(other.body.error, '请求的 Host 地址不属于此主机。');
 });
 
 test('login failures count per origin: guessing on the tailnet never locks the local page out', async t => {
-  const { origins, send } = await station(t);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
+  const { send } = await station(t);
   for (let i = 0; i < 8; i++) assert.equal((await send('POST', '/api/web-auth', phone, { password: `guess-${i}` })).status, 401);
   const locked = await send('POST', '/api/web-auth', phone, { password });
   assert.equal(locked.status, 429);
@@ -203,18 +115,16 @@ test('login failures count per origin: guessing on the tailnet never locks the l
 });
 
 test('every explicit Origin check compares with the origin the Host matched; cross pairings are refused', async t => {
-  const { origins, send } = await station(t);
-  origins.setRemote({ origin: origins.remoteOrigin(tailnet), login: owner });
+  const { send } = await station(t);
   const cookie = cookieOf(await send('POST', '/api/web-auth', phone, { password }));
   const localCookie = cookieOf(await send('POST', '/api/web-auth', local, { password }));
   const writes: [string, unknown][] = [
-    ['/api/workstation/maintenance', { action: 'enter' }],
     ['/api/settings/projects', { action: 'create', profile: 'default', name: 'x' }],
     ['/api/settings/config', { kind: 'cell-remove', id: 'second' }],
   ];
   for (const [path, body] of writes) {
     // A ts.net page writing to 127.0.0.1, and a local page writing to the ts.net name.
-    for (const headers of [{ ...local, origin: remote, cookie: localCookie }, { ...phone, origin: primary, cookie }]) {
+    for (const headers of [{ ...local, origin: primary, cookie: localCookie }, { ...phone, origin: loopback, cookie }]) {
       const crossed = await send('POST', path, headers, body);
       assert.equal(crossed.status, 403, path);
       assert.equal(crossed.body.error, '请求来源不被允许。', path);
@@ -224,22 +134,8 @@ test('every explicit Origin check compares with the origin the Host matched; cro
     assert.equal((await send('POST', path, { ...bare, cookie }, body)).status, 403, path);
     const own = await send('POST', path, { ...phone, cookie }, body);
     assert.notEqual(own.status, 403, `${path}: ${JSON.stringify(own.body)}`);
-    // The lease the remote page took would hold every later write at 409, before its route's own check.
-    if (path === '/api/workstation/maintenance') {
-      assert.deepEqual(own.body, { maintenance: true });
-      assert.deepEqual((await send('POST', path, { ...phone, cookie }, { action: 'leave' })).body, { maintenance: false });
-    }
   }
   // Reads: a cross-site fetch from either origin stays refused.
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'cross-site' })).status, 403);
   assert.equal((await send('GET', '/api/sessions', { ...phone, cookie, 'sec-fetch-site': 'same-origin' })).status, 200);
-});
-
-test('PF_STATION_TAILSCALE_SERVE=http: the e2e remote origin is plain http and its cookie has no Secure', async t => {
-  const { origins, send } = await station(t, { PF_STATION_TAILSCALE_SERVE: 'http' });
-  origins.setRemote({ origin: origins.remoteOrigin(`${tailnet}.`), login: owner });
-  const reply = await send('POST', '/api/web-auth', { ...phone, origin: `http://${tailnet}` }, { password });
-  assert.equal(reply.status, 200);
-  assert.doesNotMatch(String(reply.headers['set-cookie']), /Secure/);
-  assert.equal((await send('POST', '/api/web-auth', phone, { password })).status, 403);
 });

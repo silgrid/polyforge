@@ -2432,7 +2432,7 @@ test('cwd is constrained at creation and checked again before runtime startup', 
   assert.equal(calls.starts.length, 0);
 });
 
-test('configuration requires a password and an HTTP or HTTPS origin on any host name; the workspace host path is optional', async t => {
+test('configuration requires a password and an HTTP or HTTPS origin on any host name', async t => {
   const { workspace, state } = await setup(t);
   const env = { PF_STATION_PASSWORD: password, PF_STATION_WORKSPACE: workspace, PF_STATION_STATE: state };
   assert.throws(() => readConfig({}), /PF_STATION_PASSWORD/);
@@ -2444,14 +2444,10 @@ test('configuration requires a password and an HTTP or HTTPS origin on any host 
   const result = readConfig({ ...env, PF_STATION_ORIGIN: 'http://127.0.0.1:30141' });
   assert.equal(result.host, '127.0.0.1');
   assert.equal(result.port, 30141);
-  assert.equal(result.workspaceHost, null);
   // A remote workstation may be reached over plain HTTP by any name, also from a listener on every address.
   const remote = readConfig({ ...env, PF_STATION_ORIGIN: 'http://office.example.test:30141', PF_STATION_HOST: '0.0.0.0' });
   assert.equal(remote.origin.origin, 'http://office.example.test:30141');
   assert.equal(readConfig({ ...env, PF_STATION_ORIGIN: 'http://192.168.1.20:8080/' }).origin.host, '192.168.1.20:8080');
-  const host = (value: string) => readConfig({ ...env, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE_HOST: value }).workspaceHost;
-  assert.equal(host('/home/owner/polyforge/workspace'), '/home/owner/polyforge/workspace');
-  for (const bad of ['', 'relative/dir', '/tab\there', `/${'x'.repeat(4096)}`]) assert.equal(host(bad), null, bad);
 });
 
 test('over plain HTTP the login cookie has no Secure flag, and Host and Origin are still checked', { timeout: 10_000 }, async t => {

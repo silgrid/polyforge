@@ -31,7 +31,7 @@ import { compressedJson, HttpError, json, readJson, refused, requestAborted } fr
 import type { Data } from './http.ts';
 import { maxSessionCommandBytes, readImages } from './images.ts';
 import { createMemoryRoute } from './memory.ts';
-import { createOrigins, remoteRefusal } from './origins.ts';
+import { createOrigins } from './origins.ts';
 import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
 import { serveFrame } from './preview-frame.ts';
 import { createWww, isFilesPath } from './www.ts';
@@ -95,9 +95,8 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const startedAt = Date.now();
   const { state, workspace, web } = config;
   const { executable } = harnesses;
-  // PF_STATION_ORIGIN and, while 对外访问 is connected, the tailnet name: each request is answered on the one its
-  // Host names (origins.ts), and the 对外访问 module sets the remote one through `origins.setRemote`.
-  const origins = createOrigins(config.origin, { remoteHttp: config.remoteHttp, preview: config.previewOrigin, native: config.native });
+  // Each request is answered on the origin its Host names (origins.ts).
+  const origins = createOrigins(config.origin, { preview: config.previewOrigin, native: config.native });
   const auth = new Auth(config.password, state);
   // A workspace's delete is held by a running session or an open terminal in its folder, and keeps its sessions.
   const inside = (cwd: string, path: string) => matchWorkspace([{ path }], cwd) !== undefined;
@@ -105,7 +104,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const pf = config.pfCalls ?? offlinePf();
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
   const aihub = createHostAihub({ state, pf, cwd: workspace });
-  const workspaces = createWorkspaces({ pf, root: workspace, state, host: config.workspaceHost, nativeInstall: config.native?.installRoot,
+  const workspaces = createWorkspaces({ pf, root: workspace, state, nativeInstall: config.native?.installRoot,
     builtin: aihub.defaultCell, activity: {
     busy: path => {
       const lines = [...store.sessions.values()].filter(session => inside(session.cwd, path)).flatMap(session => {
@@ -150,7 +149,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const claudeAccount = new ClaudeAccount(token => auth.active(token), undefined, () => executable('claude'));
   // Paired phones (devices.ts): claim and device login run before the session check; the rest are session routes. A
   // removed device's streams, terminals and Claude logins end at once.
-  const devices = createDevices({ state, password: config.password, auth, origins, revoked: () => {
+  const devices = createDevices({ state, password: config.password, auth, revoked: () => {
     claudeAccount.revokeInactive();
     workspaceShell.revokeInactive();
     events.revokeInactive();
@@ -521,15 +520,13 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
 
   /**
    * What every request, and every preview upgrade, passes before any route: the station is not closing, the one Host
-   * names an origin of this station, 对外访问's D2, a plain path.
+   * names an origin of this station, a plain path.
    */
   function admit(req: IncomingMessage, refused: (status: number, message: string, extra?: Data) => HttpError):
     { origin: URL; url: URL; previewOf?: URL } {
     if (closing) throw refused(503, shuttingDown);
     const matched = origins.match(req);
     if (!matched) throw refused(403, '请求的 Host 地址不属于此主机。');
-    const outsider = remoteRefusal(req, matched);
-    if (outsider) throw refused(403, outsider);
     const { origin, previewOf } = matched;
     if (!req.url?.startsWith('/') || req.url.startsWith('//') || req.url.includes('\\')) throw refused(400, '请求路径无效。');
     return { origin, url: new URL(req.url, origin), ...(previewOf && { previewOf }) };

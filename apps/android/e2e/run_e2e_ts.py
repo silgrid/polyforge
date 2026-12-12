@@ -3,15 +3,15 @@
 a real V station reachable only through the tailnet, plus a direct station. Covers: default mode, App-internal login
 (login link → Headscale registration → back to the shell), QR pairing over the tailnet, page load through the local
 proxy (ProxyController reverse bypass: only tailnet hosts), a direct host bypassing it, background > 60 s → node closed →
-foreground → 「重连中」 probe → reload, a real network change (eth0 down/up) → tunnels closed → reconnect, the D2 refusal
-hint, the key-expiry warning, logout and login again, the fallback mode 「使用手机上的 Tailscale App」 and back, the
+foreground → 「重连中」 probe → reload, a real network change (eth0 down/up) → tunnels closed → reconnect, the
+key-expiry warning, logout and login again, the fallback mode 「使用手机上的 Tailscale App」 and back, the
 open-source license page, and no secret in logcat or in clear on disk.
 
     python3 -I e2e/run_e2e_ts.py --work <dir> --s0-work <AND S0 work dir> [--apk <redroid apk>] [--skip-web-build]
 
 Needs: s0/redroid.sh up (Redroid + Headscale on pf286-d26-redroid-net), the redroid APK built with -Ppf.testCa=<s0 work>/ca/ca.crt,
-Node 24, the toolchain env. Starts (and removes) containers pf286-d26-redroid-fwd and pf286-d26-redroid-fwd-d2: tsnet
-forwarders standing in for `tailscale serve` (tsbridge/cmd/e2e-forward). Stations listen on 172.31.226.1 only. (These are the
+Node 24, the toolchain env. Starts (and removes) the container pf286-d26-redroid-fwd: a tsnet forwarder standing in
+for `tailscale serve` (tsbridge/cmd/e2e-forward). Stations listen on 172.31.226.1 only. (These are the
 default lab's names; another lab is named as in run_e2e.py.)
 Exit 0 only if every step passed. Writes <work>/out/{e2e-ts-result.json,shots-ts/*.png,logcat-ts.txt,...}.
 Tickets, credentials, keys, proxy credentials, login links and cookie values are never printed.
@@ -49,10 +49,9 @@ NET = f"{E.PREFIX}-net"
 DOMAIN = "tse2e.test"
 CONTROL = f"https://{E.NET_BASE}.10"
 TS_ORIGIN = f"http://station.{DOMAIN}"
-D2_ORIGIN = f"http://station-d2.{DOMAIN}"
 # The forwarder containers' name prefix (PF_E2E_FWD_PREFIX: a lane's own prefix, e.g. pf286-dev28-andload).
 _FWD = os.environ.get("PF_E2E_FWD_PREFIX", E.PREFIX)
-FWD, FWD_D2 = f"{_FWD}-fwd", f"{_FWD}-fwd-d2"
+FWD = f"{_FWD}-fwd"
 check, log, adb, shot, find, wait_for, tap, tap_text, back, nodes = E.check, E.log, E.adb, E.shot, E.find, E.wait_for, E.tap, E.tap_text, E.back, E.nodes
 
 
@@ -216,7 +215,6 @@ def main():
     a.start(); b.start()
     try:
         start_forwarder(FWD, "station", a.port, "")
-        start_forwarder(FWD_D2, "station-d2", a.port, "-allow-login someone-else@example.com")
         steps(a, b)
     except Exception as e:  # noqa: BLE001
         check("unexpected", False, f"{type(e).__name__}: {e}")
@@ -224,7 +222,7 @@ def main():
     finally:
         with open(os.path.join(E.OUT, "logcat-ts.txt"), "w") as f:
             f.write(re.sub(r"AUTHURL \S+", "AUTHURL <redacted>", adb("logcat", "-d", "-s", "PF-SHELL", "PF-S0", "AndroidRuntime")))
-        for name in (FWD, FWD_D2):
+        for name in (FWD,):
             with open(os.path.join(E.OUT, f"{name}.log"), "w") as f:
                 f.write(fwd_log(name))
             subprocess.run(["docker", "rm", "-f", name], capture_output=True)
@@ -388,18 +386,6 @@ def steps(a, b):
           real and rec and closed_t and st and st.get("authenticated") and st.get("marker") == "before-net",
           json.dumps({"real": bool(real), "closedTunnels": bool(closed_t), "probe": (rec or "").split("PF-SHELL:")[-1].strip()}))
     shot("t09-after-network-change")
-
-    # -- D2: a tailnet host that only lets another Tailscale account in
-    back_to_list()
-    fake = D2_ORIGIN + "/app/pair#v1." + "A" * 43
-    E.feed_qr(E.qr_png(fake, "qr-d2.png"))
-    wait_for(text=D2_ORIGIN)
-    tap_text("添加")
-    n = wait_for(30, contains="对外访问只放行此主机登录的 Tailscale 账号")
-    check("T10 D2 refusal (403) explained with the app's Tailscale account and the way out", n is not None
-          and "当前登录的账号是 owner" in (n.get("text") or "") and "退出登录" in (n.get("text") or ""), (n.get("text") or "")[:160] if n is not None else "")
-    shot("t10-d2-hint")
-    tap_text("取消")
 
     # -- key expiry within 7 days: warning on the host list
     ids = app_node_ids()

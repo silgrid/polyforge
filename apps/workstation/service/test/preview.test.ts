@@ -184,7 +184,7 @@ test('the rules: a port nobody listens on, a privileged one, the host\'s own, an
 });
 
 test('preview needs the station Host, the same origin and the host login; a refusal is a page', T, async t => {
-  const { port, cookie, get, served, workspace } = await station(t);
+  const { port, cookie, get, workspace } = await station(t);
   const { port: dev } = await upstream(t, join(workspace, 'demo', 'app'));
   const page = `/preview/${dev}/`;
   const anonymous = await send(port, 'GET', page, { host, accept: 'text/html' });
@@ -198,9 +198,6 @@ test('preview needs the station Host, the same origin and the host login; a refu
     assert.equal(refused.status, 403, JSON.stringify(headers));
     assert.match(refused.text, /请求来源不被允许/);
   }
-  // The remote origin's D2 applies before any login, as on every other route.
-  served.origins.setRemote({ origin: served.origins.remoteOrigin('polyforge.tail1234.ts.net'), login: 'owner@example.com' });
-  assert.equal((await send(port, 'GET', page, { host: 'polyforge.tail1234.ts.net', cookie, 'tailscale-user-login': 'guest@example.com' })).status, 403);
   const opened = await get(page, { 'sec-fetch-site': 'same-origin' });
   assert.equal(opened.status, 200);
   assert.equal(opened.text, `<p>upstream GET ${page}</p>`);
