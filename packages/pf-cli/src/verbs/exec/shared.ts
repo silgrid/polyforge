@@ -4,7 +4,7 @@
 // other verbs share too (display name, waiting-for text, readValueOrStdin,
 // laneOf) is src/shared since CDEDUP.
 
-import { decode, type GoType } from '@polyforge/pf-core/contract';
+import { decode, type GoType } from '../../../../contract/index.ts';
 import type { RawJSON } from '../../kernel/op.ts';
 import { displayName } from '../../shared/wi.ts';
 

@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '@polyforge/shared';
-import type { BackgroundTask, Catalog, DebugSessionRow, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '@polyforge/shared';
+import { catalogModel, contextUsage, readPicks, sameModel, subagentWorktree } from '../../../packages/contract/src/index.ts';
+import type { BackgroundTask, Catalog, DebugSessionRow, HarnessPicks, SessionCommand, SessionCommands, SessionHold } from '../../../packages/contract/src/index.ts';
 import { allowAll, compileClaudeSession, sameAccess } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
 import { DeliveryRefused } from './adapters/types.ts';

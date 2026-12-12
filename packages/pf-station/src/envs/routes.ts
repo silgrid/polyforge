@@ -6,7 +6,7 @@
 // these handlers, and the GET rows refuse one here: setting a value, deploying a commit and even reading which values
 // are set are an operator's acts. An answer never carries a credential's value; the list shows only whether it is set.
 
-import { ERROR_CODES, go, type GoType } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, go, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../jobs/body.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler, type RouteRequest } from '../routes/index.ts';
 import { deployEnv, listEnvs, projectOf, showEnv, type EnvsContext } from './deploy.ts';

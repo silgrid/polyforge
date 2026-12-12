@@ -11,7 +11,7 @@
 // cut-list D2: msg analyze and msg prompt are not ported.
 
 import { GoValues, pathEscape, trimSpace } from '@polyforge/pf-core/gostd';
-import { api, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { api, decode, go, marshal, type GoType } from '../../../../contract/index.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/index.ts';
 
 /** A server body as answered (null: an empty body). */

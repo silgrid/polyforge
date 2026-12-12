@@ -1,8 +1,8 @@
 // The 主机资源 curves' history (README「主机资源」): the host service samples its counters every 5 s while it runs and keeps
 // the rates in memory only — the last hour at 5 s, 24 hours as 1-minute averages, both bounded — so a panel opened now
 // draws the window it asks for. Nothing is written: a restarted service starts again from nothing (`since`).
-import { hostFineSamples, hostMinuteMs, hostMinuteSamples, hostResourceWindowMs, hostSampleMs } from '@polyforge/shared';
-import type { HostResourceHistory, HostResourcePoint, HostResourceWindow } from '@polyforge/shared';
+import { hostFineSamples, hostMinuteMs, hostMinuteSamples, hostResourceWindowMs, hostSampleMs } from '../../../packages/contract/src/index.ts';
+import type { HostResourceHistory, HostResourcePoint, HostResourceWindow } from '../../../packages/contract/src/index.ts';
 import { readHostCounters } from './host-resources.ts';
 import type { HostCounters, ResourceRoots } from './host-resources.ts';
 

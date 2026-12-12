@@ -5,7 +5,7 @@
 // A decoded field the body left out is undefined here where Go has its zero
 // value; every reader below treats the two alike.
 
-import { api, cli, go, type GoType } from '@polyforge/pf-core/contract';
+import { api, cli, go, type GoType } from '../../../../contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { nullable, orDash } from '../../render/index.ts';
 import { leaseKeysText, leaseProjectionLine, waitingSplit, waitingText } from '../../shared/wi.ts';

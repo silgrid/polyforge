@@ -1,7 +1,7 @@
 // The AIHub 大盘's small shared parts: 「去设置 ›」, a later-release placeholder, a read's gap, a row's tags.
 import { createContext, useContext } from 'react';
 import type { ReactNode } from 'react';
-import type { DashboardGap, Row } from '@polyforge/shared';
+import type { DashboardGap, Row } from '../../../../../packages/contract/src/index.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import type { SettingsPage, SettingsTarget } from '../settings/types.ts';

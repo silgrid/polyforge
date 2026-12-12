@@ -7,7 +7,7 @@
 
 import { appendFile, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { go, marshal, type GoType } from '../../../contract/index.ts';
 import type { GoInt } from '@polyforge/pf-core/capsule';
 
 /** The record, one JSON line per release, under the capsule's runtime-state. */

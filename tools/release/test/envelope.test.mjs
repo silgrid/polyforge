@@ -1,4 +1,4 @@
-// carries: tools/release/lib/envelope.mjs packages/shared/src/envelope.ts conformance/tables/envelope-vectors.json
+// carries: tools/release/lib/envelope.mjs packages/contract/src/envelope.ts conformance/tables/envelope-vectors.json
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';

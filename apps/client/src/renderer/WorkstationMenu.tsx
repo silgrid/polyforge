@@ -2,7 +2,7 @@ import { Fragment, useRef, useState, useSyncExternalStore } from 'react';
 import type { ComponentType, RefObject } from 'react';
 import type { AppHost, ClientWorkstation } from '../shared/client-app-bridge.ts';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { PhoneHosts } from './app-hosts.ts';
 import type { ClientHosts } from './client-workstations.ts';

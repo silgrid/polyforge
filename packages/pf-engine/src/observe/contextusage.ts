@@ -9,7 +9,7 @@
 // only the bytes the harness appended since the previous read. It carries only tokens/window/percent, the model id
 // and as_of — no transcript content, no credential.
 
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import * as harness from '@polyforge/pf-core/harness';
 import { contextUsage, newContextReader, type ContextReader } from '../sessionjsonl/index.ts';
 import type { StepStarted } from '../supervise/index.ts';

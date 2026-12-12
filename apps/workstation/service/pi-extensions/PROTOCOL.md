@@ -550,7 +550,7 @@ isolation: worktree                 # 可选；Claude Code 在 git worktree 里�
 
 | 副本 | 源文件 |
 |---|---|
-| `policy/guard-rules.ts` | `packages/pf-engine/stepagentassets/extensions/guard/rules.ts`（`parseCommandSegments`） |
+| `policy/guard-rules.ts` | `packages/harness/stepagentassets/extensions/guard/rules.ts`（`parseCommandSegments`） |
 | `policy/match.ts` | `packages/harness/src/access/match.ts`（`matchWith`） |
 
 源文件一改，这条测试就红，`cp <源> <副本>` 刷新。规则：命令按 `&& || ; | &` 与换行切段，去掉 `cd` 段、前缀赋值与

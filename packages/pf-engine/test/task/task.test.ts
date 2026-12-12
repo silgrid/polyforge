@@ -4,7 +4,7 @@
 // applicable (their only callers were `pf task spawn` and POST /task/spawn, cut-list D10).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cli, decode, marshal } from '@polyforge/pf-core/contract';
+import { cli, decode, marshal } from '../../../contract/index.ts';
 import {
   DefaultMaxDurationMs, DefaultMaxTokens, MaxDurationMs, MaxTokens, ReportTailRunes, Spec, StateCapped, StateCompleted,
   StateFailed, StateInterrupted, StateRunning, Task, cloneTask, newID, promptSummary, reportTail, terminal, validID,

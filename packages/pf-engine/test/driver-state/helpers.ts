@@ -8,7 +8,8 @@ import { mkdir, rename, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as workflow from '@polyforge/pf-core/workflow';
-import { GoRawJSON, go, marshal } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { go, marshal } from '../../../contract/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import {
   effectiveSkips,

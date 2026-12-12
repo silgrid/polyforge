@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { compilePiSession, normalize, presets } from '@polyforge/harness/access';
-import { sse } from '../../../client/src/shared/wire.ts';
+import { sse } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { createStation } from '../station.ts';
 import { projectNotice } from '../store.ts';
 import type { PiExtensions } from '../pi-extensions.ts';

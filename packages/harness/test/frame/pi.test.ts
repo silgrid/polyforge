@@ -4,7 +4,8 @@
 // TestSpawnOnRecordFeedsEveryStdoutRecord.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DispositionHandled, DispositionQueued, DispositionStarted, messageText } from '@polyforge/pf-engine/spawn';
+import { DispositionHandled, DispositionQueued, DispositionStarted } from '@polyforge/harness/frame';
+import { messageText } from '@polyforge/pf-engine/spawn';
 import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/frame';
 import type { PiRecord } from '@polyforge/harness/parse';
 import { capsule, eventually, journal, logLines, node, startFake, until } from './helpers.ts';

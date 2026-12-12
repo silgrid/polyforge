@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { harnessLabel } from '../../shared/contract.ts';
-import type { Harness } from '../../shared/contract.ts';
-import { effortLabel } from '@polyforge/shared';
+import { harnessLabel } from '../../../../../packages/contract/src/index.ts';
+import type { Harness } from '../../../../../packages/contract/src/index.ts';
+import { effortLabel } from '../../../../../packages/contract/src/index.ts';
 import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { InlineField, InlineSelect, InlineSwitch } from './inline.tsx';
 import { SubagentTypesSection, TypeRefusal, readSubagentTypes } from './SettingsSubagentTypes.tsx';
@@ -10,7 +10,7 @@ import { installationState } from './SettingsModels.tsx';
 import type { SettingsChoice, SettingsViewProps } from './types.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { Empty, Help, LearnMore, ReadState, Section } from './ui.tsx';
-import { object } from '../../shared/wire.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 import { useReadAgain } from '../after-outage.ts';
 
 /*

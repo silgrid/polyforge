@@ -8,7 +8,8 @@
 // Reach: none of its own — it rides the driver's event log; the write is the station's signed machine call, which no
 // step agent holds.
 
-import { GoRawJSON, go, marshal, wistatus } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { go, marshal, wistatus } from '../../../contract/index.ts';
 import type { driver } from '@polyforge/pf-engine/seams';
 
 /** The hub face the mark writes through (the Cell's signed AihubClient). */

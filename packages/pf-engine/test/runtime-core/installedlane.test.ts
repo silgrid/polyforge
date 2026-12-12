@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { laneDirHash } from '@polyforge/pf-core/workflow';
 import { EvLaneChanged, RTStarted, start } from '@polyforge/pf-engine/runtime/core';
 import { jobOf } from '@polyforge/pf-engine/runtime/state';

@@ -8,7 +8,7 @@
 
 import { closeSync, openSync, rmSync, statSync } from 'node:fs';
 import { randomInt } from 'node:crypto';
-import { ERROR_CODES } from '../contract/gen/errors.ts';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError, WrappedError, asError, parseConfigTOML, UnknownKeyError } from '@polyforge/kernel';
 import { fsPath, goQuote, readGoText, trimSpace } from '../gostd/text.ts';
 import { base as basename, dir as dirname, isAbs, join } from '../gostd/filepath.ts';

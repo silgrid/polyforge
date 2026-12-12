@@ -2,7 +2,7 @@
 // those routes' answers as the page reads them (the service builds them from its own records), kept in step by the tests
 // on each side.
 import { HostError, hostJson } from '../host-login.ts';
-import { object } from '../../shared/wire.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 
 export type PairedDevice = {
   id: string;

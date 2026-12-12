@@ -1,5 +1,5 @@
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '../shared/contract.ts';
-import type { Action, Input, Reply, Transport } from '../shared/contract.ts';
+import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '../../../../packages/contract/src/index.ts';
+import type { Action, Input, Reply, Transport } from '../../../../packages/contract/src/index.ts';
 import { Workstation } from '../shared/workstation.ts';
 
 export function workstationTransport(makeApi: ConstructorParameters<typeof Workstation>[0]): Transport {

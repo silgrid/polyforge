@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
 import * as pendingwrites from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { stepHubSink, ticketKeyLine } from '../../src/step/index.ts';

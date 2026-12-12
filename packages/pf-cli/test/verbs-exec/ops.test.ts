@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubClient, type HubExchange } from '@polyforge/pf-core/aihub';
-import { cli as cliT, decode } from '@polyforge/pf-core/contract';
+import { cli as cliT, decode } from '../../../contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, EngineTransport, OpContext } from '../../src/kernel/op.ts';
 import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';

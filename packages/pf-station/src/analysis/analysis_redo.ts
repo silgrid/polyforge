@@ -20,7 +20,7 @@
 // (the walk spawns nothing then; the restarted station replays it). Once the face closed it is refused DAEMON-410.
 
 import { randomBytes } from 'node:crypto';
-import { ERROR_CODES, formatTime, go, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, formatTime, go, type GoType, type api, wistatus } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, dropPlanReviewSection, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import * as gostd from '@polyforge/pf-core/gostd';

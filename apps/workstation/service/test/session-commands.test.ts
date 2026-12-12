@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host.ts, apps/workstation/service/station.ts, packages/shared/src/session-tools.ts, apps/workstation/service/adapters/fixtures/pi.mjs
+// carries: apps/workstation/service/host.ts, apps/workstation/service/station.ts, packages/contract/src/session-tools.ts, apps/workstation/service/adapters/fixtures/pi.mjs
 // carries: apps/workstation/service/adapters/pi.ts, apps/workstation/service/adapters/claude.ts, apps/workstation/service/adapters/claude-options.ts
 // The composer's 「/」 palette (polyforge#286 dev.30 SLASHCMD): POST /api/agent/<id> {type: 'get_commands'}.
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
 import { presets } from '@polyforge/harness/access';
-import type { SessionCommand } from '@polyforge/shared';
+import type { SessionCommand } from '../../../../packages/contract/src/index.ts';
 import { pi } from '../adapters/pi.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';

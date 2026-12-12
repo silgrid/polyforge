@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { copyText } from '../clipboard.ts';
 import { ErrorDetail } from '../ui/index.ts';
 import { GroupField, GroupSelect, InlineAdd, useInlineGroup } from './inline.tsx';

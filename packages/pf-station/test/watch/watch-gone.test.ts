@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import type { WatchObserve } from '../../src/watch/index.ts';
 import { T, dec, fakeCell, json, station } from './fixtures.ts';
 

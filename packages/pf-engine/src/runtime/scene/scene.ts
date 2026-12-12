@@ -9,7 +9,7 @@ import {
   CapsuleJSON, DirArtifacts, DirLogs, DirRepos, DirRuntimeState, DirSession, DirWorkflows, GitignoreContent, Identity,
   WorkItemDoc, WorkItemJSON,
 } from '@polyforge/pf-core/capsule';
-import { ERROR_CODES, marshalIndent, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, marshalIndent, type api } from '../../../../contract/index.ts';
 import { clone } from '../../gitops/index.ts';
 import { nowStamp, type JobCore, type RuntimeCore } from '../state/index.ts';
 import { writeEpicChildren } from './epicchildren.ts';

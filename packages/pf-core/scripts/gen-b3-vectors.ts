@@ -13,7 +13,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { canonical, privateKeyFromSeed, publicKeyRaw, sign } from '../src/machinesign/index.ts';
-import { repoRoot } from './gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
 export const tsVectorPath = join(repoRoot, 'conformance', 'tables', 'machinesign-ts-vectors.json');
 

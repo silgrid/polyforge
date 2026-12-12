@@ -5,7 +5,8 @@
 // claude_disposition_test.go TestClaudeDispositionFollowsTheStreamNotTheWakeUp.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { DispositionQueued, DispositionStarted, messageText } from '@polyforge/pf-engine/spawn';
+import { DispositionQueued, DispositionStarted } from '@polyforge/harness/frame';
+import { messageText } from '@polyforge/pf-engine/spawn';
 import {
   attachClaude, ClaudeLifecycleCompleted, ClaudeStreamInputArgs, ClaudeStreamOutputArgs, claudeUserMessage,
 } from '@polyforge/harness/frame';

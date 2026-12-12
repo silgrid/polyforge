@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
 import { normalizeServer } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, marshal, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, marshal, marshalIndent, type GoType } from '../../../contract/index.ts';
 import { privateKeyFromSeed, publicKeyRaw } from '@polyforge/pf-core/machinesign';
 
 /** Go identityFile: a Cell's AIHub identity domain, recorded in its state dir. */

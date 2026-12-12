@@ -17,7 +17,8 @@
 import { appendFile, lstat, mkdir, readdir, readFile, rmdir, stat, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import { formatRFC3339NanoUTC, isNotExist, pathEscape } from '@polyforge/pf-core/gostd';
-import { decode, go, GoRawJSON, marshal, protocol } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { decode, go, marshal, protocol } from '../../../contract/index.ts';
 import type { driver } from '../seams/index.ts';
 
 // Event kinds emitted by the supervisor. Driver events (step_started, step_done, owner_message, delivered,

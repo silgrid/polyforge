@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { decode } from '@polyforge/pf-core/contract';
+import { decode } from '../../../contract/index.ts';
 import { lastHandoff } from './ended.ts';
 import { StatusBlocked } from './handoff.ts';
 import { read as readLedger } from './ledger.ts';

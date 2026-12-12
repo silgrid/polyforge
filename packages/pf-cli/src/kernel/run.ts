@@ -7,7 +7,7 @@
 // of the global or the verb's own flag set.
 
 import { defaultDaemonSocket, defaultServer, loadConfig, Plan, withEnv, zeroDaemonSettings, type Config } from '@polyforge/pf-core/config';
-import { envelopeLine } from '@polyforge/pf-core/contract';
+import { envelopeLine } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { CliContext, type Reader } from './context.ts';
 import { commands, helpTopicExtensions, lookupCommand, printCommandUsage, printExtensions, printUsage, ExitStatus, VerbMissingError, type Command, type Verb } from './command.ts';

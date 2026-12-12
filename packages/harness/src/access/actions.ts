@@ -4,18 +4,14 @@
 // words, joined by one space, are matched against each glob — `*` any run of characters, everything else literal
 // (match.ts, the import-free matcher this file binds to the segmenter).
 //
-// The segmenter is the step guard's, and only there: packages/pf-engine/stepagentassets/extensions/guard/rules.ts
+// The segmenter is the step guard's, and only there: packages/harness/stepagentassets/extensions/guard/rules.ts
 // parseCommandSegments (split at && || ; | & and newlines, `cd` steps dropped, prefix assignments and the wrappers
 // command/builtin/exec/env/nice/sudo/timeout skipped, heredoc bodies skipped). It is imported by path: the guard is a
 // step agent asset loaded on its own (its embedded bytes are pinned by harness/test/picompat/parity.test.ts), so it
 // cannot import from here. nohup is the one wrapper the guard leaves in place (its detach rule needs to see it); it
 // is dropped here before matching.
 
-// The one value import harness takes from pf-engine (main-session ruling 12-05; harness/test/frame/
-// engine-types-only.test.ts allows this file only, and only while it imports node: built-ins — a leaf, so no
-// pf-engine module joins harness at run time). A relative path: pf-engine's exports reach src/ only, not its
-// step agent assets. The bundlers (station, pf) resolve it like any relative import.
-import { parseCommandSegments } from '../../../pf-engine/stepagentassets/extensions/guard/rules.ts';
+import { parseCommandSegments } from '../../stepagentassets/extensions/guard/rules.ts';
 import { matchWith, segmentsWith } from './match.ts';
 import { actionClasses, canonicalActions } from './normalize.ts';
 import type { Action, ActionClass, ActionHit, ExpandedAction } from './types.ts';

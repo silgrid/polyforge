@@ -11,7 +11,7 @@
 #                       [--resume STEP [--only CHECK,...]] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh full --rehearsal --version V --min-client V [--commit SHA] [--until STEP] [--keep-going] [--dry-run]
 #        dev-release.sh site --channel release|rc|test [--commit SHA] [--resume STEP] [--until STEP] [--dry-run]
-#   V       a release version of this line (packages/shared/src/release-order.mjs): 0.3.0, 0.3.0-rc.N; newer than
+#   V       a release version of this line (packages/contract/src/release-order.mjs): 0.3.0, 0.3.0-rc.N; newer than
 #           everything live on the channel
 #   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64, signed) and the shared AIHub,
 #           smoked on a throwaway systemd host (host-smoke), the channel. Never ships a client.
@@ -116,7 +116,7 @@ if [[ $MODE == site ]]; then   # the run is named after the live index; site fil
   VERSION=$live
   version_valid "$VERSION" || die "线上 index 的版本不合规：$VERSION"
 else
-  version_in_line "$VERSION" || die "--version 必须是 $LINE 线的发布版本（packages/shared/src/release-order.mjs；得到 '${VERSION}'）"
+  version_in_line "$VERSION" || die "--version 必须是 $LINE 线的发布版本（packages/contract/src/release-order.mjs；得到 '${VERSION}'）"
 fi
 if [[ $MODE == client || $MODE == site ]]; then
   [[ -z $MIN_CLIENT ]] || die "--min-client 只用于 host 和 full（主机 Bundle 的 minClient）"

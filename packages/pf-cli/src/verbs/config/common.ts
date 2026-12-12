@@ -3,7 +3,7 @@
 // verbs_config.go readAPIKey).
 
 import { createHash } from 'node:crypto';
-import { encodeLine, go } from '@polyforge/pf-core/contract';
+import { encodeLine, go } from '../../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Writer } from '../../kernel/flag.ts';
 import type { Reader } from '../../kernel/context.ts';

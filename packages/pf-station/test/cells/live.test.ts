@@ -5,7 +5,7 @@
 // (harness.ts) with a short cadence; the projection of the /status rows is pinned in ../engine/live.test.ts.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decode, go, type api } from '@polyforge/pf-core/contract';
+import { decode, go, type api } from '../../../contract/index.ts';
 import { heartbeatLoop, liveDrain, liveKey } from '../../src/cells/index.ts';
 import { tempDir, testCell } from './harness.ts';
 import { setHeartbeatEvery, waitFor } from './helpers-b.ts';
@@ -191,7 +191,7 @@ test('liveKey keys each job by (wi, state, step) in a stable order; liveDrain na
 });
 
 test('rollback: a dev.30 host\'s receipt type (no telemetry_version) reads a dev.31 receipt — gojson drops the unknown field', T, () => {
-  // dev.30's api.MachineHeartbeatResult (REL30 packages/pf-core/src/contract/gen/api.ts), decoded by the same gojson
+  // dev.30's api.MachineHeartbeatResult (REL30 packages/contract/src/contract/gen/api.ts), decoded by the same gojson
   const Dev30Result = go.struct('dev30.MachineHeartbeatResult', () => [
     go.field('registered', go.bool),
     go.field('machine_id', go.string),

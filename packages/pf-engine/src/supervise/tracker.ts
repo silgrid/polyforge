@@ -17,7 +17,7 @@
 import { PiSubagentTool } from '@polyforge/harness/parse';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { WakeUp, type StepStarted, type Thresholds } from './contract.ts';
-import type { ExitInfo, OutputKind, Sink } from './translator.ts';
+import type { TranslatorExit as ExitInfo, OutputKind, Sink } from '../../../harness/src/index.ts';
 import {
   detectWaitBuiltinCall,
   detectWaitCall,

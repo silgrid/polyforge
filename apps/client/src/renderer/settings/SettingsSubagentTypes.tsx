@@ -2,10 +2,10 @@ import { useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Button, ConfirmDialog, Dialog, Field, toast, useClosed } from '../ui/index.ts';
 import { Help, Icon, LearnMore } from './ui.tsx';
-import { effortLabel } from '@polyforge/shared';
+import { effortLabel } from '../../../../../packages/contract/src/index.ts';
 import type { SettingsChoice } from './types.ts';
 import './subagent-types.css';
-import { object } from '../../shared/wire.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 
 /*
  * 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a tab of each Harness since polyforge#314): the custom

@@ -4,7 +4,7 @@
 // memoryPolicyList, fileFact).
 
 import { dirname, join } from 'node:path';
-import { GoTyped, go } from '@polyforge/pf-core/contract';
+import { GoTyped, go } from '../../../../contract/index.ts';
 import { type WorkspaceSection, type KV, parseConfigTOML } from '@polyforge/kernel';
 import {
   cellFileName, defaultDaemonSocket, DefaultKey, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, DefaultProfile, defaultBarLoadThreshold,

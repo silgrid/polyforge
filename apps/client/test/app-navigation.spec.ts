@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/brand/icon-small.svg, apps/client/src/renderer/ThemeMenu.tsx
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, packages/contract/src/wire/client/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/brand/icon-small.svg, apps/client/src/renderer/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';

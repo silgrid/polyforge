@@ -1,4 +1,4 @@
-import type { SubagentWorktreeState, WorktreeChanges } from '../shared/contract.ts';
+import type { SubagentWorktreeState, WorktreeChanges } from '../../../../packages/contract/src/index.ts';
 
 // The words of SubagentWorktree.tsx (kept apart so unit tests can read them without JSX).
 

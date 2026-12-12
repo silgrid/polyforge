@@ -1,4 +1,4 @@
-// The host's resources (polyforge#315 MONITOR; README「主机资源」; shape in @polyforge/shared resources.ts): what this
+// The host's resources (polyforge#315 MONITOR; README「主机资源」; shape in @polyforge/contract resources.ts): what this
 // host's container may use and uses now, for the 调试 panel's 主机资源 card. cgroup v2 (`cpu.max`, `cpu.stat`,
 // `cpuset.cpus.effective`, `memory.*`, `io.stat`) under Docker's private cgroup namespace, the container's own network
 // namespace (`/proc/net/dev`), its mount table (`/proc/self/mountinfo`) and statfs of each mount point. Without a limit
@@ -11,8 +11,8 @@
 import { readFile, statfs } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '@polyforge/shared';
-import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '@polyforge/shared';
+import { hostDisksMax, hostResourceWindows, hostResourcesVersion } from '../../../packages/contract/src/index.ts';
+import type { HostCpu, HostDisk, HostIo, HostMemory, HostNetwork, HostResources, HostResourceWindow } from '../../../packages/contract/src/index.ts';
 import type { ResourceHistory } from './host-resource-history.ts';
 import { hostCgroup, oomKillCount } from './host-memory.ts';
 import { HttpError, json } from './http.ts';

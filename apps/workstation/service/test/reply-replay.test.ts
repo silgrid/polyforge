@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host.ts apps/workstation/service/live-reply.ts apps/workstation/service/adapters/claude.ts apps/workstation/service/adapters/pi.ts apps/client/src/shared/wire.ts
+// carries: apps/workstation/service/host.ts apps/workstation/service/live-reply.ts apps/workstation/service/adapters/claude.ts apps/workstation/service/adapters/pi.ts packages/contract/src/wire/client/wire.ts
 // A watch that joins while a reply streams gets the reply so far — its start as it was, with the text up to now at each
 // block's place — and then its deltas, as a page that watched all along has it; a reply that ended is not sent again
 // (the history has it). With a test runtime, then with each harness's adapter against its fixture CLI.
@@ -9,7 +9,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as pause, setImmediate } from 'node:timers/promises';
-import { agentEvent } from '../../../client/src/shared/wire.ts';
+import { agentEvent } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { createPiAdapter } from '../adapters/pi.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';

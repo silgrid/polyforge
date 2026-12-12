@@ -11,7 +11,7 @@
 
 import { statSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { go, GoTyped, marshal } from '@polyforge/pf-core/contract';
+import { go, GoTyped, marshal } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { DefaultProfile, HostSet, initMemoryPolicy } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';

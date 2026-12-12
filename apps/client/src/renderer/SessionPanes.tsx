@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
-import type { Session } from '../shared/contract.ts';
+import type { Session } from '../../../../packages/contract/src/index.ts';
 import { menuClosing } from './details-menu.ts';
 import { isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
 import type { Pane, PaneAction, PaneLayout, Split, Tab } from './pane-layout.ts';

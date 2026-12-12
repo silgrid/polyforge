@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import type { EngineRequest, OpContext } from '../../src/kernel/index.ts';
 import { renderTranscript, watchArtifact, watchOnce, watchTranscript } from '../../src/verbs/watch/index.ts';
 import { fakeStation, golden, runPf } from '../verbs-step/station.ts';

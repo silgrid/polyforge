@@ -9,7 +9,8 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as wfmod from '@polyforge/pf-core/workflow';
-import { decode, GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { decode } from '../../../contract/index.ts';
 import {
   cloneExec,
   CauseGateFailRewind,

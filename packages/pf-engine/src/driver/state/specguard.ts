@@ -7,7 +7,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { decode } from '@polyforge/pf-core/contract';
+import { decode } from '../../../../contract/index.ts';
 import { errorText } from '@polyforge/kernel';
 import { ReplanReasonPrefix, specFingerprint } from '@polyforge/pf-core/workflow';
 import type { DriverCore } from './core.ts';

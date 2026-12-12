@@ -8,7 +8,8 @@
 // Reach: the /aihub proxy's (E5; a human session only — agents are refused DAEMON-403 by the guard before it).
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, GoRawJSON, decode, go, marshal } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, decode, go, marshal } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 
 /** Go proxyPrefix + "memories": the DECODED business path of the memory create the proxy stamps. */

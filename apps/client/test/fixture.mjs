@@ -3,7 +3,7 @@ import { createServer as httpServer } from 'node:http';
 import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
+import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../../packages/contract/src/index.ts';
 import { LiveReply } from '../../workstation/service/live-reply.ts';
 import { createButler } from './butler-fixture.mjs';
 

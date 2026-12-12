@@ -14,7 +14,7 @@
 // plan-arch's bare-metal rows, the owner's 12-04 ruling on `harness
 // claude`) have no name here.
 
-import { cli, go, type GoType } from '@polyforge/pf-core/contract';
+import { cli, go, type GoType } from '../../../../contract/index.ts';
 
 /**
  * One part of a row a reader may act on alone: a tool the row probed or resolved. subject names where it was judged

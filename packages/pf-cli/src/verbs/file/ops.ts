@@ -10,7 +10,7 @@
 // as the PfError it is.
 
 import type { AihubClient, CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
-import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
+import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '../../../../contract/index.ts';
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { afterDependenciesOf, appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '@polyforge/pf-core/workflow';
 import { milestoneAfterCutoff } from '@polyforge/pf-core/release';

@@ -11,7 +11,7 @@
 // repository's release rehearsal declaration (the rehearsal contract). Any
 // defect exits 1.
 
-import { go, type GoType } from '@polyforge/pf-core/contract';
+import { go, type GoType } from '../../../../contract/index.ts';
 import { ContractErrorType, contractErrorText, ContractVersion, LaneSet, loadRehearsal, SourceWorkspace, type ContractError, type SetLane } from '@polyforge/pf-core/workflow';
 import { readFileSync } from 'node:fs';
 import { basename } from 'node:path';

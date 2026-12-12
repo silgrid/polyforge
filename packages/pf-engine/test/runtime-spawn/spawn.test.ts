@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { TokenRegistry } from '../../src/token/index.ts';
-import type { ExitInfo } from '../../src/spawn/index.ts';
+import type { ExitInfo } from '../../../harness/src/index.ts';
 import {
   PiDispatchError, PiSpawner, StepAgentDirName, StepProc, defaultSpawner, messageCommandID, piIsolationFlags, startHarness,
   stepAgentDir, stepAgentSessionsDir, locateLiveTranscript,

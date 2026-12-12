@@ -6,7 +6,8 @@
 import { readFile } from 'node:fs/promises';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, type GoRawJSON } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../../kernel/src/index.ts';
+import { decode, go } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { driver } from '../../seams/index.ts';
 import { hasStep, setStep, type DriverCore } from './core.ts';

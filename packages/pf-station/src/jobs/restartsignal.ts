@@ -2,7 +2,7 @@
 // internal/polyforge/daemon/restartsignal.go: the daemon_restarted signal and the submit_rejected event (the queue
 // replay and its submit_dropped event live with the queue, E4).
 
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { EvDaemonRestarted, EvSubmitRejected } from '@polyforge/pf-engine/observe';

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { reuseHistory } from '../src/renderer/history-reuse.ts';
-import type { History } from '../src/shared/contract.ts';
+import type { History } from '../../../packages/contract/src/index.ts';
 
 const read = (texts: string[], tools: History['tools'] = []): History => ({
   messages: texts.map((text, index) => ({ role: index % 2 ? 'assistant' : 'user', text, entryId: `e${index}` })),

@@ -1,10 +1,10 @@
-// carries: apps/client/src/shared/wire.ts, apps/client/src/renderer/subagent-worktree.ts
+// carries: packages/contract/src/wire/client/wire.ts, apps/client/src/renderer/subagent-worktree.ts
 // SA4: an isolated Pi sub-agent's worktree as the page reads it — on a background task, on a tool row (event and
 // history), the host's live state — and the words the panel uses.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { subagentWorktree } from '@polyforge/shared';
-import { agentEvent, backgroundTask, historyTool, subagentWorktreeState } from '../src/shared/wire.ts';
+import { subagentWorktree } from '../../../packages/contract/src/index.ts';
+import { agentEvent, backgroundTask, historyTool, subagentWorktreeState } from '../../../packages/contract/src/index.ts';
 import { changesText, removedText } from '../src/renderer/subagent-worktree.ts';
 
 const path = '/workspace/.polyforge-worktrees/app-7a1b2c3d';

@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { errorText } from '../shared/contract.ts';
-import type { JobRow, TaskRow } from '../shared/contract.ts';
-import type { WorkRow } from '../shared/jobs-wire.ts';
-import { taskElapsed, workRow } from '../shared/jobs-wire.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { JobRow, TaskRow } from '../../../../packages/contract/src/index.ts';
+import type { WorkRow } from '../../../../packages/contract/src/index.ts';
+import { taskElapsed, workRow } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from './host-login.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { dateMinute, formatDuration } from './format.ts';

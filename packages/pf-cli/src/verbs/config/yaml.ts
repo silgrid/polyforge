@@ -9,7 +9,7 @@
 // its workflows dir, checked before the file is read.
 
 import { resolve } from 'node:path';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import {
   bundlelessKey, editStepsYAML, editWorkspaceYAMLFile, HostSet, loadWorkspaceYAMLBytes, parseStepKey, pathFor, resolvePath,

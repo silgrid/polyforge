@@ -203,7 +203,6 @@ for (const file of files) {
     next = updateManifest(next, target);
   }
   if (target === 'apps/station/tsconfig.json') next = next.replace('../../../tsconfig.base.json', '../../tsconfig.base.json');
-  if (target === 'packages/contract/tsconfig.json') next = next.replace(/"types":\s*\[\]/, '"types": ["node"]');
   if (target === 'apps/station/bundle/build-station.mjs') {
     const entry = dest('apps/workstation/service/src.ts');
     next = next.replace(/export const service = resolve\((?:here, '\.\.', 'service'|repo, '[^']+')\)/,

@@ -23,7 +23,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import {
   composeCandidates, composeStepParams, composeStepParamsWithOverlay, DefaultTierName,
   isPlaceholder, missingTaskModelsError, normalizeModels, PlaceholderPrefix, resolveSteps, bundles,

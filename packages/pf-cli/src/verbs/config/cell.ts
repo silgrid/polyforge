@@ -14,7 +14,7 @@
 
 import { existsSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
+import { cli, decode, ERROR_CODES } from '../../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import {
   cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,

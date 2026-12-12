@@ -8,7 +8,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { EvPublished, EvPushBackpressure, EvPushFailed, EvSessionSuperseded, EvSessionVerifyFailed } from '../../src/observe/events.ts';
 import { OBSuperseded, RTStarted, type Monitor } from '../../src/observe/monitor.ts';
 import { sessionFingerprint } from '../../src/observe/session.ts';

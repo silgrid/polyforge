@@ -16,7 +16,7 @@ The standalone Python helper orders `X.dev.N` before its anchor `X` (a release
 or an RC); ordinary SemVer identifiers keep their order. The same key drives
 live pointer/index checks and pruning. It is not a version admission check:
 the kit admits versions (`lib/release-version.mjs`, the product's
-`packages/shared/src/release-order.mjs`); the helper accepts any SemVer
+`packages/contract/src/release-order.mjs`); the helper accepts any SemVer
 version.
 
 `tools/release/gen-release-order.mjs` emits the Python key into the standalone

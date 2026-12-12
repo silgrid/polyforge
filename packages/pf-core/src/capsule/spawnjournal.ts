@@ -4,7 +4,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode, go, type GoType } from '../contract/index.ts';
+import { decode, go, type GoType } from '../../../contract/index.ts';
 import { goDecodeUTF8, trimSpace } from '../gostd/text.ts';
 import { DirRuntimeState, type GoInt } from './layout.ts';
 

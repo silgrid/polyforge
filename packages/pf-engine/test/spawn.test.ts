@@ -2,12 +2,8 @@
 // runtime and the driver. TestPiSubagentsParamContract is the Go test ported case for case.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  DispositionHandled, DispositionQueued, DispositionStarted, EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets,
-  EnvContainerEngine, EnvDeployEnv, EnvLaneDir, envParamName, EnvParamPrefix, EnvPython, EnvRound, EnvSharedDir,
-  EnvSpawn, EnvStep, EnvToolWindow, InvalidPiSubagentsError, messageMarker, messageText, piSubagents,
-  StderrIncompleteNote, StdoutIncompleteNote,
-} from '../src/spawn/index.ts';
+import { DispositionHandled, DispositionQueued, DispositionStarted } from '../../harness/src/index.ts';
+import { EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, envParamName, EnvParamPrefix, EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvToolWindow, InvalidPiSubagentsError, messageMarker, messageText, piSubagents, StderrIncompleteNote, StdoutIncompleteNote } from '../src/spawn/index.ts';
 
 test('TestPiSubagentsParamContract', { timeout: 5_000 }, () => {
   const disabled: (ReadonlyMap<string, string> | null)[] = [

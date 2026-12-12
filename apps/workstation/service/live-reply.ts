@@ -1,7 +1,7 @@
 import { record } from './http.ts';
 import type { Data } from './http.ts';
 
-// The content indices a page takes (client/src/shared/wire.ts message_update): an event naming another changes nothing.
+// The content indices a page takes (packages/contract/src/wire/client/wire.ts message_update): an event naming another changes nothing.
 const maxIndex = 10_000;
 const validIndex = (value: unknown): value is number => typeof value === 'number' && Number.isInteger(value) && value >= 0 && value <= maxIndex;
 // A place of the reply that holds neither text nor thinking so far (a tool call, say).
@@ -9,7 +9,7 @@ const noText = { type: 'thinking', thinking: '' };
 
 /**
  * The assistant reply streaming in a session, as its events told it: the message its `message_start` carried and the
- * text of each block so far, by content index, kept as a page keeps them (client/src/shared/wire.ts: the start's text
+ * text of each block so far, by content index, kept as a page keeps them (packages/contract/src/wire/client/wire.ts: the start's text
  * blocks, each `text_delta` added to its block, a `text_end` setting it whole; its thinking likewise, from each
  * `thinking_delta`). A watch that joins while it streams gets
  * it as one `message_start` (`start()`), so the page shows the reply whole and goes on with its deltas.

@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/debug-snapshot.ts apps/workstation/service/event-stream.ts apps/workstation/service/host.ts apps/workstation/service/workspace-shell.ts apps/workstation/service/station.ts packages/shared/src/debug.ts
+// carries: apps/workstation/service/debug-snapshot.ts apps/workstation/service/event-stream.ts apps/workstation/service/host.ts apps/workstation/service/workspace-shell.ts apps/workstation/service/station.ts packages/contract/src/debug.ts
 // The 调试 panel's snapshot (GET /api/workstation/debug, README「调试快照」): who may read it, what it says, and that
 // reading it changes nothing — no session host made, no adapter or pf called (of a runtime only its in-memory options()),
 // no file written, no frame sent, no timer.
@@ -11,9 +11,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { debugSessionRowsMax } from '@polyforge/shared';
-import type { DebugSessionRow, DebugSnapshot } from '@polyforge/shared';
-import { sse } from '../../../client/src/shared/wire.ts';
+import { debugSessionRowsMax } from '../../../../packages/contract/src/index.ts';
+import type { DebugSessionRow, DebugSnapshot } from '../../../../packages/contract/src/index.ts';
+import { sse } from '../../../../packages/contract/src/wire/client/wire.ts';
 import type { Adapter, Runtime } from '../adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { debugSnapshot } from '../debug-snapshot.ts';

@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, KeyboardEvent, PointerEvent } from 'react';
-import type { Session } from '../shared/contract.ts';
+import type { Session } from '../../../../packages/contract/src/index.ts';
 import { pickerRows, readableTitle } from './pane-picker.ts';
 import { Button } from './ui/Button.tsx';
 

@@ -10,7 +10,7 @@ import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { decode } from '@polyforge/pf-core/contract';
+import { decode } from '../../../../contract/index.ts';
 import * as crashpoint from '@polyforge/kernel';
 import { WrappedError, errorText } from '@polyforge/kernel';
 import * as harness from '@polyforge/pf-core/harness';

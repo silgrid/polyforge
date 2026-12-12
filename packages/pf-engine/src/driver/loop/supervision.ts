@@ -14,18 +14,8 @@ import { asError, WrappedError, errorText } from '@polyforge/kernel';
 import * as harness from '@polyforge/pf-core/harness';
 import type { driver } from '../../seams/index.ts';
 import type { UsageSummary } from '../../stepcall/index.ts';
-import {
-  CauseModelError,
-  GranularityToken,
-  OutcomeExitedWithoutResult,
-  silenceFor,
-  type DriverStalled,
-  type Fact,
-  type Granularity,
-  type Outcome as SuperviseOutcome,
-  type StepDead,
-  type Thresholds,
-} from '../../supervise/index.ts';
+import type { Granularity } from '../../../../harness/src/index.ts';
+import { CauseModelError, GranularityToken, OutcomeExitedWithoutResult, silenceFor, type DriverStalled, type Fact, type Outcome as SuperviseOutcome, type StepDead, type Thresholds } from '../../supervise/index.ts';
 import { ExitedError, tailLine, teardownBoundMs, type FinalLookRun } from '../prompt/index.ts';
 import {
   emit,

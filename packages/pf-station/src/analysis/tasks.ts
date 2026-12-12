@@ -13,7 +13,7 @@
 // A task agent holds no AIHub credential: the memory reads run on the Cell's own client.
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, go, marshal, type GoType } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 import {
   ErrLimit,

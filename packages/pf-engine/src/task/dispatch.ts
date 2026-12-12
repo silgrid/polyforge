@@ -15,7 +15,7 @@
 // Not ported: the read-only tool profile (ReadOnlyClaudeTools/ReadOnlyPiTools, RunSpec.ReadOnlyTools — §9.1 E-4).
 
 import { realpath } from 'node:fs/promises';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { PfError, lookPath, startErrorText } from '@polyforge/kernel';
 import { candidateString, effortArgs, of as harnessOf, type Candidate } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';

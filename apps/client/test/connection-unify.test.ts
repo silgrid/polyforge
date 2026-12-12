@@ -5,8 +5,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { ConnectionStatus } from '../src/shared/connection-status.ts';
-import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '../src/shared/contract.ts';
-import type { Connection } from '../src/shared/contract.ts';
+import { CommandOutcomeUnknown, HostUnavailable, WriteRefused } from '../../../packages/contract/src/index.ts';
+import type { Connection } from '../../../packages/contract/src/index.ts';
 import { PiWeb, TimedOut } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 import { connectionLost, HostError, hostJsonFrom, hostText, placeError } from '../src/renderer/host-login.ts';

@@ -10,7 +10,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join as pathJoin } from 'node:path';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import * as fp from '../src/gostd/filepath.ts';
 import {
   atoi, decodeGoString, encodeGoString, formatDuration, GoValues, goLen, goQuote, goToLower, isGoPrint, isGoSpace, parseBool,

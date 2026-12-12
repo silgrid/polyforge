@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { useClientState } from './client-state.ts';

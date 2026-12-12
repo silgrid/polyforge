@@ -6,7 +6,8 @@
 // invalid UTF-8, as Go's decoder writes them (the args text is the request's lossless Go string); a RawMessage
 // keeps its text. The checked decode itself is E2's (jobs/body.ts decodeChecked): one copy (CDEDUP).
 
-import { GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { type GoType } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decodeChecked } from '../jobs/body.ts';
 

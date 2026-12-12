@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { usePoll } from '../poll.ts';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { readClaudeAccount, readClaudeLogin, updateClaudeLogin } from '../claude-account-client.ts';
 import type { ClaudeAccountStatus, ClaudeLoginStatus } from '../claude-account-client.ts';
 import { Button, Empty, Icon, StatusBadge } from './ui.tsx';

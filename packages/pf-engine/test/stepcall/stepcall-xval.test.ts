@@ -13,7 +13,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decode, go, marshal } from '@polyforge/pf-core/contract';
+import { decode, go, marshal } from '../../../contract/index.ts';
 import { AsksJSONL } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import {

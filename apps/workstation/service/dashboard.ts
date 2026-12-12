@@ -5,13 +5,13 @@ import { fleetLive } from '@polyforge/pf-cli/verbs/fleet';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce } from '@polyforge/pf-cli/verbs/watch';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
-import { protocol, type api } from '@polyforge/pf-core/contract';
+import { protocol, type api } from '../../../packages/contract/index.ts';
 import { cellRows, count, readRegistry } from './cells.ts';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
   DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
-} from '@polyforge/shared';
+} from '../../../packages/contract/src/index.ts';
 import { isProfile, isProject, scopePairs } from './data-scope.ts';
 import type { DefaultCell } from './host-aihub.ts';
 import { HttpError, json, record } from './http.ts';
@@ -23,7 +23,7 @@ import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watch
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // The left rail's AIHub page (AIHub 大盘, polyforge#286 dev.30, design v2 §13; README「AIHub 大盘」; shapes in
-// @polyforge/shared dashboard.ts): one AIHub — a Cell of the host's registry — and every project the host's key for it may read,
+// @polyforge/contract dashboard.ts): one AIHub — a Cell of the host's registry — and every project the host's key for it may read,
 // read only through the station's pf in process, in the workstation root. AIHub filters by the key; the workspace
 // mapping only names a project's bound workspaces. Every route is a GET and changes nothing. Each pf read is shared
 // while it runs and its answer kept a while (10 s; whoami 5 min, the project list 2 min), so several open pages cost one

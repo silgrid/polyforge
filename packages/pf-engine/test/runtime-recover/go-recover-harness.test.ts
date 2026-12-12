@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { DirWorkflows } from '@polyforge/pf-core/capsule';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import { FinishWrapped, start, stop, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { composeFor } from '@polyforge/pf-engine/runtime/recover';
 import {

@@ -5,9 +5,11 @@
 // relay state machine itself (relayRequest, relayState, awaitDispatch's relay arm) is D2d's.
 
 import type { AskLine } from '@polyforge/pf-core/capsule';
-import { decode, go, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../../kernel/src/index.ts';
+import { decode, go, type GoType } from '../../../../contract/index.ts';
 import { Claude } from '@polyforge/pf-core/harness';
-import { DispositionStarted, messageText, type Delivery, type Message } from '../../spawn/index.ts';
+import { DispositionStarted, type Delivery } from '../../../../harness/src/index.ts';
+import { messageText, type Message } from '../../spawn/index.ts';
 import { WakeUp } from '../../supervise/index.ts';
 
 /** The proof a claude message reached the model: its command's `started` lifecycle record. */

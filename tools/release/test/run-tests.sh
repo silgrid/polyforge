@@ -97,7 +97,7 @@ eq 'patch 优先' -1 version_cmp 0.3.0-dev.50 0.3.1-dev.1
 no '前导零不是发布版本' version_cmp 0.3.0-dev.10 0.3.0-dev.09
 no '格式错' version_cmp 0.3.0-dev.x 0.3.0-dev.1
 no 'beta 不比' version_cmp 0.3.0-beta.1 0.3.0-dev.1
-# The release order (packages/shared/src/release-order.mjs): every pair compares by position.
+# The release order (packages/contract/src/release-order.mjs): every pair compares by position.
 VERSION_ORDER=(0.2.9 0.3.0-dev.9 0.3.0-dev.10 0.3.0-dev.31 0.3.0-rc.1 0.3.0-rc.2 0.3.0-rc.3 0.3.0-rc.3.1 0.3.0-rc.4.dev.1
   0.3.0-rc.4.dev.2 0.3.0-rc.4 0.3.0-rc.10 0.3.0.dev.1 0.3.0 0.3.1-dev.1 0.3.1-rc.1 0.3.1 0.10.0)
 order_ok() {
@@ -840,14 +840,14 @@ ok '产品版本规则：生成产物与规则源逐字节一致' node "$KIT/gen
 ok '产品版本规则：JS 副本和 Python 段的漂移均会被拒，检查不改文件' bash -c '
   set -e
   repo=$1; copy=$2
-  files=(tools/release/gen-release-order.mjs packages/shared/src/release-order.mjs tools/release/vm/files/pf-channel
+  files=(tools/release/gen-release-order.mjs packages/contract/src/release-order.mjs tools/release/vm/files/pf-channel
     internal/docfrag/releaseorder.go)
   for file in "${files[@]}"; do
     mkdir -p "$copy/${file%/*}"
     cp "$repo/$file" "$copy/$file"
   done
   vm=tools/release/vm/files/pf-channel
-  for file in packages/shared/src/release-order.mjs "$vm"; do
+  for file in packages/contract/src/release-order.mjs "$vm"; do
     if [[ $file == "$vm" ]]; then
       sed -i "s/^MAX_PRODUCT_LENGTH = .*/MAX_PRODUCT_LENGTH = 127/" "$copy/$file"
     else
@@ -1369,7 +1369,7 @@ openssl genpkey -algorithm ed25519 -out "$GT/keys/private.pem" 2> /dev/null && c
 openssl pkey -in "$GT/keys/private.pem" -pubout -out "$GT/keys/public.pem" 2> /dev/null
 cp "$GT/keys/public.pem" "$GTM/dl/keys/test.pem"
 cp "$LIB/envelope.mjs" "$GT/w/source/tools/release/lib/"
-mkdir -p "$GT/w/source/packages/shared" && cp -a "$REPO/packages/shared/src" "$GT/w/source/packages/shared/"
+mkdir -p "$GT/w/source/packages/contract" && cp -a "$REPO/packages/contract/src" "$GT/w/source/packages/contract/"
 sed -e "s#^PF_RELEASE_STATE_DIR=.*#PF_RELEASE_STATE_DIR=$GT/state#" -e "s#^PF_RELEASE_MIRROR=.*#PF_RELEASE_MIRROR=$GT/mirror#" "$T/release.env" > "$GT/release.env"
 chmod 600 "$GT/release.env"
 printf '#!/bin/sh\necho "PASS  stub vm-check"\nexit "${STUB_VM_RC:-0}"\n' > "$GT/vm-check.sh"
@@ -1466,7 +1466,7 @@ FKR=$FK/repo
 FKK=$FKR/tools/release
 mkdir -p "$FKK/lib/steps" "$FK/rc" "$FK/sleep" "$FKR/apps"
 cp "$KIT/dev-release.sh" "$FKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/env-settings.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$FKK/lib/"
-mkdir -p "$FKR/packages/shared/src" && cp "$REPO/packages/shared/src/release-order.mjs" "$FKR/packages/shared/src/"
+mkdir -p "$FKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$FKR/packages/contract/src/"
 mkdir -p "$FKR/workflows/_shared/scripts" "$FKR/.polyforge" && cp "$REPO/workflows/_shared/scripts/env-fingerprint" "$FKR/workflows/_shared/scripts/"
 echo 'env_umask=022' > "$FKR/.polyforge/verify-scope.conf"
 sed -i 's/^step_limits() {$/step_limits() {\n  [[ -z ${FK_LIMITS:-} || $1 != "${FK_LIMITS%% *}" ]] || { echo "${FK_LIMITS#* }"; return 0; }/' "$FKK/lib/common.sh"
@@ -1588,7 +1588,7 @@ RKR=$RK/repo
 RKK=$RKR/tools/release
 mkdir -p "$RKK/lib/steps" "$RK/rc" "$RK/state" "$RK/artifacts/base" "$RKR/apps" "$RKR/.polyforge"
 cp "$KIT/dev-release.sh" "$RKK/" && cp "$LIB/common.sh" "$LIB/config.sh" "$LIB/verify-items.sh" "$LIB/entry.sh" "$LIB/release-version.mjs" "$RKK/lib/"
-mkdir -p "$RKR/packages/shared/src" && cp "$REPO/packages/shared/src/release-order.mjs" "$RKR/packages/shared/src/"
+mkdir -p "$RKR/packages/contract/src" && cp "$REPO/packages/contract/src/release-order.mjs" "$RKR/packages/contract/src/"
 cp "$KIT/../../.polyforge/rehearse.sh" "$RKR/.polyforge/"
 printf 'LAST_VERSION=0.3.0-dev.89\n' > "$RK/state/last-release.env"
 echo base > "$RK/artifacts/base/b"

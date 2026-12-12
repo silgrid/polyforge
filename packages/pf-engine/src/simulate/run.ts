@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, relative, resolve } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, marshal, type GoType } from '../../../contract/index.ts';
 import { SharedDir, type Lane } from '@polyforge/pf-core/workflow';
 import type { driver } from '../seams/index.ts';
 import {

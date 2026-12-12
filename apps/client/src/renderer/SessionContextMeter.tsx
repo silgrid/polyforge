@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
-import type { ContextUsage } from '@polyforge/shared';
-import type { Session } from '../shared/contract.ts';
+import type { ContextUsage } from '../../../../packages/contract/src/index.ts';
+import type { Session } from '../../../../packages/contract/src/index.ts';
 import { ContextUsageDetail } from './ContextUsageDetail.tsx';
 import { contextLevel } from './context-level.ts';
 

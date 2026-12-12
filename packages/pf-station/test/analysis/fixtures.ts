@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
 import { LaneSet, ContractVersion, load, type Lane } from '@polyforge/pf-core/workflow';
-import { formatTime } from '@polyforge/pf-core/contract';
+import { formatTime } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import {
   ErrClosed,

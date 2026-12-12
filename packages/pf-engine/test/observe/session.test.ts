@@ -10,7 +10,7 @@
 import { existsSync } from 'node:fs';
 import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
-import type { api, protocol } from '@polyforge/pf-core/contract';
+import type { api, protocol } from '../../../contract/index.ts';
 import type { Queue } from '../../src/supervise/index.ts';
 import type { observe as seams } from '../../src/seams/index.ts';
 import { EvJobStopped, EvPublished, EvSessionSuperseded, EvSessionVerifyFailed } from '../../src/observe/events.ts';

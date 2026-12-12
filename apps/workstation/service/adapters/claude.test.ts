@@ -7,7 +7,7 @@ import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { setTimeout as pause } from 'node:timers/promises';
 import { test, type TestContext } from 'node:test';
-import { agentEvent } from '../../../client/src/shared/wire.ts';
+import { agentEvent } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { claude } from './fixtures/claude-adapter.ts';
 import { DeliveryRefused } from './types.ts';
 import type { Runtime, RuntimeInput } from './types.ts';

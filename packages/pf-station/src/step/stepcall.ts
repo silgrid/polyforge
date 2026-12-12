@@ -20,7 +20,8 @@
 
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { STEP_CALL_PATH } from '../guard/index.ts';

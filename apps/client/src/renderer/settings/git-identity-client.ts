@@ -3,7 +3,7 @@
 // directory, so these shapes are kept in step with git-identity.ts by hand and by client/test/git-identity.spec.ts,
 // which runs the page against the real route.
 import { fetchWithLogin } from '../host-login.ts';
-import { object } from '../../shared/wire.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 
 export type GitIdentityGit = { state: 'ready'; version: string; hasconfig: boolean } | { state: 'missing'; error: string };
 export type GitIdentityRule = { id: string; remote: string; name?: string; email?: string; patterns: string[] };

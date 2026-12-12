@@ -12,7 +12,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import { load as loadLane, SharedDir, type Lane } from '@polyforge/pf-core/workflow';
 import { writeLane } from '../driver-state/helpers.ts';
 import * as simulate from '../../src/simulate/index.ts';

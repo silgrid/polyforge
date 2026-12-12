@@ -9,7 +9,7 @@
 // all is an error. Pi Web renders a lane from it.
 
 import { loadFileConfig, loadWorkspaceYAML, resolveSteps, type Catalog, type WorkspaceConfig } from '@polyforge/pf-core/config';
-import { go, type GoType } from '@polyforge/pf-core/contract';
+import { go, type GoType } from '../../../../contract/index.ts';
 import {
   AcceptanceNone, AcceptanceRequired, ContractErrorType, ContractVersion, Lane, LaneSet, loadLane, loadUser, SharedDir, siblingShared, SourceWorkspace,
   type ContractError, type GoInt,

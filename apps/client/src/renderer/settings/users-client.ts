@@ -4,7 +4,7 @@
 // whose plaintext comes back in that one answer and nowhere else.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { hostJson } from '../host-login.ts';
-import { object } from '../../shared/wire.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 
 export type UserKind = 'human' | 'machine';
 export type UserRole = 'writer' | 'admin';

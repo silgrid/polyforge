@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/pending-send.ts, apps/client/src/shared/wire.ts, apps/workstation/service/host.ts
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/pending-send.ts, packages/contract/src/wire/client/wire.ts, apps/workstation/service/host.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 

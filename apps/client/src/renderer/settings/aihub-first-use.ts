@@ -1,4 +1,4 @@
-import { newProjectName } from '@polyforge/shared';
+import { newProjectName } from '../../../../../packages/contract/src/index.ts';
 // The project name 「新建项目〈目录名〉并绑定」 offers (SettingsWorkspaces.tsx).
 
 /**

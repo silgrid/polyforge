@@ -1,7 +1,7 @@
 // at() SIGKILLs the process when the PF_CRASH_AT environment
 // variable, read once when this module loads, names the point it is called with, so a test can kill the station
 // at an exact step of its work and assert what the restart makes of the state left behind. With the variable unset
-// at() does nothing. The point names are the contract's CRASHPOINTS (@polyforge/pf-core/contract).
+// at() does nothing. The point names are the contract's CRASHPOINTS (@polyforge/contract/host).
 
 /** EnvVar names the crash point the process dies at. */
 export const EnvVar = 'PF_CRASH_AT';

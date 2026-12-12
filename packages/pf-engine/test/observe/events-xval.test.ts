@@ -16,7 +16,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { go, marshal, protocol } from '@polyforge/pf-core/contract';
+import { go, marshal, protocol } from '../../../contract/index.ts';
 import * as observe from '../../src/observe/index.ts';
 import { newEventLog, eventsFileName } from '../../src/observe/events.ts';
 import { PfError } from '@polyforge/kernel';

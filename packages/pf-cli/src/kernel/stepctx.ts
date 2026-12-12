@@ -8,7 +8,7 @@
 // station enforces the same on its side by the step/task token; these
 // refusals are the accident guard before any wire call.
 
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { GroupData, GroupMgmt, type Command } from './command.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';

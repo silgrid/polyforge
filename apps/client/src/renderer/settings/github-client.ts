@@ -3,7 +3,7 @@
 // from its own state), kept in step by client/test/github-auth.spec.ts, which runs the page against the real route.
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
 import { hostJson } from '../host-login.ts';
-import { object } from '../../shared/wire.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 
 export type GitHubGh =
   | { state: 'missing' }

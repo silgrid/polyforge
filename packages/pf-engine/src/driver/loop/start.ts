@@ -5,7 +5,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import { formatDuration } from '@polyforge/pf-core/gostd';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../../contract/index.ts';
 import { WrappedError, errorText } from '@polyforge/kernel';
 import type { driver, observe, runtime } from '../../seams/index.ts';
 import type { Spawner } from '../../spawn/index.ts';

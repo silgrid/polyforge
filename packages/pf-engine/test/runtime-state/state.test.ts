@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { decode, marshal } from '@polyforge/pf-core/contract';
+import { decode, marshal } from '../../../contract/index.ts';
 import {
   StateClaiming, StateDone, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing,
   jobFromRecord, jobRecord, loadState, newRuntimeCore, persist, persistLog, persistSeams, record, transition,

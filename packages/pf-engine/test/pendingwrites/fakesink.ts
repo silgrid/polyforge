@@ -5,7 +5,7 @@
 // frozen in conformance/tables/d3a-pendingwrites-vectors.json), so the two
 // sides' call strings compare byte for byte.
 
-import { go, marshal } from '@polyforge/pf-core/contract';
+import { go, marshal } from '../../../contract/index.ts';
 import type { Op } from '@polyforge/pf-engine/stepcall';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 

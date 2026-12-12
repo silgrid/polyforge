@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { FinishBlocked, FinishWrapped, start, stop } from '@polyforge/pf-engine/runtime/core';
 import { buildRunSummary, ReasonPrefixes, reasonKind, stampedSections } from '../../src/runtime/core/runsummary.ts';
 import { renderSection, type Header } from '../../src/stepcall/handoff.ts';

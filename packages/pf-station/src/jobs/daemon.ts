@@ -2,7 +2,7 @@
 // internal/polyforge/daemon/daemon.go (resolveWI, canonWI, terminalStatus, mapCloseErr, laneOf, tapRuntimeEvent)
 // and the work-item statuses the routes compare (pf-core's wistatus, the hub's table).
 
-import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import type * as workflow from '@polyforge/pf-core/workflow';
 import { LaneSet, pinnedLane } from '@polyforge/pf-core/workflow';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';

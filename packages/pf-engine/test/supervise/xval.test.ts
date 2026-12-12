@@ -9,7 +9,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { Link, type OutputKind, type Snapshot, type StepDead, clockStart, judge, judgeTask, stalestTool } from '../../src/supervise/index.ts';
+import type { OutputKind } from '../../../harness/src/index.ts';
+import { Link, type Snapshot, type StepDead, clockStart, judge, judgeTask, stalestTool } from '../../src/supervise/index.ts';
 import { frozenGo } from '../frozengo.ts';
 
 interface Op {

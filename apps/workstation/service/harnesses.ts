@@ -6,9 +6,9 @@ import { homedir, tmpdir } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { lookPathSync, errorText } from '@polyforge/kernel';
-import type { cli } from '@polyforge/pf-core/contract';
+import type { cli } from '../../../packages/contract/index.ts';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from '@polyforge/pf-engine/runtime/spawn';
-import { compareVersions, satisfiesRange } from '@polyforge/shared';
+import { compareVersions, satisfiesRange } from '../../../packages/contract/src/index.ts';
 import { contains } from './config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
@@ -434,7 +434,7 @@ type ClaudeVersion = { version: string; error: string };
 
 /**
  * Go: claudeVersionAtLeast — whether the dotted numeric version `v` is at least `min`, the shorter padded with
- * zeros; an unparsable one is false (compareVersions, @polyforge/shared, reads a pre-release instead). It alone judges
+ * zeros; an unparsable one is false (compareVersions, @polyforge/contract, reads a pre-release instead). It alone judges
  * a claude fact's `verified`.
  */
 export function claudeVersionAtLeast(v: string, min: string): boolean {

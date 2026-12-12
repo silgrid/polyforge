@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
-import type { HarnessOptions, HarnessPicks } from '@polyforge/shared';
-import { errorText } from '../shared/contract.ts';
-import type { Transport } from '../shared/contract.ts';
+import type { HarnessOptions, HarnessPicks } from '../../../../packages/contract/src/index.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { Transport } from '../../../../packages/contract/src/index.ts';
 import { call } from './transport.ts';
 import { whenShown } from './poll.ts';
 

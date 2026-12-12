@@ -10,8 +10,8 @@
 // trusted). The idempotency key — the commit and the environment — never files the same rehearsal twice.
 
 import { posix } from 'node:path';
-import { encodeLine } from '../contract/gojson.ts';
-import { go } from '../contract/gotype.ts';
+import { encodeLine } from '../../../contract/index.ts';
+import { go } from '../../../contract/index.ts';
 import { idPatternSrc, object, pattern, type JSONSchema, type KeySpec } from './registry.ts';
 
 /** The one rehearsal contract version this build implements. */

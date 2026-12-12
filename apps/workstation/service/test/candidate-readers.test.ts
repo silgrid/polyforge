@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { claudeEfforts, piEfforts } from '@polyforge/shared';
+import { claudeEfforts, piEfforts } from '../../../../packages/contract/src/index.ts';
 import { isClaudeModelId } from '../adapters/claude-subagents.ts';
 import { candidatePicks } from '../butler.ts';
 import { claudeCandidate } from '../claude-subagent-settings.ts';

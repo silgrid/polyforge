@@ -1,7 +1,7 @@
 // carries: apps/client/src/shared/pi-web.ts apps/client/src/shared/connection-status.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { AnswerLost, CommandOutcomeUnknown } from '../src/shared/contract.ts';
+import { AnswerLost, CommandOutcomeUnknown } from '../../../packages/contract/src/index.ts';
 import { connectionSnapshot, retryConnections } from '../src/shared/connection-status.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 

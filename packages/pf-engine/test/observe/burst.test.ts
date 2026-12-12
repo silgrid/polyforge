@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { Queue } from '../../src/supervise/index.ts';
 import { newObserve } from '../../src/observe/observe.ts';
 import { OBNeedsRecovery, RTStarted } from '../../src/observe/monitor.ts';

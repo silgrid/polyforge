@@ -14,7 +14,7 @@ import {
   CapsuleJSON, DirRuntimeState, DirWorkflows, SpawnJournalFile, WorkflowStatusBlocked, WorkflowStatusCompleted,
   WorkflowStatusFailedGate,
 } from '@polyforge/pf-core/capsule';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { FinishBlocked, RTFinished, RTStarted, closeParked, post, start, stopOp } from '@polyforge/pf-engine/runtime/core';
 import { procStat } from '@polyforge/pf-engine/runtime/proc';

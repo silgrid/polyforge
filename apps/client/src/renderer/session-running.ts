@@ -1,4 +1,4 @@
-import type { BackgroundTask } from '@polyforge/shared';
+import type { BackgroundTask } from '../../../../packages/contract/src/index.ts';
 import { formatDuration } from './format.ts';
 
 /**

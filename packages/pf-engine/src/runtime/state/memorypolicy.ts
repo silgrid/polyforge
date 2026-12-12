@@ -6,7 +6,7 @@
 
 import { join } from 'node:path';
 import { MemoryPolicyJSON } from '@polyforge/pf-core/capsule';
-import { go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { go, marshal, type GoType } from '../../../../contract/index.ts';
 import { memoryPolicyFor, type MemoryPolicy as Policy, type PolicyEntry } from '@polyforge/pf-core/config';
 import { writeAsync } from '@polyforge/kernel';
 import type { JobCore, RuntimeCore } from './core.ts';

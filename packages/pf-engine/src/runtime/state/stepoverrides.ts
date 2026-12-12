@@ -22,7 +22,7 @@
 
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode, go, marshalIndent } from '@polyforge/pf-core/contract';
+import { decode, go, marshalIndent } from '../../../../contract/index.ts';
 import {
   Execution, ExecutionJSON, StepInProgress, StepOverride, readStepOverrides, writeStepOverrides,
   type ParamOverride, type StepOverrides,

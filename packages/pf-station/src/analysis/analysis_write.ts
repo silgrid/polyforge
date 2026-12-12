@@ -17,7 +17,7 @@
 // refuses the user face and every task that is not a running analysis task of this Cell (DAEMON-403).
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, go, type GoType, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, go, type GoType, type api } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
 import { ModePlanReview } from './prep.ts';

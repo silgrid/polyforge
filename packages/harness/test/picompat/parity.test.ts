@@ -30,7 +30,7 @@ function hx2xval(args: string[]): string {
  */
 const stepAssets = ['agents/worker.md', 'extensions/guard/access.ts', 'extensions/guard/index.ts', 'extensions/guard/match.ts',
   'extensions/guard/rules.ts', 'extensions/subagent/SOURCE.md', 'extensions/subagent/agents.ts', 'extensions/subagent/index.ts'];
-const stepAssetsDigest = '6f665cda20bc1bdc6014801ea346ce1dd9058562ca66c483437418be57f8191f';
+const stepAssetsDigest = '5528271987f6312d98b7115d6878c4ba9393de5d515f584a0a64e1abfb71e697';
 
 test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm; the embedded step resources at their pinned digest (Go TestEmbeddedResourceDigest)', T, async t => {
   const dir = await mkdtemp(join(tmpdir(), 'hx2-digest-'));
@@ -53,7 +53,7 @@ test('Go parity: the tree digest equals piEmbeddedResourceDigest\'s algorithm; t
   const step = join(dir, 'step');
   for (const file of stepAssets) {
     await mkdir(dirname(join(step, file)), { recursive: true });
-    await copyFile(join(repoRoot, 'packages/pf-engine/stepagentassets', file), join(step, file));
+    await copyFile(join(repoRoot, file.startsWith('extensions/guard/') ? 'packages/harness/stepagentassets' : 'packages/pf-engine/stepagentassets', file), join(step, file));
   }
   assert.equal(await extensionTreeDigest(step), stepAssetsDigest);
   await assert.rejects(extensionTreeDigest(join(dir, 'absent')), { code: 'ENOENT' });

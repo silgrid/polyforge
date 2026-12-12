@@ -22,7 +22,7 @@ import {
   AmbiguousCwdError, candidates, cellFileName, defaultConfigPath, DefaultProfile, HostFileName, HostSet, loadCellFile,
   loadFileConfig, matchCwd, unknownProfileDetail, validName, type Config, type CwdCandidate, type IndexEntry, type Plan,
 } from '@polyforge/pf-core/config';
-import { cli, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
+import { cli, decode, ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { callEngine, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';
 import type { Writer } from './flag.ts';

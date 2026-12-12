@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
 import { copyText } from '../clipboard.ts';
 import { formatDuration } from '../format.ts';

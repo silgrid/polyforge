@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { PassThrough } from 'node:stream';
 import { test } from 'node:test';
-import type { ExitInfo } from '@polyforge/pf-engine/spawn';
+import type { ExitInfo } from '@polyforge/harness/frame';
 import { attachStdio, goSignalName, StderrTailBytes } from '@polyforge/harness/frame';
 import { tmpdir } from 'node:os';
 import { logLines, node, start, until } from './helpers.ts';

@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CRASHPOINTS, decode } from '@polyforge/pf-core/contract';
+import { CRASHPOINTS, decode } from '../../../contract/index.ts';
 import { StatePaused, StateSealing, claimingFile, loadState, type jobRecord } from '@polyforge/pf-engine/runtime/state';
 
 const child = fileURLToPath(new URL('./testdata/crashchild.ts', import.meta.url));

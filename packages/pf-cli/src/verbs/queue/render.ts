@@ -3,7 +3,7 @@
 // marks, wiRow, renderWITable, queueSummaryRow, memoryPage). The memory
 // show face, the landing-lock and waiting-for cells are src/shared.
 
-import { api, cli, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
+import { api, cli, go, type GoType, wistatus } from '../../../../contract/index.ts';
 import { contentFactsOf, parkedPredecessors, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
 import type { Writer } from '../../kernel/flag.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';

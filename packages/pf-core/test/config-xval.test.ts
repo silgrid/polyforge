@@ -32,7 +32,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { asError } from '@polyforge/kernel';
 import {
   ApiError, AmbiguityError, AmbiguousCwdError, DaemonKeyError, DuplicateError, HostSet, KeyError, Plan, TableKeyError,

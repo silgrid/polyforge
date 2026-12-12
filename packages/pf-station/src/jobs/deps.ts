@@ -11,7 +11,7 @@
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import type * as workflow from '@polyforge/pf-core/workflow';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import {
   cannotStartRefusal,

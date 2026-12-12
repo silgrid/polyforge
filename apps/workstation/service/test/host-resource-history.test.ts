@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host-resource-history.ts apps/workstation/service/host-resources.ts packages/shared/src/resources.ts
+// carries: apps/workstation/service/host-resource-history.ts apps/workstation/service/host-resources.ts packages/contract/src/resources.ts
 // The 主机资源 card's history (README「主机资源」): the host samples its counters every 5 s into memory, keeps the last
 // hour at that step and 24 hours of 1-minute averages, never more, and answers a window of them.
 import assert from 'node:assert/strict';
@@ -6,7 +6,7 @@ import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs } from '@polyforge/shared';
+import { hostFineSamples, hostMinuteSamples, hostResourceWindowMs } from '../../../../packages/contract/src/index.ts';
 import { createResourceHistory, startResourceSampler } from '../host-resource-history.ts';
 import type { HostCounters } from '../host-resources.ts';
 

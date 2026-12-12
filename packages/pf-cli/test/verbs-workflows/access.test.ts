@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encodeLine } from '@polyforge/pf-core/contract';
+import { encodeLine } from '../../../contract/index.ts';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import { workflowsCheck } from '../../src/verbs/workflows/check.ts';
 import { ShowDocT, workflowsShow } from '../../src/verbs/workflows/show.ts';

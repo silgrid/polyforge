@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import {
   cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, releasePlanOf,
   releaseTicketDraft, renderGateSection, replaceGateSection, rulingsProblems, setPlanEntries, stampOf, unbatchedLandings,

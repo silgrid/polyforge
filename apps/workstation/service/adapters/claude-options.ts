@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process';
-import { claudeCommands, claudeEfforts, label, modelRef, sessionCommands } from '@polyforge/shared';
-import type { Catalog, CatalogModel, HarnessPicks, SessionCommand } from '@polyforge/shared';
+import { claudeCommands, claudeEfforts, label, modelRef, sessionCommands } from '../../../../packages/contract/src/index.ts';
+import type { Catalog, CatalogModel, HarnessPicks, SessionCommand } from '../../../../packages/contract/src/index.ts';
 import { record } from '../http.ts';
 
 export function claudeOptionArgs(requested: HarnessPicks | undefined): string[] {

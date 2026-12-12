@@ -13,7 +13,7 @@ import { cpSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync }
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { packageRoot, repoRoot } from './gen-contract.ts';
+import { packageRoot, repoRoot } from '../../contract/scripts/gen-contract.ts';
 
 interface Mutant {
   id: string;

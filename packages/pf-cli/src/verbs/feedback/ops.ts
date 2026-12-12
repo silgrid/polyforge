@@ -7,7 +7,7 @@
 import { execFile } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import * as os from 'node:os';
-import { decode, ERROR_CODES, protocol } from '@polyforge/pf-core/contract';
+import { decode, ERROR_CODES, protocol } from '../../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import * as fb from '@polyforge/pf-core/feedback';
 import { version } from '../../kernel/version.ts';

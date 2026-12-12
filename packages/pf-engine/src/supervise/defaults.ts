@@ -7,7 +7,8 @@
 // Duration constant below keeps its Go name and holds milliseconds.
 
 import { DefaultModelErrorGrace } from './rules.ts';
-import { defaultSilence, type Granularity } from './translator.ts';
+import type { Granularity } from '../../../harness/src/index.ts';
+import { defaultSilence } from './translator.ts';
 
 /**
  * The global supervision bounds. An absent or non-positive field takes the

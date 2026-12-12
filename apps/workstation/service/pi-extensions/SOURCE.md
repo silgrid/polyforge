@@ -160,5 +160,5 @@ SOFTWARE.
 
 `policy/index.ts`、`policy/policy.ts` 也是本仓新写的：思路（在 `tool_call` 上先问或拦下）参照 Pi 官方示例
 `examples/extensions/permission-gate.ts`，没有复制它的代码。`policy/guard-rules.ts` 与 `policy/match.ts` 是本仓
-`packages/pf-engine/stepagentassets/extensions/guard/rules.ts` 与 `packages/harness/src/access/match.ts` 的逐字节副本
+`packages/harness/stepagentassets/extensions/guard/rules.ts` 与 `packages/harness/src/access/match.ts` 的逐字节副本
 （`test/policy-copies.test.ts`），不是上游代码。

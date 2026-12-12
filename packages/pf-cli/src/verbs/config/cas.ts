@@ -9,7 +9,8 @@
 // Not ported (TS-SPLIT §9.1 K-3, main-session ruling 12-04): --expect-state
 // and its per-key snapshot — only pi-web sent it. --expect-hash stays.
 
-import { ERROR_CODES, GoRawJSON, GoTyped, marshal, go } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../../kernel/src/index.ts';
+import { ERROR_CODES, GoTyped, marshal, go } from '../../../../contract/index.ts';
 import { PfError, parseConfigTOML } from '@polyforge/kernel';
 import { configKeyDefs, parseConfigText, type Config } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';

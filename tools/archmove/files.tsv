@@ -2991,6 +2991,7 @@ packages/harness/src/frame/once.ts	session	M09	packages/session/src/frame/once.t
 packages/harness/src/frame/pi.ts	session	M09	packages/session/src/frame/pi.ts	-
 packages/harness/src/frame/process.ts	session	M09	packages/session/src/frame/process.ts	-
 packages/harness/src/frame/wait.ts	session	M09	packages/session/src/frame/wait.ts	-
+packages/harness/src/index.ts	session	M09	packages/session/src/index.ts	-
 packages/harness/src/parse/claude.ts	session	M09	packages/session/src/parse/claude.ts	-
 packages/harness/src/parse/claudecontext.ts	session	M09	packages/session/src/parse/claudecontext.ts	-
 packages/harness/src/parse/context.ts	session	M09	packages/session/src/parse/context.ts	-
@@ -3560,10 +3561,10 @@ packages/pf-engine/src/taskrepo/index.ts	execution	M11	packages/execution/src/ta
 packages/pf-engine/src/taskrepo/taskrepo.ts	execution	M11	packages/execution/src/taskrepo/taskrepo.ts	-
 packages/pf-engine/src/token/index.ts	identity	M06	packages/identity/src/token/index.ts	-
 packages/pf-engine/stepagentassets/agents/worker.md	session	M09	packages/session/stepagentassets/agents/worker.md	C01
-packages/pf-engine/stepagentassets/extensions/guard/access.ts	session	M09	packages/session/stepagentassets/extensions/guard/access.ts	C01
-packages/pf-engine/stepagentassets/extensions/guard/index.ts	session	M09	packages/session/stepagentassets/extensions/guard/index.ts	C01
-packages/pf-engine/stepagentassets/extensions/guard/match.ts	session	M09	packages/session/stepagentassets/extensions/guard/match.ts	C01
-packages/pf-engine/stepagentassets/extensions/guard/rules.ts	session	M09	packages/session/stepagentassets/extensions/guard/rules.ts	C01
+packages/harness/stepagentassets/extensions/guard/access.ts	session	M09	packages/session/stepagentassets/extensions/guard/access.ts	C01
+packages/harness/stepagentassets/extensions/guard/index.ts	session	M09	packages/session/stepagentassets/extensions/guard/index.ts	C01
+packages/harness/stepagentassets/extensions/guard/match.ts	session	M09	packages/session/stepagentassets/extensions/guard/match.ts	C01
+packages/harness/stepagentassets/extensions/guard/rules.ts	session	M09	packages/session/stepagentassets/extensions/guard/rules.ts	C01
 packages/pf-engine/stepagentassets/extensions/subagent/SOURCE.md	session	M09	packages/session/stepagentassets/extensions/subagent/SOURCE.md	C01
 packages/pf-engine/stepagentassets/extensions/subagent/agents.ts	session	M09	packages/session/stepagentassets/extensions/subagent/agents.ts	C01
 packages/pf-engine/stepagentassets/extensions/subagent/index.ts	session	M09	packages/session/stepagentassets/extensions/subagent/index.ts	C01

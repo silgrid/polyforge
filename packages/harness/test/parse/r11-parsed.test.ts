@@ -10,7 +10,8 @@ import assert from 'node:assert/strict';
 import { readdirSync } from 'node:fs';
 import { test } from 'node:test';
 import { newClaude, newPi } from '@polyforge/harness/parse';
-import { defaultSilence, fillDefaults, Tracker, type ExitInfo, type OutputKind, type Sink, type Translator } from '@polyforge/pf-engine/supervise';
+import { type ExitInfo, type OutputKind, type Sink, type Translator } from '@polyforge/harness/parse';
+import { defaultSilence, fillDefaults, Tracker } from '@polyforge/pf-engine/supervise';
 import { RecSink, readFixtureLines, readParsed, superviseTestdata, type ParsedLine } from './helpers.ts';
 import { replaySignal } from './replay.ts';
 

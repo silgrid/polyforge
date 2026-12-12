@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { ConfirmDialog } from '../ui/index.ts';
 import { changeGitIdentity, conditionText, readGitIdentity } from './git-identity-client.ts';
 import type { GitIdentityAction, GitIdentityRule, GitIdentityStatus } from './git-identity-client.ts';

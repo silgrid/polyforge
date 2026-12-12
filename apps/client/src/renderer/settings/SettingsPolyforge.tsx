@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FocusEvent, ReactNode } from 'react';
-import type { WorkspaceIndex } from '@polyforge/shared';
+import type { WorkspaceIndex } from '../../../../../packages/contract/src/index.ts';
 import { FailureReason } from '../ReadFailure.tsx';
 import { GroupField, GroupSecret, InlineAdd, InlineField, InlineSecret, useInlineGroup } from './inline.tsx';
 import type {

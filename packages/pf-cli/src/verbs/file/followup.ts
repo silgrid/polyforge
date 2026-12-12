@@ -6,7 +6,7 @@
 // Reach: a data-plane verb — refused inside a workflow step or a task agent (stepctx, before any request), and the
 // station's /aihub proxy refuses a step or task token; a step reports through `pf step followup` instead.
 
-import { api, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { api, decode, go, marshal, type GoType } from '../../../../contract/index.ts';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import type { AihubClient, FollowupFilter } from '@polyforge/pf-core/aihub';
 import type { CliContext } from '../../kernel/context.ts';

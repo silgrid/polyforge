@@ -6,7 +6,7 @@
 // and the loader collects every defect before it answers. Frozen at
 // dev.28: the codes, their meanings and every message are the Go pf's.
 
-import { go, type GoType } from '../contract/gotype.ts';
+import { go, type GoType } from '../../../contract/index.ts';
 import { base } from '../gostd/filepath.ts';
 import { compareGo } from '../gostd/text.ts';
 

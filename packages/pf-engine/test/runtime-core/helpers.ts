@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Plan } from '@polyforge/pf-core/config';
-import { ERROR_CODES, type api, type protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, type api, type protocol } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
 import {

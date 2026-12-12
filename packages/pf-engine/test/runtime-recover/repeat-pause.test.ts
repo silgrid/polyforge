@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { FinishPaused, RTFinished, stop } from '@polyforge/pf-engine/runtime/core';
 import { StatePaused, jobInfo } from '@polyforge/pf-engine/runtime/state';

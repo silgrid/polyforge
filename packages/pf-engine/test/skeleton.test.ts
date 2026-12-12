@@ -26,7 +26,14 @@ test('kernel resolves to its source and exposes atomic writes, YAML and secret p
   assert.equal(typeof kernel.mask, 'function');
 });
 
-for (const sub of ['contract', 'config', 'layout', 'workflow', 'aihub', 'capsule', 'machinesign']) {
+test('the host contract resolves to the workspace entry', async () => {
+  const url = import.meta.resolve('@polyforge/contract/host');
+  assert.equal(fileURLToPath(url), fileURLToPath(new URL('contract/index.ts', packages)));
+  const mod = await import('@polyforge/contract/host');
+  assert.equal(typeof mod.marshal, 'function');
+});
+
+for (const sub of ['config', 'layout', 'workflow', 'aihub', 'capsule', 'machinesign']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

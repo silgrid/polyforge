@@ -4,7 +4,7 @@
 // build (scripts/build.mjs) defines __PF_VERSION__/__PF_COMMIT__; from
 // source they are "dev" and "".
 
-import { marshal, go, cli as cliTypes } from '@polyforge/pf-core/contract';
+import { marshal, go, cli as cliTypes } from '../../../contract/index.ts';
 import { ContractVersion, MinContractVersion } from '@polyforge/pf-core/workflow';
 import type { Verb } from './command.ts';
 

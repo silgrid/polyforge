@@ -13,7 +13,7 @@ import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { Plan } from '@polyforge/pf-core/config';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../../contract/index.ts';
 import {
   FinishPaused, OBNeedsRecovery, newRuntime, run, start, stop, type Runtime,
 } from '@polyforge/pf-engine/runtime/core';

@@ -59,7 +59,7 @@
 # build vX.Y.Z-rc.N.dev.M / vX.Y.Z.dev.M (the versions tools/release ships
 # to hosts on the rc and dev channels) - so .polyforge/deploy.sh can deploy
 # it. Versions are admitted and ordered by the product's release order,
-# packages/shared/src/release-order.mjs beside this script (run with node;
+# packages/contract/src/release-order.mjs beside this script (run with node;
 # docs/reference/release.md, "Polyforge release version order"): a
 # development build sorts below its anchor (v0.3.0-rc.4.dev.2 <
 # v0.3.0-rc.4). It publishes the same objects as a
@@ -343,7 +343,7 @@ GH_REPO="${RELEASE_GH_REPO:-silgrid/polyforge}"
 SEMVER_RE='^v[0-9]+\.[0-9]+\.[0-9]+$'
 # The product's release order (see "Dev channel" in the header), read
 # beside this script before the run moves to the repository's top level.
-RELEASE_ORDER_MJS="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)/packages/shared/src/release-order.mjs"
+RELEASE_ORDER_MJS="$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)/packages/contract/src/release-order.mjs"
 # Suffixed versions (see the header): set from .polyforge/release.conf below.
 RELEASE_CONF=".polyforge/release.conf"
 SUFFIX=""; UPSTREAM=""; ULS=""; TAG_RE="$SEMVER_RE"

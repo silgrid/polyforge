@@ -3,7 +3,7 @@
 // reports to the routed Cell's AIHub. The ops (ops.ts) are what the workstation service calls in process; the verb
 // parses, calls them and renders.
 
-import { api, marshal } from '@polyforge/pf-core/contract';
+import { api, marshal } from '../../../../contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';

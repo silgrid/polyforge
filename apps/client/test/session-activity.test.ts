@@ -4,7 +4,7 @@
 // decides; and the sessions in view, whose messages are seen as they arrive (no green dot).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Session } from '../src/shared/contract.ts';
+import type { Session } from '../../../packages/contract/src/index.ts';
 import type { Pane } from '../src/renderer/pane-layout.ts';
 import { backgroundSessions, sessionActivity, sessionsInView, unread } from '../src/renderer/session-activity.ts';
 import { hostBackground, hostBackgroundFrame, hostBackgroundLost } from '../src/shared/background-store.ts';

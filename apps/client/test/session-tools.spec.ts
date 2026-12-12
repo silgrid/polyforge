@@ -1,6 +1,6 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-tools.css, apps/client/src/renderer/session-view.css, apps/client/src/shared/contract.ts, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/page-stream.ts
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-tools.css, apps/client/src/renderer/session-view.css, packages/contract/src/wire/client/contract.ts, packages/contract/src/wire/client/wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/page-stream.ts
 import { expect, test } from '@playwright/test';
-import { agentEvent } from '../src/shared/wire.ts';
+import { agentEvent } from '../../../packages/contract/src/index.ts';
 
 type Frame = { type: string } & Record<string, unknown>;
 declare global {

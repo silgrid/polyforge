@@ -10,7 +10,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { PointerEvent as ReactPointerEvent, ReactNode, RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { fetchWithLogin } from './host-login.ts';
 import { clampView, dataImage, fitView, imageFileName, isDoubleTap, isZoomed, pinchView, toggleView, wheelView } from './image-zoom.ts';
 import type { Frame, ImageMime, ImageSize, Point, View } from './image-zoom.ts';

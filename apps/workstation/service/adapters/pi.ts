@@ -8,8 +8,8 @@ import { attachPi, PiCommandError, type PiFrames } from '@polyforge/harness/fram
 import type { PiRecord } from '@polyforge/harness/parse';
 import { piExtensionHandshake, type PiExtensionLaunch } from '@polyforge/harness/picompat';
 import { allowAll, compilePiSession, sameAccess } from '@polyforge/harness/access';
-import { label, modelRef, piEfforts, sameModel, sessionCommands } from '@polyforge/shared';
-import type { HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
+import { label, modelRef, piEfforts, sameModel, sessionCommands } from '../../../../packages/contract/src/index.ts';
+import type { HarnessPicks, RuntimeOptions, SessionCommand } from '../../../../packages/contract/src/index.ts';
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused } from './types.ts';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';

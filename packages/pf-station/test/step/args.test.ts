@@ -3,7 +3,8 @@
 // for the same input and struct shapes (probed with go run, see the E1 handoff).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GoRawJSON, go } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { go } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { decodeArgs } from '../../src/step/index.ts';
 

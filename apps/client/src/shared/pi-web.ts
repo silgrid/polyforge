@@ -1,15 +1,15 @@
-import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '@polyforge/shared';
-import type { InitResult, SessionCommands, WorkspaceIndex } from '@polyforge/shared';
-import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from './contract.ts';
+import { contextUsage, harnessChange, parseHarnessOptions, sessionCommands } from '../../../../packages/contract/src/index.ts';
+import type { InitResult, SessionCommands, WorkspaceIndex } from '../../../../packages/contract/src/index.ts';
+import { AnswerLost, CommandOutcomeUnknown, HostUnavailable, TurnRefused, WriteRefused } from '../../../../packages/contract/src/index.ts';
 import { probeTimeoutMs, requestAnswered, requestReporter } from './request-links.ts';
 import type { RequestReporter } from './request-links.ts';
-import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from './contract.ts';
+import type { Answer, Config, Harness, HarnessInstallation, HarnessInstallations, History, HistoryNotice, HistoryTool, ImageAttachment, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchView, Lease, Message, Output, Session, SessionList } from '../../../../packages/contract/src/index.ts';
 import { trackedFetch } from './page-debug.ts';
-import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from './jobs-wire.ts';
-import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from './wire.ts';
-import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from './contract.ts';
-import type { BindingResult, ProjectCandidates, WorkspaceBinding } from './contract.ts';
-import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from './workspace-wire.ts';
+import { jobDetail, jobDispatchResult, jobDispatchView, jobList, jobRefusal, runningCount, taskList } from '../../../../packages/contract/src/index.ts';
+import { backgroundOutput, backgroundTranscript, epochMs, historyNotice, historyTool, message, randomUuid, record, subagentWorktreeState } from '../../../../packages/contract/src/index.ts';
+import type { BackgroundOutput, BackgroundTranscript, SubagentWorktreeState } from '../../../../packages/contract/src/index.ts';
+import type { BindingResult, ProjectCandidates, WorkspaceBinding } from '../../../../packages/contract/src/index.ts';
+import { bindingResult, initResult, projectCandidates, workspaceDeregistered, workspaceIndex, workspaceRegistered } from '../../../../packages/contract/src/index.ts';
 
 export const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const string = (value: unknown) => typeof value === 'string' ? value : '';

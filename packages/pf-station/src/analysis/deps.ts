@@ -5,7 +5,7 @@
 // its task manager through newTaskManager (tasks.ts), which binds the analysis hooks.
 
 import type * as workflow from '@polyforge/pf-core/workflow';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import type { Config, Manager, Slots } from '@polyforge/pf-engine/task';
 import type { Cell } from '../routes/index.ts';
 import type { StepHub } from '../step/index.ts';

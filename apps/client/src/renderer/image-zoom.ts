@@ -1,7 +1,7 @@
 // The image zoom's arithmetic and names (ImageZoom.tsx): no DOM here. A view is the image's scale (1 = its own pixels)
 // and its top-left corner in the stage; the frame is the part of the stage the image fits into (under the toolbar).
 // An image is a picture's size too: a vector one (a diagram, an SVG file) also fits when that makes it larger.
-import type { ImageAttachment } from '../shared/contract.ts';
+import type { ImageAttachment } from '../../../../packages/contract/src/index.ts';
 
 export type ImageMime = ImageAttachment['mimeType'];
 export type Size = { width: number; height: number };

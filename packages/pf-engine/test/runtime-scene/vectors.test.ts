@@ -15,7 +15,7 @@ import { repoRoot, newJob, newRuntime, tempDir, testHost, workItem, unseal } fro
 import { materialize, sealReadOnly, stageCheckedLane } from '../../src/runtime/scene/index.ts';
 import { materializeBundle } from '../../src/runtime/scene/materialize.ts';
 import { walk } from '../../src/runtime/scene/goutil.ts';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 
 interface VFile {
   text?: string;

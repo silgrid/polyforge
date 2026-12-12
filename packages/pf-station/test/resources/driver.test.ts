@@ -11,7 +11,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { EvLeaseGranted, EvLeaseQueued, EvLeaseReleased, ensureLease, releaseLease, takeMergeLocks } from '@polyforge/pf-engine/driver/interact';
 import { currentSpawnN } from '@polyforge/pf-engine/driver/loop';

@@ -3,7 +3,7 @@
 // down a WrappedError / cause chain (Go's errors.As over *api.Error).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GoRawJSON, envelopeLine } from '../../pf-core/src/contract/index.ts';
+import { GoRawJSON } from '../src/index.ts';
 import { PfError, WrappedError, asError, asPfError } from '../src/errors/index.ts';
 import * as config from '../../pf-core/src/config/index.ts';
 import * as kernel from '@polyforge/kernel';
@@ -27,7 +27,7 @@ test('ApiError and AihubError are PfErrors and keep their own names and messages
   assert.equal(h.name, 'AihubError');
   assert.equal(h.message, 'MEM-503: down');
   assert.equal(h.httpStatus, 503);
-  assert.equal(envelopeLine(h.toAPIError()), '{"code":"MEM-503","detail":"down","extra":{"a":1}}\n');
+  assert.deepEqual(h.toAPIError(), { code: 'MEM-503', detail: 'down', extra: new GoRawJSON('{"a":1}') });
 });
 
 test('PfError: Go api.Error message, envelope with omitempty, status from the code suffix', { timeout: 5_000 }, () => {
@@ -36,7 +36,6 @@ test('PfError: Go api.Error message, envelope with omitempty, status from the co
   assert.equal(e.message, 'CORE-404: no such work item');
   assert.equal(e.extra, undefined);
   assert.deepEqual(e.toAPIError(), { code: 'CORE-404', detail: 'no such work item' });
-  assert.equal(envelopeLine(e.toAPIError()), '{"code":"CORE-404","detail":"no such work item"}\n');
   assert.equal(new PfError('', 'bare').message, 'bare');
   assert.deepEqual(new PfError('DAEMON-410', '').toAPIError(), { code: 'DAEMON-410' });
   for (const [code, status] of [['DAEMON-410', 410], ['CORE-599', 599], ['CORE-600', 500], ['CORE-399', 500], ['X', 500], ['HTTP-404', 404], ['CORE409', 500], ['', 500]] as const) {

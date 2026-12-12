@@ -45,8 +45,8 @@ func cli(t *testing.T, args ...string) (int, string) {
 func world(t *testing.T) string {
 	dir := t.TempDir()
 	write(t, dir, "package.json", `{"workspaces": ["apps/client", "packages/*"]}`)
-	write(t, dir, "packages/shared/package.json", `{"name": "@polyforge/shared", "exports": {".": "./src/index.ts"}}`)
-	write(t, dir, "packages/shared/src/index.ts", "export const x = 1;\n")
+	write(t, dir, "packages/contract/package.json", `{"name": "@polyforge/contract", "exports": {".": "./src/index.ts"}}`)
+	write(t, dir, "packages/contract/src/index.ts", "export const x = 1;\n")
 	write(t, dir, "packages/core/package.json", `{"name": "@polyforge/core", "exports": {"./*": {"source": "./src/*/index.ts", "default": "./dist/*.mjs"}}}`)
 	write(t, dir, "packages/core/src/wire/index.ts", "export const w = 1;\n")
 	write(t, dir, "apps/client/playwright.config.ts", "export default {};\n")
@@ -60,7 +60,7 @@ func world(t *testing.T) string {
 	write(t, dir, "apps/client/test/a.spec.ts", "import { test } from '@playwright/test';\nimport { s } from './a-fixture.ts';\n")
 	// b: opens a fixture page whose script imports the shared package.
 	write(t, dir, "apps/client/test/b-fixture.html", `<script type="module" src="./b-fixture.tsx"></script>`)
-	write(t, dir, "apps/client/test/b-fixture.tsx", "import { x } from '@polyforge/shared';\n")
+	write(t, dir, "apps/client/test/b-fixture.tsx", "import { x } from '@polyforge/contract';\n")
 	write(t, dir, "apps/client/test/b.spec.ts", "const url = `${origin}/test/b-fixture.html`;\n")
 	// c: declares what it carries.
 	write(t, dir, "apps/client/test/c.spec.ts", "// carries: apps/client/src/renderer/format.ts, apps/client/src/renderer/dash/*\n\nimport { test } from '@playwright/test';\n// carries: apps/client/src/renderer/other.ts\n")
@@ -88,7 +88,7 @@ func TestSelectsBySpecImportCarriesAndName(t *testing.T) {
 	}{
 		{[]string{"apps/client/src/renderer/JobsPane.tsx"}, p + "a.spec.ts " + p + "d.spec.ts"},
 		{[]string{"apps/client/src/renderer/SessionView.tsx"}, p + "a.spec.ts"},
-		{[]string{"packages/shared/src/index.ts"}, p + "b.spec.ts"},
+		{[]string{"packages/contract/src/index.ts"}, p + "b.spec.ts"},
 		{[]string{"packages/core/src/wire/index.ts"}, p + "a.spec.ts"},
 		{[]string{"apps/client/src/renderer/format.ts"}, p + "c.spec.ts"},
 		{[]string{"apps/client/src/renderer/dash/Panel.tsx"}, p + "c.spec.ts"},
@@ -115,7 +115,7 @@ func TestSelectsBySpecImportCarriesAndName(t *testing.T) {
 // usage error.
 func TestBaseDiffAndRunWithNothingSelected(t *testing.T) {
 	dir := world(t)
-	write(t, dir, "packages/shared/src/index.ts", "export const x = 2;\n")
+	write(t, dir, "packages/contract/src/index.ts", "export const x = 2;\n")
 	git(t, dir, "commit", "-q", "-am", "two")
 	if rc, out := cli(t, "-C", dir, "-base", "HEAD~1"); rc != 0 || specs(out) != "apps/client/test/b.spec.ts" {
 		t.Fatalf("-base: rc %d %q", rc, out)

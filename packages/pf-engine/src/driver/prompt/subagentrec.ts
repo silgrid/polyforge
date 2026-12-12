@@ -19,7 +19,8 @@ import { join } from 'node:path';
 import { writeAsync, errorText } from '@polyforge/kernel';
 import { ensureSubagentDir } from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../../kernel/src/index.ts';
+import { decode, go, marshal, type GoType } from '../../../../contract/index.ts';
 import { PiSubagentTool } from '../../supervise/index.ts';
 
 /** Go: piSubagentResult — one child of a subagent call. */

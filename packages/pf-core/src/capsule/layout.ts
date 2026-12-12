@@ -5,10 +5,10 @@
 // frozen (at dev.28, plan-arch §4.1; kept for a rollback to dev.31): a
 // capsule one release wrote resumes under the other. Each record is a TS interface keyed by the JSON
 // field names (absent = the Go zero value) and a Go type descriptor of the
-// same name for @polyforge/pf-core/contract's marshal/decode, field order
+// same name for @polyforge/contract/host's marshal/decode, field order
 // and omitempty as Go declares them (conformance/tables/capsule-vectors.json).
 
-import { go, type GoType } from '../contract/index.ts';
+import { go, type GoType } from '../../../contract/index.ts';
 
 // Capsule directory layout (relative to the capsule root).
 export const DirArtifacts = 'artifacts';

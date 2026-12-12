@@ -4,9 +4,9 @@
 // choose, Esc closes it until the token changes; a touch chooses by tapping.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent, ReactNode, RefObject } from 'react';
-import type { SessionCommands } from '@polyforge/shared';
-import { errorText } from '../shared/contract.ts';
-import type { Transport } from '../shared/contract.ts';
+import type { SessionCommands } from '../../../../packages/contract/src/index.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { Transport } from '../../../../packages/contract/src/index.ts';
 import { buildAtInsertText, buildEntriesFromFiles, extractAtQuery, filterFileEntries } from './file-fuzzy.ts';
 import type { FileEntry } from './file-fuzzy.ts';
 import { readSessionFileIndex } from './session-upload.ts';

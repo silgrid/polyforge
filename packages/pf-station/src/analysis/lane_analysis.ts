@@ -11,7 +11,7 @@ import { readdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync } from '@polyforge/kernel';
 import { AihubError } from '@polyforge/pf-core/aihub';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import {
   checkSuggestions, laneFindings, laneStats, laneVerdict, sampleCases, versionRows,

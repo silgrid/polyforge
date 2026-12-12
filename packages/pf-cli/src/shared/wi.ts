@@ -4,7 +4,7 @@
 // internal/polyforge/watcher/render.go LeaseProjectionLine/LeaseKeysText):
 // the display name, the landing-lock wait and the waiting-for list.
 
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 
 /** api.DisplayName: the slug, else the id. */
 export function displayName(slug: string | undefined | null, id: string | undefined | null): string {

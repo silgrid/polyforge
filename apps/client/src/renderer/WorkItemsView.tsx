@@ -1,13 +1,13 @@
-import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
+import { terminalWorkItemStatuses, unfinishedWorkItemStatuses, workItemStatuses } from '../../../../packages/contract/src/index.ts';
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { FeedbackContext } from './feedback/context.ts';
-import { errorText } from '../shared/contract.ts';
-import type { NoteKind } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { NoteKind } from '../../../../packages/contract/src/index.ts';
 import {
   jobExecution, runningTask, taskElapsed, validWorkItem, workflowSteps, workListing, workRow,
-} from '../shared/jobs-wire.ts';
-import type { JobExecution, WorkComment, WorkListing, WorkNote, WorkRow } from '../shared/jobs-wire.ts';
+} from '../../../../packages/contract/src/index.ts';
+import type { JobExecution, WorkComment, WorkListing, WorkNote, WorkRow } from '../../../../packages/contract/src/index.ts';
 import { dateMinute, formatDuration } from './format.ts';
 import { CheckboxSelect, ChoiceSelect, ListSearch } from './CheckboxSelect.tsx';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
@@ -19,7 +19,7 @@ import { BackIcon, CloseIcon, NextIcon } from './ui/icons.tsx';
 import { usePhone } from './mobile-shell.ts';
 import { SafeSessionMarkdown, WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { DataScope, Scope, ScopeOption } from './ScopePicker.tsx';
-import type { Workspace } from '@polyforge/shared';
+import type { Workspace } from '../../../../packages/contract/src/index.ts';
 import { candidateLabel, endedStatus, relativeTime, statusLabel, stepLabel, StepProgress, useDispatchModels, WorkStatus } from './WorkStepPreview.tsx';
 import type { DispatchModels } from './WorkStepPreview.tsx';
 import { connectionLost, HostError, hostJson, writeRefused } from './host-login.ts';

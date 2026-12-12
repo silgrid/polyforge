@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { gunzipSync } from 'node:zlib';
 import { claudeCanonicalError, newClaude, newPi, newStreamParser, supportsUsage } from '@polyforge/harness/parse';
-import type { ExitInfo, OutputKind, Sink } from '@polyforge/pf-engine/supervise';
+import type { ExitInfo, OutputKind, Sink } from '@polyforge/harness/parse';
 import { repoRoot } from './helpers.ts';
 
 const opts = { timeout: 300_000 };

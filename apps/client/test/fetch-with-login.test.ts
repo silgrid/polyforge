@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { WriteRefused } from '../src/shared/contract.ts';
+import { WriteRefused } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { loginFetch, loginRenewal, renewalText } from '../src/renderer/host-login.ts';
 

@@ -9,7 +9,7 @@ import { test } from 'node:test';
 
 const repo = new URL('../../../../../', import.meta.url);
 const copies: [copy: string, source: string][] = [
-  ['apps/workstation/service/pi-extensions/policy/guard-rules.ts', 'packages/pf-engine/stepagentassets/extensions/guard/rules.ts'],
+  ['apps/workstation/service/pi-extensions/policy/guard-rules.ts', 'packages/harness/stepagentassets/extensions/guard/rules.ts'],
   ['apps/workstation/service/pi-extensions/policy/match.ts', 'packages/harness/src/access/match.ts'],
 ];
 

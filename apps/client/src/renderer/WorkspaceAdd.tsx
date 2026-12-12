@@ -3,10 +3,10 @@
 // checks it and registers its real path. The dialog closes on ×, Esc and 取消 at any time: a register it
 // started goes on, and once the dialog is gone a toast says how it ended.
 import { useEffect, useState } from 'react';
-import type { CellRef, InitResult, Workspace } from '@polyforge/shared';
-import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import type { Transport } from '../shared/contract.ts';
-import { validNativeWorkspacePath } from '../shared/workspace-wire.ts';
+import type { CellRef, InitResult, Workspace } from '../../../../packages/contract/src/index.ts';
+import { CommandOutcomeUnknown, errorText } from '../../../../packages/contract/src/index.ts';
+import type { Transport } from '../../../../packages/contract/src/index.ts';
+import { validNativeWorkspacePath } from '../../../../packages/contract/src/index.ts';
 import { aihubName } from './aihub-label.ts';
 import type { HostDirectories, SshResult, WorkstationId } from '../shared/client-app-bridge.ts';
 import { remoteInstallBridge, settleRemote, workstationsBridge } from './client-workstations.ts';

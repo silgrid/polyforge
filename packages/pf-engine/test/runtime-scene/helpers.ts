@@ -12,7 +12,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ERROR_CODES, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, type api } from '../../../contract/index.ts';
 import { PfError, WrappedError, asPfError } from '@polyforge/kernel';
 import { CodeLaneMissing, ContractVersion, LaneSet, SharedDir, WorkflowFile, type Lane } from '@polyforge/pf-core/workflow';
 import { jobFromRecord, newRuntimeCore, type Config, type JobCore, type RuntimeCore } from '../../src/runtime/state/index.ts';

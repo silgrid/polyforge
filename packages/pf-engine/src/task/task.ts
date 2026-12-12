@@ -12,7 +12,7 @@
 
 import { randomBytes } from 'node:crypto';
 import { formatDurationMs, trimSpace } from '@polyforge/pf-core/gostd';
-import { go, protocol, type GoType } from '@polyforge/pf-core/contract';
+import { go, protocol, type GoType } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 
 /** A task's lifecycle state: running, or one of the four terminal states (distinct on every surface). */

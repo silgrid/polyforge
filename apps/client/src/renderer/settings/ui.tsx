@@ -1,7 +1,7 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { formatBytes } from '../format.ts';
 import { Button } from '../ui/Button.tsx';
 import { ErrorDetail, failureDetail } from '../ui/ErrorDetail.tsx';

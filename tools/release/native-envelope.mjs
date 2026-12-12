@@ -4,7 +4,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import { readNativeRelease } from '../../apps/workstation/bundle/native-layout.mjs';
 import { createEnvelope, keyIdFor, verifyEnvelope } from './lib/envelope.mjs';
-import { parseReleasePayloadVersion } from '../../packages/shared/src/release-order.mjs';
+import { parseReleasePayloadVersion } from '../../packages/contract/src/release-order.mjs';
 
 const kind = 'native-host';
 const platforms = ['linux/amd64', 'linux/arm64', 'darwin/arm64'];

@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host-resources.ts apps/workstation/service/host-resource-history.ts apps/workstation/service/station.ts packages/shared/src/resources.ts
+// carries: apps/workstation/service/host-resources.ts apps/workstation/service/host-resource-history.ts apps/workstation/service/station.ts packages/contract/src/resources.ts
 // The 调试 panel's 主机资源 (GET /api/workstation/resources, README「主机资源」, polyforge#315): what the host container
 // may use and uses, read from cgroup v2, /proc and statfs — a Linux remote host's layout (its own limits), a Mac's
 // (Kiri: no limit on the container, so the virtual machine's), one where nothing is readable — and who may read it.
@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { hostResourcesVersion } from '@polyforge/shared';
-import type { HostResources } from '@polyforge/shared';
+import { hostResourcesVersion } from '../../../../packages/contract/src/index.ts';
+import type { HostResources } from '../../../../packages/contract/src/index.ts';
 import { readConfig } from '../config.ts';
 import { cpusetCount, mountPoints, networkTotals, readHostResources } from '../host-resources.ts';
 import { createStation } from '../station.ts';

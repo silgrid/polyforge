@@ -1,5 +1,5 @@
 import type { HostBackground } from '../shared/background-store.ts';
-import type { Session, SessionList } from '../shared/contract.ts';
+import type { Session, SessionList } from '../../../../packages/contract/src/index.ts';
 import type { Pane } from './pane-layout.ts';
 
 // A session's status mark, after pi-web's session list (components/SessionSidebar.tsx SessionItem): waiting for an

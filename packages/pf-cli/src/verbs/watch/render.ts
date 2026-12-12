@@ -6,7 +6,8 @@
 
 import { StepInProgress, WorkflowStatusRunning } from '@polyforge/pf-core/capsule';
 import { parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
-import { decode, go, GoRawJSON, type api, type protocol } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../../kernel/src/index.ts';
+import { decode, go, type api, type protocol } from '../../../../contract/index.ts';
 import { leaseKeysText, leaseProjectionLine } from '../../shared/wi.ts';
 import { safeID, statusClass } from './decision.ts';
 

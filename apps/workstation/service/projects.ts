@@ -1,10 +1,10 @@
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import { projectsCreate, projectsGet, projectsList, projectsMembersAdd, projectsMembersRemove, projectsMembersSetRole, projectsPatch, usersSearch,
   whoami as whoamiOp } from '@polyforge/pf-cli/verbs/admin';
-import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
+import { descriptionChars, newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../../packages/contract/src/index.ts';
 import type {
   AihubState, ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsMe,
-} from '@polyforge/shared';
+} from '../../../packages/contract/src/index.ts';
 import { cellRows, readRegistry, serverUrl } from './cells.ts';
 import { isProfile, isProject } from './data-scope.ts';
 import type { DefaultCell } from './host-aihub.ts';
@@ -41,7 +41,7 @@ const searchChars = 64;
 const shownChars = 2000;
 
 /**
- * The page's shapes are @polyforge/shared's (packages/shared/src/projects.ts). Transition: ProjectsIssue's `unsupported`
+ * The page's shapes are @polyforge/contract's (packages/contract/src/projects.ts). Transition: ProjectsIssue's `unsupported`
  * and everything that reads an old AIHub (unsupportedAnswer, the HTTP-404/405 refusals, the read-only rows and the 501)
  * keep an AIHub before polyforge#286/#290 readable. Delete them at the v0.3.0 release (v0.3.0 正式版发布时删除),
  * together with the other compat code of the v0.3.0 release list.

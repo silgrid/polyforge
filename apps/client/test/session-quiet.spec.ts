@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/wire.ts
+// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/SessionView.tsx, packages/contract/src/wire/client/wire.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { emit, emitRow, endedLabel, endedOrder, endTurn, fold, hostReplay, joinLastRound, lastRound, lastRoundOrder, open, order, replay,

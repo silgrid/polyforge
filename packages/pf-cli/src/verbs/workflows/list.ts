@@ -13,7 +13,7 @@ import {
   bundles, DefaultKey, humanMergeSteps, loadFileConfig, loadWorkspaceYAML, resolveSteps, skippedSteps, stepParamSources, taskModels,
   type Catalog, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
-import { go, type GoType } from '@polyforge/pf-core/contract';
+import { go, type GoType } from '../../../../contract/index.ts';
 import { installedState, Lane, LaneSet, hasInstalledRecord, SourceInstalled, Step, type GoInt } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/index.ts';
 import { readHostFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';

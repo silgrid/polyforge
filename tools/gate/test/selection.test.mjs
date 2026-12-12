@@ -63,7 +63,7 @@ test('release requires replay and the normal gate also selects it on execution, 
 test('only green units with matching transitive trees, shared inputs and toolchain are reused', t => {
   const { cwd, put, commit, shell } = fixture(t);
   const out = tempDir(t), records = tempDir(t);
-  const packages = ['base', 'a', 'b', 'c', 'd', 'ui'];
+  const packages = ['base', 'a', 'b', 'c', 'd', 'ui', 'contract'];
   const contract = 'packages/contract';
   put(`${contract}/test/reach.test.ts`, `console.log('check.cjs');`);
   put('.polyforge/arch.tsv', [
@@ -80,6 +80,7 @@ test('only green units with matching transitive trees, shared inputs and toolcha
     mkdirSync(join(cwd, dirname(file)), { recursive: true });
     copyFileSync(file, join(cwd, file));
   }
+  put(`${contract}/package.json`, JSON.stringify({ name: 'contract', scripts: { 'test:unit': 'node --test test/reach.test.ts' } }));
   const table = () => put('tools/gate/groups.tsv', groupsTsv.replace(unit[5].split('bash tools/test-unit.sh ')[1], packages.map(n => `packages/${n}`).join(' ')));
   table();
   commit();
@@ -106,18 +107,12 @@ test('only green units with matching transitive trees, shared inputs and toolcha
     }
     return rows.filter(r => r[4] === 'run').map(r => r[1].slice('G8.unit-'.length)).sort();
   };
-  const all = [...packages, 'contract'].sort();
+  const all = [...packages].sort();
   assert.deepEqual(run({ RED: 'd' }), all);
   assert.deepEqual(run(), ['d']);
   assert.deepEqual(run(), []);
   put('packages/a/src/new.ts', 'x'); commit();
   assert.deepEqual(run(), ['a', 'b', 'c', 'contract', 'ui']);
-  packages.push('contract');
-  put(`${contract}/package.json`, JSON.stringify({ name: 'contract', scripts: { 'test:unit': 'node --test test/reach.test.ts' } }));
-  table();
-  execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd });
-  commit();
-  assert.deepEqual(run(), all);
   put('packages/a/src/new.ts', 'y'); commit();
   assert.deepEqual(run(), ['a', 'b', 'c', 'contract', 'ui']);
   put('packages/base/new', 'x'); commit();

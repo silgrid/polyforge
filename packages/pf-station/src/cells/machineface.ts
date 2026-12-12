@@ -4,7 +4,7 @@
 // Not ported: requestDesiredRole/writeChosenRole (their one caller, POST /machine/role, is cut-list D3) and the message
 // long-poll (messaging.go, not ported): a persisted chosen role is still read at start.
 
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import type { CellCore } from './core.ts';
 
 /** Go api.MachineRoleInteractive / MachineRoleRunner. */

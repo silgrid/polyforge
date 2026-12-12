@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
-import { CommandOutcomeUnknown, errorText, WriteRefused } from '../shared/contract.ts';
-import type { Answer, Dialog } from '../shared/contract.ts';
+import { CommandOutcomeUnknown, errorText, WriteRefused } from '../../../../packages/contract/src/index.ts';
+import type { Answer, Dialog } from '../../../../packages/contract/src/index.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 
 /** An input request the workstation sent on the stream `watch`; `attempted` when it was answered before. */

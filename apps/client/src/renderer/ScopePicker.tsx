@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
-import type { Binding, CellRef, Workspace } from '@polyforge/shared';
-import { errorText } from '../shared/contract.ts';
-import { workspaceIndex } from '../shared/workspace-wire.ts';
+import type { Binding, CellRef, Workspace } from '../../../../packages/contract/src/index.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import { workspaceIndex } from '../../../../packages/contract/src/index.ts';
 import { cellLabel, projectLabel } from './aihub-label.ts';
 import { useClientState } from './client-state.ts';
 import { ChoiceSelect } from './CheckboxSelect.tsx';
@@ -62,7 +62,7 @@ export type Scope = {
 /** `cells`: the Cells that are the host's built-in AIHub, for the options' names. */
 type Index = { workspaces: Workspace[]; cells: Pick<CellRef, 'profile' | 'builtin'>[]; unavailable?: string };
 
-/** `GET /api/workspaces`: the registered workspaces with each Cell's projects (shared/workspace-wire.ts). */
+/** `GET /api/workspaces`: the registered workspaces with each Cell's projects (packages/contract/src/wire/client/workspace-wire.ts). */
 export async function readIndex(signal: AbortSignal): Promise<Index> {
   const { workspaces, cells, unavailable } = workspaceIndex(await hostJson('/api/workspaces', { signal }));
   // A disabled workspace (停用) is hidden from every picker until it is enabled again.

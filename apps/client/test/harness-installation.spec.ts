@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/useHarnessSetup.ts, apps/client/src/renderer/transport.ts, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/ClaudeLogin.tsx, apps/client/src/shared/contract.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/useHarnessSetup.ts, apps/client/src/renderer/transport.ts, apps/client/src/renderer/settings/SettingsModels.tsx, apps/client/src/renderer/settings/ClaudeLogin.tsx, packages/contract/src/wire/client/contract.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';

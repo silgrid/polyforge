@@ -1,4 +1,4 @@
-import type { ModelRef } from '@polyforge/shared';
+import type { ModelRef } from '../../../../packages/contract/src/index.ts';
 import { formatDuration } from './format.ts';
 /**
  * A transcript's turns, as pi-web lays them out (ChatWindow, message-display.ts): each user message anchors a turn,

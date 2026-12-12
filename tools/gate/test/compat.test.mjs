@@ -7,9 +7,9 @@ import { gateDir, groupsTsv, tempDir } from './helpers.mjs';
 
 function sandbox(t) {
   const dir = tempDir(t);
-  for (const sub of ['tools/gate/lib', 'packages/shared/src']) mkdirSync(join(dir, sub), { recursive: true });
+  for (const sub of ['tools/gate/lib', 'packages/contract/src']) mkdirSync(join(dir, sub), { recursive: true });
   copyFileSync(join(gateDir, 'lib/compat.mjs'), join(dir, 'tools/gate/lib/compat.mjs'));
-  copyFileSync(join(gateDir, '../../packages/shared/src/release-order.mjs'), join(dir, 'packages/shared/src/release-order.mjs'));
+  copyFileSync(join(gateDir, '../../packages/contract/src/release-order.mjs'), join(dir, 'packages/contract/src/release-order.mjs'));
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'user.name=Compat Fixture', '-c', 'user.email=compat@example.invalid',
     '-c', 'commit.gpgSign=false', '-c', 'tag.gpgSign=false', ...args], { encoding: 'utf8' }).trim();
   git('init', '-q');

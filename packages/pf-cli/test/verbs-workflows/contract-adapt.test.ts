@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { encodeLine } from '@polyforge/pf-core/contract';
+import { encodeLine } from '../../../contract/index.ts';
 import { ContractAdapters, ContractVersion, MinContractVersion, load } from '@polyforge/pf-core/workflow';
 import { versionJSON } from '../../src/kernel/version.ts';
 import { workflowsCheck } from '../../src/verbs/workflows/check.ts';

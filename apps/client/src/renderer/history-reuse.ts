@@ -1,4 +1,4 @@
-import type { History } from '../shared/contract.ts';
+import type { History } from '../../../../packages/contract/src/index.ts';
 
 /**
  * `next`, a history the page read again, with each message, call and notice that `previous` already showed unchanged

@@ -1,7 +1,7 @@
 // seams/observe.ts — the observe lane's cross-package faces (polyforge#286 dev.29 K0 F3), types only. Go:
 // internal/polyforge/observe — monitor.go:72 Handle, session.go:46 SessionVerifier.
 
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 
 /** Handle is the driver face a monitor watches (the runtime's agent handle); observe owns no process code. */
 export interface Handle {

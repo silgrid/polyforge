@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import type { CommitPushResult, Opts } from '../../src/gitops/index.ts';
 import { Link, Queue, type Thresholds, type Tracker, type Verdict } from '../../src/supervise/index.ts';
 import { EvPublished, newEventLog, type EventLog } from '../../src/observe/events.ts';

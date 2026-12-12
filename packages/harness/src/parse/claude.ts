@@ -22,7 +22,7 @@
 //	{"type":"command_lifecycle","command_uuid","state":"queued"|"started"|"completed"}
 //	{"type":"control_request"|"control_response"|"control_cancel_request",...}   the host protocol (HX2)
 
-import type { ExitInfo, Granularity, Sink, Translator } from '@polyforge/pf-engine/supervise';
+import type { ExitInfo, Granularity, Sink, Translator } from './supervise.ts';
 import { GranularityToken, OutputText, OutputThinking, OutputToolCall, fedRecord } from './supervise.ts';
 import { goTrimSpace, goTruncateBytes, rawElements, rawMember, type GoShape } from './gojson.ts';
 

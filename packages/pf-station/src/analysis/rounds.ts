@@ -15,7 +15,8 @@
 
 import { randomBytes } from 'node:crypto';
 import { LeaseJournal, type AihubClient } from '@polyforge/pf-core/aihub';
-import { ERROR_CODES, type GoRawJSON } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
 
 /** The AIHub lease kind of an analysis round. */

@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
-import { secretLikeName } from '@polyforge/shared';
-import { errorText, harnessLabel } from '../../shared/contract.ts';
-import type { Harness } from '../../shared/contract.ts';
-import { object } from '../../shared/wire.ts';
+import { secretLikeName } from '../../../../../packages/contract/src/index.ts';
+import { errorText, harnessLabel } from '../../../../../packages/contract/src/index.ts';
+import type { Harness } from '../../../../../packages/contract/src/index.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { ConfirmDialog } from '../ui/index.ts';

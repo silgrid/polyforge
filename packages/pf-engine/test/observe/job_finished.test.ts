@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { Queue } from '../../src/supervise/index.ts';
 import { EvJobFinished } from '../../src/observe/events.ts';
 import { newObserve } from '../../src/observe/observe.ts';

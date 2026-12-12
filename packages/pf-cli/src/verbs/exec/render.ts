@@ -8,7 +8,7 @@
 // "(shutting down)" mark (TS-SPLIT §9.1 C-5: only the deleted `pf ops
 // shutdown` set it).
 
-import type { cli, protocol } from '@polyforge/pf-core/contract';
+import type { cli, protocol } from '../../../../contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable } from '../../render/index.ts';
 import { displayName } from '../../shared/wi.ts';

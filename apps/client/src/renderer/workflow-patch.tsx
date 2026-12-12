@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import type { ToolCardRender } from './SessionTools.tsx';
 import type { ToolRun } from './tool-runs.ts';

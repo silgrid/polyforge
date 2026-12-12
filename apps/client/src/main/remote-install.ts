@@ -19,7 +19,7 @@ import {
   authorizedKeyCommand, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS, sshAuthIssue,
 } from '../shared/workstation-install.ts';
 import { WORKSTATION_COPY } from '../shared/workstation-copy.ts';
-import { isRecord, record } from '../shared/wire.ts';
+import { isRecord, record } from '../../../../packages/contract/src/index.ts';
 import { AihubUpgrader } from './aihub-upgrade.ts';
 import { nativeIntentKey } from './native-ordinary-install.ts';
 import { nativeUIFlow } from './remote-install-native.ts';

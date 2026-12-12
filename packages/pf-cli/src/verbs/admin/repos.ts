@@ -9,7 +9,7 @@
 //                                    objects, descriptions kept.
 
 import { readFileSync } from 'node:fs';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../../contract/index.ts';
 import { type Reader } from '../../kernel/index.ts';
 import { goQuote, readFileError, trimSpace } from '@polyforge/pf-core/gostd';
 

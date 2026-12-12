@@ -49,7 +49,7 @@ import { execFileSync } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/shared/src/release-order.mjs';
+import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/contract/src/release-order.mjs';
 import { nativeFilename } from '../../../../apps/workstation/bundle/native-layout.mjs';
 
 export const KEEP_VERSIONS = 5;

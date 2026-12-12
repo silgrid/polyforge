@@ -11,7 +11,7 @@
 // workflowsSimulateDoc — each the subcommand without argv, answering its
 // document (its descriptor encodes it as the CLI does).
 
-import { GoTyped } from '@polyforge/pf-core/contract';
+import { GoTyped } from '../../../../contract/index.ts';
 import type { CliContext, FlagSet, Verb } from '../../kernel/index.ts';
 import { onlyFlags, stringFlag } from './common.ts';
 import { runWorkflowsCheck } from './check.ts';

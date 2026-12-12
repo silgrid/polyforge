@@ -9,7 +9,7 @@ import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promise
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { cli, marshal } from '@polyforge/pf-core/contract';
+import { cli, marshal } from '../../../../packages/contract/index.ts';
 import { claudeVersionAtLeast, createHarnesses, minimumHarnessVersions, type HarnessCell } from '../harnesses.ts';
 
 const timeout = 60_000;

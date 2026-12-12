@@ -6,7 +6,7 @@
 
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { ExitInfo, OutputKind, Sink } from '@polyforge/pf-engine/supervise';
+import type { ExitInfo, OutputKind, Sink } from '@polyforge/harness/parse';
 
 /** The repository root (packages/harness/test/parse → four levels up). */
 export const repoRoot = fileURLToPath(new URL('../../../../', import.meta.url));

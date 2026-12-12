@@ -9,7 +9,7 @@
 
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import type * as capsule from '@polyforge/pf-core/capsule';
-import type { api, cli, protocol } from '@polyforge/pf-core/contract';
+import type { api, cli, protocol } from '../../../contract/index.ts';
 import { cleanupFailedBlocked, stepBlocked, stepBlockedParts, writeFailedBlocked } from '@polyforge/pf-engine/driver/interact';
 import { contractBlocked } from '@polyforge/pf-engine/driver/prompt';
 import type { LiveProgress } from '@polyforge/pf-engine/observe';

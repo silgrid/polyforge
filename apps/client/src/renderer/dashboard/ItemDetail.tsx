@@ -3,9 +3,9 @@
 // 30 s, another machine's read once when the owner asks (the AIHub relays it, with a quota). The only ways out are
 // jumps: 「在「工单」中打开 ›」, 「去设置 › 工作空间」.
 import { useEffect, useRef, useState } from 'react';
-import type { JobDetail } from '../../shared/contract.ts';
-import type { DashboardItem, DashboardProject, Row } from '@polyforge/shared';
-import { jobDetail, listFailure, workflowSteps } from '../../shared/jobs-wire.ts';
+import type { JobDetail } from '../../../../../packages/contract/src/index.ts';
+import type { DashboardItem, DashboardProject, Row } from '../../../../../packages/contract/src/index.ts';
+import { jobDetail, listFailure, workflowSteps } from '../../../../../packages/contract/src/index.ts';
 import { dateMinute } from '../format.ts';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';

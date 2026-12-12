@@ -21,11 +21,8 @@ import { StderrDrainMs, attachPi, type ClaudeFrames, type PiFrames, type Stdio }
 import { createPiSelfCheck, type PiSelfCheck } from '@polyforge/harness/picompat';
 import { PfError, WrappedError, asError, errorText } from '@polyforge/kernel';
 import * as harness from '@polyforge/pf-core/harness';
-import {
-  StderrIncompleteNote, messageText, piSubagents,
-  type Capability, type Delivery, type ExitInfo, type ExitReporter, type Handle, type Message, type Messenger,
-  type Params, type Spawner, type TurnReporter,
-} from '../../spawn/index.ts';
+import type { Delivery, ExitInfo } from '../../../../harness/src/index.ts';
+import { StderrIncompleteNote, messageText, piSubagents, type Capability, type ExitReporter, type Handle, type Message, type Messenger, type Params, type Spawner, type TurnReporter } from '../../spawn/index.ts';
 import { EnvStepToken, type TokenIssuer } from '../../token/index.ts';
 import {
   groupProvableOurs, killGroup, linkStepTMP, ownerEnv, processStartStamp, rootIdentityHolds, stepEnv, stepEnvAdditions, stepTMPDir,

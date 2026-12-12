@@ -1,12 +1,12 @@
 import { connectionSnapshot, retryConnections, subscribeConnection } from './connection-status.ts';
 import { probeRequests } from './request-links.ts';
-import { errorText } from './contract.ts';
-import type { Event } from './contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { Event } from '../../../../packages/contract/src/index.ts';
 import { notePageStream, noteStreamEnd } from './page-debug.ts';
 import type { PageStreamDebug, StreamEnd } from './page-debug.ts';
 import { validId } from './pi-web.ts';
 import type { PiWeb } from './pi-web.ts';
-import { record, sse } from './wire.ts';
+import { record, sse } from '../../../../packages/contract/src/index.ts';
 
 export type ChannelListener = {
   /** One event of the channel (`seq`: a session event's place in its journal); a throw ends the channel with the error's text. */

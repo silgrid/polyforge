@@ -5,7 +5,7 @@
 // renderMembers, renderMessages, msgText). Byte for byte with Go: fmt's
 // %-Ns pads by runes, printTable measures bytes.
 
-import { api, go, type GoType } from '@polyforge/pf-core/contract';
+import { api, go, type GoType } from '../../../../contract/index.ts';
 import { type Writer } from '../../kernel/index.ts';
 import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
 import { nullable, orDash, printJSON, printTable } from '../../render/index.ts';

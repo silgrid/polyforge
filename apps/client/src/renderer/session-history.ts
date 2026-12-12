@@ -1,4 +1,4 @@
-import type { History } from '../shared/contract.ts';
+import type { History } from '../../../../packages/contract/src/index.ts';
 
 /**
  * A history read again (its tail) while the page also shows earlier pages: the shown rows before the tail's first row,

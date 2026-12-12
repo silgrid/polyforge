@@ -29,7 +29,8 @@
 
 import type { IncomingMessage } from 'node:http';
 import type { KeyObject } from 'node:crypto';
-import { api, decode, go, GoRawJSON, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../contract/index.ts';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { api, decode, go, GoTyped as GoTypedBody, marshal, ERROR_CODES, type GoType } from '../../../contract/index.ts';
 import { goDecodeUTF8, truncateRunes } from '../gostd/text.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { HEADER_MACHINE_ID, HEADER_NONCE, HEADER_SIGNATURE, HEADER_TIMESTAMP, newNonce, sign } from '../machinesign/index.ts';

@@ -7,11 +7,11 @@
 import { probeTimeoutMs, requestAnswered, requestReporter } from '../shared/request-links.ts';
 import type { RequestReporter } from '../shared/request-links.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
-import { CommandOutcomeUnknown, errorText, HostUnavailable, WriteRefused } from '../shared/contract.ts';
+import { CommandOutcomeUnknown, errorText, HostUnavailable, WriteRefused } from '../../../../packages/contract/src/index.ts';
 import { hostUnavailableText, TimedOut, untouched } from '../shared/pi-web.ts';
 import type { Method } from '../shared/pi-web.ts';
 import { trackedFetch } from '../shared/page-debug.ts';
-import { isRecord, record } from '../shared/wire.ts';
+import { isRecord, record } from '../../../../packages/contract/src/index.ts';
 
 export const renewalText = {
   title: '登录已过期，请重新输入主机密钥',

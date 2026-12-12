@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
 import {
   ExecDone, ExecDropped, ExecFailed, HubAttrs, HubFile, HubWrapAttrs, KindCall, KindResult, OutcomeOK, append, executions, pendingOps, read,
   type Op,

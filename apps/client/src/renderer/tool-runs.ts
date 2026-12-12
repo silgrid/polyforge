@@ -1,5 +1,5 @@
-import type { SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '@polyforge/shared';
-import type { HistoryImage, ToolEvent } from '../shared/contract.ts';
+import type { SubagentRun, SubagentWorktree, ToolArgs, ToolDiff } from '../../../../packages/contract/src/index.ts';
+import type { HistoryImage, ToolEvent } from '../../../../packages/contract/src/index.ts';
 
 // The calls a page saw live, by turn (SessionView's reducer; SessionTools.tsx lays them out with the history's).
 

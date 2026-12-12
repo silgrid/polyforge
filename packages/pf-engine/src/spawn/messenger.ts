@@ -1,3 +1,4 @@
+import type { Delivery } from '../../../harness/src/index.ts';
 // messenger.ts — Go: internal/common/spawn/messenger.go (polyforge#286 dev.29 K0 F3). The owner-message face of
 // a resident step process (workflow contract v2, design §2.2 and §5.2). One harness process per step dispatch
 // lives across many turns: the initial prompt opens the first turn, and every later owner message reaches the SAME
@@ -16,24 +17,6 @@ export interface Message {
   text?: string;
 }
 
-/** Delivery reports how the harness took a message it accepted. */
-export interface Delivery {
-  /** the harness command id the message rode (its response record repeated it) */
-  commandID: string;
-  /** The harness's own word for what it did with the message: DispositionStarted, DispositionQueued or DispositionHandled. */
-  disposition: string;
-}
-
-/** The process was idle; the message opened a new turn. */
-export const DispositionStarted = 'started';
-/**
- * A turn was running; the message is queued and handed to the model after the current assistant turn finishes its
- * tool calls, before the next model call (a steer). The harness does not guarantee it stays queued — the
- * transcript marker is the proof of delivery, never this word.
- */
-export const DispositionQueued = 'queued';
-/** An input handler of the harness consumed the message; no turn ran for it. */
-export const DispositionHandled = 'handled';
 
 /** Messenger is the optional face of a Handle whose process stays resident across turns and takes later messages. */
 export interface Messenger {

@@ -6,9 +6,9 @@ import type {
   SyntheticEvent,
 } from 'react';
 import { connectionLink, retryConnections } from '../shared/connection-status.ts';
-import { errorText } from '../shared/contract.ts';
-import type { Event, TerminalCommand, Transport } from '../shared/contract.ts';
-import { randomUuid } from '../shared/wire.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { Event, TerminalCommand, Transport } from '../../../../packages/contract/src/index.ts';
+import { randomUuid } from '../../../../packages/contract/src/index.ts';
 import { copyText } from './clipboard.ts';
 import { menuClosing } from './details-menu.ts';
 import { lazyView, loadCopy } from './lazy-view.tsx';

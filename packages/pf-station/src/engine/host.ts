@@ -8,7 +8,7 @@
 // shutdown() only stops the work (W72 order: refuse every new-work entry first, stop the analysis queue, wait for the
 // task manager's in-flight work — OnTerminal writes and requeues included —, then the runtime actors, then exit).
 
-import type { cli } from '@polyforge/pf-core/contract';
+import type { cli } from '../../../contract/index.ts';
 import type { Router } from '../routes/index.ts';
 import type { EngineLaunch } from './launch.ts';
 

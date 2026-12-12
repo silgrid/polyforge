@@ -8,7 +8,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { marshal, go } from '@polyforge/pf-core/contract';
+import { marshal, go } from '../../../contract/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import { agentRewindCount, transition, type DriverCore, type StepSpec, type Workflow } from '../../src/driver/state/index.ts';
 import { newDriver, resumeCurrent, run } from '../../src/driver/loop/index.ts';

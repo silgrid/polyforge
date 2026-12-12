@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { memoryWriterLine } from '../../src/shared/memory.ts';
-import { GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { fakeStation, runPf, type Answer, type Seen } from './station.ts';
 
 const T = { timeout: 15_000 };

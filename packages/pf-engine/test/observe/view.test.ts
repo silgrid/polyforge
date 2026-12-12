@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { EvJobStarted, EventsDir, readEventsFile } from '../../src/observe/events.ts';
 import { FakeHandle, SEC, T, bodyOf, newTestMonitor, soon } from './fake.ts';
 

@@ -1,8 +1,8 @@
-// carries: apps/client/src/renderer/model-label.ts, apps/client/src/shared/wire.ts
+// carries: apps/client/src/renderer/model-label.ts, packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { claudeModelName, modelDisplay } from '../src/renderer/model-label.ts';
-import { agentEvent, backgroundTask, historyNotice, message } from '../src/shared/wire.ts';
+import { agentEvent, backgroundTask, historyNotice, message } from '../../../packages/contract/src/index.ts';
 
 test('a reply keeps the model and provider that wrote it; a prompt has none, and odd values are dropped', () => {
   assert.deepEqual(message({ role: 'assistant', content: 'hi', model: 'glm-5.3', provider: 'zai', timestamp: 5 }),

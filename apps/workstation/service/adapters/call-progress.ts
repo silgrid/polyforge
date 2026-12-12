@@ -1,7 +1,7 @@
 // The part of a reply that shows no text while the model writes it: a thinking block, and a tool call whose arguments are
 // still being written (a long Write or Bash can take half a minute). Both adapters report them as Pi's RPC names them
 // (message_update thinking_start/thinking_end, toolcall_start/toolcall_delta/toolcall_end), so the page shows what the
-// model is at instead of a bare 「正在处理」 (client/src/shared/wire.ts `activity`). A call's arguments go out as their
+// model is at instead of a bare 「正在处理」 (packages/contract/src/wire/client/wire.ts `activity`). A call's arguments go out as their
 // size only, at most one frame per call each callProgressMs: a frame stays the same size however long they grow, and a
 // long call fills neither the stream nor the host's event journal (host.ts journalEvents).
 

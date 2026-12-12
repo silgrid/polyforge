@@ -1,0 +1,49 @@
+// carries: packages/contract/src/candidate.ts
+// Every reading of a model candidate against the cases pf's Go parse shares (conformance/tables/candidate-vectors.json).
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { test } from 'node:test';
+import { candidateString, harnessEfforts, isCandidateParts, readCandidate } from '../src/candidate.ts';
+import type { CandidateRead } from '../src/candidate.ts';
+
+type Parts = { harness: string; model: string; effort: string } | null;
+const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+  efforts: { pi: string[]; claude: string[] };
+  cases: { input: string; pf: Parts | { error: string }; butler: Parts; loose: Parts }[];
+  parts: { value: unknown; valid: boolean }[];
+};
+const parts = (read: CandidateRead): Parts => read.ok ? { harness: read.harness, model: read.model, effort: read.effort } : null;
+
+test('the effort sets are the shared cases\' own', { timeout: 5_000 }, () => {
+  assert.deepEqual({ pi: [...harnessEfforts.pi], claude: [...harnessEfforts.claude] }, doc.efforts);
+});
+
+test('pf\'s reading, the butler\'s and the lenient one give each shared case its pinned parts', { timeout: 5_000 }, () => {
+  assert.ok(doc.cases.length > 0);
+  for (const { input, pf, butler, loose } of doc.cases) {
+    const read = readCandidate(input);
+    if (pf && 'error' in pf) assert.equal(read.ok, false, input);
+    else {
+      assert.deepEqual(parts(read), pf, input);
+      assert.deepEqual(parts(readCandidate(candidateString(pf!))), pf, `${input}: the canonical spelling reads back the same`);
+    }
+    assert.deepEqual(parts(readCandidate(input, { efforts: 'harness', strict: false })), butler, input);
+    assert.deepEqual(parts(readCandidate(input, { strict: false })), loose, input);
+  }
+});
+
+test('parts are a candidate exactly when pf reads their spelling back as the same parts', { timeout: 5_000 }, () => {
+  assert.ok(doc.parts.length > 0);
+  for (const { value, valid } of doc.parts) assert.equal(isCandidateParts(value), valid, JSON.stringify(value));
+});
+
+test('a refusal names what was refused', { timeout: 5_000 }, () => {
+  const refusal = (s: string) => { const read = readCandidate(s); return read.ok ? undefined : [read.refusal, read.harness, read.effort, read.other]; };
+  assert.deepEqual(refusal('x/y'), ['no-prefix', '', '', '']);
+  assert.deepEqual(refusal('codex:m'), ['unknown-harness', 'codex', '', '']);
+  assert.deepEqual(refusal('pi: :high'), ['no-model', 'pi', '', '']);
+  assert.deepEqual(refusal('pi:m:high:low'), ['two-efforts', 'pi', 'low', 'high']);
+  assert.deepEqual(refusal('claude:m:off'), ['effort-not-accepted', 'claude', 'off', '']);
+  assert.equal(readCandidate('\u0085pi:m\u0085').ok, true, 'U+0085 is a Go space');
+  assert.equal(readCandidate('\ufeffpi:m').ok, false, 'U+FEFF is not');
+});

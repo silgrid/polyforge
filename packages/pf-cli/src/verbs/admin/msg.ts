@@ -18,7 +18,7 @@
 // inside a workflow step (the kernel's stepctx) before any request leaves.
 // cut-list D2: `msg analyze` and `msg prompt` are gone (usage, refusals).
 
-import { api, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { api, go, marshal, type GoType } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { parseCommandArgs, StringList, subFlags, type CliContext, type Verb } from '../../kernel/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';

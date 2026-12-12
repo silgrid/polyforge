@@ -21,7 +21,7 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { go, marshal, protocol } from '@polyforge/pf-core/contract';
+import { go, marshal, protocol } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { contextUsage, copyReadonly, newContextReader, tail, timeline, type Context } from '@polyforge/pf-engine/sessionjsonl';
 import { Gen, INVALID, b64, bytes, goTable, js, unb64 } from '../stepcall/xvalkit.ts';

@@ -13,7 +13,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import {
   ENVS_ROUTES, EnvDeployAttr, RunMarkerVar, deployEnv, listEnvs, readHostValues, readRecord, recoverDeploys, redact, setHostValue, showEnv,

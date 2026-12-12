@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { HostResources } from '@polyforge/shared';
+import type { HostResources } from '../../../packages/contract/src/index.ts';
 import { savedRegistry } from './harnesses.ts';
 import { readHostResources } from './host-resources.ts';
 import { HttpError, json, readJson, record } from './http.ts';

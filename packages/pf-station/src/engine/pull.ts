@@ -6,7 +6,7 @@
 // Reach: the user face only — the guard refuses a step or task token DAEMON-403 before the handler: pulling work onto
 // this host is an operator's act (or the butler's, which runs as the user face).
 
-import { go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../jobs/body.ts';
 import { answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
 

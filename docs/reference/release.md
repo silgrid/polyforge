@@ -28,7 +28,7 @@ an `-rc.N` or stable version. For example:
 0.3.0-rc.3 < 0.3.0-rc.3.1 < 0.3.0-rc.4.dev.1 < 0.3.0-rc.4.dev.2 < 0.3.0-rc.4 < 0.3.0
 ```
 
-The dependency-free implementation is `packages/shared/src/release-order.mjs`.
+The dependency-free implementation is `packages/contract/src/release-order.mjs`.
 Other runtimes can test against `conformance/tables/release-versions.json`.
 Local staging directly imports this comparator, and the release kit's
 version admission and order (`tools/release/lib/release-version.mjs`: which

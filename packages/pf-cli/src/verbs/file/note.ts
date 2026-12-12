@@ -5,7 +5,7 @@
 // The list reads every page AIHub answers (next_cursor) into one document, so `--json` carries every note with
 // its stamps. Nobody concludes a note: the wrap marks it, and what needs a person goes to a work item.
 
-import { api, decode, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { api, decode, marshal, type GoType } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';

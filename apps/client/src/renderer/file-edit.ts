@@ -2,7 +2,7 @@
 // in the page while a tab, the session or the panel changes, so leaving one loses nothing — and the save
 // (PUT file-text, workstation/service/files.ts) with its conflict check.
 import { useSyncExternalStore } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { fetchWithLogin } from './host-login.ts';
 
 export type LineEnding = 'lf' | 'crlf';

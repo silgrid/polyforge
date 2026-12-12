@@ -1,4 +1,4 @@
-import type { Catalog, HarnessPicks, RuntimeOptions, SessionCommand } from '@polyforge/shared';
+import type { Catalog, HarnessPicks, RuntimeOptions, SessionCommand } from '../../../../packages/contract/src/index.ts';
 import type { HistoryImage, RawImage } from '../history-images.ts';
 import type { Access } from '@polyforge/harness/access';
 import type { PiExtensionStatus } from '@polyforge/harness/picompat';

@@ -17,7 +17,7 @@
 // side calls directly (F1); the verb parses argv, calls them and renders.
 
 import { pathEscape, queryEscape, GoValues, trimSpace } from '@polyforge/pf-core/gostd';
-import { api, decode, ERROR_CODES, marshal, protocol } from '@polyforge/pf-core/contract';
+import { api, decode, ERROR_CODES, marshal, protocol } from '../../../../contract/index.ts';
 import { PfError, WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';

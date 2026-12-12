@@ -11,7 +11,7 @@
 // The verifier seam is observe.SessionVerifier (K0 F3); null disables the whole mechanism. The monitor-side
 // functions (checkRevalidate, onVerifyResult, sessionFingerprint) are Monitor methods in monitor.ts.
 
-import { api } from '@polyforge/pf-core/contract';
+import { api } from '../../../contract/index.ts';
 
 /** Go: DefaultRevalidateEvery — the M4 cadence (per RUNNING job), ms. */
 export const DefaultRevalidateEvery = 30_000;

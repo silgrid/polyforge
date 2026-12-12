@@ -13,7 +13,7 @@
 import { setTimeout as sleep } from 'node:timers/promises';
 import { version } from '@polyforge/pf-cli/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { asPfError, errorText } from '@polyforge/kernel';
 import { StateClaiming, StateRecovering, StateRunning, StateSealing } from '@polyforge/pf-engine/runtime/state';
 import type { CellCore, CellJob } from './core.ts';

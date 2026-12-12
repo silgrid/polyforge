@@ -5,7 +5,7 @@
 
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { compareGo, pathEscape } from '@polyforge/pf-core/gostd';
 import { CapsulesDir, repoCloneDir } from '@polyforge/pf-core/layout';
 import type { JobsCell, JobsEngine } from './deps.ts';

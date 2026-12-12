@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '../shared/contract.ts';
-import type { JobRow, ListFailure, Session, TaskRow, Transport } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { JobRow, ListFailure, Session, TaskRow, Transport } from '../../../../packages/contract/src/index.ts';
 import { useAfterOutage } from './after-outage.ts';
 import { connectionLost, hostJson } from './host-login.ts';
 import { ListNote } from './ReadFailure.tsx';
-import { runningTask, taskElapsed, workListing } from '../shared/jobs-wire.ts';
-import type { WorkRow } from '../shared/jobs-wire.ts';
+import { runningTask, taskElapsed, workListing } from '../../../../packages/contract/src/index.ts';
+import type { WorkRow } from '../../../../packages/contract/src/index.ts';
 import { clockTime, stepLabel, WorkStatus } from './WorkStepPreview.tsx';
 import { formatDuration } from './format.ts';
 import { answerButler, butlerAttention, readButlers, restartButler, rowAttention } from './butler-client.ts';

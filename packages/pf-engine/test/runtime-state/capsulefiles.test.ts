@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { LiveState, Plan, defaultMemoryPolicy, loadWorkspaceYAML, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { LaneSet, type Lane } from '@polyforge/pf-core/workflow';
 import { asPfError } from '@polyforge/kernel';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import {
   StateRunning, fixTargetBranch, jobFromRecord, newRuntimeCore, recallQuery, recallTopK as recallTopKOf, writeMemoryPolicy, writeRecalledMemories,
   writeSkippedSteps, writeStepModes,

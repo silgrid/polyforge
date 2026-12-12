@@ -1,7 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
 // The workspace route modules' own types. The contract the page reads (Workspace, WorkspaceIndex, matchWorkspace, …)
-// is @polyforge/shared's (packages/shared/src/workspaces.ts).
+// is @polyforge/contract's (packages/contract/src/workspaces.ts).
 
 /** The station's sessions and terminals in a directory: what keeps it busy (one line each), and how many sessions it holds. */
 export type WorkspaceActivity = { busy(path: string): string[]; sessions(path: string): number };

@@ -43,7 +43,7 @@ cp "$here/host-smoke/tailscale" "$work/bin/tailscale"
 
 # 1. the three test builds
 mapfile -t versions < <(cd "$src" && node --input-type=module -e '
-  import { localHostVersion } from "./packages/shared/src/versions.ts";
+  import { localHostVersion } from "./packages/contract/src/versions.ts";
   const now = Date.now();
   for (const minutes of [0, 1, 2]) console.log(localHostVersion(process.argv[1], new Date(now + minutes * 60_000)));
 ' "$version")

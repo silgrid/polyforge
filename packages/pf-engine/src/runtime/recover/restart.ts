@@ -21,7 +21,7 @@
 // which drain waits for.
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, wistatus, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, wistatus, type api } from '../../../../contract/index.ts';
 import { at, PfError, asPfError, errorText } from '@polyforge/kernel';
 import {
   EventCloseRefused, FinishBlocked, FinishPaused, RTFinished, call, claim, claimRefused, closeParked, closePending,

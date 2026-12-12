@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { OutcomeResult, type Thresholds } from '../../src/supervise/index.ts';
 import type { LocateLive, Monitor } from '../../src/observe/monitor.ts';
 import { FakeHandle, HOUR, SEC, T, newTestMonitor, soon, tempDir } from './fake.ts';

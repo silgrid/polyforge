@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-turns.ts, apps/client/src/shared/wire.ts, apps/client/src/renderer/session-view.css, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/shell-preferences.ts
+// carries: apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/session-turns.ts, packages/contract/src/wire/client/wire.ts, apps/client/src/renderer/session-view.css, apps/client/src/renderer/settings/SettingsInterface.tsx, apps/client/src/renderer/shell-preferences.ts
 import { expect, test } from '@playwright/test';
 import { thinkingTurn } from './session-quiet.ts';
 

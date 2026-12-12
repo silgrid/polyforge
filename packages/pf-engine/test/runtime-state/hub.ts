@@ -1,6 +1,6 @@
 // hub.ts — the D1a tests' scripted aihub (polyforge#286 dev.29 D1a).
 
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 
 /** A hub answering the given work items and recording attrs writes; every other call rejects. */

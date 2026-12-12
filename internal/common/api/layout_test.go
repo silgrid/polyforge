@@ -3,7 +3,7 @@ package api
 // layout_test.go (polyforge#286 dev.31 REG-HUB): the Go side of
 // conformance/tables/go-layout.json. The layout and the schema files are
 // hand-maintained since their Go writer went with the Go pf (dev.29), and
-// packages/pf-core/scripts/gen-contract.ts generates the TS contract from
+// packages/contract/scripts/gen-contract.ts generates the TS contract from
 // them; this test holds the Go structs listed below to their layout
 // entries — the JSON name, the Go field, the Go type and omitempty, in
 // encoding/json's field order — so a wire field added to a struct without

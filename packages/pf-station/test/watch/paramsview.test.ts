@@ -21,7 +21,7 @@ import { test } from 'node:test';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { loadWorkspaceYAML, type WorkspaceConfig } from '@polyforge/pf-core/config';
-import { ERROR_CODES, marshal, type api, type protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, marshal, type api, type protocol } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { StatusRunning } from '@polyforge/pf-engine/driver/state';
 import { pathName } from '@polyforge/pf-engine/runtime/core';

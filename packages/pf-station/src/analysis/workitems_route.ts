@@ -10,7 +10,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ERROR_CODES, decode, wistatus, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, wistatus, type api } from '../../../contract/index.ts';
 import { CapsuleJSON, ExecutionJSON, Execution, Identity } from '@polyforge/pf-core/capsule';
 import { errorText } from '@polyforge/kernel';
 import { parsePrepReport, releasePlanOf } from '@polyforge/pf-core/workflow';

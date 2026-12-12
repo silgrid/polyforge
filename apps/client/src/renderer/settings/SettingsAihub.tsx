@@ -2,7 +2,7 @@
 // inside the host. The page names it 「内置 AIHub」, lists it first with the state the workspace index caches, and shows
 // the default Cell's settings. Restoring, deleting and clearing its data are the host management dialog's.
 import type { ReactNode } from 'react';
-import type { BuiltinState } from '@polyforge/shared';
+import type { BuiltinState } from '../../../../../packages/contract/src/index.ts';
 import { EmptyState } from '../ui/index.ts';
 import { Button, Help, Icon, PageHead, Row, Section, StatusBadge } from './ui.tsx';
 import type { BadgeTone } from './ui.tsx';

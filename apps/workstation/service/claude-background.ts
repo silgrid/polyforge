@@ -2,7 +2,7 @@ import { constants } from 'node:fs';
 import { open, realpath } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { backgroundId } from '@polyforge/shared';
+import { backgroundId } from '../../../packages/contract/src/index.ts';
 import { claudeTranscript } from './adapters/claude-fork.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';

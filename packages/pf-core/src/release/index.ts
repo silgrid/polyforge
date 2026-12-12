@@ -2,7 +2,7 @@
 // milestone's work items, the batches, known reds and rehearsals of its branch, the run notes of tickets with manual
 // checks, the tickets its rulings name) and judging them (workflow/releasegate.ts). The CLI uses it.
 
-import { api, decode } from '../contract/index.ts';
+import { api, decode } from '../../../contract/index.ts';
 import type { AihubClient } from '../aihub/client.ts';
 import { AihubError } from '../aihub/client.ts';
 import type { WorkItemFilter } from '../aihub/types.ts';

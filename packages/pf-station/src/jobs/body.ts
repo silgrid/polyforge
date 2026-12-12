@@ -9,7 +9,7 @@
 // "<key>"`; the first defect in document order wins, as Go's decoder keeps the first. A syntax error's text is the
 // pf-core parser's, not Go's scanner's (a difference from Go: no CLI sends one).
 
-import { ERROR_CODES, OrderedObject, decode, parseOrdered, type GoType } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, OrderedObject, decode, parseOrdered, type GoType } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { PfError } from '@polyforge/kernel';
 

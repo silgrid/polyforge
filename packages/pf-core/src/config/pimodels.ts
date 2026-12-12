@@ -8,8 +8,8 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode } from '../contract/gojson.ts';
-import { go } from '../contract/gotype.ts';
+import { decode } from '../../../contract/index.ts';
+import { go } from '../../../contract/index.ts';
 import { Pi, parseCandidate } from './candidate.ts';
 import { DefaultTierName, type Catalog } from './compose.ts';
 

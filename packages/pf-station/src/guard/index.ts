@@ -9,7 +9,7 @@
 // refused with Go's wording — the caller named by its dispatch instead of its pid.
 
 import type { Claims, TokenResolver } from '@polyforge/pf-engine/token';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { Identity, StationRoute } from '../routes/index.ts';
 

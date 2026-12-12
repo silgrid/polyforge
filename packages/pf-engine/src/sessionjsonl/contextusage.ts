@@ -5,7 +5,8 @@
 // getContextUsage; claude: the last main-chain reply), read incrementally.
 
 import { open } from 'node:fs/promises';
-import { compact, decode, go, GoRawJSON, marshal, type GoType, type protocol } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { compact, decode, go, marshal, type GoType, type protocol } from '../../../contract/index.ts';
 import { type GoInt } from '@polyforge/pf-core/capsule';
 import { decodeGoString, goLen, encodeGoString, parseRFC3339Nano, trimSpace } from '@polyforge/pf-core/gostd';
 import { fixDecoded, goInt, int64, int64OfFloat, rawOf } from './goio.ts';

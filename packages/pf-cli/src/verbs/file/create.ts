@@ -15,7 +15,8 @@
 import type { CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/pf-core/aihub';
 import { bundles, candidates, HostFileName, type CwdCandidate, type Plan } from '@polyforge/pf-core/config';
-import { cli as clic, decode, go, GoRawJSON, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../../kernel/src/index.ts';
+import { cli as clic, decode, go, marshal, type GoType, wistatus } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { hasAnalysis, LaneSet, requiresAcceptance, SuggestLaneAttr, SuggestLaneValue, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';

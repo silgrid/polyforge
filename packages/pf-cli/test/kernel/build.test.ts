@@ -75,6 +75,8 @@ test('build: a lane’s verb module is bundled and initialized only when its ver
   cpSync(join(pkg, 'scripts'), join(copy, 'scripts'), { recursive: true });
   cpSync(join(pkg, 'package.json'), join(copy, 'package.json'));
   symlinkSync(join(pkg, '..', '..', 'node_modules'), join(dir, 'node_modules'));
+  symlinkSync(join(pkg, '..', 'contract'), join(dir, 'contract'));
+  symlinkSync(join(pkg, '..', 'kernel'), join(dir, 'kernel'));
   mkdirSync(join(copy, 'src', 'verbs', 'queue'), { recursive: true });
   writeFileSync(
     join(copy, 'src', 'verbs', 'queue', 'index.ts'),

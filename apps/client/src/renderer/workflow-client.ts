@@ -1,4 +1,4 @@
-import { record } from '../shared/wire.ts';
+import { record } from '../../../../packages/contract/src/index.ts';
 import { HostError, hostJson } from './host-login.ts';
 import type { HostJsonInit } from './host-login.ts';
 import type { FileText, ReviewItem, SimRun } from './workflow-model.ts';

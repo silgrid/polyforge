@@ -10,7 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { LeaseJournal } from '@polyforge/pf-core/aihub';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { driver } from '@polyforge/pf-engine/seams';
 import {

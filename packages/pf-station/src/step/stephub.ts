@@ -22,7 +22,8 @@
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { type AihubClient } from '@polyforge/pf-core/aihub';
-import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType, type api, wistatus } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, decode, go, marshal, type GoType, type api, wistatus } from '../../../contract/index.ts';
 import { WrappedError, asPfError } from '@polyforge/kernel';
 import type { Sink } from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';

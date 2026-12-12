@@ -15,7 +15,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode, marshal, protocol, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, marshal, protocol, type api } from '../../../contract/index.ts';
 import {
   BlockerKindCleanupFailed,
   BlockerKindStepBlocked,

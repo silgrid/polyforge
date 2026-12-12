@@ -1,9 +1,9 @@
-// carries: apps/client/src/renderer/session-running.ts, apps/client/src/shared/wire.ts, apps/workstation/service/pi-background.ts
+// carries: apps/client/src/renderer/session-running.ts, packages/contract/src/wire/client/wire.ts, apps/workstation/service/pi-background.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { BackgroundTask } from '@polyforge/shared';
+import type { BackgroundTask } from '../../../packages/contract/src/index.ts';
 import { mergeLog, runningWork } from '../src/renderer/session-running.ts';
-import { backgroundOutput, backgroundTask, backgroundTranscript } from '../src/shared/wire.ts';
+import { backgroundOutput, backgroundTask, backgroundTranscript } from '../../../packages/contract/src/index.ts';
 
 type Run = { key: string; name: string; args?: Record<string, unknown>; agent?: { status: string; startedAt?: number }; startedAt?: number };
 const runs = (live: boolean, ...items: Run[]) => ({ live, current: new Map(items.map(item => [item.key, item])) });

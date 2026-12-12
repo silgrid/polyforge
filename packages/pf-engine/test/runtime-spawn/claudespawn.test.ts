@@ -6,7 +6,8 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmod, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DispositionQueued, DispositionStarted, messageMarker, messageText } from '../../src/spawn/index.ts';
+import { DispositionQueued, DispositionStarted } from '../../../harness/src/index.ts';
+import { messageMarker, messageText } from '../../src/spawn/index.ts';
 import {
   ClaudeNoInbox, ClaudeSpawner, ClaudeStepTools, claudeBashTimeouts, claudeInitMessageID, claudeIsolationArgs,
   claudeIsolationEnv, claudeStepEnv, claudeToolArgs, defaultSpawner, readClaudeSettingsEnv, withEnv,

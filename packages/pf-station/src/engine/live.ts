@@ -3,7 +3,7 @@
 // onto api.MachineLiveJob. No state of its own: the summary is what /status shows, read at the beat (cells/heartbeat.ts
 // sends it once the AIHub's receipt carried telemetry_version ≥ 1).
 
-import type { api, cli } from '@polyforge/pf-core/contract';
+import type { api, cli } from '../../../contract/index.ts';
 import * as harness from '@polyforge/pf-core/harness';
 import type { Activity } from '@polyforge/pf-engine/observe';
 import { CauseRateLimited } from '@polyforge/pf-engine/supervise';

@@ -3,7 +3,7 @@
 // client/test/feedback.spec.ts, which runs the dialog against the real route.
 import { fetchWithLogin } from '../host-login.ts';
 import { feedbackIssueNewUrl } from '../../shared/client-app-bridge.ts';
-import { object } from '../../shared/wire.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 import type { FeedbackSeed } from './context.ts';
 
 export type FeedbackItem = { id: string; label: string; content: string; bytes?: number; keep?: boolean };

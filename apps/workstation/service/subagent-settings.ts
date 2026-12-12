@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { managedPiProvider, readCandidate } from '@polyforge/shared';
-import type { Catalog } from '@polyforge/shared';
+import { managedPiProvider, readCandidate } from '../../../packages/contract/src/index.ts';
+import type { Catalog } from '../../../packages/contract/src/index.ts';
 import { chainIssue, claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeValues, defaultChainOption, needsClaudeCatalog,
   publishClaude, resolveClaudeModel } from './claude-subagent-settings.ts';
 import { HttpError, record } from './http.ts';

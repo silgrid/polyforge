@@ -2,7 +2,7 @@
 
 import { contractRange, version } from '@polyforge/pf-cli/kernel';
 import { formatDuration } from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, cli, go, marshal, type GoType } from '../../../contract/index.ts';
 import { PfError, environ } from '@polyforge/kernel';
 import { DefaultDriverStall } from '@polyforge/pf-engine/observe';
 import { envNames } from '@polyforge/pf-engine/runtime/proc';
@@ -15,7 +15,7 @@ import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler }
 import { commandPathNow, stepPathNow } from '../step/index.ts';
 import type { CellEngine } from './cell.ts';
 import type { HarnessCell } from './host.ts';
-import type { cli as cliTypes } from '@polyforge/pf-core/contract';
+import type { cli as cliTypes } from '../../../contract/index.ts';
 
 /** POST /ops/config's body: max only; auto is read to refuse it (Go: struct { Auto *bool; Max *int }). */
 interface OpsConfigRequest {

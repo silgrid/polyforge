@@ -1,11 +1,11 @@
-// carries: apps/client/src/main/channel.ts, packages/shared/src/envelope.ts
+// carries: apps/client/src/main/channel.ts, packages/contract/src/envelope.ts
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { maxEnvelopeBytes } from '@polyforge/shared';
+import { maxEnvelopeBytes } from '../../../packages/contract/src/index.ts';
 import { appRelease, CHANNEL_FILE, channelOf, channelsFrom, effectiveChannel, fetchEnvelope, openEnvelope, readChannelChoice,
   saveChannelChoice, webFetch } from '../src/main/channel.ts';
 import { DEFAULT_UPDATE_CHANNEL, UPDATE_CHANNELS } from '../src/shared/client-app-bridge.ts';

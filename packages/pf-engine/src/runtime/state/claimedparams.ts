@@ -14,7 +14,7 @@
 import { join } from 'node:path';
 import { DirWorkflows, readStepOverrides, writeStepOverrides, type StepOverride } from '@polyforge/pf-core/capsule';
 import { load as loadLane, paramValueProblem, type Step } from '@polyforge/pf-core/workflow';
-import { GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { WrappedError, errorText } from '@polyforge/kernel';
 import type { JobCore, RuntimeCore } from './core.ts';
 import {

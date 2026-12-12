@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { HostError, hostJson, writeRefused } from './host-login.ts';
 import { Button, ErrorDetail, toast } from './ui/index.ts';
 

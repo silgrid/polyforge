@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { parseHostVersion } from '@polyforge/shared';
+import { parseHostVersion } from '../../../../../packages/contract/src/index.ts';
 import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
 import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
 import { useReadAgain } from '../after-outage.ts';
 import type { Method } from '../../shared/pi-web.ts';
-import type { PermissionChoice, PermissionPreset } from '../../shared/contract.ts';
-import { object } from '../../shared/wire.ts';
+import type { PermissionChoice, PermissionPreset } from '../../../../../packages/contract/src/index.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 
 /**
  * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded

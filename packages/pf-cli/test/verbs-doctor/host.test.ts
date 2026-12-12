@@ -18,7 +18,7 @@ import { hostRequiresRow } from '../../src/verbs/doctor/hostrequires.ts';
 import { commandPathCheck, daemonCommandPathCheck } from '../../src/verbs/doctor/commandpath.ts';
 import { checkOf, doctorChecks, onceRow, zeroStatus, type DoctorRun } from '../../src/verbs/doctor/ladder.ts';
 import { DoctorReport } from '../../src/verbs/doctor/report.ts';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import { deadSocket, doctorJSON, find, machine, Temps } from './helpers.ts';
 
 const t = new Temps();

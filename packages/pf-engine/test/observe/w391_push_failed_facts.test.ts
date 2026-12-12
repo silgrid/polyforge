@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { OversizeRefusal, type RefusedBlob } from '../../src/gitops/index.ts';
 import { EvPushFailed } from '../../src/observe/events.ts';

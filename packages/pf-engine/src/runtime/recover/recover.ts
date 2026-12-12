@@ -22,7 +22,7 @@ import {
   pathFor as workspaceYAMLPath, type WorkspaceConfig,
 } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, decode, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, wistatus } from '../../../../contract/index.ts';
 import { PfError, WrappedError, errorText, abortableSleep } from '@polyforge/kernel';
 import { WorkflowFile, asLoadError, isReplanBlock, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
 import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';

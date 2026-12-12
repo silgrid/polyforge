@@ -15,7 +15,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../../workstation/service/adapters/types.ts';
 import { readConfig } from '../../workstation/service/config.ts';
 import { createStation } from '../../workstation/service/station.ts';
-import type { EventPacket } from '../src/shared/contract.ts';
+import type { EventPacket } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
