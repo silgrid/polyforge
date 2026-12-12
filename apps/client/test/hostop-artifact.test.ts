@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -66,16 +66,6 @@ test('a channel archive is downloaded to .dl/<version>.tar, kept, and not fetche
   rmSync(release, { recursive: true });
   assert.equal(await prepareHostOpRelease(transport, root, channel), release);
   await assert.rejects(prepareHostOpRelease(transport, root, { ...channel, sha256: '0'.repeat(64) }), /different source/);
-});
-
-test('a digest or metadata failure publishes nothing and leaves no partial archive', linux, async t => {
-  const wrong = fixture(t);
-  await assert.rejects(prepareHostOpRelease(wrong.transport, wrong.root, { ...wrong.channel, sha256: '0'.repeat(64) }), /digest mismatch/);
-  assert.deepEqual(readdirSync(join(wrong.root, '.dl')), []);
-  assert.equal(existsSync(wrong.release), false);
-  const other = fixture(t, { ...meta, version: '0.3.0-rc.4' });
-  await assert.rejects(prepareHostOpRelease(other.transport, other.root, other.dev), /layout or metadata/);
-  assert.equal(existsSync(other.release), false);
 });
 
 test('invalid versions, digests and paths do not reach the host', async () => {

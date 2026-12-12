@@ -60,6 +60,9 @@ test('checks the selected and steadier channels, skips 404, and chooses a newer 
     assert.equal(found.selection.version, '0.3.0');
     assert.equal(found.url, `${channel.origin}/channels/release/bundle/linux-amd64/0.3.0/polyforge-host-0.3.0-linux-amd64.tar`);
   }
+  // A tie goes to the selected channel, the first one read.
+  const tie = await fixture({ [manifest('rc')]: signed({ version: '0.3.0' }), [manifest('release')]: release }).read();
+  assert.equal(tie?.channel.name, 'rc');
   const f = fixture({ [manifest('release')]: missing }, { ...options, channel: 'release' });
   assert.equal(await f.read(), null);
   assert.deepEqual(f.requests, [manifest('release')]);

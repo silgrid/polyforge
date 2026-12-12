@@ -37,12 +37,6 @@ export async function newestDevBuild(paths: DarwinHostPaths): Promise<DarwinArti
   return found.sort((a, b) => compareHostVersions(b.version, a.version))[0];
 }
 
-/** The candidate to offer: the newer of the channel's and the developer build, when newer than `current`. */
-export function pickOffer(current: string, ...candidates: (DarwinArtifact | undefined)[]): DarwinArtifact | undefined {
-  const best = candidates.filter((c): c is DarwinArtifact => !!c).sort((a, b) => compareHostVersions(b.version, a.version))[0];
-  return best && (!current || compareHostVersions(best.version, current) > 0) ? best : undefined;
-}
-
 const run = promisify(execFile);
 
 /**
