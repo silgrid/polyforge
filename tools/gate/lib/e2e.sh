@@ -7,8 +7,7 @@
 #   list D    the names of test/suites/D/ (one empty file per test) against the release entry, one at a time; a pass
 #             must have run every listed name (a deleted name matches nothing and drops out silently)
 # The release entry is the workstation service from source with its in-process engine, a direct argv (the harness
-# knows the engine process by its last element, src.ts); station-env.mjs gives each station process a free port, as
-# the launcher gives each start one.
+# knows the engine process by its last element, src.ts); station-env.mjs gives each station process a free port.
 set -uo pipefail
 : "${GATE_BIN:?}" "${GATE_OUT:?}" "${GATE_NODE:?}"
 net='^(TestW320E2EAC1|TestW320E2EAC6)$'

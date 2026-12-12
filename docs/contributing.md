@@ -541,7 +541,7 @@ landed.
   (`G0`, every `full_command=` line of the root conf), the dependency
   audit (`AU`), the CLI replays (`G1`), the Go acceptance harness (`G2`),
   the production-entry kill -9 and black-box suites (`G3`, `G6`), the
-  two-stage launcher (`G5`), the release's own verify checks (`G8`) and,
+  native host recovery matrix and compatibility (`G5`), the release's own verify checks (`G8`) and,
   for a release, cross-implementation resume against the rollback target
   (`G4`) — reusing a group an earlier passing run of the same tree and
   toolchain already holds. It writes one record per commit and signs a

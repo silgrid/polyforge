@@ -27,3 +27,12 @@ test('both units read the station environment from a file and sudoers grants one
   assert.equal(grants.length, 8);
   for (const grant of grants) assert.match(grant, /^\/usr\/bin\/systemctl (?:start|stop|restart|is-active) polyforge-(?:aihub|station)\.service$/);
 });
+
+test('systemd restarts both services whenever their process exits', () => {
+  const spec = renderRootSetup({ uid: 0, name: 'root', home: '/root' });
+  for (const unit of [spec.station, spec.hub]) {
+    assert.match(unit, /^Restart=always$/m);
+    assert.match(unit, /^StartLimitIntervalSec=0$/m);
+    assert.match(unit, /^WantedBy=multi-user\.target$/m);
+  }
+});
