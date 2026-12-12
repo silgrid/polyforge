@@ -141,12 +141,12 @@ def unit_status(name, missing=False):
         values[key] = value
     return values
 
-def loaded(name):
+def loaded(name, allow_stale=False):
     props = unit_status(name)
     require(props.get('Id') == name and props.get('Names') == name and props.get('User') == BOUND['name']
             and props.get('LoadState') == 'loaded' and props.get('FragmentPath') == UNIT_DIR + '/' + name
-            and props.get('DropInPaths') == '' and props.get('NeedDaemonReload') == 'no'
-            and props.get('UnitFileState') in ('enabled', 'disabled'), 'unit-provenance')
+            and props.get('DropInPaths') == '' and props.get('UnitFileState') in ('enabled', 'disabled')
+            and props.get('NeedDaemonReload') in (('no', 'yes') if allow_stale else ('no',)), 'unit-provenance')
     return props
 
 def removed():
@@ -247,26 +247,32 @@ def apply(token):
                 path = UNIT_DIR + '/' + name
                 if not exact(path, text, 0o644, allow_absent=step == 'unlink'):
                     continue
-                props = loaded(name)
+                checked.append((name, text, path))
+            replay = index == cursor and step in ('disable', 'unlink')
+            statuses = [loaded(name, allow_stale=replay) for name, _, _ in checked]
+            if any(props.get('NeedDaemonReload') == 'yes' for props in statuses):
+                # A replay can start after disk changes but before systemd's reload.
+                command(SYSTEMCTL, 'daemon-reload')
+                statuses = [loaded(name) for name, _, _ in checked]
+            for props in statuses:
                 if step != 'stop':
                     require(props.get('ActiveState') == 'inactive', 'unit-running')
                 if step == 'unlink':
                     require(props.get('UnitFileState') == 'disabled', 'unit-enabled')
-                checked.append((name, text, path))
             for name, text, path in checked:
                 exact(path, text, 0o644)
-                props = loaded(name)
-                if step == 'stop':
+                if step == 'unlink':
+                    # Removing one fragment can mark the other unit as needing reload.
+                    os.unlink(path)
+                elif step == 'stop':
+                    loaded(name)
                     command(SYSTEMCTL, 'stop', name)
                     require(loaded(name).get('ActiveState') == 'inactive', 'unit-running')
                 else:
-                    require(props.get('ActiveState') == 'inactive', 'unit-running')
-                    if step == 'disable':
-                        command(SYSTEMCTL, '--no-reload', 'disable', name)
-                        props = loaded(name)
+                    require(loaded(name).get('ActiveState') == 'inactive', 'unit-running')
+                    command(SYSTEMCTL, 'disable', name)
+                    props = loaded(name)
                     require(props.get('UnitFileState') == 'disabled' and props.get('ActiveState') == 'inactive', 'unit-enabled')
-                    if step == 'unlink':
-                        os.unlink(path)
             if step == 'unlink':
                 sync_dir(UNIT_DIR)
         elif step == 'reload':

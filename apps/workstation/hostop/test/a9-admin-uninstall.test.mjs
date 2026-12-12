@@ -89,30 +89,43 @@ def world():
             assert st.st_mode & 0o777 == mode and st.st_nlink == 1
         p['secure_dir'] = lambda path: (_ for _ in ()).throw(AssertionError(path)) if not str(path).startswith(tmp) else None
         p['secure_fd'] = check_fd
-        calls, stopped, disabled = [], set(), set()
+        calls, stopped, enabled = [], set(), set(p['UNITS'])
+        cached_units, cached_enabled = enabled.copy(), enabled.copy()
+        def reload():
+            cached_units.clear()
+            cached_units.update(path.name for path in units.iterdir())
+            cached_enabled.clear()
+            cached_enabled.update(enabled)
         dns = 'node.fixture.ts.net'
         def handler(target): return {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:' + str(target)}}}
         serve = {'TCP': {'443': {'HTTPS': True}, '8443': {'HTTPS': True}, '9443': {'HTTPS': True}},
                  'Web': {dns + ':443': handler(30141), dns + ':8443': handler(30142), dns + ':9443': handler(30143)}}
         state = dict(calls=calls, serve=serve, stopped=stopped, dropins='', fail_port=None, dns=dns, raw=None,
-                     no_effect=False, fail_stop=False, observations=0, change_after_observation=False, timeout=False)
+                     no_effect=False, fail_stop=False, observations=0, change_after_observation=False, timeout=False,
+                     enabled=enabled, interrupt_disable=False)
         def fake(binary, *args, **_):
             calls.append((binary, args))
             if binary == p['SYSTEMCTL']:
                 verb, name = args[0], args[-1]
                 if verb == 'show':
-                    if not (units / name).exists():
+                    if name not in cached_units:
                         return 'LoadState=not-found\nActiveState=inactive\nFragmentPath=\nDropInPaths=\n'
+                    stale = cached_enabled != enabled or cached_units != {path.name for path in units.iterdir()}
                     values = dict(Id=name, Names=name, User='fixture', LoadState='loaded', FragmentPath=str(units / name),
-                                  DropInPaths=state['dropins'], NeedDaemonReload='no', ActiveState='inactive' if name in stopped else 'active',
-                                  UnitFileState='disabled' if name in disabled else 'enabled')
+                                  DropInPaths=state['dropins'], NeedDaemonReload='yes' if stale else 'no',
+                                  ActiveState='inactive' if name in stopped else 'active',
+                                  UnitFileState='enabled' if name in cached_enabled else 'disabled')
                     return '\n'.join(k + '=' + v for k, v in values.items())
                 if verb == 'stop':
                     if state['fail_stop']: raise p['Refused']('system-command')
                     stopped.add(name)
                     return ''
-                if verb == '--no-reload' and args[1] == 'disable': disabled.add(name); return ''
-                if verb == 'daemon-reload': return ''
+                if verb == 'disable' or args[:2] == ('--no-reload', 'disable'):
+                    enabled.discard(name)
+                    if state['interrupt_disable']: raise KeyboardInterrupt
+                    if verb == 'disable': reload()
+                    return ''
+                if verb == 'daemon-reload': reload(); return ''
             if binary == p['TAILSCALE']:
                 assert set(p['UNITS']) == stopped and not list(units.iterdir()), 'Serve must follow system teardown'
                 if args == ('status', '--json', '--peers=false'):
@@ -146,7 +159,7 @@ def fails(code, fn):
         raise AssertionError('unexpected success: ' + code)
 
 def mutate_calls(w):
-    return [args for _, args in w.state['calls'] if args[0] in ('stop', '--no-reload', 'daemon-reload') or args[-1] == 'off']
+    return [args for _, args in w.state['calls'] if args[0] in ('stop', 'disable', '--no-reload', 'daemon-reload') or args[-1] == 'off']
 
 def expected(first='removed', second='removed', token=TOKEN):
     return 'polyforge-root-uninstall-completed:' + token + ':443=' + first + ',8443=' + second + '\n'
@@ -177,6 +190,8 @@ with world() as w:
 
 with world() as w:
     (w.units / 'polyforge-aihub.service').unlink()
+    p['command'](p['SYSTEMCTL'], 'daemon-reload')
+    w.state['calls'].clear()
     fails('system-file', lambda: cli(w, 'apply'))
     assert not mutate_calls(w) and not w.journal.exists()
 
@@ -201,13 +216,40 @@ with world() as w:
 with world() as w:
     assert cli(w, 'apply') == expected()
     assert set(w.state['serve']['TCP']) == {'9443'}
-    assert not list(w.units.iterdir()) and not w.sudoers.exists()
+    assert not w.state['enabled'] and not list(w.units.iterdir()) and not w.sudoers.exists()
+    assert [args for args in mutate_calls(w) if 'disable' in args] == [('disable', name) for name in p['UNITS']]
     assert sum(args[0] == 'stop' for args in mutate_calls(w)) == 2
     before = list(w.state['calls'])
     assert cli(w, 'status') == cli(w, 'apply') == expected()
     assert all(args[0] == 'show' for _, args in w.state['calls'][len(before):])
     fails('operation-mismatch', lambda: cli(w, 'apply', OTHER))
     fails('operation-mismatch', lambda: cli(w, 'status', OTHER))
+
+for step in ('disable', 'unlink'):
+    with world() as w:
+        station, hub = p['UNITS']
+        real_unlink = p['os'].unlink
+        def interrupt_unlink(path):
+            real_unlink(path)
+            if path == str(w.units / station): raise KeyboardInterrupt
+        if step == 'disable': w.state['interrupt_disable'] = True
+        else: p['os'].unlink = interrupt_unlink
+        try: cli(w, 'apply')
+        except KeyboardInterrupt: pass
+        else: raise AssertionError('expected interruption: ' + step)
+        finally: p['os'].unlink = real_unlink
+        w.state['interrupt_disable'] = False
+        assert p['journal']()['step'] == step
+        assert w.state['enabled'] == ({hub} if step == 'disable' else set())
+        assert (w.units / station).exists() == (step == 'disable') and (w.units / hub).exists()
+        assert p['unit_status'](hub)['NeedDaemonReload'] == 'yes'
+        fails('operation-mismatch', lambda: cli(w, 'apply', OTHER))
+        (w.units / hub).write_text('unexpected unit')
+        fails('system-file', lambda: cli(w, 'apply'))
+        (w.units / hub).write_text(p['UNITS'][hub])
+        assert p['unit_status'](hub)['NeedDaemonReload'] == 'yes'
+        assert cli(w, 'apply') == expected()
+        assert not w.state['enabled'] and not list(w.units.iterdir()) and not w.sudoers.exists()
 
 for case in ('target', 'shared', 'multiple-listeners', 'funnel', 'http', 'dns', 'bad-dns', 'malformed', 'foreground', 'duplicate'):
     with world() as w:
