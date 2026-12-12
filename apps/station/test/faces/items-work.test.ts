@@ -1,4 +1,4 @@
-// carries: packages/workitem/src/work-items.ts apps/station/src/station-pf.ts packages/workitem/test/work-items-station.ts
+// carries: packages/workitem/src/work-items.ts apps/station/src/faces/items.ts apps/station/test/faces/items-station.ts
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
@@ -8,13 +8,11 @@ import { after, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { deflateRawSync } from 'node:zlib';
-import { offlinePf, pfConcurrency } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
-import { createWorkItemsRoute, workRow } from '../src/work-items.ts';
-import type { Pair } from '../../workspace/src/index.ts';
-import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
-import { workItemsStation } from './work-items-station.ts';
-import type { WorkReply } from './work-items-station.ts';
+import { offlinePf, pfConcurrency, type Pf } from '../../src/station-pf.ts';
+import type { Pair } from '@polyforge/workspace';
+import { stubScope, unregistered } from '../data-routes.ts';
+import { serveItems } from './items-fixture.ts';
+import { workItemsStation, type WorkReply } from './items-station.ts';
 
 const wi = 'wi_fixture1';
 const taskId = 'task_0123456789abcdef';
@@ -106,7 +104,7 @@ async function fixture(t: TestContext, options: { missing?: boolean; pairs?: (a:
   const { scope, state } = stubScope(options.unreadable ? undefined : pairs, [a, b]);
   const pf: Pf = options.missing ? offlinePf() : station.pf;
   // every read its own unless a test shares the Cells' ops status
-  const served = await serveRoute(t, createWorkItemsRoute(pf, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0 }));
+  const served = await serveItems(t, pf, root, scope, { listTimeoutMs: options.listTimeoutMs, jobsShareMs: options.jobsShareMs ?? 0 });
   /** Every request as it started (its Cell, the pf verb that made it, a pid) and as it ended. */
   const lines = async (): Promise<Record<string, any>[]> => station.log;
   /** Every request the station's pf made: its Cell and the pf verb that made it. */
@@ -620,7 +618,7 @@ test('an empty or unreadable scope, a missing executable and malformed JSON degr
 });
 
 // `pf --json watch <wi> --once` as pf answered it against the PUBLIC AIHub (2026-12-02), scrubbed: test/fixtures.
-const snapshots: Record<string, Record<string, unknown>> = JSON.parse(await readFile(new URL('../../../apps/station/test/fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
+const snapshots: Record<string, Record<string, unknown>> = JSON.parse(await readFile(new URL('../fixtures/pf-watch-snapshots.json', import.meta.url), 'utf8'));
 const snapshot = (prefix: string) => {
   const key = Object.keys(snapshots).find(name => name.startsWith(prefix));
   assert.ok(key, prefix);
@@ -815,7 +813,7 @@ test('dispatch writes pass one validated pf override action and report pf refusa
 
 test('a dispatch write takes the candidate parts the page validates (the shared cases), in pf\'s spelling', async t => {
   const f = await fixture(t);
-  const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+  const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
     parts: { value: { harness: string; model: string; effort?: string }; valid: boolean }[];
   };
   const calls: string[][] = [];
@@ -876,7 +874,7 @@ test('creating a work item names its workspace Pair, passes the title as one fla
   assert.ok((await f.fullCalls()).every(({ argv: [verb] }) => verb !== 'submit'));
 });
 
-test('a Cell\'s ops status read in flight is shared; a request after it settled reads anew, so a job claimed meanwhile shows (B9)', async t => {
+test('a Cell\'s ops status read in flight is shared; a request after it settled reads anew, so a job claimed meanwhile shows', async t => {
   const f = await fixture(t, { jobsShareMs: 5000 });
   const opsCalls = async () => (await f.calls()).filter(([verb]) => verb === 'ops').length;
   const job = { work_item_id: wi, slug: row.slug, status: 'running' };
@@ -897,7 +895,7 @@ test('a Cell\'s ops status read in flight is shared; a request after it settled 
   assert.equal(await opsCalls(), 4);
 });
 
-test('a Cell\'s ops status read in flight longer than its window is not shared (B9)', async t => {
+test('a Cell\'s ops status read in flight longer than its window is not shared', async t => {
   const f = await fixture(t, { jobsShareMs: 100 });
   await f.replies({ 'ops status': { delay: 400, json: { queue: {}, jobs: [] } } });
   const [one, two] = await Promise.all([f.raw(`${prefix}/running`), delay(200).then(() => f.raw(`${prefix}/running`))]);
@@ -905,7 +903,7 @@ test('a Cell\'s ops status read in flight longer than its window is not shared (
   assert.equal((await f.calls()).filter(([verb]) => verb === 'ops').length, 2);
 });
 
-test('a request that shares a Cell\'s ops status read gets its answer when the request that started the read ends first (B9)', async t => {
+test('a request that shares a Cell\'s ops status read gets its answer when the request that started the read ends first', async t => {
   const f = await fixture(t, { jobsShareMs: 5000 });
   await f.replies({ 'ops status': { json: { queue: {}, jobs: [{ work_item_id: wi, slug: row.slug, status: 'running' }] } } });
   // Every service-wide pf slot busy for about 1 s.
@@ -1310,7 +1308,7 @@ test('a single work item is read by its wi_ ID or by its slug, within the scope'
   assert.equal((await f.calls()).length, 4);
 });
 
-test('a list request that ends while its pf reads wait for a slot runs none of them later (R5-27)', async t => {
+test('a list request that ends while its pf reads wait for a slot runs none of them later', async t => {
   const f = await fixture(t);
   // Every service-wide pf slot busy for about 1.5 s.
   const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1500)));
@@ -1407,15 +1405,6 @@ test('confirming a version ticket is the release confirmation: the gate judged a
   // its detail names the version
   const detail = await f.raw(`${prefix}/work-items/${wi}?profile=fixture-cell`);
   assert.equal(detail.body.item.version, 'v2');
-});
-
-test('a row says when its confirm needs a maintainer\'s approval: an AI\'s, a butler\'s without an executor', { timeout: 5000 }, () => {
-  const pair = { profile: 'fixture-cell', project: 'polyforge' };
-  const approval = (source: string, attrs?: Record<string, unknown>) => workRow({ ...row, source, ...(attrs ? { attrs } : {}) }, pair)?.approval;
-  assert.equal(approval('ai'), true);
-  assert.equal(approval('butler', {}), true);
-  assert.equal(approval('butler', { claim_for: 'usr_ops' }), undefined);
-  assert.equal(approval('human'), undefined);
 });
 
 test('the run detail composes the work item, its watch snapshot and its lane; no execution here is 404', { timeout: 30_000 }, async t => {

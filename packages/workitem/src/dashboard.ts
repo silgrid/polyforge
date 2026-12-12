@@ -1,26 +1,31 @@
-import { machinesList, projectsGet, projectsList } from '@polyforge/hub';
-import { opsStatus } from '../../../apps/pf/src/verbs/exec/index.ts';
-import { fileShow } from './verbs/file/ops.ts';
-import { fleetLive } from '@polyforge/hub';
-import { queue } from './verbs/queue/ops.ts';
-import { watchOnce } from '../../../apps/pf/src/verbs/watch/index.ts';
-import type { OpContext } from '../../../apps/pf/src/kernel/index.ts';
-import { protocol, type api } from '../../contract/index.ts';
-import { hubRows, count, readRegistry } from '@polyforge/hub/host';
+import { object as record, type Service } from '@polyforge/contract';
+import type { api } from '../../contract/index.ts';
+import { hubRows, count, projectOf, whoamiOf, type DefaultHub } from '@polyforge/hub/host';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
   DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
 } from '../../contract/src/index.ts';
 import { isProfile, isProject, scopePairs } from '../../workspace/src/index.ts';
-import type { DefaultHub } from '@polyforge/hub/host';
-import { HttpError, json, record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { projectOf, readWhoami, whoamiOf } from '@polyforge/hub/host';
-import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from '../../../apps/station/src/station-pf.ts';
-import type { Pf, ReadFailure } from '../../../apps/station/src/station-pf.ts';
+import { failure, type Data, type ReadAt, type WorkReads } from './service.ts';
+import { failureReport, pfStatus, PfRefusal, readFailure, type ReadFailure } from '../../../apps/station/src/station-pf.ts';
 import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
-import type { Pair, RouteHandler, WorkspaceScope } from '../../workspace/src/index.ts';
+import type { Pair, WorkspaceScope } from '@polyforge/workspace';
+
+export interface DashboardSource extends WorkReads {
+  registry(): Promise<Data>;
+  whoami(at: ReadAt): Promise<unknown>;
+  projects(at: ReadAt): Promise<unknown>;
+  project(at: ReadAt, name: string): Promise<unknown>;
+  machines(at: ReadAt): Promise<unknown>;
+  live(at: ReadAt, input: { project: string; mine: string; machine: string }): Promise<api.FleetLive | PfRefusal>;
+}
+
+type DashboardInput = {
+  part: 'overview' | 'active' | 'item' | 'progress' | 'project' | 'machines' | 'live';
+  query: URLSearchParams;
+  verify: Verify;
+};
 
 // The left rail's AIHub page (AIHub 大盘, polyforge#286 dev.30, design v2 §13; README「AIHub 大盘」; shapes in
 // @polyforge/contract dashboard.ts): one AIHub — a Cell of the host's registry — and every project the host's key for it may read,
@@ -251,7 +256,7 @@ function nearestRank(sorted: readonly number[], p: number): number {
 /** The query parameters of a route: only `allowed`, each once; else 400. */
 function params(query: URLSearchParams, allowed: readonly string[]): Record<string, string | undefined> {
   for (const key of query.keys()) {
-    if (!allowed.includes(key) || query.getAll(key).length !== 1) throw new HttpError(400, text.query);
+    if (!allowed.includes(key) || query.getAll(key).length !== 1) throw failure(400, text.query);
   }
   return Object.fromEntries(allowed.map(key => [key, query.get(key) ?? undefined]));
 }
@@ -289,10 +294,12 @@ function issueOf(failures: readonly ReadFailure[], whole: boolean): DashboardIss
 }
 
 /** The one failure of a single read as the route's error: its sentence at the U4 status, with pf's cause beside it. */
-function readError(failure: ReadFailure, message: string): HttpError {
-  const { reason, detail } = failureReport([failure], message, 'dashboard');
-  const extra = { ...(reason ? { reason } : {}), ...(detail ? { detail } : {}) };
-  return failure.refusal ? pfHttpError(failure.refusal, message, { extra }) : new HttpError(502, message, extra);
+function readError(problem: ReadFailure, message: string) {
+  const { reason, detail } = failureReport([problem], message, 'dashboard');
+  const { refusal } = problem;
+  return failure(refusal ? pfStatus(refusal) : 502, message, {
+    ...(refusal?.code ? { code: refusal.code } : {}), ...(reason ? { reason } : {}), ...(detail ? { detail } : {}),
+  });
 }
 
 /**
@@ -300,28 +307,25 @@ function readError(failure: ReadFailure, message: string): HttpError {
  * workspaces); `builtin`: the default Cell's identity and the built-in AIHub's state (host-aihub.ts); `now`: the clock
  * (readAt, the queue wait, the kept reads).
  */
-export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date.now() }: {
-  pf: Pf; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultHub>; now?: () => number;
-}): RouteHandler {
+export function createDashboardService({ source, cwd, scope, builtin, now = Date.now }: {
+  source: DashboardSource; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultHub>; now?: () => number;
+}): Service<DashboardInput, Data> {
   const shared = keptReads(now);
-
-  /** One pf op of the Cell `profile` in the workstation root: its value, or its refusal. */
-  const call = <R>(op: string, profile: string, body: (ctx: OpContext) => Promise<R>, timeoutMs: number) =>
-    settled(pf.hub(op, { profile, cwd }, body, { timeoutMs }));
-  const at = (profile: string) => ({ profile, cwd });
+  // A shared read outlives any one subscriber.
+  const at = (profile: string, timeoutMs = readTimeoutMs) => ({ profile, cwd, timeoutMs });
 
   /** The registry's Cell `profile`: 404 when the host has none of that name; `issue` when it cannot be read now. */
   async function target(profile: string, verify: Verify): Promise<Target> {
     const listed = await shared(['cell list'], keptMs, async () => {
-      try { return { value: await readRegistry(pf, cwd) }; } catch (error) {
+      try { return { value: await source.registry() }; } catch (error) {
         return { failure: readFailure('AIHub 列表', '读取 AIHub 列表', 'cell list', { cwd }, keptMs, error, 'AIHub 列表（profiles）') };
       }
     });
     const defaultHub = profile === 'default' && builtin ? await builtin() : undefined;
     verify();
-    if (listed.failure) throw new HttpError(503, text.registry);
+    if (listed.failure) throw failure(503, text.registry);
     const row = hubRows(listed.value)?.find(entry => entry.profile === profile);
-    if (!row || defaultHub?.identity === 'placeholder') throw new HttpError(404, text.unknownProfile);
+    if (!row || defaultHub?.identity === 'placeholder') throw failure(404, text.unknownProfile);
     if (defaultHub?.identity === 'builtin' && builtinDown.has(defaultHub.state)) {
       return { profile, issue: { reason: 'stopped', error: text.stopped } };
     }
@@ -331,14 +335,14 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
 
   /** Who the Cell's key is (`pf whoami`). */
   const whoamiRead = (profile: string) => shared(['whoami', profile], whoamiKeptMs, async (): Promise<Read<ProjectsMe>> => {
-    const result = await readWhoami(pf, at(profile), readTimeoutMs);
+    const result = await source.whoami(at(profile));
     const who = whoamiOf(result);
     return 'me' in who ? { value: who.me } : { failure: readFailure('账号', '读取账号', 'whoami', at(profile), readTimeoutMs, result, '账号（id）') };
   });
 
   /** The readable projects, deactivated ones too (`pf projects list --show-deactivated`): AIHub's rows. */
   const projectsRead = (profile: string) => shared(['projects list', profile], projectsKeptMs, async (): Promise<Read<unknown[]>> => {
-    const result = await call('projects list', profile, async ctx => jsonOf(await projectsList(ctx, { showDeactivated: true })), listTimeoutMs);
+    const result = await source.projects(at(profile, listTimeoutMs));
     const items = result instanceof PfRefusal ? undefined : record(result)?.items;
     return Array.isArray(items) ? { value: items }
       : { failure: readFailure('项目列表', '读取项目列表', 'projects list', at(profile), listTimeoutMs, result, '项目列表（items）') };
@@ -346,10 +350,10 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
 
   /** One page of `pf queue`: every readable project (--readable) or the one named (--project); with `mine`, `--mine any`. */
   const listRead = (profile: string, q: ListQuery, where: string) => shared(['queue', profile, q], keptMs, async (): Promise<Read<Listed>> => {
-    const result = await call('queue', profile, async ctx => jsonOf(await queue(ctx, {
+    const result = await source.queue(at(profile, listTimeoutMs), {
       ...(q.project ? { project: q.project } : { readable: true }), summary: q.summary, status: q.status, bundle: q.bundle, limit: q.limit, after: q.after,
       ...(q.mine ? { mine: 'any' } : {}),
-    })), listTimeoutMs);
+    });
     const raw = result instanceof PfRefusal ? undefined : record(result);
     // AIHub's Go slice can be null for an empty result, with total 0
     const items = raw?.items === null && raw.total === 0 ? [] : raw?.items;
@@ -376,7 +380,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
    * This host's engine's jobs of the Cell (`pf ops status`). What each runs is the live view's, not a watch per job.
    */
   const localRead = (profile: string) => shared(['local', profile], keptMs, async (): Promise<Read<LocalJob[]>> => {
-    const result = await call('ops status', profile, async ctx => jsonOf(await opsStatus(ctx)), readTimeoutMs);
+    const result = await source.status(at(profile));
     const ops = result instanceof PfRefusal ? undefined : record(result);
     if (!record(ops?.queue) || !Array.isArray(ops?.jobs)) {
       return { failure: readFailure('本机运行状态', '读取运行状态', 'ops status', at(profile), readTimeoutMs, result, '运行队列（queue 与 jobs）') };
@@ -396,8 +400,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
   /** AIHub's live view of the fleet (`pf fleet live`): with lens=mine its own filter (mine=any); `unsupported` before it. */
   const liveRead = (profile: string, project: string, lens: DashboardLens, machine = '') =>
     shared(['fleet live', profile, project, lens, machine], keptMs, async (): Promise<Read<LiveView>> => {
-      const result = await call('fleet live', profile, async ctx => (await fleetLive(ctx, { project, mine: lens === 'mine' ? 'any' : '', machine })).live,
-        readTimeoutMs);
+      const result = await source.live(at(profile), { project, mine: lens === 'mine' ? 'any' : '', machine });
       if (result instanceof PfRefusal) {
         // an AIHub before the live view: its parts stay empty, nothing is read in their place
         if (result.code === 'CORE-404' && result.detail.startsWith('fleet live:')) return { value: { unsupported: true } };
@@ -408,7 +411,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
 
   /** The AIHub's machines (`pf machines list`, an admin's read); `forbidden` when the key may not read them (AUTH-403). */
   const machinesRead = (profile: string) => shared(['machines list', profile], keptMs, async (): Promise<Read<Data>> => {
-    const result = await call('machines list', profile, async ctx => jsonOf(await machinesList(ctx)), readTimeoutMs);
+    const result = await source.machines(at(profile));
     const doc = result instanceof PfRefusal ? undefined : record(result);
     return Array.isArray(doc?.machines) ? { value: doc }
       : { failure: readFailure('机器列表', '读取机器列表', 'machines list', at(profile), readTimeoutMs, result, '机器列表（machines）') };
@@ -416,7 +419,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
 
   /** One work item's full row (`pf file show`). */
   const itemRead = (profile: string, wi: string) => shared(['file show', profile, wi], keptMs, async (): Promise<Read<Data>> => {
-    const result = await call('file show', profile, async ctx => jsonOf((await fileShow(ctx, { ref: wi, deps: false })).wi), readTimeoutMs);
+    const result = await source.show(at(profile), wi);
     const value = result instanceof PfRefusal ? undefined : record(result);
     return value?.id === wi ? { value } : { failure: readFailure('工单', '读取工单', 'file show', at(profile), readTimeoutMs, result, '此工单的记录（id）') };
   });
@@ -611,11 +614,11 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
   }
 
   async function item(target: Target, wi: string, verify: Verify): Promise<DashboardItem> {
-    if (target.issue) throw new HttpError(503, target.issue.error, { issue: target.issue });
+    if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
     const [read, local, live] = await Promise.all([itemRead(target.profile, wi), localRead(target.profile), liveRead(target.profile, '', 'ops')]);
     verify();
     if (read.failure) {
-      if (read.failure.refusal?.code === 'CORE-404') throw new HttpError(404, text.itemMissing);
+      if (read.failure.refusal?.code === 'CORE-404') throw failure(404, text.itemMissing);
       throw readError(read.failure, text.itemUnavailable);
     }
     const row = rowOf(read.value);
@@ -627,20 +630,20 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
 
   /** The shape of GET /api/polyforge/watch: the steps, a note why there are none to show here, or why pf could not be read. */
   async function progress(target: Target, wi: string, verify: Verify): Promise<Data> {
-    if (target.issue) throw new HttpError(503, target.issue.error, { issue: target.issue });
+    if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
     const { profile } = target;
     const found = await itemRead(profile, wi);
     verify();
     const failed = (failure: ReadFailure) => ({ status: null, error: text.watchUnavailable, ...failureReport([failure], text.watchUnavailable, 'dashboard') });
     if (found.failure) {
-      if (found.failure.refusal?.code === 'CORE-404') throw new HttpError(404, text.itemMissing);
+      if (found.failure.refusal?.code === 'CORE-404') throw failure(404, text.itemMissing);
       return failed(found.failure);
     }
     const project = found.value.project;
     const work = isProject(project) ? workRow(found.value, { profile, project }) : undefined;
     if (!work) return failed(readFailure('工单', '读取工单', 'file show', at(profile), readTimeoutMs, found.value, '可读的工单记录（id、slug 与 status）'));
     const watched = await shared(['watch', profile, wi], keptMs, async (): Promise<Read<Data | undefined>> => {
-      const result = await call('watch', profile, async ctx => wire(protocol.WatchSnapshot, await watchOnce(ctx, { wi, after: 0 })), readTimeoutMs);
+      const result = await source.watch(at(profile), wi);
       return result instanceof PfRefusal ? { failure: readFailure('执行步骤', '读取执行步骤', 'watch', at(profile), readTimeoutMs, result, '执行快照') }
         : { value: record(result) };
     });
@@ -655,11 +658,11 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
   }
 
   async function project(target: Target, name: string, verify: Verify): Promise<DashboardProjectDetail> {
-    if (target.issue) throw new HttpError(503, target.issue.error, { issue: target.issue });
+    if (target.issue) throw failure(503, target.issue.error, { issue: target.issue });
     const { profile } = target;
     const [got, who, recent, bound] = await Promise.all([
       shared(['projects get', profile, name], keptMs, async (): Promise<Read<unknown>> => {
-        const result = await call('projects get', profile, async ctx => jsonOf(await projectsGet(ctx, { project: name })), readTimeoutMs);
+        const result = await source.project(at(profile), name);
         return result instanceof PfRefusal ? { failure: readFailure('项目', '读取项目', 'projects get', at(profile), readTimeoutMs, result, '项目') }
           : { value: result };
       }),
@@ -668,7 +671,7 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
       boundOf(profile)]);
     verify();
     if (got.failure) {
-      if (got.failure.refusal?.code === 'CORE-404') throw new HttpError(404, text.projectMissing);
+      if (got.failure.refusal?.code === 'CORE-404') throw failure(404, text.projectMissing);
       throw readError(got.failure, text.projectUnavailable);
     }
     const parsed = projectOf(got.value, who.value);
@@ -744,25 +747,21 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     return { ...base, asOf: live.as_of, admin: live.admin_view === true, staleAfter: count(live.stale_after_seconds) ?? 0, ...liveOf(live) };
   }
 
-  return async (req, res, url, { verify }) => {
-    const route = /^\/api\/dashboard(?:\/(active|item|progress|project|machines|live))?$/.exec(url.pathname);
-    if (!route) return false;
-    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-    const part = route[1] ?? '';
-    const allowed = { '': ['profile', 'project', 'lens'], active: ['profile', 'status', 'project', 'bundle', 'lens', 'cursor'], item: ['profile', 'wi'],
+  return async (_, { part, query, verify }) => {
+    const allowed = { overview: ['profile', 'project', 'lens'], active: ['profile', 'status', 'project', 'bundle', 'lens', 'cursor'], item: ['profile', 'wi'],
       progress: ['profile', 'wi'], project: ['profile', 'project'], machines: ['profile'], live: ['profile', 'project', 'lens', 'machine'] }[part]!;
-    const q = params(url.searchParams, allowed);
-    if (!isProfile(q.profile)) throw new HttpError(400, text.profile);
-    if (q.project !== undefined && !isProject(q.project)) throw new HttpError(400, text.project);
-    if (part === 'project' && q.project === undefined) throw new HttpError(400, text.project);
-    if (q.lens !== undefined && !lenses.includes(q.lens as DashboardLens)) throw new HttpError(400, text.lens);
+    const q = params(query, allowed);
+    if (!isProfile(q.profile)) throw failure(400, text.profile);
+    if (q.project !== undefined && !isProject(q.project)) throw failure(400, text.project);
+    if (part === 'project' && q.project === undefined) throw failure(400, text.project);
+    if (q.lens !== undefined && !lenses.includes(q.lens as DashboardLens)) throw failure(400, text.lens);
     const lens = (q.lens ?? 'ops') as DashboardLens;
-    if (part === 'active' && !statuses.includes(q.status as DashboardStatus)) throw new HttpError(400, text.status);
-    if (q.bundle !== undefined && !matches(q.bundle, bundleName)) throw new HttpError(400, text.bundle);
-    if (q.cursor !== undefined && !matches(q.cursor, pfCursor)) throw new HttpError(400, text.cursor);
-    if ((part === 'item' || part === 'progress') && !matches(q.wi, workItemId)) throw new HttpError(400, text.workItem);
-    if (q.machine !== undefined && !matches(q.machine, machineId)) throw new HttpError(400, text.machine);
-    if (part === 'active' && q.status === 'running' && q.cursor !== undefined) throw new HttpError(400, text.cursor);
+    if (part === 'active' && !statuses.includes(q.status as DashboardStatus)) throw failure(400, text.status);
+    if (q.bundle !== undefined && !matches(q.bundle, bundleName)) throw failure(400, text.bundle);
+    if (q.cursor !== undefined && !matches(q.cursor, pfCursor)) throw failure(400, text.cursor);
+    if ((part === 'item' || part === 'progress') && !matches(q.wi, workItemId)) throw failure(400, text.workItem);
+    if (q.machine !== undefined && !matches(q.machine, machineId)) throw failure(400, text.machine);
+    if (part === 'active' && q.status === 'running' && q.cursor !== undefined) throw failure(400, text.cursor);
     verify();
     const found = await target(q.profile, verify);
     let body: Data;
@@ -776,7 +775,6 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
     else if (part === 'live') body = await liveView(found, { project: q.project ?? '', lens, machine: q.machine ?? '' }, verify);
     else body = await overview(found, q.project ?? '', lens, verify);
     verify();
-    json(res, 200, body);
-    return true;
+    return body;
   };
 }
