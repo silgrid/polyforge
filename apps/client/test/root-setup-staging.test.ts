@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { chmodSync, chownSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, linkSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, symlinkSync, truncateSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { channelOf } from '../src/main/channel.ts';
 import { readNativeHostCatalogue } from '../src/main/native-host-catalogue.ts';
-import { rootFetchSetup } from '../src/main/root-setup-staging.ts';
+import { approveNativeRootSetup, type SetupChannel } from '../src/main/native-sudo-approval.ts';
+import { holdDevBuild, isRootFetchPlan, rootDevSetup, rootFetchSetup } from '../src/main/root-setup-staging.ts';
 
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const channel = { ...channelOf('rc'), keyId: 'isolated-fixture', publicKeyPem: publicKey.export({ type: 'spki', format: 'pem' }).toString() };
@@ -60,6 +61,55 @@ test('fetch setup pins the exact signed catalogue candidate and ordinary login i
     { ...login, home: '/home/../installer' }, { ...login, home: '/home/installer\n' }, { ...login, name: 'root' }]) {
     assert.throws(() => prepare(candidate, invalid, input.clientVersion));
   }
+});
+
+const dev = { ...selection, version: '0.3.0-rc.5-local.20261212T0213' } as const;
+
+test('a held developer build uses the existing branded approval with no new input or retry', async () => {
+  const bytes = Buffer.from('inert held build bytes');
+  const build = holdDevBuild(dev, bytes);
+  const setup = rootDevSetup(build, login, input.clientVersion);
+  assert.equal(setup.sha256, digest(bytes));
+  assert.deepEqual(setup.selection, dev);
+  assert.deepEqual(setup.login, login);
+  assert(isRootFetchPlan(setup));
+  assert(!isRootFetchPlan({ ...setup }));
+  assert(Object.isFrozen(setup) && Object.isFrozen(setup.passwordArgv) && Object.isFrozen(setup.nonInteractiveArgv));
+  assert.deepEqual(setup.passwordArgv.slice(0, 10), ['/usr/bin/sudo', '-k', '-S', '-p', '', '--', '/usr/bin/python3', '-I', '-S', '-c']);
+  assert.deepEqual(setup.nonInteractiveArgv.slice(4), setup.passwordArgv.slice(6));
+  assert.deepEqual(setup.passwordArgv.slice(11, -1), [dev.version, dev.platform, dev.minClient, digest(bytes), login.name, login.uid, login.home]);
+  bytes.fill(0);
+  assert.equal(rootDevSetup(build, login, input.clientVersion).sha256, setup.sha256);
+  assert.throws(() => rootDevSetup({ ...build }, login, input.clientVersion), /held/);
+  assert.throws(() => rootDevSetup(build, { ...login, uid: '0' }, input.clientVersion), /account/);
+  assert.throws(() => rootDevSetup(build, login, '0.3.0-rc.3'), /client version/);
+  assert.throws(() => holdDevBuild(selection, bytes), /selection/);
+  assert.throws(() => holdDevBuild({ ...dev, version: '../file' }, bytes), /selection/);
+  assert.throws(() => holdDevBuild(dev, Buffer.alloc(0)), /size/);
+
+  const request = { setup, target: { host: 'fixture.invalid', port: 22, user: login.name }, hostKey: { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture' } };
+  let opens = 0;
+  const open: SetupChannel = async (bound, argv, output) => {
+    opens++;
+    assert.equal(bound.setup, setup);
+    assert.equal(argv, setup.passwordArgv);
+    return {
+      async end(line) { assert.equal(line?.toString(), 'inert input fixture\n'); output('stdout', Buffer.from(setup.receipt)); },
+      done: Promise.resolve(null), close() {},
+    };
+  };
+  const prompt = async () => ({ kind: 'password' as const, bytes: Buffer.from('inert input fixture') });
+  assert.equal(await approveNativeRootSetup(request, () => true, prompt, open), 'unknown');
+  assert.equal(await approveNativeRootSetup(request, () => true, prompt, open), 'unknown');
+  assert.equal(opens, 1);
+  const next = rootDevSetup(build, login, input.clientVersion);
+  assert.notEqual(next.receipt, setup.receipt);
+  assert.equal(await approveNativeRootSetup({ ...request, setup: next }, () => true, async () => ({ kind: 'no-password' }),
+    async (_bound, argv, output) => {
+      assert.equal(argv, next.nonInteractiveArgv);
+      return { async end(line) { assert.equal(line, null); output('stdout', Buffer.from(next.receipt)); },
+        done: Promise.resolve(0), close() {} };
+    }), 'completed');
 });
 
 const runtime = 'inert runtime fixture';
@@ -214,4 +264,99 @@ test('private HTTPS copy is verified before extracting and using only fixed stag
   renameSync(anchor, join(dir, 'other-parent'));
   symlinkSync('other-parent', anchor);
   assert.match((await run(good, 'ok')).stderr, /staging ancestry/);
+});
+
+const devHarness = String.raw`
+import time
+if scenario == "copy-timeout":
+    ticks = iter([0, 121])
+    time.monotonic = lambda: next(ticks)
+fixture_home = sys.argv[-2]
+pwd.getpwnam = lambda name: types.SimpleNamespace(pw_name=name, pw_uid=1000 if scenario != "wrong-uid" else 1001,
+    pw_gid=1000 if scenario != "wrong-gid" else 0, pw_dir=fixture_home if scenario != "wrong-home" else "/other")
+real_popen = subprocess.Popen
+
+def simulated_drop(argv, **kwargs):
+    assert sys.stdin.buffer.read() == b""
+    assert argv[:4] == [os.path.realpath("/usr/bin/python3"), "-I", "-S", "-c"]
+    assert argv[5:] == [fixture_home, f"polyforge-host-{sys.argv[1]}-linux-amd64.tar", "1000"]
+    assert kwargs.pop("user") == kwargs.pop("group") == 1000 and kwargs.pop("extra_groups") == ()
+    assert kwargs == dict(cwd="/", env={}, close_fds=True, stdin=subprocess.DEVNULL,
+                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+    print("fake identity drop", flush=True)
+    # The harness and its child are already unprivileged. Only the configured identity is simulated.
+    return real_popen([*argv[:-1], str(real_uid)], **kwargs)
+subprocess.Popen = simulated_drop
+`;
+
+test('dev staging reads the one ordinary-owned archive, then verifies the private copy before fixed setup', { skip: process.platform !== 'linux' }, t => {
+  const uid = process.getuid!() || 65534;
+  const dir = mkdtempSync(join('/tmp', 'client-dev-setup-test-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const anchor = join(dir, 'parent');
+  const home = join(dir, 'home');
+  const source = join(home, '.polyforge/dev-builds/host');
+  const path = join(source, `polyforge-host-${dev.version}-linux-amd64.tar`);
+  mkdirSync(anchor, { mode: 0o700 });
+  mkdirSync(source, { recursive: true });
+  if (process.getuid!() === 0) for (const path of [dir, anchor]) chownSync(path, uid, uid);
+  writeFileSync(join(anchor, 'unrelated'), 'leave alone');
+  const good = archive(dir, { metadata: { ...dev, commit: 'a'.repeat(40) } });
+  const writeArchive = (bytes: Buffer) => {
+    writeFileSync(path, bytes, { mode: 0o600 });
+    if (process.getuid!() === 0) chownSync(path, uid, uid);
+  };
+  const run = (held: Buffer, scenario = 'ok') => {
+    const { passwordArgv, receipt } = rootDevSetup(holdDevBuild(dev, held), { ...login, home }, input.clientVersion);
+    const program = passwordArgv[10]!.replace('"/var/lib"', JSON.stringify(anchor));
+    const result = spawnSync('/usr/bin/python3', ['-I', '-S', '-c', fetchHarness + devHarness + program,
+      dir, scenario, 'unused-fixture', ...passwordArgv.slice(11)], {
+      ...(process.getuid!() === 0 && { uid, gid: uid }), cwd: '/', env: { SUDO_UID: scenario === 'wrong-sudo' ? '1001' : '1000' },
+      input: 'inert input fixture\n', encoding: 'utf8', timeout: 10_000,
+    });
+    assert.ifError(result.error);
+    assert.deepEqual(readdirSync(anchor), ['unrelated']);
+    return { ...result, receipt };
+  };
+  writeArchive(good);
+  const ok = run(good);
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.equal(ok.stdout, 'fake identity drop\n' + ok.receipt);
+
+  for (const scenario of ['no-root', 'wrong-uid', 'wrong-home', 'wrong-sudo', 'wrong-gid', 'wrong-platform']) {
+    const result = run(good, scenario);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, '');
+  }
+  const failure = (held: Buffer, reason: string, scenario = 'ok') => {
+    const result = run(held, scenario);
+    assert.equal(result.status, 1, result.stderr);
+    assert.equal(result.stdout, 'fake identity drop\n');
+    assert.equal(result.stderr, `root-setup: ${reason}\n`);
+  };
+  failure(good, 'development archive copy timed out', 'copy-timeout');
+  const alias = join(source, 'same-file.tar');
+  linkSync(path, alias);
+  failure(good, 'development archive copy failed');
+  rmSync(alias);
+  writeArchive(good.subarray(0, good.length - 512));
+  writeFileSync(path + '.sha256', digest(good.subarray(0, good.length - 512)));
+  failure(good, 'archive digest mismatch', 'digest');
+  const wrongMetadata = archive(dir, { metadata: selection });
+  writeArchive(wrongMetadata);
+  failure(wrongMetadata, 'native release metadata mismatch');
+  const missingMember = archive(dir, { metadata: dev, missing: true });
+  writeArchive(missingMember);
+  failure(missingMember, 'missing native archive entry');
+  truncateSync(path, 512 * 1024 * 1024 + 1);
+  failure(good, 'development archive copy failed');
+  rmSync(path);
+  writeFileSync(join(source, 'other.tar'), good, { mode: 0o644 });
+  symlinkSync('other.tar', path);
+  failure(good, 'development archive copy failed');
+  rmSync(path);
+  writeArchive(good);
+  renameSync(source, source + '-other');
+  symlinkSync('host-other', source);
+  failure(good, 'development archive copy failed');
 });
