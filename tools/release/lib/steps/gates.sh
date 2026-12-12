@@ -71,7 +71,7 @@ trust() {
     [[ $REHEARSAL == 1 ]] || cmp -s "$live_key" "$DIST_PUBKEY" || { echo "镜像目录的线上公钥 $live_key 与 DIST_PUBKEY 不同"; return 1; }
     [[ $DIST_KEY_NAME != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
   fi
-  in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
+  in_dry node "$LIB/gates/envelopes.mjs" "$W/source/tools/release/lib/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
     "$VERSION" "$up/files" || return 1
   mac=$(find "$up/files/dl/channels/$DIST_CHANNEL/mac" -name '*.zip' 2> /dev/null | head -n 1)
   local -a installs=()

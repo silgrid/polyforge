@@ -9,7 +9,7 @@
 set -u
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 site=$here/..
-server=$site/../workstation/channel/test/test-server.mjs
+server=$here/test-server.mjs
 [ -z "$(ip route show default 2>/dev/null)" ] || { echo 'run inside unshare -n (see header)' >&2; exit 2; }
 work=$(mktemp -d)
 server_pid=
@@ -24,7 +24,7 @@ openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -keyou
   -days 1 -subj /CN=127.0.0.1 -addext subjectAltName=IP:127.0.0.1 2>/dev/null || exit 2
 chmod 644 "$work/cert.pem"
 export CURL_CA_BUNDLE=$work/cert.pem
-mac=$work/srv/channels/dev/mac
+mac=$work/srv/channels/rc/mac
 mkdir -p "$mac" "$work/srv/keys"
 
 # app ZIP: Polyforge.app with a marker; > 4 MiB so the download is segmented.
@@ -55,7 +55,7 @@ release() {
   mkzip "$mac/$f" "$2" ${3:+"$3"}
   node "$here/fixture.mjs" "$work/fx-$v" "$f" "$(size "$mac/$f")" "$(sha "$mac/$f")" "$v" > /dev/null
   cp "$work/fx-$v/manifest.json" "$mac/manifest-$v.json"
-  node "$site/build.mjs" --mac-envelope "dev=$work/fx-$v/manifest.json" --primary dev --public-key "$work/fx-$v/dev.pem" \
+  node "$site/build.mjs" --mac-envelope "rc=$work/fx-$v/manifest.json" --primary rc --public-key "$work/fx-$v/dev.pem" \
     --out "$work/site-$v" --dl-origin "$DL" > /dev/null || { echo "build $v failed" >&2; exit 2; }
 }
 release 0.3.0-dev.25 new
@@ -190,7 +190,7 @@ for shname in ${INSTALL_TEST_SHELLS:-dash bash}; do
   node -e 'const fs=require("fs"),p=process.argv[1],e=JSON.parse(fs.readFileSync(p));const s=Buffer.from(e.signature,"base64");s[0]^=1;e.signature=s.toString("base64");fs.writeFileSync(p,JSON.stringify(e))' "$mac/manifest-0.3.0-dev.25.json"
   : > "$work/requests.log"
   inst badenv "$sh"
-  check 'I8 tampered envelope signature: exit 1, nothing downloaded or installed' '[ $rc = 1 ] && grep -q "签名无效" "$work/log" && [ -z "$(ls -A "$A")" ] && ! grep -q "\"path\":\"/-/channels/dev/mac/$F\"" "$work/requests.log"'
+  check 'I8 tampered envelope signature: exit 1, nothing downloaded or installed' '[ $rc = 1 ] && grep -q "签名无效" "$work/log" && [ -z "$(ls -A "$A")" ] && ! grep -q "\"path\":\"/-/channels/rc/mac/$F\"" "$work/requests.log"'
   cp "$work/manifest.good" "$mac/manifest-0.3.0-dev.25.json"
 
   sed "s/^PF_SHA256='[0-9a-f]*'/PF_SHA256='$(printf '0%.0s' $(seq 64))'/" "$script" > "$work/pinned-other.sh"

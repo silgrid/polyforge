@@ -11,7 +11,7 @@
 //        --public-key dev.pem --out DIR [--primary rc] [--dl-origin https://dl.polyforge.silgrid.ai]
 //        [--site-origin https://polyforge.silgrid.ai]
 // Every envelope ({key, payload, signature}) is verified with the public key under the one key name (dev; a test-channel
-// page: test) (../workstation/channel/envelope.mjs, beside this file in every tree that builds the page) before
+// page: test) (tools/release/lib/envelope.mjs, at the same place in every tree that builds the page) before
 // anything is read from it; the version, size, sha256 and file names on the pages and the values pinned in the install
 // scripts all come from the payloads. Download buttons use the fixed URL <dl>/channels/<channel>/<series>/latest
 // (series mac, android, linux-client/linux-amd64), and the Mac DMG's <dl>/channels/<channel>/mac/latest.dmg when the
@@ -24,7 +24,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { EnvelopeError, verifyEnvelope } from '../workstation/channel/envelope.mjs';
+import { EnvelopeError, verifyEnvelope } from '../../tools/release/lib/envelope.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const GiB = 1024 ** 3;
@@ -141,11 +141,11 @@ const fill = (template, values) => template.replace(/\{\{(\w+)\}\}/g, (_, name) 
 /** install-mac.sh with the pinned values and the segfetch library inlined. */
 export function renderInstaller({ mac, keys, dl, channel }) {
   const template = readFileSync(join(here, 'install-mac.sh'), 'utf8');
-  const segfetch = readFileSync(join(here, '..', 'workstation', 'channel', 'segfetch.sh'), 'utf8');
+  const segfetch = readFileSync(join(here, 'segfetch.sh'), 'utf8');
   const lib = /^# BEGIN segfetch-lib\n([\s\S]*?)^# END segfetch-lib$/m.exec(segfetch)?.[1] ?? fail('segfetch.sh: library markers missing');
   const pins = { VERSION: mac.version, FILE: mac.file, SIZE: String(mac.size), SHA256: mac.sha256, DL: dl, CHANNEL: channel,
     MIN_MACOS: mac.minMacOS, KEY_ID: keys.keyId };
-  let out = template.replace(/^# @@SEGFETCH-LIB@@$/m, () => `# --- segfetch library, inlined from workstation/channel/segfetch.sh ---\n${lib}# --- end of segfetch library ---`);
+  let out = template.replace(/^# @@SEGFETCH-LIB@@$/m, () => `# --- segfetch library, inlined from site/segfetch.sh ---\n${lib}# --- end of segfetch library ---`);
   out = out.replace(/@@PUBLIC_KEY_PEM@@\n/, () => keys.pem);
   out = out.replace(/@@([A-Z0-9_]+)@@/g, (_, name) => pins[name] ?? fail(`install-mac.sh: unknown pin ${name}`));
   if (out.includes('@@')) fail('install-mac.sh: unreplaced marker');

@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createEnvelope, keyIdFor } from '../../../apps/workstation/channel/envelope.mjs';
+import { createEnvelope, keyIdFor } from '../lib/envelope.mjs';
 import { openEnvelope } from '../../../packages/shared/src/envelope.ts';
 
 const cli = fileURLToPath(new URL('../native-envelope.mjs', import.meta.url));
 const stage = fileURLToPath(new URL('../vm/lib/stage.mjs', import.meta.url));
 const channelTool = fileURLToPath(new URL('../vm/files/pf-channel', import.meta.url));
-const envelopeApi = fileURLToPath(new URL('../../../apps/workstation/channel/envelope.mjs', import.meta.url));
+const envelopeApi = fileURLToPath(new URL('../lib/envelope.mjs', import.meta.url));
 const pack = fileURLToPath(new URL('../../../apps/workstation/bundle/native-package.mjs', import.meta.url));
 const published = '2026-12-01T01:02:03Z';
 const minClient = '0.3.0-rc.4';

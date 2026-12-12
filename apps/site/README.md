@@ -59,7 +59,7 @@ payload 用紧凑 JSON（`JSON.stringify`）；`install-mac.sh` 运行时在 pay
 
 ## install-mac.sh
 
-源文件 `site/install-mac.sh` 是模板：`build.mjs` 填入 `PF_*` 钉值和公钥，并把 `workstation/channel/segfetch.sh` 里 `BEGIN/END segfetch-lib` 之间的函数原样内联。生成的脚本约 410 行（下载器约 250 行），超出 plan 预估的 200 行；没有压缩或删注释，便于审阅。
+源文件 `site/install-mac.sh` 是模板：`build.mjs` 填入 `PF_*` 钉值和公钥，并把同目录 `segfetch.sh` 里 `BEGIN/END segfetch-lib` 之间的函数原样内联。生成的脚本约 410 行（下载器约 250 行），超出 plan 预估的 200 行；没有压缩或删注释，便于审阅。
 
 | 项 | 行为 |
 |---|---|
@@ -77,13 +77,15 @@ payload 用紧凑 JSON（`JSON.stringify`）；`install-mac.sh` 运行时在 pay
 ```sh
 node --test site/test/build.test.mjs
 unshare -n sh -c 'ip link set lo up && exec "$@"' netns site/test/install-mac.test.sh
+unshare -n sh -c 'ip link set lo up && exec "$@"' netns site/test/segfetch.test.sh
 PLAYWRIGHT_BROWSERS_PATH=<playwright 浏览器目录> unshare -n sh -c 'ip link set lo up && exec "$@"' netns env SITE_CADDYFILE=<发布工具>/vm/files/Caddyfile.tmpl node site/test/smoke.mjs
 ```
 
 - `build.test.mjs`：页面和脚本的钉值（含 Linux 客户端卡、坏的 Linux 客户端信封被拒、读取规则）、`SHA256SUMS`、各种坏信封被拒绝，并按 `/verify/` 页上的命令原样用 OpenSSL 3 验一次签；浅色 `--accent` 和 favicon 底色都等于从 `apps/brand/icon-master.svg` 读出的图标蓝，强调色文字、按钮在浅色和深色下对比度都 ≥ 4.5:1。
-- `install-mac.test.sh`：用桩替代 `uname`、`sw_vers`、`sysctl`、`ditto`、`codesign`、`pgrep`、`osascript`、`open`、`xattr`，下载站是 `workstation/channel/test/test-server.mjs`；在 dash、`bash --posix` 下运行（`INSTALL_TEST_SHELLS` 可加 bash 3.2 包装）。
+- `install-mac.test.sh`：用桩替代 `uname`、`sw_vers`、`sysctl`、`ditto`、`codesign`、`pgrep`、`osascript`、`open`、`xattr`，下载站是 `test/test-server.mjs`；在 dash、`bash --posix` 下运行（`INSTALL_TEST_SHELLS` 可加 bash 3.2 包装）。
+- `segfetch.test.sh`：`segfetch.sh` 的一致性用例（本地 HTTPS 的 `test/test-server.mjs`：分段、续传、重试、卡住、重定向、大小与摘要不符、退出码），默认在 dash 与 `bash --posix` 下同时跑（`SEGFETCH_TEST_SHELLS`）。
 - `smoke.mjs`：用 `client/` 已安装的 Playwright，按生产 CSP 加载每个页面（浅色／深色 × 桌面／手机），断言没有控制台错误、失败或越域请求、CSP 违规和横向溢出，正文对比度 ≥ 7，首屏「下载 Mac 版」在第一屏内，「三种用法」三张卡完整显示（桌面一行 3 张、手机 1 栏，文字无裁切，页内链接目标存在），工作流图按设备显示宽版或竖版，频道切换（正式版、预览版、开发版，默认预览版）可点击也可用方向键，开发版一栏的下载链接指向它自己的频道，下载区五张客户端卡（Windows、Linux 为「即将推出」虚线卡，无链接和按钮，网格下一行远程主机提示和预览版的 Linux 主机命令（不带 `--dev`），没有向导式的主机安装步骤），两个「详细信息」（Mac、Android）默认收起、可用 Enter/空格展开收起（展开后 sha256 可见），全部展开时步骤和键值表不溢出、sha256 复制按钮复制的是 sha256，每页页头最右有 GitHub 链接（地址、新标签页、rel、aria-label、20×20 图标、颜色跟随 currentColor），复制按钮复制的是安装命令。`SMOKE_SHOTS=<目录>` 保存截图。`名单匹配后开发版入口给 dev 频道的 Mac 应用和带 `--dev` 的 Linux 主机命令。`SITE_CADDYFILE=<Caddyfile>` 时另核对 CSP 与 VM Caddyfile 站点块逐字相同（不设则跳过这一项）。
-- `test/fixture.mjs` 只为测试生成一次性 Ed25519 密钥和信封；正式签名工具是 `workstation/channel/envelope.mjs`。
+- `test/fixture.mjs` 只为测试生成一次性 Ed25519 密钥和信封；正式签名工具是 `tools/release/lib/envelope.mjs`。
 
 ## 只能在真 Mac 上验证
 

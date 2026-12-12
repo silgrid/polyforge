@@ -1,4 +1,4 @@
-// carries: apps/workstation/channel/envelope.mjs
+// carries: tools/release/lib/envelope.mjs
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, generateKeyPairSync, sign, verify } from 'node:crypto';
@@ -7,9 +7,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { EnvelopeError, MAX_ENVELOPE_BYTES, checkPayload, createEnvelope, keyIdFor, verifyEnvelope } from './envelope.mjs';
+import { EnvelopeError, MAX_ENVELOPE_BYTES, checkPayload, createEnvelope, keyIdFor, verifyEnvelope } from '../lib/envelope.mjs';
 
-const script = fileURLToPath(new URL('./envelope.mjs', import.meta.url));
+const script = fileURLToPath(new URL('../lib/envelope.mjs', import.meta.url));
 const { privateKey, publicKey } = generateKeyPairSync('ed25519');
 const other = generateKeyPairSync('ed25519');
 const privatePem = privateKey.export({ type: 'pkcs8', format: 'pem' });

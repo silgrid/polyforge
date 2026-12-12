@@ -14,8 +14,8 @@
 #          comma-separated
 # The release gate (lib/steps/knob-audit.sh) fails on a knob read in the product that is not listed here, on any env
 # knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.
-SEGFETCH_BACKOFF	env	test	env	workstation/channel/segfetch.sh	retry backoff seconds; SIZE and SHA256 stay mandatory
-SEGFETCH_STALL_SECONDS	env	test	env	workstation/channel/segfetch.sh	stall timeout; SIZE and SHA256 stay mandatory
+SEGFETCH_BACKOFF	env	test	env	site/segfetch.sh	retry backoff seconds; SIZE and SHA256 stay mandatory
+SEGFETCH_STALL_SECONDS	env	test	env	site/segfetch.sh	stall timeout; SIZE and SHA256 stay mandatory
 PF_STATION_TAILSCALE_SERVE	env	trust	env	workstation/service/config.ts	=http: the remote origin is http://<name>, no TLS (the e2e)
 PF_TSBRIDGE_VERBOSE	env	test	none	android/tsbridge/tsbridge.go	=1 keeps tsnet's backend log (Go tests; an Android app process has no settable environment)
 fetchRoots	marker	test	none	android/tsbridge/fetch.go	Go tests replace the native fetch's root pool (nil = system roots)

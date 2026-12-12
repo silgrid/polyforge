@@ -425,7 +425,6 @@ tar tzf "${old}_pf-home.tgz" --wildcards '*.config/polyforge/cli.toml'   # 核�
 WORKSTATION_TEST_REAL_COMPOSE=1 ./test-install-workstation.sh
 TMPDIR=<守护进程可见的目录> unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./test-install-workstation.sh --real
 TMPDIR=<守护进程可见的目录> ./test-install-workstation.sh --dind 23,24,27,29
-unshare -n sh -c 'ip link set lo up && exec "$@"' netns ./channel/test/run-tests.sh
 ./smoke-local.sh polyforge-workstation-kiri:amd64
 ./smoke-local.sh --https polyforge-workstation-kiri:amd64
 ./smoke-local.sh --http-remote polyforge-workstation-kiri:amd64

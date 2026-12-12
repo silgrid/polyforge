@@ -36,7 +36,7 @@ trap 'rm -f "$E/keys/test-private.pem"' EXIT   # the throwaway private key does 
 openssl genpkey -algorithm ed25519 -out "$E/keys/test-private.pem" 2> /dev/null
 openssl pkey -in "$E/keys/test-private.pem" -pubout -out "$E/keys/test-public.pem" 2> /dev/null
 export DIST_CHANNEL=test DIST_KEY_NAME=test DIST_KEY=$E/keys/test-private.pem DIST_PUBKEY=$E/keys/test-public.pem
-export ENVELOPE_MJS=$APPS/workstation/channel/envelope.mjs DRY=0
+export ENVELOPE_MJS=$LIB/envelope.mjs DRY=0
 seed=$(od -An -N4 -tx1 /dev/urandom | tr -d ' \n')
 base=0.0.$(date +%s)
 say "work $E；版本 $base-dev.1..6、$base-rc.1；测试公钥 $(node "$ENVELOPE_MJS" key-id --name test --public-key "$DIST_PUBKEY")"
