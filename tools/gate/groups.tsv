@@ -14,6 +14,8 @@ item	prep	npm	cmd	host	npm ci --prefer-offline --no-audit --no-fund
 item	prep	webui	cmd	host	cd webui && npm ci --prefer-offline --no-audit --no-fund && npm run build
 item	prep	bins	cmd	host	bash tools/gate/lib/bins.sh
 group	Q	never	always
+item	Q	arch-lint	cmd	host	node tools/archlint/archlint.mjs
+item	Q	arch-test	cmd	host	node --test tools/archlint/arch.test.mjs
 item	Q	ui-literals	cmd	host	python3 -I tools/release/lib/smoke/ui-literals.py --root apps/client/src tools/release/lib/smoke/ui-check.mjs
 item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/client workstation=apps/workstation site=apps/site android=apps/android ios=apps/ios packages=packages
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh

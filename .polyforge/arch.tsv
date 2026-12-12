@@ -1,0 +1,30 @@
+# module	path	layer	allowed (layers above 0 also see kernel, contract and events)
+kernel	packages/kernel/**	0	-
+contract	packages/contract/**	0	kernel
+events	packages/events/**	0	kernel
+settings	packages/settings/**	1	-
+identity	packages/identity/**	1	settings
+hub	packages/hub/**	2	settings identity
+workspace	packages/workspace/**	2	settings hub
+workitem	packages/workitem/**	3	hub workspace
+memory	packages/memory/**	3	hub workspace
+workflow	packages/workflow/**	3	workspace hub
+files	packages/files/**	3	workspace identity
+session	packages/session/**	3	settings workspace identity
+messaging	packages/messaging/**	4	hub session identity
+execution	packages/execution/**	5	session workflow workitem memory messaging hub workspace settings identity
+host	packages/host/**	5	settings hub workspace
+ui-kit	packages/ui/src/kit/**	6	-
+ui-session	packages/ui/src/session/**	6	ui-kit session/model
+ui-workitem	packages/ui/src/workitem/**	6	ui-kit workitem/model
+ui-memory	packages/ui/src/memory/**	6	ui-kit memory/model
+ui-workflow	packages/ui/src/workflow/**	6	ui-kit workflow/model
+ui-workspace	packages/ui/src/workspace/**	6	ui-kit workspace/model
+ui-settings	packages/ui/src/settings/**	6	ui-kit settings/model
+ui-host	packages/ui/src/host/**	6	ui-kit ui-hub host/model
+ui-hub	packages/ui/src/hub/**	6	ui-kit hub/model
+ui-files	packages/ui/src/files/**	6	ui-kit files/model
+ui-messaging	packages/ui/src/messaging/**	6	ui-kit messaging/model
+ui-execution	packages/ui/src/execution/**	6	ui-kit ui-session ui-workflow execution/model
+ui	packages/ui/**	6	ui-*
+apps	apps/**	7	*

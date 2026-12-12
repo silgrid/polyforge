@@ -1,0 +1,141 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdtempSync, mkdirSync, rmSync, readFileSync, writeFileSync, copyFileSync } from 'node:fs';
+import { join, dirname, resolve } from 'node:path';
+import { tmpdir } from 'node:os';
+
+const lint = resolve('tools/archlint/archlint.mjs');
+const move = resolve('tools/archmove/archmove.mjs');
+const map = 'tools/archmove/files.tsv';
+const pending = '.polyforge/arch-pending.tsv';
+function repo(t, files, rows = []) {
+  const cwd = mkdtempSync(join(tmpdir(), 'arch-'));
+  t.after(() => rmSync(cwd, { recursive: true, force: true }));
+  const git = (...args) => execFileSync('git', args, { cwd, encoding: 'utf8' });
+  const write = (p, text) => {
+    mkdirSync(dirname(join(cwd, p)), { recursive: true });
+    writeFileSync(join(cwd, p), text);
+  };
+  const read = p => readFileSync(join(cwd, p), 'utf8');
+  const run = (...args) => {
+    const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env: { ...process.env, GATE_BASE: '' } });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout;
+  };
+  const fails = (...args) => {
+    const r = spawnSync(process.execPath, args, { cwd, encoding: 'utf8', env: { ...process.env, GATE_BASE: '' } });
+    assert.equal(r.status, 1);
+    return r.stderr;
+  };
+  git('init', '-q');
+  write(map, rows.map(r => r.join('\t') + '\n').join(''));
+  write(pending, '');
+  copyFileSync('.polyforge/arch.tsv', join(cwd, '.polyforge/arch.tsv'));
+  for (const [p, text] of Object.entries(files)) write(p, text);
+  const commit = () => {
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
+  };
+  commit();
+  return { run, fails, git, read, write, commit };
+}
+
+test('canonical source and destination identify each edge, including type imports and JS', t => {
+  const { run } = repo(t, {
+    'packages/kernel/src/model/x.ts': `import type {X} from 'node:fs'; import '../store/s.ts'; import('@polyforge/contract');`,
+    'packages/kernel/src/store/s.ts': `export * from '../service/s.ts';`,
+    'packages/kernel/src/service/s.ts': `import 'node:http';`,
+    'packages/workspace/src/index.mjs': `export * from '@polyforge/hub'; require('../../identity/src/x.ts');`,
+    'packages/workitem/src/model/x.ts': `type S = import('../../service/a.ts').A;`,
+    'packages/hub/src/index.ts': `import '@polyforge/workspace';`,
+    'packages/settings/src/index.ts': `import '../../../apps/pf/src/main.ts';`,
+    'apps/pf/src/main.ts': `import '@polyforge/session'; import '@polyforge/contract/deep';`,
+    'packages/ui/src/execution/index.ts': `import '../session/index.ts'; import '../host/index.ts';`,
+    'internal/hub/h.go': `package hub\nimport (\n x "example/internal/execution"\n)`,
+    'packages/memory/test/read.test.ts': `test('PF321 reads', () => {}); it('M04 formats', f)`,
+    'internal/aihub/h_test.go': `package aihub\nfunc TestW123Read(t *testing.T) {}`,
+    'apps/a/a.ts': 'export const n=1;', 'apps/b/b.ts': 'export const n=1;',
+  });
+  const rows = run(lint, '--list');
+  for (const issue of [/model.*node:fs/, /model.*store\/s/, /store.*service\/s/, /http.*node:http/,
+    /edge.*kernel.*contract/, /edge.*workspace.*identity/, /edge.*hub.*workspace/, /edge.*settings.*apps/,
+    /deep.*apps\/pf.*contract/, /edge.*ui-execution.*ui-host/, /edge.*internal\/hub.*execution/,
+    /name.*PF321/, /name.*M04/, /name.*TestW123Read/, /duplicate.*a\.ts.*b\.ts/]) assert.match(rows, issue);
+  assert.doesNotMatch(rows, /edge.*workspace.*hub|edge.*ui-execution.*ui-session|deep.*session/);
+});
+
+test('missing rows in old trees are errors, new domain files including reach are owned', t => {
+  const { fails } = repo(t, {
+    'packages/pf-engine/missing.ts': 'a', 'webui/missing.css': 'b', 'workflows/develop/unknown': 'c',
+    'packages/contract/test/reach.test.ts': 'd', 'packages/contract/test/reach-extra.ts': 'e',
+  });
+  const errors = fails(lint);
+  for (const file of ['missing.ts', 'missing.css', 'unknown']) assert.ok(errors.includes(file));
+  assert.doesNotMatch(errors, /reach/);
+});
+
+test('a changed target is new debt, stale rows can only be removed, editing the baseline cannot bless debt', t => {
+  const p = 'packages/kernel/src/a.ts';
+  const { run, fails, read, write, commit } = repo(t, { [p]: `import '@polyforge/hub';` });
+  const before = run(lint, '--list');
+  assert.match(fails(lint), /hub/);
+  write(pending, before);
+  assert.match(fails(lint), /pending/);
+  commit();
+  assert.match(fails(lint), /pending added/);
+  const clean = repo(t, { [p]: `import '@polyforge/hub';`, [pending]: before });
+  clean.run(lint);
+  clean.write(p, `import '@polyforge/workitem';`);
+  assert.match(clean.fails(lint, '--prune'), /workitem/);
+  assert.equal(clean.read(pending), before);
+  clean.write(p, 'export {};');
+  assert.match(clean.fails(lint), /stale/);
+  clean.run(lint, '--prune');
+  assert.equal(clean.read(pending), '');
+  clean.run(lint);
+});
+
+test('moves rewrite imports, calculated paths, split path literals and whole workspace references once', t => {
+  const old = 'packages/pf-cli';
+  const kernel = `${old}/src/kernel/command.ts`;
+  const file = `${old}/src/verbs/doctor/host.ts`;
+  const boot = 'apps/workstation/bundle/build.mjs';
+  const { run, git, read, write } = repo(t, {
+    [kernel]: `const spec = '../verbs/' + dir + '/index.ts'; import './flags.ts';`,
+    [`${old}/src/kernel/flags.ts`]: `export * from '../verbs/doctor/host.ts';`,
+    [`${old}/src/verbs/doctor/index.ts`]: `export * from './host.ts';`,
+    [file]: `import '../../kernel/flags.ts'; import 'node:http';`,
+    [`${old}/package.json`]: '{"name":"@polyforge/pf-cli"}',
+    'package.json': '{"workspaces":["packages/*"]}',
+    [boot]: `join(repo,'packages','pf-cli','src','kernel'); import '../../../packages/pf-cli/src/kernel/command.ts';`,
+    'AGENTS.md': file, 'tools/gate/groups.tsv': `bash tools/test-unit.sh ${old}`,
+    '.polyforge/verify-scope.conf': `component=cli|${old}\n`,
+    'test/path_test.go': `p := filepath.Join(root, "packages", "pf-cli", "src", "kernel")`,
+    'conformance/golden/x.meta.json': `{"command":"node ${kernel}"}`,
+  }, [
+    ...['src/kernel/command.ts', 'src/kernel/flags.ts', 'src/verbs/doctor/index.ts', 'package.json']
+      .map(p => [`${old}/${p}`, 'apps', 'M12', `apps/pf/${p}`, '-']),
+    [file, 'host', 'M08', 'packages/host/src/doctor/host.ts', '-'],
+    [boot, 'apps', 'M08', 'apps/station/bundle/build.mjs', '-'],
+  ]);
+  const before = run(lint, '--list');
+  run(move, 'M08');
+  assert.equal(read('AGENTS.md'), 'packages/host/src/doctor/host.ts');
+  assert.match(read(`${old}/src/kernel/flags.ts`), /host\/src\/doctor\/host.ts/);
+  assert.equal(run(lint, '--list'), before);
+  run(move, 'M12');
+  assert.match(read('apps/station/bundle/build.mjs'), /'apps',\s*'pf',\s*'src',\s*'kernel'/);
+  assert.match(read('test/path_test.go'), /"apps", "pf"/);
+  assert.match(read('apps/pf/src/kernel/command.ts'), /\.\.\/verbs\//);
+  assert.match(read('conformance/golden/x.meta.json'), /apps\/pf\/src\/kernel/);
+  assert.match(read('.polyforge/verify-scope.conf'), /apps\/pf/);
+  assert.match(read('tools/gate/groups.tsv'), /apps\/pf/);
+  assert.ok(JSON.parse(read('package.json')).workspaces.includes('apps/pf'));
+  git('add', '.');
+  run(move, 'M12');
+  assert.equal(git('diff'), '');
+  write('AGENTS.md', file);
+  run(move, 'M08');
+  assert.equal(git('diff'), '');
+});
