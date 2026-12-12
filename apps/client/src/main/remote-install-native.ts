@@ -7,9 +7,8 @@ import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
 import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart } from '../shared/native-remote.ts';
 import { isRecord } from '../shared/wire.ts';
-import type { Channel } from './channel.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
-import { nativeIntentKey, ordinaryInstallFlow, type ApproveNativeRootSetup } from './native-ordinary-install.ts';
+import { nativeIntentKey, ordinaryInstallFlow, type NativeSetupApproval } from './native-ordinary-install.ts';
 import { pollHostOp, resumeHostOp, retiredInstall, startHostOp } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { inspectUninstall, lifecycleRequestOffer, sendLifecycleRequest, verifyUninstallStart } from './remote-install-lifecycle.ts';
@@ -72,13 +71,15 @@ export type NativeDesktop = {
   version(origin: string): Promise<unknown>;
   confirm(target: SshTarget, input: NativeStart | { kind: 'uninstall'; version: string }): Promise<boolean>;
   confirmRequest(target: SshTarget, request: NativeRequestAction, operation: NativeRequestTarget): Promise<boolean>;
-  ordinary?: Readonly<{ channel: Channel; approveRootSetup: ApproveNativeRootSetup }>;
 };
 
 export function nativeUIFlow(input: {
   desktop: NativeDesktop; userData: string; target: SshTarget; hostKey: SshHostKey; connection: SshConnection; open: NativeDeps['open'];
+  ordinaryApproval?: Omit<NativeSetupApproval, 'open'> & {
+    open(connection: SshConnection, ...args: Parameters<NativeSetupApproval['open']>): ReturnType<NativeSetupApproval['open']>;
+  };
 }) {
-  const { desktop, userData, target, hostKey, connection, open } = input;
+  const { desktop, userData, target, hostKey, connection, open, ordinaryApproval } = input;
   const transport = { exec: connection.execArgv.bind(connection) };
   const newId = () => `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(8).toString('hex')}`;
   const dir = join(userData, 'native-operations');
@@ -115,9 +116,14 @@ export function nativeUIFlow(input: {
     minHost: NATIVE_MIN_HOST,
     open,
   });
-  // A normal SSH exec cannot provide system approval separately from the raw archive stream.
+  // Ordinary SSH exec does not establish a safe server-side path for authentication input.
   const ordinary = target.user !== 'root' ? ordinaryInstallFlow({
-    ...desktop.ordinary, transport, userData, target, hostKey, clientVersion: desktop.clientVersion, newId,
+    approval: ordinaryApproval && {
+      channel: ordinaryApproval.channel,
+      live: () => connection.alive && ordinaryApproval.live(),
+      prompt: request => ordinaryApproval.prompt(request),
+      open: (...args) => ordinaryApproval.open(connection, ...args),
+    }, transport, userData, target, hostKey, clientVersion: desktop.clientVersion, newId,
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
   return { root, ordinary };

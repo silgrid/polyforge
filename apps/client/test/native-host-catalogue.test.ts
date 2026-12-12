@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import { maxEnvelopeBytes } from '@polyforge/shared';
 import { readNativeHostCatalogue } from '../src/main/native-host-catalogue.ts';
 import type { Channel } from '../src/main/channel.ts';
-import { verifiedRootSetup } from '../src/main/root-setup-staging.ts';
+import { rootFetchSetup } from '../src/main/root-setup-staging.ts';
 import { testChannel } from './fixtures/channel-keys.ts';
 
 const { channel, envelope } = testChannel('dev');
@@ -49,7 +49,7 @@ test('selects by release order and returns the original signed bytes for ordinar
   assert.equal(found.sha256, p.sha256);
   assert.equal(found.url, `${channel.origin}/channels/rc/bundle/linux-arm64/${version}/polyforge-host-${version}-linux-arm64.tar`);
   assert.deepEqual(found.envelope, original);
-  const setup = verifiedRootSetup(found.channel)({ ...found, account: 'fixture', clientVersion: options.clientVersion, remote: true });
+  const setup = rootFetchSetup(pin('rc'))(found, { name: 'fixture', uid: '1000', home: '/home/fixture' }, options.clientVersion);
   assert.equal(setup.sha256, found.sha256);
 });
 

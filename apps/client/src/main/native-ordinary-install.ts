@@ -10,7 +10,9 @@ import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { checkHostOpId, isHostOpSource, isHostVersion } from './hostop-paths.ts';
 import { inspectOrdinaryInstall, startOrdinaryInstall, verifyRelease, type HostOpRequest, type HostOpTransport } from './hostop-transport.ts';
 import { privateDirectory, readPrivateFile, writePrivateAtomic } from './private-file.ts';
-import { verifiedRootSetup, type RootSetupSelection } from './root-setup-staging.ts';
+import type { NativeHostCandidate } from './native-host-catalogue.ts';
+import { approveNativeRootSetup, type PromptNativeSetup, type SetupChannel } from './native-sudo-approval.ts';
+import { rootFetchSetup, type RootSetupSelection } from './root-setup-staging.ts';
 
 export function nativeIntentKey(target: SshTarget, key: SshHostKey): string {
   return createHash('sha256').update(JSON.stringify([target.host, target.port, target.user, key.fingerprint])).digest('hex');
@@ -20,16 +22,11 @@ type Account = Readonly<{ uid: string; home: string }>;
 type InstallOp = Extract<HostOpRequest, { kind: 'install' }>;
 type Intent = { account: Account; op: InstallOp; signed: Omit<RootSetupSelection, 'version'>;
   phase: 'approval-pending' | 'declined' | 'preparing' | 'launch-pending' | 'launched' };
-export type OrdinaryApproval = 'completed' | 'declined' | 'unknown';
-
-// Main only. The provider must bind the pinned SSH identity and exact argv to one system approval, and stream only archive bytes on stdin.
-export type ApproveNativeRootSetup = (request: Readonly<{
-  target: Readonly<SshTarget>; hostKey: Readonly<SshHostKey>; uid: string; argv: readonly string[]; archive: Uint8Array;
-}>) => Promise<OrdinaryApproval>;
-
-type PackageInput = Readonly<{ selection: RootSetupSelection; envelope: Uint8Array; archive: Uint8Array; url: string }>;
-type Input = { transport: HostOpTransport; prepareTransport?: HostOpTransport; userData: string; target: SshTarget; hostKey: SshHostKey; channel?: Channel;
-  clientVersion: string; newId(): string; approveRootSetup?: ApproveNativeRootSetup };
+export type NativeSetupApproval = Readonly<{
+  channel: Channel; prompt: PromptNativeSetup; open: SetupChannel; live(): boolean;
+}>;
+type Input = { transport: HostOpTransport; prepareTransport?: HostOpTransport; userData: string; target: SshTarget; hostKey: SshHostKey;
+  clientVersion: string; newId(): string; approval?: NativeSetupApproval };
 
 const homeName = /^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*(?![\s\S])/;
 const uidNumber = /^[1-9][0-9]{0,9}(?![\s\S])/;
@@ -41,17 +38,16 @@ mode=$(/usr/bin/stat -c %a -- "$1")
 for path in "$3" "$4"; do
   [ "$(/usr/bin/realpath -m -- "$path")" = "$path" ] && [ ! -e "$path" ] && [ ! -L "$path" ] || exit 1
 done
-for tool in /usr/bin/python3 /usr/bin/sudo /usr/bin/setsid /usr/bin/nohup; do
+for tool in /usr/bin/python3 /usr/bin/curl /usr/bin/sudo /usr/bin/setsid /usr/bin/nohup; do
   [ -x "$tool" ] || exit 1
 done`;
 
-/** Only construct with the desktop's verified SSH login, pinned channel and a dedicated approval provider (if available). */
-export function ordinaryInstallFlow({ transport, prepareTransport = transport, userData, target: where, hostKey: key, channel, clientVersion, newId, approveRootSetup }: Input) {
+/** Main only. Work is scoped to one already pinned SSH login. */
+export function ordinaryInstallFlow({ transport, prepareTransport = transport, userData, target: where, hostKey: key, clientVersion, newId, approval }: Input) {
   const target = Object.freeze({ ...where }), hostKey = Object.freeze({ ...key });
   const dir = join(userData, `native-ordinary-${nativeIntentKey(target, hostKey)}`);
   const path = join(dir, 'intent.json');
-  const verify = channel && approveRootSetup ? verifiedRootSetup(channel) : undefined;
-  const channelOrigin = channel?.origin;
+  const verify = approval && rootFetchSetup(approval.channel);
 
   async function read(argv: readonly string[]) {
     const r = await transport.exec(argv, null);
@@ -91,21 +87,14 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
   }
 
   return {
-    async start(input: PackageInput): Promise<void> {
-      if (!approveRootSetup || !verify) throw new NativeClientError('尚无独立的系统管理员批准通道或受信频道；未启动首装。');
+    async start(input: NativeHostCandidate): Promise<void> {
+      if (!approval || !verify || !approval.live()) throw new NativeClientError('尚无受信的管理员批准通道；未启动首装。');
+      const candidate = { ...input, channel: { ...input.channel }, selection: { ...input.selection }, envelope: Buffer.from(input.envelope) };
       if (await privateDirectory(fs, dir, false)) throw new NativeClientError('已有首装记录，请核对进度，不会自动重发。');
-      const selection = { ...input.selection }, { version, platform, minClient } = selection;
-      const { argv, sha256 } = verify({ selection, envelope: input.envelope, account: target.user, clientVersion, remote: true });
-      if (compareReleaseVersions(version, NATIVE_MIN_HOST) < 0) throw new NativeClientError('选定制品早于客户端支持的原生版本。');
-      const url = new URL(input.url);
-      const filename = `polyforge-host-${version}-${platform.replace('/', '-')}.tar`;
-      if (url.protocol !== 'https:' || url.origin !== channelOrigin || url.username || url.password || url.search || url.hash ||
-          !url.pathname.endsWith(`/${filename}`)) throw new NativeClientError('原生制品地址不属于受信频道。');
-      if (!input.archive.byteLength || input.archive.byteLength > 512 * 1024 * 1024) throw new NativeClientError('原生制品大小无效。');
-      const archive = Buffer.from(input.archive);
-      if (createHash('sha256').update(archive).digest('hex') !== sha256) throw new NativeClientError('原生制品摘要与签名不符。');
-
       const account = await identity();
+      const setup = verify(candidate, { ...account, name: target.user }, clientVersion);
+      const { selection: { version, platform, minClient }, sha256 } = setup;
+      if (compareReleaseVersions(version, NATIVE_MIN_HOST) < 0) throw new NativeClientError('选定制品早于客户端支持的原生版本。');
       const { install, state } = layout(account);
       const machine = await read(['/usr/bin/uname', '-sm']);
       if (machine !== (platform === 'linux/amd64' ? 'Linux x86_64' : 'Linux aarch64')) throw new NativeClientError('SSH 主机平台与选定制品不符。');
@@ -133,22 +122,26 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
       const parent = await fs.open(userData, 'r');
       try { await parent.sync(); } finally { await parent.close(); }
 
-      const approval = await Promise.resolve().then(() => approveRootSetup(Object.freeze({ target, hostKey, uid: account.uid, argv, archive })))
-        .catch(() => 'unknown');
-      if (approval === 'declined') {
+      const outcome = await approveNativeRootSetup({ target, hostKey, setup }, () => approval.live(), request => approval.prompt(request), async (...args) => {
+        const fresh = await identity();
+        if (args[3].aborted || fresh.uid !== account.uid || fresh.home !== account.home || !approval.live()) throw new Error('install identity changed');
+        return approval.open(...args);
+      });
+      if (outcome === 'declined') {
         await save({ ...intent, phase: 'declined' });
         throw new NativeClientError('管理员未批准；没有准备制品或启动安装。');
       }
-      if (approval !== 'completed') throw new NativeClientError('管理员操作结果不明；不会自动重发或启动安装。');
+      if (outcome !== 'completed') throw new NativeClientError('管理员操作结果不明；不会自动重发或启动安装。');
       await save({ ...intent, phase: 'preparing' });
       const fresh = await identity();
-      if (fresh.uid !== account.uid || fresh.home !== account.home) throw new NativeClientError('安装账户已变更；没有启动安装。');
+      if (fresh.uid !== account.uid || fresh.home !== account.home || !approval.live()) throw new NativeClientError('安装账户或会话已变更；没有启动安装。');
       const installed = await prepareHostOpRelease(prepareTransport, `${install}/releases`,
-        { version, platform, sha256, source: { type: 'channel', url: url.href } }, { minClient });
+        { version, platform, sha256, source: { type: 'channel', url: candidate.url } }, { minClient });
       if (installed !== op.releaseDir) throw new NativeClientError('制品路径与所选版本不符。');
       const launchAccount = await identity();
-      if (launchAccount.uid !== account.uid || launchAccount.home !== account.home) throw new NativeClientError('安装账户已变更；没有启动安装。');
+      if (launchAccount.uid !== account.uid || launchAccount.home !== account.home || !approval.live()) throw new NativeClientError('安装账户或会话已变更；没有启动安装。');
       await save({ ...intent, phase: 'launch-pending' });
+      if (!approval.live()) throw new NativeClientError('安装会话已关闭；没有启动安装。');
       try { await startOrdinaryInstall(transport, op, account.uid, intent.signed); }
       catch { throw new NativeClientError('未确认启动；请仅查看进度，客户端不会自动重发。'); }
       await save({ ...intent, phase: 'launched' });
