@@ -123,6 +123,17 @@ test('first install requires the exact ordinary UID and archive, and refuses to 
   await assert.rejects(prepareHostOpRelease(transport, root, artifact, binding), /cannot be published/);
 });
 
+test('ordinary upgrade rechecks the archive bytes on reuse and refuses a different UID', linux, async t => {
+  const { root, home, uid, pack, transport, release, archive } = fixture(t, true);
+  const binding = { home, uid, upgrade: true } as const;
+  const artifact = pack();
+  await assert.rejects(prepareHostOpRelease(transport, root, artifact, { ...binding, uid: uid === '1000' ? '1001' : '1000' }), /cannot be published/);
+  assert.equal(await prepareHostOpRelease(transport, root, artifact, binding), release);
+  assert.equal(await prepareHostOpRelease(transport, root, artifact, binding), release);
+  writeFileSync(archive, 'different fixture bytes');
+  await assert.rejects(prepareHostOpRelease(transport, root, artifact, binding), /digest mismatch/);
+});
+
 test('channel descriptors go over argv, and non-HTTPS, proxy credentials and invalid paths do not reach the transport', async () => {
   const calls: string[][] = [];
   const transport: HostOpTransport = {

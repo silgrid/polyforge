@@ -84,11 +84,11 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
 
 type ExpectedReleaseFields = Readonly<{ platform: string; minClient: string }>;
 
-export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest): Promise<void> {
+export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, uid?: string): Promise<void> {
   if (op.kind === 'uninstall' && (mode !== 'linux-root' || !await isRootHostOpAccount(transport))) {
     throw new Error('uninstall requires direct root SSH');
   }
-  await launch(transport, mode, op, buildHostOpArgv(op));
+  await launch(transport, mode, op, buildHostOpArgv(op), undefined, uid);
 }
 
 export async function startOrdinaryInstall(transport: HostOpTransport, op: Extract<HostOpRequest, { kind: 'install' }>,
@@ -101,9 +101,7 @@ export async function startOrdinaryInstall(transport: HostOpTransport, op: Extra
   const { argv } = buildHostOpLaunch('linux-user', buildHostOpArgv(op));
   await verifyRelease(transport, 'linux-user', op.releaseDir, op.to, op.releaseSource, expected);
   if (!live()) throw new Error('ordinary install session closed');
-  // Bind the login UID in the same command that launches ordinary-account bytes.
-  const result = await transport.exec([argv[0]!, argv[1]!, '[ "$(/usr/bin/id -u)" = "$1" ] && [ "$(/usr/bin/id -ru)" = "$1" ] || exit 1\nshift\n' + argv[2],
-    argv[3]!, uid, ...argv.slice(4)], null);
+  const result = await transport.exec(withLoginUid(argv, uid), null);
   if (result.code !== 0) throw new Error('ordinary host-op launch not confirmed');
 }
 
@@ -142,11 +140,19 @@ export async function verifyRelease(transport: HostOpTransport, mode: RemoteMode
   if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version, expected), source)) throw new Error('host-op release provenance mismatch');
 }
 
-async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[], dir = hostOpPath(op.releaseDir, 'release directory')): Promise<void> {
+// Bind the login UID in the same command that launches ordinary-account bytes.
+function withLoginUid(argv: string[], uid: string): string[] {
+  if (!/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || Number(uid) >= 0xffffffff) throw new Error('invalid ordinary host-op UID');
+  return [argv[0]!, argv[1]!, '[ "$(/usr/bin/id -u)" = "$1" ] && [ "$(/usr/bin/id -ru)" = "$1" ] || exit 1\nshift\n' + argv[2],
+    argv[3]!, uid, ...argv.slice(4)];
+}
+
+async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[],
+  dir = hostOpPath(op.releaseDir, 'release directory'), uid?: string): Promise<void> {
   const invocation = buildHostOpLaunch(mode, argv);
   await verifyRelease(transport, mode, dir, posix.basename(dir), op.releaseSource);
   if (op.kind === 'rollback') await verifyRelease(transport, mode, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
-  const result = await transport.exec(invocation.argv, null);
+  const result = await transport.exec(mode === 'linux-user' && uid ? withLoginUid(invocation.argv, uid) : invocation.argv, null);
   if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
 }
 
@@ -366,9 +372,13 @@ function inspectSnapshot(op: HostOpRequest, argv: string[], files: HostOpFiles, 
 }
 
 export async function inspectHostOp(transport: HostOpTransport, op: HostOpRequest, files: HostOpFiles,
-  recovery?: HostOpRecovery, reread?: () => Promise<HostOpFiles>): Promise<HostOpInspection> {
+  recovery?: HostOpRecovery, reread?: () => Promise<HostOpFiles>, retryStuck = false): Promise<HostOpInspection> {
   const argv = buildHostOpArgv(op);
-  const initial = inspectSnapshot(op, argv, files);
+  const inspect = (snapshot: HostOpFiles, attempt = 0) => {
+    const view = inspectSnapshot(op, argv, snapshot, attempt);
+    return retryStuck && view.status === 'stuck' && matchesIntent(view.state, op, argv) ? { ...view, status: 'active' as const } : view;
+  };
+  const initial = inspect(files);
   if (initial.status !== 'active') return initial;
   let { events } = initial;
   const { state } = initial;
@@ -378,7 +388,7 @@ export async function inspectHostOp(transport: HostOpTransport, op: HostOpReques
   if (reread) {
     // The old owner can append its terminal just before exiting, or a new owner may have claimed the lock.
     const fresh = await reread();
-    const latest = inspectSnapshot(op, argv, fresh, state.attempt);
+    const latest = inspect(fresh, state.attempt);
     if (latest.status !== 'active') return latest;
     events = latest.events;
     if (fresh.stateJson !== files.stateJson || fresh.eventJsonl !== files.eventJsonl) return { status: 'waiting', events };
@@ -390,15 +400,16 @@ export async function inspectHostOp(transport: HostOpTransport, op: HostOpReques
 }
 
 export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
-  recovery?: HostOpRecovery): Promise<HostOpInspection> {
+  recovery?: HostOpRecovery, retryStuck = false): Promise<HostOpInspection> {
   const read = () => readHostOpFiles(transport, hostDir, op.id);
-  return inspectHostOp(transport, op, await read(), recovery, read);
+  return inspectHostOp(transport, op, await read(), recovery, read, retryStuck);
 }
 
-export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, decision: HostOpResume): Promise<void> {
+export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, decision: HostOpResume, uid?: string): Promise<void> {
   const canonical = buildHostOpArgv(op);
   const argv = [...canonical, '--resume'];
-  if (decision.status !== 'resume' || decision.state.phase === 'stuck' || !matchesIntent(decision.state, op, canonical) ||
+  if (decision.status !== 'resume' || (decision.state.phase === 'stuck' && !(mode === 'linux-user' && uid &&
+      (op.kind === 'upgrade' || op.kind === 'rollback'))) || !matchesIntent(decision.state, op, canonical) ||
       !sameCommand(decision.argv, argv)) {
     throw new Error('invalid host-op resume decision');
   }
@@ -418,7 +429,7 @@ export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode,
     throw new Error('uninstall recovery cannot establish the installation location');
   }
   // The snapshot is advisory: only claimHostOp on the host can authorize execution.
-  await launch(transport, mode, op, argv);
+  await launch(transport, mode, op, argv, undefined, uid);
 }
 
 export async function isRootHostOpAccount(transport: HostOpTransport): Promise<boolean> {

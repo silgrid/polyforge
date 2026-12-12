@@ -1499,7 +1499,8 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const rollback = input.kind === 'rollback';
     const action = rollback ? '回滚' : input.kind === 'install' ? '安装' : '升级';
     const detail = rollback ? `若旧版不能读取现有数据，将恢复快照 ${input.previous.snapshot}，之后写入的数据会移入隔离区。`
-      : '仅在你信任这台主机上的开发版文件时继续。初次安装以 root 运行主机。';
+      : target.user === 'root' ? '仅在你信任这台主机上的开发版文件时继续。初次安装以 root 运行主机。'
+        : '仅在你信任此安装账户中的开发包时继续。升级会重启主机服务。';
     const { response } = await appUpdateDialog({ type: 'warning', message: `在 ${target.user}@${target.host}:${target.port} ${action}到 ${rollback ? input.previous.version : input.version}？`,
       detail, buttons: ['取消', action], defaultId: 0, cancelId: 0 });
     return response === 1;
@@ -1507,7 +1508,7 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   async confirmRequest(target, request, operation) {
     const action = request === 'force' ? '强制继续' : '取消主机操作';
     const impact = request === 'force' ? '不再等待主机空闲；正在运行的工作可能中断。' : '仅在主机仍处于本次等待窗口时接受取消。';
-    const { response } = await appUpdateDialog({ type: 'warning', message: `向 root@${target.host}:${target.port} 请求${action}？`,
+    const { response } = await appUpdateDialog({ type: 'warning', message: `向 ${target.user}@${target.host}:${target.port} 请求${action}？`,
       detail: `操作 ${operation.id}（第 ${operation.attempt} 次尝试）。${impact}`,
       buttons: ['返回', action], defaultId: 0, cancelId: 0 });
     return response === 1;

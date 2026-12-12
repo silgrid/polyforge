@@ -40,7 +40,8 @@ export async function verifyUninstallStart(transport: HostOpTransport, op: Extra
   }
 }
 
-export async function lifecycleRequestOffer(transport: HostOpTransport, op: HostOpRequest, inspection: HostOpInspection): Promise<NativeRequestTarget | undefined> {
+export async function lifecycleRequestOffer(transport: HostOpTransport, op: HostOpRequest, inspection: HostOpInspection,
+  ordinaryReleases?: string): Promise<NativeRequestTarget | undefined> {
   if (inspection.status !== 'running') return;
   const { state, events } = inspection;
   if (state.phase !== 'running' || state.requestsClosed || state.request === 'cancel' ||
@@ -49,19 +50,22 @@ export async function lifecycleRequestOffer(transport: HostOpTransport, op: Host
   if (last?.ev !== 'wait' || last.detail !== 'host-busy' || last.step !== state.step || last.attempt !== state.attempt) return;
   const script = buildHostOpArgv(op)[1];
   const version = op.releaseDir.slice(op.releaseDir.lastIndexOf('/') + 1);
-  if (!op.releaseDir.startsWith(`${rootInstall}/releases/`) || !await isRootHostOpAccount(transport)) return;
+  const releases = ordinaryReleases ?? `${rootInstall}/releases`;
+  const mode = ordinaryReleases ? 'linux-user' : 'linux-root';
+  if (ordinaryReleases ? op.releaseDir !== `${releases}/${version}` || (op.kind !== 'upgrade' && op.kind !== 'rollback') :
+    !op.releaseDir.startsWith(`${releases}/`) || !await isRootHostOpAccount(transport)) return;
   try {
-    await verifyRelease(transport, 'linux-root', op.releaseDir, version, op.releaseSource);
-    if (op.kind === 'rollback') await verifyRelease(transport, 'linux-root', `${rootInstall}/releases/${op.to}`, op.to, op.targetSource);
+    await verifyRelease(transport, mode, op.releaseDir, version, op.releaseSource);
+    if (op.kind === 'rollback') await verifyRelease(transport, mode, `${releases}/${op.to}`, op.to, op.targetSource);
   } catch { return; }
   if (!await supports(transport, script, 'request')) return;
   return { id: state.id, attempt: state.attempt };
 }
 
 export async function sendLifecycleRequest(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
-  shown: NativeRequestTarget, action: NativeRequestAction): Promise<boolean> {
-  if (hostDir !== rootHostDir || shown.id !== op.id || (action !== 'force' && action !== 'cancel')) return false;
-  const offer = await lifecycleRequestOffer(transport, op, await pollHostOp(transport, hostDir, op));
+  shown: NativeRequestTarget, action: NativeRequestAction, ordinaryReleases?: string): Promise<boolean> {
+  if ((!ordinaryReleases && hostDir !== rootHostDir) || shown.id !== op.id || (action !== 'force' && action !== 'cancel')) return false;
+  const offer = await lifecycleRequestOffer(transport, op, await pollHostOp(transport, hostDir, op), ordinaryReleases);
   if (!offer || offer.attempt !== shown.attempt) return false;
   const entry = buildHostOpArgv(op).slice(0, 2);
   return requestHostOp({ async request(_dir, id, attempt, request) {
