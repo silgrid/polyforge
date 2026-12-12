@@ -88,7 +88,8 @@ test('the newest of the chosen channel and every steadier one is offered, with t
         const found = live[name];
         if (found === undefined) return { status: 404, body: Buffer.alloc(0) };
         if (typeof found === 'number') return { status: found, body: Buffer.alloc(0) };
-        return { status: 200, body: keys.envelope(macPayload(found, { channel: name })) };
+        const [version, arch = 'arm64'] = found.split(' ');
+        return { status: 200, body: keys.envelope(macPayload(version, { channel: name, arch })) };
       },
       async ask(offer) { calls.push(offer); return 'later'; }, notice(message) { calls.push(message); }, copy() {}, openExternal() {},
       async runInstall() {}, changed() {},
@@ -104,6 +105,13 @@ test('the newest of the chosen channel and every steadier one is offered, with t
   // A channel with no mac app is passed over; one that cannot be read fails the check (no half answer).
   assert.equal((await run({ rc: '0.3.0-rc.4' })).result.status, 'offered');
   assert.equal((await run({ dev: 503, rc: '0.3.0-rc.4' })).result.status, 'failed');
+  // A tie goes to the chosen channel, the first one read.
+  ({ calls } = await run({ dev: '0.3.0-rc.4', rc: '0.3.0-rc.4' }));
+  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-dev.sh | sh');
+  // A mac app for another architecture is passed over like a missing one, even when it is newer.
+  ({ result, calls } = await run({ dev: '0.3.0-rc.5 x64', rc: '0.3.0-rc.4' }));
+  assert.deepEqual(result, { status: 'offered', current: '0.3.0-rc.4.dev.2', version: '0.3.0-rc.4' });
+  assert.equal((calls[0] as { command: string }).command, 'curl -fsSL https://www.example.test/install-mac-rc.sh | sh');
 });
 
 test('the channel is read at each check: a switch applies to the next one', async () => {

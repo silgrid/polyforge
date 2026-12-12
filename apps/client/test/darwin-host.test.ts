@@ -168,6 +168,11 @@ test('developer builds need their .sha256; the newest newer candidate is offered
   assert.equal(pickOffer(A, dev)?.version, local);
   assert.equal(pickOffer(local, dev), undefined);
   assert.equal(pickOffer(A, dev, { version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://x/y' } })?.version, B);
+  const channel = { version: local, sha256: sha('d'), source: { type: 'channel' as const, url: 'https://x/z' } };
+  // The app passes the channel's first: on a tie it is the one offered.
+  assert.equal(pickOffer(A, channel, dev), channel);
+  assert.equal(pickOffer('', undefined, dev), dev);
+  assert.equal(pickOffer(A), undefined);
 });
 
 test('an archive that fails its digest is never unpacked or published', async t => {
