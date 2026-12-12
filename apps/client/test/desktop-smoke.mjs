@@ -479,14 +479,14 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook, the hosts, the SSH login, the menu's host update, 设置, the app's newer release
+  // The page bridge: the theme hook, the hosts, the SSH login, 设置, the app's newer release
   // (the rail's mark reads it; installing stays the app menu's 「检查更新…」) and the update channel.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
-    ['setThemeSource', 'workstations', 'remoteInstall', 'onHostUpdateRequest', 'onSettingsRequest', 'appUpdate', 'updateChannel']);
+    ['setThemeSource', 'workstations', 'remoteInstall', 'onSettingsRequest', 'appUpdate', 'updateChannel']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.updateChannel).sort()), ['get', 'set']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
-    'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'onAihubUpgrade', 'saveAihubTarget',
+    'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget', 'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget',
     'startAihubUpgrade', 'targets']);
   // A shared AIHub's SSH target and upgrade (polyforge#302) answer through the main process: none saved, so no job, and a
   // check or start is refused before any login; a session that is not this page's saves nothing.

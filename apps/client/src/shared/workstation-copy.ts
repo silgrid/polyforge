@@ -180,10 +180,6 @@ export const WORKSTATION_COPY = {
     after: `强制退出后${TERM.local}可能仍在运行，下次打开 Polyforge 时会接管它。`,
     force: '强制退出',
   },
-  /**
-   * This Mac's host runs its previous host image (workstation/kiri/start.mjs `image`): the app's new image did not
-   * become healthy and was rolled back ('reverted'), or it failed on an earlier start and is held back ('held').
-   */
   /** The add dialog's SSH login (新建 Docker 主机). A `fix` is commands to run on the server as root, one per line. */
   ssh: {
     section: 'SSH 登录',

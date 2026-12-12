@@ -265,8 +265,8 @@ export type ClientAppBridge = {
   /** The Mac app's 「更新频道」 (main/channel.ts); absent in an older Mac app, a phone app and a browser. */
   updateChannel?: ClientUpdateChannel;
   // ---- Phone apps: Android (plan-android §2.3) and iPhone (plan-ios §3, V/ios/PolyforgeCore/Sources/PolyforgeCore/
-  // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations, remoteInstall or
-  // onHostUpdateRequest: each keeps its own host list (from dev.30 the page's host menu reads it, listHosts below). ----
+  // Bridge.swift); a Mac app and a browser have none of these. Neither phone app offers workstations or remoteInstall:
+  // each keeps its own host list (from dev.30 the page's host menu reads it, listHosts below). ----
   /**
    * 'android' in the Android app, 'ios' in the iPhone app: the page marks <html data-shell="android|ios"> and hides what
    * phones do not offer (mobile-shell.ts). Without it the page reads the user agent's ` PolyforgeAndroid/<v>` or
