@@ -1,14 +1,15 @@
 import assert from 'node:assert/strict';
 import { createHash, generateKeyPairSync, sign } from 'node:crypto';
-import { mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import { channelOf } from '../src/main/channel.ts';
 import { buildHostOpArgv, type HostOpRequest } from '../src/main/hostop-transport.ts';
-import { ordinaryInstallFlow, type NativeSetupApproval } from '../src/main/native-ordinary-install.ts';
-import type { OrdinaryApproval } from '../src/main/native-sudo-approval.ts';
+import { ordinaryInstallFlow } from '../src/main/native-ordinary-install.ts';
+import { NativeSetupNotDispatched, type OrdinaryApproval } from '../src/main/native-sudo-approval.ts';
 import { nativeUIFlow, type NativeDesktop } from '../src/main/remote-install-native.ts';
+import { holdDevBuild } from '../src/main/root-setup-staging.ts';
 import type { SshConnection } from '../src/main/ssh-session.ts';
 
 const target = { host: 'fixture.invalid', port: 22, user: 'installer' };
@@ -32,26 +33,47 @@ const op = { id, kind: 'install', remote: true, to: selection.version, releaseDi
 const state = { v: 1, ...op, cmd: buildHostOpArgv(op), pid: 812, pidStart: '900', bootId: '10000000-2000-3000-4000-500000000000', attempt: 1,
   phase: 'running', step: 'select', source: op.releaseSource };
 
-async function fixture(t: TestContext) {
+const dev = { ...selection, version: '0.3.0-rc.5-local.20261212T0213' } as const;
+const held = holdDevBuild(dev, bytes);
+const devPath = `${account.home}/.polyforge/dev-builds/host/polyforge-host-${dev.version}-linux-amd64.tar`;
+const devOp = { ...op, to: dev.version, releaseDir: release.replace(selection.version, dev.version),
+  releaseSource: { type: 'dev', sha256 } } as const;
+const devState = { ...state, ...devOp, cmd: buildHostOpArgv(devOp), source: devOp.releaseSource };
+
+async function fixture(t: TestContext, development = false) {
+  const expectedOp = development ? devOp : op;
+  const expectedSelection = development ? dev : selection;
   const userData = await mkdtemp(join(tmpdir(), 'ordinary-native-'));
   t.after(() => rm(userData, { recursive: true, force: true }));
   const order: string[] = [];
   const observations: string[][] = [];
   const f = { remembered: true, files: ['regular', 'regular', 'unreadable'], manager: 'matching', duringObservation: () => {},
-    realUid: undefined as string | undefined,
+    realUid: undefined as string | undefined, live: true, machine: 'Linux x86_64', opens: 0,
+    afterPrompt: () => {}, afterPrepare: () => {}, duringVerify: () => {}, receipt: 'exact', refuseOpen: false,
     home: account.home, uid: account.uid, owner: 'not-found', killUser: 'b false', approval: 'completed' as OrdinaryApproval, loseLaunch: false, existing: false,
-    uidAfterApproval: undefined as string | undefined, fixtureInput: null as Buffer | null, prepareMeta: { ...selection, commit: 'a'.repeat(40), source: op.releaseSource },
+    uidAfterApproval: undefined as string | undefined, fixtureInput: null as Buffer | null,
+    prepareMeta: { ...expectedSelection, commit: 'a'.repeat(40), source: expectedOp.releaseSource },
     archived: '', active: '', events: '' };
   const transport = { async exec(argv: readonly string[], stdin: string | null) {
     assert.equal(stdin, null);
     const result = (stdout = '', code = 0) => ({ code, stdout, stderr: '' });
     switch (argv[3]) {
-      case 'ordinary-first-install': return f.existing ? result('', 1) : result();
-      case 'hostop-prepare': order.push('prepare'); assert.equal(argv[7], sha256); assert.equal(argv[8], 'channel');
-        assert.equal(argv[9], url); return result(JSON.stringify(f.prepareMeta));
-      case 'hostop-release': return result(JSON.stringify(f.prepareMeta));
+      case 'ordinary-first-install':
+        assert.deepEqual(argv.slice(4), [account.home, account.uid, `${account.home}/.local/lib/polyforge`,
+          `${account.home}/.local/state/polyforge/station`, expectedOp.releaseSource.type]);
+        return f.existing ? result('', 1) : result();
+      case 'hostop-prepare': order.push('prepare');
+        assert.deepEqual(argv.slice(4, 10), [expectedOp.releaseDir.slice(0, expectedOp.releaseDir.lastIndexOf('/')),
+          expectedSelection.version, expectedSelection.platform, sha256, expectedOp.releaseSource.type, development ? devPath : url]);
+        assert.deepEqual(argv.slice(13), [expectedSelection.minClient, account.uid]);
+        f.afterPrepare();
+        return result(JSON.stringify(f.prepareMeta));
+      case 'hostop-release':
+        assert.deepEqual(argv.slice(4), [expectedOp.releaseDir, 'linux-user']);
+        f.duringVerify();
+        return result(JSON.stringify(f.prepareMeta));
       case 'hostop': order.push('launch'); assert.equal(argv[4], account.uid);
-        assert.match(argv[2]!, /\/usr\/bin\/id -ru/); assert.deepEqual(argv.slice(5), buildHostOpArgv(op));
+        assert.match(argv[2]!, /\/usr\/bin\/id -ru/); assert.deepEqual(argv.slice(5), buildHostOpArgv(expectedOp));
         if (f.loseLaunch) throw new Error('fixture lost reply');
         return result();
       case 'hostop-read': {
@@ -64,31 +86,41 @@ async function fixture(t: TestContext) {
       case 'hostop-pid': return result(`${state.bootId}\nabsent\n`);
     }
     if (argv[0] === '/usr/bin/id') return result(`${argv[1] === '-ru' ? f.realUid ?? f.uid : f.uid}\n`);
-    if (argv[0] === '/usr/bin/uname') return result('Linux x86_64\n');
+    if (argv[0] === '/usr/bin/uname') return result(`${f.machine}\n`);
     if (argv[0] === '/usr/bin/getent') return result(`installer:x:1000:1000::${f.home}:/bin/bash\n`);
     if (argv[0] === '/usr/bin/systemctl') return result(`LoadState=${f.owner}\n`, f.owner === 'not-found' ? 1 : 0);
     if (argv[0] === '/usr/bin/busctl') return result(f.killUser);
     assert.fail(`unexpected request: ${argv[0]}`);
   } };
-  const approval: NativeSetupApproval = { channel, live: () => true,
+  const approval: NonNullable<Parameters<typeof ordinaryInstallFlow>[0]['approval']> = {
+    ...(development ? {} : { channel }), live: () => f.live,
     async prompt(request) {
       order.push('approve');
       assert.deepEqual(request.target, target); assert.deepEqual(request.hostKey, hostKey);
       assert.deepEqual(request.setup.login, { ...account, name: target.user });
       assert.equal(request.setup.sha256, sha256);
+      const [dir] = await readdir(userData);
+      const intent = JSON.parse(await readFile(join(userData, dir!, 'intent.json'), 'utf8'));
+      assert.equal(intent.phase, 'approval-pending');
+      assert.deepEqual(intent.op, expectedOp);
+      f.afterPrompt();
       if (f.approval === 'declined') return null;
       return f.fixtureInput ? { kind: 'password', bytes: f.fixtureInput } : { kind: 'no-password' };
     },
     async open({ setup }, argv, output) {
       assert.equal(argv, f.fixtureInput ? setup.passwordArgv : setup.nonInteractiveArgv);
-      assert.deepEqual(argv.slice(-10, -1), ['rc', selection.version, selection.platform, selection.minClient, sha256, url, target.user, account.uid, account.home]);
+      f.opens++;
+      assert.deepEqual(argv.slice(development ? -8 : -10, -1), development ?
+        [dev.version, dev.platform, dev.minClient, sha256, target.user, account.uid, account.home] :
+        ['rc', selection.version, selection.platform, selection.minClient, sha256, url, target.user, account.uid, account.home]);
+      if (f.refuseOpen) throw new NativeSetupNotDispatched();
       if (f.approval === 'unknown') throw new Error('fixture lost approval reply');
       return { async end(line) {
         if (f.fixtureInput) assert.deepEqual(line, Buffer.from('inert-auth-input-fixture\n'));
         else assert.equal(line, null);
         if (f.uidAfterApproval) f.uid = f.uidAfterApproval;
-        output('stdout', Buffer.from(setup.receipt));
-      }, done: Promise.resolve(0), close() {} };
+        output('stdout', Buffer.from(f.receipt === 'wrong' ? 'wrong receipt\n' : setup.receipt));
+      }, done: Promise.resolve(f.receipt === 'lost-exit' ? null : 0), close() {} };
     },
   };
   const reconciliation = { remembered: () => f.remembered, async exec(argv: readonly string[], stdin: string | null) {
@@ -113,10 +145,11 @@ async function fixture(t: TestContext) {
       const stdout = `Id=${unit}\nLoadState=loaded\nActiveState=${f.manager === 'active' ? 'active' : 'inactive'}\nFragmentPath=/etc/systemd/system/${unit}\nUser=${user}\nDropInPaths=${drops}\nUnitFileState=enabled\nNeedDaemonReload=no\n`;
       return { code: 0, stdout: f.manager === 'ambiguous' ? stdout + 'User=installer\n' : stdout, stderr: '' };
     }
-    assert(['/usr/bin/id', '/usr/bin/getent'].includes(argv[0]!));
+    assert(['/usr/bin/id', '/usr/bin/getent'].includes(argv[0]!) ||
+      (development && ['hostop-release', 'hostop-read', 'hostop-pid'].includes(argv[3]!)));
     return transport.exec(argv, stdin);
   } };
-  const flow = (approve = true, key = hostKey) => ordinaryInstallFlow({ transport, reconciliation, userData, target, hostKey: key, clientVersion: selection.version,
+  const flow = (approve = true, key = hostKey, clientVersion: string = selection.version) => ordinaryInstallFlow({ transport, reconciliation, userData, target, hostKey: key, clientVersion,
     newId: () => id, approval: approve ? approval : undefined });
   return { f, flow, order, userData, transport, observations };
 }
@@ -297,6 +330,125 @@ test('wrong installed metadata blocks launch; a lost launch is observation only'
   lost.f.events = committed;
   assert.equal((await lost.flow().poll())?.status, 'committed');
   await assert.rejects(lost.flow().start(packageInput), /已有/);
+  assert.deepEqual(lost.order, ['approve', 'prepare', 'launch']);
+});
+
+test('main-only held build shares the exclusive intent and exact approval; polling checks dev provenance', async t => {
+  const { flow, f, order, userData } = await fixture(t, true);
+  f.fixtureInput = Buffer.from('inert-auth-input-fixture');
+  const starts = await Promise.allSettled([flow().startDev(held), flow().startDev(held)]);
+  assert.equal(starts.filter(result => result.status === 'fulfilled').length, 1, JSON.stringify(starts));
+  assert.equal(f.opens, 1);
+  assert(f.fixtureInput.every(byte => byte === 0));
+  assert.deepEqual(order, ['approve', 'prepare', 'launch']);
+  const [dir] = await readdir(userData);
+  const path = join(userData, dir!, 'intent.json');
+  const saved = await readFile(path, 'utf8');
+  const intent = JSON.parse(saved);
+  assert.equal(intent.phase, 'launched');
+  assert.deepEqual(intent.op, devOp);
+  assert.deepEqual(intent.dev, { platform: dev.platform, minClient: dev.minClient });
+  assert.doesNotMatch(saved, /inert-auth-input-fixture|passwordArgv|\.sha256"/);
+  f.events = committed;
+  assert.equal((await flow(false).poll())?.status, 'waiting');
+  f.archived = JSON.stringify({ ...devState, source: op.releaseSource });
+  assert.equal((await flow(false).poll())?.status, 'blocked');
+  f.archived = JSON.stringify({ ...devState, attempt: 2 });
+  assert.equal((await flow(false).poll())?.status, 'waiting');
+  f.archived = JSON.stringify(devState);
+  assert.equal((await flow(false).poll())?.status, 'committed');
+  for (const invalid of [{ ...intent, signed: intent.dev }, { ...intent, op: { ...devOp, releaseDir: release } },
+    { ...intent, op: { ...devOp, releaseSource: op.releaseSource } }, { ...intent, dev: { ...intent.dev, minClient: dev.version } }]) {
+    await writeFile(path, JSON.stringify(invalid));
+    await assert.rejects(flow(false).poll(), /首装记录无效/);
+  }
+  await writeFile(path, saved);
+  await writeFile(path, JSON.stringify({ ...intent, phase: 'unrecognized' }));
+  assert.match((await flow(false).poll())?.reason ?? '', /阶段不明/);
+  await writeFile(path, saved);
+  f.duringVerify = () => { f.home = '/home/other'; };
+  assert.equal((await flow(false).poll())?.status, 'blocked');
+  f.duringVerify = () => {};
+  f.home = account.home;
+  f.remembered = false;
+  assert.equal((await flow(false).poll())?.status, 'blocked');
+  f.remembered = true;
+  f.home = '/home/other';
+  assert.equal((await flow(false).poll())?.status, 'blocked');
+  f.home = account.home;
+  f.prepareMeta.source = op.releaseSource;
+  assert.equal((await flow(false).poll())?.status, 'blocked');
+  assert.equal(await flow(false, { ...hostKey, fingerprint: 'SHA256:changed' }).poll(), null);
+});
+
+test('dev approval refuses copied brands, stale login/policy, wrong platform and incompatible versions', async t => {
+  const { flow, f, order, userData } = await fixture(t, true);
+  await assert.rejects(flow(false).startDev(held), /批准/);
+  await assert.rejects(flow().startDev({ ...held }), /held/);
+  await assert.rejects(flow().startDev(holdDevBuild({ ...dev, version: '0.3.0-rc.5.dev.2-local.20261212T0213' }, bytes)), /早于/);
+  await assert.rejects(flow(true, hostKey, '0.3.0-rc.4.dev.1').startDev(held), /client version/);
+  f.remembered = false;
+  await assert.rejects(flow().startDev(held), /批准/);
+  f.remembered = true;
+  f.live = false;
+  await assert.rejects(flow().startDev(held), /批准/);
+  f.live = true;
+  f.machine = 'Linux aarch64';
+  await assert.rejects(flow().startDev(held), /平台/);
+  f.machine = 'Linux x86_64';
+  f.existing = true;
+  await assert.rejects(flow().startDev(held), /首装条件/);
+  assert.deepEqual(order, []);
+  assert.deepEqual(await readdir(userData), []);
+});
+
+test('dev cancellation or ambiguous approval cannot prepare, launch, retry or change source', async t => {
+  for (const mode of ['declined', 'not-dispatched', 'unknown', 'wrong-receipt', 'lost-exit', 'closed', 'changed-home'] as const) {
+    const { flow, f, order, userData } = await fixture(t, true);
+    if (mode === 'declined' || mode === 'unknown') f.approval = mode;
+    f.refuseOpen = mode === 'not-dispatched';
+    if (mode === 'wrong-receipt' || mode === 'lost-exit') f.receipt = mode === 'wrong-receipt' ? 'wrong' : mode;
+    if (mode === 'closed') f.afterPrompt = () => { f.live = false; };
+    if (mode === 'changed-home') f.afterPrompt = () => { f.home = '/home/other'; };
+    await assert.rejects(flow().startDev(held), /未批准|结果不明/);
+    assert.equal(f.opens, ['not-dispatched', 'unknown', 'wrong-receipt', 'lost-exit'].includes(mode) ? 1 : 0);
+    const [dir] = await readdir(userData);
+    const path = join(userData, dir!, 'intent.json');
+    const before = await readFile(path, 'utf8');
+    assert.equal(JSON.parse(before).phase, ['declined', 'not-dispatched', 'closed'].includes(mode) ? 'declined' : 'approval-pending');
+    assert.deepEqual(JSON.parse(before).op, devOp);
+    assert.equal((await flow(false).poll())?.status, 'blocked');
+    assert.equal(await readFile(path, 'utf8'), before);
+    f.live = true;
+    await assert.rejects(flow().startDev(held), /已有/);
+    await assert.rejects(flow().start(packageInput));
+    assert.deepEqual(order, ['approve']);
+  }
+});
+
+test('dev preparation or launch loss cannot be mistaken for a committed operation', async t => {
+  const changed = await fixture(t, true);
+  changed.f.afterPrepare = () => { changed.f.uid = '0'; };
+  await assert.rejects(changed.flow().startDev(held), /SSH 安装账户/);
+  assert.deepEqual(changed.order, ['approve', 'prepare']);
+  for (const prepareMeta of [{ minClient: '0.3.0-rc.3' as typeof selection.minClient }, { source: op.releaseSource }]) {
+    const bad = await fixture(t, true);
+    Object.assign(bad.f.prepareMeta, prepareMeta);
+    await assert.rejects(bad.flow().startDev(held), /provenance/);
+    assert.deepEqual(bad.order, ['approve', 'prepare']);
+  }
+  const closed = await fixture(t, true);
+  closed.f.duringVerify = () => { closed.f.live = false; };
+  await assert.rejects(closed.flow().startDev(held), /未确认启动/);
+  assert.deepEqual(closed.order, ['approve', 'prepare']);
+  const lost = await fixture(t, true);
+  lost.f.loseLaunch = true;
+  await assert.rejects(lost.flow().startDev(held), /不会自动重发/);
+  assert.equal((await lost.flow(false).poll())?.status, 'waiting');
+  lost.f.active = JSON.stringify(devState);
+  lost.f.events = committed;
+  assert.equal((await lost.flow(false).poll())?.status, 'committed');
+  await assert.rejects(lost.flow().startDev(held), /已有/);
   assert.deepEqual(lost.order, ['approve', 'prepare', 'launch']);
 });
 

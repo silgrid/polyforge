@@ -1,4 +1,5 @@
 import { posix } from 'node:path';
+import { parseHostVersion, parseReleasePayloadVersion } from '@polyforge/shared';
 import { checkHostOpId, hostOpPath, isHostOpId, isHostOpSource, isHostVersion, type HostOpSource } from './hostop-paths.ts';
 
 export type { HostOpSource } from './hostop-paths.ts';
@@ -81,7 +82,7 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
     'hostop', ...argv] };
 }
 
-type SignedReleaseFields = Readonly<{ platform: string; minClient: string }>;
+type ExpectedReleaseFields = Readonly<{ platform: string; minClient: string }>;
 
 export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest): Promise<void> {
   if (op.kind === 'uninstall' && (mode !== 'linux-root' || !await isRootHostOpAccount(transport))) {
@@ -91,10 +92,15 @@ export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, 
 }
 
 export async function startOrdinaryInstall(transport: HostOpTransport, op: Extract<HostOpRequest, { kind: 'install' }>,
-  uid: string, signed: SignedReleaseFields): Promise<void> {
-  if (!/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || op.releaseSource.type !== 'channel') throw new Error('invalid ordinary install identity');
+  uid: string, expected: ExpectedReleaseFields, live: () => boolean): Promise<void> {
+  const kind = parseReleasePayloadVersion(op.to)?.kind;
+  if (!/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || Number(uid) >= 0xffffffff ||
+      (op.releaseSource.type === 'dev' ? !parseHostVersion(op.to)?.local : kind !== 'stable' && kind !== 'rc')) {
+    throw new Error('invalid ordinary install identity or source');
+  }
   const { argv } = buildHostOpLaunch('linux-user', buildHostOpArgv(op));
-  await verifyRelease(transport, 'linux-user', op.releaseDir, op.to, op.releaseSource, signed);
+  await verifyRelease(transport, 'linux-user', op.releaseDir, op.to, op.releaseSource, expected);
+  if (!live()) throw new Error('ordinary install session closed');
   // Bind the login UID in the same command that launches ordinary-account bytes.
   const result = await transport.exec([argv[0]!, argv[1]!, '[ "$(/usr/bin/id -u)" = "$1" ] && [ "$(/usr/bin/id -ru)" = "$1" ] || exit 1\nshift\n' + argv[2],
     argv[3]!, uid, ...argv.slice(4)], null);
@@ -122,18 +128,18 @@ function sameSource(actual: unknown, expected: HostOpSource): boolean {
 }
 
 export async function readHostOpReleaseSource(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string,
-  signed?: SignedReleaseFields): Promise<HostOpSource> {
+  expected?: ExpectedReleaseFields): Promise<HostOpSource> {
   const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir, mode], null);
   if (r.code !== 0 || r.stderr) throw new Error('could not verify host-op release');
   const meta = record(r.stdout, 'release metadata');
   if (meta.version !== version || !isHostOpSource(meta.source) ||
-      (signed && (meta.platform !== signed.platform || meta.minClient !== signed.minClient))) throw new Error('host-op release provenance mismatch');
+      (expected && (meta.platform !== expected.platform || meta.minClient !== expected.minClient))) throw new Error('host-op release provenance mismatch');
   return { type: meta.source.type, sha256: meta.source.sha256 };
 }
 
 export async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource,
-  signed?: SignedReleaseFields): Promise<void> {
-  if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version, signed), source)) throw new Error('host-op release provenance mismatch');
+  expected?: ExpectedReleaseFields): Promise<void> {
+  if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version, expected), source)) throw new Error('host-op release provenance mismatch');
 }
 
 async function launch(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest, argv: string[], dir = hostOpPath(op.releaseDir, 'release directory')): Promise<void> {

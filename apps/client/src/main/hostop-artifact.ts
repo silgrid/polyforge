@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { parseReleasePayloadVersion, releaseVersion } from '@polyforge/shared';
+import { parseHostVersion, parseReleasePayloadVersion, releaseVersion } from '@polyforge/shared';
 import { hostOpPath, isHostOpSource, isHostVersion } from './hostop-paths.ts';
 import type { HostOpTransport } from './hostop-transport.ts';
 
@@ -42,9 +42,9 @@ fs.renameSync('.release-install.json', '.release.json');`;
 
 const prepare = `set -eu
 umask 077
-root=$1 version=$2 platform=$3 digest=$4 source=$5 location=$6 proxy=$7 stamp=$8 version_pattern=$9 min_client=\${10} verify_dev_bytes=\${11-}
-if [ -n "$min_client" ]; then
-  [ "$(/usr/bin/id -u)" -gt 0 ] && [ "$(/usr/bin/id -ru)" = "$(/usr/bin/id -u)" ] || exit 45
+root=$1 version=$2 platform=$3 digest=$4 source=$5 location=$6 proxy=$7 stamp=$8 version_pattern=$9 min_client=\${10} uid=\${11} verify_dev_bytes=\${12-}
+if [ -n "$uid" ]; then
+  [ "$(/usr/bin/id -u)" = "$uid" ] && [ "$(/usr/bin/id -ru)" = "$uid" ] || exit 45
 fi
 if [ -n "$verify_dev_bytes" ] && [ "$root" = /opt/polyforge/releases ]; then
   [ "$(/usr/bin/id -u)" = 0 ] && [ "$(/usr/bin/id -ru)" = 0 ] || exit 45
@@ -103,17 +103,29 @@ if [ -n "$min_client" ]; then [ ! -e "$stage/release" ] || exit 45; fi
 sync -f -- "$root" || exit 45
 installedMetadata`;
 
+export function ordinaryDevArchive(home: string, version: string, platform: HostOpArtifact['platform']): string {
+  return `${home}/.polyforge/dev-builds/host/polyforge-host-${version}-${platform.replace('/', '-')}.tar`;
+}
+
 /** Stages bytes on the trusted Linux host. Nothing is executed from an archive before its expected digest matches. */
 export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact,
-  ordinaryFirstInstall?: Readonly<{ minClient: string }>, verifyDevBytes?: 'verify-dev-bytes'): Promise<string> {
+  ordinaryFirstInstall?: Readonly<{ minClient: string; uid: string; home: string }>, verifyDevBytes?: 'verify-dev-bytes'): Promise<string> {
   const root = hostOpPath(releasesDir, 'releases directory');
   if (posix.basename(root) !== 'releases') throw new Error('invalid releases directory');
   if (!isHostVersion(artifact.version)) throw new Error('invalid artifact version');
   if (artifact.platform !== 'linux/amd64' && artifact.platform !== 'linux/arm64') throw new Error('invalid artifact platform');
   const source = artifact.source;
   const minClient = ordinaryFirstInstall?.minClient;
-  if (ordinaryFirstInstall && (source.type !== 'channel' || !parseReleasePayloadVersion(minClient))) throw new Error('invalid ordinary install artifact');
-  if (verifyDevBytes && source.type !== 'dev') throw new Error('byte recheck requires a developer archive');
+  if (verifyDevBytes && (source.type !== 'dev' || ordinaryFirstInstall)) throw new Error('byte recheck requires a developer upgrade archive');
+  if (ordinaryFirstInstall) {
+    const { uid, home } = ordinaryFirstInstall;
+    const kind = parseReleasePayloadVersion(artifact.version)?.kind;
+    if (!/^[1-9][0-9]{0,9}(?![\s\S])/.test(uid) || Number(uid) >= 0xffffffff || !parseReleasePayloadVersion(minClient) ||
+        !/^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*(?![\s\S])/.test(home) ||
+        root !== `${home}/.local/lib/polyforge/releases` ||
+        (source.type === 'dev' ? !parseHostVersion(artifact.version)?.local || source.path !== ordinaryDevArchive(home, artifact.version, artifact.platform) :
+          kind !== 'stable' && kind !== 'rc')) throw new Error('invalid ordinary install artifact');
+  }
   if (!isHostOpSource({ type: source?.type, sha256: artifact.sha256 })) throw new Error('invalid artifact digest or source');
   const filename = `polyforge-host-${artifact.version}-${artifact.platform.replace('/', '-')}.tar`;
   const location = source.type === 'dev' ? hostOpPath(source.path, 'developer archive path') : urlArg(source.url, false);
@@ -121,7 +133,8 @@ export async function prepareHostOpRelease(transport: HostOpTransport, releasesD
   if (source.type === 'channel' && !new URL(location).pathname.endsWith(`/${filename}`)) throw new Error('invalid artifact URL');
   const proxy = source.type === 'channel' && source.proxy !== undefined ? urlArg(source.proxy, true) : '';
   const r = await transport.exec(['sh', '-c', prepare, 'hostop-prepare', root, artifact.version, artifact.platform, artifact.sha256,
-    source.type, location, proxy, stamp, releaseVersion.source, minClient ?? '', ...(verifyDevBytes ? [verifyDevBytes] : [])], null);
+    source.type, location, proxy, stamp, releaseVersion.source, minClient ?? '', ordinaryFirstInstall?.uid ?? '',
+    ...(verifyDevBytes ? [verifyDevBytes] : [])], null);
   if (r.code === 45) throw new Error('native release already exists with different or unrecognized provenance, or cannot be published');
   if (r.code === 46) throw new Error('could not fetch native host archive');
   if (r.code === 47) throw new Error('native host archive digest mismatch');
