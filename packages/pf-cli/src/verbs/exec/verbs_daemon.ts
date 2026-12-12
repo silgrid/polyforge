@@ -678,24 +678,10 @@ async function daemonExecutionDisabled(engine: EngineTransport): Promise<string>
 }
 
 /** The station's answer to a parked work item's resume: its raw document, and whether the claim waits for the hub. */
-export interface ResumeParkedResult {
+interface ResumeParkedResult {
   name: string;
   raw: RawJSON;
   deferred: boolean;
-}
-
-/**
- * resume: a PARKED work item continued without a message — the hub's resume-parked door (to ready) with the
- * caller's own key, then the station's claim (the host service's 确认并继续 after it recorded this host's confirmation
- * of a pinned version's looser access). A work item that is not parked is refused (a local check). Reach: the host
- * service only; a step agent is refused like every management verb (stepctx).
- */
-export async function resume(ctx: OpContext, input: { id: string; acceptLostWork?: boolean }): Promise<ResumeParkedResult> {
-  await submitPrecheck(ctx.hub, input.id);
-  const wi = (await ctx.hub.getWorkItem(input.id)) ?? ({} as api.WorkItem);
-  const name = displayName(wi.slug, input.id);
-  if (wi.status !== wistatus.StatusParked) throw new Error(`resume: ${name} is ${wi.status ?? ''}, not parked: nothing was changed`);
-  return resumeParkedWorkItem(ctx, input.id, name, input.acceptLostWork === true);
 }
 
 /** resumeParkedWorkItem: the parked door (parkedDoor), then the station's claim. */

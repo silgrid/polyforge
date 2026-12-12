@@ -11,7 +11,7 @@ import { AihubClient, type HubExchange } from '@polyforge/pf-core/aihub';
 import { cli as cliT, decode } from '@polyforge/pf-core/contract';
 import { asPfError, PfError } from '@polyforge/pf-core/errors';
 import type { EngineRequest, EngineResponse, EngineTransport, OpContext } from '../../src/kernel/op.ts';
-import { answer, opsStatus, override, overrideRequest, ParkError, resume, taskList, taskShow } from '../../src/verbs/exec/index.ts';
+import { answer, opsStatus, override, overrideRequest, ParkError, taskList, taskShow } from '../../src/verbs/exec/index.ts';
 import * as d from '../../src/verbs/exec/daemon.ts';
 
 interface Seen {
@@ -117,27 +117,6 @@ test('answer op: a parked work item — the door with the caller key, then the w
   }
 });
 
-test('resume op: a parked work item — the hub\'s resume-parked door with the caller\'s key, then the station\'s claim; any other is refused untouched', { timeout: 10_000 }, async () => {
-  const wi = (status: string) => ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status });
-  const e = fakeEngine({ 'POST /jobs/wi_abc/claim': [ok({ claimed: true })] });
-  const { hub, seen } = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('parked'), wi('parked')], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({ id: 'wi_abc' })] });
-  const res = await resume(ctxOf(e, hub, 'usr_1'), { id: 'wi_abc' });
-  assert.deepEqual([res.name, res.deferred], ['app#7', false]);
-  assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-parked']);
-  assert.equal(seen[2]!.body, '{"to":"ready"}');
-  assert.deepEqual(e.seen.map(x => [`${x.method} ${x.path}`, x.body]), [['POST /jobs/wi_abc/claim', '{"origin":{"owner":"usr_1"},"resume":true}']]);
-
-  const deferred = fakeEngine({ 'POST /jobs/wi_abc/claim': [ok({ deferred: true })] });
-  const h2 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('parked'), wi('parked')], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({})] });
-  assert.equal((await resume(ctxOf(deferred, h2.hub, 'usr_1'), { id: 'wi_abc' })).deferred, true);
-
-  const idle = fakeEngine({});
-  const h3 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi('ready'), wi('ready')] });
-  await assert.rejects(resume(ctxOf(idle, h3.hub, 'usr_1'), { id: 'wi_abc' }), /^Error: resume: app#7 is ready, not parked: nothing was changed$/);
-  assert.deepEqual(h3.seen.map(x => x.method), ['GET', 'GET']);
-  assert.equal(idle.seen.length, 0);
-});
-
 test('answer op: WAKE_BY_CLAIM — a parked work item held elsewhere is claimed here, then the words go to its running step', { timeout: 10_000 }, async () => {
   const byClaim = { status: 409, body: '{"code":"DAEMON-409","detail":"no scene here","extra":{"reason":"WAKE_BY_CLAIM"}}' };
   const wi = ok({ id: 'wi_abc', slug: 'app#7', project: 'app', status: 'parked' });
@@ -152,6 +131,13 @@ test('answer op: WAKE_BY_CLAIM — a parked work item held elsewhere is claimed 
   assert.equal(res.ack.delivered, true);
   assert.deepEqual(seen.map(x => `${x.method} ${x.path}`), ['GET /api/v1/work-items/wi_abc', 'GET /api/v1/work-items/wi_abc', 'POST /api/v1/work-items/wi_abc/resume-parked']);
   assert.deepEqual(e.seen.map(x => `${x.method} ${x.path}`), ['POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/claim', 'POST /jobs/wi_abc/answer', 'POST /jobs/wi_abc/answer']);
+  assert.equal(e.seen[1]!.body, '{"origin":{"owner":"usr_1"},"resume":true}');
+
+  // the hub unreachable at the claim: the daemon queues it and the words wait for the step
+  const e3 = fakeEngine({ 'POST /jobs/wi_abc/answer': [byClaim], 'POST /jobs/wi_abc/claim': [ok({ deferred: true })] });
+  const h3 = fakeHub({ 'GET /api/v1/work-items/wi_abc': [wi, wi], 'POST /api/v1/work-items/wi_abc/resume-parked': [ok({})] });
+  const r3 = await answer(ctxOf(e3, h3.hub, 'usr_1'), { wi: 'wi_abc', text: 'go on' });
+  assert.deepEqual([r3.raw, r3.continued, r3.unrecorded], [null, 'app#7 continues: the hub is unreachable right now, so its claim is queued in the daemon (retried with backoff)', 'the step does not run yet']);
 
   // a park whose agent could not start is claimed the same way once the owner fixed the cause
   const cannot = { status: 409, body: '{"code":"DAEMON-409","detail":"cannot start","extra":{"reason":"WAKE_CANNOT_START"}}' };
