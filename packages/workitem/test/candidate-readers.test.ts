@@ -1,19 +1,19 @@
-// carries: butler.ts, subagent-settings.ts, claude-subagent-settings.ts, pi-extensions/subagents/agent-files.ts
+// carries: apps/workstation/service/butler.ts, apps/workstation/service/subagent-settings.ts, apps/workstation/service/claude-subagent-settings.ts, packages/session/src/pi-extensions/subagents/agent-files.ts, packages/session/src/adapters/claude-subagents.ts
 // The host's readers of a chain candidate against the cases pf's parse shares (conformance/tables/candidate-vectors.json):
 // the butler splits off only its harness's own efforts; the sub-agent settings read pf's split without its refusals
 // and keep what their harness can run.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import { claudeEfforts, piEfforts } from '../../../../packages/contract/src/index.ts';
-import { isClaudeModelId } from '../../../../packages/session/src/adapters/claude-subagents.ts';
-import { candidatePicks } from '../butler.ts';
-import { claudeCandidate } from '../claude-subagent-settings.ts';
-import { PI_THINKING_LEVELS } from '../../../../packages/session/src/pi-extensions/subagents/agent-files.ts';
-import { piCandidate } from '../subagent-settings.ts';
+import { claudeEfforts, piEfforts } from '../../contract/src/index.ts';
+import { isClaudeModelId } from '../../session/src/adapters/claude-subagents.ts';
+import { candidatePicks } from '../../../apps/workstation/service/butler.ts';
+import { claudeCandidate } from '../../../apps/workstation/service/claude-subagent-settings.ts';
+import { PI_THINKING_LEVELS } from '../../session/src/pi-extensions/subagents/agent-files.ts';
+import { piCandidate } from '../../../apps/workstation/service/subagent-settings.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
-const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+const doc = JSON.parse(readFileSync(new URL('../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
   efforts: { pi: string[]; claude: string[] };
   cases: { input: string; butler: Parts; loose: Parts }[];
 };

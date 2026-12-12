@@ -10,7 +10,8 @@
     "@polyforge/identity": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
-    "@polyforge/pf-engine": "0.0.0"
+    "@polyforge/pf-engine": "0.0.0",
+    "@polyforge/workitem": "0.0.0"
   },
   "scripts": {
     "test": "npm run test:unit",

@@ -17,7 +17,7 @@ import { goQuote, trimSpace, sortedGo } from '../gostd/text.ts';
 import {
   Decoder, MappingNode, ScalarNode, SequenceNode, decodeBool, decodeInt, unmarshal, unmarshalNode, y, YAMLError, type Node,
 } from '@polyforge/kernel';
-import { normalizeCandidate, CandidateError } from './candidate.ts';
+import { normalizeCandidate, CandidateError } from '../../../workitem/src/workflow/candidate.ts';
 import {
   CodeContractMissing, CodeContractRetired, CodeContractVersion, CodeDefinitionFront, CodeDefinitionMissing, CodeDescription,
   CodeInvalidValue, CodeLaneFile, CodeMissingKey, CodeModelCandidate, CodeName, CodeOnFail, CodePlaceholder,

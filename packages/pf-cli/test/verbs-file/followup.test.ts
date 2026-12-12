@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { parseLedger } from '../../src/verbs/file/followup.ts';
+import { parseLedger } from '@polyforge/workitem';
 import { noIndex, runPf, scratch, startStation, type Seen } from './helpers.ts';
 
 const T = { timeout: 20_000 };

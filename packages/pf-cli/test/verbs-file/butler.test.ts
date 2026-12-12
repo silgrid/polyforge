@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { readyLanesOf } from '../../src/verbs/file/butler.ts';
+import { readyLanesOf } from '@polyforge/workitem';
 import { runPf, scratch, startStation } from './helpers.ts';
 
 const T = { timeout: 20_000 };
