@@ -4,8 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
-import { DROP_DIR, dropPaths, exportPrompt, LOCAL_CONTAINER, MIGRATION_COPY } from '../src/shared/migration-copy.ts';
-import { importDirName } from '../../workstation/service/import-v02-upload.ts';
+import { dropPaths, exportPrompt, LOCAL_CONTAINER, MIGRATION_COPY } from '../src/shared/migration-copy.ts';
 
 function texts(value: unknown): string[] {
   if (typeof value === 'string') return [value];
@@ -41,7 +40,6 @@ test('the prompt names the export skill\'s address, its sha256 and the contract,
 });
 
 test('② one full path for the Mac app\'s own host and one for a Linux host, both the workspace\'s v02-import/', () => {
-  assert.equal(DROP_DIR, importDirName);
   assert.deepEqual(dropPaths({ root: '/workspace', hostRoot: '/srv/polyforge/workspace', workspace: '/workspace/work' }), {
     mac: `~/Kiri/${LOCAL_CONTAINER}/workspace/work/v02-import/`,
     linux: '/srv/polyforge/workspace/work/v02-import/',

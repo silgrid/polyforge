@@ -2,10 +2,9 @@
 // Go: internal/polyforge/cli/verbs_cell.go). O-a (owner 12-04): the
 // lifecycle actions (add, update, repair, rotate-key, set-server, remove, cleanup) have
 // no CLI verb any more — these ops are what the station's cells module (F1)
-// and the workstation launcher (F2: hub.mjs bindHubKey) call, with the same
-// checks, writes and Host requests the Go verbs made. `pf cell list`, the
-// read-only registry, stays a CLI verb (#286 release): the v0.2→v0.3
-// migration scripts read it (migrate-v02 import/export).
+// and its built-in AIHub key binding call, with the same checks, writes and
+// Host requests the Go verbs made. `pf cell list`, the read-only registry,
+// stays a CLI verb.
 //
 // ctx.engine must be the Host face of the station: no Cell stamp
 // (X-PF-Profile) — the /profiles routes are Host routes. The Cell files

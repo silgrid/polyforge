@@ -169,6 +169,21 @@ test('the Linux store changes: delete moves data and snapshots into one entry fo
   assert.equal(readFileSync(join(data, 'aihub.db'), 'utf8'), 'restored');
 });
 
+test('on the Mac the hub stops and starts only through the hold the app follows, never systemctl', async t => {
+  const home = mkdtempSync(join(tmpdir(), 'hostop-aihub-mac-'));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const seen = [];
+  let polls = 0;
+  const app = { lang: 'en_US.UTF-8', start: async () => {}, restartIdentity: async () => null,
+    stop: async port => { seen.push(`stop:${port}`); }, isActive: async () => ++polls > 2 };
+  const cmd = async file => { throw new Error(`unexpected command ${file}`); };
+  const p = linuxPlatform({ name: 'fixture', uid: 1000, home }, { kind: 'aihub-clear', id: 'op_hub', remote: false }, cmd, app);
+  await p.stopHub();
+  await p.startHub();
+  assert.deepEqual(seen, ['stop:30141']);
+  assert.equal(polls, 3);
+});
+
 test('an install that took over a stuck operation restores the inherited snapshot when the store is too new', async () => {
   const state = { id: 'op_takeover', kind: 'install', from: '0.3.0-rc.6', to: version, step: 'claim', phase: 'running',
     snapshot: 'inherited', startedAt: '2026-12-11T09:30:00Z' };

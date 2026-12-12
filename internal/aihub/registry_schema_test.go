@@ -6,9 +6,8 @@ package aihub
 // registry on; a store this binary created or migrated records v0.3.1, so
 // a pf that does not embed it (dev.30's) refuses the store as
 // aihub-schema-newer at its start gate and at `migrate --check` — the
-// signal the launcher's revert reads before it restores the snapshot
-// taken before the upgrade (apps/workstation/launcher/hub.mjs
-// storeVerdict / revertHub).
+// signal a revert reads before it restores the snapshot taken before the
+// upgrade.
 
 import (
 	"io/fs"
@@ -91,7 +90,7 @@ func TestV031BuiltinStoreMigratesAndAnOlderPfRefusesIt(t *testing.T) {
 		t.Fatalf("an older pf's gate: %v, want aihub-schema-newer naming v0.3.1", err)
 	}
 	if code, _, errb := migrateRun(t, "--data-dir", dir, "--check"); code != 1 || !strings.Contains(errb, "aihub-schema-newer") {
-		t.Fatalf("an older pf's migrate --check: %d %s, want exit 1 with aihub-schema-newer (the launcher's storeVerdict)", code, errb)
+		t.Fatalf("an older pf's migrate --check: %d %s, want exit 1 with aihub-schema-newer", code, errb)
 	}
 }
 

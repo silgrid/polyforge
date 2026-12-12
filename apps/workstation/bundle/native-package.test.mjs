@@ -106,7 +106,7 @@ test('Darwin arm64 packages pf-pty, and retention keeps three published dev pair
 
 test('shared AIHub and Kiri launch entries do not set the native AIHub opt-in', () => {
   for (const file of ['../../../deploy/Dockerfile', '../../../deploy/docker-compose.yml',
-    '../kiri/Containerfile', '../kiri/start.mjs', '../launcher/hub.mjs']) {
+    '../kiri/Containerfile', '../kiri/start.mjs']) {
     assert.doesNotMatch(readFileSync(new URL(file, import.meta.url), 'utf8'), /\bPF_AIHUB_BUILTIN\b/, file);
   }
 });

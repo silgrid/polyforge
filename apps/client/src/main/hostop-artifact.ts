@@ -1,128 +1,61 @@
 import { posix } from 'node:path';
-import { releaseVersion } from '@polyforge/shared';
 import { hostOpPath, isHostOpSource, isHostVersion } from './hostop-paths.ts';
 import type { HostOpTransport } from './hostop-transport.ts';
 
-// The main process supplies channel descriptors only after envelope verification; dev inputs come from the trusted host.
+// A channel digest comes from an envelope the main process verified; a dev digest from the trusted host's .sha256 file.
 export type HostOpArtifact = {
-  version: string; sha256: string; platform: 'linux/amd64' | 'linux/arm64';
-  source: { type: 'channel'; url: string; proxy?: string } | { type: 'dev'; path: string };
+  version: string; sha256: string;
+  source: { type: 'channel'; url: string } | { type: 'dev'; path: string };
 };
 
-function urlArg(text: string, proxy: boolean): string {
-  try {
-    const url = new URL(text);
-    if ((url.protocol === 'https:' || (proxy && url.protocol === 'http:')) && url.hostname &&
-        !url.username && !url.password && !url.hash && !url.search && !/[\x00-\x20\x7f]/.test(text) &&
-        (!proxy || url.pathname === '/')) return url.href;
-  } catch { /* rejected below */ }
-  throw new Error(proxy ? 'invalid download proxy' : 'invalid artifact URL');
-}
-
-const stamp = `
-const fs = require('node:fs');
-const [version, platform, type, sha256, versionPattern] = process.argv.slice(1);
-function readMeta(path) {
-  const stat = fs.lstatSync(path);
-  if (!stat.isFile() || stat.size > 8192) process.exit(1);
-  return JSON.parse(fs.readFileSync(path, 'utf8'));
-}
-const meta = readMeta('.release.json');
-if (meta?.version !== version || meta.platform !== platform ||
-    typeof meta.minClient !== 'string' || meta.minClient.length > 64 || /\\s/.test(meta.minClient) || !new RegExp(versionPattern).test(meta.minClient) ||
-    typeof meta.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(meta.commit)) process.exit(1);
-meta.source = { type, sha256 };
-fs.writeFileSync('.release-install.json', JSON.stringify(meta) + '\\n', { flag: 'wx' });
-fs.renameSync('.release-install.json', '.release.json');`;
-
+// Each line first checks whether its result is already there, so a rerun after any interruption is safe. A channel
+// archive stays in .dl/: an ordinary account's root setup copies it from there.
 const prepare = `set -eu
 umask 077
-root=$1 version=$2 platform=$3 digest=$4 source=$5 location=$6 proxy=$7 stamp=$8 version_pattern=$9 verify_dev_bytes=\${10-}
-if [ -n "$verify_dev_bytes" ] && [ "$root" = /opt/polyforge/releases ]; then
-  [ "$(/usr/bin/id -u)" = 0 ] && [ "$(/usr/bin/id -ru)" = 0 ] || exit 45
-fi
-final="$root/$version"
-usable() {
-  for item in . runtime runtime/bin runtime/bin/node hostop hostop/hostop.mjs .release.json; do
-    [ ! -L "$1/$item" ] && [ -e "$1/$item" ] || return 1
-  done
-  [ -f "$1/.release.json" ] && [ -f "$1/runtime/bin/node" ] &&
-    [ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ]
-}
-installedMetadata() {
-  [ ! -L "$final" ] && [ "$(realpath -e -- "$final")" = "$final" ] &&
-    usable "$final" && cat -- "$final/.release.json" || exit 45
-}
-[ "$(realpath -m -- "$root")" = "$root" ] && [ ! -L "$root/.dl" ] || exit 45
-if [ "$(id -u)" -eq 0 ] && [ "$root" = /opt/polyforge/releases ]; then
-  # The bundled runtime must not start from a directory another account can replace.
-  for path in / /opt /opt/polyforge "$root" "$root/.dl"; do
-    [ -e "$path" ] || continue
-    [ -d "$path" ] && [ "$(stat -c %u -- "$path")" = 0 ] || exit 45
-    mode=$(stat -c %a -- "$path") || exit 45
-    [ "$((0$mode & 022))" -eq 0 ] || exit 45
-  done
-fi
-if [ -e "$final" ] || [ -L "$final" ]; then
-  # A new notification cannot use cached metadata as proof of the current developer archive bytes.
-  if [ -z "$verify_dev_bytes" ]; then installedMetadata; exit 0; fi
-fi
+root=$1 version=$2 digest=$3 source=$4 location=$5
 mkdir -p -- "$root/.dl"
-[ "$(realpath -e -- "$root/.dl")" = "$root/.dl" ] || exit 45
-stage=$(mktemp -d -- "$root/.dl/hostop.XXXXXXXX")
-trap 'rm -rf -- "$stage"' EXIT
-trap 'exit 1' HUP INT TERM
+cd -- "$root"
 if [ "$source" = channel ]; then
-  curl -q --fail --silent --show-error --location --retry 3 --retry-max-time 300 --max-time 300 --proto '=https' --proto-redir '=https' --globoff \\
-    --proxy "$proxy" --noproxy '' --max-filesize 536870912 --output "$stage/archive.partial" -- "$location" || exit 46
+  archive=.dl/$version.tar
+  [ -f "$archive" ] || { curl -fsSL --retry 3 -o "$archive.partial" -- "$location" || exit 46
+    printf '%s  %s\\n' "$digest" "$archive.partial" | sha256sum -c --status - || { rm -f -- "$archive.partial"; exit 47; }
+    mv -f -- "$archive.partial" "$archive"; }
 else
-  [ "$(realpath -e -- "$location")" = "$location" ] && [ -f "$location" ] &&
-    [ "$(stat -c %s -- "$location")" -le 536870912 ] && cp -- "$location" "$stage/archive.partial" || exit 46
+  archive=$location
+  printf '%s  %s\\n' "$digest" "$archive" | sha256sum -c --status - || exit 47
 fi
-[ "$(stat -c %s -- "$stage/archive.partial")" -le 536870912 ] || exit 46
-(cd -- "$stage" && printf '%s  archive.partial\\n' "$digest" | sha256sum --check --status) || exit 47
-if [ -n "$verify_dev_bytes" ] && { [ -e "$final" ] || [ -L "$final" ]; }; then installedMetadata; exit 0; fi
-mkdir -- "$stage/release"
-env -u TAR_OPTIONS tar -xf "$stage/archive.partial" --keep-old-files --no-same-owner --no-same-permissions -C "$stage/release" || exit 48
-usable "$stage/release" || exit 48
-(cd -- "$stage/release" && env -u NODE_OPTIONS -u NODE_PATH ./runtime/bin/node --input-type=commonjs -e "$stamp" -- \\
-  "$version" "$platform" "$source" "$digest" "$version_pattern") || exit 48
-# A visible release must not outlive its contents after power loss.
-sync -f -- "$stage/release" || exit 45
-mv -Tn -- "$stage/release" "$final" || exit 45
-sync -f -- "$root" || exit 45
-installedMetadata`;
+[ -f "$version/.release.json" ] || {
+  rm -rf -- "$version.partial" && mkdir -- "$version.partial"
+  tar -xf "$archive" --no-same-owner -C "$version.partial" || exit 48
+  "$version.partial/runtime/bin/node" -e 'const fs = require("fs"), [file, version, type, sha256] = process.argv.slice(1);
+const meta = JSON.parse(fs.readFileSync(file, "utf8"));
+if (meta.version !== version) process.exit(1);
+meta.source = { type, sha256 };
+fs.writeFileSync(file, JSON.stringify(meta) + "\\n");' "$version.partial/.release.json" "$version" "$source" "$digest" || exit 48
+  # A visible release must not outlive its contents after power loss.
+  sync -f -- "$version.partial"
+  mv -T -- "$version.partial" "$version"
+  sync -f -- .
+}
+cat -- "$version/.release.json"`;
 
-/** Stages bytes on the trusted Linux host. Nothing is executed from an archive before its expected digest matches. */
-export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact,
-  verifyDevBytes?: 'verify-dev-bytes'): Promise<string> {
+/** Fetches (channel) or checks (dev) the archive on the host and unpacks it into <releases>/<version>; returns that path. */
+export async function prepareHostOpRelease(transport: HostOpTransport, releasesDir: string, artifact: HostOpArtifact): Promise<string> {
   const root = hostOpPath(releasesDir, 'releases directory');
   if (posix.basename(root) !== 'releases') throw new Error('invalid releases directory');
   if (!isHostVersion(artifact.version)) throw new Error('invalid artifact version');
-  if (artifact.platform !== 'linux/amd64' && artifact.platform !== 'linux/arm64') throw new Error('invalid artifact platform');
-  const source = artifact.source;
-  if (verifyDevBytes && source.type !== 'dev') throw new Error('byte recheck requires a developer upgrade archive');
-  if (!isHostOpSource({ type: source?.type, sha256: artifact.sha256 })) throw new Error('invalid artifact digest or source');
-  const filename = `polyforge-host-${artifact.version}-${artifact.platform.replace('/', '-')}.tar`;
-  const location = source.type === 'dev' ? hostOpPath(source.path, 'developer archive path') : urlArg(source.url, false);
-  if (source.type === 'dev' && !location.endsWith(`/.polyforge/dev-builds/host/${filename}`)) throw new Error('invalid developer archive path');
-  if (source.type === 'channel' && !new URL(location).pathname.endsWith(`/${filename}`)) throw new Error('invalid artifact URL');
-  const proxy = source.type === 'channel' && source.proxy !== undefined ? urlArg(source.proxy, true) : '';
-  const r = await transport.exec(['sh', '-c', prepare, 'hostop-prepare', root, artifact.version, artifact.platform, artifact.sha256,
-    source.type, location, proxy, stamp, releaseVersion.source,
-    ...(verifyDevBytes ? [verifyDevBytes] : [])], null);
-  if (r.code === 45) throw new Error('native release already exists with different or unrecognized provenance, or cannot be published');
+  const { source } = artifact;
+  if (!isHostOpSource({ type: source.type, sha256: artifact.sha256 })) throw new Error('invalid artifact digest or source');
+  const location = source.type === 'dev' ? hostOpPath(source.path, 'developer archive path') : source.url;
+  const r = await transport.exec(['sh', '-c', prepare, 'hostop-prepare', root, artifact.version, artifact.sha256, source.type, location], null);
   if (r.code === 46) throw new Error('could not fetch native host archive');
   if (r.code === 47) throw new Error('native host archive digest mismatch');
   if (r.code === 48) throw new Error('invalid native host archive layout or metadata');
   if (r.code !== 0) throw new Error(`native host release preparation exited with ${r.code}`);
   let meta;
-  try { if (!verifyDevBytes || r.stderr === '') meta = JSON.parse(r.stdout); } catch { /* rejected below */ }
-  if (meta?.version !== artifact.version || meta.platform !== artifact.platform ||
-      !isHostVersion(meta.minClient) ||
-      typeof meta.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(meta.commit) ||
-      !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== artifact.sha256) {
-    throw new Error('native release already exists with different or unrecognized provenance');
+  try { meta = JSON.parse(r.stdout); } catch { /* rejected below */ }
+  if (meta?.version !== artifact.version || !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== artifact.sha256) {
+    throw new Error('native release already exists with a different source');
   }
   return posix.join(root, artifact.version);
 }

@@ -83,17 +83,22 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
    mapped to this host's expected destinations; don't reset unrelated
    Serve configuration. The service names and mappings are machine-wide:
    one native host per machine, not one per account.
-3. Place your trusted `polyforge-host-<version>-linux-<arch>.tar` and its
-   same-name `.sha256` sidecar in `~/.polyforge/dev-builds/host/` on the
-   target, under the SSH login's home. Choose `amd64` or `arm64` to match
-   the target. The preview checks the SHA-256 before using the bundle;
-   development bundles are unsigned, so the digest does not establish
-   who built the package. Use only a build you trust to run as root.
+3. Pick the package source. A channel version needs nothing on the target
+   beyond outbound HTTPS to `dl.polyforge.silgrid.ai`: the desktop reads
+   the signed catalogue of its update channel and the steadier ones,
+   verifies the signature, keeps the newest version whose `minClient` it
+   meets, and the target downloads the archive itself and checks its
+   SHA-256. For a development bundle, place your trusted
+   `polyforge-host-<version>-linux-<arch>.tar` and its same-name `.sha256`
+   sidecar in `~/.polyforge/dev-builds/host/` on the target, under the SSH
+   login's home, choosing `amd64` or `arm64` to match the target.
+   Development bundles are unsigned, so the digest does not establish who
+   built the package. Use only a build you trust to run as root.
 4. From an open host page in the desktop app, choose **远程 Linux 原生主机…**
    from the host menu. Use the client's SSH public key, already authorized
    for the install account (root or an ordinary account) on the target. Confirm the server fingerprint against a
-   trusted source, then run **预检并列出开发版** (preflight and list builds).
-   Select the trusted development bundle and choose **安装或修复** (install
+   trusted source, then run **预检并列出版本** (preflight and list versions).
+   Select the channel version or the trusted development bundle and choose **安装或修复** (install
    or repair). Wait for `committed`, then use **通过 HTTPS 保存并打开** (save
    and open via HTTPS). SSH is for management; the page uses the machine's
    `https://…ts.net` address and a publicly trusted TLS certificate, not
@@ -109,7 +114,8 @@ import an old AIHub store.
 rights. For an ordinary account the dialog shows a **sudo 密码** (sudo
 password) field; leave it empty when sudo needs no password. Install and
 uninstall each use it once, passing it to `sudo` on standard input; it is
-not stored. With that one sudo, root copies the chosen bundle into a
+not stored. With that one sudo, root copies the chosen bundle (a channel archive the
+account downloaded into `releases/.dl/`, or the development bundle) into a
 root-only directory, checks its SHA-256 and runs its `hostop root-setup`:
 it writes the two units, a sudoers rule that lets the account only start,
 stop, restart and check those two units, and the fixed root uninstall

@@ -1,0 +1,81 @@
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { userInfo } from 'node:os';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { OpError } from './operations.ts';
+import { accountPaths, command, node, sync, type Account, type AppServices, type Command } from './linux.ts';
+import type { UninstallPlatform } from './uninstall.ts';
+
+export function darwinAccount(uid: number): Account {
+  const { username: name, homedir: home } = userInfo();
+  const account = { name, home, uid };
+  accountPaths(account);
+  const dir = node(home);
+  if (realpathSync(home) !== home || !dir?.isDirectory() || dir.uid !== uid || (dir.mode & 0o022)) throw new OpError('hostop-home-invalid');
+  return account;
+}
+
+/** The Mac app stops both services while the hold file exists and starts them once it is gone; this only watches. */
+export function darwinServices(home: string, cmd: Command = command, wait = sleep): AppServices {
+  const listener = async (port: number) => {
+    const r = await cmd('/usr/sbin/lsof', ['-nP', '-t', `-iTCP:${port}`, '-sTCP:LISTEN'], home);
+    // lsof exits 1 when nothing listens.
+    if (r.code === 1 && r.stdout === '') return '';
+    if (r.code || !/^(?:\d+\n)+$/.test(r.stdout)) throw new OpError('hostop-listener-unknown');
+    return r.stdout.trim().split('\n').join(',');
+  };
+  const listeners = (port: number) => Promise.all([listener(8420), listener(port)]);
+  return {
+    lang: 'en_US.UTF-8',
+    async stop(port) {
+      for (let i = 0; i < 120; i++) {
+        if ((await listeners(port)).every(pid => !pid)) return;
+        await wait(1_000);
+      }
+      throw new OpError('hostop-app-stop-timeout');
+    },
+    // Readiness is the verify step's to wait for.
+    async start() {},
+    async isActive(port) { return !!await listener(port); },
+    // The app restarts a crashed service as a new process, so a changed listener resets the stability window.
+    async restartIdentity(port) {
+      const [hub, station] = await listeners(port);
+      return hub && station ? `${hub}/${station}` : null;
+    },
+  };
+}
+
+/** The Mac uninstall: no system files or Serve to remove. */
+export function darwinUninstallPlatform(account: Account, layout: ReturnType<typeof accountPaths>, version: string,
+  cmd: Command = command, services = darwinServices(account.home, cmd)): UninstallPlatform {
+  const host = join(layout.state, 'host');
+  const port = () => { try { return JSON.parse(readFileSync(join(host, 'host.json'), 'utf8')).port as number; } catch { return 30143; } };
+  const pf = async (action: 'pause' | 'resume') => {
+    const r = await cmd(join(layout.install, 'releases', version, 'bin/pf'), ['--json', action, '--host'], account.home);
+    const reply = (() => { try { return JSON.parse(r.stdout); } catch { return {}; } })();
+    if (r.code || reply?.paused !== (action === 'pause')) throw new OpError(`hostop-${action}-failed`);
+    return reply;
+  };
+  return {
+    sleep,
+    async pause() {
+      if (!await services.isActive(port())) return true;
+      const { idle } = await pf('pause');
+      if (typeof idle !== 'boolean') throw new OpError('hostop-pause-failed');
+      return idle;
+    },
+    async resume() { if (await services.isActive(port())) await pf('resume'); },
+    async stop() {
+      writeFileSync(join(host, 'hold'), '', { flag: 'a', mode: 0o600 });
+      sync(host);
+      await services.stop(port());
+    },
+    removeSystem: async () => true,
+    removeServe: async () => {},
+    async removeFiles() {
+      rmSync(layout.entry, { force: true });
+      rmSync(layout.install, { recursive: true, force: true });
+    },
+    async removeState() { rmSync(layout.state, { recursive: true, force: true }); },
+  };
+}
