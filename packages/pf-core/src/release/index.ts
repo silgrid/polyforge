@@ -9,7 +9,7 @@ import type { WorkItemFilter } from '../aihub/types.ts';
 import {
   BatchAttr, KnownRedAttr, RehearsalAttr, TerminalStatuses, cutoffDecision, evaluateReleaseGate, manualChecksOf, releasePlanOf, rulingsOf,
   type GateNote, type GateResult, type GateWorkItem, type ReleasePlan,
-} from '../workflow/releasegate.ts';
+} from '../../../execution/src/workflow/releasegate.ts';
 
 /** The AIHub calls the release gate makes. */
 export type ReleaseHub = Pick<AihubClient, 'getWorkItem' | 'listWorkItemsFilteredRaw' | 'workItemNotesRaw'>;

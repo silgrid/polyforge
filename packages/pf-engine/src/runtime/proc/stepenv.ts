@@ -19,7 +19,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { lstat, mkdir, readdir, readlink, rename, rm, stat, symlink } from 'node:fs/promises';
 import { delimiter, dirname, join, resolve } from 'node:path';
-import { DirDownloads } from '@polyforge/pf-core/capsule';
+import { DirDownloads } from '../../../../execution/src/capsule/index.ts';
 import { PfError, lookPath } from '@polyforge/kernel';
 import { EnvScratchDir, EnvScratchRawDir } from '@polyforge/pf-core/layout';
 import { siblingShared } from '@polyforge/pf-core/workflow';

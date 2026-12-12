@@ -1161,7 +1161,7 @@ test('without a signed-in host or a workspace the page says what is needed', asy
 });
 
 
-// A lane analysis record as the station answers it (pf-station lane_analysis.ts), counted by hand: five tickets, three
+// A lane analysis record as the station answers it (execution lane_analysis.ts), counted by hand: five tickets, three
 // reworked by review, one parked when its rework ran out.
 const block = (tickets: number, firstPass: number | null) => ({ tickets, final: { done: tickets - 1, parked: 1, failed: 0 },
   parked: { tickets: 1, by_kind: [{ kind: 'rework_exhausted', count: 1, tickets: ['polyforge#4'] }] }, failed: { tickets: 0, by_kind: [] },

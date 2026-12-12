@@ -5,7 +5,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { CapsuleJSON, ExecutionJSON, HandoffMD, WorkItemJSON, DirWorkflows } from '@polyforge/pf-core/capsule';
+import { CapsuleJSON, ExecutionJSON, HandoffMD, WorkItemJSON, DirWorkflows } from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { loadWorkflowGraph } from '../../driver/state/index.ts';
 import { labelsOf, LangEN, LangZhCN, StatusCancel, StatusRewind, StatusWaive } from '../../stepcall/index.ts';

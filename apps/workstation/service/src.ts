@@ -8,7 +8,7 @@ import { readConfig } from './config.ts';
 import { createHarnesses } from './harnesses.ts';
 import { piVariables } from './harness-env.ts';
 import { withUserBin } from './user-bin.ts';
-import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
+import { engineDownText, engineRetryMs, engineRetrySoonMs } from '../../../packages/execution/src/engine-state.ts';
 import { createStationPf, pfEnv } from './station-pf.ts';
 import { createStation } from './station.ts';
 import { errorText } from '@polyforge/kernel';

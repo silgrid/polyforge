@@ -7,7 +7,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { writeAsync, WrappedError } from '@polyforge/kernel';
-import { Execution } from '@polyforge/pf-core/capsule';
+import { Execution } from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode } from '../../../../contract/index.ts';
 import { CodeUnknownKey, ContractVersion, MinContractVersion, UpgradeSection, foreignSnapshot, load } from '@polyforge/pf-core/workflow';

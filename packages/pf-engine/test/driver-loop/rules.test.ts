@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { driver } from '../../src/seams/index.ts';
 import { CauseModelError, CauseStepTimeoutLongTask, CauseToolHung, Link, type StepRetryWait, type StepStarted } from '../../src/supervise/index.ts';

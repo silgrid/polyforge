@@ -28,7 +28,7 @@
 // one is null; Go's (value, error) returns throw the error; the catalog
 // (map[string][]string, nil = none) is a ReadonlyMap or null.
 
-import type { ParamOverride, StepOverride, StepOverrides } from '../capsule/overrides.ts';
+import type { ParamOverride, StepOverride, StepOverrides } from '../../../execution/src/capsule/overrides.ts';
 import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { Pi, normalizeCandidate, parseCandidate } from './candidate.ts';

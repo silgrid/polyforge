@@ -10,7 +10,7 @@
 import { appendFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import type { Sink } from '../../src/pendingwrites/index.ts';
 import { handoffOf, read as readLedger } from '../../src/stepcall/index.ts';

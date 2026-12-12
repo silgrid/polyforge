@@ -11,7 +11,7 @@ import { execFile, spawn } from 'node:child_process';
 import { mkdir, readFile, readdir, realpath, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { promisify } from 'node:util';
-import { DirSession, DirSubagents, subagentDir } from '@polyforge/pf-core/capsule';
+import { DirSession, DirSubagents, subagentDir } from '../../../execution/src/capsule/index.ts';
 import { newPi } from '@polyforge/harness/parse';
 import { newPiSubagentRecorder, newStepSpawnAdapter, subagentFileStem, type PiSubagentRecorder } from '../../src/driver/prompt/index.ts';
 import { Link } from '../../src/supervise/index.ts';

@@ -31,7 +31,7 @@ import {
 } from '../src/config/compose.ts';
 import { loadWorkspaceYAML, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 import { LaneSet, load, type Lane, type LoadResult } from '../src/workflow/index.ts';
-import { StepOverrides } from '../src/capsule/overrides.ts';
+import { StepOverrides } from '../../execution/src/capsule/overrides.ts';
 import { decode } from '../../contract/index.ts';
 
 type Obj<T> = Record<string, T>;

@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import type { Sink } from '../../src/pendingwrites/index.ts';
 import { append, executions, handoffPath, labelsOf, read as readLedger, type Handoff, type Op } from '../../src/stepcall/index.ts';

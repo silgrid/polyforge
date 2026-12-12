@@ -2,7 +2,7 @@
 // this one must wait for. The station turns each into a blocks edge when the ticket is confirmed ready.
 
 import { trimSpace } from '../gostd/text.ts';
-import { reportItemLines } from './prep.ts';
+import { reportItemLines } from '../../../execution/src/workflow/prep.ts';
 
 const dependencyLineRe = /^(?:[-*][\t ]+)?`?依赖[:：][\t ]*(.*?)`?$/;
 const afterRe = /^after[\t ]+([^\s#]*)#([0-9]+)$/;

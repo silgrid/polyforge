@@ -34,6 +34,7 @@ import (
 var c5IntegratRoots = []string{
 	"packages/pf-station/src",
 	"packages/pf-engine/src",
+	"packages/execution/src",
 	"packages/pf-cli/src",
 	"packages/pf-core/src",
 	"packages/kernel/src",
@@ -50,17 +51,17 @@ type c5Allowed struct {
 // c5IntegratAllowed are the lines that may still mention the term, per
 // file (see the file comment).
 var c5IntegratAllowed = map[string][]c5Allowed{
-	"packages/pf-station/src/step/keyedfile.ts": {
+	"packages/execution/src/step/keyedfile.ts": {
 		{`'integration-ticket-key: '`, "fileKeyed's ticket-key line: it is a data format already written into the content of existing tickets, and renaming it would make the next batch re-file duplicate fix tickets"},
 	},
 	"packages/pf-core/src/config/wsyaml.ts": {
 		{"IntegrateKey|IntegrateRemovedHint|`integrate:`", "the removed root `integrate:` section of .polyforge.yaml: refused whole with its rewrite hint, which names the section and how a batch is filed now"},
 	},
-	"packages/pf-core/src/workflow/releasegate.ts": {
+	"packages/execution/src/workflow/releasegate.ts": {
 		{`export const BatchAttr = 'integration_batch'`, "the hub attrs key a batch's record lives under: the release gate reads the record by its data-format name (written by the batch lane's close), never by the lane"},
 		{`export const LandingRecordAttr = 'integration'`, "the hub attrs key a ticket's landing record lives under (written by the merge step's wrap-attrs): the release gate reads it by its data-format name to know the ticket landed"},
 	},
-	"packages/pf-engine/src/runtime/scene/epicchildren.ts": {
+	"packages/execution/src/runtime/scene/epicchildren.ts": {
 		{`const childWrapAttr = 'integration'`, "the hub attrs key a wrapped child's landing record lives under: the snapshot copies the record verbatim, so the key is the record's data-format name (written by the merge step's wrap-attrs), never the lane's"},
 	},
 }

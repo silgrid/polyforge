@@ -33,7 +33,14 @@ test('the host contract resolves to the workspace entry', async () => {
   assert.equal(typeof mod.marshal, 'function');
 });
 
-for (const sub of ['config', 'layout', 'workflow', 'aihub', 'capsule', 'machinesign']) {
+test('execution resolves to its source and exposes the capsule layout', async () => {
+  const url = import.meta.resolve('@polyforge/execution');
+  assert.equal(fileURLToPath(url), fileURLToPath(new URL('execution/src/index.ts', packages)));
+  const { capsule } = await import('@polyforge/execution');
+  assert.equal(capsule.ExecutionJSON, 'runtime-state/execution.json');
+});
+
+for (const sub of ['config', 'layout', 'workflow', 'aihub', 'machinesign']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

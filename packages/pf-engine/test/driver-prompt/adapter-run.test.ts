@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { ExitedError, newStepSpawnAdapter } from '../../src/driver/prompt/index.ts';
 import { DispositionStarted, type Delivery, type ExitInfo } from '../../../harness/src/index.ts';
 import { StderrIncompleteNote, StdoutIncompleteNote, messageMarker, type ExitReporter, type Handle, type Message, type Messenger, type Params, type Spawner } from '../../src/spawn/index.ts';

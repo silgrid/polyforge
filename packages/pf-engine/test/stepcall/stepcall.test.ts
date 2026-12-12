@@ -10,7 +10,7 @@ import { appendFileSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, r
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
-import { AskKindMessage, type AskLine } from '@polyforge/pf-core/capsule';
+import { AskKindMessage, type AskLine } from '../../../execution/src/capsule/index.ts';
 import {
   DefaultLanguage, HubAttrs, HubFile, HubGet, HubWrapAttrs, KindCall, KindResult, LangEN, LangZhCN, OutcomeOK, StatusDone, StatusRewind,
   VerbHandoff, append, bodySectionsOf, checkBody, checkOp, handoffOf, keyRefs, labelsOf, path, read, readUsage, reentrySectionOf,

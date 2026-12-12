@@ -12,7 +12,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { TargetBranchJSON } from '@polyforge/pf-core/capsule';
+import { TargetBranchJSON } from '../../../../execution/src/capsule/index.ts';
 import { decode, go, marshal, type GoType } from '../../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync, PfError, errorText } from '@polyforge/kernel';

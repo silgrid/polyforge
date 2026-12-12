@@ -10,7 +10,7 @@
 // happened; TS's d.relay queue holds it, so relayTake drops (silently, without an answer) a request whose sender
 // already gave up.
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { protocol } from '../../../../contract/index.ts';
 import { at as crashAt, WrappedError } from '@polyforge/kernel';

@@ -30,7 +30,7 @@
 // reaches it — a step only records writes, through the station.
 
 import type { GoRawJSON } from '../../../kernel/src/index.ts';
-import type { GoInt } from '@polyforge/pf-core/capsule';
+import type { GoInt } from '../../../execution/src/capsule/index.ts';
 import {
   ExecDone, ExecDropped, ExecFailed, HubAttrs, HubFile, HubWrapAttrs, KindExec, KindResult, OutcomeOK, VerbHubPrefix,
   append, executions, pendingOps, read, resolveRefs, type AppendOptions, type Line, type Op,

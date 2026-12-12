@@ -10,7 +10,7 @@ import type { CellsDeps } from '../../src/cells/index.ts';
 import type { CellEngine } from '../../src/engine/cell.ts';
 import { opsConfigRoute, type HostView } from '../../src/engine/status.ts';
 import type { RouteRequest } from '../../src/routes/index.ts';
-import { T, World } from '../analysis/fixtures.ts';
+import { T, World } from '../../../execution/test/analysis/fixtures.ts';
 
 function request(body: string, profile = ''): RouteRequest {
   return {

@@ -15,7 +15,7 @@ import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, api, decode, go, marshal, wistatus, type GoType } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { LaneSet } from '@polyforge/pf-core/workflow';
-import { stampSessionWriter } from '../step/index.ts';
+import { stampSessionWriter } from '../../../execution/src/step/index.ts';
 import type { CellCore } from './core.ts';
 import { missingCredential } from './drain.ts';
 import { identityConflict, noteHubFailure, noteHubOK } from './heartbeat.ts';

@@ -3,7 +3,7 @@
 // charge: the gate is accepted on the waiver and the workflow continues with the next step — except the
 // workflow's last agent step (the delivery), which cannot be skipped and runs again in place.
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { DriverCore } from './core.ts';
 import { stamp } from './driver.ts';

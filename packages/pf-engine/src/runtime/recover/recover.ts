@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import {
   DirWorkflows, Execution, ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusCompleted, WorkflowStatusFailedGate,
   readStepOverrides, spawnJournalMaxN, type StepOverrides,
-} from '@polyforge/pf-core/capsule';
+} from '../../../../execution/src/capsule/index.ts';
 import {
   composeCandidates, composeStepParamsWithOverlay, loadWorkspaceYAML, loadWorkspaceYAMLBytes, readPiModels, runnableChains,
   pathFor as workspaceYAMLPath, type WorkspaceConfig,
@@ -24,8 +24,9 @@ import {
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, wistatus } from '../../../../contract/index.ts';
 import { PfError, WrappedError, errorText, abortableSleep } from '@polyforge/kernel';
-import { WorkflowFile, asLoadError, isReplanBlock, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
-import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';
+import { WorkflowFile, asLoadError, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
+import { isReplanBlock } from '../../../../execution/src/index.ts';
+import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../../../execution/src/gitops/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';
 import {
   EventCloseParked, FinishBlocked, FinishFailed, FinishWrapped, closeParked, closeParkedError, errEngineStopped,
@@ -34,7 +35,7 @@ import {
 import { cleanup, cleanupBoundMs, cleanupPollMs, reapOrphans } from '../proc/index.ts';
 import {
   dirExists, ensureWorkItemFile, epicChildrenProvider, materializationComplete, writeCapsuleGitignore,
-} from '../scene/index.ts';
+} from '../../../../execution/src/runtime/scene/index.ts';
 import { syncLiveTranscript } from '../spawn/index.ts';
 import {
   StateRecovering, StateRunning, jobOf, loadManualModels, persist, persistLog, plan,

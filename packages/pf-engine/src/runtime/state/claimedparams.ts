@@ -12,7 +12,7 @@
 // key; a failed publish keeps the key for the next claim.
 
 import { join } from 'node:path';
-import { DirWorkflows, readStepOverrides, writeStepOverrides, type StepOverride } from '@polyforge/pf-core/capsule';
+import { DirWorkflows, readStepOverrides, writeStepOverrides, type StepOverride } from '../../../../execution/src/capsule/index.ts';
 import { load as loadLane, paramValueProblem, type Step } from '@polyforge/pf-core/workflow';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { WrappedError, errorText } from '@polyforge/kernel';

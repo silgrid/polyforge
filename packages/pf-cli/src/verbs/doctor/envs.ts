@@ -1,5 +1,5 @@
 // envs.ts — `pf doctor`'s "environment declarations" row: every `.polyforge/envs/<name>.json` in the working tree of a
-// mapped workspace's .repo/<name> clone, judged by pf-core's checkEnvDecl (the rule the hand-off gate applies). A
+// mapped workspace's .repo/<name> clone, judged by checkEnvDecl (the rule the hand-off gate applies). A
 // refused declaration fails the row, an address-shaped literal warns; the messages never repeat the literal they found.
 // Reads files only: no command runs and nothing is deployed.
 

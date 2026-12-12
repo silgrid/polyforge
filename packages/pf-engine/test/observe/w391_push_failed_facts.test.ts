@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { OversizeRefusal, type RefusedBlob } from '../../src/gitops/index.ts';
+import { OversizeRefusal, type RefusedBlob } from '../../../execution/src/gitops/index.ts';
 import { EvPushFailed } from '../../src/observe/events.ts';
 import type { PushFunc } from '../../src/observe/monitor.ts';
 import { FakeHandle, SEC, T, bodyOf, eventsOf, newTestMonitor, pushed, soon, writeExec } from './fake.ts';

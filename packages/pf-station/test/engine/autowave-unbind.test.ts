@@ -16,7 +16,7 @@ import { EvQueueFetchDenied } from '@polyforge/pf-engine/observe';
 import { executionDisabled, reloadConfig } from '../../src/cells/index.ts';
 import { CellEngine, type HostServices } from '../../src/engine/cell.ts';
 import type { CellConfig } from '../../src/engine/cellconfig.ts';
-import { VerifyQueue } from '../../src/resources/verifyqueue.ts';
+import { VerifyQueue } from '../../../execution/src/resources/verifyqueue.ts';
 import { Plan, configOf, tempDir } from '../cells/harness.ts';
 
 const T = { timeout: 30_000 };

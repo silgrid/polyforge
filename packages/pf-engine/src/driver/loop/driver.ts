@@ -8,7 +8,7 @@
 
 import { readFile, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode } from '../../../../contract/index.ts';
 import * as crashpoint from '@polyforge/kernel';

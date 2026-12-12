@@ -36,7 +36,7 @@ import {
 import {
   CodeDefinitionMissing, ContractVersion, Lane, LaneSet, load, loadStrict, MaxParamValueBytes, Step,
 } from '../src/workflow/index.ts';
-import type { StepOverrides } from '../src/capsule/overrides.ts';
+import type { StepOverrides } from '../../execution/src/capsule/overrides.ts';
 
 // ---- fixtures ----
 

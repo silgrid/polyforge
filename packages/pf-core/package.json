@@ -21,6 +21,7 @@
     "check:mutants": "node scripts/check-mutants.ts"
   },
   "dependencies": {
+    "@polyforge/execution": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/contract": "0.0.0"
   }

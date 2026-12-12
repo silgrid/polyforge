@@ -7,7 +7,7 @@
 
 import { lstat } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import { ensureSubagentDir, readSpawnJournal, type SpawnJournalEntry } from '@polyforge/pf-core/capsule';
+import { ensureSubagentDir, readSpawnJournal, type SpawnJournalEntry } from '../../../../execution/src/capsule/index.ts';
 import { Claude, claudeSubagentFiles, of, validSessionID } from '@polyforge/pf-core/harness';
 import { copyReadonly } from '../../sessionjsonl/index.ts';
 import { clean, goQuote, pathError } from '@polyforge/pf-core/gostd';

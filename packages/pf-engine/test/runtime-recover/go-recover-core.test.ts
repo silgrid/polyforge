@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import {
   CapsuleJSON, DirRuntimeState, DirWorkflows, SpawnJournalFile, WorkflowStatusBlocked, WorkflowStatusCompleted,
   WorkflowStatusFailedGate,
-} from '@polyforge/pf-core/capsule';
+} from '../../../execution/src/capsule/index.ts';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { FinishBlocked, RTFinished, RTStarted, closeParked, post, start, stopOp } from '@polyforge/pf-engine/runtime/core';

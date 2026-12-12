@@ -2,7 +2,7 @@ import { isIP } from 'node:net';
 import { cellList, configList, configScope, configWrite, configWriteDoc } from '@polyforge/pf-cli/verbs/config';
 import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
 import { profileName } from './data-scope.ts';
-import { localRegistry } from './engine-state.ts';
+import { localRegistry } from '../../../packages/execution/src/engine-state.ts';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
 import { jsonOf, wireDoc } from './station-pf.ts';

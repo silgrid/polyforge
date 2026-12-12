@@ -3,7 +3,7 @@
 // (:122) and queuedOverlayOf (:139). The params view itself (paramsViewRoute, queuedParamsView, paramsRow) is E3's.
 
 import { ERROR_CODES, protocol, type api } from '../../../contract/index.ts';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type * as config from '@polyforge/pf-core/config';
 import { stepModelSources } from '@polyforge/pf-core/config';
 import { PfError } from '@polyforge/kernel';

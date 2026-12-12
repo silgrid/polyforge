@@ -7,7 +7,7 @@
 // file, never the yaml.
 
 import { join } from 'node:path';
-import { DirWorkflows, SkippedStepsJSON } from '@polyforge/pf-core/capsule';
+import { DirWorkflows, SkippedStepsJSON } from '../../../../execution/src/capsule/index.ts';
 import { go, marshal } from '../../../../contract/index.ts';
 import { skippedSteps } from '@polyforge/pf-core/config';
 import { writeAsync, WrappedError } from '@polyforge/kernel';

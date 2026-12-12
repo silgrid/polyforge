@@ -14,7 +14,7 @@
 // is refused and Run returns the error — and the restart reloads execution.json, the one authority. Nothing is
 // rolled back in memory. Event emission is best effort: once the rename lands the transition is committed.
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import * as secretpat from '@polyforge/kernel';
 import { writeAsync, asError, WrappedError } from '@polyforge/kernel';

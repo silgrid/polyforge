@@ -13,11 +13,11 @@ import { decode, encodeLine } from '../../contract/index.ts';
 import { go, GoTyped, type GoType } from '../../contract/index.ts';
 import {
   acceptanceCriteria, acceptanceItems, acceptanceSection, hasAcceptance, isAcceptanceHeading,
-} from '../src/workflow/acceptance.ts';
+} from '../../execution/src/workflow/acceptance.ts';
 import {
   analysisItemCount, analysisRedoRequestID, analysisUnconfirmed, autoAnalysisMarker, confirmAnalysisSection,
   contentFactsOf, hasAnalysis, prepareAnalysisRedo, replaceAnalysisSection, sectionEndingLine,
-} from '../src/workflow/analysis.ts';
+} from '../../execution/src/workflow/analysis.ts';
 import { normalizeCandidate } from '../src/workflow/candidate.ts';
 import { childrenBranchTarget, validBranchName } from '../src/workflow/childrenbranch.ts';
 import { paramValueProblem } from '../src/workflow/load.ts';

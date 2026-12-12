@@ -76,10 +76,10 @@ const socket: Route[] = evaluate(declarations('packages/pf-station/src/engine/st
   CELLS_ROUTES: table('packages/pf-station/src/cells/index.ts', 'CELLS_ROUTES'),
   JOBS_ROUTES: table('packages/pf-station/src/jobs/index.ts', 'JOBS_ROUTES'),
   WATCH_ROUTES: table('packages/pf-station/src/watch/index.ts', 'WATCH_ROUTES'),
-  STEP_ROUTES: table('packages/pf-station/src/step/index.ts', 'STEP_ROUTES'),
-  ANALYSIS_ROUTES: table('packages/pf-station/src/analysis/index.ts', 'ANALYSIS_ROUTES'),
+  STEP_ROUTES: table('packages/execution/src/step/index.ts', 'STEP_ROUTES'),
+  ANALYSIS_ROUTES: table('packages/execution/src/analysis/index.ts', 'ANALYSIS_ROUTES'),
   PULL_ROUTES: table('packages/pf-station/src/engine/pull.ts', 'PULL_ROUTES'),
-  ENVS_ROUTES: table('packages/pf-station/src/envs/routes.ts', 'ENVS_ROUTES'),
+  ENVS_ROUTES: table('packages/execution/src/envs/routes.ts', 'ENVS_ROUTES'),
   ENGINE_ROUTES: table('packages/pf-station/src/engine/status.ts', 'ENGINE_ROUTES'),
 });
 export const socketPaths = socket.map(r => `${r.method || '*'} ${r.path}`);
@@ -107,13 +107,13 @@ const hostOnly = evaluate('', `(scope, method, path) => ${policy[1]}`);
 const entered = Symbol('entered');
 const stop = () => { throw entered; };
 const handlers = evaluate([
-  declarations('packages/pf-station/src/analysis/tasks.ts', ['taskProject', 'taskSearchRoute', 'taskMemoryRoute']),
-  declarations('packages/pf-station/src/analysis/analysis_write.ts', ['taskAnalysisWriteRoute']),
-  declarations('packages/pf-station/src/analysis/workitems_route.ts', ['taskWorkItemsRoute']),
-  declarations('packages/pf-station/src/analysis/lane_analysis.ts', ['userOnly', 'laneAnalysisShowRoute', 'laneAnalysisListRoute']),
-  declarations('packages/pf-station/src/envs/routes.ts', ['agentRefused', 'listRoute', 'showRoute']),
-  declarations('packages/pf-station/src/step/stepmem.ts', ['notStep', 'stepCaller']),
-  declarations('packages/pf-station/src/step/stepcall.ts', ['stepCallHandler']),
+  declarations('packages/execution/src/analysis/tasks.ts', ['taskProject', 'taskSearchRoute', 'taskMemoryRoute']),
+  declarations('packages/execution/src/analysis/analysis_write.ts', ['taskAnalysisWriteRoute']),
+  declarations('packages/execution/src/analysis/workitems_route.ts', ['taskWorkItemsRoute']),
+  declarations('packages/execution/src/analysis/lane_analysis.ts', ['userOnly', 'laneAnalysisShowRoute', 'laneAnalysisListRoute']),
+  declarations('packages/execution/src/envs/routes.ts', ['agentRefused', 'listRoute', 'showRoute']),
+  declarations('packages/execution/src/step/stepmem.ts', ['notStep', 'stepCaller']),
+  declarations('packages/execution/src/step/stepcall.ts', ['stepCallHandler']),
   declarations('packages/pf-station/src/watch/progresslookup.ts', ['artifactRoute']),
   declarations('packages/pf-station/src/watch/transcript.ts', ['transcriptRoute']),
 ].join('\n'), `({

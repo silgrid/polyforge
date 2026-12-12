@@ -6,7 +6,7 @@
 
 import { open } from 'node:fs/promises';
 import { decode, go, type GoType } from '../../../contract/index.ts';
-import { type GoInt } from '@polyforge/pf-core/capsule';
+import { type GoInt } from '../../../execution/src/capsule/index.ts';
 import { compareGo, decodeGoString, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { fixDecoded, goInt, int64, scanLines } from '../sessionjsonl/goio.ts';
 

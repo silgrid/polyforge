@@ -22,13 +22,13 @@ import {
 } from '@polyforge/pf-core/config';
 import { AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
 import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCells, reinstallCell } from '../cells/index.ts';
-import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
+import { ANALYSIS_ROUTES, registerAnalysis } from '../../../execution/src/analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
-import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../envs/index.ts';
-import { HostSlots, VerifyQueue } from '../resources/index.ts';
+import { ENVS_ROUTES, deployForStep, recoverDeploys, registerEnvs, type EnvsContext } from '../../../execution/src/envs/index.ts';
+import { HostSlots, VerifyQueue } from '../../../execution/src/resources/index.ts';
 import { Router, type Cell, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
-import { STEP_ROUTES, registerStep } from '../step/index.ts';
+import { STEP_ROUTES, registerStep } from '../../../execution/src/step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '@polyforge/pf-engine/token';

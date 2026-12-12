@@ -4,8 +4,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, type api } from '../../../contract/index.ts';
-import { Execution, ExecutionJSON } from '@polyforge/pf-core/capsule';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import { Execution, ExecutionJSON } from '../../../execution/src/capsule/index.ts';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type { JobsCell } from './deps.ts';
 
 /**

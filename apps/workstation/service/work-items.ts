@@ -21,7 +21,7 @@ import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAns
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import { ShowDocT, workflowsShowFor } from '@polyforge/pf-cli/verbs/workflows';
-import { runView } from './run-view.ts';
+import { runView } from '../../../packages/execution/src/run-view.ts';
 import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;

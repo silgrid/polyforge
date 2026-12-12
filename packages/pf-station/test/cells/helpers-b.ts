@@ -10,7 +10,7 @@ import type { TestContext } from 'node:test';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { Router, type Identity } from '../../src/routes/index.ts';
 import { listenStation } from '../../src/server/index.ts';
-import { stampSessionWriter } from '../../src/step/writerstamp.ts';
+import { stampSessionWriter } from '../../../execution/src/step/writerstamp.ts';
 import { registerCells, type CellCore, type SessionWriterStamp } from '../../src/cells/index.ts';
 import { configOf, tempDir, testCell, testHost, type TestCell } from './harness.ts';
 

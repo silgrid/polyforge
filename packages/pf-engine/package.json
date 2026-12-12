@@ -20,6 +20,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@polyforge/execution": "0.0.0",
     "@polyforge/harness": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",

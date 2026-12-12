@@ -4,7 +4,7 @@
 // reads; the relayRun face (:306-314) the adapter's run implements; the two delivery-proof names (:84-85). The
 // relay state machine itself (relayRequest, relayState, awaitDispatch's relay arm) is D2d's.
 
-import type { AskLine } from '@polyforge/pf-core/capsule';
+import type { AskLine } from '../../../../execution/src/capsule/index.ts';
 import { type GoRawJSON } from '../../../../kernel/src/index.ts';
 import { decode, go, type GoType } from '../../../../contract/index.ts';
 import { Claude } from '@polyforge/pf-core/harness';

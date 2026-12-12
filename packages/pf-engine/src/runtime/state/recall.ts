@@ -7,7 +7,7 @@
 // a notice.
 
 import { join } from 'node:path';
-import { RecalledMemoriesJSON } from '@polyforge/pf-core/capsule';
+import { RecalledMemoriesJSON } from '../../../../execution/src/capsule/index.ts';
 import { go, marshalIndent, type GoType, type api } from '../../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync, errorText } from '@polyforge/kernel';

@@ -1,4 +1,4 @@
-// carries: internal/polyforge/daemon/analysis_queue.go, internal/polyforge/daemon/analysis_write.go, packages/pf-station/src/analysis/*
+// carries: internal/polyforge/daemon/analysis_queue.go, internal/polyforge/daemon/analysis_write.go, packages/execution/src/analysis/*
 
 package test
 
@@ -18,7 +18,7 @@ package test
 //   - derive: the engine judges the ticket and spawns ONE task on
 //     steps.e2e.task.models, prompted from the ticket (Go
 //     internal/polyforge/daemon/analysis_queue.go analysisSpawn, TS
-//     packages/pf-station/src/analysis/analysis_queue.ts); the harness is
+//     packages/execution/src/analysis/analysis_queue.ts); the harness is
 //     fakepi's task persona (test/fakepi/task.go), scripted by
 //     FAKEPI_PLANS/task.json;
 //   - write back: the task writes two drafts through `pf task

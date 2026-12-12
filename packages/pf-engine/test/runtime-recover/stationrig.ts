@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { readSpawnJournal } from '@polyforge/pf-core/capsule';
+import { readSpawnJournal } from '../../../execution/src/capsule/index.ts';
 import { scanEnvMarker } from '@polyforge/pf-engine/runtime/proc';
 import { loadState } from '@polyforge/pf-engine/runtime/state';
 import { readLedger } from './testdata/fakedriver.ts';

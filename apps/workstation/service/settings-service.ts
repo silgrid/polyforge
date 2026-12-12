@@ -14,7 +14,7 @@ import { cellAdd, cellRemove, cellRotateKey, cellSetServer } from '@polyforge/pf
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
 import { cellRows, count, fileHash, readCellConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from './cells.ts';
 import { profileName as profilePattern } from './data-scope.ts';
-import { engineTextPrefix } from './engine-state.ts';
+import { engineTextPrefix } from '../../../packages/execution/src/engine-state.ts';
 import { defaultCellFacts, defaultCellIdentity, readBuiltinRecord } from './host-aihub.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';

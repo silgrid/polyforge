@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DirRuntimeState, WorkflowStatusBlocked } from '@polyforge/pf-core/capsule';
+import { DirRuntimeState, WorkflowStatusBlocked } from '../../../execution/src/capsule/index.ts';
 import { replannedSinceClose } from '../../src/runtime/recover/recover.ts';
 
 const T = { timeout: 10_000 };

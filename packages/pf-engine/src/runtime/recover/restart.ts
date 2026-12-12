@@ -29,13 +29,13 @@ import {
   parkedError, pauseNetwork, post, pushFailedBody, refusedPushNote, release, retry, retryOutstanding, send,
   sessionFingerprint, stopOp, supersede, tap, tapDurable, type Runtime,
 } from '../core/index.ts';
-import { dirExists, sealReadOnly } from '../scene/index.ts';
+import { dirExists, sealReadOnly } from '../../../../execution/src/runtime/scene/index.ts';
 import {
   StateClaiming, StateDone, StateEndPending, StatePaused, StateRecovering, StateRunning, StateSealing, canonicalID,
   clearClaiming, clearClaimingSession, clearManualModels, isTerminalStopReason, jobOf, loadClaiming, loadState,
   persist, persistLog, plan, record, restoredJob, type JobCore, type JobState, type claimingRec, type jobRecord,
 } from '../state/index.ts';
-import { isCredentialRefused, isPermanentPushRejection } from '../../gitops/index.ts';
+import { isCredentialRefused, isPermanentPushRejection } from '../../../../execution/src/gitops/index.ts';
 import { ParkEngine, parkKindOf, parkNote } from '../../stepcall/index.ts';
 import {
   boundedFail, cancelIfRequested, killAgentTree, logf, parkClose, reapOrphansOf, recoverCore, recoverSeams,

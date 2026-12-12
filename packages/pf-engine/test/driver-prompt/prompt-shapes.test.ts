@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { readSpawnJournal, type AskLine } from '@polyforge/pf-core/capsule';
+import { readSpawnJournal, type AskLine } from '../../../execution/src/capsule/index.ts';
 import * as harness from '@polyforge/pf-core/harness';
 import * as workflow from '@polyforge/pf-core/workflow';
 import {

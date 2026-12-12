@@ -9,11 +9,11 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DirRuntimeState, ExecutionJSON, type Execution } from '@polyforge/pf-core/capsule';
+import { DirRuntimeState, ExecutionJSON, type Execution } from '../../../execution/src/capsule/index.ts';
 import { Plan } from '@polyforge/pf-core/config';
 import type { api, protocol } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
+import type { CommitPushResult, Opts as GitOpts } from '../../../execution/src/gitops/index.ts';
 import {
   StateClaiming, StateRunning, type Config, type JobCore, type jobRecord,
 } from '@polyforge/pf-engine/runtime/state';

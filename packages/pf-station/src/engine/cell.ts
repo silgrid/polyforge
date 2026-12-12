@@ -13,16 +13,16 @@ import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, normalizeServer, type Config as FileConfig } from '@polyforge/pf-core/config';
 import { ERROR_CODES, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { PullResult } from './pull.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
 import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
-import { sweepAskpass, sweepCarrierTemps } from '@polyforge/pf-engine/gitops';
+import { sweepAskpass, sweepCarrierTemps } from '../../../execution/src/gitops/index.ts';
 import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, laneSet, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
-import { sweepAdoptResidue } from '@polyforge/pf-engine/runtime/scene';
+import { sweepAdoptResidue } from '../../../execution/src/runtime/scene/index.ts';
 import {
   claudeConfigDir,
   defaultSpawner,
@@ -40,7 +40,7 @@ import type { CellTarget } from '@polyforge/pf-engine/runtime/proc';
 import { Queue, Registry, type Defaults } from '@polyforge/pf-engine/supervise';
 import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engine/task';
 import type { TokenRegistry } from '@polyforge/pf-engine/token';
-import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
+import { AnalysisFace, newTaskManager } from '../../../execution/src/analysis/index.ts';
 import {
   CellCore,
   HostCapabilities,
@@ -85,9 +85,9 @@ import {
   type ModeCtl,
   type ModesCell,
   type QEntry,
-} from '../resources/index.ts';
+} from '../../../execution/src/resources/index.ts';
 import type { Cell } from '../routes/index.ts';
-import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../step/index.ts';
+import { capsuleLaneGraph, cellStepEnv, commandEnv, handoffUsage, recallSnapshot, stepFileSource, stepHubSink, type CellEnvSource, type StepCell } from '../../../execution/src/step/index.ts';
 import { capsuleWorkflow, execFaces, queryLoop, type WatchCell } from '../watch/index.ts';
 import type { CellConfig } from './cellconfig.ts';
 import { execDisabledNoWorkspace } from './cellconfig.ts';
