@@ -10,7 +10,7 @@
 // No route here gives a step agent an AIHub credential: the hub calls run on the Cell's own client.
 
 import type { Route, Router } from '../routes/index.ts';
-import { answerRoute } from './answer.ts';
+import { answerRoute } from '../../../messaging/index.ts';
 import type { JobsDeps } from './deps.ts';
 import { overrideViewRoute, overrideWriteRoute } from './overrides.ts';
 import { adoptRoute, claimRoute, pauseRoute, resumePausedRoute, sessionClaimRoute, sessionNoteRoute, sessionNotesRoute, wrapRoute } from './routes.ts';
@@ -71,17 +71,6 @@ export {
   overrideViewRoute,
   overrideWriteRoute,
 } from './overrides.ts';
-export {
-  ParkParked,
-  ParkPaused,
-  WakeRefusedCannotStart,
-  WakeRefusedContract,
-  WakeRefusedParkChanged,
-  dispositionWake,
-  pausedWithoutSession,
-  typedRefusal,
-  answerRoute,
-} from './answer.ts';
 export {
   reasonPaused,
   type CloseResponse,

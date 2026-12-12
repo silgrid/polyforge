@@ -31,7 +31,7 @@ export function FileLinkIcon({ target, open }: { target: FileLinkTarget; open: O
     <SessionIcon name="file" /></button>;
 }
 
-/** The host's file-search route (workstation/service/files.ts searchSessionFiles). */
+/** The host's file-search route (packages/files/src/files.ts searchSessionFiles). */
 async function searchFiles(sessionId: string, path: string, signal: AbortSignal): Promise<FileSearchResult> {
   const { ok, status, body } = await readSessionRoute(sessionId, 'file-search', path, signal);
   if (status === 404) return { error: '主机上已没有这个会话。' };
@@ -69,7 +69,7 @@ type Notice =
 
 /**
  * A workspace's static page (www/) in a page of its own: through the page's own host, which sends the browser on to its
- * preview origin (workstation/service/www.ts).
+ * preview origin (packages/files/src/www.ts).
  */
 function openPage(href: string): void {
   window.open(href, '_blank', 'noopener,noreferrer');
