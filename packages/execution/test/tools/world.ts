@@ -42,7 +42,7 @@ export function world(t: TestContext, header: ToolHeader, more: Partial<ToolOpti
   const pin = { source: 'workspace' as const, name: header.lane, version: 0, hash: 'f'.repeat(64) };
   const calls: string[] = [];
   const settings = { step: { work: { params: { x: 'project' } } } };
-  const options: ToolOptions = { hub, guard, root: join(root, 'runs'),
+  const options: ToolOptions = { hub, guard, mergeRules: '.polyforge/integrate.conf', root: join(root, 'runs'),
     async claim(id) { calls.push(`claim ${id}`); return { project: 'p', lane: header.lane, settings,
       repos: [{ name: 'r', source: remote, target: 'main', branch: 'task' }] }; },
     async snapshot(_, dir) { save(dir, 'LANE.md', 'lane text'); save(dir, 'step.md', 'do work'); return { header, pin }; },

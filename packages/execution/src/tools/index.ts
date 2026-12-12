@@ -9,7 +9,7 @@ import { check } from './check.ts';
 export type { Claim, ToolHeader, ProjectSettings } from './start.ts';
 export type { CommandInput } from './commands.ts';
 import { join } from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { git } from '../taskrepo/index.ts';
 import type { Guard, Decision, Expect, Run, LaneSnapshot } from '../guard/index.ts';
 import { evidence, handoff, handoffs, type HandoffInput, type Heads } from './records.ts';
 
@@ -19,7 +19,7 @@ export type Repo = { name: string; dir: string; branch: string; target: string; 
 export type Pin = { source: 'factory' | 'registry' | 'workspace'; name: string; version: number; hash: string };
 export type Snapshot = LaneSnapshot & { repos: Repo[]; lane_pin: Pin };
 export type ToolOptions = StartOptions & ProjectServices & {
-  root: string; hub: string; guard: Guard; forge?: ToolForge;
+  root: string; hub: string; guard: Guard; forge?: ToolForge; mergeRules?: string;
   questions?(wi: string): Promise<unknown[]>;
 };
 type Ticket = { wi: string };
@@ -48,11 +48,12 @@ export function auditEnabled(run: Run, step: string) {
   return (settings.step?.[step]?.params?.audit ?? (run.lane.header as import('./start.ts').ToolHeader).params?.audit) !== 'off';
 }
 
-export function heads(run: Run): Heads {
-  return Object.fromEntries((run.lane as Snapshot).repos.map(({ name, dir }) => {
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: dir, encoding: 'utf8' }).trim();
-    return [name, { head: git('rev-parse', 'HEAD'), clean: !git('status', '--porcelain') }];
+export async function heads(run: Run): Promise<Heads> {
+  const entries = await Promise.all((run.lane as Snapshot).repos.map(async ({ name, dir }) => {
+    const head = (await git(dir, 'rev-parse', 'HEAD')).trim();
+    return [name, { head, clean: !await git(dir, 'status', '--porcelain') }] as const;
   }));
+  return Object.fromEntries(entries);
 }
 
 export function runTools(options: ToolOptions) {
@@ -77,7 +78,7 @@ export function runTools(options: ToolOptions) {
     '/run/show': async ({ wi }: Ticket) => {
       const { lane, ...run } = guard.get(wi);
       const last = handoffs(dir(wi)).at(-1);
-      return { ...run, lane: lane.header.lane, heads: heads(guard.get(wi)),
+      return { ...run, lane: lane.header.lane, heads: await heads(guard.get(wi)),
         handoff: last && { ...last, body: last.body.slice(0, 2000) },
         evidence: evidence(dir(wi)).slice(-10).map(({ id, label, exit }) => ({ id, label, exit })),
         questions: await options.questions?.(wi) ?? [] };
@@ -90,7 +91,9 @@ export function runTools(options: ToolOptions) {
     },
     '/step/handoff': async (input: HandoffInput, p: ToolPrincipal) => {
       const run = guard.get(p.wi!);
-      const row = handoff(dir(run.wi), run, heads(run), input);
+      const current = await heads(run);
+      if (guard.get(run.wi).session !== run.session) throw new Error('Step ended');
+      const row = handoff(dir(run.wi), run, current, input);
       await guard.apply(run.wi, { kind: 'step.handed_off', session: row.session });
       await life.close(row.session);
       return row;

@@ -1,5 +1,4 @@
-import { execFile, execFileSync } from 'node:child_process';
-import { promisify } from 'node:util';
+import { command } from '../taskrepo/index.ts';
 import { existsSync, readFileSync, writeFileSync, rmSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { PATTERNS } from '@polyforge/kernel';
@@ -18,19 +17,22 @@ export type ToolForge = {
   record(input: ForgeInput, commit: string): Promise<void>;
   clean(input: ForgeInput): Promise<void>;
 };
-export function git(repo: Repo, ...args: string[]) {
-  return execFileSync('git', args, { cwd: repo.dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 64 << 20 });
+export async function git(repo: Repo, ...args: string[]) {
+  const result = await command(null, null, repo.dir, ...args).run();
+  if (result.err) throw new Error(result.stderr || result.err.message);
+  return result.stdout;
 }
-function ref(repo: Repo, rev = 'HEAD') { return git(repo, 'rev-parse', '--verify', rev).trim(); }
-function ancestor(repo: Repo, a: string, b: string) {
-  try { git(repo, 'merge-base', '--is-ancestor', a, b); return true; }
+async function ref(repo: Repo, rev = 'HEAD') { return (await git(repo, 'rev-parse', '--verify', rev)).trim(); }
+async function ancestor(repo: Repo, a: string, b: string) {
+  try { await git(repo, 'merge-base', '--is-ancestor', a, b); return true; }
   catch { return false; }
 }
-function file(repo: Repo, revision: string, path: string) {
-  try { return git(repo, 'show', `${revision}:${path}`); } catch { return ''; }
+async function file(repo: Repo, revision: string, path: string) {
+  try { return await git(repo, 'show', `${revision}:${path}`); } catch { return ''; }
 }
 async function fetchBase(repo: Repo, signal?: AbortSignal) {
-  await promisify(execFile)('git', ['fetch', '--no-tags', 'origin', `refs/heads/${repo.target}`], { cwd: repo.dir, signal });
+  const result = await command(signal ?? null, null, repo.dir, 'fetch', '--no-tags', 'origin', `refs/heads/${repo.target}`).run();
+  if (result.err) throw new Error(result.stderr || result.err.message);
   return ref(repo, 'FETCH_HEAD');
 }
 type Conflict = { head: string; base: string; files: string[]; regen: string[] };
@@ -43,27 +45,27 @@ function lines(body: string) {
   for (const line of body.split('\n')) if (line.trim()) counts.set(line, (counts.get(line) ?? 0) + 1);
   return counts;
 }
-function resolved(repo: Repo, state: Conflict, path: string) {
+async function resolved(repo: Repo, state: Conflict, path: string) {
   const body = existsSync(join(repo.dir, path)) ? readFileSync(join(repo.dir, path), 'utf8') : '';
   if (/^(?:<{7}|={7}|>{7}|\|{7})(?: |$)/m.test(body)) throw new Error(`Conflict marker in ${path}`);
-  const ours = lines(file(repo, state.head, path));
-  const theirs = lines(file(repo, state.base, path));
+  const ours = lines(await file(repo, state.head, path));
+  const theirs = lines(await file(repo, state.base, path));
   const result = lines(body);
   for (const [line, n] of ours) if ((result.get(line) ?? 0) < Math.min(n, theirs.get(line) ?? 0)) {
     throw new Error(`Resolution dropped a common line in ${path}`);
   }
 }
-function conflicts(repo: Repo, head: string, base: string) {
-  const common = git(repo, 'merge-base', head, base).trim();
-  const conf = declarations(file(repo, base, '.polyforge/integrate.conf'));
+async function conflicts(repo: Repo, head: string, base: string, rules?: string) {
+  const common = (await git(repo, 'merge-base', head, base)).trim();
+  const conf = declarations(rules ? await file(repo, base, rules) : '');
   const regen = new Set<string>();
   const files: string[] = [];
-  for (const path of git(repo, 'diff', '--name-only', '--diff-filter=U', '-z').split('\0').filter(Boolean)) {
+  for (const path of (await git(repo, 'diff', '--name-only', '--diff-filter=U', '-z')).split('\0').filter(Boolean)) {
     if (conf.all('append_only').includes(path)) {
-      const old = file(repo, common, path), left = file(repo, head, path), right = file(repo, base, path);
+      const [old, left, right] = await Promise.all([common, head, base].map(rev => file(repo, rev, path)));
       if (left.startsWith(old) && right.startsWith(old)) {
         writeFileSync(join(repo.dir, path), right + left.slice(old.length));
-        git(repo, 'add', '--', path);
+        await git(repo, 'add', '--', path);
         continue;
       }
     }
@@ -75,41 +77,41 @@ function conflicts(repo: Repo, head: string, base: string) {
   }
   return { head, base, files, regen: [...regen] };
 }
-async function sync(repo: Repo, cont: boolean, signal?: AbortSignal): Promise<Outcome> {
+async function sync(repo: Repo, cont: boolean, rules?: string, signal?: AbortSignal): Promise<Outcome> {
   const { name, dir } = repo;
   const stateFile = join(dir, '.git/pf-sync.json');
   const merging = () => existsSync(join(dir, '.git/MERGE_HEAD'));
-  const head = ref(repo);
+  const head = await ref(repo);
   if (!merging() && !existsSync(stateFile)) {
-    if (git(repo, 'status', '--porcelain')) throw new Error(`Dirty repository: ${name}`);
+    if (await git(repo, 'status', '--porcelain')) throw new Error(`Dirty repository: ${name}`);
     const base = await fetchBase(repo, signal);
-    if (ancestor(repo, base, head)) return { name, head, base, status: 'ff' };
-    if (ancestor(repo, head, base)) {
-      git(repo, 'merge', '--ff-only', base);
-      return { name, head: ref(repo), base, status: 'ff' };
+    if (await ancestor(repo, base, head)) return { name, head, base, status: 'ff' };
+    if (await ancestor(repo, head, base)) {
+      await git(repo, 'merge', '--ff-only', base);
+      return { name, head: await ref(repo), base, status: 'ff' };
     }
-    try { git(repo, 'merge', '--no-edit', '--no-ff', base); }
+    try { await git(repo, 'merge', '--no-edit', '--no-ff', base); }
     catch (error) { if (!merging()) throw error; }
-    if (!merging()) return { name, head: ref(repo), base, status: 'merged' };
+    if (!merging()) return { name, head: await ref(repo), base, status: 'merged' };
   }
   if (!existsSync(stateFile)) {
-    const state = conflicts(repo, head, ref(repo, 'MERGE_HEAD'));
+    const state = await conflicts(repo, head, await ref(repo, 'MERGE_HEAD'), rules);
     writeFileSync(stateFile + '.tmp', JSON.stringify(state), { flush: true });
     renameSync(stateFile + '.tmp', stateFile);
   }
   const state: Conflict = JSON.parse(readFileSync(stateFile, 'utf8'));
   if (state.files.length && !cont) return { name, ...state, status: 'conflict' };
-  for (const path of state.files) resolved(repo, state, path);
-  if (git(repo, 'ls-files', '-u') || git(repo, 'diff', '--name-only')) throw new Error('Stage all conflict resolutions');
-  if (merging()) git(repo, 'commit', '--no-edit');
-  const result = ref(repo);
-  if (!ancestor(repo, state.base, result) || !ancestor(repo, state.head, result)) throw new Error('Both parents required');
+  for (const path of state.files) await resolved(repo, state, path);
+  if (await git(repo, 'ls-files', '-u') || await git(repo, 'diff', '--name-only')) throw new Error('Stage all conflict resolutions');
+  if (merging()) await git(repo, 'commit', '--no-edit');
+  const result = await ref(repo);
+  if (!await ancestor(repo, state.base, result) || !await ancestor(repo, state.head, result)) throw new Error('Both parents required');
   rmSync(stateFile);
   return { name, head: result, base: state.base, status: 'merged' };
 }
 
-function scan(repo: Repo, base: string, head: string) {
-  const patch = git(repo, 'log', '-p', '--format=%B', `${base}..${head}`);
+async function scan(repo: Repo, base: string, head: string) {
+  const patch = await git(repo, 'log', '--no-ext-diff', '-p', '--format=%B', `${base}..${head}`);
   for (const { name, re } of PATTERNS) {
     re.lastIndex = 0;
     if (re.test(patch)) throw new Error(`Refusing to publish: ${name} pattern`);
@@ -131,16 +133,16 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
   if (!forge) throw new Error('Forge unavailable');
   const { wi } = run;
   const { name } = repo;
-  const head = ref(repo);
+  const head = await ref(repo);
   const previous = synced(run, options, repo);
   const base = previous?.base ?? repo.base;
   if (head === base) return { name, base, head, status: 'unchanged' };
   const input = { wi, repo, base, head };
   if (run.tool === 'publish') {
-    if (git(repo, 'status', '--porcelain')) throw new Error('Dirty repository');
+    if (await git(repo, 'status', '--porcelain')) throw new Error('Dirty repository');
     const { published } = await forge.inspect(input);
-    if (published && !ancestor(repo, published, head)) throw new Error('Not a fast-forward');
-    scan(repo, base, head);
+    if (published && !await ancestor(repo, published, head)) throw new Error('Not a fast-forward');
+    await scan(repo, base, head);
     const pr = await forge.publish(input);
     return { name, head, base, pr, status: 'published' };
   }
@@ -158,8 +160,8 @@ async function land(options: ToolOptions, run: Run, repo: Repo, human: boolean, 
     if (!commit) return { name, head, base, status: 'base-moved' };
   }
   if (human && commit !== head) {
-    if (!ancestor(repo, head, commit)) await fetchBase(repo, signal);
-    if (!ancestor(repo, head, commit) && ref(repo, `${head}^{tree}`) !== ref(repo, `${commit}^{tree}`)) throw new Error('Merged contents differ');
+    if (!await ancestor(repo, head, commit)) await fetchBase(repo, signal);
+    if (!await ancestor(repo, head, commit) && await ref(repo, `${head}^{tree}`) !== await ref(repo, `${commit}^{tree}`)) throw new Error('Merged contents differ');
   }
   await forge.record(input, commit);
   await forge.clean(input);
@@ -180,9 +182,9 @@ export function gitTool(options: ToolOptions, tool: Tool) {
       if (tool === 'sync') await guard.landing.enter(wi, sources.map(r => r.name), signal);
       for (const repo of sources) {
         signal?.throwIfAborted();
-        if (git(repo, 'branch', '--show-current').trim() !== repo.branch) throw new Error(`Wrong branch: ${repo.name}`);
+        if ((await git(repo, 'branch', '--show-current')).trim() !== repo.branch) throw new Error(`Wrong branch: ${repo.name}`);
         const human = (run.settings as ProjectSettings).step?.[step]?.by === 'human';
-        const result = tool === 'sync' ? await sync(repo, !!input.continue, signal) : await land(options, run, repo, human, input.heads?.[repo.name], signal);
+        const result = tool === 'sync' ? await sync(repo, !!input.continue, options.mergeRules, signal) : await land(options, run, repo, human, input.heads?.[repo.name], signal);
         repos.push(result);
         if (result.status === 'base-moved') break;
       }

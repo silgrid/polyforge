@@ -1,7 +1,6 @@
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { command } from '../taskrepo/index.ts';
 import type { Dispatch, Harness, Start } from '@polyforge/session/service';
 import type { Run } from '../guard/index.ts';
 import type { Pin, Repo, Snapshot, ToolInputs, ToolOptions, ToolPrincipal } from './index.ts';
@@ -34,10 +33,13 @@ export type StartOptions = {
   dispatch?(wi: string, step: string, round: number, hub: { verbs: string[]; attrs?: string[] }): Issued;
   candidate?(name: string | undefined, run: Run, step: string): Pick<Start, 'requested' | 'harness'>;
 };
-const exec = promisify(execFile);
 async function materialize(root: string, wi: string, claim: Claim, header: ToolHeader, signal?: AbortSignal) {
   const repos: Repo[] = [];
-  const git = async (cwd: string, ...args: string[]) => (await exec('git', args, { cwd, signal })).stdout.trim();
+  const git = async (cwd: string, ...args: string[]) => {
+    const result = await command(signal ?? null, null, cwd, ...args).run();
+    if (result.err) throw new Error(result.stderr || result.err.message);
+    return result.stdout.trim();
+  };
   for (const { source, name, branch = `pf/${wi}`, target, adopt } of claim.repos) {
     if (!name || name.includes('/') || name === '..' || name === '.') throw new Error('Invalid repository name');
     const dir = join(root, 'repos', name);

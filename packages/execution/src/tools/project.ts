@@ -15,11 +15,11 @@ export type ProjectServices = {
   followups?: Parameters<typeof fileEncodeCheck>[0];
 };
 
-function patterns(repo: Repo, to: string) {
+async function patterns(repo: Repo, to: string) {
   const path = '.polyforge/landings.conf';
-  if (!git(repo, 'ls-tree', to, '--', path)) return [];
+  if (!await git(repo, 'ls-tree', to, '--', path)) return [];
   const result: RegExp[] = [];
-  for (const line of git(repo, 'show', `${to}:${path}`).split('\n').map(l => l.trim())) {
+  for (const line of (await git(repo, 'show', `${to}:${path}`)).split('\n').map(l => l.trim())) {
     if (!line || line.startsWith('#')) continue;
     const value = /^ref\s*=\s*(.*)/.exec(line)?.[1];
     if (!value || new RegExp(`(?:${value})|`).exec('')!.length !== 2) throw new Error('landings.conf: expected ref with one group');
@@ -27,11 +27,11 @@ function patterns(repo: Repo, to: string) {
   }
   return result;
 }
-function history(repo: Repo, input: ToolInputs['/run/landings'], records: Record<string, string[]>) {
+async function history(repo: Repo, input: ToolInputs['/run/landings'], records: Record<string, string[]>) {
   const { project, from, to = `origin/${repo.target}` } = input;
   const qualified = new RegExp(`(?<![\\w.-])${project.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}#(\\d+)\\b`, 'g');
-  const refs = patterns(repo, to);
-  const entries = git(repo, 'log', '--first-parent', '--reverse', '--format=%H%x1f%an%x1f%ae%x1f%B%x1e', from ? `${from}..${to}` : to);
+  const refs = await patterns(repo, to);
+  const entries = await git(repo, 'log', '--first-parent', '--reverse', '--format=%H%x1f%an%x1f%ae%x1f%B%x1e', from ? `${from}..${to}` : to);
   return entries.split('\x1e').filter(e => e.trim()).map(e => {
     const [sha, name, email, body] = e.trim().split('\x1f');
     const subject = body.split('\n')[0];
@@ -50,7 +50,7 @@ export function projectTools(options: ToolOptions) {
   }
   async function landings(input: ToolInputs['/run/landings']) {
     const { repos, records = {} } = await read(input.project);
-    const landings = repos.flatMap(repo => history(repo, input, records));
+    const landings = (await Promise.all(repos.map(repo => history(repo, input, records)))).flat();
     const count = new Set(landings.map(l => l.tickets.length ? l.tickets.toSorted().join(',') : l.repo + ':' + l.sha)).size;
     return { count, landings };
   }

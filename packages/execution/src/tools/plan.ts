@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { git as readGit } from '../taskrepo/index.ts';
 import { existsSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { declarations, goScope, matches, sourceTests, suites, text, type Scope } from './scope.ts';
@@ -130,7 +130,7 @@ function supplement(repos: Repo[], dir: string, only?: string): PlanCommand[] {
   }
   return result;
 }
-export function plan(repos: Repo[], dir: string, options: Options, audit = true) {
+export async function plan(repos: Repo[], dir: string, options: Options, audit = true) {
   const { tier = 'light', repo: only, checkCarries } = options;
   if (!['light', 'full', 'fast'].includes(tier)) throw new Error('Unknown tier');
   if (only && !repos.some(r => r.name === only)) throw new Error(`Unknown repository: ${only}`);
@@ -139,11 +139,11 @@ export function plan(repos: Repo[], dir: string, options: Options, audit = true)
   const uncovered: Record<string, string[]> = {};
   for (const repo of repos) {
     if (only && only !== repo.name) continue;
-    const git = (...args: string[]) => execFileSync('git', args, { cwd: repo.dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], maxBuffer: 32 << 20 }).split('\0').filter(Boolean);
-    const files = git('ls-files', '-z', '--cached', '--others', '--exclude-standard');
+    const git = async (...args: string[]) => (await readGit(repo.dir, ...args)).split('\0').filter(Boolean);
+    const files = await git('ls-files', '-z', '--cached', '--others', '--exclude-standard');
     let paths: string[];
     let full = false;
-    try { paths = git('diff', '--name-only', '-z', '--no-renames', repo.base, 'HEAD'); }
+    try { paths = await git('diff', '--name-only', '-z', '--no-renames', repo.base, 'HEAD'); }
     catch { full = true; diagnostics.push('cannot resolve diff base'); paths = files; }
     if (!paths.length && !only && !checkCarries && tier === 'light') continue;
     const roots = ['', ...files.filter(f => f.endsWith('/' + declaration)).map(f => f.slice(0, -declaration.length))];

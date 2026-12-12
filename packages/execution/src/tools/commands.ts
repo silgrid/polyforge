@@ -35,12 +35,13 @@ export function commands({ guard, root, hub }: ToolOptions) {
       const n = readdirSync(logs).reduce((max, f) => Math.max(max, Number(/^(\d+)\.log$/.exec(f)?.[1] ?? 0)), 0) + 1;
       const id = String(n), log = `artifacts/runs/${n}.log`;
       closeSync(openSync(join(dir, log), 'wx'));
-      const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, heads(run)), started: new Date().toISOString() };
+      const row = { id, log, cwd, argv, label, unit, expect, repo, ...stamp(run, {}), started: '' };
       pending.set(key(id), row);
       try {
         if (heavy) await guard.slots.acquire('heavy', key(id), signal);
         if (!pending.has(key(id))) throw new Error('Step ended');
-        row.heads = heads(run);
+        row.heads = await heads(run);
+        if (!pending.has(key(id))) throw new Error('Step ended');
         row.started = new Date().toISOString();
         return { id, log, cwd, path: join(dir, log) };
       } catch (error) { release(key(id)); throw error; }
