@@ -18,7 +18,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AihubClient } from '@polyforge/hub';
 import type { OpContext } from '../../src/kernel/op.ts';
-import { queue } from '../../src/verbs/queue/index.ts';
+import { queue } from '@polyforge/workitem';
 
 const NEW = process.env.PF_CLI_LIVE_AIHUB ?? '';
 const OLD = process.env.PF_CLI_LIVE_OLD_AIHUB ?? '';

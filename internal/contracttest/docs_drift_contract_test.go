@@ -10,7 +10,7 @@ package test
 //   - the verbs: the rows of packages/pf-cli/src/kernel/command.ts (the
 //     table `pf help` prints), plus help;
 //   - the flags: the global flag set of packages/pf-cli/src/kernel/run.ts
-//     and every flag a CLI or domain verb source defines (`.string('x'`, `.bool('x'`,
+//     and every flag a CLI or domain verb defines (`.string('x'`, `.bool('x'`,
 //     …) or matches as a literal ('--x'), plus the AIHub entry's own Go
 //     flag registrations (internal/aihub, `pf aihub` hands its arguments
 //     to it) — the Go check's package-wide literal allowance, made over
@@ -229,7 +229,7 @@ func docDriftSets(t *testing.T) (knownVerbs, global, pkg map[string]bool, verbFl
 //   - every `--flag` inside a `pf <verb>` segment (to the next `pf `
 //     start or a shell boundary |;#, skill_flags_test.go's
 //     segmentation) is known to the CLI: the global flag set, the
-//     flag a CLI or domain verb source defines or matches (docDriftSets), or one
+//     flag a CLI or domain verb defines or matches (docDriftSets), or one
 //     of the AIHub entry's own flags;
 //   - every markdown link target — inline, image or reference
 //     definition — resolves: absolute URLs are skipped, a same-file

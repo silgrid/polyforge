@@ -3,7 +3,7 @@
 
 import { candidateString, harnessEfforts, isCandidateHarness, isEffort, piEfforts, readCandidate } from '../../../contract/src/index.ts';
 import type { CandidateHarness, CandidateRead } from '../../../contract/src/index.ts';
-import { goQuote } from '../gostd/text.ts';
+import { goQuote } from '../../../pf-core/src/gostd/text.ts';
 
 export { candidateString };
 

@@ -63,7 +63,7 @@ import {
   type HubPorts,
 } from '../cells/index.ts';
 import { announceRestart, claimRepoNames, engineFunctions, laneOf, lanesOf, recordSubmitRejected, warnMissingClones, type JobsHubContext } from '../../../pf-station/src/jobs/index.ts';
-import { SessionClaims } from '../../../pf-station/src/jobs/sessionclaim.ts';
+import { SessionClaims } from '../../../workitem/src/jobs/sessionclaim.ts';
 import {
   HeavyLeases,
   HostSlots,

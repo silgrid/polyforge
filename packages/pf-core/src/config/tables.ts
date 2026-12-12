@@ -6,7 +6,7 @@
 
 import { base as basename } from '../gostd/filepath.ts';
 import { goQuote, trimSpace } from '../gostd/text.ts';
-import { normalizeCandidate } from './candidate.ts';
+import { normalizeCandidate } from '../../../workitem/src/config/candidate.ts';
 import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from '../../../hub/src/config/cellcfg.ts';
 import type { Plan } from './mapping.ts';
 import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';

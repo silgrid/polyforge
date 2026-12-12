@@ -23,8 +23,6 @@ cycle	session	packages/session/src/adapters/pi.ts	files	packages/files/src/previ
 cycle	session	packages/session/src/harness/harness.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	session	packages/session/src/harness/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	session	packages/session/src/store.ts	files	packages/files/src/images.ts
-cycle	workflow	packages/pf-core/src/workflow/index.ts	workitem	packages/workitem/src/workflow/analysisfacts.ts
-cycle	workflow	packages/pf-core/src/workflow/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/src/workflow/load.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
 cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/workitem/src/workflow/candidate.ts
@@ -106,26 +104,14 @@ deep	apps/pf/src/verbs/exec/verbs_task.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/feedback/index.ts	packages/host/src/feedback/index.ts
 deep	apps/pf/src/verbs/feedback/index.ts	packages/host/src/verbs/feedback/ops.ts
 deep	apps/pf/src/verbs/file/cli.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/file/cli.ts	packages/workitem/src/verbs/file/create.ts
-deep	apps/pf/src/verbs/file/cli.ts	packages/workitem/src/verbs/file/followup.ts
-deep	apps/pf/src/verbs/file/cli.ts	packages/workitem/src/verbs/file/note.ts
-deep	apps/pf/src/verbs/file/cli.ts	packages/workitem/src/verbs/file/ops.ts
-deep	apps/pf/src/verbs/file/cli.ts	packages/workitem/src/verbs/file/release.ts
-deep	apps/pf/src/verbs/file/index.ts	packages/workitem/src/verbs/file/create.ts
-deep	apps/pf/src/verbs/file/index.ts	packages/workitem/src/verbs/file/note.ts
-deep	apps/pf/src/verbs/file/index.ts	packages/workitem/src/verbs/file/ops.ts
-deep	apps/pf/src/verbs/file/index.ts	packages/workitem/src/verbs/file/release.ts
 deep	apps/pf/src/verbs/queue/index.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/queue/index.ts	packages/settings/src/config/index.ts
-deep	apps/pf/src/verbs/queue/index.ts	packages/workitem/src/verbs/queue/lanes.ts
-deep	apps/pf/src/verbs/queue/index.ts	packages/workitem/src/verbs/queue/ops.ts
 deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/queue/render.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/step/verbs_step.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/watch/render.ts	packages/execution/src/capsule/index.ts
 deep	apps/pf/src/verbs/watch/render.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/watch/verbs_watch.ts	packages/pf-core/src/gostd/index.ts
-deep	apps/pf/src/verbs/watch/verbs_watch.ts	packages/workitem/src/verbs/file/note.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/src/verbs/workflows/check.ts	packages/pf-engine/src/simulate/index.ts
@@ -156,8 +142,6 @@ deep	apps/pf/test/verbs-config/writelock.test.ts	packages/settings/src/config/in
 deep	apps/pf/test/verbs-config/writelock.test.ts	packages/workspace/src/layout/index.ts
 deep	apps/pf/test/verbs-config/xval.test.ts	packages/pf-core/src/gostd/index.ts
 deep	apps/pf/test/verbs-feedback/feedback.test.ts	packages/host/src/feedback/index.ts
-deep	apps/pf/test/verbs-file/butler.test.ts	packages/workitem/src/verbs/file/butler.ts
-deep	apps/pf/test/verbs-file/followup.test.ts	packages/workitem/src/verbs/file/followup.ts
 deep	apps/pf/test/verbs-queue/ops.test.ts	packages/settings/src/config/index.ts
 deep	apps/pf/test/verbs-workflows/access.test.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/pf/test/verbs-workflows/contract-adapt.test.ts	packages/pf-core/src/workflow/index.ts
@@ -233,8 +217,6 @@ deep	apps/station/src/station.ts	packages/settings/src/model-connections.ts
 deep	apps/station/src/station.ts	packages/settings/src/session-defaults.ts
 deep	apps/station/src/station.ts	packages/settings/src/settings-service.ts
 deep	apps/station/src/station.ts	packages/settings/src/subagent-settings.ts
-deep	apps/station/src/station.ts	packages/workitem/src/dashboard.ts
-deep	apps/station/src/station.ts	packages/workitem/src/work-items.ts
 deep	apps/station/src/station.ts	packages/workspace/src/workspace-index.ts
 deep	apps/station/src/station.ts	packages/workspace/src/workspaces.ts
 deep	apps/station/src/workflows.ts	packages/pf-core/src/workflow/index.ts
@@ -707,8 +689,6 @@ deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/prep
 deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/rehearsal.ts
 deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/releasegate.ts
 deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/schedule-order.ts
-deep	packages/pf-core/src/workflow/index.ts	packages/workitem/src/workflow/analysisfacts.ts
-deep	packages/pf-core/src/workflow/index.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-core/src/workflow/load.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-core/src/workflow/registry.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-core/src/workflow/relations.ts	packages/execution/src/workflow/prep.ts
@@ -938,7 +918,6 @@ deep	packages/pf-engine/test/driver-state/helpers.ts	packages/execution/src/caps
 deep	packages/pf-engine/test/driver-state/helpers.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/pf-engine/test/driver-state/rewinds.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-engine/test/driver-state/transition.test.ts	packages/execution/src/capsule/index.ts
-deep	packages/pf-engine/test/driver-state/transition.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/pf-engine/test/driver-state/treehash.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-engine/test/driver-state/workflow.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/pf-engine/test/k0xval.test.ts	packages/session/src/spawn/index.ts
@@ -999,7 +978,6 @@ deep	packages/pf-station/src/engine/status.ts	packages/pf-core/src/gostd/index.t
 deep	packages/pf-station/src/engine/status.ts	packages/session/src/observe/index.ts
 deep	packages/pf-station/src/engine/status.ts	packages/session/src/runtime/proc/index.ts
 deep	packages/pf-station/src/engine/status.ts	packages/session/src/supervise/index.ts
-deep	packages/pf-station/src/engine/status.ts	packages/workitem/src/jobs/sessionclaim.ts
 deep	packages/pf-station/src/engine/stepmark.ts	packages/pf-engine/src/seams/index.ts
 deep	packages/pf-station/src/jobs/body.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/pf-station/src/jobs/daemon.ts	packages/pf-core/src/workflow/index.ts
@@ -1009,7 +987,6 @@ deep	packages/pf-station/src/jobs/deps.ts	packages/pf-engine/src/driver/interact
 deep	packages/pf-station/src/jobs/deps.ts	packages/pf-engine/src/driver/prompt/index.ts
 deep	packages/pf-station/src/jobs/deps.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/pf-station/src/jobs/deps.ts	packages/pf-engine/src/seams/index.ts
-deep	packages/pf-station/src/jobs/deps.ts	packages/workitem/src/jobs/sessionclaim.ts
 deep	packages/pf-station/src/jobs/index.ts	packages/workspace/src/jobs/overrides.ts
 deep	packages/pf-station/src/jobs/index.ts	packages/workspace/src/jobs/paramsview.ts
 deep	packages/pf-station/src/jobs/placement.ts	packages/pf-core/src/gostd/index.ts
@@ -1024,7 +1001,6 @@ deep	packages/pf-station/src/jobs/routes.ts	packages/pf-engine/src/runtime/core/
 deep	packages/pf-station/src/jobs/routes.ts	packages/pf-engine/src/runtime/recover/index.ts
 deep	packages/pf-station/src/jobs/routes.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/pf-station/src/jobs/routes.ts	packages/settings/src/config/index.ts
-deep	packages/pf-station/src/jobs/routes.ts	packages/workitem/src/jobs/sessionclaim.ts
 deep	packages/pf-station/src/jobs/watchsnap.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-station/src/watch/deps.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-station/src/watch/deps.ts	packages/pf-engine/src/driver/interact/index.ts
@@ -1429,8 +1405,6 @@ edge	execution	packages/execution/src/analysis/tasks.ts	apps	apps/station/src/ro
 edge	execution	packages/execution/src/analysis/tasks.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	execution	packages/execution/src/analysis/workitems_route.ts	apps	apps/pf/src/kernel/index.ts
 edge	execution	packages/execution/src/analysis/workitems_route.ts	apps	apps/station/src/routes/index.ts
-edge	execution	packages/execution/src/butler.ts	apps	apps/pf/src/verbs/file/index.ts
-edge	execution	packages/execution/src/butler.ts	apps	apps/pf/src/verbs/queue/index.ts
 edge	execution	packages/execution/src/butler.ts	apps	apps/station/src/http.ts
 edge	execution	packages/execution/src/butler.ts	apps	apps/station/src/station-pf.ts
 edge	execution	packages/execution/src/capsule/asks.ts	gostd	packages/pf-core/src/gostd/text.ts
@@ -2170,8 +2144,6 @@ edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/executio
 edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/rehearsal.ts
 edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/releasegate.ts
 edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/schedule-order.ts
-edge	workflow	packages/pf-core/src/workflow/index.ts	workitem	packages/workitem/src/workflow/analysisfacts.ts
-edge	workflow	packages/pf-core/src/workflow/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
 edge	workflow	packages/pf-core/src/workflow/installed.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/src/workflow/lanepin.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/src/workflow/laneset.ts	gostd	packages/pf-core/src/gostd/filepath.ts
@@ -2209,8 +2181,6 @@ edge	workflow	packages/pf-core/test/workflow/dump.ts	gostd	packages/pf-core/src/
 edge	workflow	packages/pf-core/test/workflow/registry-render.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/kernel/index.ts
 edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/verbs/exec/index.ts
-edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/verbs/file/index.ts
-edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/verbs/queue/index.ts
 edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/pf/src/verbs/watch/index.ts
 edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/station/src/http.ts
 edge	workitem	packages/workitem/src/dashboard.ts	apps	apps/station/src/station-pf.ts
@@ -2271,7 +2241,6 @@ edge	workitem	packages/workitem/src/verbs/queue/ops.ts	settings	packages/setting
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/kernel/index.ts
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/exec/index.ts
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/file/index.ts
-edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/queue/index.ts
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/watch/index.ts
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/workflows/index.ts
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/station/src/http.ts

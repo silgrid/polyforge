@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/dashboard.ts packages/contract/src/dashboard.ts apps/workstation/service/station-pf.ts packages/hub/src/verbs/fleet/ops.ts
+// carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/workstation/service/station-pf.ts packages/hub/src/verbs/fleet/ops.ts
 // The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
 // that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
 // without the full row's body; `mine=` filters by the key's user and is echoed (dev.31), an `oldHub` ignores it.
@@ -6,11 +6,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createDashboardRoute } from '../dashboard.ts';
-import type { AttentionRow, DashboardStatus, Row, RowLive } from '../../../../packages/contract/src/index.ts';
-import { serveRoute, stubScope } from './data-routes.ts';
-import { builtinLanes, fakeStation, ok, refuse } from './station-fake.ts';
-import type { FakeReply } from './station-fake.ts';
+import { createDashboardRoute } from '../src/dashboard.ts';
+import type { AttentionRow, DashboardStatus, Row, RowLive } from '../../contract/src/index.ts';
+import { serveRoute, stubScope } from '../../../apps/workstation/service/test/data-routes.ts';
+import { builtinLanes, fakeStation, ok, refuse } from '../../../apps/workstation/service/test/station-fake.ts';
+import type { FakeReply } from '../../../apps/workstation/service/test/station-fake.ts';
 import type { DefaultHub } from '@polyforge/hub/host';
 
 const now = Date.parse('2026-12-05T12:00:00Z');

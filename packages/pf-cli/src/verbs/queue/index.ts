@@ -19,16 +19,13 @@ import { errnoText } from '../../transport/uds.ts';
 import { laneResolver, LaneMissing, missingLanesText, readHostFacts, type FactsReader } from '../../shared/lanes.ts';
 import { memoryShowWith } from '../../shared/memory.ts';
 import { checkPlacementProject, projectRequired, unboundProjectRequired } from '../../shared/placement.ts';
-import { queueMissingLanes } from './lanes.ts';
 import {
-  cancel, memoryRedact, pageCursor, queue, queueFilter, queueItems, readMemory, recall, recallCheck,
+  cancel, memoryRedact, pageCursor, queue, queueFilter, queueItems, queueMissingLanes, readMemory, recall, recallCheck,
   recallProjectRequired, redactRefusal, remember, rememberCheck, rememberProjectRequired, type QueueInput,
-} from './ops.ts';
+} from '@polyforge/workitem';
 import { markNeedsInteraction, MemoryPage, QueueDoc, QueueSummaryDoc, renderMemoryPage, renderWITable, summaryRow, type WIView } from './render.ts';
 
-// the ops (F1 calls queue, recall and readMemory directly)
-export { cancel, memoryRedact, MINE_VALUES, queue, queueItems, readMemory, recall, remember } from './ops.ts';
-export type { QueueInput, RecallInput, RememberInput } from './ops.ts';
+export { readMemory, recall };
 export { markNeedsInteraction, renderMemoryPage, renderWITable, type WIView } from './render.ts';
 // the shared pieces the ops' callers render and check with (one copy: src/shared)
 export {

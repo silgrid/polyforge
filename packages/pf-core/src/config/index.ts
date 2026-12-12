@@ -6,7 +6,7 @@ export * from './keys.ts';
 export * from './load.ts';
 export * from './env.ts';
 export * from './edit.ts';
-export * from './candidate.ts';
+export { Pi, parseCandidate } from '../../../workitem/src/config/candidate.ts';
 export * from './wsyaml.ts';
 export * from './compose.ts';
 export * from './pimodels.ts';

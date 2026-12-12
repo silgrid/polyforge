@@ -12,12 +12,12 @@ import { type AihubClient, type WorkItemFilter } from '@polyforge/hub';
 import { pathEscape, GoValues, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import { cli, decode, ERROR_CODES, go, type GoType } from '../../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
-import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';
-import { itemList } from '../../render/index.ts';
-import { callEngine } from '../../transport/index.ts';
-import { laneResolver, type FactsReader } from '../../shared/lanes.ts';
-import { recallTypeFilter } from '../../shared/memory.ts';
-import { markNeedsInteraction, type WIView } from './render.ts';
+import type { Op, OpContext, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
+import { itemList } from '../../../../pf-cli/src/render/index.ts';
+import { callEngine } from '../../../../pf-cli/src/transport/index.ts';
+import { laneResolver, type FactsReader } from '../../../../pf-cli/src/shared/lanes.ts';
+import { recallTypeFilter } from '../../../../pf-cli/src/shared/memory.ts';
+import { markNeedsInteraction, type WIView } from '../../../../pf-cli/src/verbs/queue/render.ts';
 
 const bytes = (raw: Uint8Array | null): string => (raw ? Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength).toString('utf8') : '');
 
