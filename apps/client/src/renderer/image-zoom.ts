@@ -125,7 +125,7 @@ export function imageFileName(name: string | undefined, mime: string | undefined
   return extension && known.includes(extension) ? base : `${base}.${known[0]}`;
 }
 
-/** A data URL of one of the four image types the host takes (workstation/service/images.ts), in base64. */
+/** A data URL of one of the four image types the host takes (packages/files/src/images.ts), in base64. */
 export function dataImage(src: string): { mime: ImageMime; base64: string } | undefined {
   const match = /^data:(image\/(?:png|jpeg|gif|webp));base64,([A-Za-z0-9+/]*={0,2})$/.exec(src);
   return match && isMime(match[1]) ? { mime: match[1], base64: match[2] } : undefined;

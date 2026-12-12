@@ -1,6 +1,6 @@
 // 网页 tab (端口): a dev server's page inside the host page, on a desktop — a browser or
 // the Mac app — whose host names a preview origin (web-tab-context.ts): the iframe loads the frame page there
-// (/frame/?to=/preview/<port><path>, workstation/service/preview-frame.ts), which holds the dev page in a frame of its
+// (/frame/?to=/preview/<port><path>, packages/files/src/preview-frame.ts), which holds the dev page in a frame of its
 // own. The preview origin is another origin than this page, so the dev page reaches neither this page's window (the
 // Mac app's bridges are on it) nor the host's API with the owner's login. The frame page tells this page by
 // postMessage what it cannot read across origins — the dev page's path and title, the host's own error page — and

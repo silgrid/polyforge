@@ -1,5 +1,5 @@
 // The files panel's 「下载」 (FileExplorer.tsx, FileView.tsx): any file under the session's working directory through the
-// host's download route, GET /api/sessions/<id>/file-download?path=… (workstation/service/files.ts).
+// host's download route, GET /api/sessions/<id>/file-download?path=… (packages/files/src/files.ts).
 import { fetchWithLogin } from './host-login.ts';
 import { saveFile } from './save-file.ts';
 import type { SaveOutcome } from './save-file.ts';

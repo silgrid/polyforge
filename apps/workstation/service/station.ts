@@ -16,8 +16,12 @@ import { createClientState, maxClientStateRequestBytes } from './client-state.ts
 import { createDashboardRoute } from './dashboard.ts';
 import { authorizedCwd } from './config.ts';
 import type { Config } from './config.ts';
-import { readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload, sessionFileEntry, sessionFileText, workspacePlaceId } from './files.ts';
-import type { WorkspacePlace } from './files.ts';
+import {
+  readSessionFiles, indexSessionFiles, searchSessionFiles, searchWorkspaces, sessionFileDownload,
+  sessionFileEntry, sessionFileText, workspacePlaceId, type WorkspacePlace, maxSessionCommandBytes, readImages,
+  createPreview, hostPorts, isPreviewTarget, rawReply, serveFrame, createWww, isFilesPath, WorkspaceShell,
+  maxUploadBytes, storeUpload,
+} from '../../../packages/files/src/index.ts';
 import { sessionImageRoute } from './history-images.ts';
 import { forkSession, rewindSession } from './fork.ts';
 import { createHarnesses } from './harnesses.ts';
@@ -25,11 +29,7 @@ import { SessionHost } from './host.ts';
 import { createHostAihub } from './host-aihub.ts';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
-import { maxSessionCommandBytes, readImages } from './images.ts';
 import { createMemoryRoute, watchHostMemory } from '../../../packages/memory/index.ts';
-import { createPreview, hostPorts, isPreviewTarget, rawReply } from './preview.ts';
-import { serveFrame } from './preview-frame.ts';
-import { createWww, isFilesPath } from './www.ts';
 import { createHarnessEnv, maxHarnessEnvRequestBytes } from './harness-env.ts';
 import { createHarnessInstructions, maxInstructionsRequestBytes } from './harness-instructions.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from './model-connections.ts';
@@ -46,14 +46,11 @@ import { linkSessionSkills, skillIssue } from './session-skills.ts';
 import { createSessionDefaults } from './session-defaults.ts';
 import { polyforgeDataRoot } from './pi-extensions/common.ts';
 import { createSubagentSettings } from './subagent-settings.ts';
-import { WorkspaceShell } from './workspace-shell.ts';
 import { createEventStreams, streamRoute } from './event-stream.ts';
 import { serveApp } from './static.ts';
 import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from './store.ts';
 import type { Harness, Session } from './store.ts';
-import { createTeamMessagesRoute } from './team-messages.ts';
-import { createAlertsRoute } from './alerts.ts';
-import { maxUploadBytes, storeUpload } from './uploads.ts';
+import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
 import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from './butler.ts';
