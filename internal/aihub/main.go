@@ -302,11 +302,11 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: %v", err)
 	}
 	// Serve returns once the listener closes, not once requests drain.
-	<-shutdown
+	drainErr := <-shutdown
 	jan.Stop()
-	_ = db.Close()
+	closeErr := db.Close()
 	if builtIn {
-		if err := clearBuiltInRun(fl.dataDir); err != nil {
+		if err := endBuiltInRun(fl.dataDir, drainErr, closeErr); err != nil {
 			log.Fatalf("aihub: clear running marker: %v", err)
 		}
 	}

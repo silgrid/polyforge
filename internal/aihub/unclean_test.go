@@ -3,6 +3,7 @@ package aihub
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"os/exec"
@@ -211,5 +212,28 @@ func TestNativeHubCheckDeadlineAllowsStartup(t *testing.T) {
 	}
 	if _, err := os.Stat(marker); err != nil {
 		t.Fatalf("deadline cleared the marker: %v", err)
+	}
+}
+
+func TestNativeHubFailedStopKeepsMarker(t *testing.T) {
+	dir := initStore(t)
+	marker := writeRunningMarker(t, dir)
+	if err := endBuiltInRun(dir, nil, errors.New("close core: disk I/O error")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("a failed close cleared the marker: %v", err)
+	}
+	if err := endBuiltInRun(dir, context.DeadlineExceeded, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("a failed drain cleared the marker: %v", err)
+	}
+	if err := endBuiltInRun(dir, nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); !os.IsNotExist(err) {
+		t.Fatalf("a clean stop left the marker: %v", err)
 	}
 }

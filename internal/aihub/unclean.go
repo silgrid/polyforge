@@ -43,7 +43,13 @@ func markBuiltInRun(dataDir string, timeout time.Duration) error {
 	return atomicfile.Write(marker, []byte("{}\n"), 0o600)
 }
 
-func clearBuiltInRun(dataDir string) error {
+// A failed drain or close is not a clean stop: the marker stays so the next
+// start checks the store.
+func endBuiltInRun(dataDir string, drainErr, closeErr error) error {
+	if err := errors.Join(drainErr, closeErr); err != nil {
+		log.Printf("aihub: unclean stop, running marker kept: %v", err)
+		return nil
+	}
 	if err := os.Remove(filepath.Join(dataDir, runningFile)); err != nil {
 		return err
 	}
