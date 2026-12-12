@@ -10,9 +10,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { api } from '../../../contract/index.ts';
-import { commitPush, head } from '@polyforge/pf-engine/gitops';
+import { commitPush, head } from '../../../execution/src/gitops/index.ts';
 import { FinishWrapped, gitDirFor, start, stop } from '@polyforge/pf-engine/runtime/core';
-import { quarantinedGitDirs } from '@polyforge/pf-engine/runtime/scene';
+import { quarantinedGitDirs } from '../../../execution/src/runtime/scene/index.ts';
 import { jobOf } from '@polyforge/pf-engine/runtime/state';
 import { FakeHub, newTestRuntime, type Rig } from './helpers.ts';
 

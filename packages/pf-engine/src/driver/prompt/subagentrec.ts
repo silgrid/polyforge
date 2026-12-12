@@ -17,7 +17,7 @@ import { constants as fsc } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync, errorText } from '@polyforge/kernel';
-import { ensureSubagentDir } from '@polyforge/pf-core/capsule';
+import { ensureSubagentDir } from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { decode, go, marshal, type GoType } from '../../../../contract/index.ts';

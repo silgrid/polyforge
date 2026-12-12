@@ -13,6 +13,7 @@
     "test:unit": "node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 test/*.test.ts"
   },
   "dependencies": {
+    "@polyforge/execution": "0.0.0",
     "@polyforge/workitem": "0.0.0",
     "@polyforge/pf-cli": "0.0.0",
     "@polyforge/identity": "0.0.0",

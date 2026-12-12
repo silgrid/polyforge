@@ -12,7 +12,7 @@
 // a prune removes nothing while the station is down.
 
 import { dirname, join } from 'node:path';
-import { DirRepos } from '@polyforge/pf-core/capsule';
+import { DirRepos } from '../../../../execution/src/capsule/index.ts';
 import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
 import { probe, readCommitted, remove, type Declaration } from './capsulegc.ts';
 import { readDir } from './gofs.ts';

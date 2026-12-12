@@ -4,7 +4,7 @@
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import { Link } from '../../../session/src/supervise/index.ts';
 import { StatusDone, StatusBlocked as HandoffBlocked, StatusFail, type Handoff } from '../../src/stepcall/index.ts';

@@ -8,7 +8,7 @@ import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { CapsuleJSON, DirRuntimeState, DirSession, DirWorkflows } from '@polyforge/pf-core/capsule';
+import { CapsuleJSON, DirRuntimeState, DirSession, DirWorkflows } from '../../../execution/src/capsule/index.ts';
 import { FinishWrapped, RTFinished, RTStarted, start, stop } from '@polyforge/pf-engine/runtime/core';
 import { jobOf, loadState } from '@polyforge/pf-engine/runtime/state';
 import { FakeHub, newTestRuntime } from './helpers.ts';

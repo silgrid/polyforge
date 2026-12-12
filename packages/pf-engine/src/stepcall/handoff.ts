@@ -10,7 +10,7 @@
 import { mkdir, open } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { go, type GoType } from '../../../contract/index.ts';
-import { HandoffMD, type AskLine, type GoInt, type SpawnAccess } from '@polyforge/pf-core/capsule';
+import { HandoffMD, type AskLine, type GoInt, type SpawnAccess } from '../../../execution/src/capsule/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import { pathError, encodeGoString, trimSpace } from '@polyforge/pf-core/gostd';
 import { LangEN, bodySectionsOf, labelsOf, reentrySectionOf, sprintf } from './language.ts';

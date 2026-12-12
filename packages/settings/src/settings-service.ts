@@ -14,7 +14,7 @@ import { hubAdd, hubRemove, hubRotateKey, hubSetServer } from '@polyforge/pf-cli
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';
 import { hubRows, count, fileHash, readHubConfig, readHostConfig, readRegistry, registryTimeoutMs, serverUrl, writeConfig } from '../../hub/src/cells.ts';
 import { profileName as profilePattern } from '../../workspace/src/data-scope.ts';
-import { engineTextPrefix } from '../../../apps/workstation/service/engine-state.ts';
+import { engineTextPrefix } from '../../execution/src/engine-state.ts';
 import { defaultHubFacts, defaultHubIdentity, readBuiltinRecord } from '../../hub/src/host-aihub.ts';
 import { HttpError, record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';

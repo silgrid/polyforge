@@ -23,11 +23,11 @@
 
 import { join } from 'node:path';
 import { go, protocol, type GoType, type api } from '../../../../contract/index.ts';
-import type { CancelIntent } from '@polyforge/pf-core/capsule';
+import type { CancelIntent } from '../../../../execution/src/capsule/index.ts';
 import type { LiveState } from '@polyforge/hub';
 import type { Plan } from '../../../../workspace/src/index.ts';
 import { Queue } from '../../../../session/src/supervise/index.ts';
-import type { Opts as GitOpts } from '@polyforge/pf-engine/gitops';
+import type { Opts as GitOpts } from '../../../../execution/src/gitops/index.ts';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 import type { StepEnv } from '../../../../session/src/runtime/proc/index.ts';
 

@@ -16,7 +16,7 @@ import { EvQueueFetchDenied } from '../../../session/src/observe/index.ts';
 import { executionDisabled, reloadConfig } from '@polyforge/hub/host';
 import { HubEngine, type HostServices } from '@polyforge/hub/host';
 import type { HubConfig } from '@polyforge/hub/host';
-import { VerifyQueue } from '../../src/resources/verifyqueue.ts';
+import { VerifyQueue } from '../../../execution/src/resources/verifyqueue.ts';
 import { Plan, configOf, tempDir } from '../../../hub/test/cells/harness.ts';
 
 const T = { timeout: 30_000 };

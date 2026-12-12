@@ -8,7 +8,7 @@ import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, uti
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { protocol } from '../../../contract/index.ts';
-import type { CommitPushResult, Opts } from '../../../pf-engine/src/gitops/index.ts';
+import type { CommitPushResult, Opts } from '../../../execution/src/gitops/index.ts';
 import { Link, Queue, type Thresholds, type Tracker, type Verdict } from '../../src/supervise/index.ts';
 import { EvPublished, newEventLog, type EventLog } from '../../src/observe/events.ts';
 import { Monitor, RTStarted, phaseBetween, type Handle, type MonitorCfg, type PushFunc, type WIInfo } from '../../src/observe/monitor.ts';

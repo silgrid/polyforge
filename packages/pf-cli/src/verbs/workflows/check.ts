@@ -15,10 +15,8 @@ import { basename, join } from 'node:path';
 import { isPlaceholder, loadFileConfig, resolveSteps, type Catalog } from '../../../../settings/src/index.ts';
 import { loadWorkspaceYAML, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
 import { go, GoTyped, type GoType } from '../../../../contract/index.ts';
-import {
-  acceptanceCriteria, contractErrorText, ContractVersion, mappingNode, SkillsDir, SourceWorkspace, WorkflowFile,
-  type Lane, type Step,
-} from '@polyforge/pf-core/workflow';
+import { contractErrorText, ContractVersion, mappingNode, SkillsDir, SourceWorkspace, WorkflowFile, type Lane, type Step } from '@polyforge/pf-core/workflow';
+import { acceptanceCriteria } from '../../../../execution/src/index.ts';
 import { relaxations } from '../../../../session/src/access/index.ts';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {

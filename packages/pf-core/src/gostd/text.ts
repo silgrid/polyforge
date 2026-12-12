@@ -163,13 +163,6 @@ export function trimSpace(s: string): string {
   return s.slice(start, end);
 }
 
-/** strings.TrimRight(s, cutset) for an ASCII cutset. */
-export function trimRightASCII(s: string, cutset: string): string {
-  let end = s.length;
-  while (end > 0 && cutset.includes(s[end - 1]!)) end--;
-  return s.slice(0, end);
-}
-
 /** strings.Fields: the runs of non-space characters. */
 export function fields(s: string): string[] {
   return s.split(/[\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000]+/).filter((x) => x !== '');

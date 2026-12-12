@@ -3,7 +3,7 @@
 
 import { setTimeout as delay } from 'node:timers/promises';
 import { join } from 'node:path';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import type { protocol } from '../../../../contract/index.ts';
 import { WrappedError, errorText } from '@polyforge/kernel';

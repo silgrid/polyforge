@@ -1,12 +1,12 @@
 import { record } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from './host-login.ts';
 
-// The host's /api/workflow-analyses (service lane-analysis.ts): the station's analysis record of one lane, as the page
+// The host's /api/workflow-analyses (packages/execution/src/lane-analysis.ts): the station's analysis record of one lane, as the page
 // reads it. Every count is the station's; the page only shows them.
 
 export type Usage = { input: number; cache_read: number; cache_write: number; output: number };
 export type Counted = { count: number; tickets: string[] } & Record<string, unknown>;
-/** One statistics block (pf-core laneanalysis LaneStatsBlock), the fields the page shows. */
+/** One statistics block (execution laneanalysis LaneStatsBlock), the fields the page shows. */
 export type StatsBlock = {
   tickets: number;
   final: { done: number; parked: number; failed: number };

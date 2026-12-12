@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../execution/src/capsule/index.ts';
 import { ExitedError } from '../../src/driver/prompt/index.ts';
 import type { StepSpec } from '../../src/driver/state/index.ts';
 import { newDriver, run } from '../../src/driver/loop/driver.ts';

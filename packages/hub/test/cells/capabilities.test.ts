@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { HostCapabilities } from '../../src/cells/capabilities.ts';
+import { HostCapabilities, claimJudgement, type ClaimFacts } from '../../src/cells/capabilities.ts';
 
 const T = { timeout: 30_000 };
 
@@ -39,4 +39,23 @@ test('host capabilities: a repository\'s declaration, each check run in its clon
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+const base: ClaimFacts = { heldBy: '', required: [], declared: new Set(['gui']), have: new Set<string>() };
+
+test('a work item nothing holds and needing nothing is claimed at once, whoever filed it', { timeout: 10_000 }, () => {
+  assert.deepEqual(claimJudgement(base), { claim: true, reason: '' });
+});
+test('capabilities: undeclared, unchecked or missing ones keep a host off; declared and present ones let it claim', { timeout: 10_000 }, () => {
+  const own = base;
+  assert.match(claimJudgement({ ...own, required: ['gpu'] }).reason, /no repository of the project declares/);
+  assert.match(claimJudgement({ ...own, required: ['gui'], have: null }).reason, /not checked its capabilities yet/);
+  assert.match(claimJudgement({ ...own, required: ['gui'] }).reason, /lacks the capabilities gui/);
+  assert.equal(claimJudgement({ ...own, required: ['gui'], have: new Set(['gui']) }).claim, true);
+});
+
+test('a row AIHub holds is not claimed, whoever\'s it is and whatever the host has', { timeout: 10_000 }, () => {
+  const why = 'foundational alpha#2 goes first on component app:core';
+  assert.deepEqual(claimJudgement({ ...base, heldBy: why }), { claim: false, reason: why });
+  assert.deepEqual(claimJudgement({ ...base, heldBy: why, required: ['gpu'] }), { claim: false, reason: why }, 'the hold is said before the capabilities');
 });

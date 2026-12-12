@@ -1,12 +1,12 @@
 // envs.ts — `pf doctor`'s "environment declarations" row: every `.polyforge/envs/<name>.json` in the working tree of a
-// mapped workspace's .repo/<name> clone, judged by pf-core's checkEnvDecl (the rule the hand-off gate applies). A
+// mapped workspace's .repo/<name> clone, judged by checkEnvDecl (the rule the hand-off gate applies). A
 // refused declaration fails the row, an address-shaped literal warns; the messages never repeat the literal they found.
 // Reads files only: no command runs and nothing is deployed.
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isRepoClone, repoCloneDir, ReposDir } from '../../../../workspace/src/index.ts';
-import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '@polyforge/pf-core/workflow';
+import { checkEnvDecl, EnvDeclDir, EnvDeclMaxBytes, envNameOf } from '../../../../contract/index.ts';
 import { isNotExist } from '@polyforge/pf-core/gostd';
 import { errorText } from '@polyforge/kernel';
 import { readDir } from './gofs.ts';

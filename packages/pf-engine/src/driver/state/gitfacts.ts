@@ -3,7 +3,7 @@
 // one (repo-local fsmonitor and hooks disabled, system config ignored, inherited GIT_* stripped, a hard timeout).
 // The free function repoHeads is not ported (cut-list review §9.1 E-7: no production caller).
 
-import { git, names } from '../../taskrepo/index.ts';
+import { git, names } from '../../../../execution/src/taskrepo/index.ts';
 
 /** Go: taskRepoNames — the task repos under reposDir (sorted). */
 export async function taskRepoNames(reposDir: string): Promise<string[]> {

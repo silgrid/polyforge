@@ -9,7 +9,7 @@
 // real ones; a test may hand in others.
 
 import type { AihubClient } from '@polyforge/hub';
-import type * as capsule from '@polyforge/pf-core/capsule';
+import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type * as workflow from '@polyforge/pf-core/workflow';
 import type { protocol } from '../../../contract/index.ts';
 import type { runtime } from '@polyforge/pf-engine/seams';

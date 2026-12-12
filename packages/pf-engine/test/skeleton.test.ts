@@ -43,6 +43,13 @@ test('the host contract resolves to the workspace entry', async () => {
   assert.equal(typeof mod.marshal, 'function');
 });
 
+test('execution resolves to its source and exposes the capsule layout', async () => {
+  const url = import.meta.resolve('@polyforge/execution');
+  assert.equal(fileURLToPath(url), fileURLToPath(new URL('execution/src/index.ts', packages)));
+  const { capsule } = await import('@polyforge/execution');
+  assert.equal(capsule.ExecutionJSON, 'runtime-state/execution.json');
+});
+
 test('the hub entry exposes the AIHub client and machine signing', async () => {
   assert.equal(import.meta.resolve('@polyforge/hub'), new URL('hub/src/index.ts', packages).href);
   const mod = await import('@polyforge/hub');
@@ -59,7 +66,7 @@ for (const name of ['settings', 'workspace']) {
   });
 }
 
-for (const sub of ['workflow', 'capsule']) {
+for (const sub of ['workflow']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

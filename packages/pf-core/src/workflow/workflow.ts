@@ -8,7 +8,8 @@ import {
 } from './gofs.ts';
 import { dir as goDir, join } from '../gostd/filepath.ts';
 import { GoOSError, isNotExist } from '../gostd/oserr.ts';
-import { goList, trimRightASCII, sortedGo } from '../gostd/text.ts';
+import { trimRightASCII } from '@polyforge/kernel';
+import { goList, sortedGo } from '../gostd/text.ts';
 
 /** SharedDir: the sibling of the bundles that holds shared step definitions and fragments. */
 export const SharedDir = '_shared';
@@ -200,4 +201,3 @@ export function lanePresent(root: string, name: string): boolean {
   }
   return false;
 }
-

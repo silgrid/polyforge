@@ -26,11 +26,11 @@ import { decode, go, marshalIndent } from '../../../../contract/index.ts';
 import {
   Execution, ExecutionJSON, StepInProgress, StepOverride, readStepOverrides, writeStepOverrides,
   type ParamOverride, type StepOverrides,
-} from '@polyforge/pf-core/capsule';
+} from '../../../../execution/src/capsule/index.ts';
 import { isNotExist, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { writeAsync, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { contractErrorText, type ContractError } from '@polyforge/pf-core/workflow';
-import type { CommitPushResult, Opts as GitOpts } from '@polyforge/pf-engine/gitops';
+import type { CommitPushResult, Opts as GitOpts } from '../../../../execution/src/gitops/index.ts';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 import type { JobCore, RuntimeCore } from '../../../../pf-engine/src/runtime/state/core.ts';
 import { StatePaused, StateRunning } from '../../../../pf-engine/src/runtime/state/core.ts';

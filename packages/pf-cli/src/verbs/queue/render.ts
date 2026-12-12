@@ -4,7 +4,9 @@
 // show face, the landing-lock and waiting-for cells are src/shared.
 
 import { api, cli, go, type GoType, wistatus } from '../../../../contract/index.ts';
-import { contentFactsOf, parkedPredecessors, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
+import { requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
+import { contentFactsOf } from '../../../../execution/src/index.ts';
+import { parkedPredecessors } from '../../../../contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import { MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';

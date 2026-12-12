@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { actionGlobs, type StepAccess } from '../../../session/src/access/index.ts';
-import { readSpawnJournal, type AskLine } from '@polyforge/pf-core/capsule';
+import { readSpawnJournal, type AskLine } from '../../../execution/src/capsule/index.ts';
 import * as harness from '../../../session/src/harness/index.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { accessFact, accessRestatement, assembleStepPrompt, newStepSpawnAdapter, stepAccessRecord } from '../../src/driver/prompt/index.ts';

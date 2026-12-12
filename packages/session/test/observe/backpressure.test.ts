@@ -5,7 +5,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { CommitPushResult } from '../../../pf-engine/src/gitops/index.ts';
+import type { CommitPushResult } from '../../../execution/src/gitops/index.ts';
 import { EvPublished, EvPushBackpressure, EvPushFailed } from '../../src/observe/events.ts';
 import type { PushFunc } from '../../src/observe/monitor.ts';
 import { FakeHandle, HOUR, SEC, T, eventsOf, newTestMonitor, pushed, sleep, soon, writeExec } from './fake.ts';

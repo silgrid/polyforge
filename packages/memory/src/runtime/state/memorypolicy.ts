@@ -1,7 +1,7 @@
 // Freeze the live policy at claim for the wrap prompt.
 
 import { join } from 'node:path';
-import { MemoryPolicyJSON } from '@polyforge/pf-core/capsule';
+import { MemoryPolicyJSON } from '../../../../execution/src/capsule/index.ts';
 import { go, marshal, type GoType } from '../../../../contract/index.ts';
 import { memoryPolicyFor, type MemoryPolicy as Policy, type PolicyEntry } from '../../config/memorypolicy.ts';
 import { writeAsync } from '@polyforge/kernel';

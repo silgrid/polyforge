@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/butler.ts, packages/settings/src/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
+// carries: packages/execution/src/butler.ts, packages/settings/src/subagent-settings.ts, packages/settings/src/claude-subagent-settings.ts, packages/session/src/pi-extensions/subagents/agent-files.ts
 // The host's readers of a chain candidate against the cases pf's parse shares (conformance/tables/candidate-vectors.json):
 // the butler splits off only its harness's own efforts; the sub-agent settings read pf's split without its refusals
 // and keep what their harness can run.
@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { claudeEfforts, piEfforts } from '../../contract/src/index.ts';
 import { isClaudeModelId } from '../../session/src/adapters/claude-subagents.ts';
-import { candidatePicks } from '../../../apps/workstation/service/butler.ts';
+import { candidatePicks } from '../../execution/src/butler.ts';
 import { claudeCandidate } from '../../settings/src/claude-subagent-settings.ts';
 import { PI_THINKING_LEVELS } from '../../session/src/pi-extensions/subagents/agent-files.ts';
 import { piCandidate } from '../../settings/src/subagent-settings.ts';

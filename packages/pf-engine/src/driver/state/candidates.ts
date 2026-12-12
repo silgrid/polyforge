@@ -6,7 +6,7 @@
 // still owes — only when that attempt ran the anchor model and died model-class. The pointer is anchor+pending
 // capped at the last candidate. ModelClassStreak is not ported (cut-list review §9.1 E-7: no production caller).
 
-import * as capsule from '@polyforge/pf-core/capsule';
+import * as capsule from '../../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { GoZeroTimeNs } from './core.ts';
 import {

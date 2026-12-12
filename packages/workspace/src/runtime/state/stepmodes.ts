@@ -9,7 +9,7 @@
 
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DirWorkflows, StepModesJSON } from '@polyforge/pf-core/capsule';
+import { DirWorkflows, StepModesJSON } from '../../../../execution/src/capsule/index.ts';
 import { go, marshal } from '../../../../contract/index.ts';
 import { humanMergeSteps, type WorkspaceConfig } from '../../config/wsyaml.ts';
 import { writeAsync, WrappedError } from '@polyforge/kernel';

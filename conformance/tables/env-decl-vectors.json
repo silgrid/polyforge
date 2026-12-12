@@ -1,5 +1,5 @@
 {
- "comment": "pf-env/1 declarations and what checkEnvDecl (packages/pf-core/src/workflow/envdecl.ts) and check (workflows/_shared/scripts/pfstep/envdecl.py) answer; doc is serialized compactly (JSON.stringify), then each ⟦NAME⟧ is replaced by fill[NAME]: prefix + repeat × times, so no secret-shaped literal sits in this file",
+ "comment": "pf-env/1 declarations and what checkEnvDecl (packages/contract/src/contract/envdecl.ts) and check (workflows/_shared/scripts/pfstep/envdecl.py) answer; doc is serialized compactly (JSON.stringify), then each ⟦NAME⟧ is replaced by fill[NAME]: prefix + repeat × times, so no secret-shaped literal sits in this file",
  "fill": {
   "GH": {
    "prefix": "ghp_",
