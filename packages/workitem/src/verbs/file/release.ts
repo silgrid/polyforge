@@ -17,13 +17,13 @@ import { goQuote } from '@polyforge/pf-core/gostd';
 import { checkVersionTicket, openVersionTickets, type VersionCheck } from '@polyforge/pf-core/release';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, ReleaseBundle, setPlanEntries, stampOf } from '../../../../contract/index.ts';
 
-import type { CliContext } from '../../kernel/context.ts';
-import { OptString, parseCommandArgs, subFlags } from '../../kernel/flag.ts';
-import type { Op, RawJSON } from '../../kernel/op.ts';
-import { finishAs, printJSON } from '../../render/index.ts';
-import { displayName } from '../../shared/wi.ts';
+import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';
+import { OptString, parseCommandArgs, subFlags } from '../../../../pf-cli/src/kernel/flag.ts';
+import type { Op, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
+import { finishAs, printJSON } from '../../../../pf-cli/src/render/index.ts';
+import { displayName } from '../../../../pf-cli/src/shared/wi.ts';
 import { reasonErr } from './ops.ts';
-import { renderWIDetail } from './render.ts';
+import { renderWIDetail } from '../../../../pf-cli/src/verbs/file/render.ts';
 
 export const releaseUsage =
   'pf file release new --project P --milestone M [--branch B] [--cutoff T] [--next N]\n' +

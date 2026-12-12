@@ -14,7 +14,7 @@ package test
 //     that requires acceptance) whose body carries no `## 分析` — the CLI
 //     asks the engine (POST /analysis/enqueue) and reports the task id on
 //     stderr (Go internal/polyforge/cli/verbs_aihub.go scheduleAnalysisNotice,
-//     TS packages/pf-cli/src/verbs/file/ops.ts analysisEnqueue);
+//     TS packages/workitem/src/verbs/file/ops.ts analysisEnqueue);
 //   - derive: the engine judges the ticket and spawns ONE task on
 //     steps.e2e.task.models, prompted from the ticket (Go
 //     internal/polyforge/daemon/analysis_queue.go analysisSpawn, TS

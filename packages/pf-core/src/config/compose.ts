@@ -31,7 +31,7 @@
 import type { ParamOverride, StepOverride, StepOverrides } from '../../../execution/src/capsule/overrides.ts';
 import { asLoadError, type Lane, type LaneSet, type Step } from '../workflow/index.ts';
 import { DefaultKey, WrappedError } from '@polyforge/kernel';
-import { Pi, normalizeCandidate, parseCandidate } from './candidate.ts';
+import { Pi, normalizeCandidate, parseCandidate } from '../../../workitem/src/config/candidate.ts';
 import { goQuote, trimSpace } from '../gostd/text.ts';
 import { TaskKey, type WorkspaceConfig } from './wsyaml.ts';
 

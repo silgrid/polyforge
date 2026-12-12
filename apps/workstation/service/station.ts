@@ -11,7 +11,7 @@ import type { Adapter } from './adapters/types.ts';
 import { Auth, createDevices, createOrigins, sameOrigin } from '../../../packages/identity/index.ts';
 import { ClaudeAccount, maxClaudeLoginRequestBytes } from './claude-account.ts';
 import { createClientState, maxClientStateRequestBytes } from './client-state.ts';
-import { createDashboardRoute } from './dashboard.ts';
+import { createDashboardRoute, createWorkItemsRoute } from '../../../packages/workitem/index.ts';
 import { debugPath, handleDebug } from './debug-snapshot.ts';
 import type { DebugSources } from './debug-snapshot.ts';
 import { authorizedCwd } from './config.ts';
@@ -57,7 +57,6 @@ import { isHarness, maxSessionTitle, SessionStore, validId, validTitle } from '.
 import type { Harness, Session } from './store.ts';
 import { createTeamMessagesRoute, createAlertsRoute } from '../../../packages/messaging/index.ts';
 import { createFeedbackRoute } from './feedback.ts';
-import { createWorkItemsRoute } from './work-items.ts';
 import { createWorkflows } from './workflows.ts';
 import { butlerPf, createButler, installedButlerFiles } from '../../../packages/execution/src/butler.ts';
 import { createLaneAnalysis } from '../../../packages/execution/src/lane-analysis.ts';

@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { go, marshal } from '../../../contract/index.ts';
 import type { OpContext } from '../../src/kernel/index.ts';
 import { newProxyClient, udsTransport } from '../../src/transport/index.ts';
-import { analysisEnqueue, attrsFromFlags, fileShow } from '../../src/verbs/file/index.ts';
+import { analysisEnqueue, attrsFromFlags, fileShow } from '@polyforge/workitem';
 import { cannedWI, noIndex, runPf, scratch, startStation, writeDevelopLane, type Seen } from './helpers.ts';
 
 const hint = 'file create: bundle steps: develop = build -> review -> sync -> verification -> publish -> merge; every acceptance criterion must name the step that carries it, written as <criterion> — carried by <step id>\n';

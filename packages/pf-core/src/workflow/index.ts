@@ -10,7 +10,5 @@ export * from './official.ts';
 export * from './installed.ts';
 export * from './snapshot.ts';
 export * from './childrenbranch.ts';
-export * from './analysisfacts.ts';
 export * from './relations.ts';
-export * from './candidate.ts';
 export { type GoStr } from './gofs.ts';

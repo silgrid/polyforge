@@ -1,4 +1,4 @@
-// carries: packages/execution/src/analysis/*, packages/pf-core/src/workflow/analysisfacts.ts, internal/aihub/core/analysisfacts.go
+// carries: packages/execution/src/analysis/*, packages/workitem/src/workflow/analysisfacts.ts, internal/aihub/core/analysisfacts.go
 
 package test
 

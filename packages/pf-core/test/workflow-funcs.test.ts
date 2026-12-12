@@ -16,7 +16,7 @@ import {
 } from '../../execution/src/workflow/acceptance.ts';
 import { analysisItemCount, analysisRedoRequestID, contentFactsOf, prepareAnalysisRedo, replaceAnalysisSection, sectionEndingLine } from '../../execution/src/workflow/analysis.ts';
 import { analysisUnconfirmed, autoAnalysisMarker, confirmAnalysisSection, hasAnalysis } from '../../contract/index.ts';
-import { normalizeCandidate } from '../src/workflow/candidate.ts';
+import { normalizeCandidate } from '../../workitem/src/workflow/candidate.ts';
 import { childrenBranchTarget, validBranchName } from '../src/workflow/childrenbranch.ts';
 import { paramValueProblem } from '../src/workflow/load.ts';
 import { renderStepVars, splitFrontmatter } from '../src/workflow/workflow.ts';

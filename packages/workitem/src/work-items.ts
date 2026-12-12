@@ -1,28 +1,31 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { candidateString, contextUsage as readContextUsage, isCandidateParts } from '../../../packages/contract/src/index.ts';
-import type { ContextUsage } from '../../../packages/contract/src/index.ts';
-import { count } from './cells.ts';
+import { candidateString, contextUsage as readContextUsage, isCandidateParts } from '../../contract/src/index.ts';
+import type { ContextUsage } from '../../contract/src/index.ts';
+import { count } from '../../../apps/workstation/service/cells.ts';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
-  workspaceParam } from './data-scope.ts';
-import type { Cell } from './data-scope.ts';
-import { HttpError, json, readJson, record, refused, requestAborted, writeError } from './http.ts';
-import type { Data } from './http.ts';
-import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
-import type { Pf, ReadFailure } from './station-pf.ts';
+  workspaceParam } from '../../../apps/workstation/service/data-scope.ts';
+import type { Cell } from '../../../apps/workstation/service/data-scope.ts';
+import { HttpError, json, readJson, record, refused, requestAborted, writeError } from '../../../apps/workstation/service/http.ts';
+import type { Data } from '../../../apps/workstation/service/http.ts';
+import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from '../../../apps/workstation/service/station-pf.ts';
+import type { Pf, ReadFailure } from '../../../apps/workstation/service/station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
-import { api, protocol, wistatus } from '../../../packages/contract/index.ts';
-import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../../packages/contract/index.ts';
+import { api, protocol, wistatus } from '../../contract/index.ts';
+import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
-import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileReleaseConfirm, fileCreate, fileNoteList, fileShow, fileToReady,
-  laneFor, stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
-import { queue } from '@polyforge/pf-cli/verbs/queue';
+import { checkPlacementProject } from '@polyforge/pf-cli/verbs/file';
+import { analysisWanted, laneFor, stationWorkflowsDir } from './verbs/file/create.ts';
+import { fileNoteList } from './verbs/file/note.ts';
+import { analysisEnqueue, fileAnalysisAnswer, fileAnalysisConfirm, fileCreate, fileShow, fileToReady } from './verbs/file/ops.ts';
+import { fileReleaseConfirm } from './verbs/file/release.ts';
+import { queue } from './verbs/queue/ops.ts';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import { ShowDocT, workflowsShowFor } from '@polyforge/pf-cli/verbs/workflows';
-import { runView } from '../../../packages/execution/src/run-view.ts';
-import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
+import { runView } from '../../execution/src/run-view.ts';
+import type { Pair, RouteHandler, WorkspaceScope } from '../../../apps/workstation/service/workspace-index.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const taskId = /^task_[0-9a-f]{16}$/;

@@ -2,7 +2,7 @@
 // 组件 line (the components touched, "<repo>:<component>") and its 底层 line (whether the change is foundational).
 // A report that does not state both plainly yields no facts: scheduling trusts them, so a guess is worse than none.
 
-import { trimSpace } from '../gostd/text.ts';
+import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
 import { analysisText, parsePrepReport, reportItemLines } from '../../../contract/index.ts';
 
 /** What the report states; the shape of the AIHub analysis-facts write. */
