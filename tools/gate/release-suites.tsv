@@ -23,12 +23,8 @@ npm:test:browser	step	verify-items.sh（test-browser）	G8：browser	—
 npm:test:e2e:workstation	step	verify-items.sh（test-e2e-workstation）	G8：e2e	—
 workstation/kiri/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
 workstation/bundle/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
-workstation/boot/*.test.mjs	step	verify-items.sh（boot-test）	G8.verify（boot）	—
-workstation/boot/test/vectors/*.test.mjs	step	verify-items.sh（boot-test）	G8.verify（boot）	—
-workstation/launcher/test/*.test.mjs	step	verify-items.sh（launcher-test）	G8.verify（launcher）	—
 workstation/channel/envelope.test.mjs	step	verify-items.sh（channel-test）	G8.verify（channel）	—
 workstation/channel/test/run-tests.sh	step	verify-items.sh（channel-test）	G8.verify（channel）	—
-workstation/migrate-v02/test/*.test.mjs	step	verify-items.sh（migrate-test）	G8.verify（migrate）	—
 site/test/build.test.mjs	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-mac.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-linux.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—

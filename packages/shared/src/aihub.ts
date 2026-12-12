@@ -10,7 +10,7 @@ export type AihubSnapshot = { name: string; createdAt?: string; kind?: 'upgrade'
 export type AihubUsage = { dataBytes?: number; snapshotBytes?: number; quarantineBytes?: number; measuredAt?: string };
 /**
  * A store the supervisor moved aside, never deleted but by a purge (<state>/aihub/quarantine/<name>): when a revert or
- * a failed upgrade restored a snapshot, a restore from 设置, or a delete (launcher/hub.mjs listQuarantine). `createdAt` is
+ * a failed upgrade restored a snapshot, a restore from 设置, or a delete. `createdAt` is
  * the UTC time its name starts with.
  */
 export type AihubQuarantine = { name: string; createdAt?: string };

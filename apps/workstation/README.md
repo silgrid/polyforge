@@ -8,7 +8,7 @@ Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回�
 
 以下容器路径仍适用于本机 Kiri 与旧容器主机，不是 Linux 原生包的安装方式。
 
-Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
+Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node：空卷首启时 stage 0 从频道下载并验签最新 Bundle，所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
 **阶段 A：** 上文的镜像与下文的安装器仅适用于过渡期 Mac 本机 Kiri 和旧 Linux 容器主机。Linux 远程原生预览走另一条路径：从桌面经 root 或普通账户 SSH 手选可信开发包，由系统服务直接运行，不经过引导程序或 launcher；旧主机需手工切换，不做原地转换。见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)；仅配套客户端和主机包都支持时才提供[保留数据卸载](../../docs/install.md#uninstall-and-keep-data)。
 
@@ -411,46 +411,6 @@ tar tzf "${old}_pf-home.tgz" --wildcards '*.config/polyforge/cli.toml'   # 核�
 ```
 
 需要时用 `tar xzf` 从备份取回单个文件或目录（如 `.ssh`）。旧安装后改名或移动过的 `--data-dir` 不会被识别：Docker 记录的仍是旧路径，安装器既按名字也按绑定都找不到它，旧项目原样保留。把上面的 `data_dir` 改成改名前的路径运行同一组命令即可列出和备份，之后用 `docker rm` 和 `docker volume rm` 自行删除。
-
-### Bundle 更新
-
-主机 Bundle（服务、Web 页面、pf、workflows 与 polyforge、output-format 两个 skill）在容器内更新，与 Mac 相同。主机上的 Pi 和 Claude 会话随 Bundle 带上 output-format（对 owner 说话的输出规范），主机每次启动时把它和 polyforge skill 一起链接到 `~/.claude/skills/`、`~/.pi/agent/skills/`。维护租约使用安装时的 origin，HTTP 和 HTTPS 安装都可用。
-
-应用（远程主机窗口）和浏览器里，版本弹窗（侧栏品牌、设置 → 主机）的「更新」调用主机的 `POST /api/host/update`（见 `service/README.md`），主机自己执行下面的 `upgrade`；页面显示进度，等服务重启后重新连接并刷新到新版本。需要时也可在服务器上执行：
-
-```bash
-station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)
-docker exec "$station" /opt/polyforge/bootstrap/bootloader check
-docker exec "$station" /opt/polyforge/bootstrap/bootloader upgrade 0.3.0-dev.14
-```
-
-## 从 v0.2 迁移
-
-v0.2.4 工作站（内置 AIHub 或团队 AIHub 两种模式都支持）、裸机 pf（pf 和 daemon 直接跑在机器上，没有工作站容器）和另一台 v0.3 主机的数据，按工作空间迁进 v0.3：数据按记录并入（id 会变，原作者、原时间写在正文开头），导入前已有的东西不动，导入可以一键撤销。导出和导入都是会话里的 AI 执行 Bundle 自带、钉了 sha256 的脚本（`station/migrate-v02/`，源码 `migrate-v02/`），AI 只讲解、逐项问、汇报；写入只经 pf 动词和主机的会话导入接口，不直写数据库。
-
-1. **在旧环境里导出**：在新主机左侧要迁到的工作空间行点「⋯ → 导入」打开「数据迁移」（还没有工作空间时，添加工作空间时勾选「从旧环境导入数据」，建好后直接打开）。页面三步：① 一段可复制的提示词，交给旧环境（v0.2.4 的 Pi Web、裸机 pf 或另一台 v0.3 主机）里的 AI：从 `https://polyforge.silgrid.ai/export-v02/<sha256>.tar` 下载导出 skill、核对 sha256、解到 `~/.pi/agent/skills/`（Claude Code 用 `~/.claude/skills/`），再按 `export-v02` skill 导出（契约 `pf-v02-export/2`）。地址和 sha256 来自这台主机的 Bundle（与它的导入端同一个版本，`migrate-v02/kit.mjs`）；同一份字节随每次发版放在主页的 `export-v02/` 下，以 sha256 命名，发布后不再改、不删。另一台 v0.3 主机不用下载，在那台主机工作空间行点「⋯ → 导出」即可。AI 逐类问要导出什么，再打包，最后给出包的完整路径。
-2. **导出时带什么**：AI 先列出各类数据（会话、工作空间文件、仓库的未推送分支与改动、工单、记忆、团队消息、未完成工单的进度，scratch 逐项）逐类问要不要；Claude 的工作空间自动记忆、用户级规则（`~/.claude/AGENTS.md`、`~/.claude/CLAUDE.md`、`~/.pi/agent/AGENTS.md`）和用户自装的 skill 也逐项问（主机自带的 skill、`settings.json` 不带）。凭据文件（模型 key、AIHub key、ssh、GitHub token、OAuth）一律不进包；聊天记录、scratch 里夹带的密钥不检测。v0.2.4 上包在会话工作目录下的 `pf-v02-export/<时间>-<8 位>/`；裸机 pf 和 v0.3 上在工作空间的 `scratch/raw/<时间>-v02-export-<8 位>/`（只保留 3 天）。裸机 pf 的脚本经只读的 `pf cell list`、`pf config list` 认出会话所在的已登记工作空间和它绑定的团队 AIHub 项目（daemon 要在跑），AIHub 一律按团队 AIHub 处理：工单、记忆、工单进度不进包，未完成的工单先 `pf pause`，导入后照第 5 步续跑。
-3. **把包拷到新主机**：② 页面给出放包的目录，就是这个工作空间下的 `v02-import/`（没有就新建），Mac 和 Linux 各一条完整路径：Mac 应用自带的本机主机是 `~/Kiri/polyforge-kiri-workstation/workspace/<工作空间>/v02-import/`（访达里拷进去即可），Linux 主机是安装时 `--workspace-dir` 下的 `<工作空间>/v02-import/`（`scp` 等拷过去）。只放 `.tar.gz` 包本身，一次一个。
-4. **导入**：③ 点「导入」，主机取 `v02-import/` 里唯一的那个包（没有或多于一个时说明原因），算 sha256，移到 `v02-import/<8 位>/package/`，在会话列表新建「导入 v0.2 数据 · <8 位>」对话并打开。AI 先讲来源、数量、冲突和能否续跑，逐项问冲突（保留现有 / 另存 `.v02` / 覆盖），再执行。带来的本地记忆放到新工作空间对应的 Claude 项目目录，规则和 skill 放到新主机家目录的 `~/.claude/`、`~/.pi/agent/`：已有的一律保留，导入的另存 `.v02`；落点是链接（例如主机自带 skill）就不往里写，只留参考副本。
-5. **续跑未完成的工单**：内置模式的包带着工单进度，AI 用导入脚本的 `resume`（`pf submit --adopt-capsule`）接到新工单上，从中断的步骤继续，已完成的步骤不重跑；团队 AIHub 模式和裸机 pf 的工单本来就在服务器上，照 `v02-import/<8 位>/RESUME.md` 由维护者 `pf ops end-session`，再在新主机 `pf machines primary <本机>` 把它设为主主机（工单只在执行人的主主机上领取，从 v0.2 迁来的人主主机通常还是旧机器；RESUME.md 写好了本机 id），然后 `pf submit`。
-6. **撤销**：对导入对话说「撤销 v0.2 导入」。删掉本次导入且没被改动过的会话、文件、本地记忆/规则/skill（含 `.v02` 副本）、仓库、scratch，取消还没开始的登记工单，redact 导入的记忆（不可恢复）；导入后续聊过的会话、已续跑的工单、改过的文件保留并逐条列出。撤销后可以再导入同一个包。
-7. **v0.3 → v0.3**：「⋯ → 导出」新建导出对话，导出当前工作空间（同一种包，在工作空间的 `scratch/raw/<时间>-v02-export-<8 位>/`），把包拷到另一台主机那个工作空间的 `v02-import/`，照第 4 步导入。
-
-路径对照（rc.1 起，polyforge#321）：v0.3 主机的 `HOME` 是 `/root`，和 v0.2.4 工作站容器里的 `HOME` 是同一个路径。旧环境里写成 `/root/…` 的东西（导出工具的位置 `/root/.pi/agent/skills/`、`/root/.claude/skills/`，规则和 skill）在新主机上就落在 `~` 下的同一处；新主机上 `/var/lib/polyforge/station/home/…` 仍然有效，和 `/root/…` 是同一个目录，记着任一条路径的配置都不用改。
-
-数据包只带必须迁移的（格式 `pf-v02-export/2`，rc.1 起；旧版导出工具写的 `pf-v02-export/1` 照样能导入，它的仓库带整份历史）：
-
-- **仓库**只记远端地址、分支和提交号，加上远端没有的提交和打在它们上面的 tag（bundle，连同它依赖的前置提交号；没有远端的仓库仍带整份历史）。stash 不带，AI 会按仓库报出条数。「远端有没有」按旧环境记下的远端分支判断，导出不联网，导出前先在各仓库 `git fetch` 一次。`capsules/`、`scratch/` 下的仓库只带未推送的提交，不带改动和未跟踪文件；同一个仓库挂多个 worktree 时只带一份。导入时缺的 `.repo/<名>` 从记下的远端克隆，其余远端也加上并取一次，再套上 bundle、恢复各分支和 HEAD，克隆用新主机的 git 凭据；远端在导出后前进、和旧主机分叉的分支，克隆保留远端的版本，旧主机的版本放在 `refs/heads/v02/<原路径>/<分支>`；远端前进了而旧主机没有新提交的分支，停在远端更新的提交上，导入结果写明两边的提交号。`capsules/`、`scratch/` 下仓库的提交取到它所属 `.repo/<名>` 的 `refs/heads/v02/<原路径>/*`，不重建 worktree。「原路径」里以 `.` 开头的段改成 `_`：`.repo/app` 的 `main` 是 `refs/heads/v02/_repo/app/main`。指向不在任何分支上的提交的 tag 无法离线判断是否已推送，一律随包带上，AI 会报出条数和大小。仓库没导入成功不算导入失败：导入结果和 `RESUME.md` 逐个列出原因和未推送提交的 bundle 在哪；网络、凭据、远端不可达的，修好后让 AI 再运行一次导入，只重试这些；缺依赖提交的重试没用，照 `RESUME.md` 手工从 bundle 取回。
-- **scratch** 每项可选全带、只带文档（md、html、svg、图片、pdf、txt、csv、json、yaml、toml、drawio）或不带，`raw/` 下的批次建议只带文档。能重建的一律不带，选「全部带」也一样：依赖（`node_modules`、`.venv`）、构建产物（`dist`、`build`、`target`、`.next`、`go-build`）、缓存（`.cache`、`__pycache__`、`.gradle`、`ms-playwright`）、镜像和归档、测试临时目录、日志（`*.log`，`logs/` 里除报告类文档 md、html、图片、pdf 之外的文件）、scratch 里的仓库目录、仓库 `.polyforge/capsule-gc.conf` 声明的 `rebuild_dir`；AI 会报出按原因排除了多少。
-- **环境快照**：旧主机实际装了什么（Harness 的版本，系统软件包，镜像的标签、ID 和 digest），只读命令取得，进包后导入到 `v02-import/<8 位>/environment-snapshot.json`。导入的最后一步是「⋯ → 重建环境」（见上文「重建环境」）：环境按仓库的声明重建，页面在各项旁边显示快照里旧主机的版本，只作对照。
-- **凭据**只带名字和用途：仓库 `.polyforge/environment.json` 声明的，加上旧机器上找到的凭据文件种类。`RESUME.md` 末尾列出要在新主机重新登录的。
-- 打包前 AI 先用 `build --dry-run` 报预计大小（未压缩，和按抽样估的压缩后大小），用户同意才打包。
-
-已知限制：
-
-- 续跑的工单需要主机有 git 身份（`git config --global user.name/user.email`），和普通工单一样。
-
-验证：契约 `pf-v02-export/2`（`manifest.schema.json`）和两个脚本的导出、导入、撤销由 `migrate-v02/test/` 的 node 测试在合成的 v0.2.4、裸机 pf 和 v0.3 样本数据上覆盖（秒级，不用 Docker；`v024-roundtrip.test.mjs` 是 v0.2.4 样本上导出 → 按契约校验 → 导入 → 撤销 → 重导的一整圈），发版 verify 的 `migrate-test` 跑它们。
 
 ## 本地验证
 
