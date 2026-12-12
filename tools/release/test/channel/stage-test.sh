@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# stage.mjs's M additions (vm/lib/stage.mjs): a bundle-envelope item (package.mjs's signed envelope) is uploaded byte for
-# byte with its components under blobs/sha256/, never re-signed, and refused when its published, channel or components
-# differ; --site-builder builds the home page from this upload's mac envelope (V/site/build.mjs) in the same process
-# and adds its files as site/ (no SHA256SUMS). A throwaway key on the test channel only.
+# stage.mjs (vm/lib/stage.mjs): the client items (mac-app with its DMG, linux-client), --site-builder building the home
+# page from this upload's envelopes (V/site/build.mjs) in the same process (its files as site/, no SHA256SUMS), the
+# reading rule of the page (a section shows the newest of its channel and the more stable ones), the aihub series and
+# the site-only stage. A throwaway key on the test channel only.
 # shellcheck disable=SC2016  # bash -c and node -e bodies expand their own $1…
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -22,30 +22,13 @@ refuses() {   # refuses NAME TEXT CMD...: CMD fails and says TEXT (the refusal i
 ENV=$APPS/workstation/channel/envelope.mjs
 openssl genpkey -algorithm ed25519 -out "$T/key.pem" 2> /dev/null
 openssl pkey -in "$T/key.pem" -pubout -out "$T/pub.pem"
-mkdir -p "$T/mirror" "$T/comp" "$T/wrong"
-for c in pf runtime station web workflows; do head -c 100 /dev/urandom > "$T/comp/$c.zip"; done
-cp "$T/comp/"*.zip "$T/wrong/"; printf x >> "$T/wrong/web.zip"
+mkdir -p "$T/mirror"
 head -c 2000 /dev/urandom > "$T/mac.zip"
-head -c 3000 /dev/urandom > "$T/arm64-base.tar.zst"
-envelope() {   # envelope OUT PUBLISHED CHANNEL: a bundle envelope for amd64 as package.mjs signs it
-  node --input-type=module -e '
-    import { readFileSync, writeFileSync, statSync } from "node:fs"; import { createHash, createPrivateKey } from "node:crypto";
-    const [env, key, dir, out, published, channel] = process.argv.slice(2);   // argv[1] "_": envelope.mjs runs its CLI when it is argv[1]
-    const { createEnvelope } = await import(env);
-    const components = ["pf", "runtime", "station", "web", "workflows"].map(name => { const b = readFileSync(`${dir}/${name}.zip`);
-      return { name, sha256: createHash("sha256").update(b).digest("hex"), size: b.length, expanded: 1, tree: "0".repeat(64) }; });
-    const payload = { schema: 2, kind: "bundle", channel, version: "0.3.0-dev.26", platform: "linux/amd64", published, requires: { base: 1 }, components };
-    writeFileSync(out, createEnvelope(Buffer.from(JSON.stringify(payload)), createPrivateKey(readFileSync(key)), "test"));' \
-    _ "$ENV" "$T/key.pem" "$T/comp" "$1" "$2" "$3"
-}
-envelope "$T/env.json" 2026-12-02T00:00:00Z test
-envelope "$T/env-late.json" 2026-12-02T00:00:01Z test
-items() {   # items FILE ENVELOPE COMPONENTS
-  jq -n --arg e "$2" --arg c "$3" --arg m "$T/mac.zip" --arg a "$T/arm64-base.tar.zst" '{channel: "test", version: "0.3.0-dev.26", items: [
-    {kind: "bundle-envelope", arch: "amd64", envelope: $e, components: $c},
-    {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", baseLevel: 1}},
-    {kind: "base", arch: "amd64", file: $m, name: "polyforge-base-0.3.0-dev.26-amd64.tar.zst", payload: {level: 1}},
-    {kind: "base", arch: "arm64", file: $a, name: "polyforge-base-0.3.0-dev.26-arm64.tar.zst", payload: {level: 1, stage0: 2}}]}' > "$1"
+head -c 3000 /dev/urandom > "$T/linux.tar.gz"
+items() {   # items FILE: a mac-app and a linux-client item of 0.3.0-dev.26 on the test channel
+  jq -n --arg m "$T/mac.zip" --arg l "$T/linux.tar.gz" '{channel: "test", version: "0.3.0-dev.26", items: [
+    {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.26-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}},
+    {kind: "linux-client", arch: "amd64", file: $l, name: "Polyforge-0.3.0-dev.26-linux-amd64.tar.gz", payload: {security: false}}]}' > "$1"
 }
 build() {   # build OUT ITEMS [extra]
   local out=$1 items=$2
@@ -53,36 +36,27 @@ build() {   # build OUT ITEMS [extra]
   node "$STAGE_MJS" build --input "$items" --mirror "$T/mirror" --out "$out" --run 20261202T000000Z-test-0-3-0-dev-26 \
     --envelope "$ENV" --key-name test --public-key "$T/pub.pem" --published 2026-12-02T00:00:00Z "$@" < "$T/key.pem"
 }
-items "$T/items.json" "$T/env.json" "$T/comp"
-ok 'bundle-envelope + mac + site builder：stage 成功' build "$T/o1" "$T/items.json" --site-builder "$APPS/site/build.mjs"
+items "$T/items.json"
+ok 'mac + Linux 客户端 + site builder：stage 成功' build "$T/o1" "$T/items.json" --site-builder "$APPS/site/build.mjs"
 U=$T/o1/upload/files
-ok '信封原样上传为 manifest-<v>.json 与 manifest.json（不重签）' bash -c '
-  cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest-0.3.0-dev.26.json" && cmp "$1" "$2/dl/channels/test/bundle/amd64/manifest.json"' _ "$T/env.json" "$U"
-ok '五个组件按 sha256 进 blobs' bash -c 'for c in pf runtime station web workflows; do cmp "$1/$c.zip" "$2/dl/channels/test/blobs/sha256/$(sha256sum < "$1/$c.zip" | cut -c1-64)" || exit 1; done' _ "$T/comp" "$U"
-ok '索引的 live 含 bundle/amd64 与 mac' bash -c 'jq -e ".live[\"bundle/amd64\"] == \"0.3.0-dev.26\" and .live.mac == \"0.3.0-dev.26\"" "$1/plan.json"' _ "$T/o1"
-ok '主页文件随同上传，install-mac.sh 钉住本次 mac zip 的 sha256，没有 SHA256SUMS' bash -c '
-  test -s "$1/site/index.html" && grep -q "$(sha256sum < "$2" | cut -c1-64)" "$1/site/install-mac.sh" && test ! -e "$1/site/SHA256SUMS"' _ "$U" "$T/mac.zip"
-ok 'payloads/ 按系列命名：bundle-amd64 与 base-amd64 不重名，base 带 platform linux/amd64' bash -c '
-  jq -e ".kind == \"bundle\"" "$1/payloads/bundle-amd64-manifest-0.3.0-dev.26.json" && jq -e ".kind == \"base\" and .platform == \"linux/amd64\"" "$1/payloads/base-amd64-manifest-0.3.0-dev.26.json" &&
-  test -f "$1/payloads/mac-manifest-0.3.0-dev.26.json" -a -f "$1/payloads/test-index.json"' _ "$T/o1"
-ok 'base 按 arch 分系列（MACSPLIT）：base/arm64 的信封带 platform linux/arm64、文件进 base/arm64/，索引 live 与 retained 都有它' bash -c '
-  jq -e ".kind == \"base\" and .platform == \"linux/arm64\" and .level == 1 and .stage0 == 2 and .file == \"polyforge-base-0.3.0-dev.26-arm64.tar.zst\"" "$1/payloads/base-arm64-manifest-0.3.0-dev.26.json" &&
-  cmp "$2" "$1/upload/files/dl/channels/test/base/arm64/polyforge-base-0.3.0-dev.26-arm64.tar.zst" &&
-  test -f "$1/upload/files/dl/channels/test/base/arm64/manifest.json" &&
-  jq -e ".live[\"base/arm64\"] == \"0.3.0-dev.26\" and .retained[\"base/arm64\"] == [\"0.3.0-dev.26\"] and .live[\"base/amd64\"] == \"0.3.0-dev.26\"" "$1/plan.json"' _ "$T/o1" "$T/arm64-base.tar.zst"
+ok 'Linux 客户端进 linux-client/linux-amd64/，信封 kind linux-client、platform linux/amd64' bash -c '
+  cmp "$2" "$1/upload/files/dl/channels/test/linux-client/linux-amd64/Polyforge-0.3.0-dev.26-linux-amd64.tar.gz" &&
+  jq -e ".kind == \"linux-client\" and .platform == \"linux/amd64\" and .file == \"Polyforge-0.3.0-dev.26-linux-amd64.tar.gz\" and .security == false" \
+    "$1/payloads/linux-client-linux-amd64-manifest-0.3.0-dev.26.json"' _ "$T/o1" "$T/linux.tar.gz"
+ok '索引的 live 含 linux-client/linux-amd64 与 mac' bash -c 'jq -e ".live[\"linux-client/linux-amd64\"] == \"0.3.0-dev.26\" and .live.mac == \"0.3.0-dev.26\"" "$1/plan.json"' _ "$T/o1"
+ok '主页文件随同上传，install-mac.sh 钉住本次 mac zip 的 sha256，Linux 卡指向 latest，没有 SHA256SUMS' bash -c '
+  test -s "$1/site/index.html" && grep -q "$(sha256sum < "$2" | cut -c1-64)" "$1/site/install-mac.sh" && test ! -e "$1/site/SHA256SUMS" &&
+  grep -q "/channels/test/linux-client/linux-amd64/latest\" download>" "$1/site/index.html"' _ "$U" "$T/mac.zip"
 ok '主页文件在 plan 的指针里（最后上线）' bash -c 'jq -e ".pointers | has(\"site/install-mac.sh\") and has(\"site/index.html\")" "$1/plan.json"' _ "$T/o1"
-items "$T/items-late.json" "$T/env-late.json" "$T/comp"
-no '信封的 published 与本次不同：拒绝' build "$T/o2" "$T/items-late.json"
-items "$T/items-wrong.json" "$T/env.json" "$T/wrong"
-no '组件字节与信封不符：拒绝' build "$T/o3" "$T/items-wrong.json"
-envelope "$T/env-dev.json" 2026-12-02T00:00:00Z dev
-items "$T/items-dev.json" "$T/env-dev.json" "$T/comp"
-no '信封的频道不是本次频道：拒绝' build "$T/o4" "$T/items-dev.json"
 jq '.items |= map(select(.kind != "mac-app"))' "$T/items.json" > "$T/items-nomac.json"
 no 'site builder 没有 mac 信封（本次与镜像目录都没有）：拒绝' build "$T/o5" "$T/items-nomac.json" --site-builder "$APPS/site/build.mjs"
+for kind in bundle-envelope base installer deps key; do
+  jq --arg k "$kind" '.items += [{kind: $k, arch: "amd64", file: "/dev/null"}]' "$T/items.json" > "$T/items-$kind.json"
+  refuses "不再有的条目 $kind：拒绝" "unknown item kind $kind" build "$T/o-$kind" "$T/items-$kind.json"
+done
 
-# Mac DMG (owner 2026-12-03): a mac-app item's "dmg" goes up beside the zip in mac/ and stage names it in the payload as
-# dmg {file, size, sha256}; the page built from that envelope offers it at mac/latest.dmg, install-mac.sh keeps the zip.
+# Mac DMG: a mac-app item's "dmg" goes up beside the zip in mac/ and stage names it in the payload as dmg {file, size,
+# sha256}; the page built from that envelope offers it at mac/latest.dmg, install-mac.sh keeps the zip.
 dmg=$T/Polyforge-0.3.0-dev.26-arm64.dmg
 head -c 3000 /dev/urandom > "$dmg"
 jq --arg d "$dmg" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg.json"
@@ -94,47 +68,43 @@ ok 'DMG 与 zip 同在 mac/，payload 的 dmg 是它的 file、size、sha256；�
   grep -q "/channels/test/mac/latest.dmg\" download>" "$1/upload/files/site/index.html" &&
   grep -q "^PF_FILE=.Polyforge-0.3.0-dev.26-arm64.zip.$" "$1/upload/files/site/install-mac.sh"' _ "$T/o6" "$dmg"
 
-# The public channels share the key named dev: a dev release's page shows the rc channel's live mac envelope from the
-# mirror as its primary section (install-mac.sh = install-mac-rc.sh) and this upload's as the dev section.
-mkdir -p "$T/mirror-pub/dl/channels/rc/mac"
-jq -cn '{schema:2,kind:"mac-app",channel:"rc",version:"0.3.0-rc.4",published:"2026-12-02T00:00:00Z",arch:"arm64",
-  file:"Polyforge-0.3.0-rc.4-arm64.zip",size:1,sha256:("c"*64),minMacOS:"14.0",signing:"adhoc"}' > "$T/rc-payload.json"
-node "$ENV" sign --name dev "$T/rc-payload.json" "$T/mirror-pub/dl/channels/rc/mac/manifest.json" < "$T/key.pem" > /dev/null
-jq '.channel = "dev" | .version = "0.3.0-rc.5.dev.1" | .items |= map(select(.kind == "mac-app") | .name = "Polyforge-0.3.0-rc.5.dev.1-arm64.zip")' \
-  "$T/items.json" > "$T/items-pub.json"
-ok '公开频道：dev 的 stage 用钥匙名 dev 签，主页以 rc 为主区，各频道各有 install-mac-<频道>.sh' bash -c '
-  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-dev-0-3-0-rc-5-dev-1 --envelope "$5" --key-name dev \
+# The reading rule on the public channels (one key named dev): an rc release whose mirror already has a newer release
+# mac app shows that one in the rc section; the release section its own; install-mac.sh is rc's.
+mkdir -p "$T/mirror-pub/dl/channels/release/mac"
+jq -cn '{schema:2,kind:"mac-app",channel:"release",version:"0.3.1",published:"2026-12-02T00:00:00Z",arch:"arm64",
+  file:"Polyforge-0.3.1-arm64.zip",size:1,sha256:("c"*64),minMacOS:"14.0",signing:"adhoc"}' > "$T/rel-payload.json"
+node "$ENV" sign --name dev "$T/rel-payload.json" "$T/mirror-pub/dl/channels/release/mac/manifest.json" < "$T/key.pem" > /dev/null
+jq '.channel = "rc" | .version = "0.3.1-rc.1" | .items |= map(.name |= sub("0.3.0-dev.26"; "0.3.1-rc.1"))' "$T/items.json" > "$T/items-pub.json"
+ok '读取规则：rc 一栏取 rc 与更稳定的 release 里最新的 Mac 应用（这里是 release 的 0.3.1），Linux 客户端取本次 rc 的' bash -c '
+  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-rc-0-3-1-rc-1 --envelope "$5" --key-name dev \
     --public-key "$6" --published 2026-12-02T00:00:00Z --site-builder "$7" < "$8" > /dev/null || exit 1
   s=$4/upload/files/site
-  jq -e ".key | startswith(\"dev-\")" "$4/upload/files/dl/channels/dev/mac/manifest.json" > /dev/null &&
-  cmp "$s/install-mac.sh" "$s/install-mac-rc.sh" && grep -q "^PF_CHANNEL=.dev.$" "$s/install-mac-dev.sh" &&
-  grep -q "^PF_VERSION=.0.3.0-rc.5.dev.1.$" "$s/install-mac-dev.sh" && grep -q "^PF_VERSION=.0.3.0-rc.4.$" "$s/install-mac-rc.sh" &&
-  test ! -e "$s/install-mac-release.sh" && grep -q "/channels/dev/mac/latest\" download>" "$s/index.html"' \
+  jq -e ".key | startswith(\"dev-\")" "$4/upload/files/dl/channels/rc/mac/manifest.json" > /dev/null &&
+  cmp "$s/install-mac.sh" "$s/install-mac-rc.sh" && grep -q "^PF_VERSION=.0.3.1.$" "$s/install-mac-rc.sh" && grep -q "^PF_CHANNEL=.release.$" "$s/install-mac-rc.sh" &&
+  grep -q "/channels/release/mac/latest\" download>" "$s/index.html" && grep -q "/channels/rc/linux-client/linux-amd64/latest\" download>" "$s/index.html"' \
   _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-pub" "$T/o-pub" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
-# No release or rc Mac app yet (the mirror has none): the dev upload's channel leads the page and install-mac.sh is its.
 mkdir -p "$T/mirror-empty"
-ok '公开频道：rc、release 都没有 Mac 应用时，主页以 dev 为主区，install-mac.sh = install-mac-dev.sh' bash -c '
-  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-dev-0-3-0-rc-5-dev-1 --envelope "$5" --key-name dev \
+ok '读取规则：镜像目录是空的（404 跳过）→ rc 一栏用本次的，没有 release 的脚本' bash -c '
+  node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000000Z-rc-0-3-1-rc-1 --envelope "$5" --key-name dev \
     --public-key "$6" --published 2026-12-02T00:00:00Z --site-builder "$7" < "$8" > /dev/null || exit 1
   s=$4/upload/files/site
-  cmp "$s/install-mac.sh" "$s/install-mac-dev.sh" && test ! -e "$s/install-mac-rc.sh" &&
-  grep -q "/channels/dev/mac/latest\" download>" "$s/index.html"' \
-  _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-empty" "$T/o-devonly" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
-jq '.channel = "stable"' "$T/items.json" > "$T/items-stable.json"
-refuses '没有 stable 频道：拒绝' 'channel stable not allowed' build "$T/o-stable" "$T/items-stable.json"
+  cmp "$s/install-mac.sh" "$s/install-mac-rc.sh" && test ! -e "$s/install-mac-release.sh" && grep -q "^PF_VERSION=.0.3.1-rc.1.$" "$s/install-mac-rc.sh"' \
+  _ "$STAGE_MJS" "$T/items-pub.json" "$T/mirror-empty" "$T/o-rconly" "$ENV" "$T/pub.pem" "$APPS/site/build.mjs" "$T/key.pem"
+for ch in stable dev; do
+  jq --arg c "$ch" '.channel = $c' "$T/items.json" > "$T/items-$ch.json"
+  refuses "没有 $ch 频道：拒绝" "channel $ch not allowed" build "$T/o-$ch" "$T/items-$ch.json"
+done
 cp "$dmg" "$T/not-a-dmg.zip"
 jq --arg d "$T/not-a-dmg.zip" '(.items[] | select(.kind == "mac-app")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg-name.json"
 no 'dmg 的文件名不是 .dmg：拒绝' build "$T/o7" "$T/items-dmg-name.json"
 jq '(.items[] | select(.kind == "mac-app") | .payload) += {dmg: {file: "x.dmg", size: 1, sha256: "0"}}' "$T/items.json" > "$T/items-dmg-payload.json"
 no 'payload 自带 dmg：拒绝（只由 stage 按上传的文件填）' build "$T/o8" "$T/items-dmg-payload.json"
-jq --arg d "$dmg" '(.items[] | select(.kind == "base")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg-base.json"
-no '别的系列带 dmg：拒绝' build "$T/o9" "$T/items-dmg-base.json"
-jq '(.items[] | select(.kind == "base" and .arch == "arm64")) |= del(.arch)' "$T/items.json" > "$T/items-base-noarch.json"
-no 'base 不写 arch：拒绝（MACSPLIT：base/amd64 与 base/arm64 两个系列）' build "$T/o10" "$T/items-base-noarch.json"
-jq '(.items[] | select(.kind == "base" and .arch == "arm64")) |= (.arch = "amd64")' "$T/items.json" > "$T/items-base-twice.json"
-no '同一 arch 两个 base：拒绝' build "$T/o11" "$T/items-base-twice.json"
+jq --arg d "$dmg" '(.items[] | select(.kind == "linux-client")) += {dmg: $d}' "$T/items.json" > "$T/items-dmg-linux.json"
+no '别的系列带 dmg：拒绝' build "$T/o9" "$T/items-dmg-linux.json"
+jq '(.items[] | select(.kind == "linux-client")) |= del(.arch)' "$T/items.json" > "$T/items-linux-noarch.json"
+no 'linux-client 不写 arch：拒绝' build "$T/o10" "$T/items-linux-noarch.json"
 jq '(.items[] | select(.kind == "mac-app")) += {arch: "arm64"}' "$T/items.json" > "$T/items-mac-arch.json"
-no 'base 以外的条目写 arch：拒绝（mac 的 arch 在 payload 里）' build "$T/o12" "$T/items-mac-arch.json"
+no 'mac 条目写 arch：拒绝（mac 的 arch 在 payload 里）' build "$T/o12" "$T/items-mac-arch.json"
 
 # aihub/amd64, aihub/arm64 (polyforge#302): a shared AIHub's image archive and its deploy package, one envelope per arch
 # naming both; imageId, manifestDigest and the aihub executable's sha256 come from the run, the deploy entry from stage.
@@ -191,9 +161,9 @@ M=$T/live
 mkdir -p "$M/incoming"
 cp -a "$T/o1/upload" "$M/incoming/20261202T000000Z-test-0-3-0-dev-26"
 pfc_at "$M" promote 20261202T000000Z-test-0-3-0-dev-26 --confirm 0.3.0-dev.26 > /dev/null
-ok 'retain（prune-vm 的独立实现）与 pf-channel prune 对 base/arm64 的保留一致（MACSPLIT）' bash -c '
+ok 'retain（prune-vm 的独立实现）与 pf-channel prune 对 Linux 客户端的保留一致' bash -c '
   node "$1" retain --root "$2" --channel test > "$3/retain.json" && PF_CHANNEL_ROOT=$2 python3 -I "$4" prune test --dry-run > "$3/prune.json" &&
-  jq -e ".retained[\"base/arm64\"] == [\"0.3.0-dev.26\"] and (.keep | index(\"dl/channels/test/base/arm64/polyforge-base-0.3.0-dev.26-arm64.tar.zst\"))" "$3/retain.json" &&
+  jq -e ".retained[\"linux-client/linux-amd64\"] == [\"0.3.0-dev.26\"] and (.keep | index(\"dl/channels/test/linux-client/linux-amd64/Polyforge-0.3.0-dev.26-linux-amd64.tar.gz\"))" "$3/retain.json" &&
   [[ $(jq -S .retained "$3/retain.json") == "$(jq -S .retained "$3/prune.json")" ]]' _ "$STAGE_MJS" "$M" "$T" "$PF_CHANNEL"
 ok 'versionCmp：共用版本向量，保持 stage 的既有版本语法' node --input-type=module -e '
   import assert from "node:assert/strict";
@@ -255,7 +225,7 @@ site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdi
 }
 ok 'site：线上主页与重建相同 → stage 成功' site_only "$T/s1"
 ok 'site：无变化 → noop（plan.noop、没有 upload/）' bash -c '
-  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 10" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
+  jq -e ".noop == true and .siteOnly == true and (.pointers | length) == 0 and .files == {} and (.site.unchanged | length) == 9" "$1/plan.json" && test ! -e "$1/upload"' _ "$T/s1"
 printf '\n/* siteonly test */\n' >> "$SV/site/src/style.css"
 mkdir -p "$M/site/old"; printf 'x\n' > "$M/site/old/gone.html"
 ok 'site：改了 style.css → stage 成功' site_only "$T/s2"
@@ -305,7 +275,7 @@ jq -n --arg s "$(printf 'legacy2\n' | sha256sum | cut -c1-64)" '{schema: 1, run:
   version: "0.3.0-dev.26", items: [{path: "site/old/legacy2.html", sha256: $s, size: 8}]}' > "$M/incoming/20261202T000005Z-test-legacy/PROMOTE.json"
 pfc_at "$M" promote 20261202T000005Z-test-legacy --confirm 0.3.0-dev.26 > /dev/null
 jq -n --arg m "$T/mac.zip" '{channel: "test", version: "0.3.0-dev.27", items: [
-  {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.27-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc", baseLevel: 1}}]}' > "$T/items-27.json"
+  {kind: "mac-app", file: $m, name: "Polyforge-0.3.0-dev.27-arm64.zip", payload: {arch: "arm64", minMacOS: "14.0", signing: "adhoc"}}]}' > "$T/items-27.json"
 ok 'build --site-builder：镜像目录里发布过、这次主页不再生成的 old/legacy2.html → remove（plan 的 site.remove 与 PROMOTE.json）' bash -c '
   node "$1" build --input "$2" --mirror "$3" --out "$4" --run 20261202T000006Z-test-0-3-0-dev-27 --envelope "$5" --key-name test \
     --public-key "$6" --published 2026-12-02T00:00:06Z --site-builder "$7" < "$8" &&

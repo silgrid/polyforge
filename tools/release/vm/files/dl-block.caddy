@@ -50,19 +50,12 @@ __DL_HOST__ {
 	redir @home https://__SITE_HOST__/ 302
 	import latest release mac
 	import latest release android
-	import latest release installer
-	import latest release base/amd64
+	import latest release linux-client/linux-amd64
 	import latest rc mac
 	import latest rc android
-	import latest rc installer
-	import latest rc base/amd64
-	import latest dev mac
-	import latest dev android
-	import latest dev installer
-	import latest dev base/amd64
+	import latest rc linux-client/linux-amd64
 	import latest-dmg release
 	import latest-dmg rc
-	import latest-dmg dev
 	# Only the small text metadata is worth compressing; artifacts are already compressed archives.
 	@compressible path *.json *.pem
 	encode @compressible zstd gzip

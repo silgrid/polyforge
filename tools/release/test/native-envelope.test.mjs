@@ -108,13 +108,21 @@ test('signing refuses tar bytes or release selection that do not match', t => {
     [{ platform: 'darwin/amd64' }, /supported native host platform/],
     [{ version: '0.3.0-rc.5.dev.1' }, /version/],
     [{ channel: 'dev' }, /channel/],
-    [{ channel: 'test' }, /channel/],
     [{ published: '2026-02-30T01:02:03Z' }, /published/],
     [{ sha256: '0'.repeat(63) }, /SHA-256/],
   ]) {
     refused(f.sign(overrides), reason);
     assert.equal(existsSync(f.manifest), false);
   }
+});
+
+test('the rehearsal channel test signs under its own key name', t => {
+  const f = fixture(t, { channel: 'test' });
+  const signed = f.sign();
+  assert.equal(signed.status, 0, signed.stderr);
+  assert.equal(JSON.parse(readFileSync(f.manifest)).key, keyIdFor(f.publicKey, 'test'));
+  const checked = f.check();
+  assert.equal(checked.status, 0, checked.stderr);
 });
 
 test('validation requires pinned signature, native kind and exact selection and tar bytes', t => {

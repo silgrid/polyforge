@@ -10,7 +10,7 @@ skipped. An entry is
   tools/release/lib/<path>       a $LIB/smoke/…, $LIB/gates/… reference, or $LIB/<name> whose name is test-ish
   apps/<path>                    a $P/<path> (the frozen product tree) whose name is test-ish
   <path>                         any other token that names a test-ish script (relative to where the step runs it:
-                                 ./test-install-workstation.sh in apps/workstation, workstation/kiri/*.test.mjs in apps/)
+                                 workstation/kiri/*.test.mjs in apps/)
   npm:<script>                   an `npm run test…` / `npm test` invocation
 Test-ish: the path (directories included) holds test, smoke, e2e, check, verify, audit, scan, literals or envelopes, or
 is run.sh / browser.sh / real.ts / docker-install.ts under an e2e, smoke or ssh directory.
@@ -120,7 +120,7 @@ def exists(root, entry):
         pattern = os.path.join(root, base, entry)
         if glob.glob(pattern) or os.path.exists(pattern):
             return True
-    # a bare name (./test-install-workstation.sh, run where the step cds): somewhere under apps/ or tools/release/
+    # a bare name (./x.sh, run where the step cds): somewhere under apps/ or tools/release/
     if '/' not in entry:
         return any(glob.glob(os.path.join(root, top, '**', entry), recursive=True) for top in ('apps', 'tools/release'))
     return False

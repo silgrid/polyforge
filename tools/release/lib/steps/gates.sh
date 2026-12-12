@@ -1,24 +1,23 @@
 #!/usr/bin/env bash
-# gates (bundle, app, image, full; RELFLOW A): the six security gates of a release as one step, on exactly the bytes
+# gates (host, client, full): the five security gates of a release as one step, on exactly the bytes
 # this run uploads (W/channel/upload from stage), after stage and before rehearse: nothing reaches the VM unless every
 # gate passes. One report, W/gates/report.txt (a PASS/FAIL/SKIP line per gate, then each gate's lines); any FAIL fails
 # the step. Read only outside W/gates and the scan cache.
 #  1. secrets: lib/gates/secret-scan.py --self-test (throwaway keys), then every uploaded file, nested archives to depth
-#     8, for the signing key (DIST_KEY = KEY on release, rc, dev; stdin only, scan_with_key; --expect-key-id = DIST_PUBKEY's id: the
+#     8, for the signing key (DIST_KEY = KEY on release and rc; stdin only, scan_with_key; --expect-key-id = DIST_PUBKEY's id: the
 #     key on stdin is the channel's) and generic secrets; known
 #     harmless matches in lib/gates/secret-allow.tsv; cache STATE_DIR/scan-cache (unchanged content is replayed);
 #     hits W/gates/secret-hits.tsv (categories, member paths, match digests: never content);
-#  2. trust chain: the mirror's live dl/keys/dev.pem is DIST_PUBKEY (key id DEV_KEY_ID: release, rc, dev); every staged
-#     envelope verifies with it (lib/gates/envelopes.mjs); the host images' channel.json, app.asar and install-mac*.sh
-#     carry that key only (lib/gates/trust-chain.py). A rehearsal's test channel has no published key: its anchor is
-#     DIST_PUBKEY itself, and the Mac app, which pins the dev channel's key in its code, must carry the dev key only;
+#  2. trust chain: the mirror's live dl/keys/dev.pem is DIST_PUBKEY (key id DEV_KEY_ID: release and rc); every staged
+#     envelope verifies with it (lib/gates/envelopes.mjs); app.asar and install-mac*.sh carry that key only, the shared
+#     AIHub is the Bundles' built-in one (lib/gates/trust-chain.py). A rehearsal's test channel has no published key:
+#     its anchor is DIST_PUBKEY itself, and the Mac app, which pins the public channels' key in its code, must carry
+#     the dev key only;
 #  3. test knobs: the knob-audit step (before stage) ended 0 and W/knob-audit/report.txt has no FAIL line;
 #  4. APK (when one is staged): the APK's own source's android/e2e/check_apk_hooks.py --owner (W/android-src from
 #     android-smoke, else V/android), aapt2 from android_build_tools;
 #  5. VM exposure: vm/vm-check.sh (read only) exits 0 (RELEASE_VM_CHECK: another script, the unit tests' stub); SKIP in
-#     a rehearsal, which asks nothing online;
-#  6. seedless images (when an image is staged): no seed under /opt/polyforge, base.json stage0 = STAGE0 and version =
-#     VERSION, label stage0 = STAGE0 (trust-chain.py, both images as shipped).
+#     a rehearsal, which asks nothing online.
 set -uo pipefail
 # shellcheck source=../common.sh
 . "$(dirname -- "${BASH_SOURCE[0]}")/../common.sh"
@@ -67,39 +66,31 @@ gate 1 '密钥扫描（签名私钥 + 通用密钥，嵌套压缩包，缓存）
 
 # 2. trust chain
 trust() {
-  local linux macimg mac
+  local mac
   if ! dry; then
     [[ $REHEARSAL == 1 ]] || cmp -s "$live_key" "$DIST_PUBKEY" || { echo "镜像目录的线上公钥 $live_key 与 DIST_PUBKEY 不同"; return 1; }
     [[ $DIST_KEY_NAME != dev || $want_id == "$DEV_KEY_ID" ]] || { echo "公钥的 key id $want_id 不是 $DEV_KEY_ID"; return 1; }
   fi
   in_dry node "$LIB/gates/envelopes.mjs" "$P/workstation/channel/envelope.mjs" "$live_key" "$want_id" "$DIST_CHANNEL" \
     "$VERSION" "$up/files" || return 1
-  linux=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/amd64" -name '*.tar.zst' 2> /dev/null | head -n 1)
-  macimg=$(find "$up/files/dl/channels/$DIST_CHANNEL/base/arm64" -name '*.tar.zst' 2> /dev/null | head -n 1)
   mac=$(find "$up/files/dl/channels/$DIST_CHANNEL/mac" -name '*.zip' 2> /dev/null | head -n 1)
   local -a installs=()
   mapfile -t installs < <(find "$up/files/site" -maxdepth 1 -name 'install-mac*.sh' 2> /dev/null | LC_ALL=C sort)
-  if dry; then
-    stages_kind "$MODE" image && { linux="$up/files/dl/channels/$DIST_CHANNEL/base/amd64/polyforge-base-$VERSION-amd64.tar.zst"
-      macimg="$up/files/dl/channels/$DIST_CHANNEL/base/arm64/polyforge-base-$VERSION-arm64.tar.zst"; }
-    stages_kind "$MODE" mac && { mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"
-      installs=("$up/files/site/install-mac.sh"); }
+  if dry && stages_kind "$MODE" mac; then
+    mac="$up/files/dl/channels/$DIST_CHANNEL/mac/Polyforge-$VERSION-arm64.zip"
+    installs=("$up/files/site/install-mac.sh")
   fi
-  # --upload: the shared AIHub's archive and deploy package against its envelope, and its aihub against the same upload's
-  # Bundle (polyforge#302); an upload without aihub manifests passes that part
-  local args=(--pubkey "$live_key" --key-id "$want_id" --channel "$DIST_CHANNEL" --version "$VERSION" --stage0 "$STAGE0"
-    --upload "$up/files")
-  [[ -z $linux ]] || args+=(--linux-image "$linux")
-  [[ -z $macimg ]] || args+=(--mac-image "$macimg")
+  # --upload: the shared AIHub's archive and deploy package against its envelope, and its aihub against the same
+  # upload's native Bundle; an upload without aihub manifests passes that part
+  local args=(--pubkey "$live_key" --key-id "$want_id" --channel "$DIST_CHANNEL" --version "$VERSION" --upload "$up/files")
   [[ -z $mac || $REHEARSAL == 1 ]] || args+=(--mac-zip "$mac")
   local script
   for script in "${installs[@]}"; do args+=(--install-mac "$script"); done
   in_dry python3 -I "$LIB/gates/trust-chain.py" "${args[@]}" || return 1
   [[ -n $mac && $REHEARSAL == 1 ]] || return 0
-  in_dry python3 -I "$LIB/gates/trust-chain.py" --pubkey "$PUBKEY" --key-id "$DEV_KEY_ID" --channel dev --version "$VERSION" \
-    --stage0 "$STAGE0" --mac-zip "$mac"
+  in_dry python3 -I "$LIB/gates/trust-chain.py" --pubkey "$PUBKEY" --key-id "$DEV_KEY_ID" --channel rc --version "$VERSION" --mac-zip "$mac"
 }
-gate 2 '信任链（线上公钥、信封验签、镜像/应用/安装脚本内嵌公钥、共享 AIHub 与 Bundle 同源）' "$out/gate2.log" trust
+gate 2 '信任链（线上公钥、信封验签、应用/安装脚本内嵌公钥、共享 AIHub 与 Bundle 同源）' "$out/gate2.log" trust
 
 # 3. knob-audit (its own step)
 knobs() {
@@ -132,16 +123,6 @@ if [[ $REHEARSAL == 1 ]]; then
 else
   gate 5 'VM 暴露面（vm-check.sh，只读）' "$out/gate5.log" in_dry bash "$VM_CHECK"
 fi
-
-# 6. seedless images: lines of gate 2's trust-chain.py
-seedless() {
-  grep -q 'gate 6' "$out/gate2.log" || { echo 'trust-chain.py 没有输出 gate 6 行'; return 1; }
-  grep 'gate 6' "$out/gate2.log"
-  ! grep -q '^FAIL.*gate 6' "$out/gate2.log"
-}
-if dry; then note "门 6 无种子镜像：trust-chain.py 的 gate 6 行（stage0 $STAGE0、无 seed、标签）"
-elif grep -q 'gate 6' "$out/gate2.log" 2> /dev/null; then gate 6 '无种子镜像（stage0、无 seed、标签）' "$out/gate6.log" seedless
-else skip 6 无种子镜像 '本次没有上传主机镜像'; fi
 
 if dry; then exit 0; fi
 {

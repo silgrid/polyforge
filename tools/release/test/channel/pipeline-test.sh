@@ -76,15 +76,14 @@ release() {   # release N [STEP...]: run the steps for version base-dev.N in W=$
   mkdir -p "$L"
   if [[ ! -f $W/channel-input/items.json ]]; then
     bash "$VM_KIT/lib/dummy-items.sh" "$W/channel-input" test "$VERSION" "$seed" || return 1
-    # Home page files (replaced every release) and, in v1, the public key (dl/keys/dev.pem, immutable): only here,
-    # against the fake VM; dummy-items.sh also feeds channel-e2e.sh on the real VM, which must not touch them.
+    # Home page files (replaced every release): only here, against the fake VM; dummy-items.sh also feeds channel-e2e.sh
+    # on the real VM, which must not touch them.
     mkdir -p "$W/site/verify"
     printf 'echo %s\n' "$VERSION" > "$W/site/install-mac.sh"
     printf '<p>%s</p>\n' "$VERSION" > "$W/site/verify/index.html"
-    jq --arg s "$W/site" --arg k "$DIST_PUBKEY" --argjson key "$(( n == 1 ))" '.items += [
+    jq --arg s "$W/site" '.items += [
       {kind: "site", file: "\($s)/install-mac.sh", path: "install-mac.sh"},
-      {kind: "site", file: "\($s)/verify/index.html", path: "verify/index.html"}]
-      + (if $key == 1 then [{kind: "key", file: $k, name: "dev.pem"}] else [] end)' \
+      {kind: "site", file: "\($s)/verify/index.html", path: "verify/index.html"}]' \
       "$W/channel-input/items.json" > "$W/items.json" && mv "$W/items.json" "$W/channel-input/items.json"
   fi
   for step in "$@"; do bash "$LIB/steps/$step.sh" || return $?; done
@@ -105,9 +104,9 @@ ok 'v1：mac 指针在 fake VM 上是 v1' test "$(vm_pointer_version mac)" = "$b
 # (site/build.mjs, install-mac.sh) and of every envelope reader.
 ok 'v1：每个签名 payload 是紧凑 JSON' bash -c 'for f in "$1"/payloads/*; do
   node -e "const b=require(\"fs\").readFileSync(process.argv[1],\"utf8\"); process.exit(b===JSON.stringify(JSON.parse(b))?0:1)" "$f" || { echo "不紧凑：$f"; exit 1; }; done; ls "$1"/payloads/* > /dev/null' _ "$T/w1/channel"
-ok 'v1：公钥与主页文件已上线（fake VM）' bash -c 'cmp "$1/dl/keys/dev.pem" "$2" && grep -qx "echo $3" "$1/site/install-mac.sh"' _ "$VMROOT" "$DIST_PUBKEY" "$base-dev.1"
+ok 'v1：主页文件已上线（fake VM）' bash -c 'grep -qx "echo $2" "$1/site/install-mac.sh"' _ "$VMROOT" "$base-dev.1"
 ok 'v1：latest 别名指向 v1 的 zip（VM 与镜像目录）' alias_is mac "Polyforge-$base-dev.1-arm64.zip"
-ok 'v1：bundle 没有别名（组件是 blob，没有单个文件）' test ! -e "$VMROOT/latest/test/bundle"
+ok 'v1：Linux 客户端的 latest 别名指向 v1 的 tar.gz' alias_is linux-client/linux-amd64 "Polyforge-$base-dev.1-linux-amd64.tar.gz"
 status_alias() { pub_ssh status --json | jq -r '.aliases["latest/test/mac"]'; }
 ok 'v1：VM 的 status --json 报告别名' test "$(status_alias)" = "Polyforge-$base-dev.1-arm64.zip"
 ok 'v1：上线文件 0444' bash -c '[[ $(stat -c %a "$1"/dl/channels/test/mac/Polyforge-'"$base"'-dev.1-arm64.zip) == 444 ]]' _ "$VMROOT"
@@ -118,12 +117,13 @@ rc_is 'stage：私钥与给定公钥不配对时拒绝' 1 env DIST_KEY="$T/other
 rc_is 'stage：同号重发被拒（v1 已上线）' 1 bash -c 'export VERSION='"$base"'-dev.1 W='"$T"'/w1b L='"$T"'/w1b/logs; mkdir -p $L; cp -a '"$T"'/w1/channel-input $W/; bash "$1"' _ "$LIB/steps/stage.sh"
 
 for n in 2 3 4 5 6; do ok "v$n：stage → rehearse → publish-vm" release "$n" stage rehearse publish-vm; done
-ok 'v6 上线' test "$(vm_pointer_version bundle/amd64)" = "$base-dev.6"
+ok 'v6 上线' test "$(vm_pointer_version linux-client/linux-amd64)" = "$base-dev.6"
 ok 'prune-vm（6 版保留 5）' release 6 prune-vm
-ok 'v1 的清单、zip、独有 web blob 已删；v2 仍在' bash -c '
+ok 'v1 的清单、zip、tar.gz 已删；v2 仍在；每个系列留 5 版' bash -c '
   d=$1/dl/channels/test; [[ ! -e $d/mac/manifest-$2-dev.1.json && ! -e $d/mac/Polyforge-$2-dev.1-arm64.zip &&
-  ! -e $d/bundle/amd64/manifest-$2-dev.1.json && -e $d/mac/manifest-$2-dev.2.json ]] &&
-  [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/blobs/sha256 | wc -l) == 9 ]]' _ "$VMROOT" "$base"
+  ! -e $d/linux-client/linux-amd64/manifest-$2-dev.1.json && ! -e $d/linux-client/linux-amd64/Polyforge-$2-dev.1-linux-amd64.tar.gz &&
+  -e $d/mac/manifest-$2-dev.2.json ]] &&
+  [[ $(ls $d/mac/manifest-*.json | wc -l) == 5 && $(ls $d/linux-client/linux-amd64/*.tar.gz | wc -l) == 5 ]]' _ "$VMROOT" "$base"
 ok 'prune-vm 再跑：没有要删的' release 6 prune-vm
 
 # The forced command refuses an overwrite of a published file (bypassing stage, straight to the VM).

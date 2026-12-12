@@ -11,39 +11,9 @@
   ],
   "images": [
     {
-      "ref": "caddy:2.10.2-alpine",
-      "pull": "docker.io/library/caddy@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d",
-      "purpose": "发版工具的 HTTPS 前置（CADDY_SOURCE），preflight 要它的 RepoDigests"
-    },
-    {
       "ref": "redroid/redroid:15.0.0_64only-latest",
       "pull": "redroid/redroid@sha256:b51bde9cef80f7bd7581148192f2b2f4d41f23c6344cfe88eceeb8ddd67490ee",
       "purpose": "安卓 e2e 的本地 Android 15 设备（apps/android/s0/redroid.sh）"
-    },
-    {
-      "ref": "polyforge-workstation-kiri:286-dev25-amd64",
-      "pull": "ghcr.io/silgrid/polyforge-workstation@sha256:ecc83a811f9b38b5e7cb4b327248bef4e6e1725338eab4323e8c9b8c26a9fb79",
-      "purpose": "发版工具升级测试的旧版主机镜像（amd64）"
-    },
-    {
-      "ref": "ss-lane-sshd:286",
-      "build": {
-        "context": "tools/release/lib/smoke/ssh/sshd",
-        "file": "tools/release/lib/smoke/ssh/sshd/Dockerfile"
-      },
-      "purpose": "发版工具 SSH e2e 的 sshd 容器（只查存在，不核 ID）"
-    },
-    {
-      "ref": "polyforge-workstation-kiri:286-dev25-arm64",
-      "carry": true,
-      "id": "sha256:a9fec466fed897ad73cace6c050872e2eb286b664d04c2e534115a2c4f873678",
-      "purpose": "发版工具升级测试的旧版主机镜像（arm64），按 ID 钉死、构建不可复现"
-    },
-    {
-      "ref": "polyforge-workstation-kiri:286-dev26-amd64",
-      "carry": true,
-      "id": "sha256:3a13413d188b3905645572ac3ec35ece1307ece3bf35027e8efa37ed284aaabe",
-      "purpose": "发版工具升级测试的旧版主机镜像（amd64），按 ID 钉死、构建不可复现"
     }
   ],
   "harnesses": [

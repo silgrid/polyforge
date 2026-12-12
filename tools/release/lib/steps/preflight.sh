@@ -6,20 +6,15 @@
 #    and HEAD has a signed gate result that verifies with it, with every group a release needs and every item 0
 #    (common.sh gate_result_check); a rehearsal only reports it;
 #  - tools; xtrace off; the signing key a regular 0600 file (its mode only: the key is not read here); the public key's
-#    key id under the key name dev is DEV_KEY_ID (the keyId every host image's channel.json carries, M-design §3.3);
+#    key id under the key name dev is DEV_KEY_ID (the keyId the clients pin);
 #  - the distribution channel: DIST_CHANNEL given, VERSION newer than every live series and the index in the mirror;
-#    app: the mirror's live base/arm64 verifies (the arm64 host image the Mac app pairs with, MACSPLIT);
 #    a real run also asks the VM (read only, the publishing account's forced command): helpers = kit, no lock, mirror = VM, TLS ≥ 14 days;
 #    a rehearsal asks nothing online (its key is the run's throwaway one, its channel test);
-#  - full: Caddy pinned consistently (CADDY_IMAGE's local ID = CADDY_IMAGE_ID, its repo digest = CADDY_SOURCE's, the
-#    archived file's record = both; compose.linux.yaml names no digest of its own any more), base image B archived or
-#    buildable, the checkout's channel/envelope.mjs, site/build.mjs, kiri/base;
-#  - the last release (any channel) and this channel's last full release recorded in the state (the smokes' start
-#    images; a rehearsal: the last full release of the channel the last release went to);
-#  - the external fixtures (Playwright browsers, GTK libraries, certutil; full: rcodesign, Kiri runtime);
-#  - full: none of this version's image tags exists yet; image/full: an arm64 container runs (uname -m = aarch64 in the
-#    recorded arm64 host image: binfmt's qemu-aarch64 is registered, A2).
-# The retired old /bundle/dev* channel (polyforge#337) is not asked about: neither its files nor its server.
+#  - the checkout's packers and signers (bundle/native-package.mjs, native-envelope.mjs, site/build.mjs, the client's
+#    package scripts);
+#  - the external fixtures (Playwright browsers, GTK libraries, certutil, rcodesign, DMG tools, Kiri runtime);
+#  - host/full: an arm64 container runs (uname -m = aarch64: binfmt's qemu-aarch64 is registered for the shared AIHub's
+#    arm64 image) and docker buildx is there; host-smoke can start a privileged container.
 # A dry run evaluates the local, read-only checks (no network, no Docker) and prints what a real run would find.
 set -euo pipefail
 # shellcheck source=../common.sh
@@ -27,6 +22,7 @@ set -euo pipefail
 need_context
 
 problems=0
+ARM64_PROBE=debian:bookworm-slim   # deploy/Dockerfile's base: the shared AIHub's arm64 image needs it anyway
 verdict() {   # verdict WHAT CMD...: a dry run reports, a real run stops at the first failure
   local what=$1 out
   shift
@@ -47,27 +43,14 @@ pinned_gate_key() {
 key_is_dev() {
   local got want
   got=$(key_id "$DIST_PUBKEY" "$DIST_KEY_NAME") want=$(dist_key_id)
-  [[ $got == "$want" ]] || { echo "公钥的 key id 是 $got，镜像 channel.json 要求 $want"; return 1; }
+  [[ $got == "$want" ]] || { echo "公钥的 key id 是 $got，客户端要求 $want"; return 1; }
 }
 deps_intact() {
   exists_all "$DEPS/SHA256SUMS" "$DEPS/SYMLINKS.txt" "$PLAYWRIGHT_BROWSERS_PATH" "${DESKTOP_LIBS%%:*}" "${DESKTOP_LIBS#*:}" \
-    "$RCODESIGN" "$DMG_TOOLS/dmg" "$DMG_TOOLS/hfsplus" "$DMG_TOOLS/mkfs.hfsplus" "$KIRI_RUNTIME_ARCHIVE" "$CERTUTIL" \
-    "$TS_E2E_MIRROR/stable.json" \
-    "$TS_E2E_HEADSCALE" || return 1
+    "$RCODESIGN" "$DMG_TOOLS/dmg" "$DMG_TOOLS/hfsplus" "$DMG_TOOLS/mkfs.hfsplus" "$KIRI_RUNTIME_ARCHIVE" "$CERTUTIL" || return 1
   (cd "$DEPS" && sha256sum --quiet -c SHA256SUMS) || { echo "$DEPS 的 sha256 核对失败"; return 1; }
   cmp -s "$DEPS/SYMLINKS.txt" <(cd "$DEPS" && find . -type l -printf 'symlink %p -> %l\n' | LC_ALL=C sort) ||
     { echo "$DEPS 的符号链接与 SYMLINKS.txt 不同"; return 1; }
-}
-state_full() {
-  local arch
-  local file
-  file=$(last_full_file "${LAST_CHANNEL:-?}")
-  (( REHEARSAL )) || file=$(last_full_file "$DIST_CHANNEL")
-  [[ -n ${FULL_VERSION:-} && -d ${FULL_RUN:-/nonexistent} ]] || { echo "缺 $file（频道第一次发布：lib/seed-state.sh --full --channel）"; return 1; }
-  for arch in "${ARCHES[@]}"; do
-    local image=FULL_IMAGE_$arch id=FULL_IMAGE_ID_$arch
-    [[ -n ${!image:-} && ${!id:-} == sha256:* ]] || { echo "$file 缺 $image/$id"; return 1; }
-  done
 }
 # The local preflight checks the mirror's series pointers; staging also checks the index.
 mirror_newer() {
@@ -100,45 +83,6 @@ tls_days() {   # both sites' certificates are valid for 14 more days
       { echo "$host 的证书 14 天内到期或取不到"; return 1; }
   done
 }
-caddy_pinned() {   # local image, its repo digest, the archived record (when present) all name the same Caddy
-  local id digests record
-  id=$(docker image inspect --format '{{.Id}}' "$CADDY_IMAGE") || { echo "本机没有 $CADDY_IMAGE"; return 1; }
-  [[ $id == "$CADDY_IMAGE_ID" ]] || { echo "$CADDY_IMAGE 的 ID 是 $id，钉值 $CADDY_IMAGE_ID"; return 1; }
-  digests=$(docker image inspect --format '{{json .RepoDigests}}' "$CADDY_IMAGE")
-  [[ $digests == *"@${CADDY_SOURCE##*@}"* ]] || { echo "$CADDY_IMAGE 的 RepoDigests $digests 不含 ${CADDY_SOURCE##*@}"; return 1; }
-  record=$ARTIFACTS/caddy/caddy.json
-  if [[ -f $record ]]; then
-    [[ $(jq -r .imageId "$record") == "$CADDY_IMAGE_ID" && $(jq -r .source "$record") == "$CADDY_SOURCE" ]] ||
-      { echo "$record 与钉值不同"; return 1; }
-  fi
-}
-caddy_static() {   # without Docker: the record (if any) and compose.linux.yaml carry no other digest
-  local record=$ARTIFACTS/caddy/caddy.json
-  if [[ -f $record ]]; then
-    [[ $(jq -r .imageId "$record") == "$CADDY_IMAGE_ID" && $(jq -r .source "$record") == "$CADDY_SOURCE" ]] ||
-      { echo "$record 与钉值不同"; return 1; }
-  fi
-  if grep -Eo 'sha256:[0-9a-f]{64}' "$APPS/workstation/compose.linux.yaml" | grep -vxF "sha256:${CADDY_SOURCE##*@sha256:}" | grep -q .; then
-    echo "compose.linux.yaml 写着别的 caddy digest"; return 1
-  fi
-}
-base_ok() {   # B archived for both arches (then its blobs and record are checked) or not yet (the base step builds it)
-  local arch dir
-  for arch in "${ARCHES[@]}"; do
-    dir=$(base_dir "$arch")
-    [[ -e $dir ]] || continue
-    [[ -f $dir/base.json && -n $(oci_digest "$dir/oci") ]] || { echo "$dir 不完整（base.json、oci/index.json）"; return 1; }
-    [[ $(jq -r .manifestDigest "$dir/base.json") == "$(oci_digest "$dir/oci")" ]] || { echo "$dir 的 base.json 与 oci 不符"; return 1; }
-    [[ $(jq -r .level "$dir/base.json") == "$BASE_LEVEL" ]] || { echo "$dir 的 level 不是 $BASE_LEVEL"; return 1; }
-  done
-  echo "B：$(for arch in "${ARCHES[@]}"; do [[ -e $(base_dir "$arch") ]] && printf '%s 已存档 ' "$arch" || printf '%s 待构建 ' "$arch"; done)"
-}
-no_image_tags() {
-  local arch
-  for arch in "${ARCHES[@]}"; do
-    if docker image inspect "$(host_tag "$arch")" > /dev/null 2>&1; then echo "镜像 $(host_tag "$arch") 已存在（同号不覆盖；若是本版本中断的运行，请 --resume）"; return 1; fi
-  done
-}
 apk_source_ok() {   # app/full: a pinned APK carries its source archive (android-pin.sh's 4th argument, lane TESTA)
   local rec=$ARTIFACTS/android/$VERSION/android.json
   [[ -e $rec ]] || { echo "本版本没有 APK（$rec 不存在）：不发 android"; return 0; }
@@ -147,17 +91,6 @@ apk_source_ok() {   # app/full: a pinned APK carries its source archive (android
     echo "$rec 没有源码存档：用 lib/android-pin.sh <APK> $VERSION <sha256> <构建它的 V/android> 重新 pin（android-smoke 的同源核对要它）"; return 1
   fi
   echo "APK 带源码存档（sourceSha256 $(jq -r '.sourceSha256[0:12]' "$rec")…）"
-}
-# mac_base_live: app: the channel's live base/arm64 in the mirror verifies (key id, channel, kind base, linux/arm64): the
-# arm64 host image the Mac app pairs with (MACSPLIT; the mac step reads it again). Read with the checkout's envelope.mjs:
-# the freeze has not run yet.
-mac_base_live() { P=$APPS live_mac_base "$MIRROR_ROOT" "$DIST_CHANNEL"; }
-images_recorded() {
-  local arch image id
-  for arch in "${ARCHES[@]}"; do
-    image=FULL_IMAGE_$arch id=FULL_IMAGE_ID_$arch
-    [[ $(docker image inspect --format '{{.Id}}' "${!image}" 2> /dev/null) == "${!id}" ]] || { echo "${!image} 不在或 ID 不是记录的 ${!id}"; return 1; }
-  done
 }
 
 say "运行 $MODE $VERSION（$TAG，Docker 前缀 $PFX，频道 ${DIST_CHANNEL:-?}），W=$W"
@@ -180,33 +113,23 @@ verdict 'xtrace 关闭' test "${-//[^x]/}" = ''
 verdict '签名私钥是 0600 普通文件（只看权限，不读内容）' key_safe
 verdict '公钥可读' test -r "$PUBKEY"
 verdict "分发频道已给出（--channel）：${DIST_CHANNEL:-无}" dist_check "$DIST_CHANNEL" "$DIST_KEY_NAME" "$DIST_PUBKEY"
-verdict "公钥的 key id 是 $(dist_key_id)（镜像 channel.json 的 keyId）" key_is_dev
+verdict "公钥的 key id 是 $(dist_key_id)（客户端钉住的 keyId）" key_is_dev
 verdict "版本 $VERSION 属于 $LINE 线" version_in_line "$VERSION"
-verdict "提交的产品树（apps/）有 client/、workstation/、site/ 与根锁文件" exists_all "$REPO/package-lock.json" "$APPS/client/package.json" \
-  "$APPS/workstation/bundle/package.mjs" "$APPS/workstation/launcher/supervise.mjs" "$REPO/cmd/bootloader/main.go" \
-  "$APPS/workstation/channel/envelope.mjs" "$APPS/site/build.mjs" "$APPS/workstation/kiri/base/Containerfile" \
-  "$APPS/workstation/kiri/export-base.mjs"
-verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil、对外访问 e2e 的 Tailscale 镜像与 Headscale）" deps_intact
-[[ $MODE == bundle ]] || verdict 'full 夹具：DinD Dockerfile' exists_all "$LIB/smoke/ssh/dind/Dockerfile"
+verdict "提交的产品树有 client/、workstation/、site/ 与根锁文件" exists_all "$REPO/package-lock.json" "$APPS/client/package.json" \
+  "$APPS/client/scripts/package-linux.mjs" "$APPS/workstation/bundle/native-package.mjs" "$APPS/workstation/hostop/build.mjs" \
+  "$NATIVE_ENVELOPE" "$APPS/workstation/channel/envelope.mjs" "$APPS/site/build.mjs"
+verdict "依赖 deps/ 与其 SHA256SUMS、SYMLINKS.txt 一致（Playwright、GTK/linux-libs、rcodesign、DMG 工具、Kiri 运行时、certutil）" deps_intact
 verdict "版本 $VERSION 新于频道 ${DIST_CHANNEL:-?} 的全部上线系列（镜像目录 $MIRROR_ROOT）" mirror_newer
-verdict "频道 $( (( REHEARSAL )) && echo "${LAST_CHANNEL:-?}（上次发布的频道）" || echo "$DIST_CHANNEL") 上次 full 发布的状态（冒烟起点镜像）" state_full
-verdict "Bundle 的 requires.base $BUNDLE_REQUIRES_BASE ≤ 镜像 level $BASE_LEVEL" test "$BUNDLE_REQUIRES_BASE" -le "$BASE_LEVEL"
-[[ $MODE != app ]] || verdict "频道 ${DIST_CHANNEL:-?} 有验过签的 base/arm64（Mac 应用配对的主机镜像，镜像目录 $MIRROR_ROOT）" mac_base_live
-! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 app/full 发布）' apk_source_ok
+! stages_kind "$MODE" android || verdict 'Android APK 与其源码存档（只随 client/full 发布）' apk_source_ok
 # shellcheck disable=SC2046 # one shipped revision per word
 ! in_plan "$MODE" aihub || verdict "已发出的 deploy/sql 目录与本次提交逐字节相同（目录冻结；v* tag 与 releases.tsv 记的发布）" sql_frozen "$REPO" HEAD $(shipped_revs)
 ! in_plan "$MODE" aihub || verdict "快照的 deploy.sh 有服务器模式（--on-server：aihub 系列的部署包，Mac 应用的「升级…」用它）" aihub_deploy_ready "$REPO/.polyforge/deploy.sh"
-if builds_images "$MODE"; then
-  verdict "caddy 钉值一致（记录 $ARTIFACTS/caddy/caddy.json、compose.linux.yaml 无别的 digest）" caddy_static
-  verdict "基础镜像 B（level $BASE_LEVEL）存档完整或待构建" base_ok
-fi
 if dry; then
   if (( REHEARSAL )); then note '演练：不连 VM、不查线上证书'
   else note "VM（只读，$PUB_USER）：status --json --verify；helper sha = kit、无锁、ledger +a、$DIST_CHANNEL 与镜像目录一致；dl 与主页证书 ≥ 14 天"; fi
-  note "Docker：docker info；记录的起点镜像 ID：${FULL_IMAGE_amd64:-<last-full 缺>} ${FULL_IMAGE_ID_amd64:-}；$CADDY_IMAGE = $CADDY_IMAGE_ID、RepoDigests 含 ${CADDY_SOURCE##*@}"
-  ! builds_images "$MODE" || note "$MODE：$(host_tag '{arm64,amd64}') 尚不存在；$SSHD_IMAGE 在本机"
-  ! builds_with_qemu "$MODE" || note "docker buildx 可用（构建 AIHub 镜像或主机镜像）"
-  ! builds_with_qemu "$MODE" || note "arm64 运行探针：docker run --platform linux/arm64 ${FULL_IMAGE_arm64:-<last-full arm64>} 的 uname -m 必须是 aarch64（binfmt 重启后会丢：tonistiigi/binfmt --install arm64 重新注册）"
+  note 'Docker：docker info'
+  ! builds_with_qemu "$MODE" || note "docker buildx 可用（构建共享 AIHub 镜像）"
+  ! builds_with_qemu "$MODE" || note "arm64 运行探针：docker run --platform linux/arm64 $ARM64_PROBE 的 uname -m 必须是 aarch64（binfmt 重启后会丢：tonistiigi/binfmt --install arm64 重新注册）"
   (( problems == 0 )) || say "    !! 实跑时 preflight 会在上面 ✗ 的项失败（$problems 项）"
   exit 0
 fi
@@ -218,13 +141,7 @@ else
   verdict "dl 与主页证书 ≥ 14 天" tls_days
 fi
 verdict 'Docker 可用' docker info --format '{{.ServerVersion}}'
-verdict "$CADDY_IMAGE 在本机，ID 与来源 digest 是钉值" caddy_pinned
-verdict '起点镜像在本机且 ID 与记录一致' images_recorded
-! builds_with_qemu "$MODE" || verdict "arm64 容器能运行：$FULL_IMAGE_arm64 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$FULL_IMAGE_arm64"
+! builds_with_qemu "$MODE" || verdict "arm64 容器能运行：$ARM64_PROBE 里 uname -m = aarch64（binfmt 的 qemu-aarch64）" arm64_runs "$ARM64_PROBE"
 ! builds_with_qemu "$MODE" || verdict 'docker buildx 可用' docker buildx version
-if builds_images "$MODE"; then
-  verdict "$SSHD_IMAGE 在本机" docker image inspect "$SSHD_IMAGE"
-  verdict "本版本镜像 tag 尚不存在" no_image_tags
-fi
 
 say "preflight 通过"
