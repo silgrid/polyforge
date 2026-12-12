@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/devices.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts apps/workstation/service/config.ts
+// carries: packages/identity/src/devices.ts packages/identity/src/auth.ts apps/workstation/service/station.ts packages/identity/src/origins.ts apps/workstation/service/config.ts
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
@@ -10,9 +10,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
-import { createStation } from '../station.ts';
+import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
+import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { createStation } from '../../../apps/workstation/service/station.ts';
 
 // Phone pairing (plan-android §3, S1): a one-time ticket from a host-key session, a device credential the host keeps as
 // sha256 only, a 12 h cookie per device login, per-device revocation, and the transition to session file v2.

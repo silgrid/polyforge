@@ -116,7 +116,7 @@ function portOwner(value: unknown): PortOwner | null {
 
 /**
  * The port list as GET /api/preview/ports answers it, and the host's preview origin, where the 网页 tab loads a port
- * (another origin than the page: the host's name on another port, workstation/service/origins.ts); null when the host
+ * (another origin than the page: the host's name on another port, packages/identity/src/origins.ts); null when the host
  * names none. Undefined when it is not such an answer.
  */
 export function previewList(value: Record<string, unknown>): { ports: PreviewPort[]; origin: string | null } | undefined {
