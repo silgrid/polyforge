@@ -27,6 +27,7 @@
   "devDependencies": {
     "@playwright/test": "1.61.1",
     "@polyforge/events": "0.0.0",
+    "@polyforge/ui": "0.0.0",
     "@polyforge/session": "0.0.0",
     "@polyforge/contract": "0.0.0",
     "@types/node": "22.19.21",
