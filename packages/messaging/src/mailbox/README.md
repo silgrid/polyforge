@@ -1,6 +1,6 @@
 # Agent mailboxes
 
-`@polyforge/messaging/mailbox` exports `createMailbox({state, bus, projectOf, deliver})`.
+`@polyforge/messaging` exports `createMailbox({state, bus, projectOf, deliver})`.
 Construct once per station, with the station events bus. `projectOf(sessionId)` looks up
 its `{hub, project}` including stopped sessions. Bind `deliver` to the session service:
 `input => sessions.deliver(principal, input)`. After `sessions.resume`, await

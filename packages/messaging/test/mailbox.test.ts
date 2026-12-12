@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
-import { butlerAddress, createMailbox, type Message } from '@polyforge/messaging/mailbox';
+import { butlerAddress, createMailbox, type Message } from '@polyforge/messaging';
 
 const scope = { hub: 'red', project: 'demo' };
 const other = { hub: 'blue', project: 'demo' };
