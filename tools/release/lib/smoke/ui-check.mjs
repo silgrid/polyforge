@@ -205,24 +205,21 @@ try {
   });
 
   await section('添加工作空间', async () => {
-    // The add-workspace dialog: a new folder.
+    // The add-workspace dialog registers an existing host directory; the smoke seed creates /workspace/smoke-ws.
     await rail.getByRole('button', { name: '添加工作空间', exact: true }).click();
     const dialog = page.getByRole('dialog', { name: '添加工作空间' });
     await dialog.waitFor();
-    const location = dialog.locator('.workspace-add-location');
-    await dialog.getByRole('button', { name: '新建文件夹', exact: true }).click();
-    await dialog.getByRole('textbox', { name: '名称', exact: true }).fill('smoke-ws');
-    await location.filter({ hasText: '主机位置：/workspace/smoke-ws' }).waitFor();
-    const added = response('/api/workspaces', 'POST');
-    await dialog.getByRole('button', { name: '添加', exact: true }).click();
+    await dialog.getByRole('textbox', { name: '主机目录的绝对路径', exact: true }).fill('/workspace/smoke-ws');
+    const added = response('/api/workspaces/register', 'POST');
+    await dialog.getByRole('button', { name: '登记', exact: true }).click();
     const addedResponse = await added;
     assert.equal(addedResponse.status(), 200, await addedResponse.text());
-    await dialog.getByRole('status').filter({ hasText: '已添加工作空间 smoke-ws。' }).first().waitFor({ timeout: 180_000 });
+    await dialog.getByRole('status').filter({ hasText: '已登记工作空间' }).first().waitFor({ timeout: 180_000 });
     await dialog.getByRole('button', { name: '完成', exact: true }).click();
     await dialog.waitFor({ state: 'detached' });
     await rail.getByTitle('/workspace/smoke-ws', { exact: true }).waitFor();
     await page.screenshot({ path: join(shots, 'workspace-added.png') });
-    console.log('PASS add-workspace dialog: new folder smoke-ws, 主机位置 /workspace/smoke-ws, listed in the sidebar');
+    console.log('PASS add-workspace dialog: registered /workspace/smoke-ws, listed in the sidebar');
   });
 
   await section('只有一条事件流', async () => {
