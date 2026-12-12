@@ -13,15 +13,34 @@ npm ci --include=dev
 npm exec -- playwright install chromium --only-shell
 npm test
 npm run build:web
-npm run package:linux
-xvfb-run -a npm run test:desktop
 ```
 
 在仓库里，`client/` 是根 `package.json` 的 npm workspace：`npm ci` 按仓库根的 `package-lock.json` 把依赖装进根 `node_modules`，仓库根的 `npm run typecheck`、`npm run test:unit` 等同时覆盖 client 和 service。
 
-`npm test` 包含类型检查、协议单元测试和 Playwright 同源测试。`test/mac-dmg.test.ts` 在 Linux 上设了 `PF_DMG_TOOLS`（见下文「macOS Apple Silicon」）才真正生成并读回 DMG，没设时跳过这两项。`npm run build:web` 生成工作站发布目录 `out/web/`。`npm run package:linux` 在 `release/` 生成 `polyforge-client_0.3.0_amd64.deb`。桌面冒烟测试需要 OpenSSL、GTK 及 Electron 运行库，使用本地 HTTPS 测试服务验证桌面加载和刷新。`out/web/` 由 Bundle 打包器放进工作站 Bundle 的 `web/`（见 [Bundle 说明](../workstation/bundle/README.md)），工作站安装见 [安装说明](../workstation/README.md)。真机（Mac、Android、iPhone）怎么收包、安装、逐项检查和回传诊断，见 [真机测试](../TESTING-real-devices.md)。
+`npm test` 包含类型检查、协议单元测试和 Playwright 同源测试。`test/mac-dmg.test.ts` 在 Linux 上设了 `PF_DMG_TOOLS`（见下文「macOS Apple Silicon」）才真正生成并读回 DMG，没设时跳过这两项。`npm run build:web` 生成工作站发布目录 `out/web/`。Linux 打包与桌面冒烟见下节。`out/web/` 由 Bundle 打包器放进工作站 Bundle 的 `web/`（见 [Bundle 说明](../workstation/bundle/README.md)），工作站安装见 [安装说明](../workstation/README.md)。真机（Mac、Android、iPhone）怎么收包、安装、逐项检查和回传诊断，见 [真机测试](../TESTING-real-devices.md)。
 
 应用图标的唯一来源是 `../brand/` 的两张母版（owner 2026-12-04：`icon-master.svg`，32 px 及以下用只有竖线和圆环的 `icon-small.svg`）。Mac 的 `assets/icon.icns`、Linux 的 `assets/linux/`、主机页面的 `src/renderer/pwa/`（清单图标、apple-touch、标签页图标）、Mac 启动页的内联图标，以及 Android、iPhone 和主页的图标，都由 `../brand/generate.mjs` 生成（仓库根运行 `env -u NODE_ENV node apps/brand/generate.mjs`，只用已装的 Playwright Chromium），生成物随提交；改图标只改母版、重跑脚本。侧栏品牌处的 30 px 图标引用 `apps/client` 内的生成副本 `src/renderer/pwa/favicon.svg`（与 `icon-small.svg` 逐字节相同；不跨目录引用 `../brand/`，发布的桌面冒烟只复制 `apps/client` 构建）。`test/brand-icon.test.ts` 核对文本类生成物与母版一致。
+
+### Linux amd64 桌面客户端
+
+在 Linux x86_64 上从 `apps/client` 运行 `npm run package:linux`。它复用 Vite、electron-builder 和已安装的 Electron（版本须与锁定的依赖一致），无需在打包时下载运行时。离线环境可在根目录用缓存执行 `ELECTRON_SKIP_BINARY_DOWNLOAD=1 npm ci --offline`，再将核对过上游 SHA-256 的对应 `electron-v<版本>-linux-x64.zip` 解到根 `node_modules/electron/dist/`。打包结果是 `release/polyforge-client_<版本>_amd64.tar.gz`，版本取 `package.json`；归档只含一个 `<版本>/`，内有可执行文件 `polyforge-client`、Electron 运行时、`resources/app.asar`、`.desktop` 文件和图标。
+
+以普通桌面账户安装已信任的归档（从本地构建目录执行；下载的包可改用实际路径与版本）：
+
+```sh
+version=0.3.0
+archive="release/polyforge-client_${version}_amd64.tar.gz"
+app_root="$HOME/.local/lib/polyforge-client"
+data_home="${XDG_DATA_HOME:-$HOME/.local/share}"
+mkdir -p "$app_root" "$data_home/applications" "$data_home/icons/hicolor/256x256/apps" &&
+tar -xzf "$archive" -C "$app_root" &&
+install -m 644 "$app_root/$version/polyforge-client.png" "$data_home/icons/hicolor/256x256/apps/" &&
+install -m 644 "$app_root/$version/polyforge-client.desktop" "$data_home/applications/"
+```
+
+从应用菜单打开 Polyforge，或直接运行 `"$app_root/$version/polyforge-client"`。需要系统已有的 GTK 和 Electron 运行库，以及支持 Chromium 沙盒的普通用户桌面环境。换版时退出客户端、解开新版并复制新版的菜单入口和图标；旧版目录可以保留用于手动切回。本包不安装系统组件，也没有自动更新。移除时删除复制的菜单入口、图标及不再需要的版本目录；客户端配置独立保留。
+
+打包冒烟在支持 Chromium 沙盒的非 root 隔离桌面运行：用全新 `HOME`、XDG 路径和 `CLIENT_SESSION_SCRATCH`，在仅允许回环的环境执行 `xvfb-run -a npm run test:desktop`。需要 Xvfb、OpenSSL、`certutil`、GTK 及 Electron 运行库。测试从上述归档解出客户端，使用临时配置和本地 HTTPS 夹具，不连接真实主机。
 
 ### 远程 Linux 原生首装
 

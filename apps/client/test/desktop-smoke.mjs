@@ -1,4 +1,4 @@
-// carries: apps/client/src/main/**, apps/client/src/preload/**, apps/client/src/launcher/**, apps/client/src/shared/{client-app-bridge,workstation-install,workstation-copy}.ts, apps/client/electron.vite.config.ts, apps/client/package.json
+// carries: apps/client/src/main/**, apps/client/src/preload/**, apps/client/src/launcher/**, apps/client/src/shared/{client-app-bridge,workstation-install,workstation-copy}.ts, apps/client/electron.vite.config.ts, apps/client/package.json, apps/client/scripts/package-linux.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash, randomBytes, X509Certificate } from 'node:crypto';
@@ -14,6 +14,11 @@ import { _electron as playwrightElectron, expect } from '@playwright/test';
 import { smokeEvidence } from './smoke-evidence.mjs';
 import ssh2 from 'ssh2';
 
+const appDir = process.env.CLIENT_SMOKE_APP_DIR;
+if (!appDir && (process.platform !== 'linux' || process.arch !== 'x64' || process.getuid() === 0)) {
+  throw new Error('Packaged desktop smoke requires non-root Linux amd64 with a working Chromium sandbox.');
+}
+const { version } = JSON.parse(await readFile(resolve('package.json'), 'utf8'));
 const scratchRoot = resolve(process.env.CLIENT_SESSION_SCRATCH ?? '.cache');
 await mkdir(scratchRoot, { recursive: true });
 // A failure leaves screenshots and logs in evidence/desktop-smoke/ (smoke-evidence.mjs, README「失败证据」).
@@ -56,13 +61,12 @@ const certutil = process.env.CLIENT_SMOKE_CERTUTIL ?? 'certutil';
 execFileSync(certutil, ['-N', '-d', trust, '--empty-password']);
 execFileSync(certutil, ['-A', '-d', trust, '-n', 'Desktop Smoke Test CA', '-t', 'C,,', '-i', ca]);
 
-const appDir = process.env.CLIENT_SMOKE_APP_DIR;
-const unpacked = join(scratch, 'deb');
-if (!appDir) execFileSync('dpkg-deb', ['-x', resolve('release/polyforge-client_0.3.0_amd64.deb'), unpacked]);
-const executablePath = appDir ? resolve('node_modules/electron/dist/electron') : join(unpacked, 'opt', 'Polyforge', 'polyforge-client');
+if (!appDir) execFileSync('tar', ['-xzf', resolve(`release/polyforge-client_${version}_amd64.tar.gz`), '-C', scratch]);
+const executablePath = appDir ? resolve('node_modules/electron/dist/electron') : join(scratch, version, 'polyforge-client');
 const launchOptions = {
   executablePath,
-  args: [process.getuid?.() === 0 ? '--no-sandbox' : '--disable-gpu', `--user-data-dir=${join(scratch, 'userdata')}`,
+  ...(appDir ? {} : { chromiumSandbox: true }),
+  args: [appDir && process.getuid?.() === 0 ? '--no-sandbox' : '--disable-gpu', `--user-data-dir=${join(scratch, 'userdata')}`,
     ...(appDir ? [resolve(appDir)] : [])],
   env: { ...process.env, XDG_CACHE_HOME: scratch, XDG_CONFIG_HOME: scratch, XDG_DATA_HOME: xdgData },
 };
@@ -307,7 +311,7 @@ try {
   assert.deepEqual(await launcher.evaluate(() => ({ node: typeof window.require, api: Object.keys(window.polyforgeLauncher).sort(),
     client: typeof window.polyforgeClient, footer: document.querySelector('footer').textContent })),
   { node: 'undefined', api: launcherApi, client: 'undefined',
-    footer: `Polyforge v${JSON.parse(await readFile(resolve('package.json'), 'utf8')).version}` });
+    footer: `Polyforge v${version}` });
   // Linux has no local host: an empty list, the 「连接已有主机」 form open.
   await expect(launcher.getByText('还没有保存的远程主机。')).toBeVisible();
   await expect(launcher.getByRole('button', { name: '本机', exact: true })).toHaveCount(0);
