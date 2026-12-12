@@ -106,7 +106,7 @@ test('the session rules tell an interactive session to serve a preview under /pr
   await chmod(binary, 0o700);
   const adapter = createPiAdapter(() => binary, undefined, undefined, () => ({ PF_STATION_PI_FIXTURE_ARGS: log }));
   const exited = Promise.withResolvers<Error | undefined>();
-  const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir: cwd, onEvent() {}, onExit: exited.resolve });
+  const runtime = await adapter.start({ id: randomUUID(), cwd, stateDir: cwd, access: undefined, onEvent() {}, onExit: exited.resolve });
   runtime.close();
   assert.equal(await exited.promise, undefined);
   const { args } = JSON.parse((await readFile(log, 'utf8')).trim());
