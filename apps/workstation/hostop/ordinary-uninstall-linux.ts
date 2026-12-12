@@ -1,7 +1,9 @@
-import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, readlinkSync, realpathSync, rmSync, unlinkSync, type Stats } from 'node:fs';
-import { dirname, join, relative, sep } from 'node:path';
+import { spawnSync } from 'node:child_process';
+import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, readlinkSync, realpathSync, unlinkSync, type Stats } from 'node:fs';
+import { join, relative, sep } from 'node:path';
 import { accountPaths, installed, linuxPlatform, lookupAccount, node, pfWrapper, renderRootSetup, sync, units, versionName, type Account } from './linux.ts';
 import { OpError } from './operations.ts';
+import { ordinaryCleanup } from './ordinary-cleanup.ts';
 import type { OrdinaryUninstallIntent, OrdinaryUninstallPlatform } from './ordinary-uninstall.ts';
 
 function owned(path: string, uid: number, directory: boolean) {
@@ -10,15 +12,13 @@ function owned(path: string, uid: number, directory: boolean) {
   return st;
 }
 
-function ownedTree(home: string, path: string, uid: number, allowAbsent = false) {
+function ownedTree(home: string, path: string, uid: number) {
   owned(home, uid, true);
   if (realpathSync(home) !== home) throw new OpError('hostop-home-invalid');
   for (const part of relative(home, path).split(sep)) {
     home = join(home, part);
-    if (allowAbsent && !node(home)) return false;
     owned(home, uid, true);
   }
-  return true;
 }
 
 function ownedJson(path: string, uid: number) {
@@ -64,23 +64,13 @@ export function checkOrdinaryUninstallInstall(account: Account, intent: Ordinary
 
 // The transaction has verified the installation before system teardown; a partial deletion need not still have its manifest.
 export function cleanupOrdinaryInstall(account: Account) {
+  accountPaths(account);
   const { uid, home } = account;
   if (process.platform !== 'linux' || uid <= 0 || process.getuid?.() !== uid || process.geteuid?.() !== uid)
     throw new OpError('hostop-uninstall-use-install-account');
-  const { install, entry } = accountPaths(account);
-  const hasInstall = ownedTree(home, install, uid, true);
-  const hasEntry = ownedTree(home, dirname(entry), uid, true) && !!node(entry);
-  if (!hasInstall && !hasEntry) return;
-  for (const line of readFileSync('/proc/self/mountinfo', 'utf8').trimEnd().split('\n')) {
-    const mount = line.split(' ')[4]?.replace(/\\([0-7]{3})/g, (_, octal: string) => String.fromCharCode(parseInt(octal, 8)));
-    if (!mount || mount === entry || mount === install || mount.startsWith(`${install}/`) ||
-        (mount.startsWith(`${home}/`) && [install, entry].some(path => path.startsWith(`${mount}/`))))
-      throw new OpError('hostop-uninstall-installation-mounted');
-  }
-  if (hasEntry && (!(owned(entry, uid, false).mode & 0o111) || readFileSync(entry, 'utf8') !== pfWrapper(install)))
-    throw new OpError('hostop-uninstall-entry-invalid');
-  if (hasEntry) { rmSync(entry, { force: true }); sync(dirname(entry)); }
-  if (hasInstall) { rmSync(install, { recursive: true, force: true }); sync(dirname(install)); }
+  const result = spawnSync('/usr/bin/python3', ['-I', '-S', '-c', ordinaryCleanup, String(uid), home],
+    { cwd: '/', env: {}, stdio: 'ignore' });
+  if (result.status !== 0) throw new OpError('hostop-uninstall-cleanup-failed');
 }
 
 export async function linuxOrdinaryUninstallPlatform(): Promise<OrdinaryUninstallPlatform> {

@@ -25,12 +25,12 @@ const stateKind = (kind: unknown): kind is StateKind => launchKind(kind) ||
   kind === 'aihub-restore' || kind === 'aihub-delete' || kind === 'aihub-clear';
 const snapshotName = /^[A-Za-z0-9][A-Za-z0-9.+-]{0,199}$/;
 
-export function buildHostOpArgv(op: HostOpRequest): string[] {
+export function buildHostOpArgv(op: HostOpRequest, ordinaryUninstall = false): string[] {
   checkHostOpId(op.id);
   const dir = hostOpPath(op.releaseDir, 'release directory');
   if (!launchKind(op.kind)) throw new Error('invalid host-op kind');
   if (posix.basename(posix.dirname(dir)) !== 'releases' || !isHostVersion(posix.basename(dir))) throw new Error('invalid release directory');
-  if (op.kind === 'uninstall' ? !isHostVersion(op.from) || op.releaseDir !== `${rootInstall}/releases/${op.from}` :
+  if (op.kind === 'uninstall' ? !isHostVersion(op.from) || (ordinaryUninstall ? posix.basename(dir) !== op.from : op.releaseDir !== `${rootInstall}/releases/${op.from}`) :
     !isHostVersion(op.to) || (op.kind !== 'rollback' && posix.basename(dir) !== op.to)) throw new Error('invalid target version');
   if (typeof op.client !== 'string' || !op.client || op.client.length > 100 || op.client.startsWith('--') || /[\x00-\x1f\x7f]/.test(op.client)) {
     throw new Error('invalid client label');
@@ -373,9 +373,13 @@ function inspectSnapshot(op: HostOpRequest, argv: string[], files: HostOpFiles, 
 
 export async function inspectHostOp(transport: HostOpTransport, op: HostOpRequest, files: HostOpFiles,
   recovery?: HostOpRecovery, reread?: () => Promise<HostOpFiles>, retryStuck = false): Promise<HostOpInspection> {
-  const argv = buildHostOpArgv(op);
+  const argv = buildHostOpArgv(op, retryStuck && op.kind === 'uninstall');
   const inspect = (snapshot: HostOpFiles, attempt = 0) => {
     const view = inspectSnapshot(op, argv, snapshot, attempt);
+    if (retryStuck && op.kind === 'uninstall' && view.status === 'terminal' && view.event.ev === 'committed' && snapshot.stateJson) {
+      const state = parseHostOpState(snapshot.stateJson);
+      if (state.step === 'ordinary-cleanup' && matchesIntent(state, op, argv)) return { status: 'active' as const, state, events: view.events };
+    }
     return retryStuck && view.status === 'stuck' && matchesIntent(view.state, op, argv) ? { ...view, status: 'active' as const } : view;
   };
   const initial = inspect(files);
@@ -401,7 +405,19 @@ export async function inspectHostOp(transport: HostOpTransport, op: HostOpReques
 
 export async function pollHostOp(transport: HostOpTransport, hostDir: string, op: HostOpRequest,
   recovery?: HostOpRecovery, retryStuck = false): Promise<HostOpInspection> {
-  const read = () => readHostOpFiles(transport, hostDir, op.id);
+  const read = async () => {
+    const files = await readHostOpFiles(transport, hostDir, op.id);
+    if (retryStuck && op.kind === 'uninstall' && (!files.stateJson || parseHostOpState(files.stateJson).id !== op.id)) {
+      const event = parseHostOpEvents(files.eventJsonl).at(-1);
+      if (event?.ev === 'committed') {
+        const last = await readHostOpFile(transport, posix.join(hostDir, 'host-op.last.json'));
+        const state = last && parseHostOpState(last);
+        if (!state || !matchesIntent(state, op, buildHostOpArgv(op, true)) || state.step !== 'ordinary-cleanup' ||
+            event.attempt !== state.attempt) throw new Error('unconfirmed ordinary uninstall');
+      }
+    }
+    return files;
+  };
   return inspectHostOp(transport, op, await read(), recovery, read, retryStuck);
 }
 

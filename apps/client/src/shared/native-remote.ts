@@ -47,7 +47,7 @@ export type NativeProgress = {
   retryOperation?: true;
 };
 export type NativeRecovery = { id: string; step: string; attempt: number; attempts: number };
-export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery };
+export type NativeIntent = { op: NativeOp; recovery?: NativeRecovery; ordinaryUninstallUid?: string };
 export type NativeDeps = {
   exec(argv: readonly string[], stdin: string | null): Promise<{ code: number; stdout: string; stderr: string }>;
   prepare(dir: string, artifact: { version: string; platform: NativePlatform; sha256: string; source: { type: 'dev'; path: string } },

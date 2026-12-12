@@ -6,6 +6,9 @@ import { OpError, runLifecycle } from './operations.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
 import { retireStep, runUninstall } from './uninstall.ts';
 import { retiredInstall, rootUninstallPlatform } from './uninstall-linux.ts';
+import { runOrdinaryUninstall } from './ordinary-uninstall.ts';
+import { ordinaryUninstallInput } from './ordinary-uninstall-input.ts';
+import { linuxOrdinaryUninstallPlatform } from './ordinary-uninstall-linux.ts';
 
 async function main(argv: string[]) {
   const uid = process.getuid?.();
@@ -22,7 +25,7 @@ async function main(argv: string[]) {
   const sudoUid = process.env.SUDO_UID;
   if ((uid === 0 || args.kind === 'request') && sudoUid && sudoUid !== String(uid)) throw new OpError('hostop-lifecycle-use-install-account');
   if (args.kind === 'request' && process.geteuid?.() !== uid) throw new OpError('hostop-lifecycle-use-install-account');
-  if (args.kind === 'uninstall' && (uid !== 0 || process.geteuid?.() !== 0)) throw new OpError('hostop-uninstall-root-required');
+  if (args.kind === 'uninstall' && process.geteuid?.() !== uid) throw new OpError('hostop-uninstall-root-required');
   const account = await lookupAccount(String(uid));
   const paths = accountPaths(account);
   const hostDir = join(paths.state, 'host');
@@ -53,6 +56,20 @@ async function main(argv: string[]) {
   }
   const active = readHostOp(hostDir);
   if (args.kind === 'uninstall') {
+    if (uid !== 0) {
+      validateEntry(args.from);
+      if (!hostStat || !/^[a-f0-9]{32}$/.test(args.id)) throw new OpError('hostop-invalid-operation');
+      const source = args.resume && active?.id === args.id ? active.source : releaseSource(release(args.from), args.from);
+      if (!source) throw new OpError('hostop-release-provenance-invalid');
+      const disconnected = new AbortController();
+      const stop = () => disconnected.abort();
+      process.stdin.once('end', stop).once('close', stop).once('error', stop).resume();
+      try {
+        const result = await runOrdinaryUninstall({ ...args, source, cmd }, await linuxOrdinaryUninstallPlatform(),
+          ordinaryUninstallInput(process.stdin, process.stdout), disconnected.signal);
+        return result.status === 'committed' || (result.status === 'finished' && result.terminal.ev === 'committed') ? 0 : 1;
+      } finally { process.stdin.pause(); }
+    }
     const archive = retiredInstall(paths.install);
     const expected = [join(release(args.from), 'runtime/bin/node'), join(release(args.from), 'hostop/hostop.mjs'), ...cmd.slice(2)];
     const original = cmd[0] === expected[0] && cmd[1] === expected[1];

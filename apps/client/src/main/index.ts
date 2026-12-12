@@ -1457,6 +1457,13 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     const window = stage?.window;
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
+  ordinaryUninstallScope(event) {
+    const parent = stage?.window, frame = event.senderFrame;
+    const host = senderHost(event);
+    if (!parent || !frame) return;
+    return { parent, live: () => !quitting && !parent.isDestroyed() && parent.isVisible() && event.senderFrame === frame &&
+      (host ? currentHost() === host && senderHost(event) === host : fromLauncher(event) && currentId === undefined) };
+  },
   ordinarySetup: {
     async pickBuild(parent) {
       const chosen = await dialog.showOpenDialog(parent, { title: '选择受信任的本机开发包', properties: ['openFile'],
@@ -1491,8 +1498,9 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
   },
   async confirm(target, input) {
     if (input.kind === 'uninstall') {
-      const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 root@${target.host}:${target.port} 上的原生主机 ${input.version}？`,
-        detail: '将停用并卸载主机服务。数据、工作空间、主机列表条目都保留；安装文件将留在 /opt/polyforge.uninstalled。只会关闭已核对属于该主机的 Serve 映射。',
+      const { response } = await appUpdateDialog({ type: 'warning', message: `卸载 ${target.user}@${target.host}:${target.port} 上的原生主机 ${input.version}？`,
+        detail: target.user === 'root' ? '将停用并卸载主机服务。数据、工作空间、主机列表条目都保留；安装文件将留在 /opt/polyforge.uninstalled。只会关闭已核对属于该主机的 Serve 映射。' :
+          '将停用主机服务并删除安装文件，保留状态、AIHub 数据、工作空间和主机列表条目。',
         buttons: ['返回', '卸载并保留数据'], defaultId: 0, cancelId: 0 });
       return response === 1;
     }

@@ -36,9 +36,14 @@ if (process.isMainFrame) window.addEventListener('DOMContentLoaded', () => {
   window.addEventListener('pagehide', () => { input.value = ''; }, { once: true });
   void ipcRenderer.invoke(SUDO_PROMPT.review).then((review: SetupReview | null) => {
     if (!review || submitted) return;
+    if (review.uninstall) {
+      document.title = document.querySelector('h1')!.textContent = '批准卸载并保留数据';
+      document.querySelector('#scope')!.textContent = '本次批准只用于停用并撤下该主机的系统服务。';
+    }
     document.querySelector('#review')!.textContent = `${review.user}@${review.host}:${review.port}\n` +
       `SSH 指纹：${review.fingerprint}\nUID：${review.uid}，主目录：${review.home}\n` +
-      `制品：${review.version} · ${review.platform}（最低客户端 ${review.minClient}）\nSHA-256：${review.sha256}`;
+      (review.uninstall ? `当前版本：${review.version}` :
+        `制品：${review.version} · ${review.platform}（最低客户端 ${review.minClient}）\nSHA-256：${review.sha256}`);
     input.disabled = confirm.disabled = false;
     input.focus();
   }, () => {});

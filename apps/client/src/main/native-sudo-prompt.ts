@@ -2,7 +2,7 @@ import { pathToFileURL } from 'node:url';
 import type { BaseWindow, BrowserWindow, BrowserWindowConstructorOptions, IpcMainInvokeEvent, WebFrameMain } from 'electron';
 import { SUDO_PROMPT, type SetupReview } from '../sudo-prompt/wire.ts';
 import type { NativeSetupRequest, PromptNativeSetup } from './native-sudo-approval.ts';
-import { isRootFetchPlan } from './root-setup-staging.ts';
+import { isRootFetchPlan, isRootUninstallPlan, type NativeApprovalPlan } from './root-setup-staging.ts';
 
 export type PromptWindow = Pick<BrowserWindow, 'webContents' | 'once' | 'isDestroyed' | 'isVisible' | 'show' | 'loadURL' | 'destroy'>;
 export type PromptScope = { parent: BaseWindow; signal: AbortSignal; live(): boolean };
@@ -10,20 +10,22 @@ export type PromptScope = { parent: BaseWindow; signal: AbortSignal; live(): boo
 /** Main only. The dedicated view can review and answer one intent, not start or parameterize a command. */
 export function nativeSudoPrompt(createWindow: (options: BrowserWindowConstructorOptions) => PromptWindow, path: string, preload: string) {
   const local = pathToFileURL(path).href;
-  const used = new WeakSet<NativeSetupRequest['setup']>();
+  const used = new WeakSet<NativeApprovalPlan>();
   let active: (() => void) | undefined;
-  return (request: NativeSetupRequest, scope: PromptScope): ReturnType<PromptNativeSetup> => {
+  return (request: NativeSetupRequest<NativeApprovalPlan>, scope: PromptScope): ReturnType<PromptNativeSetup> => {
     const { setup, target, hostKey } = request;
     const live = () => !scope.signal.aborted && scope.live();
-    if (!live() || !isRootFetchPlan(setup) || used.has(setup) || target.user !== setup.login.name || !hostKey.fingerprint) {
+    if (!live() || (!isRootFetchPlan(setup) && !isRootUninstallPlan(setup)) || used.has(setup) || target.user !== setup.login.name || !hostKey.fingerprint) {
       return Promise.resolve(null);
     }
     used.add(setup);
     active?.();
     const details: SetupReview = { host: target.host, port: target.port, fingerprint: hostKey.fingerprint,
-      user: setup.login.name, uid: setup.login.uid, home: setup.login.home, ...setup.selection, sha256: setup.sha256 };
+      user: setup.login.name, uid: setup.login.uid, home: setup.login.home, ...setup.selection, sha256: setup.sha256,
+      ...(isRootUninstallPlan(setup) && { uninstall: true }) };
     return new Promise(resolve => {
-      const window = createWindow({ parent: scope.parent, modal: true, show: false, width: 580, height: 560, title: '批准原生主机首装',
+      const window = createWindow({ parent: scope.parent, modal: true, show: false, width: 580, height: 560,
+        title: details.uninstall ? '批准卸载并保留数据' : '批准原生主机首装',
         autoHideMenuBar: true, webPreferences: { preload, partition: 'native-sudo-prompt', sandbox: true, contextIsolation: true,
           nodeIntegration: false, nodeIntegrationInSubFrames: false, nodeIntegrationInWorker: false, webviewTag: false,
           webSecurity: true, devTools: false, navigateOnDragDrop: false } });

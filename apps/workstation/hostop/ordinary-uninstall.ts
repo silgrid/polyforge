@@ -56,7 +56,7 @@ function matches(state: HostOpState | null, intent: OrdinaryUninstallIntent) {
 }
 
 export async function runOrdinaryUninstall(intent: OrdinaryUninstallIntent, platform: OrdinaryUninstallPlatform,
-  system: OrdinaryUninstallSystem): Promise<OrdinaryUninstallResult> {
+  system: OrdinaryUninstallSystem, disconnected?: AbortSignal): Promise<OrdinaryUninstallResult> {
   if (!/^[a-f0-9]{32}$/.test(intent.id) || !versionName(intent.from) || !/^[a-f0-9]{64}$/.test(intent.source.sha256) ||
       (intent.source.type !== 'channel' && intent.source.type !== 'dev')) throw new OpError('hostop-invalid-operation');
   if (intent.resume) {
@@ -69,11 +69,11 @@ export async function runOrdinaryUninstall(intent: OrdinaryUninstallIntent, plat
   if (!('run' in claim)) return { status: claim.status };
   const current = claim.run.read();
   if (!matches(current, intent)) throw new OpError('hostop-invalid-operation');
-  return runSteps(claim.run, platform, system, { id, from, source: { ...source }, client, cmd: [...cmd], resume: intent.resume });
+  return runSteps(claim.run, platform, system, { id, from, source: { ...source }, client, cmd: [...cmd], resume: intent.resume }, disconnected);
 }
 
 async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: OrdinaryUninstallSystem,
-  intent: OrdinaryUninstallIntent): Promise<OrdinaryUninstallResult> {
+  intent: OrdinaryUninstallIntent, disconnected?: AbortSignal): Promise<OrdinaryUninstallResult> {
   const token = intent.id;
   let cursor = run.read().step;
   const step = (name: typeof steps[number]) => {
@@ -98,6 +98,7 @@ async function runSteps(run: HostOpRun, p: OrdinaryUninstallPlatform, system: Or
     if (cursor === 'ordinary-drain') {
       if (intent.resume && !run.read().requestsClosed) await p.preflight(intent, false);
       while (!run.read().requestsClosed) {
+        if (disconnected?.aborted) return { status: 'unknown' };
         const idle = await p.pause();
         const { request } = run.read();
         if (request || idle) {
