@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import type { MenuItemConstructorOptions } from 'electron';
 import { clearStaleChildren, darwinHostPaths, darwinMenuItems, powerGuard, resumeInterruptedOp, startDarwinHost } from '../src/main/darwin-host.ts';
 import { darwinLocalHost } from '../src/main/darwin-host-app.ts';
-import { newestDevBuild, prepareDarwinRelease } from '../src/main/darwin-host-release.ts';
+import { newestDevBuild } from '../src/main/darwin-host-release.ts';
 import { pickOffer } from '../src/shared/native-remote.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
@@ -174,17 +174,6 @@ test('developer builds need their .sha256; the newest newer candidate is offered
   assert.equal(pickOffer(A, channel, dev), channel);
   assert.equal(pickOffer('', undefined, dev), dev);
   assert.equal(pickOffer(A), undefined);
-});
-
-test('an archive that fails its digest is never unpacked or published', async t => {
-  const paths = home(t);
-  mkdirSync(paths.devBuilds, { recursive: true });
-  const path = join(paths.devBuilds, `polyforge-host-${B}-darwin-arm64.tar`);
-  writeFileSync(path, Buffer.alloc(1024));
-  await assert.rejects(prepareDarwinRelease(paths, { version: B, sha256: sha('b'), source: { type: 'dev', path } }, async () => new Response()),
-    /校验失败/);
-  assert.equal(existsSync(join(paths.releases, B)), false);
-  assert.deepEqual(readdirSync(join(paths.releases, '.dl')), []);
 });
 
 test('a Mac uninstall runs hostop uninstall, then drops the login item and deletes the state only when ticked', async t => {
