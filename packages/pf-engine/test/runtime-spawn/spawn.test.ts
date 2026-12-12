@@ -153,8 +153,8 @@ test('TestPiStepEnvGetsNoBashTimeouts: pi gets no Bash timeout, inherited or add
 });
 
 const bareStepEnv: StepEnv = {
-  commandPath: '', pfDir: '', python: '/usr/bin/python3', cell: 'default', cellServer: 'https://hub', deployEnv: '/c/deploy.env',
-  cellTargets: [{ profile: 'default', server: 'https://hub', deployEnv: '/c/deploy.env' }], containerEngine: 'podman',
+  commandPath: '', pfDir: '', python: '/usr/bin/python3', hub: 'default', hubServer: 'https://hub', deployEnv: '/c/deploy.env',
+  hubTargets: [{ profile: 'default', server: 'https://hub', deployEnv: '/c/deploy.env' }], containerEngine: 'podman',
 };
 
 test('TestStepEnvInjectedOnBothHarnesses / TestContainerEngineIsInjectedOnBothHarnesses (pi half)', T, async () => {
@@ -245,7 +245,7 @@ rl.on('line', (line) => {
 rl.on('close', () => process.exit(0));
 `;
 
-async function scriptedHarness(t: import('node:test').TestContext): Promise<{ capDir: string; cfg: Config; opts: { tokens: TokenRegistry; cell: string } }> {
+async function scriptedHarness(t: import('node:test').TestContext): Promise<{ capDir: string; cfg: Config; opts: { tokens: TokenRegistry; hub: string } }> {
   const capDir = await tempDir(t);
   await mkdirp(join(capDir, 'session'));
   const bin = await nodeStandIn(await tempDir(t), scripted, 'fake-pi');

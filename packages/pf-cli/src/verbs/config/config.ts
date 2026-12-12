@@ -11,12 +11,8 @@
 import { statSync } from 'node:fs';
 import { cli as wire, decode, go, GoTyped } from '../../../../contract/index.ts';
 import { WrappedError, StepTiersSection } from '@polyforge/kernel';
-import {
-  ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, DefaultKey,
-  DefaultLanguage, DefaultProfile, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
-  parseConfigText, projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel, validateConfigForDaemon,
-  type Config, type ConfigClass, type ConfigKey, type Plan,
-} from '@polyforge/pf-core/config';
+import { ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, DefaultKey, DefaultLanguage, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey, parseConfigText, projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel, validateConfigForDaemon, type Config, type ConfigClass, type ConfigKey, type Plan } from '@polyforge/pf-core/config';
+import { DefaultProfile } from '@polyforge/hub';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
@@ -287,7 +283,7 @@ async function runConfigValidateSet(cli: CliContext): Promise<void> {
     hostReason = set.hostPath + ' does not exist';
   }
   const rows = [{ profile: DefaultProfile, path: set.hostPath, valid: hostReason === '', reason: hostReason }];
-  for (const c of set.cells) rows.push({ profile: c.profile, path: c.path, valid: c.invalid === '', reason: c.invalid });
+  for (const c of set.hubs) rows.push({ profile: c.profile, path: c.path, valid: c.invalid === '', reason: c.invalid });
   const bad = rows.filter((r) => !r.valid).length;
   if (cli.json) {
     emitJSON(cli, { valid: bad === 0, path: set.hostPath, cells: rows.map((r) => new GoTyped(validateRowType, r)) });

@@ -16,12 +16,13 @@
   },
   "scripts": {
     "test": "npm run test:unit",
-    "test:unit": "node --test \"test/**/*.test.ts\"",
+    "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json",
     "check:mutants": "node scripts/check-mutants.ts"
   },
   "dependencies": {
     "@polyforge/kernel": "0.0.0",
-    "@polyforge/contract": "0.0.0"
+    "@polyforge/contract": "0.0.0",
+    "@polyforge/hub": "0.0.0"
   }
 }

@@ -5,8 +5,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
-import { cellSetServer } from '../../src/verbs/config/index.ts';
+import type { AihubClient } from '@polyforge/hub';
+import { hubSetServer } from '../../src/verbs/config/index.ts';
 import { udsTransport } from '../../src/transport/index.ts';
 import type { OpContext } from '../../src/kernel/op.ts';
 import { fakeStation, hermeticEnv, json } from './helpers.ts';
@@ -51,7 +51,7 @@ async function station(path: string, prepare: [number, unknown], apply: [number,
 test('a verified address is registered, written into the Cell file and applied', T, async () => {
   const { env, path } = scope();
   const st = await station(path, [200, { profile: 'alpha', server: 'https://hub.example:443', user: 'usr_1' }], [200, { outcomes: [pendingRow] }]);
-  const res = await cellSetServer(opCtx(env, st.sock), { profile: 'alpha', server: 'https://hub.example' });
+  const res = await hubSetServer(opCtx(env, st.sock), { profile: 'alpha', server: 'https://hub.example' });
   assert.deepEqual(st.seen.map((s) => `${s.method} ${s.path} ${s.body}`), [
     'POST /profiles/alpha/prepare-server {"server":"https://hub.example"}',
     'POST /profiles {"profile":"alpha"}',
@@ -65,19 +65,19 @@ test('a verified address is registered, written into the Cell file and applied',
 test('a refused check, the default Cell, no station or a bad address write nothing; a refused apply puts the old address back', T, async () => {
   const { env, path } = scope();
   const refused = await station(path, [409, { code: 'DAEMON-409', detail: 'prepare-server: https://other answers this Cell\'s api_key for another Hub user' }], [200, {}]);
-  await assert.rejects(cellSetServer(opCtx(env, refused.sock), { profile: 'alpha', server: 'https://other' }), /DAEMON-409: prepare-server: .*another Hub user/);
+  await assert.rejects(hubSetServer(opCtx(env, refused.sock), { profile: 'alpha', server: 'https://other' }), /DAEMON-409: prepare-server: .*another Hub user/);
   assert.equal(readFileSync(path, 'utf8'), ALPHA);
   assert.deepEqual(refused.seen.map((s) => s.path), ['/profiles/alpha/prepare-server']);
   await refused.close();
 
-  await assert.rejects(cellSetServer(opCtx(env, refused.sock), { profile: 'default', server: 'https://hub.example' }), /default Cell/);
-  await assert.rejects(cellSetServer(opCtx(env, join(env.HOME!, 'none.sock')), { profile: 'alpha', server: 'https://hub.example' }), /DAEMON-410: cell set-server: no daemon answers/);
-  await assert.rejects(cellSetServer(opCtx(env, refused.sock), { profile: 'alpha', server: 'ftp://x' }), /cell set-server/);
+  await assert.rejects(hubSetServer(opCtx(env, refused.sock), { profile: 'default', server: 'https://hub.example' }), /default Cell/);
+  await assert.rejects(hubSetServer(opCtx(env, join(env.HOME!, 'none.sock')), { profile: 'alpha', server: 'https://hub.example' }), /DAEMON-410: cell set-server: no daemon answers/);
+  await assert.rejects(hubSetServer(opCtx(env, refused.sock), { profile: 'alpha', server: 'ftp://x' }), /cell set-server/);
   assert.equal(readFileSync(path, 'utf8'), ALPHA);
 
   const back = await station(path, [200, { profile: 'alpha', server: 'https://hub.example:443', user: 'usr_1' }],
     (n) => (n === 0 ? [409, { code: 'DAEMON-409', detail: 'Cell "alpha" was not changed: same AIHub server' }] : [200, { outcomes: [] }]));
-  await assert.rejects(cellSetServer(opCtx(env, back.sock), { profile: 'alpha', server: 'https://hub.example' }), /DAEMON-409: cell set-server: the Host did not apply the new address .* the file keeps its old server/);
+  await assert.rejects(hubSetServer(opCtx(env, back.sock), { profile: 'alpha', server: 'https://hub.example' }), /DAEMON-409: cell set-server: the Host did not apply the new address .* the file keeps its old server/);
   assert.equal(readFileSync(path, 'utf8'), ALPHA, 'the refused address stayed in the file');
   assert.deepEqual(back.seen.map((s) => s.path), ['/profiles/alpha/prepare-server', '/profiles', '/profiles'], 'the restored file is applied again');
   await back.close();
@@ -86,7 +86,7 @@ test('a refused check, the default Cell, no station or a bad address write nothi
 test('the current address is no change: nothing is written or applied', T, async () => {
   const { env, path } = scope();
   const st = await station(path, [200, { profile: 'alpha', server: 'http://10.0.0.1:8080', user: 'usr_1' }], [200, {}]);
-  const res = await cellSetServer(opCtx(env, st.sock), { profile: 'alpha', server: 'http://10.0.0.1:8080/' });
+  const res = await hubSetServer(opCtx(env, st.sock), { profile: 'alpha', server: 'http://10.0.0.1:8080/' });
   assert.equal(res.status, 'unchanged');
   assert.equal(readFileSync(path, 'utf8'), ALPHA);
   assert.deepEqual(st.seen.map((s) => s.path), ['/profiles/alpha/prepare-server']);

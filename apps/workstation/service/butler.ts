@@ -720,16 +720,16 @@ const pfTimeoutMs = 20_000;
 export function butlerPf(pf: Pf) {
   const at = (pair: Pair) => ({ profile: pair.profile, cwd: pair.workspace });
   return {
-    chain: (pair: Pair) => pf.cell('butler models', at(pair), async (_ctx, cli) => {
+    chain: (pair: Pair) => pf.hub('butler models', at(pair), async (_ctx, cli) => {
       const own = loadWorkspaceYAML(pair.workspace)?.models?.get(pair.project)?.get(DefaultKey);
       return own ?? cli.cfg.stepTiers?.get('default') ?? null;
     }, { timeoutMs: pfTimeoutMs }),
-    dir: (pair: Pair) => pf.cell('butler files', at(pair), async (_ctx, cli) => {
+    dir: (pair: Pair) => pf.hub('butler files', at(pair), async (_ctx, cli) => {
       const root = await stationWorkflowsDir(cli);
       return root ? join(root, '_butler') : undefined;
     }, { timeoutMs: pfTimeoutMs }).catch(() => undefined),
     handbook: {
-      read: (pair: Pair) => pf.cell('butler handbook', at(pair), async ctx => {
+      read: (pair: Pair) => pf.hub('butler handbook', at(pair), async ctx => {
         const page = record(jsonOf(await recall(ctx, { project: pair.project, type: projectHandbookType, limit: 1, sort: 'updated' })));
         const first = record(Array.isArray(page?.items) ? page.items[0] : undefined);
         if (typeof first?.id !== 'string') return undefined;
@@ -738,7 +738,7 @@ export function butlerPf(pf: Pf) {
       }, { timeoutMs: pfTimeoutMs }),
       write: async (pair: Pair, text: string) => {
         if (!text.trim()) throw new HttpError(400, '项目手册不能为空。', { ok: false, outcome: 'refused' });
-        await pf.cell('butler handbook write', at(pair), ctx => remember(ctx, { project: pair.project, type: projectHandbookType,
+        await pf.hub('butler handbook write', at(pair), ctx => remember(ctx, { project: pair.project, type: projectHandbookType,
           title: `${pair.project} 管家项目手册`, content: text }), { timeoutMs: pfTimeoutMs });
       },
     },

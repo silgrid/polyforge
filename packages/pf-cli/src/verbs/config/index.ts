@@ -7,7 +7,7 @@
 // 12-04, corrected).
 
 import type { Verb } from '../../kernel/command.ts';
-import { cellVerb } from './cell.ts';
+import { hubVerb } from './cell.ts';
 import { configVerb } from './config.ts';
 import { initVerb } from './init.ts';
 
@@ -23,4 +23,4 @@ export { checkKeyScope, configKeyProject, scopePath, selectConfigScope, type Con
 export { readDaemonFacts, stepsWritable, type DaemonFacts } from '../../shared/lanes.ts';
 
 /** The verbs of this module, keyed by verb name. */
-export const verbs: Record<string, Verb> = { config: configVerb, init: initVerb, cell: cellVerb };
+export const verbs: Record<string, Verb> = { config: configVerb, init: initVerb, cell: hubVerb };

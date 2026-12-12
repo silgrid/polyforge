@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { UnknownKeyError, asError } from '@polyforge/kernel';
 import {
   AmbiguityError, DaemonKeyError, DuplicateError, HostSet, Plan, dataDir,
-  defaultConfigPath, defaultServer, loadCellFile, loadConfig, memoryPolicyFor, parseConfigText, parseDaemonTable,
+  defaultConfigPath, defaultServer, loadHubFile, loadConfig, memoryPolicyFor, parseConfigText, parseDaemonTable,
   resolveContainerEngine, validateConfigForDaemon, zeroDaemonSettings, type Config,
 } from '../src/config/index.ts';
 import { formatDuration } from '../src/gostd/duration.ts';
@@ -217,18 +217,18 @@ test('TestLoadHostSetIsolatesNamedCells', () => {
   write('cli-same.toml', 'server = "http://HUB-D:1/"\napi_key = "ks"\n');
   write('cli-default.toml', 'server = "http://hub-x:1"\napi_key = "kx"\n');
   const set = HostSet.load(join(dir, 'cli.toml'));
-  const got = new Map(set.cells.map((c) => [c.profile, c.invalid]));
+  const got = new Map(set.hubs.map((c) => [c.profile, c.invalid]));
   assert.equal(got.get('alpha'), '');
-  const alpha = set.cell('alpha')!.cfg!;
-  assert.deepEqual([alpha.daemon.cellMaxConcurrentJobs, alpha.retiredModelLine, alpha.daemonSocket, alpha.daemon.maxConcurrentJobs], [1, 7, '/tmp/x.sock', 3]);
+  const alpha = set.hub('alpha')!.cfg!;
+  assert.deepEqual([alpha.daemon.hubMaxConcurrentJobs, alpha.retiredModelLine, alpha.daemonSocket, alpha.daemon.maxConcurrentJobs], [1, 7, '/tmp/x.sock', 3]);
   assert.equal(got.get('hostkey'), `config ${join(dir, 'cli-hostkey.toml')}: line 5: [daemon] max_concurrent_jobs is a Host-only key: it belongs in cli.toml (the Host file), never in a named Cell's file (the Host-only keys are bar_load_threshold, container_engine, daemon_socket, harness_root, max_concurrent_bars, max_concurrent_jobs, max_concurrent_tasks, model_error_patterns, operator_agent_dir, python, slow_model_median_latency, slow_model_p90_latency, step_tiers, transient_error_patterns)`);
   assert.equal(got.get('nokey'), `config ${join(dir, 'cli-nokey.toml')}: api_key is not set (a Cell's connection needs server and api_key)`);
   assert.equal(got.get('same'), 'conflicts with the default Cell: same AIHub server http://hub-d:1');
   assert.equal(got.get('default'), `${join(dir, 'cli-default.toml')}: profile "default" is reserved for the Host file cli.toml (cli-default.toml is refused)`);
-  assert.deepEqual(set.cells.map((c) => c.profile), ['alpha', 'default', 'hostkey', 'nokey', 'same']);
+  assert.deepEqual(set.hubs.map((c) => c.profile), ['alpha', 'default', 'hostkey', 'nokey', 'same']);
   assert.deepEqual(set.diskIndex(), []);
-  assert.equal(set.cellPath('alpha'), join(dir, 'cli-alpha.toml'));
-  assert.equal(set.cell('ghost'), null);
+  assert.equal(set.hubPath('alpha'), join(dir, 'cli-alpha.toml'));
+  assert.equal(set.hub('ghost'), null);
   write('cli.toml', 'server = \n');
   assert.equal(errorOf(() => HostSet.load(join(dir, 'cli.toml'))).message, `config ${join(dir, 'cli.toml')}: line 1: value must be a quoted string`);
 });
@@ -407,7 +407,7 @@ test('TestContainerEngineIsRefusedInANamedCellFile', () => {
   const cell = join(tempDir(), 'cli-public.toml');
   writeFileSync(cell, '[daemon]\ncontainer_engine = "podman"\n', { mode: 0o600 });
   const host = parseConfigText('/tmp/cli.toml', '');
-  assert.ok(errorOf(() => loadCellFile(host, cell)).message.includes('container_engine'));
+  assert.ok(errorOf(() => loadHubFile(host, cell)).message.includes('container_engine'));
 });
 
 test('TestDaemonPythonKey', () => {
@@ -469,7 +469,7 @@ test('TestW51ErrorPatternsInheritHost', () => {
   const path = join(tempDir(), 'cli-alpha.toml');
   writeFileSync(path, 'server = "http://hub:1"\napi_key = "k"\n', { mode: 0o644 });
   const host = parseConfigText('/tmp/cli.toml', '[daemon]\ntransient_error_patterns = [\'\\b402\\b\']\nslow_model_p90_latency = "3m"\n');
-  const cell = loadCellFile(host, path);
+  const cell = loadHubFile(host, path);
   assert.deepEqual(cell.daemon.transientErrorPatterns, ['\\b402\\b']);
   assert.equal(cell.daemon.slowModelP90Latency, 3n * MIN);
 });
@@ -489,9 +489,9 @@ test('TestW85bCatalogParseAndHostOnly', () => {
   const err = errorOf(() => parseConfigText('/tmp/cli-alpha.toml', '[step_tiers]\ndefault = ["pi:x"]\n'));
   assert.ok(err.message.startsWith('config /tmp/cli-alpha.toml: line 1: [step_tiers] is a Host-only key'), err.message);
   const host = parseConfigText('/tmp/cli.toml', '[step_tiers]\ndefault = ["pi:h/model"]\n');
-  const cellPath = join(tempDir(), 'cli-alpha.toml');
-  writeFileSync(cellPath, 'server = "http://alpha.invalid:1"\napi_key = "k"\n', { mode: 0o600 });
-  assert.deepEqual(loadCellFile(host, cellPath).stepTiers!.get('default'), ['pi:h/model']);
+  const hubPath = join(tempDir(), 'cli-alpha.toml');
+  writeFileSync(hubPath, 'server = "http://alpha.invalid:1"\napi_key = "k"\n', { mode: 0o600 });
+  assert.deepEqual(loadHubFile(host, hubPath).stepTiers!.get('default'), ['pi:h/model']);
 });
 
 test('the retired [model] table parses in any file and is never read; the file role', () => {

@@ -3,7 +3,7 @@
 // host before pf runs.
 
 /** A Cell (pf profile) name as the host's data routes take it; the page checks rows it gets with the same rule. */
-export const cellNamePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
+export const hubNamePattern = /^[a-z0-9][a-z0-9-]{0,31}$/;
 /** A project name as the host's data routes take it; the page checks rows it gets with the same rule. */
 export const projectNamePattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/;
 
@@ -26,7 +26,7 @@ export type ProjectRow = {
   myRole: ProjectRole | null; memberCount: number; canManage: boolean;
 };
 export type ProjectMemberRow = { id: string; displayName: string; kind: 'human' | 'machine' | 'unknown'; role: ProjectRole; me: boolean };
-export type ProjectsCell = {
+export type ProjectsHub = {
   profile: string; state: string; server?: string; me?: ProjectsMe;
   /** The default Cell is the host's built-in AIHub: the page names it 「内置 AIHub」 and lists it first. */
   builtin?: true;
@@ -34,7 +34,7 @@ export type ProjectsCell = {
   canCreate: boolean; createBlock?: string;
   projects?: ProjectRow[]; issue?: ProjectsIssue;
 };
-export type ProjectsList = { cells: ProjectsCell[]; unavailable?: string };
+export type ProjectsList = { cells: ProjectsHub[]; unavailable?: string };
 /** One repo of the project's task-repo inventory: a claim clones `url` into the work item's capsule as repos/<name>. */
 export type ProjectRepoRow = { name: string; url: string; description?: string };
 export type ProjectDetail = {

@@ -72,7 +72,7 @@ export function resolveImport(file, spec, names, known) {
     if (!match) return;
     const [, name, pkg, sub] = match;
     const root = names.get(name) ?? `packages/${pkg}`;
-    if (spec === '@polyforge/contract/host') return join(root, 'index.ts');
+    if (spec === '@polyforge/contract/host' || spec === '@polyforge/hub/host') return join(root, 'index.ts');
     path = join(root, 'src', sub || 'index');
     if (sub && known.has(`${path}/index.ts`)) return `${path}/index.ts`;
   }

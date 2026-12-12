@@ -25,7 +25,7 @@ import { createGitHub } from './github.ts';
 import { createGitIdentity } from './git-identity.ts';
 import { createHarnesses } from './harnesses.ts';
 import { SessionHost } from './host.ts';
-import { createHostAihub } from './host-aihub.ts';
+import { createHostAihub } from '@polyforge/hub/host';
 import { createHostHealth } from './host-health.ts';
 import { compressedJson, HttpError, json, readJson, refused, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
@@ -43,8 +43,8 @@ import { claudeBackgroundTranscript } from './claude-background.ts';
 import { piBackgroundOutput, piBackgroundTranscript, piOutputLimit, piTranscriptRows, removePiBackground, stopPiBackground } from './pi-background.ts';
 import { steerMessage, steerPiSubagent } from './pi-steer.ts';
 import { piSessionWorktrees, piSubagentWorktree, removePiSubagentWorktree } from './pi-worktree.ts';
-import { createProjectsRoute } from './projects.ts';
-import { createUsersRoute } from './users.ts';
+import { createProjectsRoute } from '@polyforge/hub/host';
+import { createUsersRoute } from '@polyforge/hub/host';
 import { createRequestIds } from './request-ids.ts';
 import { createSettingsService } from './settings-service.ts';
 import { linkSessionSkills, skillIssue } from './session-skills.ts';
@@ -103,7 +103,7 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   // The default Cell's identity the project and workspace routes share (host-aihub.ts).
   const aihub = createHostAihub({ state, pf, cwd: workspace });
   const workspaces = createWorkspaces({ pf, root: workspace, state, installRoot: config.native?.installRoot,
-    builtin: aihub.defaultCell, activity: {
+    builtin: aihub.defaultHub, activity: {
     busy: path => {
       const lines = [...store.sessions.values()].filter(session => inside(session.cwd, path)).flatMap(session => {
         const host = hosts.get(session.id);
@@ -136,9 +136,9 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
   const routes: RouteHandler[] = [workspaces.handle, createMemoryRoute(pf, workspaces.scope),
     createTeamMessagesRoute(pf, workspaces.scope), createWorkItemsRoute(pf, workspaces.scope),
     // 设置 → 项目 reads and changes each Cell's AIHub projects, not a workspace's pairs; 设置 → 用户 an admin's users.
-    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultCell }),
+    createProjectsRoute({ pf, cwd: workspace, builtin: aihub.defaultHub }), createUsersRoute({ pf, cwd: workspace, builtin: aihub.defaultHub }),
     // The AIHub 大盘 reads one Cell's AIHub as its key may read it, not a workspace's pairs (dashboard.ts).
-    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultCell }),
+    createDashboardRoute({ pf, cwd: workspace, scope: workspaces.scope, builtin: aihub.defaultHub }),
     // A paired phone's poll for its alert notifications: every serving Cell's open alert records (alerts.ts).
     createAlertsRoute({ pf, cwd: workspace }),
     // 反馈: pf feedback's preview and issue link for the page's dialog (feedback.ts).

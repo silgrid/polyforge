@@ -492,7 +492,7 @@ export function configEdit(k: ConfigKey, set: boolean, values: readonly string[]
 // Texts pf writes whole.
 
 /** `pf cell add`'s new Cell file (verbs_cell.go). */
-export function renderCellFile(o: { server: string; apiKey: string; workspace?: string; projects?: string }): string {
+export function renderHubFile(o: { server: string; apiKey: string; workspace?: string; projects?: string }): string {
   let b = `server = ${goQuote(o.server)}\napi_key = ${goQuote(trimSpace(o.apiKey))}\n`;
   if (o.workspace !== undefined && o.workspace !== '') {
     const quoted = (o.projects ?? '').split(',').map(trimSpace).filter((p) => p !== '').map(goQuote);

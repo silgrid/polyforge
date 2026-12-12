@@ -8,7 +8,7 @@
 
 import { api, decode, go, marshal, type GoType } from '../../../../contract/index.ts';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
-import type { AihubClient, FollowupFilter } from '@polyforge/pf-core/aihub';
+import type { AihubClient, FollowupFilter } from '@polyforge/hub';
 import type { CliContext } from '../../kernel/context.ts';
 import { parseCommandArgs, subFlags, type Writer } from '../../kernel/flag.ts';
 import { emit, orDash, printTable, truncate } from '../../render/index.ts';

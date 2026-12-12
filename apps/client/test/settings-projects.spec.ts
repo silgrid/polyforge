@@ -43,14 +43,14 @@ const settingsCells = (cells: { profile: string; server?: string }[] = [{ profil
   cells: cells.map(({ profile, server }) => ({ id: profile, name: profile, state: 'serving', server: server ?? `https://${profile}.example.test/`,
     limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null, workspaces: [] })), canAddCells: true, canWriteCells: true });
 
-type ProjectsCell = { profile: string; server?: string } & Record<string, unknown>;
+type ProjectsHub = { profile: string; server?: string } & Record<string, unknown>;
 
-async function reset(page: Page, projects?: { cells?: ProjectsCell[] } & Record<string, unknown>) {
+async function reset(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>) {
   const settings = settingsCells(projects?.cells);
   expect((await page.request.post('/__fixture/reset', { data: projects ? { projects, settings } : { settings } })).ok()).toBe(true);
 }
 
-async function openProjects(page: Page, projects?: { cells?: ProjectsCell[] } & Record<string, unknown>) {
+async function openProjects(page: Page, projects?: { cells?: ProjectsHub[] } & Record<string, unknown>) {
   await reset(page, projects);
   await page.goto('/');
   await page.getByRole('button', { name: '设置主机', exact: true }).click();

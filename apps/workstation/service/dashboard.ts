@@ -1,22 +1,22 @@
-import { machinesList, projectsGet, projectsList } from '@polyforge/pf-cli/verbs/admin';
+import { machinesList, projectsGet, projectsList } from '@polyforge/hub';
 import { opsStatus } from '@polyforge/pf-cli/verbs/exec';
 import { fileShow } from '@polyforge/pf-cli/verbs/file';
-import { fleetLive } from '@polyforge/pf-cli/verbs/fleet';
+import { fleetLive } from '@polyforge/hub';
 import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce } from '@polyforge/pf-cli/verbs/watch';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import { protocol, type api } from '../../../packages/contract/index.ts';
-import { cellRows, count, readRegistry } from './cells.ts';
+import { hubRows, count, readRegistry } from '@polyforge/hub/host';
 import type {
   AttentionReason, AttentionRow, DashboardActive, DashboardGap, DashboardIssue, DashboardItem, DashboardLens, DashboardLive, DashboardLiveJob,
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
   DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
 } from '../../../packages/contract/src/index.ts';
 import { isProfile, isProject, scopePairs } from './data-scope.ts';
-import type { DefaultCell } from './host-aihub.ts';
+import type { DefaultHub } from '@polyforge/hub/host';
 import { HttpError, json, record } from './http.ts';
 import type { Data } from './http.ts';
-import { projectOf, readWhoami, whoamiOf } from './projects.ts';
+import { projectOf, readWhoami, whoamiOf } from '@polyforge/hub/host';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
 import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
@@ -301,13 +301,13 @@ function readError(failure: ReadFailure, message: string): HttpError {
  * (readAt, the queue wait, the kept reads).
  */
 export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date.now() }: {
-  pf: Pf; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultCell>; now?: () => number;
+  pf: Pf; cwd: string; scope: WorkspaceScope; builtin?: () => Promise<DefaultHub>; now?: () => number;
 }): RouteHandler {
   const shared = keptReads(now);
 
   /** One pf op of the Cell `profile` in the workstation root: its value, or its refusal. */
   const call = <R>(op: string, profile: string, body: (ctx: OpContext) => Promise<R>, timeoutMs: number) =>
-    settled(pf.cell(op, { profile, cwd }, body, { timeoutMs }));
+    settled(pf.hub(op, { profile, cwd }, body, { timeoutMs }));
   const at = (profile: string) => ({ profile, cwd });
 
   /** The registry's Cell `profile`: 404 when the host has none of that name; `issue` when it cannot be read now. */
@@ -317,12 +317,12 @@ export function createDashboardRoute({ pf, cwd, scope, builtin, now = () => Date
         return { failure: readFailure('AIHub 列表', '读取 AIHub 列表', 'cell list', { cwd }, keptMs, error, 'AIHub 列表（profiles）') };
       }
     });
-    const defaultCell = profile === 'default' && builtin ? await builtin() : undefined;
+    const defaultHub = profile === 'default' && builtin ? await builtin() : undefined;
     verify();
     if (listed.failure) throw new HttpError(503, text.registry);
-    const row = cellRows(listed.value)?.find(entry => entry.profile === profile);
-    if (!row || defaultCell?.identity === 'placeholder') throw new HttpError(404, text.unknownProfile);
-    if (defaultCell?.identity === 'builtin' && builtinDown.has(defaultCell.state)) {
+    const row = hubRows(listed.value)?.find(entry => entry.profile === profile);
+    if (!row || defaultHub?.identity === 'placeholder') throw new HttpError(404, text.unknownProfile);
+    if (defaultHub?.identity === 'builtin' && builtinDown.has(defaultHub.state)) {
       return { profile, issue: { reason: 'stopped', error: text.stopped } };
     }
     if (row.state !== 'serving' && row.state !== 'degraded') return { profile, issue: { reason: 'inactive', error: text.inactive(row.state) } };

@@ -14,13 +14,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { decode, go } from '../../../contract/index.ts';
-import { AihubClient } from '@polyforge/pf-core/aihub';
+import { AihubClient } from '@polyforge/hub';
 import { asPfError, PfError } from '@polyforge/kernel';
-import { privateKeyFromSeed } from '@polyforge/pf-core/machinesign';
+import { privateKeyFromSeed } from '@polyforge/hub';
 import { callEngine, DialError, newProxyClient, parseWireError, RequestError, udsHubTransport, udsTransport } from '../../src/transport/index.ts';
 import { repoRoot } from './helpers.ts';
 // read-only: B3's language-neutral call runner, so the vectors are replayed exactly as pf-core's own test replays them
-import { invoke, notCarried, type Call } from '../../../pf-core/test/aihub-invoke.ts';
+import { invoke, notCarried, type Call } from '../../../hub/test/aihub-invoke.ts';
 
 const dir = mkdtempSync(join(tmpdir(), 'c0-transport-'));
 test.after(() => rmSync(dir, { recursive: true, force: true }));

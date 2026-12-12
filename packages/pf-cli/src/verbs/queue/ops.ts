@@ -8,7 +8,7 @@
 // before any request; the ops run them again for a direct caller.
 
 import type { Plan } from '@polyforge/pf-core/config';
-import { type AihubClient, type WorkItemFilter } from '@polyforge/pf-core/aihub';
+import { type AihubClient, type WorkItemFilter } from '@polyforge/hub';
 import { pathEscape, GoValues, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import { cli, decode, ERROR_CODES, go, type GoType } from '../../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';

@@ -1,4 +1,4 @@
-// 设置 › AIHub › 用户: the host's /api/settings/users routes (workstation/service/users.ts). The shapes are that file's;
+// 设置 › AIHub › 用户: the host's /api/settings/users routes (packages/hub/src/users.ts). The shapes are that file's;
 // the Bundle ships the service alone, so the two are kept in step by hand and by the tests on each side. An AIHub admin
 // lists the AIHub's users, adds one (`pf users create`) and issues a user an AIHub key (`pf api-keys create --user`),
 // whose plaintext comes back in that one answer and nowhere else.

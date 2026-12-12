@@ -23,7 +23,7 @@ import { ERROR_CODES, go, marshal, type api } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kernel';
 import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '@polyforge/pf-core/workflow';
 import { command, env as gitEnv } from '@polyforge/pf-engine/taskrepo';
-import { CheckEnvAllowlist } from '../cells/capabilities.ts';
+import { CheckEnvAllowlist } from '@polyforge/hub/host';
 import { checkTarget, readHostValues } from './hostconfig.ts';
 import {
   ResultFailed, ResultOK, ResultRunning, ResultTimeout, RunMarkerVar, envsRoot, readRecord, runDir, writeRecord, writeRecordSync,

@@ -7,13 +7,13 @@ import { PfError, environ } from '@polyforge/kernel';
 import { DefaultDriverStall } from '@polyforge/pf-engine/observe';
 import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';
-import { faceStatus, reloadStatusSnapshot, type CellRegistry } from '../cells/index.ts';
+import { faceStatus, reloadStatusSnapshot, type HubRegistry } from '@polyforge/hub/host';
 import { decodeBody } from '../jobs/body.ts';
 import { ClaimPaused } from '../jobs/sessionclaim.ts';
 import { ErrShuttingDown } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
 import { commandPathNow, stepPathNow } from '../step/index.ts';
-import type { CellEngine } from './cell.ts';
+import type { HubEngine } from '@polyforge/hub/host';
 import type { HarnessCell } from './host.ts';
 import type { cli as cliTypes } from '../../../contract/index.ts';
 
@@ -38,7 +38,7 @@ const OpsConfigResponse: GoType<OpsConfigResponse> = go.struct('daemon.opsConfig
 ]);
 
 /** Go supervisionStatus: the EFFECTIVE bounds (an unset T reads its default; an unset N the default, negative = off). */
-function supervisionStatus(c: CellEngine): cliTypes.SupervisionStatus {
+function supervisionStatus(c: HubEngine): cliTypes.SupervisionStatus {
   const stepMs = fillDefaults({ stepTimeoutMs: Number(c.live.getStepTimeout()) / 1e6 }).stepTimeoutMs;
   let stallNs = c.live.getStallWindow();
   if (stallNs === 0n) stallNs = BigInt(DefaultDriverStall) * 1_000_000n;
@@ -46,7 +46,7 @@ function supervisionStatus(c: CellEngine): cliTypes.SupervisionStatus {
 }
 
 /** The Cell's harness settings for the injected GET /status?harnesses=1 provider. */
-export function harnessCell(c: CellEngine): HarnessCell {
+export function harnessCell(c: HubEngine): HarnessCell {
   return {
     piBin: c.cfg.piBin,
     claudeBin: c.live.getClaudeBin(),
@@ -59,7 +59,7 @@ export function harnessCell(c: CellEngine): HarnessCell {
 export type HarnessProvider = ((cell: HarnessCell) => Promise<Record<string, cliTypes.HarnessStatus>>) | null;
 
 /** Go statusSnapshot: this Cell's GET /status answer (the Host aggregate starts from the default Cell's). */
-export async function statusSnapshot(c: CellEngine, withHarnesses: boolean, harnesses: HarnessProvider): Promise<cliTypes.StatusResponse> {
+export async function statusSnapshot(c: HubEngine, withHarnesses: boolean, harnesses: HarnessProvider): Promise<cliTypes.StatusResponse> {
   const [jobs, running] = await c.statusJobs();
   const s: cliTypes.StatusResponse = {
     machine_id: c.cfg.machineID,
@@ -90,7 +90,7 @@ export async function statusSnapshot(c: CellEngine, withHarnesses: boolean, harn
 export const autoSwitchGone = 'ops config: there is no auto switch — work is pulled onto this host only when asked (`pf ops pull`, which the butler runs); without pulls only an explicit pf submit runs';
 
 /** Go applyOpsConfig: one POST /ops/config body applied to this Cell. */
-export async function applyOpsConfig(c: CellEngine, req: OpsConfigRequest): Promise<OpsConfigResponse> {
+export async function applyOpsConfig(c: HubEngine, req: OpsConfigRequest): Promise<OpsConfigResponse> {
   const max = req.max === null || req.max === undefined ? null : Number(req.max);
   if ((req.auto ?? null) !== null) throw new PfError(ERROR_CODES.ErrDaemonBadInput, autoSwitchGone);
   if (max === null) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'ops config requires max');
@@ -111,8 +111,8 @@ function opsErr(err: unknown) {
 
 /** The Host's shared state the Host routes read. */
 export interface HostView {
-  registry: CellRegistry;
-  cellOf(cell: unknown): CellEngine;
+  registry: HubRegistry;
+  hubOf(cell: unknown): HubEngine;
   hostSlots: { max(): number; setMax(n: number): void };
   taskSlots: { max(): number; running(): number };
   pause: HostPause;
@@ -121,7 +121,7 @@ export interface HostView {
 
 /** Go statusRoute (cells.go:801): the Host aggregate. */
 export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<cliTypes.StatusResponse> {
-  const def = h.cellOf(h.registry.resolve('default')); // Go routeTo: DAEMON-404 when the default Cell has no runtime
+  const def = h.hubOf(h.registry.resolve('default')); // Go routeTo: DAEMON-404 when the default Cell has no runtime
   const agg = await statusSnapshot(def, withHarnesses, h.harnesses);
   agg.jobs = [];
   agg.queue = { ...agg.queue, pending: 0, running: 0, max_concurrent: h.hostSlots.max() };
@@ -131,8 +131,8 @@ export async function hostStatus(h: HostView, withHarnesses: boolean): Promise<c
   agg.cells = [];
   for (const e of h.registry.sorted()) {
     agg.cells.push(h.registry.profileRow(e));
-    if (e.cell === null) continue;
-    const c = h.cellOf(e.cell);
+    if (e.hub === null) continue;
+    const c = h.hubOf(e.hub);
     const [jobs, running] = await c.statusJobs();
     for (const j of jobs) j.profile = e.profile;
     agg.jobs.push(...jobs);
@@ -156,7 +156,7 @@ export function statusRoute(h: HostView): RouteHandler {
   return async (req) => {
     const withHarnesses = new URLSearchParams(req.rawQuery).get('harnesses') === '1';
     if (req.identity.kind === 'user' && req.identity.profile !== '') {
-      const c = h.cellOf(h.registry.resolve(req.identity.profile));
+      const c = h.hubOf(h.registry.resolve(req.identity.profile));
       return answerJSON(200, marshal(cli.StatusResponse, await statusSnapshot(c, withHarnesses, h.harnesses)));
     }
     return answerJSON(200, marshal(cli.StatusResponse, await hostStatus(h, withHarnesses)));
@@ -164,7 +164,7 @@ export function statusRoute(h: HostView): RouteHandler {
 }
 
 /** One Cell's POST /ops/config (Go the Cell's opsConfigRoute; the body read as the Host's, decodeBody: 8 MiB, "body: "). */
-async function cellOpsConfig(c: CellEngine, raw: Uint8Array) {
+async function hubOpsConfig(c: HubEngine, raw: Uint8Array) {
   try {
     return answerJSON(200, marshal(OpsConfigResponse, await applyOpsConfig(c, decodeBody(OpsConfigRequest, raw))));
   } catch (err) {
@@ -179,7 +179,7 @@ async function cellOpsConfig(c: CellEngine, raw: Uint8Array) {
  */
 export function opsConfigRoute(h: HostView): RouteHandler {
   return async (req) => {
-    if (req.identity.kind === 'user' && req.identity.profile !== '') return cellOpsConfig(h.cellOf(h.registry.resolve(req.identity.profile)), req.body);
+    if (req.identity.kind === 'user' && req.identity.profile !== '') return hubOpsConfig(h.hubOf(h.registry.resolve(req.identity.profile)), req.body);
     const body: OpsConfigRequest = decodeBody(OpsConfigRequest, req.body);
     const max = body.max === null || body.max === undefined ? null : Number(body.max);
     if ((body.auto ?? null) !== null) return answerError(ERROR_CODES.ErrDaemonBadInput, autoSwitchGone);
@@ -188,14 +188,14 @@ export function opsConfigRoute(h: HostView): RouteHandler {
     h.hostSlots.setMax(max);
     let last: OpsConfigResponse = { auto: false, max: 0 };
     for (const e of h.registry.sorted()) {
-      if (e.cell === null) continue;
-      const c = h.cellOf(e.cell);
-      const cellReq: OpsConfigRequest = { max };
-      const cm = c.core.cellMaxConcurrentJobs;
-      if (cm > 0 && cm < max) cellReq.max = cm; // a Cell's own ceiling stays below the Host's
+      if (e.hub === null) continue;
+      const c = h.hubOf(e.hub);
+      const hubReq: OpsConfigRequest = { max };
+      const cm = c.core.hubMaxConcurrentJobs;
+      if (cm > 0 && cm < max) hubReq.max = cm; // a Cell's own ceiling stays below the Host's
       let resp: OpsConfigResponse;
       try {
-        resp = await applyOpsConfig(c, cellReq);
+        resp = await applyOpsConfig(c, hubReq);
       } catch (err) {
         return opsErr(err);
       }
@@ -233,19 +233,19 @@ export class HostPause {
 }
 
 /** Every job left is a settled pause, nothing admitting, queued or held (one synchronous read). */
-function cellIdle(c: CellEngine): boolean {
+function hubIdle(c: HubEngine): boolean {
   if (c.core.admitting !== 0) return false;
   for (const ji of c.facade.list()) if (!ji.pauseSettled) return false;
   return c.q.idle() && c.analysis.tasksHeld() === 0;
 }
 
 /** The serving Cells that hold work or an unpaused session claim. */
-function busyCells(h: Pick<HostView, 'registry' | 'cellOf'>): string[] {
+function busyHubs(h: Pick<HostView, 'registry' | 'hubOf'>): string[] {
   const busy: string[] = [];
   for (const e of h.registry.sorted()) {
-    if (e.cell === null) continue;
-    const cell = h.cellOf(e.cell);
-    if (!cellIdle(cell) || cell.sessions.list().some(c => c.state !== ClaimPaused)) busy.push(e.profile);
+    if (e.hub === null) continue;
+    const hub = h.hubOf(e.hub);
+    if (!hubIdle(hub) || hub.sessions.list().some(c => c.state !== ClaimPaused)) busy.push(e.profile);
   }
   return busy;
 }
@@ -261,8 +261,8 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
       return answerJSON(200, JSON.stringify({ paused }));
     }
     h.pause.pause();
-    const busy = busyCells(h);
-    return answerJSON(200, JSON.stringify({ paused, idle: busy.length === 0, busyCells: busy }));
+    const busy = busyHubs(h);
+    return answerJSON(200, JSON.stringify({ paused, idle: busy.length === 0, busyHubs: busy }));
   };
 }
 

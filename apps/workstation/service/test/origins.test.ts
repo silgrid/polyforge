@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/config.ts apps/workstation/service/projects.ts
+// carries: apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/config.ts packages/hub/src/projects.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';

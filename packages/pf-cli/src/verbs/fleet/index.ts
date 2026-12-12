@@ -1,20 +1,11 @@
-// verbs/fleet — `pf fleet live` (polyforge#286 dev.31 FLEET; ARCH-TELEMETRY §4.3): the fleet as AIHub sees it, read
-// only; `pf fleet alerts`: its alert records and settings. `pf ops` manages this host; `pf fleet` shows every host that
-// reports to the routed Cell's AIHub. The ops (ops.ts) are what the workstation service calls in process; the verb
-// parses, calls them and renders.
-
 import { api, marshal } from '../../../../contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { FlagSet } from '../../kernel/flag.ts';
 import { parseCommandArgs, subFlags } from '../../kernel/flag.ts';
 import { emit } from '../../render/index.ts';
-import { alertsConfig, alertsList, fleetLive, MineValues, type AlertsConfigInput } from './ops.ts';
+import { alertsConfig, alertsList, fleetLive, MineValues, type AlertsConfigInput } from '@polyforge/hub';
 import { renderAlerts, renderAlertSettings, renderFleetLive } from './render.ts';
 
-export {
-  alertsConfig, alertsList, fleetLive, fleetLiveCheck, MineValues,
-  type AlertsConfigInput, type AlertsListResult, type FleetLiveInput, type FleetLiveResult,
-} from './ops.ts';
 export { renderAlerts, renderAlertSettings, renderFleetLive, shortAge } from './render.ts';
 
 const fleetVerb: Verb = {

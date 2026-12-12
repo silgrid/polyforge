@@ -10,6 +10,7 @@ ts-gates	npm run test:unit (apps/workstation/service)	G8.verify	VERIFY_ITEMS	ver
 ts-gates	npm run test:unit (packages/pf-core)	G8.unit-packages	packages/pf-core	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-core: kernel)	G8.unit-packages	packages/kernel	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/contract)	G8.unit-packages	packages/contract	per package (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/hub)	G8.unit-packages	packages/hub	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-packages	packages/pf-cli	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-packages	packages/pf-engine	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-station)	G8.unit-packages	packages/pf-station	per package (tools/test-unit.sh)

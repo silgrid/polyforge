@@ -38,7 +38,7 @@ const REGISTRY: readonly [string, string][] = [
 
 test('every registry route through /aihub refuses a step or task token DAEMON-403 (agents hold no AIHub access)', T, () => {
   const reg = new TokenRegistry();
-  const r = new Router({ cells: { resolve: (profile) => ({ profile }) } });
+  const r = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
   for (const row of STATION_ROUTES) r.registerRoute(row.method, row.path, row.scope, async () => answerJSON(200, '{}'));
   const proxy = r.routes().find((x) => x.scope === 'host' && x.path === '/aihub/{path...}');
   assert.ok(proxy?.userOnly, 'the /aihub proxy serves a human session only');

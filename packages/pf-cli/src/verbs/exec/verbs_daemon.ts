@@ -14,7 +14,7 @@
 // `daemon` help verb (cut-list §1.5).
 
 import { resolve } from 'node:path';
-import { type AihubClient } from '@polyforge/pf-core/aihub';
+import { type AihubClient } from '@polyforge/hub';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { api, cli as cliT, decode, ERROR_CODES, go, marshal, protocol, wistatus, type GoType } from '../../../../contract/index.ts';

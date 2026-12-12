@@ -10,7 +10,7 @@ import { journalTo } from './gates.ts';
 
 const [capsuleDir, wi, piBin, dataDir, operatorAgentDir] = process.argv.slice(2) as [string, string, string, string, string];
 const tokens = new TokenRegistry();
-const sp = new PiSpawner({ piBin, machineID: 'm-g3', dataDir, harnessRoot: dataDir, operatorAgentDir }, { tokens, cell: 'default' });
+const sp = new PiSpawner({ piBin, machineID: 'm-g3', dataDir, harnessRoot: dataDir, operatorAgentDir }, { tokens, hub: 'default' });
 let settled = 0;
 let quiet: () => void = () => {};
 const turnOver = new Promise<void>((resolve) => { quiet = resolve; });

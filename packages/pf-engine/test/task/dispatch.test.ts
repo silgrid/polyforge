@@ -39,7 +39,7 @@ async function script(t: TestContext, name: string, body: string): Promise<strin
 
 function runner(o: Partial<ExecRunnerOptions> = {}): ExecRunner {
   return new ExecRunner({
-    piBin: '', claudeConfigDir: '', piAgentDir: '', daemonID: 'd', socketPath: '', cell: 'default',
+    piBin: '', claudeConfigDir: '', piAgentDir: '', daemonID: 'd', socketPath: '', hub: 'default',
     tokens: new TokenRegistry(), baseEnv: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: '/h' }), ...o,
   });
 }
@@ -390,7 +390,7 @@ echo $$ > ${pidFile}
 while [ ! -e ${release} ]; do sleep 0.05; done
 echo '{"type":"message_update","usage":{"input":1,"output":1,"cacheRead":0,"cacheWrite":0}}'
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"ok"}]}}'
-`, { tokens, cell: 'cell-g6', daemonID: 'm-g6', socketPath: '/data/station.sock', baseEnv: () => station, envSecrets: () => ['fake-push-e8'] });
+`, { tokens, hub: 'cell-g6', daemonID: 'm-g6', socketPath: '/data/station.sock', baseEnv: () => station, envSecrets: () => ['fake-push-e8'] });
   const running = r.run(never, await piSpec(t, 1000, { taskID: 'task_00000000000000e8', workItem: 'wi_g6', attempt: 2 }));
   let pid = 0;
   for (let i = 0; i < 200 && pid === 0; i++) {

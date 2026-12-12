@@ -4,7 +4,7 @@ import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { Router } from '../../../src/routes/index.ts';
 import { listenStation } from '../../../src/server/index.ts';
 
-const router = new Router({ cells: { resolve: (profile: string) => ({ profile }) } });
+const router = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
 await listenStation({ socket: process.argv[2]!, router, tokens: new TokenRegistry() });
 process.stdout.write('ready\n');
 setInterval(() => {}, 1 << 30);

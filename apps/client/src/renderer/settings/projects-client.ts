@@ -1,7 +1,7 @@
-// 设置 → Polyforge → 项目: the host's /api/settings/projects routes (workstation/service/projects.ts); the shapes and the
+// 设置 → Polyforge → 项目: the host's /api/settings/projects routes (packages/hub/src/projects.ts); the shapes and the
 // repo input rules are @polyforge/contract's (packages/contract/src/projects.ts).
 import type {
-  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsList, ProjectUser, ProjectWrite,
+  ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsHub, ProjectsIssue, ProjectsList, ProjectUser, ProjectWrite,
 } from '../../../../../packages/contract/src/index.ts';
 import { hostJson } from '../host-login.ts';
 import { object } from '../../../../../packages/contract/src/index.ts';
@@ -57,7 +57,7 @@ function detailOf(value: unknown): ProjectDetail {
 export async function readProjects(signal?: AbortSignal): Promise<ProjectsList> {
   const body = await hostJson(api, { signal });
   if (!Array.isArray(body.cells)) throw new Error('主机返回了无法识别的项目列表。');
-  const cells = body.cells.flatMap((raw): ProjectsCell[] => {
+  const cells = body.cells.flatMap((raw): ProjectsHub[] => {
     const cell = object(raw);
     if (!cell || typeof cell.profile !== 'string') return [];
     const me = object(cell.me);

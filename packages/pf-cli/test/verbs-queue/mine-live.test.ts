@@ -16,7 +16,7 @@ import { createServer } from 'node:net';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AihubClient } from '@polyforge/pf-core/aihub';
+import { AihubClient } from '@polyforge/hub';
 import type { OpContext } from '../../src/kernel/op.ts';
 import { queue } from '../../src/verbs/queue/index.ts';
 
