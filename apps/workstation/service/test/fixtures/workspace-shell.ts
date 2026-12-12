@@ -1,10 +1,10 @@
 import { lstatSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, join } from 'node:path';
-import type { Adapter } from '../../adapters/types.ts';
+import type { Adapter } from '../../../../../packages/session/src/adapters/types.ts';
 import { contains, readConfig } from '../../config.ts';
 import { createStation } from '../../station.ts';
-import { SessionStore } from '../../store.ts';
+import { SessionStore } from '../../../../../packages/session/src/store.ts';
 
 export const fixturePassword = 'shell-fixture-password';
 type Frontend = (req: IncomingMessage, res: ServerResponse) => void;

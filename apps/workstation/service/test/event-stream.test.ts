@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/event-stream.ts apps/workstation/service/station.ts apps/workstation/service/host.ts apps/workstation/service/live-reply.ts
+// carries: apps/workstation/service/event-stream.ts apps/workstation/service/station.ts packages/session/src/host.ts packages/session/src/live-reply.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -7,10 +7,10 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { sse } from '../../../../packages/contract/src/wire/client/wire.ts';
-import type { Adapter } from '../adapters/types.ts';
+import type { Adapter } from '../../../../packages/session/src/adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { heartbeatMs, maxStreamWatches } from '../event-stream.ts';
-import { journalBytes, journalEvents } from '../host.ts';
+import { journalBytes, journalEvents } from '../../../../packages/session/src/host.ts';
 import { createStation } from '../station.ts';
 
 type Frame = { type?: string; id?: string; mine?: number; channel?: string; seq?: number; event?: Record<string, unknown>; end?: true;

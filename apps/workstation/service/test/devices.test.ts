@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../adapters/types.ts';
+import type { Adapter } from '../../../../packages/session/src/adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
 

@@ -1,7 +1,7 @@
 // The workflow contract's static invariants over this lane's TS sources (polyforge#286 dev.29 D2b, R11
 // static_ids_coincidences.json): ports of static_ids_test.go TestNoStepIDOrLaneNameLiterals (⑥) and static_c4_test.go
 // TestExecutionPlaneNamesNoLaneVocabulary / TestLaneVocabularyScanBites (①), scoped to the sources this lane ported
-// (packages/pf-engine/src/driver/prompt, packages/pf-core/src/harness). The Go table's keys are Go files; the ones
+// (packages/pf-engine/src/driver/prompt, packages/session/src/harness). The Go table's keys are Go files; the ones
 // this lane ported map onto their TS files, and the scan must find exactly the mapped coincidences — none, since
 // neither spawn.go, contractblock.go, subagentrec.go, common/harness nor the taken leaves carry one.
 
@@ -16,7 +16,7 @@ import { goDriverTestdata, repoRoot, shippedBundleDirs } from './helpers.ts';
 /** The TS sources this lane owns, by their scan key's directory. */
 const scanned: [key: string, dir: string][] = [
   ['driver/prompt', join(repoRoot, 'packages', 'pf-engine', 'src', 'driver', 'prompt')],
-  ['common/harness', join(repoRoot, 'packages', 'pf-core', 'src', 'harness')],
+  ['common/harness', join(repoRoot, 'packages', 'session', 'src', 'harness')],
 ];
 
 /** The Go files this lane ported (wholly or the taken leaves) → their TS file's scan key. */

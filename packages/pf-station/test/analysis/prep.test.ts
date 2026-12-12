@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { RunOutcome, RunSpec } from '@polyforge/pf-engine/task';
+import type { RunOutcome, RunSpec } from '../../../session/src/task/index.ts';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { T, World, waitFor, writeLane } from './fixtures.ts';

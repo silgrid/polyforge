@@ -141,7 +141,7 @@ purposes.
 
 The license is mixed by path ([NOTICE](NOTICE)): the code ported from the
 Pi Web package (which this repository carried under `pi-web/` until
-v0.3.0-dev.29) into `apps/workstation/service/pi-extensions/bg-tasks/` and
+v0.3.0-dev.29) into `packages/session/src/pi-extensions/bg-tasks/` and
 the other `apps/` files that name a `pi-web/` file they follow stays MIT
 licensed, Copyright (c) 2026 agegr (the license text is in
 [NOTICE](NOTICE)); the PolyForm Noncommercial license and the grant below

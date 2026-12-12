@@ -11,7 +11,7 @@ import { asPfError } from '@polyforge/kernel';
 import { OBNeedsRecovery, applyOB, call, post, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { recoverCore } from '@polyforge/pf-engine/runtime/recover';
 import { StateRunning, jobOf, loadState, type JobCore, type jobRecord } from '@polyforge/pf-engine/runtime/state';
-import type { Queue } from '@polyforge/pf-engine/supervise';
+import type { Queue } from '../../../session/src/supervise/index.ts';
 import {
   FakeHandle, FakeHub, installOldAgent, newTestRuntime, seedJob, sleep, waitFor, type Rig, type seams,
 } from './helpers.ts';

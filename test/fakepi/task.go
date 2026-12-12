@@ -5,7 +5,7 @@ package main
 // pre-submit analysis task (polyforge#72): `pi -p --mode json --no-session
 // --tools … --model <m>` with the prompt on stdin and PF_TASK_ID in the
 // environment (Go internal/polyforge/task/dispatch.go innerArgv/taskEnv, TS
-// packages/pf-engine/src/task/dispatch.ts — the TS station adds the task
+// packages/session/src/task/dispatch.ts — the TS station adds the task
 // token PF_TASK_TOKEN beside it).
 //
 // The persona is opt-in: it engages only when the install's plan dir holds

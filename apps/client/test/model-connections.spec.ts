@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { createServer as createVite } from 'vite';
 import { HttpError, json, readJson } from '../../workstation/service/http.ts';
 import { createModelConnections, maxModelConnectionsRequestBytes, maxModelProbeRequestBytes } from '../../workstation/service/model-connections.ts';
-import { createHarnesses } from '../../workstation/service/harnesses.ts';
+import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { createSettingsService } from '../../workstation/service/settings-service.ts';
 import { offlinePf } from '../../workstation/service/station-pf.ts';
 

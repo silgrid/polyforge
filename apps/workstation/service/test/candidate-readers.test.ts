@@ -6,10 +6,10 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { claudeEfforts, piEfforts } from '../../../../packages/contract/src/index.ts';
-import { isClaudeModelId } from '../adapters/claude-subagents.ts';
+import { isClaudeModelId } from '../../../../packages/session/src/adapters/claude-subagents.ts';
 import { candidatePicks } from '../butler.ts';
 import { claudeCandidate } from '../claude-subagent-settings.ts';
-import { PI_THINKING_LEVELS } from '../pi-extensions/subagents/agent-files.ts';
+import { PI_THINKING_LEVELS } from '../../../../packages/session/src/pi-extensions/subagents/agent-files.ts';
 import { piCandidate } from '../subagent-settings.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;

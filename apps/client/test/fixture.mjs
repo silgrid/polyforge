@@ -4,7 +4,7 @@ import { createServer as httpsServer } from 'node:https';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../../packages/contract/src/index.ts';
-import { LiveReply } from '../../workstation/service/live-reply.ts';
+import { LiveReply } from '../../../packages/session/src/live-reply.ts';
 import { createButler } from './butler-fixture.mjs';
 
 const password = 'fixture-secret';
@@ -1249,7 +1249,7 @@ export function createFixture({ tls, assets } = {}) {
         }
         if (input?.type === 'abort') { end(row, true); return json(response, { success: true, data: null }); }
         if (input?.type === 'resume') return json(response, { success: true });
-        // The 「/」 palette's list (workstation/service/host.ts commands): Pi's extension commands and skills, Claude's own
+        // The 「/」 palette's list (packages/session/src/host.ts commands): Pi's extension commands and skills, Claude's own
         // commands and skills, the page's /compact among them as Claude Code lists it.
         if (input?.type === 'get_commands') {
           return json(response, { commands: row.harness === 'claude' ? [

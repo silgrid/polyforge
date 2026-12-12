@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
-import type { Adapter } from '../../workstation/service/adapters/types.ts';
+import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
 import { readConfig } from '../../workstation/service/config.ts';
 import { createStation } from '../../workstation/service/station.ts';
 

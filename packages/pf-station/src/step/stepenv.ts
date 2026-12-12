@@ -11,7 +11,7 @@
 
 import { dirname, join, resolve } from 'node:path';
 import * as config from '@polyforge/pf-core/config';
-import { stepEnv, stepPath, type CellTarget, type StepEnv } from '@polyforge/pf-engine/runtime/proc';
+import { stepEnv, stepPath, type CellTarget, type StepEnv } from '../../../session/src/runtime/proc/index.ts';
 
 /** What a Cell's step environment is derived from (Go: the *Daemon fields stepEnv reads). */
 export interface CellEnvSource {

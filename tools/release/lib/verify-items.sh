@@ -54,8 +54,7 @@ CLIENT_UNIT_READS=('apps/brand/*' conformance/tables/candidate-vectors.json apps
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the station checks' own test files (the globs their commands run)
-WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts' 'apps/workstation/service/adapters/*.test.ts'
-  'apps/workstation/service/pi-extensions/test/*.test.ts')
+WS_SERVICE_TESTS=('apps/workstation/service/test/*.test.ts')
 WS_BUNDLE_TESTS=('apps/workstation/bundle/*.test.mjs')
 WS_TESTS=("${WS_SERVICE_TESTS[@]}" "${WS_BUNDLE_TESTS[@]}")
 SITE_SEGFETCH_TESTS=(apps/site/test/segfetch.test.sh)

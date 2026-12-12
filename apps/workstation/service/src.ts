@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { createEngine, EngineRefusal, EngineUsageError, parseEngineArgs } from '@polyforge/pf-station/engine';
 import type { EngineHost, EngineLaunch } from '@polyforge/pf-station/engine';
 import { readConfig } from './config.ts';
-import { createHarnesses } from './harnesses.ts';
+import { createHarnesses } from '../../../packages/session/src/harnesses.ts';
 import { piVariables } from './harness-env.ts';
 import { withUserBin } from './user-bin.ts';
 import { engineDownText, engineRetryMs, engineRetrySoonMs } from './engine-state.ts';
@@ -63,7 +63,7 @@ async function main(): Promise<void> {
     // run from source there is none and nothing is linked.
     if (releaseRoot && launch) launch = { ...launch, workflowsDir: join(releaseRoot, 'workflows') };
     config = { ...readConfig(process.env, releaseRoot), skill: fileURLToPath(new URL('./skills/polyforge', import.meta.url)),
-      workflowAuthorExtension: fileURLToPath(new URL('./pi-extensions/workflow-author/index.ts', import.meta.url)),
+      workflowAuthorExtension: fileURLToPath(new URL('../../../packages/session/src/pi-extensions/workflow-author/index.ts', import.meta.url)),
       // resolved as the engine resolves it (createEngine's cwd, the same default)
       ...(launch ? { factoryWorkflows: resolve(process.cwd(), launch.workflowsDir !== '' ? launch.workflowsDir : 'workflows') } : {}) };
   }
@@ -77,7 +77,7 @@ async function main(): Promise<void> {
   delete process.env.PF_STATION_PASSWORD;
   delete process.env.PI_CODING_AGENT_DIR;
   delete process.env.CLAUDE_CONFIG_DIR;
-  const [{ createPiAdapter }, { createClaudeAdapter }] = await Promise.all([import('./adapters/pi.ts'), import('./adapters/claude.ts')]);
+  const [{ createPiAdapter }, { createClaudeAdapter }] = await Promise.all([import('../../../packages/session/src/adapters/pi.ts'), import('../../../packages/session/src/adapters/claude.ts')]);
   const harnesses = createHarnesses(config);
   const adapters = {
     // 设置 › Harness › 环境变量: the owner's Pi variables, read at each start (Claude Code reads its own settings.json).

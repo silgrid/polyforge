@@ -15,6 +15,7 @@
     "package-lock.json",
     "packages/pf-cli/scripts/**",
     "apps/workstation/service/**",
+    "packages/session/src/**",
     "apps/workstation/bundle/**",
     "apps/workstation/hostop/**",
     "apps/client/package.json",

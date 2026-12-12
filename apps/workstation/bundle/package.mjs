@@ -11,7 +11,7 @@ import { isBuiltin } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, posix, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { STATION_ENTRIES } from './build-station.mjs';
+import { session, STATION_ENTRIES } from './build-station.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const service = join(here, '..', 'service');
@@ -83,7 +83,7 @@ async function piExtensionEntries() {
       }
     }
   }
-  await walk(await directory(join(service, 'pi-extensions')), 'station/pi-extensions');
+  await walk(await directory(join(session, 'pi-extensions')), 'station/pi-extensions');
   return entries;
 }
 
@@ -98,7 +98,7 @@ const STATION_FILES = Object.freeze(['pi-extensions/bg-tasks/index.ts', 'pi-exte
 export async function stationEntries(built) {
   const entries = [await fileEntry(join(service, 'package.json'), 'station/package.json', 0o644)];
   for (const file of Object.keys(STATION_ENTRIES)) entries.push(await fileEntry(join(built, file), `station/${file}`, 0o644));
-  const adapters = await directory(join(service, 'adapters'));
+  const adapters = await directory(join(session, 'adapters'));
   const runtime = [];
   for (const name of (await readdir(adapters)).sort()) {
     if (entryName.test(name) && /\.(?:mjs|py)$/.test(name) && !/\.test\.mjs$/.test(name)) {

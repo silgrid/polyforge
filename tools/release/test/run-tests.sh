@@ -2014,25 +2014,25 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/client/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/client && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
 # rc.1: a release shell's umask 077 left node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
-# snapshot's node_modules mounted) could not resolve @polyforge/harness; a deps re-run kept the 0700 directory (npm ci
+# snapshot's node_modules mounted) could not resolve @polyforge/session; a deps re-run kept the 0700 directory (npm ci
 # empties node_modules, it does not recreate it). The kit runs under umask 022 now (dev-release.sh, precheck.sh: the
 # entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory
 # kept); the stub node is electron's install.js (the binary under the root's node_modules/electron, through the link).
 SD=$T/sdeps
-mkdir -p "$SD/bin" "$SD/src/apps/client" "$SD/src/packages/harness"
-echo '{"packages": {"": {}, "apps/client": {}, "packages/harness": {}, "node_modules/electron": {}}}' > "$SD/src/package-lock.json"
-printf '#!/bin/sh\nmkdir -p node_modules/@polyforge/harness node_modules/electron && echo {} > node_modules/@polyforge/harness/package.json\n' > "$SD/bin/npm"
+mkdir -p "$SD/bin" "$SD/src/apps/client" "$SD/src/packages/session"
+echo '{"packages": {"": {}, "apps/client": {}, "packages/session": {}, "node_modules/electron": {}}}' > "$SD/src/package-lock.json"
+printf '#!/bin/sh\nmkdir -p node_modules/@polyforge/session node_modules/electron && echo {} > node_modules/@polyforge/session/package.json\n' > "$SD/bin/npm"
 printf '#!/bin/sh\nmkdir -p node_modules/electron/dist && printf "#!/bin/sh\\n" > node_modules/electron/dist/electron && chmod +x node_modules/electron/dist/electron\n' > "$SD/bin/node"
 chmod +x "$SD/bin/npm" "$SD/bin/node"
 # an earlier install under umask 077: the root's, a workspace's and the client's node_modules 0700, a stale entry
-(umask 077; mkdir -p "$SD/src/node_modules/stale" "$SD/src/packages/harness/node_modules/x" "$SD/src/apps/client/node_modules" &&
+(umask 077; mkdir -p "$SD/src/node_modules/stale" "$SD/src/packages/session/node_modules/x" "$SD/src/apps/client/node_modules" &&
   ln -s ../../../node_modules/electron "$SD/src/apps/client/node_modules/electron")
 ok 'snapshot_deps：之前 077 装过（node_modules 0700），在发布工具的 umask 022 下重装成其他用户可读' bash -c '
   . "$1"; umask 022; PATH="$2/bin:$PATH" DRY=0 snapshot_deps "$2/src" "$2/deps" || exit 1
   [[ -z $(find "$2/src/node_modules" "$2/src/apps/client/node_modules" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) &&
-     $(stat -c %a "$2/src/node_modules") == 755 && $(stat -c %a "$2/src/node_modules/@polyforge/harness/package.json") == 644 ]]' _ "$LIB/common.sh" "$SD"
+     $(stat -c %a "$2/src/node_modules") == 755 && $(stat -c %a "$2/src/node_modules/@polyforge/session/package.json") == 644 ]]' _ "$LIB/common.sh" "$SD"
 ok 'snapshot_deps：重装前清掉旧的 node_modules（根与各 workspace 的），Electron 二进制经 client 的链接就位' bash -c '
-  [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/harness/node_modules && -L $1/src/apps/client/node_modules/electron &&
+  [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/session/node_modules && -L $1/src/apps/client/node_modules/electron &&
      -x $1/src/apps/client/node_modules/electron/dist/electron ]]' _ "$SD"
 ok 'deps（dry-run）：先删掉 node_modules 再 npm ci' bash -c '[[ $1 == *"$ rm -rf /w/source/node_modules"*"npm ci --include=dev"* ]]' _ "$DPD"
 ok 'verify（dry-run）：不再复制 pi-web 夹具（整仓快照里本来就有），service 在 apps/ 下，先说明复用门禁记录' bash -c '
@@ -2129,7 +2129,7 @@ eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题
 eq 'verify_hits：site 测试读取的 VM stage 和 Caddy 模板只触发 site-test' 'site-test site-test' bash -c 'echo "$1 $2"' _ \
   "$(vh tools/release/vm/lib/stage.mjs)" "$(vh tools/release/vm/files/Caddyfile.tmpl)"
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
-eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/store.test.ts
+eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/station.test.ts
 # What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
 # native host packer and host operator sources the client's unit tests read, the transcripts the
 # service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.

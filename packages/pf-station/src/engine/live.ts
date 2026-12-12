@@ -4,9 +4,9 @@
 // sends it once the AIHub's receipt carried telemetry_version ≥ 1).
 
 import type { api, cli } from '../../../contract/index.ts';
-import * as harness from '@polyforge/pf-core/harness';
-import type { Activity } from '@polyforge/pf-engine/observe';
-import { CauseRateLimited } from '@polyforge/pf-engine/supervise';
+import * as harness from '../../../session/src/harness/index.ts';
+import type { Activity } from '../../../session/src/observe/index.ts';
+import { CauseRateLimited } from '../../../session/src/supervise/index.ts';
 import type { ExecFace } from '../watch/index.ts';
 
 /** One job as GET /status reads it: its /status row and the two readings the row came from. */

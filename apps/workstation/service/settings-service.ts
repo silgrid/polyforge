@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/pf-core/config';
 import { nameProviders, readCandidate } from '../../../packages/contract/src/index.ts';
 import type { Catalog } from '../../../packages/contract/src/index.ts';
-import { piCatalog } from './adapters/pi-options.ts';
+import { piCatalog } from '../../../packages/session/src/adapters/pi-options.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
 import { cellAdd, cellRemove, cellRotateKey, cellSetServer } from '@polyforge/pf-cli/verbs/config';
 import { workflowsList, WorkflowsDocT } from '@polyforge/pf-cli/verbs/workflows';

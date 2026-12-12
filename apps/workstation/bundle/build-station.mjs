@@ -8,11 +8,11 @@
 // __PF_COMMIT__ are stamped as bin/pf's build stamps them (packages/pf-cli/scripts/build.mjs), so the station's
 // /status reports the version `bin/pf --json version` does.
 //
-// The files the station finds beside its own sources stay where they were: a module of service/ at <rel> that reads
+// The files the station finds beside its own sources stay where they were: a service or session adapter module at <rel> that reads
 // import.meta.url gets the URL of station/<rel> in the Bundle (adapters/pi.ts → station/adapters/pi.ts, whose
 // ../pi-extensions/ is station/pi-extensions/), so package.mjs ships those files (adapters/*.mjs and *.py, the Pi
 // extensions, the skills) at the same paths. import.meta.main is true only in an entry. Any other import.meta use, an
-// import.meta.url outside service/ (its file is not in a Bundle), an import esbuild cannot resolve, or a dynamic
+// import.meta.url outside those roots (its file is not in a Bundle), an import esbuild cannot resolve, or a dynamic
 // import of a computed specifier (it would resolve against station/ at run time) fails the build — but one: the pf
 // kernel's source-mode verb loading (pf-cli kernel/command.ts), which never runs here because kernel/verbs-index.ts is
 // replaced by the table of the verb modules present, as bin/pf's build replaces it (packages/pf-cli/scripts/build.mjs).
@@ -33,6 +33,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 /** The repository root: esbuild's working directory, so the bundle's module comments name sources relative to it. */
 const repo = resolve(here, '..', '..', '..');
 export const service = resolve(here, '..', 'service');
+export const session = join(repo, 'packages', 'session', 'src');
 /** Output file → entry module under service/. */
 export const STATION_ENTRIES = Object.freeze({ 'station.mjs': 'src.ts' });
 
@@ -55,7 +56,7 @@ function verbsIndex() {
 
 /**
  * The esbuild plugin that keeps the sources meaning what they meant in the source tree (see the header): rewrites
- * import.meta.url of a service/ module to its station/ URL and import.meta.main of a non-entry module to false, writes
+ * import.meta.url of a service or session adapter module to its station/ URL and import.meta.main of a non-entry module to false, writes
  * the pf kernel's verb table, and refuses what the bundle could not serve.
  */
 export function stationSourcesPlugin(root, entries) {
@@ -72,12 +73,13 @@ export function stationSourcesPlugin(root, entries) {
           errors.push({ text: `${args.path}: a dynamic import of a computed specifier, which the station bundle cannot serve` });
         }
         if (!text.includes('import.meta.')) return errors.length ? { errors } : { contents: text, loader };
-        const rel = relative(root, args.path);
+        const adapter = args.path.startsWith(join(session, 'adapters') + sep);
+        const rel = relative(adapter ? session : root, args.path);
         const inService = !rel.startsWith('..') && !rel.split(sep).includes('node_modules');
         const contents = text.replace(metaPattern, (match, property) => {
           if (property === '.url' && inService) return `new URL(${JSON.stringify(`./${rel.split(sep).join('/')}`)}, import.meta.url).href`;
           if (property === '.main') return entryFiles.has(args.path) ? match : 'false';
-          errors.push({ text: `${match} in ${args.path}: the station bundle keeps only service/'s import.meta.url and import.meta.main` });
+          errors.push({ text: `${match} in ${args.path}: the station bundle keeps only service/'s and session adapters' import.meta.url and import.meta.main` });
           return match;
         });
         return errors.length ? { errors } : { contents, loader };

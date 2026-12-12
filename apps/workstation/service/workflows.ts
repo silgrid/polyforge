@@ -2,7 +2,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, readdir, realpath, rename, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join } from 'node:path';
-import type { Adapter, HostToolsLaunch } from './adapters/types.ts';
+import type { Adapter, HostToolsLaunch } from '../../../packages/session/src/adapters/types.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { ContractVersion, hasInstalledRecord, installedState, isFactorySource, keepMine, removeInstalled, restoreFactory, saveInstalled,

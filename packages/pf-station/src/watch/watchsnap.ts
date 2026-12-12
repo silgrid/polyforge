@@ -36,7 +36,7 @@ import {
   uncountedRewindCount,
   type Workflow,
 } from '@polyforge/pf-engine/driver/state';
-import type { LiveProgress } from '@polyforge/pf-engine/observe';
+import type { LiveProgress } from '../../../session/src/observe/index.ts';
 import { StatePaused, StateRunning, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { stepOriginRefusal } from '../guard/index.ts';

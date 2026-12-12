@@ -25,7 +25,7 @@ import {
   Task,
   promptSummary,
   reportTail,
-} from '@polyforge/pf-engine/task';
+} from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../routes/index.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, type StepCell } from '../step/index.ts';

@@ -8,15 +8,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
+import { allowAll, presets, sameAccess } from '../../../../packages/session/src/access/index.ts';
 import type { Catalog, CatalogModel, HarnessPicks } from '../../../../packages/contract/src/index.ts';
-import { claude } from '../adapters/fixtures/claude-adapter.ts';
-import { pi } from '../adapters/pi.ts';
+import { claude } from '../../../../packages/session/src/adapters/fixtures/claude-adapter.ts';
+import { pi } from '../../../../packages/session/src/adapters/pi.ts';
 import { readConfig } from '../config.ts';
-import type { Adapter } from '../adapters/types.ts';
+import type { Adapter } from '../../../../packages/session/src/adapters/types.ts';
 import { createSessionDefaults } from '../session-defaults.ts';
 import { createStation } from '../station.ts';
-import { SESSION_RULES } from '../adapters/session-rules.ts';
+import { SESSION_RULES } from '../../../../packages/session/src/adapters/session-rules.ts';
 
 const defaultsPath = '/api/settings/session-defaults';
 const origin = 'https://station.test';
@@ -59,7 +59,7 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const claudeDir = join(root, '.claude');
   await Promise.all([workspace, piDir, claudeDir].map(dir => mkdir(dir, { recursive: true })));
   for (const [name, path] of [['pi', env.PF_STATION_PI], ['claude', env.PF_STATION_CLAUDE]]) {
-    await copyFile(new URL(`../adapters/fixtures/${name}.mjs`, import.meta.url), path);
+    await copyFile(new URL(`../../../../packages/session/src/adapters/fixtures/${name}.mjs`, import.meta.url), path);
     await chmod(path, 0o700);
   }
   const nativePaths = [piDir, claudeDir].map(dir => join(dir, 'settings.json'));

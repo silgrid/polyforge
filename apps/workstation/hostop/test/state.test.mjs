@@ -6,7 +6,7 @@ import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { procStartTime } from '../../service/pi-extensions/common.ts';
+import { procStartTime } from '../../../../packages/session/src/pi-extensions/common.ts';
 import { claimHostOp, isHostOpOwnerAlive, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
 import { currentOwner } from '../state/platform.ts';
 

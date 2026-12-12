@@ -10,7 +10,7 @@ import assert from 'node:assert/strict';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { readSpawnJournal, type AskLine } from '@polyforge/pf-core/capsule';
-import * as harness from '@polyforge/pf-core/harness';
+import * as harness from '../../../session/src/harness/index.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import {
   assembleStepPrompt,
@@ -26,7 +26,7 @@ import {
   type PromptParts,
 } from '../../src/driver/prompt/index.ts';
 import type { driver } from '../../src/seams/index.ts';
-import { messageMarker, messageText } from '../../src/spawn/index.ts';
+import { messageMarker, messageText } from '../../../session/src/spawn/index.ts';
 import {
   CaptureSpawner,
   capsuleWithShippedBundle,

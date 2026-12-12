@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { Workflow, loadWorkflow, type StepSpec } from '../../src/driver/state/index.ts';
 import { newStepSpawnAdapter, type StepSpawnAdapter } from '../../src/driver/prompt/index.ts';
-import { piSubagents, type Capability, type Handle, type Params, type Spawner } from '../../src/spawn/index.ts';
+import { piSubagents, type Capability, type Handle, type Params, type Spawner } from '../../../session/src/spawn/index.ts';
 import * as stepcall from '../../src/stepcall/index.ts';
 
 /** The repository root (the Go testdata lives under it). */

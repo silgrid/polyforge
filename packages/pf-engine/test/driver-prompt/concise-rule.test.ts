@@ -7,7 +7,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFile } from 'node:fs/promises';
 import { basename, join } from 'node:path';
-import * as harness from '@polyforge/pf-core/harness';
+import * as harness from '../../../session/src/harness/index.ts';
 import { definitionHeading, newStepSpawnAdapter } from '../../src/driver/prompt/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import { writeAt, CaptureSpawner, capsuleWithShippedBundle, laneWorkflow, shippedBundleDirs, spawnEnv, type Cleanup } from './helpers.ts';

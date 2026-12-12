@@ -21,7 +21,7 @@ import { ERROR_CODES, go, type GoType, type api } from '../../../contract/index.
 import { PfError, asPfError } from '@polyforge/kernel';
 import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '@polyforge/pf-core/workflow';
 import { ModePlanReview } from './prep.ts';
-import { StateRunning, type Task } from '@polyforge/pf-engine/task';
+import { StateRunning, type Task } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';

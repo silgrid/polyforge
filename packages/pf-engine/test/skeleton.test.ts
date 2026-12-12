@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const packages = new URL('../../', import.meta.url);
 const wildcard = { source: './src/*/index.ts', default: './dist/*.mjs' };
 
-for (const name of ['pf-engine', 'pf-cli', 'harness', 'pf-station', 'pf-core']) {
+for (const name of ['pf-engine', 'pf-cli', 'pf-station', 'pf-core']) {
   test(`${name}: type module, wildcard exports`, { timeout: 10_000 }, () => {
     const pkg = JSON.parse(readFileSync(new URL(`${name}/package.json`, packages), 'utf8'));
     assert.equal(pkg.name, `@polyforge/${name}`);
@@ -16,6 +16,16 @@ for (const name of ['pf-engine', 'pf-cli', 'harness', 'pf-station', 'pf-core']) 
     assert.equal(typeof pkg.scripts.typecheck, 'string');
   });
 }
+
+test('session resolves to the shared harness entry', async () => {
+  const pkg = JSON.parse(readFileSync(new URL('session/package.json', packages), 'utf8'));
+  assert.equal(pkg.name, '@polyforge/session');
+  assert.equal(pkg.type, 'module');
+  assert.equal(typeof pkg.scripts['test:unit'], 'string');
+  assert.equal(typeof pkg.scripts.typecheck, 'string');
+  assert.equal(import.meta.resolve(pkg.name), new URL('session/src/index.ts', packages).href);
+  assert.equal((await import('@polyforge/session')).DispositionStarted, 'started');
+});
 
 test('kernel resolves to its source and exposes atomic writes, YAML and secret patterns', async () => {
   const url = import.meta.resolve('@polyforge/kernel');

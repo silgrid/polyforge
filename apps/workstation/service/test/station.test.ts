@@ -18,13 +18,13 @@ import { gunzipSync } from 'node:zlib';
 import { TurnRefused, WriteRefused } from '../../../../packages/contract/src/wire/client/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
 import { agentEvent, sse } from '../../../../packages/contract/src/wire/client/wire.ts';
-import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
-import type { Access } from '@polyforge/harness/access';
-import { DeliveryRefused } from '../adapters/types.ts';
-import type { Adapter, RuntimeInput } from '../adapters/types.ts';
+import { allowAll, presets, sameAccess } from '../../../../packages/session/src/access/index.ts';
+import type { Access } from '../../../../packages/session/src/access/index.ts';
+import { DeliveryRefused } from '../../../../packages/session/src/adapters/types.ts';
+import type { Adapter, RuntimeInput } from '../../../../packages/session/src/adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { createStation } from '../station.ts';
-import { SessionStore } from '../store.ts';
+import { SessionStore } from '../../../../packages/session/src/store.ts';
 import { maxUploadBytes } from '../uploads.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
 import { settingsStation } from './settings-station.ts';
@@ -280,7 +280,7 @@ async function seedClaude(t: TestContext, root: string, id: string, cwd: string)
   });
   const project = join(configDir, 'projects', 'fixture');
   await mkdir(project, { recursive: true });
-  const transcript = (await readFile(new URL('../adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8'))
+  const transcript = (await readFile(new URL('../../../../packages/session/src/adapters/fixtures/claude-fork.jsonl', import.meta.url), 'utf8'))
     .replaceAll('@SESSION@', id).replaceAll('@CWD@', cwd);
   await writeFile(join(project, `${id}.jsonl`), transcript);
   return { project, transcript };
@@ -483,7 +483,7 @@ test('Pi forks keep the active native prefix, projected tool history and source 
   assert.equal((await fork(raw, id, cookie, 'row')).status, 404);
   assert.equal(pi.calls.starts.length, 0);
   const runtime = join(state, 'sessions', id, 'runtime');
-  const transcript = (await readFile(new URL('../adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
+  const transcript = (await readFile(new URL('../../../../packages/session/src/adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
     .replace('28df7aba-8de0-40c6-83d8-788bfa4aaff8', id).replace('/fixture/project', workspace);
   const native = join(runtime, 'main.jsonl');
   await writeFile(native, transcript);
@@ -664,7 +664,7 @@ test('从此处编辑 continues a Pi session from before an earlier prompt throu
   const cookie = await stationCookie(raw);
   const { id } = await api.create('pi', workspace);
   const native = join(state, 'sessions', id, 'runtime', 'main.jsonl');
-  const transcript = (await readFile(new URL('../adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
+  const transcript = (await readFile(new URL('../../../../packages/session/src/adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
     .replace('28df7aba-8de0-40c6-83d8-788bfa4aaff8', id).replace('/fixture/project', workspace);
   await writeFile(native, transcript);
   const rows = await seedHistory(state, id, [
@@ -714,7 +714,7 @@ test('从此处编辑 of an idle session waits for its runtime still starting; b
   const cookie = await stationCookie(raw);
   const { id } = await api.create('pi', workspace);
   const native = join(state, 'sessions', id, 'runtime', 'main.jsonl');
-  await writeFile(native, (await readFile(new URL('../adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
+  await writeFile(native, (await readFile(new URL('../../../../packages/session/src/adapters/fixtures/pi-fork.jsonl', import.meta.url), 'utf8'))
     .replace('28df7aba-8de0-40c6-83d8-788bfa4aaff8', id).replace('/fixture/project', workspace));
   const rows = await seedHistory(state, id, [
     ['user', text('第一条')], ['assistant', text('答复')], ['user', [...text('看图'), { type: 'image' }]], ['assistant', text('看过了')],

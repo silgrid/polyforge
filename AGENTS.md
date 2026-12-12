@@ -163,8 +163,8 @@ keeps one row per rule and every path and test a row names real.
 | Scope | review | — |
 | Resumable capsules | test | the kill -9 suite `test/suites/kill9.d/`, run by the merge gate; `TestSuiteListsNameExistingTests` keeps its names real |
 | Runtime locking | review | no check yet |
-| No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/pf-engine/test/runtime-proc/env.test.ts`; station reach by assembly and principal: `packages/contract/test/reach.test.ts`; aihub entry points: review |
-| Supervision | test | the Linux units' restart policy, `apps/workstation/hostop/test/approved-setup-binding.test.mjs`; the spawned environment's allowlist, `packages/pf-engine/test/runtime-proc/env.test.ts` |
+| No aihub credentials in step agents | test, review | the step environment's allowlist, `packages/session/test/runtime-proc/env.test.ts`; station reach by assembly and principal: `packages/contract/test/reach.test.ts`; aihub entry points: review |
+| Supervision | test | the Linux units' restart policy, `apps/workstation/hostop/test/approved-setup-binding.test.mjs`; the spawned environment's allowlist, `packages/session/test/runtime-proc/env.test.ts` |
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | some checks' rows in `skills/polyforge/verbs/doctor.md` are pinned (`packages/pf-cli/test/verbs-doctor/host.test.ts`); the rest: review |
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestPF344TicketRefCIJob` pins its name); a maintainer's direct push: review |

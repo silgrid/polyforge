@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { readEventsFile } from '../../src/observe/events.ts';
+import { readEventsFile } from '../../../session/src/observe/events.ts';
 import type { UsageSummary } from '../../src/stepcall/index.ts';
 import { run } from '../../src/driver/loop/driver.ts';
 import { FailExitOther } from '../../src/driver/state/index.ts';

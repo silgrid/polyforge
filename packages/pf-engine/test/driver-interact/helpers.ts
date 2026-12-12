@@ -12,7 +12,7 @@ import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { decode, go, marshal } from '../../../contract/index.ts';
 import type { TestContext } from 'node:test';
 import type { driver } from '../../src/seams/index.ts';
-import { Link } from '../../src/supervise/index.ts';
+import { Link } from '../../../session/src/supervise/index.ts';
 import { currentSpawnN } from '../../src/driver/loop/index.ts';
 import { markerKeys } from '../../src/driver/prompt/index.ts';
 import {

@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/subagent-settings.ts, apps/workstation/service/station.ts, apps/workstation/service/pi-extensions.ts, apps/workstation/service/pi-extensions/subagents/settings.ts
+// carries: apps/workstation/service/subagent-settings.ts, apps/workstation/service/station.ts, packages/session/src/pi-extensions.ts, packages/session/src/pi-extensions/subagents/settings.ts
 // 设置 → Harness → 子代理 on the host: per-harness persistence in the state directory, Pi's effective values published to
 // the extensions' data root, the host default chain's resolution and its fallback, the route, and a native start without the subagents
 // extension when it is turned off. pf is the settings fixture (test/settings-station.ts); no Pi needed.
@@ -11,10 +11,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
 import type { Catalog } from '../../../../packages/contract/src/index.ts';
-import { claude } from '../adapters/fixtures/claude-adapter.ts';
+import { claude } from '../../../../packages/session/src/adapters/fixtures/claude-adapter.ts';
 import { readConfig } from '../config.ts';
-import type { Adapter } from '../adapters/types.ts';
-import { createPiExtensions } from '../pi-extensions.ts';
+import type { Adapter } from '../../../../packages/session/src/adapters/types.ts';
+import { createPiExtensions } from '../../../../packages/session/src/pi-extensions.ts';
 import { createSubagentSettings, resolvePiModel } from '../subagent-settings.ts';
 import { createStation } from '../station.ts';
 import { offlinePf } from '../station-pf.ts';

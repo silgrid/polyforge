@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '../adapters/types.ts';
+import type { Adapter } from '../../../../packages/session/src/adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { createGitHub } from '../github.ts';
 import type { GitHubTimeouts } from '../github.ts';

@@ -55,7 +55,7 @@ func TestV1S22LocalGitlinkPrecheckAndRetryBackoff(t *testing.T) {
 
 	// The retries back off. A refused push sets the next retry of the same
 	// Version 10s after the first refusal, doubling per refusal (refusal i,
-	// counted from 0, waits 10s·2^i; packages/pf-engine/src/observe/
+	// counted from 0, waits 10s·2^i; packages/session/src/observe/
 	// monitor.ts onPushResult), while a NEWER Version is pushed at once by
 	// design (schedulePush) — the execution moves through several Versions
 	// between fix's acceptance and review's start (v2, v3, v4 within half a

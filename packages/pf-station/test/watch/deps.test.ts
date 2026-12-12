@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
-import type { Observe } from '@polyforge/pf-engine/observe';
+import type { Observe } from '../../../session/src/observe/index.ts';
 import { Router, type Cell } from '../../src/routes/index.ts';
 import type { LeaseSnapCache } from '../../src/resources/index.ts';
 import { WATCH_ROUTES, registerWatch, type LeaseSnaps, type WatchFace, type WatchObserve } from '../../src/watch/index.ts';

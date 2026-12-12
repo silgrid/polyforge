@@ -13,7 +13,7 @@ import type * as capsule from '@polyforge/pf-core/capsule';
 import type * as config from '@polyforge/pf-core/config';
 import type { Opts as GitOpts } from '../gitops/index.ts';
 import type { JobState } from '../runtime/state/index.ts';
-import type { Handle, Spawner as SpawnSpawner } from '../spawn/index.ts';
+import type { Handle, Spawner as SpawnSpawner } from '../../../session/src/spawn/index.ts';
 
 // ---------------------------------------------------------------------------
 // runtime.go

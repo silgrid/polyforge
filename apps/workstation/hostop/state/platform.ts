@@ -1,6 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
-import { parseProcStat } from '../../service/pi-extensions/common.ts';
+import { parseProcStat } from '../../../../packages/session/src/pi-extensions/common.ts';
 
 export interface HostOpOwner {
   pid: number;

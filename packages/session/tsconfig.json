@@ -1,0 +1,14 @@
+{
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2024", "ESNext.Promise", "ESNext.Array"],
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "types": [
+      "node"
+    ]
+  },
+  "include": ["src", "test", "../../apps/workstation/service/test/node-24.d.ts"],
+  // The guard uses Pi's runtime types; node runs its suites by type stripping (test:unit).
+  "exclude": ["test/stepagentassets"]
+}

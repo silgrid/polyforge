@@ -8,13 +8,13 @@ import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { readHostConfig } from './cells.ts';
 import type { Pf } from './station-pf.ts';
-import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from './pi-extensions/subagents/settings.ts';
-import type { SubagentModel } from './pi-extensions/subagents/settings.ts';
+import { SUBAGENT_LIMIT, isSubagentLimit, subagentSettingsFile } from '../../../packages/session/src/pi-extensions/subagents/settings.ts';
+import type { SubagentModel } from '../../../packages/session/src/pi-extensions/subagents/settings.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
-import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from './subagent-types.ts';
-import type { TypesListing } from './subagent-types.ts';
-import { isHarness } from './store.ts';
-import type { Harness } from './store.ts';
+import { compileClaudeAgents, publishClaudeAgents, readTypes, typesNameDefault, typesSnapshot, writeType } from '../../../packages/session/src/subagent-types.ts';
+import type { TypesListing } from '../../../packages/session/src/subagent-types.ts';
+import { isHarness } from '../../../packages/session/src/store.ts';
+import type { Harness } from '../../../packages/session/src/store.ts';
 import { errorText } from '@polyforge/kernel';
 
 /**

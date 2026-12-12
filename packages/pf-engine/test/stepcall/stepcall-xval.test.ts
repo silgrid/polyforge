@@ -21,7 +21,7 @@ import {
   renderSection, resolveRefs, waivers, type Header,
 } from '@polyforge/pf-engine/stepcall';
 import { readAsks } from '@polyforge/pf-core/capsule';
-import { checkAny, normalizeDecoded } from '../../src/sessionjsonl/goio.ts';
+import { checkAny, normalizeDecoded } from '../../../session/src/sessionjsonl/goio.ts';
 import { Gen, NUMBERS, STRINGS, b64, bytes, genOp, goTable, js, member, unb64 } from './xvalkit.ts';
 
 /** Go's answers, frozen (frozengo.ts). */

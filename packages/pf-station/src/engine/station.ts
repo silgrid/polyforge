@@ -30,7 +30,7 @@ import { Router, type Cell, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
 import { STEP_ROUTES, registerStep } from '../step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
-import { Slots } from '@polyforge/pf-engine/task';
+import { Slots } from '../../../session/src/task/index.ts';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
 import { defaultMaxConcurrentJobs, probePython, resolvePython } from '@polyforge/pf-core/config';
 import { lookPath } from '@polyforge/kernel';

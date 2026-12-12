@@ -5,7 +5,7 @@
 import type { protocol } from '../../../contract/index.ts';
 import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import { asPfError, errorText } from '@polyforge/kernel';
-import { EvDaemonRestarted, EvSubmitRejected } from '@polyforge/pf-engine/observe';
+import { EvDaemonRestarted, EvSubmitRejected } from '../../../session/src/observe/index.ts';
 
 import type { JobsCell } from './deps.ts';
 

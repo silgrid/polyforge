@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import type { driver } from '../../src/seams/index.ts';
-import { Link } from '../../src/supervise/index.ts';
+import { Link } from '../../../session/src/supervise/index.ts';
 import { StatusDone, StatusBlocked as HandoffBlocked, StatusFail, type Handoff } from '../../src/stepcall/index.ts';
 import { FailExitHost, FailExitModel, Workflow, type DriverCore, type StepSpec } from '../../src/driver/state/index.ts';
 import { ExitedError } from '../../src/driver/prompt/index.ts';

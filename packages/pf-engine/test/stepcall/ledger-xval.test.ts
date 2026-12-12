@@ -30,7 +30,7 @@ import {
   writesUnfinished, Op,
 } from '@polyforge/pf-engine/stepcall';
 import { wrapAttrs } from '@polyforge/pf-engine/pendingwrites';
-import { checkAny, normalizeDecoded } from '../../src/sessionjsonl/goio.ts';
+import { checkAny, normalizeDecoded } from '../../../session/src/sessionjsonl/goio.ts';
 import { Gen, INTS, INVALID, RAWS, STEPS, STRINGS, b64, bytes, genHandoff, genOp, goTable, js, member, unb64 } from './xvalkit.ts';
 
 /** Go's answers, frozen (frozengo.ts). */

@@ -2,14 +2,14 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { HostResources } from '../../../packages/contract/src/index.ts';
-import { savedRegistry } from './harnesses.ts';
+import { savedRegistry } from '../../../packages/session/src/harnesses.ts';
 import { readHostResources } from './host-resources.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
 import { nativeLinuxHealth } from './native-health.ts';
 import type { NativeLinuxHealthOptions, NativeServices, TailscaleHealth } from './native-health.ts';
 import { messageOf, networkReason, reapRecorded, redactedTail, runLong, seconds, urlCredentials } from './tool-install.ts';
-import type { HarnessNodeView } from './harnesses.ts';
+import type { HarnessNodeView } from '../../../packages/session/src/harnesses.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
 // Run doctor's synchronous filesystem walks off the page server. Native checks do not run prunes.

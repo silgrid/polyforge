@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../adapters/types.ts';
+import type { Adapter } from '../../../../packages/session/src/adapters/types.ts';
 import { readConfig } from '../config.ts';
 import { createGitIdentity, normalizeRemote, rulePatterns, supportsHasconfig, withoutRule } from '../git-identity.ts';
 import type { GitIdentityStatus } from '../git-identity.ts';

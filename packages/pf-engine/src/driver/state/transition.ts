@@ -21,7 +21,7 @@ import { writeAsync, asError, WrappedError } from '@polyforge/kernel';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { decode, go, marshal, marshalIndent } from '../../../../contract/index.ts';
 import type { driver } from '../../seams/index.ts';
-import type { ExecCommitted } from '../../supervise/index.ts';
+import type { ExecCommitted } from '../../../../session/src/supervise/index.ts';
 import { StatusFixup } from '../../stepcall/handoff.ts';
 import { setStep, stepOf, type DriverCore } from './core.ts';
 import { parseOutput, rewindActivated, rewindTargetCause, stamp, verdictFor, capsuleIDFor } from './driver.ts';

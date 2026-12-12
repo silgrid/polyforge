@@ -24,7 +24,7 @@ import { ERROR_CODES, formatTime, go, type GoType, type api, wistatus } from '..
 import { asPfError } from '@polyforge/kernel';
 import { AnalysisRedoPrefix, analysisRedoRequestID, analysisUnconfirmed, dropPlanReviewSection, prepareAnalysisRedo, requiresAcceptance } from '@polyforge/pf-core/workflow';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { terminal } from '@polyforge/pf-engine/task';
+import { terminal } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, type RouteRequest } from '../routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';

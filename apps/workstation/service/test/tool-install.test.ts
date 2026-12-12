@@ -14,7 +14,7 @@ import {
   runLong, signalGroup, StepFailure, urlCredentials,
 } from '../tool-install.ts';
 import type { Origin } from '../tool-install.ts';
-import { procStat } from '../pi-extensions/common.ts';
+import { procStat } from '../../../../packages/session/src/pi-extensions/common.ts';
 
 const linux = { skip: process.platform !== 'linux' && 'needs /proc and process groups', timeout: 30_000 };
 const origin: Origin = { host: 'example.test', name: 'Example', size: bytes => `${bytes} 字节`, stallHint: true };

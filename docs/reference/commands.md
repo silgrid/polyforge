@@ -3397,7 +3397,7 @@ the global config.
 
 **A step's environment** is an explicit allow-list of the station's own
 environment (defined once, `daemonEnvNames` in
-`packages/pf-engine/src/runtime/proc/env.ts`): `PATH`, `HOME`, `USER`,
+`packages/session/src/runtime/proc/env.ts`): `PATH`, `HOME`, `USER`,
 `LOGNAME`, `SHELL`, `LANG`, `LC_*`, `TZ`, `TMPDIR`, `PWD`, the proxy
 variables (`http_proxy`, `https_proxy`, `no_proxy`, `all_proxy`, upper
 and lower case), `SSL_CERT_FILE`, `SSL_CERT_DIR`, `npm_config_registry`,

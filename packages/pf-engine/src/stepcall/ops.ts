@@ -10,7 +10,7 @@ import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { go, marshal, type GoType, api, wistatus } from '../../../contract/index.ts';
 import { Relation } from '@polyforge/pf-core/aihub';
 import { WrappedError } from '@polyforge/kernel';
-import { jsonValid, unmarshalAny } from '../sessionjsonl/goio.ts';
+import { jsonValid, unmarshalAny } from '../../../session/src/sessionjsonl/goio.ts';
 import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 
 // The hub verbs (`pf step hub <verb>`; a call line's verb is VerbHubPrefix + the verb).

@@ -19,7 +19,7 @@ import {
 } from '@polyforge/pf-engine/runtime/core';
 import { recoverLifecycle, recoverSeams } from '@polyforge/pf-engine/runtime/recover';
 import { StatePaused, jobOf } from '@polyforge/pf-engine/runtime/state';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../../session/src/supervise/index.ts';
 import { FileHub } from './filehub.ts';
 import { fakeDriver } from './fakedriver.ts';
 

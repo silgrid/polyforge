@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { PfError } from '@polyforge/kernel';
-import { ReporterMachine, type Task } from '@polyforge/pf-engine/task';
+import { ReporterMachine, type Task } from '../../../session/src/task/index.ts';
 import { T, World, waitFor } from './fixtures.ts';
 
 test('TaskSpawnListShowCancel: the list row carries the bounded summary only; cancel ends it interrupted; unknown is 404', T, async () => {
