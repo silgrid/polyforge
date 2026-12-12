@@ -64,13 +64,20 @@ test('light card follows the reference hierarchy and stays inset at the lower le
   await expect(update).toHaveCSS('background-color', 'rgb(36, 36, 40)');
   await expect(update).toHaveCSS('color', 'rgb(255, 255, 255)');
   const [c, t, b, n, l, u] = await Promise.all([card, title, body, notes, later, update].map(el => el.boundingBox()));
-  expect(c!.x).toBeGreaterThanOrEqual(12);
-  expect(c!.x).toBeLessThanOrEqual(24);
-  expect(306 - c!.y - c!.height).toBeCloseTo(c!.x, 0);
-  expect(c!.width).toBeGreaterThan(340);
-  expect(c!.width).toBeLessThan(420);
+  expect(c!.x).toBeCloseTo(10, -1);
+  expect(c!.x + c!.width).toBeCloseTo(441, -1);
+  expect(c!.y).toBeCloseTo(18, -1);
+  expect(c!.y + c!.height).toBeCloseTo(293, -1);
+  expect(t!.x).toBeCloseTo(36, -1);
   expect(t!.x - c!.x).toBeCloseTo(25, 0);
   expect(t!.y - c!.y).toBeCloseTo(25, 0);
+  await expect(title).toHaveCSS('font-size', '28px');
+  for (const element of [body, notes, later, update]) await expect(element).toHaveCSS('font-size', '24px');
+  await expect(update).toHaveCSS('border-radius', '16px');
+  expect(u!.x).toBeCloseTo(247, -1);
+  expect(u!.y).toBeCloseTo(220, -1);
+  expect(u!.width).toBeCloseTo(169, -1);
+  expect(u!.height).toBeCloseTo(57, -1);
   expect([b!.x, n!.x]).toEqual([t!.x, t!.x]);
   expect(b!.height).toBe(2 * parseFloat(await body.evaluate(el => getComputedStyle(el).lineHeight)));
   expect(b!.y).toBeGreaterThan(t!.y + t!.height);
@@ -92,6 +99,8 @@ test('a long dev build fits a narrow dark window; only a real channel with notes
   await expect(card.getByRole('link')).toHaveCount(0);
   await expect(card).toHaveCSS('background-color', 'rgb(26, 26, 28)');
   await expect(card.getByRole('heading')).toHaveCSS('color', 'rgb(232, 232, 235)');
+  await expect(card.getByRole('heading')).toHaveCSS('font-size', '22px');
+  await expect(description).toHaveCSS('font-size', '16px');
   const wrapping = await description.evaluate(el => ({ lines: el.clientHeight / parseFloat(getComputedStyle(el).lineHeight),
     content: el.scrollWidth, width: el.clientWidth }));
   expect(wrapping.lines).toBeGreaterThan(2);
@@ -99,10 +108,13 @@ test('a long dev build fits a narrow dark window; only a real channel with notes
   const bounds = (await card.boundingBox())!;
   expect(bounds.x + bounds.width).toBeLessThan(260);
   expect(bounds.y).toBeGreaterThan(0);
+  expect(await card.evaluate(el => el.scrollHeight === el.clientHeight && el.scrollWidth === el.clientWidth)).toBe(true);
   const later = (await card.getByRole('button', { name: '稍后' }).boundingBox())!;
   const update = (await card.getByRole('button', { name: '更新并重启' }).boundingBox())!;
+  expect(update.height).toBeGreaterThanOrEqual(40);
   expect(later.y).toBeCloseTo(update.y, 0);
   expect(update.x + update.width).toBeLessThan(bounds.x + bounds.width);
+  expect(update.y + update.height).toBeLessThan(bounds.y + bounds.height);
   await page.screenshot({ path: testInfo.outputPath('dark-narrow-dev.png'), style: 'main { visibility: hidden }' });
   await page.goto(`${url}?show&candidate=rc`);
   await expect(card.getByText(/版本 0\.3\.0-rc\.5 /)).toBeVisible();

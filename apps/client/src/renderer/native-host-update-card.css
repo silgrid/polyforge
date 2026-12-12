@@ -1,24 +1,25 @@
 .native-host-update-card {
   position: fixed;
   z-index: 20;
-  inset: auto auto max(16px, var(--pf-safe-bottom)) 16px;
-  width: min(396px, calc(100% - 32px));
-  max-height: calc(100dvh - 16px - max(16px, var(--pf-safe-bottom)));
+  --update-card-bottom: max(13px, var(--pf-safe-bottom));
+  inset: auto auto var(--update-card-bottom) 10px;
+  width: min(430px, calc(100% - 16px));
+  max-height: calc(100dvh - 10px - var(--update-card-bottom));
   overflow: auto;
   overflow-wrap: anywhere;
   padding: clamp(12px, 6vw, 24px);
+  padding-bottom: 15px;
   border: 1px solid var(--line);
   border-radius: 16px;
   background: var(--surface);
   color: var(--text);
   box-shadow: var(--shadow);
-  font-size: calc(16px * var(--pf-ui-scale, 1));
-  line-height: 1.5;
+  font-size: clamp(calc(16px * var(--pf-ui-scale, 1)), calc(6vw * var(--pf-ui-scale, 1)), calc(24px * var(--pf-ui-scale, 1)));
+  line-height: 1.25;
 }
 .native-host-update-card h2 {
-  font-size: calc(22px * var(--pf-ui-scale, 1));
+  font-size: clamp(calc(22px * var(--pf-ui-scale, 1)), calc(7vw * var(--pf-ui-scale, 1)), calc(28px * var(--pf-ui-scale, 1)));
   font-weight: 700;
-  line-height: 1.3;
 }
 .native-host-update-summary { margin-top: 12px; max-width: 14em; color: var(--muted); }
 .native-host-update-source, .native-host-update-status {
@@ -34,15 +35,15 @@
   flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
-  margin-top: 24px;
+  margin-top: clamp(24px, 7vw, 30px);
 }
 .native-host-update-actions button {
   max-width: 100%;
-  min-height: 40px;
-  padding: 8px 14px;
+  min-height: clamp(40px, 13vw, 56px);
+  padding: 8px clamp(14px, 5.5vw, 24px);
   border: 0;
-  border-radius: 10px;
-  line-height: 1.5;
+  border-radius: clamp(10px, 3.6vw, 16px);
+  line-height: inherit;
 }
 .native-host-update-actions .native-host-update-later { background: transparent; color: var(--muted); }
 .native-host-update-actions .native-host-update-later:hover:not(:disabled) { background: var(--hover); color: var(--text); }
