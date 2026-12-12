@@ -163,7 +163,11 @@ blocks another root uninstall. For an ordinary-account installation, the
 desktop prompts once to run the installed system uninstall helper, then
 cleans up the installation as the original account. If interrupted,
 reconnect as that account and choose **重试原操作** (retry the original
-operation). Once only file cleanup remains, no password is needed.
+operation). The system helper disables both units before removing their
+files and reloading systemd. Updating the host bundle does not replace
+an earlier dev-installed system helper; if that helper stalls at disable,
+ask the host administrator to repair it before retrying the same operation.
+Once only file cleanup remains, no password is needed.
 Deleting data and managing the root archive are not offered by this flow. Removing a host from the desktop list is a separate
 operation and leaves the host unchanged.
 
