@@ -1,3 +1,42 @@
+## 车道格式 1
+
+每个车道目录有 `LANE.md`，开头用两行 `---` 包围 YAML，下面是 Markdown。头的契约是 `@polyforge/contract` 的 `LaneHeader`，其他版本拒读。例：
+
+```yaml
+---
+format: 1
+lane: sample
+summary: 提交前检查
+steps:
+  - id: check
+    run: session
+    brief: steps/check.md
+    budget: 30m
+    owes: [{file: artifacts/report.md}, {evidence: fast}, {handoff: verdict}]
+  - id: align
+    run: tool:sync
+    brief: steps/conflict.md
+    back: [check]
+---
+```
+
+| 键 | 格式与作用 |
+|---|---|
+| `lane`, `format`, `summary`, `steps` | 必填：目录名、整数 1、摘要、非空步骤列表。 |
+| `max_rework`, `exclusive` | 非负整数（默认 2）；布尔，是否同项目独占。 |
+| `acceptance`, `fits` | `required`（默认）或 `none`（不要求验收与分析）；`{conf_paths: micro_path}` 指定适用范围。 |
+| `branch`, `params` | 子票分支模板；参数名到字符串默认值的映射。 |
+| `steps[].id`, `run` | 必填，唯一 `[a-z][a-z0-9-]*`；`session`、`tool:sync`、`tool:publish` 或 `tool:merge`。 |
+| `brief`, `budget` | 会话必填相对文件路径，sync 可带冲突说明；时限如 `1h30m`（h/m/s/ms），省略用主机设置。 |
+| `back` | 目标 id 数组，供画返工箭头、管家参考，守卫不判。主路径按列表顺序。 |
+| `owes` | 单键对象数组（也可 `file:路径` 等字符串）：`file` 文件，`evidence` 证据标签，`handoff` 交接头字段。 |
+| `access`, `hub` | 权限 `files`、`network`、`deny`；`hub.verbs` 列步骤可用动词，`hub.attrs` 列可写属性。 |
+
+正文按 `## 目标`、`## 正常路径`、`## 步骤`、`## 何时问人`、`## 硬底线`、`## 返工与停票` 写；校验不判断正文和顺序是否合理。
+步骤在会话内用 `pf step plan` 取计划、`pf step run` 留带标签和提交的证据、`pf step handoff` 交接（done/fail/ask）；管家用 `pf run check` 核对 owes，不拿正文自述当证据。
+
+工作空间 `.polyforge/workflows/<lane>` 优先。安装生成用户副本，恢复删除副本或重新安装，不合并；认领时冻结 `LANE.md` 和说明文件。出厂共享说明路径 `_shared/steps/…` 相对工厂根，复制或快照后相对车道根。
+
 # Workflow contract — reference (contract 2)
 
 The normative contract between a workflow lane and the daemon that runs
