@@ -3,7 +3,7 @@ import type { ChildProcessByStdio } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { closeSync, constants, existsSync, openSync, readlinkSync } from 'node:fs';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { dirname, isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
 import { authorizedCwd } from './config.ts';
 import { relativeNames } from './files.ts';
@@ -40,18 +40,15 @@ const frameBytes = 8192;
 const python = '/usr/bin/python3';
 const bash = '/bin/bash';
 
-/**
- * The terminal's rcfile, in place of ~/.bashrc (Bash runs with --rcfile; Debian's and Ubuntu's Bash read
- * /etc/bash.bashrc before it). Its own defaults first — a coloured prompt with the git branch, dircolors' colours for ls
- * and grep, history appended to ~/.bash_history — then the owner's ~/.bashrc, whose prompt and aliases win; last, PATH
- * goes back to the service's value (~/.local/bin first), so a terminal finds the same tools a step and an agent do. A
- * hook the owner's rc installs (a PROMPT_COMMAND) may still change PATH later; that is theirs.
- */
-export const terminalRc = String.raw`__pf_service=$(declare -p PATH 2>/dev/null)
+const linuxColors = String.raw`command -v dircolors >/dev/null 2>&1 && eval "$(dircolors -b)"
+alias ls='ls --color=auto' grep='grep --color=auto'`;
+
+// Owner aliases and prompt win; restore PATH so the rc cannot hide the service's tools at startup.
+function terminalRc(colors: string): string {
+  return String.raw`__pf_service=$(declare -p PATH 2>/dev/null)
 __pf_branch() { local b; b=$(git symbolic-ref --quiet --short HEAD 2>/dev/null); case $? in 0) ;; 1) b=$(git rev-parse --short HEAD 2>/dev/null) || return 0 ;; *) return 0 ;; esac; printf ' (%s)' "$b"; }
 PS1='\[\e[1;34m\]\w\[\e[0;33m\]$(__pf_branch)\[\e[0m\] \$ '
-command -v dircolors >/dev/null 2>&1 && eval "$(dircolors -b)"
-alias ls='ls --color=auto' grep='grep --color=auto'
+${colors}
 HISTFILE=~/.bash_history HISTCONTROL=ignoreboth HISTSIZE=10000 HISTFILESIZE=10000 PROMPT_COMMAND='history -a'
 shopt -s histappend
 [ -f ~/.bashrc ] && . ~/.bashrc
@@ -59,6 +56,7 @@ eval "$__pf_service"
 unset __pf_service
 exec 3<&-
 `;
+}
 
 // The Linux helper owns the PTY, terminal size, and child reaping. Its stdin
 // closes even if Node dies. Marking it as a subreaper gives it ownership of
@@ -223,11 +221,22 @@ function pin(dir: string, refusal: HttpError): number {
   throw refusal;
 }
 
-/** The session's directory, inside the workspace. */
-function pinCwd(workspace: string, path: string): number {
+function sessionDirectory(workspace: string, path: string): string {
   const cwd = authorizedCwd(workspace, path);
   if (!cwd) throw new HttpError(403, 'Session directory must resolve inside the workstation workspace.');
-  return pin(cwd, new HttpError(409, 'Session directory changed while opening the terminal.'));
+  return cwd;
+}
+
+function pinDarwin(dir: string, refusal: HttpError, folder?: string): number {
+  // Darwin's O_NOFOLLOW_ANY (not exposed by Node) rejects symlinks in *every* component in one open.
+  try {
+    return openSync(folder === undefined ? dir : join(dir, folder), constants.O_RDONLY | constants.O_DIRECTORY | 0x20000000);
+  } catch (error) {
+    if (folder === undefined) throw refusal;
+    const code = (error as NodeJS.ErrnoException).code;
+    if (code === 'EACCES' || code === 'EPERM') throw new HttpError(403, 'Cannot open the terminal in this folder.');
+    throw new HttpError(404, 'Terminal folder not found.');
+  }
 }
 
 /**
@@ -346,10 +355,11 @@ export class WorkspaceShell {
   private closing = false;
 
   constructor(workspace: string, isActive: (token: string) => boolean,
-    options: { detachedMs?: number; replayBytes?: number; lifetimeMs?: number; sessionRoot?: (cwd: string) => string } = {}) {
+    options: { detachedMs?: number; replayBytes?: number; lifetimeMs?: number; sessionRoot?: (cwd: string) => string; darwinPty?: string } = {}) {
     this.workspace = workspace;
     this.active = isActive;
     this.sessionRoot = options.sessionRoot ?? (() => workspace);
+    this.darwinPty = options.darwinPty;
     this.detachedMs = options.detachedMs ?? detachedGraceMs;
     this.replayBytes = options.replayBytes ?? replayBytes;
     this.lifetimeMs = options.lifetimeMs ?? terminalLifetimeMs;
@@ -357,6 +367,7 @@ export class WorkspaceShell {
 
   private readonly workspace: string;
   private readonly sessionRoot: (cwd: string) => string;
+  private readonly darwinPty?: string;
   private readonly active: (token: string) => boolean;
   private readonly detachedMs: number;
   private readonly replayBytes: number;
@@ -466,8 +477,9 @@ export class WorkspaceShell {
       throw new HttpError(400, 'Expected a folder relative to the session directory.');
     }
     this.revokeInactive();
-    if (process.platform !== 'linux' || !existsSync(python) || !existsSync(bash)) {
-      throw new HttpError(503, 'Linux terminal support is unavailable.');
+    const pty = process.platform === 'darwin' ? this.darwinPty : undefined;
+    if (!existsSync(bash) || (pty ? !existsSync(pty) : process.platform !== 'linux' || !existsSync(python))) {
+      throw new HttpError(503, process.platform === 'darwin' ? 'Darwin terminal support is unavailable.' : 'Linux terminal support is unavailable.');
     }
     if (this.shells.size >= maxWorkspaceShells) {
       const detached = [...this.shells.values()].filter(shell => !shell.stopping && !shell.sink).length;
@@ -476,9 +488,11 @@ export class WorkspaceShell {
     }
     const home = homedir();
     if (!isAbsolute(home)) throw new HttpError(503, 'The workstation HOME is unavailable.');
-    const pinned = sessionCwd === undefined ? pin(this.workspace, new HttpError(503, '工作空间根目录不可用，终端未启动。'))
-      : pinCwd(this.sessionRoot(sessionCwd), sessionCwd);
-    const cwd = folder === undefined ? pinned : pinBelow(pinned, folder);
+    const dir = sessionCwd === undefined ? this.workspace : sessionDirectory(this.sessionRoot(sessionCwd), sessionCwd);
+    const refusal = sessionCwd === undefined ? new HttpError(503, '工作空间根目录不可用，终端未启动。')
+      : new HttpError(409, 'Session directory changed while opening the terminal.');
+    const pinned = pty ? pinDarwin(dir, refusal, folder) : pin(dir, refusal);
+    const cwd = !pty && folder !== undefined ? pinBelow(pinned, folder) : pinned;
     const id = randomUUID();
     let child: Shell['child'];
     try {
@@ -487,11 +501,21 @@ export class WorkspaceShell {
       // use (station-pf.ts), so `pf --profile <cell>` in the terminal finds the host's Cells as the host does. A host that runs
       // as root has IS_SANDBOX=1 in its container environment; the terminal keeps it, as Claude Code's root check needs it.
       const passed = Object.fromEntries([...pfConfigEnvironment, 'IS_SANDBOX'].flatMap(key => process.env[key] === undefined ? [] : [[key, process.env[key]]]));
-      const path = withUserBin({ PATH: '/usr/local/bin:/usr/bin:/bin' }, home).PATH!;
+      const systemPath = '/usr/local/bin:/usr/bin:/bin';
+      const path = withUserBin({ PATH: pty ? `${dirname(pty)}:${systemPath}` : systemPath }, home).PATH!;
       // `pf` in the terminal starts from Node's compile cache, the one the station's step agents use (compile-cache.ts).
       // PF_STATION_SESSION=terminal (preview.ts sessionMarker): 端口 names the terminal for a server started there.
-      child = spawn(python, ['-I', '-c', helper, String(dimensions.cols), String(dimensions.rows), home, path, terminalRc], {
-        cwd: '/', env: { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...passed, ...nodeCompileCacheEnv(), [sessionMarker]: 'terminal' },
+      const env = { ...passed, ...nodeCompileCacheEnv(), [sessionMarker]: 'terminal' };
+      const size = [String(dimensions.cols), String(dimensions.rows)];
+      // The here-string needs no persistent rc file and leaves stdin free for terminal input.
+      const args = pty
+        ? ['--cwd-fd=3', ...size, bash, '--noprofile', '--norc', '-c',
+          'exec /bin/bash --noprofile --rcfile /dev/fd/3 -i 3<<<"$1"', bash, terminalRc("alias ls='ls -G'")]
+        : ['-I', '-c', helper, ...size, home, path, terminalRc(linuxColors)];
+      child = spawn(pty ?? python, args, {
+        cwd: '/', env: pty
+          ? { ...env, HOME: home, SHELL: bash, TERM: 'xterm-256color', COLORTERM: 'truecolor', LANG: 'en_US.UTF-8', PATH: path }
+          : { PATH: '/usr/bin:/bin', LANG: 'C.UTF-8', ...env },
         stdio: ['pipe', 'pipe', 'ignore', cwd],
       }) as Shell['child']; // The extra cwd descriptor falls outside Node's three-stream overloads.
     } finally {
@@ -548,8 +572,7 @@ export class WorkspaceShell {
   }
 
   /**
-   * Stops every terminal before a workstation update (exit reason `update`) and resolves once their processes are
-   * gone, so the update's maintenance lease no longer finds one. Returns how many were running.
+   * The update's maintenance lease waits for the terminal helpers to exit.
    */
   async closeAll(): Promise<number> {
     const current = [...this.shells.values()];

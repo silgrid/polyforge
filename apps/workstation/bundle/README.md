@@ -24,7 +24,7 @@ node apps/workstation/bundle/native-package.mjs --unsigned --arch amd64 \
 | `hostop/hostop.mjs` | 客户端用版本目录的 `runtime/bin/node` 运行，不能从 station 拉起 |
 | `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_official.json` 可用 `--official-history` 延续旧记录 |
 | `units/`（仅 Linux） | 两个 systemd 模板、sudoers 和外层 pf 入口；由受信任的 root-setup 按安装账户及目录设置，不在升级时重写 |
-| `bin/pf-pty`（仅 Darwin） | Go PTY 助手，站点接入另行实现 |
+| `bin/pf-pty`（仅 Darwin） | 原生站点网页终端的 Go PTY 助手，随站点源码一同构建（须支持 `--cwd-fd=3`） |
 
 unit 的 `ExecStart` 固定走 `current/`；两者都在 `<状态>/host/hold` 存在时不启动。station 排在 AIHub 后面但不强依赖，配置由 `<状态>/host/station.env` 提供，pf 和 web 指向同一个 `current/`。sudoers 只允许 `/usr/bin/systemctl` 的 `start`、`stop`、`restart`、`is-active` 各自操作一个指定的 unit。不要用 sudo 执行普通账户可写包中的 Node、hostop 或模板生成器；root-setup 的权限边界由安装方管理。
 
