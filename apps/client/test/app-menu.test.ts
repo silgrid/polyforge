@@ -86,7 +86,7 @@ test('the app is named Polyforge while userData stays in the polyforge-client di
 
 test('package.json: the bundle and Dock name is Polyforge, the runtime name that derives userData stays polyforge-client', () => {
   const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
-  // electron-builder names Polyforge.app (CFBundleName, the Dock) and the deb's /opt/Polyforge after build.productName.
+  // electron-builder uses build.productName for Polyforge.app and its Dock name.
   assert.equal(pkg.build.productName, APP_NAME);
   // Electron derives app.name, and with it userData, from a top-level productName before name: there must be none.
   assert.equal(pkg.name, 'polyforge-client');
