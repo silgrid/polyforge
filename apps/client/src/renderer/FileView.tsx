@@ -21,7 +21,7 @@ import './file-view.css';
 import { connectionLost } from './host-login.ts';
 import { useAfterOutage } from './after-outage.ts';
 
-/** The host's text preview cap (workstation/service/files.ts). */
+/** The host's text preview cap (packages/files/src/files.ts). */
 const previewCap = '256 KB';
 
 type Loaded =

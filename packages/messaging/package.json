@@ -1,0 +1,24 @@
+{
+  "name": "@polyforge/messaging",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --conditions=source --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --test-timeout=60000 \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./station": "./index.ts"
+  },
+  "dependencies": {
+    "@polyforge/contract": "0.0.0",
+    "@polyforge/execution": "0.0.0",
+    "@polyforge/kernel": "0.0.0",
+    "@polyforge/pf-cli": "0.0.0",
+    "@polyforge/pf-core": "0.0.0",
+    "@polyforge/pf-engine": "0.0.0",
+    "@polyforge/pf-station": "0.0.0",
+    "@polyforge/workstation-service": "0.3.0"
+  }
+}

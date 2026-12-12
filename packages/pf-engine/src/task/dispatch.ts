@@ -29,7 +29,7 @@ import {
 import type { TokenIssuer } from '../seams/token.ts';
 import { contextUsage, newContextReader } from '../sessionjsonl/index.ts';
 import { Link, fillDefaults, judgeTask, silenceFor, type Cause, type Defaults, type StepDead } from '../supervise/index.ts';
-import { EnvTaskToken } from '../token/index.ts';
+import { EnvTaskToken } from '../../../identity/src/index.ts';
 
 /** Go's harness names (common/harness). */
 const harnessClaude = 'claude';

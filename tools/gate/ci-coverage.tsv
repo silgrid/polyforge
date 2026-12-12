@@ -12,10 +12,13 @@ ts-gates	npm run test:unit (packages/pf-core: kernel)	G8.unit-packages	packages/
 ts-gates	npm run test:unit (packages/contract)	G8.unit-packages	packages/contract	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/memory)	G8.unit-packages	packages/memory	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-cli)	G8.unit-packages	packages/pf-cli	per package (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/pf-engine: identity)	G8.unit-packages	packages/identity	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-engine)	G8.unit-packages	packages/pf-engine	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/execution)	G8.unit-packages	packages/execution	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/pf-station)	G8.unit-packages	packages/pf-station	per package (tools/test-unit.sh)
 ts-gates	npm run test:unit (packages/harness)	G8.unit-packages	packages/harness	per package (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/messaging)	G8.unit-packages	packages/messaging	per package (tools/test-unit.sh)
+ts-gates	npm run test:unit (packages/files)	G8.unit-packages	packages/files	per package (tools/test-unit.sh)
 ts-gates	npm run test:station	G8.verify	VERIFY_ITEMS	verify's bundle-test, segfetch-test, site-test: the same commands
 python-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts (3.12)	G0.py-unit	python3 -B -m unittest discover -s workflows/_shared/scripts -t workflows/_shared/scripts	—
 python-unit	the same under Python 3.9	-	-	the step scripts' floor is Python 3.12 (the daemon refuses an older interpreter)

@@ -1,11 +1,4 @@
-// Port of internal/polyforge/taskrepo/taskrepo_test.go (polyforge#286 dev.29 D3b).
-//
-// TestEveryGitCallGoesThroughCommand keeps Go's rule on the TS tree: it
-// parses the sources of the packages that replace internal/polyforge
-// (pf-engine, pf-station, pf-cli, harness) with the TypeScript compiler API
-// instead of go/ast, and refuses every node:child_process start whose
-// program argument is git (a 'git' / '…/git' literal or a const holding one)
-// outside the allowlist; each allowlist row must be met exactly once.
+// Each allowed git launch in the engine and its domain packages must occur exactly once.
 
 import { setEnv, tempDir } from '../gitops/helpers.ts';
 import { test } from 'node:test';
@@ -124,7 +117,10 @@ const gitStartsAllowed = new Set([
 
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   const repoRoot = path.resolve(import.meta.dirname, '../../../..');
-  const roots = ['packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/harness/src'];
+  const roots = [
+    'packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/harness/src',
+    'packages/identity/src/token', 'packages/memory/src/runtime', 'packages/messaging/src/jobs', 'packages/messaging/src/verbs',
+  ];
   const files: string[] = [];
   const walk = (dir: string): void => {
     let ents: fs.Dirent[];

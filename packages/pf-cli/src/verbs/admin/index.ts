@@ -7,7 +7,7 @@
 
 import type { Verb } from '../../kernel/index.ts';
 import { apiKeysVerb, backupVerb, machinesVerb, usersVerb, whoamiVerb } from './admin.ts';
-import { msgVerb } from './msg.ts';
+import { msgVerb } from '../../../../messaging/src/index.ts';
 import { projectsVerb } from './projects.ts';
 
 export const verbs: Record<string, Verb> = {

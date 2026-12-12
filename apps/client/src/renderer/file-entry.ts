@@ -1,4 +1,4 @@
-// The file tree's row menu against the host's /api/sessions/<id>/file-entry (workstation/service/files.ts
+// The file tree's row menu against the host's /api/sessions/<id>/file-entry (packages/files/src/files.ts
 // sessionFileEntry): create a file or a folder, rename one in its folder, delete one (a folder with all inside it).
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import { fetchWithLogin } from './host-login.ts';

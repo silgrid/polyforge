@@ -8,6 +8,9 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "exports": "./src/index.ts",
+  "devDependencies": {
+    "@polyforge/identity": "0.0.0"
+  },
   "dependencies": {
     "@polyforge/contract": "0.0.0",
     "@polyforge/kernel": "0.0.0",

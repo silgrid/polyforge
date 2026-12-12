@@ -7,7 +7,7 @@ import { createServer, request, type IncomingMessage, type Server, type ServerRe
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { TokenRegistry } from '@polyforge/pf-engine/token';
+import { TokenRegistry } from '../../../identity/src/index.ts';
 import { Router, type Identity } from '../../src/routes/index.ts';
 import { listenStation } from '../../src/server/index.ts';
 import { stampSessionWriter } from '../../../execution/src/step/writerstamp.ts';
