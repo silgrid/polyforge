@@ -1,6 +1,4 @@
-// @polyforge/pf/verbs/step — the `pf step` verb module (polyforge#286
-// dev.29 C6; the kernel loads it only when `pf step` runs or `pf help step`
-// asks for its usage). stepCall is the /step/call op.
+// The kernel loads this module only for `pf step` and `pf help step`.
 
 import { step } from './verbs_step.ts';
 

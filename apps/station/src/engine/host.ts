@@ -45,7 +45,7 @@ export interface EngineOptions {
    */
   harnesses?: ((cell: HarnessCell) => Promise<Record<string, cli.HarnessStatus>>) | null;
   /**
-   * The owner's Pi variables (设置 › Harness › 环境变量, polyforge#326: apps/station harness-env.ts
+   * The owner's Pi variables (设置 › Harness › 环境变量, packages/settings/src/harness-env.ts
    * piVariables), read at each pi step's and pi task's start and added under the names the station sets. null/absent =
    * none (the dev entry injects none).
    */

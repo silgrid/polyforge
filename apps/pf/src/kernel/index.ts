@@ -1,4 +1,4 @@
-// @polyforge/pf/kernel — the pf CLI's kernel (polyforge#286 dev.29 C0):
+// @polyforge/pf/kernel:
 // the verb function shape shared with the station (op.ts, F5), Go flag
 // semantics (flag.ts), the verb table (command.ts), one invocation's
 // context and Cell resolver (context.ts), step/task mode (stepctx.ts) and

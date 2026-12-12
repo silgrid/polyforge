@@ -1,4 +1,3 @@
-// @polyforge/pf verbs/doctor — `pf doctor` (polyforge#286 dev.29 C8).
 // The kernel loads this module only when the doctor runs or `pf help
 // doctor` asks for its usage (C0 interface.md §1.2).
 

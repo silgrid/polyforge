@@ -943,9 +943,9 @@ resume_source_ok() {
 }
 # snapshot_deps SRC LOG_PREFIX: a snapshot's locked dependencies, installed as every lane installs them: npm ci at its
 # root (the workspaces' single lockfile) without install scripts (they would build ssh2's and cpu-features' Linux .node
-# files, which electron-vite then bundles into out/: test:desktop refuses any .node, a Mac package must not carry them;
-# dev.22 handoff §5.8); the client's node_modules/electron (desktop/test/desktop-smoke.mjs starts
-# ./node_modules/electron/dist/electron from client/, and the workspaces install hoists electron to SRC/node_modules:
+# files, which electron-vite then bundles into out/: test:desktop refuses any .node, a Mac package must not carry them);
+# the client's node_modules/electron (desktop/test/desktop-smoke.mjs starts
+# ./node_modules/electron/dist/electron from desktop/, and the workspaces install hoists electron to SRC/node_modules:
 # a link to it); then the Electron binary (test:desktop, package:mac). Under the kit's umask 022 (dev-release.sh,
 # precheck.sh; a shell's 077 left node_modules 0700/0600): images' test-in-image.sh mounts node_modules into the image,
 # where the tests run as node (1000:1000) and must read it; the run directory W stays 0700, and a bind mount needs no

@@ -4,8 +4,8 @@ import type { Locator, Page, Route, TestInfo } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
 import { qrPath } from '../src/renderer/settings/qr.ts';
 
-// 设置 › 主机 › 对外访问 › 手机 (plan-android §3, S2; a section of 对外访问 since polyforge#314) against a stand-in for the station's device routes (station/src/
-// devices.ts, whose own tests cover the rules): the pairing QR code drawn with uqr, its countdown and expiry, 重新生成
+// 设置 › 主机 › 对外访问 › 手机 against a stand-in for the station's device routes
+// (packages/identity/src/devices.ts, whose own tests cover the rules): the pairing QR code drawn with uqr, its countdown and expiry, 重新生成
 // and 取消, the cleartext and loopback warnings, the list with the phone that just scanned, removal with confirmation, a
 // device's own page (no pairing, A4), an older host; and /app/pair, where a camera app lands without the Polyforge app.
 

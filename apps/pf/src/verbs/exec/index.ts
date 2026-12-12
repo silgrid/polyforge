@@ -1,7 +1,3 @@
-// @polyforge/pf/verbs/exec — the execution-plane verbs (polyforge#286
-// dev.29 C5; Go: internal/polyforge/cli/verbs_daemon.go, verbs_override.go,
-// verbs_params.go, verbs_task.go, daemon.go): submit, answer, pause,
-// wrap, override, params, ops, task.
 //
 // `verbs` is the kernel's table entry for this directory (C0 interface.md
 // §1.2). The ops answer, override, opsStatus, taskList and taskShow are
