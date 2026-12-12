@@ -53,6 +53,32 @@ test('a restart ends an in-flight tool once and wakes the butler', async t => {
   assert.deepEqual(events, ['run.opened', 'tool.started', 'tool.done', 'run.recovered', 'run.recovered']);
 });
 
+test('a sync step with a brief can hand off and resume between tool attempts', async t => {
+  const { g } = await fixture(t);
+  const steps = [{ id: 'align', run: 'tool:sync', brief: 'steps/sync.md' }];
+  await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
+  const sync = { kind: 'tool.started', tool: 'sync', step: 'align' } as const;
+  await g.apply('w', sync);
+  for (const result of ['conflict', 'rejected']) {
+    await g.apply('w', { kind: 'tool.done', tool: 'sync', result });
+    const run = await g.apply('w', { kind: 'step.started', step: 'align', session: 's' });
+    assert.equal(run.session, 's');
+    await g.apply('w', { kind: 'step.handed_off', session: 's' });
+    assert.equal((await g.apply('w', sync)).tool, 'sync');
+  }
+  await g.apply('w', { kind: 'tool.done', tool: 'sync', result: 'merged' });
+});
+
+test('a session cannot replace a plain sync or another tool even with a brief', async t => {
+  const { g } = await fixture(t);
+  const steps = [{ id: 'sync', run: 'tool:sync' }, { id: 'ship', run: 'tool:publish', brief: 'ship.md' }];
+  const opened = await g.open('w', { ...lane, header: { ...lane.header, steps } }, {});
+  for (const { id } of steps) {
+    await assert.rejects(g.apply('w', { kind: 'step.started', step: id, session: 's' }), /Unknown session step/);
+  }
+  assert.deepEqual(g.get('w'), opened);
+});
+
 test('pause queues work, abort removes waiters and resume drains in order', async () => {
   const slots = new Slots({ job: 1, task: 1, heavy: 1 });
   await slots.acquire('job', 'a');

@@ -4,7 +4,7 @@ export interface LaneSnapshot {
     lane: string;
     max_rework?: number;
     exclusive?: boolean;
-    steps: readonly { id: string; run: string; budget?: string }[];
+    steps: readonly { id: string; run: string; budget?: string; brief?: string }[];
   };
   [key: string]: unknown;
 }
@@ -75,7 +75,8 @@ export function project(wi: string, previous: Run | undefined, entry: LedgerEntr
       const session = change.kind === 'step.started';
       const step = session ? change.step : change.step ?? change.tool;
       const mode = session ? 'session' : `tool:${change.tool}`;
-      if (!run.lane.header.steps.some(s => s.id === step && s.run === mode)) {
+      const spec = run.lane.header.steps.find(s => s.id === step);
+      if (spec?.run !== mode && !(session && spec?.run === 'tool:sync' && spec.brief)) {
         throw new Error(`Unknown ${mode} step: ${step}`);
       }
       run.step = step;
