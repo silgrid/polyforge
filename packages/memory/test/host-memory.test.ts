@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host-memory.ts apps/workstation/service/event-stream.ts
+// carries: packages/memory/src/host-memory.ts apps/workstation/service/event-stream.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
@@ -6,11 +6,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { sse } from '../../../../packages/contract/src/wire/client/wire.ts';
-import { createEventStreams } from '../event-stream.ts';
-import { memoryLimitMiB, oomKillCount, watchHostMemory } from '../host-memory.ts';
-import type { HostMemoryFrame } from '../host-memory.ts';
-import type { WorkspaceShell } from '../../../../packages/files/src/workspace-shell.ts';
+import { sse } from '../../contract/src/index.ts';
+import { createEventStreams } from '../../../apps/workstation/service/event-stream.ts';
+import { memoryLimitMiB, oomKillCount, watchHostMemory } from '../src/host-memory.ts';
+import type { HostMemoryFrame } from '../src/host-memory.ts';
+
+type WorkspaceShell = Parameters<typeof createEventStreams>[0]['shells'];
 
 const events = (kills: number) => `low 0\nhigh 0\nmax 12\noom 3\noom_kill ${kills}\noom_group_kill 0\n`;
 

@@ -10,7 +10,7 @@
 
 import { Plan } from './mapping.ts';
 import { DefaultLanguage } from './daemon.ts';
-import type { PolicyEntry } from './memorypolicy.ts';
+import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
 
 const cloneList = (l: readonly string[] | null): string[] | null => (l === null ? null : [...l]);
 
