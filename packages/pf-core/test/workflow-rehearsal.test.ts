@@ -90,7 +90,7 @@ test('the trigger: its rules in precedence order', { timeout: 10_000 }, () => {
 test('this repository\'s release paths take the product surface its release smokes run', { timeout: 10_000 }, () => {
   const own = loadRehearsal(readFileSync(join(repo, RehearsalRel), 'utf8')).rehearsal!;
   for (const f of [
-    'apps/workstation/service/work-items.ts', 'apps/workstation/service/adapters/x.ts', 'apps/workstation/hostop/main.ts',
+    'packages/workitem/src/work-items.ts', 'apps/workstation/service/adapters/x.ts', 'apps/workstation/hostop/main.ts',
     'apps/android/app/build.gradle',
     'apps/client/src/launcher/bridge.ts', 'apps/client/src/shared/local-workstation-bridge.ts',
     'apps/client/src/renderer/browser-transport.ts', 'apps/client/src/renderer/local-update-status.ts',

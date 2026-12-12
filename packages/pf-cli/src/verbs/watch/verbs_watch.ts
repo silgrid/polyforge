@@ -25,7 +25,7 @@ import type { FlagSet } from '../../kernel/flag.ts';
 import type { Op, RawJSON } from '../../kernel/op.ts';
 import { out } from '../../render/index.ts';
 import { callEngine } from '../../transport/index.ts';
-import { fileNoteList } from '../file/note.ts';
+import { fileNoteList } from '@polyforge/workitem';
 import { formatNotes, formatOnce } from './render.ts';
 
 /** protocol.TranscriptDefaultLimit … TranscriptMaxMaxChars (internal/common/protocol/transcript.go). */

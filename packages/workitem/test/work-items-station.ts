@@ -10,8 +10,8 @@
 // summary list read `['queue', '--project', p, '--summary', '--status', s, '--limit', n, '--after', c]` — so a test
 // states which reads and writes a page made; `stdins` holds a file create's body.
 import { setTimeout as delay } from 'node:timers/promises';
-import { fakeStation, ok, refuse } from './station-fake.ts';
-import type { FakeCell, FakeReply, FakeRequest, FakeStation } from './station-fake.ts';
+import { fakeStation, ok, refuse } from '../../../apps/workstation/service/test/station-fake.ts';
+import type { FakeCell, FakeReply, FakeRequest, FakeStation } from '../../../apps/workstation/service/test/station-fake.ts';
 
 export type WorkReply = { json?: unknown; refuse?: [string, string, unknown?]; status?: number; text?: string; delay?: number; never?: boolean;
   pageless?: boolean };

@@ -19,6 +19,9 @@
     "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
     "typecheck": "tsc -p tsconfig.json"
   },
+  "devDependencies": {
+    "@polyforge/workitem": "0.0.0"
+  },
   "dependencies": {
     "@polyforge/harness": "0.0.0",
     "@polyforge/kernel": "0.0.0",

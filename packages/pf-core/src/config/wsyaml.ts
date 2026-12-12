@@ -38,7 +38,7 @@
 import { readFileSync } from 'node:fs';
 import { Decoder, YAMLError, decodeBool, decodeString, MappingNode, SequenceNode, ScalarNode, AliasNode, type Node } from '@polyforge/kernel';
 import { ParamName, ParamNameSrc, RetiredHarnessHint, paramValueProblem, type Lane, type LaneSet } from '../workflow/index.ts';
-import { normalizeCandidate } from './candidate.ts';
+import { normalizeCandidate } from '../../../workitem/src/config/candidate.ts';
 import { DefaultKey } from './memorypolicy.ts';
 import { compareGo, encodeGoString, fsPath, goQuote } from '../gostd/text.ts';
 import { join } from '../gostd/filepath.ts';

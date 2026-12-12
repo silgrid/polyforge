@@ -7,9 +7,9 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, decode } from '../../../../contract/index.ts';
 import { ReposDir } from '@polyforge/pf-core/layout';
-import type { CliContext } from '../../kernel/context.ts';
-import type { OpContext } from '../../kernel/op.ts';
-import * as d from '../exec/daemon.ts';
+import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';
+import type { OpContext } from '../../../../pf-cli/src/kernel/op.ts';
+import * as d from '../../../../pf-cli/src/verbs/exec/daemon.ts';
 
 /** The repository file that names the lanes the butler may file ready, one `ready_lanes=a,b` line. */
 export const ButlerConf = '.polyforge/butler.conf';

@@ -20,8 +20,7 @@ import type { ButlerSessionKey, Harness, Session } from './store.ts';
 import type { Pair, RouteHandler } from './workspace-index.ts';
 import { DefaultKey, loadWorkspaceYAML } from '@polyforge/pf-core/config';
 import { EditableHostTrees, installedState, isFactorySource, restoreFactory } from '@polyforge/pf-core/workflow';
-import { stationWorkflowsDir } from '@polyforge/pf-cli/verbs/file';
-import { readMemory, recall, remember } from '@polyforge/pf-cli/verbs/queue';
+import { readMemory, recall, remember, stationWorkflowsDir } from '@polyforge/workitem';
 import { jsonOf } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
 

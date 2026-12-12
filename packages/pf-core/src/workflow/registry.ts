@@ -8,7 +8,7 @@
 // workflows/_schema/workflow-<N>.schema.json. Every string here is the Go
 // registry's, byte for byte.
 
-import { Claude, Pi } from './candidate.ts';
+import { Claude, Pi } from '../../../workitem/src/workflow/candidate.ts';
 import { ContractVersion } from './contract.ts';
 import { sortedGo } from '../gostd/text.ts';
 

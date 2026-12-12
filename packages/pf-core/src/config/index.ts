@@ -14,7 +14,7 @@ export * from './env.ts';
 export * from './edit.ts';
 export * from './liveconfig.ts';
 export * from './memorypolicy.ts';
-export * from './candidate.ts';
+export { Pi, parseCandidate } from '../../../workitem/src/config/candidate.ts';
 export * from './wsyaml.ts';
 export * from './compose.ts';
 export * from './pimodels.ts';
