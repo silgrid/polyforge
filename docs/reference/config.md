@@ -62,8 +62,8 @@ mappings and memory policies stay until changed separately. Kiri retains
 its first-level workspace picker and existing workspace management.
 
 On a first install of a new built-in AIHub store, `hostop install` runs
-`pf aihub init` and then writes `server` (`http://127.0.0.1:8420`),
-`api_key` and `user_id` into the install account's `cli.toml` with
+`pf aihub init` and then writes `server` (the built-in AIHub's numerical
+loopback address), `api_key` and `user_id` into the install account's `cli.toml` with
 `pf config set`, before the services start. The key goes to `pf config`
 on standard input only, never as a process argument or environment
 variable, and the private init key file is deleted once it is written.
