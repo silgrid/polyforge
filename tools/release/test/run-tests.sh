@@ -2263,9 +2263,9 @@ for sig in TERM INT; do
     _ "$TS/run.sh" "$TS/station.log" "$sig" "$TS/tmp"
 done
 ok 'test-station.sh：两路时整组被 SIGKILL → 各路的进程都不剩，日志留在开头说的目录里' bash -c '
-  out=$(TS_CHANNEL_SECS=30 timeout -s KILL 3 "$1"); rc=$?; sleep 1.5
+  out=$(TS_SEGFETCH_SECS=30 timeout -s KILL 3 "$1"); rc=$?; sleep 1.5
   left=$(ts_alive "$2") dir=$(sed -n "1s|^== test:station: each suite.s output also goes to \(.*\)/<suite>.log as it runs\$|\1|p" <<< "$out")
-  [[ $rc == 137 && -z $left && -n $dir ]] && grep -qx "output of channel" "$dir/channel.log" ||
+  [[ $rc == 137 && -z $left && -n $dir ]] && grep -qx "output of segfetch" "$dir/segfetch.log" ||
     { echo "rc=$rc left=$left dir=$dir"; echo "$out"; exit 1; }
   rm -rf "$dir"' _ "$TS/run.sh" "$TS/station.log"
 ok 'verify-items：各项测试经相对路径读到的文件都是该项的输入（inputs-reach.mjs）' node "$HERE/inputs-reach.mjs" "$REPO" "$T/inputs.tsv"
