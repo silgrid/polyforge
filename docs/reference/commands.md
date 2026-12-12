@@ -951,8 +951,8 @@ pf file edit <id> --milestone M [--after-cutoff]
 ```
 
 A milestone is a version; its **version ticket** is the work item that
-releases it: attrs `release.milestone` (and `release.frozen_at`, the host's
-mark of when the milestone was first found finished), its scope in
+releases it: attrs `release.milestone` (and `release.frozen_at`, the mark of
+when the milestone was first found finished), its scope in
 `## 范围`, its plan in `## 版本计划` (`- 主线分支：B` — `main` when unset;
 `- 加票截止：T`, RFC 3339 with a zone; `- 下一版：N`), its rulings in
 `## 已定`. It stays unbound — no create binds the release lane, and a PATCH
@@ -996,12 +996,12 @@ details:
    a run note titled `人工核对 AC<n>`, whatever its mark (what the check
    found is written in the record).
 
-Item 6 is the maintainer's confirmation. The move `draft` → `needs_owner`
-once items 1–5 hold, the ticket's `## 发版门禁` section and
-`release.frozen_at` are written by a machine-signed client (the station no
-longer runs one on a timer). `check` prints the judgement and exits 1 while
-it fails, writing nothing; `confirm` judges again and, when items 1–5 hold
-and the ticket is `needs_owner`, sends the binding PATCH.
+Item 6 is the maintainer's confirmation. No host records the gate: pf
+writes neither the move `draft` → `needs_owner`, nor the ticket's
+`## 发版门禁` section, nor `release.frozen_at`, and files no version
+ticket by itself. `check` prints the judgement and exits 1 while it fails,
+writing nothing; `confirm` judges again and, when items 1–5 hold and the
+ticket is `needs_owner`, sends the binding PATCH.
 
 `waive` writes `known_red.waived = {reason, until, by, at}` on a fix ticket
 whose known red is open or already waived (`POST

@@ -356,10 +356,8 @@ nobody concludes a note afterwards.
 
 A release is its milestone's **version ticket**: unbound, its scope in
 `## 范围`, its plan in `## 版本计划` (主线分支, 加票截止, 下一版), its rulings
-in `## 已定`. The host files one for a milestone an open work item names (in a
-project whose repository carries the release procedure) and every ten
-minutes judges the version tickets in preparation, writing `## 发版门禁` into
-the ticket; when items 1–5 hold it waits on a maintainer (`needs_owner`).
+in `## 已定`. No host files one or records the gate by itself: it is filed
+by hand, `check` judges it, and `confirm` takes it only in `needs_owner`.
 
 - `pf file release new --project P --milestone M [--branch B] [--cutoff T]
   [--next N]` — file it by hand (one per milestone).
