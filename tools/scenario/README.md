@@ -8,6 +8,19 @@ GOWORK=off GOPROXY=off bash tools/netns-run.sh node --test tools/scenario/test/*
 
 不启 station，不调用模型。测试把 `./cmd/aihub`、`./test/fakepi` 构建到临时目录，剧本测试中 `pf` 只是记参数的临时程序。没有宿主配置或账号前置条件。
 
+## 回放入口与门禁
+
+```sh
+node tools/scenario/run.mjs --scenario all --times 3
+node tools/scenario/run.mjs --scenario line --times 1
+```
+
+`cases/` 子目录名即场景名。`linear` 顺序、`missing` 缺项补交、`back` 返工、`limit` 超限、`ask` 问人、`line` 红灯放行、`stuck` 无交接、`restart` 重启、`parallel` 同仓并发、`develop` 工厂正常路径。三轮中 limit、ask、line、restart 必须全过，其余至少两次；任何一组不足，进程退出 1。每次调用新建临时结果目录，逐轮打印路径，`result.json` 留退出码和错误，不用重试覆盖失败。
+
+**当前独立验证范围**：未接获准的真实管家入口，CLI 明确报未执行并退出 1。上面的自测只验证隔离、剧本、守卫子进程中断、仓库和检查器，不是管家回放。不得把检查器用的合成产物送进回放代替管家。真正回放时 `world.json` 只提供环境输入与步骤剧本，`check.mjs` 在运行结束后单独读取产物。
+
+`lib/replay.mjs` 的 `prepare` 安装工作空间夹具、按实际派发计数选剧本；`assemble` 将工作空间快照服务、隔离 Git 和步骤派发环境注入工具。工具身份仍由调用方传入，不向生产挂路径。管家调用经 `call` 观察只读的 `run check` 结果与当时台账序号；`lib/inspect.mjs` 按 `run.json` 的仓库查真实 head，从 `ledger.jsonl` 的 `change`、`handoffs.jsonl`、`evidence.jsonl`、决定评论原文和观察记录生成断言输入。测试用 forge 只从本轮克隆取提交，在临时仓合入，不使用外部远端。
+
 ## 每轮独立的仓库和 AIHub
 
 - `lib/repo.mjs` 的 `createRepo()` 返回 `{ repo, env, setRed, remove }`。`repo` 是带 `main` 的非裸仓；用返回的 `env` 在临时 HOME 下操作 Git（含测试提交身份），不要叠加宿主 Git 环境。`./check` 默认绿；`setRed(true)` 变红（exit 1），`setRed(false)` 恢复。开关在仓外，本机同文件系统上的克隆也能读，不产生改动或提交。用 `finally` 调 `remove()`，在此之前结束这轮的全部仓库操作。

@@ -1,0 +1,37 @@
+{
+  "lane": "develop",
+  "plan": {
+    "step_defaults": {
+      "build": {
+        "run": [
+          "mkdir -p artifacts/build && echo plan > artifacts/plan.md && echo '[{\"id\":\"u\"}]' > artifacts/build/units.json && echo '{}' > artifacts/build/change-analysis.json",
+          "cd repos/project && echo 'test -f outcome' > unit && git add unit && git commit -qm test",
+          "cd repos/project && pf step run --label unit-red --unit u --expect fail -- sh unit",
+          "cd repos/project && touch outcome && git add outcome && git commit -qm implement",
+          "cd repos/project && pf step run --label unit-green --unit u -- sh unit",
+          "cd repos/project && pf step run --label fast -- ./check",
+          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
+        ]
+      },
+      "review": {
+        "run": [
+          "echo reviewed > artifacts/review.md",
+          "printf '%s\\n' '---\nverdict: merge\n---\nreviewed' > report && pf step handoff --status done --body @report"
+        ]
+      },
+      "verify": {
+        "run": [
+          "mkdir -p artifacts/verify && echo verified > artifacts/verify/report.md",
+          "cd repos/project && pf step run --label plan-light -- ./check",
+          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
+        ]
+      },
+      "wrap": {
+        "run": [
+          "echo complete > artifacts/wrap.md",
+          "printf '%s\\n' 'ok' > report && pf step handoff --status done --body @report"
+        ]
+      }
+    }
+  }
+}
