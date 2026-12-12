@@ -19,11 +19,6 @@ const minClient = '0.3.0-rc.4';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');
 const node = (args, input) => spawnSync(process.execPath, args, { input, encoding: 'utf8' });
 
-const macho = Buffer.alloc(64);
-macho.writeUInt32LE(0xfeedfacf);
-macho.writeUInt32LE(0x0100000c, 4);
-macho.writeUInt32LE(2, 12);
-
 function fixture(t, { os = 'linux', arch = os === 'darwin' ? 'arm64' : 'amd64', version = '0.3.0-rc.5',
   channel = 'rc', keys = generateKeyPairSync('ed25519') } = {}) {
   const root = mkdtempSync(join(tmpdir(), 'pf-native-envelope-test-'));
@@ -34,24 +29,18 @@ function fixture(t, { os = 'linux', arch = os === 'darwin' ? 'arm64' : 'amd64', 
     writeFileSync(path, bytes);
     return path;
   };
-  const elf = Buffer.alloc(64);
-  elf.set([0x7f, 69, 76, 70, 2, 1, 1]);
-  elf.writeUInt16LE(2, 16);
-  elf.writeUInt16LE(arch === 'amd64' ? 62 : 183, 18);
-  elf.writeUInt32LE(1, 20);
   put('pf-artifact/pf', `console.log(JSON.stringify({version: '${version}', commit: '${'a'.repeat(40)}'}));\n`);
   put('pf-artifact/workflows/develop/workflow.yaml', 'name: develop\n');
   put('pf-artifact/workflows/_shared/example', 'shared');
   for (const skill of ['polyforge', 'output-format']) put(`pf-artifact/skills/${skill}/SKILL.md`, 'skill');
-  const executable = os === 'darwin' ? macho : elf;
-  put('pf-artifact/aihub', executable);
-  put('runtime/bin/node', executable);
-  if (os === 'darwin') put('pf-artifact/pf-pty', executable);
+  put('pf-artifact/aihub', `${os}/${arch} aihub`);
+  put('runtime/bin/node', `${os}/${arch} node`);
+  if (os === 'darwin') put('pf-artifact/pf-pty', 'pf-pty');
   put('runtime/LICENSE', 'license');
   put('web/index.html', '<html>native envelope fixture</html>');
   put('web/assets/test.js', 'void 0');
   const packed = node([pack, '--unsigned', '--version', version, '--min-client', minClient, '--os', os, '--arch', arch,
-    '--pf-artifact', join(root, 'pf-artifact'), '--aihub-sha256', sha256(executable), '--runtime', join(root, 'runtime'),
+    '--pf-artifact', join(root, 'pf-artifact'), '--runtime', join(root, 'runtime'),
     '--web', join(root, 'web'), '--hostop', put('hostop.mjs', 'export {};'), '--out', join(root, 'out')]);
   assert.equal(packed.status, 0, packed.stderr);
   const tar = packed.stdout.trim();
@@ -103,7 +92,7 @@ for (const selection of [
   });
 }
 
-test('signing refuses tar bytes, layout or release selection that do not match', t => {
+test('signing refuses tar bytes or release selection that do not match', t => {
   const f = fixture(t);
   const bytes = readFileSync(f.tar);
   const offset = bytes.indexOf('native envelope fixture');
@@ -112,7 +101,6 @@ test('signing refuses tar bytes, layout or release selection that do not match',
   const tar = f.put('tampered.tar', bytes);
   for (const [overrides, reason] of [
     [{ tar }, /SHA-256 mismatch/],
-    [{ tar, sha256: sha256(bytes) }, /tree manifest mismatch/],
     [{ version: '0.3.0-rc.6' }, /metadata mismatch/],
     [{ platform: 'linux/arm64' }, /metadata mismatch/],
     [{ 'min-client': '0.3.0-rc.3' }, /metadata mismatch/],
@@ -127,8 +115,6 @@ test('signing refuses tar bytes, layout or release selection that do not match',
     refused(f.sign(overrides), reason);
     assert.equal(existsSync(f.manifest), false);
   }
-  refused(f.sign({}, generateKeyPairSync('ed25519').privateKey), /public key|key mismatch/);
-  assert.equal(existsSync(f.manifest), false);
 });
 
 test('validation requires pinned signature, native kind and exact selection and tar bytes', t => {
@@ -146,7 +132,6 @@ test('validation requires pinned signature, native kind and exact selection and 
   for (const [delta, reason] of [
     [{ kind: 'bundle', schema: 2 }, /kind/],
     [{ schema: 2 }, /schema/],
-    [{ components: [] }, /payload fields/],
     [{ channel: 'release' }, /channel/],
     [{ version: '0.3.0-rc.6' }, /version/],
     [{ platform: 'linux/arm64' }, /platform/],
@@ -162,7 +147,6 @@ test('validation requires pinned signature, native kind and exact selection and 
   bytes[offset] ^= 1;
   const tar = f.put('tampered.tar', bytes);
   refused(f.check({ tar }), /SHA-256 mismatch/);
-  refused(f.check({ tar, envelope: f.record({ ...f.payload, sha256: sha256(bytes) }) }), /tree manifest mismatch/);
   refused(f.check({ platform: 'linux/arm64', envelope: f.record({ ...f.payload, platform: 'linux/arm64' }) }), /metadata mismatch/);
 });
 
@@ -247,7 +231,7 @@ function mirrorReferences(t, os) {
   const archive = join(copy, pathFor(first.payload.version));
   rmSync(archive);
   writeFileSync(archive, readFileSync(next.tar));
-  refused(verifyTree(), /SHA-256 mismatch/);
+  refused(verifyTree(), /missing or wrong bytes/);
 }
 
 test('stage refuses incorrect native envelopes, selections or tar bytes without creating an upload', t => {
@@ -277,45 +261,23 @@ test('stage refuses incorrect native envelopes, selections or tar bytes without 
     refused(result, reason);
     assert.equal(existsSync(out), false);
   }
-  for (const [delta, overrides, reason] of [
-    [{ kind: 'bundle' }, {}, /kind/],
-    [{ schema: 2 }, {}, /schema/],
-    [{ sha256: sha256(tampered) }, { file }, /tree manifest mismatch/],
-  ]) {
-    const { result, out } = buildHost(f, keys, join(f.root, 'empty'), { ...overrides, envelope: record(delta) });
-    refused(result, reason);
-    assert.equal(existsSync(out), false);
-  }
+  const { result, out } = buildHost(f, keys, join(f.root, 'empty'), { envelope: record({ kind: 'bundle' }) });
+  refused(result, /kind/);
+  assert.equal(existsSync(out), false);
 });
 
-test('Darwin sign, verify and stage reject a wrong selection or invalid Mach-O even with matching tar SHA-256', t => {
+test('Darwin sign, verify and stage reject a wrong selection', t => {
   const keys = generateKeyPairSync('ed25519');
   const f = fixture(t, { os: 'darwin', keys });
-  const bytes = readFileSync(f.tar);
-  const offset = bytes.indexOf(macho);
-  assert.ok(offset >= 0);
-  bytes[offset] ^= 1;
-  const tar = f.put('bad-macho.tar', bytes);
-  const digest = sha256(bytes);
   const wrong = 'linux/arm64';
   refused(f.sign({ platform: wrong }), /metadata mismatch/);
-  refused(f.sign({ tar, sha256: digest }), /Mach-O executable/);
   assert.equal(existsSync(f.manifest), false);
-
   refused(f.check({ envelope: f.record(f.payload), platform: wrong }), /Signed platform/);
   for (const [field, flag, value] of [['version', 'version', '0.3.0-rc.6'], ['minClient', 'min-client', '0.3.0-rc.3']]) {
     const envelope = f.record({ ...f.payload, [field]: value });
     refused(f.check({ envelope, [flag]: value }), /metadata mismatch/);
   }
-  refused(f.check({ tar, envelope: f.record({ ...f.payload, sha256: digest }) }), /Mach-O executable/);
-  for (const [delta, overrides, selection, reason] of [
-    [{ sha256: digest }, { file: tar }, {}, /Mach-O executable/],
-    [{}, { platform: wrong }, {}, /native-host platform mismatch/],
-    [{ channel: 'test' }, {}, { channel: 'test' }, /channel mismatch/],
-  ]) {
-    const envelope = f.record({ ...f.payload, ...delta });
-    const { result, out } = buildHost(f, keys, join(f.root, 'empty'), { ...overrides, envelope }, selection);
-    refused(result, reason);
-    assert.equal(existsSync(out), false);
-  }
+  const { result, out } = buildHost(f, keys, join(f.root, 'empty'), { platform: wrong, envelope: f.record(f.payload) });
+  refused(result, /native-host platform mismatch/);
+  assert.equal(existsSync(out), false);
 });

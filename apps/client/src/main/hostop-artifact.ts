@@ -28,13 +28,9 @@ function readMeta(path) {
   return JSON.parse(fs.readFileSync(path, 'utf8'));
 }
 const meta = readMeta('.release.json');
-const manifest = readMeta('manifest.json');
 if (meta?.version !== version || meta.platform !== platform ||
     typeof meta.minClient !== 'string' || meta.minClient.length > 64 || /\\s/.test(meta.minClient) || !new RegExp(versionPattern).test(meta.minClient) ||
-    typeof meta.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(meta.commit) ||
-    manifest?.algorithm !== 'pf-tree-v1' || !Number.isSafeInteger(manifest.files) || manifest.files < 1 ||
-    !Number.isSafeInteger(manifest.expanded) || manifest.expanded < 1 ||
-    typeof manifest.tree !== 'string' || manifest.tree.length !== 64 || !/^[a-f0-9]+$/.test(manifest.tree)) process.exit(1);
+    typeof meta.commit !== 'string' || !/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(meta.commit)) process.exit(1);
 meta.source = { type, sha256 };
 fs.writeFileSync('.release-install.json', JSON.stringify(meta) + '\\n', { flag: 'wx' });
 fs.renameSync('.release-install.json', '.release.json');`;
@@ -47,10 +43,10 @@ if [ -n "$verify_dev_bytes" ] && [ "$root" = /opt/polyforge/releases ]; then
 fi
 final="$root/$version"
 usable() {
-  for item in . runtime runtime/bin runtime/bin/node hostop hostop/hostop.mjs .release.json manifest.json; do
+  for item in . runtime runtime/bin runtime/bin/node hostop hostop/hostop.mjs .release.json; do
     [ ! -L "$1/$item" ] && [ -e "$1/$item" ] || return 1
   done
-  [ -f "$1/.release.json" ] && [ -f "$1/manifest.json" ] && [ -f "$1/runtime/bin/node" ] &&
+  [ -f "$1/.release.json" ] && [ -f "$1/runtime/bin/node" ] &&
     [ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ]
 }
 installedMetadata() {

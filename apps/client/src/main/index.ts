@@ -44,6 +44,7 @@ import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
 import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
+import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
 import { NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -1614,6 +1615,7 @@ ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
   lookAgain();
   return { ok: true };
 });
+registerLinuxSandbox(ipcMain);
 // Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
 ipcMain.on(LOCAL_UPDATE_PENDING, event => {
   const pending = pendingUpdate;

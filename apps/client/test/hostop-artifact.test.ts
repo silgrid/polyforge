@@ -27,7 +27,6 @@ function fixture(t: TestContext, ordinary = false) {
   mkdirSync(join(content, 'hostop'), { recursive: true });
   mkdirSync(join(content, 'runtime', 'bin'), { recursive: true });
   writeFileSync(join(content, '.release.json'), JSON.stringify(meta));
-  writeFileSync(join(content, 'manifest.json'), JSON.stringify({ algorithm: 'pf-tree-v1', files: 3, expanded: 100, tree: 'b'.repeat(64) }));
   writeFileSync(join(content, 'hostop', 'hostop.mjs'), '');
   if (drop.uid !== undefined) {
     const node = join(dir, 'fixture-node');

@@ -7,7 +7,6 @@ import (
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/silgrid/polyforge/internal/common/atomicfile"
@@ -24,22 +23,8 @@ const (
 // the checked files out before the server opens them.
 func markBuiltInRun(dataDir string, timeout time.Duration) error {
 	dbPath := filepath.Join(dataDir, dbFile)
-	// Core's SQLite URI must name the same file whose directory we locked.
-	if strings.ContainsAny(dbPath, "%?#") {
-		return fmt.Errorf("built-in store path %q contains a SQLite URI delimiter", dbPath)
-	}
-	info, err := os.Lstat(dbPath)
-	if err != nil {
-		return fmt.Errorf("built-in store at %s: %w", dbPath, err)
-	}
-	if !info.Mode().IsRegular() {
-		return fmt.Errorf("built-in store at %s is not a regular file", dbPath)
-	}
 	marker := filepath.Join(dataDir, runningFile)
-	if info, err := os.Lstat(marker); err == nil {
-		if !info.Mode().IsRegular() {
-			return fmt.Errorf("running marker at %s is not a regular file", marker)
-		}
+	if _, err := os.Stat(marker); err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		err := checkIntegrity(ctx, dbPath)
 		cancel()
@@ -58,7 +43,13 @@ func markBuiltInRun(dataDir string, timeout time.Duration) error {
 	return atomicfile.Write(marker, []byte("{}\n"), 0o600)
 }
 
-func clearBuiltInRun(dataDir string) error {
+// A failed drain or close is not a clean stop: the marker stays so the next
+// start checks the store.
+func endBuiltInRun(dataDir string, drainErr, closeErr error) error {
+	if err := errors.Join(drainErr, closeErr); err != nil {
+		log.Printf("aihub: unclean stop, running marker kept: %v", err)
+		return nil
+	}
 	if err := os.Remove(filepath.Join(dataDir, runningFile)); err != nil {
 		return err
 	}

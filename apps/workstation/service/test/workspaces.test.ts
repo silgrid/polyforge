@@ -96,7 +96,7 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
     const port = (server.address() as AddressInfo).port;
     async function call(method: string, path: string, body?: unknown): Promise<Reply> {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, { method,
-        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json', origin: 'http://station.test' }, body: JSON.stringify(body) }) });
+        ...(body === undefined ? {} : { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) }) });
       const reply: unknown = await response.json();
       assert.ok(typeof reply === 'object' && reply !== null);
       return { status: response.status, body: reply };
@@ -198,7 +198,7 @@ test('native register and deregister persist canonical paths and leave the works
   assert.deepEqual(f.writes(), []);
 });
 
-test('native workspace refusals leave in-use and protected directories and the registry intact', async t => {
+test('native deregistration is held only by running sessions or terminals; refusals leave protected directories intact', async t => {
   const f = await fixture(t);
   const install = join(f.outside, 'install');
   const path = join(f.root, 'project');
@@ -229,22 +229,12 @@ test('native workspace refusals leave in-use and protected directories and the r
   const blocked = await deregisterPath(call, path);
   assert.equal(blocked.status, 409);
   assert.ok(blocked.body.blockers.includes('fixture terminal open'));
+  assert.deepEqual(await f.registry(), saved);
+  // A work item or a live capsule in the folder does not hold it: deregistering touches neither.
   busy = false;
   f.world.jobs = { default: [{ slug: 'alpha#1' }] };
-  const job = await deregisterPath(call, path);
-  assert.equal(job.status, 409);
-  assert.match(job.body.blockers.join('\n'), /alpha#1/);
-  f.world.jobs = undefined;
-  f.world.statusFails = ['default'];
-  const status = await deregisterPath(call, path);
-  assert.equal(status.status, 409);
-  assert.match(status.body.blockers.join('\n'), /无法读取.*本地工单/);
-  f.world.statusFails = undefined;
   await mkdir(join(path, 'capsules/live/repos'), { recursive: true });
-  const capsule = await deregisterPath(call, path);
-  assert.equal(capsule.status, 409);
-  assert.match(capsule.body.blockers.join('\n'), /capsule/);
-  assert.deepEqual(await f.registry(), saved);
+  assert.deepEqual(await deregisterPath(call, path), { status: 200, body: { deregistered: true, sessions: 0 } });
   assert.equal(f.text('default'), cell);
   assert.equal(await readFile(join(protectedDir, 'marker'), 'utf8'), 'protected');
   assert.equal(await readFile(join(path, 'marker'), 'utf8'), 'in use');

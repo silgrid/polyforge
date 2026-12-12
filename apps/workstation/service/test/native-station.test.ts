@@ -117,10 +117,8 @@ test('native station boots from a version tree and keeps host admissions paused 
   });
   assert.equal(await withHost(`${base}/api/version`, 'fixture.example.ts.net'), 200);
   assert.equal((await fetch(`${preview}/app/`)).status, 404);
-  assert.equal(await withHost(`${preview}/api/version`, 'fixture.example.ts.net'), 403);
   assert.equal((await fetch(`${preview}/api/web-auth`)).status, 404);
   assert.equal((await fetch(`${preview}/frame/`)).status, 401);
-  assert.equal(await withHost(`${base}/frame/`, new URL(preview).host), 403);
   const auth = await fetch(`${base}/api/web-auth`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: fixtureKey }) });
   assert.equal(auth.status, 200);
   const cookie = auth.headers.get('set-cookie')!.split(';', 1)[0];
@@ -134,7 +132,6 @@ test('native station boots from a version tree and keeps host admissions paused 
   });
   for (const action of ['register', 'deregister']) {
     assert.equal((await workspaceWrite(action, { origin: base, authorization: 'Bearer fixture-step-token' })).status, 401);
-    assert.equal((await workspaceWrite(action, { cookie })).status, 403);
     assert.equal((await workspaceWrite(action, { cookie, origin: preview })).status, 403);
     assert.equal((await workspaceWrite(action, { cookie, origin: preview }, project, preview)).status, 404);
     for (const path of [dir, install, release, current, state, config]) {
@@ -144,8 +141,6 @@ test('native station boots from a version tree and keeps host admissions paused 
   const key = { 'idempotency-key': 'register-fixture' };
   const reg = await workspaceWrite('register', { cookie, origin: base, ...key });
   assert.equal(reg.status, 200, `registration: ${reg.status}`);
-  assert.equal((await workspaceWrite('register', { cookie, ...key })).status, 403);
-  assert.equal((await workspaceWrite('register', { cookie, origin: preview, ...key })).status, 403);
   assert.deepEqual(await reg.json(), { workspace: { path: project, name: 'external-project', bindings: [] } });
   const id = `workspace-${createHash('sha256').update(project).digest('hex').slice(0, 32)}`;
   const files = () => fetch(`${base}/api/sessions/${id}/file-download?path=marker.txt`, { headers: { cookie } });

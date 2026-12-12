@@ -6,6 +6,7 @@ import { delimiter, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { createPackage, extractFile, listPackage } from '@electron/asar';
+import { LINUX_SANDBOX_PROFILE, LINUX_SANDBOX_SYSCTL, linuxSandboxCommand } from '../src/shared/linux-sandbox.ts';
 
 const client = new URL('../', import.meta.url);
 const bins = fileURLToPath(new URL('../../node_modules/.bin/', client));
@@ -24,6 +25,7 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   copyFileSync(new URL('scripts/package-linux.mjs', client), join(cwd, 'scripts/package-linux.mjs'));
   const icon = readFileSync(new URL('assets/linux/256x256.png', client));
   writeFileSync(join(cwd, 'assets/linux/256x256.png'), icon);
+  for (const file of ['polyforge-client.apparmor', 'launch.sh']) copyFileSync(new URL(`assets/linux/${file}`, client), join(cwd, 'assets/linux', file));
   writeFileSync(join(cwd, 'node_modules/electron/package.json'), JSON.stringify({ name: 'electron', version: electron }));
   writeFileSync(join(cwd, dist, 'version'), `${electron}\n`);
   for (const file of ['electron', 'chrome-sandbox', 'chrome_crashpad_handler']) {
@@ -63,16 +65,62 @@ test('Linux packaging builds a versioned user-local archive with the app, runtim
   }
   assert.ok(!listPackage(asar, { isPack: false }).some(file => file.startsWith('/out/web')));
   assert.equal(readFileSync(join(app, 'polyforge-client'), 'utf8'), 'electron');
-  for (const file of ['polyforge-client', 'chrome-sandbox', 'chrome_crashpad_handler']) {
+  for (const file of ['polyforge-client', 'launch.sh', 'chrome-sandbox', 'chrome_crashpad_handler']) {
     assert.equal(statSync(join(app, file)).mode & 0o7777, 0o755);
   }
   assert.equal(readFileSync(join(app, 'LICENSE.electron.txt'), 'utf8'), 'runtime license');
   assert.deepEqual(readFileSync(join(app, 'polyforge-client.png')), icon);
+  assert.equal(statSync(join(app, 'polyforge-client.apparmor')).mode & 0o777, 0o644);
+  assert.match(readFileSync(join(app, 'polyforge-client.apparmor'), 'utf8'),
+    /^profile polyforge-client @\{HOME\}\/\.local\/lib\/polyforge-client\/\*\/polyforge-client flags=\(unconfined\) \{\n {2}userns,$/m);
   const desktop = join(app, 'polyforge-client.desktop');
   assert.equal(statSync(desktop).mode & 0o777, 0o644);
   const entry = readFileSync(desktop, 'utf8');
   assert.match(entry, /^\[Desktop Entry\]\nType=Application\nName=Polyforge\n/m);
-  assert.ok(entry.includes(String.raw`Exec=sh -c "exec \\"\\$HOME/.local/lib/polyforge-client/${version}/polyforge-client\\""` + '\n'));
+  assert.ok(entry.includes(String.raw`Exec=sh -c "exec \\"\\$HOME/.local/lib/polyforge-client/${version}/launch.sh\\""` + '\n'));
   assert.match(entry, /^Icon=polyforge-client$/m);
   assert.match(entry, /^StartupWMClass=polyforge-client$/m);
+});
+
+test('the launcher stops with the AppArmor install command where user namespaces are restricted and the profile is missing', {
+  skip: process.platform !== 'linux',
+}, t => {
+  const dir = mkdtempSync(join(tmpdir(), 'client-launch-'));
+  t.after(() => { rmSync(dir, { recursive: true, force: true }); });
+  const app = join(dir, 'local app');
+  const bin = join(dir, 'bin');
+  mkdirSync(app);
+  mkdirSync(bin);
+  const sysctl = join(dir, 'restrict'), profile = join(dir, 'profile');
+  // The launcher's two system paths, pointed at files this test controls.
+  writeFileSync(join(app, 'launch.sh'), readFileSync(new URL('assets/linux/launch.sh', client), 'utf8')
+    .replace(LINUX_SANDBOX_SYSCTL, sysctl).replaceAll(LINUX_SANDBOX_PROFILE, profile), { mode: 0o755 });
+  writeFileSync(join(app, 'polyforge-client'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${join(dir, 'started')}"\n`, { mode: 0o755 });
+  writeFileSync(join(bin, 'notify-send'), `#!/bin/sh\nprintf '%s\\n' "$@" > "${join(dir, 'notified')}"\n`, { mode: 0o755 });
+  const launch = () => {
+    rmSync(join(dir, 'started'), { force: true });
+    rmSync(join(dir, 'notified'), { force: true });
+    return spawnSync(join(app, 'launch.sh'), ['--flag', 'two words'], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin` } });
+  };
+  const started = () => existsSync(join(dir, 'started')) ? readFileSync(join(dir, 'started'), 'utf8') : undefined;
+
+  writeFileSync(sysctl, '1\n');
+  const refused = launch();
+  assert.equal(refused.status, 1);
+  assert.equal(started(), undefined);
+  // The health check's row offers the same command.
+  const command = linuxSandboxCommand(join(app, 'polyforge-client.apparmor')).replaceAll(LINUX_SANDBOX_PROFILE, profile);
+  assert.ok(refused.stderr.includes(command), refused.stderr);
+  assert.ok(readFileSync(join(dir, 'notified'), 'utf8').includes(command));
+
+  writeFileSync(profile, '');
+  assert.equal(launch().status, 0);
+  assert.equal(started(), '--flag\ntwo words\n');
+  rmSync(profile);
+  writeFileSync(sysctl, '0\n');
+  assert.equal(launch().status, 0);
+  assert.equal(started(), '--flag\ntwo words\n');
+  rmSync(sysctl);
+  assert.equal(launch().status, 0);
+  assert.equal(started(), '--flag\ntwo words\n');
 });

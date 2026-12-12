@@ -46,7 +46,7 @@ group	G5	never	always
 item	G5	real-station-degraded	cmd	host	MODE=degraded "$GATE_NODE" tools/gate/lib/real-station.mjs "$GATE_REPO" "$GATE_OUT/G5.real-station-degraded.json"
 item	G5	real-station-owner	cmd	host	MODE=owner "$GATE_NODE" tools/gate/lib/real-station.mjs "$GATE_REPO" "$GATE_OUT/G5.real-station-owner.json"
 item	G5	host-native	cmd	netns	bash tools/gate/host-native
-item	G5	compat	cmd	netns	"$GATE_NODE" tools/gate/lib/compat.mjs "${PF_COMPAT_MANIFEST:-}" "${GATE_CANDIDATE_COMMIT:-$(git rev-parse HEAD)}" "${GATE_CANDIDATE_VERSION:-}"
+item	G5	compat	cmd	netns	"$GATE_NODE" tools/gate/lib/compat.mjs
 group	G6	tree-except:^(docs|tools/release|apps/android|apps/ios)/	always
 item	G6	entry	cmd	netns	bash tools/gate/lib/e2e.sh list entry.d
 group	G8	tree	always

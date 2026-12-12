@@ -1,6 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { HostAihub } from '@polyforge/shared';
+import type { ClientAppBridge } from '../../shared/client-app-bridge.ts';
 import { errorText } from '../../shared/contract.ts';
+import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
 import { copyText } from '../clipboard.ts';
 import { formatDuration } from '../format.ts';
 import { connectionLost, HostError, hostJson } from '../host-login.ts';
@@ -29,7 +31,8 @@ import { useReadAgain } from '../after-outage.ts';
  * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run the Bundle's `pf --json doctor`, ask its download origins,
  * read its state volume's disk and its umask and try the container network once (GET/POST /api/host/health,
  * workstation/service/host-health.ts); beside it the page reads the states other settings pages read from their own
- * routes (系统软件包, 主机镜像, 内置 AIHub, 容器引擎, 对外访问). health-rows.ts makes the rows; the page shows them in
+ * routes (系统软件包, 主机镜像, 内置 AIHub, 容器引擎, 对外访问), and in the Linux app its own computer's AppArmor state
+ * (polyforgeClient.linuxSandbox). health-rows.ts makes the rows; the page shows them in
  * 2 blocks, 主机 and 工作空间, a block with something to do open, its 正常 and 未检查 rows folded to one line each. A
  * row says one sentence with its fix — a page to open, a command to copy, 清理 (doctor's own prune, after a
  * confirmation), 全部重装, 加入清单, 加入主机清单 — doctor's words under 「原文」, a row of tools or package sources one
@@ -155,6 +158,11 @@ export function SettingsHealth({ connected, cells, navigate }: {
   const [pending, setPending] = useState<string>();
   const [failure, setFailure] = useState<{ reason: string; detail?: string }>();
   const [pruning, setPruning] = useState<{ action: Extract<HealthAction, { kind: 'prune' }>; row: HealthRow }>();
+  const [linuxSandbox, setLinuxSandbox] = useState<LinuxSandbox>();
+  useEffect(() => {
+    const app = (window as Window & { polyforgeClient?: Partial<ClientAppBridge> }).polyforgeClient;
+    void app?.linuxSandbox?.().then(setLinuxSandbox, () => undefined);
+  }, []);
   const running = run?.state === 'running';
   const reinstalling = components.packages?.job?.state === 'running';
 
@@ -229,7 +237,7 @@ export function SettingsHealth({ connected, cells, navigate }: {
   }
 
   const connections = new Map((cells ?? []).map(cell => [cell.id, cell.name]));
-  const rows = run ? healthRows({ ...run, connections, ...components }) : [];
+  const rows = run ? healthRows({ ...run, connections, ...components, ...(linuxSandbox ? { linuxSandbox } : {}) }) : [];
   const counts = healthCounts(rows);
   const busy = Boolean(pending) || reinstalling || running;
   const pruned = run?.prune && run.state === 'done' ? pruneRows[run.prune] : undefined;

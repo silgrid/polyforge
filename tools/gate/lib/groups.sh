@@ -48,12 +48,6 @@ gate_run_item() {
     # the command itself failing (nothing written, or a broken run) is an item of its own
     if (( rc != 0 )) || [[ ! -s $items ]]; then printf '%s.%s\t%s\t%s\trun\n' "$g" "$name" "$(( rc == 0 ? 1 : rc ))" "$log" >> "$GATE_OUT/codes.tsv"; fi
   else
-    local disposition
-    if [[ $g.$name == G5.compat && $rc == 79 && -z ${PF_COMPAT_MANIFEST:-} ]] &&
-      disposition=$(cd "$REPO" && "$GATE_NODE" tools/gate/lib/compat-release.mjs \
-        "${GATE_CANDIDATE_VERSION:-}" "${GATE_CANDIDATE_COMMIT:-}" 2>> "$log"); then
-      rc=$disposition
-    fi
     printf '%s.%s\t%s\t%s\trun\n' "$g" "$name" "$rc" "$log" >> "$GATE_OUT/codes.tsv"
   fi
   say "  $g.$name $rc"

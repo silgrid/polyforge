@@ -1,0 +1,11 @@
+# Lets the app's Chromium sandbox create user namespaces where kernel.apparmor_restrict_unprivileged_userns=1
+# refuses them to unconfined programs; it confines nothing else. Install as /etc/apparmor.d/polyforge-client.
+abi <abi/4.0>,
+include <tunables/global>
+
+profile polyforge-client @{HOME}/.local/lib/polyforge-client/*/polyforge-client flags=(unconfined) {
+  userns,
+
+  # Site-specific additions and overrides. See local/README for details.
+  include if exists <local/polyforge-client>
+}

@@ -234,9 +234,6 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: %v", err)
 	}
 	if builtIn {
-		if _, err := os.Stat(filepath.Join(fl.dataDir, schemaFile)); err != nil {
-			log.Fatalf("aihub: built-in service requires a store initialized by pf aihub init: %v", err)
-		}
 		if err := markBuiltInRun(fl.dataDir, startupCheckMax); err != nil {
 			log.Fatalf("aihub: %v", err)
 		}
@@ -305,17 +302,11 @@ func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log.Fatalf("aihub: %v", err)
 	}
 	// Serve returns once the listener closes, not once requests drain.
-	if builtIn {
-		if err := <-shutdown; err != nil {
-			log.Fatalf("aihub: drain HTTP: %v", err)
-		}
-	}
+	drainErr := <-shutdown
 	jan.Stop()
-	if err := db.Close(); err != nil && builtIn {
-		log.Fatalf("aihub: close core: %v", err)
-	}
+	closeErr := db.Close()
 	if builtIn {
-		if err := clearBuiltInRun(fl.dataDir); err != nil {
+		if err := endBuiltInRun(fl.dataDir, drainErr, closeErr); err != nil {
 			log.Fatalf("aihub: clear running marker: %v", err)
 		}
 	}

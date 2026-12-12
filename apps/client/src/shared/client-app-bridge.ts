@@ -447,6 +447,8 @@ export type RemoteInstall = {
 export type ClientAppBridge = {
   /** Present in a Mac app with an inset title bar. */
   windowChrome?: WindowChrome;
+  /** Present in the Linux app: whether this computer restricts the Chromium sandbox and has the AppArmor profile. */
+  linuxSandbox?(): Promise<import('./linux-sandbox.ts').LinuxSandbox>;
   /**
    * Sets the app's theme (Electron nativeTheme.themeSource) and the window background to match the page's theme.
    * Throws a TypeError for any other value. `canvas` (`#rrggbb`) is the page's --canvas for a palette it picked (雾青
