@@ -9,11 +9,12 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { HostSet, withEnv } from '../../settings/src/index.ts';
-import { HttpError, json } from '../../../apps/station/src/http.ts';
-import type { WorkspaceActivity } from '../src/workspace-index.ts';
-import { createWorkspaces } from '../src/workspaces.ts';
-import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
+import { HostSet, withEnv } from '@polyforge/settings';
+import { json } from '../../src/http.ts';
+import type { WorkspaceActivity } from '@polyforge/workspace';
+import { createWorkspaces, workspacePages } from '../../src/faces/accounts.ts';
+import { signedIn } from './accounts-page.ts';
+import { fakeStation, ok, refuse } from '../station-fake.ts';
 
 type Reply = { status: number; body: Record<string, any> };
 /** A Cell of the fixture: as its file says, or degraded (the registry says so), or invalid (its file does not parse). */
@@ -69,12 +70,11 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
 
   async function start(activity?: WorkspaceActivity, installRoot?: string) {
     const service = createWorkspaces({ pf: station.pf, root, state, activity, installRoot, now: () => clock.now });
+    const handle = signedIn(workspacePages(service));
     const server = createServer((req, res) => {
       const url = new URL(req.url!, 'http://station.test');
-      service.handle(req, res, url, { token: 'fixture-token', verify: () => {}, origin: new URL(url.origin) })
-        .then(done => { if (!done) json(res, 404, { error: 'Not found.' }); })
-        .catch(error => error instanceof HttpError ? json(res, error.status, { error: error.message, ...error.extra })
-          : json(res, 500, { error: String(error) }));
+      void handle(req, res, url, { token: 'fixture-token', verify: () => {}, origin: new URL(url.origin) })
+        .then(done => { if (!done) json(res, 404, { error: 'Not found.' }); });
     });
     servers.push(server);
     server.listen(0, '127.0.0.1');
@@ -445,7 +445,7 @@ test('rename and reorder persist across a restart; a damaged registry reads 503 
   const damaged = await f.start();
   assert.equal((await damaged.call('GET', '/api/workspaces')).status, 503);
   assert.equal(damaged.service.registered(), undefined);
-  await assert.rejects(damaged.service.scope.pairs(), (error: HttpError) => error.status === 503);
+  await assert.rejects(damaged.service.scope.pairs(), { code: 'HTTP-503' });
   const c = join(f.root, 'c');
   assert.equal((await enroll(damaged.call, c)).status, 200);
   assert.deepEqual((await damaged.call('GET', '/api/workspaces')).body.workspaces.map((row: { path: string }) => row.path), [c]);
@@ -546,7 +546,7 @@ test('the index is shared for 10 s, re-read after own pf writes, and degrades wh
   assert.deepEqual(await service.scope.pairs(path), [
     { workspace: path, profile: 'default', project: 'alpha' }, { workspace: path, profile: 'default', project: 'beta' }]);
   assert.deepEqual(await service.scope.pairs(), await service.scope.pairs(path));
-  await assert.rejects(service.scope.pairs(join(f.root, 'unregistered')), (error: HttpError) => error.status === 404);
+  await assert.rejects(service.scope.pairs(join(f.root, 'unregistered')), { code: 'HTTP-404' });
   assert.equal(service.workspaceOf(join(path, 'src')), path);
   assert.equal(service.workspaceOf(f.root), undefined);
 

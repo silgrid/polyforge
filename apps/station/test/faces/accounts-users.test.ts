@@ -1,4 +1,4 @@
-// carries: packages/hub/src/users.ts packages/hub/test/projects-hub.ts
+// carries: packages/hub/src/users.ts apps/station/test/faces/accounts-projects-hub.ts apps/station/src/faces/accounts.ts
 // 设置 › AIHub › 用户 (owner W:859): who each Cell's key is, an admin's list of the AIHub's users, a new user and a key
 // issued to one, through the station's in-process pf against the fake AIHubs of projects-hub.ts.
 import assert from 'node:assert/strict';
@@ -7,9 +7,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { createUsersRoute } from '../src/users.ts';
-import { serveRoute } from '../../../apps/station/test/data-routes.ts';
-import { projectsHub } from './projects-hub.ts';
+import { hubPages } from '../../src/faces/accounts.ts';
+import { serveRoute } from '../data-routes.ts';
+import { signedIn } from './accounts-page.ts';
+import { projectsHub } from './accounts-projects-hub.ts';
 
 const origin = new URL('https://station.test');
 const api = '/api/settings/users';
@@ -30,7 +31,7 @@ async function fixture(t: TestContext, world: Record<string, any>) {
   await mkdir(root);
   await mkdir(tools);
   const hubs = projectsHub(tools, structuredClone(world));
-  const served = await serveRoute(t, createUsersRoute({ pf: hubs.pf, cwd: root }));
+  const served = await serveRoute(t, signedIn(hubPages(hubs.pf, root)));
   const post = (body: unknown, headers: Record<string, string> = { origin: origin.origin }) => served.raw(api, { method: 'POST', body, headers });
   return { ...served, hubs, post, get: (path: string) => served.raw(path) };
 }

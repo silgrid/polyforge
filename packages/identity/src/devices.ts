@@ -1,34 +1,20 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
-import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
-import { fingerprint, readKeyBound } from './auth.ts';
-import type { Auth } from './auth.ts';
-import { HttpError, json, readJson } from '../../../apps/station/src/http.ts';
-import { writeFileAtomic } from '../../settings/src/index.ts';
-import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
+import { GoRawJSON, PfError } from '@polyforge/kernel';
+import type { Principal } from '@polyforge/contract';
+import { writeFileAtomic } from '@polyforge/settings';
+import { fingerprint, readKeyBound, type Auth } from './auth.ts';
 
-// Paired phones (plan-android §3, the Android app's S1; the iPhone app, plan-ios, pairs the same way with platform
-// 'ios'; a phone browser, the PWA lane of dev.27, with platform 'web'). A host-key session asks for a one-time ticket
-// (256 bits, 5 minutes, in memory only, bound to one origin); the phone scans `<origin>/app/pair#v1.<ticket>` and
-// claims it for a device credential of its own (256 bits; the host keeps sha256 only, in <state>/devices.json), then trades the
-// credential for a 12 h session cookie whenever it opens the host. Each device is removed alone: its sessions, streams
-// and terminals end at once. The file is bound to the host key: a new key revokes every device (A3), as it does every
-// login (auth.ts). Tickets and credentials never reach a log, an error message or the page.
-//
-// A browser ('web': Safari or Chrome on a phone, often a Home Screen web app) is claimed by the /app/pair page itself.
-// It keeps no credential: its session cookie (HttpOnly, Secure on https) is its only secret, lasts 30 days and slides
-// with use (refresh, from the page's GET /api/web-auth). Once it ends the browser pairs again or uses the host key. A
-// browser claim needs https, loopback or a tailnet address: a 30-day bearer cookie is not sent across a LAN in
-// cleartext (the apps may still claim there, with the settings page's 明文 warning).
-//
-// Routes (the contract lane AND codes against; D26-dist/AH/handoff.md has it in full):
-//   POST   /api/devices/claim     no session  {ticket, name, platform:'android'|'ios'} → {deviceId, credential, name, expiresAt} + cookie
-//                                             {ticket, name, platform:'web'} → {deviceId, name, expiresAt} + 30-day cookie
-//   POST   /api/devices/login     no session  {deviceId, credential} → {ok, device:{id,name}, expiresAt} + cookie
-//   GET    /api/devices           session     → {devices:[…], max, canPair}
-//   POST   /api/devices/pairing   host key    {} → {url, origin, expiresAt, expiresIn, cleartext}
-//   DELETE /api/devices/pairing   session     → {ok}  (this session's ticket, if any)
-//   DELETE /api/devices/<id>      session     → {ok}  (a phone may remove itself)
+type Body = Record<string, unknown>;
+type SignIn = { body: Body; origin: URL; previous: string[] };
+
+function refuse(status: number, message: string, code: string) {
+  return new PfError(`HTTP-${status}`, message, new GoRawJSON(JSON.stringify({ code, ok: false, outcome: 'refused' })));
+}
+
+function fields(input: Body, keys: string[]): void {
+  if (Object.keys(input).some(key => !keys.includes(key))) throw refuse(400, '请求字段无效。', 'invalid-request');
+}
 
 export const maxDevices = 32;
 const ticketMs = 5 * 60_000;
@@ -36,7 +22,6 @@ const maxTickets = 4;
 const fileName = 'devices.json';
 const idPattern = /^[a-f0-9]{16}$/;
 const secretPattern = /^[A-Za-z0-9_-]{43}$/;
-const devicePath = /^\/api\/devices\/([^/]+)$/;
 const sha256 = (text: string) => createHash('sha256').update(text).digest();
 
 /**
@@ -117,29 +102,14 @@ export function createDevices({ state, password, auth, revoked }: {
     for (const [key, ticket] of tickets) if (ticket.expiresAt <= now) tickets.delete(key);
   }
 
-  function refuse(status: number, message: string, code: string, write = true): HttpError {
-    return new HttpError(status, message, { code, ...(write && { ok: false, outcome: 'refused' }) });
-  }
-
-  function checkLimit(res: ServerResponse, origin: URL): void {
+  function checkLimit(origin: URL): void {
     const retry = auth.retryAfter(origin);
-    if (!retry) return;
-    res.setHeader('retry-after', retry);
-    throw refuse(429, `尝试次数过多，请在 ${retry} 秒后重试。`, 'rate-limited');
+    if (retry) throw refuse(429, `尝试次数过多，请在 ${retry} 秒后重试。`, 'rate-limited');
   }
 
-  async function body(req: IncomingMessage, keys: string[]): Promise<Record<string, unknown>> {
-    const input = await readJson(req, 1024).catch((error: unknown) => {
-      throw error instanceof HttpError ? refuse(error.status, error.message, 'invalid-request') : error;
-    });
-    if (Object.keys(input).some(key => !keys.includes(key))) throw refuse(400, '请求字段无效。', 'invalid-request');
-    return input;
-  }
-
-  async function claim(req: IncomingMessage, res: ServerResponse, origin: URL): Promise<void> {
-    checkLimit(res, origin);
-    const input = await body(req, ['ticket', 'name', 'platform']);
-    checkLimit(res, origin);
+  function claim(_principal: Principal, { body: input, origin, previous }: SignIn, _signal: AbortSignal) {
+    fields(input, ['ticket', 'name', 'platform']);
+    checkLimit(origin);
     const name = deviceName(input.name);
     const { platform } = input;
     if (typeof input.ticket !== 'string' || !secretPattern.test(input.ticket) || !name || !isPlatform(platform)) {
@@ -173,20 +143,14 @@ export function createDevices({ state, password, auth, revoked }: {
       devices.delete(id);
       throw refuse(500, '无法保存设备，请重试。', 'devices-unsaved');
     }
-    if (platform === 'web') {
-      // The browser keeps nothing but the HttpOnly cookie; the stored credential is never handed out.
-      const expiresAt = auth.issue(req, res, origin, id, webLifetime);
-      json(res, 200, { deviceId: id, name, expiresAt });
-      return;
-    }
-    const expiresAt = auth.issue(req, res, origin, id);
-    json(res, 200, { deviceId: id, credential, name, expiresAt });
+    const session = auth.issue(previous, id, platform === 'web' ? webLifetime : undefined);
+    const answer = { deviceId: id, name, expiresAt: session.expiresAt, ...(platform === 'web' ? {} : { credential }) };
+    return { session, answer };
   }
 
-  async function login(req: IncomingMessage, res: ServerResponse, origin: URL): Promise<void> {
-    checkLimit(res, origin);
-    const input = await body(req, ['deviceId', 'credential']);
-    checkLimit(res, origin);
+  function login(_principal: Principal, { body: input, origin, previous }: SignIn, _signal: AbortSignal) {
+    fields(input, ['deviceId', 'credential']);
+    checkLimit(origin);
     const { deviceId, credential } = input;
     if (typeof deviceId !== 'string' || !idPattern.test(deviceId) || typeof credential !== 'string' || !secretPattern.test(credential)) {
       throw refuse(400, '设备登录请求无效。', 'invalid-request');
@@ -197,63 +161,39 @@ export function createDevices({ state, password, auth, revoked }: {
     if (!device || !ok) throw refuse(401, '此设备已被主机移除或凭据无效，请重新扫码添加。', 'device-invalid');
     device.lastSeenAt = Date.now();
     try { save(); } catch { /* the time seen is a hint; the login stands */ }
-    const expiresAt = auth.issue(req, res, origin, deviceId);
-    json(res, 200, { ok: true, device: { id: device.id, name: device.name }, expiresAt });
+    const session = auth.issue(previous, deviceId);
+    return { session, answer: { ok: true, device: { id: device.id, name: device.name }, expiresAt: session.expiresAt } };
   }
 
-  /** POST /api/devices/claim and /login, before any session exists (station.ts runs them after Host and sameOrigin). */
-  async function handleOpen(req: IncomingMessage, res: ServerResponse, path: string, origin: URL): Promise<boolean> {
-    if (path !== '/api/devices/claim' && path !== '/api/devices/login') return false;
-    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    res.setHeader('cache-control', 'no-store');
-    if (path === '/api/devices/claim') await claim(req, res, origin);
-    else await login(req, res, origin);
-    return true;
+  function list(_principal: Principal, { token }: { token: string }, _signal: AbortSignal) {
+    const current = auth.device(token);
+    return { max: maxDevices, canPair: current === undefined, devices: [...devices.values()].map(device => ({
+      id: device.id, name: device.name, platform: device.platform, createdAt: device.createdAt, lastSeenAt: device.lastSeenAt,
+      origin: device.origin, current: device.id === current })) };
   }
 
-  const handle: RouteHandler = async (req, res, url, ctx) => {
-    const { pathname } = url;
-    if (pathname !== '/api/devices' && !pathname.startsWith('/api/devices/')) return false;
-    if (url.search) throw new HttpError(400, 'Device routes do not accept query parameters.');
-    const current = auth.device(ctx.token);
-    if (pathname === '/api/devices') {
-      if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-      ctx.verify();
-      json(res, 200, { max: maxDevices, canPair: current === undefined, devices: [...devices.values()].map(device => ({
-        id: device.id, name: device.name, platform: device.platform, createdAt: device.createdAt, lastSeenAt: device.lastSeenAt,
-        origin: device.origin, current: device.id === current })) });
-      return true;
-    }
-    const creator = sha256(ctx.token).toString('hex');
-    if (pathname === '/api/devices/pairing') {
-      if (req.method === 'DELETE') {
-        for (const [key, ticket] of tickets) if (ticket.creator === creator) tickets.delete(key);
-        json(res, 200, { ok: true });
-        return true;
-      }
-      if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-      await body(req, []);
-      ctx.verify();
-      // A4: a device never pairs another device; only the host key's own login does.
-      if (auth.device(ctx.token) !== undefined) throw refuse(403, '只有用主机密钥登录的页面能添加手机。', 'pairing-needs-host-key');
-      const target = ctx.origin;
-      const now = Date.now();
-      sweep(now);
-      // 重新生成 replaces this session's ticket; beyond 4 live ones the oldest goes.
-      for (const [key, ticket] of tickets) if (ticket.creator === creator) tickets.delete(key);
-      while (tickets.size >= maxTickets) tickets.delete(tickets.keys().next().value!);
-      const secret = randomBytes(32).toString('base64url');
-      const expiresAt = now + ticketMs;
-      tickets.set(sha256(secret).toString('hex'), { expiresAt, origin: target.origin, creator });
-      json(res, 200, { url: `${target.origin}/app/pair#v1.${secret}`, origin: target.origin, expiresAt,
-        expiresIn: ticketMs / 1000, cleartext: target.protocol === 'http:' && !tailnetHost(target.hostname) });
-      return true;
-    }
-    const match = devicePath.exec(pathname);
-    if (!match || !idPattern.test(match[1])) return false;
-    if (req.method !== 'DELETE') throw new HttpError(405, 'Method not allowed.');
-    ctx.verify();
-    const id = match[1];
+  function cancel(_principal: Principal, { token }: { token: string }, _signal: AbortSignal) {
+    const creator = sha256(token).toString('hex');
+    for (const [key, ticket] of tickets) if (ticket.creator === creator) tickets.delete(key);
+    return { ok: true };
+  }
+
+  function pair(principal: Principal, input: { body: Body; token: string; origin: URL }, signal: AbortSignal) {
+    fields(input.body, []);
+    if (auth.device(input.token) !== undefined) throw refuse(403, '只有用主机密钥登录的页面能添加手机。', 'pairing-needs-host-key');
+    const now = Date.now();
+    sweep(now);
+    cancel(principal, input, signal);
+    while (tickets.size >= maxTickets) tickets.delete(tickets.keys().next().value!);
+    const secret = randomBytes(32).toString('base64url');
+    const expiresAt = now + ticketMs;
+    const { origin, protocol, hostname } = input.origin;
+    tickets.set(sha256(secret).toString('hex'), { expiresAt, origin, creator: sha256(input.token).toString('hex') });
+    return { url: `${origin}/app/pair#v1.${secret}`, origin, expiresAt, expiresIn: ticketMs / 1000,
+      cleartext: protocol === 'http:' && !tailnetHost(hostname) };
+  }
+
+  function remove(_principal: Principal, { id }: { id: string }, _signal: AbortSignal) {
     const device = devices.get(id);
     if (!device) throw refuse(404, '设备不存在或已被移除。', 'device-unknown');
     devices.delete(id);
@@ -263,10 +203,8 @@ export function createDevices({ state, password, auth, revoked }: {
     }
     auth.retainDevices(known => devices.has(known));
     revoked();
-    if (current === id) auth.clearCookie(req, res, ctx.origin, ctx.token);
-    json(res, 200, { ok: true });
-    return true;
-  };
+    return { ok: true };
+  }
 
   /** GET /api/web-auth names the device of a device session. */
   function sessionDevice(token: string | undefined): { id: string; name: string } | undefined {
@@ -279,13 +217,14 @@ export function createDevices({ state, password, auth, revoked }: {
    * GET /api/web-auth of a browser device's session renews it (webLifetime, sliding; Auth.extend rewrites at most
    * daily), and that renewal is the device's 最近登录 (a browser never makes a device login).
    */
-  function refresh(req: IncomingMessage, token: string | undefined, res: ServerResponse, origin: URL): void {
+  function refresh(token: string | undefined): number | undefined {
     const id = token === undefined ? undefined : auth.device(token);
     const device = id === undefined ? undefined : devices.get(id);
-    if (device?.platform !== 'web' || !auth.extend(req, token!, res, origin, webLifetime)) return;
+    if (device?.platform !== 'web' || !auth.extend(token!, webLifetime)) return;
     device.lastSeenAt = Date.now();
     try { save(); } catch { /* the time seen is a hint */ }
+    return webLifetime;
   }
 
-  return { handleOpen, handle, sessionDevice, refresh };
+  return { checkLimit, claim, login, list, pair, cancel, remove, sessionDevice, refresh };
 }

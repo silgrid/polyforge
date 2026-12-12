@@ -12,8 +12,8 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
-import type { FakeReply, FakeRequest, FakeStation } from '../../../apps/station/test/station-fake.ts';
+import { fakeStation, ok, refuse } from '../station-fake.ts';
+import type { FakeReply, FakeRequest, FakeStation } from '../station-fake.ts';
 
 type World = Record<string, any>;
 

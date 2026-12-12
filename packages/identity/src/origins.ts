@@ -1,5 +1,3 @@
-import type { IncomingMessage } from 'node:http';
-
 // The origins this station answers on. `primary` is PF_STATION_ORIGIN (on a native host the ts.net name `tailscale
 // serve` publishes, or the loopback address); a native station also answers its own loopback address. A request's Host
 // names its origin exactly (`match`), and every later Origin check compares with that one, so a page of one origin
@@ -27,9 +25,8 @@ export function createOrigins(primary: URL, { preview, native }: { preview?: URL
     },
 
     /** The origin whose host the request's one Host header names exactly; undefined for any other (403). */
-    match(req: IncomingMessage): MatchedOrigin | undefined {
+    match(hosts: readonly string[] | undefined): MatchedOrigin | undefined {
       // The TLS proxy must preserve Host. Forwarding headers never establish trust.
-      const hosts = req.headersDistinct.host;
       if (hosts?.length !== 1) return;
       const host = hosts[0].toLowerCase();
       if (host === primary.host) return { origin: primary };

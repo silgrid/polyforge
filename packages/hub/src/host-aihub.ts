@@ -1,10 +1,8 @@
 import { constants, fstatSync, openSync, readFileSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AihubAdmin, AihubState, DefaultHubIdentity } from '../../contract/src/index.ts';
+import type { AihubAdmin, AihubState, DefaultHubIdentity } from '@polyforge/contract';
 import { readHubConfig } from './cells.ts';
-import { record } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
+import { record, type Data } from './service/accounts.ts';
 
 // The host's built-in AIHub as the station sees it: pf's `default` Cell (cli.toml's root table, server
 // http://localhost:8420) and <state>/aihub/state.json, the record the host's AIHub operations write with its identity;
@@ -98,7 +96,7 @@ export function createHostAihub({ state, pf, cwd }: {
   /** The station's state directory (PF_STATION_STATE): aihub/state.json. */
   state: string;
   /** The station's pf and where it runs: `pf --profile default config list` tells the default Cell's identity. */
-  pf: Pf;
+  pf: Parameters<typeof readHubConfig>[0];
   cwd: string;
 }) {
   let identityRead: { at: number; value: Promise<DefaultHubIdentity | undefined> } | undefined;

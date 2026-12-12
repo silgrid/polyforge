@@ -1,29 +1,16 @@
 import { apiKeysCreate, usersCreate, usersList } from './verbs/admin/ops.ts';
-import { hubRows, readRegistry } from './cells.ts';
-import { isProfile } from '../../workspace/src/data-scope.ts';
-import type { DefaultHub } from './host-aihub.ts';
-import { HttpError, json, readJson, record, writeError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
+import { hubRows } from './cells.ts';
+import { failure as problem, isProfile, record, profileOf, type Accounts, type Data, type ReadInput, type WriteInput as Change } from './service/accounts.ts';
+import type { Principal } from '@polyforge/contract';
 import { jsonOf, pfHttpError, PfRefusal, settled } from '../../../apps/station/src/station-pf.ts';
-import type { Pf } from '../../../apps/station/src/station-pf.ts';
-import type { RouteHandler } from '../../workspace/src/workspace-index.ts';
-
-// 设置 › AIHub › 用户 (polyforge#286 dev.30, owner W:859): who the host's key is on each AIHub (`pf whoami`, so the page
-// lists 用户 for an admin only), an admin's list of the AIHub's users (`pf users list`), a new user (`pf users create`)
-// and an AIHub key issued to one (`pf api-keys create --user`), each through the station's in-process pf on that Cell.
-// AIHub decides every permission (its admin routes refuse anyone else); the host words the refusals. The key's
-// plaintext is AIHub's answer to that one request: the route hands it to the page and keeps nothing.
-// Reach: a page signed in to the host only (the service's login); a step or task agent holds no host login and never
-// reaches it.
+import { readWhoami, userIdPattern, whoamiOf, whoamiUnsupported } from './projects.ts';
+import { apiKeysList, apiKeysRevoke, machinesList, machinesPrimary } from './verbs/admin/ops.ts';
 
 const readTimeoutMs = 15_000;
 const writeTimeoutMs = 30_000;
-const bodyBytes = 8 * 1024;
 const controls = /\p{Cc}/u;
 
 const usersText = {
-  originRequired: '请求须来自本主机页面。',
   notAdmin: '只有 AIHub 管理员能管理用户。',
   registry: '无法读取 AIHub 列表',
   writeUnknown: '无法确认操作是否已生效，请刷新核对。',
@@ -36,7 +23,9 @@ type UserRow = { id: string; displayName: string; email?: string; kind: 'human' 
 type Verify = () => void;
 type Write =
   | { action: 'create'; profile: string; displayName: string; email?: string; kind: 'human' | 'machine'; role: 'writer' | 'admin' }
-  | { action: 'key'; profile: string; user: string };
+  | { action: 'key'; profile: string; user: string }
+  | { action: 'revoke'; profile: string; id: string }
+  | { action: 'primary'; profile: string; machine: string };
 
 function line(value: unknown, max = 256): string | undefined {
   if (typeof value !== 'string' || value.length > max || controls.test(value)) return;
@@ -57,7 +46,7 @@ function userOf(value: unknown): UserRow | undefined {
 }
 
 /** A pf refusal in the page's words; a write's error names its outcome (refused: nothing written; unknown: maybe). */
-function failure(result: PfRefusal, write: boolean): HttpError {
+function failure(result: PfRefusal, write: boolean) {
   const extra: Data = { detail: result.reason() };
   if (result.declined) {
     const text = result.code === 'AUTH-403' ? usersText.notAdmin : result.code === 'CORE-404' ? usersText.missing
@@ -67,7 +56,7 @@ function failure(result: PfRefusal, write: boolean): HttpError {
   return pfHttpError(result, write ? usersText.writeUnknown : '无法读取用户。', { write, extra });
 }
 
-const refusedInput = (message: string) => new HttpError(400, message, { ok: false, outcome: 'refused' });
+const refusedInput = (message: string) => problem(400, message, { ok: false, outcome: 'refused' });
 
 function writeInput(value: unknown): Write {
   const input = record(value);
@@ -75,6 +64,12 @@ function writeInput(value: unknown): Write {
   if (input.action === 'key') {
     if (Object.keys(input).length !== 3 || typeof input.user !== 'string' || !userIdPattern.test(input.user)) throw refusedInput('用户标识无效。');
     return { action: 'key', profile: input.profile, user: input.user };
+  }
+  if (input.action === 'primary' || input.action === 'revoke') {
+    const id = input.action === 'primary' ? input.machine : input.id;
+    if (Object.keys(input).length !== 3 || typeof id !== 'string' || !line(id)) throw refusedInput('标识无效。');
+    return input.action === 'primary' ? { action: 'primary', profile: input.profile, machine: id }
+      : { action: 'revoke', profile: input.profile, id };
   }
   if (input.action !== 'create') throw refusedInput('不支持的用户操作。');
   const { displayName, email, kind, role } = input;
@@ -88,19 +83,11 @@ function writeInput(value: unknown): Write {
   return { action: 'create', profile: input.profile, displayName: name, ...(email ? { email: email as string } : {}), kind, role };
 }
 
-/**
- * /api/settings/users[/list]: GET who the key is on each serving Cell, or one Cell's users; POST a new user or a key.
- * `cwd` is where pf runs (the workstation root); every write must name the origin the request's Host matched.
- */
-export function createUsersRoute({ pf, cwd, builtin }: {
-  pf: Pf; cwd: string;
-  /** The default Cell's identity (host-aihub.ts): pf's placeholder default is no AIHub; the built-in one reads 内置. */
-  builtin?: () => Promise<DefaultHub>;
-}): RouteHandler {
+export function createUsers({ pf, cwd, registry: registryRead, builtin }: Accounts) {
   const writing = new Set<string>();
 
   async function access(verify: Verify): Promise<Data> {
-    const [listed, defaultHub] = await Promise.all([settled(readRegistry(pf, cwd)), builtin?.()]);
+    const [listed, defaultHub] = await Promise.all([settled(registryRead()), builtin?.()]);
     verify();
     if (listed instanceof PfRefusal) return { cells: [], unavailable: `${usersText.registry}（${listed.detail}）` };
     const rows = (hubRows(listed) ?? []).filter(({ profile, state }) => (state === 'serving' || state === 'degraded')
@@ -123,17 +110,58 @@ export function createUsersRoute({ pf, cwd, builtin }: {
     verify();
     if (result instanceof PfRefusal) throw failure(result, false);
     const items = record(result)?.items;
-    if (!Array.isArray(items)) throw new HttpError(502, '无法识别此 AIHub 返回的用户列表。');
+    if (!Array.isArray(items)) throw problem(502, '无法识别此 AIHub 返回的用户列表。');
     const rows = items.flatMap(raw => userOf(raw) ?? []);
     return { users: rows, total: rows.length };
   }
 
+  async function keys(profile: string, verify: Verify) {
+    const result = await settled(pf.hub('api-keys list', { profile, cwd }, async ctx => jsonOf(await apiKeysList(ctx)), { timeoutMs: readTimeoutMs }));
+    verify();
+    if (result instanceof PfRefusal) throw failure(result, false);
+    const rows = record(result)?.items;
+    if (!Array.isArray(rows)) throw problem(502, '无法识别此 AIHub 返回的密钥列表。');
+    return { keys: rows.flatMap(value => {
+      const row = record(value);
+      if (typeof row?.id !== 'string' || typeof row.user_id !== 'string') return [];
+      const { id, user_id, project_id, revoked_at } = row;
+      return [{ id, user_id, project_id: line(project_id) ?? null, revoked_at: line(revoked_at) ?? null }];
+    }) };
+  }
+
+  async function machines(profile: string, verify: Verify) {
+    const at = { profile, cwd };
+    const [result, me] = await Promise.all([
+      settled(pf.hub('machines list', at, async ctx => jsonOf(await machinesList(ctx)), { timeoutMs: readTimeoutMs })),
+      readWhoami(pf, at, readTimeoutMs),
+    ]);
+    verify();
+    if (result instanceof PfRefusal) throw failure(result, false);
+    if (me instanceof PfRefusal) throw failure(me, false);
+    const rows = record(result)?.machines;
+    if (!Array.isArray(rows) && rows !== null) throw problem(502, '无法识别此 AIHub 返回的主机列表。');
+    return { primary_machine_id: line(record(me)?.primary_machine_id) ?? '', machines: (rows ?? []).flatMap(value => {
+      const row = record(value);
+      if (typeof row?.id !== 'string') return [];
+      const operator = line(row.operator_id);
+      return [{ id: row.id, stale: row.stale === true, ...(operator ? { operator_id: operator } : {}) }];
+    }) };
+  }
+
   async function write(input: Write, verify: Verify): Promise<Data> {
-    if (writing.has(input.profile)) throw new HttpError(409, usersText.busy, { ok: false, outcome: 'refused' });
+    if (writing.has(input.profile)) throw problem(409, usersText.busy, { ok: false, outcome: 'refused' });
     writing.add(input.profile);
     try {
       verify();
       const at = { profile: input.profile, cwd };
+      if (input.action === 'primary' || input.action === 'revoke') {
+        const options = { timeoutMs: writeTimeoutMs };
+        const result = await settled(input.action === 'primary'
+          ? pf.hub('machines primary', at, ctx => machinesPrimary(ctx, input), options)
+          : pf.hub('api-keys revoke', at, ctx => apiKeysRevoke(ctx, input), options));
+        if (result instanceof PfRefusal) throw failure(result, true);
+        return { ok: true };
+      }
       const result = await settled(input.action === 'create'
         ? pf.hub('users create', at, async ctx => jsonOf(await usersCreate(ctx, { display_name: input.displayName,
           ...(input.email ? { email: input.email } : {}), user_type: input.kind, role: input.role })), { timeoutMs: writeTimeoutMs })
@@ -141,47 +169,28 @@ export function createUsersRoute({ pf, cwd, builtin }: {
       if (result instanceof PfRefusal) throw failure(result, true);
       if (input.action === 'create') {
         const user = userOf(result);
-        if (!user) throw new HttpError(502, '已新建用户，但无法识别 AIHub 的回答，请刷新核对。', { ok: false, outcome: 'unknown' });
+        if (!user) throw problem(502, '已新建用户，但无法识别 AIHub 的回答，请刷新核对。', { ok: false, outcome: 'unknown' });
         return { ok: true, user };
       }
       const answer = record(result);
       const token = record(answer?.token);
       const plain = answer?.plain;
       if (typeof token?.id !== 'string' || typeof plain !== 'string' || !plain) {
-        throw new HttpError(502, '已发放密钥，但无法识别 AIHub 的回答，请在 AIHub 撤销后重发。', { ok: false, outcome: 'unknown' });
+        throw problem(502, '已发放密钥，但无法识别 AIHub 的回答，请在 AIHub 撤销后重发。', { ok: false, outcome: 'unknown' });
       }
       return { ok: true, key: { id: token.id, name: typeof token.name === 'string' ? token.name : '', plain } };
     } finally { writing.delete(input.profile); }
   }
 
-  return async (req, res, url, { verify, origin }) => {
-    const route = /^\/api\/settings\/users(?:\/(list))?$/.exec(url.pathname);
-    if (!route) return false;
-    const [, part] = route;
-    const query = url.searchParams;
-    if (req.method === 'POST' && !part) {
-      let answer: Data;
-      try {
-        if (req.headers.origin !== origin.origin) throw new HttpError(403, usersText.originRequired);
-        if ([...query.keys()].length) throw refusedInput('查询参数无效。');
-        answer = await write(writeInput(await readJson(req, bodyBytes)), verify);
-      } catch (error) { throw writeError(error); }
-      json(res, 200, answer);
-      return true;
-    }
-    if (req.method !== 'GET') throw new HttpError(405, 'Method not allowed.');
-    const allowed = part ? ['profile'] : [];
-    for (const key of query.keys()) {
-      if (!allowed.includes(key) || query.getAll(key).length !== 1) throw new HttpError(400, '查询参数无效。');
-    }
-    verify();
-    if (!part) {
-      json(res, 200, await access(verify));
-      return true;
-    }
-    const profile = query.get('profile');
-    if (!isProfile(profile)) throw new HttpError(400, '请指定有效的 AIHub。');
-    json(res, 200, await users(profile, verify));
-    return true;
+  return {
+    access: (_p: Principal, input: ReadInput, _signal: AbortSignal) => access(input.verify),
+    list(_p: Principal, input: ReadInput & { view?: string | null }, _signal: AbortSignal) {
+      const profile = profileOf(input);
+      if (input.view == null) return users(profile, input.verify);
+      if (input.view === 'keys') return keys(profile, input.verify);
+      if (input.view === 'machines') return machines(profile, input.verify);
+      throw problem(400, '查询参数无效。');
+    },
+    write: (_p: Principal, input: Change, _signal: AbortSignal) => write(writeInput(input.body), input.verify),
   };
 }
