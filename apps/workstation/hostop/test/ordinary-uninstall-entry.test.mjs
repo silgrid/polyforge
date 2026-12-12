@@ -28,7 +28,7 @@ test('versioned ordinary CLI leaves the existing cursor on nonzero exit, then cl
       builder.onResolve({ filter: /^\.(?:\/linux|\/ordinary-uninstall-linux)\.ts$/ }, args => ({ path: args.path, namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, args => ({ resolveDir: dir, contents: args.path === './linux.ts' ? `
         export * from ${JSON.stringify(file('linux.ts'))};
-        export const lookupAccount = async () => ({uid:process.getuid()});
+        export const nssAccount = async () => ({uid:process.getuid()});
         export const accountPaths = () => (${JSON.stringify({ install, state })});` : `
         export const linuxOrdinaryUninstallPlatform = async () => ({ hostDir:${JSON.stringify(host)},
           preflight:async()=>{}, pause:async()=>true, hold:async()=>{},

@@ -80,10 +80,7 @@ export async function approveNativeSystem<P extends NativeApprovalPlan>(request:
       const stdout = clean ? Buffer.concat(output).toString('utf8') : '';
       if (!live() || code === null) return 'unknown' as const;
       if (isRootFetchPlan(setup)) return { code, stdout };
-      // Only the helper's optional Serve outcomes cross into the ordinary process.
-      const ports = '(removed|absent|preserved|off-failed|unverified|not-configured)';
-      const known = new RegExp(`^polyforge-root-uninstall-completed:${setup.passwordArgv.at(-1)}:443=${ports},8443=${ports}\\n(?![\\s\\S])`);
-      return { code, stdout: code === 0 && known.test(stdout) ? stdout : '' };
+      return { code, stdout: '' };
     };
     const late = new Promise<'unknown'>(resolve => {
       abort = () => { stop.abort(); resolve('unknown'); };

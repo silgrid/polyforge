@@ -138,9 +138,8 @@ def run_setup(stage, path, release, digest, account, uid, home):
     require_file(script, 0o600)
     os.chmod(node, 0o700)
     require_login(account, uid, home)
-    if subprocess.run([node, script, "root-setup", "--account", account, "--expected-uid", uid, "--expected-home", home, "--remote"], cwd="/",
-                      env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8",
-                               SUDO_UID=os.environ["SUDO_UID"], SUDO_USER=os.environ["SUDO_USER"]),
+    if subprocess.run([node, script, "root-setup", "--account", account, "--remote"], cwd="/",
+                      env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8"),
                       stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode != 0:
         raise Refused("bundled root-setup failed")
 
@@ -299,7 +298,7 @@ export function isRootFetchPlan(plan: NativeApprovalPlan): plan is RootFetchPlan
 export function isRootUninstallPlan(plan: NativeApprovalPlan): plan is RootUninstallPlan { return uninstallPlans.has(plan as RootUninstallPlan); }
 export function rootUninstallPlan(login: InstallLogin, op: { id: string; from: string; releaseSource: { sha256: string } }): RootUninstallPlan {
   if (!/^[a-f0-9]{32}(?![\s\S])/.test(op.id) || !parseHostVersion(op.from)) throw new Error('invalid uninstall selection');
-  const command = ['--', '/var/lib/polyforge/host-admin/uninstall', 'apply', op.id];
+  const command = ['--', '/var/lib/polyforge/host-admin/uninstall', 'apply'];
   const plan: RootUninstallPlan = Object.freeze({ login: checkedLogin(login), selection: Object.freeze({ version: op.from }),
     sha256: op.releaseSource.sha256, receipt: '', uninstall: true,
     passwordArgv: Object.freeze(['/usr/bin/sudo', '-k', '-S', '-p', '', ...command]),

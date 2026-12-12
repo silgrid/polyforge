@@ -26,7 +26,7 @@ test('the versioned request CLI submits only to the same-account operation state
       builder.onResolve({ filter: /^\.\/linux\.ts$/ }, () => ({ path: 'fixture', namespace: 'fixture' }));
       builder.onLoad({ filter: /./, namespace: 'fixture' }, () => ({ resolveDir: scratch, contents: `
         export * from ${JSON.stringify(linux)};
-        export const lookupAccount = async key => {
+        export const nssAccount = async key => {
           if (key !== String(process.getuid())) throw Error('unexpected account lookup');
           return { uid: process.getuid() };
         };

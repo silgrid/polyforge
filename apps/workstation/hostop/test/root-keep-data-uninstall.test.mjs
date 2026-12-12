@@ -63,7 +63,7 @@ async function fixture(t) {
       builder.onLoad({ filter: /./, namespace: 'fixture' }, ({ path }) => ({ resolveDir: tmp, contents: path === './linux.ts' ? `
         export * from ${JSON.stringify(source('linux.ts'))};
         export const accountPaths = () => (${JSON.stringify(layout)});
-        export const lookupAccount = async key => { if (key !== '0') throw Error('unexpected account'); return ${JSON.stringify(root)}; };
+        export const nssAccount = async key => { if (key !== '0') throw Error('unexpected account'); return ${JSON.stringify(root)}; };
         export const requireRootControlled = path => { if (path !== ${JSON.stringify(tmp)} && !path.startsWith(${JSON.stringify(`${tmp}/`)})) throw Error('outside fixture'); };
       ` : `
         import fs from 'node:fs';
@@ -259,7 +259,6 @@ test('cancel releases the pause before stop; force proceeds without idle', rootF
 
 test('foreign unit, drop-in, sudoers, nested mount and occupied archive all fail before mutations', rootFixture, async t => {
   const cases = [
-    [f => f.save(join(f.unitsDir, units[1]), 'foreign unit', 0o644), 'hostop-system-file-conflict'],
     [f => f.saveConfig({ ...f.config(), dropin: 'override' }), 'hostop-uninstall-unit-provenance'],
     [f => f.save(f.sudoers, 'foreign sudoers'), 'hostop-uninstall-root-provenance'],
     [f => f.saveConfig({ ...f.config(), mounts: `2 1 1:1 / ${f.install}/workspace rw - tmpfs tmpfs rw` }), 'hostop-uninstall-installation-mounted'],

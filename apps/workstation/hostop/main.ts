@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parseCli } from './cli.ts';
-import { accountPaths, linuxPlatform, lookupAccount, requireRootControlled, resolveApprovedSetupAccount, rootSetup, versionName } from './linux.ts';
+import { accountPaths, linuxPlatform, nssAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
 import { retireStep, runUninstall } from './uninstall.ts';
@@ -18,15 +18,14 @@ async function main(argv: string[]) {
     if (uid !== 0 || process.geteuid?.() !== 0) throw new OpError('hostop-root-required');
     requireRootControlled(process.execPath);
     requireRootControlled(process.argv[1]);
-    const account = await resolveApprovedSetupAccount(args.expected, { uid: process.env.SUDO_UID, name: process.env.SUDO_USER });
-    await rootSetup(account, args.remote);
+    await rootSetup(await nssAccount(args.account), args.remote);
     return 0;
   }
   const sudoUid = process.env.SUDO_UID;
   if ((uid === 0 || args.kind === 'request') && sudoUid && sudoUid !== String(uid)) throw new OpError('hostop-lifecycle-use-install-account');
   if (args.kind === 'request' && process.geteuid?.() !== uid) throw new OpError('hostop-lifecycle-use-install-account');
   if (args.kind === 'uninstall' && process.geteuid?.() !== uid) throw new OpError('hostop-uninstall-root-required');
-  const account = await lookupAccount(String(uid));
+  const account = await nssAccount(String(uid));
   const paths = accountPaths(account);
   const hostDir = join(paths.state, 'host');
   const release = (v: string) => join(paths.install, 'releases', v);

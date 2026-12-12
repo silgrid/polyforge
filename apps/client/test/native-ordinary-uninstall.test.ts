@@ -28,7 +28,7 @@ test('ordinary uninstall sends only a separate helper exit, retries the same ope
   const open: SetupChannel<NativeApprovalPlan> = async (request, argv, output) => {
     approvals++;
     assert.equal(request.target.user, target.user);
-    assert.deepEqual(argv, ['/usr/bin/sudo', '-k', '-S', '-p', '', '--', '/var/lib/polyforge/host-admin/uninstall', 'apply', saved!.op.id]);
+    assert.deepEqual(argv, ['/usr/bin/sudo', '-k', '-S', '-p', '', '--', '/var/lib/polyforge/host-admin/uninstall', 'apply']);
     return { async end(line) {
       assert.equal(line?.toString(), 'synthetic-input\n');
       if (exit === 0) output('stdout', Buffer.from(`polyforge-root-uninstall-completed:${saved!.op.id}:443=preserved,8443=absent\n`));
@@ -86,7 +86,7 @@ test('ordinary uninstall sends only a separate helper exit, retries the same ope
   exit = 0;
   loseCleanup = true;
   await assert.rejects(flow.uninstall(undefined, scope, prompt, async () => true), /重试/);
-  assert.deepEqual(inputs[2], [JSON.stringify({ code: 0, stdout: `polyforge-root-uninstall-completed:${id}:443=preserved,8443=absent\n` }) + '\n']);
+  assert.deepEqual(inputs[2], [JSON.stringify({ code: 0, stdout: "" }) + "\n"]);
   assert.equal(await flow.uninstall(undefined, scope, prompt, async () => true), true);
   assert.equal(approvals, 3);
   assert.equal(cleanup, 1);

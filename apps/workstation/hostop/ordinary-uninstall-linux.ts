@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { closeSync, constants, fstatSync, fsyncSync, openSync, readFileSync, readlinkSync, realpathSync, unlinkSync, type Stats } from 'node:fs';
 import { join, relative, sep } from 'node:path';
-import { accountPaths, installed, linuxPlatform, lookupAccount, node, pfWrapper, renderRootSetup, sync, units, versionName, type Account } from './linux.ts';
+import { accountPaths, installed, linuxPlatform, nssAccount, node, pfWrapper, renderRootSetup, sync, units, versionName, type Account } from './linux.ts';
 import { OpError } from './operations.ts';
 import { ordinaryCleanup } from './ordinary-cleanup.ts';
 import type { OrdinaryUninstallIntent, OrdinaryUninstallPlatform } from './ordinary-uninstall.ts';
@@ -76,7 +76,7 @@ export function cleanupOrdinaryInstall(account: Account) {
 export async function linuxOrdinaryUninstallPlatform(): Promise<OrdinaryUninstallPlatform> {
   const uid = process.getuid?.();
   if (process.platform !== 'linux' || !uid || process.geteuid?.() !== uid) throw new OpError('hostop-uninstall-use-install-account');
-  const account = await lookupAccount(String(uid));
+  const account = await nssAccount(String(uid));
   const { state } = accountPaths(account);
   const hostDir = join(state, 'host');
   ownedTree(account.home, hostDir, uid);
@@ -84,7 +84,7 @@ export async function linuxOrdinaryUninstallPlatform(): Promise<OrdinaryUninstal
   return {
     hostDir, pause: native.pause, resume: native.resume, sleep: native.sleep,
     async cleanupKeepData() {
-      const current = await lookupAccount(String(uid));
+      const current = await nssAccount(String(uid));
       if (current.name !== account.name || current.uid !== uid || current.home !== account.home)
         throw new OpError('hostop-uninstall-use-install-account');
       cleanupOrdinaryInstall(current);

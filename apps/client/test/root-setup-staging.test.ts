@@ -178,8 +178,8 @@ def fake_run(argv, **kwargs):
         assert pathlib.Path(argv[0]).read_text() == "inert runtime fixture"
         assert pathlib.Path(argv[1]).read_text() == "inert hostop fixture"
         assert stat_mode(argv[0]) == 0o700 and stat_mode(argv[1]) == 0o600
-        assert argv[2:] == ["root-setup", "--account", "installer", "--expected-uid", "1000", "--expected-home", sys.argv[-2], "--remote"]
-        assert kwargs == dict(cwd="/", env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8", SUDO_UID="1000", SUDO_USER="installer"),
+        assert argv[2:] == ["root-setup", "--account", "installer", "--remote"]
+        assert kwargs == dict(cwd="/", env=dict(PATH="/usr/sbin:/usr/bin:/sbin:/bin", HOME="/", LANG="C.UTF-8"),
                              stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         return types.SimpleNamespace(returncode=2 if scenario == "call-fails" else 0)
     assert argv == ["/usr/bin/curl", "-q", "--silent", "--fail", "--proto", "=https", "--max-redirs", "0",
