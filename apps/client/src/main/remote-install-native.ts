@@ -139,6 +139,10 @@ export function nativeUIFlow(input: DesktopLogin & {
       prompt: request => ordinaryApproval.prompt(request),
       open: setupChannel,
     } : undefined, transport, userData, target, hostKey, clientVersion: desktop.clientVersion, newId,
+    reconciliation: {
+      remembered: () => connection.matchesRememberedLogin(target, hostKey),
+      exec: argv => transport.exec(argv, null, 5_000),
+    },
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
   return { root, ordinary };

@@ -252,18 +252,21 @@ export class SshConnection {
 
   get alive() { return this.open && !this.closing; }
 
+  /** Main only: binds a read-only observer to the same previously remembered public-key login. */
+  matchesRememberedLogin(target: Readonly<SshTarget>, key: Readonly<SshHostKey>): boolean {
+    const pinned = pinnedLogins.get(this);
+    return this.alive && !!pinned && pinned.target.user !== 'root' && target.host === pinned.target.host &&
+      target.port === pinned.target.port && target.user === pinned.target.user &&
+      key.fingerprint === pinned.key.fingerprint && key.algorithm === pinned.key.algorithm;
+  }
+
   /** Main only, after the caller establishes that dispatch and input auditing on this host are safe. */
   nativeSetupChannel(target: SshTarget, key: SshHostKey, live: () => boolean): SetupChannel | undefined {
-    const pinned = pinnedLogins.get(this);
-    if (!pinned || pinned.target.user === 'root') return;
-    const same = (where: Readonly<SshTarget>, hostKey: Readonly<SshHostKey>) =>
-      where.host === pinned.target.host && where.port === pinned.target.port && where.user === pinned.target.user &&
-      hostKey.fingerprint === pinned.key.fingerprint && hostKey.algorithm === pinned.key.algorithm;
-    if (!this.alive || !live() || !same(target, key)) return;
+    if (!this.matchesRememberedLogin(target, key) || !live()) return;
     return (request, argv, output, signal) => {
       const { setup } = request;
-      if (signal.aborted || !this.alive || !live() || !same(request.target, request.hostKey) || !isRootFetchPlan(setup) ||
-          setup.login.name !== pinned.target.user || (argv !== setup.passwordArgv && argv !== setup.nonInteractiveArgv)) {
+      if (signal.aborted || !this.matchesRememberedLogin(request.target, request.hostKey) || !live() || !isRootFetchPlan(setup) ||
+          setup.login.name !== request.target.user || (argv !== setup.passwordArgv && argv !== setup.nonInteractiveArgv)) {
         return Promise.reject(new NativeSetupNotDispatched());
       }
       if (setupDispatched.has(setup)) return Promise.reject(new Error('Native setup already dispatched.'));
