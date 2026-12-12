@@ -2,6 +2,7 @@
 // Isomorphic: no Node API and no browser-only global (test/isomorphic.test.ts), so Vite builds it into the page and
 // esbuild into the station bundle (apps/workstation/bundle/build-station.mjs) from these sources.
 export * from './aihub.ts';
+export * from './candidate.ts';
 export * from './dashboard.ts';
 export * from './debug.ts';
 export * from './envelope.ts';

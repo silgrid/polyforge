@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import {
   jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
-  runningTask, validCandidate, taskElapsed, taskList, workflowSteps, workListing, workRow,
+  runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
 } from '../src/shared/jobs-wire.ts';
+import { isCandidateParts } from '@polyforge/shared';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
@@ -170,7 +171,7 @@ test('the page reads the shared candidate cases in their canonical spelling only
   for (const { input, page } of doc.cases) {
     assert.deepEqual(parseCandidate(input), page ? { harness: page.harness, model: page.model, ...(page.effort ? { effort: page.effort } : {}) } : undefined, input);
   }
-  for (const { value, valid } of doc.parts) assert.equal(validCandidate(value), valid, JSON.stringify(value));
+  for (const { value, valid } of doc.parts) assert.equal(isCandidateParts(value), valid, JSON.stringify(value));
 });
 
 test('dispatch view, write answer and change are validated before they reach the editor or the workstation', () => {

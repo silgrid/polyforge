@@ -1,8 +1,8 @@
 // harness.ts — Go: internal/common/harness/harness.go (polyforge#286 dev.29 D2b): the closed harness set's
 // normalization, a candidate's effort argv, and the Claude Code session identity — the daemon-minted session
 // uuid, the per-cwd project directory, the native session file and its subagent sidecars. The candidate parse
-// itself (ParseCandidate, Normalize, the effort set) is lane B1's port in ../workflow/candidate.ts, re-exported
-// by this module's index so `@polyforge/pf-core/harness` reads as Go's package.
+// itself (ParseCandidate, Normalize, the effort set) is ../workflow/candidate.ts, re-exported by this module's
+// index so `@polyforge/pf-core/harness` reads as Go's package.
 
 import { randomUUID } from 'node:crypto';
 import { lstat, readdir, realpath } from 'node:fs/promises';

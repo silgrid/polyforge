@@ -1,6 +1,5 @@
-import { effortLabel } from '@polyforge/shared';
+import { effortLabel, isEffort } from '@polyforge/shared';
 import type { CatalogModel, ModelRef } from '@polyforge/shared';
-import { harnessEfforts } from '../shared/jobs-wire.ts';
 import type { SettingsHarnessCatalogs } from './settings/types.ts';
 
 const claudeFamilies: Record<string, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };
@@ -29,13 +28,13 @@ export function modelDisplay(models: readonly CatalogModel[], ref: ModelRef): { 
 export const internalProvider = (provider: string) => /^polyforge-[0-9a-f]{8}-/.test(provider);
 
 /**
- * A candidate's effort, read as pf's ParseCandidate does (internal/common/harness): the last `:` segment after the
- * model is the effort only when it is a word of the closed effort set (pi's list is that whole set); any other segment
- * (`qwen3:32b`) is part of the model ID.
+ * A candidate's effort, split as pf splits it: the last `:` segment after the model is the effort only when it is a
+ * word of the closed effort set; any other segment (`qwen3:32b`) is part of the model ID. Unlike readCandidate it takes
+ * any harness prefix and keeps the text as written, since a page names whatever a chain row holds.
  */
 export function candidateEffort(candidate: string) {
   const at = candidate.lastIndexOf(':');
-  return at > candidate.indexOf(':') && harnessEfforts.pi.includes(candidate.slice(at + 1)) ? candidate.slice(at + 1) : undefined;
+  return at > candidate.indexOf(':') && isEffort(candidate.slice(at + 1)) ? candidate.slice(at + 1) : undefined;
 }
 
 /** A candidate's model without its effort: `pi:prov/model:high` → `pi:prov/model`; `pi:prov/qwen3:32b` stays whole. */
