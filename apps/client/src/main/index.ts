@@ -44,6 +44,7 @@ import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
 import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
+import { nativeSudoPrompt } from './native-sudo-prompt.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
 import { NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -230,6 +231,11 @@ let switching = false;
 let localSwitch: ((result: WorkstationResult) => void) | undefined;
 let installer: { channel: string; source: Promise<InstallerSource | null> } | undefined;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
+let launcherReplaced = new AbortController();
+function replaceLauncherScope() {
+  launcherReplaced.abort();
+  launcherReplaced = new AbortController();
+}
 // The outcome of the update that reloaded the local page; its next page load takes it (LOCAL_UPDATE_PENDING).
 let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
 let quitting = false;
@@ -578,6 +584,7 @@ function mainStage(): Stage {
   // window closes (app-quit.ts).
   window.on('close', event => appQuit.closeWindow(event));
   window.on('closed', () => {
+    if (stage === current) replaceLauncherScope();
     settleLocalSwitch(switchFailure());
     closeHosts();
     current.close(view);
@@ -608,6 +615,7 @@ function showLauncherPage() {
  * (and then closing) an older page of the same host.
  */
 function present(host: HostView) {
+  replaceLauncherScope();
   const replaced = hosts.get(host.id);
   if (opening.get(host.id) === host) {
     opening.delete(host.id);
@@ -902,6 +910,7 @@ async function openLocal(from: 'page' | 'launcher'): Promise<WorkstationResult> 
 function loadLauncherPage(url: string) {
   mainStage();
   if (launcherPage?.url === url) return launcherPage;
+  replaceLauncherScope();
   return launcherPage = { url, ready: launcher!.webContents.loadURL(url) };
 }
 
@@ -1120,6 +1129,7 @@ const appQuit = quitFlow({
   held: () => remoteInstall.quitHeld(),
   begin(keep) {
     quitting = true;
+    replaceLauncherScope();
     appNews?.stop();
     settleLocalSwitch(switchFailure());
     syncMenuBar();
@@ -1445,6 +1455,20 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     if (!fromLauncher(event) || (launcherPage?.url !== launcherUrl && launcherPage?.url !== localLauncherUrl)) return;
     const window = stage?.window;
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
+  },
+  ordinarySetup: {
+    origin(event) {
+      const parent = stage?.window;
+      const view = launcher;
+      const page = launcherPage;
+      const frame = event.senderFrame;
+      if (!parent || !view || !frame || !page || !fromLauncher(event)) return;
+      return { parent, contents: view.webContents, frame, localUrl: page.url, replaced: launcherReplaced.signal,
+        shown: () => !quitting && stage?.window === parent && launcher === view && launcherPage === page &&
+          currentId === undefined && !parent.isDestroyed() && parent.isVisible() && parent.contentView.children.at(-1) === view };
+    },
+    prompt: nativeSudoPrompt(options => new BrowserWindow(options), join(__dirname, '../renderer/sudo-prompt.html'),
+      join(__dirname, '../preload/native-sudo-prompt.js')),
   }, installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   async version(origin) {

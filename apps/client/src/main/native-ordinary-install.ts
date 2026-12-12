@@ -23,7 +23,7 @@ type InstallOp = Extract<HostOpRequest, { kind: 'install' }>;
 type Intent = { account: Account; op: InstallOp; signed: Omit<RootSetupSelection, 'version'>;
   phase: 'approval-pending' | 'declined' | 'preparing' | 'launch-pending' | 'launched' };
 export type NativeSetupApproval = Readonly<{
-  channel: Channel; prompt: PromptNativeSetup; open: SetupChannel; live(): boolean;
+  channel: Channel; prompt: PromptNativeSetup; open: SetupChannel; live(): boolean; signal?: AbortSignal;
 }>;
 type Input = { transport: HostOpTransport; prepareTransport?: HostOpTransport; userData: string; target: SshTarget; hostKey: SshHostKey;
   clientVersion: string; newId(): string; approval?: NativeSetupApproval };
@@ -126,7 +126,7 @@ export function ordinaryInstallFlow({ transport, prepareTransport = transport, u
         const fresh = await identity();
         if (args[3].aborted || fresh.uid !== account.uid || fresh.home !== account.home || !approval.live()) throw new Error('install identity changed');
         return approval.open(...args);
-      });
+      }, undefined, approval.signal);
       if (outcome === 'declined') {
         await save({ ...intent, phase: 'declined' });
         throw new NativeClientError('管理员未批准；没有准备制品或启动安装。');

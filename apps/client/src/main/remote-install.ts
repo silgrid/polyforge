@@ -38,8 +38,8 @@ import { ImageUpgradeJobs, imageUpgradeQuitGate } from './image-upgrade-jobs.ts'
 import type { ImageJobSink } from './image-upgrade-jobs.ts';
 import { macOwner } from './mac-owner.ts';
 import { nativeIntentKey } from './native-ordinary-install.ts';
-import { nativeUIFlow } from './remote-install-native.ts';
-import type { NativeDesktop } from './remote-install-native.ts';
+import { nativeUIFlow, startOrdinaryFromLauncher } from './remote-install-native.ts';
+import type { LauncherSetupOrigin, LauncherSetupPolicy, NativeDesktop } from './remote-install-native.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { ExecEnd, Execution, LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
 
@@ -1065,6 +1065,25 @@ export class RemoteInstaller {
     }, true));
   }
 
+  /** Main only: the launcher sender and policy are supplied by the desktop, never by an IPC payload. */
+  async ordinaryFirstInstall(owner: number, id: unknown, source: LauncherSetupOrigin, policy: LauncherSetupPolicy): Promise<SshResult> {
+    const desktop = this.deps.native;
+    if (!desktop || source.contents.id !== owner || !source.shown()) return failure('not-found');
+    return this.request(owner, id, session => this.withLogin(session, async connection => {
+      const key = nativeIntentKey(session.target, session.hostKey);
+      if (this.nativeBusy.has(key)) return failure('busy');
+      this.nativeBusy.add(key);
+      try {
+        await startOrdinaryFromLauncher({ desktop, connection, userData: this.deps.userData, target: session.target, hostKey: session.hostKey,
+          async open() { throw new NativeClientError('此入口仅用于首装。'); },
+        }, { ...source, shown: () => this.live(session) && source.shown() }, session.abort!.signal, policy);
+        return { ok: true as const };
+      } catch (error) {
+        return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '普通账户安装未收到确认，请核对主机状态。' });
+      } finally { this.nativeBusy.delete(key); }
+    }, true));
+  }
+
   /** Runs a short query on the server, within reportWait. */
   private query(connection: SshConnection, script: string) {
     return connection.run(script, this.deps.reportWait ?? reportWait);
@@ -1785,6 +1804,7 @@ type RemoteInstallHost = Omit<RemoteInstallDeps, 'emit'> & {
   sender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
   /** The app's own launcher main frame, independently of any host page. */
   launcherSender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
+  ordinarySetup?: { origin(event: IpcMainInvokeEvent): LauncherSetupOrigin | undefined; prompt: LauncherSetupPolicy['prompt'] };
 };
 
 /** The refusal of a host request from any other page (index.ts uses it too). */
@@ -1798,6 +1818,7 @@ export const REFUSED = '此页面无权管理主机。';
  */
 export function registerRemoteInstall(host: RemoteInstallHost): {
   targets(): Promise<Record<WorkstationId, SshTarget>>; forget(id: WorkstationId): Promise<void>; quitHeld(): boolean;
+  ordinaryFirstInstall(event: IpcMainInvokeEvent, id: unknown, policy?: Omit<LauncherSetupPolicy, 'prompt'>): Promise<SshResult>;
 } {
   const pages = new Map<number, WebContents>();
   const owners = new Set<number>();
@@ -1903,6 +1924,13 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     void core.cancelAll(5000).finally(() => host.app.quit());
   });
   return {
+    async ordinaryFirstInstall(event, id, policy) {
+      const configured = host.ordinarySetup;
+      if (!configured || !policy || host.quitting() || !host.launcherSender(event)?.shown) return failure('not-found');
+      const source = configured.origin(event);
+      if (!source) return failure('not-found');
+      return core.ordinaryFirstInstall(event.sender.id, id, source, { ...policy, prompt: configured.prompt });
+    },
     targets: () => core.targets(),
     forget: id => core.forget(id).catch(error => console.error('Cannot drop the SSH target:', (error as Error).message)),
     quitHeld: () => quitGate.holding(),
