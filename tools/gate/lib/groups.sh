@@ -9,6 +9,12 @@ gate_groups() { awk -F '\t' '$1 == "group" { print $2 }' "$GATE_TABLE"; }
 gate_group_field() {
   awk -F '\t' -v g="$1" -v f="$2" '$1 == "group" && $2 == g { print (f == "reuse" ? $3 : $4) }' "$GATE_TABLE"
 }
+gate_due() {
+  [[ $2 == 1 || $(gate_group_field "$1" when) == always ]] && return 0
+  [[ $1 == SC ]] || return 1
+  ! git -C "$REPO" diff --quiet "$3" HEAD -- packages/execution _butler workflows/_butler tools/scenario
+}
+
 # gate_group_rows GROUP: the group's own rows (its definition, part of its fingerprint).
 gate_group_rows() { awk -F '\t' -v g="$1" '($1 == "group" || $1 == "item") && $2 == g' "$GATE_TABLE"; }
 
@@ -44,7 +50,7 @@ gate_run_item() {
   [[ $kind != items ]] || { items=$GATE_OUT/$g.$name.items.tsv; : > "$items"; }
   (cd "$REPO" && GATE_ITEMS=$items gate_isolate "$iso" sh -c "$cmd") > "$log" 2>&1 || rc=$?
   if [[ $kind == items ]]; then
-    awk -F '\t' -v g="$g" 'NF >= 4 { printf "%s.%s\t%s\t%s\t%s\n", g, $1, $2, $3, $4 }' "$items" >> "$GATE_OUT/codes.tsv"
+    awk -F '\t' -v g="$g" 'NF >= 4 { printf "%s.%s\t%s\t%s\t%s%s\n", g, $1, $2, $3, $4, (NF == 5 ? "\t" $5 : "") }' "$items" >> "$GATE_OUT/codes.tsv"
     # the command itself failing (nothing written, or a broken run) is an item of its own
     if (( rc != 0 )) || [[ ! -s $items ]]; then printf '%s.%s\t%s\t%s\trun\n' "$g" "$name" "$(( rc == 0 ? 1 : rc ))" "$log" >> "$GATE_OUT/codes.tsv"; fi
   else

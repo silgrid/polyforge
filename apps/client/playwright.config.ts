@@ -1,3 +1,4 @@
+import { readdirSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { availableParallelism, loadavg } from 'node:os';
 import { delimiter, resolve } from 'node:path';
@@ -36,12 +37,27 @@ const port = slotPorts[slot ?? 0];
 if (slot !== undefined) process.env.CLIENT_FIXTURE_PORT = String(port);
 // Viewport-dependent phone tests run at all three widths; state-only cases run at 390. A spec that sets its own
 // viewport sizes also runs in one project. The list test pins both file and individual-test assignments.
-const phoneSpecs = '**/mobile-*.spec.ts';
+function domain(file: string) {
+  const name = file.split('/').pop()!.replace(/^mobile-/, '').replace(/\.spec\.ts$/, '');
+  if (/^(session|history|composer|copy|edit-refusal|send|turn|pane|terminal|subagent|pool|dialog-source)/.test(name)) return 'session';
+  if (/^(file|save-file|preview)/.test(name)) return 'files';
+  if (/^(settings|shell-settings|git|github|harness|model)/.test(name)) return 'settings';
+  if (/^(aihub|login)/.test(name)) return 'hub';
+  if (/^(host|native|workstation|connection|debug)/.test(name)) return 'host';
+  if (/^(work-item|task|actions-chips|rail-cards)/.test(name)) return 'workitem';
+  if (/^(run-pane|engine)/.test(name)) return 'execution';
+  if (name.startsWith('team-messages')) return 'messaging';
+  if (name.startsWith('workspace')) return 'workspace';
+  if (name.startsWith('workflow')) return 'workflow';
+  if (name.startsWith('memory')) return 'memory';
+  return 'kit';
+}
+const specs = readdirSync(resolve(__dirname, 'test'), { recursive: true, encoding: 'utf8' }).filter(file => file.endsWith('.spec.ts')).sort();
 const phoneOnceSpecs = ['mobile-back-at-start', 'mobile-boot', 'mobile-edit-refusal', 'mobile-ios-shell', 'mobile-session-long-turn'];
 const phoneOnce = new RegExp(`(?:mobile-(?:${phoneOnceSpecs.map(name => name.slice('mobile-'.length)).join('|')})\\.spec\\.ts|@phone-390-only)`);
 const phoneAgent = 'Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/128.0.0.0 Mobile Safari/537.36';
 const phone = (width: number) => ({
-  name: `phone-${width}`, testMatch: phoneSpecs, ...(width === 390 ? {} : { grepInvert: phoneOnce }),
+  name: `phone-${width}`, ...(width === 390 ? {} : { grepInvert: phoneOnce }),
   use: { viewport: { width, height: 800 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: phoneAgent },
 });
 // A failed test keeps its evidence in its output directory (README「失败证据」; --output picks the root, test-results/ by
@@ -80,7 +96,15 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${port}`, browserName: 'chromium', viewport: { width: 1100, height: 740 },
     trace: 'retain-on-failure', screenshot: 'only-on-failure', video: 'retain-on-failure',
   },
-  projects: [{ name: 'desktop', testIgnore: phoneSpecs }, phone(360), phone(390), phone(412)],
+  projects: [...new Set(specs.map(domain))].flatMap(shard => {
+    const files = specs.filter(file => domain(file) === shard);
+    const projects = [{ name: 'desktop' }, phone(360), phone(390), phone(412)];
+    return projects.flatMap(project => {
+      const testMatch = files.filter(file => file.split('/').pop()!.startsWith('mobile-') === project.name.startsWith('phone-'))
+        .map(file => `**/test/${file}`);
+      return testMatch.length ? [{ ...project, name: `${project.name}-ui-${shard}`, testMatch }] : [];
+    });
+  }),
   webServer: slotPorts.map((slotPort, index) => ({
     command: 'node test/serve-fixture.mjs',
     env: { CLIENT_FIXTURE_PORT: String(slotPort), CLIENT_FIXTURE_ASSETS: fixtureAssets, CLIENT_FIXTURE_LOG: fixtureLog(slotPort),

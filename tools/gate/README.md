@@ -31,17 +31,22 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | G3 | 正式入口 kill -9 集（`test/suites/kill9.d/`，一次一个；跑到的个数必须等于名单） | 去掉 docs、tools/release、apps/android、apps/ios |
 | G5 | 原生主机恢复矩阵（`host-native`，跑 `apps/workstation/hostop/test/`）、跨版本兼容（`lib/compat.mjs`） | 每次 |
 | G6 | 正式入口黑盒（`test/suites/entry.d/`） | 同 G3 |
-| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、6 个包的单测（netns，`tools/test-unit.sh` 同时跑）、发布自测（真配置） | 整棵树相同（11 项另按各自输入复用） |
+| G8 | `lib/g8.sh`：HEAD 归档成快照、照发布的 deps 步装依赖、快照里构建客户端，再跑 `precheck.sh`（第 1–7 项）和发版 verify 的 11 项（`tools/release/lib/verify-items.sh`，同一命令，按项复用；按它的 `VERIFY_LANES` 分路同时跑：Playwright、channel、其余 station 两项、其余各项）；另有全部 typecheck、按包单测（netns，`tools/test-unit.sh` 同时跑未命中包）、发布自测（真配置） | 整棵树相同；否则 verify 和包单测各按项复用 |
 | G4 | 只在 `--release`：与 `g4-target` 写的回退目标做跨实现续跑（`test/g4_crossimpl_test.go`，build tag `g4crossimpl`）；目标按提交构建一次，存在数据目录 `gate-impl/<提交>` | 同 G3 |
+| SC | `--release` 必跑；普通全门禁从 `--base` 到 HEAD 改了 `packages/execution/`、`_butler/`、`workflows/_butler/` 或 `tools/scenario/` 也跑。显式 `--groups` 仍只跑所选组 | 每次 |
 
 - 复用：一组的指纹 = 该组在 `groups.tsv` 的行 + HEAD 的已跟踪文件（减去该组排除的路径）+ 工具链与环境行（`tools/release/lib/toolchain-fingerprint.sh`）。本机以前某次记录里这组的指纹相同且各项全 0，就整组拿过来，记录写明来源；`--no-reuse` 全跑。`tools/gate/` 自己改了，指纹都变。
 - `G5.compat`：HEAD 可达的、不在 HEAD 上的 tag 里没有不低于 0.3.0-rc.5 的发布版（GA 或 RC）时，没有上一原生版可比，打印 `N/A compat: no prior native release (A4)`，退出 0；有则退出 78（跨版本矩阵尚未实现）。
 - 不在门禁里的：ELD 性能（`conformance/go/e6xval/run.sh`，只出数字，按需手测）。
+- `G8.unit-packages` 是展开入口。`lib/packages.mjs` 用 `.polyforge/arch.tsv` 的直接与间接依赖（含隐式底层、`ui-*`、`/model` 和尚未消除的越界边），哈希本包及闭包的 HEAD 路径、模式、对象和工具链环境。包外共享输入、未分类包保守计入，未分类的工作区看全树。只取指纹匹配且退出码为 0 的项；包清单与工作区由 `test/selection.test.mjs` 核对。
+- `packages/contract/test/reach.test.ts` 在有文件而未成包时独立跑，成包后只随 `G8.unit-contract` 单测跑；它枚举其他包的路由，指纹额外计入所有包的 `src/**/*.ts`。`G6.entry` 仍独立覆盖正式入口，`G3.kill9` 不由单测代替。
+- Playwright 在同一次 verify 内按领域拆为项目，共用 workers 和各自的夹具槽。单跑某领域：`npm run test:browser -- --project='*-ui-session'`。不传项目过滤即全跑，verify 的 `test-browser` 仍按整套记结果。
+- `SC.replay` 运行 `node tools/scenario/run.mjs --scenario all --times 3`，由场景入口核对十个场景的稳定性。缺入口或非零退出都是红灯，不得以夹具自测代替；红灯拦发版，例外须由 owner 原话放行，门禁不改写退出码。
 - 并行：组按顺序跑，组内按项顺序跑；`gate_run_item` 是一项的唯一入口。
 
 ## 记录与签名结果
 
-- 记录 `gate-records/<提交>.txt`（`lib/record.sh`）：`commit`、工具链与环境行、`recorded`、`work`、`release yes|no`、每组一行 `group <组> <指纹> <run|来源记录>`、每项一行 `item <组.项> <退出码> <日志> <run|来源记录>`。发版 verify 按项复用其中 `G8.<14 项名>`（`tools/release/lib/verify-items.sh` 的 `verify_plan`）。
+- 记录 `gate-records/<提交>.txt`（`lib/record.sh`）：`commit`、工具链与环境行、`recorded`、`work`、`release yes|no`、每组一行 `group <组> <指纹> <run|来源记录>`、每项一行 `item <组.项> <退出码> <日志> <run|来源记录> [包指纹]`（只有 `G8.unit-<包>` 带末列）。发版 verify 按项复用其中 `G8.<verify 项名>`（`tools/release/lib/verify-items.sh` 的 `verify_plan`）。
 - 签名结果 `gate-records/<提交>.result`（`result.mjs`）：纯文本 payload 加最后一行 `signature <base64>`（对 payload 字节的 Ed25519 签名，发版签名私钥）。payload 第一行是类型标记 `polyforge-gate-result/1`，之后是 commit、recorded、release、工具链与环境行的 sha256（不带本机路径）、node/npm/go 版本、每组来源、每项退出码与来源、`result pass|fail`。发版信封只收 JSON 对象的 payload，所以两种签名互相冒充不了（`test/result.test.mjs` 两个方向都测）。
 - 核对（`result.mjs verify`，CI 与发版 preflight 同一段代码）：签名对钉住的公钥、标记对、commit 是这个提交、`groups.tsv` 列的组都在（`--release` 时 release 组也要在，且 `release yes`）、每项都是 0。
 - 公钥钉在 `release-public.pem`（发版签名公钥，key id `dev-1a312310322d2bf5`；测试核对它与客户端钉的、发布工具的 `DEV_KEY_ID` 一致）。

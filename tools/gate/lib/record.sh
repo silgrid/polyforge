@@ -4,7 +4,7 @@
 #   commit, the toolchain and environment lines (lib/toolchain-fingerprint.sh), recorded <UTC>, work <dir>,
 #   release yes|no (the release-only groups ran),
 #   group <G> <fingerprint> <run | the record it was reused from>, one per group,
-#   item <G.name> <rc> <log> <run | the record it was reused from>, one per item.
+#   item <G.name> <rc> <log> <run | the record it was reused from> [package fingerprint], one per item.
 
 # gate_record_write RECORD FINGERPRINT CODES GROUPS WORK RELEASE(0|1)
 gate_record_write() {
@@ -14,7 +14,7 @@ gate_record_write() {
   { cat "$2"
     printf 'recorded\t%s\nwork\t%s\nrelease\t%s\n' "$(utc)" "$5" "$( (( $6 )) && echo yes || echo no)"
     awk -F '\t' '{ printf "group\t%s\t%s\t%s\n", $1, $2, $3 }' "$4"
-    awk -F '\t' '{ printf "item\t%s\t%s\t%s\t%s\n", $1, $2, $3, ($4 == "" ? "run" : $4) }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
+    awk -F '\t' '{ printf "item\t%s\t%s\t%s\t%s%s\n", $1, $2, $3, ($4 == "" ? "run" : $4), (NF == 5 ? "\t" $5 : "") }' "$3"; } > "$tmp" && mv -f "$tmp" "$rec"
 }
 
 # gate_reuse_find GROUP FINGERPRINT: the newest record (GATE_RECORDS) that ran or reused GROUP under FINGERPRINT with
@@ -34,7 +34,7 @@ gate_reuse_find() {
 
 # gate_reuse_apply GROUP RECORD: GROUP's items of RECORD into GATE_OUT/codes.tsv, from = RECORD.
 gate_reuse_apply() {
-  awk -F '\t' -v g="$1" -v rec="$2" '$1 == "item" && index($2, g ".") == 1 { printf "%s\t%s\t%s\t%s\n", $2, $3, $4, rec }' "$2" \
+  awk -F '\t' -v g="$1" -v rec="$2" '$1 == "item" && index($2, g ".") == 1 { printf "%s\t%s\t%s\t%s%s\n", $2, $3, $4, rec, (NF == 6 ? "\t" $6 : "") }' "$2" \
     >> "$GATE_OUT/codes.tsv"
 }
 

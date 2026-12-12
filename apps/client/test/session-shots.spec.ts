@@ -4,7 +4,7 @@
 // Skipped unless SESS_SHOTS names the directory they go to. SESS_FONTS may name a directory with NotoSansSC.ttf and
 // IBMPlexMono-{Regular,Medium}.ttf: the machine that takes the shots has one CJK face without bold, the owner's Mac draws
 // with PingFang SC, and pi-web's shots were taken with these fonts in PingFang's place too.
-//   SESS_SHOTS=/abs/dir npx playwright test test/session-shots.spec.ts --project=desktop
+//   SESS_SHOTS=/abs/dir npx playwright test test/session-shots.spec.ts --project=desktop-ui-session
 import { mkdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { expect, test } from '@playwright/test';

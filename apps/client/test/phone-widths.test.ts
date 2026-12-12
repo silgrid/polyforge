@@ -22,12 +22,30 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
   }
   const listed = readFileSync(join(dir, 'list.txt'), 'utf8');
   assert.match(listed, /^Total: \d+ tests? in \d+ files?$/m, 'the whole list was read');
+  const domains = new Map<string, string>();
+  const seen = new Set<string>();
+  for (const line of listed.split('\n').filter(row => row.startsWith('  ['))) {
+    const match = /^  \[(desktop|phone-\d+)-ui-([a-z]+)\] › (.+?\.spec\.ts):/.exec(line);
+    assert.ok(match, line);
+    const [, device, domain, file] = match;
+    assert.equal(file.split('/').pop()!.startsWith('mobile-'), device.startsWith('phone-'), line);
+    assert.equal(domains.get(file) ?? domain, domain, line);
+    domains.set(file, domain);
+    assert.ok(!seen.has(line), line);
+    seen.add(line);
+  }
+  const specs = readdirSync(join(root, 'test'), { recursive: true, encoding: 'utf8' }).filter(name => name.endsWith('.spec.ts'));
+  assert.deepEqual([...domains.keys()].sort(), specs.sort());
+  for (const [file, domain] of Object.entries({ 'session.spec.ts': 'session', 'mobile-files.spec.ts': 'files',
+    'settings.spec.ts': 'settings', 'work-items.spec.ts': 'workitem', 'aihub-dashboard.spec.ts': 'hub' })) {
+    assert.equal(domains.get(file), domain, file);
+  }
   const projects = new Map<string, Set<string>>();
   const unparsed: string[] = [];
   for (const line of listed.split('\n')) {
-    const match = /^  \[(phone-\d+)\] › (mobile-[^:]+\.spec\.ts):\d+:\d+ › (.+)$/.exec(line);
+    const match = /^  \[(phone-\d+)-ui-[a-z]+\] › (mobile-[^:]+\.spec\.ts):\d+:\d+ › (.+)$/.exec(line);
     if (!match) {
-      if (/^  \[phone-\d+\] › mobile-/.test(line)) unparsed.push(line);
+      if (/^  \[phone-/.test(line)) unparsed.push(line);
       continue;
     }
     const [, project, file, title] = match;
