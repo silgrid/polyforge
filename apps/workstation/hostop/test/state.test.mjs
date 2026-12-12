@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import { fork } from 'node:child_process';
+import { fork, spawn } from 'node:child_process';
 import { once } from 'node:events';
-import fs, { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import fs, { appendFileSync, existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
+import { procStartTime } from '../../service/pi-extensions/common.ts';
 import { claimHostOp, isHostOpOwnerAlive, readHostOp, readHostOpEvents, requestHostOp } from '../state.ts';
+import { currentOwner } from '../state/platform.ts';
 
 const id = 'op_fault';
 const begin = { id, kind: 'upgrade', cmd: ['node', 'hostop.mjs', 'upgrade', '--op', id], client: 'test' };
@@ -219,4 +221,31 @@ test('a poll on an unused host is read-only and operation ids cannot escape thei
     assert.throws(() => claimHostOp(dir, { ...begin, id: unsafe }));
   }
   assert.equal(existsSync(dir), false);
+});
+
+test('an owner whose command name holds spaces and parentheses is read past them, and ends as a zombie', { skip: process.platform !== 'linux' }, async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'hostop-comm-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const name = join(dir, 'a) (b c');
+  symlinkSync('/usr/bin/sleep', name);
+  // The owner's parent never reaps it, so once killed it stays a zombie.
+  const parent = spawn('/bin/sh', ['-c', '"$0" 30 & echo $!; exec /usr/bin/sleep 30', name], { stdio: ['ignore', 'pipe', 'ignore'] });
+  t.after(() => parent.kill('SIGKILL'));
+  const [line] = await once(parent.stdout.setEncoding('utf8'), 'data');
+  const pid = Number(line.trim());
+  t.after(() => { try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } });
+  const stat = () => readFileSync(`/proc/${pid}/stat`, 'utf8');
+  for (let i = 0; !stat().includes('(a) (b c) S '); i++) {
+    assert.ok(i < 250, 'the command name never showed');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const owner = { pid, pidStart: String(procStartTime(pid)), bootId: currentOwner().bootId };
+  assert.equal(isHostOpOwnerAlive(owner), true);
+  assert.equal(isHostOpOwnerAlive({ ...owner, pidStart: String(Number(owner.pidStart) + 1) }), false);
+  process.kill(pid, 'SIGKILL');
+  for (let i = 0; !stat().includes(') Z '); i++) {
+    assert.ok(i < 250, 'the owner never became a zombie');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  assert.equal(isHostOpOwnerAlive(owner), false);
 });

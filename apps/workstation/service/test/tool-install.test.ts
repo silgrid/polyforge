@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,6 +14,7 @@ import {
   runLong, signalGroup, StepFailure, urlCredentials,
 } from '../tool-install.ts';
 import type { Origin } from '../tool-install.ts';
+import { procStartTime } from '../pi-extensions/common.ts';
 
 const linux = { skip: process.platform !== 'linux' && 'needs /proc and process groups', timeout: 30_000 };
 const origin: Origin = { host: 'example.test', name: 'Example', size: bytes => `${bytes} 字节`, stallHint: true };
@@ -224,6 +225,21 @@ test('processStat and signalGroup: the whole process group goes, not only the ch
   await until(() => !running(pid));
   // An ended child is not signalled again (its pid may be reused).
   signalGroup(child, 'SIGKILL');
+});
+
+test('processStat reads state and start time past a command name holding spaces and parentheses', linux, async t => {
+  const dir = await scratch(t);
+  const name = join(dir, 'a) (b c');
+  symlinkSync('/usr/bin/sleep', name);
+  const child = spawn(name, ['30'], { stdio: 'ignore' });
+  t.after(() => child.kill('SIGKILL'));
+  const pid = child.pid!;
+  await until(() => readFileSync(`/proc/${pid}/stat`, 'utf8').includes('(a) (b c)') && processStat(pid)?.state === 'S');
+  const start = processStat(pid)!.start;
+  assert.equal(String(procStartTime(pid)), start);
+  // Field 22 counts clock ticks (100 a second on Linux) from boot: a shifted field would not land near now.
+  const boot = Number(/^btime (\d+)$/m.exec(readFileSync('/proc/stat', 'utf8'))![1]);
+  assert.ok(Math.abs(boot + Number(start) / 100 - Date.now() / 1000) < 30, `start ${start} is no start time`);
 });
 
 test('reapRecorded kills a recorded group only while the pid is still that process, and removes the record', linux, async t => {
