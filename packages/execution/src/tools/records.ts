@@ -1,0 +1,49 @@
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { Run } from '../guard/index.ts';
+
+export type Heads = Record<string, { head: string; clean: boolean }>;
+export type Stamp = { step: string; round: number; session: string; heads: Heads };
+export type Evidence = Stamp & {
+  id: string; label?: string; unit?: string; expect?: 'pass' | 'fail'; repo?: string;
+  argv: string[]; cwd: string; exit: number; started: string; ended: string; log: string; sha256: string;
+};
+export type HandoffInput = { status: 'done' | 'ask' | 'fail'; body: string };
+export type Handoff = Stamp & HandoffInput & { header: Record<string, string>; at: string };
+
+export function rows<T>(file: string): T[] {
+  if (!existsSync(file)) return [];
+  return readFileSync(file, 'utf8').split('\n').slice(0, -1).map(line => JSON.parse(line));
+}
+
+export function evidence(dir: string, filter: { step?: string; label?: string; head?: string } = {}) {
+  return rows<Evidence>(join(dir, 'evidence.jsonl')).filter(e =>
+    (!filter.step || e.step === filter.step) && (!filter.label || e.label === filter.label) &&
+    (!filter.head || Object.values(e.heads).some(h => h.head === filter.head)));
+}
+
+export function handoffs(dir: string) { return rows<Handoff>(join(dir, 'handoffs.jsonl')); }
+
+export function stamp(run: Run, heads: Heads): Stamp {
+  return { step: run.step, round: run.round, session: run.session!, heads };
+}
+
+export function handoff(dir: string, run: Run, heads: Heads, { status, body }: HandoffInput) {
+  if (!['done', 'fail', 'ask'].includes(status) || !body?.trim()) throw new Error('Invalid status or empty handoff');
+  const header: Record<string, string> = {};
+  const lines = body.split(/\r?\n/);
+  if (lines[0] === '---') {
+    const end = lines.indexOf('---', 1);
+    if (end < 0) throw new Error('Unterminated handoff header');
+    for (const line of lines.slice(1, end)) {
+      const m = /^([\w-]+):\s*(.+)$/.exec(line);
+      if (!m || !m[2].trim() || Object.hasOwn(header, m[1])) throw new Error('Invalid handoff header');
+      header[m[1]] = m[2].trim();
+    }
+    if (header.verdict && !['merge', 'fixup', 'redo'].includes(header.verdict)) throw new Error('Invalid verdict');
+  }
+  const row: Handoff = { ...stamp(run, heads), at: new Date().toISOString(), status, header, body };
+  appendFileSync(join(dir, 'handoffs.jsonl'), JSON.stringify(row) + '\n', { flush: true });
+  appendFileSync(join(dir, 'handoff.md'), `## ${run.step}@${run.round} ${status} · ${row.session} · ${row.at}\n\n${body}\n\n`, { flush: true });
+  return row;
+}
