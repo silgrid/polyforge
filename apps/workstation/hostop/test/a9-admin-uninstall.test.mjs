@@ -45,7 +45,7 @@ test('installer NSS binding does not open the account home', async () => {
   await assert.rejects(nssAccount('fixture', async () => ({ code: 0, stdout: 'different:x:1000:1000::/home/fixture:/bin/sh\n', stderr: '' })), /hostop-account-invalid/);
 });
 
-test('admin helper refuses activation and handles exact system teardown and interrupted delivery in isolation', t => {
+test('the fixed entry handles scoped system teardown, Serve outcomes and interrupted delivery in isolation', t => {
   const scratch = mkdtempSync(join(tmpdir(), 'hostop-admin-'));
   t.after(() => rmSync(scratch, { recursive: true, force: true }));
   const program = join(scratch, 'helper'), harness = join(scratch, 'fixture.py');
@@ -90,12 +90,12 @@ def world():
         p['secure_dir'] = lambda path: (_ for _ in ()).throw(AssertionError(path)) if not str(path).startswith(tmp) else None
         p['secure_fd'] = check_fd
         calls, stopped, disabled = [], set(), set()
-        proof = {'id': 'fixture-id', 'dns': 'node.fixture.ts.net', 'port': 30141}
-        dns = proof['dns']
+        dns = 'node.fixture.ts.net'
         def handler(target): return {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:' + str(target)}}}
         serve = {'TCP': {'443': {'HTTPS': True}, '8443': {'HTTPS': True}, '9443': {'HTTPS': True}},
                  'Web': {dns + ':443': handler(30141), dns + ':8443': handler(30142), dns + ':9443': handler(30143)}}
-        state = dict(proof=proof, calls=calls, serve=serve, stopped=stopped, dropins='', fail_port=None, dns=dns)
+        state = dict(calls=calls, serve=serve, stopped=stopped, dropins='', fail_port=None, dns=dns, raw=None,
+                     no_effect=False, fail_stop=False, observations=0, change_after_observation=False, timeout=False)
         def fake(binary, *args, **_):
             calls.append((binary, args))
             if binary == p['SYSTEMCTL']:
@@ -107,17 +107,28 @@ def world():
                                   DropInPaths=state['dropins'], NeedDaemonReload='no', ActiveState='inactive' if name in stopped else 'active',
                                   UnitFileState='disabled' if name in disabled else 'enabled')
                     return '\n'.join(k + '=' + v for k, v in values.items())
-                if verb == 'stop': stopped.add(name); return ''
+                if verb == 'stop':
+                    if state['fail_stop']: raise p['Refused']('system-command')
+                    stopped.add(name)
+                    return ''
                 if verb == '--no-reload' and args[1] == 'disable': disabled.add(name); return ''
                 if verb == 'daemon-reload': return ''
             if binary == p['TAILSCALE']:
-                if args == ('status', '--json'):
-                    return p['json'].dumps({'BackendState': 'Running', 'Self': {'ID': proof['id'], 'DNSName': state['dns'] + '.'}})
-                if args == ('serve', 'status', '--json'): return p['json'].dumps(serve)
+                assert set(p['UNITS']) == stopped and not list(units.iterdir()), 'Serve must follow system teardown'
+                if args == ('status', '--json', '--peers=false'):
+                    return p['json'].dumps({'BackendState': 'Running', 'Self': {'DNSName': state['dns'] + '.'}})
+                if args == ('serve', 'status', '--json'):
+                    state['observations'] += 1
+                    snapshot = state['raw'] if state['raw'] is not None else p['json'].dumps(serve)
+                    if state['change_after_observation'] and state['observations'] == 1:
+                        serve['Web'][dns + ':443'] = handler(31000)
+                    return snapshot
                 if args[:2] == ('serve', '--bg') and args[-1] == 'off':
                     port = args[2].split('=')[1]
-                    if state['fail_port'] == port: raise p['Refused']('fake-off-failed')
-                    del serve['Web'][dns + ':' + port], serve['TCP'][port]
+                    if state['fail_port'] == port: raise p['Refused']('system-command')
+                    if state['timeout']: raise p['subprocess'].TimeoutExpired('fixture-id', 1)
+                    if not state['no_effect']:
+                        del serve['Web'][dns + ':' + port], serve['TCP'][port]
                     return ''
             raise AssertionError((binary, args))
         p['command'] = fake
@@ -137,13 +148,22 @@ def fails(code, fn):
 def mutate_calls(w):
     return [args for _, args in w.state['calls'] if args[0] in ('stop', '--no-reload', 'daemon-reload') or args[-1] == 'off']
 
-def receipt():
+def expected(first='removed', second='removed', token=TOKEN):
+    return 'polyforge-root-uninstall-completed:' + token + ':443=' + first + ',8443=' + second + '\n'
+
+def cli(w, verb, token=TOKEN, extra=()):
+    sys.argv = [str(w.root / 'uninstall'), verb, token, *extra]
     out = io.StringIO()
-    with contextlib.redirect_stdout(out): p['complete'](TOKEN)
-    assert out.getvalue() == 'polyforge-root-uninstall-completed:' + TOKEN + '\n'
+    with contextlib.redirect_stdout(out): p['main']()
+    return out.getvalue()
+
+# Use the production dispatcher without entering root or changing stdin in this fixture.
+p['os'] = SimpleNamespace(**{k: getattr(os, k) for k in dir(os) if not k.startswith('_')})
+p['os'].getuid = p['os'].geteuid = lambda: 0
+p['os'].dup2 = lambda *_: None
 
 with world() as w:
-    fails('coordination-unavailable', lambda: p['coordination'](TOKEN))
+    fails('arguments', lambda: cli(w, 'apply', extra=('31000',)))
     fails('not-completed', lambda: p['complete'](TOKEN))
     assert not w.journal.exists() and not w.state['calls']
     w.account.pw_dir = '/home/different'
@@ -157,55 +177,109 @@ with world() as w:
 
 with world() as w:
     (w.units / 'polyforge-aihub.service').unlink()
-    fails('system-file', lambda: p['apply'](TOKEN, w.state['proof']))
+    fails('system-file', lambda: cli(w, 'apply'))
     assert not mutate_calls(w) and not w.journal.exists()
 
 with world() as w:
     w.state['dropins'] = '/etc/systemd/system/other.conf'
-    fails('unit-provenance', lambda: p['apply'](TOKEN, w.state['proof']))
+    fails('unit-provenance', lambda: cli(w, 'apply'))
     assert not mutate_calls(w) and not w.journal.exists()
     w.state['dropins'] = ''
     w.sudoers.chmod(0o644)
-    try: p['apply'](TOKEN, w.state['proof'])
+    try: cli(w, 'apply')
     except AssertionError: pass
     else: raise AssertionError('wrong mode accepted')
     assert not mutate_calls(w) and not w.journal.exists()
 
-for case in ('target', 'shared', 'funnel', 'dns', 'proof'):
+with world() as w:
+    w.state['fail_stop'] = True
+    fails('system-command', lambda: cli(w, 'apply'))
+    assert p['journal']()['step'] == 'stop' and w.sudoers.exists()
+    fails('not-completed', lambda: cli(w, 'status'))
+    assert not any(binary == p['TAILSCALE'] for binary, _ in w.state['calls'])
+
+with world() as w:
+    assert cli(w, 'apply') == expected()
+    assert set(w.state['serve']['TCP']) == {'9443'}
+    assert not list(w.units.iterdir()) and not w.sudoers.exists()
+    assert sum(args[0] == 'stop' for args in mutate_calls(w)) == 2
+    before = list(w.state['calls'])
+    assert cli(w, 'status') == cli(w, 'apply') == expected()
+    assert all(args[0] == 'show' for _, args in w.state['calls'][len(before):])
+    fails('operation-mismatch', lambda: cli(w, 'apply', OTHER))
+    fails('operation-mismatch', lambda: cli(w, 'status', OTHER))
+
+for case in ('target', 'shared', 'multiple-listeners', 'funnel', 'http', 'dns', 'bad-dns', 'malformed', 'foreground', 'duplicate'):
     with world() as w:
         route = 'node.fixture.ts.net:8443'
         if case == 'target': w.state['serve']['Web'][route]['Handlers']['/']['Proxy'] = 'http://127.0.0.1:31000'
         if case == 'shared': w.state['serve']['Web'][route]['Handlers']['/else'] = {'Proxy': 'http://127.0.0.1:31000'}
+        if case == 'multiple-listeners': w.state['serve']['Web']['other.fixture.ts.net:8443'] = w.state['serve']['Web'][route]
         if case == 'funnel': w.state['serve']['AllowFunnel'] = {route: True}
+        if case == 'http': w.state['serve']['TCP']['8443'] = {'HTTP': True}
         if case == 'dns': w.state['dns'] = 'changed.fixture.ts.net'
-        if case == 'proof': w.state['proof'] = None
-        code = {'dns': 'serve-node', 'proof': 'serve-proof'}.get(case, 'serve-provenance')
-        fails(code, lambda: p['apply'](TOKEN, w.state['proof']))
-        assert not mutate_calls(w) and not w.journal.exists()
+        if case == 'bad-dns': w.state['dns'] = 'not-a-tailnet-name'
+        if case == 'malformed': w.state['serve']['Web'] = []
+        if case == 'foreground': w.state['serve']['Foreground'] = {'session': {}}
+        if case == 'duplicate': w.state['raw'] = '{"TCP":{},"TCP":{}}'
+        if case in ('bad-dns', 'malformed', 'foreground', 'duplicate'):
+            verdict = expected('unverified', 'unverified')
+        elif case == 'dns': verdict = expected('preserved', 'preserved')
+        else: verdict = expected('removed', 'preserved')
+        assert cli(w, 'apply') == verdict, case
+        assert '8443' in w.state['serve']['TCP'] and '9443' in w.state['serve']['TCP']
+        assert not w.sudoers.exists() and not list(w.units.iterdir())
+
+with world() as w:
+    w.state['change_after_observation'] = True
+    assert cli(w, 'apply') == expected('preserved', 'removed')
+    assert set(w.state['serve']['TCP']) == {'443', '9443'}
+
+with world() as w:
+    p['BOUND']['remote'] = False
+    try:
+        assert cli(w, 'apply') == expected('not-configured', 'not-configured')
+        assert not any(binary == p['TAILSCALE'] for binary, _ in w.state['calls'])
+    finally:
+        p['BOUND']['remote'] = True
+
+with world() as w:
+    w.state['raw'] = 'null'
+    assert cli(w, 'apply') == expected('absent', 'absent')
+    assert all(args[-1] != 'off' for args in mutate_calls(w))
 
 with world() as w:
     w.state['fail_port'] = '8443'
-    fails('fake-off-failed', lambda: p['apply'](TOKEN, w.state['proof']))
-    assert p['journal']()['step'] == 'serve'
-    assert w.sudoers.is_file()
-    assert not list(w.units.iterdir())
-    assert set(w.state['serve']['TCP']) == {'8443', '9443'}
-    fails('not-completed', lambda: p['complete'](TOKEN))
-    fails('operation-mismatch', lambda: p['apply'](OTHER, w.state['proof']))
-    fails('operation-mismatch', lambda: p['apply'](TOKEN, {**w.state['proof'], 'port': 31000}))
-    w.state['fail_port'] = None
-    p['apply'](TOKEN, w.state['proof'])
-    assert set(w.state['serve']['TCP']) == {'9443'}
+    assert cli(w, 'apply') == expected('removed', 'off-failed')
     assert not w.sudoers.exists()
-    assert sum(args[-1] == 'off' and args[-2] == '--https=443' for args in mutate_calls(w)) == 1
-    assert sum(args[0] == 'stop' for args in mutate_calls(w)) == 2
-    before = mutate_calls(w)
-    receipt(); receipt()
-    assert mutate_calls(w) == before
-    w.state['serve']['TCP']['443'] = {'HTTPS': True}
-    w.state['serve']['Web']['node.fixture.ts.net:443'] = {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:30141'}}}
-    fails('serve-remaining', lambda: p['complete'](TOKEN))
-    assert mutate_calls(w) == before
+    assert set(w.state['serve']['TCP']) == {'8443', '9443'}
+    before = len(w.state['calls'])
+    w.state['raw'] = 'unreachable'
+    assert cli(w, 'status') == cli(w, 'apply') == expected('removed', 'off-failed')
+    assert all(args[0] == 'show' for _, args in w.state['calls'][before:])
+
+for condition in ('no_effect', 'timeout'):
+    with world() as w:
+        w.state[condition] = True
+        assert cli(w, 'apply') == expected('unverified', 'unverified')
+        assert sum(args[-1] == 'off' for args in mutate_calls(w)) == 2
+        assert '443' in w.state['serve']['TCP'] and '8443' in w.state['serve']['TCP']
+
+with world() as w:
+    real_cmd = p['command']
+    def interrupt(binary, *args, **kwargs):
+        result = real_cmd(binary, *args, **kwargs)
+        if args[-2:] == ('--https=443', 'off'): raise KeyboardInterrupt
+        return result
+    p['command'] = interrupt
+    try: cli(w, 'apply')
+    except KeyboardInterrupt: pass
+    else: raise AssertionError('expected interruption')
+    p['command'] = real_cmd
+    assert p['journal']()['step'] == 'serve'
+    fails('not-completed', lambda: cli(w, 'status'))
+    assert cli(w, 'apply') == expected('unverified', 'removed')
+    assert sum(args[-2:] == ('--https=443', 'off') for args in mutate_calls(w)) == 1
 
 with world() as w:
     real_write = p['sync_record']
@@ -213,24 +287,19 @@ with world() as w:
         if record['step'] == 'done': raise p['Refused']('after-sudoers')
         real_write(record)
     p['sync_record'] = interrupt
-    fails('after-sudoers', lambda: p['apply'](TOKEN, w.state['proof']))
+    fails('after-sudoers', lambda: cli(w, 'apply'))
     p['sync_record'] = real_write
     assert p['journal']()['step'] == 'sudoers' and not w.sudoers.exists()
-    p['apply'](TOKEN, w.state['proof'])
-    receipt()
+    fails('not-completed', lambda: cli(w, 'status'))
+    assert cli(w, 'apply') == cli(w, 'status') == expected()
 
 with world() as w:
     # Exercise the kernel lock against the helper's own separate open, without entering any system command.
-    p['os'] = SimpleNamespace(**{k: getattr(os, k) for k in dir(os) if not k.startswith('_')})
-    p['os'].getuid = p['os'].geteuid = lambda: 0
-    p['os'].dup2 = lambda *_: None
-    sys.argv = [str(w.root / 'uninstall'), 'apply', TOKEN]
     with w.lock.open('rb') as hold:
         fcntl.flock(hold, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        try: p['main']()
+        try: cli(w, 'apply')
         except BlockingIOError: pass
         else: raise AssertionError('concurrent execution accepted')
-    fails('coordination-unavailable', p['main'])
     assert not w.journal.exists() and not w.state['calls']
 
 print('admin uninstall fixture passed')

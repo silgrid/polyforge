@@ -32,6 +32,8 @@ JOURNAL = ROOT + '/uninstall.json'
 SYSTEMCTL = '/usr/bin/systemctl'
 TAILSCALE = '/usr/bin/tailscale'
 STEPS = ('stop', 'disable', 'unlink', 'reload', 'serve', 'sudoers', 'done')
+PORTS = {'443': 30141, '8443': 30142}
+RESULTS = ('removed', 'absent', 'preserved', 'off-failed', 'unverified', 'not-configured')
 LOCK_FD = ()
 
 class Refused(Exception):
@@ -99,9 +101,17 @@ def journal():
     if raw is None:
         return None
     record = json.loads(raw)
-    require(isinstance(record, dict) and set(record) == {'token', 'step', 'serve'}
+    require(isinstance(record, dict) and set(record) == {'token', 'step', 'ports'}
             and isinstance(record['token'], str) and re.fullmatch(r'[0-9a-f]{32}', record['token'])
             and record['step'] in STEPS, 'journal')
+    ports = record['ports']
+    require(isinstance(ports, dict) and set(ports) <= PORTS.keys(), 'journal')
+    if record['step'] in ('sudoers', 'done'):
+        require(ports.keys() == PORTS.keys() and all(value in RESULTS for value in ports.values()), 'journal')
+    elif record['step'] == 'serve':
+        require(all(value in RESULTS or value == 'off-pending' for value in ports.values()), 'journal')
+    else:
+        require(not ports, 'journal')
     return record
 
 def require_account():
@@ -146,65 +156,87 @@ def removed():
         require(props.get('LoadState') == 'not-found' and props.get('ActiveState') == 'inactive'
                 and props.get('FragmentPath') == '' and props.get('DropInPaths') == '', 'unit-remaining')
 
-def serve_config():
-    config = json.loads(command(TAILSCALE, 'serve', 'status', '--json'))
+def unique_fields(pairs):
+    result = dict(pairs)
+    require(len(result) == len(pairs), 'serve-status')
+    return result
+
+def route(port, local):
+    status = json.loads(command(TAILSCALE, 'status', '--json', '--peers=false'), object_pairs_hook=unique_fields)
+    require(isinstance(status, dict) and status.get('BackendState') == 'Running' and isinstance(status.get('Self'), dict), 'serve-status')
+    dns = status['Self'].get('DNSName')
+    require(isinstance(dns, str) and len(dns) <= 254, 'serve-status')
+    dns = dns.removesuffix('.')
+    require(re.fullmatch(r'(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}ts\.net', dns), 'serve-status')
+    config = json.loads(command(TAILSCALE, 'serve', 'status', '--json'), object_pairs_hook=unique_fields)
     if config is None:
-        return {}
-    require(isinstance(config, dict) and all(config.get(key) is None or isinstance(config[key], dict)
-            for key in ('TCP', 'Web', 'AllowFunnel')), 'serve-status')
-    return config
+        return 'absent'
+    fields = {'TCP', 'Web', 'AllowFunnel', 'Foreground'}
+    require(isinstance(config, dict) and config.keys() <= fields and all(
+        config.get(key) is None or isinstance(config[key], dict) for key in fields
+    ) and not config.get('Foreground'), 'serve-status')
+    tcp, web, funnel = (config.get(key) or {} for key in ('TCP', 'Web', 'AllowFunnel'))
+    require(all(re.fullmatch(r'[1-9][0-9]{0,4}', k) and int(k) <= 65535 for k in tcp), 'serve-status')
+    require(all(re.fullmatch(r'[A-Za-z0-9.-]+:[1-9][0-9]{0,4}', k) and int(k.rsplit(':', 1)[1]) <= 65535
+                for k in web.keys() | funnel.keys()) and all(type(v) is bool for v in funnel.values()), 'serve-status')
+    suffix = ':' + port
+    mappings = {k: v for k, v in web.items() if k.endswith(suffix)}
+    if any(k.endswith(suffix) and allowed for k, allowed in funnel.items()):
+        return 'preserved'
+    if port not in tcp and not mappings:
+        return 'absent'
+    if tcp.get(port) == {'HTTPS': True} and tcp[port]['HTTPS'] is True and mappings == {
+        dns + suffix: {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:' + str(local)}}}
+    }:
+        return 'exact'
+    return 'preserved'
 
-def route(config, dns, external, local):
-    key, suffix = str(external), ':' + str(external)
-    expected = dns + suffix
-    web = {k: v for k, v in (config.get('Web') or {}).items() if k.endswith(suffix)}
-    tcp = config.get('TCP') or {}
-    require(not any(k.endswith(suffix) and allowed for k, allowed in (config.get('AllowFunnel') or {}).items()), 'serve-provenance')
-    require(not set(config) - {'TCP', 'Web', 'AllowFunnel'}, 'serve-provenance')
-    if key not in tcp and not web:
-        return False
-    require(type(tcp.get(key)) is dict and set(tcp[key]) == {'HTTPS'} and tcp[key]['HTTPS'] is True and web == {
-        expected: {'Handlers': {'/': {'Proxy': 'http://127.0.0.1:' + str(local)}}}
-    }, 'serve-provenance')
-    return True
+def observe_route(port, local):
+    try:
+        return route(port, local)
+    except (Refused, OSError, ValueError, RecursionError, subprocess.SubprocessError):
+        return 'unverified'
 
-def endpoint(proof, remove=False, absent=False):
-    if not BOUND['remote']:
-        require(proof is None, 'serve-proof')
-        return
-    require(isinstance(proof, dict) and set(proof) == {'id', 'dns', 'port'}, 'serve-proof')
-    dns, port = proof['dns'], proof['port']
-    require(isinstance(proof['id'], str) and bool(proof['id']) and isinstance(dns, str)
-            and re.fullmatch(r'(?:[a-z0-9-]+\.){2,}ts\.net', dns)
-            and type(port) is int and 1024 <= port <= 65534 and port not in (8419, 8420), 'serve-proof')
-    for external, local in ((443, port), (8443, port + 1)):
-        status = json.loads(command(TAILSCALE, 'status', '--json'))
-        identity = status['Self']
-        require(status['BackendState'] == 'Running' and identity['ID'] == proof['id']
-                and identity['DNSName'].removesuffix('.') == dns, 'serve-node')
-        if route(serve_config(), dns, external, local):
-            require(not absent, 'serve-remaining')
-            if remove:
-                command(TAILSCALE, 'serve', '--bg', '--https=' + str(external), 'off')
-                require(not route(serve_config(), dns, external, local), 'serve-remaining')
+def remove_serve(record):
+    results = record['ports']
+    for port, local in PORTS.items():
+        previous = results.get(port)
+        if previous in RESULTS:
+            continue
+        if previous == 'off-pending':
+            # An interrupted command may have applied; do not issue off again on ambiguous delivery.
+            result = 'unverified'
+        else:
+            result = observe_route(port, local) if BOUND['remote'] else 'not-configured'
+            if result == 'exact':
+                results[port] = 'off-pending'
+                sync_record(record)
+                result = observe_route(port, local)
+                if result == 'exact':
+                    # The CLI does not condition off on the preceding observation.
+                    try:
+                        command(TAILSCALE, 'serve', '--bg', '--https=' + port, 'off')
+                    except subprocess.TimeoutExpired:
+                        result = 'unverified'
+                    except (Refused, OSError, subprocess.SubprocessError):
+                        result = 'off-failed'
+                    else:
+                        result = 'removed' if observe_route(port, local) == 'absent' else 'unverified'
+        results[port] = result
+        sync_record(record)
 
-def coordination(_token):
-    # A user-writable journal cannot authorize root, and Serve read/off needs an exclusive writer or CAS.
-    raise Refused('coordination-unavailable')
-
-def apply(token, proof):
+def apply(token):
     seen = journal()
     if seen is None:
         for name, text in UNITS.items():
             exact(UNIT_DIR + '/' + name, text, 0o644)
             loaded(name)
         exact(SUDOERS, BOUND['sudoers'], 0o440)
-        endpoint(proof)
-        sync_record({'token': token, 'step': STEPS[0], 'serve': proof})
-        cursor = 0
+        seen = {'token': token, 'step': STEPS[0], 'ports': {}}
+        sync_record(seen)
     else:
-        require(seen['token'] == token and seen['serve'] == proof, 'operation-mismatch')
-        cursor = STEPS.index(seen['step'])
+        require(seen['token'] == token, 'operation-mismatch')
+    cursor = STEPS.index(seen['step'])
     for index in range(cursor, len(STEPS) - 1):
         step = STEPS[index]
         require_account()
@@ -244,23 +276,26 @@ def apply(token, proof):
             removed()
         elif step == 'serve':
             removed()
-            endpoint(proof, remove=True)
+            remove_serve(seen)
         elif step == 'sudoers':
             removed()
             if exact(SUDOERS, BOUND['sudoers'], 0o440, allow_absent=True):
                 os.unlink(SUDOERS)
             sync_dir(os.path.dirname(SUDOERS))
-        sync_record({'token': token, 'step': STEPS[index + 1], 'serve': proof})
+        seen['step'] = STEPS[index + 1]
+        sync_record(seen)
 
 def complete(token):
     require_account()
     record = journal()
-    require(record is not None and record['token'] == token and record['step'] == 'done', 'not-completed')
+    require(record is not None, 'not-completed')
+    require(record['token'] == token, 'operation-mismatch')
+    require(record['step'] == 'done', 'not-completed')
     removed()
     require(read_file(SUDOERS, 0o440) is None, 'sudoers-remaining')
-    endpoint(record['serve'], absent=True)
     sync_dir(ROOT)
-    print('polyforge-root-uninstall-completed:' + token, flush=True)
+    ports = ','.join(port + '=' + record['ports'][port] for port in PORTS)
+    print('polyforge-root-uninstall-completed:' + token + ':' + ports, flush=True)
 
 def main():
     global LOCK_FD
@@ -281,10 +316,8 @@ def main():
         # Keep the exclusion until a system child exits even if this process is killed.
         LOCK_FD = (fd,)
         token = sys.argv[2]
-        record = journal()
-        if sys.argv[1] == 'apply' and not (record and record['token'] == token and record['step'] == 'done'):
-            proof = coordination(token)
-            apply(token, proof)
+        if sys.argv[1] == 'apply':
+            apply(token)
         complete(token)
     finally:
         LOCK_FD = ()
