@@ -25,7 +25,16 @@ done
 (( $# == 0 )) || all=("$@")
 together=1
 [[ ${TEST_UNIT_SERIAL:-0} == 1 || $(getconf _NPROCESSORS_ONLN) -lt 8 ]] && together=0
-out=$(mktemp -d "${TMPDIR:-/tmp}/test-unit-XXXXXX") || exit
+# The gate keeps the per-workspace logs and results beside the other items.
+keep=${TEST_UNIT_OUTPUT:-}
+unset TEST_UNIT_OUTPUT
+if [[ -n $keep ]]; then
+  out=$keep
+  mkdir -p "$out" && : > "$out/results" || exit 1
+else
+  out=$(mktemp -d "${TMPDIR:-/tmp}/test-unit-XXXXXX") || exit
+  trap 'rm -rf "$out"' EXIT
+fi
 (( together )) && echo "== test:unit: each workspace's output also goes to $out/<workspace>.log as it runs"
 jobs=()
 logname() { echo "${1//\//_}"; }
@@ -51,16 +60,14 @@ stop() {   # stop RC: end the workspaces' runs and all they started, print what 
     printf '== test:unit %s (interrupted)\n' "$ws"
     cat "$out/$(logname "$ws").log"
   done
-  rm -rf "$out"
   exit "$1"
 }
-trap 'rm -rf "$out"' EXIT
 trap 'stop 130' INT
 trap 'stop 143' TERM
 unit() {   # unit WS: WS's test:unit; "WS RC SECONDS" into $out/results
   local ws=$1 rc=0 began=$SECONDS log
   log=$out/$(logname "$1").log
-  if (( together )); then
+  if (( together )) || [[ -n $keep ]]; then
     env -u NODE_ENV npm run test:unit -w "$ws" > "$log" 2>&1 < /dev/null || rc=$?
     { flock 9; printf '== test:unit %s (exit %s, %ss)\n' "$ws" "$rc" "$((SECONDS - began))"; cat "$log"; } 9> "$out/print.lock"
   else

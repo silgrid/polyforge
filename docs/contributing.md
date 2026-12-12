@@ -545,10 +545,12 @@ landed.
   (`G0`, every `full_command=` line of the root conf), the dependency
   audit (`AU`), the CLI replays (`G1`), the Go acceptance harness (`G2`),
   the production-entry kill -9 and black-box suites (`G3`, `G6`), the
-  native host recovery matrix and compatibility (`G5`), the release's own verify checks (`G8`) and,
-  for a release, cross-implementation resume against the rollback target
-  (`G4`) — reusing a group an earlier passing run of the same tree and
-  toolchain already holds. It writes one record per commit and signs a
+  native host recovery matrix and compatibility (`G5`), the release's own verify checks plus per-package
+  units (`G8`), scenario replay (`SC` for releases or changes to execution,
+  the handbook or scenarios), and, for a release, cross-implementation
+  resume against the rollback target (`G4`). Groups that allow reuse take
+  earlier green results on the same inputs and toolchain; package units
+  include their transitive architecture dependencies. It writes one record per commit and signs a
   result of it with the release signing key; `tools/gate/post.sh` puts
   that result on the pushed commit (a commit comment and the `pf-gate`
   status). `tools/gate/README.md` has the groups, the record and the

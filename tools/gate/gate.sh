@@ -59,7 +59,7 @@ groups=()
 for g in "${all[@]}"; do
   [[ $g == prep ]] && continue
   if [[ -n $only ]]; then [[ ",$only," == *",$g,"* ]] && groups+=("$g")
-  elif [[ $(gate_group_field "$g" when) == always || $release == 1 ]]; then groups+=("$g"); fi
+  elif gate_due "$g" "$release" "$base"; then groups+=("$g"); fi
 done
 if [[ -n $only ]]; then
   for g in ${only//,/ }; do [[ " ${all[*]} " == *" $g "* ]] || { echo "gate.sh: no group $g in groups.tsv" >&2; exit 2; }; done
@@ -82,6 +82,8 @@ say "门禁 ${commit:0:12}（基准 ${base:0:12}）：prep ${groups[*]}；日志
 
 gate_run_group prep
 fp_tools=$(PLAYWRIGHT_BROWSERS_PATH=$release_browsers gate_fingerprint "$commit" "$REPO" | grep -v '^commit	')
+export GATE_RECORDS GATE_REUSE=$reuse GATE_TOOLS=$fp_tools
+if (( ! reuse )); then export VERIFY_REUSE=0; fi
 for g in "${groups[@]}"; do
   policy=$(gate_group_field "$g" reuse)
   fp=$(gate_group_fingerprint "$g" "$fp_tools")

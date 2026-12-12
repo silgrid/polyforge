@@ -86,6 +86,7 @@ sudo install -m 644 "$app_root/$version/polyforge-client.apparmor" /etc/apparmor
 
 - worker 数取 `CLIENT_BROWSER_WORKERS`；不设时取本机空闲核数（核数减 1 分钟负载）的四分之一，限在 1–8。fixture 服务器按这个数启动，所以命令行的 `--workers` 只能调小；要串行跑，设 `CLIENT_BROWSER_WORKERS=1`。
 - 渲染层只由第 0 路的服务器构建一次（`.cache/browser-fixture-<基准端口>/`），其余各路服务同一份文件。
+- Playwright 的项目名为 `<设备>-ui-<领域>`。全量默认跑所有分片；在仓库根运行 `npm run test:browser -- --project='*-ui-session'` 可只跑会话领域，`--project='desktop-ui-*'` 只跑桌面项目。`playwright.config.ts` 按文件归到一个领域，跨领域外壳和基础组件归 `kit`；`test/phone-widths.test.ts` 用真实列表核对每个 spec 都在且不跨片。
 - `mobile-*.spec.ts` 的视口几何、溢出、列数、触控尺寸等断言在 360／390／412 三个手机项目里跑；不依赖宽度的状态测试只在 390 跑。`playwright.config.ts` 的 `phoneOnceSpecs` 是整文件无宽度断言的名单，混合文件中只在 390 跑的测试标题带 `@phone-390-only`；`test/phone-widths.test.ts` 用 Playwright `--list` 钉住分配。spec 写固定目录（例如 Vite 的依赖缓存）时，目录名要带上本路序号（`testInfo.parallelIndex`，或 `TEST_PARALLEL_INDEX`）。
 
 ### 失败证据

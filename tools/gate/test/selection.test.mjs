@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { copyFileSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { test } from 'node:test';
+import { gateDir, groupsTsv, tempDir } from './helpers.mjs';
+import { requiredGroups } from '../result.mjs';
+
+const read = file => readFileSync(file, 'utf8');
+const unit = groupsTsv.split('\n').find(line => line.startsWith('item\tG8\tunit-packages\t')).split('\t');
+
+test('package selection includes every workspace with units and stays in loopback isolation', () => {
+  const hasUnits = path => readdirSync(path).includes('package.json') && JSON.parse(read(`${path}/package.json`)).scripts?.['test:unit'];
+  const packages = readdirSync('packages').map(name => `packages/${name}`).filter(hasUnits);
+  const selected = unit[5].split('bash tools/test-unit.sh ')[1].split(' ');
+  assert.deepEqual(selected.sort(), [...new Set([...packages, 'packages/pf-cli'])].sort());
+  for (const path of selected) assert.ok(hasUnits(path), path);
+  assert.deepEqual(unit.slice(3, 5), ['items', 'netns']);
+  assert.match(groupsTsv, /^item\tQ\tarch-lint\tcmd\thost\tnode tools\/archlint\/archlint.mjs$/m);
+  assert.match(groupsTsv, /^item\tQ\tarch-test\t.*arch.test.mjs$/m);
+});
+
+function fixture(t) {
+  const cwd = tempDir(t);
+  const put = (file, text) => {
+    mkdirSync(join(cwd, dirname(file)), { recursive: true });
+    writeFileSync(join(cwd, file), text);
+  };
+  const git = (...args) => execFileSync('git', args, { cwd });
+  const commit = () => {
+    git('add', '.');
+    git('-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '-qm', 'fixture');
+  };
+  git('init', '-q');
+  put('root', 'test');
+  commit();
+  const shell = (body, env) => execFileSync('bash', ['-euc', `
+    source "$GATE/lib/groups.sh"
+    source "$GATE/lib/record.sh"
+    utc() { echo now; }
+    say() { :; }
+    ${body}`], { cwd, encoding: 'utf8', env: { ...process.env, NODE_TEST_CONTEXT: undefined, REPO: cwd, GATE: gateDir, ...env } });
+  return { cwd, put, commit, shell };
+}
+
+test('release requires replay and the normal gate also selects it on execution, handbook or scenario changes', t => {
+  assert.ok(requiredGroups(groupsTsv, true).includes('SC'));
+  assert.ok(!requiredGroups(groupsTsv, false).includes('SC'));
+  assert.match(groupsTsv, /^group\tSC\tnever\trelease$/m);
+  assert.match(groupsTsv, /^item\tSC\treplay\tcmd\thost\t.*tools\/scenario\/run.mjs --scenario all --times 3$/m);
+  const { shell, put, commit } = fixture(t);
+  const selected = (group, release, base) => shell(`if gate_due ${group} ${release} ${base}; then echo yes; else echo no; fi`).trim();
+  assert.equal(selected('SC', 0, 'HEAD'), 'no');
+  assert.equal(selected('SC', 1, 'HEAD'), 'yes');
+  assert.equal(selected('Q', 0, 'HEAD'), 'yes');
+  for (const path of ['packages/execution/src/x.ts', '_butler/a', 'workflows/_butler/handbook.md', 'tools/scenario/lib/check.mjs', 'docs/general']) {
+    put(path, 'test');
+    commit();
+    assert.equal(selected('SC', 0, 'HEAD^'), path.startsWith('docs/') ? 'no' : 'yes', path);
+  }
+});
+
+test('only green units with matching transitive trees, shared inputs and toolchain are reused', t => {
+  const { cwd, put, commit, shell } = fixture(t);
+  const out = tempDir(t), records = tempDir(t);
+  const packages = ['base', 'a', 'b', 'c', 'd', 'ui'];
+  const contract = 'packages/contract';
+  put(`${contract}/test/reach.test.ts`, `console.log('check.cjs');`);
+  put('.polyforge/arch.tsv', [
+    `contract\t${contract}/**\t0\tbase`, 'base\tpackages/base/**\t0\t-', 'a\tpackages/a/**\t1\t-', 'b\tpackages/b/**\t2\ta',
+    'c\tpackages/c/**\t3\tb', 'd\tpackages/d/**\t1\t-', 'ui-b\tpackages/ui/src/b/**\t6\tb/model', 'ui\tpackages/ui/**\t6\tui-*',
+  ].join('\n'));
+  put('package.json', JSON.stringify({ workspaces: ['packages/*'] }));
+  for (const name of packages) {
+    put(`packages/${name}/package.json`, JSON.stringify({ name, scripts: { 'test:unit': 'node check.cjs' } }));
+    put(`packages/${name}/check.cjs`, `if (process.env.RED === '${name}') process.exit(7);`);
+  }
+  put('tools/test-unit.sh', read('tools/test-unit.sh'));
+  for (const file of ['tools/archmove/map.mjs', 'tools/gate/lib/packages.mjs']) {
+    mkdirSync(join(cwd, dirname(file)), { recursive: true });
+    copyFileSync(file, join(cwd, file));
+  }
+  const table = () => put('tools/gate/groups.tsv', groupsTsv.replace(unit[5].split('bash tools/test-unit.sh ')[1], packages.map(n => `packages/${n}`).join(' ')));
+  table();
+  commit();
+  execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd });
+  put('.gitignore', 'node_modules/\n');
+  commit();
+  let n = 0;
+  const run = (options = {}) => {
+    const record = join(records, `${++n}.txt`);
+    const dir = join(out, String(n));
+    mkdirSync(dir);
+    shell(`gate_isolate() { shift; "$@"; }
+      : > "$GATE_OUT/groups"
+      echo tools > "$GATE_OUT/tools"
+      gate_run_item G8 unit-packages items netns "$(cut -f6 "$GATE_TABLE" | grep 'bash tools/test-unit.sh ')"
+      gate_record_write "$REC" "$GATE_OUT/tools" "$GATE_OUT/codes.tsv" "$GATE_OUT/groups" "$GATE_OUT" 0`,
+    { GATE_TABLE: join(cwd, 'tools/gate/groups.tsv'), GATE_OUT: dir, GATE_RECORDS: records, REC: record,
+      GATE_REUSE: '1', GATE_TOOLS: 'node-1', TEST_UNIT_SERIAL: '1', ...options });
+    const rows = read(record).split('\n').filter(line => line.startsWith('item\t')).map(line => line.split('\t'));
+    assert.deepEqual(rows.map(r => r[1]).sort(), all.map(name => `G8.unit-${name}`).sort(), read(join(dir, 'G8.unit-packages.log')));
+    for (const [, name, rc, log] of rows) {
+      assert.equal(rc === '0', name !== `G8.unit-${options.RED}`);
+      assert.match(read(log), /check.cjs/);
+    }
+    return rows.filter(r => r[4] === 'run').map(r => r[1].slice('G8.unit-'.length)).sort();
+  };
+  const all = [...packages, 'contract'].sort();
+  assert.deepEqual(run({ RED: 'd' }), all);
+  assert.deepEqual(run(), ['d']);
+  assert.deepEqual(run(), []);
+  put('packages/a/src/new.ts', 'x'); commit();
+  assert.deepEqual(run(), ['a', 'b', 'c', 'contract', 'ui']);
+  packages.push('contract');
+  put(`${contract}/package.json`, JSON.stringify({ name: 'contract', scripts: { 'test:unit': 'node --test test/reach.test.ts' } }));
+  table();
+  execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund'], { cwd });
+  commit();
+  assert.deepEqual(run(), all);
+  put('packages/a/src/new.ts', 'y'); commit();
+  assert.deepEqual(run(), ['a', 'b', 'c', 'contract', 'ui']);
+  put('packages/base/new', 'x'); commit();
+  assert.deepEqual(run(), all);
+  assert.deepEqual(run({ GATE_TOOLS: 'node-2' }), all);
+  assert.deepEqual(run({ GATE_REUSE: '0', TEST_UNIT_SERIAL: '0' }), all);
+  put('package-lock.json', '{}'); commit();
+  assert.deepEqual(run(), all);
+});
