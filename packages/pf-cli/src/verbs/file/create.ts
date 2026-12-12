@@ -18,7 +18,8 @@ import { bundles, candidates, HostFileName, type CwdCandidate, type Plan } from 
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { cli as clic, decode, go, marshal, type GoType, wistatus } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
-import { hasAnalysis, LaneSet, requiresAcceptance, SuggestLaneAttr, SuggestLaneValue, type Lane } from '@polyforge/pf-core/workflow';
+import { LaneSet, requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
+import { SuggestLaneAttr, SuggestLaneValue } from '../../../../contract/index.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { KVList, OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/flag.ts';
 import { goList, goQuote, trimSpace } from '@polyforge/pf-core/gostd';

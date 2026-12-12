@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { checkEnvDecl, envNameOf } from '../src/workflow/envdecl.ts';
+import { checkEnvDecl, envNameOf } from '../../contract/index.ts';
 import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
 interface Vec {

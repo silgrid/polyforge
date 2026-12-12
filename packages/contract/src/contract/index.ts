@@ -13,3 +13,8 @@ export * from './env.ts';
 export * from './gotype.ts';
 export * from './gojson.ts';
 export * from './envelope.ts';
+export * from './analysis-section.ts';
+export * from './prep-report.ts';
+export * from './version-ticket.ts';
+export * from './envdecl.ts';
+export * from './schedule-order.ts';

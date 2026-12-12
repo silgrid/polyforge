@@ -14,10 +14,8 @@ import { go, GoTyped, type GoType } from '../../contract/index.ts';
 import {
   acceptanceCriteria, acceptanceItems, acceptanceSection, hasAcceptance, isAcceptanceHeading,
 } from '../../execution/src/workflow/acceptance.ts';
-import {
-  analysisItemCount, analysisRedoRequestID, analysisUnconfirmed, autoAnalysisMarker, confirmAnalysisSection,
-  contentFactsOf, hasAnalysis, prepareAnalysisRedo, replaceAnalysisSection, sectionEndingLine,
-} from '../../execution/src/workflow/analysis.ts';
+import { analysisItemCount, analysisRedoRequestID, contentFactsOf, prepareAnalysisRedo, replaceAnalysisSection, sectionEndingLine } from '../../execution/src/workflow/analysis.ts';
+import { analysisUnconfirmed, autoAnalysisMarker, confirmAnalysisSection, hasAnalysis } from '../../contract/index.ts';
 import { normalizeCandidate } from '../src/workflow/candidate.ts';
 import { childrenBranchTarget, validBranchName } from '../src/workflow/childrenbranch.ts';
 import { paramValueProblem } from '../src/workflow/load.ts';

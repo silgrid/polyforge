@@ -9,14 +9,14 @@
 // character classes (none of these words holds a letter with a non-ASCII
 // fold partner, k or s).
 
-import { trimRightASCII, trimSpace } from '../../../pf-core/src/gostd/text.ts';
+import { ListItemRe } from '../../../contract/index.ts';
+import { trimRightASCII } from '@polyforge/kernel';
+import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
 
 export { AcceptanceNone, AcceptanceRequired } from '../../../pf-core/src/workflow/registry.ts';
 
 /** `(?i)^##\s+(?:acceptance\b|验收)` */
 const acceptanceHeadingRe = /^##[\t\n\f\r ]+(?:[aA][cC][cC][eE][pP][tT][aA][nN][cC][eE]\b|验收)/;
-/** ListItemRe: `^ ?(?:[-*+]|[0-9]+[.)])\s+(.*)$` — a top-level list item and its text. */
-export const ListItemRe = /^ ?(?:[-*+]|[0-9]+[.)])[\t\n\f\r ]+([^\n]*)$/;
 /** `^\[[ xX]\]\s*` */
 const checkboxRe = /^\[[ xX]\][\t\n\f\r ]*/;
 /** "^[*_`]*(?i:AC)([0-9]+)\b" */

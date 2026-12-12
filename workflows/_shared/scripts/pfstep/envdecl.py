@@ -4,7 +4,7 @@ and the names of the variables and credentials it needs; where it deploys
 to and the keys stay on the host.
 
 ``check`` must answer exactly what the TypeScript judge answers
-(packages/pf-core/src/workflow/envdecl.ts); both read
+(packages/contract/src/contract/envdecl.ts); both read
 conformance/tables/env-decl-vectors.json. A secret-shaped literal anywhere
 or a key or value pf-env/1 does not know refuses the declaration; an
 address-shaped literal only warns. No message repeats the literal.

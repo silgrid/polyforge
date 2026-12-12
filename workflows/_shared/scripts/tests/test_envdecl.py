@@ -1,5 +1,5 @@
 """pfstep.envdecl: conformance/tables/env-decl-vectors.json, the table the
-TypeScript judge (packages/pf-core/test/workflow-envdecl.test.ts) replays:
+TypeScript judge (packages/execution/test/workflow-envdecl.test.ts) replays:
 both must answer every vector the same."""
 
 import json

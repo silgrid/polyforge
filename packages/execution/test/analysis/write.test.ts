@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { autoAnalysisMarker } from '../../src/index.ts';
+import { autoAnalysisMarker } from '../../../contract/index.ts';
 import { T, World, waitFor } from './fixtures.ts';
 
 test('W72AnalysisWriteReplacesOnlySection: the draft lands in `## 分析` with the marker; every other section is untouched', T, async () => {

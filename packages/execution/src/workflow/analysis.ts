@@ -1,22 +1,6 @@
-// analysis.ts — the one definition of a work item's pre-submit analysis
-// section (port of internal/common/workflow/analysis.go, polyforge#286
-// dev.29 B1; polyforge#27, #72, #233): its heading and presence, the
-// unconfirmed auto-analysis marker, the narrow write path's edits and the
-// redo archive. Like hasAcceptance, hasAnalysis never judges what the
-// section says. RE2 classes are spelled out as in acceptance.ts; the `s`
-// of "analysis" folds to ſ (U+017F) as Go's (?i) folds it.
-
-import type { ContentFacts } from '../../../contract/index.ts';
+import { analysisText, analysisUnconfirmed, autoAnalysisMarker, endsSection, hasAnalysis, isAnalysisHeading, type ContentFacts } from '../../../contract/index.ts';
 import { hasAcceptance } from './acceptance.ts';
-import { trimRightASCII, trimSpace } from '../../../pf-core/src/gostd/text.ts';
-
-/** `(?i)^##\s+(?:analysis\b|分析)` */
-const analysisHeadingRe = /^##[\t\n\f\r ]+(?:[aA][nN][aA][lL][yY][sSſ][iI][sSſ]\b|分析)/;
-
-/** endsSection: whether the trimmed line t ends the section (a heading of level one or two). */
-function endsSection(t: string): boolean {
-  return t.startsWith('# ') || t.startsWith('## ');
-}
+import { trimSpace } from '../../../pf-core/src/gostd/text.ts';
 
 /** SectionEndingLine: the first line of draft that would end the analysis section once written into it. */
 export function sectionEndingLine(draft: string): { line: string; found: boolean } {
@@ -27,54 +11,8 @@ export function sectionEndingLine(draft: string): { line: string; found: boolean
   return { line: '', found: false };
 }
 
-function isAnalysisHeading(line: string): boolean {
-  return analysisHeadingRe.test(trimSpace(line));
-}
-
-/** analysisSection: the text of doc's first analysis section. */
-function analysisSection(doc: string): { text: string; found: boolean } {
-  let b = '';
-  let found = false;
-  for (const line of doc.split('\n')) {
-    const t = trimSpace(line);
-    if (!found) {
-      found = isAnalysisHeading(t);
-      continue;
-    }
-    if (endsSection(t)) break;
-    b += trimRightASCII(line, ' \t\r') + '\n';
-  }
-  if (!found) return { text: '', found: false };
-  return { text: trimSpace(b), found: true };
-}
-
-/** AnalysisText: the trimmed text of content's first analysis section (found false when none). */
-export function analysisText(content: string): { text: string; found: boolean } {
-  return analysisSection(content);
-}
-
-/** HasAnalysis: whether content's analysis section carries text. */
-export function hasAnalysis(content: string): boolean {
-  const { text, found } = analysisSection(content);
-  return found && text !== '';
-}
-
-/** AutoAnalysisMarker: `<!-- pf:auto-analysis <task id> unconfirmed -->`. */
-export function autoAnalysisMarker(taskID: string): string {
-  return '<!-- pf:auto-analysis ' + taskID + ' unconfirmed -->';
-}
-
-/** `^<!--\s*pf:auto-analysis\s+\S+\s+unconfirmed\s*-->` */
-const autoAnalysisMarkerRe = /^<!--[\t\n\f\r ]*pf:auto-analysis[\t\n\f\r ]+[^\t\n\f\r ]+[\t\n\f\r ]+unconfirmed[\t\n\f\r ]*-->/;
 /** the same, capturing the token */
 const autoAnalysisMarkerTokenRe = /^<!--[\t\n\f\r ]*pf:auto-analysis[\t\n\f\r ]+([^\t\n\f\r ]+)[\t\n\f\r ]+unconfirmed[\t\n\f\r ]*-->/;
-
-/** AnalysisUnconfirmed: whether the analysis section still carries an unconfirmed marker. */
-export function analysisUnconfirmed(content: string): boolean {
-  const { text, found } = analysisSection(content);
-  if (!found) return false;
-  return text.split('\n').some((line) => autoAnalysisMarkerRe.test(trimSpace(line)));
-}
 
 /** ContentFactsOf: the three content checks in the work-item summary's wire shape. */
 export function contentFactsOf(content: string): ContentFacts {
@@ -109,7 +47,7 @@ const analysisItemPlainRe = /^([1-7])[.、][\t\n\f\r ]*[^\t\n\f\r ]/;
 
 /** AnalysisItemCount: the highest top-level item number (1–7) the analysis section carries. */
 export function analysisItemCount(content: string): number {
-  const { text, found } = analysisSection(content);
+  const { text, found } = analysisText(content);
   if (!found) return 0;
   let best = 0;
   for (const line of text.split('\n')) {
@@ -123,29 +61,6 @@ export function analysisItemCount(content: string): number {
     }
   }
   return best;
-}
-
-/** ConfirmAnalysisSection: content with every unconfirmed marker line removed from its analysis section. */
-export function confirmAnalysisSection(content: string): { content: string; changed: boolean } {
-  const lines = content.split('\n');
-  for (let i = 0; i < lines.length; i++) {
-    if (!isAnalysisHeading(trimSpace(lines[i]!))) continue;
-    let j = i + 1;
-    while (j < lines.length && !endsSection(trimSpace(lines[j]!))) j++;
-    const out = lines.slice(0, i + 1);
-    let changed = false;
-    for (const l of lines.slice(i + 1, j)) {
-      if (autoAnalysisMarkerRe.test(trimSpace(l))) {
-        changed = true;
-        continue;
-      }
-      out.push(l);
-    }
-    out.push(...lines.slice(j));
-    if (!changed) return { content, changed: false };
-    return { content: out.join('\n'), changed: true };
-  }
-  return { content, changed: false };
 }
 
 /** AnalysisArchiveHeading: the section a redo appends after the active analysis. */
@@ -278,7 +193,7 @@ export function prepareAnalysisRedo(content: string, requestID: string, stamp: s
 
 /** AnalysisRedoRequestID: the pending redo request id the section's marker carries. */
 export function analysisRedoRequestID(content: string): { id: string; found: boolean } {
-  const { text, found } = analysisSection(content);
+  const { text, found } = analysisText(content);
   if (!found) return { id: '', found: false };
   for (const line of text.split('\n')) {
     const m = autoAnalysisMarkerTokenRe.exec(trimSpace(line));

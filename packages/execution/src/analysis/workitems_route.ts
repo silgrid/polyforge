@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { ERROR_CODES, decode, wistatus, type api } from '../../../contract/index.ts';
 import { CapsuleJSON, ExecutionJSON, Execution, Identity } from '../capsule/index.ts';
 import { errorText } from '@polyforge/kernel';
-import { parsePrepReport, releasePlanOf } from '../index.ts';
+import { parsePrepReport, releasePlanOf } from '../../../contract/index.ts';
 import { StateRunning } from '@polyforge/pf-engine/task';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import { command } from '../taskrepo/index.ts';

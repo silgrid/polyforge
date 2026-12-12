@@ -3,7 +3,8 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { PlanComponentsAtLeast, PlanFilesOver, acceptanceProblems, analysisWaived, confDeclared, laneFitProblems, appendDecided, canFailMarked, checkableCriterion, confirmPlanAsked, deadPredecessors, dropPlanReviewSection, neededCapabilities, parkedPredecessors, parsePrepReport, planRequired, planReviewMarker, planReviewOf, recommendationsAsDecided, replacePlanReviewSection, specFingerprint } from '../src/index.ts';
+import { PlanComponentsAtLeast, PlanFilesOver, acceptanceProblems, analysisWaived, confDeclared, laneFitProblems, canFailMarked, checkableCriterion, confirmPlanAsked, deadPredecessors, dropPlanReviewSection, neededCapabilities, planRequired, planReviewMarker, planReviewOf, replacePlanReviewSection, specFingerprint } from '../src/index.ts';
+import { appendDecided, parkedPredecessors, parsePrepReport, recommendationsAsDecided } from '../../contract/index.ts';
 
 const T = { timeout: 10_000 };
 

@@ -9,7 +9,7 @@ import { lstat, mkdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { writeAsync, PfError } from '@polyforge/kernel';
 import { ERROR_CODES } from '../../../contract/index.ts';
-import { envNameRe } from '../index.ts';
+import { envNameRe } from '../../../contract/index.ts';
 
 export type ValueKind = 'vars' | 'credentials';
 

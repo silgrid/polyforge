@@ -3314,7 +3314,7 @@ packages/pf-core/src/workflow/candidate.ts	workitem	M04	packages/workitem/src/wo
 packages/pf-core/src/workflow/childrenbranch.ts	workflow	-	packages/pf-core/src/workflow/childrenbranch.ts	C01
 packages/pf-core/src/workflow/contract-adapt.ts	workflow	-	packages/pf-core/src/workflow/contract-adapt.ts	C01
 packages/pf-core/src/workflow/contract.ts	workflow	-	packages/pf-core/src/workflow/contract.ts	C01
-packages/pf-core/src/workflow/envdecl.ts	execution	M11	packages/execution/src/workflow/envdecl.ts	-
+packages/pf-core/src/workflow/envdecl.ts	contract	M11	packages/contract/src/contract/envdecl.ts	-
 packages/pf-core/src/workflow/gofs.ts	workflow	-	packages/pf-core/src/workflow/gofs.ts	C01
 packages/pf-core/src/workflow/index.ts	workflow	-	packages/pf-core/src/workflow/index.ts	C01
 packages/pf-core/src/workflow/installed.ts	workflow	-	packages/pf-core/src/workflow/installed.ts	C01
@@ -3328,7 +3328,7 @@ packages/pf-core/src/workflow/registry.ts	workflow	-	packages/pf-core/src/workfl
 packages/pf-core/src/workflow/rehearsal.ts	execution	M11	packages/execution/src/workflow/rehearsal.ts	-
 packages/pf-core/src/workflow/relations.ts	workflow	-	packages/pf-core/src/workflow/relations.ts	C01
 packages/pf-core/src/workflow/releasegate.ts	execution	M11	packages/execution/src/workflow/releasegate.ts	-
-packages/pf-core/src/workflow/schedule-order.ts	execution	M11	packages/execution/src/workflow/schedule-order.ts	-
+packages/pf-core/src/workflow/schedule-order.ts	contract	M11	packages/contract/src/contract/schedule-order.ts	-
 packages/pf-core/src/workflow/skill.ts	workflow	-	packages/pf-core/src/workflow/skill.ts	C01
 packages/pf-core/src/workflow/snapshot.ts	workflow	-	packages/pf-core/src/workflow/snapshot.ts	C01
 packages/pf-core/src/workflow/workflow.ts	workflow	-	packages/pf-core/src/workflow/workflow.ts	C01

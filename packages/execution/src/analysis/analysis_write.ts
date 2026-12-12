@@ -19,7 +19,8 @@
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, go, type GoType, type api } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
-import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis, planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '../index.ts';
+import { planReviewMarker, replaceAnalysisSection, replacePlanReviewSection, sectionEndingLine } from '../index.ts';
+import { analysisUnconfirmed, autoAnalysisMarker, hasAnalysis } from '../../../contract/index.ts';
 import { ModePlanReview } from './prep.ts';
 import { StateRunning, type Task } from '@polyforge/pf-engine/task';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';

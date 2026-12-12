@@ -3,8 +3,7 @@
 // A report that does not state both plainly yields no facts: scheduling trusts them, so a guess is worse than none.
 
 import { trimSpace } from '../gostd/text.ts';
-import { analysisText } from '../../../execution/src/workflow/analysis.ts';
-import { parsePrepReport, reportItemLines } from '../../../execution/src/workflow/prep.ts';
+import { analysisText, parsePrepReport, reportItemLines } from '../../../contract/index.ts';
 
 /** What the report states; the shape of the AIHub analysis-facts write. */
 export interface ReportedFacts {

@@ -6,11 +6,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { repoRoot } from '../../contract/scripts/gen-contract.ts';
-import {
-  cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, releasePlanOf,
-  releaseTicketDraft, renderGateSection, replaceGateSection, rulingsProblems, setPlanEntries, stampOf, unbatchedLandings,
-  type GateInputs, type GateNote, type GateWorkItem,
-} from '../src/workflow/releasegate.ts';
+import { cutoffDecision, evaluateReleaseGate, frozenLandings, frozenSince, knownRedVerdict, latestBatch, manualChecksOf, rehearsalCoverage, replaceGateSection, rulingsProblems, unbatchedLandings, type GateInputs, type GateNote, type GateWorkItem } from '../src/workflow/releasegate.ts';
+import { releasePlanOf, releaseTicketDraft, renderGateSection, setPlanEntries, stampOf } from '../../contract/index.ts';
 
 interface Vectors {
   batch_selection: { name: string; branch: string; items: GateWorkItem[]; want: { ok: boolean; code?: string; batch?: string; result?: string; main?: Record<string, string> } }[];

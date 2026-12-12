@@ -13,7 +13,7 @@ import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wi
 import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { api, protocol, wistatus } from '../../../packages/contract/index.ts';
-import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
+import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '../../../packages/contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
 import { analysisEnqueue, analysisWanted, checkPlacementProject, fileAnalysisAnswer, fileAnalysisConfirm, fileReleaseConfirm, fileCreate, fileNoteList, fileShow, fileToReady,

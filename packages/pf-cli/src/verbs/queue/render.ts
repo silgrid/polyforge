@@ -5,7 +5,8 @@
 
 import { api, cli, go, type GoType, wistatus } from '../../../../contract/index.ts';
 import { requiresAcceptance, type Lane } from '@polyforge/pf-core/workflow';
-import { contentFactsOf, parkedPredecessors } from '../../../../execution/src/index.ts';
+import { contentFactsOf } from '../../../../execution/src/index.ts';
+import { parkedPredecessors } from '../../../../contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import { MemorySearchHit, nullable, orDash, printTable, renderMemories, truncate } from '../../render/index.ts';

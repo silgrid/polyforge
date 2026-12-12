@@ -1,7 +1,4 @@
-// schedule-order.ts — what the auto-pull judges before a host claims a ready work item: the ready
-// order (the one the AIHub's ready queue answers too: conformance/tables/ready-order.json), whether AIHub holds it
-// (for this host: its executor's primary host claims it), and whether this host carries the capabilities the work item
-// needs. Pure: the station supplies the capabilities its checks found.
+// The host must match AIHub's ready queue (conformance/tables/ready-order.json).
 
 /** One row's order keys. */
 export interface OrderKeys {
@@ -27,37 +24,6 @@ export function readyOrder<T>(rows: readonly T[], keys: (r: T) => OrderKeys): T[
     .map((r, i) => ({ r, i, k: keys(r) }))
     .sort((x, y) => (readyLess(x.k, y.k) ? -1 : readyLess(y.k, x.k) ? 1 : x.i - y.i))
     .map((x) => x.r);
-}
-
-/** What a claim judgement reads. */
-export interface ClaimFacts {
-  /** why AIHub would refuse this host's claim now (the ready row's held_by asked for this machine; '' = nothing holds it) */
-  heldBy: string;
-  /** the capabilities the work item needs */
-  required: readonly string[];
-  /** the capability ids the project's repositories declare, and those this host's checks found (null: not judged yet) */
-  declared: ReadonlySet<string>;
-  have: ReadonlySet<string> | null;
-}
-
-/** The judgement: claim now, or wait/skip with why. */
-export interface ClaimJudgement {
-  claim: boolean;
-  reason: string;
-}
-
-/** claimJudgement: AIHub's hold first, then capabilities (a host without them never claims). */
-export function claimJudgement(f: ClaimFacts): ClaimJudgement {
-  if (f.heldBy !== '') return { claim: false, reason: f.heldBy };
-  for (const c of f.required) {
-    if (!f.declared.has(c)) return { claim: false, reason: `it needs the capability ${JSON.stringify(c)}, which no repository of the project declares` };
-  }
-  if (f.required.length > 0) {
-    if (f.have === null) return { claim: false, reason: 'this host has not checked its capabilities yet' };
-    const missing = f.required.filter((c) => !f.have!.has(c));
-    if (missing.length > 0) return { claim: false, reason: `this host lacks the capabilities ${missing.join(', ')}` };
-  }
-  return { claim: true, reason: '' };
 }
 
 /** The capability declaration of a repository: `.polyforge/capabilities.json`, format pf-capabilities/1. */

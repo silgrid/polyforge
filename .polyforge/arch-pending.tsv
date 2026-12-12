@@ -31,8 +31,6 @@ cycle	workflow	packages/pf-core/test/workflow-funcs.test.ts	workitem	packages/wo
 cycle	workitem	packages/workitem/src/jobs/sessionclaim.ts	workflow	packages/pf-core/src/workflow/index.ts
 cycle	workitem	packages/workitem/src/verbs/file/create.ts	workflow	packages/pf-core/src/workflow/index.ts
 cycle	workitem	packages/workitem/src/verbs/file/ops.ts	workflow	packages/pf-core/src/workflow/index.ts
-cycle	workitem	packages/workitem/src/verbs/file/release.ts	workflow	packages/pf-core/src/workflow/index.ts
-cycle	workitem	packages/workitem/src/work-items.ts	workflow	packages/pf-core/src/workflow/index.ts
 cycle	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/adapters/claude-subagents.ts
 cycle	workitem	packages/workitem/test/candidate-readers.test.ts	session	packages/session/src/pi-extensions/subagents/agent-files.ts
 cycle	workspace	packages/workspace/src/workspaces.ts	hub	packages/hub/src/cells.ts
@@ -551,7 +549,6 @@ deep	packages/host/src/verbs/doctor/commandpath.ts	packages/pf-core/src/gostd/in
 deep	packages/host/src/verbs/doctor/commandpath.ts	packages/workspace/src/layout/index.ts
 deep	packages/host/src/verbs/doctor/disk.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/host/src/verbs/doctor/envs.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/host/src/verbs/doctor/envs.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/host/src/verbs/doctor/envs.ts	packages/workspace/src/layout/index.ts
 deep	packages/host/src/verbs/doctor/gitdirs.ts	packages/execution/src/capsule/index.ts
 deep	packages/host/src/verbs/doctor/gitdirs.ts	packages/hub/src/aihub/index.ts
@@ -610,7 +607,6 @@ deep	packages/hub/src/aihub/client.ts	packages/pf-core/src/gostd/url.ts
 deep	packages/hub/src/aihub/leasejournal.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/hub/src/cells.ts	packages/execution/src/engine-state.ts
 deep	packages/hub/src/cells.ts	packages/workspace/src/data-scope.ts
-deep	packages/hub/src/cells/capabilities.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/src/cells/core.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/src/cells/core.ts	packages/settings/src/config/index.ts
 deep	packages/hub/src/cells/drain.ts	packages/pf-core/src/gostd/index.ts
@@ -788,16 +784,10 @@ deep	packages/messaging/test/jobs/answer.test.ts	packages/pf-engine/src/seams/in
 deep	packages/messaging/test/jobs/answer.test.ts	packages/pf-station/test/jobs/fakes.ts
 deep	packages/messaging/test/team-messages.test.ts	packages/workspace/src/workspace-index.ts
 deep	packages/pf-core/scripts/check-mutants.ts	packages/contract/scripts/gen-contract.ts
-deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/analysis.ts
-deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/envdecl.ts
-deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/prep.ts
-deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/releasegate.ts
-deep	packages/pf-core/src/workflow/index.ts	packages/execution/src/workflow/schedule-order.ts
 deep	packages/pf-core/src/workflow/index.ts	packages/workitem/src/workflow/analysisfacts.ts
 deep	packages/pf-core/src/workflow/index.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-core/src/workflow/load.ts	packages/workitem/src/workflow/candidate.ts
 deep	packages/pf-core/src/workflow/registry.ts	packages/workitem/src/workflow/candidate.ts
-deep	packages/pf-core/src/workflow/relations.ts	packages/execution/src/workflow/prep.ts
 deep	packages/pf-core/test/workflow-funcs.test.ts	packages/execution/src/workflow/acceptance.ts
 deep	packages/pf-core/test/workflow-funcs.test.ts	packages/execution/src/workflow/analysis.ts
 deep	packages/pf-core/test/workflow-funcs.test.ts	packages/workitem/src/workflow/candidate.ts
@@ -1420,18 +1410,14 @@ deep	packages/workitem/src/verbs/file/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workitem/src/verbs/file/ops.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/workitem/src/verbs/file/release.ts	packages/host/src/release/index.ts
 deep	packages/workitem/src/verbs/file/release.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/workitem/src/verbs/file/release.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/workitem/src/verbs/queue/lanes.ts	packages/settings/src/config/index.ts
 deep	packages/workitem/src/verbs/queue/ops.ts	packages/hub/src/aihub/index.ts
 deep	packages/workitem/src/verbs/queue/ops.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/workitem/src/verbs/queue/ops.ts	packages/settings/src/config/index.ts
 deep	packages/workitem/src/work-items.ts	packages/execution/src/run-view.ts
 deep	packages/workitem/src/work-items.ts	packages/hub/src/cells.ts
-deep	packages/workitem/src/work-items.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/workitem/src/work-items.ts	packages/workspace/src/data-scope.ts
 deep	packages/workitem/src/work-items.ts	packages/workspace/src/workspace-index.ts
-deep	packages/workitem/src/workflow/analysisfacts.ts	packages/execution/src/workflow/analysis.ts
-deep	packages/workitem/src/workflow/analysisfacts.ts	packages/execution/src/workflow/prep.ts
 deep	packages/workitem/src/workflow/analysisfacts.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workitem/src/workflow/candidate.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/workitem/test/candidate-readers.test.ts	packages/execution/src/butler.ts
@@ -1790,7 +1776,6 @@ edge	host	packages/host/src/verbs/doctor/capsulegc.ts	gostd	packages/pf-core/src
 edge	host	packages/host/src/verbs/doctor/commandpath.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/disk.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	host	packages/host/src/verbs/doctor/envs.ts	gostd	packages/pf-core/src/gostd/index.ts
-edge	host	packages/host/src/verbs/doctor/envs.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	host	packages/host/src/verbs/doctor/gitdirs.ts	apps	apps/pf/src/kernel/context.ts
 edge	host	packages/host/src/verbs/doctor/gitdirs.ts	execution	packages/execution/src/capsule/index.ts
 edge	host	packages/host/src/verbs/doctor/gitdirs.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -1853,7 +1838,6 @@ edge	hub	packages/hub/src/cells.ts	apps	apps/station/src/http.ts
 edge	hub	packages/hub/src/cells.ts	apps	apps/station/src/station-pf.ts
 edge	hub	packages/hub/src/cells.ts	execution	packages/execution/src/engine-state.ts
 edge	hub	packages/hub/src/cells.ts	workspace	packages/workspace/src/data-scope.ts
-edge	hub	packages/hub/src/cells/capabilities.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/src/cells/core.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	hub	packages/hub/src/cells/drain.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	hub	packages/hub/src/cells/files.ts	gostd	packages/pf-core/src/gostd/index.ts
@@ -2301,11 +2285,6 @@ edge	workflow	packages/pf-core/src/workflow/contract.ts	gostd	packages/pf-core/s
 edge	workflow	packages/pf-core/src/workflow/contract.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/gofs.ts	gostd	packages/pf-core/src/gostd/fs.ts
 edge	workflow	packages/pf-core/src/workflow/gofs.ts	gostd	packages/pf-core/src/gostd/text.ts
-edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/analysis.ts
-edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/envdecl.ts
-edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/prep.ts
-edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/releasegate.ts
-edge	workflow	packages/pf-core/src/workflow/index.ts	execution	packages/execution/src/workflow/schedule-order.ts
 edge	workflow	packages/pf-core/src/workflow/index.ts	workitem	packages/workitem/src/workflow/analysisfacts.ts
 edge	workflow	packages/pf-core/src/workflow/index.ts	workitem	packages/workitem/src/workflow/candidate.ts
 edge	workflow	packages/pf-core/src/workflow/installed.ts	gostd	packages/pf-core/src/gostd/filepath.ts
@@ -2322,7 +2301,6 @@ edge	workflow	packages/pf-core/src/workflow/official.ts	gostd	packages/pf-core/s
 edge	workflow	packages/pf-core/src/workflow/official.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/registry.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/registry.ts	workitem	packages/workitem/src/workflow/candidate.ts
-edge	workflow	packages/pf-core/src/workflow/relations.ts	execution	packages/execution/src/workflow/prep.ts
 edge	workflow	packages/pf-core/src/workflow/relations.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/filepath.ts
 edge	workflow	packages/pf-core/src/workflow/skill.ts	gostd	packages/pf-core/src/gostd/fs.ts
@@ -2394,7 +2372,6 @@ edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/share
 edge	workitem	packages/workitem/src/verbs/file/release.ts	apps	apps/pf/src/verbs/file/render.ts
 edge	workitem	packages/workitem/src/verbs/file/release.ts	gostd	packages/pf-core/src/gostd/index.ts
 edge	workitem	packages/workitem/src/verbs/file/release.ts	host	packages/host/src/release/index.ts
-edge	workitem	packages/workitem/src/verbs/file/release.ts	workflow	packages/pf-core/src/workflow/index.ts
 edge	workitem	packages/workitem/src/verbs/queue/lanes.ts	apps	apps/pf/src/shared/lanes.ts
 edge	workitem	packages/workitem/src/verbs/queue/lanes.ts	apps	apps/pf/src/verbs/queue/render.ts
 edge	workitem	packages/workitem/src/verbs/queue/lanes.ts	settings	packages/settings/src/config/index.ts
@@ -2415,9 +2392,6 @@ edge	workitem	packages/workitem/src/work-items.ts	apps	apps/pf/src/verbs/workflo
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/station/src/http.ts
 edge	workitem	packages/workitem/src/work-items.ts	apps	apps/station/src/station-pf.ts
 edge	workitem	packages/workitem/src/work-items.ts	execution	packages/execution/src/run-view.ts
-edge	workitem	packages/workitem/src/work-items.ts	workflow	packages/pf-core/src/workflow/index.ts
-edge	workitem	packages/workitem/src/workflow/analysisfacts.ts	execution	packages/execution/src/workflow/analysis.ts
-edge	workitem	packages/workitem/src/workflow/analysisfacts.ts	execution	packages/execution/src/workflow/prep.ts
 edge	workitem	packages/workitem/src/workflow/analysisfacts.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workitem	packages/workitem/src/workflow/candidate.ts	gostd	packages/pf-core/src/gostd/text.ts
 edge	workitem	packages/workitem/test/candidate-readers.test.ts	execution	packages/execution/src/butler.ts

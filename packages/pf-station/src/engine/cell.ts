@@ -12,7 +12,7 @@
 import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, normalizeServer, type Config as FileConfig } from '@polyforge/pf-core/config';
-import { ERROR_CODES, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
+import { ERROR_CODES, readyOrder, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
 import type * as capsule from '../../../execution/src/capsule/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { PullResult } from './pull.ts';
@@ -45,6 +45,7 @@ import {
   CellCore,
   HostCapabilities,
   beginAdmit,
+  claimJudgement,
   degradedReason,
   drainRefusal,
   executionDisabled as coreExecDisabled,
@@ -852,7 +853,7 @@ export class CellEngine implements Cell {
     for (const key of [...this.#bundleRefused.keys()]) if (!badBundles.has(key)) this.#bundleRefused.delete(key);
     const present = new Set(items.map((x) => x.item.id));
     for (const id of [...this.#claimHeld.keys()]) if (!present.has(id)) this.#claimHeld.delete(id);
-    const ordered = workflow.readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
+    const ordered = readyOrder(items, (x) => ({ waitedBy: x.claim.waitedBy, priority: x.item.priority, createdAt: x.item.created_at }));
     for (const { item: it, facts, claim } of ordered) {
       let ws = '';
       try {
@@ -861,7 +862,7 @@ export class CellEngine implements Cell {
         ws = '';
       }
       const caps = this.capabilities.facts(ws);
-      const j = workflow.claimJudgement({ heldBy: claim.heldBy, required: claim.capabilities, declared: caps.declared, have: caps.have });
+      const j = claimJudgement({ heldBy: claim.heldBy, required: claim.capabilities, declared: caps.declared, have: caps.have });
       if (!j.claim) {
         out.held.push({ work_item: it.slug || it.id, reason: j.reason });
         // said once per work item and reason: the butler pulls every few seconds

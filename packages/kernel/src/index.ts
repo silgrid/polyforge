@@ -18,3 +18,4 @@ export {
   yaml_SINGLE_QUOTED_SCALAR_STYLE, yaml_STREAM_END_EVENT, yaml_STREAM_START_EVENT, yaml_ANY_SCALAR_STYLE,
   eventString,
 } from './yaml/yamlh.ts';
+export { trimRightASCII } from './text.ts';

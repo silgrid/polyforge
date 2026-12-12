@@ -1739,7 +1739,7 @@ host, a `user@host`, a `/home/…` or `/Users/…` path — only warns,
 since a command may need one; loopback (`localhost`, the `127.` block,
 `[::1]`) and the IPv4 any-address never count. Neither message repeats the literal it found.
 
-Two readers apply the same rule (`packages/execution/src/workflow/envdecl.ts`
+Two readers apply the same rule (`packages/contract/src/contract/envdecl.ts`
 and the step scripts' `pfstep/envdecl.py`, pinned to agree by
 `conformance/tables/env-decl-vectors.json`): `pf doctor`'s
 `environment declarations` row (a refused file fails the row, a warning

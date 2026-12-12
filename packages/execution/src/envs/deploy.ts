@@ -21,7 +21,7 @@ import { dirname, join } from 'node:path';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, go, marshal, type api } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText, mask, writeAsync } from '@polyforge/kernel';
-import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../index.ts';
+import { checkEnvDecl, EnvDeclDir, envNameOf, type EnvDecl, type EnvStep } from '../../../contract/index.ts';
 import { command, env as gitEnv } from '../taskrepo/index.ts';
 import { CheckEnvAllowlist } from '../../../pf-station/src/cells/capabilities.ts';
 import { checkTarget, readHostValues } from './hostconfig.ts';

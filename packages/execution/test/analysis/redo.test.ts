@@ -7,7 +7,8 @@ import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { analysisRedoRequestID, analysisUnconfirmed, autoAnalysisMarker, confirmAnalysisSection } from '../../src/index.ts';
+import { analysisRedoRequestID } from '../../src/index.ts';
+import { analysisUnconfirmed, autoAnalysisMarker, confirmAnalysisSection } from '../../../contract/index.ts';
 import { analysisPrompt, writeAnalysisSection } from '../../src/analysis/index.ts';
 import { Hub, T, World, readQueue, waitFor, writeLane } from './fixtures.ts';
 
