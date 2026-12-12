@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { RecordView, type RowRenderers } from '../src/session/index.ts';
+import { RecordView, type RowRenderers } from '@polyforge/ui/session';
 
 test('chat and step records use the same message, tool and notice renderers in cursor order', () => {
   const render: RowRenderers = {

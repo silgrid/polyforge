@@ -8,9 +8,11 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "exports": {
+    "./session": "./src/session/index.ts",
     "./settings": "./src/settings/index.ts"
   },
   "dependencies": {
+    "@polyforge/contract": "0.0.0",
     "@polyforge/settings": "0.0.0",
     "react": "19.3.1"
   },
