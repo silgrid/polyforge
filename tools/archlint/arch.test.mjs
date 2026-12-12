@@ -65,6 +65,39 @@ test('canonical source and destination identify each edge, including type import
   assert.doesNotMatch(rows, /edge.*workspace.*hub|edge.*ui-execution.*ui-session|deep.*session/);
 });
 
+test('exact workspace exports resolve to their tracked files without granting access to internals', t => {
+  const { run } = repo(t, {
+    'packages/session/package.json': JSON.stringify({
+      name: '@polyforge/session',
+      exports: {
+        '.': './src/index.ts',
+        './service': './index.ts',
+        './api': { source: './index.ts', default: './dist/api.mjs' },
+        './impl': './src/private.ts',
+        './*': { source: './src/*/index.ts', default: './dist/*.mjs' },
+      },
+    }),
+    'packages/session/index.ts': 'export const entry = 1;',
+    'packages/session/src/index.ts': 'export const base = 2;',
+    'packages/session/src/service/index.ts': 'export const service = 3;',
+    'packages/session/src/private.ts': 'export const internal = 4;',
+    'packages/session/src/driver/index.ts': 'export const driver = 5;',
+    'packages/kernel/src/index.ts': `import '@polyforge/session/api';`,
+    'apps/pf/src/main.ts': `
+      import '@polyforge/session';
+      import '@polyforge/session/service';
+      import '@polyforge/session/impl';
+      import '@polyforge/session/driver';`,
+    'apps/pf/src/other.ts': `import '../../../packages/session/src/service/index.ts';`,
+  });
+  assert.deepEqual(run(lint, '--list').trim().split('\n'), [
+    'deep\tapps/pf/src/main.ts\tpackages/session/src/driver/index.ts',
+    'deep\tapps/pf/src/main.ts\tpackages/session/src/private.ts',
+    'deep\tapps/pf/src/other.ts\tpackages/session/src/service/index.ts',
+    'edge\tkernel\tpackages/kernel/src/index.ts\tsession\tpackages/session/index.ts',
+  ]);
+});
+
 test('missing rows in old trees are errors, new domain files including reach are owned', t => {
   const { fails } = repo(t, {
     'packages/pf-engine/missing.ts': 'a', 'webui/missing.css': 'b', 'workflows/develop/unknown': 'c',
