@@ -52,8 +52,8 @@ test('empty launcher opens native setup, confirms the SSH fingerprint and offers
     await expect(trust).toBeDisabled();
     await dialog.getByRole('checkbox', { name: '我已在服务器上核对指纹' }).check();
     await trust.click();
-    await dialog.getByRole('button', { name: '预检并列出开发版' }).click();
-    await expect(dialog.getByLabel('开发版')).toHaveValue('0.3.0-rc.5-local.20261211T1200');
+    await dialog.getByRole('button', { name: '预检并列出版本' }).click();
+    await expect(dialog.getByLabel('版本')).toHaveValue('0.3.0-rc.5-local.20261211T1200');
     await expect(dialog.getByRole('button', { name: '升级', exact: true })).toHaveCount(0);
     await expect(dialog.getByRole('button', { name: /卸载/ })).toHaveCount(0);
     await dialog.getByRole('button', { name: '安装或修复' }).click();
@@ -143,7 +143,7 @@ test('an ordinary account sends its sudo password once with the install and the 
     await dialog.getByLabel('SSH 账户').fill('installer');
     await dialog.getByLabel('SSH 地址').fill('fixture.example.invalid');
     await dialog.getByRole('button', { name: '通过 SSH 连接' }).click();
-    await dialog.getByRole('button', { name: '预检并列出开发版' }).click();
+    await dialog.getByRole('button', { name: '预检并列出版本' }).click();
     const password = dialog.getByLabel(/sudo 密码/);
     await password.fill('fixture-sudo-secret');
     await dialog.getByRole('button', { name: '安装或修复' }).click();

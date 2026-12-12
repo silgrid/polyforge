@@ -17,7 +17,7 @@ import type { AihubArch, AihubCheck, AihubSource, AihubUpgradeJob } from '../sha
 import { CLIENT_REMOTE_INSTALL } from '../shared/client-app-bridge.ts';
 import { NATIVE_REMOTE_IPC } from '../shared/native-remote-bridge.ts';
 import { NativeClientError, nativeStart } from '../shared/native-remote.ts';
-import type { NativePreflight, NativeProgress } from '../shared/native-remote.ts';
+import type { NativePrepared, NativePreflight, NativeProgress } from '../shared/native-remote.ts';
 import type {
   DockerInstallOffer, DockerInstallOptions, ExistingHost, HostCheck, HostFacts, ImageUpgradeJob, ImageUpgradePhase, InstallPlan,
   PrecheckResult, RemoteInstallEvent, RemoteRunKind, SshAuth, SshFailure, SshFailureCode, SshHostKey, SshIdentity, SshResult, SshTarget,
@@ -1060,6 +1060,40 @@ export class RemoteInstaller {
     }));
   }
 
+  /**
+   * The update card of the host page showing saved host `hostId` (§5.2), over that host's saved SSH target with the app
+   * key: 'check' prepares the newest version in the background and answers what is waiting; 'start' launches the
+   * prepared upgrade after the app's confirmation; 'poll' follows the operation.
+   */
+  async nativeUpdate(hostId: string | undefined, action: unknown): Promise<SshResult<{ prepared?: NativePrepared | null; progress?: NativeProgress | null }>> {
+    const desktop = this.deps.native;
+    const target = hostId === undefined ? undefined : (await this.targets())[hostId];
+    if (!desktop || !target || (action !== 'check' && action !== 'start' && action !== 'poll')) return failure('not-found');
+    const key = await (await this.sshStore()).appKey();
+    const login = await this.login(target, { privateKey: key.privateKey });
+    if (!login.ok) return this.loginFailure(login, 'key');
+    const busy = nativeIntentKey(target, login.hostKey);
+    if (this.nativeBusy.has(busy)) { login.connection.end(); return failure('busy'); }
+    this.nativeBusy.add(busy);
+    try {
+      const { remote } = await nativeUIFlow({ desktop, connection: login.connection, userData: this.deps.userData, target, hostKey: login.hostKey,
+        open: async () => { throw new NativeClientError('更新卡片不登录主机页面。'); } });
+      if (action === 'check') return { ok: true as const, prepared: await remote.prepareUpdate() };
+      if (action === 'poll') return { ok: true as const, progress: await remote.poll() };
+      const prepared = await remote.prepared();
+      if (!prepared) return failure('not-found');
+      const start = { kind: 'upgrade', version: prepared.version } as const;
+      if (!await desktop.confirm(target, start)) return failure('cancelled');
+      await remote.start(start);
+      return { ok: true as const };
+    } catch (error) {
+      return failure('remote-failed', { message: error instanceof NativeClientError ? error.message : '原生主机操作未收到确认；请稍后再看进度。' });
+    } finally {
+      this.nativeBusy.delete(busy);
+      login.connection.end();
+    }
+  }
+
   /** Runs a short query on the server, within reportWait. */
   private query(connection: SshConnection, script: string) {
     return connection.run(script, this.deps.reportWait ?? reportWait);
@@ -1777,7 +1811,7 @@ type RemoteInstallHost = Omit<RemoteInstallDeps, 'emit'> & {
   /** Quitting while an image upgrade runs: true to quit anyway (index.ts shows the question). */
   confirmQuit(): Promise<boolean>;
   /** The host page whose main frame sent `event`, and whether it is the one shown; undefined for any other sender. */
-  sender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
+  sender(event: IpcMainInvokeEvent): { shown: boolean; id?: string } | undefined;
   /** The app's own launcher main frame, independently of any host page. */
   launcherSender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
 };
@@ -1858,6 +1892,8 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));
   handle(NATIVE_REMOTE_IPC.available, false, () => core.nativeAvailable());
   handle(NATIVE_REMOTE_IPC.action, true, (owner, id, action) => core.nativeAction(owner, id, action));
+  // Any host page acts on its own saved host only; the main process maps the page to the host.
+  handle(NATIVE_REMOTE_IPC.update, false, function (_owner, action) { return core.nativeUpdate(host.sender(this)?.id, action); });
   handle(channel.precheck, true, (owner, id, plan) => core.precheck(owner, id, plan));
   handle(channel.hosts, true, (owner, id) => core.hosts(owner, id));
   handle(channel.installDocker, true, (owner, id, options) => core.installDocker(owner, id, options));
