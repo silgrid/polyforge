@@ -26,7 +26,7 @@ import { runPf as kernelRun } from './helpers.ts';
 import { runPf as adminRun } from '../verbs-admin/helpers.ts';
 import { hermeticEnv, runPf as configRun } from '../verbs-config/helpers.ts';
 import { runPf as stepRun } from '../verbs-step/station.ts';
-import { runPf as doctorRun } from '../verbs-doctor/helpers.ts';
+import { runPf as doctorRun } from '../../../host/test/verbs-doctor/helpers.ts';
 import { runPf as fileRun, scratch } from '../verbs-file/helpers.ts';
 
 const T = { timeout: 60_000 };
@@ -49,7 +49,7 @@ const RUNNERS: Runner[] = [
   { file: 'verbs-config/helpers.ts', call: (argv) => configRun(argv, hermeticEnv()) },
   { file: 'verbs-step/station.ts', call: (argv) => stepRun(argv, {}) },
   {
-    file: 'verbs-doctor/helpers.ts',
+    file: '../../host/test/verbs-doctor/helpers.ts',
     call: async (argv) => {
       // the doctor tests' machine(): HOME, XDG_CONFIG_HOME and the data dir in one temp root
       const root = tmp('t0fix-iso-doctor-');
@@ -87,7 +87,8 @@ function tsFiles(dir: string): string[] {
 
 test('inventory: every in-process run of the kernel goes through a listed runner, and each runner asserts isolation before run()', T, () => {
   const importsRun = /^import\s*\{[^}]*\brun\b[^}]*\}\s*from\s*'[^']*src\/kernel(?:\/index\.ts|\/run\.ts)?'/m;
-  const found = tsFiles(testDir).filter((f) => importsRun.test(fs.readFileSync(f, 'utf8'))).map((f) => relative(testDir, f)).sort();
+  const found = [testDir, resolve(testDir, '../../host/test')].flatMap(tsFiles)
+    .filter((f) => importsRun.test(fs.readFileSync(f, 'utf8'))).map((f) => relative(testDir, f)).sort();
   assert.deepEqual(found, [...RUNNERS.map((r) => r.file), 'kernel/home.test.ts'].sort(), 'a new in-process runner must be added to RUNNERS (and assert isolation)');
   for (const r of RUNNERS) {
     const src = fs.readFileSync(join(testDir, r.file), 'utf8');

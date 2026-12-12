@@ -1,0 +1,26 @@
+{
+  "name": "@polyforge/workspace",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test:unit": "node --conditions=source --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json"
+  },
+  "exports": {
+    ".": "./src/index.ts",
+    "./overrides": "./index.ts"
+  },
+  "dependencies": {
+    "@polyforge/contract": "0.0.0",
+    "@polyforge/execution": "0.0.0",
+    "@polyforge/hub": "0.0.0",
+    "@polyforge/kernel": "0.0.0",
+    "@polyforge/pf-cli": "0.0.0",
+    "@polyforge/pf-core": "0.0.0",
+    "@polyforge/pf-engine": "0.0.0",
+    "@polyforge/pf-station": "0.0.0",
+    "@polyforge/settings": "0.0.0",
+    "@polyforge/workitem": "0.0.0"
+  }
+}

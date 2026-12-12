@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { Plan } from '@polyforge/pf-core/config';
+import { Plan } from '../../../settings/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { Router, answerJSON, type Identity } from '../../../pf-station/src/routes/index.ts';
 import {

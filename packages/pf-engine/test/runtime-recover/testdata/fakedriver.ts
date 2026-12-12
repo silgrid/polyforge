@@ -15,7 +15,7 @@ import { DirRuntimeState, ExecutionJSON, SpawnJournalFile, type Execution } from
 import { at } from '@polyforge/kernel';
 import { commitPush } from '../../../../execution/src/gitops/index.ts';
 import type { Runtime } from '@polyforge/pf-engine/runtime/core';
-import { processStartStamp } from '@polyforge/pf-engine/runtime/proc';
+import { processStartStamp } from '../../../../session/src/runtime/proc/index.ts';
 import { jobOf } from '@polyforge/pf-engine/runtime/state';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 

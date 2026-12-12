@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/send-queue.ts, apps/client/src/renderer/SendQueueList.tsx, apps/client/src/renderer/ConnectionBar.tsx, apps/client/src/shared/page-stream.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/pi-web.ts, apps/workstation/service/event-stream.ts, apps/workstation/service/host.ts, apps/workstation/service/request-ids.ts, apps/workstation/service/station.ts
+// carries: apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/send-queue.ts, apps/client/src/renderer/SendQueueList.tsx, apps/client/src/renderer/ConnectionBar.tsx, apps/client/src/shared/page-stream.ts, apps/client/src/shared/workstation.ts, apps/client/src/shared/pi-web.ts, apps/workstation/service/event-stream.ts, packages/session/src/host.ts, apps/workstation/service/request-ids.ts, apps/workstation/service/station.ts
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { expect, test } from '@playwright/test';

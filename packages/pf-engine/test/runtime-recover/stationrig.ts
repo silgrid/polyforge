@@ -11,7 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { readSpawnJournal } from '../../../execution/src/capsule/index.ts';
-import { scanEnvMarker } from '@polyforge/pf-engine/runtime/proc';
+import { scanEnvMarker } from '../../../session/src/runtime/proc/index.ts';
 import { loadState } from '@polyforge/pf-engine/runtime/state';
 import { readLedger } from './testdata/fakedriver.ts';
 import { queueItem, readHub } from './testdata/filehub.ts';

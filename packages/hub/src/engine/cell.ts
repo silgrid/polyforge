@@ -13,14 +13,14 @@ import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '../aihub/index.ts';
 import { DefaultProfile, normalizeServer } from '../config/cellcfg.ts';
 import { LiveState } from '../config/liveconfig.ts';
-import { Plan, type Config as FileConfig } from '@polyforge/pf-core/config';
+import { Plan, type Config as FileConfig } from '../../../settings/src/index.ts';
 import { ERROR_CODES, readyOrder, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
 import type * as capsule from '../../../execution/src/capsule/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { PullResult } from '../../../pf-station/src/engine/pull.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { classifyExitFacts, start as startDriver, type StartConfig } from '@polyforge/pf-engine/driver/loop';
-import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '@polyforge/pf-engine/observe';
+import { newObserve, DefaultRevalidateEvery, EvQueueFetchDenied, EvUserLaneRefused, type Handle as ObserveHandle, type Observe } from '../../../session/src/observe/index.ts';
 import { sweepAskpass, sweepCarrierTemps } from '../../../execution/src/gitops/index.ts';
 import { ErrClaimClosed, bundleKey, fill, isClaimDeferred, laneSet, newRuntime, runtimeFacade, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { CauseOperatorAttach, lifecycleCause, recoverLifecycle, terminateAgentHandle } from '@polyforge/pf-engine/runtime/recover';
@@ -35,12 +35,12 @@ import {
   stepAgentSessionsDir,
   syncStepAgentDir,
   syncSubagentTranscripts,
-} from '@polyforge/pf-engine/runtime/spawn';
+} from '../../../session/src/runtime/spawn/index.ts';
 import { StateDone, StatePaused, StateRunning, StateSealing, type Config as RuntimeConfig } from '@polyforge/pf-engine/runtime/state';
 import type { driver, runtime } from '@polyforge/pf-engine/seams';
-import type { HubTarget } from '@polyforge/pf-engine/runtime/proc';
-import { Queue, Registry, type Defaults } from '@polyforge/pf-engine/supervise';
-import { ExecRunner, Store, type Manager, type Slots } from '@polyforge/pf-engine/task';
+import type { HubTarget } from '../../../session/src/runtime/proc/index.ts';
+import { Queue, Registry, type Defaults } from '../../../session/src/supervise/index.ts';
+import { ExecRunner, Store, type Manager, type Slots } from '../../../session/src/task/index.ts';
 import type { TokenRegistry } from '../../../identity/src/index.ts';
 import { AnalysisFace, newTaskManager } from '../../../execution/src/analysis/index.ts';
 import {

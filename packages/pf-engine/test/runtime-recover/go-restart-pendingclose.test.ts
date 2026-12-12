@@ -14,7 +14,7 @@ import {
 } from '@polyforge/pf-engine/runtime/core';
 import { recoverLifecycle, restart, resumePaused } from '@polyforge/pf-engine/runtime/recover';
 import { StatePaused, loadState, type jobRecord } from '@polyforge/pf-engine/runtime/state';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../session/src/supervise/index.ts';
 import { FakeEngine, FakeHub, fakeSession, newTestRuntime, seedJob, settleOps, waitFor, type Rig } from './helpers.ts';
 
 async function records(r: Runtime): Promise<jobRecord[]> {

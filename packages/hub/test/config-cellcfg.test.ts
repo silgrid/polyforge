@@ -1,7 +1,7 @@
 // Go internal/polyforge/cellcfg tests (profile_test, load_test, conflict_test,
 // w51/w74/w85b/w159/w239 schema tests) replayed on the TS port.
 
-import { tempDir } from '../../pf-core/test/config-helpers.ts';
+import { tempDir } from '../../settings/test/config-helpers.ts';
 import { expand, norm, q, sub, table, tsAnswer } from '../../../conformance/config-fixture.mts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';

@@ -10,7 +10,7 @@ import { mkdir, mkdtemp, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DirRuntimeState, ExecutionJSON, type Execution } from '../../../execution/src/capsule/index.ts';
-import { Plan } from '@polyforge/pf-core/config';
+import { Plan } from '../../../workspace/src/index.ts';
 import type { api, protocol } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { CommitPushResult, Opts as GitOpts } from '../../../execution/src/gitops/index.ts';
@@ -18,7 +18,7 @@ import {
   StateClaiming, StateRunning, type Config, type JobCore, type jobRecord,
 } from '@polyforge/pf-engine/runtime/state';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../session/src/supervise/index.ts';
 import {
   coreSeams, newJob, newRuntime, sessionFingerprint, sessionPathFor, type Runtime,
 } from '@polyforge/pf-engine/runtime/core';

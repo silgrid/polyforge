@@ -6,7 +6,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { api, decode } from '../../../../contract/index.ts';
-import { ReposDir } from '@polyforge/pf-core/layout';
+import { ReposDir } from '../../../../workspace/src/index.ts';
 import type { CliContext } from '../../../../pf-cli/src/kernel/context.ts';
 import type { OpContext } from '../../../../pf-cli/src/kernel/op.ts';
 import * as d from '../../../../pf-cli/src/verbs/exec/daemon.ts';

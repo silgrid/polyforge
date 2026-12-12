@@ -5,7 +5,8 @@
 // Runtime.Persist is state.ts's persist (one name in TS), Runtime.Info is
 // jobInfo (job.info is info).
 
-import { Plan, missingTaskModelsError, taskModels as wsTaskModels, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { Plan, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
+import { missingTaskModelsError, taskModels as wsTaskModels } from '../../../../settings/src/index.ts';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
 import { StatePaused, type JobCore, type RuntimeCore } from './core.ts';
 

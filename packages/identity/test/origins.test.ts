@@ -1,4 +1,4 @@
-// carries: packages/identity/src/origins.ts packages/identity/src/auth.ts apps/workstation/service/station.ts apps/workstation/service/config.ts packages/hub/src/projects.ts
+// carries: packages/identity/src/origins.ts packages/identity/src/auth.ts apps/workstation/service/station.ts packages/settings/src/config.ts packages/hub/src/projects.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -9,8 +9,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import type { Adapter } from '../../session/src/adapters/types.ts';
+import { readConfig } from '../../settings/index.ts';
 import { createOrigins } from '../src/origins.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 

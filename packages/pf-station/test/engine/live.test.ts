@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { cli } from '../../../contract/index.ts';
-import type { Activity } from '@polyforge/pf-engine/observe';
+import type { Activity } from '../../../session/src/observe/index.ts';
 import { liveJob, type LiveRow } from '../../src/engine/live.ts';
 import type { ExecFace } from '../../src/watch/index.ts';
 

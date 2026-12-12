@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/src.ts apps/workstation/service/config.ts apps/workstation/service/station.ts apps/workstation/service/workspaces.ts packages/files/src/files.ts packages/pf-station/src/engine/** packages/pf-cli/src/verbs/exec/**
+// carries: apps/workstation/service/src.ts packages/settings/src/config.ts apps/workstation/service/station.ts packages/workspace/src/workspaces.ts packages/files/src/files.ts packages/pf-station/src/engine/** packages/pf-cli/src/verbs/exec/**
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -68,7 +68,7 @@ test('native station boots from a version tree and keeps host admissions paused 
   await writeFile(join(config, 'cli.toml'), `server = "http://127.0.0.1:9"\napi_key = "fixture"\nuser_id = "usr_owner"\n[workspace."${ws}"]\nprojects = ["fixture"]\n`, { mode: 0o600 });
   const env = { HOME: home, PATH: `${join(current, 'bin')}:${process.env.PATH ?? '/usr/bin:/bin'}`, PF_STATION_STATE: state,
     PF_STATION_ORIGIN: 'https://fixture.example.ts.net', PF_STATION_PREVIEW_ORIGIN: 'https://fixture.example.ts.net:8443', PF_STATION_PORT: String(await ports()) };
-  execFileSync(process.execPath, [join(repo, 'apps/workstation/bundle/build-station.mjs'), '--out', join(release, 'station'), '--version', version]);
+  execFileSync(process.execPath, [join(repo, 'apps/station/bundle/build-station.mjs'), '--out', join(release, 'station'), '--version', version]);
   execFileSync(process.execPath, [join(repo, 'packages/pf-cli/scripts/build.mjs'), '--outfile', join(release, 'bin/pf.mjs'), '--version', version]);
   await writeFile(join(release, 'bin/pf'), '#!/bin/sh\nexec "${0%/*}/../runtime/bin/node" "${0%/*}/pf.mjs" "$@"\n', { mode: 0o755 });
   const runPf = (...args: string[]) => spawnSync(join(current, 'bin/pf'), ['--json', ...args], { cwd: dir, env, encoding: 'utf8' });

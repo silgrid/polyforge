@@ -19,8 +19,8 @@
 
 import type * as capsule from '../../../../execution/src/capsule/index.ts';
 import type { driver } from '../../seams/index.ts';
-import type { Delivery } from '../../../../harness/src/index.ts';
-import { Queue } from '../../supervise/index.ts';
+import type { Delivery } from '../../../../session/src/index.ts';
+import { Queue } from '../../../../session/src/supervise/index.ts';
 import type { Workflow } from './workflow.ts';
 
 // ---------------------------------------------------------------------------

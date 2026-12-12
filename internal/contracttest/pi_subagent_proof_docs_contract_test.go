@@ -34,7 +34,7 @@ import (
 
 // stepAgentAssets is the station's step agent resource tree (the Go pf's
 // stepagentassets embed until polyforge#286 dev.29).
-const stepAgentAssets = "packages/pf-engine/stepagentassets"
+const stepAgentAssets = "packages/session/stepagentassets"
 
 func proofDocFlat(t *testing.T, rel string) string {
 	t.Helper()

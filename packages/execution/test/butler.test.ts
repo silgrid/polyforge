@@ -10,9 +10,9 @@ import type { TestContext } from 'node:test';
 import { candidatePicks, createButler, installedButlerFiles } from '../src/butler.ts';
 import { buildOfficialSet, OfficialFile, syncInstalled } from '@polyforge/pf-core/workflow';
 import type { ButlerDeps } from '../src/butler.ts';
-import type { SessionHost } from '../../../apps/workstation/service/host.ts';
-import type { ButlerSessionKey, Harness, Session } from '../../../apps/workstation/service/store.ts';
-import type { Pair } from '../../../apps/workstation/service/workspace-index.ts';
+import type { SessionHost } from '../../session/src/host.ts';
+import type { ButlerSessionKey, Harness, Session } from '../../session/src/store.ts';
+import type { Pair } from '../../workspace/src/index.ts';
 
 type Listener = (event: Record<string, unknown>) => void;
 

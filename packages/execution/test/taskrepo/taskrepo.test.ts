@@ -118,7 +118,8 @@ const gitStartsAllowed = new Set([
 test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
   const repoRoot = path.resolve(import.meta.dirname, '../../../..');
   const roots = [
-    'packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/harness/src',
+    'packages/execution/src', 'packages/pf-engine/src', 'packages/pf-station/src', 'packages/pf-cli/src', 'packages/session/src',
+    'packages/host/src/verbs', 'packages/workspace/src/jobs', 'packages/workspace/src/runtime',
     'packages/identity/src/token', 'packages/memory/src/runtime', 'packages/messaging/src/jobs', 'packages/messaging/src/verbs',
     'packages/workitem/src/jobs', 'packages/workitem/src/verbs',
     'packages/hub/src/cells', 'packages/hub/src/engine', 'packages/hub/src/pendingwrites', 'packages/hub/src/verbs',
@@ -134,6 +135,8 @@ test('TestEveryGitCallGoesThroughCommand', { timeout: 60_000 }, () => {
     for (const e of ents) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) {
+        // Pi loads interactive extensions separately; they do not operate on engine task repos.
+        if (p === path.join(repoRoot, 'packages/session/src/pi-extensions')) continue;
         if (e.name !== 'testdata' && e.name !== 'node_modules') walk(p);
       } else if (/\.(ts|mts|mjs|js)$/.test(e.name) && !/\.test\.[mc]?[tj]s$/.test(e.name)) {
         files.push(p);

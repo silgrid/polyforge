@@ -13,7 +13,7 @@ const cli = fileURLToPath(new URL('../native-envelope.mjs', import.meta.url));
 const stage = fileURLToPath(new URL('../vm/lib/stage.mjs', import.meta.url));
 const channelTool = fileURLToPath(new URL('../vm/files/pf-channel', import.meta.url));
 const envelopeApi = fileURLToPath(new URL('../lib/envelope.mjs', import.meta.url));
-const pack = fileURLToPath(new URL('../../../apps/workstation/bundle/native-package.mjs', import.meta.url));
+const pack = fileURLToPath(new URL('../../../apps/station/bundle/native-package.mjs', import.meta.url));
 const published = '2026-12-01T01:02:03Z';
 const minClient = '0.3.0-rc.4';
 const sha256 = bytes => createHash('sha256').update(bytes).digest('hex');

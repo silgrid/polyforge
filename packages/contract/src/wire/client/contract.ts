@@ -25,7 +25,7 @@ export type HarnessInstallations =
     node?: HarnessNodeState }
   | { kind: 'expired' };
 /**
- * A session's authorization point as the host sends it (@polyforge/harness/access, normalized): autonomy × files ×
+ * A session's authorization point as the host sends it (packages/session/src/access, normalized): autonomy × files ×
  * network × confirm/deny. The page never builds one; it posts back a point the host gave it.
  */
 export type AccessPoint = { autonomy: string; files: string; network: string; confirm: readonly string[]; deny: readonly string[] };
@@ -88,7 +88,7 @@ export type BindingResult =
  * the model that wrote it (`model`, and the `provider` it was served by), absent when unknown.
  */
 /**
- * A picture of the history (workstation/service/history-images.ts): kept by the host under its sha256 — its type, size in
+ * A picture of the history (packages/session/src/history-images.ts): kept by the host under its sha256 — its type, size in
  * bytes and pixel size when known — or left out over a limit, with the reason (`too-large`: over 5 MiB; `session-limit`:
  * the session's 100 MiB are taken).
  */
@@ -233,7 +233,7 @@ export type Event =
   | { type: 'delta' | 'text-end'; index: number; text: string }
   // A piece of the reply's thinking summary at its content index.
   | { type: 'thinking-delta'; index: number; text: string }
-  // What the reply is at while it shows no text (workstation/service/adapters/call-progress.ts): a thinking block, or a
+  // What the reply is at while it shows no text (packages/session/src/adapters/call-progress.ts): a thinking block, or a
   // call whose arguments are being written, `bytes` of them so far; `activity-end` when that part of the reply is done.
   | { type: 'activity'; index: number; kind: 'thinking' }
   | { type: 'activity'; index: number; kind: 'toolcall'; toolName: string; id?: string; bytes: number }

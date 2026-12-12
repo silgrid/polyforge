@@ -13,8 +13,8 @@ import { TriggerApproval, TriggerConfirmPlan, TriggerPlanReview, TriggerPredeces
 import { type PrepReport, analysisText, confirmAnalysisSection, parsePrepReport, SuggestLaneAttr, SuggestLaneValue, type WaitingEntry } from '../../../contract/index.ts';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoCloneDir } from '@polyforge/pf-core/layout';
-import { reportTail, type Task } from '@polyforge/pf-engine/task';
+import { repoCloneDir } from '../../../workspace/src/index.ts';
+import { reportTail, type Task } from '../../../session/src/task/index.ts';
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';
 

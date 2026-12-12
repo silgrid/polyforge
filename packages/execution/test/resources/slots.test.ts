@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { loadavg } from 'node:os';
 import type { driver } from '@polyforge/pf-engine/seams';
-import { defaultMaxConcurrentBars } from '@polyforge/pf-core/config';
+import { defaultMaxConcurrentBars } from '../../../settings/src/index.ts';
 import { HostSlots, JobQueue, SETTLE_MS, VerifyQueue, hubAdmission, nextTurn, readLoadAvg, type SlotCell } from '../../src/resources/index.ts';
 
 const T = { timeout: 20_000 };

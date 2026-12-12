@@ -932,8 +932,8 @@ ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 s
   grep -q "subprocess.Popen(station_argv(self.a.station, state)," "$1" && ! grep -q "\"src.ts\")" "$1"' _ "$LIB/smoke/android-smoke.py"
 ok 'android-cdp.mjs 语法' node --check "$LIB/smoke/android-cdp.mjs"
 ok '指纹不算 SwiftPM 构建产物（.build、.swiftpm）' bash -c '[[ " ${0} " == *" .build "* && " ${0} " == *" .swiftpm "* ]]' "${PRUNE_NAMES[*]}"
-ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、site、android、ios、packages）' \
-  python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/client" workstation="$APPS/workstation" \
+ok 'knobs.tsv 覆盖 V 当前产品源码里的全部测试开关（client、workstation、station、hostop、site、android、ios、packages）' \
+  python3 -I "$LIB/knob-audit.py" inventory --registry "$LIB/knobs.tsv" client="$APPS/client" workstation="$APPS/workstation" station="$APPS/station" hostop="$APPS/hostop" \
   site="$APPS/site" android="$APPS/android" ios="$APPS/ios" packages="$REPO/packages"
 KT=$T/knobs
 mkdir -p "$KT/ws/service/test" "$KT/ws/hub"
@@ -1037,7 +1037,7 @@ ok 'android-smoke（dry-run）：本次 linux-amd64 原生 tar 的 station/web�
      $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
 ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三个原生 tar 的解包、Mac 的 app.asar、APK 都查' bash -c '
-  for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation site=/w/source/apps/site" \
+  for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation station=/w/source/apps/station hostop=/w/source/apps/hostop site=/w/source/apps/site" \
     "packages=/w/source/packages" "/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.tar.zst" "/w/aihub/polyforge-aihub-0.3.0-dev.26-amd64.tar.zst" \
     "/w/bundle-check/darwin-arm64/bin /w/bundle-check/darwin-arm64/web /w/bundle-check/darwin-arm64/station /w/bundle-check/darwin-arm64/hostop" \
     "/w/mac-verify-asar/out" "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
@@ -1046,7 +1046,7 @@ ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三�
 # Bundle's pf component (bin/pf, one node script without an extension) is shipped JS like web and station.
 KW=$T/knob-run
 X=$KW/w/bundle-check/linux-amd64
-mkdir -p "$KW/w/source/apps/workstation" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" "$X/bin" "$X/web" "$X/station" "$X/hostop"
+mkdir -p "$KW/w/source/apps/workstation" "$KW/w/source/apps/station" "$KW/w/source/apps/hostop" "$KW/w/source/packages/pf-x/src" "$KW/w/source/packages/pf-x/test" "$X/bin" "$X/web" "$X/station" "$X/hostop"
 printf 'export const x = 1;\n' > "$KW/w/source/packages/pf-x/src/x.ts"
 printf 'const t = process.env.PF_PKG_ONLY_IN_TESTS_TEST;\n' > "$KW/w/source/packages/pf-x/test/x.test.ts"
 printf '<!doctype html>\n' > "$X/web/index.html"; printf 'export const s = 1;\n' > "$X/station/station.mjs"; printf 'export {};\n' > "$X/hostop/hostop.mjs"
@@ -1867,7 +1867,7 @@ no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' 
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
-mkdir -p "$PV/client/src/renderer" "$PV/client/out" "$PV/workstation" "$PV/site" "$PV/android" "$PV/ios"
+mkdir -p "$PV/client/src/renderer" "$PV/client/out" "$PV/workstation" "$PV/station" "$PV/hostop" "$PV/site" "$PV/android" "$PV/ios"
 cp -a "$VMS/out/." "$PV/client/out/" && cp "$VMS/package.json" "$PV/client/package.json"
 sed -i '/^autoUpdater$/d; $ a 检查更新…' "$PV/client/out/main/index.js"
 # A probe beside ui-check.mjs: a literal held in a constant and used as hasText (ui-literals.py's ASSIGNED case).
@@ -2014,25 +2014,25 @@ ok 'deps（dry-run）：仓库根 npm ci（不跑安装脚本），client 的 no
      $1 == *"ln -s ../../../node_modules/electron /w/source/apps/client/node_modules/electron"* &&
      $1 == *"(cd /w/source/apps/client && node node_modules/electron/install.js)"* && $1 != *"npm --prefix"* ]]' _ "$DPD"
 # rc.1: a release shell's umask 077 left node_modules 0700/0600, and images' in-image tests (node, 1000:1000, the
-# snapshot's node_modules mounted) could not resolve @polyforge/harness; a deps re-run kept the 0700 directory (npm ci
+# snapshot's node_modules mounted) could not resolve @polyforge/session; a deps re-run kept the 0700 directory (npm ci
 # empties node_modules, it does not recreate it). The kit runs under umask 022 now (dev-release.sh, precheck.sh: the
 # entry cases below); snapshot_deps still starts from a clean tree. The stub npm ci writes as npm does (umask, an existing directory
 # kept); the stub node is electron's install.js (the binary under the root's node_modules/electron, through the link).
 SD=$T/sdeps
-mkdir -p "$SD/bin" "$SD/src/apps/client" "$SD/src/packages/harness"
-echo '{"packages": {"": {}, "apps/client": {}, "packages/harness": {}, "node_modules/electron": {}}}' > "$SD/src/package-lock.json"
-printf '#!/bin/sh\nmkdir -p node_modules/@polyforge/harness node_modules/electron && echo {} > node_modules/@polyforge/harness/package.json\n' > "$SD/bin/npm"
+mkdir -p "$SD/bin" "$SD/src/apps/client" "$SD/src/packages/session"
+echo '{"packages": {"": {}, "apps/client": {}, "packages/session": {}, "node_modules/electron": {}}}' > "$SD/src/package-lock.json"
+printf '#!/bin/sh\nmkdir -p node_modules/@polyforge/session node_modules/electron && echo {} > node_modules/@polyforge/session/package.json\n' > "$SD/bin/npm"
 printf '#!/bin/sh\nmkdir -p node_modules/electron/dist && printf "#!/bin/sh\\n" > node_modules/electron/dist/electron && chmod +x node_modules/electron/dist/electron\n' > "$SD/bin/node"
 chmod +x "$SD/bin/npm" "$SD/bin/node"
 # an earlier install under umask 077: the root's, a workspace's and the client's node_modules 0700, a stale entry
-(umask 077; mkdir -p "$SD/src/node_modules/stale" "$SD/src/packages/harness/node_modules/x" "$SD/src/apps/client/node_modules" &&
+(umask 077; mkdir -p "$SD/src/node_modules/stale" "$SD/src/packages/session/node_modules/x" "$SD/src/apps/client/node_modules" &&
   ln -s ../../../node_modules/electron "$SD/src/apps/client/node_modules/electron")
 ok 'snapshot_deps：之前 077 装过（node_modules 0700），在发布工具的 umask 022 下重装成其他用户可读' bash -c '
   . "$1"; umask 022; PATH="$2/bin:$PATH" DRY=0 snapshot_deps "$2/src" "$2/deps" || exit 1
   [[ -z $(find "$2/src/node_modules" "$2/src/apps/client/node_modules" \( -type d ! -perm -o=rx -o ! -type d ! -type l ! -perm -o=r \) -print -quit) &&
-     $(stat -c %a "$2/src/node_modules") == 755 && $(stat -c %a "$2/src/node_modules/@polyforge/harness/package.json") == 644 ]]' _ "$LIB/common.sh" "$SD"
+     $(stat -c %a "$2/src/node_modules") == 755 && $(stat -c %a "$2/src/node_modules/@polyforge/session/package.json") == 644 ]]' _ "$LIB/common.sh" "$SD"
 ok 'snapshot_deps：重装前清掉旧的 node_modules（根与各 workspace 的），Electron 二进制经 client 的链接就位' bash -c '
-  [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/harness/node_modules && -L $1/src/apps/client/node_modules/electron &&
+  [[ ! -e $1/src/node_modules/stale && ! -e $1/src/packages/session/node_modules && -L $1/src/apps/client/node_modules/electron &&
      -x $1/src/apps/client/node_modules/electron/dist/electron ]]' _ "$SD"
 ok 'deps（dry-run）：先删掉 node_modules 再 npm ci' bash -c '[[ $1 == *"$ rm -rf /w/source/node_modules"*"npm ci --include=dev"* ]]' _ "$DPD"
 ok 'verify（dry-run）：不再复制 pi-web 夹具（整仓快照里本来就有），service 在 apps/ 下，先说明复用门禁记录' bash -c '
@@ -2129,7 +2129,7 @@ eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题
 eq 'verify_hits：site 测试读取的 VM stage 和 Caddy 模板只触发 site-test' 'site-test site-test' bash -c 'echo "$1 $2"' _ \
   "$(vh tools/release/vm/lib/stage.mjs)" "$(vh tools/release/vm/files/Caddyfile.tmpl)"
 eq 'verify_hits：归不了类的路径 → ?（全量）' '?' vh somewhere/new-top-level.txt
-eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/store.test.ts
+eq 'verify_hits：service 的测试只属于 service 两项' 'service-typecheck service-test' vh apps/workstation/service/test/station.test.ts
 # What the checks' tests read beyond their own directory (GATESPEED): the shells' sources the client's shims read, the
 # native host packer and host operator sources the client's unit tests read, the transcripts the
 # service's adapter tests replay; the gates' runners (tools/test-station.sh, tools/netns-run.sh) for the checks they run.
@@ -2138,7 +2138,7 @@ eq 'verify_hits：安卓外壳的 ShellPolicy.kt 是 test-browser 的输入（an
   "$(vh apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt)" test-browser
 eq 'verify_hits：iOS 的 Bridge.swift 是 test-browser 的输入（ios-shim.ts、两个 spec 读它）' yes has \
   "$(vh apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)" test-browser
-eq 'verify_hits：apps/workstation/hostop/ 是 test-unit 的输入（客户端的原生主机测试读它）' yes has "$(vh apps/workstation/hostop/linux.ts)" test-unit
+eq 'verify_hits：apps/hostop/ 是 test-unit 的输入（客户端的原生主机测试读它）' yes has "$(vh apps/hostop/linux.ts)" test-unit
 eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 的输入' 'yes yes yes' bash -c 'echo $(for n in test-unit test-browser site-test; do [[ " $1 " == *" $n "* ]] && echo yes; done)' \
   _ "$(vh apps/brand/icon-master.svg)"
 eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl

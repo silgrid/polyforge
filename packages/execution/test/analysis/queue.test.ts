@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import { replaceAnalysisSection } from '../../src/index.ts';
 import { autoAnalysisMarker, confirmAnalysisSection, hasAnalysis, analysisUnconfirmed } from '../../../contract/index.ts';
 import { GateRunner, Hub, T, World, readQueue, sleep, waitFor, writeLane } from './fixtures.ts';
-import { ErrorTransientCapped, StateCapped, type Task } from '@polyforge/pf-engine/task';
+import { ErrorTransientCapped, StateCapped, type Task } from '../../../session/src/task/index.ts';
 import { onAnalysisTaskTerminal } from '../../src/analysis/analysis_queue.ts';
 
 test('W72AnalysisEnqueueSpawnsImmediately: a free slot schedules one analysis task bound to the ticket', T, async () => {
@@ -375,7 +375,7 @@ test('W115RequeueDropsMarkerlessAnalysis: a confirmed or hand-written section dr
 test('W72AnalysisPromptReReadsTicket: the next candidate is prompted with its predecessor\'s draft', T, async () => {
   const w = await new World({ candidates: ['pi:w72/first', 'pi:w72/second'] }).start();
   try {
-    const { StuckError } = await import('@polyforge/pf-engine/task');
+    const { StuckError } = await import('../../../session/src/task/index.ts');
     let proceed!: () => void;
     const gate = new Promise<void>((r) => (proceed = r));
     w.runner.custom = async (signal, _spec, n) => {

@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { driver } from '../../src/seams/index.ts';
-import { CauseModelError, CauseStepTimeoutLongTask, CauseToolHung, Link, type StepRetryWait, type StepStarted } from '../../src/supervise/index.ts';
+import { CauseModelError, CauseStepTimeoutLongTask, CauseToolHung, Link, type StepRetryWait, type StepStarted } from '../../../session/src/supervise/index.ts';
 import { ExitedError } from '../../src/driver/prompt/index.ts';
 import {
   CauseInfraFailure,

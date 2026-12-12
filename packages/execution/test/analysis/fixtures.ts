@@ -28,10 +28,10 @@ import {
   type RunSpec,
   type SpawnSpec,
   type Task,
-} from '@polyforge/pf-engine/task';
-import { parseCandidate } from '@polyforge/pf-core/harness';
+} from '../../../session/src/task/index.ts';
+import { parseCandidate } from '../../../session/src/harness/index.ts';
 import type { Claims } from '../../../identity/src/index.ts';
-import type { Defaults } from '@polyforge/pf-engine/supervise';
+import type { Defaults } from '../../../session/src/supervise/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DEFAULT_PROFILE, Router, type Identity } from '../../../pf-station/src/routes/index.ts';
 import { AnalysisFace, newTaskManager, registerAnalysis, type AnalysisTasks, type TaskHooks } from '../../src/analysis/index.ts';

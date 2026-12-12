@@ -5,9 +5,9 @@
 
 import { hostname } from 'node:os';
 import { join } from 'node:path';
-import { defaultMaxConcurrentJobs, type Config, type Plan } from '@polyforge/pf-core/config';
+import { defaultMaxConcurrentJobs, type Config, type Plan } from '../../../settings/src/index.ts';
 import { DefaultProfile } from '../config/cellcfg.ts';
-import { hubDir, HubsDirName } from '@polyforge/pf-core/layout';
+import { hubDir, HubsDirName } from '../../../workspace/src/layout/index.ts';
 import { assembleHubIdentity } from '../cells/index.ts';
 
 /** The execution-disabled reason a Cell reports when it maps no workspace. */

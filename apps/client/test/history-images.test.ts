@@ -1,6 +1,6 @@
 // carries: packages/contract/src/wire/client/wire.ts apps/client/src/renderer/history-images.ts
 // The history's pictures (owner 2026-12-04): a user message's and a tool result's images come as the host keeps them
-// (workstation/service/history-images.ts) — a reference the page shows, or the reason one was left out; a row written
+// (packages/session/src/history-images.ts) — a reference the page shows, or the reason one was left out; a row written
 // before them keeps its 「[图片]」 marker.
 import assert from 'node:assert/strict';
 import test from 'node:test';

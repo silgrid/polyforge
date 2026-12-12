@@ -8,9 +8,9 @@ import { pipeline } from 'node:stream';
 import { homedir } from 'node:os';
 import { basename, relative, sep } from 'node:path';
 import { sessionCookie } from '../../identity/index.ts';
-import { contains } from '../../../apps/workstation/service/config.ts';
+import { contains } from '../../settings/src/config.ts';
 import { HttpError, json } from '../../../apps/workstation/service/http.ts';
-import type { RouteHandler } from '../../../apps/workstation/service/workspace-index.ts';
+import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // The preview (polyforge#286 dev.31 PREVIEW): `/preview/<port>/…` of the station forwards to a dev server an agent
 // started inside the host, so a browser or a phone opens a prototype through whichever way it reaches the host (the

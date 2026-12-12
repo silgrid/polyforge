@@ -13,9 +13,9 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { decode } from '../../../../contract/index.ts';
 import * as crashpoint from '@polyforge/kernel';
 import { WrappedError, errorText } from '@polyforge/kernel';
-import * as harness from '@polyforge/pf-core/harness';
+import * as harness from '../../../../session/src/harness/index.ts';
 import type { driver } from '../../seams/index.ts';
-import { OutcomeExitedWithoutResult, OutcomeResult } from '../../supervise/index.ts';
+import { OutcomeExitedWithoutResult, OutcomeResult } from '../../../../session/src/supervise/index.ts';
 import { ledgerHandoff } from '../prompt/index.ts';
 import {
   candidatePointer,

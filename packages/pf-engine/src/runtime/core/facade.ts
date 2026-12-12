@@ -4,10 +4,8 @@
 // read face and the overlay doors to D1a; stageAdopt to D1f.
 
 import type { runtime as seams } from '../../seams/index.ts';
-import {
-  applyStepOverrideTurn, canonicalID, jobInfo, list, manualModels, overrideTarget, pendingStepOverrides, persist, resolve,
-  stepTiersCatalog, taskModels,
-} from '../state/index.ts';
+import { applyStepOverrideTurn, manualModels, overrideTarget, pendingStepOverrides, stepTiersCatalog } from '../../../../workspace/index.ts';
+import { canonicalID, jobInfo, list, persist, resolve, taskModels } from '../state/index.ts';
 import { busy, call, drain, idle } from './actor.ts';
 import {
   checkBundle, close, coreSeams, driverAnswerHandle, loadWorkspace, noteAlias, refusedBundles, run, start, stop,

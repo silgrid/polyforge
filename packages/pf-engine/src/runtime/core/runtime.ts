@@ -14,7 +14,7 @@ import { randomBytes } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '../../../../execution/src/capsule/index.ts';
-import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '../../../../contract/index.ts';
 import { at, PfError, WrappedError, asPfError, errorText } from '@polyforge/kernel';
@@ -32,20 +32,17 @@ import {
   AcceptedRedsFile, ParkEngine, ParkEnv, Release, appendHandoff, handoffPath, labelsOf, laneChangedLabels, parkKindOf, parkNote, read as readLedger,
   readAcceptedReds, releases, sprintf, Waiver, waivers,
 } from '../../stepcall/index.ts';
-import { Queue } from '../../supervise/index.ts';
+import { Queue } from '../../../../session/src/supervise/index.ts';
 import { buildRunSummary, countNotes, type NotesCount } from './runsummary.ts';
 import {
   RelMaterializeMarker, adoptStaged, materialize, prepareCapsule, quarantineCapsule, quarantinedGitDirs,
   sealReadOnly, stageAdopt, stageCheckedLane, type SceneHost,
 } from '../../../../execution/src/runtime/scene/index.ts';
+import { StateClaiming, StateDone, StateEndPending, StatePaused, StateRunning, StateSealing, canonicalID, claimAnswerID, clearClaiming, clearClaimingSession, gitEventSink, jobOf, loadClaiming, newRuntimeCore, noteClaiming, persistLog, plan, record, resolveJob, transition, type claimClose, type Config, type JobCore, type JobState, type laneStage, type RuntimeCore } from '../state/index.ts';
 import {
-  StateClaiming, StateDone, StateEndPending, StatePaused, StateRunning, StateSealing, canonicalID, claimAnswerID,
-  clearClaiming, clearClaimingSession, clearManualModels, clearPendingOverrides, fixTargetBranch,
-  gitEventSink, jobOf, loadClaiming, newRuntimeCore, noteClaiming, persistLog, plan, record, resolveJob,
-  saveManualModels, transition, writeClaimedStepParams, writePendingStepOverrides,
-  writeSkippedSteps, writeStepModes,
-  type claimClose, type Config, type JobCore, type JobState, type laneStage, type RuntimeCore,
-} from '../state/index.ts';
+  clearManualModels, clearPendingOverrides, fixTargetBranch, saveManualModels, writeClaimedStepParams,
+  writePendingStepOverrides, writeSkippedSteps, writeStepModes,
+} from '../../../../workspace/index.ts';
 import { defaultRecallTopK, writeMemoryPolicy, writeRecalledMemories } from '../../../../memory/index.ts';
 import { call, closeRetryNote, errAbandoned, errStopped, post, retry, retryChainNote } from './actor.ts';
 import {

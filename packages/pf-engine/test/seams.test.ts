@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AihubClient } from '@polyforge/hub';
 import type { driver, observe, runtime, token } from '../src/seams/index.ts';
-import type { Handle as SpawnHandle } from '../src/spawn/index.ts';
+import type { Handle as SpawnHandle } from '../../session/src/spawn/index.ts';
 import { TokenRegistry } from '../../identity/src/index.ts';
 
 type Assignable<T, U extends T> = U;

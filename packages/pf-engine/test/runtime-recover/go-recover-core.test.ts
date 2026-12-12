@@ -17,7 +17,7 @@ import {
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { FinishBlocked, RTFinished, RTStarted, closeParked, post, start, stopOp } from '@polyforge/pf-engine/runtime/core';
-import { procStat } from '@polyforge/pf-engine/runtime/proc';
+import { procStat } from '../../../session/src/runtime/proc/index.ts';
 import {
   CauseOperatorAttach, EventRecoveryParked, RTRecovered, causeDaemonRestart, recoverSeams,
 } from '@polyforge/pf-engine/runtime/recover';

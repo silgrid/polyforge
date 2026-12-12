@@ -9,8 +9,8 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import { ExitedError, newStepSpawnAdapter } from '../../src/driver/prompt/index.ts';
-import { DispositionStarted, type Delivery, type ExitInfo } from '../../../harness/src/index.ts';
-import { StderrIncompleteNote, StdoutIncompleteNote, messageMarker, type ExitReporter, type Handle, type Message, type Messenger, type Params, type Spawner } from '../../src/spawn/index.ts';
+import { DispositionStarted, type Delivery, type ExitInfo } from '../../../session/src/index.ts';
+import { StderrIncompleteNote, StdoutIncompleteNote, messageMarker, type ExitReporter, type Handle, type Message, type Messenger, type Params, type Spawner } from '../../../session/src/spawn/index.ts';
 import * as stepcall from '../../src/stepcall/index.ts';
 import { appendLedgerHandoff, laneWorkflow, tempDir, writeExtLane } from './helpers.ts';
 

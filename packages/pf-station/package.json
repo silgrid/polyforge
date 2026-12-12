@@ -27,9 +27,12 @@
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
     "@polyforge/pf-engine": "0.0.0",
+    "@polyforge/session": "0.0.0",
     "@polyforge/contract": "0.0.0",
     "@polyforge/memory": "0.0.0",
     "@polyforge/hub": "0.0.0",
-    "@polyforge/messaging": "0.0.0"
+    "@polyforge/messaging": "0.0.0",
+    "@polyforge/settings": "0.0.0",
+    "@polyforge/workspace": "0.0.0"
   }
 }

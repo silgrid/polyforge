@@ -21,7 +21,7 @@ import { useReadAgain } from '../after-outage.ts';
 
 /*
  * 设置 › 主机 › 健康检查: 「开始检查」 has the shown host run `pf --json doctor`, read its services, Tailscale, download
- * origins, disks and umask (GET/POST /api/host/health, workstation/service/host-health.ts), and in the Linux app its own
+ * origins, disks and umask (GET/POST /api/host/health, packages/host/src/host-health.ts), and in the Linux app its own
  * computer's AppArmor state (polyforgeClient.linuxSandbox). health-rows.ts makes the rows; the page shows them in 2
  * blocks, 主机 and 工作空间, a block with something to do open, its 正常 and 未检查 rows folded to one line each. A row
  * says one sentence with its fix — a page to open or a command to copy — doctor's words under 「原文」, a row of tools one

@@ -12,14 +12,14 @@
 import { appendFileSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { Plan } from '@polyforge/pf-core/config';
+import { Plan } from '../../../../workspace/src/index.ts';
 import type { protocol } from '../../../../contract/index.ts';
 import {
   FinishPaused, OBNeedsRecovery, newRuntime, run, start, stop, type Runtime,
 } from '@polyforge/pf-engine/runtime/core';
 import { recoverLifecycle, recoverSeams } from '@polyforge/pf-engine/runtime/recover';
 import { StatePaused, jobOf } from '@polyforge/pf-engine/runtime/state';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../../session/src/supervise/index.ts';
 import { FileHub } from './filehub.ts';
 import { fakeDriver } from './fakedriver.ts';
 

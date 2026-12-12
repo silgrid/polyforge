@@ -14,7 +14,7 @@ import { api, decode, ERROR_CODES, go, type GoType, wistatus } from '../../../..
 import { asPfError, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { afterDependenciesOf } from '@polyforge/pf-core/workflow';
 import { appendDecided, confirmAnalysisSection, parsePrepReport, recommendationsAsDecided, releasePlanOf, SuggestLaneAttr, SuggestLaneValue } from '../../../../contract/index.ts';
-import { milestoneAfterCutoff } from '@polyforge/pf-core/release';
+import { milestoneAfterCutoff } from '../../../../host/src/release/index.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../../../pf-cli/src/kernel/op.ts';
 import { callEngine } from '../../../../pf-cli/src/transport/index.ts';

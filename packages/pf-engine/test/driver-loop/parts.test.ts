@@ -8,7 +8,7 @@ import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
-import type { Fact } from '../../src/supervise/index.ts';
+import type { Fact } from '../../../session/src/supervise/index.ts';
 import {
   FailExitOther,
   FailRateLimited,

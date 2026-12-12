@@ -8,7 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { conciseRule, taskProhibitedActions } from '@polyforge/pf-core/harness';
+import { conciseRule, taskProhibitedActions } from '../../../session/src/harness/index.ts';
 import { ANALYSIS_ROUTES, AnalysisPrompt, PlanReviewPrompt, analysisPrompt } from '../../src/analysis/index.ts';
 import { T, World, waitFor, writeLane } from './fixtures.ts';
 

@@ -12,11 +12,12 @@
 // script.
 
 import { basename, join } from 'node:path';
-import { isPlaceholder, loadFileConfig, loadWorkspaceYAML, resolveSteps, type Catalog, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { isPlaceholder, loadFileConfig, resolveSteps, type Catalog } from '../../../../settings/src/index.ts';
+import { loadWorkspaceYAML, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
 import { go, GoTyped, type GoType } from '../../../../contract/index.ts';
 import { contractErrorText, ContractVersion, mappingNode, SkillsDir, SourceWorkspace, WorkflowFile, type Lane, type Step } from '@polyforge/pf-core/workflow';
 import { acceptanceCriteria } from '../../../../execution/src/index.ts';
-import { relaxations } from '@polyforge/harness/access';
+import { relaxations } from '../../../../session/src/access/index.ts';
 import { parseCommandArgs, type CliContext, type FlagSet } from '../../kernel/index.ts';
 import {
   cwdWorkspace, emitJSON, exists, goAbs, isDir, laneFiles, loadLaneDir, onlyFlags, S, stringFlag, Wrapped,

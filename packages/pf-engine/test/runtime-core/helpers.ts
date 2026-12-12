@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { mkdir, mkdtemp, rename, rm, stat } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Plan } from '@polyforge/pf-core/config';
+import { Plan } from '../../../workspace/src/index.ts';
 import { ERROR_CODES, type api, type protocol } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { CommitPushResult, Opts as GitOpts } from '../../../execution/src/gitops/index.ts';
@@ -16,7 +16,7 @@ import {
   StateClaiming, StateRunning, jobOf, persistLog, type Config, type JobCore,
 } from '@polyforge/pf-engine/runtime/state';
 import type { runtime as seams } from '@polyforge/pf-engine/seams';
-import { Queue } from '@polyforge/pf-engine/supervise';
+import { Queue } from '../../../session/src/supervise/index.ts';
 import {
   EventCloseParked, closeParkedError, coreSeams, dropJob, errEngineStopped, newJob, newRuntime, post,
   sessionFingerprint, sessionPathFor, stopped, tap, type Lifecycle, type Runtime,

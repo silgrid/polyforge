@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import type * as capsule from '../../../execution/src/capsule/index.ts';
 import type { protocol } from '../../../contract/index.ts';
 import type { driver, runtime } from '../../src/seams/index.ts';
-import type { WakeUp } from '../../src/supervise/index.ts';
+import type { WakeUp } from '../../../session/src/supervise/index.ts';
 import type { CleanupParkFlavor, DriverCore, RelayRequest, Workflow } from '../../src/driver/state/index.ts';
 import type * as I from '../../src/driver/interact/index.ts';
 

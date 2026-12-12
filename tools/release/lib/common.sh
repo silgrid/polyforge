@@ -748,11 +748,11 @@ status_problems() {
 
 # ---------------------------------------------------------------- the Bundle runtime, the APK, keys
 # runtime_dir PLATFORM: the Bundle's runtime for PLATFORM (<os>-<arch>: bin/node and LICENSE of the nodejs.org release
-# apps/workstation/bundle/runtime.json pins, from the snapshot), prepared once under ARTIFACTS/node/<version>/ and
+# apps/station/bundle/runtime.json pins, from the snapshot), prepared once under ARTIFACTS/node/<version>/ and
 # reused: the archive is checked against the pinned sha256 (key <arch> on Linux, <platform> else) before anything is
 # taken from it. Prints the directory.
 runtime_dir() {
-  local platform=$1 pins=$P/workstation/bundle/runtime.json os arch pin version sha node_arch dir tarball name ext=xz
+  local platform=$1 pins=$P/station/bundle/runtime.json os arch pin version sha node_arch dir tarball name ext=xz
   os=${platform%-*} arch=${platform#*-} pin=$arch
   [[ $os == linux ]] || pin=$platform ext=gz
   version=$(jq -r .version "$pins") sha=$(jq -r --arg a "$pin" '.sha256[$a]' "$pins")

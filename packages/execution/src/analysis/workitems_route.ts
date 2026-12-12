@@ -14,7 +14,7 @@ import { ERROR_CODES, decode, wistatus, type api } from '../../../contract/index
 import { CapsuleJSON, ExecutionJSON, Execution, Identity } from '../capsule/index.ts';
 import { errorText } from '@polyforge/kernel';
 import { parsePrepReport, releasePlanOf } from '../../../contract/index.ts';
-import { StateRunning } from '@polyforge/pf-engine/task';
+import { StateRunning } from '../../../session/src/task/index.ts';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import { command } from '../taskrepo/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';

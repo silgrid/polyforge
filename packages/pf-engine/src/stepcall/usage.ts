@@ -8,7 +8,7 @@ import { open } from 'node:fs/promises';
 import { decode, go, type GoType } from '../../../contract/index.ts';
 import { type GoInt } from '../../../execution/src/capsule/index.ts';
 import { compareGo, decodeGoString, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import { fixDecoded, goInt, int64, scanLines } from '../sessionjsonl/goio.ts';
+import { fixDecoded, goInt, int64, scanLines } from '../../../session/src/sessionjsonl/goio.ts';
 
 /** The usage of one dispatch's transcripts. Counts are int64 (number when safe, else bigint). */
 export interface UsageSummary {

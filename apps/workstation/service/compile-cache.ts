@@ -1,8 +1,8 @@
 import { homedir } from 'node:os';
 import { DefaultProfile } from '@polyforge/hub';
-import { dataDir } from '@polyforge/pf-core/config';
-import { hubDir } from '@polyforge/pf-core/layout';
-import { EnvNodeCompileCache, nodeCompileCacheDir } from '@polyforge/pf-engine/runtime/spawn';
+import { dataDir } from '../../../packages/settings/src/index.ts';
+import { hubDir } from '../../../packages/workspace/src/index.ts';
+import { EnvNodeCompileCache, nodeCompileCacheDir } from '../../../packages/session/src/runtime/spawn/index.ts';
 
 // Node's compile cache for what a native session or a browser terminal starts (polyforge#286 G7, plan a): `pf` is a
 // single-file script whose cold start the cache roughly halves. It is the directory the station's step and task

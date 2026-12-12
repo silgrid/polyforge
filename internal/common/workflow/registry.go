@@ -140,7 +140,7 @@ var (
 
 // accessKeys is the closed key set of `access` (a step's and
 // `defaults.access`; auth-model §4.1): the three keys a step may declare.
-// The values are @polyforge/harness/access's (its loader test holds the
+// The values are packages/session/src/access's (its loader test holds the
 // sets equal); the step compiler there turns the composed map into the
 // harness's arguments.
 var accessKeys = map[string]keySpec{

@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 const packages = new URL('../../', import.meta.url);
 const wildcard = { source: './src/*/index.ts', default: './dist/*.mjs' };
 
-for (const name of ['pf-engine', 'pf-cli', 'harness', 'pf-station', 'pf-core']) {
+for (const name of ['pf-engine', 'pf-cli', 'pf-station', 'pf-core']) {
   test(`${name}: type module, wildcard exports`, { timeout: 10_000 }, () => {
     const pkg = JSON.parse(readFileSync(new URL(`${name}/package.json`, packages), 'utf8'));
     assert.equal(pkg.name, `@polyforge/${name}`);
@@ -16,6 +16,16 @@ for (const name of ['pf-engine', 'pf-cli', 'harness', 'pf-station', 'pf-core']) 
     assert.equal(typeof pkg.scripts.typecheck, 'string');
   });
 }
+
+test('session resolves to the shared harness entry', async () => {
+  const pkg = JSON.parse(readFileSync(new URL('session/package.json', packages), 'utf8'));
+  assert.equal(pkg.name, '@polyforge/session');
+  assert.equal(pkg.type, 'module');
+  assert.equal(typeof pkg.scripts['test:unit'], 'string');
+  assert.equal(typeof pkg.scripts.typecheck, 'string');
+  assert.equal(import.meta.resolve(pkg.name), new URL('session/src/index.ts', packages).href);
+  assert.equal((await import('@polyforge/session')).DispositionStarted, 'started');
+});
 
 test('kernel resolves to its source and exposes atomic writes, YAML and secret patterns', async () => {
   const url = import.meta.resolve('@polyforge/kernel');
@@ -47,7 +57,16 @@ test('the hub entry exposes the AIHub client and machine signing', async () => {
   assert.equal(typeof mod.sign, 'function');
 });
 
-for (const sub of ['config', 'layout', 'workflow']) {
+for (const name of ['settings', 'workspace']) {
+  test(`@polyforge/${name} resolves to its source`, { timeout: 30_000 }, async () => {
+    const url = import.meta.resolve(`@polyforge/${name}`);
+    assert.equal(fileURLToPath(url), fileURLToPath(new URL(`${name}/src/index.ts`, packages)));
+    const mod = await import(`@polyforge/${name}`);
+    assert.ok(Object.keys(mod).length > 0);
+  });
+}
+
+for (const sub of ['workflow']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

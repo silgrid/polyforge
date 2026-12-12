@@ -6,7 +6,7 @@
 // Cell registry) and with one clear sentence where they cannot. The page wording names no 「Cell」: an AIHub is what a
 // page calls one.
 
-import { HostSet, indexOf } from '@polyforge/pf-core/config';
+import { HostSet, indexOf } from '../../settings/src/index.ts';
 import { cli as wire, marshal } from '../../contract/index.ts';
 
 /** The first retry after a refused start, its doubling cap, and the retry right after a configuration write. */
@@ -33,7 +33,7 @@ export function engineDownText(reason: string | undefined): string {
  * The Cell registry (GET /profiles, cli.ProfilesResponse) as the Host and Cell files say it while no engine runs: every
  * valid Cell `degraded` (its file readable and writable, its execution closed: `execution_disabled` is DOWN), every
  * invalid one `invalid` with its reason, no running or pending work, and the workspace index of their mappings. Read
- * where pf reads them (the environment's config directory; the caller sets it, pf-core withEnv).
+ * where pf reads them (the environment's config directory; the caller sets it, settings withEnv).
  */
 export function localRegistry(down: string): string {
   const set = HostSet.load('');

@@ -12,7 +12,7 @@ This repository is licensed by path:
   carried under pi-web/ until v0.3.0-dev.29 (pi-web/ left in
   polyforge#286 dev.30), is licensed under the MIT License, Copyright (c)
   2026 agegr: the background-task extension
-  apps/workstation/service/pi-extensions/bg-tasks/ and its test (the
+  packages/session/src/pi-extensions/bg-tasks/ and its test (the
   directory's SOURCE.md names each file and the pi-web/ file it was ported
   from) and every other file under apps/ whose comments name a pi-web/ file
   it follows. The MIT
@@ -92,7 +92,7 @@ Other third-party material
 - The npm package yaml 2.9.1 (https://github.com/eemeli/yaml) is a
   dependency of packages/kernel and is bundled into the built pf
   (packages/pf-cli/scripts/build.mjs) and the station's station.mjs
-  (apps/workstation/bundle/build-station.mjs); each of those files opens
+  (apps/station/bundle/build-station.mjs); each of those files opens
   with its license notice (packages/pf-cli/scripts/
   third-party.mjs). It is licensed under the ISC License; that notice is
   reproduced here:

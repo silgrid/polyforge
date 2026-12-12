@@ -11,9 +11,10 @@ import { join } from 'node:path';
 import { marshal } from '../../../contract/index.ts';
 import { StepOverride, StepOverrides, writeStepOverrides } from '../../../execution/src/capsule/index.ts';
 import {
-  applyStepOverrideTurn, mergedStepOverrides, newRuntimeCore, pendingOverridesFile, pendingStepOverrides, readPendingOverrides,
-  stepParamsOfAttrs, writePendingOverrides, type OverrideChange, type RuntimeCore,
-} from '../../src/runtime/state/index.ts';
+  applyStepOverrideTurn, mergedStepOverrides, pendingOverridesFile, pendingStepOverrides, readPendingOverrides,
+  stepParamsOfAttrs, writePendingOverrides, type OverrideChange,
+} from '../../../workspace/index.ts';
+import { newRuntimeCore, type RuntimeCore } from '../../src/runtime/state/index.ts';
 import { goRun } from './goxval.ts';
 import { fakeHub } from './hub.ts';
 import { tmp } from './tmp.ts';

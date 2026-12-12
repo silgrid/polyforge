@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/state-file.ts apps/workstation/service/model-connections.ts
+// carries: packages/settings/src/state-file.ts packages/settings/src/model-connections.ts
 // The host's processes run under umask 022 (boot/CONTRACT.md 附录 G): the files that hold credentials and the host's
 // state stay private only because their writers give explicit modes. Each writer here runs under 022 whatever the
 // runner's umask, and its file must still be 0600 (stage 1's own: launcher/test/units.test.mjs).
@@ -8,8 +8,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { writePrivate } from '../model-connections.ts';
-import { writeFileAtomic } from '../state-file.ts';
+import { writePrivate } from '../../../../packages/settings/index.ts';
+import { writeFileAtomic } from '../../../../packages/settings/src/index.ts';
 
 const mode = async (path: string) => (await stat(path)).mode & 0o777;
 

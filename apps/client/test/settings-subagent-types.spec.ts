@@ -1,10 +1,10 @@
-// carries: apps/client/src/renderer/settings/SettingsSubagentTypes.tsx apps/client/src/renderer/settings/SettingsSubagents.tsx apps/workstation/service/subagent-types.ts
+// carries: apps/client/src/renderer/settings/SettingsSubagentTypes.tsx apps/client/src/renderer/settings/SettingsSubagents.tsx packages/session/src/subagent-types.ts
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 
 // 设置 › Harness › Pi / Claude Code › 子代理 › 可用类型 (SA3; a section of each Harness's 子代理 tab since polyforge#314,
 // listing the types that harness can use) against a scripted /api/settings/subagents(/types) in the shapes of the
-// host's subagent-types.ts (its own test, service/test/subagent-types.test.ts, runs them against real files).
+// host's subagent-types.ts (its own test, packages/session/test/subagent-types.test.ts, runs them against real files).
 
 const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 const detail = (page: Page) => settings(page).getByRole('region', { name: 'Harness 详情', exact: true });

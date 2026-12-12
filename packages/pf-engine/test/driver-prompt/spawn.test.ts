@@ -8,8 +8,8 @@ import assert from 'node:assert/strict';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
-import * as harness from '@polyforge/pf-core/harness';
-import { newPi } from '@polyforge/harness/parse';
+import * as harness from '../../../session/src/harness/index.ts';
+import { newPi } from '../../../session/src/parse/index.ts';
 import {
   ExitedError,
   assembleStepPrompt,
@@ -20,7 +20,7 @@ import {
 } from '../../src/driver/prompt/index.ts';
 import { treeHashSeams } from '../../src/driver/state/index.ts';
 import type { driver } from '../../src/seams/index.ts';
-import { GranularityToken, Link } from '../../src/supervise/index.ts';
+import { GranularityToken, Link } from '../../../session/src/supervise/index.ts';
 import * as stepcall from '../../src/stepcall/index.ts';
 import {
   CaptureSpawner,

@@ -26,7 +26,7 @@ import { requiresAcceptance } from '@polyforge/pf-core/workflow';
 import { AnalysisRedoPrefix, analysisRedoRequestID, dropPlanReviewSection, prepareAnalysisRedo } from '../index.ts';
 import { analysisUnconfirmed } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { terminal } from '@polyforge/pf-engine/task';
+import { terminal } from '../../../session/src/task/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, type RouteRequest } from '../../../pf-station/src/routes/index.ts';
 import { answerState, contentOf } from './analysis_queue.ts';

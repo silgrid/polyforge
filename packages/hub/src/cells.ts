@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { hubList, configList, configScope, configWrite, configWriteDoc } from '@polyforge/pf-cli/verbs/config';
 import type { ConfigWriteInput } from '@polyforge/pf-cli/verbs/config';
-import { profileName } from '../../../apps/workstation/service/data-scope.ts';
+import { profileName } from '../../workspace/src/data-scope.ts';
 import { localRegistry } from '../../execution/src/engine-state.ts';
 import { record } from '../../../apps/workstation/service/http.ts';
 import type { Data } from '../../../apps/workstation/service/http.ts';

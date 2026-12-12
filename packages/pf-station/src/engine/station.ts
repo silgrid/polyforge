@@ -9,8 +9,12 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { DefaultProfile, deployEnvFileName } from '@polyforge/hub';
-import { HostSet, loadHubFile, loadFileConfig, resolveContainerEngine, validateMappingForDaemon, type HubConfig as FileHubConfig, type Config as FileConfig, type Plan } from '@polyforge/pf-core/config';
-import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
+import {
+  HostSet, loadHubFile, loadFileConfig, resolveContainerEngine, validateMappingForDaemon,
+  type HubConfig as FileHubConfig, type Config as FileConfig,
+} from '../../../settings/src/index.ts';
+import { type Plan } from '../../../workspace/src/index.ts';
+import { AcceptedWorkMarker, MigrationDirName, hubDir, checkLayout, initLayout } from '../../../workspace/src/index.ts';
 import { HUBS_ROUTES, HubRegistry, hubStarted, machineIDConflict, registerHubs, reinstallHub } from '@polyforge/hub/host';
 import { ANALYSIS_ROUTES, registerAnalysis } from '../../../execution/src/analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
@@ -20,9 +24,9 @@ import { Router, type Hub, type RoutePattern } from '../routes/index.ts';
 import { listenStation, type StationServer } from '../server/index.ts';
 import { STEP_ROUTES, registerStep } from '../../../execution/src/step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
-import { Slots } from '@polyforge/pf-engine/task';
+import { Slots } from '../../../session/src/task/index.ts';
 import { TokenRegistry } from '../../../identity/src/index.ts';
-import { defaultMaxConcurrentJobs, probePython, resolvePython } from '@polyforge/pf-core/config';
+import { defaultMaxConcurrentJobs, probePython, resolvePython } from '../../../settings/src/index.ts';
 import { lookPath } from '@polyforge/kernel';
 import { HubEngine, NeedsOperatorError, wipLimitMs, type HostServices } from '@polyforge/hub/host';
 import { hubConfig, flagPinned, type HubBase, type HubConfig } from '@polyforge/hub/host';

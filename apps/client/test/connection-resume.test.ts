@@ -1,4 +1,4 @@
-// carries: apps/client/src/shared/workstation.ts apps/client/src/shared/page-stream.ts apps/client/src/shared/pi-web.ts apps/workstation/service/event-stream.ts apps/workstation/service/host.ts apps/workstation/service/request-ids.ts
+// carries: apps/client/src/shared/workstation.ts apps/client/src/shared/page-stream.ts apps/client/src/shared/pi-web.ts apps/workstation/service/event-stream.ts packages/session/src/host.ts apps/workstation/service/request-ids.ts
 // The page's connection to a real host service through a proxy that can cut it: a watch that lost its stream catches up
 // with exactly the events it missed, and a send whose answer was lost after the host ran it goes again with its request
 // ID without a second message.
@@ -12,8 +12,8 @@ import { join } from 'node:path';
 import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '../../workstation/service/adapters/types.ts';
-import { readConfig } from '../../workstation/service/config.ts';
+import type { Adapter } from '../../../packages/session/src/adapters/types.ts';
+import { readConfig } from '../../../packages/settings/index.ts';
 import { createStation } from '../../workstation/service/station.ts';
 import type { EventPacket } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';

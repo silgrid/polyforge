@@ -1,4 +1,4 @@
-// carries: packages/files/src/preview.ts apps/workstation/service/station.ts apps/workstation/service/adapters/session-rules.ts
+// carries: packages/files/src/preview.ts apps/workstation/service/station.ts packages/session/src/adapters/session-rules.ts
 // The preview forwarding (polyforge#286 dev.31 PREVIEW): `/preview/<port>/…` of the station to a dev server inside the
 // host, behind the host login. The station runs in this process; the dev server is a process of its own
 // (preview-upstream.mjs), since the station never forwards to a port its own process listens on.
@@ -15,9 +15,9 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
-import { SESSION_RULES } from '../../../apps/workstation/service/adapters/session-rules.ts';
-import { readConfig } from '../../../apps/workstation/service/config.ts';
+import type { Adapter } from '../../session/src/adapters/types.ts';
+import { SESSION_RULES } from '../../session/src/adapters/session-rules.ts';
+import { readConfig } from '../../settings/src/config.ts';
 import { createPreview, parseListeners } from '../src/preview.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 import { later, stop } from '../../../apps/workstation/service/test/fixtures/teardown.ts';

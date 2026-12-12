@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import { ERROR_CODES, api, cli, decode, go, marshal, type GoType, wistatus } from '../../../contract/index.ts';
-import { normalizeModels } from '@polyforge/pf-core/config';
+import { normalizeModels } from '../../../settings/src/index.ts';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';
 import { ResumeAttached } from '@polyforge/pf-engine/runtime/recover';

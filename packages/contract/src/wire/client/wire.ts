@@ -31,7 +31,7 @@ export function randomUuid(): string {
 const imageTypes = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
 const pixels = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 
-/** A history image block as the host writes it (workstation/service/history-images.ts): kept, or left out with its reason. */
+/** A history image block as the host writes it (packages/session/src/history-images.ts): kept, or left out with its reason. */
 export function historyImage(value: unknown): HistoryImage | undefined {
   const { type, sha256, mimeType, size, width, height, omitted } = record(value);
   if (type !== 'image') return;

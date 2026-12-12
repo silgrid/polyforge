@@ -7,9 +7,9 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { errorText } from '@polyforge/kernel';
-import { ScratchDir, ScratchTasksDir, isRepoClone, repoCloneDir } from '@polyforge/pf-core/layout';
+import { ScratchDir, ScratchTasksDir, isRepoClone, repoCloneDir } from '../../../workspace/src/index.ts';
 import { command } from '../taskrepo/index.ts';
-import type { Task } from '@polyforge/pf-engine/task';
+import type { Task } from '../../../session/src/task/index.ts';
 import type { AnalysisFace } from './face.ts';
 
 const gitTimeoutMs = 120_000;

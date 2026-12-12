@@ -17,7 +17,7 @@ npm:test	step	verify-items.sh（service-test）	G8：units apps/workstation/serv
 npm:test:unit	step	verify-items.sh（test-unit）	G8：units apps/client	—
 npm:test:browser	step	verify-items.sh（test-browser）	G8：browser	—
 npm:test:e2e:workstation	step	verify-items.sh（test-e2e-workstation）	G8：e2e	—
-workstation/bundle/*.test.mjs	step	verify-items.sh（bundle-test）	G8.verify（bundle）	—
+station/bundle/*.test.mjs	step	verify-items.sh（bundle-test）	G8.verify（bundle）	—
 site/test/segfetch.test.sh	step	verify-items.sh（segfetch-test）	G8.verify（segfetch）	—
 site/test/build.test.mjs	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-mac.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—

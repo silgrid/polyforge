@@ -1,4 +1,4 @@
-// carries: internal/common/harness/concise.go, packages/pf-core/src/harness/concise.ts, packages/pf-engine/src/driver/prompt/spawn.ts, packages/pf-engine/src/task/manager.ts, packages/execution/src/analysis/analysis_queue.ts
+// carries: internal/common/harness/concise.go, packages/session/src/harness/concise.ts, packages/pf-engine/src/driver/prompt/spawn.ts, packages/session/src/task/manager.ts, packages/execution/src/analysis/analysis_queue.ts
 
 package test
 
@@ -142,7 +142,7 @@ func TestPF101ConciseRuleReferencedByEveryPromptSite(t *testing.T) {
 	root := v1Root(t)
 	for rel, want := range map[string]string{
 		filepath.Join("packages", "pf-engine", "src", "driver", "prompt", "spawn.ts"):  "harness.conciseRule()",
-		filepath.Join("packages", "pf-engine", "src", "task", "manager.ts"):            "conciseRule()",
+		filepath.Join("packages", "session", "src", "task", "manager.ts"):              "conciseRule()",
 		filepath.Join("packages", "execution", "src", "analysis", "analysis_queue.ts"): "conciseRule()",
 	} {
 		raw, err := os.ReadFile(filepath.Join(root, rel))

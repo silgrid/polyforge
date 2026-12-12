@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { constants, type BigIntStats } from 'node:fs';
 import { lstat, mkdir, open, realpath, type FileHandle } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
-import { authorizedCwd } from '../../../apps/workstation/service/config.ts';
+import { authorizedCwd } from '../../settings/src/config.ts';
 import { HttpError } from '../../../apps/workstation/service/http.ts';
 
 export const maxUploadBytes = 10 * 1024 * 1024;

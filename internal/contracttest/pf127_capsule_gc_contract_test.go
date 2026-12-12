@@ -1,6 +1,6 @@
 package test
 
-// carries: .polyforge/capsule-gc.conf, packages/pf-cli/src/verbs/doctor/capsulegc.ts, packages/pf-cli/src/verbs/doctor/rebuildables.ts
+// carries: .polyforge/capsule-gc.conf, packages/host/src/verbs/doctor/capsulegc.ts, packages/host/src/verbs/doctor/rebuildables.ts
 
 // pf127_capsule_gc_contract_test.go (polyforge#127, AC5): the
 // rebuildable-artifacts cleanup is project-neutral. The cleanup's own
@@ -37,8 +37,8 @@ var pf127Banned = []string{"pi-web", "webui", ".next", "node_modules"}
 
 // pf127Sources are the cleanup's own source files, repo-relative.
 var pf127Sources = []string{
-	"packages/pf-cli/src/verbs/doctor/capsulegc.ts",
-	"packages/pf-cli/src/verbs/doctor/rebuildables.ts",
+	"packages/host/src/verbs/doctor/capsulegc.ts",
+	"packages/host/src/verbs/doctor/rebuildables.ts",
 }
 
 // pf127FirstBatch is the owner-approved first batch of this

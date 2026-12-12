@@ -13,9 +13,8 @@ import { DirWorkflows } from '../../../execution/src/capsule/index.ts';
 import { marshal } from '../../../contract/index.ts';
 import { FinishWrapped, start, stop, type Runtime } from '@polyforge/pf-engine/runtime/core';
 import { composeFor } from '@polyforge/pf-engine/runtime/recover';
-import {
-  jobOf, jobRecord, loadManualModels, record, saveManualModels, type JobCore,
-} from '@polyforge/pf-engine/runtime/state';
+import { jobOf, jobRecord, record, type JobCore } from '@polyforge/pf-engine/runtime/state';
+import { loadManualModels, saveManualModels } from '../../../workspace/index.ts';
 import { w079Lane, writeLane } from './lanerig.ts';
 import { newTestRuntime } from './helpers.ts';
 

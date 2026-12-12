@@ -7,7 +7,7 @@ import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
 import { compareGo, pathEscape } from '@polyforge/pf-core/gostd';
-import { CapsulesDir, repoCloneDir } from '@polyforge/pf-core/layout';
+import { CapsulesDir, repoCloneDir } from '../../../workspace/src/index.ts';
 import type { JobsHubContext, JobsEngine } from './deps.ts';
 
 /** Go submitPlacement: one submit's placement and missing-clone context. */

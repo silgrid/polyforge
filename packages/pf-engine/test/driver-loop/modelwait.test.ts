@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import * as capsule from '../../../execution/src/capsule/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { driver } from '../../src/seams/index.ts';
-import { Link } from '../../src/supervise/index.ts';
+import { Link } from '../../../session/src/supervise/index.ts';
 import {
   CauseInfraFailure,
   FailDaemonRestart,

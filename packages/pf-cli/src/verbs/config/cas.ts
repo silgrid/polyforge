@@ -12,7 +12,7 @@
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { ERROR_CODES, GoTyped, marshal, go } from '../../../../contract/index.ts';
 import { PfError, parseConfigTOML } from '@polyforge/kernel';
-import { configKeyDefs, parseConfigText, type Config } from '@polyforge/pf-core/config';
+import { configKeyDefs, parseConfigText, type Config } from '../../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { daemonValue, memoryPolicyList, PolicyListEntry } from './view.ts';
 import { sha256Hex } from './common.ts';

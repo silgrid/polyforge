@@ -17,10 +17,8 @@ import {
   DirWorkflows, Execution, ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusCompleted, WorkflowStatusFailedGate,
   readStepOverrides, spawnJournalMaxN, type StepOverrides,
 } from '../../../../execution/src/capsule/index.ts';
-import {
-  composeCandidates, composeStepParamsWithOverlay, loadWorkspaceYAML, loadWorkspaceYAMLBytes, readPiModels, runnableChains,
-  pathFor as workspaceYAMLPath, type WorkspaceConfig,
-} from '@polyforge/pf-core/config';
+import { composeCandidates, composeStepParamsWithOverlay, readPiModels, runnableChains } from '../../../../settings/src/index.ts';
+import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, wistatus } from '../../../../contract/index.ts';
 import { PfError, WrappedError, errorText, abortableSleep } from '@polyforge/kernel';
@@ -32,15 +30,13 @@ import {
   EventCloseParked, FinishBlocked, FinishFailed, FinishWrapped, closeParked, closeParkedError, errEngineStopped,
   gitDirFor, post, releaseMonitor, send, stopOp, stopped, tap, unmappedProjectError, type Runtime,
 } from '../core/index.ts';
-import { cleanup, cleanupBoundMs, cleanupPollMs, reapOrphans } from '../proc/index.ts';
+import { cleanup, cleanupBoundMs, cleanupPollMs, reapOrphans } from '../../../../session/src/runtime/proc/index.ts';
 import {
   dirExists, ensureWorkItemFile, epicChildrenProvider, materializationComplete, writeCapsuleGitignore,
 } from '../../../../execution/src/runtime/scene/index.ts';
-import { syncLiveTranscript } from '../spawn/index.ts';
-import {
-  StateRecovering, StateRunning, jobOf, loadManualModels, persist, persistLog, plan,
-  stepTiersCatalog, transition, type JobCore, type JobState,
-} from '../state/index.ts';
+import { syncLiveTranscript } from '../../../../session/src/runtime/spawn/index.ts';
+import { StateRecovering, StateRunning, jobOf, persist, persistLog, plan, transition, type JobCore, type JobState } from '../state/index.ts';
+import { loadManualModels, stepTiersCatalog } from '../../../../workspace/index.ts';
 import {
   CauseOperatorAttach, causeDaemonRestart, causeOperatorResume, closeBlocked, closeSettled, finishBlocked,
   refusedNotOurs, requireMidflightCapsule, resumeRecord,

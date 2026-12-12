@@ -20,7 +20,7 @@ import { marshal, protocol, type api, type cli } from '../../../contract/index.t
 import { StepBlockedRequiredAction } from '@polyforge/pf-engine/driver/interact';
 import { BlockerKindContract, ContractRequiredAction } from '@polyforge/pf-engine/driver/prompt';
 import { StatusBlocked, StatusRunning, stepBlockedReason } from '@polyforge/pf-engine/driver/state';
-import type { LiveProgress } from '@polyforge/pf-engine/observe';
+import type { LiveProgress } from '../../../session/src/observe/index.ts';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import type { WatchHubContext, WatchCtx, WatchObserve } from '../../src/watch/index.ts';

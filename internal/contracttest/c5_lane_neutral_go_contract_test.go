@@ -37,6 +37,8 @@ var c5IntegratRoots = []string{
 	"packages/execution/src",
 	"packages/pf-cli/src",
 	"packages/pf-core/src",
+	"packages/settings/src",
+	"packages/workspace/src",
 	"packages/kernel/src",
 	"internal/common",
 	"internal/aihub",
@@ -54,7 +56,7 @@ var c5IntegratAllowed = map[string][]c5Allowed{
 	"packages/execution/src/step/keyedfile.ts": {
 		{`'integration-ticket-key: '`, "fileKeyed's ticket-key line: it is a data format already written into the content of existing tickets, and renaming it would make the next batch re-file duplicate fix tickets"},
 	},
-	"packages/pf-core/src/config/wsyaml.ts": {
+	"packages/workspace/src/config/wsyaml.ts": {
 		{"IntegrateKey|IntegrateRemovedHint|`integrate:`", "the removed root `integrate:` section of .polyforge.yaml: refused whole with its rewrite hint, which names the section and how a batch is filed now"},
 	},
 	"packages/execution/src/workflow/releasegate.ts": {

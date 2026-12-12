@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { compareHostVersions, parseHostVersion } from '../../../../packages/contract/src/index.ts';
 // @ts-expect-error -- The packer's JavaScript verifier has no declarations.
-import { readNativeRelease } from '../../../workstation/bundle/native-layout.mjs';
+import { readNativeRelease } from '../../../station/bundle/native-layout.mjs';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
 import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState, type HostOpSource } from './hostop-transport.ts';
 

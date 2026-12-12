@@ -1,4 +1,4 @@
-// carries: packages/execution/src/resources/verifyqueue.ts, packages/pf-core/src/config/daemon.ts
+// carries: packages/execution/src/resources/verifyqueue.ts, packages/settings/src/config/daemon.ts
 
 package test
 
