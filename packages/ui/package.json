@@ -8,6 +8,7 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "exports": {
+    "./kit": "./src/kit/index.ts",
     "./session": "./src/session/index.ts",
     "./settings": "./src/settings/index.ts"
   },
