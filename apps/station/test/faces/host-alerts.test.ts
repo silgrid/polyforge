@@ -6,8 +6,8 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createAlertsRoute } from '../src/alerts.ts';
-import { serveRoute } from '../../../apps/station/test/data-routes.ts';
-import { fakeStation, ok, refuse } from '../../../apps/station/test/station-fake.ts';
+import { serveRoute } from '../data-routes.ts';
+import { fakeStation, ok, refuse } from '../station-fake.ts';
 
 const T = { timeout: 30_000 };
 const record = { id: 'alr_1', key: 'machine_lost:m-b', kind: 'machine_lost', subject: 'm-b', detail: '最后心跳在 12 分钟前', opened_at: '2026-12-07T08:00:00Z', opened_by: 'usr_a' };

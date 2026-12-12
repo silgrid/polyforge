@@ -1,12 +1,11 @@
+import { object as record } from '@polyforge/contract';
 import { execFile, spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
-import { record } from '../../../apps/station/src/http.ts';
-import { procStat } from '../../session/src/pi-extensions/common.ts';
-import { errorText } from '@polyforge/kernel';
+import { errorText, parseProcStat } from '@polyforge/kernel';
 
 // What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
 // pf doctor in host-health.ts): a failure with its page sentence
@@ -334,4 +333,8 @@ export async function runLong(file: string, args: string[], { env, signal, timeo
     signal.removeEventListener('abort', stop);
     rmSync(pidFile, { force: true });
   }
+}
+
+export function procStat(pid: number) {
+  try { return parseProcStat(readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch { return null; }
 }

@@ -1,3 +1,5 @@
+import { object as record, type Principal } from '@polyforge/contract';
+import { PfError, GoRawJSON } from '@polyforge/kernel';
 import { randomUUID } from 'node:crypto';
 import { readdirSync, rmSync, statSync } from 'node:fs';
 import { chmod, lstat, mkdir, mkdtemp, rename, rm } from 'node:fs/promises';
@@ -7,13 +9,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { compareVersions } from '../../contract/src/index.ts';
 import { contains } from '../../settings/index.ts';
-import { HttpError, json, readJson, record } from '../../../apps/station/src/http.ts';
 import {
   download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds,
   StepFailure, urlCredentials,
 } from './tool-install.ts';
 import type { Long, Origin, Ran } from './tool-install.ts';
-import type { RouteHandler } from '../../workspace/src/index.ts';
 
 // Settings → 主机 → Git 与 GitHub (sections account and gh): the host's gh and its github.com login. gh is installed on demand as the one file
 // ~/.local/bin/gh (on the image's PATH, so the browser terminal, the pf daemon and the work-item steps find the same
@@ -28,7 +28,6 @@ import type { RouteHandler } from '../../workspace/src/index.ts';
 // after 16 minutes (GitHub's device codes live 15) and when the station closes; its pid and start time sit in
 // <state>/github-login.json, so a station that died without closing kills the leftover gh at its next start.
 
-const route = '/api/settings/github';
 const host = 'github.com';
 const deviceUrl = 'https://github.com/login/device';
 const releases = 'https://github.com/cli/cli/releases';
@@ -413,8 +412,8 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
 
   /** A short gh command (logout, setup-git) under the same one-at-a-time rule. */
   async function single<T>(work: () => Promise<T>): Promise<T> {
-    if (job?.state === 'running') throw new HttpError(409, job.kind === 'install' ? '正在安装 gh，请稍后再试。' : 'GitHub 登录正在进行，请先完成或取消。');
-    if (quick) throw new HttpError(409, '另一个 GitHub 操作正在进行，请稍后再试。');
+    if (job?.state === 'running') throw new PfError('HTTP-409', job.kind === 'install' ? '正在安装 gh，请稍后再试。' : 'GitHub 登录正在进行，请先完成或取消。');
+    if (quick) throw new PfError('HTTP-409', '另一个 GitHub 操作正在进行，请稍后再试。');
     const pending = work();
     quick = pending;
     try { return await pending; }
@@ -423,9 +422,9 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
 
   async function signedIn(): Promise<{ login: string }> {
     const gh = await ghState();
-    if (gh.state !== 'ready') throw new HttpError(409, gh.state === 'missing' ? 'gh 尚未安装。' : 'gh 不可用，请先安装或更新 gh。');
+    if (gh.state !== 'ready') throw new PfError('HTTP-409', gh.state === 'missing' ? 'gh 尚未安装。' : 'gh 不可用，请先安装或更新 gh。');
     const known = await accountFor(true);
-    if (known.state === 'signed-out' || !('login' in known) || !known.login) throw new HttpError(409, '还没有登录 GitHub。');
+    if (known.state === 'signed-out' || !('login' in known) || !known.login) throw new PfError('HTTP-409', '还没有登录 GitHub。');
     return { login: known.login };
   }
 
@@ -434,21 +433,21 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
     const keys = Object.keys(input);
     if (action === 'logout' ? keys.some(key => key !== 'action' && key !== 'revoke') || (input.revoke !== undefined && input.revoke !== false)
       : keys.length !== 1) {
-      throw new HttpError(400, 'Unexpected GitHub fields.');
+      throw new PfError('HTTP-400', 'Unexpected GitHub fields.');
     }
-    if (closing.signal.aborted) throw new HttpError(503, '主机正在关闭，请稍后再试。');
+    if (closing.signal.aborted) throw new PfError('HTTP-503', '主机正在关闭，请稍后再试。');
     if (action === 'install' || action === 'login') {
       const refused = issue();
-      if (refused) throw new HttpError(409, refused);
+      if (refused) throw new PfError('HTTP-409', refused);
       if (job?.state === 'running') {
         if (job.kind === action) return status();
-        throw new HttpError(409, job.kind === 'install' ? '正在安装 gh，装好后再登录。' : 'GitHub 登录正在进行，请先完成或取消。');
+        throw new PfError('HTTP-409', job.kind === 'install' ? '正在安装 gh，装好后再登录。' : 'GitHub 登录正在进行，请先完成或取消。');
       }
-      if (quick) throw new HttpError(409, '另一个 GitHub 操作正在进行，请稍后再试。');
+      if (quick) throw new PfError('HTTP-409', '另一个 GitHub 操作正在进行，请稍后再试。');
       const gh = await ghState();
       verify();
       // Another request may have started one while gh answered.
-      if (busy()) throw new HttpError(409, '另一个 GitHub 操作正在进行，请稍后再试。');
+      if (busy()) throw new PfError('HTTP-409', '另一个 GitHub 操作正在进行，请稍后再试。');
       if (action === 'install') {
         if (gh.state !== 'ready') launch('install', install);
         return status();
@@ -461,7 +460,7 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
     }
     if (action === 'cancel') {
       const current = job;
-      if (current?.state !== 'running') throw new HttpError(409, '没有进行中的安装或登录。');
+      if (current?.state !== 'running') throw new PfError('HTTP-409', '没有进行中的安装或登录。');
       current.abort.abort();
       await current.done;
       return status();
@@ -479,8 +478,8 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
           // line is the cause (its last one is the hint).
           const keptLocal = input.revoke !== false && /--no-revoke/.test(`${ran.stdout}${ran.stderr}`);
           const cause = cleanOutput(`${ran.stdout}\n${ran.stderr}`, home).split('\n')[0]?.slice(0, 240).replace(/[.。]+$/, '');
-          throw new HttpError(502, keptLocal ? `退出登录失败：GitHub 没能吊销这个令牌${cause ? `（${cause}）` : ''}，此主机上的登录已保留。`
-            : `退出登录失败：${reason}。`, { detail, ...(keptLocal && { localOnly: true }) });
+          throw new PfError('HTTP-502', keptLocal ? `退出登录失败：GitHub 没能吊销这个令牌${cause ? `（${cause}）` : ''}，此主机上的登录已保留。`
+            : `退出登录失败：${reason}。`, new GoRawJSON(JSON.stringify({ detail, ...(keptLocal && { localOnly: true }) })));
         }
       });
       return status(true);
@@ -493,34 +492,23 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
         forgetAccount();
         if (ran.code !== 0) {
           const { reason, detail } = commandFailure('gh auth setup-git', ran, timeouts.commandMs);
-          throw new HttpError(502, `git 推送配置失败：${reason}。`, { detail });
+          throw new PfError('HTTP-502', `git 推送配置失败：${reason}。`, new GoRawJSON(JSON.stringify({ detail })));
         }
       });
       return status(true);
     }
-    throw new HttpError(400, 'Unknown GitHub action.');
+    throw new PfError('HTTP-400', 'Unknown GitHub action.');
   }
 
-  /** GET (`?fresh=1` asks GitHub again) and POST `{action}` of /api/settings/github. */
-  const handle: RouteHandler = async (req, res, url, { verify }) => {
-    if (url.pathname !== route) return false;
-    if (req.method === 'GET') {
-      const fresh = url.searchParams.get('fresh');
-      if ([...url.searchParams.keys()].some(key => key !== 'fresh') || (fresh !== null && fresh !== '1')) {
-        throw new HttpError(400, 'GitHub status accepts only fresh=1.');
-      }
-      const body = await status(fresh === '1');
-      verify();
-      json(res, 200, body);
-      return true;
-    }
-    if (req.method !== 'POST') throw new HttpError(405, 'Method not allowed.');
-    if (url.search) throw new HttpError(400, 'GitHub actions do not accept query parameters.');
-    const input = await readJson(req, 1024);
+  async function read(_principal: Principal, { verify, fresh }: { verify(): void; fresh: boolean }, _signal: AbortSignal) {
+    const answer = await status(fresh);
     verify();
-    json(res, 200, await act(input, verify));
-    return true;
-  };
+    return answer;
+  }
+
+  function change(_principal: Principal, { body, verify }: { body: Record<string, unknown>; verify(): void }, _signal: AbortSignal) {
+    return act(body, verify);
+  }
 
   function busy(): boolean {
     return job?.state === 'running' || quick !== undefined;
@@ -549,5 +537,5 @@ export function createGitHub({ state, workspace, home = homedir(), env: baseEnv 
     await Promise.allSettled([job?.done, quick]);
   }
 
-  return { handle, status, act, close, ensureGh, get busy() { return busy(); } };
+  return { read, change, close, ensureGh, get busy() { return busy(); } };
 }

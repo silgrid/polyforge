@@ -8,12 +8,12 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { pfConcurrency } from '../../../apps/station/src/station-pf.ts';
+import { pfConcurrency } from '../../src/station-pf.ts';
 import { createTeamMessagesRoute } from '../src/team-messages.ts';
-import type { Pair } from '../../workspace/src/workspace-index.ts';
-import { serveRoute, stubScope, unregistered } from '../../../apps/station/test/data-routes.ts';
-import { fakeStation, ok, refuse as refusal } from '../../../apps/station/test/station-fake.ts';
-import type { FakeReply, FakeRequest } from '../../../apps/station/test/station-fake.ts';
+import type { Pair } from '../../../../packages/workspace/src/index.ts';
+import { serveRoute, stubScope, unregistered } from '../data-routes.ts';
+import { fakeStation, ok, refuse as refusal } from '../station-fake.ts';
+import type { FakeReply, FakeRequest } from '../station-fake.ts';
 
 const api = '/api/team-messages';
 const groupsApi = '/api/team-groups';
@@ -656,7 +656,7 @@ test('a group pf answers 404 or 403 for is dropped from the listing and refused,
   assert.deepEqual((await f.calls()).filter(isSend).map(args => JSON.parse(args.slice(args.indexOf('{'))).text), ['hi team', 'again']);
 });
 
-test('a request that ends while its pf calls wait for a slot runs none of them later; a send, shared by its retries, still runs (B9)', async t => {
+test('a request that ends while its pf calls wait for a slot runs none of them later; a send, shared by its retries, still runs', async t => {
   const f = await fixture(t);
   // Every service-wide pf slot busy for about 1.5 s.
   const busy = Array.from({ length: pfConcurrency }, () => f.station.pf.local('hold', { cwd: f.a }, () => delay(1500)));

@@ -9,8 +9,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { createFeedbackRoute } from '../src/feedback.ts';
-import { serveRoute, stubScope } from '../../../apps/station/test/data-routes.ts';
-import { fakeStation, ok } from '../../../apps/station/test/station-fake.ts';
+import { serveRoute, stubScope } from '../data-routes.ts';
+import { fakeStation, ok } from '../station-fake.ts';
 
 const T = { timeout: 30_000 };
 const ws = '/fixture/ws';

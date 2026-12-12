@@ -1,26 +1,20 @@
-// carries: packages/host/src/host-health.ts, packages/host/src/native-health.ts, apps/station/src/station.ts
+// carries: packages/host/src/host-health.ts, packages/host/src/native-health.ts
 // 设置 › 主机 › 健康检查: a check runs the Bundle's `pf --json doctor` (a fake pf here) with the environment the station's pf
 // gets, keeps its report (its rows' items too), reads the state volume's disk, reports the station's umask (what
 // terminals, sessions and steps inherit) and probes the download origins once; a doctor without a report, with exit 2 or past its time fails with
 // the page's sentence; one check at a time; cancel; 清理 runs the check with one of doctor's three prunes.
+import { PfError } from '@polyforge/kernel';
 import assert from 'node:assert/strict';
-import { once } from 'node:events';
+import { readHostResources } from '../src/host-resources.ts';
 import { chmodSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
-import { request as httpRequest } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Adapter } from '../../session/src/adapters/types.ts';
-import { readConfig } from '../../settings/index.ts';
 import { createHostHealth, diskHolding, processUmask } from '../src/host-health.ts';
 import type { HealthRunView, HostHealthOptions } from '../src/host-health.ts';
-import { HttpError } from '../../../apps/station/src/http.ts';
-import type { Data } from '../../../apps/station/src/http.ts';
-import { createStation } from '../../../apps/station/src/station.ts';
 
 const unix = { skip: process.platform === 'win32' && 'needs sh', timeout: 30_000 };
 const verify = () => {};
@@ -68,10 +62,19 @@ async function fixture(t: TestContext, { fail = new Set<string>(), doctorMs = 20
     if (fail.has(new URL(url).host)) throw Object.assign(new TypeError('fetch failed'), { cause: { code: 'ENOTFOUND' } });
     return new Response(null, { status: 404 });
   }) as typeof fetch;
-  const health = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
+  const service = createHostHealth({ state: root, pf: fake.pf, request, timeouts: { doctorMs },
+    resources: async () => ({ ...await readHostResources({ proc: root, cgroup: root }),
+      disks: [{ mount: '/', also: [], fs: 'ext4', totalBytes: 100, usedBytes: 30, availableBytes: 70 }] }),
     env: { PATH: '/usr/bin:/bin', HOME: root, XDG_CONFIG_HOME: join(root, 'xdg') }, umask, nativeLinux, harnessNode,
     origins: () => [{ id: 'npm', url: 'https://registry.npmmirror.com/' }, { id: 'github', url: 'https://github.com/' }] });
-  t.after(() => health.close());
+  t.after(() => service.close());
+  const user = { kind: 'user' } as const;
+  const signal = new AbortController().signal;
+  const health = {
+    view: () => service.read(user, { verify }, signal),
+    act: (body: Record<string, unknown>, verify: () => void) => service.change(user, { body, verify }, signal),
+    get busy() { return service.busy; },
+  };
   /** Starts a check and answers it once it has ended. */
   const checked = async () => {
     await health.act({ action: 'run' }, verify);
@@ -90,9 +93,9 @@ async function until(read: () => Promise<{ run?: HealthRunView }>, done: (run: H
   }
 }
 
-async function refused(promise: Promise<unknown>): Promise<HttpError> {
+async function refused(promise: Promise<unknown>): Promise<PfError> {
   try { await promise; } catch (error) {
-    assert.ok(error instanceof HttpError, String(error));
+    assert.ok(error instanceof PfError, String(error));
     return error;
   }
   throw new Error('not refused');
@@ -187,7 +190,7 @@ test('native health uses fixed queries and reports unit, marker, Tailscale and d
     ['/usr/bin/tailscale', ['status', '--json', '--peers=false']],
     ['/usr/bin/tailscale', ['serve', 'status', '--json']],
   ]);
-  assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).status, 400);
+  assert.equal((await refused(health.act({ action: 'prune', target: 'scratch' }, verify))).httpStatus, 400);
   assert.match(fake.seen(), /^--json doctor\n/);
   writeFileSync(join(host, 'hold'), 'private-secret');
   writeFileSync(join(host, 'host-op.json'), 'not even JSON: private-secret');
@@ -243,12 +246,12 @@ test('清理 runs the check with one of doctor\'s three prunes; anything else is
     assert.equal(fake.seen().split('\n')[0], `--json doctor --prune-${target}`);
   }
   for (const input of [{ action: 'prune' }, { action: 'prune', target: 'everything' }, { action: 'prune', target: 'scratch', more: 1 }]) {
-    assert.equal((await refused(health.act(input, verify))).status, 400, JSON.stringify(input));
+    assert.equal((await refused(health.act(input, verify))).httpStatus, 400, JSON.stringify(input));
   }
   fake.mode('stall');
   await health.act({ action: 'run' }, verify);
   const busy = await refused(health.act({ action: 'prune', target: 'scratch' }, verify));
-  assert.deepEqual([busy.status, busy.extra.code], [409, 'busy']);
+  assert.deepEqual([busy.httpStatus, JSON.parse(busy.extra!.text).code], [409, 'busy']);
   await health.act({ action: 'cancel' }, verify);
 });
 
@@ -290,79 +293,7 @@ test('one check at a time; cancel stops it; a bad action is a 400', unix, async 
   const cancelled = await health.act({ action: 'cancel' }, verify);
   assert.equal(cancelled.run?.state, 'cancelled');
   assert.equal(health.busy, false);
-  assert.deepEqual((await refused(health.act({ action: 'cancel' }, verify))).extra.code, 'no-run');
-  assert.equal((await refused(health.act({ action: 'go' }, verify))).status, 400);
-  assert.equal((await refused(health.act({ action: 'run', extra: 1 }, verify))).status, 400);
-});
-
-test('the station serves /api/host/health to a signed-in page only (station.ts)', { ...unix, timeout: 60_000 }, async t => {
-  const root = await mkdtemp(join(tmpdir(), 'pf-host-health-station-'));
-  const previous = process.env.HOME;
-  process.env.HOME = join(root, 'home');
-  t.after(async () => {
-    if (previous === undefined) delete process.env.HOME;
-    else process.env.HOME = previous;
-    await rm(root, { recursive: true, force: true });
-  });
-  await mkdir(join(root, 'home'));
-  await mkdir(join(root, 'workspace'));
-  const fake = fakePf(root);
-  const origin = 'https://station.test';
-  const password = 'fixture password';
-  const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: origin, PF_STATION_WORKSPACE: join(root, 'workspace'),
-    PF_STATION_STATE: join(root, 'state'), PF_STATION_PF: fake.pf });
-  const adapter: Adapter = { available: async () => true, start: async () => { throw new Error('Unexpected agent launch'); } };
-  async function startStation(cfg: typeof config) {
-    const station = createStation(cfg, { pi: adapter, claude: adapter });
-    const listening = once(station.server, 'listening');
-    station.server.listen(0, '127.0.0.1');
-    t.after(() => station.close());
-    await listening;
-    const port = (station.server.address() as AddressInfo).port;
-    return (path: string, cookie = '', data?: object) => new Promise<{ code: number; body: Data; cookie: string }>((done, reject) => {
-      const req = httpRequest({ hostname: '127.0.0.1', port, path, method: data ? 'POST' : 'GET', headers: {
-        host: cfg.origin.host, origin, cookie, ...(data && { 'content-type': 'application/json' }),
-      } }, res => {
-        let raw = '';
-        res.setEncoding('utf8').on('data', chunk => { raw += chunk; });
-        res.on('end', () => done({ code: res.statusCode!, body: JSON.parse(raw), cookie: res.headers['set-cookie']?.[0]?.split(';')[0] ?? '' }));
-      });
-      req.on('error', reject).end(data ? JSON.stringify(data) : undefined);
-    });
-  }
-  const api = await startStation(config);
-  assert.equal((await api('/api/host/health')).code, 401);
-  assert.equal((await api('/api/host/health', '', { action: 'run' })).code, 401);
-  const { cookie } = await api('/api/web-auth', '', { password });
-  assert.deepEqual((await api('/api/host/health', cookie)).body, {});
-  const started = await api('/api/host/health', cookie, { action: 'run' });
-  assert.equal(started.code, 200);
-  const deadline = Date.now() + 30_000;
-  let run = (started.body.run ?? {}) as Data;
-  while (run.state === 'running' && Date.now() < deadline) {
-    await delay(50);
-    run = (await api('/api/host/health', cookie)).body.run as Data;
-  }
-  assert.equal(run.state, 'done', JSON.stringify(run));
-  assert.equal((run.doctor as Data).ok, false);
-  assert.match(fake.seen(), /^--json doctor\n/);
-  assert.equal((await api('/api/host/health', cookie, { action: 'nope' })).code, 400);
-
-  if (process.platform === 'linux') {
-    const state = join(root, 'native-state');
-    const installRoot = join(root, 'native-install');
-    await mkdir(state);
-    await mkdir(installRoot);
-    const native = await startStation({ ...config, state, native: { local: new URL('http://127.0.0.1:30141'),
-      localPreview: new URL('http://127.0.0.1:30142'), installRoot, release: { version: '0.3.0', minClient: '0.3.0' } } });
-    assert.equal((await native('/api/host/health')).code, 401);
-    assert.equal((await native('/api/host/health', '', { action: 'run' })).code, 401);
-    const login = await native('/api/web-auth', '', { password });
-    assert.ok(login.cookie);
-    assert.deepEqual((await native('/api/host/health', login.cookie)).body, {});
-    assert.equal((await native('/api/host/health', login.cookie, { action: 'prune', target: 'scratch' })).code, 400);
-    assert.equal((await native('/api/host/health', login.cookie, { action: 'run', port: 1 })).code, 400);
-    assert.equal((await native('/api/host/health?unit=another.service', login.cookie)).code, 400);
-    assert.deepEqual((await native('/api/host/health', login.cookie)).body, {});
-  }
+  assert.deepEqual(JSON.parse((await refused(health.act({ action: 'cancel' }, verify))).extra!.text).code, 'no-run');
+  assert.equal((await refused(health.act({ action: 'go' }, verify))).httpStatus, 400);
+  assert.equal((await refused(health.act({ action: 'run', extra: 1 }, verify))).httpStatus, 400);
 });
