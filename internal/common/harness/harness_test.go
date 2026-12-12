@@ -1,8 +1,10 @@
 package harness
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -253,5 +255,48 @@ func TestClaudeSubagentFilesIgnoresSymlinkedDirs(t *testing.T) {
 	}
 	if got := ClaudeSubagentFiles(id, dir, capDir); len(got) != 0 {
 		t.Fatalf("a symlinked session dir was followed: %v", got)
+	}
+}
+
+// TestCandidateVectors holds ParseCandidate and the effort sets to the cases
+// the TS readers share (conformance/tables/candidate-vectors.json).
+func TestCandidateVectors(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "conformance", "tables", "candidate-vectors.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Efforts map[string][]string `json:"efforts"`
+		Cases   []struct {
+			Input string `json:"input"`
+			Pf    struct {
+				Harness string  `json:"harness"`
+				Model   string  `json:"model"`
+				Effort  string  `json:"effort"`
+				Error   *string `json:"error"`
+			} `json:"pf"`
+		} `json:"cases"`
+	}
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(doc.Efforts, harnessEfforts) || !reflect.DeepEqual(doc.Efforts[Pi], Efforts) {
+		t.Errorf("efforts = %v, want %v (Efforts %v)", doc.Efforts, harnessEfforts, Efforts)
+	}
+	if len(doc.Cases) == 0 {
+		t.Fatal("no cases")
+	}
+	for _, c := range doc.Cases {
+		got, err := ParseCandidate(c.Input)
+		if c.Pf.Error != nil {
+			if err == nil || err.Error() != *c.Pf.Error {
+				t.Errorf("ParseCandidate(%q) = %+v, %v; want error %q", c.Input, got, err, *c.Pf.Error)
+			}
+			continue
+		}
+		want := Candidate{Harness: c.Pf.Harness, Model: c.Pf.Model, Effort: c.Pf.Effort}
+		if err != nil || got != want {
+			t.Errorf("ParseCandidate(%q) = %+v, %v; want %+v", c.Input, got, err, want)
+		}
 	}
 }

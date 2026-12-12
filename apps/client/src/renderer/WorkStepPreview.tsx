@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
 import { errorText } from '../shared/contract.ts';
-import { effortLabel, terminalWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
+import { effortLabel, harnessEfforts, isCandidateParts, terminalWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
 import type { ContextUsage } from '@polyforge/shared';
 import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
-import { harnessEfforts, parseCandidate, validCandidate, workflowSteps } from '../shared/jobs-wire.ts';
+import { parseCandidate, workflowSteps } from '../shared/jobs-wire.ts';
 import { dateMinute } from './format.ts';
 import { candidateName, candidateText, connectionName } from './model-label.ts';
 import type { SettingsHarnessCatalogs } from './settings/types.ts';
@@ -115,7 +115,7 @@ export function useDispatchModels(scope: string | undefined): DispatchModels | u
     [harness, (catalogs[harness] ?? []).flatMap(row => {
       // pf hands a Pi candidate to `pi --model <provider>/<id>` and a Claude one to `claude --model <id>`.
       const model = harness === 'pi' && row.provider ? `${row.provider}/${row.id}` : row.id;
-      return validCandidate({ harness, model }) ? [{ model, label: harness === 'pi' && row.provider ? `${row.name} · ${connectionName(row.provider, row.providerName)}` : row.name,
+      return isCandidateParts({ harness, model }) ? [{ model, label: harness === 'pi' && row.provider ? `${row.name} · ${connectionName(row.provider, row.providerName)}` : row.name,
         efforts: (row.efforts ?? []).filter(level => harnessEfforts[harness].includes(level)) }] : [];
     })])), [catalogs]);
   const request = useCallback(() => setWanted(true), []);

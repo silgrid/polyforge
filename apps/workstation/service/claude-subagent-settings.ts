@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { claudeEfforts, piEfforts } from '@polyforge/shared';
+import { claudeEfforts, readCandidate } from '@polyforge/shared';
 import type { Catalog } from '@polyforge/shared';
 import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit } from './adapters/claude-subagents.ts';
 import type { ClaudeSubagentSettings } from './adapters/claude-subagents.ts';
@@ -58,15 +58,11 @@ export function needsClaudeCatalog(row: Data | undefined): boolean {
   return claudeValues(row).model === 'default';
 }
 
-/** `claude:<model>[:<effort>]` as pf's harness.ParseCandidate splits it; undefined for another harness. */
+/** `claude:<model>[:<effort>]` as pf splits it, an effort Claude does not take dropped; undefined for another harness. */
 export function claudeCandidate(candidate: string): { model: string; effort?: string } | undefined {
-  const [harness, ...parts] = candidate.split(':');
-  if (harness.trim() !== 'claude' || !parts.length) return;
-  const last = parts.at(-1)!.trim();
-  const effort = parts.length > 1 && piEfforts.includes(last) ? (parts.pop(), last) : undefined;
-  const model = parts.join(':').trim();
-  if (!isClaudeModelId(model)) return;
-  return { model, ...(effort && claudeEfforts.includes(effort) ? { effort } : {}) };
+  const read = readCandidate(candidate, { strict: false });
+  if (!read.ok || read.harness !== 'claude' || !isClaudeModelId(read.model)) return;
+  return { model: read.model, ...(claudeEfforts.includes(read.effort) ? { effort: read.effort } : {}) };
 }
 
 /**

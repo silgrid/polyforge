@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { managedPiProvider, piEfforts } from '@polyforge/shared';
+import { managedPiProvider, readCandidate } from '@polyforge/shared';
 import type { Catalog } from '@polyforge/shared';
 import { chainIssue, claudeFields, claudePublished, claudeRefusals, claudeSnapshot, claudeValues, defaultChainOption, needsClaudeCatalog,
   publishClaude, resolveClaudeModel } from './claude-subagent-settings.ts';
@@ -128,13 +128,11 @@ async function readDefaultChain(pf: Pf | undefined, cwd: string): Promise<string
   return [];
 }
 
-/** `pi:<provider>/<model>[:<effort>]` as pf's harness.ParseCandidate splits it; undefined for another harness. */
-function piCandidate(candidate: string): { model: string; thinking?: string } | undefined {
-  const [harness, ...parts] = candidate.split(':');
-  if (harness.trim() !== 'pi' || !parts.length) return;
-  const thinking = parts.length > 1 && piEfforts.includes(parts.at(-1)!.trim()) ? parts.pop()!.trim() : undefined;
-  const model = parts.join(':').trim();
-  return model && !/\s/.test(model) && !model.startsWith('-') ? { model, ...(thinking ? { thinking } : {}) } : undefined;
+/** `pi:<provider>/<model>[:<effort>]` as pf splits it, a model Pi takes as one argument; undefined for another harness. */
+export function piCandidate(candidate: string): { model: string; thinking?: string } | undefined {
+  const read = readCandidate(candidate, { strict: false });
+  if (!read.ok || read.harness !== 'pi' || /\s/.test(read.model) || read.model.startsWith('-')) return;
+  return { model: read.model, ...(read.effort ? { thinking: read.effort } : {}) };
 }
 
 /** How a model reads in the page: its name and its connection, never a managed connection's internal key. */

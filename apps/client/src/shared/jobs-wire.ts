@@ -1,4 +1,4 @@
-import { contextUsage } from '@polyforge/shared';
+import { candidateString, contextUsage, isCandidateParts, readCandidate } from '@polyforge/shared';
 import type {
   JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView,
   JobRow, ListFailure, NoteKind, Output, TaskRow,
@@ -16,33 +16,15 @@ export const isoTime = (value: unknown): value is string => typeof value === 'st
   /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/.test(value) && Number.isFinite(Date.parse(value));
 export const validStep = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/.test(value);
 
-/** pf's closed harness set and the efforts each accepts (internal/common/harness). */
-export const harnessEfforts: Readonly<Record<JobCandidate['harness'], readonly string[]>> = {
-  pi: ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'],
-  claude: ['low', 'medium', 'high', 'xhigh', 'max'],
-};
-const modelId = /^[A-Za-z0-9][A-Za-z0-9._/@+:-]{0,199}$/;
-
-/** Parse `<harness>:<model>[:<effort>]` the way pf does: a trailing word of the harness's effort set is the effort. */
+/**
+ * A candidate as pf reads it, in pf's own spelling only (pf writes every chain it reports that way), as parts the page
+ * may send back.
+ */
 export function parseCandidate(value: string): JobCandidate | undefined {
-  const [harness, ...rest] = value.trim().split(':');
-  if (harness !== 'pi' && harness !== 'claude') return;
-  let model = rest.join(':');
-  let effort: string | undefined;
-  const last = rest.at(-1);
-  if (rest.length > 1 && last && harnessEfforts.pi.includes(last)) {
-    if (!harnessEfforts[harness].includes(last)) return;
-    effort = last;
-    model = rest.slice(0, -1).join(':');
-  }
-  return validCandidate({ harness, model, ...(effort ? { effort } : {}) }) ? { harness, model, ...(effort ? { effort } : {}) } : undefined;
-}
-
-export function validCandidate(value: unknown): value is JobCandidate {
-  const { harness, model, effort, ...rest } = record(value);
-  return (harness === 'pi' || harness === 'claude') && typeof model === 'string' && modelId.test(model) && !Object.keys(rest).length &&
-    !(model.includes(':') && harnessEfforts.pi.includes(model.slice(model.lastIndexOf(':') + 1))) &&
-    (effort === undefined || (typeof effort === 'string' && harnessEfforts[harness].includes(effort)));
+  const read = readCandidate(value.trim());
+  if (!read.ok) return;
+  const candidate = { harness: read.harness, model: read.model, ...(read.effort ? { effort: read.effort } : {}) };
+  return isCandidateParts(candidate) && candidateString(candidate) === value.trim() ? candidate : undefined;
 }
 
 /** The lane's declared steps in order, each with its recorded status (`pending` before it starts). */
@@ -388,7 +370,7 @@ export function jobDispatchChange(value: unknown): JobDispatchChange {
   const { action, models, ...rest } = record(value);
   if (Object.keys(rest).length) throw new Error('派发设置参数无效。');
   if ((action === 'skip' || action === 'unskip' || action === 'clear-models') && models === undefined) return { action };
-  if (action === 'models' && Array.isArray(models) && models.length >= 1 && models.length <= 8 && models.every(validCandidate)) {
+  if (action === 'models' && Array.isArray(models) && models.length >= 1 && models.length <= 8 && models.every(isCandidateParts)) {
     return { action, models };
   }
   throw new Error('派发设置参数无效。');
