@@ -145,7 +145,7 @@ test('transport: a refusal is answered before any dial; the /aihub face maps a d
   const missing = join(dir, 'gone.sock');
   await assert.rejects(newProxyClient(missing, 'default').cancelWorkItem('wi_x'), (e: unknown) => {
     const pe = asPfError(e);
-    return pe !== null && pe.code === 'DAEMON-410' && pe.detail === `the daemon does not answer (dial unix ${missing}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the workstation launcher runs it); local commands (pf config, pf doctor, pf init) work without it`;
+    return pe !== null && pe.code === 'DAEMON-410' && pe.detail === `the daemon does not answer (dial unix ${missing}: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); local commands (pf config, pf doctor, pf init) work without it`;
   });
   await assert.rejects(newProxyClient(missing, '', { refusal }).me(), (e: unknown) => asPfError(e) === refusal);
 });

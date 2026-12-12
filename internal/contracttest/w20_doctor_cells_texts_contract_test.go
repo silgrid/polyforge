@@ -49,7 +49,7 @@ func TestW20DoctorCellsTextsContract(t *testing.T) {
 				"execution plane is closed",
 				"a machine whose every Cell is unbound",
 				// polyforge#286 dev.29: no `pf daemon ensure`, the
-				// workstation launcher runs the station
+				// host's service manager runs the station
 				"the station still starts",
 				// the retention row's per-Cell git root
 				"cells/<profile>/git",

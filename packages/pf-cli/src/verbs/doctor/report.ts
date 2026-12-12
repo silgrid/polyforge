@@ -120,7 +120,7 @@ export const docChCommandPath = 'daemon command path';
 export const docChGitIdentity = 'git identity';
 
 /** The station remedy every row that once named `pf daemon ensure` names instead (dev.29: the daemon verb is gone; C0's DAEMON-410 wording). */
-export const startStation = 'start the station (the workstation launcher runs it)';
+export const startStation = 'start the station (the host\'s service manager runs it)';
 
 /** docRowCap bounds the rows one check's detail lists. */
 export const docRowCap = 20;

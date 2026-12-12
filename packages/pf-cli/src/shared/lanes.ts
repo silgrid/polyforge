@@ -53,7 +53,7 @@ export function readHostFacts(cli: CliContext): Promise<DaemonFacts> {
 /** stepsWritable: a steps.* write needs the running station and its workflows dir; reason names why not. */
 export function stepsWritable(f: DaemonFacts): { ok: boolean; reason: string } {
   if (!f.reachable) {
-    return { ok: false, reason: 'the daemon is not reachable, so the step keys cannot be checked against its installed workflows; start the station (the workstation launcher runs it) and retry' };
+    return { ok: false, reason: 'the daemon is not reachable, so the step keys cannot be checked against its installed workflows; start the station (the host\'s service manager runs it) and retry' };
   }
   if (f.workflowsDir === '') return { ok: false, reason: 'the daemon reports no workflows dir, so the step keys cannot be checked' };
   return { ok: true, reason: '' };

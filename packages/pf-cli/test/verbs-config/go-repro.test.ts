@@ -375,7 +375,7 @@ test('TestCellRotateKeyVerifiesThenWritesAndApplies (op level)', T, async () => 
 test('TestCellRotateKeyRefusalsKeepTheOldKey (op level)', T, async () => {
   const cases: { name: string; profile: string; key: string; station: boolean; want: RegExp; calls: string[] }[] = [
     { name: 'unverified', profile: 'alpha', key: 'k-bad\n', station: true, want: /^DAEMON-409: verify-key/, calls: ['POST /profiles/alpha/verify-key'] },
-    { name: 'no-daemon', profile: 'alpha', key: 'k-good\n', station: false, want: /^DAEMON-410: cell rotate-key: no daemon answers \(.*\), so the new api key cannot be verified against Cell alpha's AIHub identity — nothing was written; start the station \(the workstation launcher runs it\) and retry$/, calls: [] },
+    { name: 'no-daemon', profile: 'alpha', key: 'k-good\n', station: false, want: /^DAEMON-410: cell rotate-key: no daemon answers \(.*\), so the new api key cannot be verified against Cell alpha's AIHub identity — nothing was written; start the station \(the host's service manager runs it\) and retry$/, calls: [] },
     { name: 'empty-stdin', profile: 'alpha', key: '', station: true, want: /required on stdin/, calls: [] },
     { name: 'blank-stdin', profile: 'alpha', key: '  \n', station: true, want: /required on stdin/, calls: [] },
     { name: 'unknown-cell', profile: 'ghost', key: 'k-good\n', station: true, want: /^DAEMON-404: unknown profile "ghost"/, calls: [] },

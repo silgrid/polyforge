@@ -1,7 +1,7 @@
 # ops — daemon operations: status, pull, max jobs, environments; end-session recovery
 
 Execution-plane verb: routed to the local daemon (status / ops-config /
-pull routes) — the station's engine, which the workstation launcher keeps
+pull routes) — the station's engine, which the host's service manager keeps
 running. The daemon is one Host serving one or more Cells (one
 per AIHub profile): `status` and `max` address the Host aggregate
 — the Host ceiling, every Cell's jobs and a block per Cell — unless an
@@ -20,8 +20,8 @@ managing. The daemon pulls nothing by itself — no switch, no timer:
 `pf ops pull` pulls the routed Cell's ready queue once (the butler runs
 it every few seconds); without it only an explicit `pf submit` starts
 work. ONE number: `max` (concurrent jobs). Starting, stopping and
-restarting the station is not an ops action: the workstation launcher
-runs it.
+restarting the station is not an ops action: the host's service
+manager runs it.
 
 ## Triggers
 
@@ -62,12 +62,12 @@ those values (variables) or to set them (credentials). Only a `personal`
 environment deploys by hand: a `shared` one is the integrate lane's, a
 `production` one the release lane's.
 
-The daemon is the station's engine: the workstation launcher starts the
+The daemon is the station's engine: the host's service manager starts the
 station, restarts it when it exits and stops it — no `pf` verb and no
 session starts, stops or supervises it. An execution-plane verb answered
 `dial unix …` (or `DAEMON-410` naming an unreachable daemon) means the
 station is not answering: nothing is executing here. Tell the owner (the
-station needs starting — the workstation launcher runs it), run
+station needs starting — the host's service manager runs it), run
 `pf doctor` for the cause, and stop — never route around it.
 
 The daemon's other production knobs are not ops verbs: they live in the
@@ -88,7 +88,7 @@ keys (`step_timeout`, `stall_window`, `max_concurrent_jobs`,
 takes the `[workspace]`
 mapping at the next claim, and reports the restart-only keys (`harness_root`, `operator_agent_dir`, and the flat
 `server`/`api_key`/`daemon_socket`) as pending until the station restarts
-(the workstation launcher runs it). Job cap: `pf ops max
+(the host's service manager runs it). Job cap: `pf ops max
 N` changes the cap at once; a `pf config set` that **changes**
 `max_concurrent_jobs` also overrides a temporary `pf ops max` (last
 action wins), while an unrelated change leaves it in force; every start
@@ -183,9 +183,9 @@ end), `CORE-410` (terminal).
 
 | Code | When | What to tell the user |
 |---|---|---|
-| `DAEMON-410` (`SHUTTING_DOWN`) | Any external submit while the station is stopping | Wait until the station is back (the workstation launcher restarts it), then retry once. |
+| `DAEMON-410` (`SHUTTING_DOWN`) | Any external submit while the station is stopping | Wait until the station is back (the host's service manager restarts it), then retry once. |
 | `DAEMON-400` | Malformed ops-config request (`max < 1`, empty body, an `auto` key — there is no auto switch) — the CLI's own argument validation usually catches this first with a usage error; or `pf ops pull --project` naming a project the Cell does not map | Fix the invocation; read the detail. |
-| `dial unix …` | The station is not answering on this machine | Nothing is executing here: tell the owner to start the station (the workstation launcher runs it), run `pf doctor` for the cause, and stop. Check `--socket` / `PF_DAEMON_SOCKET` if you expect it elsewhere. |
+| `dial unix …` | The station is not answering on this machine | Nothing is executing here: tell the owner to start the station (the host's service manager runs it), run `pf doctor` for the cause, and stop. Check `--socket` / `PF_DAEMON_SOCKET` if you expect it elsewhere. |
 
 Each pull claims and runs what the ready queue holds for this host; the
 daemon never polls the queue by itself.

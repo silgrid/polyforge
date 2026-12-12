@@ -6,7 +6,7 @@ Two levels, never mixed:
   mainline — `docs/getting-started.md`: the app's local host with its
   built-in AIHub, Linux remote hosts added by the app's wizard. A host is
   set up from the app, not from this fragment; its Bundle carries `pf`,
-  this skill and the workflows, and the workstation launcher runs its
+  this skill and the workflows, and the host's service manager runs its
   station. The one thing left to the operator is reproduced below (adding
   the workspace's projects with `pf config`).
 - **Workspace init** is the agent-driven flow that maps a workspace's

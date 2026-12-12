@@ -29,7 +29,8 @@ its adapters read).
 **`pf` and the station (dev.29, polyforge#286).** `pf` is the command line
 only: a single-file program the host's Node runs. Everything that executes —
 claims, step dispatches, task agents, the Cells — runs in the host's
-station, the one resident process the workstation launcher keeps alive;
+station, the one resident process the host's service manager keeps alive
+(the systemd units on Linux, the Mac app on macOS);
 `pf` talks to it over the local socket (`daemon.sock`, `PF_DAEMON_SOCKET`).
 The socket's name, the `DAEMON-*` error codes and the `[daemon]` config
 table keep dev.28's name for that engine, and so does this page when it
@@ -76,7 +77,7 @@ effective index is the only source of the cwd step — no file on disk is
 consulted, so a removed or edited `cli-<profile>.toml` never demotes a
 command to `default` or another Cell. When that index cannot be read, a
 business command fails `DAEMON-410` naming the effective workspace index
-(nothing is sent; start the station — the workstation launcher runs it —
+(nothing is sent; start the station — the host's service manager runs it —
 or name the Cell with `--profile`). `pf config` alone falls back to the
 on-disk files when no Host answers (source `disk`); business never routes
 from them. The CLI stamps the resolved Cell as the `X-PF-Profile`
@@ -3027,7 +3028,7 @@ Cell, `cli-<profile>.toml` for a named one; none: the built-in lanes
 alone): the built-in lanes the station runs work items on (the workflows
 dir it names; a station that does not answer or names none is refused `no
 lane set — the station does not answer or names no workflows dir; start the
-station (the workstation launcher runs it)`, TS-SPLIT §9.1 C-4) and the
+station (the host's service manager runs it)`, TS-SPLIT §9.1 C-4) and the
 workspace's user lanes (`.polyforge/workflows/<lane>/`, [User
 lanes](workflow-contract.md#user-lanes); a user lane named like a built-in
 one is `WFC-122`). A lane directory inside a workspace's
@@ -3360,8 +3361,9 @@ A running AIHub server looks after two things on its own disk:
 
 The execution engine — runtime, driver and supervisor behind the local
 socket, what dev.28 ran as its own Go daemon process — runs inside the
-host's station since dev.29 (polyforge#286). The workstation launcher
-starts the station and restarts it when it dies; no other supervisor
+host's station since dev.29 (polyforge#286). The host's service manager
+(the systemd units on Linux, the Mac app on macOS) starts the station and
+restarts it when it dies; no other supervisor
 exists, and no `pf` verb starts, stops or supervises the engine. Its
 launch flags (the Flag column of the [config page's `[daemon]`
 table](config.md)) are a tests/dev vocabulary; production reads the

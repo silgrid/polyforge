@@ -9,7 +9,7 @@
 // the doctor's retired rows' flags. `pf cell list` stays read-only (#286
 // release), but the skill names no `pf cell` at all: Cells are the host
 // page's. The station is kept up by the
-// workstation launcher, so no session adapter starts anything. This guard
+// host's service manager, so no session adapter starts anything. This guard
 // fails on any skill text that still teaches a deleted verb, sub-action or
 // flag, on any skill file the cut removed, and on a routing table that lost
 // the replacement paths (the pending view = `ops status` + `watch --once`,
@@ -74,7 +74,7 @@ var pf286Removed = []string{
 	"skills/polyforge/verbs/components.md",
 	// the bare-metal session adapters (tools/install.sh registered them): their
 	// whole job was `pf daemon ensure` + `pf ops role`, both deleted; the
-	// workstation launcher keeps the station running and the station links
+	// host's service manager keeps the station running and the station links
 	// the skill with no hook and no extension
 	"skills/polyforge/hooks/claude-session-start.sh",
 	"skills/polyforge/extensions/pf-chat.ts",
@@ -168,7 +168,7 @@ func TestPF286SkillRoutesTheReplacementPaths(t *testing.T) {
 		// Cells and keys (O1, O-a): the host page, never the CLI or the agent
 		"Cells and their API keys are managed on the host page",
 		// the station's keeper (no session adapter starts anything)
-		"the workstation launcher keeps the station running",
+		"the host's service manager keeps the station running",
 	} {
 		if !strings.Contains(skill, want) {
 			t.Errorf("skills/polyforge/SKILL.md lacks %q", want)

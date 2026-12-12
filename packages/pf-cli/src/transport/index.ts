@@ -159,10 +159,10 @@ export function parseWireError(status: number, body: Uint8Array): PfError {
 /**
  * The detail of the /aihub proxy's dial failure (Go cli.go:121-123, the
  * remedy reworded for dev.29: `pf daemon ensure` and `pf profile` are gone,
- * the workstation launcher runs the station).
+ * the host's service manager runs the station).
  */
 export function stationDownDetail(socket: string, reason: string): string {
-  return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the workstation launcher runs it); local commands (pf config, pf doctor, pf init) work without it`;
+  return `the daemon does not answer (dial unix ${socket}: ${reason}): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); local commands (pf config, pf doctor, pf init) work without it`;
 }
 
 /** The AIHub client's HubTransport over the station socket (the /aihub proxy route); a dial failure is DAEMON-410. */
