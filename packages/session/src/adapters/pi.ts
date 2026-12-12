@@ -190,10 +190,10 @@ class PiRuntime implements Runtime {
     this.policy = hosted ? undefined : policy;
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
-    const agents = dispatch?.kind === 'step' && bundledPiExtensions.find(extension => extension.id === 'subagents');
+    const agents = bundledPiExtensions.find(extension => extension.id === 'subagents')!;
     const restricted = ['--no-extensions', '--no-skills', '--no-context-files', '--tools',
-      agents ? ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...agents.tools].join(',') : 'read,grep,find,ls,bash',
-      ...(agents ? ['-e', fileURLToPath(new URL('../pi-extensions/subagents/index.ts', import.meta.url))] : []),
+      ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...agents.tools].join(','),
+      '-e', fileURLToPath(new URL('../pi-extensions/subagents/index.ts', import.meta.url)),
       ...(dispatch?.env.PF_STEP_ACCESS ? ['-e', bundledPolicy] : [])];
     const launch = { command: binary, args: [
       '--mode', 'rpc', '--session-dir', stateDir, '--session-id', input.id,
@@ -716,6 +716,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
       const binary = select();
       return binary ? piCatalog(await readPi(cwd, binary)) : null;
     },
+    taskLaunch: async () => ({ binary: select(), variables: variables() }),
     async available() {
       const binary = select();
       return !!binary && new Promise<boolean>(resolve => {

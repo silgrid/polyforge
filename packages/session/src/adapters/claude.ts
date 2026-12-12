@@ -1466,6 +1466,7 @@ export function createClaudeAdapter(select: SelectClaude): Adapter {
     // minimum, harnesses.ts minimumHarnessVersions.claude).
     accessCapability: async () => ({ refusal: () => undefined }),
     available: async () => !!await select(),
+    taskLaunch: async () => ({ binary: await select() }),
     async catalog(cwd) {
       const executable = await select();
       return executable ? probeClaudeCatalog(executable, cwd, childEnv()) : null;

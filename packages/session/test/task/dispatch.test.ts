@@ -69,7 +69,9 @@ echo '{"type":"message_update","usage":{"input":10,"output":2,"cacheRead":900,"c
 echo '{"type":"message_end","message":{"role":"assistant","content":[{"type":"text","text":"done"}]}}'
 `);
   const progress: number[] = [];
-  const { result, err } = await r.run(never, await piSpec(t, 1000), (n) => progress.push(n));
+  const { result, err, rows } = await r.run(never, await piSpec(t, 1000), (n) => progress.push(n));
+  assert.deepEqual(rows?.map(row => row.kind === 'message' && [row.message.role, row.message.text]),
+    [['user', 'hi'], ['assistant', 'done']]);
   assert.equal(err, null);
   assert.deepEqual(result, { report: 'done', tokens: 12, tokenCapped: false });
   assert.equal(progress.at(-1), 12);

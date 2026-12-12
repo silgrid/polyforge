@@ -125,6 +125,7 @@ export interface Adapter {
    */
   commands?(cwd: string): Promise<SessionCommand[] | null>;
   available(): Promise<boolean>;
+  taskLaunch?(): Promise<{ binary: string | undefined; variables?: Readonly<Record<string, string>> }>;
   start(input: RuntimeInput): Promise<Runtime>;
 }
 

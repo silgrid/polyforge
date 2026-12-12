@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test, { type TestContext } from 'node:test';
+import { PfError } from '@polyforge/kernel';
 import { createClaudeAdapter, createPiAdapter, sessions, type SessionOptions, type Sessions } from '@polyforge/session/service';
 
 const principal = { kind: 'butler' };
@@ -74,10 +75,35 @@ for (const harness of ['pi', 'claude'] as const) {
     assert.equal(result.text, 'done');
     const [task] = launches();
     assert.equal(task.ambient, undefined);
+    assert.ok(task.args.includes(harness === 'pi' ? '--no-session' : '--no-session-persistence'));
+    assert.equal(task.owner, harness === 'pi' ? 'explicit' : undefined);
+    assert.equal(eventsForTask(result.rows), 'hello:done');
     assert.equal(task.args[task.args.indexOf('--tools') + 1], harness === 'pi' ? 'read,grep,find,ls,bash' : 'Read,Glob,Grep,Bash,WebSearch,WebFetch');
     assert.equal(service.list(principal).length, 0);
   });
 }
+
+function eventsForTask(rows: import('@polyforge/session/service').Row[]) {
+  return rows.map(row => row.kind === 'message' && row.message.text).join(':');
+}
+
+for (const harness of ['pi', 'claude'] as const) {
+  test(`${harness} task exits mid-turn without a settlement frame`, { timeout }, async t => {
+    const { cwd, service } = fixture(t);
+    await assert.rejects(service.tasks.run(principal, { harness, cwd, env: { PF_TASK_ID: 'local' }, text: 'interrupt' }),
+      (error: unknown) => error instanceof PfError && /signal: killed/.test(error.message));
+    assert.deepEqual(service.list(principal), []);
+  });
+}
+
+test('session history and startup failures stay in the domain', { timeout }, async t => {
+  const { cwd, service } = fixture(t);
+  await assert.rejects(service.start(principal, { harness: 'pi', cwd: join(cwd, 'absent') }), PfError);
+  const { id } = await service.start(principal, { harness: 'pi', cwd, profile });
+  try {
+    assert.throws(() => service.history(principal, { id, before: 'absent' }), PfError);
+  } finally { service.stop(principal, { id }); }
+});
 
 test('SIGKILL during a real child turn keeps the partial record and a fresh service can resume', { timeout }, async t => {
   const { service, options, cwd, launches } = fixture(t);
@@ -85,10 +111,12 @@ test('SIGKILL during a real child turn keeps the partial record and a fresh serv
   assert.equal((await turn(service, id, 'interrupt')).interrupted, true);
   const next = sessions(options);
   assert.equal(next.list(principal)[0]?.inFlight, true);
-  await next.resume(principal, { id, profile });
+  await next.resume(principal, { id, profile: { kind: 'step', env: { PF_STEP: 'resumed' } } });
   try {
     assert.ok(!(await turn(next, id, 'continue')).aborted);
     assert.deepEqual(launches().map(l => l.id), [id, id]);
+    assert.deepEqual(launches().map(l => l.step), ['build', 'resumed']);
+    assert.ok(launches().every(l => !l.ambient));
     assert.deepEqual(next.history(principal, { id }).rows.map(row => row.kind === 'message' && row.message.text), ['interrupt', 'continue', 'done']);
     assert.equal(next.list(principal)[0]?.inFlight, false);
   } finally { next.stop(principal, { id }); }

@@ -23,7 +23,7 @@ export type Session = {
   createdAt: number;
   firstMessage?: string;
   inFlight: boolean;
-  dispatch?: 'step' | 'task';
+  dispatch?: 'step';
   requested?: HarnessPicks;
   /** The session's authorization point (permissions.ts), normalized; without one the session runs 全部放行. */
   access?: Access;

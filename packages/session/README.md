@@ -3,13 +3,15 @@
 `@polyforge/session/service` supplies `sessions({ state, workspace, adapters, publish? })`.
 Use a single owner for a state root. The station authorizes the operation before
 calling the service; the launch profile and environment come from trusted assembly,
-not a request. No new network operation is mounted here.
+not a request. No new network operation is mounted here. Session refusals are
+`PfError` values; the entry point chooses the transport status.
 
 - `await start(principal, { harness, cwd, requested?, profile? }, signal?)` returns
   the session including `id` after the adapter starts. A step uses
   `{kind:'step', env, access?, capsuleDir?, secrets?}`. Supply the dispatch
   environment and optional exclusions per launch. Keep these out of events and
-  records. A task uses `kind:'task'`. Ordinary sessions default to interactive.
+  records. Ordinary sessions default to interactive. One-shot tasks use `tasks.run`,
+  not `start` or `resume`.
 - `await deliver(principal, { id, text, mode?, images?, sendId? }, signal?)`
   starts a turn or queues a message (follow-up unless steering). Delivery is
   acceptance, not completion. Subscribe before sending. The event sink receives
@@ -25,8 +27,12 @@ not a request. No new network operation is mounted here.
   take the same rows and three render functions (message, tool and notice). The
   caller supplies navigation, pagination and the existing action handlers.
 - `tasks.run(principal, { harness, cwd, text, env, requested?, maxTokens? }, signal?)`
-  runs a single disposable turn. It returns text, fresh token count and
-  `tokenCapped`; cancellation closes the runtime. `probe(principal, {harness})`
+  shares one attempt driver with the analysis task manager. The prompt is the
+  whole stdin; the harness does not persist a session. Process exit (including
+  abnormal exit), not a resident turn's settlement frame, ends the attempt.
+  It returns text, fresh token count, `tokenCapped` and the prompt/report rows.
+  Cancellation closes the process group. The analysis manager owns dispatch
+  token lifetimes, retries and report retention. `probe(principal, {harness})`
   checks adapter availability. Claude login remains the `ClaudeAccount` service.
 - `limits.stallWindowMs` sets the silence reminder (negative disables);
   `limits.stepTimeoutMs` sets the cumulative limit for this turn. `step.stalled`,

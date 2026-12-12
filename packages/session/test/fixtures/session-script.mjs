@@ -11,6 +11,14 @@ const id = arg(args.includes('--resume') ? '--resume' : '--session-id');
 const say = frame => console.log(JSON.stringify(frame));
 appendFileSync('launches', JSON.stringify({ args, id, ambient: process.env.SESSION_TEST_ONLY,
   step: process.env.PF_STEP, owner: process.env.OWNER_SETTING }) + '\n');
+if (args.includes('-p') && (args.includes('--no-session') || args.includes('--no-session-persistence'))) {
+  let prompt = '';
+  for await (const chunk of process.stdin) prompt += chunk;
+  if (prompt === 'interrupt') process.kill(process.pid, 'SIGKILL');
+  if (prompt !== 'hello') process.exit(2);
+  const usage = pi ? { input: 4, output: 2, cacheRead: 10 } : { input_tokens: 4, output_tokens: 2 };
+  say({ type: pi ? 'message_end' : 'assistant', message: { id: 'a', role: 'assistant', usage, content: [{ type: 'text', text: 'done' }] } });
+}
 for await (const line of createInterface({ input: process.stdin })) {
   const cmd = JSON.parse(line);
   if (pi) {

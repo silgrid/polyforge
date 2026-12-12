@@ -1,18 +1,4 @@
-// dispatch.ts — Go: internal/polyforge/task/dispatch.go (polyforge#286 dev.29 E8, TS-SPLIT F21).
-//
-// The streamed one-shot harness runner of the task lane. One run is ONE fresh harness process in the project's
-// workspace: no session, no resume; the prompt is the whole stdin, the stdout records feed the usage parser (the
-// token cap), the supervision translator + tracker (the stuck rules 0/2/3, polyforge#72 AC9) and the context
-// tracker (polyforge#230), and the process group is killed the moment the budget is crossed, a stuck verdict fires
-// or the caller's signal (wall budget / cancel / shutdown) ends.
-//
-// Ownership (HX2 interface §3): the frames are packages/session/src/frame's attachOnce, the detached derivation is D1c's
-// startHarness (setsid, three pipes), the claude isolation profile is D1c's; the argv, the environment, the billing,
-// the stuck judgement and the report are this file's. The environment goes through D1b's stepEnv only (the
-// allow-list, never a PF_* glob) and carries the task token PF_TASK_TOKEN (K0 F4; claims.step = the task id,
-// claims.wi = the work item it serves or "", kind 'task'), minted per attempt and revoked when the process is gone.
-//
-// Not ported: the read-only tool profile (ReadOnlyClaudeTools/ReadOnlyPiTools, RunSpec.ReadOnlyTools — §9.1 E-4).
+// The task protocol is one prompt through EOF, not a resident session. The caller owns the attempt's token.
 
 import { realpath } from 'node:fs/promises';
 import type { protocol } from '../../../contract/index.ts';
@@ -21,7 +7,8 @@ import { candidateString, effortArgs, of as harnessOf, type Candidate } from '..
 import { EnvScratchDir, EnvScratchRawDir } from '../../../workspace/src/index.ts';
 import { attachOnce, type Stdio } from '../frame/index.ts';
 import { contextFoldHarness, newClaude, newContextTracker, newPi, newStreamParser, supportsUsage } from '../parse/index.ts';
-import { ownerEnv, stepEnv } from '../runtime/proc/index.ts';
+import { launchEnvironment } from '../driver.ts';
+import { recordPage, type Row } from '../model/index.ts';
 import {
   EnvNodeCompileCache, claudeIsolationArgs, claudeIsolationEnv, claudeToolArgs, readClaudeSettingsEnv, startHarness,
   withEnv, type Derivation, type HarnessCmd,
@@ -113,6 +100,7 @@ export interface RunResult {
 
 /** Go's (RunResult, error) pair: a stuck verdict and a failure still carry the run's report and tokens. */
 export interface RunOutcome {
+  rows?: Row[];
   result: RunResult;
   err: Error | null;
 }
@@ -219,16 +207,8 @@ export class ExecRunner implements Runner {
   async innerArgv(c: Candidate): Promise<string[]> {
     const h = harnessOf(c.harness);
     const bin = await this.bin(h);
-    const effort = effortArgs(c) ?? [];
-    if (h === harnessClaude) {
-      // the operator's settings.json is still read by the child: one that exists but is unusable refuses the run
-      await readClaudeSettingsEnv(this.options.claudeConfigDir);
-      // --include-partial-messages (polyforge#72 ruling 14): token deltas stream while the model thinks, so the
-      // silence bound judges at token granularity, exactly like a step
-      return [bin, '-p', ...claudeIsolationArgs(), '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
-        '--include-partial-messages', '--model', c.model, ...effort, ...claudeToolArgs(TaskClaudeTools)];
-    }
-    return [bin, '-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, '--model', c.model, ...effort];
+    if (h === harnessClaude) await readClaudeSettingsEnv(this.options.claudeConfigDir);
+    return [bin, ...taskArgs(c)];
   }
 
   /**
@@ -239,9 +219,7 @@ export class ExecRunner implements Runner {
   async command(spec: RunSpec, dispatchSecret: string): Promise<HarnessCmd> {
     const [bin, ...args] = await this.innerArgv(spec.candidate);
     const o = this.options;
-    const claude = harnessOf(spec.candidate.harness) === harnessClaude;
-    // a pi task carries the owner's Pi variables under every name below; a claude task reads its own settings.json
-    const additions: Record<string, string> = { ...(claude ? {} : ownerEnv(o.piEnv?.())), PF_TASK_ID: spec.taskID, PF_DAEMON_ID: o.daemonID };
+    const additions: Record<string, string> = { PF_TASK_ID: spec.taskID, PF_DAEMON_ID: o.daemonID };
     if (o.socketPath !== '') additions.PF_DAEMON_SOCKET = o.socketPath;
     if (o.piAgentDir !== '') additions.PI_CODING_AGENT_DIR = o.piAgentDir;
     // the station-determined scratch directories (polyforge#121): an inherited copy never passes stepEnv
@@ -249,8 +227,8 @@ export class ExecRunner implements Runner {
     if (spec.scratchRawDir !== '') additions[EnvScratchRawDir] = spec.scratchRawDir;
     additions[EnvTaskToken] = dispatchSecret;
     if (o.nodeCompileCacheDir) additions[EnvNodeCompileCache] = o.nodeCompileCacheDir;
-    let env = stepEnv({ base: this.#base(), additions, secrets: o.envSecrets?.() ?? [] });
-    if (claude) env = withEnv(env, claudeIsolationEnv());
+    const env = taskEnvironment(spec.candidate, this.#base(), additions, o.envSecrets?.(),
+      harnessOf(spec.candidate.harness) === harnessPi ? o.piEnv?.() : undefined);
     return { bin: bin!, args, cwd: spec.workDir, env };
   }
 
@@ -269,16 +247,41 @@ export class ExecRunner implements Runner {
     const o = this.options;
     // the task token: claims.step = the task id, claims.wi = the work item it serves (E0 F14), one per attempt
     const dispatchSecret = o.tokens.mint({ cell: o.hub, wi: spec.workItem, step: spec.taskID, round: 0, spawnN: spec.attempt, kind: 'task' });
-    const revoke = (): void => void o.tokens.revokeDispatch(spec.workItem, spec.taskID, spec.attempt);
-    let cmd: HarnessCmd;
     try {
-      cmd = await this.command(spec, dispatchSecret);
+      const cmd = await this.command(spec, dispatchSecret);
+      return await runTask(signal, spec, cmd, progress, o.classify);
     } catch (err) {
-      revoke();
       return { result: noResult(), err: err instanceof Error ? err : new Error(String(err)) };
+    } finally {
+      o.tokens.revokeDispatch(spec.workItem, spec.taskID, spec.attempt);
     }
+  }
+}
+
+export function taskArgs(c: Candidate): string[] {
+  const model = c.model ? ['--model', c.model] : [];
+  const effort = effortArgs(c) ?? [];
+  if (harnessOf(c.harness) === harnessClaude) {
+    return ['-p', ...claudeIsolationArgs(), '--output-format', 'stream-json', '--verbose', '--no-session-persistence',
+      '--include-partial-messages', ...model, ...effort, ...claudeToolArgs(TaskClaudeTools)];
+  }
+  return ['-p', '--mode', 'json', '--no-session', '--tools', TaskPiTools, ...model, ...effort];
+}
+
+export function taskEnvironment(c: Candidate, base: NodeJS.ProcessEnv, env: Readonly<Record<string, string>>,
+  secrets?: readonly string[], variables?: Readonly<Record<string, string>>) {
+  const harness = harnessOf(c.harness) === harnessClaude ? 'claude' : 'pi';
+  const filtered = launchEnvironment(harness, { kind: 'task', env, secrets }, base, variables);
+  return harness === 'claude' ? withEnv(filtered, claudeIsolationEnv()) : filtered;
+}
+
+type Attempt = Pick<RunSpec, 'candidate' | 'prompt' | 'maxTokens' | 'taskID' | 'limits' | 'onContext'>;
+
+export async function runTask(signal: AbortSignal, spec: Attempt, cmd: HarnessCmd,
+  progress?: ((tokens: number) => void) | null, classify?: ExecRunnerOptions['classify']): Promise<RunOutcome> {
+    const c = spec.candidate;
+    const h = harnessOf(c.harness);
     const parser = newStreamParser(h);
-    // the context usage: the fold a step session's transcript is read with, over the stream's records (polyforge#230)
     const contexts = newContextTracker(h, newContextReader(contextFoldHarness(h)));
     // the stuck detection: the tracker the step lane's translator feeds, judged beside the run
     const limits = fillDefaults(spec.limits);
@@ -310,10 +313,8 @@ export class ExecRunner implements Runner {
       }
     };
     try {
-      // D1c's detached derivation (setsid, three pipes); no capsule TMPDIR and no spawn journal for a task
-      d = await startHarness(cmd, {}, (child) => attachOnce(child, spec.prompt, onLine));
+      d = await startHarness(cmd, {}, child => attachOnce(child, spec.prompt, onLine));
     } catch (err) {
-      revoke();
       return { result: noResult(), err: startError(cmd.bin, err) };
     }
     if (killRequested) kill();
@@ -334,15 +335,18 @@ export class ExecRunner implements Runner {
     } finally {
       clearInterval(judge);
       signal.removeEventListener('abort', kill);
-      // the dispatch ends with its process: a descendant that outlives it holds a dead token
-      revoke();
     }
     const res: RunResult = { report: parser.text(), tokens: parser.tokens(), tokenCapped: capped };
+    const { rows } = recordPage({
+      messages: [{ role: 'user', content: [{ type: 'text', text: spec.prompt }] },
+        { role: 'assistant', content: [{ type: 'text', text: res.report }] }],
+      entryIds: ['prompt', 'report'], hasMore: false,
+    });
     if (!capped && !signal.aborted && verdict !== null) {
       const v: StepDead = verdict;
-      return { result: res, err: new StuckError(v.cause, v.evidence) };
+      return { result: res, rows, err: new StuckError(v.cause, v.evidence) };
     }
-    if (capped || signal.aborted) return { result: res, err: null };
+    if (capped || signal.aborted) return { result: res, rows, err: null };
     const werr = waitError(info);
     let failed = '';
     if (werr !== '') {
@@ -351,15 +355,14 @@ export class ExecRunner implements Runner {
     } else if (res.tokens === 0) {
       failed = `${candidateString(c)} reported no token usage, so the task cannot be measured`;
     }
-    if (failed === '') return { result: res, err: null };
+    if (failed === '') return { result: res, rows, err: null };
     // the step's classification of the same exit facts (G9FIX): which class this failure is
     const snap = tracker.snapshot(new Date());
-    const cause = o.classify
-      ? o.classify({
+    const cause = classify
+      ? classify({
         exitCode: info.code, signal: info.signal, stderrTail: info.stderrTail, lastErrors: [snap.exit?.lastError ?? '', snap.lastError],
         turnError: snap.turnError, turnOK: snap.turnEnded && !snap.turnError,
       })
       : '';
-    return { result: res, err: new RunFailure(failed, cause) };
-  }
+    return { result: res, rows, err: new RunFailure(failed, cause) };
 }

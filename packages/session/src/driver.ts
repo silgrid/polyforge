@@ -9,7 +9,7 @@ export function openClaude(binary: string, args: string[], cwd: string, env: Nod
 }
 
 export type Dispatch = {
-  kind: 'step' | 'task';
+  kind: 'step';
   env: Readonly<Record<string, string>>;
   access?: StepAccess;
   capsuleDir?: string;
@@ -17,7 +17,10 @@ export type Dispatch = {
 };
 export type EnvPolicy = Dispatch | { kind: 'interactive'; env?: Readonly<Record<string, string>> };
 
-export function launchEnvironment(harness: Harness, profile: EnvPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>) {
+type TaskPolicy = Pick<Dispatch, 'env' | 'secrets'> & { kind: 'task' };
+export function launchEnvironment(harness: Harness, profile: TaskPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>): Record<string, string>;
+export function launchEnvironment(harness: Harness, profile: EnvPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>): NodeJS.ProcessEnv;
+export function launchEnvironment(harness: Harness, profile: EnvPolicy | TaskPolicy, base: NodeJS.ProcessEnv, variables?: Readonly<Record<string, string>>) {
   if (profile.kind !== 'interactive') return stepEnv({
     base, secrets: profile.secrets ?? [], additions: { ...(harness === 'pi' ? ownerEnv(variables) : {}), ...profile.env },
   });
@@ -31,7 +34,7 @@ export function claudeDispatch(profile: Dispatch, cwd: string) {
   const compiled = compileClaudeStep(profile.access, { capsuleDir: profile.capsuleDir ?? cwd });
   const { settings, tools } = applyClaudeStep({
     settings: '{"enabledPlugins":{"cc-plugin-agents-md@builtin":false}}',
-    tools: profile.kind === 'step' ? 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent' : 'Read,Glob,Grep,Bash,WebSearch,WebFetch',
+    tools: 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent',
   }, compiled);
   return ['--safe-mode', '--setting-sources', 'user', '--settings', settings,
     '--tools', tools, '--allowedTools', tools, '--permission-mode', 'dontAsk', '--permission-prompts', 'none',
