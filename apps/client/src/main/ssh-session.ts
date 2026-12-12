@@ -11,8 +11,14 @@ import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 /** An ssh2 key (utils.parseKey). */
 export type Ssh2Key = { type: string; comment: string; isPrivateKey(): boolean; getPublicSSH(): Buffer };
 type Ssh2Channel = EventEmitter & { stderr: EventEmitter; write(data: string): boolean; end(): void; close(): void };
+type Ssh2Sftp = {
+  realpath(path: string, callback: (error: Error | undefined, real: string) => void): void;
+  readdir(path: string, callback: (error: Error | undefined, list: { filename: string; attrs: { isDirectory(): boolean } }[]) => void): void;
+  end(): void;
+};
 type Ssh2Client = EventEmitter & {
   connect(config: object): void;
+  sftp(callback: (error: Error | undefined, sftp: Ssh2Sftp) => void): boolean;
   exec(command: string, options: object, callback: (error: Error | undefined, channel: Ssh2Channel) => void): boolean;
   end(): void;
   destroy(): void;
@@ -319,6 +325,33 @@ export class SshConnection {
       };
       return await Promise.race([command(), timeout]);
     } finally { clearTimeout(timer); }
+  }
+
+  /**
+   * The subdirectories of `path` ('.' is the login's home) over SFTP, as the login account sees them; symbolic links
+   * are not followed. At most `limit` names, sorted.
+   */
+  listDirectories(path: string, limit = 1000): Promise<{ path: string; home: string; directories: string[]; truncated: boolean }> {
+    return new Promise((resolve, reject) => {
+      if (!this.open) return reject(new Error('The SSH connection is closed.'));
+      this.client.sftp((error, sftp) => {
+        if (error) return reject(error);
+        const fail = (cause: Error) => { sftp.end(); reject(cause); };
+        sftp.realpath('.', (homeError, home) => {
+          if (homeError) return fail(homeError);
+          sftp.realpath(path, (pathError, real) => {
+            if (pathError) return fail(pathError);
+            sftp.readdir(real, (listError, list) => {
+              if (listError) return fail(listError);
+              sftp.end();
+              const names = list.filter(entry => entry.attrs.isDirectory() && entry.filename !== '.' && entry.filename !== '..')
+                .map(entry => entry.filename).sort();
+              resolve({ path: real, home, directories: names.slice(0, limit), truncated: names.length > limit });
+            });
+          });
+        });
+      });
+    });
   }
 
   end() {

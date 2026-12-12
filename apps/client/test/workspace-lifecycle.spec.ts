@@ -55,7 +55,8 @@ test('native workspaces register an existing host path and only deregister its r
   const add = page.getByRole('dialog', { name: '添加工作空间' });
   const input = add.getByLabel('主机目录的绝对路径');
   const register = add.getByRole('button', { name: '登记', exact: true });
-  await expect(add.getByText(/暂不支持浏览主机文件夹/)).toBeVisible();
+  // A browser has no SFTP of the Mac app: only the path is typed.
+  await expect(add.getByRole('button', { name: '浏览主机文件夹…' })).toHaveCount(0);
   await input.fill('relative/dir');
   await expect(register).toBeDisabled();
   await input.fill('/srv/missing');

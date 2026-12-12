@@ -15,7 +15,7 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
     'signInAgain', 'test', 'update'],
   remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'cancel', 'checkAihubUpgrade', 'close', 'connect', 'connectExisting',
     'dismissAihubUpgrade', 'dismissImageUpgrade', 'fetchHostCa', 'forgetAihubTarget', 'hosts', 'identity', 'imageUpgradeJob', 'install',
-    'installDocker', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade', 'precheck', 'saveAihubTarget', 'startAihubUpgrade', 'startExisting',
+    'installDocker', 'listDirectories', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade', 'precheck', 'saveAihubTarget', 'startAihubUpgrade', 'startExisting',
     'startImageUpgrade', 'targets', 'updateResources'],
   nativeRemote: ['action', 'available'],
   onHostUpdateRequest: [],

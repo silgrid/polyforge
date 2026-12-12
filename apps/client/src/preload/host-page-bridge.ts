@@ -55,6 +55,7 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     imageUpgradeJob: host => ipc.invoke(ssh.imageUpgradeJob, host),
     dismissImageUpgrade: host => ipc.invoke(ssh.dismissImageUpgrade, host),
     fetchHostCa: host => ipc.invoke(ssh.fetchHostCa, host),
+    listDirectories: (host, path) => ipc.invoke(ssh.listDirectories, host, path),
     aihubTargets: () => ipc.invoke(ssh.aihubTargets),
     saveAihubTarget: (session, aihub) => ipc.invoke(ssh.saveAihubTarget, session, aihub),
     forgetAihubTarget: aihub => ipc.invoke(ssh.forgetAihubTarget, aihub),
