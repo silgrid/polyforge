@@ -1,11 +1,12 @@
-import { execFile } from 'node:child_process';
+import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, createReadStream, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, closeSync, constants, createReadStream, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { promisify } from 'node:util';
 import { OpError, type HostPlatform, type RestorePurpose } from './operations.ts';
+import { adminDir, adminHelper, adminJournal, adminLock, ensureAdminHelper } from './admin-uninstall.ts';
 
 const systemPath = '/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin';
 export const systemctl = '/usr/bin/systemctl';
@@ -49,14 +50,18 @@ export function accountPaths(account: Account) {
     entry: uid === 0 ? '/usr/local/bin/pf' : join(home, '.local/bin/pf'),
   };
 }
-export async function lookupAccount(key: string, cmd: Command = command): Promise<Account> {
+export async function nssAccount(key: string, cmd: Command = command): Promise<Account> {
   if (!/^(?:[a-z_][a-z0-9_-]{0,31}|\d+)$/.test(key)) denied('hostop-account-invalid');
   const r = await cmd('/usr/bin/getent', ['passwd', key], '/');
   const fields = r.stdout.trimEnd().split(':');
   if (r.code || fields.length !== 7 || r.stdout.trimEnd().includes('\n') || !/^\d+$/.test(fields[2])) denied('hostop-account-invalid');
   const account = { name: fields[0], uid: Number(fields[2]), home: fields[5] };
-  if (!Number.isSafeInteger(account.uid) || (key !== account.name && key !== String(account.uid))) denied('hostop-account-invalid');
+  if (!Number.isSafeInteger(account.uid) || account.uid >= 4294967295 || (key !== account.name && key !== String(account.uid))) denied('hostop-account-invalid');
   accountPaths(account);
+  return account;
+}
+export async function lookupAccount(key: string, cmd: Command = command): Promise<Account> {
+  const account = await nssAccount(key, cmd);
   const dir = node(account.home);
   if (realpathSync(account.home) !== account.home || !dir?.isDirectory() || dir.uid !== account.uid || (dir.mode & 0o022)) denied('hostop-home-invalid');
   return account;
@@ -115,14 +120,71 @@ export function installed(path: string, content: string, mode: number): boolean 
   if (!st.isFile() || st.uid !== 0 || (st.mode & 0o7777) !== mode || readFileSync(path, 'utf8') !== content) denied('hostop-system-file-conflict');
   return true;
 }
+async function withAdminSetup<T>(turn: () => Promise<T>): Promise<T> {
+  for (const [dir, mode] of [[dirname(adminDir), 0o755], [adminDir, 0o700]] as const) {
+    requireRootControlled(dirname(dir));
+    try { mkdirSync(dir, { mode }); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; }
+    requireRootControlled(dir);
+    const st = node(dir);
+    if (!st?.isDirectory() || (dir === adminDir && (st.mode & 0o7777) !== mode)) denied('hostop-admin-directory-invalid');
+    sync(dirname(dir));
+  }
+  requireRootControlled('/usr/bin/flock');
+  const fd = openSync(adminLock, constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDWR, 0o600);
+  try {
+    const st = fstatSync(fd);
+    if (!st.isFile() || st.uid !== 0 || st.nlink !== 1 || (st.mode & 0o7777) !== 0o600) denied('hostop-admin-lock-invalid');
+    const lock = spawnSync('/usr/bin/flock', ['-nx', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
+    if (lock.status !== 0) denied('hostop-admin-lock-unavailable');
+    fsyncSync(fd);
+    sync(adminDir);
+    return await turn();
+  } finally { closeSync(fd); }
+}
+
 export async function rootSetup(account: Account, remote: boolean) {
+  if (account.uid === 0) return setupUnits(account, remote);
+  if (process.getuid?.() !== 0 || process.geteuid?.() !== 0) denied('hostop-root-required');
+  if (process.env.SUDO_UID !== String(account.uid)) denied('hostop-root-account-mismatch');
+  requireRootControlled(dirname('/usr/bin/python3'));
+  const python = realpathSync('/usr/bin/python3');
+  requireRootControlled(python);
+  if (!node(python)?.isFile()) denied('hostop-admin-python-invalid');
+  return withAdminSetup(async () => {
+    if (node(adminJournal)) denied('hostop-admin-uninstall-record-present');
+    const verifyAccount = async () => {
+      for (const key of [account.name, String(account.uid)]) {
+        const actual = await nssAccount(key, command);
+        if (actual.name !== account.name || actual.uid !== account.uid || actual.home !== account.home) denied('hostop-root-account-mismatch');
+      }
+    };
+    await verifyAccount();
+    await setupUnits(account, remote);
+    await verifyAccount();
+  });
+}
+
+async function setupUnits(account: Account, remote: boolean) {
   if (process.getuid?.() !== 0) denied('hostop-root-required');
   const spec = renderRootSetup(account);
   const files = [[unitPath(units[1]), spec.station, 0o644], [unitPath(units[0]), spec.hub, 0o644]] as const;
   requireRootControlled('/etc/systemd/system');
   if (account.uid !== 0) requireRootControlled('/etc/sudoers.d');
-  for (const [path, content, mode] of files) installed(path, content, mode);
-  if (account.uid !== 0) installed(sudoersPath, spec.sudoers, 0o440);
+  const existingUnits = files.map(([path, content, mode]) => installed(path, content, mode));
+  if (account.uid !== 0) {
+    requireRootControlled('/usr/sbin/visudo');
+    const existingGrant = installed(sudoersPath, spec.sudoers, 0o440);
+    const present = node(adminHelper);
+    if (present && present.nlink !== 1) denied('hostop-admin-helper-invalid');
+    // An identical unit file alone does not prove which UID installed it.
+    const bound = await ensureAdminHelper(account, spec, remote, existingGrant || existingUnits.some(Boolean), {
+      matches: text => installed(adminHelper, text, 0o700),
+      create: text => atomic(adminHelper, text, 0o700),
+    });
+    if (!bound) denied('hostop-admin-installation-unbound');
+    sync(adminDir);
+  }
   const put = async (path: string, text: string, mode: number, validate?: (file: string) => Promise<void>) => {
     if (installed(path, text, mode)) return;
     try { await atomic(path, text, mode, true, validate); }
@@ -132,7 +194,6 @@ export async function rootSetup(account: Account, remote: boolean) {
     for (const [path, content, mode] of files) await put(path, content, mode);
   };
   if (account.uid !== 0) {
-    requireRootControlled('/usr/sbin/visudo');
     if (!installed(sudoersPath, spec.sudoers, 0o440)) {
       await put(sudoersPath, spec.sudoers, 0o440, async file => {
         if ((await command('/usr/sbin/visudo', ['-cf', file], '/')).code) denied('hostop-visudo-failed');
