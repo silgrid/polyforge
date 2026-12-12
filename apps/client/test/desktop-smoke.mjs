@@ -88,7 +88,7 @@ function json(res, status, value, headers = {}) {
   res.writeHead(status, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store', ...headers });
   res.end(JSON.stringify(value));
 }
-// workstation/service/auth.ts sameOrigin, as is.
+// packages/identity/src/auth.ts sameOrigin, as is.
 function sameOrigin(req, origin) {
   const origins = req.headersDistinct.origin;
   if (origins && (origins.length !== 1 || origins[0] !== origin)) return false;

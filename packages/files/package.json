@@ -10,6 +10,7 @@
   "exports": "./src/index.ts",
   "dependencies": {
     "@polyforge/contract": "0.0.0",
+    "@polyforge/identity": "0.0.0",
     "@polyforge/workstation-service": "0.3.0"
   }
 }

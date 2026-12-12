@@ -1,4 +1,4 @@
-// carries: packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/config.ts
+// carries: packages/files/src/preview.ts packages/files/src/preview-frame.ts apps/workstation/service/station.ts packages/identity/src/origins.ts packages/identity/src/auth.ts apps/workstation/service/config.ts
 // The preview origin: the host's own name on a port of its own (PF_STATION_PREVIEW_ORIGIN; a native station's
 // loopback address's next port), reached through the same ingress and told apart by its Host. It answers
 // /preview/ and the 网页 tab's frame page and nothing else, behind the login of the host origin it belongs to, so a dev
@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
 import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
 import { readConfig } from '../../../apps/workstation/service/config.ts';
-import { createOrigins } from '../../../apps/workstation/service/origins.ts';
+import { createOrigins } from '../../identity/index.ts';
 import { createStation } from '../../../apps/workstation/service/station.ts';
 import { later, stop } from '../../../apps/workstation/service/test/fixtures/teardown.ts';
 import { openWebSocket } from './preview-ws.ts';

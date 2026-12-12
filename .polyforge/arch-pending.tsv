@@ -199,7 +199,6 @@ deep	apps/station/src/engine/station.ts	packages/execution/src/step/index.ts
 deep	apps/station/src/engine/station.ts	packages/hub/src/cells/index.ts
 deep	apps/station/src/engine/station.ts	packages/hub/src/engine/cell.ts
 deep	apps/station/src/engine/station.ts	packages/hub/src/engine/cellconfig.ts
-deep	apps/station/src/engine/station.ts	packages/identity/src/token/index.ts
 deep	apps/station/src/engine/station.ts	packages/pf-core/src/workflow/index.ts
 deep	apps/station/src/engine/station.ts	packages/pf-station/src/engine/datalock.ts
 deep	apps/station/src/engine/station.ts	packages/pf-station/src/engine/pull.ts
@@ -211,9 +210,6 @@ deep	apps/station/src/engine/station.ts	packages/settings/src/config/index.ts
 deep	apps/station/src/engine/station.ts	packages/workspace/src/layout/index.ts
 deep	apps/station/src/event-stream.ts	packages/session/src/host.ts
 deep	apps/station/src/event-stream.ts	packages/session/src/store.ts
-deep	apps/station/src/guard/index.ts	packages/identity/src/token/index.ts
-deep	apps/station/src/routes/index.ts	packages/identity/src/token/index.ts
-deep	apps/station/src/server/index.ts	packages/identity/src/token/index.ts
 deep	apps/station/src/src.ts	packages/execution/src/engine-state.ts
 deep	apps/station/src/src.ts	packages/host/src/user-bin.ts
 deep	apps/station/src/src.ts	packages/pf-station/src/engine/index.ts
@@ -239,9 +235,6 @@ deep	apps/station/src/station.ts	packages/host/src/host-resources.ts
 deep	apps/station/src/station.ts	packages/hub/src/host-aihub.ts
 deep	apps/station/src/station.ts	packages/hub/src/projects.ts
 deep	apps/station/src/station.ts	packages/hub/src/users.ts
-deep	apps/station/src/station.ts	packages/identity/src/auth.ts
-deep	apps/station/src/station.ts	packages/identity/src/devices.ts
-deep	apps/station/src/station.ts	packages/identity/src/origins.ts
 deep	apps/station/src/station.ts	packages/session/src/adapters/claude-fork.ts
 deep	apps/station/src/station.ts	packages/session/src/adapters/types.ts
 deep	apps/station/src/station.ts	packages/session/src/claude-account.ts
@@ -284,9 +277,6 @@ deep	apps/station/test/event-stream.test.ts	packages/settings/src/config.ts
 deep	apps/station/test/fixtures/workspace-shell.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/fixtures/workspace-shell.ts	packages/session/src/store.ts
 deep	apps/station/test/fixtures/workspace-shell.ts	packages/settings/src/config.ts
-deep	apps/station/test/guard/fleet-live.test.ts	packages/identity/src/token/index.ts
-deep	apps/station/test/guard/guard.test.ts	packages/identity/src/token/index.ts
-deep	apps/station/test/guard/registry-unreachable.test.ts	packages/identity/src/token/index.ts
 deep	apps/station/test/guard/registry-unreachable.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	apps/station/test/maintenance-busy.test.ts	packages/session/src/adapters/types.ts
 deep	apps/station/test/maintenance-busy.test.ts	packages/settings/src/config.ts
@@ -299,8 +289,6 @@ deep	apps/station/test/routes/body.test.ts	packages/hub/src/cells/index.ts
 deep	apps/station/test/routes/body.test.ts	packages/hub/src/cells/routes.ts
 deep	apps/station/test/routes/body.test.ts	packages/hub/src/engine/cell.ts
 deep	apps/station/test/routes/body.test.ts	packages/pf-station/src/engine/status.ts
-deep	apps/station/test/server/fixtures/listen.ts	packages/identity/src/token/index.ts
-deep	apps/station/test/server/server.test.ts	packages/identity/src/token/index.ts
 deep	apps/station/test/station-engine-down.test.ts	packages/execution/src/engine-state.ts
 deep	apps/station/test/station-fake.ts	packages/settings/src/config/index.ts
 deep	apps/station/test/station.test.ts	packages/contract/src/wire/client/contract.ts
@@ -435,7 +423,6 @@ deep	packages/execution/src/workflow/rehearsal.ts	packages/pf-core/src/workflow/
 deep	packages/execution/src/workflow/releasegate.ts	packages/pf-core/src/gostd/text.ts
 deep	packages/execution/test/analysis/assembly.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/hub/src/aihub/index.ts
-deep	packages/execution/test/analysis/fixtures.ts	packages/identity/src/token/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/harness/index.ts
 deep	packages/execution/test/analysis/fixtures.ts	packages/session/src/supervise/index.ts
@@ -446,7 +433,6 @@ deep	packages/execution/test/analysis/queue.test.ts	packages/pf-core/src/workflo
 deep	packages/execution/test/analysis/queue.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/analysis/redo.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/analysis/rounds.test.ts	packages/pf-core/src/workflow/index.ts
-deep	packages/execution/test/analysis/socket.test.ts	packages/identity/src/token/index.ts
 deep	packages/execution/test/analysis/tasks.test.ts	packages/session/src/task/index.ts
 deep	packages/execution/test/analysis/write.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/butler.test.ts	packages/pf-core/src/workflow/index.ts
@@ -482,10 +468,8 @@ deep	packages/execution/test/runtime-scene/seal.test.ts	packages/pf-engine/src/r
 deep	packages/execution/test/step/accepts.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/test/step/driver.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/execution/test/step/fixtures.ts	packages/hub/src/aihub/index.ts
-deep	packages/execution/test/step/fixtures.ts	packages/identity/src/token/index.ts
 deep	packages/execution/test/step/fixtures.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/execution/test/step/fixtures.ts	packages/pf-engine/src/stepcall/index.ts
-deep	packages/execution/test/step/gates.test.ts	packages/identity/src/token/index.ts
 deep	packages/execution/test/step/gates.test.ts	packages/pf-engine/src/stepcall/index.ts
 deep	packages/execution/test/step/handoff.test.ts	packages/hub/src/pendingwrites/index.ts
 deep	packages/execution/test/step/handoff.test.ts	packages/pf-engine/src/stepcall/index.ts
@@ -504,7 +488,6 @@ deep	packages/files/src/files.ts	packages/session/src/adapters/types.ts
 deep	packages/files/src/files.ts	packages/settings/src/config.ts
 deep	packages/files/src/files.ts	packages/workspace/src/workspace-index.ts
 deep	packages/files/src/images.ts	packages/session/src/adapters/types.ts
-deep	packages/files/src/preview.ts	packages/identity/src/auth.ts
 deep	packages/files/src/preview.ts	packages/settings/src/config.ts
 deep	packages/files/src/preview.ts	packages/workspace/src/workspace-index.ts
 deep	packages/files/src/uploads.ts	packages/settings/src/config.ts
@@ -519,7 +502,6 @@ deep	packages/files/test/file-entry.test.ts	packages/session/src/adapters/types.
 deep	packages/files/test/file-entry.test.ts	packages/settings/src/config.ts
 deep	packages/files/test/file-search.test.ts	packages/session/src/adapters/types.ts
 deep	packages/files/test/file-search.test.ts	packages/settings/src/config.ts
-deep	packages/files/test/preview-origin.test.ts	packages/identity/src/origins.ts
 deep	packages/files/test/preview-origin.test.ts	packages/session/src/adapters/types.ts
 deep	packages/files/test/preview-origin.test.ts	packages/settings/src/config.ts
 deep	packages/files/test/preview.test.ts	packages/session/src/adapters/session-rules.ts
@@ -640,7 +622,6 @@ deep	packages/hub/src/engine/cell.ts	packages/execution/src/gitops/index.ts
 deep	packages/hub/src/engine/cell.ts	packages/execution/src/resources/index.ts
 deep	packages/hub/src/engine/cell.ts	packages/execution/src/runtime/scene/index.ts
 deep	packages/hub/src/engine/cell.ts	packages/execution/src/step/index.ts
-deep	packages/hub/src/engine/cell.ts	packages/identity/src/token/index.ts
 deep	packages/hub/src/engine/cell.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/src/engine/cell.ts	packages/pf-engine/src/driver/loop/index.ts
 deep	packages/hub/src/engine/cell.ts	packages/pf-engine/src/runtime/core/index.ts
@@ -681,7 +662,6 @@ deep	packages/hub/test/cells/harness.ts	packages/settings/src/config/index.ts
 deep	packages/hub/test/cells/heartbeat.test.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/hub/test/cells/helpers-a.ts	packages/settings/src/config/index.ts
 deep	packages/hub/test/cells/helpers-b.ts	packages/execution/src/step/writerstamp.ts
-deep	packages/hub/test/cells/helpers-b.ts	packages/identity/src/token/index.ts
 deep	packages/hub/test/cells/lanebind.test.ts	packages/execution/src/step/index.ts
 deep	packages/hub/test/cells/lanebind.test.ts	packages/execution/test/step/fixtures.ts
 deep	packages/hub/test/cells/lanebind.test.ts	packages/pf-engine/src/stepcall/index.ts
@@ -691,7 +671,6 @@ deep	packages/hub/test/cells/machine.test.ts	packages/workspace/src/layout/index
 deep	packages/hub/test/cells/proxy.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/hub/test/cells/r1.test.ts	packages/settings/src/config/index.ts
 deep	packages/hub/test/cells/reload.test.ts	packages/settings/src/config/index.ts
-deep	packages/hub/test/cells/routes.test.ts	packages/identity/src/token/index.ts
 deep	packages/hub/test/cells/routes.test.ts	packages/settings/src/config/index.ts
 deep	packages/hub/test/config-cellcfg.test.ts	packages/settings/test/config-helpers.ts
 deep	packages/hub/test/config-liveconfig.test.ts	packages/settings/src/config/index.ts
@@ -1069,7 +1048,6 @@ deep	packages/pf-engine/test/runtime-state/overrides.test.ts	packages/execution/
 deep	packages/pf-engine/test/runtime-state/overrides.test.ts	packages/execution/src/gitops/index.ts
 deep	packages/pf-engine/test/runtime-state/overrides.test.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/pf-engine/test/seams.test.ts	packages/hub/src/aihub/index.ts
-deep	packages/pf-engine/test/seams.test.ts	packages/identity/src/token/index.ts
 deep	packages/pf-engine/test/seams.test.ts	packages/session/src/spawn/index.ts
 deep	packages/pf-engine/test/simulate/golden.test.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/pf-engine/test/simulate/scenario-vectors.test.ts	packages/pf-core/src/workflow/index.ts
@@ -1154,7 +1132,6 @@ deep	packages/pf-station/test/engine/autowave-unbind.test.ts	packages/hub/test/c
 deep	packages/pf-station/test/engine/autowave-unbind.test.ts	packages/session/src/observe/index.ts
 deep	packages/pf-station/test/jobs/fakes.ts	packages/execution/src/capsule/index.ts
 deep	packages/pf-station/test/jobs/fakes.ts	packages/hub/src/aihub/index.ts
-deep	packages/pf-station/test/jobs/fakes.ts	packages/identity/src/token/index.ts
 deep	packages/pf-station/test/jobs/fakes.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/pf-station/test/jobs/fakes.ts	packages/pf-engine/src/driver/interact/index.ts
 deep	packages/pf-station/test/jobs/fakes.ts	packages/pf-engine/src/runtime/state/index.ts
@@ -1221,10 +1198,8 @@ deep	packages/session/src/runtime/proc/cleanup.ts	packages/pf-core/src/gostd/ind
 deep	packages/session/src/runtime/proc/reap.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/src/runtime/proc/reap.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/runtime/proc/stepenv.ts	packages/execution/src/capsule/index.ts
-deep	packages/session/src/runtime/proc/stepenv.ts	packages/identity/src/token/index.ts
 deep	packages/session/src/runtime/proc/stepenv.ts	packages/pf-core/src/workflow/index.ts
 deep	packages/session/src/runtime/proc/stepenv.ts	packages/workspace/src/layout/index.ts
-deep	packages/session/src/runtime/spawn/claudespawn.ts	packages/identity/src/token/index.ts
 deep	packages/session/src/runtime/spawn/claudespawn.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/runtime/spawn/claudespawn.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/session/src/runtime/spawn/claudespawn.ts	packages/pf-engine/src/runtime/state/index.ts
@@ -1232,7 +1207,6 @@ deep	packages/session/src/runtime/spawn/pitranscript.ts	packages/execution/src/c
 deep	packages/session/src/runtime/spawn/pitranscript.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/runtime/spawn/pitranscript.ts	packages/pf-engine/src/runtime/core/index.ts
 deep	packages/session/src/runtime/spawn/pitranscript.ts	packages/pf-engine/src/runtime/state/index.ts
-deep	packages/session/src/runtime/spawn/spawn.ts	packages/identity/src/token/index.ts
 deep	packages/session/src/runtime/spawn/spawn.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/session/src/runtime/spawn/stepagentdir.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/runtime/spawn/stepagentdir.ts	packages/pf-engine/src/runtime/state/index.ts
@@ -1252,7 +1226,6 @@ deep	packages/session/src/subagent-types.ts	packages/settings/src/state-file.ts
 deep	packages/session/src/supervise/rules.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/supervise/tracker.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/src/supervise/wait.ts	packages/pf-core/src/gostd/index.ts
-deep	packages/session/src/task/dispatch.ts	packages/identity/src/token/index.ts
 deep	packages/session/src/task/dispatch.ts	packages/pf-engine/src/seams/token.ts
 deep	packages/session/src/task/dispatch.ts	packages/workspace/src/layout/index.ts
 deep	packages/session/src/task/manager.ts	packages/pf-core/src/gostd/index.ts
@@ -1285,13 +1258,9 @@ deep	packages/session/test/picompat/parity.test.ts	packages/pf-engine/test/froze
 deep	packages/session/test/reply-replay.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/test/runtime-proc/helpers.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/test/runtime-spawn/claudespawn.test.ts	packages/pf-engine/src/runtime/state/index.ts
-deep	packages/session/test/runtime-spawn/g3-host.ts	packages/identity/src/token/index.ts
-deep	packages/session/test/runtime-spawn/g3-reap.test.ts	packages/identity/src/token/index.ts
-deep	packages/session/test/runtime-spawn/helpers.ts	packages/identity/src/token/index.ts
 deep	packages/session/test/runtime-spawn/pitranscript.test.ts	packages/execution/src/capsule/index.ts
 deep	packages/session/test/runtime-spawn/pitranscript.test.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/test/runtime-spawn/pitranscript.test.ts	packages/pf-engine/src/runtime/core/index.ts
-deep	packages/session/test/runtime-spawn/spawn.test.ts	packages/identity/src/token/index.ts
 deep	packages/session/test/runtime-spawn/spawn.test.ts	packages/pf-engine/src/runtime/state/index.ts
 deep	packages/session/test/runtime-spawn/stepagentdir.test.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/test/runtime-spawn/subagents.test.ts	packages/execution/src/capsule/index.ts
@@ -1307,11 +1276,8 @@ deep	packages/session/test/subagent-types.test.ts	packages/settings/src/subagent
 deep	packages/session/test/subagent-types.test.ts	packages/settings/test/settings-station.ts
 deep	packages/session/test/supervise/xval.test.ts	packages/pf-core/src/gostd/index.ts
 deep	packages/session/test/supervise/xval.test.ts	packages/pf-engine/test/frozengo.ts
-deep	packages/session/test/task/ctty-probe.ts	packages/identity/src/token/index.ts
-deep	packages/session/test/task/dispatch.test.ts	packages/identity/src/token/index.ts
 deep	packages/session/test/task/dispatch.test.ts	packages/pf-engine/src/driver/loop/index.ts
 deep	packages/session/test/task/manager.test.ts	packages/workspace/src/layout/index.ts
-deep	packages/session/test/task/xval.test.ts	packages/identity/src/token/index.ts
 deep	packages/session/test/task/xval.test.ts	packages/pf-engine/test/frozengo.ts
 deep	packages/session/test/tool-projection.test.ts	packages/contract/src/wire/client/wire.ts
 deep	packages/session/test/workflow-author.test.ts	packages/contract/src/wire/client/contract.ts

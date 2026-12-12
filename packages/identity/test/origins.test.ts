@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/origins.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/config.ts apps/workstation/service/projects.ts
+// carries: packages/identity/src/origins.ts packages/identity/src/auth.ts apps/workstation/service/station.ts apps/workstation/service/config.ts apps/workstation/service/projects.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, rm } from 'node:fs/promises';
@@ -9,10 +9,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
-import { createOrigins } from '../origins.ts';
-import { createStation } from '../station.ts';
+import type { Adapter } from '../../../apps/workstation/service/adapters/types.ts';
+import { readConfig } from '../../../apps/workstation/service/config.ts';
+import { createOrigins } from '../src/origins.ts';
+import { createStation } from '../../../apps/workstation/service/station.ts';
 
 const password = 'origins-fixture';
 const tailnet = 'polyforge.tail1234.ts.net';

@@ -56,7 +56,7 @@ per `plan-android` (owner-approved A1–A20). Package `dev.polyforge.android`, a
 - **Hosts at one address, previews (rc.1, #307 B21, B4)**: WebView cookies ignore ports, so two hosts at one address
   on two ports used to take each other's `pi_web_session` and every switch between them logged the device in again. A
   login's cookie is now also stored as `pi_web_session_<port>` at an origin with an explicit port (`HostApi.cookieNames`;
-  the host reads that name first since dev.31, station `auth.ts`; an older host ignores it and the page's 401 reauth logs
+  the host reads that name first since dev.31, station `packages/identity/src/auth.ts`; an older host ignores it and the page's 401 reauth logs
   in as before). `DeviceAuth.holds` keeps, in memory, which host's login each place in the WebView holds (the host name's
   plain cookie, an origin's port cookie) and until when (its Max-Age): opening or switching to a host whose own login is
   still there, with more than 5 min left, needs no device login (`HostSwitch.Plan.Show`); a login the host ended meanwhile

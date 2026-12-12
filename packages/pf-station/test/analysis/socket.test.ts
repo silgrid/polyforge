@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { TokenRegistry } from '@polyforge/pf-engine/token';
+import { TokenRegistry } from '../../../identity/src/index.ts';
 import { DEFAULT_PROFILE } from '../../src/routes/index.ts';
 import { listenStation } from '../../src/server/index.ts';
 import { T, World } from './fixtures.ts';
