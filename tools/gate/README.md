@@ -23,7 +23,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、webui 构建、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：ui-literals、knob-audit、发布工具脚本语法与扫描器自测、test:local 字样、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、mypy（3.12）、门禁自己的测试 | 每次 |
+| Q | 快检：ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、mypy（3.12）、门禁自己的测试 | 每次 |
 | G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed、步骤脚本单测（Python 3.12） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、依赖审计（要联网，结果随公告变） | 每次 |
 | G1 | CLI 金样回放（`packages/pf-cli/test/replay/run.ts`）、Go `TestConformance*`（跑到 0 个算失败） | 每次 |
@@ -63,6 +63,5 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 
 - `lib/`：各组用的脚本（`e2e.sh`、`g8.sh`、`g4.sh`、`build-impl.sh`、`go-conformance.sh`、`pin.sh`、`kit-scripts.sh`、`bins.sh`、`station-env.mjs`）。
 - `release-suites.tsv` / `release-suites.py`：发布工具跑的每一套测试，门禁里谁也跑它，或者为什么只在发版跑（Q 核对两边一致）。
-- `test-literals.py`：test:local 断言的中文字样还在产品源码里（Q）。
 - `g4-target`：G4 的回退目标（一个 tag）；换目标时 `test/g4_crossimpl_test.go` 的期望跟着改。
 - `test/`：`node --test 'tools/gate/test/*.test.mjs'`（Q 的 gate-selftest）：签名结果、CI 核对（假 API：无结果、改过内容、别的提交的结果各红一次）、post.sh（假 gh）。

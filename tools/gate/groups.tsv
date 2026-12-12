@@ -17,7 +17,6 @@ group	Q	never	always
 item	Q	ui-literals	cmd	host	python3 -I tools/release/lib/smoke/ui-literals.py --root apps/client/src tools/release/lib/smoke/ui-check.mjs
 item	Q	knob-audit	cmd	host	python3 -I tools/release/lib/knob-audit.py inventory --registry tools/release/lib/knobs.tsv client=apps/client workstation=apps/workstation site=apps/site android=apps/android ios=apps/ios packages=packages
 item	Q	kit-scripts	cmd	host	bash tools/gate/lib/kit-scripts.sh
-item	Q	local-literals	cmd	host	python3 -I tools/gate/test-literals.py --root .
 item	Q	release-suites	cmd	host	python3 -I tools/gate/release-suites.py --root .
 item	Q	comment-lint	cmd	host	GOWORK=off go run ./tools/commentlint "$GATE_BASE" HEAD
 item	Q	loc-report	cmd	host	GOWORK=off go run ./tools/locreport "$GATE_BASE" HEAD

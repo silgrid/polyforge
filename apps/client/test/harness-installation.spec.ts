@@ -541,4 +541,3 @@ test('「已复制」 stays with the failure it copied: the other harness\'s fai
   await expect(claude.getByRole('alert').locator('> p')).toHaveText('Claude Code 安装失败。');
   await expect(claude.getByText('已复制', { exact: true })).toHaveCount(0);
 });
-

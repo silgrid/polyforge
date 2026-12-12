@@ -1,6 +1,6 @@
-// The host page's boot marker as every test reads it (README「页面启动标记」): Playwright specs, the Electron smokes
-// (local-workstation-smoke.mjs) and the release kit's UI smokes (R lib/smoke/*.mjs import this file from the release's
-// client source). The page sets <html data-pf-boot="ready"> once its first screen rendered, or data-pf-fatal="<code>"
+// The host page's boot marker as every test reads it (README「页面启动标记」): Playwright specs, the smokes
+// (workstation-e2e.mjs) and the release kit's UI smokes (R lib/smoke/*.mjs import this file from the release's client
+// source). The page sets <html data-pf-boot="ready"> once its first screen rendered, or data-pf-fatal="<code>"
 // with window.__pfFatal = { code, message, at } and the 「页面无法启动」 screen when it could not start.
 // `page` is any Playwright Page (also an Electron window).
 

@@ -220,4 +220,3 @@ export function limitNote(limitSource: HostLimitSource | null): string | undefin
 const fixed = (value: number) => Number(value.toFixed(value >= 10 ? 0 : value >= 1 ? 1 : 2));
 export const formatCores = (value: number) => `${fixed(value)} 核`;
 export const formatRate = (value: number | null) => value === null ? '—' : `${formatBytes(value)}/s`;
-
