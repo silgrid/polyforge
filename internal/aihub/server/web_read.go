@@ -103,44 +103,6 @@ func (s *Server) webContextProjects(idn *identity, includeDeactivated bool) ([]w
 	return out, rows.Err()
 }
 
-// webReadableNames answers the readable set's project names in one
-// statement, sorted by name (the readable-set narrowing helper the
-// memory routes reuse).
-func (s *Server) webReadableNames(readable []string) ([]string, error) {
-	if readable != nil && len(readable) == 0 {
-		return nil, nil
-	}
-	var (
-		rows *sql.Rows
-		err  error
-	)
-	if readable == nil {
-		rows, err = s.DB.Query(`SELECT name FROM projects ORDER BY name`)
-	} else {
-		ph := make([]string, len(readable))
-		args := make([]any, len(readable))
-		for i, p := range readable {
-			ph[i] = "?" + strconv.Itoa(i+1)
-			args[i] = p
-		}
-		rows, err = s.DB.Query(`SELECT name FROM projects WHERE id IN (`+
-			strings.Join(ph, ",")+`) ORDER BY name`, args...)
-	}
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var names []string
-	for rows.Next() {
-		var name string
-		if err := rows.Scan(&name); err != nil {
-			return nil, err
-		}
-		names = append(names, name)
-	}
-	return names, rows.Err()
-}
-
 // webWIReadable answers whether the caller may read the work item id
 // (its project's read gate; unknown ids read nothing).
 func (s *Server) webWIReadable(idn *identity, wiID string) (bool, error) {

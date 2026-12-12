@@ -70,30 +70,20 @@ class HostApiTransportTest {
         val fl = (HostApi(origin, f.transport).probe() as HostApi.Result.Err).failure
         assertTrue(fl is HostApi.Failure.Refused)
         assertEquals(d2, fl.message)
+        assertTrue(Tailnet.d2Hint(fl.message, "owner").contains("当前登录的账号是 owner"))
     }
 
-    /** AND4: 503 remote-reconnecting (host switching versions, tailscaled restarting) is retryable, a 403 stays D2. */
-    @Test fun reconnectingHostIsRetryableAndA403StaysARefusal() {
-        val body = JSONObject().put("error", "主机正在重新连接 Tailscale，请稍后重试。").put("code", "remote-reconnecting")
-        var status = 503
-        val f = FakeFetch { if (status == 503) ok(503, body, "retry-after" to "2") else ok(403, JSONObject().put("error", "对外访问只放行此主机登录的 Tailscale 账号。")) }
-        val api = HostApi(origin, f.transport)
+    /** Every 503, with Retry-After or without, is the host's own error, shown as it says: the shell does not wait it out. */
+    @Test fun a503IsAServerErrorWithOrWithoutRetryAfter() {
         val cred = DeviceCredential("0123456789abcdef", "x".repeat(43))
-        for (r in listOf(api.probe(), api.login(cred))) {
-            val e = (r as HostApi.Result.Err).failure
-            assertTrue(e.javaClass.simpleName, e is HostApi.Failure.Reconnecting)
-            assertEquals(2, (e as HostApi.Failure.Reconnecting).retryAfterSec)
+        for (headers in listOf(arrayOf("retry-after" to "2"), emptyArray())) {
+            val f = FakeFetch { ok(503, JSONObject().put("error", "主机正在关闭。").put("code", "remote-reconnecting"), *headers) }
+            val api = HostApi(origin, f.transport)
+            for (r in listOf(api.probe(), api.login(cred))) {
+                val e = (r as HostApi.Result.Err).failure
+                assertTrue("${headers.toList()}: ${e.javaClass.simpleName}", e is HostApi.Failure.Server)
+                assertEquals("主机正在关闭。", e.message)
+            }
         }
-        status = 403
-        val e = (api.login(cred) as HostApi.Result.Err).failure
-        assertTrue(e is HostApi.Failure.Refused)
-        assertTrue(Tailnet.d2Hint(e.message, "owner").contains("当前登录的账号是 owner"))
-    }
-
-    /** A 503 without Retry-After or the code (the station shutting down) is a plain server error. */
-    @Test fun plain503IsAServerError() {
-        val f = FakeFetch { ok(503, JSONObject().put("error", "主机正在关闭。")) }
-        val e = (HostApi(origin, f.transport).probe() as HostApi.Result.Err).failure
-        assertTrue(e is HostApi.Failure.Server)
     }
 }

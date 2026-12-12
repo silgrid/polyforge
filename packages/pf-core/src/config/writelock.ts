@@ -31,6 +31,7 @@ import { base, dir, join } from '../gostd/filepath.ts';
 import { mkdirAll } from '../gostd/fs.ts';
 import { decodeGoString, fsPath } from '../gostd/text.ts';
 import { errnoCode, pathError } from '../gostd/oserr.ts';
+import { parseProcStat } from '../proc/index.ts';
 
 /** The suffix of a cli.toml / cli-<profile>.toml lock directory: `<file>.wlock`. */
 export const ConfigLockSuffix = '.wlock';
@@ -86,10 +87,9 @@ function procStat(pid: number): { state: string; start: string } | null {
   } catch {
     return null;
   }
-  // the comm field may hold spaces and parentheses: split after the last ')'
-  const fields = s.slice(s.lastIndexOf(')') + 2).split(/\s+/);
-  if (fields.length < 20 || !/^\d+$/.test(fields[19]!)) return null;
-  return { state: fields[0]!, start: fields[19]! };
+  const f = parseProcStat(s);
+  if (f === null || !/^\d+$/.test(f.start)) return null;
+  return { state: f.state, start: f.start };
 }
 
 let bootCache: string | undefined;

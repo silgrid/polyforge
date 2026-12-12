@@ -46,7 +46,7 @@ func TestPF101DocsSyncContract(t *testing.T) {
 	// the workflow contract: the rule rides part 2, unchangeable by a lane
 	contract := pf101Read(t, filepath.Join("docs", "reference", "workflow-contract.md"))
 	for _, want := range []string{
-		"Its text is `harness.StepProhibitedActions`; a lane cannot change it.",
+		"Its text is `harness.stepProhibitedActions`; a lane cannot change it.",
 		"Beside the list rides the concise output-discipline rule — `harness.ConciseRule`, the one short rule the harness context files and every task input also carry; a lane cannot change it either.",
 	} {
 		if !strings.Contains(contract, want) {

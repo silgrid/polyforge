@@ -9,10 +9,7 @@ import java.net.Proxy
 import java.net.SocketTimeoutException
 import java.net.URL
 import java.net.UnknownHostException
-import java.security.cert.X509Certificate
-import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLException
-import javax.net.ssl.SSLSocketFactory
 
 /**
  * The native client of one host's pairing and device API (AH handoff §3). Only these fixed paths on hosts the user
@@ -20,8 +17,8 @@ import javax.net.ssl.SSLSocketFactory
  * reply's `code`, never on its text. Tickets, credentials, keys and cookie values never reach a log or a message.
  *
  * `transport`: HttpURLConnection on the system network (direct hosts, the 「使用手机上的 Tailscale App」 mode), or for a
- * tailnet host in the 「内置」 mode the embedded node itself (TsTransport → Tsbridge.fetch, S9). A host paired with its
- * own CA (PinnedCa, dev.31) is reached with `HttpUrlTransport(Tls.Pinned)`: that CA besides the system's roots, for that host alone.
+ * tailnet host in the 「内置」 mode the embedded node itself (TsTransport → Tsbridge.fetch, S9). Both verify TLS against
+ * the system's roots only.
  */
 class HostApi(
     val origin: String,
@@ -36,20 +33,8 @@ class HostApi(
          * logs and 「复制诊断」 only (never shown; no secret: URLs and error texts, ANDSTATUS).
          */
         class Unreachable(detail: String, val cause: String = "") : Failure("连不上主机（$detail）。请检查网络，或确认主机正在运行。")
-        /**
-         * Not verified against the system's roots. Outside the tailnet that is mostly a host signing its HTTPS itself
-         * (Caddy's internal CA, dev.31): only its QR code, which carries the CA's hash, makes the phone trust it.
-         */
-        class Tls(origin: String) : Failure(if (Origins.isTailnet(origin) || !origin.startsWith("https://")) "主机的 HTTPS 证书无法验证，已拒绝连接。"
-            else "主机的 HTTPS 证书无法验证，已拒绝连接。直连地址的主机用它自己签发的证书：请在主机「设置 › 主机 › 对外访问 › 手机」点「添加手机」扫码添加（二维码带证书指纹），或改用主机「对外访问」的 ts.net 地址。")
-        /** A pinned host's chain did not verify against its CA (PinnedCa.verify's reason, read after the refusal). */
-        class PinnedTls(verdict: PinnedCa.Verdict) : Failure(PinnedCa.message(verdict))
-        /** The QR code's pin is not the CA the host hands out. */
-        class CaMismatch : Failure("主机的 HTTPS 证书与二维码不符，已停止配对。请在主机上重新生成二维码再扫；如仍不符，可能有人在中间拦截，请改用主机「对外访问」的 ts.net 地址。")
-        /** GET /api/devices/ca: no CA of its own (404 no-host-ca), or a host before dev.31. */
-        class NoHostCa : Failure("主机没有交出它自己的 HTTPS 证书，无法核对二维码里的指纹。请在服务器上用 0.3.0-dev.31 或更新版本的安装包 --upgrade 一次后重新生成二维码，或改用主机「对外访问」的 ts.net 地址。")
-        /** A pinned host the embedded node would carry: its fetch verifies the system's roots only (tsbridge, not in dev.31). */
-        class PinnedViaEmbedded : Failure("经内置 Tailscale 连接时不支持主机自己签发的证书。请改用主机「对外访问」的 ts.net 地址，或在 设置 → Tailscale 连接方式 选「使用手机上的 Tailscale App」。")
+        /** Not verified against the system's roots. */
+        class Tls : Failure("主机的 HTTPS 证书无法验证，已拒绝连接。")
         class NotPolyforge(status: Int) : Failure("这个地址不是 Polyforge 主机（HTTP $status）。")
         /** 403 without a code: Host not one of the host's addresses, Tailscale account refused (D2), or wrong origin. */
         class Refused(hostSays: String) : Failure(hostSays.ifBlank { "主机拒绝了这个请求。" })
@@ -64,11 +49,6 @@ class HostApi(
         class RateLimited(val retryAfterSec: Int) : Failure("尝试次数过多，请 ${retryAfterSec} 秒后再试。")
         class NeedsHostKey : Failure("只有用主机密钥登录的会话才能生成配对码。")
         class Server(status: Int, hostSays: String) : Failure(hostSays.ifBlank { "主机出错（HTTP $status）。" })
-        /**
-         * 503 `remote-reconnecting` (or any 503 with Retry-After): the host's 对外访问 is reconnecting (tailscaled restarts
-         * during a version switch, V station.ts). Retryable: the shell waits `retryAfterSec` under the recovery bar.
-         */
-        class Reconnecting(val retryAfterSec: Int?, hostSays: String) : Failure(hostSays.ifBlank { "主机正在重新连接，请稍后重试。" })
         class Invalid(what: String) : Failure("主机的应答无法识别（$what）。")
         /** 401 on a read with the shell's own login: it ended; the caller logs in again. */
         class LoggedOut : Failure("主机登录已失效。")
@@ -104,10 +84,8 @@ class HostApi(
 
     private inline fun <T> guard(block: () -> Result<T>): Result<T> = try {
         block()
-    } catch (e: PinnedTlsException) {
-        Result.Err(e.verdict?.let { Failure.PinnedTls(it) } ?: Failure.PinnedViaEmbedded())
     } catch (e: SSLException) {
-        Result.Err(Failure.Tls(origin))
+        Result.Err(Failure.Tls())
     } catch (e: UnknownHostException) {
         Result.Err(Failure.Unreachable("找不到主机名", cause(e)))
     } catch (e: SocketTimeoutException) {
@@ -131,7 +109,6 @@ class HostApi(
     private fun common(r: Reply): Failure? = when {
         r.status == 429 -> Failure.RateLimited(r.retryAfter ?: 60)
         r.status == 403 && r.body?.has("code") != true -> Failure.Refused(hostSays(r))
-        r.status == 503 && (code(r) == RECONNECTING || r.retryAfter != null) -> Failure.Reconnecting(r.retryAfter, hostSays(r))
         r.status >= 500 -> Failure.Server(r.status, hostSays(r))
         r.body == null -> Failure.NotPolyforge(r.status)
         else -> null
@@ -165,21 +142,6 @@ class HostApi(
             return@guard Result.Ok(Probe(r.body.optBoolean("authenticated"), device?.optString("id")))
         }
         Result.Err(common(r)?.takeIf { r.status == 403 || r.status >= 500 } ?: Failure.NotPolyforge(r.status))
-    }
-
-    /**
-     * GET /api/devices/ca (dev.31): the host's own CA, read before the ticket leaves the phone and kept only when its
-     * SHA-256 is the QR code's `pin`. This one exchange's TLS is not verified (the caller's transport is
-     * `HttpUrlTransport(Tls.Reading)`): the pin is; nothing secret is sent.
-     */
-    fun hostCa(pin: String): Result<X509Certificate> = guard {
-        val r = call("GET", "/api/devices/ca", timeout = 5_000)
-        if (r.status == 200) {
-            val ca = PinnedCa.parse(r.body?.optString("ca")) ?: return@guard Result.Err(Failure.Invalid("ca"))
-            return@guard if (PinnedCa.pin(ca) == pin) Result.Ok(ca) else Result.Err(Failure.CaMismatch())
-        }
-        // 404 no-host-ca; a Polyforge host before dev.31 answers its session check (401) or 404.
-        Result.Err(if ((r.status == 404 || r.status == 401) && r.body != null) Failure.NoHostCa() else common(r) ?: Failure.Invalid("HTTP ${r.status}"))
     }
 
     /** POST /api/devices/claim (AH §3.2). */
@@ -260,7 +222,6 @@ class HostApi(
             val port = try { java.net.URI(origin).port } catch (_: Exception) { -1 }
             return if (port > 0) listOf(COOKIE, "${COOKIE}_$port") else listOf(COOKIE)
         }
-        const val RECONNECTING = "remote-reconnecting"
     }
 }
 
@@ -268,53 +229,22 @@ class HostApi(
 class RawReply(val status: Int, val headers: Map<String, List<String>>, val body: String)
 
 /**
- * One HTTP exchange for HostApi. Throws SSLException (TLS not verified; PinnedTlsException for a pinned host),
- * SocketTimeoutException, UnknownHostException or another IOException (no answer); a reply over 64 KiB is an IOException.
+ * One HTTP exchange for HostApi. Throws SSLException (TLS not verified), SocketTimeoutException, UnknownHostException or another IOException (no answer); a reply over 64 KiB is an IOException.
  */
 fun interface Transport {
     fun exchange(method: String, url: String, headers: Map<String, String>, body: ByteArray?, timeoutMs: Int): RawReply
 }
 
-/**
- * A pinned host refused its chain: `verdict` says why (PinnedCa.verify, read after the refusal); null = the embedded node
- * would carry this host, and it cannot pin (HostApi.Failure.PinnedViaEmbedded).
- */
-class PinnedTlsException(val verdict: PinnedCa.Verdict?, cause: Throwable? = null) : SSLException("pinned CA: $verdict", cause)
-
-/** The system network: HttpURLConnection, no redirects, no caches; https verified as `tls` says. */
-class HttpUrlTransport(private val tls: Tls = Tls.System) : Transport {
-    /** Whom an https exchange trusts. */
-    sealed interface Tls {
-        /** The system's roots (every host but a pinned one). */
-        object System : Tls
-        /** A host paired with its own CA (PinnedCa): the system's roots, else that CA; the host name is checked as usual. */
-        class Pinned(val ca: X509Certificate) : Tls { internal val factory: SSLSocketFactory by lazy { PinnedCa.socketFactory(ca) } }
-        /** Nobody: only for GET /api/devices/ca before pairing, whose answer the QR code's pin checks (HostApi.hostCa). */
-        object Reading : Tls
-    }
-
+/** The system network: HttpURLConnection, no redirects, no caches; https verified against the system's roots. */
+class HttpUrlTransport : Transport {
     override fun exchange(method: String, url: String, headers: Map<String, String>, body: ByteArray?, timeoutMs: Int): RawReply {
         val c = URL(url).openConnection(Proxy.NO_PROXY) as HttpURLConnection
-        if (c is HttpsURLConnection) when (tls) {
-            Tls.System -> Unit
-            is Tls.Pinned -> c.sslSocketFactory = tls.factory
-            Tls.Reading -> { c.sslSocketFactory = PinnedCa.readingSocketFactory(); c.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true } }
-        }
         try {
             return send(c, method, headers, body, timeoutMs)
-        } catch (e: SSLException) {
-            if (tls !is Tls.Pinned || e is PinnedTlsException) throw e
-            throw PinnedTlsException(diagnose(URL(url), tls.ca), e)
         } finally {
             c.disconnect()
         }
     }
-
-    /** Why the pinned CA refused: the chain the server sends now, checked again (OTHER_CA when there is none to read). */
-    private fun diagnose(url: URL, ca: X509Certificate): PinnedCa.Verdict = try {
-        val served = PinnedCa.readChain(url.host, if (url.port < 0) url.defaultPort else url.port)
-        PinnedCa.verify(served[0], served, ca, url.host).takeIf { it != PinnedCa.Verdict.TRUSTED } ?: PinnedCa.Verdict.OTHER_CA
-    } catch (_: Exception) { PinnedCa.Verdict.OTHER_CA }
 
     private fun send(c: HttpURLConnection, method: String, headers: Map<String, String>, body: ByteArray?, timeoutMs: Int): RawReply {
         c.instanceFollowRedirects = false

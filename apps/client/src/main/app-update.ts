@@ -7,7 +7,7 @@
 // an ad-hoc signed app cannot update itself that way.
 import { newerRelease } from '@polyforge/shared';
 import type { ChannelPayload } from '@polyforge/shared';
-import { fetchEnvelope } from './channel.ts';
+import { newestOnChannels } from './channel.ts';
 import type { Channel, ChannelFetch } from './channel.ts';
 import type { AppUpdateCheck } from '../shared/local-workstation-bridge.ts';
 
@@ -114,12 +114,7 @@ export function createAppUpdate(release: string | undefined, appDir: string, hos
  * architecture) is passed over; any other failure throws, and so does finding none.
  */
 async function newestApp(fetch: ChannelFetch, channels: Channel[]): Promise<{ payload: ChannelPayload; channel: Channel }> {
-  let newest: { payload: ChannelPayload; channel: Channel } | undefined;
-  for (const channel of channels) {
-    const payload = await fetchEnvelope(fetch, 'mac/manifest.json', { kind: 'mac-app' }, channel);
-    if (!payload || payload.arch !== 'arm64') continue;
-    if (!newest || newerRelease(payload.version, newest.payload.version)) newest = { payload, channel };
-  }
+  const newest = await newestOnChannels(fetch, channels, 'mac/manifest.json', 'mac-app', payload => payload.arch === 'arm64');
   if (!newest) throw new Error('No mac app for this Mac on the channels.');
   return newest;
 }

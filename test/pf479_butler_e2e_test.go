@@ -130,15 +130,7 @@ func newButlerHost(t *testing.T, inst *v1Install, yaml string, files map[string]
 	if err := os.MkdirAll(filepath.Join(xdg, "polyforge"), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	projects := h.d.projects
-	if len(projects) == 0 {
-		projects = []string{v1Project}
-	}
-	quoted := make([]string, len(projects))
-	for i, p := range projects {
-		quoted[i] = strconv.Quote(p)
-	}
-	hostFile := fmt.Sprintf("server = %q\napi_key = %q\nuser_id = \"usr_root\"\n\n[workspace.%q]\nprojects = [%s]\n", inst.url, inst.adminKey, h.d.workspace, strings.Join(quoted, ", "))
+	hostFile := fmt.Sprintf("server = %q\napi_key = %q\nuser_id = \"usr_root\"\n\n[workspace.%q]\nprojects = [%q]\n", inst.url, inst.adminKey, h.d.workspace, v1Project)
 	if err := os.WriteFile(filepath.Join(xdg, "polyforge", "cli.toml"), []byte(hostFile), 0o600); err != nil {
 		t.Fatal(err)
 	}

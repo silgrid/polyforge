@@ -62,8 +62,7 @@ import java.io.File
  * go through the embedded Tailscale node in the 「内置」 mode (EmbeddedTs): the node must be Running (login, device
  * approval handled here) before a page or a device login goes out. AND4: the page is never reloaded to reconnect; the
  * ConnectionWatch (Reconnect.kt) decides from debounced network callbacks, node restarts and main-frame failures whether
- * to probe, close stale tunnels, report a recovery or (only after repeated failures) show the error state. A host
- * answering 503 remote-reconnecting is retried as a recovery too (UnavailableRetry). CONN-BAR: a loaded page shows a
+ * to probe, close stale tunnels, report a recovery or (only after repeated failures) show the error state. CONN-BAR: a loaded page shows a
  * recovery in its own connection bar (reported through the bridge, PageConnection; its 「立即重试」 probes now), the
  * loading screen while no page is loaded. ANDLOAD: from the tap to the page's first screen a native loading screen
  * (PageLoad: steps, seconds waited, bytes) covers the WebView; it ends on the page's boot marker, or with the reason,
@@ -84,12 +83,9 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     private val watch get() = EmbeddedTs.watch
     private var settleJob: Job? = null
     private var barFromWatch = false
-    private var barFrom503 = false
     /** CONN-BAR: the recovery as the page's connection bar hears it (each change, and each new document's hello). */
     private val pageConnection = PageConnection { shell?.post(it) }
     private val pageEdge = PageEdge { shell?.post(it) }
-    private val unavailable = UnavailableRetry(System::currentTimeMillis)
-    private var unavailableJob: Job? = null
     /** ANDLOAD: opening the shown host's page, and the job that polls it while it loads. */
     private val pageLoad = PageLoad(SystemClock::elapsedRealtime)
     private var loadJob: Job? = null
@@ -280,7 +276,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
      */
     private val checks by lazy {
         HostChecks(lifecycleScope, SystemClock::elapsedRealtime,
-            probe = { h -> withContext(Dispatchers.IO) { app.api(h.origin, h.pinnedCa).probe() } },
+            probe = { h -> withContext(Dispatchers.IO) { app.api(h.origin).probe() } },
             blocked = { h ->
                 if (!EmbeddedTs.carries(h.origin) || EmbeddedTs.gate() == Tailnet.Gate.Ready) null
                 else if (TsNode.started) Tailnet.gateText(EmbeddedTs.gate()) else "内置 Tailscale 未连接"
@@ -349,27 +345,11 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                 if (!held) pageLoad.step(PageLoad.Step.LOGIN)
             }
             if (held) { Log.i(TAG, "open: the host's own login is still in the WebView"); show(host); return@launch }
-            when (val o = loginRetrying(host.id) { pageLoad.note("主机正在重新连接，稍后自动重试…") }) {
+            when (val o = app.auth.login(host.id)) {
                 is DeviceAuth.Outcome.Ok -> show(o.host)
                 is DeviceAuth.Outcome.Revoked -> revoked(o.host, o.message)
                 is DeviceAuth.Outcome.Failed -> showError(failureText(host.origin, o.failure))
             }
-        }
-    }
-
-    /**
-     * A device login that waits out the host's 503 remote-reconnecting (Retry-After, ≤ 60 s in total) instead of showing
-     * its sentence; `waiting` runs before each wait (a recovery: the loading screen or the page's connection bar says so).
-     */
-    private suspend fun loginRetrying(hostId: String, waiting: () -> Unit): DeviceAuth.Outcome {
-        val r = UnavailableRetry(System::currentTimeMillis)
-        while (true) {
-            val o = app.auth.login(hostId)
-            val f = (o as? DeviceAuth.Outcome.Failed)?.failure as? HostApi.Failure.Reconnecting ?: return o
-            val d = r.next(f.retryAfterSec) ?: run { watch.note("host reconnecting (503): gave up after ${r.elapsedMs / 1000} s"); return o }
-            watch.note("host reconnecting (503 on device login), retry in ${d / 1000} s")
-            waiting()
-            delay(d)
         }
     }
 
@@ -449,7 +429,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
         if (watch.active && watch.state is ConnectionWatch.State.Failed && shell?.hostId == h.id) { run(watch.retry()); return }
         m.webGate = null; m.webError = null
         run(watch.reset())
-        unavailable.reset(); barFrom503 = false; bar()
         app.auth.forget(h.id); open(app.hosts.get(h.id) ?: h)
     }
 
@@ -464,7 +443,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     /** A recovery runs: the loading screen says so while no page is loaded, the page's connection bar once one is. */
     private fun bar() {
-        m.reconnecting = barFromWatch || barFrom503
+        m.reconnecting = barFromWatch
         pageConnection.set(m.reconnecting)
     }
 
@@ -497,21 +476,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
             ConnectionWatch.Action.HideError -> m.webError = null
             is ConnectionWatch.Action.Reload -> shell?.reload(a.why)
         }
-    }
-
-    /** Main frame 503 with Retry-After (host reconnecting): reload after the wait, ≤ 60 s in total, then the error. */
-    private fun unavailableMainFrame(retryAfter: Int?) {
-        val d = unavailable.next(retryAfter)
-        if (d == null) {
-            watch.note("host reconnecting (503 main frame): gave up after ${unavailable.elapsedMs / 1000} s")
-            unavailable.reset(); barFrom503 = false; bar()
-            showError("主机正在重新连接 Tailscale，一分钟内没有恢复。请稍后点「重试」。", "主机暂时不可用")
-            return
-        }
-        watch.note("host reconnecting (503 main frame), reload in ${d / 1000} s")
-        barFrom503 = true; bar()
-        unavailableJob?.cancel()
-        unavailableJob = lifecycleScope.launch { delay(d); shell?.reload("503 retry") }
     }
 
     // ---------------------------------------------------------------- embedded Tailscale
@@ -676,7 +640,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     override fun reauth(reply: (Boolean) -> Unit) {
         val id = shell?.hostId ?: return reply(false)
         lifecycleScope.launch {
-            when (val o = loginRetrying(id) { barFrom503 = true; bar() }.also { barFrom503 = false; bar() }) {
+            when (val o = app.auth.login(id)) {
                 is DeviceAuth.Outcome.Ok -> { Log.i(TAG, "reauth ok"); reply(true) }
                 is DeviceAuth.Outcome.Revoked -> { Log.i(TAG, "reauth: revoked"); reply(false); revoked(o.host, o.message) }
                 is DeviceAuth.Outcome.Failed -> {
@@ -695,21 +659,15 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun pageEdge() { pageEdge.declare(); m.pageEdge = true }
 
-    override fun mainFrameFailed(message: String, httpStatus: Int, retryAfter: Int?, tls: Boolean) {
+    override fun mainFrameFailed(message: String, httpStatus: Int, tls: Boolean) {
         if (m.screen != Screen.Web) return
         val origin = m.webHost?.origin
-        if (httpStatus == 503 && retryAfter != null) { unavailableMainFrame(retryAfter); return }
         // A network error on a tailnet page: the watch recovers (probe, then one reload) before any error shows.
         if (httpStatus == 0 && !tls && watch.active) { run(watch.pageFailed(message)); return }
         showError(if (httpStatus == 403 && origin != null && EmbeddedTs.carries(origin)) Tailnet.d2Hint(message, EmbeddedTs.loginName()) else message)
     }
 
-    override fun pageLoaded() {
-        watch.pageLoaded()
-        if (unavailable.waiting) { watch.note("host answered again after ${unavailable.elapsedMs / 1000} s"); unavailable.reset() }
-        unavailableJob?.cancel()
-        barFrom503 = false; bar()
-    }
+    override fun pageLoaded() = watch.pageLoaded()
 
     override fun pageNavigation(gen: Int) { pageLoad.navigation(gen); followLoad() }
 
@@ -770,7 +728,7 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
                 val g = EmbeddedTs.awaitReady(null)
                 if (g != Tailnet.Gate.Ready) { reply(HostSwitch.failure("tailscale", Tailnet.gateText(g))); return@launch }
             }
-            val shown = if (!login) host else when (val o = loginRetrying(host.id) {}) {
+            val shown = if (!login) host else when (val o = app.auth.login(host.id)) {
                 is DeviceAuth.Outcome.Ok -> o.host
                 is DeviceAuth.Outcome.Revoked -> { refreshHosts(); reply(HostSwitch.failure("revoked", o.message)); return@launch }
                 is DeviceAuth.Outcome.Failed -> {
@@ -803,11 +761,11 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
 
     override fun openExternal(url: String) = openExternalLink(this, url)
 
-    /** B4 (#307): the active host's preview in the app's preview screen, with that host's login and pinned CA. */
+    /** The active host's preview in the app's preview screen, with that host's login. */
     override fun openPreview(url: String) {
         val host = shell?.hostId?.let { app.hosts.get(it) } ?: return
         Log.i(TAG, "preview of the active host")
-        PreviewActivity.open(this, PreviewActivity.Request(url, host.origin, host.pinnedCa))
+        PreviewActivity.open(this, PreviewActivity.Request(url, host.origin))
     }
 
     override fun chooseFiles(callback: ValueCallback<Array<Uri>>, params: WebChromeClient.FileChooserParams): Boolean {
@@ -938,21 +896,6 @@ class MainActivity : ComponentActivity(), Actions, WebShell.Events {
     }
 
     override fun askRemove(host: Host) { m.dialog = Dialog.Remove(host) }
-
-    override fun askForgetTrust(host: Host) { m.dialog = Dialog.ForgetTrust(host) }
-
-    /**
-     * 设置 → 主机证书: the pinned CA goes (hosts.json), WebView forgets the chains it accepted, and that host's page, if
-     * loaded, goes too (its open connections would outlive the trust); the host stays and opens with a new login.
-     */
-    override fun forgetTrust(host: Host) {
-        app.hosts.update(host.id) { it.copy(ca = null) }
-        if (shell?.hostId == host.id) shell?.unload()
-        app.auth.forget(host.id)
-        shell?.forgetTrust(host.id)
-        refreshHosts()
-        m.notice = "已移除对 ${Origins.displayName(host.origin)} 证书的信任。要再连这台主机，请在主机上重新生成二维码扫码配对。"
-    }
 
     override fun remove(host: Host) {
         lifecycleScope.launch {

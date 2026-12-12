@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { claudeEfforts, contextUsage as readContextUsage, piEfforts } from '@polyforge/shared';
+import { candidateString, contextUsage as readContextUsage, isCandidateParts } from '@polyforge/shared';
 import type { ContextUsage } from '@polyforge/shared';
 import { count } from './cells.ts';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
@@ -30,10 +30,6 @@ const tokenName = /^[A-Za-z0-9_.-]{1,128}$/;
 const timeStamp = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d{1,9})?Z$/;
 const stepId = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
 const bundleName = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/;
-// pf candidate grammar (internal/common/harness ParseCandidate): <harness>:<model>[:<effort>].
-const modelName = /^[A-Za-z0-9][A-Za-z0-9._/@+:-]{0,199}$/;
-const harnessEfforts: Readonly<Record<string, readonly string[]>> = { pi: piEfforts, claude: claudeEfforts };
-const effortWords = new Set(harnessEfforts.pi);
 const controls = /[\x00-\x1f\x7f-\x9f]/;
 const textControls = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f]/;
 const readTimeout = 10_000;
@@ -491,16 +487,8 @@ function overrideChange(input: Data): { step: string; action: OverrideAction } {
   }
   if (action !== 'models' || !Array.isArray(models) || models.length < 1 || models.length > 8) throw refused(400, '派发设置参数无效。');
   const chain = models.map(value => {
-    const candidate = record(value);
-    const { harness, model, effort } = candidate ?? {};
-    if (!candidate || Object.keys(candidate).some(key => key !== 'harness' && key !== 'model' && key !== 'effort') ||
-        typeof harness !== 'string' || !Object.hasOwn(harnessEfforts, harness) || !matches(model, modelName) ||
-        // pf reads a trailing effort word as the effort, so a model ID may not end in one.
-        (model.includes(':') && effortWords.has(model.slice(model.lastIndexOf(':') + 1))) ||
-        (effort !== undefined && (typeof effort !== 'string' || !harnessEfforts[harness].includes(effort)))) {
-      throw refused(400, '模型候选无效，请检查 Harness、模型与 Effort。');
-    }
-    return `${harness}:${model}${effort ? `:${effort}` : ''}`;
+    if (!isCandidateParts(value)) throw refused(400, '模型候选无效，请检查 Harness、模型与 Effort。');
+    return candidateString(value);
   });
   if (new Set(chain).size !== chain.length) throw refused(400, '模型候选重复。');
   return { step, action: { models: chain.join(',') } };

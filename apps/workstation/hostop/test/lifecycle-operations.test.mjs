@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { linuxPlatform } from '../linux.ts';
+import { linuxPlatform, versionName } from '../linux.ts';
 import { runLifecycle } from '../operations.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
@@ -175,4 +175,14 @@ test('a committed install or upgrade drops the prepared record of its version; a
   p.dropPrepared(B);
   assert.equal(existsSync(record), false);
   p.dropPrepared(B);
+});
+
+test('a release directory is named by a release version: SemVer, no leading zeros, at most 64 characters', () => {
+  const vectors = JSON.parse(readFileSync(new URL('../../../../conformance/tables/release-versions.json', import.meta.url), 'utf8'));
+  // X.dev.N is no SemVer version, so no host package carries it.
+  for (const [version] of vectors.ordered) assert.equal(versionName(version), !/^\d+\.\d+\.\d+\.dev\./.test(version), version);
+  for (const version of ['00.3.0', '0.03.0', '0.3.00', '0.3.0+build.1', 'v0.3.0', '0.3', '0.3.0\n', `0.3.0-rc.${'1'.repeat(56)}`]) {
+    assert.equal(versionName(version), false, version);
+  }
+  assert.equal(versionName('0.3.0-rc.5-local.20261211T0930'), true);
 });

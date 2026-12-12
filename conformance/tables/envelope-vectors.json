@@ -1,0 +1,458 @@
+{
+ "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAHQJv6snWmpYbFMOWFc/wZzqAyts3A3ccm6p0Ll1EBUQ=\n-----END PUBLIC KEY-----\n",
+ "keyId": "dev-f9be0b5cb25813d7",
+ "cases": [
+  {
+   "name": "every expectation met",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app",
+    "version": "0.3.0-rc.4.dev.5"
+   },
+   "payload": {
+    "schema": 2,
+    "kind": "mac-app",
+    "channel": "rc",
+    "version": "0.3.0-rc.4.dev.5",
+    "published": "2026-12-11T06:25:00Z",
+    "file": "Polyforge.zip"
+   }
+  },
+  {
+   "name": "no expectation",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {},
+   "payload": {
+    "schema": 2,
+    "kind": "mac-app",
+    "channel": "rc",
+    "version": "0.3.0-rc.4.dev.5",
+    "published": "2026-12-11T06:25:00Z",
+    "file": "Polyforge.zip"
+   }
+  },
+  {
+   "name": "padded with whitespace to the size limit",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "padTo": 65536,
+   "payload": {
+    "schema": 2,
+    "kind": "mac-app",
+    "channel": "rc",
+    "version": "0.3.0-rc.4.dev.5",
+    "published": "2026-12-11T06:25:00Z",
+    "file": "Polyforge.zip"
+   }
+  },
+  {
+   "name": "another key name of this key, no key id expected",
+   "envelope": "{\"key\":\"rc-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "payload": {
+    "schema": 2,
+    "kind": "mac-app",
+    "channel": "rc",
+    "version": "0.3.0-rc.4.dev.5",
+    "published": "2026-12-11T06:25:00Z",
+    "file": "Polyforge.zip"
+   }
+  },
+  {
+   "name": "one byte over the size limit",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "padTo": 65537,
+   "error": "manifest-invalid",
+   "message": "Envelope exceeds 65536 bytes."
+  },
+  {
+   "name": "not JSON",
+   "envelope": "{",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Envelope is not JSON."
+  },
+  {
+   "name": "an array",
+   "envelope": "[]",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Envelope is not a JSON object."
+  },
+  {
+   "name": "an extra field",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\",\"note\":\"x\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Envelope must have exactly key, payload, signature (has key,note,payload,signature)."
+  },
+  {
+   "name": "no signature",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Envelope must have exactly key, payload, signature (has key,payload)."
+  },
+  {
+   "name": "an invalid key id",
+   "envelope": "{\"key\":\"Dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "signature-invalid",
+   "message": "Envelope key id is invalid."
+  },
+  {
+   "name": "a key id that is not a string",
+   "envelope": "{\"key\":7,\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "signature-invalid",
+   "message": "Envelope key id is invalid."
+  },
+  {
+   "name": "the key id of another key",
+   "envelope": "{\"key\":\"dev-0000000000000000\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "signature-invalid",
+   "message": "Envelope key dev-0000000000000000 is not this public key."
+  },
+  {
+   "name": "another key name of this key, another key id expected",
+   "envelope": "{\"key\":\"rc-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "signature-invalid",
+   "message": "Envelope key is rc-f9be0b5cb25813d7, expected dev-f9be0b5cb25813d7."
+  },
+  {
+   "name": "a payload that is not base64",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"@@@@\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Envelope payload is not base64."
+  },
+  {
+   "name": "a payload with a trailing newline",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\\n\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Envelope payload is not base64."
+  },
+  {
+   "name": "a signature with non-canonical padding bits",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DB==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Envelope signature is not canonical base64."
+  },
+  {
+   "name": "a short signature",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "signature-invalid",
+   "message": "Envelope signature is not 64 bytes."
+  },
+  {
+   "name": "a changed payload",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJFdmlsLnppcCJ9\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "signature-invalid",
+   "message": "Envelope signature does not verify."
+  },
+  {
+   "name": "signed by another key under this key id",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"BGOwStoAUy43F/MYA1nqNYtXaEfFG0oU/Usu4WMO13RmNySh3peZQdltsXgvXqM4X+WDDbe82NmxLpA6Xot8Bg==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "signature-invalid",
+   "message": "Envelope signature does not verify."
+  },
+  {
+   "name": "a payload that is not UTF-8",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"e/99\",\"signature\":\"pQeVnFIsHmd0MO5CqaXiCk5QGbOr4Sl1eISAQiVyW2e3kslliiju7VXQr8wvVITBqsW5yOin3HzFJ4bvDMoECg==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload is not UTF-8."
+  },
+  {
+   "name": "a payload that is not JSON",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"ew==\",\"signature\":\"m05E8S7gadyr3b6KDGtyO9Nwi+VV8G7meh/ZzbRShKvyLGLjaP6c3i5a+/v7ZAgUFGBQvMlcDEwAtRPlv/RpDw==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload is not JSON."
+  },
+  {
+   "name": "a payload that is an array",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"WzFd\",\"signature\":\"4lQl+uz8Rdtny+tdWDhXSrpSH5zHRlUy9dsqy6znFrPb3b8I0mZkZbiMltR5DHEV/clD8NgLNNauEUcbaNviDA==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload is not a JSON object."
+  },
+  {
+   "name": "schema 0",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjAsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"F4A38fv+784PmaVHQtW17uGxntURhlQuFwOJlfwW5IV05N3kgrRQdi1uaMOWClqZAeek4SPU7ou2OEMTgcEtBw==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload schema must be a positive integer."
+  },
+  {
+   "name": "schema as a string",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOiIyIiwia2luZCI6Im1hYy1hcHAiLCJjaGFubmVsIjoicmMiLCJ2ZXJzaW9uIjoiMC4zLjAtcmMuNC5kZXYuNSIsInB1Ymxpc2hlZCI6IjIwMjYtMTItMTFUMDY6MjU6MDBaIiwiZmlsZSI6IlBvbHlmb3JnZS56aXAifQ==\",\"signature\":\"0xAIegA/Rvy6kRSjkuU/QwDhLRiKr0i5P0977fW4DbdXnuczjxZq/yPJIEALP4kDrzzmqJm/AMgy93ghTq3bBw==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload schema must be a positive integer."
+  },
+  {
+   "name": "no schema",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJraW5kIjoibWFjLWFwcCIsImNoYW5uZWwiOiJyYyIsInZlcnNpb24iOiIwLjMuMC1yYy40LmRldi41IiwicHVibGlzaGVkIjoiMjAyNi0xMi0xMVQwNjoyNTowMFoiLCJmaWxlIjoiUG9seWZvcmdlLnppcCJ9\",\"signature\":\"aPdUKhT/0S2zNCyxrD42TmDewfUMw0Y3+3qq5ZgqijKig6aqIzKtV4e4V17TFNENh2ds0XG3HNzaazJmUnyVBA==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload schema must be a positive integer."
+  },
+  {
+   "name": "no kind",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImNoYW5uZWwiOiJyYyIsInZlcnNpb24iOiIwLjMuMC1yYy40LmRldi41IiwicHVibGlzaGVkIjoiMjAyNi0xMi0xMVQwNjoyNTowMFoiLCJmaWxlIjoiUG9seWZvcmdlLnppcCJ9\",\"signature\":\"LjDxgUXc1h7CW/AwMQhuFboSO+3/XUI1YeKMnyBIY5izQk8bBr8woXySlkNTVpAjad1Iy+aAHjcIq/rwEhGWBw==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload kind is missing or invalid."
+  },
+  {
+   "name": "no channel",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"SWJcS5FbT9KLUqDLJdwOOEJfrPDH8YNRhBM3JTxmxuJcdoFmmmZ9XWe28CkAMcUQOLv5lq8aJxkUeLB3TB49Dw==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload channel is missing or invalid."
+  },
+  {
+   "name": "an upper-case channel",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6IlJDIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"f+Djo7cGfa6I5FUTDwB1LbC359U0ou5eyIDy/XEmrmaxVlbkeUHihhrscMfmhMof2jEdIrHL1xZFxosKZLpjAA==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload channel is missing or invalid."
+  },
+  {
+   "name": "no version",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwicHVibGlzaGVkIjoiMjAyNi0xMi0xMVQwNjoyNTowMFoiLCJmaWxlIjoiUG9seWZvcmdlLnppcCJ9\",\"signature\":\"xLQcXphhbKpguuKgCO1ObMYvjihcWvVqyw3VP2tK0aNIY1ggV8rR9M7hljt6hvLuyN1OVkXqSbZBlU2aGQecCQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload version is missing or invalid."
+  },
+  {
+   "name": "a version with v",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6InYwLjMuMCIsInB1Ymxpc2hlZCI6IjIwMjYtMTItMTFUMDY6MjU6MDBaIiwiZmlsZSI6IlBvbHlmb3JnZS56aXAifQ==\",\"signature\":\"lnt/DwOi84B3ifzGHFoTwkKtUcppGCDPY0ADxPkFX2ifTxR56mUesOCrq1WtExPWjecTXsNIf579f23kN3cWAg==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload version is missing or invalid."
+  },
+  {
+   "name": "a version with a leading zero",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMDMuMCIsInB1Ymxpc2hlZCI6IjIwMjYtMTItMTFUMDY6MjU6MDBaIiwiZmlsZSI6IlBvbHlmb3JnZS56aXAifQ==\",\"signature\":\"cKruNyaTyjwcME97naEjPjJGD+Q3lSvhPQoX9gUnDmIIz1D8CwJOGHLr0PpuOtQr/kys2Y0Jfju0ixeB7GQhDg==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload version is missing or invalid."
+  },
+  {
+   "name": "a version with build metadata",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wKzEiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"73iSQ7QR7C1vTADwT2a7KR6mDEwfcboJ+7oq5PQokDYL3J5ppbV9s9WP4kTmAeYasNJ60rYoQNQFRaV2uH1lDw==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload version is missing or invalid."
+  },
+  {
+   "name": "no published",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJmaWxlIjoiUG9seWZvcmdlLnppcCJ9\",\"signature\":\"P7lDYN0aRq+rIelZwT03ZMBJXx0Nxh22Vqcl1cG4+FwLvUo1qNSaXycuw3O8V5wM4uJJBQhInAGQCK+gZe1TAg==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload published must be a UTC time like 2026-12-20T03:00:00Z."
+  },
+  {
+   "name": "published with an offset",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTIwVDAzOjAwOjAwKzA4OjAwIiwiZmlsZSI6IlBvbHlmb3JnZS56aXAifQ==\",\"signature\":\"N7Kvs/vx5/mB4ZtCP3o6BjI5+q8y1dplgpdXfC1GN+TxLWs4H0ueDiLpkgsu1h0RXABYEanbQQ4xTnPsXvfPAg==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload published must be a UTC time like 2026-12-20T03:00:00Z."
+  },
+  {
+   "name": "published with milliseconds",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTIwVDAzOjAwOjAwLjAwMFoiLCJmaWxlIjoiUG9seWZvcmdlLnppcCJ9\",\"signature\":\"EM5BoiYFpLegRNJa/CJ1wphSPm1C4kok0K1ukESadqBcqOabUbfMX4p2ffYSjdyC3hgrLLbjvZf6WLOtl4GsCg==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload published must be a UTC time like 2026-12-20T03:00:00Z."
+  },
+  {
+   "name": "published on a day that does not exist",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTAyLTMwVDAzOjAwOjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"cDMQyNKbl18N4rWPKGSiSGZN0uVlSTRHOXRtgGBJ0pGsv0RPbRBJLuXTMHqG+brnssqGpnw9H5Pcng8UHDpyDw==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload published must be a UTC time like 2026-12-20T03:00:00Z."
+  },
+  {
+   "name": "another channel than expected",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "release",
+    "kind": "mac-app"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload channel is \"rc\", expected \"release\"."
+  },
+  {
+   "name": "another kind than expected",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "native-host"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload kind is \"mac-app\", expected \"native-host\"."
+  },
+  {
+   "name": "another version than expected",
+   "envelope": "{\"key\":\"dev-f9be0b5cb25813d7\",\"payload\":\"eyJzY2hlbWEiOjIsImtpbmQiOiJtYWMtYXBwIiwiY2hhbm5lbCI6InJjIiwidmVyc2lvbiI6IjAuMy4wLXJjLjQuZGV2LjUiLCJwdWJsaXNoZWQiOiIyMDI2LTEyLTExVDA2OjI1OjAwWiIsImZpbGUiOiJQb2x5Zm9yZ2UuemlwIn0=\",\"signature\":\"1j9faGPsJcACSd+H3CgDlYq/Gu9qaIQbG7E0j/46+JOgCyIjbwCOoildnBZ3Oy3QeZQkA/EohhS3c+eEoBR4DQ==\"}",
+   "expect": {
+    "keyId": "dev-f9be0b5cb25813d7",
+    "channel": "rc",
+    "kind": "mac-app",
+    "version": "0.3.0-rc.4"
+   },
+   "error": "manifest-invalid",
+   "message": "Payload version is \"0.3.0-rc.4.dev.5\", expected \"0.3.0-rc.4\"."
+  }
+ ]
+}

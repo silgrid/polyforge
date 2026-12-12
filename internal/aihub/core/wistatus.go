@@ -116,15 +116,6 @@ func isHeldStatus(status string) bool {
 	return false
 }
 
-// waitingOnFor answers the waiting_on a status implies: owner while the
-// next move is a person's (needs_owner, parked), else none.
-func waitingOnFor(status string) any {
-	if status == api.StatusNeedsOwner || status == api.StatusParked {
-		return "owner"
-	}
-	return nil
-}
-
 // terminalSQL is the terminal set as an SQL list, for queries that keep
 // it inline.
 const terminalSQL = `('done','failed','canceled')`

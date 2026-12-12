@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
+import { harnessEfforts } from '@polyforge/shared';
 import type { CatalogModel, HarnessPicks } from '@polyforge/shared';
 import { errorText } from '../shared/contract.ts';
 import type { JobCandidate, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
-import { harnessEfforts, parseCandidate } from '../shared/jobs-wire.ts';
+import { parseCandidate } from '../shared/jobs-wire.ts';
 import { dateMinute } from './format.ts';
 import { writeRefused } from './host-login.ts';
 import { SessionModelControls } from './SessionModelControls.tsx';

@@ -9,7 +9,7 @@ import { createPublicKey, verify } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { maxEnvelopeBytes, openEnvelope as openSignedEnvelope, releaseVersion } from '@polyforge/shared';
+import { maxEnvelopeBytes, newerRelease, openEnvelope as openSignedEnvelope, releaseVersion } from '@polyforge/shared';
 import type { ChannelPayload } from '@polyforge/shared';
 import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel } from '../shared/client-app-bridge.ts';
 import type { UpdateChannel } from '../shared/client-app-bridge.ts';
@@ -117,6 +117,22 @@ export async function fetchEnvelope(fetch: ChannelFetch, path: string, expect: {
   if (status === 404) return null;
   if (status !== 200) throw new Error(`The channel answered HTTP ${status}.`);
   return openEnvelope(body, expect, channel);
+}
+
+/**
+ * The newest payload `accept` takes among the envelopes at `path` on `channels`, with its channel; the earlier channel
+ * wins a tie. A channel without the file (404) or with a payload `accept` refuses is passed over; any other failure,
+ * `accept` throwing included, throws. Undefined when none is left.
+ */
+export async function newestOnChannels(fetch: ChannelFetch, channels: readonly Channel[], path: string, kind: string,
+  accept: (payload: ChannelPayload) => boolean): Promise<{ payload: ChannelPayload; channel: Channel } | undefined> {
+  let newest: { payload: ChannelPayload; channel: Channel } | undefined;
+  for (const channel of channels) {
+    const payload = await fetchEnvelope(fetch, path, { kind }, channel);
+    if (!payload || !accept(payload)) continue;
+    if (!newest || newerRelease(payload.version, newest.payload.version)) newest = { payload, channel };
+  }
+  return newest;
 }
 
 /**

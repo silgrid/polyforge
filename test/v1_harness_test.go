@@ -890,9 +890,8 @@ type v1Daemon struct {
 	// every state read goes through the pf CLI (engine_host_test.go).
 	up         bool
 	waitedExit chan error
-	serverURL  string   // --server override (optServerURL)
-	projects   []string // the projects its workspace maps (optProjects); none = v1Project alone
-	pulls      bool     // `pf ops pull` every second while it runs (optAuto)
+	serverURL  string // --server override (optServerURL)
+	pulls      bool   // `pf ops pull` every second while it runs (optAuto)
 	pullStop   chan struct{}
 	entry      engineHost // the station this daemon runs instead of the run's underTest (optEntry)
 }
@@ -1033,20 +1032,10 @@ func optServerURL(url string) daemonOpt {
 	return func(d *v1Daemon) { d.serverURL = url }
 }
 
-// optProjects maps the daemon's workspace to projects instead of
-// v1Project alone (each must exist on the install).
-func optProjects(projects ...string) daemonOpt {
-	return func(d *v1Daemon) { d.projects = projects }
-}
-
 // configPath writes the daemon's cli.toml: the workspace mapping
 // (mappingConfigPath) and the [daemon] keys of optDaemonKeys.
 func (d *v1Daemon) configPath() string {
-	projects := d.projects
-	if len(projects) == 0 {
-		projects = []string{v1Project}
-	}
-	path := mappingConfigPath(d.t, d.workspace, projects)
+	path := mappingConfigPath(d.t, d.workspace, []string{v1Project})
 	if len(d.daemonKeys) == 0 && len(d.hostChain) == 0 {
 		return path
 	}
@@ -2097,17 +2086,6 @@ func releaseHold(t *testing.T, dir string) {
 	if err := os.WriteFile(filepath.Join(dir, "release"), nil, 0o644); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// replyOwner relays the owner's words to the step's agent through the
-// real CLI (`pf answer --text`) and asserts the relay recorded them.
-func replyOwner(t *testing.T, d *v1Daemon, wi, text string) string {
-	t.Helper()
-	out := d.pf(t, "answer", wi, "--text", text, "--by", "usr_root")
-	if !strings.Contains(out, "recorded for step") {
-		t.Fatalf("pf answer: %q", out)
-	}
-	return out
 }
 
 // premisesRun is the envelope commands a step's round runs when charged

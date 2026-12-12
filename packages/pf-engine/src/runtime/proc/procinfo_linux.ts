@@ -3,6 +3,7 @@
 // parser (procargs.go) are not ported. Every read is async (F1 convention 1).
 
 import { readFile, readdir, readlink, stat } from 'node:fs/promises';
+import { parseProcStat } from '@polyforge/pf-core/proc';
 
 /** The procfs mount. */
 export const procRoot = '/proc';
@@ -15,10 +16,7 @@ export interface ProcStat {
   start: number;
 }
 
-/**
- * Parses one /proc/<pid>/stat read; null when it is unreadable or malformed. The comm field may contain
- * spaces inside parentheses, so the split happens after the LAST ')'.
- */
+/** One /proc/<pid>/stat read; null when it is unreadable or malformed. */
 export async function procStat(pid: number): Promise<ProcStat | null> {
   let s: string;
   try {
@@ -26,13 +24,11 @@ export async function procStat(pid: number): Promise<ProcStat | null> {
   } catch {
     return null;
   }
-  const idx = s.lastIndexOf(')');
-  if (idx < 0 || idx + 2 > s.length) return null;
-  const fields = s.slice(idx + 2).split(/[ \t\n\v\f\r]+/).filter((f) => f !== '');
-  if (fields.length < 20) return null;
-  const ppid = parseInt64(fields[1]!), pgrp = parseInt64(fields[2]!), start = parseInt64(fields[19]!);
+  const f = parseProcStat(s);
+  if (f === null) return null;
+  const ppid = parseInt64(f.ppid), pgrp = parseInt64(f.pgrp), start = parseInt64(f.start);
   if (ppid === null || pgrp === null || start === null) return null;
-  return { state: fields[0]!, ppid, pgrp, start };
+  return { state: f.state, ppid, pgrp, start };
 }
 
 /** Go's strconv.ParseInt(s, 10, 64) for the decimal fields of a stat line (null = a parse error). */

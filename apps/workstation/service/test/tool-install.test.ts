@@ -10,10 +10,11 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import {
-  download, fetchBytes, linuxArch, networkReason, passEnv, processStat, proxyKeys, readCapped, reapRecorded, redactedTail, runFile,
+  download, fetchBytes, linuxArch, networkReason, passEnv, proxyKeys, readCapped, reapRecorded, redactedTail, runFile,
   runLong, signalGroup, StepFailure, urlCredentials,
 } from '../tool-install.ts';
 import type { Origin } from '../tool-install.ts';
+import { procStat } from '../pi-extensions/common.ts';
 
 const linux = { skip: process.platform !== 'linux' && 'needs /proc and process groups', timeout: 30_000 };
 const origin: Origin = { host: 'example.test', name: 'Example', size: bytes => `${bytes} 字节`, stallHint: true };
@@ -168,7 +169,7 @@ test('runFile: exit codes, the time limit, a missing file', async () => {
 
 /** Whether `pid` still runs (a zombie counts as gone). */
 function running(pid: number): boolean {
-  const stat = processStat(pid);
+  const stat = procStat(pid);
   return !!stat && stat.state !== 'Z' && stat.state !== 'X';
 }
 
@@ -211,9 +212,9 @@ function family() {
   return { child, grandchild };
 }
 
-test('processStat and signalGroup: the whole process group goes, not only the child', linux, async t => {
-  assert.equal(processStat(process.pid)?.state, 'R');
-  assert.equal(processStat(2 ** 22 + 1), undefined);
+test('procStat and signalGroup: the whole process group goes, not only the child', linux, async t => {
+  assert.equal(procStat(process.pid)?.state, 'R');
+  assert.equal(procStat(2 ** 22 + 1), null);
   const { child, grandchild } = family();
   const pid = await grandchild;
   t.after(() => { try { process.kill(-child.pid!, 'SIGKILL'); } catch { /* gone */ } });
@@ -237,7 +238,7 @@ test('reapRecorded kills a recorded group only while the pid is still that proce
   assert.equal(reapRecorded(pidFile), undefined);
   assert.equal(existsSync(pidFile), false);
   assert.ok(running(pid) && running(child.pid!));
-  writeFileSync(pidFile, JSON.stringify({ pid: child.pid, start: processStat(child.pid!)!.start }));
+  writeFileSync(pidFile, JSON.stringify({ pid: child.pid, start: procStat(child.pid!)!.start }));
   assert.equal(reapRecorded(pidFile), child.pid);
   assert.equal(existsSync(pidFile), false);
   await until(() => !running(pid));
@@ -269,7 +270,7 @@ test('runLong: output, the pid record while it runs, and its group stopped on ca
   } });
   await until(() => grandchild > 0 && existsSync(pidFile));
   const recorded = JSON.parse(readFileSync(pidFile, 'utf8'));
-  assert.equal(recorded.start, processStat(recorded.pid)?.start);
+  assert.equal(recorded.start, procStat(recorded.pid)?.start);
   abort.abort();
   const end = await within('cancel', cancelled);
   assert.equal(end.timedOut, false);
@@ -305,7 +306,7 @@ test('runLong: cancel and timeout reach the group after its leader exited, SIGKI
     await until(() => existsSync(pidFile));
     const leader = Number(JSON.parse(readFileSync(pidFile, 'utf8')).pid);
     leaders.push(leader);
-    await until(() => processStat(leader) === undefined && groupMembers(leader).length > 0);
+    await until(() => procStat(leader) === null && groupMembers(leader).length > 0);
     return leader;
   };
   // Within SIGKILL's two seconds plus room for a loaded machine, far short of the member's 30 s.

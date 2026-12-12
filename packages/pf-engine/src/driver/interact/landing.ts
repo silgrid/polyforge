@@ -11,7 +11,7 @@ import type { driver } from '../../seams/index.ts';
 import { currentSpawnN, fact, snapshot } from '../loop/index.ts';
 import { TransLeaseMark, TransLeaseReentry, emit, leaseInterval, now, stepBlockedPrefix, transition, type DriverCore } from '../state/index.ts';
 import { WrappedError } from '@polyforge/pf-core/errors';
-import { sleepFor } from './internal.ts';
+import { abortableSleep } from '@polyforge/pf-core/wait';
 
 /** Go's `hold.(leaseCycleInfo)`: the optional face a station lease group implements. */
 function cycleInfoOf(hold: driver.IntervalLease): driver.LeaseCycleInfo | null {
@@ -153,7 +153,12 @@ export async function consumeLeaseReentry(d: DriverCore): Promise<boolean> {
  * aborts (the caller aborts it when the dispatch ends). Never rejects.
  */
 export async function watchLease(d: DriverCore, run: driver.StepRun, hold: driver.IntervalLease | null, stop: AbortSignal): Promise<void> {
-  while (await sleepFor(1000, stop)) {
+  for (;;) {
+    try {
+      await abortableSleep(1000, stop);
+    } catch {
+      return;
+    }
     if (hold !== null && hold.err() !== null) {
       try {
         await run.terminate(5000);

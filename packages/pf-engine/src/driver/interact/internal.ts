@@ -9,25 +9,6 @@ export function errText(err: unknown): string {
   return errorText(err);
 }
 
-/**
- * Go's `time.Sleep`-in-a-select: resolves true after ms, or false as soon as signal aborts (an already-aborted
- * signal resolves false at once). The timer never outlives the wait.
- */
-export function sleepFor(ms: number, signal: AbortSignal): Promise<boolean> {
-  if (signal.aborted) return Promise.resolve(false);
-  return new Promise<boolean>((resolve) => {
-    const onAbort = (): void => {
-      clearTimeout(t);
-      resolve(false);
-    };
-    const t = setTimeout(() => {
-      signal.removeEventListener('abort', onAbort);
-      resolve(true);
-    }, Math.max(0, ms));
-    signal.addEventListener('abort', onAbort, { once: true });
-  });
-}
-
 /** Go's errors.Is against a sentinel: target on err's `cause` chain (err included), by identity; cycles end. */
 export function hasCause(err: unknown, target: Error): boolean {
   const seen = new Set<unknown>();

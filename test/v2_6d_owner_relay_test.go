@@ -90,15 +90,6 @@ func v26cPfStderr(t *testing.T, inst *v1Install, sock string, args ...string) (i
 	return code, stderr.String()
 }
 
-func hasPID(pids []int, pid int) bool {
-	for _, p := range pids {
-		if p == pid {
-			return true
-		}
-	}
-	return false
-}
-
 // v26cEvents answers the daemon's durable events of wi (any rig: the
 // Cell's events dir under dataDir).
 func v26cEvents(t *testing.T, dataDir, wi string) []protocol.EventEntry {
@@ -112,14 +103,6 @@ func v26cEvents(t *testing.T, dataDir, wi string) []protocol.EventEntry {
 		if json.Unmarshal([]byte(line), &e) == nil && e.WI == wi {
 			out = append(out, e)
 		}
-	}
-	return out
-}
-
-func v26cKinds(evs []protocol.EventEntry) []string {
-	var out []string
-	for _, e := range evs {
-		out = append(out, e.Kind)
 	}
 	return out
 }

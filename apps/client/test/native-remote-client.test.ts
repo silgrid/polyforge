@@ -421,6 +421,14 @@ test('background preparation unpacks the newest newer version and records it in 
   assert.equal(await flow.prepared(), null);
 });
 
+test('preparation takes the newer of the newest developer build and the channel\'s; a tie goes to the channel', async () => {
+  const f = updateFixture();
+  f.deps.catalogue = async () => ({ ...candidate, version: '0.3.0-rc.5' });
+  assert.deepEqual(await new NativeRemote(f.deps).prepareUpdate(), { version, source: { type: 'dev' } });
+  f.deps.catalogue = async () => ({ ...candidate, version });
+  assert.deepEqual(await new NativeRemote(f.deps).prepareUpdate(), { version, source: { type: 'channel', channel: 'rc' } });
+});
+
 test('preparation skips versions not newer than the current one and an upgrade the host last rolled back', async () => {
   const f = updateFixture();
   f.deps.catalogue = async () => ({ ...candidate, version: '0.3.0-rc.4' });

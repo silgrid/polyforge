@@ -30,18 +30,12 @@ import (
 // remoteRefused is V/workstation/service/origins.ts remoteRefused, verbatim.
 const remoteRefused = "对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 → 主机 → 对外访问」中放宽为 tailnet 所有成员。"
 
-// remoteReconnecting is V/workstation/service/station.ts remoteReconnecting, verbatim.
-const remoteReconnecting = "主机正在重新连接 Tailscale，请稍后重试。"
-
 func main() {
 	dir := flag.String("dir", "/tmp/e2e-forward", "tsnet state dir")
 	hostname := flag.String("hostname", "station", "tailnet hostname")
 	control := flag.String("control", "", "control URL (Headscale)")
 	target := flag.String("to", "", "station base URL, e.g. http://172.31.226.1:30192")
 	allow := flag.String("allow-login", "", "D2: only this Tailscale login passes (empty = no check)")
-	// While this file exists every request gets the station's 503 remote-reconnecting with Retry-After 2
-	// (V/workstation/service/station.ts, 对外访问 reconnecting during a version switch): AND4's retry E2E.
-	unavailable := flag.String("unavailable-file", "", "answer 503 remote-reconnecting while this file exists")
 	// ANDLOAD: the owner's phone loaded the host page at 12–25 KB/s. While this file holds N > 0, every response body
 	// goes out at N bytes/s in total (all connections share one budget, like one radio link); N = 0 holds every body
 	// (a stalled link); no file or an empty one: full speed. Read again every 250 ms, so a test changes it mid-load.
@@ -93,16 +87,6 @@ func main() {
 		login := "?"
 		if who, err := lc.WhoIs(r.Context(), r.RemoteAddr); err == nil && who.UserProfile != nil {
 			login = who.UserProfile.LoginName
-		}
-		if *unavailable != "" {
-			if _, err := os.Stat(*unavailable); err == nil {
-				log.Printf("503 unavailable %s %s", r.Method, r.URL.Path)
-				w.Header().Set("Content-Type", "application/json; charset=utf-8")
-				w.Header().Set("Retry-After", "2")
-				w.WriteHeader(http.StatusServiceUnavailable)
-				json.NewEncoder(w).Encode(map[string]string{"error": remoteReconnecting, "code": "remote-reconnecting"})
-				return
-			}
 		}
 		if *allow != "" && login != *allow {
 			log.Printf("D2 refused %s %s login=%s", r.Method, r.URL.Path, login)

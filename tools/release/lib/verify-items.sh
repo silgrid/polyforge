@@ -131,9 +131,11 @@ verify_item() {
     segfetch-test) inputs apps/site/segfetch.sh "${SITE_SEGFETCH_TESTS[@]}" apps/site/test/test-server.mjs "${GATE_STATION[@]}" \
         "${GATE_NETNS[@]}" &&
       sub segfetch-test "$apps" "${netns[@]}" bash -c 'site/test/segfetch.test.sh' ;;
-    # build.mjs inlines site/segfetch.sh and verifies with the release kit's lib/envelope.mjs; its test reads the brand
+    # build.mjs inlines site/segfetch.sh, verifies with the release kit's lib/envelope.mjs (packages/shared/src reads the
+    # envelope) and admits versions by the shared release order; its test reads the shared vectors, the brand
     # master (the page accent), docs/ headings the page links to, and the VM stage and Caddy site-publishing rules.
-    site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'apps/brand/*' 'docs/*' \
+    site-test) inputs 'apps/site/*' tools/release/lib/envelope.mjs 'packages/shared/src/*' conformance/tables/release-versions.json \
+        'apps/brand/*' 'docs/*' \
         tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${SITE_SEGFETCH_TESTS[@]}" &&
       sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;

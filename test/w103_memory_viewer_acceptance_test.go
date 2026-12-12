@@ -248,16 +248,6 @@ func w103Seed(t *testing.T, inst *v1Install, project, typ, prefix, content strin
 	return ids
 }
 
-func w103HasTitle(body, prefix string, n int) int {
-	found := 0
-	for i := 0; i < n; i++ {
-		if strings.Contains(body, fmt.Sprintf("%s %02d", prefix, i)) {
-			found++
-		}
-	}
-	return found
-}
-
 // w103WebMemRow is one /web/api/memories row.
 type w103WebMemRow struct {
 	ID         string   `json:"id"`

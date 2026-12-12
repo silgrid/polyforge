@@ -164,10 +164,6 @@ func (w *deliverWorld) calls(prefix string) int {
 // the feature branch; literalBranch spells it out before the plan is
 // written (the driver reads pushes literally).
 
-func dPre(repo string) string {
-	return `set -e; cap="$PWD"; mkdir -p artifacts; cd repos/` + repo + `; `
-}
-
 // literalBranch spells the feature branch out in scripted commands.
 func literalBranch(branch string, cmds ...string) []string {
 	out := make([]string, len(cmds))
@@ -175,15 +171,6 @@ func literalBranch(branch string, cmds ...string) []string {
 		out[i] = strings.ReplaceAll(c, "$b", branch)
 	}
 	return out
-}
-
-// newDeliverWI files a WI on bundle with an empty plan and answers it and
-// its feature branch (the plan is written once the branch is known).
-func newDeliverWI(t *testing.T, inst *v1Install, goal, bundle string) (string, string) {
-	t.Helper()
-	inst.keepDeliver = true
-	wi := newWIWithBundle(t, inst, goal, bundle, nil)
-	return wi, "polyforge/" + wiPathName(t, inst, wi)
 }
 
 func startDeliverDaemon(t *testing.T, inst *v1Install, w *deliverWorld, wi string) *v1Daemon {

@@ -13,7 +13,7 @@ import subprocess
 import sys
 import zipfile
 
-HOOK_STRINGS = [b"pf.control", b"pf.relogin", b"pf.preview", b"pf.keepAlive", b"pf.bgCloseSec", b"pf.tsMode", b"pf.tsLogin",
+HOOK_STRINGS = [b"pf.control", b"pf.preview", b"pf.keepAlive", b"pf.bgCloseSec", b"pf.tsMode", b"pf.tsLogin",
                 b"pf.diag", b"pf.qrImage", b"pf.theme", b"test-ca.pem", b"TestHookActivity", b"RedroidApp"]
 ok = True
 

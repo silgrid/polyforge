@@ -9,7 +9,7 @@
 
 import { readdirSync, statSync, mkdirSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { claudeEfforts, piEfforts } from '@polyforge/shared';
+import { readCandidate } from '@polyforge/shared';
 import type { Catalog, HarnessPicks } from '@polyforge/shared';
 import { HttpError, json, readJson, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -127,19 +127,9 @@ function mtime(path: string): number | undefined {
 
 /** A `<harness>:<model>[:<effort>]` candidate as session picks, or undefined when it does not read. */
 export function candidatePicks(candidate: string): { harness: Harness; requested: HarnessPicks; model: string } | undefined {
-  const colon = candidate.indexOf(':');
-  if (colon < 0) return;
-  const harness = candidate.slice(0, colon).trim();
-  if (harness !== 'pi' && harness !== 'claude') return;
-  let model = candidate.slice(colon + 1).trim();
-  let effort: string | undefined;
-  const last = model.lastIndexOf(':');
-  const efforts: readonly string[] = harness === 'pi' ? piEfforts : claudeEfforts;
-  if (last >= 0 && efforts.includes(model.slice(last + 1).trim())) {
-    effort = model.slice(last + 1).trim();
-    model = model.slice(0, last).trim();
-  }
-  if (!model) return;
+  const read = readCandidate(candidate, { efforts: 'harness', strict: false });
+  if (!read.ok) return;
+  const { harness, model, effort } = read;
   const slash = harness === 'pi' ? model.indexOf('/') : -1;
   const ref = slash > 0 ? { provider: model.slice(0, slash), id: model.slice(slash + 1) } : { id: model };
   if (!ref.id) return;

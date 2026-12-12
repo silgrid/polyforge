@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/pf-core/config';
-import { nameProviders, piEfforts } from '@polyforge/shared';
+import { nameProviders, readCandidate } from '@polyforge/shared';
 import type { Catalog } from '@polyforge/shared';
 import { piCatalog } from './adapters/pi-options.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
@@ -254,13 +254,6 @@ function workflowsFrom(doc: ReturnType<typeof record>) {
   return workflows;
 }
 
-/** The harness and model of one `<harness>:<model>[:<effort>]` candidate, split as pf's harness.ParseCandidate does. */
-function candidateModel(candidate: string) {
-  const [harness, ...parts] = candidate.split(':');
-  if (parts.length > 1 && piEfforts.includes(parts.at(-1)!.trim())) parts.pop();
-  return { harness: harness.trim(), model: parts.join(':').trim() };
-}
-
 /**
  * Where the host default chain and the workspace's lane steps (their own candidates and every project's
  * effective chain) name each of one provider's Pi models, as `pi:<provider>/<id>` or the bare `pi:<id>`, by model ID.
@@ -273,8 +266,8 @@ function modelReferencesFrom(tierDoc: ReturnType<typeof record>, workflowDoc: Re
   if (!tiers || !workflows) return;
   return new Map(ids.map(id => {
     const names = (list: readonly string[] | undefined) => list?.some(candidate => {
-      const { harness, model } = candidateModel(candidate);
-      return harness === 'pi' && (model === `${provider}/${id}` || model === id);
+      const read = readCandidate(candidate, { strict: false });
+      return read.ok && read.harness === 'pi' && (read.model === `${provider}/${id}` || read.model === id);
     });
     const references = new Set<string>();
     if (names(tiers.find(tier => tier.id === 'default')?.candidates)) references.add('主机默认回退链');

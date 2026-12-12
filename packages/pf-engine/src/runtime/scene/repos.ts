@@ -19,13 +19,14 @@ import * as path from 'node:path';
 import { CapsuleJSON, DirRepos, Identity } from '@polyforge/pf-core/capsule';
 import { ERROR_CODES, decode, type api } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { abortableSleep } from '@polyforge/pf-core/wait';
 import {
   CarrierAlerts, EventTaskWIPNotApplied, eventDetail, fetchTaskRef, fetchTaskWIP, isTransientRemoteFailure,
   snapshotTaskRepos, taskRefName, taskWIPRefName, type Opts,
 } from '../../gitops/index.ts';
 import { command, env as taskrepoEnv } from '../../taskrepo/index.ts';
 import type { JobCore, RuntimeCore } from '../state/index.ts';
-import { logf, removeAll, sleep } from './goutil.ts';
+import { logf, removeAll } from './goutil.ts';
 import { compareGo, formatDurationMs, fields, goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 
 /** Test seams (Go's package variables): not part of the frozen surface. */
@@ -175,7 +176,9 @@ export async function restoreTaskRepoState(r: RuntimeCore, signal: AbortSignal |
   const base = reposSeams.carrierFetchBackoffMs;
   for (let wait = base; err !== null && isTransientRemoteFailure(err) && wait <= 4 * base; wait *= 2) {
     logf(`runtime: ${j.wi}: repo ${name}: carrier ${ref} fetch failed, retrying in ${formatDurationMs(wait)}: ${errorText(err)}`);
-    if (!(await sleep(wait, signal))) throw new WrappedError(`carrier ${ref} fetch failed: `, err);
+    await abortableSleep(wait, signal ?? undefined).catch(() => {
+      throw new WrappedError(`carrier ${ref} fetch failed: `, err);
+    });
     await fetch();
   }
   if (err !== null) throw new WrappedError(`carrier ${ref} fetch failed: `, err);
