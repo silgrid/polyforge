@@ -5,6 +5,7 @@ import type { PiExtensionStatus } from '../picompat/index.ts';
 
 export interface RuntimeInput {
   dispatch?: import('../driver.ts').Dispatch;
+  onRecord?(line: string): void;
   id: string;
   cwd: string;
   stateDir: string;

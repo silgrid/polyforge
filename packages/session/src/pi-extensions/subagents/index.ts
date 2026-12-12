@@ -26,12 +26,13 @@ export const SUBAGENT_TOOLS = [AGENT_TOOL_NAME, STEER_TOOL_NAME, RESULT_TOOL_NAM
 
 /** The tool description's list of types, read when the extension loads (PROTOCOL.md §10). */
 const TYPE_LINE_MAX = 300;
-function typeLines(root: string): string[] {
-  const catalog = loadProfiles(root);
+function typeLines(root: string, step: boolean): string[] {
+  const catalog = loadProfiles(root, step);
   const lines = [...catalog.profiles.values()].map(profile => {
     const line = `- ${profile.name}: ${profile.description}`;
     return line.length > TYPE_LINE_MAX ? `${line.slice(0, TYPE_LINE_MAX - 1)}…` : line;
   });
+  if (step) return lines;
   return [
     ...lines,
     `Custom types are Markdown files in ${catalog.dir || `${root}/agents`} (managed in Polyforge: 设置 → Harness → 子代理); a type added or changed there applies from the next Agent call, and an unknown or invalid one fails with the list of available types.`,
@@ -45,8 +46,9 @@ function typeLines(root: string): string[] {
 export function registerSubagents(pi: PiApi, options: Omit<SubagentsOptions, 'pi'> & { hostEnv?: NodeJS.ProcessEnv } = {}): Subagents | undefined {
   const { hostEnv = process.env, ...rest } = options;
   if (hostEnv[SUBAGENT_ENV] === '1') return undefined;
-  const agents = createSubagents({ ...rest, pi });
-  const types = typeLines(dirname(agents.agentsDir));
+  const env = rest.env ?? hostEnv;
+  const agents = createSubagents({ ...rest, pi, env });
+  const types = typeLines(dirname(agents.agentsDir), env.PF_STEP !== undefined);
 
   pi.registerTool({
     name: AGENT_TOOL_NAME,

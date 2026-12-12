@@ -193,7 +193,7 @@ class PiRuntime implements Runtime {
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
     const agents = dispatch?.kind === 'step';
     const restricted = ['--no-extensions', '--no-skills', '--no-context-files', '--tools',
-      ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...(agents ? SUBAGENT_TOOLS : [])].join(','),
+      agents ? ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...SUBAGENT_TOOLS].join(',') : 'read,grep,find,ls,bash',
       ...(agents ? ['-e', fileURLToPath(new URL('../pi-extensions/subagents/index.ts', import.meta.url))] : []),
       ...(dispatch?.env.PF_STEP_ACCESS ? ['-e', bundledPolicy] : [])];
     const launch = { command: binary, args: [
@@ -210,7 +210,10 @@ class PiRuntime implements Runtime {
         : { ...childEnv(), ...variables, ...input.env, ...hosted?.env, ...policyEnv, [sessionMarker]: input.id }, stdio: 'pipe', windowsHide: true });
     this.child.once('exit', (code, signal) => { this.exitStatus = { code, signal }; });
     // The end of stderr is the exit's diagnostic.
-    this.frames = attachPi(this.child, record => this.read(record), {
+    this.frames = attachPi(this.child, (record, line) => {
+      input.onRecord?.(line);
+      this.read(record);
+    }, {
       maxLineBytes: rpcLineLimit, stderrBytes: 2048,
       log: text => console.warn(`[pi] ${text}`),
       onOverlong: () => { if (!this.closing) this.shutdown(new Error('Pi RPC record exceeds the size limit')); },

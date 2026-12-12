@@ -21,4 +21,19 @@ not a request. No new network operation is mounted here.
 - `history(principal, {id, tail?, before?})` yields a `RecordPage` from
   `@polyforge/session/model`. Page cursors describe raw entries, not rendered
   row counts. `list(principal)` and `contextUsage(principal, {id})` also work
-  when the harness is down.
+  when the harness is down. `RecordView` and `RowView` in `packages/ui/src/session`
+  take the same rows and three render functions (message, tool and notice). The
+  caller supplies navigation, pagination and the existing action handlers.
+- `tasks.run(principal, { harness, cwd, text, env, requested?, maxTokens? }, signal?)`
+  runs a single disposable turn. It returns text, fresh token count and
+  `tokenCapped`; cancellation closes the runtime. `probe(principal, {harness})`
+  checks adapter availability. Claude login remains the `ClaudeAccount` service.
+- `limits.stallWindowMs` sets the silence reminder (negative disables);
+  `limits.stepTimeoutMs` sets the cumulative limit for this turn. `step.stalled`,
+  `step.overtime` and `step.model_wait` are notifications, not workflow decisions.
+  Execution associates the session ID with its run and decides on a continuation.
+
+Pi steps load the same Agent extension with built-in types only. Supply `PF_STEP`
+with the step environment and a private `PI_CODING_AGENT_DIR` when configured.
+The step compiler supplies the write roots and command policy. Interactive profiles
+retain their own launch settings. Neither the step nor task profile reads shell startup files.

@@ -6,7 +6,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./model": "./src/model/index.ts",
-    "./service": "./src/service/index.ts"
+    "./service": "./index.ts"
   },
   "dependencies": {
     "@polyforge/contract": "0.0.0",

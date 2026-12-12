@@ -1,6 +1,12 @@
 import { applyClaudeStep, compileClaudeStep, compilePiStep, EnvStepAccess, type StepAccess } from './access/index.ts';
 import { ownerEnv, stepEnv } from './runtime/proc/stepenv.ts';
 import type { Harness } from './store.ts';
+import { spawn } from 'node:child_process';
+
+export function openClaude(binary: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, probe = false) {
+  return spawn(binary, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', ...args],
+    { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: !probe });
+}
 
 export type Dispatch = {
   kind: 'step' | 'task';
@@ -25,7 +31,7 @@ export function claudeDispatch(profile: Dispatch, cwd: string) {
   const compiled = compileClaudeStep(profile.access, { capsuleDir: profile.capsuleDir ?? cwd });
   const { settings, tools } = applyClaudeStep({
     settings: '{"enabledPlugins":{"cc-plugin-agents-md@builtin":false}}',
-    tools: profile.kind === 'step' ? 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent' : 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite',
+    tools: profile.kind === 'step' ? 'Bash,Read,Edit,Write,Glob,Grep,TodoWrite,Agent' : 'Read,Glob,Grep,Bash,WebSearch,WebFetch',
   }, compiled);
   return ['--safe-mode', '--setting-sources', 'user', '--settings', settings,
     '--tools', tools, '--allowedTools', tools, '--permission-mode', 'dontAsk', '--permission-prompts', 'none',

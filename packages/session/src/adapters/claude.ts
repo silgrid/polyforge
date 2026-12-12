@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { claudeDispatch, launchEnvironment, openClaude } from '../driver.ts';
 import { randomUUID } from 'node:crypto';
 import { once } from 'node:events';
 import { attachClaude } from '../frame/index.ts';
@@ -242,8 +242,6 @@ export function withPermissionRules(args: readonly string[], permissions: Claude
   return args.with(at + 1, JSON.stringify({ ...JSON.parse(args[at + 1]!), permissions }));
 }
 
-import { claudeDispatch, launchEnvironment } from '../driver.ts';
-
 function childEnv(): NodeJS.ProcessEnv {
   return launchEnvironment('claude', { kind: 'interactive' }, { ...withUserBin(process.env), ...nodeCompileCacheEnv() });
 }
@@ -275,7 +273,7 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
   // bypassPermissions as root outside a declared sandbox: a host that runs as root has IS_SANDBOX=1 in its station
   // environment, which this child inherits.
   const launch = { command: executable, args: [
-    '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--include-partial-messages',
     ...claudeOptionArgs(input.requested),
     ...(input.dispatch ? claudeDispatch(input.dispatch, cwd) : [
       ...withPermissionRules(claudeSubagentArgs(readClaudeSubagents()), compiled.permissions),
@@ -285,13 +283,14 @@ async function start(input: RuntimeInput, select: SelectClaude): Promise<Runtime
     resume ? '--resume' : '--session-id', resume ?? input.id,
     ...(input.resumeAt !== undefined ? ['--resume-session-at', input.resumeAt] : []),
   ] };
-  const child = spawn(launch.command, launch.args, { cwd, env, stdio: ['pipe', 'pipe', 'ignore'], detached: true });
+  const child = openClaude(launch.command, launch.args, cwd, env);
   // The shared frames (packages/session/src/frame) read stdout in bounded lines, each decoded by decodeClaude, write stdin
   // and report the exit once stdout caught up; the session's own protocol (turns, steers, approvals, the host's control
   // requests) stays here, read at each record's place in the stream.
   let exitStatus: { code: number | null; signal: NodeJS.Signals | null } | undefined;
   child.once('exit', (code, signal) => { exitStatus = { code, signal }; });
-  const frames = attachClaude(child, ({ json, raw }) => {
+  const frames = attachClaude(child, ({ json, raw }, line) => {
+    input.onRecord?.(line);
     if (closing || !json) return; // CLI startup notices can be non-JSON.
     try { frame(raw); } catch (error) { fail(error); }
   }, {

@@ -16,7 +16,7 @@ import { SteerRefused, createRpcChild } from './rpc-child.ts';
 import type { RpcChild, RpcPhase } from './rpc-child.ts';
 import { STEER_ENTRY_TYPE, STEER_NOTE_BYTES, SteerError, openInbox, steerLines, steerText } from './steer.ts';
 import type { Inbox, InboxAnswer, SteerNote } from './steer.ts';
-import { readSubagentSettings } from './settings.ts';
+import { DEFAULT_SUBAGENT_SETTINGS, readSubagentSettings } from './settings.ts';
 import type { SubagentModel } from './settings.ts';
 import { effectiveStatus, lookupAgent, summarizeTranscript } from './records.ts';
 import { resolveResume } from './resume.ts';
@@ -191,12 +191,13 @@ export const POLICY_EXTENSION_PATH = fileURLToPath(new URL('../policy/index.ts',
  * access policy extension when the session runs under one (`policy`).
  */
 export function childArgs(input: {
-  sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string; policy?: string;
+  sessionDir: string; agentId: string; profile: SubagentProfile; model?: string; thinking?: string; policy?: string; step?: boolean;
 }): string[] {
   return [
     '--mode', 'rpc',
     '--session-dir', input.sessionDir, '--session-id', input.agentId,
     '--no-extensions', '--no-skills', '--no-prompt-templates', '--no-mcp', '--no-approve', '--offline',
+    ...(input.step ? ['--no-context-files'] : []),
     ...(input.policy ? ['-e', input.policy] : []),
     '--tools', input.profile.tools.join(','),
     ...(input.model ? ['--model', input.model] : []),
@@ -368,6 +369,8 @@ export function parseAgentParams(params: Record<string, unknown>): AgentParams {
 
 export function createSubagents(options: SubagentsOptions): Subagents {
   const { pi } = options;
+  const env = options.env ?? process.env;
+  const step = env.PF_STEP !== undefined;
   const agentsDir = join(options.root ?? polyforgeDataRoot(), 'subagents');
   const now = options.now ?? (() => Date.now());
   const spawnChild = options.spawn ?? spawnGuarded;
@@ -524,11 +527,10 @@ export function createSubagents(options: SubagentsOptions): Subagents {
     const launch = (childModel: SubagentModel | undefined): GuardedChild => {
       const model = childModel?.model ?? parentModel;
       const thinking = childModel ? childModel.thinking : params.childThinking ?? parentThinking();
-      const env = options.env ?? process.env;
       const child = spawnChild({
         command: invocation.command,
-        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking,
-          ...(env[POLICY_ENV] ? { policy: POLICY_EXTENSION_PATH } : {}) })],
+        args: [...invocation.args, ...childArgs({ sessionDir, agentId, profile, model, thinking, step,
+          ...(env[POLICY_ENV] || env.PF_STEP_ACCESS ? { policy: POLICY_EXTENSION_PATH } : {}) })],
         cwd: params.worktree?.cwd ?? ctx.cwd,
         env: childEnv(env, params.worktree?.cwd),
         graceMs: options.graceMs,
@@ -783,7 +785,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       const sessionId = sessionIdOf(ctx);
       // From here to start() nothing awaits: parallel Agent calls cannot both pass the limit.
       // SA3: the built-ins and the custom types of <data root>/agents/, read on each call (profiles.ts).
-      const catalog = loadProfiles(dirname(agentsDir));
+      const catalog = loadProfiles(dirname(agentsDir), step);
       const resumed = params.resume === undefined ? undefined : resolveResume({
         agentsDir, sessionId, agentId: params.resume, subagentType: params.subagent_type,
         running: id => runs.has(id), profiles: catalog.profiles,
@@ -793,7 +795,7 @@ export function createSubagents(options: SubagentsOptions): Subagents {
       if (problem) throw new Error(problem);
       const profile = catalog.profiles.get(typeName)!;
       // The owner's settings are read on each call (PROTOCOL.md §9.3).
-      const settings = readSubagentSettings(dirname(agentsDir));
+      const settings = step ? DEFAULT_SUBAGENT_SETTINGS : readSubagentSettings(dirname(agentsDir));
       if (!settings.enabled) {
         throw new Error('Subagents are turned off in Polyforge\'s Harness settings; do the work in this session instead.');
       }
