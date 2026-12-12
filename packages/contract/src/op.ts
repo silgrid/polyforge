@@ -27,7 +27,7 @@ export function decode(operation: Operation, path: string): Record<string, strin
       return params;
     }
     if (segment.startsWith('{')) {
-      if (!value) return;
+      if (value === undefined || (!value && segment !== '{name}')) return;
       params[segment.slice(1, -1)] = decodeURIComponent(value);
     } else if (segment !== value) return;
   }

@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Operation, Principal, Service } from '@polyforge/contract';
-import { json, requestAborted, type Data } from '../http.ts';
+import { HttpError, json, requestAborted, type Data } from '../http.ts';
 
 export interface PageCall {
   operation: Operation;
@@ -12,6 +12,13 @@ export interface PageCall {
   origin: URL;
   token: string;
   verify(): void;
+  admitWrite(): void;
+}
+
+export function respond(run: (req: IncomingMessage, res: ServerResponse, url: URL, call: PageCall) => Promise<boolean>): PageHandler {
+  return async call => {
+    if (!await run(call.req, call.res, call.url, call)) throw new HttpError(404, 'Not found.');
+  };
 }
 
 export type PageHandler = (call: PageCall) => void | Promise<void>;
