@@ -15,8 +15,6 @@ import (
 	"database/sql"
 	"strings"
 	"testing"
-
-	"github.com/silgrid/polyforge/internal/common/api"
 )
 
 // v031Probe answers probe.sql's final statement: 0 = applied.
@@ -146,10 +144,4 @@ func TestV031ProbeUpgradeRollbackRoundTrip(t *testing.T) {
 	if got := v031Probe(t, raw); got != 0 {
 		t.Fatalf("probe after rollback → upgrade = %d, want 0", got)
 	}
-}
-
-// asAPIError answers err as an *api.Error (nil when it is none).
-func asAPIError(err error) *api.Error {
-	ae, _ := err.(*api.Error)
-	return ae
 }

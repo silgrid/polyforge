@@ -158,24 +158,6 @@ func DefineFlags(fs *flag.FlagSet) *Flags {
 	return f
 }
 
-// SubcommandFlagSets answers each `pf aihub <subcommand>`'s own flag set
-// (init, migrate, snapshot, restore, check), registered by the same functions
-// the subcommands parse with — the CLI's help text and its
-// documentation-drift check read them, never a prose scan.
-func SubcommandFlagSets() []*flag.FlagSet {
-	in := flag.NewFlagSet("pf aihub init", flag.ContinueOnError)
-	defineInitFlags(in)
-	mi := flag.NewFlagSet("pf aihub migrate", flag.ContinueOnError)
-	defineMigrateFlags(mi)
-	sn := flag.NewFlagSet("pf aihub snapshot", flag.ContinueOnError)
-	defineSnapshotFlags(sn)
-	re := flag.NewFlagSet("pf aihub restore", flag.ContinueOnError)
-	defineRestoreFlags(re)
-	ch := flag.NewFlagSet("pf aihub check", flag.ContinueOnError)
-	defineCheckFlags(ch)
-	return []*flag.FlagSet{in, mi, sn, re, ch}
-}
-
 // Main executes `pf aihub <flags>` and returns the process exit code.
 // Fatal start-up errors exit through log.Fatalf as before.
 func Main(argv []string, stdin io.Reader, stdout, stderr io.Writer) int {

@@ -147,18 +147,3 @@ var AnalyzeTypes = []string{"requirement", "bug", "ruling", "discussion", "clari
 
 // AnalyzeActions is the closed set of suggested actions.
 var AnalyzeActions = []string{AnalyzeActionFileTicket, AnalyzeActionReply, AnalyzeActionNoteOnly}
-
-// IsAnalyzeType reports whether s is one of AnalyzeTypes.
-func IsAnalyzeType(s string) bool { return inSet(AnalyzeTypes, s) }
-
-// IsAnalyzeAction reports whether s is one of AnalyzeActions.
-func IsAnalyzeAction(s string) bool { return inSet(AnalyzeActions, s) }
-
-func inSet(set []string, s string) bool {
-	for _, v := range set {
-		if v == s {
-			return true
-		}
-	}
-	return false
-}

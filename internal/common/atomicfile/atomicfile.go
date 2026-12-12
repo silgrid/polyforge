@@ -77,14 +77,3 @@ func WriteHooked(path string, data []byte, perm os.FileMode, beforeRename, after
 	}
 	return nil
 }
-
-// ReadMode answers path's permission bits (0 when the file does not
-// exist or is unreadable). Callers that must preserve an existing file's
-// mode use it before WriteHooked.
-func ReadMode(path string) (os.FileMode, bool) {
-	fi, err := os.Stat(path)
-	if err != nil {
-		return 0, false
-	}
-	return fi.Mode().Perm(), true
-}
