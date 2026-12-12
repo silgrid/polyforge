@@ -96,7 +96,7 @@ type At = { page: SettingsPage; target: SettingsTarget; visits: Readonly<Record<
  * Opened at a page, it shows that page; at an object of one, that object.
  */
 function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) {
-  const { landingPage, movedPage, navPage, settingsPageOf, visibleNav } = nav;
+  const { landingPage, navPage, settingsPageOf, visibleNav } = nav;
   const { onClose, onNavigate, workstation } = props;
   // The page's own root carries the theme in App; a fixture without App gets it from here.
   const shownTheme = useResolvedTheme(props.preferences?.theme);
@@ -105,13 +105,9 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
   // The page asked for stays asked for: one listed only once a read answers (AIHub › 用户 for an admin) shows then;
   // until it is listed, landingPage gives the page standing in for it.
   const [at, setAt] = useState<At>(() => {
-    const { page: remembered, ...placed } = props.place ?? {};
-    // A page this release moved opens where it went; one the navigation no longer has (App passes the client state's)
-    // opens the first page.
-    const moved = movedPage(remembered);
-    const asked = moved?.page ?? remembered;
-    const target = moved ? { ...placed, ...moved.target } : placed;
-    const page = asked === undefined ? undefined : settingsPageOf(asked) ?? landingPage(undefined, groups).id;
+    const { page: remembered, ...target } = props.place ?? {};
+    // A page the navigation no longer has (App passes the client state's) opens the first page.
+    const page = remembered === undefined ? undefined : settingsPageOf(remembered) ?? landingPage(undefined, groups).id;
     return { page: page ?? landingPage(undefined, groups).id, target, visits: {}, list: page === undefined,
       detail: page !== undefined && Boolean(landingPage(page, groups).detail?.(target)) };
   });
@@ -322,7 +318,6 @@ function SettingsDialog({ nav, props }: { nav: Nav; props: SettingsViewProps }) 
       </nav>
       <div className="pf-settings-content" ref={scroll} hidden={listing}>
         <PageNotices notices={[
-          props.issues?.station ? { id: 'station', tone: 'error', role: 'note', content: props.issues.station } : undefined,
           ...(desktopOnly ? [] : row.notices?.(props) ?? []),
           // ReadState announces itself (an alert, or a status while it reads): the notice around it is no second alert.
           read && (read.loading || read.error) ? { id: 'read', tone: read.error ? 'error' : 'note', role: 'note',

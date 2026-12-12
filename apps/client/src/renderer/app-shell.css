@@ -148,7 +148,7 @@
 .shell-session-list { flex: 1; display: flex; flex-direction: column; overflow: auto; padding-block-start: 2px; overscroll-behavior: contain; }
 /* The list clips what lies outside it: a focus ring there is drawn inside its control. */
 .shell-session-list :focus-visible { outline-offset: -2px; }
-/* The rows in one block as before; 已删除的工作空间 and the filter note after them sit on the list's last line while the
+/* The rows in one block as before; 已注销的工作空间 and the filter note after them sit on the list's last line while the
    list is shorter than the rail, and simply follow the rows once it scrolls (owner 12-06, polyforge#330). */
 .shell-list-main { flex: none; min-width: 0; }
 .shell-list-foot { flex: none; min-width: 0; margin-top: auto; }
@@ -213,7 +213,7 @@
 .shell-session-rename .pf-inline-error { font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-session-restore { flex: none; min-height: 24px; padding: 2px 7px; color: var(--blue); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-list-note { padding: 8px 6px; color: var(--muted); font-size: calc(12px * var(--pf-ui-scale, 1)); overflow-wrap: anywhere; }
-.shell-list-note[role='alert'], .shell-station-issue { color: var(--red); }
+.shell-list-note[role='alert'] { color: var(--red); }
 .shell-group-empty { padding-block: 4px; font-size: calc(11px * var(--pf-ui-scale, 1)); }
 /* Workspace groups: name over its Cell·project labels, a menu, and the uninitialized directories below the general group. */
 .shell-workspace .shell-directory-toggle { padding-block: 3px; }
@@ -260,7 +260,7 @@
 .shell-group-popover .shell-button:disabled { color: var(--muted); opacity: .6; }
 .shell-menu-note { max-width: 190px; margin: 2px 0 0; padding: 4px 7px 2px; border-top: 1px solid var(--line); color: var(--muted); font-size: calc(11px * var(--pf-ui-scale, 1)); }
 .shell-directory-section { border-top: 1px solid var(--line); margin-top: 7px; padding-top: 3px; }
-/* 已删除的工作空间: each read-only session row has its own delete button, shown on hover or focus. */
+/* 已注销的工作空间: each read-only session row has its own delete button, shown on hover or focus. */
 .shell-deleted-row { display: flex; align-items: center; min-width: 0; }
 .shell-deleted-row > .shell-session-item { flex: 1 1 auto; min-width: 0; }
 .shell-deleted-row > .shell-icon-button { flex: none; opacity: 0; }

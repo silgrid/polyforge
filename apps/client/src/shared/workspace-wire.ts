@@ -1,11 +1,8 @@
 // Reads the workstation's workspace replies (/api/workspaces…, wave2 plan §2) into the
 // shapes of ./workspaces.ts and ./contract.ts. Anything that does not match is refused
 // whole: the shell then shows a read error instead of a partial workspace list.
-import type {
-  Binding, BindingConflict, BindingError, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceFolder,
-  WorkspaceFolders, WorkspaceIndex,
-} from '@polyforge/shared';
-import type { BindingResult, ProjectCandidates, WorkspaceAdded, WorkspaceDeleted, WorkspaceDeregistered } from './contract.ts';
+import type { Binding, BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceIndex } from '@polyforge/shared';
+import type { BindingResult, ProjectCandidates, WorkspaceDeregistered } from './contract.ts';
 import { validProfile } from './jobs-wire.ts';
 import { isCount, record } from './wire.ts';
 
@@ -22,13 +19,6 @@ export const validProjectName = (value: unknown): value is string =>
   typeof value === 'string' && /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/.test(value);
 const validName = (value: unknown): value is string =>
   typeof value === 'string' && value.length >= 1 && value.length <= 64 && !/\p{Cc}/u.test(value);
-/**
- * A first-level folder name the workstation takes (workspaces.ts validFolder and validPath): 1–64 characters, not
- * blank, no slash, backslash, quote or control character, no leading `.`.
- */
-export const validFolderName = (value: unknown): value is string =>
-  typeof value === 'string' && value.length >= 1 && value.length <= 64 && value.isWellFormed() && Boolean(value.trim()) &&
-  !/["/\\\x00-\x1f\x7f]/.test(value) && !value.startsWith('.');
 const cellStates = new Set<unknown>(['serving', 'degraded', 'invalid', 'removed', 'pending']);
 
 function list<T>(value: unknown, read: (item: unknown) => T): T[] {
@@ -85,45 +75,6 @@ export function initResult(value: unknown): InitResult {
     throw invalid();
   }
   return { ok: true, profile, notesFile: text(row.notesFile, 256), memoryPolicy: policy };
-}
-
-const folderStates = new Set<unknown>(['free', 'readonly', 'contains']);
-
-export function workspaceFolders(value: unknown): WorkspaceFolders {
-  const row = record(value);
-  if (typeof row.truncated !== 'boolean') throw invalid();
-  return { folders: list(row.folders, (item): WorkspaceFolder => {
-    const { name, state } = record(item);
-    if (!validFolderName(name) || !folderStates.has(state)) throw invalid();
-    return { name, state: state as WorkspaceFolder['state'] };
-  }), truncated: row.truncated };
-}
-
-export function workspaceAdded(value: unknown): WorkspaceAdded {
-  const row = record(value);
-  const errors = row.bindingErrors === undefined ? [] : list(row.bindingErrors, (item): BindingError => {
-    const { profile, error, code } = record(item);
-    if (!validProfile(profile)) throw invalid();
-    const detail = text(code, 32);
-    return { profile, error: text(error) || '未写入，未返回原因。', ...(detail ? { code: detail } : {}) };
-  });
-  return { workspace: workspace(row.workspace), init: list(row.init, initResult), ...(errors.length ? { bindingErrors: errors } : {}) };
-}
-
-/** GET /api/workspaces/delete: the plan a delete's confirmation shows. */
-export function workspaceDeletePlan(value: unknown): WorkspaceDeletePlan {
-  const row = record(value);
-  const expect = record(row.expect);
-  if (!validWorkspacePath(row.path) || !validName(row.name) || !isCount(row.sessions) || !isCount(row.capsules) ||
-      !Object.entries(expect).every(([profile, hash]) => validProfile(profile) && typeof hash === 'string' && hash.length <= 128)) throw invalid();
-  return { path: row.path, name: row.name, bindings: list(row.bindings, binding), expect: expect as Record<string, string>,
-    sessions: row.sessions as number, capsules: row.capsules as number, blockers: list(row.blockers, item => text(item) || '未知原因') };
-}
-
-export function workspaceDeleted(value: unknown): WorkspaceDeleted {
-  const row = record(value);
-  if (row.deleted !== true || !isCount(row.sessions)) throw invalid();
-  return { deleted: true, sessions: row.sessions };
 }
 
 export function workspaceRegistered(value: unknown): Workspace {

@@ -28,12 +28,9 @@ import { useReadAgain } from '../after-outage.ts';
  */
 
 const pollMs = 2000;
-const cleartextWarning = '明文连接只在可信网络用；手机浏览器要先开启对外访问。';
-/** An https address outside the tailnet without the host's own CA (devices.ts caMissing): an older install's Caddyfile. */
-const caMissingNote = '这台主机没有给出它自己的 HTTPS 证书指纹：若它用自己签发的证书（直连 IP 地址），安卓 App 会拒绝连接。' +
-  '请在服务器上用 0.3.0-dev.31 或更新版本的安装包 --upgrade 一次后重新生成，或开启对外访问用 ts.net 地址配对。';
+const cleartextWarning = '明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。';
 const cleartextMore = '二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到。手机浏览器不能用此码登录（只有安卓 App 可以）：' +
-  '要用 iPhone 或手机浏览器，请先开启「对外访问」，再重新生成。';
+  '要用 iPhone 或手机浏览器，请用主机的 ts.net 地址打开此页，再重新生成。';
 
 const dateTime = (ms: number) => ms ? dateMinute(ms) : '未知';
 
@@ -177,7 +174,7 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
           <p>「添加手机」的码免输密钥，5 分钟内有效、只能用一次。</p>
           <ul className="pf-settings-devices-ways" aria-label="两种添加方式">
             <li>Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。</li>
-            <li>iPhone 与其他手机：用浏览器 + Tailscale App。先开启对外访问，手机登录同一 Tailscale 后用相机扫码。</li>
+            <li>iPhone 与其他手机：用浏览器 + Tailscale App。用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。</li>
           </ul>
           <p>网址码只打开页面，要输入主机密钥。</p>
           <p>iPhone 主屏幕上的 Polyforge 与 Safari 不共用登录：第一次从主屏幕打开若要求登录，再生成一个码，在主屏幕 App 里粘贴配对链接（扫码后在页面点「复制配对链接」，或点二维码旁的「复制配对链接」发到手机），也可以输入主机密钥。</p>
@@ -206,14 +203,9 @@ export function SettingsDevices({ ref, connected, addressQr }: { ref?: Ref<HTMLE
               </div>
             </div>
           </div>
-          {shown.caFingerprint && <div className="pf-settings-devices-ca" role="group" aria-label="主机证书">
-            <p>主机自己签发的 HTTPS 证书：安卓 App 扫码时按码里的指纹核对，只对这台主机信任；手机浏览器不认它，请开启对外访问用 ts.net 地址。</p>
-            <code>{shown.caFingerprint}</code>
-          </div>}
-          {shown.caMissing && <p className="pf-settings-devices-warning" role="note">{caMissingNote}</p>}
           {shown.cleartext && <div className="pf-settings-devices-warning" role="note">{cleartextWarning}<LearnMore>{cleartextMore}</LearnMore></div>}
           {loopbackOrigin(shown.origin) && <p className="pf-settings-devices-warning" role="note">
-            此地址手机打不开：请从局域网地址打开此页，或开启对外访问。</p>}
+            此地址手机打不开：请从局域网地址或主机的 ts.net 地址打开此页。</p>}
         </div>}
         {added && <p className="pf-settings-muted" role="status">{added}</p>}
       </>}

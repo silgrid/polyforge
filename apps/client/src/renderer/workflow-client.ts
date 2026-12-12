@@ -354,9 +354,6 @@ export async function changeInstalled(name: string, workspace: string, change: '
   return installedState(row.state);
 }
 
-/** A refusal's fresh review (`stale-preview` carries it), when it is one. */
-export const stalePreview = (error: unknown) => error instanceof HostError && error.code === 'stale-preview' ? error.body.preview : undefined;
-
 export type DraftSource = { source: 'blank' } | { source: 'builtin' | 'workspace'; lane: string };
 
 /** A new draft: blank, or a copy of an installed or local lane; named like an installed lane and started from it, it edits that lane. */

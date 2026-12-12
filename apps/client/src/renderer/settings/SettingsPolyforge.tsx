@@ -16,7 +16,6 @@ import { usePhone } from '../mobile-shell.ts';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
-import { hostLocation } from '../WorkspaceAdd.tsx';
 import { SettingsButler } from './SettingsButler.tsx';
 
 /** The AIHub pages (连接, 项目, 用户) and 工作空间: one mounted part while any of them shows (nav.tsx `mount`). */
@@ -368,7 +367,7 @@ function CellDetails({ cell, index, navigate, admin, readOnly, onSave, onSaveTim
       {paths?.length ? paths.map(path => {
         const projects = mappings?.get(path);
         const registered = index?.workspaces.find(workspace => workspace.path === path);
-        return <Row key={path} label={registered?.name ?? (index ? hostLocation(index, path) : path)}>
+        return <Row key={path} label={registered?.name ?? path}>
           <span className="pf-settings-grow">{projects?.length ? projects.join('、') : projects ? '未配置项目' : '未知'}</span>
           {registered && !phone && <Button size="small" onClick={() => navigate('workspaces', { workspace: path, section: 'bindings' })}>编辑 ›</Button>}
         </Row>;

@@ -65,7 +65,7 @@ test('a request that gets no answer takes the request link down; any answer brin
     return new Response();
   });
   const abort = new AbortController();
-  const read = caller.workspaceDeletePlan('/w', abort.signal);
+  const read = caller.workspaces(abort.signal);
   abort.abort();
   await assert.rejects(read);
   assert.deepEqual(connectionSnapshot().sources, ['request']);

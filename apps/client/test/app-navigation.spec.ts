@@ -712,7 +712,8 @@ test('the sidebar groups sessions into workspaces with their Cell projects, gene
   await project(page, '/fixture/scratch/tmp').click();
   await expect(loose.getByRole('button', { name: '临时目录会话 Pi', exact: true })).toBeVisible();
 
-  await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toHaveCount(0);
+  // Any directory, however deep, can be registered.
+  await expect(loose.getByRole('button', { name: '将 /fixture/scratch/tmp 添加为工作空间', exact: true })).toBeVisible();
 });
 
 test('a workspace header shows its folder, its name over its projects, and its count and 「+」 on the right; its rows and 对话 rows hang one indent off their header\'s first icon', async ({ page, request }) => {
@@ -1024,7 +1025,7 @@ test('the sidebar filter hides sessions by rule and last activity, shows the hid
   await expect.poll(() => savedState(page)).toMatchObject({ sessionHideRules: ['EXECUTE'], showFilteredSessions: false, sessionRecentDays: 0 });
 });
 
-test('已删除的工作空间 sits at the foot of the session list and folds as 工作空间 does, the fold kept over a reload; the aged note is one short line', async ({ page, request }) => {
+test('已注销的工作空间 sits at the foot of the session list and folds as 工作空间 does, the fold kept over a reload; the aged note is one short line', async ({ page, request }) => {
   const day = 24 * 60 * 60 * 1000;
   expect((await request.post('/__fixture/reset', { data: {
     sessions: [{ id: 'gone-1', name: '旧空间里的会话', cwd: '/fixture/gone', modified: Date.now() - day }],
@@ -1033,8 +1034,8 @@ test('已删除的工作空间 sits at the foot of the session list and folds as
   } })).ok()).toBe(true);
   await signIn(page);
   const list = rail(page).locator('.shell-session-list');
-  const gone = rail(page).getByRole('region', { name: '已删除的工作空间', exact: true });
-  const fold = gone.getByRole('button', { name: '已删除的工作空间', exact: true });
+  const gone = rail(page).getByRole('region', { name: '已注销的工作空间', exact: true });
+  const fold = gone.getByRole('button', { name: '已注销的工作空间', exact: true });
   const group = gone.getByRole('button', { name: /^gone/ });
   const note = rail(page).locator('.shell-filter-note');
   // Owner 12-06 (polyforge#330): 「N 个会话早于 M 天未列出」, no 「另有」 and no comma.
@@ -1093,8 +1094,7 @@ test('已删除的工作空间 sits at the foot of the session list and folds as
 });
 
 test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {
-  await page.route('**/api/settings', route => route.fulfill({
-    json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18', bundlePreviousVersion: '0.3.0-dev.17' } }));
+  await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
   // Not connected: the name alone, no version, nothing to open.
   await expect(brand).toHaveText('Polyforge');
@@ -1128,7 +1128,7 @@ test('the brand names the connected host\'s version and opens its version popove
 });
 
 test('the brand shows the app icon beside the name, centred on it, signed out and in, at 1280 and 1440', async ({ page }, info) => {
-  await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18' } }));
+  await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.18', minClient: '0.3.0-dev.1' } }));
   const brand = rail(page).locator('.shell-brand');
   await page.setViewportSize({ width: 1280, height: 800 });
   await expectBrandMark(brand);

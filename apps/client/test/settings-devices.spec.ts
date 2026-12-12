@@ -14,8 +14,6 @@ type Devices = {
   devices: Row[]; canPair: boolean; origin: string; cleartext: boolean; expiresIn: number;
   /** Requests in order: `POST pairing`, `DELETE pairing`, `DELETE <id>`. */
   calls: string[]; urls: string[]; missing?: boolean;
-  /** A host signing its HTTPS itself (dev.31): the CA's pin in the code and its fingerprint, or `caMissing`. */
-  pin?: string; caFingerprint?: string; caMissing?: boolean;
 };
 
 const lan = 'http://192.168.1.20:30080';
@@ -42,10 +40,9 @@ async function serveDevices(page: Page, state: Devices) {
     if (path === '/api/devices/pairing' && method === 'POST') {
       state.calls.push('POST pairing');
       const ticket = `${String(++count).padStart(2, '0')}${'Ab3_-'.repeat(9).slice(0, 41)}`;
-      const url = `${state.origin}/app/pair#v1.${ticket}${state.pin ? `.${state.pin}` : ''}`;
+      const url = `${state.origin}/app/pair#v1.${ticket}`;
       state.urls.push(url);
-      return route.fulfill({ json: { url, origin: state.origin, expiresAt: Date.now() + state.expiresIn * 1000, expiresIn: state.expiresIn, cleartext: state.cleartext,
-        ...(state.caFingerprint && { caFingerprint: state.caFingerprint }), ...(state.caMissing && { caMissing: true }) } });
+      return route.fulfill({ json: { url, origin: state.origin, expiresAt: Date.now() + state.expiresIn * 1000, expiresIn: state.expiresIn, cleartext: state.cleartext } });
     }
     if (path === '/api/devices/pairing' && method === 'DELETE') {
       state.calls.push('DELETE pairing');
@@ -139,7 +136,7 @@ test('添加手机 shows the one-time QR code with its countdown and the clearte
   await expect(panel(page).getByText(lan, { exact: true })).toBeVisible();
   await expect(panel(page).getByText('明文', { exact: true })).toBeVisible();
   // One sentence (T-P1); what can be seen on the network under 「了解更多」.
-  await expect(panel(page).getByRole('note')).toHaveText(/^明文连接只在可信网络用；手机浏览器要先开启对外访问。了解更多二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到/);
+  await expect(panel(page).getByRole('note')).toHaveText(/^明文连接只在可信网络用；手机浏览器要用主机的 ts.net 地址。了解更多二维码里的一次性票据、手机的设备凭据和登录 Cookie 在网络上可被看到/);
   await expect(block(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
   // The countdown moves.
   const first = await panel(page).getByRole('timer').textContent();
@@ -191,7 +188,7 @@ test('a page opened on this computer\'s own address says a phone cannot open it 
   const devices = await open(page, { origin: 'http://127.0.0.1:30143' });
   await block(page).getByRole('button', { name: '添加手机' }).click();
   await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
-  await expect(panel(page).getByRole('note').filter({ hasText: '此地址手机打不开：请从局域网地址打开此页，或开启对外访问。' })).toBeVisible();
+  await expect(panel(page).getByRole('note').filter({ hasText: '此地址手机打不开：请从局域网地址或主机的 ts.net 地址打开此页。' })).toBeVisible();
 });
 
 test('移除 asks first, then removes the phone; cancelling keeps it @host30', async ({ page }, testInfo) => {
@@ -238,7 +235,7 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
   await block(page).getByText('了解更多', { exact: true }).click();
   await expect(ways.getByRole('listitem')).toHaveText([
     'Polyforge 安卓 App：在 App 里点「扫码添加主机」，扫「添加手机」的码。',
-    'iPhone 与其他手机：用浏览器 + Tailscale App。先开启对外访问，手机登录同一 Tailscale 后用相机扫码。',
+    'iPhone 与其他手机：用浏览器 + Tailscale App。用主机的 ts.net 地址打开此页生成二维码，手机登录同一 Tailscale 后用相机扫码。',
   ]);
   // QRLABEL's distinction: the address code of 对外访问 only opens the page; this page's code signs in.
   await expect(block(page)).toContainText('「添加手机」的码免输密钥，5 分钟内有效、只能用一次。');
@@ -278,8 +275,8 @@ test('two ways in (the Android app; any phone browser with the Tailscale app, fo
 test('over cleartext HTTP the code says a phone browser cannot use it (only the Android app), and how to get one that can @host30', async ({ page }) => {
   await open(page);
   await block(page).getByRole('button', { name: '添加手机' }).click();
-  await expect(panel(page).getByRole('note')).toContainText('手机浏览器要先开启对外访问。');
-  await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请先开启「对外访问」，再重新生成。');
+  await expect(panel(page).getByRole('note')).toContainText('手机浏览器要用主机的 ts.net 地址。');
+  await expect(panel(page).getByRole('note')).toContainText('手机浏览器不能用此码登录（只有安卓 App 可以）：要用 iPhone 或手机浏览器，请用主机的 ts.net 地址打开此页，再重新生成。');
 });
 
 test('a phone\'s own page cannot add another phone (A4) and marks itself; an older host says it cannot pair @host30', async ({ page }, testInfo) => {
@@ -297,30 +294,6 @@ test('a phone\'s own page cannot add another phone (A4) and marks itself; an old
   await open(page, { missing: true });
   await expect(block(page).getByText('此主机版本过旧，不支持添加手机。请先更新主机。')).toBeVisible();
   await expect(block(page).getByRole('link', { name: '下载安卓 App' })).toBeVisible();
-});
-
-test('a host signing its HTTPS itself: the code carries its CA\'s SHA-256 and the page shows the fingerprint; without one it says how to get it', async ({ page }, testInfo) => {
-  const direct = 'https://203.0.113.10:8443';
-  const pin = 'Zq9_-'.repeat(9).slice(0, 43);
-  const fingerprint = Array.from({ length: 32 }, (_, i) => (i * 7 % 256).toString(16).padStart(2, '0').toUpperCase()).join(':');
-  const devices = await open(page, { origin: direct, cleartext: false, pin, caFingerprint: fingerprint });
-  await block(page).getByRole('button', { name: '添加手机', exact: true }).click();
-  expect(devices.urls[0]).toMatch(new RegExp(`^https://203\\.0\\.113\\.10:8443/app/pair#v1\\.[A-Za-z0-9_-]{43}\\.${pin}$`));
-  await expectQr(panel(page).getByRole('img', { name: '手机配对二维码' }), devices.urls[0]);
-  const ca = panel(page).getByRole('group', { name: '主机证书' });
-  await expect(ca).toContainText('主机自己签发的 HTTPS 证书');
-  await expect(ca.getByText(fingerprint, { exact: true })).toBeVisible();
-  await expect(panel(page).getByText('明文', { exact: true })).toHaveCount(0);
-  await expectFits(page, 'pairing-pinned');
-  await shoot(page, testInfo, 'pairing-pinned');
-
-  devices.pin = undefined; devices.caFingerprint = undefined; devices.caMissing = true;
-  await panel(page).getByRole('button', { name: '重新生成' }).click();
-  await expect.poll(() => devices.urls.length).toBe(2);
-  expect(devices.urls[1]).toMatch(/#v1\.[A-Za-z0-9_-]{43}$/);
-  await expect(panel(page).getByRole('group', { name: '主机证书' })).toHaveCount(0);
-  await expect(panel(page).getByRole('note').filter({ hasText: '没有给出它自己的 HTTPS 证书指纹' })).toContainText('--upgrade');
-  await shoot(page, testInfo, 'pairing-ca-missing');
 });
 
 /** The station answers /app/pair with the page itself (static.ts); the fixture serves it at /pair. */
@@ -352,15 +325,6 @@ test('/app/pair in a browser drops the ticket from the address and sends nothing
     await page.emulateMedia({ colorScheme: scheme });
     await page.screenshot({ path: testInfo.outputPath(`pair-landing-${scheme}.png`), fullPage: true });
   }
-  expect(requests).toEqual([]);
-});
-
-test('/app/pair with a CA pin after the ticket (a host signing its HTTPS itself) is a valid link; the pin goes with the fragment', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const requests = await landing(page, `#v1.${'Ab3_-'.repeat(9).slice(0, 43)}.${'Zq9_-'.repeat(9).slice(0, 43)}`);
-  await expect(page.getByRole('button', { name: '登录此浏览器' })).toBeEnabled();
-  await expect(page.getByRole('alert')).toHaveCount(0);
-  expect(await page.evaluate(() => location.hash)).toBe('');
   expect(requests).toEqual([]);
 });
 

@@ -1,7 +1,7 @@
 import type {
-  BackgroundTask, BindingConflict, BindingError, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SessionCommands, SubagentRun,
+  BackgroundTask, BindingConflict, ContextUsage, HarnessOptions, HarnessPicks, InitResult, SessionCommands, SubagentRun,
   SubagentWorktree,
-  ToolArgs, ToolDiff, Workspace, WorkspaceAddRequest, WorkspaceDeletePlan, WorkspaceFolders, WorkspaceIndex,
+  ToolArgs, ToolDiff, Workspace, WorkspaceIndex,
 } from '@polyforge/shared';
 
 export type Harness = 'pi' | 'claude';
@@ -61,18 +61,12 @@ export type Session = {
   seenAt?: number;
 };
 /**
- * `defaultCwd` is the workstation root: general conversations run there. `stationIssue` is the workstation's failed
- * start precondition (an outdated Mac app or workstation image), the same text as the settings' `issues.station`.
+ * `defaultCwd` is the workstation root: general conversations run there. `background`: the idle or running sessions
+ * with background work running.
  */
-/** `background`: the idle or running sessions with background work running. */
-export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string; stationIssue?: string };
-// Workspace registration (GET/POST/PATCH/DELETE /api/workspaces…); the shared shapes are in ./workspaces.ts.
-/** `bindingErrors`: the Cells whose mapping the workstation could not write; the workspace is registered all the same. */
-export type WorkspaceAdded = { workspace: Workspace; init: InitResult[]; bindingErrors?: BindingError[] };
-/** POST /api/workspaces/delete: the workspace, its mappings and folder are gone; `sessions` stay as read-only history. */
-export type WorkspaceDeleted = { deleted: true; sessions: number };
+export type SessionList = { sessions: Session[]; running: string[]; awaiting: string[]; background: string[]; defaultCwd?: string };
+// Workspace registration (/api/workspaces…); the shared shapes are in @polyforge/shared's workspaces.ts.
 export type WorkspaceDeregistered = { deregistered: true; sessions: number };
-export type WorkspaceMode = 'native' | 'kiri';
 export type ProjectCandidates =
   | { candidates: { name: string; description?: string }[] }
   /** `stopped`: the host's built-in AIHub is not running (workstation/service/workspaces.ts). */
@@ -357,18 +351,11 @@ type Operations = {
   /** Stops the terminal; no exit event follows. `host` (its host id) stops it also when no channel holds it any more. */
   closeTerminal: [{ key: string; terminal: string; host?: string }, void];
   workspaces: [{ key: string }, WorkspaceIndex];
-  workspaceMode: [{ key: string }, WorkspaceMode];
   registerWorkspace: [{ key: string; path: string }, Workspace];
   deregisterWorkspace: [{ key: string; path: string }, WorkspaceDeregistered];
-  /** The root's first-level folders the add dialog offers (no dot folder, none registered). */
-  workspaceFolders: [{ key: string }, WorkspaceFolders];
-  /** Adds a first-level folder of the root (made first when `create`), maps its Cell projects and runs pf init there. */
-  addWorkspace: [{ key: string } & WorkspaceAddRequest, WorkspaceAdded];
   renameWorkspace: [{ key: string; path: string; name: string }, WorkspaceIndex];
   /** 停用 (true) or 启用 (false): the registry only; pf's mappings and the folder stay. */
   setWorkspaceDisabled: [{ key: string; path: string; disabled: boolean }, WorkspaceIndex];
-  /** Deletes a workspace for good: unmaps it in every Cell, removes its folder, keeps its sessions read-only. */
-  deleteWorkspace: [{ key: string; path: string; confirmName: string; expect: Record<string, string> }, WorkspaceDeleted];
   initWorkspace: [{ key: string; path: string; profile: string | null }, InitResult];
   workspaceProjects: [{ key: string; profile: string }, ProjectCandidates];
   bindWorkspace: [{ key: string } & WorkspaceBinding, BindingResult];
@@ -399,14 +386,12 @@ export class TurnRefused extends WriteRefused {}
  */
 export class HostUnavailable extends Error {}
 export interface Transport {
-  /** `signal` stops a read that takes one (the workspace index, folders and projects: their dialog closed). */
+  /** `signal` stops a read that takes one (the workspace index and projects: their dialog closed). */
   call<A extends Action>(action: A, input: Input<A>, signal?: AbortSignal): Promise<Reply<Output<A>>>;
   onEvent(listener: (packet: EventPacket) => void): () => void;
   harnessInstallations(key: string, signal: AbortSignal, harness?: Harness, action?: 'update'): Promise<HarnessInstallations>;
   /** Chooses the host's npm registry (`npmmirror`, `npmjs` or an https address); rejects with the host's reason. */
   setHarnessRegistry(key: string, signal: AbortSignal, registry: string): Promise<HarnessInstallations>;
-  /** What deleting a workspace would do, and why it cannot now: a read `signal` aborts (its dialog closed, owner 12-03). */
-  workspaceDeletePlan(key: string, signal: AbortSignal, path: string): Promise<WorkspaceDeletePlan>;
 }
 
 export const harnessLabel = (harness: Session['harness']) => harness === 'pi' ? 'Pi' : harness === 'claude' ? 'Claude Code' : '未知';

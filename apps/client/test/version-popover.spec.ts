@@ -9,7 +9,7 @@ const focusInside = (page: Page) => page.evaluate(() => Boolean(document.activeE
 
 test.beforeEach(async ({ page, request }) => {
   expect((await request.post('/__fixture/reset', { data: {} })).ok()).toBe(true);
-  await page.route('**/api/settings', route => route.fulfill({ json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.19' } }));
+  await page.route('**/api/version', route => route.fulfill({ json: { version: '0.3.0-dev.19', minClient: '0.3.0-dev.1' } }));
 });
 
 async function signIn(page: Page) {

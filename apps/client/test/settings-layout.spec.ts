@@ -250,7 +250,7 @@ test('a workspace shows in three tabs: 基本信息, 项目绑定 and 维护', a
   await expect(settings(page).getByRole('heading', { name: '工作空间列表' })).toHaveCount(0);
   await tabs.getByRole('tab', { name: '维护' }).click();
   await expect(detail.getByRole('button', { name: '重新初始化', exact: true })).toBeVisible();
-  await expect(detail.getByRole('button', { name: '删除工作空间', exact: true })).toBeVisible();
+  await expect(detail.getByRole('button', { name: '注销工作空间', exact: true })).toBeVisible();
   await expect(detail.getByRole('heading', { name: '基本信息', level: 3 })).toBeHidden();
 });
 

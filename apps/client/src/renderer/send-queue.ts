@@ -32,7 +32,6 @@ export type QueuedMessage = {
 type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 
 const storageKey = 'polyforge.sendQueue.v2';
-const oldKey = 'polyforge.sendQueue.v1';
 const validId = (value: unknown): value is string => typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 const kinds = new Set<unknown>(['prompt', 'steer', 'followUp']);
 const states = new Set<unknown>(['held', 'sending', 'delivered', 'failed', 'unknown']);
@@ -50,18 +49,6 @@ function parse(value: unknown): QueuedMessage | undefined {
     ...(editOf !== undefined && { editOf }), ...(afterTurn && { afterTurn }),
     ...(went !== undefined ? { went: went as SendKind } : state === 'sending' ? { went: kind as SendKind } : {}),
     ...(error !== undefined && { error }) };
-}
-
-/**
- * The one-per-session queue kept under key v1: read once into this one, then removed. Transition code for the owner's
- * pages still holding one; deleted once the release after this one ships (no page writes v1 any more).
- */
-function fromOld(value: unknown, seq: number): QueuedMessage | undefined {
-  if (typeof value !== 'object' || value === null) return;
-  const { session, requestId, text, images, delivery, editOf, queuedAt, unknown, afterTurn } = value as Record<string, unknown>;
-  const kind = delivery === 'steer' || delivery === 'followUp' ? delivery : 'prompt';
-  return parse({ session, requestId, text, images, editOf, kind, state: 'held', queuedAt, seq, ...(afterTurn === true && { afterTurn }),
-    ...(unknown === true && { went: kind }) });
 }
 
 /** How many wait to reach the host: the connection bar's 「N 条待发送」. */
@@ -83,18 +70,6 @@ export function createSendQueue(storage: Store | undefined, count: (pending: num
       if (message && !messages.some(item => item.requestId === message.requestId)) messages.push(message);
     }
   } catch { /* an unreadable queue is an empty one */ }
-  try {
-    const old: unknown = JSON.parse(storage?.getItem(oldKey) ?? 'null');
-    if (old !== null) {
-      let seq = Math.max(0, ...messages.map(item => item.seq));
-      for (const value of Array.isArray(old) ? old : []) {
-        const message = fromOld(value, ++seq);
-        if (message && !messages.some(item => item.requestId === message.requestId)) messages.push(message);
-      }
-      storage?.removeItem(oldKey);
-      save();
-    }
-  } catch { /* nothing readable to bring over */ }
   messages.sort((a, b) => a.seq - b.seq);
 
   // An empty queue leaves nothing in the browser: the host keeps the page's state, not its storage.

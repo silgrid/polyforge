@@ -52,19 +52,6 @@ test('a send cut off by a reload goes again with its request ID; a new request I
   assert.deepEqual(queue.list('a').map(item => [item.requestId, item.went]), [['r-9', undefined], ['r-2', undefined]]);
 });
 
-test('the one-per-session queue of key v1 is read once into this one, then removed', { timeout: 5_000 }, () => {
-  const storage = memoryStorage();
-  storage.items.set('polyforge.sendQueue.v1', JSON.stringify([
-    { session: 'a', requestId: 'old-1', text: '断网时写的', images: [], queuedAt: 1, delivery: 'steer', unknown: true },
-    { session: 'b', requestId: 'old-2', text: '等这一轮', images: [], queuedAt: 2, afterTurn: true },
-    { session: 'c', requestId: 'bad id!', text: 'x', images: [], queuedAt: 3 }]));
-  const queue = createSendQueue(storage, () => undefined);
-  assert.deepEqual(queue.all().map(item => [item.requestId, item.kind, item.state, item.went, item.afterTurn]),
-    [['old-1', 'steer', 'held', 'steer', undefined], ['old-2', 'prompt', 'held', undefined, true]]);
-  assert.equal(storage.items.has('polyforge.sendQueue.v1'), false);
-  assert.equal(createSendQueue(storage, () => undefined).all().length, 2);
-});
-
 test('a storage that cannot keep the queue (full, absent or holding something else) leaves it in memory', { timeout: 5_000 }, () => {
   const full = { getItem: () => '{"not":"a queue"}', setItem: () => { throw new Error('QuotaExceededError'); }, removeItem: () => undefined };
   const queue = createSendQueue(full, () => undefined);

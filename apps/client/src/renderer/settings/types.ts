@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { InitResult, WorkspaceDeletePlan, WorkspaceIndex } from '@polyforge/shared';
-import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceAdded, WorkspaceBinding,
-  WorkspaceDeleted, WorkspaceDeregistered, WorkspaceMode } from '../../shared/contract.ts';
+import type { InitResult, WorkspaceIndex } from '@polyforge/shared';
+import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceBinding,
+  WorkspaceDeregistered } from '../../shared/contract.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';
@@ -185,14 +185,14 @@ export type SettingsCapacity = {
   cpus: number; memoryMiB: number;
   rows: readonly { key: SettingsCapacityKey; value: number | null; default: number }[];
 };
-export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station' | 'engine', string>>;
+export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'skill' | 'engine', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
 export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {
   version?: string;
+  /** The host's release, from `/api/version`. */
   bundleVersion?: string;
-  bundlePreviousVersion?: string | null;
   canWriteTiers?: boolean;
   canWriteCapacity?: boolean;
   canWriteCells?: boolean;
@@ -254,8 +254,6 @@ export type SettingsViewProps = {
   settingsError?: string;
   onRefreshSettings?: SettingsAction;
   bundleVersion?: string;
-  /** The installed Bundle's previous version; null when it has none. */
-  bundlePreviousVersion?: string | null;
   /** 「退出此浏览器」 at the end of 此主机; App gives it to a browser only: the Mac app signs each host in by itself. */
   onSignOut?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;
@@ -274,8 +272,6 @@ export type SettingsViewProps = {
   /** Registered workspaces and their Cell projects (GET /api/workspaces); App owns the reads and writes. */
   workspaces?: WorkspaceIndex;
   workspacesRead?: { loading: boolean; error?: string };
-  workspaceMode?: WorkspaceMode;
-  workspaceModeError?: string;
   onChooseWorkspacePath?: (path: string) => void;
   onDeregisterWorkspace?: (path: string) => Promise<WorkspaceDeregistered>;
   onRefreshWorkspaces?: () => void;
@@ -283,17 +279,11 @@ export type SettingsViewProps = {
   onAddWorkspace?: () => void;
   onLoadProjects?: (profile: string) => Promise<ProjectCandidates>;
   onBindWorkspace?: (input: WorkspaceBinding) => Promise<BindingResult>;
-  /** Registers an unregistered pf mapping: an existing first-level folder of the root, by name (nothing made, nothing mapped). */
-  onRegisterWorkspace?: (name: string) => Promise<WorkspaceAdded>;
   onInitWorkspace?: (path: string, profile: string | null) => Promise<InitResult>;
   /** Renames a workspace (the registry only; its folder keeps its name). */
   onRenameWorkspace?: (path: string, name: string) => Promise<void>;
   /** 停用 (true) or 启用 (false): the registry only; pf's mappings and the folder stay. */
   onSetWorkspaceDisabled?: (path: string, disabled: boolean) => Promise<void>;
-  /** What deleting a workspace would do, and why it cannot now; `signal` aborts the read (its dialog closed). */
-  onWorkspaceDeletePlan?: (path: string, signal: AbortSignal) => Promise<WorkspaceDeletePlan>;
-  /** Deletes a workspace for good (its name typed to confirm); its sessions stay as read-only history. */
-  onDeleteWorkspace?: (input: { path: string; confirmName: string; expect: Record<string, string> }) => Promise<WorkspaceDeleted>;
   /** Writes one Host capacity key against the value read (`expected`, null for unset); null unsets it (the default applies). */
   onSetHostCapacity?: SettingsAction<{ key: SettingsCapacityKey; value: number | null; expected: number | null }>;
   /** Writes the host default chain (`id` 'default') against the list read (`expected`, null for no row); an empty list removes the row. */

@@ -9,9 +9,9 @@ import { CLIENT_REMOTE_INSTALL } from '../src/shared/client-app-bridge.ts';
 import { LOCAL_ORIGIN } from '../src/shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../src/shared/workstation-copy.ts';
 import {
-  authorizedKeyCommand, DEFAULT_SSH_PORT, DEFAULT_SSH_USER, draftIssue, hostKeyCheckCommand, issueFailure, keyIssue,
+  authorizedKeyCommand, draftIssue, hostKeyCheckCommand, issueFailure, keyIssue,
   loopbackHost, nameIssue, parseAddress, parseOrigin, parseRemoteMarker, parseSshTarget, remoteIssueFailure, ROOT_AUTHORIZED_KEYS,
-  splitPastedAddress, sshAuthIssue, sshTargetIssue,
+  splitPastedAddress, sshAuthIssue,
 } from '../src/shared/workstation-install.ts';
 import type { WorkstationAddress } from '../src/shared/workstation-install.ts';
 
@@ -157,8 +157,10 @@ test('authorizedKeyCommand adds the key to /root/.ssh/authorized_keys once, 0700
 });
 
 test('an SSH target: host lowercased without a trailing dot or brackets, port 1–65535, a plain user name', () => {
-  assert.equal(DEFAULT_SSH_USER, 'root');
-  assert.equal(DEFAULT_SSH_PORT, 22);
+  const sshTargetIssue = (input: Parameters<typeof parseSshTarget>[0]) => {
+    const parsed = parseSshTarget(input);
+    return parsed.ok ? undefined : parsed;
+  };
   assert.deepEqual(parseSshTarget({ host: ' Office.Example.COM. ', port: 22, user: ' root ' }),
     { ok: true, host: 'office.example.com', port: 22, user: 'root' });
   assert.deepEqual(parseSshTarget({ host: '10.0.0.5', port: 2222, user: 'root' }), { ok: true, host: '10.0.0.5', port: 2222, user: 'root' });

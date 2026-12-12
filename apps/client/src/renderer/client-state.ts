@@ -61,7 +61,7 @@ export type ClientState = ShellPreferences & {
   showFilteredSessions: boolean;
   /** Lists only sessions from the last N days; 0 lists all. */
   sessionRecentDays: number;
-  /** The sidebar's 已删除的工作空间 folded (polyforge#330): kept here so a reload keeps it; unset is unfolded. */
+  /** The sidebar's 已注销的工作空间 folded: kept here so a reload keeps it; unset is unfolded. */
   deletedWorkspacesFolded?: boolean;
   /** The sidebar's polyforge card folded: kept here so a reload keeps it; unset is unfolded. */
   polyforgeFolded?: boolean;
