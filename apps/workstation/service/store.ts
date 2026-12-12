@@ -353,6 +353,7 @@ export class SessionStore {
     const next = { ...session, ...patch };
     if ('access' in patch) next.access = keptAccess(patch.access);
     const dir = join(this.root, session.id);
+    // No fsync, here nor for images and the history: this runs on every session change; only a host crash can lose the last write.
     const tmp = join(dir, '.meta.tmp');
     rmSync(tmp, { force: true });
     writeFileSync(tmp, sessionMeta(next), { mode: 0o600, flag: 'wx' });
