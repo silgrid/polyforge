@@ -1,6 +1,6 @@
 package test
 
-// carries: packages/pf-station/src/jobs/sessionclaim.ts, packages/pf-station/src/jobs/routes.ts, packages/pf-cli/src/verbs/exec/verbs_daemon.ts, packages/pf-cli/src/verbs/step/verbs_step.ts
+// carries: packages/workitem/src/jobs/sessionclaim.ts, packages/pf-station/src/jobs/routes.ts, packages/pf-cli/src/verbs/exec/verbs_daemon.ts, packages/pf-cli/src/verbs/step/verbs_step.ts
 
 // pf358_session_claim_e2e_test.go — a session claim end to end: a real
 // aihub and a real station. `pf submit --session` moves a draft to ready

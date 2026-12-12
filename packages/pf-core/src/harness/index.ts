@@ -1,8 +1,4 @@
-// @polyforge/pf-core/harness — Go: internal/common/harness (polyforge#286 dev.29 D2b): the step harnesses a
-// workflow step runs on and the one model-candidate format, the Claude Code session identity, the prohibited
-// actions and the concise output-discipline rule. The candidate parse is ../workflow/candidate.ts, re-exported
-// here; read this module as Go's package: `import * as harness from
-// '@polyforge/pf-core/harness'`, then `harness.of(h)`, `harness.Pi`, `harness.parseCandidate(s)`.
+// The harness and work-item config must agree on candidate syntax and effort names.
 
 export {
   Pi,
@@ -16,7 +12,7 @@ export {
   CandidateError,
   parseCandidate,
   normalizeCandidate,
-} from '../workflow/candidate.ts';
+} from '../../../workitem/src/workflow/candidate.ts';
 
 export {
   of,

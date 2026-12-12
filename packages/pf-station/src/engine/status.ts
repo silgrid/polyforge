@@ -9,7 +9,7 @@ import { envNames } from '@polyforge/pf-engine/runtime/proc';
 import { fillDefaults } from '@polyforge/pf-engine/supervise';
 import { faceStatus, reloadStatusSnapshot, type CellRegistry } from '../cells/index.ts';
 import { decodeBody } from '../jobs/body.ts';
-import { ClaimPaused } from '../jobs/sessionclaim.ts';
+import { ClaimPaused } from '../../../workitem/index.ts';
 import { ErrShuttingDown } from '../resources/index.ts';
 import { answerError, answerErrorOf, answerJSON, type Route, type RouteHandler } from '../routes/index.ts';
 import { commandPathNow, stepPathNow } from '../step/index.ts';

@@ -13,13 +13,13 @@ import { OptString, parseCommandArgs, StringList, subFlags } from '../../kernel/
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { RawJSON } from '../../kernel/op.ts';
 import { finishAs } from '../../render/index.ts';
-import { runCreate, scheduleAnalysisNotice } from './create.ts';
-import { followupUsage, runFollowup } from './followup.ts';
-import { runNote } from './note.ts';
-import { releaseUsage, runRelease } from './release.ts';
+import {
+  cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList,
+  fileDepRm, fileEdit, fileShow, followupUsage, reasonErr, releaseUsage, runCreate, runFollowup, runNote, runRelease,
+  scheduleAnalysisNotice,
+} from '@polyforge/workitem';
 import { readStdin, readValueOrStdin } from '../../shared/input.ts';
 import { displayName } from '../../shared/wi.ts';
-import { cutoffMilestone, fileAnalysisAnswer, fileAnalysisConfirm, fileAnalysisRedo, fileComment, fileDepAdd, fileDepList, fileDepRm, fileEdit, fileShow, reasonErr } from './ops.ts';
 import { DepsView, renderComment, renderDeps, renderEvents, renderWIDetail } from './render.ts';
 import { decodeLoose } from '../exec/shared.ts';
 
