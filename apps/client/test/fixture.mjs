@@ -345,7 +345,7 @@ export function createFixture({ tls, assets } = {}) {
   let previewDenied;
   // The host's preview origin the port list names (`previewOrigin`), where a 网页 tab loads; null by default.
   let previewOrigin;
-  // The history's pictures (workstation/service/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
+  // The history's pictures (packages/session/src/history-images.ts): `<session>:<sha256>` → its type and bytes, kept from
   // a prompt's images; `reset({ historyImages: [{ session, mimeType, data }] })` seeds more (a tool result's).
   let historyImages;
   const keepImage = (session, { mimeType, data }) => {

@@ -86,7 +86,7 @@ test('a sub-agent\'s session reads its prompts, replies and tool rows for that a
   assert.equal(backgroundTranscript({ agentId: 'a-1', subagentType: '../x', context: { messages: [] } }, 'a-1')?.subagentType, undefined);
 });
 
-// The host's side of the same contract (workstation/service/pi-background.ts), read from a Pi extension's data under a
+// The host's side of the same contract (packages/session/src/pi-background.ts), read from a Pi extension's data under a
 // scratch HOME: what the page parses and stitches together is what the host serves.
 test('the host\'s log pages, read back from the tail, stitch into the whole log, multi-byte text included', async () => {
   const { mkdtemp, mkdir, writeFile, appendFile, rm } = await import('node:fs/promises');

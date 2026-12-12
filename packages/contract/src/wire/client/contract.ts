@@ -88,7 +88,7 @@ export type BindingResult =
  * the model that wrote it (`model`, and the `provider` it was served by), absent when unknown.
  */
 /**
- * A picture of the history (workstation/service/history-images.ts): kept by the host under its sha256 — its type, size in
+ * A picture of the history (packages/session/src/history-images.ts): kept by the host under its sha256 — its type, size in
  * bytes and pixel size when known — or left out over a limit, with the reason (`too-large`: over 5 MiB; `session-limit`:
  * the session's 100 MiB are taken).
  */
