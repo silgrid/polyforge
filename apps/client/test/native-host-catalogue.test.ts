@@ -8,7 +8,7 @@ import { testChannel } from './fixtures/channel-keys.ts';
 
 const { channel, envelope } = testChannel('dev');
 const options = { channel: 'rc', platform: 'linux/amd64', clientVersion: '0.3.0-rc.5' } as const;
-type Options = Parameters<typeof readNativeHostCatalogue>[1];
+type Options = Parameters<typeof readNativeHostCatalogue<'linux/amd64' | 'linux/arm64'>>[1];
 const pin = (name: string): Channel => ({ ...channel, name, root: `/channels/${name}` });
 const payload = (patch: object = {}) => ({ schema: 1, kind: 'native-host', channel: 'rc', version: '0.3.0-rc.10',
   published: '2026-12-11T08:00:00Z', platform: options.platform, minClient: options.clientVersion, sha256: 'a1'.repeat(32), ...patch });
@@ -110,4 +110,13 @@ test('redirects and other read errors fail closed', async t => {
   for (const [name, invalid] of Object.entries(cases)) await t.test(name, async () => {
     await assert.rejects(fixture({ [manifest('rc')]: signed(), [manifest('release')]: invalid }).read());
   });
+});
+
+test('reads the Mac local host from the darwin-arm64 series', async () => {
+  const platform = 'darwin/arm64';
+  const f = fixture({ [manifest('rc', 'darwin-arm64')]: signed({ platform }), [manifest('release', 'darwin-arm64')]: missing },
+    { ...options, platform } as unknown as Options);
+  const found = await f.read();
+  assert.equal(found?.selection.platform, platform);
+  assert.equal(found?.url, `${channel.origin}/channels/rc/bundle/darwin-arm64/${found?.selection.version}/polyforge-host-${found?.selection.version}-darwin-arm64.tar`);
 });

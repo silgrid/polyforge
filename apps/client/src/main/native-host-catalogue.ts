@@ -2,26 +2,27 @@ import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/s
 import { channelOf, channelsFrom, channelUrl, openEnvelope, webFetch, type Channel } from './channel.ts';
 
 export type NativeHostSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;
-type CatalogueSelection = Readonly<{
+type Platform = NativeHostSelection['platform'] | 'darwin/arm64';
+type CatalogueSelection<P extends Platform> = Readonly<{
   channel: 'release' | 'rc';
-  platform: NativeHostSelection['platform'];
+  platform: P;
   clientVersion: string;
 }>;
 
-export type NativeHostCandidate = Readonly<{
+export type NativeHostCandidate<P extends Platform = NativeHostSelection['platform']> = Readonly<{
   channel: Readonly<Channel>;
-  selection: NativeHostSelection;
+  selection: Readonly<{ version: string; platform: P; minClient: string }>;
   sha256: string;
   url: string;
 }>;
 
 /** The newest signed host bundle this client can manage, from the selected channel and the steadier ones; 404 skips a channel. */
-export async function readNativeHostCatalogue(fetch: Parameters<typeof webFetch>[0],
-  { channel, platform, clientVersion }: CatalogueSelection, pinnedChannel = channelOf): Promise<NativeHostCandidate | null> {
+export async function readNativeHostCatalogue<P extends Platform>(fetch: Parameters<typeof webFetch>[0],
+  { channel, platform, clientVersion }: CatalogueSelection<P>, pinnedChannel = channelOf): Promise<NativeHostCandidate<P> | null> {
   const get = webFetch(fetch);
   const slug = platform.replace('/', '-');
   const series = `bundle/${slug}`;
-  const candidates: NativeHostCandidate[] = [];
+  const candidates: NativeHostCandidate<P>[] = [];
   for (const pinned of channelsFrom(channel).map(pinnedChannel)) {
     const { status, body } = await get(channelUrl(`${series}/manifest.json`, pinned));
     if (status === 404) continue;

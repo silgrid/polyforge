@@ -2,6 +2,8 @@
 
 Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回环端口和就绪探针见 [station 服务说明](service/README.md#native-linux-bundle)。主机升级期间使用 `pf pause --host` 和 `pf resume --host` 管理接活，不改变工单暂停状态。
 
+Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../client/README.md)）；同一个 hostop 在 Mac 上做本账户的安装、升级、回滚和卸载：停/起服务 = 建/删 `<状态>/host/hold` 并等应用停掉或起来，`station.env` 写 `LANG=en_US.UTF-8`，不写 systemd unit、不做 `root-setup`；卸载只删 `pf` 入口和安装目录，`<状态>` 由应用在用户勾选时最后删除，工作空间永不删。
+
 原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库，只看退出码：0 已是当前 schema，3 需要迁移，1 且标准错误含 `aihub-schema-newer` 表示库比候选包更新；库锁占用时等待；其他结果一律失败、不触发迁移。
 
 保留数据卸载由配套桌面启动 `hostop uninstall`（root 经 `systemd-run`，普通账户脱离会话以本账户运行）：暂停、停服务后删系统文件——root 直接运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`；普通账户的 hostop 记一条 `needs-sudo` 等待事件并以退出码 3 结束，桌面用一次 sudo 运行同一程序后对原操作 `--resume`——再只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态、AIHub 数据和工作空间都不动。
