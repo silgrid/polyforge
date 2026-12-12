@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import type { BaseWindow, WebContents, WebFrameMain } from 'electron';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { NATIVE_MIN_HOST, NativeClientError, NativeRemote, tailnetName } from '../shared/native-remote.ts';
-import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart } from '../shared/native-remote.ts';
+import type { NativeDeps, NativeIntent, NativeRequestAction, NativeRequestTarget, NativeStart, RootUpgradeProof } from '../shared/native-remote.ts';
 import { isRecord } from '../shared/wire.ts';
 import { channelOf, type webFetch } from './channel.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
@@ -89,6 +89,54 @@ export type LauncherSetupPolicy = Readonly<{
   prompt: ReturnType<typeof nativeSudoPrompt>;
 }>;
 
+type RootUpgradeActions = {
+  prepare(version: string, live: () => boolean): Promise<RootUpgradeProof>;
+  confirm(version: string): Promise<boolean>;
+  activate(proof: RootUpgradeProof, live: () => boolean): Promise<void>;
+};
+
+/** Desktop only; the caller retains the pinned login and holds the host action slot for each async turn. */
+export function rootUpgradeActivation(actions: RootUpgradeActions) {
+  let candidate: { handle: string; proof: RootUpgradeProof; live: () => boolean } | undefined;
+  let busy = false;
+  return {
+    async prepareRootUpgrade(version: string, authorized: () => boolean, scope: AbortSignal) {
+      if (busy) throw new NativeClientError('主机还有操作正在进行。');
+      const live = () => !scope.aborted && authorized();
+      if (!live()) throw new NativeClientError('原生主机会话已失效。');
+      busy = true;
+      candidate = undefined;
+      try {
+        const proof = await actions.prepare(version, live);
+        if (!live()) throw new NativeClientError('原生主机会话已失效。');
+        const handle = randomBytes(16).toString('hex');
+        candidate = { handle, proof, live };
+        return { handle, version: proof.version, source: { type: 'dev' as const } };
+      } finally { busy = false; }
+    },
+    dismissRootUpgrade(handle: string) {
+      if (candidate?.handle !== handle) return false;
+      candidate = undefined;
+      return true;
+    },
+    async activateRootUpgrade(handle: string) {
+      const current = candidate;
+      if (busy || !current || current.handle !== handle) return false;
+      const live = () => candidate === current && current.live();
+      busy = true;
+      try {
+        if (!live() || !await actions.confirm(current.proof.version)) return false;
+        if (!live()) throw new NativeClientError('原生主机会话已失效。');
+        await actions.activate(current.proof, live);
+        return true;
+      } finally {
+        candidate = undefined;
+        busy = false;
+      }
+    },
+  };
+}
+
 export function nativeUIFlow(input: DesktopLogin & {
   ordinaryApproval?: Omit<NativeSetupApproval, 'open'> & { allowInput: InputPolicy };
 }) {
@@ -97,6 +145,21 @@ export function nativeUIFlow(input: DesktopLogin & {
   const newId = () => `op_${new Date().toISOString().slice(0, 19).replace(/[-:]/g, '')}Z_${randomBytes(8).toString('hex')}`;
   const dir = join(userData, 'native-operations');
   const path = join(dir, `${nativeIntentKey(target, hostKey)}.json`);
+  async function readIntent(): Promise<NativeIntent | null> {
+    if (!await privateDirectory(fs, dir, false)) return null;
+    const bytes = await readPrivateFile(fs, path, 16 * 1024).catch((error: NodeJS.ErrnoException) => {
+      if (error.code === 'ENOENT') return null;
+      throw error;
+    });
+    if (!bytes) return null;
+    const intent: unknown = JSON.parse(bytes.toString('utf8'));
+    if (!isRecord(intent) || !isRecord(intent.op)) throw new NativeClientError('无法确认保存的主机操作记录。');
+    return intent as NativeIntent;
+  }
+  async function writeIntent(intent: NativeIntent) {
+    await privateDirectory(fs, dir, true);
+    await writePrivateAtomic(fs, path, Buffer.from(JSON.stringify(intent)));
+  }
   const root = new NativeRemote({
     ...transport,
     prepare: (dir, artifact, verifyBytes) =>
@@ -104,26 +167,26 @@ export function nativeUIFlow(input: DesktopLogin & {
     inspectUninstall: () => inspectUninstall(transport),
     verifyUninstall: op => verifyUninstallStart(transport, op),
     request: (...args) => sendLifecycleRequest(transport, ...args),
-    start: op => startHostOp(transport, 'linux-root', op),
+    start: (op, beforeDispatch) => startHostOp(beforeDispatch ? {
+      exec(argv, stdin) {
+        if (argv[0] === '/usr/bin/systemd-run') beforeDispatch();
+        else if (argv[0] !== '/bin/sh' || argv[3] !== 'hostop-release') throw new NativeClientError('无法确认升级派发入口。');
+        return transport.exec(argv, stdin);
+      },
+    } : transport, 'linux-root', op),
     poll: async (hostDir, op, recovery) => {
       const inspection = await pollHostOp(transport, hostDir, op, recovery);
       return { ...nativeProgress(inspection, decision => resumeHostOp(transport, 'linux-root', op, decision), op),
         requestTarget: await lifecycleRequestOffer(transport, op, inspection) };
     },
-    async readIntent() {
-      if (!await privateDirectory(fs, dir, false)) return null;
-      const bytes = await readPrivateFile(fs, path, 16 * 1024).catch((error: NodeJS.ErrnoException) => {
-        if (error.code === 'ENOENT') return null;
-        throw error;
-      });
-      if (!bytes) return null;
-      const intent: unknown = JSON.parse(bytes.toString('utf8'));
-      if (!isRecord(intent) || !isRecord(intent.op)) throw new NativeClientError('无法确认保存的主机操作记录。');
-      return intent as NativeIntent;
-    },
-    async writeIntent(intent) {
-      await privateDirectory(fs, dir, true);
-      await writePrivateAtomic(fs, path, Buffer.from(JSON.stringify(intent)));
+    readIntent,
+    writeIntent,
+    async restoreUndispatchedIntent(op, previous) {
+      if ((await readIntent())?.op.id !== op.id) return;
+      if (previous) return writeIntent(previous);
+      await fs.rm(path);
+      const directory = await fs.open(dir, 'r');
+      try { await directory.sync(); } finally { await directory.close(); }
     },
     newId,
     localTailnet,
@@ -150,23 +213,24 @@ export function nativeUIFlow(input: DesktopLogin & {
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
   const pinnedTarget = Object.freeze({ ...target }), pinnedKey = Object.freeze({ ...hostKey });
-  // The desktop caller owns the authorization lifetime and the existing per-host action slot.
-  async function prepareRootUpgrade(version: string, authorized: () => boolean) {
-    const live = () => connection.matchesPinnedRootLogin(pinnedTarget, pinnedKey) && authorized();
-    const candidate = await root.prepareUpgrade(version, {
-      live,
-      async observe(current, prepared) {
-        const currentSource = await readHostOpReleaseSource(transport, 'linux-root', `${rootInstall}/releases/${current}`, current);
-        if (prepared) await verifyRelease(transport, 'linux-root', prepared.releaseDir, version, prepared.releaseSource, prepared);
-        const history = await readIdleRootHistory(transport, prepared && { version, source: prepared.releaseSource });
-        return { currentSource, history };
-      },
-    });
-    if (!live()) throw new NativeClientError('原生主机会话已失效。');
-    return Object.freeze({ ...candidate, source: Object.freeze(candidate.source), currentSource: Object.freeze(candidate.currentSource),
-      target: pinnedTarget, hostKey: pinnedKey, isLive: live });
-  }
-  return { root, ordinary, prepareRootUpgrade };
+  const policy = (version: string, live: () => boolean): Parameters<NativeRemote['prepareUpgrade']>[1] => ({
+    live,
+    async observe(current, prepared) {
+      const currentSource = await readHostOpReleaseSource(transport, 'linux-root', `${rootInstall}/releases/${current}`, current);
+      if (prepared) await verifyRelease(transport, 'linux-root', prepared.releaseDir, version, prepared.releaseSource, prepared);
+      const history = await readIdleRootHistory(transport, prepared && { version, source: prepared.releaseSource });
+      return { currentSource, history };
+    },
+  });
+  const upgrade = rootUpgradeActivation({
+    prepare: (version, live) => root.prepareUpgrade(version, policy(version, live)),
+    confirm: version => desktop.confirm(pinnedTarget, { kind: 'upgrade', version }),
+    activate: (proof, live) => root.activatePreparedUpgrade(proof, policy(proof.version, live)),
+  });
+  return { root, ordinary, ...upgrade,
+    prepareRootUpgrade: (version: string, authorized: () => boolean, scope: AbortSignal) => upgrade.prepareRootUpgrade(version,
+      () => connection.matchesPinnedRootLogin(pinnedTarget, pinnedKey) && authorized(), scope),
+  };
 }
 
 /** Main only. The caller must capture the shown app-owned launcher at its sender guard and retain the same pinned login. */

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readIdleRootHistory, type HostOpResume, type HostOpState } from '../src/main/hostop-transport.ts';
+import * as desktopNative from '../src/main/remote-install-native.ts';
 import { nativeProgress, nativeUIFlow } from '../src/main/remote-install-native.ts';
 import type { SshConnection } from '../src/main/ssh-session.ts';
 import { NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
@@ -43,10 +44,11 @@ function fixture() {
     },
     async localTailnet() { return 'test-tail.ts.net'; },
     async prepare(dir, artifact) { assert.equal(dir, releases); assert.equal(artifact.platform, 'linux/amd64'); assert.equal(artifact.sha256, sha256); order.push('prepare'); return `${dir}/${artifact.version}`; },
-    async start(op) { assert.deepEqual(op, saved?.op); order.push('start'); },
+    async start(op, beforeDispatch) { assert.deepEqual(op, saved?.op); beforeDispatch?.(); order.push('start'); },
     async poll(dir, op) { assert.equal(dir, hostDir); assert.deepEqual(op, saved?.op); return { status: 'committed', events: [{ step: 'install', ev: 'committed' }] }; },
     async readIntent() { return saved; },
     async writeIntent(intent) { saved = structuredClone(intent); order.push('persist'); },
+    async restoreUndispatchedIntent(op, previous) { assert.equal(saved?.op.id, op.id); saved = previous; order.push('restore'); },
     async version(got) { assert.equal(got, origin); return { version, minClient: '0.3.0-rc.4' }; },
     async ping() { return true; },
     async open(got, _name, key) { assert.equal(got, origin); assert.equal(key, 'a-fixture-value'); order.push('open'); },
@@ -115,6 +117,8 @@ function preparedFixture() {
   let owner = 'root';
   let stageSource = 'dev';
   let stageDigest = sha256;
+  let archiveDigest = sha256;
+  let actualDigest = sha256;
   let authorized = true;
   let busy = false;
   let history = 'fixture history';
@@ -125,6 +129,8 @@ function preparedFixture() {
     if (argv[0] === 'id') return ok(uid);
     if (argv[1] === 'show') return ok(`LoadState=loaded\nUser=${owner}\n`);
     if (argv[0] === 'readlink') return ok(`releases/${current}\n`);
+    if (argv[0] === 'cat' && argv.at(-1)?.endsWith('.sha256')) return ok(`${archiveDigest}  ${archive}\n`);
+    if (argv[0] === 'sha256sum') return ok(`${actualDigest}  ${argv[2]}\n`);
     if (argv.join(' ') === `cat -- ${releases}/${version}/.release.json`) {
       return ok(JSON.stringify({ version, minClient: '0.3.0-rc.4', source: { type: stageSource, sha256: stageDigest } }));
     }
@@ -142,8 +148,11 @@ function preparedFixture() {
       f.order.push('observe');
       assert.equal(installed, previous.current);
       if (busy) throw new Error('fixture host busy');
-      if (proof) assert.deepEqual(proof, { releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 },
-        platform: 'linux/amd64', minClient: '0.3.0-rc.4' });
+      if (proof) {
+        assert.deepEqual(proof, { releaseDir: `${releases}/${version}`, releaseSource: { type: 'dev', sha256 },
+          platform: 'linux/amd64', minClient: '0.3.0-rc.4' });
+        if (stageSource !== proof.releaseSource.type || stageDigest !== proof.releaseSource.sha256) throw new Error('fixture staged release changed');
+      }
       return { currentSource: { ...from, sha256: currentDigest }, history };
     },
   };
@@ -151,7 +160,8 @@ function preparedFixture() {
     setUid: (value: string) => { uid = value; }, setOwner: (value: string) => { owner = value; },
     setStageSource: (value: string) => { stageSource = value; }, setStageDigest: (value: string) => { stageDigest = value; },
     makeBusy: () => { busy = true; }, changeHistory: () => { history = 'new history'; },
-    changeCurrentSource: () => { currentDigest = 'd'.repeat(64); } };
+    changeCurrentSource: () => { currentDigest = 'd'.repeat(64); }, changeArchiveDigest: () => { archiveDigest = 'e'.repeat(64); },
+    changeArchiveBytes: () => { actualDigest = 'f'.repeat(64); } };
 }
 
 test('a scoped upgrade exposes a candidate only after preparation and never allocates or writes an operation', async () => {
@@ -160,10 +170,131 @@ test('a scoped upgrade exposes a candidate only after preparation and never allo
   assert.deepEqual(await f.flow.preflight().then(report => report.versions), [version]);
   assert.deepEqual(f.order, []);
   assert.deepEqual(await f.flow.prepareUpgrade(version, f.policy), {
-    version, current: previous.current, currentSource: f.from, source: { type: 'dev', sha256 },
+    version, current: previous.current, currentSource: f.from, source: { type: 'dev', sha256 }, history: 'fixture history',
+    platform: 'linux/amd64', minClient: '0.3.0-rc.4',
   });
   assert.deepEqual(f.order, ['observe', 'prepare', 'observe']);
   assert.equal(await f.deps.readIntent(), null);
+});
+
+function activationFixture(confirm: () => Promise<boolean> = async () => true) {
+  const f = preparedFixture();
+  const actions = desktopNative.rootUpgradeActivation({
+    prepare: (version, live) => f.flow.prepareUpgrade(version, { ...f.policy, live }),
+    activate: (proof, live) => f.flow.activatePreparedUpgrade(proof, { ...f.policy, live }),
+    async confirm(versionToConfirm) {
+      assert.equal(versionToConfirm, version);
+      f.order.push('confirm');
+      return confirm();
+    },
+  });
+  const scope = new AbortController();
+  return { ...f, ...actions, scope, prepare: () => actions.prepareRootUpgrade(version, f.policy.live, scope.signal) };
+}
+
+test('prepared activation exposes only a handle and display fields, then confirms and launches once', async () => {
+  const f = activationFixture();
+  const candidate = await f.prepare();
+  assert.deepEqual(candidate, { handle: candidate.handle, version, source: { type: 'dev' } });
+  assert.deepEqual(f.order, ['observe', 'prepare', 'observe']);
+  assert.equal(await f.deps.readIntent(), null);
+  assert.equal(await f.activateRootUpgrade('different-handle'), false);
+  const activated = f.activateRootUpgrade(candidate.handle);
+  assert.equal(await f.activateRootUpgrade(candidate.handle), false);
+  assert.equal(await activated, true);
+  assert.equal(await f.activateRootUpgrade(candidate.handle), false);
+  assert.equal(f.order.filter(action => action === 'confirm').length, 1);
+  assert.deepEqual(f.order.slice(-2), ['persist', 'start']);
+  assert.deepEqual((await f.deps.readIntent())?.op.releaseSource, { type: 'dev', sha256 });
+  assert.equal((await f.flow.poll())?.status, 'committed');
+});
+
+test('dismissed, superseded, foreign, cancelled and closed projections cannot launch', async () => {
+  const f = activationFixture(async () => false);
+  const first = await f.prepare();
+  const second = await f.prepare();
+  const foreign = await activationFixture().prepare();
+  assert.equal(await f.activateRootUpgrade(first.handle), false);
+  assert.equal(await f.activateRootUpgrade(foreign.handle), false);
+  assert.equal(f.dismissRootUpgrade(first.handle), false);
+  assert.equal(await f.activateRootUpgrade(second.handle), false);
+  assert.equal(await f.activateRootUpgrade(second.handle), false);
+  const third = await f.prepare();
+  assert.equal(f.dismissRootUpgrade(third.handle), true);
+  assert.equal(await f.activateRootUpgrade(third.handle), false);
+  const fourth = await f.prepare();
+  f.scope.abort();
+  assert.equal(await f.activateRootUpgrade(fourth.handle), false);
+  assert.equal(f.order.filter(action => action === 'confirm').length, 1);
+  assert.equal(await f.deps.readIntent(), null);
+});
+
+test('after confirmation activation rejects revoked scope or changed archive, installation or lifecycle', async () => {
+  const cases: [change: (f: ReturnType<typeof activationFixture>) => void, expected: RegExp][] = [
+    [f => f.revoke(), /会话/],
+    [f => f.setCurrent('0.3.0-rc.4'), /已变更/],
+    [f => f.changeCurrentSource(), /已变更/],
+    [f => f.changeArchiveDigest(), /已变更/],
+    [f => f.changeArchiveBytes(), /摘要/],
+    [f => f.setStageDigest('c'.repeat(64)), /staged release changed/],
+    [f => f.makeBusy(), /host busy/],
+    [f => f.changeHistory(), /已变更/],
+  ];
+  for (const [change, expected] of cases) {
+    const approve = Promise.withResolvers<boolean>();
+    const f = activationFixture(() => approve.promise);
+    const candidate = await f.prepare();
+    const activation = f.activateRootUpgrade(candidate.handle);
+    const rejected = assert.rejects(activation, expected);
+    assert.equal(f.order.at(-1), 'confirm');
+    change(f);
+    approve.resolve(true);
+    await rejected;
+    assert.equal(await f.deps.readIntent(), null);
+    assert.equal(f.order.includes('start'), false);
+    assert.equal(await f.activateRootUpgrade(candidate.handle), false);
+  }
+});
+
+test('dismissal can invalidate a click during confirmation, and revocation during intent persistence prevents dispatch', async () => {
+  const approve = Promise.withResolvers<boolean>();
+  const f = activationFixture(() => approve.promise);
+  const candidate = await f.prepare();
+  const activation = f.activateRootUpgrade(candidate.handle);
+  const rejected = assert.rejects(activation, /会话/);
+  assert.equal(f.dismissRootUpgrade(candidate.handle), true);
+  approve.resolve(true);
+  await rejected;
+  assert.equal(await f.deps.readIntent(), null);
+
+  const late = activationFixture();
+  const write = late.deps.writeIntent;
+  late.deps.writeIntent = async intent => { await write(intent); late.revoke(); };
+  const next = await late.prepare();
+  await assert.rejects(late.activateRootUpgrade(next.handle), /会话/);
+  assert.equal(await late.deps.readIntent(), null);
+  assert.deepEqual(late.order.slice(-2), ['persist', 'restore']);
+  assert.equal(late.order.includes('start'), false);
+  assert.equal(await late.activateRootUpgrade(next.handle), false);
+});
+
+test('activation keeps the previous intent if scope ends before dispatch, but keeps the new intent if dispatch is uncertain', async () => {
+  const f = activationFixture();
+  const prior = { op: { id: 'fixture-previous', kind: 'upgrade', to: previous.current, client: 'desktop',
+    releaseDir: `${releases}/${previous.current}`, releaseSource: f.from } } as const satisfies NativeIntent;
+  await f.deps.writeIntent(prior);
+  const first = await f.prepare();
+  f.deps.start = async (_op, dispatch) => { f.scope.abort(); dispatch!(); assert.fail('must not dispatch'); };
+  await assert.rejects(f.activateRootUpgrade(first.handle), /会话/);
+  assert.deepEqual(await f.deps.readIntent(), prior);
+
+  const lost = activationFixture();
+  const next = await lost.prepare();
+  lost.deps.start = async (_op, dispatch) => { dispatch!(); throw new Error('fixture unknown delivery'); };
+  await assert.rejects(lost.activateRootUpgrade(next.handle), /unknown delivery/);
+  assert.equal((await lost.deps.readIntent())?.op.kind, 'upgrade');
+  assert.equal(lost.order.includes('restore'), false);
+  assert.equal(await lost.activateRootUpgrade(next.handle), false);
 });
 
 test('manual upgrade still stages and launches once after its caller explicitly starts it', async () => {
@@ -254,10 +385,11 @@ test('the root preparation adapter refuses unpinned or replaced scope before any
     desktop: { clientVersion: f.deps.clientVersion, version: f.deps.version,
       confirm: async () => assert.fail('prepare cannot prompt'), confirmRequest: async () => assert.fail('prepare cannot prompt') }, open: f.deps.open });
   target.host = 'different.invalid';
-  await assert.rejects(prepareRootUpgrade(version, () => allowed), /会话/);
+  const scope = new AbortController();
+  await assert.rejects(prepareRootUpgrade(version, () => allowed, scope.signal), /会话/);
   pinned = true;
   allowed = false;
-  await assert.rejects(prepareRootUpgrade(version, () => allowed), /会话/);
+  await assert.rejects(prepareRootUpgrade(version, () => allowed, scope.signal), /会话/);
   assert.equal(check, 2);
 });
 
