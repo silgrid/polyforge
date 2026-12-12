@@ -49,7 +49,7 @@ function fixture(t: TestContext, ordinary = false) {
       return { code: result.status, stdout: result.stdout, stderr: result.stderr };
     },
   };
-  return { root, archive, pack, transport, release: join(root, version), home: dir, uid: String(drop.uid ?? process.getuid?.()) };
+  return { root, archive, pack, transport, release: join(root, version) };
 }
 
 const linux = process.platform === 'linux' ? {} : { skip: 'Linux host shell and tools' };
@@ -74,9 +74,9 @@ test('preparation for a notification rechecks dev bytes on a matching staged rel
   const { root, pack, transport, release, archive } = fixture(t);
   const artifact = pack();
   assert.equal(await prepareHostOpRelease(transport, root, artifact), release);
-  assert.equal(await prepareHostOpRelease(transport, root, artifact, undefined, 'verify-dev-bytes'), release);
+  assert.equal(await prepareHostOpRelease(transport, root, artifact, 'verify-dev-bytes'), release);
   writeFileSync(archive, 'different fixture bytes');
-  await assert.rejects(prepareHostOpRelease(transport, root, artifact, undefined, 'verify-dev-bytes'), /digest mismatch/);
+  await assert.rejects(prepareHostOpRelease(transport, root, artifact, 'verify-dev-bytes'), /digest mismatch/);
   assert.equal(await prepareHostOpRelease(transport, root, artifact), release);
   assert.deepEqual(readdirSync(join(root, '.dl')), []);
 });
@@ -105,33 +105,12 @@ test('staging refuses a symlinked releases ancestor before creating staging file
   assert.deepEqual(readdirSync(elsewhere), []);
 });
 
-test('first install requires the exact ordinary UID and archive, and refuses to reuse a published release', linux, async t => {
-  const { root, home, uid, pack, transport, release } = fixture(t, true);
+test('an ordinary account stages its own dev archive the same way', linux, async t => {
+  const { root, pack, transport, release } = fixture(t, true);
   const artifact = pack();
-  assert.equal(artifact.source.type, 'dev');
-  const binding = { home, uid, minClient: meta.minClient };
-  await assert.rejects(prepareHostOpRelease({ async exec() { assert.fail('mixed preparation modes reached transport'); } },
-    root, artifact, binding, 'verify-dev-bytes'), /byte recheck requires a developer upgrade archive/);
-  await assert.rejects(prepareHostOpRelease(transport, root, artifact, { ...binding, uid: uid === '1000' ? '1001' : '1000' }), /cannot be published/);
-  await assert.rejects(prepareHostOpRelease(transport, root, { ...artifact, source: { type: 'dev',
-    path: artifact.source.path.replace('/.polyforge/', '/other/.polyforge/') } }, binding), /invalid ordinary/);
-  await assert.rejects(prepareHostOpRelease(transport, root, { ...artifact, sha256: '0'.repeat(64) }, binding), /digest mismatch/);
-  await assert.rejects(prepareHostOpRelease(transport, root, artifact, { ...binding, minClient: '0.3.0-rc.5' }), /layout or metadata/);
-  assert.equal(existsSync(release), false);
-  assert.equal(await prepareHostOpRelease(transport, root, artifact, binding), release);
+  assert.equal(await prepareHostOpRelease(transport, root, artifact), release);
   assert.deepEqual(JSON.parse(readFileSync(join(release, '.release.json'), 'utf8')).source, { type: 'dev', sha256: artifact.sha256 });
-  await assert.rejects(prepareHostOpRelease(transport, root, artifact, binding), /cannot be published/);
-});
-
-test('ordinary upgrade rechecks the archive bytes on reuse and refuses a different UID', linux, async t => {
-  const { root, home, uid, pack, transport, release, archive } = fixture(t, true);
-  const binding = { home, uid, upgrade: true } as const;
-  const artifact = pack();
-  await assert.rejects(prepareHostOpRelease(transport, root, artifact, { ...binding, uid: uid === '1000' ? '1001' : '1000' }), /cannot be published/);
-  assert.equal(await prepareHostOpRelease(transport, root, artifact, binding), release);
-  assert.equal(await prepareHostOpRelease(transport, root, artifact, binding), release);
-  writeFileSync(archive, 'different fixture bytes');
-  await assert.rejects(prepareHostOpRelease(transport, root, artifact, binding), /digest mismatch/);
+  assert.equal(await prepareHostOpRelease(transport, root, artifact), release);
 });
 
 test('channel descriptors go over argv, and non-HTTPS, proxy credentials and invalid paths do not reach the transport', async () => {

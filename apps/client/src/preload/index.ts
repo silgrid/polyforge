@@ -12,7 +12,6 @@ const launcher: Launcher = {
     identity: () => ipcRenderer.invoke(NATIVE_SETUP.identity),
     connect: input => ipcRenderer.invoke(NATIVE_SETUP.connect, input),
     action: (session, action) => ipcRenderer.invoke(NATIVE_SETUP.action, session, action),
-    installOrdinary: (session, retry) => ipcRenderer.invoke(NATIVE_SETUP.installOrdinary, session, retry),
     close: id => ipcRenderer.invoke(NATIVE_SETUP.close, id),
   },
   startLocal: () => ipcRenderer.invoke(START_LOCAL),
