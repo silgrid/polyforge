@@ -12,7 +12,6 @@ package memory
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/silgrid/polyforge/internal/aihub/core"
 	"github.com/silgrid/polyforge/internal/common/api"
@@ -141,14 +140,16 @@ func TestBrowseEntryMovedBetweenPages(t *testing.T) {
 	for i := range ids {
 		ids[i] = e.browseEntry(t, "fact.note", "moved", "moved body", nil, "project").ID
 	}
+	if _, err := e.db.Exec(`UPDATE memories SET updated_at=?1`, "2026-11-08T00:00:00Z"); err != nil {
+		t.Fatalf("pin starting timestamps: %v", err)
+	}
 	first, next, err := e.store.Browse(nil, "", "", "", "", nil, 2, browseAll)
 	if err != nil || len(first) != 2 || next == "" {
 		t.Fatalf("first page = %d items cursor %q err %v", len(first), next, err)
 	}
-	// Move the oldest entry (below the boundary) to the top; the walk
-	// must neither repeat it nor skip an unmoved one.
+	// Move the oldest entry to the top by more than SQLite's millisecond precision.
 	if _, err := e.db.Exec(`UPDATE memories SET updated_at=?1 WHERE id=?2`,
-		time.Now().UTC().Format(time.RFC3339Nano), ids[0]); err != nil {
+		"2026-11-08T00:00:01Z", ids[0]); err != nil {
 		t.Fatalf("move: %v", err)
 	}
 	second, next2, err := e.store.Browse(nil, "", next, "", "", nil, 2, browseAll)
