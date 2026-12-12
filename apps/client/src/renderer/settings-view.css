@@ -483,11 +483,6 @@ html:has(.pf-settings[open]) { overflow: hidden; }
 .pf-settings[data-phone] .pf-inline-instant .pf-inline-range { flex: 1 1 auto; width: auto; }
 .pf-settings[data-phone] .pf-inline-segments { display: flex; }
 /* 终端面板's 主题 is wide: its previews under the label across the row, two or three to a row. */
-.pf-settings .pf-settings-row.pf-settings-row-stacked { grid-template-columns: minmax(0, 1fr); }
-.pf-settings .pf-settings-row.pf-settings-row-stacked > * { grid-area: auto; }
-.pf-settings .pf-settings-row.pf-settings-row-stacked > .pf-settings-row-control {
-  justify-self: stretch; justify-content: start; text-align: start;
-}
 .pf-settings[data-phone] .pf-terminal-themes.pf-settings-row { grid-template-columns: minmax(0, 1fr); }
 .pf-settings[data-phone] .pf-terminal-themes.pf-settings-row > .pf-terminal-theme-options { justify-self: stretch; justify-content: normal; text-align: start; }
 .pf-settings[data-phone] .pf-inline-segments label { flex: 1 1 0; justify-content: center; min-height: 44px; font-size: inherit; }

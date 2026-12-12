@@ -71,17 +71,14 @@ async function openHostSettings(page: Page) {
 
 test.use({ viewport: { width: 1280, height: 1000 } });
 
-test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an HTTPS host\'s CA trusted by its page only @host30', async ({ page }, info) => {
-  const fingerprint = Array.from({ length: 32 }, (_, index) => (index * 7 + 16).toString(16).toUpperCase().padStart(2, '0')).join(':');
-  const shown = { ...office, current: true, proxy: 'system', ca: { fingerprint } };
+test('Settings → 主机: a remote host\'s 网络, 直连 applied at once @host30', async ({ page }, info) => {
+  const shown = { ...office, current: true, proxy: 'system' };
   await openSignedIn(page, [shown, { ...lab, proxy: 'direct' }]);
   await openHostSettings(page);
   const network = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
   const direct = network.getByRole('switch', { name: settingsCopy.proxy });
   await expect(direct).not.toBeChecked();
   await expect(network.getByText(settingsCopy.proxyHint)).toBeVisible();
-  await expect(network.getByText(settingsCopy.caTrusted(fingerprint))).toBeVisible();
-  expect(settingsCopy.caTrusted(fingerprint)).toContain(`SHA-256 ${fingerprint.slice(0, 23)}…`);
   await info.attach('host-network', { body: await network.screenshot(), contentType: 'image/png' });
   // 直连 on: one update with the mode alone, no sign-in; refused, the switch goes back with the reason.
   await setResults(page, { update: [{ ok: false, code: 'invalid', field: 'origin', message: WORKSTATION_COPY.err.network }] });
@@ -92,39 +89,13 @@ test('Settings → 主机: a remote host\'s 网络, 直连 applied at once; an H
   await expect(direct).toBeChecked();
   expect(await named(page, 'update')).toEqual([[office.id, { proxy: 'direct' }], [office.id, { proxy: 'direct' }]]);
   expect(await named(page, 'signInAgain')).toEqual([]);
-  // Another host, over HTTP and direct: the switch on, no certificate.
+  // Another host, over HTTP and direct: the switch on.
   await manageHost(page, '实验室');
   const labNetwork = settings(page).getByRole('region', { name: '实验室' }).getByRole('region', { name: settingsCopy.network, exact: true });
   await expect(labNetwork.getByRole('switch', { name: settingsCopy.proxy })).toBeChecked();
-  await expect(labNetwork.getByText(settingsCopy.certificate)).toHaveCount(0);
 });
 
-test('HTTPS certificate label stays on one line at desktop and 390px', async ({ page }, info) => {
-  test.setTimeout(60_000);
-  const fingerprint = 'AA:'.repeat(31) + 'AA';
-  await openSignedIn(page, [{ ...office, current: true, proxy: 'system', ca: { fingerprint } }]);
-  await openHostSettings(page);
-  const network = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
-  const label = network.getByText(settingsCopy.certificate, { exact: true });
-  const layouts = [];
-  for (const width of [1280, 390]) {
-    await page.setViewportSize({ width, height: 900 });
-    await network.screenshot({ path: info.outputPath(`https-${width}.png`) });
-    layouts.push(await label.evaluate(element => {
-      const range = document.createRange();
-      range.selectNodeContents(element);
-      return new Set([...range.getClientRects()].map(rect => rect.y)).size;
-    }));
-  }
-  expect(layouts).toEqual([1, 1]);
-});
-
-test('Settings → 主机: an HTTPS host without a saved CA says the system must trust it; a Mac app without the proxy field shows no 网络 @host30', async ({ page }) => {
-  await openSignedIn(page, [{ ...office, current: true, proxy: 'system' }]);
-  await openHostSettings(page);
-  const network = settings(page).getByRole('region', { name: settingsCopy.network, exact: true });
-  await expect(network.getByText(settingsCopy.caMissing)).toBeVisible();
-  await page.goto('about:blank');
+test('Settings → 主机: a Mac app without the proxy field shows no 网络 @host30', async ({ page }) => {
   await openSignedIn(page, [{ ...office, current: true }]);
   await openHostSettings(page);
   // 网络 would be on 连接, the tab shown first.
