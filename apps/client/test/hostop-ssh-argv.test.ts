@@ -23,6 +23,7 @@ class Session extends EventEmitter {
     return true;
   }
   connect() { assert.fail('already connected'); }
+  sftp(): boolean { return assert.fail('no sftp'); }
   end() { this.emit('end'); }
   destroy() { this.emit('close'); }
 }

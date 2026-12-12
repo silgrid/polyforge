@@ -10,12 +10,14 @@ export interface UninstallPlatform {
   removeSystem(): Promise<boolean>;
   removeServe(note: (code: string) => void): Promise<void>;
   removeFiles(): Promise<void>;
+  /** Deletes the state directory, records included; workspaces live outside it and stay. */
+  removeState(): Promise<void>;
 }
 
 export const needsSudo = 'needs-sudo';
 
 /** 'needs-sudo' leaves the operation open without a terminal; the client runs the root program and resumes it. */
-export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promise<Outcome | typeof needsSudo> {
+export async function runUninstall(run: HostOpRun, p: UninstallPlatform, opts: { deleteData?: boolean } = {}): Promise<Outcome | typeof needsSudo> {
   const initial = run.read();
   if (initial.kind !== 'uninstall' || !initial.from) throw new OpError('hostop-invalid-operation');
   const steps = [
@@ -72,5 +74,7 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promis
     return 'rolled-back';
   }
   run.finish({ ev: 'committed' });
+  // Always the last step: it removes the records an interrupted uninstall would resume from.
+  if (opts.deleteData) await p.removeState();
   return 'committed';
 }

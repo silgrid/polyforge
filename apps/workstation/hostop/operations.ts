@@ -147,7 +147,6 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
     ['preflight', async () => {
       await p.preflight(from, to, rollbackSnapshot);
       if (kind === 'rollback' && (!rollbackSnapshot || !await p.snapshotReady(rollbackSnapshot))) throw new OpError('aihub-snapshot-missing');
-      if (kind === 'install' && initial.snapshot) throw new OpError('hostop-stuck-takeover-unsupported');
     }],
     ['host-files', async () => { if (kind === 'install') await p.installFiles(); }],
     ['pause', async () => {
@@ -194,9 +193,11 @@ export async function runLifecycle(run: HostOpRun, p: HostPlatform, opts: { roll
       if (kind === 'rollback' && rollbackSnapshot && run.read().touched) await hub(() => p.finishInterruptedRestore(to, rollbackSnapshot));
       const schema = await hub(() => p.schema(to));
       if (schema === 'current') return;
-      if (schema === 'newer' && kind === 'rollback' && rollbackSnapshot) {
+      // An install that took over a stuck operation restores the snapshot that operation took.
+      const fallback = kind === 'rollback' ? rollbackSnapshot : kind === 'install' && initial.snapshot !== snapName ? initial.snapshot : undefined;
+      if (schema === 'newer' && fallback) {
         run.update({ touched: true });
-        await hub(() => p.restore(to, rollbackSnapshot, 'manual'));
+        await hub(() => p.restore(to, fallback, 'manual'));
         if (await hub(() => p.schema(to)) !== 'current') throw new OpError('aihub-restored-schema-invalid');
       } else if (schema === 'pending') {
         run.update({ touched: true });

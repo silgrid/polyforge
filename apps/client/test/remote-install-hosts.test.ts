@@ -219,6 +219,16 @@ test('HTTPS: the host\'s internal CA is read from its own Caddy front and goes w
   }
 });
 
+test('listDirectories: refused for a malformed request or a host without a saved SSH target', async () => {
+  const office = { id: 'r-00000000000000aa', name: '办公室', origin: 'https://office.example.com:8443' };
+  const made = installer({ saved: () => [office] });
+  for (const [id, path] of [['office', '.'], [office.id, 'relative'], [office.id, ''], [office.id, '/a\nb']]) {
+    assert.equal(code(await made.core.listDirectories(1, id, path)), 'invalid');
+  }
+  assert.equal(code(await made.core.listDirectories(1, office.id, '/srv')), 'not-found');
+  assert.equal(code(await made.core.listDirectories(1, 'r-00000000000000cc', '/srv')), 'not-found');
+});
+
 test('fetchHostCa: a saved HTTPS host\'s CA read again over its saved SSH target, then trusted; refusals', async () => {
   const server = await sshServer();
   const office = { id: 'r-00000000000000aa', name: '办公室', origin: 'https://office.example.com:8443' };
