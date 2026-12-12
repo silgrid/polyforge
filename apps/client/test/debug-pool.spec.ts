@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/debug/*, apps/client/src/shared/page-debug*, apps/workstation/service/debug-snapshot*
+// carries: apps/client/src/renderer/debug/*, apps/client/src/shared/page-debug*, packages/host/src/debug-snapshot*
 // The 10-21 outage replayed (「请求一直 pending」): pages of one browser against a real host service over plain HTTP
 // (test/conn-host-server.mjs), where Chromium keeps at most six connections per origin for all its tabs. Each page
 // watching a session holds one with its event stream. At five the 调试 panel warns that five of the six are taken; the
