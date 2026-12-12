@@ -15,6 +15,7 @@ import type { NativeSetupRequest } from './native-sudo-approval.ts';
 import type { HeldDevBuild } from './root-setup-staging.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, ordinaryInstallFlow, type NativeSetupApproval } from './native-ordinary-install.ts';
+import { ordinaryUninstallFlow } from './native-ordinary-uninstall.ts';
 import { pollHostOp, readHostOpFiles, readHostOpReleaseSource, readIdleRootHistory, resumeHostOp, retiredInstall, rootInstall, startHostOp, verifyRelease } from './hostop-transport.ts';
 import type { HostOpInspection, HostOpRequest, HostOpResume } from './hostop-transport.ts';
 import { inspectUninstall, lifecycleRequestOffer, sendLifecycleRequest, verifyUninstallStart } from './remote-install-lifecycle.ts';
@@ -213,6 +214,7 @@ export function nativeUIFlow(input: DesktopLogin & {
     },
     prepareTransport: { exec: (argv, stdin) => transport.exec(argv, stdin, 660_000) },
   }) : undefined;
+  const ordinaryUninstall = ordinary && ordinaryUninstallFlow(connection, target, hostKey, ordinary.account, readIntent, writeIntent);
   async function ordinaryManagement() {
     if (!ordinary) throw new NativeClientError('需要普通 SSH 安装账户。');
     const account = { ...await ordinary.account(), user: target.user };
@@ -235,6 +237,7 @@ export function nativeUIFlow(input: DesktopLogin & {
         await startHostOp(transport, 'linux-user', op, account.uid);
       },
       async poll(hostDir, op, recovery) {
+        if (op.kind === 'uninstall' && ordinaryUninstall) return ordinaryUninstall.poll(op, (await readIntent())?.ordinaryUninstallUid);
         if (!eligible(op)) return { status: 'blocked', events: [], reason: '不能确认原普通账户操作。' };
         const inspection = await pollHostOp(transport, hostDir, op, recovery, true);
         if (inspection.status === 'resume') return {
@@ -276,10 +279,12 @@ export function nativeUIFlow(input: DesktopLogin & {
     confirm: version => desktop.confirm(pinnedTarget, { kind: 'upgrade', version }),
     activate: (proof, live) => root.activatePreparedUpgrade(proof, policy(proof.version, live)),
   });
-  return { root, ordinary, ordinaryManagement, async ordinaryProgress() {
-    if (await readIntent()) return (await ordinaryManagement()).poll();
+  return { root, ordinary, ordinaryManagement, ordinaryUninstall, async ordinaryProgress() {
+    const intent = await readIntent();
+    if (intent?.op.kind === 'uninstall') return ordinaryUninstall?.poll(intent.op, intent.ordinaryUninstallUid);
+    if (intent) return (await ordinaryManagement()).poll();
     return ordinary?.poll();
-  }, ...upgrade,
+  }, async hasOrdinaryUninstall() { return (await readIntent())?.op.kind === 'uninstall'; }, ...upgrade,
     prepareRootUpgrade: (version: string, authorized: () => boolean, scope: AbortSignal) => upgrade.prepareRootUpgrade(version,
       () => connection.matchesPinnedRootLogin(pinnedTarget, pinnedKey) && authorized(), scope),
   };

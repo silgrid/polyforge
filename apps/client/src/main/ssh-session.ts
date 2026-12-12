@@ -8,7 +8,8 @@ import { createHash } from 'node:crypto';
 import type { EventEmitter } from 'node:events';
 import type { SshHostKey, SshTarget } from '../shared/client-app-bridge.ts';
 import { NativeSetupNotDispatched, type SetupChannel } from './native-sudo-approval.ts';
-import { isRootFetchPlan, type RootFetchPlan } from './root-setup-staging.ts';
+import { isRootFetchPlan, isRootUninstallPlan, type NativeApprovalPlan } from './root-setup-staging.ts';
+import { isHostVersion } from './hostop-paths.ts';
 
 /** An ssh2 key (utils.parseKey). */
 export type Ssh2Key = { type: string; comment: string; isPrivateKey(): boolean; getPublicSSH(): Buffer };
@@ -224,7 +225,7 @@ function lines(emit: (line: string) => void) {
 
 type PinnedLogin = Readonly<{ target: Readonly<SshTarget>; key: Readonly<SshHostKey> }>;
 const pinnedLogins = new WeakMap<SshConnection, PinnedLogin>();
-const setupDispatched = new WeakSet<RootFetchPlan>();
+const setupDispatched = new WeakSet<NativeApprovalPlan>();
 const execCommand = (argv: readonly string[]): string => `exec ${argv.map(arg => `'${arg.replaceAll("'", "'\\''")}'`).join(' ')}`;
 
 export class SshConnection {
@@ -269,11 +270,11 @@ export class SshConnection {
   }
 
   /** Main only, after the caller establishes that dispatch and input auditing on this host are safe. */
-  nativeSetupChannel(target: SshTarget, key: SshHostKey, live: () => boolean): SetupChannel | undefined {
+  nativeSetupChannel(target: SshTarget, key: SshHostKey, live: () => boolean): SetupChannel<NativeApprovalPlan> | undefined {
     if (!this.matchesRememberedLogin(target, key) || !live()) return;
     return (request, argv, output, signal) => {
       const { setup } = request;
-      if (signal.aborted || !this.matchesRememberedLogin(request.target, request.hostKey) || !live() || !isRootFetchPlan(setup) ||
+      if (signal.aborted || !this.matchesRememberedLogin(request.target, request.hostKey) || !live() || (!isRootFetchPlan(setup) && !isRootUninstallPlan(setup)) ||
           setup.login.name !== request.target.user || (argv !== setup.passwordArgv && argv !== setup.nonInteractiveArgv)) {
         return Promise.reject(new NativeSetupNotDispatched());
       }
@@ -333,11 +334,14 @@ export class SshConnection {
             stream.stderr.on('error', cancel);
             stream.on('data', (chunk: Buffer) => {
               if (cancelled) return;
-              if (!chunk.equals(receipt.subarray(offset, offset + chunk.length))) { cancel(); return; }
+              if (isRootFetchPlan(setup) && !chunk.equals(receipt.subarray(offset, offset + chunk.length))) { cancel(); return; }
               offset += chunk.length;
               output('stdout', chunk);
             });
-            stream.stderr.on('data', (chunk: Buffer) => { if (chunk.length) cancel(); });
+            stream.stderr.on('data', (chunk: Buffer) => {
+              if (chunk.length && isRootFetchPlan(setup)) cancel();
+              else if (!cancelled) output('stderr', chunk);
+            });
             resolve({
               done,
               close: cancel,
@@ -364,6 +368,24 @@ export class SshConnection {
     };
   }
 
+  /** Only the ordinary uninstall subprocess uses this duplex channel; it never carries authentication input. */
+  ordinaryUninstall(home: string, uid: string, version: string, id: string, resume: boolean, onReady: () => void) {
+    if (!/^[a-f0-9]{32}(?![\s\S])/.test(id) || !/^[1-9]\d{0,9}(?![\s\S])/.test(uid) || !isHostVersion(version) || !this.alive) {
+      throw new Error('invalid ordinary uninstall request');
+    }
+    const dir = `${home}/.local/lib/polyforge/releases/${version}`;
+    const script = '[ "$(/usr/bin/id -u)" = "$1" ] && [ "$(/usr/bin/id -ru)" = "$1" ] || exit 1; shift; exec "$@"';
+    const expected = Buffer.from(`polyforge-ordinary-uninstall-apply ${id}\n`);
+    let offset = 0;
+    return this.execute(execCommand(['/bin/sh', '-c', script, 'ordinary-uninstall', uid, '/usr/bin/env', '-u', 'NODE_OPTIONS', '-u', 'NODE_PATH',
+      `${dir}/runtime/bin/node`, `${dir}/hostop/hostop.mjs`, 'uninstall', '--op', id, '--from', version, '--client', 'desktop', ...(resume ? ['--resume'] : [])]),
+    chunk => {
+      if (offset >= expected.length || !chunk.equals(expected.subarray(offset, offset + chunk.length))) { offset = expected.length + 1; return; }
+      offset += chunk.length;
+      if (offset === expected.length) onReady();
+    }, () => {});
+  }
+
   /** Runs `script` without a pty (stdin is not echoed; stdout and stderr stay apart). */
   exec(script: string, handlers: ExecHandlers = {}): Promise<Execution> {
     const out = lines(line => handlers.stdout?.(line));
@@ -372,7 +394,7 @@ export class SshConnection {
   }
 
   private execute(script: string, stdout: (chunk: Buffer) => void, stderr: (chunk: Buffer) => void,
-    flush?: () => void): Promise<Execution> {
+    flush?: () => void): Promise<Execution & { close(): void }> {
     return new Promise((resolve, reject) => {
       if (!this.open) return reject(new Error('The SSH connection is closed.'));
       this.client.exec(remoteCommand(script), {}, (error, channel) => {
@@ -397,6 +419,7 @@ export class SshConnection {
         resolve({
           write: text => { if (this.open) channel.write(text); },
           end: () => { if (this.open) channel.end(); },
+          close: () => channel.close(),
           done,
         });
       });

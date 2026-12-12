@@ -40,6 +40,7 @@ import { macOwner } from './mac-owner.ts';
 import { nativeIntentKey } from './native-ordinary-install.ts';
 import { nativeUIFlow, startOrdinaryFromLauncher } from './remote-install-native.ts';
 import type { LauncherSetupOrigin, LauncherSetupPolicy, NativeDesktop } from './remote-install-native.ts';
+import type { PromptScope } from './native-sudo-prompt.ts';
 import type { AppKey, SshStore } from './ssh-identity.ts';
 import type { ExecEnd, Execution, LoginAuth, LoginOptions, LoginResult, SshConnection } from './ssh-session.ts';
 
@@ -1009,7 +1010,8 @@ export class RemoteInstaller {
   }
 
   // A shown desktop surface acts on its own pinned SSH session. Lifecycle mutations also need app confirmation.
-  async nativeAction(owner: number, id: unknown, action: unknown, launcher = false): Promise<SshResult<{
+  async nativeAction(owner: number, id: unknown, action: unknown, launcher = false,
+    uninstall?: { scope: Omit<PromptScope, 'signal'>; prompt: LauncherSetupPolicy['prompt'] }): Promise<SshResult<{
     check?: NativePreflight; progress?: NativeProgress | null; opened?: { origin: string; version: string }; requested?: boolean; uninstallVersion?: string | null;
   }>> {
     const desktop = this.deps.native;
@@ -1021,7 +1023,7 @@ export class RemoteInstaller {
       this.nativeBusy.add(key);
       try {
         if (session.target.user === 'root' && input.action === 'retry') return failure('not-found');
-        const { root: flow, ordinary, ordinaryManagement, ordinaryProgress } = nativeUIFlow({ desktop, connection, userData: this.deps.userData,
+        const { root: flow, ordinary, ordinaryManagement, ordinaryProgress, ordinaryUninstall, hasOrdinaryUninstall } = nativeUIFlow({ desktop, connection, userData: this.deps.userData,
           target: session.target, hostKey: session.hostKey,
           open: async (origin, name, key) => {
             if (!this.live(session)) throw new NativeClientError('SSH 会话已关闭。');
@@ -1034,7 +1036,17 @@ export class RemoteInstaller {
         if (ordinary) {
           if (launcher && input.action === 'check') return { ok: true as const,
             check: await flow.preflight({ ...await ordinary.account(), user: session.target.user }) };
-          if (input.action === 'check-uninstall' || input.action === 'uninstall' || (!launcher && input.action === 'open')) return failure('not-found');
+          if (!launcher && input.action === 'open') return failure('not-found');
+          if (input.action === 'check-uninstall') return { ok: true as const, uninstallVersion: !launcher && uninstall && ordinaryUninstall ?
+            await ordinaryUninstall.version() : null };
+          if (input.action === 'uninstall' || (input.action === 'retry' && await hasOrdinaryUninstall())) {
+            if (!uninstall || !ordinaryUninstall || (input.action === 'uninstall' && (launcher || typeof input.version !== 'string'))) return failure('not-found');
+            const scope = { ...uninstall.scope, signal: session.abort!.signal, live: () => this.live(session) && uninstall.scope.live() };
+            const version = input.action === 'retry' ? undefined : input.version as string;
+            const started = await ordinaryUninstall.uninstall(version, scope, uninstall.prompt,
+              version => desktop.confirm(session.target, { kind: 'uninstall', version }));
+            return started ? { ok: true as const } : failure('cancelled');
+          }
           if (input.action === 'poll') return { ok: true as const, progress: await ordinaryProgress() ?? null };
           const start = nativeStart(input.start);
           if (input.action === 'start' && (launcher || !start || start.kind === 'install')) return failure('not-found');
@@ -1830,6 +1842,7 @@ type RemoteInstallHost = Omit<RemoteInstallDeps, 'emit'> & {
   sender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
   /** The app's own launcher main frame, independently of any host page. */
   launcherSender(event: IpcMainInvokeEvent): { shown: boolean } | undefined;
+  ordinaryUninstallScope?(event: IpcMainInvokeEvent): Omit<PromptScope, 'signal'> | undefined;
   ordinarySetup?: { origin(event: IpcMainInvokeEvent): LauncherSetupOrigin | undefined } &
     Pick<Extract<LauncherSetupPolicy, { retry: boolean }>, 'prompt' | 'pickBuild'>;
 };
@@ -1864,7 +1877,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   });
   const channel = CLIENT_REMOTE_INSTALL;
   const bind = (sender: RemoteInstallHost['sender'], hostPages: boolean) =>
-    (name: string, shownOnly: boolean, task: (owner: number, ...args: unknown[]) => unknown) => {
+    (name: string, shownOnly: boolean, task: (this: IpcMainInvokeEvent, owner: number, ...args: unknown[]) => unknown) => {
       host.ipc.handle(name, async (event, ...args: unknown[]) => {
         const allowed = () => {
           const from = host.quitting() ? undefined : sender(event);
@@ -1887,7 +1900,7 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
             gone();
           });
         }
-        return task(id, ...args);
+        return task.call(event, id, ...args);
       });
     };
   const handle = bind(host.sender, true);
@@ -1899,11 +1912,13 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
     if (typeof attempt !== 'string' || !attemptId.test(attempt)) return failure('remote-failed');
     return core.connect(owner, { host, port, attempt, trust, user: user ?? 'root', auth: { method: 'key' } });
   });
-  setup(NATIVE_SETUP.action, true, (owner, id, input) => {
+  setup(NATIVE_SETUP.action, true, function (owner, id, input) {
     const { action, start } = record(input);
     if (action !== 'check' && action !== 'poll' && action !== 'open' && action !== 'retry' &&
         !(action === 'start' && record(start).kind === 'install')) return failure('not-found');
-    return core.nativeAction(owner, id, input, true);
+    const scope = action === 'retry' ? host.ordinaryUninstallScope?.(this) : undefined;
+    const prompt = host.ordinarySetup?.prompt;
+    return core.nativeAction(owner, id, input, true, scope && prompt ? { scope, prompt } : undefined);
   });
   setup(NATIVE_SETUP.close, false, (owner, id) => core.close(owner, id));
   host.ipc.handle(NATIVE_SETUP.installOrdinary, async (event, id: unknown, retry: unknown) => {
@@ -1919,7 +1934,11 @@ export function registerRemoteInstall(host: RemoteInstallHost): {
   handle(channel.targets, false, () => core.targets());
   handle(channel.connect, true, (owner, input) => core.connect(owner, input));
   handle(NATIVE_REMOTE_IPC.available, false, () => core.nativeAvailable());
-  handle(NATIVE_REMOTE_IPC.action, true, (owner, id, action) => core.nativeAction(owner, id, action));
+  handle(NATIVE_REMOTE_IPC.action, true, function (owner, id, action) {
+    const scope = host.ordinaryUninstallScope?.(this);
+    const prompt = host.ordinarySetup?.prompt;
+    return core.nativeAction(owner, id, action, false, scope && prompt ? { scope, prompt } : undefined);
+  });
   handle(channel.precheck, true, (owner, id, plan) => core.precheck(owner, id, plan));
   handle(channel.hosts, true, (owner, id) => core.hosts(owner, id));
   handle(channel.installDocker, true, (owner, id, options) => core.installDocker(owner, id, options));

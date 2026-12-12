@@ -167,10 +167,10 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
           {check.previous && <Button disabled={pending || auto || !!progress?.retryOperation || (ordinary && !allowed)} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
         </>}</>}
       </>}
-      {!installOnly && !ordinary && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
-        {uninstallVersion && <Button kind="danger" disabled={pending || auto}
+      {!installOnly && <p><Button disabled={pending || auto || (ordinary && !!progress?.retryOperation)} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
+        {uninstallVersion && <Button kind="danger" disabled={pending || auto || (ordinary && !!progress?.retryOperation)}
           onClick={() => start({ action: 'uninstall', version: uninstallVersion })}>卸载并保留数据（{uninstallVersion}）</Button>}
-        {uninstallVersion === null && <span>未发现支持卸载的当前 root 原生安装，或固定留档位置已占用。</span>}
+        {uninstallVersion === null && <span>{ordinary ? '未发现支持卸载的当前普通账户安装。' : '未发现支持卸载的当前 root 原生安装，或固定留档位置已占用。'}</span>}
       </p>}
       {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p><ol>{progress.events.map((event, i) =>
         <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}

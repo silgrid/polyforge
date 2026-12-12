@@ -147,7 +147,7 @@ The phase A Mac local host still uses Kiri's workspace workflow.
 ### Uninstall and keep data
 
 This option requires both a desktop build with the lifecycle controls and
-an installed root-managed native bundle that supports uninstall. Reopen
+an installed native bundle that supports uninstall. Reopen
 **远程 Linux 原生主机…** using the original trusted SSH connection. Choose
 **检查是否可卸载** (check whether uninstall is available), then **卸载并保留数据**
 (uninstall and keep data) if offered. Confirm the target and version and
@@ -157,11 +157,14 @@ operation has finished.
 On `committed`, the two product units and `pf` entry point are removed.
 Only this host's matching Tailscale Serve mappings are removed; check the
 result for mappings left untouched. Host state, the built-in AIHub store,
-workspaces and the desktop list entry are kept. The installed files are
-retained at `/opt/polyforge.uninstalled`. This fixed archive is not
-purged or overwritten automatically; if it is already occupied, another
-uninstall is blocked. Deleting data and managing the archive are not
-offered by this flow. Removing a host from the desktop list is a separate
+workspaces and the desktop list entry are kept. For a root installation,
+files are retained at `/opt/polyforge.uninstalled`; an occupied archive
+blocks another root uninstall. For an ordinary-account installation, the
+desktop prompts once to run the installed system uninstall helper, then
+cleans up the installation as the original account. If interrupted,
+reconnect as that account and choose **重试原操作** (retry the original
+operation). Once only file cleanup remains, no password is needed.
+Deleting data and managing the root archive are not offered by this flow. Removing a host from the desktop list is a separate
 operation and leaves the host unchanged.
 
 ### Health and interrupted operations

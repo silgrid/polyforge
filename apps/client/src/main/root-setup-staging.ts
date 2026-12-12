@@ -291,8 +291,23 @@ export type RootFetchPlan = Readonly<{
   nonInteractiveArgv: readonly string[];
 }>;
 
+type RootUninstallPlan = Readonly<Omit<RootFetchPlan, 'selection'> & { selection: Readonly<{ version: string }>; uninstall: true }>;
+export type NativeApprovalPlan = RootFetchPlan | RootUninstallPlan;
 const plans = new WeakSet<RootFetchPlan>();
-export function isRootFetchPlan(plan: RootFetchPlan): boolean { return plans.has(plan); }
+const uninstallPlans = new WeakSet<RootUninstallPlan>();
+export function isRootFetchPlan(plan: NativeApprovalPlan): plan is RootFetchPlan { return plans.has(plan as RootFetchPlan); }
+export function isRootUninstallPlan(plan: NativeApprovalPlan): plan is RootUninstallPlan { return uninstallPlans.has(plan as RootUninstallPlan); }
+export function rootUninstallPlan(login: InstallLogin, op: { id: string; from: string; releaseSource: { sha256: string } }): RootUninstallPlan {
+  if (!/^[a-f0-9]{32}(?![\s\S])/.test(op.id) || !parseHostVersion(op.from)) throw new Error('invalid uninstall selection');
+  const command = ['--', '/var/lib/polyforge/host-admin/uninstall', 'apply', op.id];
+  const plan: RootUninstallPlan = Object.freeze({ login: checkedLogin(login), selection: Object.freeze({ version: op.from }),
+    sha256: op.releaseSource.sha256, receipt: '', uninstall: true,
+    passwordArgv: Object.freeze(['/usr/bin/sudo', '-k', '-S', '-p', '', ...command]),
+    nonInteractiveArgv: Object.freeze(['/usr/bin/sudo', '-k', '-n', ...command]),
+  });
+  uninstallPlans.add(plan);
+  return plan;
+}
 
 const accountName = /^[a-z_][a-z0-9_-]{0,31}(?![\s\S])/;
 const homeName = /^\/(?:[A-Za-z0-9_][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_][A-Za-z0-9_.-]*(?![\s\S])/;
