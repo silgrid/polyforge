@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { closeSync, openSync, readFileSync } from 'node:fs';
+import { parseProcStat } from '../../service/pi-extensions/common.ts';
 
 export interface HostOpOwner {
   pid: number;
@@ -36,11 +37,9 @@ function livePidStart(pid: number): string | undefined {
     }
     throw new Error(`Cannot verify host operation PID ${pid}`);
   }
-  // comm can contain spaces, newlines and parentheses; only the final ')' delimits it.
-  const fields = stat.slice(stat.lastIndexOf(')') + 1).trim().split(/\s+/);
-  const start = fields[19];
-  if (!start || !/^\d+$/.test(start)) throw new Error(`Cannot verify host operation PID ${pid}`);
-  return fields[0] === 'Z' || fields[0] === 'X' ? undefined : start;
+  const fields = parseProcStat(stat);
+  if (!fields) throw new Error(`Cannot verify host operation PID ${pid}`);
+  return fields.state === 'Z' || fields.state === 'X' ? undefined : fields.start;
 }
 
 function darwinPidStart(pid: number): string | undefined {
