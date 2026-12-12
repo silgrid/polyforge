@@ -27,6 +27,16 @@ workspace) are defined on the [concepts page](concepts.md).
   Docker and Compose. The preview expects a Linux amd64 or arm64 bundle
   matching the target architecture; that is not a claim of real-host
   acceptance on both architectures.
+- **The Linux desktop app** is an amd64 archive unpacked to
+  `~/.local/lib/polyforge-client/<version>/`
+  ([client README](../apps/client/README.md), 「Linux amd64 桌面客户端」). On a
+  system with `kernel.apparmor_restrict_unprivileged_userns=1` (the Ubuntu
+  24.04 default) its Chromium sandbox needs the AppArmor profile shipped in
+  the archive: the app's `launch.sh` does not start until
+  `/etc/apparmor.d/polyforge-client` exists and shows the one command to
+  install it, `sudo install -m 644 <version dir>/polyforge-client.apparmor
+  /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r
+  /etc/apparmor.d/polyforge-client`; the health check repeats it.
 - **Container hosts:** Since 0.3.0-dev.29 there is no host-installed `pf` any more
   on this path; run `pf` inside the host's terminal. The Linux native bundle
   supplies a `pf` entry point on Linux. Phase A does not add a native macOS

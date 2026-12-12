@@ -9,6 +9,7 @@ import { hostPageBridge } from '../src/preload/host-page-bridge.ts';
 // runs a page that calls it; a new member joins it.
 const PAGE_CALLS: Record<string, readonly string[]> = {
   windowChrome: ['onFullScreenChange'],
+  linuxSandbox: [],
   setThemeSource: [],
   workstations: ['abort', 'add', 'generateKey', 'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'removeCurrent',
     'signInAgain', 'test', 'update'],
@@ -42,10 +43,10 @@ function calls(bridge: object): Record<string, string[]> {
 
 test('the host page bridge keeps every function a supported host page calls, older Bundles included', () => {
   const { ipc } = fakeIpc();
-  assert.deepEqual(calls(hostPageBridge('darwin', ipc)), PAGE_CALLS);
-  // Off macOS there is no inset title bar; everything else is the same.
-  const { windowChrome: _chrome, ...rest } = PAGE_CALLS;
-  assert.deepEqual(calls(hostPageBridge('linux', ipc)), rest);
+  const { windowChrome: _chrome, linuxSandbox: _sandbox, ...rest } = PAGE_CALLS;
+  // The inset title bar is macOS's, the AppArmor state Linux's; everything else is the same.
+  assert.deepEqual(calls(hostPageBridge('darwin', ipc)), { windowChrome: PAGE_CALLS.windowChrome, ...rest });
+  assert.deepEqual(calls(hostPageBridge('linux', ipc)), { linuxSandbox: PAGE_CALLS.linuxSandbox, ...rest });
 });
 
 test("an older page's dev eligibility report is accepted and goes nowhere", () => {
