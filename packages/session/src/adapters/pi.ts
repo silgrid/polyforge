@@ -11,12 +11,11 @@ import { allowAll, compilePiSession, sameAccess } from '../access/index.ts';
 import { label, modelRef, piEfforts, sameModel, sessionCommands } from '../../../contract/src/index.ts';
 import type { HarnessPicks, RuntimeOptions, SessionCommand } from '../../../contract/src/index.ts';
 import { launchEnvironment, piDispatch } from '../driver.ts';
-import { SUBAGENT_TOOLS } from '../pi-extensions/subagents/index.ts';
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused } from './types.ts';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
 import { readPi } from '../../../settings/src/settings-service.ts';
-import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
+import { bundledPiExtensions, createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
 import { POLICY_EXTENSION, policyDigest } from '../pi-extensions/policy/index.ts';
 import { POLICY_ENV, POLICY_NONCE_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';
 import type { PiExtensions } from '../pi-extensions.ts';
@@ -191,9 +190,9 @@ class PiRuntime implements Runtime {
     this.policy = hosted ? undefined : policy;
     const native = this.policy ? [...nativeArgs(extensions, this.policy.builtins), '-e', this.policy.extension] : nativeArgs(extensions);
     const dispatch = input.dispatch && piDispatch(input.dispatch, input.cwd);
-    const agents = dispatch?.kind === 'step';
+    const agents = dispatch?.kind === 'step' && bundledPiExtensions.find(extension => extension.id === 'subagents');
     const restricted = ['--no-extensions', '--no-skills', '--no-context-files', '--tools',
-      agents ? ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...SUBAGENT_TOOLS].join(',') : 'read,grep,find,ls,bash',
+      agents ? ['read', 'bash', 'grep', 'find', 'ls', 'edit', 'write', ...agents.tools].join(',') : 'read,grep,find,ls,bash',
       ...(agents ? ['-e', fileURLToPath(new URL('../pi-extensions/subagents/index.ts', import.meta.url))] : []),
       ...(dispatch?.env.PF_STEP_ACCESS ? ['-e', bundledPolicy] : [])];
     const launch = { command: binary, args: [
