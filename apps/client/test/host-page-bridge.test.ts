@@ -15,7 +15,6 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget',
     'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
   nativeRemote: ['action', 'available', 'update'],
-  onHostUpdateRequest: [],
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],
   updateChannel: ['get', 'set'],

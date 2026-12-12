@@ -23,8 +23,6 @@ DATA = ['冒烟提问', '冒烟回答', 'smoke-file.md', '# 冒烟文件', '文�
 # Words the page builds from parts: the literal → the parts the source must hold (where it is built, so a renamed part
 # still fails here). No general splitting: it would accept a renamed 「主机版本」 as 「主机」 + 「版本」.
 COMPOSED = {
-    # shared/bundle-update-reasons.ts updateRefusal: `${subject}未更新：${refusals[reason]}`
-    '主机未更新：更新频道的版本刚刚变化，请重新检查更新。': ['未更新：', '更新频道的版本刚刚变化，请重新检查更新。'],
     # renderer/settings/SettingsModels.tsx: `子代理、后台任务 · ${state}`, extensionStates.pending
     '子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）': ['子代理、后台任务 ·', '尚未检测（第一个 Pi 会话启动时检测）'],
 }

@@ -93,8 +93,6 @@ test('mobile tests run at 390; viewport-dependent cases also run at 360 and 412'
     ['mobile-files', 'in the phone app the files page goes tree'],
     ['mobile-settings', "every page fits the phone's width"],
     ['mobile-settings', "a row keeps a switch on its label's line"],
-    ['mobile-settings', '关闭对外访问 and 退出 Tailscale first say'],
-    ['mobile-settings', '对外访问 off with a kept login offers'],
     ['mobile-settings-detail', '连接: a row goes in to its object'],
     ['mobile-settings-detail', "the list's rows say their page's value"],
     ['mobile-session-history-open', 'opening a session shows its shape at once'],

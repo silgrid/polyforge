@@ -1,5 +1,5 @@
-/* After a cancelled key prompt (LoginRenewal.tsx): a small surface centred under the toolbar, as the update strip
-   (local-update-status.css), with the sentence and 「重新登录」 on one line. */
+/* After a cancelled key prompt (LoginRenewal.tsx): a small surface centred under the toolbar, with the sentence and
+   「重新登录」 on one line. */
 .login-renewal-notice {
   position: fixed;
   z-index: 20;

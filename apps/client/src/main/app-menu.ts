@@ -35,11 +35,6 @@ export type MenuActions = {
    */
   connectionSettings(): void;
   reloadWorkstation(): void;
-  /**
-   * 「检查主机更新…」, for the host shown: its page's own (its version popover). Enabled by index.ts refreshUpdateMenu: a
-   * host page that said it can (onHostUpdateRequest).
-   */
-  updateWorkstation(): void;
 };
 
 export function applicationMenu(platform: string, actions: MenuActions): MenuItemConstructorOptions[] {
@@ -73,8 +68,6 @@ export function applicationMenu(platform: string, actions: MenuActions): MenuIte
       ...(mac ? [] : [settings]),
       { id: 'connection-settings', label: '切换主机', click: actions.connectionSettings },
       { id: 'reload-workstation', label: '刷新主机界面', accelerator: 'CmdOrCtrl+R', click: actions.reloadWorkstation },
-      { id: 'update-workstation', label: '检查主机更新…', enabled: false, accelerator: 'CommandOrControl+Shift+U',
-        click: actions.updateWorkstation },
       { type: 'separator' },
       // ⌘W closes the window as the red button does: the app quits (app-quit.ts).
       { role: 'close', label: '关闭窗口' },

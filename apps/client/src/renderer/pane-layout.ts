@@ -11,25 +11,9 @@ export type Axis = 'columns' | 'rows';
  * [A-Za-z0-9_-]). `path` is the page's place under /preview/<port>, `title` its document's title or 「端口 <port>」.
  */
 export type WebTab = { kind: 'web'; id: string; port: number; path: string; title: string };
-/**
- * A page tab: 重建环境 of one workspace on this host (RebuildPanel.tsx), one per workspace, so opening it again only
- * brings it forward. It stays mounted behind other tabs: what it was choosing survives a look at a session. Its id
- * `<page>:<workspace path>` names no session either.
- */
-export type PageKind = 'rebuild';
-export type PageTab = { kind: 'page'; page: PageKind; id: string; workspace: string; title: string };
-export type Tab = Session | WebTab | PageTab;
+export type Tab = Session | WebTab;
 export const isWebTab = (tab: Tab | undefined): tab is WebTab => (tab as WebTab | undefined)?.kind === 'web';
-export const isPageTab = (tab: Tab | undefined): tab is PageTab => (tab as PageTab | undefined)?.kind === 'page';
-export const isSessionTab = (tab: Tab | undefined): tab is Session => Boolean(tab) && !isWebTab(tab) && !isPageTab(tab);
-export const pageLabels: Record<PageKind, string> = { rebuild: '重建环境' };
-export const pageTabId = (page: PageKind, workspace: string) => `${page}:${workspace}`;
-const validWorkspace = (path: string) => path.startsWith('/') && path.length <= 4_096 && !/[\0\n\r]/.test(path);
-const lastSegment = (path: string) => path.split('/').filter(Boolean).at(-1) ?? path;
-/** `name`: the workspace's name as the sidebar shows it; until it is known, the last part of its path. */
-export function pageTab(page: PageKind, workspace: string, name = lastSegment(workspace)): PageTab {
-  return { kind: 'page', page, id: pageTabId(page, workspace), workspace, title: `${pageLabels[page]} · ${name}` };
-}
+export const isSessionTab = (tab: Tab | undefined): tab is Session => Boolean(tab) && !isWebTab(tab);
 export const webTabId = (port: number) => `web:${port}`;
 const maxWebPath = 2_048;
 const validPort = (port: number) => Number.isInteger(port) && port >= 1 && port <= 65_535;
@@ -56,8 +40,6 @@ export type PaneAction =
   | { type: 'select'; pane: number }
   /** `after`: a new tab goes right after that tab of the same pane (else last). */
   | { type: 'open'; row: Tab; pane?: number; fallbackToSelected?: boolean; after?: string }
-  /** The page tabs take their workspaces' names (the sidebar's), by workspace path. */
-  | { type: 'page-names'; names: Map<string, string> }
   /**
    * A 网页 tab's page moved (its path) or named itself (its title, kept when absent); the tab stays where it is. A path
    * the page did not report itself (a reply's link to an open port) moves the page there (WebTab.tsx).
@@ -120,24 +102,6 @@ function refreshTabs(node: PaneNode, rows: Map<string, Session>): PaneNode {
   return { ...node, tabs: node.tabs.map(row => isSessionTab(row) ? rows.get(row.id) ?? row : row) };
 }
 
-function namePages(node: PaneNode, names: Map<string, string>): PaneNode {
-  if (node.kind === 'split') {
-    const first = namePages(node.first, names);
-    const second = namePages(node.second, names);
-    return first === node.first && second === node.second ? node : { ...node, first, second };
-  }
-  let changed = false;
-  const tabs = node.tabs.map(row => {
-    const name = isPageTab(row) ? names.get(row.workspace) : undefined;
-    if (!isPageTab(row) || name === undefined) return row;
-    const named = pageTab(row.page, row.workspace, name);
-    if (named.title === row.title) return row;
-    changed = true;
-    return named;
-  });
-  return changed ? { ...node, tabs } : node;
-}
-
 function updateWebTab(node: PaneNode, id: string, path: string, title: string | undefined): PaneNode {
   if (node.kind === 'split') {
     const first = updateWebTab(node.first, id, path, title);
@@ -155,10 +119,6 @@ export function reducePanes(layout: PaneLayout, action: PaneAction): PaneLayout 
   if (action.type === 'reset') return initialPaneLayout;
   if (action.type === 'restore') return { ...action.layout, reveal: reveal + 1 };
   if (action.type === 'refresh') return { ...layout, tree: refreshTabs(tree, action.rows) };
-  if (action.type === 'page-names') {
-    const named = namePages(tree, action.names);
-    return named === tree ? layout : { ...layout, tree: named };
-  }
   if (action.type === 'web-page') {
     const updated = updateWebTab(tree, action.id, action.path, action.title);
     return updated === tree ? layout : { ...layout, tree: updated };
@@ -286,10 +246,8 @@ export function restorePaneLayout(saved: unknown, rows: Map<string, Session>): P
       for (const id of node.tabs) {
         const saved = typeof id === 'string' ? /^web:([1-9][0-9]{0,4})(\/.*)$/s.exec(id) : null;
         const web = saved && validPort(Number(saved[1])) && validWebPath(Number(saved[1]), saved[2]) ? webTab(Number(saved[1]), saved[2]) : undefined;
-        const page = typeof id === 'string' ? /^(rebuild):(\/.*)$/s.exec(id) : null;
-        const opened = web ?? (page && validWorkspace(page[2]) ? pageTab(page[1] as PageKind, page[2]) : undefined);
-        const row = opened ? (placed.has(opened.id) ? undefined : opened)
-          : typeof id === 'string' && !saved && !page && !placed.has(id) ? rows.get(id) : undefined;
+        const row = web ? (placed.has(web.id) ? undefined : web)
+          : typeof id === 'string' && !saved && !placed.has(id) ? rows.get(id) : undefined;
         if (!row) continue;
         placed.add(row.id);
         tabs.push(row);

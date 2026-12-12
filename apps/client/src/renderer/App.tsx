@@ -28,8 +28,8 @@ import type { WorkItemFocus } from './WorkItemsView.tsx';
 import { emptyComposer, forkUnknownText, SessionPanel, SessionView, toggleReference } from './SessionView.tsx';
 import type { ComposerState, ForkAttempt } from './SessionView.tsx';
 import { SettingsView, useWorkstationSettings } from './SettingsView.tsx';
-import { checkComponents, useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
-import { useBundleWatch, useUpdateNews } from './update-watch.ts';
+import { useWorkstationSessionDefaults } from './settings/workstation-settings-client.ts';
+import { useUpdateNews } from './update-watch.ts';
 import { BrandVersion, newsDescription } from './BrandVersion.tsx';
 import { SettingsVersionPopover } from './settings/SettingsVersionPopover.tsx';
 import { useUsersAccess } from './settings/users-client.ts';
@@ -42,8 +42,8 @@ import type { FileReveal, FilesWorkspace, OpenInFiles } from './open-in-files.ts
 import type { SidebarSide } from './SidebarResize.tsx';
 import { NewSessionMenu, SessionPicker } from './PanePicker.tsx';
 import { SessionPanes } from './SessionPanes.tsx';
-import { initialPaneLayout, isSessionTab, listPanes, pageTab, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from './pane-layout.ts';
-import type { PageKind, PageTab, Pane } from './pane-layout.ts';
+import { initialPaneLayout, isSessionTab, listPanes, reducePanes, restorePaneLayout, savePaneLayout, webTab, webTabId } from './pane-layout.ts';
+import type { Pane } from './pane-layout.ts';
 import { usePoll } from './poll.ts';
 import { applyDocumentPreferences, mergePreferences, terminalPreferences } from './shell-preferences.ts';
 import { useHighDpi } from './screen-density.ts';
@@ -56,7 +56,6 @@ import { OpenWebTabContext, PreviewOriginContext } from './web-tab-context.ts';
 import { WorkRefs } from './SafeSessionMarkdown.tsx';
 import type { ClientState, SidePanelChoice } from './client-state.ts';
 import { RailMenu, SessionRow } from './SessionRows.tsx';
-import './lazy-styles.ts?of=./rebuild/RebuildPanel.tsx';
 import { hostBackground, onHostBackground } from '../shared/background-store.ts';
 import { backgroundSessions, sessionActivity, sessionsInView, unread } from './session-activity.ts';
 import { TeamMessages } from './TeamMessages.tsx';
@@ -165,7 +164,6 @@ const MemoryView = lazyView(() => import('./MemoryView.tsx').then(module => modu
 const WorkItemsView = lazyView(() => import('./WorkItemsView.tsx').then(module => module.WorkItemsView), pageState('工单'));
 const WorkflowsView = lazyView(() => import('./WorkflowsView.tsx').then(module => module.WorkflowsView), pageState('工作流'));
 const DashboardView = lazyView(() => import('./dashboard/DashboardView.tsx').then(module => module.DashboardView), pageState('AIHub 大盘'));
-const RebuildPanel = lazyView(() => import('./rebuild/RebuildPanel.tsx').then(module => module.RebuildPanel), pageState('重建环境'));
 const FileExplorer = lazyView(() => import('./FileExplorer.tsx').then(module => module.FileExplorer),
   ({ hidden, onClose }, failed) => <aside className="shell-sidepanel lazy-panel" aria-label={loadCopy.name('文件', failed)} hidden={hidden}>
     <div className="lazy-panel-head"><Button kind="icon" size="small" aria-label="关闭文件栏" icon={<Icon name="close" />} onClick={onClose} /></div>
@@ -635,11 +633,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
   const removedWorkspaceTitle = `${removedWorkspaceLabel}的工作空间`;
   const registered = workspaceIndex?.workspaces ?? [];
   const runWorkspaces = useMemo(() => registered.filter(item => !item.disabled).map(item => item.path), [registered]);
-  // Page tabs restored (or opened) without their workspace's name take the sidebar's; a name already right changes nothing.
-  useEffect(() => {
-    if (!workspaceIndex) return;
-    dispatchPanes({ type: 'page-names', names: new Map(workspaceIndex.workspaces.map(item => [item.path, item.name])) });
-  }, [workspaceIndex, layout.tree]);
 
   // The workstation root: general conversations run there (GET /api/sessions defaultCwd).
   const root = connection?.list.defaultCwd || workspaceIndex?.root || '/workspace';
@@ -753,10 +746,8 @@ export function App({ transport }: { transport: BrowserTransport }) {
   // One settings snapshot per connection, read on connecting: the brand's host version and the settings dialog share it
   // (the dialog no longer reads again when it opens); writes, a version check and the dialog's refresh buttons renew it.
   const workstationSettings = useWorkstationSettings(settingsScope, Boolean(connection));
-  // The brand's newer-version mark (update-watch.ts, polyforge#313): the Bundle checked in the background while connected,
-  // and in the Mac app the app's own newer release.
-  useBundleWatch(connection && workstationSettings.bundleVersion ? checkComponents : undefined, workstationSettings.bundleVersion);
-  const updateNews = useUpdateNews(workstationSettings.bundleVersion);
+  // The brand's newer-version mark (update-watch.ts): in the Mac app, the app's own newer release.
+  const updateNews = useUpdateNews();
   // The 调试 panel's: a session's sidebar title (on the screen only), and the versions the page already read — the host's
   // Bundle (this settings read) and a phone app's own (its bridge); none is requested for it.
   const sessionTitle = (id: string) => all.find(row => row.id === id)?.title;
@@ -981,18 +972,13 @@ export function App({ transport }: { transport: BrowserTransport }) {
   }
 
   /** `closed`: added after its dialog closed, so the sidebar lists it without opening its group (owner 12-03). */
-  /**
-   * `bound`: it was bound to projects: 重建环境 opens on it behind the dialog, which keeps its own result (pf init,
-   * projects not linked); its 完成 then shows the page that brings the repositories and their tools.
-   */
-  async function addedWorkspace(path: string, closed: boolean, bound = false) {
+  async function addedWorkspace(path: string, closed: boolean) {
     if (!connection || currentConnectionKey.current !== connection.key) return;
     if (!closed) {
       setExpandedGroup(workspaceKey(path));
       setWorkspacesExpanded(true);
     }
     await refresh(connection.key, true);
-    if (bound && !closed) showRebuild(path);
   }
 
   /**
@@ -1086,19 +1072,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
     if (path !== undefined) dispatchPanes({ type: 'web-page', id: webTabId(port), path });
     setCenterPage('conversation');
   }
-
-  /**
-   * A page tab of a workspace in the selected pane, or the open one brought forward: opening it again never starts it
-   * over (its page's own 「重新开始」 does).
-   */
-  function showPage(page: PageKind, workspace: string) {
-    setMobileNav(false);
-    dispatchPanes({ type: 'open', row: pageTab(page, workspace, workspaceName(workspace)) });
-    setCenterPage('conversation');
-  }
-
-  /** 重建环境 of a workspace: its repositories' declared environment, checked against this host and rebuilt. */
-  const showRebuild = (workspace: string) => showPage('rebuild', workspace);
 
   function resizeSidebar(side: SidebarSide, width: number) {
     const value = side === 'left' ? clamp(176, width, 340) : clamp(rightSidebarMin, width, rightMax);
@@ -1516,7 +1489,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
             { label: '配置项目', run: () => configureWorkspace(path) },
             { label: '重新初始化', run: () => openSettings('workspaces', { workspace: path, section: 'maintenance' }) },
             { label: '停用', run: () => openSettings('workspaces', { workspace: path, focus: 'enabled' }) },
-            { label: '重建环境', run: () => showRebuild(path) },
           ]} />}
           <button className="shell-button shell-icon-button" aria-label={`在 ${name} 新建会话`} disabled={!canCreate}
             onClick={() => newSession(layout.selected, path)}><Icon name="plus" /></button>
@@ -1540,11 +1512,10 @@ export function App({ transport }: { transport: BrowserTransport }) {
     data-foot={onConversationPage || panelOpen ? 'surface' : undefined}
     data-rail-folded={railFolded || undefined} data-state-pending={!stateSettled || undefined} style={shellStyle}>
     <aside id="session-navigation" className={`shell-rail ${mobileNav ? 'is-open' : ''}`} aria-label="会话导航">
-      {/* The brand names the host's Bundle version, marked 「· B ↑」 when a newer one is known (BrandVersion.tsx); a click
-          checks and applies the online Bundle update. */}
+      {/* The brand names the host's Bundle version, marked 「↑」 when a newer Mac app is known (BrandVersion.tsx); a click
+          opens the version popover. */}
       <div className="shell-brand">{connection
-        ? <SettingsVersionPopover bundleVersion={workstationSettings.bundleVersion} bundlePreviousVersion={workstationSettings.bundlePreviousVersion}
-          loading={workstationSettings.settingsLoading} onCheck={workstationSettings.checkComponents} fromMenu
+        ? <SettingsVersionPopover
           trigger={{ className: 'shell-brand-button',
             label: workstationSettings.bundleVersion ? `Bundle 版本 ${workstationSettings.bundleVersion}` : 'Bundle 版本',
             title: railTitle(workstationSettings.bundleVersion ? `Polyforge ${workstationSettings.bundleVersion}` : 'Polyforge'),
@@ -1733,9 +1704,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
           <SessionPanes layout={layout} dispatch={dispatchPanes} connected={Boolean(connection)} narrow={narrow || phone} phone={phone}
             minPaneWidth={Number(preferences.paneMinWidth)} icon={Icon} activity={activity}
             onOpen={openSession} onAdd={pane => panes.length === 1 ? newSession(pane) : open('choose', pane)}
-            renderPage={(_pane, tab, shown) => <div className="pane-page" hidden={!shown}>
-              <RebuildPanel key={`${connection?.key ?? 'disconnected'}:${tab.id}`} workspace={tab.workspace}
-                name={workspaceName(tab.workspace)} visible={shown && onConversationPage} /></div>}
             renderContent={(pane, row) => connection && row ? <SessionView key={`${connection.key}:${row.id}`} transport={transport}
               // A deleted workspace's session is read-only history, shown as an archived one.
               session={placed(row).deletedWorkspace ? { ...row, archived: true } : row}
@@ -1935,7 +1903,6 @@ export function App({ transport }: { transport: BrowserTransport }) {
       onClose={() => setSettings(undefined)} place={settings} onNavigate={page => clientStore.update({ settingsPage: page })}
       debugPanel={active => <DebugPanel variant="page" active={active} titleOf={sessionTitle} versions={debugVersions} />}
       workstation={{ id: connection?.key ?? origin, name: station, address: origin, connected: Boolean(connection), local: localStation }}
-      aihubQuarantineSeen={clientState.aihubQuarantineSeen} onSeeAihubQuarantine={name => clientStore.save({ aihubQuarantineSeen: name })}
       claudeLoginEnabled={Boolean(connection)}
       // Only a browser signs out: the Mac app signs each of its hosts in by itself.
       onSignOut={connection && !clientApp() ? signOut : undefined}
@@ -2035,8 +2002,7 @@ export function App({ transport }: { transport: BrowserTransport }) {
       };
       const onAdded = (workspace: Workspace, closed: boolean) => {
         if (currentConnectionKey.current !== connection.key) return;
-        const bound = workspaceMode === 'kiri' && !settings && workspace.bindings.length > 0;
-        void addedWorkspace(workspace.path, closed, bound);
+        void addedWorkspace(workspace.path, closed);
         if (!closed && settings) addedFromSettings.current = workspace.path;
       };
       const props = { transport, connectionKey: connection.key, initialPath: addPath, onClose, onAdded };

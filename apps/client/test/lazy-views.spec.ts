@@ -30,12 +30,6 @@ const entries: Entry[] = [
   { name: '记忆', what: '记忆', open: railEntry('记忆'), shown: page => page.getByRole('main', { name: '记忆', exact: true }) },
   { name: '工作流', what: '工作流', open: railEntry('工作流'), shown: page => page.getByRole('main', { name: '工作流', exact: true }) },
   { name: 'AIHub', what: 'AIHub 大盘', open: railEntry('AIHub'), shown: page => page.getByRole('main', { name: 'AIHub', exact: true }) },
-  { name: '重建环境', what: '重建环境', open: async page => {
-    const menu = 'work 工作空间菜单';
-    await rail(page).locator('.shell-directory-head').filter({ has: page.locator(`summary[aria-label="${menu}"]`) }).hover();
-    await rail(page).locator(`summary[aria-label="${menu}"]`).click();
-    await rail(page).getByRole('menu', { name: menu }).getByRole('menuitem', { name: '重建环境', exact: true }).click();
-  }, shown: page => page.getByRole('main', { name: '重建环境', exact: true }) },
   { name: '文件', what: '文件', open: page => tool(page, '文件').click(),
     shown: page => page.getByRole('complementary', { name: '文件', exact: true }).getByRole('tablist', { name: '文件标签' }) },
   { name: '终端', what: '终端', open: page => tool(page, '终端').click(),

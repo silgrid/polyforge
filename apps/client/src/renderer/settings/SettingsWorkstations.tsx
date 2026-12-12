@@ -11,7 +11,6 @@ import { phoneShell, usePhone } from '../mobile-shell.ts';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { ErrorDetail } from '../ui/ErrorDetail.tsx';
 import { GroupField, GroupSecret, InlineField, InlineGroup, InlineRefusal, InlineSwitch, useInlineGroup } from './inline.tsx';
-import { SettingsVersionPopover } from './SettingsVersionPopover.tsx';
 import { HostCapacity } from './SettingsCapacity.tsx';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, DangerZone, Empty, Icon, PageHead, PageTabs, Row, Section, StatusBadge, usePageTab, useSettingsAction } from './ui.tsx';
@@ -99,9 +98,7 @@ function ShownHost({ props, target, navigate, hosts }: {
     {workstation && <Section id="versions" title={copy.versions} scope="host" actions={connected && <Button size="small" icon={<Icon name="refresh" />}
       disabled={refreshing.pending} onClick={() => void refreshing.run(async () => { await props.onRefreshSettings?.(); })}>刷新</Button>}>
       <Row label={copy.bundleVersion}>
-        <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code>
-          {connected && <SettingsVersionPopover bundleVersion={props.bundleVersion} bundlePreviousVersion={props.bundlePreviousVersion}
-            loading={Boolean(props.settingsLoading)} onCheck={props.checkComponents} />}</span>
+        <span className="pf-settings-version"><code>{props.bundleVersion ?? '未知'}</code></span>
       </Row>
       {navigate && <Row label={copy.harness} help={copy.harnessHelp}>
         <Button size="small" icon={<Icon name="arrow" />} onClick={() => navigate('models')}>{copy.toHarness}</Button>

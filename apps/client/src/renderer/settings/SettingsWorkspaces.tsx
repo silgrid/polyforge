@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { newProjectName, takenProjects } from '@polyforge/shared';
 import type {
-  BindingConflict, BuiltinState, CellRef, HostAihub, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex,
+  BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceDeletePlan, WorkspaceIndex,
 } from '@polyforge/shared';
 import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts';
 import { errorText } from '../../shared/contract.ts';
@@ -36,12 +36,6 @@ const builtinDownText: Partial<Record<BuiltinState, string>> = {
   stopped: '内置 AIHub 已停止，启动后可选择它的项目。', disabled: '内置 AIHub 未启用，启动后可选择它的项目。',
   starting: '内置 AIHub 正在启动，就绪后可选择它的项目。', failed: '内置 AIHub 出现故障，可在「连接」页查看原因。',
 };
-/** The built-in AIHub's state now: the page's live read (aihub-client.ts) over the index's, which is cached. */
-function builtinState(cell: CellRef, aihub: HostAihub | undefined): BuiltinState | undefined {
-  if (!cell.builtin) return;
-  if (!aihub?.supported) return cell.builtin;
-  return aihub.pending === 'start' ? 'starting' : aihub.pending === 'stop' ? 'stopped' : aihub.state;
-}
 const newProjectProblem = (value: string) => newProjectName.test(value) ? undefined : '只能用小写字母、数字、- 和 _，以字母或数字开头，最多 40 个字符。';
 /** A refusal of the one-click step, in its own sentence, the host's words kept for 「详情」. */
 class CreateBindError extends Error {
@@ -60,12 +54,10 @@ const nameProblem = (value: string) => !value ? '请填写名称。' : value.len
  * 工作空间: the list (240 px) and the selected workspace. `selected` is a workspace path or 'unregistered'; the first
  * enabled workspace shows until one is picked. 刷新 at the page head reads the whole index again (K20).
  */
-export function WorkspacesTab({ props, selected, onSelect, aihub, navigate, section }: {
+export function WorkspacesTab({ props, selected, onSelect, navigate, section }: {
   props: SettingsViewProps; selected?: string; onSelect: (selection: string | undefined) => void;
   /** The section 设置 opened at (openSettings' `section`): a desktop shows the tab holding it. */
   section?: string;
-  /** The host's built-in AIHub, live (aihub-client.ts): its binding greys while it is not running. */
-  aihub?: HostAihub;
   navigate: Navigate;
 }) {
   const index = props.workspaces;
@@ -82,7 +74,7 @@ export function WorkspacesTab({ props, selected, onSelect, aihub, navigate, sect
       <WorkspaceNav props={props} selected={shown} hidden={level.detail} onSelect={selection => { onSelect(selection); level.open(); }} />
       <section className="pf-settings-detail" aria-label="工作空间详情" hidden={level.list}>
         {shown === 'unregistered' ? <UnregisteredMappings props={props} />
-          : shown && <WorkspaceDetail key={shown} props={props} path={shown} aihub={aihub} navigate={navigate} section={section}
+          : shown && <WorkspaceDetail key={shown} props={props} path={shown} navigate={navigate} section={section}
             onDeleted={() => { onSelect(undefined); level.close(); }} />}
       </section>
     </div>
@@ -132,8 +124,8 @@ const workspaceTabs = [
 ] as const satisfies readonly PageTab<string>[];
 
 /** One workspace, edited in place; `onDeleted` after a delete. `section`: the one it opens at (a desktop shows its tab). */
-export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, section }: {
-  props: SettingsViewProps; path: string; aihub?: HostAihub; navigate: Navigate; onDeleted?: () => void; section?: string;
+export function WorkspaceDetail({ props, path, navigate, onDeleted, section }: {
+  props: SettingsViewProps; path: string; navigate: Navigate; onDeleted?: () => void; section?: string;
 }) {
   const index = props.workspaces;
   const workspace = index?.workspaces.find(item => item.path === path);
@@ -168,7 +160,7 @@ export function WorkspaceDetail({ props, path, aihub, navigate, onDeleted, secti
       {cells.length ? <>
         <Help>勾选即保存；一个项目在同一 AIHub 只能绑一个工作空间。</Help>
         {cells.map(cell => <CellBinding key={cell.profile} props={props} index={index} workspace={workspace} cell={cell}
-          builtin={builtinState(cell, aihub)} aihub={aihub} readOnly={Boolean(index.unavailable || cell.unreadable)} />)}
+          builtin={cell.builtin} readOnly={Boolean(index.unavailable || cell.unreadable)} />)}
       </> : <>
         <Empty>暂无可用的 AIHub。</Empty>
         <Button size="small" onClick={() => navigate('cells')}>去添加 AIHub ›</Button>
@@ -250,12 +242,10 @@ function refusal(result: Exclude<BindingResult, { kind: 'saved' }>): string {
  * A project this Cell maps to another workspace says so; ticking it is refused with that workspace's name, and
  * 「从 A 解绑后绑到这里」 then gives it up there first and binds it here (two pf writes, so nothing is ever held twice).
  */
-function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }: {
+function CellBinding({ props, index, workspace, cell, builtin, readOnly }: {
   props: SettingsViewProps; index: WorkspaceIndex; workspace: Workspace; cell: CellRef;
   /** The built-in AIHub's state when this Cell is it. */
   builtin?: BuiltinState;
-  /** The built-in AIHub, live: its badge says a start or stop under way, as the AIHub tab's. */
-  aihub?: HostAihub;
   readOnly: boolean;
 }) {
   // The built-in AIHub not running: its projects cannot be read or chosen; the bound ones show greyed with the reason.
@@ -351,7 +341,7 @@ function CellBinding({ props, index, workspace, cell, builtin, aihub, readOnly }
     });
   });
   const name = builtin ? '内置 AIHub' : `AIHub ${cell.profile}`;
-  const badge = builtin ? builtinBadge(aihub?.supported ? aihub : { state: builtin }) : cell.state === 'degraded' ? { text: '降级', tone: 'amber' as const } : undefined;
+  const badge = builtin ? builtinBadge(builtin) : cell.state === 'degraded' ? { text: '降级', tone: 'amber' as const } : undefined;
   return <section className="pf-settings-card pf-settings-binding" aria-label={name} data-builtin-down={down ? true : undefined}>
     <h4 className="pf-settings-binding-head">{name}{badge && <StatusBadge label={badge.text} tone={badge.tone} />}</h4>
     {cell.unreadable && <p className="pf-settings-error" role="note">无法读取此 AIHub 的配置，暂不能保存项目。</p>}

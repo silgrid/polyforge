@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/client/src/renderer/LocalUpdateStatus.tsx, apps/client/src/renderer/local-update-status.css, apps/brand/icon-small.svg, apps/client/src/renderer/ThemeMenu.tsx
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/app-shell.css, apps/client/src/renderer/WorkspaceAdd.tsx, apps/client/src/renderer/workspace-add.css, apps/client/src/renderer/session-filter.ts, apps/client/src/shared/workspace-wire.ts, apps/client/src/renderer/pane-layout.ts, apps/client/src/renderer/shell-preferences.ts, apps/client/src/renderer/client-state.ts, apps/client/src/renderer/pull-refresh.ts, apps/brand/icon-small.svg, apps/client/src/renderer/ThemeMenu.tsx
 import { expect, test } from '@playwright/test';
 import type { Locator, Page } from '@playwright/test';
 import { chooseTheme } from './theme-mist-fixture.ts';
@@ -1093,13 +1093,8 @@ test('已删除的工作空间 sits at the foot of the session list and folds as
 });
 
 test('the brand names the connected host\'s version and opens its version popover under it (as Settings → 主机 does)', async ({ page }, info) => {
-  const checks: string[] = [];
   await page.route('**/api/settings', route => route.fulfill({
     json: { version: 'v0.3.0-dev.14', bundleVersion: '0.3.0-dev.18', bundlePreviousVersion: '0.3.0-dev.17' } }));
-  await page.route('**/api/settings/components', route => {
-    checks.push(route.request().method());
-    return route.fulfill({ json: { kind: 'bundle', current: '0.3.0-dev.18', latest: '0.3.0-dev.19', upgradable: true } });
-  });
   const brand = rail(page).locator('.shell-brand');
   // Not connected: the name alone, no version, nothing to open.
   await expect(brand).toHaveText('Polyforge');
@@ -1108,19 +1103,14 @@ test('the brand names the connected host\'s version and opens its version popove
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page.locator('.pf-version')).toHaveCount(0);
   await signIn(page);
-  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone. The
-  // page checks the Bundle once in the background (polyforge#313) and marks the newer one after it, 「· B ↑」 (only 「↑」
-  // where the rail leaves no room for B: version-popover.spec.ts).
-  await expect(brand.locator('small')).toHaveText(/^0\.3\.0-dev\.18( · dev\.19)? ↑$/);
-  await expect(brand).toHaveText(/^Polyforge0\.3\.0-dev\.18( · dev\.19)? ↑$/);
+  // Connected: the host's Bundle version under the name, without a 「v」 or a prefix; the app's own version is gone.
+  await expect(brand.locator('small')).toHaveText('0.3.0-dev.18');
+  await expect(brand).toHaveText('Polyforge0.3.0-dev.18');
   const trigger = brand.getByRole('button', { name: 'Bundle 版本 0.3.0-dev.18', exact: true });
   await expect(trigger).toHaveAttribute('aria-haspopup', 'dialog');
-  expect(checks).toEqual(['GET']);
   await trigger.click();
-  const panel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
-  await expect(panel.getByRole('status')).toHaveText('可更新到 0.3.0-dev.19');
-  await expect(panel.locator('.pf-version-number strong')).toHaveText('0.3.0-dev.18');
-  expect(checks).toEqual(['GET', 'GET']);
+  const panel = page.getByRole('dialog', { name: 'Polyforge', exact: true });
+  await expect(panel.getByRole('link', { name: '查看发布' })).toBeVisible();
   await expect(trigger).toHaveAttribute('aria-expanded', 'true');
   // Under the brand, left edges aligned, inside the window.
   const button = (await trigger.boundingBox())!;
@@ -1130,8 +1120,6 @@ test('the brand names the connected host\'s version and opens its version popove
   expect(Math.abs(box.x - button.x)).toBeLessThan(1);
   expect(box.x + box.width).toBeLessThanOrEqual(page.viewportSize()!.width);
   await page.screenshot({ path: info.outputPath('brand-version.png') });
-  await panel.getByText('版本回退', { exact: true }).click();
-  await expect(panel.getByText('上一版本 0.3.0-dev.17。', { exact: true })).toBeVisible();
   // Esc closes it and hands focus back to the brand.
   await page.keyboard.press('Escape');
   await expect(panel).toBeHidden();

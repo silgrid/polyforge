@@ -155,16 +155,3 @@ test('wide, a tablet: a split the host saved shows its selected pane alone @phon
   await expect(tabs.getByRole('tab')).toHaveText(['Claude 历史']);
   await expect(page.locator('.pane-tabbar:visible :is(summary[aria-label="窗格布局"], summary[aria-label="切换会话窗格"], .pane-close)')).toHaveCount(0);
 });
-
-test('a 重建环境 tab the host saved is a tab of the phone\'s tab bar too: switched to, its page shown, switched back', async ({ page }) => {
-  const layout = { tree: { kind: 'pane', id: 0, tabs: ['seed-pi', 'rebuild:/fixture/work'], active: 'seed-pi' }, selected: 0, nextId: 1 };
-  await openPhoneApp(page, { ...phoneReset, clientState: { paneLayout: layout } }, page => page.locator('.conversation-pane').first());
-  const tabs = page.getByRole('tablist', { name: '会话标签' });
-  await expect(tabs.getByRole('tab')).toHaveText(['Pi 历史', '重建环境 · work']);
-  await tabs.getByRole('tab', { name: '重建环境 · work', exact: true }).click();
-  await expect(page.getByRole('main', { name: '重建环境', exact: true })).toBeVisible();
-  await expect(page.getByRole('main', { name: '重建环境', exact: true }).getByRole('heading', { level: 1 })).toBeInViewport();
-  await tabs.getByRole('tab', { name: 'Pi 历史', exact: true }).click();
-  await expect(page.getByRole('main', { name: '重建环境', exact: true })).toHaveCount(0);
-  await expect(page.getByRole('textbox', { name: '消息', exact: true }).first()).toBeVisible();
-});

@@ -2,97 +2,42 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { flushSync } from 'react-dom';
 import { releasesUrl } from '../../shared/client-app-bridge.ts';
-import { updateRefusal } from '../../shared/bundle-update-reasons.ts';
-import { clientApp } from '../client-workstations.ts';
-import { cancelHostUpdate, confirmHostUpdate, hostUpdateText, probeHostUpdate, startHostUpdate, useHostUpdate } from '../host-update.ts';
 import { installAppUpdate, useUpdateNews } from '../update-watch.ts';
-import type { SettingsComponentsCheck, SettingsSnapshot } from './types.ts';
-import { Button, Icon, useSettingsAction } from './ui.tsx';
+import { Button } from './ui.tsx';
 import './settings-version.css';
 
-// The rail's version is the host's Bundle, checked and updated by the host (host-update.ts). The Mac app checks and
-// installs itself from its menu.
-// 「更新到 X」 names the version and asks first (K6): the update restarts the host's service.
-type Props = Pick<SettingsSnapshot, 'bundleVersion' | 'bundlePreviousVersion'> & {
-  loading: boolean;
-  /** `now`: the host checks its channels now (the 「检查更新」 button); else its last answer (opening). */
-  onCheck?: (signal: AbortSignal, now?: boolean) => Promise<SettingsComponentsCheck>;
+// The host updates through the update card (NativeHostUpdateCard.tsx); the Mac app checks and installs itself from its
+// menu, and its newer release shows here.
+type Props = {
   /**
-   * Another trigger than the 「检查 Bundle 更新」 button (the rail's brand): its class, accessible name, description (the
-   * newer-version mark's words, update-watch.ts), tooltip (the folded rail shows no name) and content. The popover then
-   * opens left-aligned under it.
+   * The rail's brand: its class, accessible name, description (the newer-version mark's words, update-watch.ts),
+   * tooltip (the folded rail shows no name) and content. The popover opens left-aligned under it.
    */
-  trigger?: { className: string; label: string; description?: string; title?: string; children: ReactNode };
-  /**
-   * Opens on the Mac app menu's 「检查主机更新…」 too (polyforgeClient.onHostUpdateRequest, a remote host's page only
-   * asks for it): one popover per page takes it, the rail's brand.
-   */
-  fromMenu?: boolean;
-};
-
-/**
- * The update of the page's host: the page asks its host to update itself (host-update.ts). An update closes the
- * workstation's terminals: `terminals` (their count) asks first and `confirm` closes them before the update starts.
- */
-type HostUpdateControl = {
-  run: (version: string) => void; confirm: () => void; cancel: () => void; terminals?: number; pending: boolean; error: string;
-  /** The line while it runs. */
-  progress: string;
-  /** Reads the host's update when the popover opens. */
-  probe?: () => void;
+  trigger: { className: string; label: string; description?: string; title?: string; children: ReactNode };
 };
 
 /** What a click outside may have focused instead: then focus stays there. */
 const controls = 'a[href], button, input, select, textarea, summary, [tabindex]:not([tabindex="-1"])';
 
 /**
- * 此主机's 「检查 Bundle 更新」 (K9: named apart from the image's check) and the rail's brand: opens the version popover
- * under the button and checks at once.
- * Esc, the button, a click outside, focus moving elsewhere or the window losing focus closes it; focus goes back to the
- * button unless another control took it.
+ * The rail's brand: opens the version popover under it. Esc, the button, a click outside, focus moving elsewhere or the
+ * window losing focus closes it; focus goes back to the button unless another control took it.
  */
-export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: Props) {
+export function SettingsVersionPopover({ trigger: custom }: Props) {
   const id = useId();
   const trigger = useRef<HTMLButtonElement>(null);
   const popup = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
-  // The menu item opens it as a click would (it checks at once, then 「更新」 and its questions); an app without the
-  // member keeps the item off for this host.
-  useEffect(() => {
-    const subscribe = clientApp()?.onHostUpdateRequest;
-    if (!fromMenu || typeof subscribe !== 'function') return;
-    return subscribe(() => {
-      const element = popup.current;
-      if (!element || element.matches(':popover-open')) return;
-      element.showPopover();
-      element.focus();
-    });
-  }, [fromMenu]);
-  const host = useHostUpdate();
-  const hostUpdate: HostUpdateControl = {
-    run: version => void startHostUpdate(version),
-    confirm: confirmHostUpdate,
-    cancel: cancelHostUpdate,
-    terminals: host.state === 'confirm' ? host.terminals : undefined,
-    pending: host.state === 'running',
-    error: host.state === 'failed' ? host.message : '',
-    progress: host.state === 'running' ? hostUpdateText(host) : '',
-    probe: () => void probeHostUpdate(),
-  };
 
-  /** Right-aligned under the button (left-aligned under a custom trigger), inside the window. */
+  /** Left-aligned under the trigger, inside the window. */
   function place() {
     const button = trigger.current?.getBoundingClientRect();
     const element = popup.current;
     if (!button || !element) return;
     element.style.top = `${button.bottom + 6}px`;
-    if (custom) {
-      // Only the trigger's left edge: settings-version.css keeps it 8px inside the window by its own width, the one
-      // source of that width (it is not laid out yet here, before it shows).
-      element.style.setProperty('--pf-version-left', `${button.left}px`);
-    } else {
-      element.style.right = `${Math.max(8, window.innerWidth - button.right)}px`;
-    }
+    // Only the trigger's left edge: settings-version.css keeps it 8px inside the window by its own width, the one source
+    // of that width (it is not laid out yet here, before it shows).
+    element.style.setProperty('--pf-version-left', `${button.left}px`);
     element.style.maxHeight = `${Math.max(160, window.innerHeight - button.bottom - 14)}px`;
   }
 
@@ -130,130 +75,39 @@ export function SettingsVersionPopover({ trigger: custom, fromMenu, ...props }: 
   }, [open]);
 
   return <>
-    {custom
-      ? <button ref={trigger} type="button" className={custom.className} aria-label={custom.label}
-        aria-description={custom.description} title={custom.title} popoverTarget={id}
-        aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>{custom.children}</button>
-      : <Button ref={trigger} size="small" popoverTarget={id} aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>检查 Bundle 更新</Button>}
+    <button ref={trigger} type="button" className={custom.className} aria-label={custom.label}
+      aria-description={custom.description} title={custom.title} popoverTarget={id}
+      aria-haspopup="dialog" aria-expanded={open} aria-controls={id}>{custom.children}</button>
     {/* Focusable itself, so a click on its text keeps focus inside it rather than on a focusable ancestor outside. */}
-    <div ref={popup} id={id} className="pf-version" data-align={custom ? 'start' : undefined} popover="auto" role="dialog"
+    <div ref={popup} id={id} className="pf-version" data-align="start" popover="auto" role="dialog"
       aria-labelledby={`${id}-title`} tabIndex={-1}
       onBeforeToggle={event => {
         if (event.newState !== 'open') return;
         place();
-        // The panel mounts before the popover shows: each opening starts collapsed and checks at once.
+        // The panel mounts before the popover shows.
         flushSync(() => setOpen(true));
       }}
       onToggle={event => {
         if (event.newState === 'open') return;
         setOpen(false);
-        hostUpdate.cancel();
         const focused = document.activeElement;
         if (!focused || event.currentTarget.contains(focused) || !focused.matches(controls)) trigger.current?.focus();
       }}>
-      {open && <VersionPanel {...props} titleId={`${id}-title`} hostUpdate={hostUpdate} />}
+      {open && <VersionPanel titleId={`${id}-title`} />}
     </div>
   </>;
 }
 
-function VersionPanel({ bundleVersion, bundlePreviousVersion, loading, onCheck, titleId, hostUpdate: update }: Props & {
-  titleId: string; hostUpdate: HostUpdateControl;
-}) {
-  const action = useSettingsAction();
-  // The Mac app's own newer release (update-watch.ts): one line and the menu's 「检查更新…」, in either popover.
-  const { app } = useUpdateNews(undefined);
-  // 「更新到 X」 asked about, until 取消 or the update starts.
-  const [asking, setAsking] = useState(false);
-  const request = useRef<AbortController>(null);
-  const checked = useRef(false);
-  const [report, setReport] = useState<SettingsComponentsCheck>();
-  useEffect(() => () => request.current?.abort(), []);
-  // A host update another window started shows from the first opening on.
-  useEffect(() => { update.probe?.(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  // Opening checks at once, as soon as the workstation's settings are read.
-  useEffect(() => {
-    if (checked.current || !onCheck || loading) return;
-    checked.current = true;
-    check();
-  }, [onCheck, loading]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const installedBundle = bundleVersion ?? report?.current;
-  const bundleReport = report?.current === installedBundle ? report : undefined;
-  const label = installedBundle ? '主机' : '主机组件';
-  const previous = bundlePreviousVersion === undefined ? bundleReport?.previous : bundlePreviousVersion;
-  const pending = action.pending || loading;
-  // The channel's answer: `latest` when this version is the newest, else the version to update to.
-  let channel: { latest: true } | { update: string } | { note: string } | { blocked: string; message?: string } | undefined;
-  if (bundleReport) {
-    const { current, latest, upgradable, blocked, blockedMessage } = bundleReport;
-    channel = upgradable ? { update: latest } : latest === current ? { latest: true }
-      // A refusal: the host's sentence says why.
-      : blocked ? { blocked: `有新版本 ${latest}，暂时不能在应用内更新`,
-        message: blockedMessage ?? updateRefusal(blocked, '主机') ?? `${latest} 暂时不能在应用内更新（${blocked}）。` }
-      : { note: `暂无可用更新（频道 ${latest}）` };
-  } else if (report) {
-    channel = { note: '版本已变更，请重新检查' };
-  }
-  const upToDate = Boolean(channel && 'latest' in channel);
-  const updateTo = channel && 'update' in channel ? channel.update : undefined;
-  // One small line under the version: the update, then the check, then the channel's answer.
-  let line: { text: string; error?: boolean } | undefined;
-  if (update.pending) line = { text: update.progress };
-  else if (update.error) line = { text: update.error, error: true };
-  else if (action.pending) line = { text: '正在检查…' };
-  else if (action.error) line = { text: action.error, error: true };
-  else if (loading) line = { text: '正在读取主机版本…' };
-  else if (upToDate) line = { text: '已是最新版本' };
-  // The host downloads a newer release by itself: once it is in, 「更新到 X」 goes straight to the switch; while it
-  // downloads, 「更新到 X」 switches when the download is done.
-  else if (updateTo) line = { text: bundleReport?.staged === 'ready' ? `${updateTo} 已下载，可更新`
-    : bundleReport?.staged === 'downloading' ? `正在下载 ${updateTo}`
-      : bundleReport?.space ? `${updateTo} 没有下载：状态卷剩余空间不够` : `可更新到 ${updateTo}` };
-  else if (channel && 'note' in channel) line = { text: channel.note };
-  else if (channel && 'blocked' in channel) line = { text: channel.blocked };
-  else if (!onCheck) line = { text: '无法检查更新' };
-
-  function check(now = false) {
-    if (!onCheck || pending) return;
-    void action.run(async () => {
-      const controller = new AbortController();
-      request.current = controller;
-      setAsking(false);
-      setReport(undefined);
-      try { setReport(await onCheck(controller.signal, now)); }
-      finally { request.current = null; }
-    });
-  }
-
+function VersionPanel({ titleId }: { titleId: string }) {
+  // The Mac app's own newer release (update-watch.ts): one line and the menu's 「检查更新…」.
+  const { app } = useUpdateNews();
   return <>
-    <header className="pf-version-head"><h2 id={titleId}>Bundle 版本</h2>
-      <Button icon={<Icon name="refresh" />} kind="icon" size="small" aria-label="检查更新" title="检查更新"
-        disabled={!onCheck || pending} onClick={() => check(true)} /></header>
-    <div className="pf-version-body">
-      <p className="pf-version-number"><strong>{installedBundle ?? '未知'}</strong>
-        {upToDate && !pending && <span className="pf-version-latest" aria-hidden="true"><Icon name="check" /></span>}</p>
-      {line && <p className="pf-version-line" role={line.error ? 'alert' : 'status'}>{line.text}</p>}
-      {channel && 'blocked' in channel && !update.pending && channel.message && <p className="pf-version-blocked" role="note">{channel.message}</p>}
-      {updateTo && (update.terminals ? <div className="pf-version-confirm">
-        <p role="alert">有 {update.terminals} 个终端在运行，更新会关闭它们。</p>
-        <Button size="small" onClick={update.cancel}>取消</Button>
-        <Button kind="danger" size="small" disabled={update.pending} onClick={update.confirm}>关闭终端并更新</Button>
-      </div> : asking && !update.pending ? <div className="pf-version-confirm">
-        <p role="alert">更新会重启主机服务，页面会重新连接。</p>
-        <Button size="small" onClick={() => setAsking(false)}>取消</Button>
-        <Button kind="danger" size="small" onClick={() => { setAsking(false); update.run(updateTo); }}>确认更新</Button>
-      </div> : <Button kind="primary" size="small" disabled={update.pending} onClick={() => setAsking(true)}>更新到 {updateTo}</Button>)}
-    </div>
+    <header className="pf-version-head"><h2 id={titleId}>Polyforge</h2></header>
     {app && <div className="pf-version-app">
       <p>Polyforge 应用 {app} 可以安装了</p>
       <Button size="small" onClick={installAppUpdate}>安装…</Button>
     </div>}
     <a className="pf-version-releases" href={releasesUrl} target="_blank" rel="noopener noreferrer"><GitHubMark />查看发布</a>
-    <details className="pf-version-rollback">
-      <summary><Icon name="clock" /><span>版本回退</span><Icon name="chevron" /></summary>
-      <p>{previous ? `上一版本 ${previous}。` : previous === null ? `${label}无上一版记录。` : `${label}上一版未知。`}</p>
-      <p>通过主机安装渠道执行回退。</p>
-    </details>
   </>;
 }
 

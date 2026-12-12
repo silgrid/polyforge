@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
+import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
   SettingsViewProps } from './types.ts';
 import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
@@ -7,7 +7,6 @@ import { useReadAgain } from '../after-outage.ts';
 import type { Method } from '../../shared/pi-web.ts';
 import type { PermissionChoice, PermissionPreset } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
-import { recordBundleCheck } from '../update-watch.ts';
 
 /**
  * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
@@ -205,35 +204,6 @@ async function removeCell({ id }: { id: string }): Promise<void> {
   if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
 }
 
-const roomOf = (value: unknown) => {
-  const { needBytes, availableBytes } = object(value) ?? {};
-  return Number.isSafeInteger(needBytes) && Number.isSafeInteger(availableBytes) && (needBytes as number) > 0 && (availableBytes as number) >= 0
-    ? { needBytes: needBytes as number, availableBytes: availableBytes as number } : undefined;
-};
-
-/**
- * The host's Bundle against its channels: GET /api/settings/components answers the host's last check (the background
- * read, update-watch.ts; the popover opening), POST has it check now (`now`, the popover's 「检查更新」).
- */
-export async function checkComponents(signal: AbortSignal, now = false): Promise<SettingsComponentsCheck> {
-  const { current, latest, previous, kind, upgradable, blocked, blockedMessage, channel, staged, space } =
-    await request('/api/settings/components', signal, now ? 'POST' : 'GET', now ? {} : undefined);
-  if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
-      (previous !== undefined && previous !== null && typeof previous !== 'string')) {
-    throw new Error('主机未返回有效的组件版本。');
-  }
-  if (kind !== 'bundle' || typeof upgradable !== 'boolean') throw new Error('主机未返回有效的组件更新状态。');
-  // A host before M names none of these; a blocked release is never upgradable.
-  const refused = !upgradable && typeof blocked === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(blocked) ? {
-    blocked,
-    ...(typeof blockedMessage === 'string' && blockedMessage && blockedMessage.length <= 2000 && { blockedMessage }),
-  } : {};
-  return { current, latest, previous, kind, upgradable, ...refused,
-    ...(typeof channel === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(channel) && { channel }),
-    ...(upgradable && (staged === 'downloading' || staged === 'ready') && { staged }),
-    ...(upgradable && roomOf(space) && { space: roomOf(space) }) };
-}
-
 const sessionDefaultsPath = '/api/settings/session-defaults';
 const defaultFields = ['model', 'effort'] as const;
 
@@ -425,18 +395,6 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   const snapshot = current?.snapshot;
   return {
     ...snapshot,
-    // The whole settings are read again after a check only when it found other installed versions than the snapshot's
-    // (or failed, so it found none): that read spawns 5+N pf processes, and the popover waits for it.
-    checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal, now?: boolean) => {
-      let report: SettingsComponentsCheck | undefined;
-      // The brand's newer-version mark follows each answer (update-watch.ts).
-      try { return report = recordBundleCheck(await checkComponents(signal, now)); }
-      finally {
-        const same = report && report.current === snapshot.bundleVersion &&
-          (report.previous === undefined || report.previous === snapshot.bundlePreviousVersion);
-        if (!signal.aborted && !same) refresh();
-      }
-    } : undefined,
     polyforgeSettingsRead: { loading, error, status: loading ? undefined : current?.status },
     settingsLoading: loading,
     settingsError: error,

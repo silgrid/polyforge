@@ -251,13 +251,6 @@ export type ClientAppBridge = {
   remoteInstall: RemoteInstall;
   nativeRemote?: import('./native-remote-bridge.ts').NativeRemoteBridge;
   /**
-   * The app menu's 「检查主机更新…」 for a remote host: calls `listener` each time it is chosen while this page is the
-   * one shown, and the page then runs its own update of its host (its version popover). Subscribing tells the app the
-   * page can, which enables the item for this host; the returned function unsubscribes. The local host's page updates
-   * through polyforgeLocalWorkstation instead.
-   */
-  onHostUpdateRequest(listener: () => void): () => void;
-  /**
    * The app menu's 「设置…」 (⌘,, S5): calls `listener` each time it is chosen while this page is the one shown, and the
    * page opens its 设置. Subscribing tells the app the page can (an older page has no listener: the menu shows the
    * launcher's host list there); the returned function unsubscribes.
@@ -453,15 +446,6 @@ export const CLIENT_WORKSTATIONS = {
   remove: 'client-workstations:remove',
   signInAgain: 'client-workstations:sign-in-again',
   abort: 'client-workstations:abort',
-} as const;
-
-/**
- * 「检查主机更新…」 for a remote host, for the host preload and the main process only. `ready` (page → main, a boolean):
- * the page has a listener now, or none any more; `request` (main → page): the menu item was chosen.
- */
-export const CLIENT_HOST_UPDATE = {
-  ready: 'client-host-update:ready',
-  request: 'client-host-update:request',
 } as const;
 
 /**

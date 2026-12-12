@@ -3,7 +3,7 @@
 // pins them). The sandboxed preload bundles this module: keep it free of Electron runtime imports.
 import type { IpcRenderer } from 'electron';
 import type { AihubUpgradeJob } from '../shared/aihub-upgrade.ts';
-import { CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
+import { CLIENT_APP_UPDATE, CLIENT_REMOTE_INSTALL, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS } from '../shared/client-app-bridge.ts';
 import type {
   ClientAppBridge, ClientAppUpdate, ClientUpdateChannel, ClientWorkstation, ClientWorkstations, RemoteInstall,
 } from '../shared/client-app-bridge.ts';
@@ -56,18 +56,6 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
     },
     close: session => ipc.invoke(ssh.close, session),
   };
-  // 「检查主机更新…」: the main process enables the item for this page's host while the page has a listener.
-  const updateListeners = new Set<() => void>();
-  ipc.on(CLIENT_HOST_UPDATE.request, () => { for (const listener of [...updateListeners]) listener(); });
-  const onHostUpdateRequest: ClientAppBridge['onHostUpdateRequest'] = listener => {
-    const entry = () => listener();
-    updateListeners.add(entry);
-    if (updateListeners.size === 1) ipc.send(CLIENT_HOST_UPDATE.ready, true);
-    return () => {
-      if (!updateListeners.delete(entry)) return;
-      if (!updateListeners.size) ipc.send(CLIENT_HOST_UPDATE.ready, false);
-    };
-  };
   // 「设置…」 (⌘,): the main process sends it to this page while the page has a listener; otherwise the launcher's list.
   const settingsListeners = new Set<() => void>();
   ipc.on(CLIENT_SETTINGS.request, () => { for (const listener of [...settingsListeners]) listener(); });
@@ -105,7 +93,6 @@ export function hostPageBridge(platform: string, ipc: IpcRenderer): ClientAppBri
       action: (session, action) => ipc.invoke(NATIVE_REMOTE_IPC.action, session, action),
       update: action => ipc.invoke(NATIVE_REMOTE_IPC.update, action),
     },
-    onHostUpdateRequest,
     onSettingsRequest,
     appUpdate,
     updateChannel,

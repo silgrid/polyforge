@@ -4,7 +4,6 @@ import { App } from './App.tsx';
 import { BootStatus } from './boot-status.tsx';
 import { signedIn } from './browser-pairing.ts';
 import { InstallGuide } from './InstallGuide.tsx';
-import { LocalUpdateStatus } from './LocalUpdateStatus.tsx';
 import { PairLanding, pairingPath, takePairingFragment } from './PairLanding.tsx';
 import { browserTransport } from './browser-transport.ts';
 import { ConnectionBar } from './ConnectionBar.tsx';
@@ -38,7 +37,7 @@ function startApp() {
     return open ? <InstallGuide onClose={() => setOpen(false)} /> : null;
   }
   // <ConnectionBar>: the page's one notice of a lost connection to the host, and of too many pages on HTTP/1.1 (ConnectionBar.tsx).
-  root.render(<BootStatus><App transport={transport} /><LoginRenewal renewal={transport.renewal} /><LocalUpdateStatus /><ConnectionBar />
+  root.render(<BootStatus><App transport={transport} /><LoginRenewal renewal={transport.renewal} /><ConnectionBar />
     <ToastHost /><Guide /></BootStatus>);
 }
 

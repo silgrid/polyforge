@@ -11,7 +11,7 @@ import {
   ADD_WORKSTATION, FORCE_QUIT, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
 import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS, DEFAULT_UPDATE_CHANNEL,
+import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS, DEFAULT_UPDATE_CHANNEL,
   githubDeviceUrl, isUpdateChannel, releasesUrl, UPDATE_CHANNELS } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
@@ -187,8 +187,6 @@ type HostView = {
   loading?: (message: string) => void;
   /** The main process closes it: its page's end is not a failure. */
   dropping?: boolean;
-  /** The page can run its host's update itself (it has an onHostUpdateRequest listener): 「检查主机更新…」 for a remote host. */
-  updates?: boolean;
   /** The page opens its own 设置 on the menu's 「设置…」 (it has an onSettingsRequest listener). */
   settings?: boolean;
   /** Its partition (partitionName): a remote host whose CA changed has another one now. */
@@ -424,11 +422,7 @@ async function tlsFailureMessage(origin: string, name: string) {
 
 function refreshUpdateMenu() {
   const menu = Menu.getApplicationMenu();
-  const check = menu?.getMenuItemById('update-workstation');
   const client = menu?.getMenuItemById('update-mac-client');
-  // A host's page updates its host itself (renderer host-update.ts), once it has said it can.
-  const shown = currentHost();
-  if (check) check.enabled = !!shown && shown.updates === true && !quitting;
   if (client) {
     client.enabled = !quitting && !appUpdate.busy;
     client.label = appUpdate.busy ? '正在检查更新…' : '检查更新…';
@@ -625,11 +619,6 @@ function createHostView(id: WorkstationId, origin: string): HostView {
     if (isMainFrame && !allowsAppNavigation(origin, url)) fail('主机导航到了不允许的地址。');
   });
   contents.on('did-navigate', (_event, url, status) => {
-    // A new document: the old page's update listener went with it; the new page says so again.
-    if (host.updates) {
-      host.updates = false;
-      refreshUpdateMenu();
-    }
     if (!allowsAppNavigation(origin, url)) fail('主机导航到了不允许的地址。');
     else if (status >= 400) fail(`主机界面加载失败（HTTP ${status}）。`);
   });
@@ -1173,13 +1162,6 @@ ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown, canvas: unknown) => {
   host.canvas = isWindowCanvas(canvas) ? canvas : undefined;
   if (currentHost() === host) applyTheme(theme, host.canvas);
 });
-// A host page has a 「检查主机更新…」 listener now, or none any more.
-ipcMain.on(CLIENT_HOST_UPDATE.ready, (event, ready: unknown) => {
-  const host = senderHost(event);
-  if (!host) return;
-  host.updates = ready === true;
-  refreshUpdateMenu();
-});
 // A host page has a 「设置…」 listener now, or none any more.
 ipcMain.on(CLIENT_SETTINGS.ready, (event, ready: unknown) => {
   const host = senderHost(event);
@@ -1252,11 +1234,6 @@ void app.whenReady().then(() => {
     reloadWorkstation: () => {
       const shown = currentHost();
       if (shown && stage?.window.isVisible()) shown.contents.reloadIgnoringCache();
-    },
-    updateWorkstation: () => {
-      const shown = currentHost();
-      if (!shown || quitting) return;
-      if (shown.updates && !shown.contents.isDestroyed()) shown.contents.send(CLIENT_HOST_UPDATE.request);
     },
   })));
   if (supportsLocal) {

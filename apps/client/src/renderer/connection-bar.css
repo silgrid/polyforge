@@ -1,5 +1,5 @@
-/* The page's one connection bar (ConnectionBar.tsx): a small surface centred under the toolbar, as the update strip
-   (local-update-status.css) and the login notice (login-renewal.css), the same on every platform — the sentence, the
+/* The page's one connection bar (ConnectionBar.tsx): a small surface centred under the toolbar, as the login notice
+   (login-renewal.css), the same on every platform — the sentence, the
    messages waiting to go and 「立即重试」 on one line; 「已重新连接」 alone. Under an iPhone's status bar where the app
    leaves the safe area to the page. */
 .connection-bar {

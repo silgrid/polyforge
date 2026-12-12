@@ -80,7 +80,7 @@ function harness(options: { local?: boolean; remote?: boolean; mode?: () => Host
   windowClose.push(event => flow.closeWindow(event));
   // The menu's ⌘W and ⌘Q (app-menu.ts) by their roles, as Electron runs them.
   const menu = applicationMenu('darwin', {
-    openSettings() {}, connectionSettings() {}, reloadWorkstation() {}, updateWorkstation() {},
+    openSettings() {}, connectionSettings() {}, reloadWorkstation() {},
   });
   const roles = menu.flatMap(item => item.submenu as MenuItemConstructorOptions[]).map(item => item.role);
   const role = (name: 'close' | 'quit') => {

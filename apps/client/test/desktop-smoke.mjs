@@ -635,27 +635,6 @@ try {
   assert.deepEqual(await client(remote, `open('local')`), { ok: false, code: 'not-found', message: '找不到这个主机，它可能已被移除。' });
   assert.deepEqual(JSON.parse(await readFile(join(userData, 'remote-workstations.json'), 'utf8')).workstations.map(row => row.name), ['办公室', '实验室']);
   await expect.poll(() => visible(app)).toEqual([officeApp]);
-  // 「检查主机更新…」 for a remote host: off until the shown page listens (polyforgeClient.onHostUpdateRequest), then it
-  // asks that page only. A detached page's listener does not count; once the shown page stops listening it is off.
-  const updateItem = () => app.evaluate(({ Menu }) => Menu.getApplicationMenu().getMenuItemById('update-workstation').enabled);
-  const listen = target => target.evaluate(() => {
-    window.updateRequests = 0;
-    window.stopUpdateRequests = window.polyforgeClient.onHostUpdateRequest(() => { window.updateRequests++; });
-  });
-  assert.equal(await updateItem(), false);
-  await listen(labPage);
-  await delay(200);
-  assert.equal(await updateItem(), false);
-  await listen(remote);
-  await expect.poll(updateItem).toBe(true);
-  await menu(app, 'update-workstation');
-  await expect.poll(() => remote.evaluate(() => window.updateRequests)).toBe(1);
-  assert.equal(await labPage.evaluate(() => window.updateRequests), 0);
-  await remote.evaluate(() => window.stopUpdateRequests());
-  await expect.poll(updateItem).toBe(false);
-  await listen(remote);
-  await expect.poll(updateItem).toBe(true);
-
   // A third host, then removing the second: its page goes, its key and partition data are cleared. Its first load is
   // slow: meanwhile its page waits hidden at the bottom and the shown page stays on top, usable.
   let releaseSpare;
@@ -700,8 +679,6 @@ try {
   await expect(remote.getByRole('heading', { name: '办公室 v2' })).toBeVisible();
   await expect(remote.getByText('已登录')).toBeVisible();
   assert.equal(app.process().pid, pid);
-  // The reloaded page has not listened (yet): 「检查主机更新…」 is off again.
-  assert.equal(await updateItem(), false);
 
   await remote.getByRole('link', { name: '远端详情' }).click();
   await expect(remote).toHaveURL(`${office.origin}/app/details`);

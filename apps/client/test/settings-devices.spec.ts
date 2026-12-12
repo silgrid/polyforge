@@ -63,7 +63,7 @@ async function serveDevices(page: Page, state: Devices) {
 
 async function open(page: Page, state: Partial<Devices> = {}): Promise<Devices> {
   const devices: Devices = { devices: [], canPair: true, origin: lan, cleartext: true, expiresIn: 300, calls: [], urls: [], ...state };
-  const data = { settings: { cells: [], canAddCells: false }, remote: { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', latest: '1.104.7' } } };
+  const data = { settings: { cells: [], canAddCells: false } };
   expect((await page.request.post('/__fixture/reset', { data })).ok()).toBe(true);
   await page.context().clearCookies();
   await page.route('**/api/settings/session-defaults', route => route.fulfill({ json: { harnessDefaults: [
