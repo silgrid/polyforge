@@ -433,7 +433,7 @@ test('a host saved under a tailnet name shows its short name in the button and t
   await expect(page.getByText(/\.ts\.net/)).toHaveCount(0);
 });
 
-test('a narrow window keeps the menu on screen and the address beside its port, under it below 350px', async ({ page }) => {
+test('a narrow window keeps the menu on screen and the protocol beside the address, down to 320px', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await openSignedIn(page, { rows: [localRow(), office, lab] });
   await summary(page).click();
@@ -442,16 +442,15 @@ test('a narrow window keeps the menu on screen and the address beside its port, 
   expect(box.x + box.width).toBeLessThanOrEqual(390);
   await options(page).getByRole('button', { name: '添加远程主机' }).click();
   const add = addDialog(page);
-  const [scheme, address, port] = await Promise.all([add.getByRole('combobox', { name: '协议', exact: true }).boundingBox(),
-    add.getByLabel('主机地址').boundingBox(), add.getByLabel('对外端口').boundingBox()]);
-  expect(scheme!.x + scheme!.width).toBeLessThanOrEqual(address!.x + 1);
-  expect(address!.x + address!.width).toBeLessThanOrEqual(port!.x);
-  expect(Math.abs(address!.y - port!.y)).toBeLessThan(1);
-  expect(port!.x + port!.width).toBeLessThanOrEqual(390);
-  await page.setViewportSize({ width: 320, height: 844 });
-  const [narrowAddress, narrowPort] = await Promise.all([add.getByLabel('主机地址').boundingBox(), add.getByLabel('对外端口').boundingBox()]);
-  expect(narrowAddress!.width).toBeGreaterThanOrEqual(140);
-  expect(narrowAddress!.y + narrowAddress!.height).toBeLessThan(narrowPort!.y);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    const [scheme, address] = await Promise.all([add.getByRole('combobox', { name: '连接协议', exact: true }).boundingBox(),
+      add.getByLabel('主机地址').boundingBox()]);
+    expect(scheme!.x + scheme!.width).toBeLessThanOrEqual(address!.x + 1);
+    expect(Math.abs(scheme!.y - address!.y)).toBeLessThan(1);
+    expect(address!.width).toBeGreaterThanOrEqual(140);
+    expect(address!.x + address!.width).toBeLessThanOrEqual(width);
+  }
   // The dialog body never scrolls sideways.
   expect(await add.locator('.desktop-dialog-body').evaluate(body => body.scrollWidth <= body.clientWidth)).toBe(true);
 });
