@@ -11,6 +11,8 @@ import { isRecord } from '../shared/wire.ts';
 import { channelOf, type webFetch } from './channel.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
 import type { nativeSudoPrompt } from './native-sudo-prompt.ts';
+import type { NativeSetupRequest } from './native-sudo-approval.ts';
+import type { HeldDevBuild } from './root-setup-staging.ts';
 import { prepareHostOpRelease } from './hostop-artifact.ts';
 import { nativeIntentKey, ordinaryInstallFlow, type NativeSetupApproval } from './native-ordinary-install.ts';
 import { pollHostOp, readHostOpReleaseSource, readIdleRootHistory, resumeHostOp, retiredInstall, rootInstall, startHostOp, verifyRelease } from './hostop-transport.ts';
@@ -83,11 +85,9 @@ type InputPolicy = (connection: SshConnection) => boolean;
 export type LauncherSetupOrigin = Readonly<{
   parent: BaseWindow; contents: WebContents; frame: WebFrameMain; localUrl: string; replaced: AbortSignal; shown(): boolean;
 }>;
-export type LauncherSetupPolicy = Readonly<{
-  allowInput: InputPolicy;
-  channel: 'rc' | 'release'; fetch: Parameters<typeof webFetch>[0]; pins?: typeof channelOf;
-  prompt: ReturnType<typeof nativeSudoPrompt>;
-}>;
+export type LauncherSetupPolicy = Readonly<{ prompt: ReturnType<typeof nativeSudoPrompt> } & (
+  { allowInput: InputPolicy; channel: 'rc' | 'release'; fetch: Parameters<typeof webFetch>[0]; pins?: typeof channelOf } |
+  { pickBuild(parent: BaseWindow): Promise<HeldDevBuild | undefined>; retry: boolean })>;
 
 type RootUpgradeActions = {
   prepare(version: string, live: () => boolean): Promise<RootUpgradeProof>;
@@ -138,7 +138,7 @@ export function rootUpgradeActivation(actions: RootUpgradeActions) {
 }
 
 export function nativeUIFlow(input: DesktopLogin & {
-  ordinaryApproval?: Omit<NativeSetupApproval, 'open'> & { allowInput: InputPolicy };
+  ordinaryApproval?: Omit<NativeSetupApproval, 'open' | 'channel'> & { channel?: NativeSetupApproval['channel']; allowInput: InputPolicy };
 }) {
   const { desktop, userData, target, hostKey, connection, open, ordinaryApproval } = input;
   const transport = { exec: connection.execArgv.bind(connection) };
@@ -244,8 +244,11 @@ export async function startOrdinaryFromLauncher(input: DesktopLogin, source: Lau
   const live = () => !stop.signal.aborted && !scope.aborted && connection.alive && !parent.isDestroyed() &&
     !contents.isDestroyed() && contents.mainFrame === frame && frame.url === localUrl && source.shown();
   const unavailable = () => new NativeClientError('普通账户首装缺少受信的批准通道。');
-  if (!policy || target.user === 'root' || !live() || !policy.allowInput(connection) ||
-      !connection.nativeSetupChannel(target, hostKey, live)) throw unavailable();
+  if (!policy || target.user === 'root' || !live()) throw unavailable();
+  const allowInput = 'pickBuild' in policy ? () => connection.matchesRememberedLogin(target, hostKey) : policy.allowInput;
+  if (!allowInput(connection) || !connection.nativeSetupChannel(target, hostKey, live)) throw unavailable();
+  const approval = { live, signal: stop.signal, allowInput,
+    prompt: (request: NativeSetupRequest) => policy.prompt(request, { parent, signal: stop.signal, live: () => live() && allowInput(connection) }) };
   contents.on('did-start-navigation', cancel);
   contents.once('destroyed', cancel);
   contents.once('render-process-gone', cancel);
@@ -254,6 +257,18 @@ export async function startOrdinaryFromLauncher(input: DesktopLogin, source: Lau
   scope.addEventListener('abort', cancel, { once: true });
   void connection.closed.then(cancel);
   try {
+    if ('pickBuild' in policy) {
+      const { root, ordinary } = nativeUIFlow({ ...input, target, hostKey, ordinaryApproval: approval });
+      if (!ordinary) throw unavailable();
+      const checks = await root.preflight({ ...await ordinary.account(), user: target.user });
+      const failed = checks.checks.find(check => check.status === 'fail');
+      if (failed) throw new NativeClientError(failed.message);
+      if (!live()) throw unavailable();
+      const build = await policy.pickBuild(parent);
+      if (!build) return false;
+      await ordinary.startDev(build, policy.retry);
+      return true;
+    }
     const platformResult = await connection.execArgv(['/usr/bin/uname', '-sm'], null);
     const machine = platformResult.stdout.trim();
     const platform = machine === 'Linux x86_64' ? 'linux/amd64' : machine === 'Linux aarch64' ? 'linux/arm64' : undefined;
@@ -264,12 +279,10 @@ export async function startOrdinaryFromLauncher(input: DesktopLogin, source: Lau
     }), { channel: policy.channel, platform, clientVersion: desktop.clientVersion }, pins);
     const selectedChannel = candidate?.channel.name;
     if (!candidate || (selectedChannel !== 'rc' && selectedChannel !== 'release') || !live() || !policy.allowInput(connection)) throw unavailable();
-    const { ordinary } = nativeUIFlow({ ...input, target, hostKey, ordinaryApproval: {
-      channel: pins(selectedChannel), live, signal: stop.signal, allowInput: policy.allowInput,
-      prompt: request => policy.prompt(request, { parent, signal: stop.signal, live: () => live() && policy.allowInput(connection) }),
-    } });
+    const { ordinary } = nativeUIFlow({ ...input, target, hostKey, ordinaryApproval: { ...approval, channel: pins(selectedChannel) } });
     if (!ordinary) throw unavailable();
     await ordinary.start(candidate);
+    return true;
   } finally {
     cancel();
     scope.removeEventListener('abort', cancel);

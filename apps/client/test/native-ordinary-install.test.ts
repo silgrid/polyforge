@@ -88,7 +88,8 @@ async function fixture(t: TestContext, development = false) {
     if (argv[0] === '/usr/bin/id') return result(`${argv[1] === '-ru' ? f.realUid ?? f.uid : f.uid}\n`);
     if (argv[0] === '/usr/bin/uname') return result(`${f.machine}\n`);
     if (argv[0] === '/usr/bin/getent') return result(`installer:x:1000:1000::${f.home}:/bin/bash\n`);
-    if (argv[0] === '/usr/bin/systemctl') return result(`LoadState=${f.owner}\n`, f.owner === 'not-found' ? 1 : 0);
+    if (argv[0] === '/usr/bin/systemctl') return result(`LoadState=${f.owner}\n${argv[2]?.includes(',User') && f.owner === 'loaded' ? 'User=installer\n' : ''}`,
+      f.owner === 'not-found' ? 1 : 0);
     if (argv[0] === '/usr/bin/busctl') return result(f.killUser);
     assert.fail(`unexpected request: ${argv[0]}`);
   } };
@@ -424,6 +425,26 @@ test('dev cancellation or ambiguous approval cannot prepare, launch, retry or ch
     await assert.rejects(flow().start(packageInput));
     assert.deepEqual(order, ['approve']);
   }
+});
+
+test('explicit product retry uses the same dev intent after a failed approval and never repeats launch', async t => {
+  const { flow, f, order, userData } = await fixture(t, true);
+  f.approval = 'unknown';
+  await assert.rejects(flow().startDev(held, true), /没有可以重试/);
+  await assert.rejects(flow().startDev(held), /重试/);
+  const [dir] = await readdir(userData);
+  const path = join(userData, dir!, 'intent.json');
+  const before = JSON.parse(await readFile(path, 'utf8'));
+  assert.deepEqual(order, ['approve']);
+  assert.equal((await flow(false).poll())?.retrySetup, true);
+  assert.equal(f.opens, 1);
+  await assert.rejects(flow().startDev(holdDevBuild(dev, Buffer.from('other')), true), /原.*开发包/);
+  f.approval = 'completed';
+  f.owner = 'loaded';
+  await flow().startDev(held, true);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')).op, before.op);
+  await assert.rejects(flow().startDev(held, true), /已有/);
+  assert.deepEqual(order, ['approve', 'approve', 'prepare', 'launch']);
 });
 
 test('dev preparation or launch loss cannot be mistaken for a committed operation', async t => {

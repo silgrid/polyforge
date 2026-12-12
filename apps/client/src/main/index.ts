@@ -45,6 +45,7 @@ import { LocalWorkstation } from './local-workstation.ts';
 import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { nativeSudoPrompt } from './native-sudo-prompt.ts';
+import { readLocalDevBuild } from './native-local-build.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
 import { NativeClientError } from '../shared/native-remote.ts';
 import { isRemoteId, LOCAL_ID, RemoteWorkstations } from './remote-workstations.ts';
@@ -1457,6 +1458,12 @@ const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
   ordinarySetup: {
+    async pickBuild(parent) {
+      const chosen = await dialog.showOpenDialog(parent, { title: '选择受信任的本机开发包', properties: ['openFile'],
+        filters: [{ name: 'Linux TAR', extensions: ['tar'] }],
+        message: '仅选你信任的本机原始构建。请先把同一归档复制到安装账户的 ~/.polyforge/dev-builds/host/，不要改名。' });
+      if (!chosen.canceled && chosen.filePaths[0]) return readLocalDevBuild(chosen.filePaths[0]);
+    },
     origin(event) {
       const parent = stage?.window;
       const view = launcher;

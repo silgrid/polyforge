@@ -18,6 +18,8 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
 }) {
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
+  const [user, setUser] = useState('root');
+  const ordinary = !!ssh?.installOrdinary && user !== 'root';
   const [name, setName] = useState('');
   const [session, setSession] = useState<string>();
   const [fingerprint, setFingerprint] = useState<SshFailure>();
@@ -34,7 +36,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const attempt = useRef<string>(undefined);
   const active = useRef<string>(undefined);
   const locked = useRef(false);
-  const target = parseSshTarget({ host, port: parsePort(port), user: 'root' });
+  const target = parseSshTarget({ host, port: parsePort(port), user });
   useEffect(() => () => {
     const id = active.current ?? attempt.current;
     if (id) void ssh?.close(id).catch(() => {});
@@ -55,7 +57,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
     await run(async () => {
       const id = Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2, '0')).join('');
       attempt.current = id;
-      const result = await settleRemote(() => ssh.connect({ host: target.host, port: target.port, attempt: id, trust }));
+      const result = await settleRemote(() => ssh.connect({ host: target.host, port: target.port, ...(ssh.installOrdinary && { user: target.user }), attempt: id, trust }));
       if (!result.ok) {
         setFingerprint(result.code === 'host-unknown' ? result : undefined);
         setVerified(false);
@@ -105,6 +107,15 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       finally { setAuto(true); }
     });
   }
+  function installOrdinary(retry: boolean) {
+    if (!session || !ssh?.installOrdinary) return;
+    void run(async () => {
+      try {
+        const result = await settleRemote(() => ssh.installOrdinary!(session, retry));
+        if (!result.ok) throw new Error(result.message);
+      } finally { await request(session, { action: 'poll' }).catch(() => {}); }
+    });
+  }
   function changeOperation(action: NativeRequestAction) {
     const target = progress?.requestTarget;
     if (!session || !target) return;
@@ -124,7 +135,9 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const hostKey = fingerprint?.hostKey;
   return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
     {!session ? <>
-      <p>使用客户端 SSH 公钥以 root 登录。请先将下方显示的公钥授权给服务器上的 root 账户。关闭窗口不会停止已启动的主机操作；重新连接同一地址可查询进度。</p>
+      <p>使用客户端 SSH 公钥登录。请先将下方显示的公钥授权给服务器上的{ssh?.installOrdinary ? '安装' : ' root '}账户。关闭窗口不会停止已启动的主机操作；重新连接可查询进度。</p>
+      {ssh?.installOrdinary && <Field label="SSH 账户"><input value={user} disabled={pending}
+        onChange={event => { setUser(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>}
       <Field label="SSH 地址"><input value={host} disabled={pending} onChange={event => { setHost(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
       <Field label="SSH 端口"><input inputMode="numeric" value={port} disabled={pending} onChange={event => { setPort(event.target.value); setFingerprint(undefined); setVerified(false); }} /></Field>
       {target.ok && fingerprint && hostKey && <>
@@ -137,20 +150,23 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>显示客户端公钥</Button>
       {publicKey && <p><code>{publicKey}</code></p>}
     </> : <>
-      <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>预检并列出开发版</Button>{' '}
+      <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>{ordinary ? '预检' : '预检并列出开发版'}</Button>{' '}
       <Button disabled={pending} onClick={() => action({ action: 'poll' })}>查询操作进度</Button>
+      {ordinary && <p>请先把受信任的原始归档放在安装账户的 <code>~/.polyforge/dev-builds/host/</code> 下，再从本机选择同一个归档。</p>}
+      {ordinary && (!progress || progress.retrySetup) && <Button disabled={pending || auto} onClick={() => installOrdinary(!!progress?.retrySetup)}>
+        {progress?.retrySetup ? '选择同一开发包重试' : '选择本机开发包并安装'}</Button>}
       {check && <>
         <ul>{check.checks.map(row => <li key={row.id}>{row.status === 'pass' ? '通过' : row.status === 'warn' ? '警告' : '失败'}：{row.message}</li>)}</ul>
-        {check.versions.length ? <Field label="开发版"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
+        {!ordinary && <>{check.versions.length ? <Field label="开发版"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
           {check.versions.map(version => <option key={version}>{version}</option>)}
         </select></Field> : <p>未发现适用于此机器的原生开发包。</p>}
         <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate } })}>安装或修复</Button>{' '}
         {!installOnly && <>
           <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
           {check.previous && <Button disabled={pending || auto} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
-        </>}
+        </>}</>}
       </>}
-      {!installOnly && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
+      {!installOnly && !ordinary && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
         {uninstallVersion && <Button kind="danger" disabled={pending || auto}
           onClick={() => start({ action: 'uninstall', version: uninstallVersion })}>卸载并保留数据（{uninstallVersion}）</Button>}
         {uninstallVersion === null && <span>未发现支持卸载的当前 root 原生安装，或固定留档位置已占用。</span>}
@@ -163,7 +179,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       </p>}
       {requestNotice && <p role="status">{requestNotice}</p>}
       <Field label="保存为主机名称"><input value={name} onChange={event => setName(event.target.value)} /></Field>
-      <Button disabled={pending || auto || !name.trim()} onClick={() => action({ action: 'open', name })}>通过 HTTPS 保存并打开</Button>
+      <Button disabled={pending || auto || !name.trim() || (ordinary && progress?.status !== 'committed')} onClick={() => action({ action: 'open', name })}>通过 HTTPS 保存并打开</Button>
     </>}
     {error && <p role="alert">{error}</p>}
   </Dialog>;
