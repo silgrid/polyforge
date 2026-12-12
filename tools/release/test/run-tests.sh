@@ -389,8 +389,8 @@ VF=$(VERIFY_PARALLEL=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-
 # the lanes of VERIFY_LANES (test-browser, segfetch-test, the other station checks, the rest) side by
 # side, one hold of the heavy lock; serial above the load limit
 VFP=$(VERIFY_PARALLEL_MAX_LOAD=100000 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
-ok 'verify（dry-run，分路）：test-browser（Playwright workers 4）、segfetch-test、其余 station 两项、其余 7 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
-  [[ $1 == *"4 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 4） | segfetch-test | kiri-bundle-test site-test | typecheck test-unit test-e2e-workstation test-desktop test-local service-typecheck service-test"* &&
+ok 'verify（dry-run，分路）：test-browser（Playwright workers 4）、segfetch-test、其余 station 两项、其余 6 项各一路，一次拿重任务锁，各项不再各自 flock' bash -c '
+  [[ $1 == *"4 路并行"*"一次拿重任务锁 $2：test-browser（Playwright workers 4） | segfetch-test | bundle-test site-test | typecheck test-unit test-e2e-workstation test-desktop service-typecheck service-test"* &&
      $1 == *"CLIENT_BROWSER_WORKERS=4 npm run test:browser"* && $1 == *"(cd /w/source/apps/client && npm run typecheck)"* &&
      $1 != *"flock $2 unshare"* ]]' _ "$VFP" "$HEAVY_LOCK"
 VFPO=$(VERIFY_PARALLEL_MAX_LOAD=100000 VERIFY_BROWSER_WORKERS=3 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 PFX=pf286-dev25- W=/w L=/l bash "$LIB/steps/verify.sh" 2>&1)
@@ -400,16 +400,12 @@ VFS=$(VERIFY_PARALLEL_MAX_LOAD=0 DRY=1 MODE=full VERSION=0.3.0-dev.25 TAG=dev25 
 ok 'verify（dry-run）：负载超过上限 → 串行，每项各自 flock，不加 Playwright workers' bash -c '
   [[ $1 == *"串行跑"* && $1 == *"flock $2 unshare -n sh -c "*"npm run test:browser"* && $1 != *CLIENT_BROWSER_WORKERS* ]]' _ "$VFS" "$HEAVY_LOCK"
 ok 'verify（dry-run）：说明按项复用，列出本提交每项是复用还是要跑' bash -c '[[ $1 == *"按项复用门禁记录"* && $1 == *"# typecheck"*"要跑"* ]]' _ "$VF"
-ok 'verify（dry-run）：kiri/bundle、segfetch、site 测试都跑' bash -c '
-  for t in segfetch-test site-test kiri-bundle-test; do [[ $1 == *"> /l/verify/$t.log"* ]] || exit 1; done' _ "$VF"
-ok 'verify（dry-run）：本机 Kiri 冒烟 test:local 在自己的源码副本里跑' bash -c '
-  [[ $1 == *"run-desktop-smoke.sh source /w/source/apps/client /w/local test:local) > /l/verify/test-local.log"* ]]' _ "$VF"
-ok 'verify（dry-run）：test:local 在只有 lo 的网络命名空间里跑（固定端口 30143），也在自己的 pid 命名空间里（ps 只见冒烟自己的 Kiri 替身）' bash -c '
-  [[ $1 == *"flock $2 unshare -n -p -f --mount-proc sh -c "*" netns bash "*"run-desktop-smoke.sh source /w/source/apps/client /w/local test:local)"* ]]' _ "$VF" "$HEAVY_LOCK"
+ok 'verify（dry-run）：bundle、segfetch、site 测试都跑' bash -c '
+  for t in segfetch-test site-test bundle-test; do [[ $1 == *"> /l/verify/$t.log"* ]] || exit 1; done' _ "$VF"
 MC=$(DRY=1 MODE=full VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l DIST_CHANNEL=rc LAST_VERSION=0.3.0-rc.25 bash "$LIB/steps/mac.sh" 2>&1)
-ok 'mac（dry-run）：PF_APP_RELEASE 是本版本、不是开发版，不配对主机镜像，UPGRADE.md 的上一版是上次发布' bash -c '
-  [[ $1 == *"PF_APP_RELEASE=0.3.0-rc.26 PF_APP_DEV=0"* && $1 != *mac-base* && $1 != *base/arm64* &&
-     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-kiri-bundled-adhoc.zip 0.3.0-rc.26 0"* &&
+ok 'mac（dry-run）：PF_APP_RELEASE 是本版本，只打应用本身（不带 Kiri 运行时），UPGRADE.md 的上一版是上次发布' bash -c '
+  [[ $1 == *"PF_APP_RELEASE=0.3.0-rc.26 RCODESIGN="* && $1 != *KIRI* && $1 != *PF_APP_DEV* &&
+     $1 == *"verify-mac.py /w polyforge-client_0.3.0_mac_arm64-adhoc.zip 0.3.0-rc.26"* &&
      $1 == *"{{PREV}}={{VIA}}=0.3.0-rc.25"* && $1 == *"Polyforge-0.3.0-rc.26-arm64.zip"* ]] || { printf "%s\n" "$1"; exit 1; }' _ "$MC"
 LX=$(DRY=1 MODE=client VERSION=0.3.0-rc.26 TAG=rc26 PFX=pf286-rc26- W=/w L=/l DIST_CHANNEL=rc bash "$LIB/steps/linux-client.sh" 2>&1)
 ok 'linux-client（dry-run）：package:linux，交付为 Polyforge-<版本>-linux-amd64.tar.gz' bash -c '
@@ -732,23 +728,20 @@ ok '漂移清单已写出' test -s "$SN/snapshot-drift.txt"
 # The snapshot is a workspaces checkout: electron in the root node_modules, the client's node_modules/electron a link
 # to it (snapshot_deps), the client's tsconfig extending the root tsconfig.base.json.
 RD=$T/rds
-mkdir -p "$RD/bin" "$RD/src/node_modules/electron/dist" "$RD/src/apps/client/node_modules" "$RD/src/apps/workstation/kiri"
+mkdir -p "$RD/bin" "$RD/src/node_modules/electron/dist" "$RD/src/apps/client/node_modules"
 printf '#!/bin/sh\nexit 0\n' > "$RD/src/node_modules/electron/dist/electron"
 ln -s ../../../node_modules/electron "$RD/src/apps/client/node_modules/electron"
 echo '{}' > "$RD/src/apps/client/package.json"
 echo '{}' > "$RD/src/tsconfig.base.json"
-echo 'export {};' > "$RD/src/apps/workstation/kiri/start.mjs"
-# npm run test:local needs ../workstation/kiri/start.mjs, as client/test/local-workstation-smoke.mjs reads it, and the
-# build the root node_modules (npm's PATH and node's resolution walk up to it) and tsconfig.base.json; build and
-# build:web succeed then; anything else is logged.
-printf '#!/bin/sh\necho "npm $* @ $(pwd)" >> "%s/npm-calls"\ncase "$2" in build|build:web) test -f ../../tsconfig.base.json && test -x ../../node_modules/electron/dist/electron ;; test:local) test -f ../workstation/kiri/start.mjs ;; esac\n' "$RD" > "$RD/bin/npm"
+# The build needs the root node_modules (npm's PATH and node's resolution walk up to it) and tsconfig.base.json; it
+# succeeds then; every call is logged.
+printf '#!/bin/sh\necho "npm $* @ $(pwd)" >> "%s/npm-calls"\ncase "$2" in build) test -f ../../tsconfig.base.json && test -x ../../node_modules/electron/dist/electron ;; esac\n' "$RD" > "$RD/bin/npm"
 printf '#!/bin/sh\n[ "$1" = -a ] && shift\nexec "$@"\n' > "$RD/bin/xvfb-run"
 chmod +x "$RD/bin/npm" "$RD/bin/xvfb-run" "$RD/src/node_modules/electron/dist/electron"
-ok 'run-desktop-smoke：test:local 的源码副本保持仓库布局（apps/client 旁有 apps/workstation，根 node_modules 与 tsconfig.base.json）' \
-  env PATH="$RD/bin:$PATH" bash "$LIB/run-desktop-smoke.sh" source "$RD/src/apps/client" "$RD/out" test:local
-ok 'run-desktop-smoke：test:local 之前跑了 build 与 build:web（在副本的 apps/client 里）' bash -c '
-  grep -qx "npm run build @ $1/out/source/apps/client" "$1/npm-calls" && grep -qx "npm run build:web @ $1/out/source/apps/client" "$1/npm-calls" &&
-  grep -qx "npm run test:local @ $1/out/source/apps/client" "$1/npm-calls"' _ "$RD"
+ok 'run-desktop-smoke：源码副本保持仓库布局（根 node_modules 与 tsconfig.base.json）' \
+  env PATH="$RD/bin:$PATH" bash "$LIB/run-desktop-smoke.sh" source "$RD/src/apps/client" "$RD/out"
+ok 'run-desktop-smoke：先 build 再 test:desktop（在副本的 apps/client 里）' bash -c '
+  [[ $(cat "$1/npm-calls") == "npm run build @ $1/out/source/apps/client"$'"'"'\n'"'"'"npm run test:desktop @ $1/out/source/apps/client" ]]' _ "$RD"
 ok 'run-desktop-smoke：副本的根 node_modules、client 的 node_modules 是指向快照的链接' bash -c '
   [[ $(readlink "$1/out/source/node_modules") == "$1/src/node_modules" && $(readlink "$1/out/source/apps/client/node_modules") == "$1/src/apps/client/node_modules" ]]' _ "$RD"
 ok 'run-desktop-smoke：test:desktop 在副本 client 里找到 node_modules/electron/dist/electron（经链接到根）' \
@@ -931,7 +924,7 @@ if AP=$(plan_for app 2> /dev/null); then
     ok "app 有 $s，且在 stage 之前" test "$(idx "$s" "${AP[@]}")" -ge 0 -a "$(idx "$s" "${AP[@]}")" -lt "$(idx stage "${AP[@]}")"
   done
 fi
-ok 'knob-audit.py 自检（扫描、env/启动参数/启动文件、NSC/manifest 解析、发布包）' python3 -I "$LIB/knob-audit.py" --self-test
+ok 'knob-audit.py 自检（扫描、env/启动参数、NSC/manifest 解析、发布包）' python3 -I "$LIB/knob-audit.py" --self-test
 ok 'android-smoke.py 自检（badging、证书、APK 条目比较、logcat 崩溃、界面查找、station 启动命令）' python3 -I "$LIB/smoke/android-smoke.py" --self-test
 # dev.29 Bundles run station/station.mjs (station/src.ts is a placeholder): the smoke's host starts it the self-tested way.
 ok 'android-smoke：主机用 station_argv 启动（station.mjs），不再起 src.ts' bash -c '
@@ -969,9 +962,6 @@ mk_image_tar "$KT/bad.tar.zst" '["PATH=/bin","SEGFETCH_BACKOFF=0"]'
 mk_image_tar "$KT/ok.tar.zst" '["PATH=/bin","PF_STATION_STATE=/var/lib/polyforge/station"]'
 no 'image-tar：发布的镜像 tar 的 config 设了 SEGFETCH_BACKOFF → 失败' python3 -I "$LIB/knob-audit.py" image-tar --registry "$LIB/knobs.tsv" "$KT/bad.tar.zst"
 ok 'image-tar：干净的镜像 tar 通过' python3 -I "$LIB/knob-audit.py" image-tar --registry "$LIB/knobs.tsv" "$KT/ok.tar.zst"
-ok 'launch：Mac start.mjs 不设也不传测试开关' python3 -I "$LIB/knob-audit.py" launch --registry "$LIB/knobs.tsv" "$APPS/workstation/kiri/start.mjs"
-printf 'services:\n  station:\n    environment:\n      PF_STATION_TAILSCALE_SERVE: http\n' > "$KT/compose.yaml"
-no 'launch：compose 设 PF_STATION_TAILSCALE_SERVE（去掉 TLS 的测试开关）→ 失败' python3 -I "$LIB/knob-audit.py" launch --registry "$LIB/knobs.tsv" "$KT/compose.yaml"
 # android_snapshot: what android-pin.sh archives and android-smoke builds from.
 AS=$T/android-tree
 mkdir -p "$AS/app/build/outputs" "$AS/.gradle" "$AS/build/tsbridge" "$AS/build/reports" "$AS/e2e/__pycache__"
@@ -1045,12 +1035,12 @@ ok 'android-smoke（dry-run）：本次 linux-amd64 原生 tar 的 station/web�
   [[ $1 =~ "timeout -k 30 "(600|59[0-9])" python3 -I " ]] && [[ $1 == *"tar -xf /w/bundle/linux-amd64/polyforge-host-0.3.0-dev.26-linux-amd64.tar -C /w/android-smoke station web"* &&
      $1 == *"timeout -k 30 "*" python3 -I "*"android-smoke.py run --apk /w/android-src/app/build/outputs/apk/redroid/app-redroid.apk --release-apk $2/android/0.3.0-dev.26/polyforge-android-0.3.0-dev.26+3-arm64.apk --station /w/android-smoke/station --web /w/android-smoke/web --work /w/android-smoke --prefix pf286-smoke-redroid-dev26 --deadline "* ]]' _ "$ASM" "$AA"
 KAD=$(env RELEASE_ARTIFACTS="$AA" DRY=1 MODE=full VERSION=0.3.0-dev.26 TAG=dev26 PFX=pf286-dev26- W=/w L=/l bash "$LIB/steps/knob-audit.sh" 2>&1)
-ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、start.mjs、三个原生 tar 的解包、Mac 的 app.asar、APK 都查' bash -c '
+ok 'knob-audit（dry-run）：清单扫冻结快照，两个 AIHub 镜像、三个原生 tar 的解包、Mac 的 app.asar、APK 都查' bash -c '
   for want in "inventory --registry $2/knobs.tsv client=/w/source/apps/client workstation=/w/source/apps/workstation site=/w/source/apps/site" \
     "packages=/w/source/packages" "/w/aihub/polyforge-aihub-0.3.0-dev.26-arm64.tar.zst" "/w/aihub/polyforge-aihub-0.3.0-dev.26-amd64.tar.zst" \
-    "/w/knob-audit/mac/start.mjs" "/w/bundle-check/darwin-arm64/bin /w/bundle-check/darwin-arm64/web /w/bundle-check/darwin-arm64/station /w/bundle-check/darwin-arm64/hostop" \
+    "/w/bundle-check/darwin-arm64/bin /w/bundle-check/darwin-arm64/web /w/bundle-check/darwin-arm64/station /w/bundle-check/darwin-arm64/hostop" \
     "/w/mac-verify-asar/out" "apk --registry $2/knobs.tsv $3/android/0.3.0-dev.26/"; do [[ $1 == *"$want"* ]] || { echo "缺：$want"; exit 1; }; done
-  [[ $1 != *installer* && $1 != *image-inspect* && $1 != *polyforge-base* ]] || { echo "还在查镜像或安装包"; exit 1; }' _ "$KAD" "$LIB" "$AA"
+  [[ $1 != *installer* && $1 != *image-inspect* && $1 != *polyforge-base* && $1 != *start.mjs* ]] || { echo "还在查镜像、安装包或启动文件"; exit 1; }' _ "$KAD" "$LIB" "$AA"
 # A real knob-audit run (bundle) on a frozen snapshot of its own: the TS pf's packages/ are product sources too, and the
 # Bundle's pf component (bin/pf, one node script without an extension) is shipped JS like web and station.
 KW=$T/knob-run
@@ -1443,25 +1433,24 @@ ok 'gates（演练）：镜像目录没有 test 公钥，锚点是本次的一�
 rm -r "$GT/w/rehearsal-key"
 mv "$GT/test.pem.kept" "$GTM/dl/keys/test.pem"
 TCK=$(key_id "$GT/keys/public.pem" test)
-tc_mac_zip() {   # tc_mac_zip OUT KEYPEM [with-base]: a Polyforge.app zip whose app.asar embeds the key and its id (+ kiri/base/)
+tc_mac_zip() {   # tc_mac_zip OUT KEYPEM [other-id]: a Polyforge.app zip whose app.asar embeds the key and its id (+ another id)
   python3 -I - "$@" <<'PY2'
 import base64, hashlib, sys, zipfile
 out, pem = sys.argv[1], open(sys.argv[2]).read()
 spki = base64.b64decode("".join(l for l in pem.splitlines() if not l.startswith("-----")))
 kid = "test-" + hashlib.sha256(spki).hexdigest()[:16]
 with zipfile.ZipFile(out, "w") as z:
-    z.writestr("Polyforge.app/Contents/Resources/app.asar", f"const key = {pem!r}; const id = {kid!r};")
-    z.writestr("Polyforge.app/Contents/Resources/kiri/start.mjs", "")
-    if len(sys.argv) > 3:
-        z.writestr("Polyforge.app/Contents/Resources/kiri/base/base.json", "{}")
+    other = "; const old = 'test-0000000000000000';" if len(sys.argv) > 3 else ""
+    z.writestr("Polyforge.app/Contents/Resources/app.asar", f"const key = {pem!r}; const id = {kid!r}{other}")
+    z.writestr("Polyforge.app/Contents/Resources/release.json", '{"version":"0.0.1-dev.1"}')
 PY2
 }
 tc_mac_zip "$GT/mac.zip" "$GT/keys/public.pem"
-tc_mac_zip "$GT/mac-base.zip" "$GT/keys/public.pem" with-base
-ok 'trust-chain.py：Mac 应用不带镜像，app.asar 只嵌本次公钥 → 0' \
+tc_mac_zip "$GT/mac-other.zip" "$GT/keys/public.pem" other-id
+ok 'trust-chain.py：Mac 应用的 app.asar 只嵌本次公钥与它的 key id → 0' \
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --mac-zip "$GT/mac.zip"
-no 'trust-chain.py：Mac 应用里还有 kiri/base（MACSPLIT 后不该带镜像）→ 失败' \
-  python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --mac-zip "$GT/mac-base.zip"
+no 'trust-chain.py：app.asar 还嵌着别的 key id → 失败' \
+  python3 -I "$LIB/gates/trust-chain.py" --pubkey "$GT/keys/public.pem" --key-id "$TCK" --channel test --version 0.0.1-dev.1 --mac-zip "$GT/mac-other.zip"
 
 # ---------------------------------------------------------------- RELFLOW C: keep-going and the pre-freeze checks
 for s in host-smoke android-smoke; do ok "keep-going：$s 是可以接着跑的检查步骤" keep_going_step "$s"; done
@@ -1754,7 +1743,7 @@ ok 'keepgoing.mjs：默认（不 keep-going）第一处失败就抛，后面的�
   try { await k.section("login", async () => { throw new Error("y"); }, { required: true }); process.exit(1); } catch {}
   k.finish();' "$LIB/smoke/keepgoing.mjs"
 ok 'ui-check.mjs：语法正确，每段检查都经 section()，登录是必需段，最后 finish()' bash -c '
-  node --check "$1" && grep -q "checklist" "$1" && [[ $(grep -c "await section(" "$1") -ge 10 ]] && grep -q "required: true" "$1" && grep -q "finish()" "$1"' _ "$LIB/smoke/ui-check.mjs"
+  node --check "$1" && grep -q "checklist" "$1" && [[ $(grep -c "await section(" "$1") -ge 9 ]] && grep -q "required: true" "$1" && grep -q "finish()" "$1"' _ "$LIB/smoke/ui-check.mjs"
 # verify-mac.py --static: the client build's checks alone (INTEG, before the freeze), every failure at once
 VMS=$T/vms
 mkdir -p "$VMS/out/main" "$VMS/out/preload" "$VMS/out/renderer"
@@ -1774,7 +1763,6 @@ needles.update(["TRAFFIC_LIGHT_ROW_HEIGHT = 48;", "const BUTTON = { width: 16, h
                 "TRAFFIC_LIGHT_POSITION = { x: 12, y: (TRAFFIC_LIGHT_ROW_HEIGHT - BUTTON.height) / 2 }"])
 open(f"{d}/out/main/index.js", "w").write("\n".join(sorted(needles)))
 open(f"{d}/out/main/ssh-session-X.js", "w").write('require("cpu-features") sshcrypto.node ssh-ed25519')
-open(f"{d}/out/preload/local-workstation.js", "w").write("onHostUpdateRequest upgradeImage")
 open(f"{d}/package.json", "w").write('{"name": "polyforge-client", "version": "0.3.0"}')
 PY
 ok 'verify-mac.py --static：客户端构建带齐全部标记 → 0' python3 -I "$LIB/smoke/verify-mac.py" --static "$VMS/out" "$VMS/package.json"
@@ -1875,23 +1863,6 @@ no 'verify-mac.py --static：/files/ 页面不再限于 /files/<工作空间>/ �
 no 'verify-mac.py --static：主机页不经 isPreviewPage 就开预览 → 失败' vmp_variant caller 's|    if (isPreviewPage(origin, url)) openPreview(origin, contents.session, url, showHost);|    openPreview(origin, contents.session, url, showHost);|'
 no 'verify-mac.py --static：openPreview 之外还有 BrowserWindow → 失败' vmp_variant other '$ a const extra = new electron.BrowserWindow({});'
 no 'verify-mac.py --static：隔离选项不再 sandbox → 失败' vmp_variant sandbox 's|  sandbox: true,|  sandbox: false,|'
-# verify-mac.py --kiri: the package's Resources/kiri alone (no host image in the app; start.mjs, the Kiri runtime and
-# release.json with this release and the app's lowest base level)
-VK=$T/vmk
-mkdir -p "$VK/kiri"
-cp "$APPS/workstation/kiri/start.mjs" "$VK/kiri/start.mjs"
-printf 'kiri archive' > "$VK/kiri/K.tar.gz"
-printf '{"version":"0","archive":"K.tar.gz","sha256":"%s"}\n' "$(sha256sum < "$VK/kiri/K.tar.gz" | cut -c1-64)" > "$VK/kiri/runtime.json"
-VK_MIN=$(node --input-type=module -e 'process.stdout.write(String((await import(process.argv[1])).MIN_BASE_LEVEL))' "$APPS/client/src/main/kiri-pin.mjs")
-printf '{"version":"0.3.0-rc.31","minBaseLevel":%s,"dev":false}\n' "$VK_MIN" > "$VK/kiri/release.json"
-ok 'verify-mac.py --kiri：只有 start.mjs、Kiri 运行时与 release.json（本版本、最低 base level = kiri-pin.mjs）→ 0' \
-  python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-rc.31 0
-no 'verify-mac.py --kiri：release.json 的版本不是本次 → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-rc.32 0
-no 'verify-mac.py --kiri：release.json 的 dev 不符 → 失败' python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-rc.31 1
-mkdir -p "$VK/kiri/base" && printf '{}' > "$VK/kiri/base/base.json"
-VK_OUT=$(python3 -I "$LIB/smoke/verify-mac.py" --kiri "$VK/kiri" "$APPS" 0.3.0-rc.31 0 2>&1)
-VK_RC=$?
-ok 'verify-mac.py --kiri：应用里还有 base/（主机镜像）→ 失败并说出来' bash -c '[[ $1 == 1 && $2 == *"FAIL"*"base"* ]]' _ "$VK_RC" "$VK_OUT"
 # precheck.sh: R's release checks against V before the freeze (INTEG); here on a fake V
 PV=$T/pv
 mkdir -p "$PV/client/src/renderer" "$PV/client/out" "$PV/workstation" "$PV/site" "$PV/android" "$PV/ios"
@@ -2064,7 +2035,7 @@ ok 'snapshot_deps：重装前清掉旧的 node_modules（根与各 workspace 的
 ok 'deps（dry-run）：先删掉 node_modules 再 npm ci' bash -c '[[ $1 == *"$ rm -rf /w/source/node_modules"*"npm ci --include=dev"* ]]' _ "$DPD"
 ok 'verify（dry-run）：不再复制 pi-web 夹具（整仓快照里本来就有），service 在 apps/ 下，先说明复用门禁记录' bash -c '
   [[ $1 != *"pi-web"* && $1 == *"(cd /w/source/apps/workstation/service && flock "* && $1 == *"按项复用门禁记录"* && $1 == *"build:web -- --outDir /w/web"* ]]' _ "$VF"
-eq 'VERIFY_ITEMS：verify 的 11 项' 11 bash -c '. "$1"; echo "${#VERIFY_ITEMS[@]}"' _ "$LIB/common.sh"
+eq 'VERIFY_ITEMS：verify 的 10 项' 10 bash -c '. "$1"; echo "${#VERIFY_ITEMS[@]}"' _ "$LIB/common.sh"
 ok 'verify-items.sh：每个 VERIFY_ITEMS 都有命令，未知子项报错' bash -c '. "$1"; . "$2"; DRY=1 VERIFY_OUT=/o
   for n in "${VERIFY_ITEMS[@]}"; do [[ $(verify_item "$n" /s /w) == *"> /o/$n.log"* ]] || exit 1; done; ! verify_item nope /s /w 2> /dev/null' _ "$LIB/common.sh" "$LIB/verify-items.sh"
 
@@ -2107,8 +2078,8 @@ vrf() {   # vrf [VAR=value...]: the real verify step on FW/w with the stubs (its
     VERIFY_PARALLEL_MAX_LOAD=100000 "$@" bash "$FRK/lib/steps/verify.sh"
 }
 VRF_OUT=$(vrf 2>&1)
-ok 'verify：没有门禁记录 → 11 项与 build:web 全跑（分路并行），全 0' bash -c '[[ $1 == *"核心验证 4 路并行"*"核心验证全部 0"* ]]' _ "$VRF_OUT"
-ok 'verify：exit-codes 有 12 项，都是本次运行（run）' bash -c '[[ $(wc -l < "$1/exit-codes.tsv") == 12 && $(cut -f6 "$1/exit-codes.tsv" | sort -u) == run ]] && test -s "$2/web/index.html"' _ "$FW/l/verify" "$FW/w"
+ok 'verify：没有门禁记录 → 10 项与 build:web 全跑（分路并行），全 0' bash -c '[[ $1 == *"核心验证 4 路并行"*"核心验证全部 0"* ]]' _ "$VRF_OUT"
+ok 'verify：exit-codes 有 11 项，都是本次运行（run）' bash -c '[[ $(wc -l < "$1/exit-codes.tsv") == 11 && $(cut -f6 "$1/exit-codes.tsv" | sort -u) == run ]] && test -s "$2/web/index.html"' _ "$FW/l/verify" "$FW/w"
 cut -f1,2 "$FW/l/verify/exit-codes.tsv" | sort > "$T/codes-parallel"
 VRF_OUT=$(vrf VERIFY_PARALLEL=0 2>&1)
 ok 'verify：VERIFY_PARALLEL=0 → 串行，各项与退出码同分路并行时一样' bash -c '
@@ -2141,16 +2112,16 @@ grep -v '^build-web	' "$FW/l/verify/exit-codes.tsv" | awk -F '\t' -v g="$GATE_VE
 printf '%s\tfp\trun\n' "$GATE_VERIFY_GROUP" > "$T/groups14"
 rec_write() { bash -c '. "$1"; utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }; gate_record_write "$2" "$3" "$4" "$5" /gate-work 0' _ "$REPO/tools/gate/lib/record.sh" "$1" "$FW/l/verify/fingerprint.txt" "$T/codes14" "$T/groups14"; }
 rec_write "$REC"
-ok 'gate_record_write（tools/gate）：每项一行 G8.<项>，带来源（run）' bash -c '[[ $(grep -c "^item	G8\.[a-z0-9-]*	0	.*	run$" "$1") == 11 ]]' _ "$REC"
+ok 'gate_record_write（tools/gate）：每项一行 G8.<项>，带来源（run）' bash -c '[[ $(grep -c "^item	G8\.[a-z0-9-]*	0	.*	run$" "$1") == 10 ]]' _ "$REC"
 eq 'toolchain-fingerprint.sh：锁文件、Node、npm、Go、Playwright，再接环境（gate_fingerprint 在提交之后接它）' "lock node npm go playwright env.umask env.user env.home env.engine env.tool.bash" \
   bash -c 'bash "$1" "$2" | cut -f1 | tr "\n" " " | sed "s/ $//"' _ "$LIB/toolchain-fingerprint.sh" "$FW/w/source"
 # Per-check reuse (owner 12-05): what a changed path is an input of (lib/verify-items.sh)
 vh() { bash -c '. "$1"; . "$2"; verify_hits "$3"' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"; }
-eq 'verify_hits：test-local 自己的测试文件只是 test-local 的输入' test-local vh apps/client/test/local-workstation-smoke.mjs
+eq 'verify_hits：test-desktop 自己的测试文件只是 test-desktop 的输入' test-desktop vh apps/client/test/desktop-smoke.mjs
 eq 'verify_hits：别的客户端测试只属于各自的项（.test.ts 另算进 typecheck）' 'typecheck test-unit' vh apps/client/test/app-menu.test.ts
-ok 'verify_hits：apps/client/src 的文件是全部 6 个客户端项的输入' bash -c '
-  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop test-local; do [[ " $1 " == *" $n "* ]] || exit 1; done' _ "$(vh apps/client/src/main/index.ts)"
-ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 11 && $(wc -w <<< "$2") == 11 ]]' _ \
+ok 'verify_hits：apps/client/src 的文件是全部 5 个客户端项的输入' bash -c '
+  for n in typecheck test-unit test-browser test-e2e-workstation test-desktop; do [[ " $1 " == *" $n "* ]] || exit 1; done' _ "$(vh apps/client/src/main/index.ts)"
+ok 'verify_hits：锁文件与 kit 的 verify-items.sh 是每一项的输入' bash -c '[[ $(wc -w <<< "$1") == 10 && $(wc -w <<< "$2") == 10 ]]' _ \
   "$(vh package-lock.json)" "$(vh tools/release/lib/verify-items.sh)"
 eq 'verify_hits：docs/ 只是 site-test 的输入（首页链到文档的标题），kit 的别的文件不是任何项的输入' 'site-test -' bash -c 'echo "$1 $2"' _ "$(vh docs/install.md)" "$(vh tools/release/lib/smoke/verify-mac.py)"
 eq 'verify_hits：site 测试读取的 VM stage 和 Caddy 模板只触发 site-test' 'site-test site-test' bash -c 'echo "$1 $2"' _ \
@@ -2170,9 +2141,9 @@ eq 'verify_hits：apps/brand/ 的图标是 test-unit、test-browser、site-test 
   _ "$(vh apps/brand/icon-master.svg)"
 eq 'verify_hits：仓库 test/fixtures/transcripts 是 service-test 的输入（adapter 测试回放它）' service-test vh test/fixtures/transcripts/claude-2.1.319/x.jsonl
 eq 'verify_hits：tools/test-station.sh 是 station 三项的输入（门禁的 G8 用它跑这三项）' \
-  'kiri-bundle-test segfetch-test site-test' vh tools/test-station.sh
+  'bundle-test segfetch-test site-test' vh tools/test-station.sh
 eq 'verify_hits：tools/netns-run.sh 是经它跑的 browser、e2e 与 station 三项的输入' \
-  'test-browser test-e2e-workstation kiri-bundle-test segfetch-test site-test' vh tools/netns-run.sh
+  'test-browser test-e2e-workstation bundle-test segfetch-test site-test' vh tools/netns-run.sh
 eq 'verify_hits：playwright.config.ts 也是 test-unit 的输入（playwright-slots.test.ts 读它的 SLOT_PORTS）' yes has \
   "$(vh apps/client/playwright.config.ts)" test-unit
 # The guard: every existing path a check's tests name by a relative path (followed through the apps/ modules they reach)
@@ -2184,11 +2155,11 @@ ts_cmds() {   # ts_cmds: "name<TAB>wrapper<TAB>command" of each of test-station.
   sed -n "s/^ *suite \([a-z-]*\) \(.*\)bash -c '\(.*\)'\$/\1\t\2\t\3/p" "$REPO/tools/test-station.sh"
 }
 vi_cmds() {   # vi_cmds: the same for verify-items.sh's three station checks (name without -test)
-  sed -n "s/^ *sub \(kiri-bundle\|segfetch\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$LIB/verify-items.sh"
+  sed -n "s/^ *sub \(bundle\|segfetch\|site\)-test \"\$apps\" \(.*\)bash -c '\(.*\)' ;;\$/\1\t\2\t\3/p" "$LIB/verify-items.sh"
 }
 ok 'test-station.sh：三段的命令（含是否经 netns）与 verify-items.sh 的 station 三项逐字相同' bash -c '[[ $(wc -l <<< "$1") == 3 && "$1" == "$2" ]]' _ "$(ts_cmds)" "$(vi_cmds)"
 ok 'test-station.sh：未知的段名 → 退出码 2，一段都不跑' bash -c '
-  out=$(timeout 20 bash "$1" kiri-bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
+  out=$(timeout 20 bash "$1" bundle nope 2>&1); rc=$?; [[ $rc == 2 && $out == *"nope"* && $out != *"== test:station"* ]]' _ "$REPO/tools/test-station.sh"
 # test-station.sh's two lanes on a fake tree (TS): the script, a netns-run.sh that only runs its command, the scripts the
 # suites run, a getconf that says TS_CPUS CPUs (16 unless set), and a node on PATH that logs "start/end <suite>" and
 # "pid <suite> <its pid>" to TS_LOG and sleeps (segfetch TS_SEGFETCH_SECS, 2 unless set; the others 0.3 s; the sleep's
@@ -2203,7 +2174,7 @@ printf '#!/usr/bin/env bash\necho "${TS_CPUS:-16}"\n' > "$TS/bin/getconf"
 cat > "$TS/bin/node" <<'EOF_NODE'
 #!/usr/bin/env bash
 case "$*" in
-  *segfetch*) s=segfetch d=${TS_SEGFETCH_SECS:-2} ;; *kiri*) s=kiri-bundle d=0.3 ;; *) s=site d=0.3 ;;
+  *segfetch*) s=segfetch d=${TS_SEGFETCH_SECS:-2} ;; *bundle*) s=bundle d=0.3 ;; *) s=site d=0.3 ;;
 esac
 printf 'start %s\npid %s %s\n' "$s" "$s" "$$" >> "$TS_LOG"; echo "output of $s"
 case $d in *.*) arg=${d}0$$ ;; *) arg=$d.0$$ ;; esac
@@ -2229,17 +2200,17 @@ ts_alive() {
   return 0
 }
 export -f ts_alive
-ok 'test-station.sh：两路——segfetch 与其余两段同时跑，segfetch 开跑时 kiri-bundle 还没跑完' bash -c '
+ok 'test-station.sh：两路——segfetch 与其余两段同时跑，segfetch 开跑时 bundle 还没跑完' bash -c '
   "$1" > /dev/null || exit 1
-  first=$(grep "^start \|^end " "$2" | grep -n "^end kiri-bundle$" | cut -d: -f1)
+  first=$(grep "^start \|^end " "$2" | grep -n "^end bundle$" | cut -d: -f1)
   for s in segfetch; do (( $(grep "^start \|^end " "$2" | grep -n "^start $s$" | cut -d: -f1) < first )) || exit 1; done' \
   _ "$TS/run.sh" "$TS/station.log"
-eq 'test-station.sh：两路时汇总仍按固定顺序列三段' 'kiri-bundle segfetch site' bash -c '
+eq 'test-station.sh：两路时汇总仍按固定顺序列三段' 'bundle segfetch site' bash -c '
   tsr_out=$("$1"); sed -n "/^== test:station exit codes$/,\$p" <<< "$tsr_out" | tail -n +2 | cut -d" " -f1 | tr "\n" " " | sed "s/ $//"' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：两路时先说日志目录，每段跑完才整段打印，段头写退出码和秒数，各路的输出不交错' bash -c '
   out=$("$1") || exit 1
   [[ $(head -n 1 <<< "$out") == "== test:station: each suite'"'"'s output also goes to "*"/<suite>.log as it runs" ]] || exit 1
-  for s in kiri-bundle segfetch site; do
+  for s in bundle segfetch site; do
     grep -A2 "^== test:station $s (exit 0, [0-9]*s)$" <<< "$out" | tail -n 2 | tr "\n" "|" | grep -qx "output of $s|output of $s, end|" || exit 1
   done' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：两路时某段失败（site）→ 退出码 1，汇总里它是 1，其余各段照跑' bash -c '
@@ -2247,11 +2218,11 @@ ok 'test-station.sh：两路时某段失败（site）→ 退出码 1，汇总里
   [[ $rc == 1 && $out == *$'"'"'\nsite         1   '"'"'* && $(grep -c "^end " "$2") == 3 ]]' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：TEST_STATION_SERIAL=1 → 依次跑，顺序同三段' bash -c '
   TEST_STATION_SERIAL=1 "$1" > /dev/null || exit 1
-  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle segfetch site " ]] &&
-    [[ $(grep "^end " "$2" | sed -n "1,2p" | tr "\n" " ") == "end kiri-bundle end segfetch " ]]' _ "$TS/run.sh" "$TS/station.log"
+  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "bundle segfetch site " ]] &&
+    [[ $(grep "^end " "$2" | sed -n "1,2p" | tr "\n" " ") == "end bundle end segfetch " ]]' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：不到 8 个 CPU → 依次跑' bash -c '
   TS_CPUS=4 "$1" > /dev/null || exit 1
-  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "kiri-bundle segfetch site " ]]' _ "$TS/run.sh" "$TS/station.log"
+  [[ $(grep "^start " "$2" | cut -d" " -f2 | tr "\n" " ") == "bundle segfetch site " ]]' _ "$TS/run.sh" "$TS/station.log"
 ok 'test-station.sh：只要 segfetch → 不分路，输出照常实时打印' bash -c '
   out=$("$1" segfetch) || exit 1; [[ $(head -n 2 <<< "$out" | tr "\n" "|") == "== test:station segfetch|output of segfetch|" ]]' _ "$TS/run.sh" "$TS/station.log"
 for sig in TERM INT; do
@@ -2310,40 +2281,40 @@ fr_move() {   # fr_move FROM TO: a commit on top of C2 that moves FROM to TO (sa
 FR_MOVE=$(fr_move apps/client/src/a.ts docs/a.ts)
 FR_DOC=$(fr_commit docs/x.md 'docs only')
 FR_GO=$(fr_commit internal/x.go 'package x')   # a path no check reads
-FR_LOCALTEST=$(fr_commit apps/client/test/local-workstation-smoke.mjs '// changed smoke')
+FR_DESKTOPTEST=$(fr_commit apps/client/test/desktop-smoke.mjs '// changed smoke')
 FR_SRC=$(fr_commit apps/client/src/b.ts 'export const b = 1;')
 FR_ODD=$(fr_commit somewhere/new.txt 'what is this')
-ok 'verify_plan：同一提交、同一工具链、11 项全 0 → 11 项复用' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 11 ]]' _ "$(vp "$FR_C2")"
+ok 'verify_plan：同一提交、同一工具链、10 项全 0 → 10 项复用' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 10 ]]' _ "$(vp "$FR_C2")"
 # The environment is part of the fingerprint: a record made under another umask (gates under 022, a kit under 077:
 # reuse would call the kit's reds green), or one from before the environment was recorded, is reused for nothing.
 VP_OTHER=0022; [[ $(umask) != 0022 ]] || VP_OTHER=0077
-ok 'verify_plan：同一提交、同一工具链，但现在的 umask 与记录不同 → 11 项全跑，原因写明 env.umask' bash -c '
-  [[ $(grep -o ":run" <<< "$1" | wc -l) == 11 ]] && grep -q "的环境不同：env.umask $3 ≠ $4" "$2"' _ "$(umask "$VP_OTHER"; vp "$FR_C2")" "$T/vp.tsv" "$(umask)" "$VP_OTHER"
+ok 'verify_plan：同一提交、同一工具链，但现在的 umask 与记录不同 → 10 项全跑，原因写明 env.umask' bash -c '
+  [[ $(grep -o ":run" <<< "$1" | wc -l) == 10 ]] && grep -q "的环境不同：env.umask $3 ≠ $4" "$2"' _ "$(umask "$VP_OTHER"; vp "$FR_C2")" "$T/vp.tsv" "$(umask)" "$VP_OTHER"
 cp "$REC" "$T/rec-env.keep"
 grep -v '^env\.' "$T/rec-env.keep" > "$REC"
-ok 'verify_plan：记录没有环境行（加环境指纹之前写的）→ 11 项全跑，不复用' bash -c '
-  [[ $(grep -o ":run" <<< "$1" | wc -l) == 11 ]] && grep -q "的环境不同：env.umask （没有）" "$2"' _ "$(vp "$FR_C2")" "$T/vp.tsv"
+ok 'verify_plan：记录没有环境行（加环境指纹之前写的）→ 10 项全跑，不复用' bash -c '
+  [[ $(grep -o ":run" <<< "$1" | wc -l) == 10 ]] && grep -q "的环境不同：env.umask （没有）" "$2"' _ "$(vp "$FR_C2")" "$T/vp.tsv"
 cp "$T/rec-env.keep" "$REC"
-ok 'verify_plan：只改 docs/ → site-test 跑，其余 10 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 10 && " $1 " == *" site-test:run "* ]] &&
+ok 'verify_plan：只改 docs/ → site-test 跑，其余 9 项复用自 C2 的记录' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 9 && " $1 " == *" site-test:run "* ]] &&
   [[ $(grep -v "^site-test" "$2" | cut -f4 | sort -u) == "$3" ]]' _ "$(vp "$FR_DOC")" "$T/vp.tsv" "$FR_C2"
-eq 'verify_plan：只改 test-local 的测试 → 10 项复用、只跑 test-local' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_LOCALTEST")"
-eq 'verify_plan：改 apps/client/src → 6 个客户端项与 import 它的 service 都跑' \
-  'typecheck:run test-unit:run test-browser:run test-e2e-workstation:run test-desktop:run test-local:run service-typecheck:run service-test:run' \
+eq 'verify_plan：只改 test-desktop 的测试 → 9 项复用、只跑 test-desktop' 'test-desktop:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_DESKTOPTEST")"
+eq 'verify_plan：改 apps/client/src → 5 个客户端项与 import 它的 service 都跑' \
+  'typecheck:run test-unit:run test-browser:run test-e2e-workstation:run test-desktop:run service-typecheck:run service-test:run' \
   bash -c 'tr " " "\n" <<< "$1" | grep ":run$" | tr "\n" " " | sed "s/ $//"' _ "$(vp "$FR_SRC")"
 ok 'verify_plan：把客户端源码挪进 docs/（git 会认作改名）→ 原路径也算改动，客户端各项都跑' bash -c '
-  for n in typecheck test-unit test-browser test-local; do [[ " $1 " == *" $n:run "* ]] || exit 1; done' _ "$(vp "$FR_MOVE")"
-ok 'verify_plan：改了归不了类的文件 → 11 项全跑，说出是哪个文件' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 11 ]] && grep -q "判断不了的 somewhere/new.txt" "$2"' _ "$(vp "$FR_ODD")" "$T/vp.tsv"
+  for n in typecheck test-unit test-browser test-desktop; do [[ " $1 " == *" $n:run "* ]] || exit 1; done' _ "$(vp "$FR_MOVE")"
+ok 'verify_plan：改了归不了类的文件 → 10 项全跑，说出是哪个文件' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 10 ]] && grep -q "判断不了的 somewhere/new.txt" "$2"' _ "$(vp "$FR_ODD")" "$T/vp.tsv"
 cp -a "$FW/w/source/package-lock.json" "$T/lock.keep"; echo '{"changed": true}' > "$FW/w/source/package-lock.json"
-ok 'verify_plan：锁文件不同（工具链指纹不同）→ 11 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 11 ]] && grep -q "工具链不同" "$2"' _ "$(vp "$FR_DOC")" "$T/vp.tsv"
+ok 'verify_plan：锁文件不同（工具链指纹不同）→ 10 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 10 ]] && grep -q "工具链不同" "$2"' _ "$(vp "$FR_DOC")" "$T/vp.tsv"
 cp -a "$T/lock.keep" "$FW/w/source/package-lock.json"
-ok 'verify_plan：VERIFY_REUSE=0 → 11 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 11 ]] && grep -q "VERIFY_REUSE=0" "$2"' _ "$(VERIFY_REUSE=0 vp "$FR_DOC")" "$T/vp.tsv"
-ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 11 ]]' _ "$(GATE_REUSE=0 vp "$FR_GO")"
-eq 'verify_plan：判法什么都没输出 → 11 项全跑（不是都复用）' 11 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
+ok 'verify_plan：VERIFY_REUSE=0 → 10 项全跑' bash -c '[[ $(grep -o ":run" <<< "$1" | wc -l) == 10 ]] && grep -q "VERIFY_REUSE=0" "$2"' _ "$(VERIFY_REUSE=0 vp "$FR_DOC")" "$T/vp.tsv"
+ok 'verify_plan：门禁台的 GATE_REUSE=0 与发布工具无关（不读它，照常复用）' bash -c '[[ $(grep -o ":reuse" <<< "$1" | wc -l) == 10 ]]' _ "$(GATE_REUSE=0 vp "$FR_GO")"
+eq 'verify_plan：判法什么都没输出 → 10 项全跑（不是都复用）' 10 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
   . "$1"; . "$2"; verify_diff_hits() { :; }; verify_plan "$3" "$4" "$5" && cut -f1,2 "$5" | tr "\t\n" ": "' \
   _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_GO" "$FW/w/source" "$T/vp.tsv")"
-sed 's/^\(item\tG8\.test-local\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
+sed 's/^\(item\tG8\.test-desktop\t\)0/\11/' "$REC" > "$T/rec-fail.txt"
 cp "$T/rec-fail.txt" "$REC"
-eq 'verify_plan：那次失败的项（test-local=1）重跑，其余复用' 'test-local:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_GO")"
+eq 'verify_plan：那次失败的项（test-desktop=1）重跑，其余复用' 'test-desktop:run' bash -c 'tr " " "\n" <<< "$1" | grep ":run$"' _ "$(vp "$FR_GO")"
 # The repository's release_check= lines (a work item's light verification runs one when its paths change): each names one
 # of verify's checks run by lib/run-check.sh, every path it lists is an input of that check (what L1 ran for a path is what
 # the release reuses or reruns for it), or it is the kit's own self-test.
@@ -2359,11 +2330,11 @@ rc_drift() {   # rc_drift CONF: the release_check lines of CONF that drift from 
     done < <(grep "^release_check=" "$3")' _ "$LIB/common.sh" "$LIB/verify-items.sh" "$1"
 }
 eq 'release_check：仓库的每一条都对得上 verify 的一项（名字、命令、路径都是它的输入）或发布工具自测' '' rc_drift "$REPO/.polyforge/verify-scope.conf"
-eq 'release_check：仓库声明了桌面冒烟、本机主机冒烟、发布工具自测' 'test-desktop test-local release-selftest' \
+eq 'release_check：仓库声明了桌面冒烟、发布工具自测' 'test-desktop release-selftest' \
   bash -c 'sed -n "s/^release_check=\([^|]*\)|.*/\1/p" "$1" | tr "\n" " " | sed "s/ $//"' _ "$REPO/.polyforge/verify-scope.conf"
-printf 'release_check=test-local|apps/site/src/*|bash tools/release/lib/run-check.sh test-local\nrelease_check=nope|a/*|bash tools/release/lib/run-check.sh nope\n' > "$T/rc-drift.conf"
+printf 'release_check=test-desktop|apps/site/src/*|bash tools/release/lib/run-check.sh test-desktop\nrelease_check=nope|a/*|bash tools/release/lib/run-check.sh nope\n' > "$T/rc-drift.conf"
 ok 'release_check：路径不是那一项的输入、名字不是 verify 的项 → 都报出来' bash -c '
-  [[ $1 == *"test-local: apps/site/src/* is not one of its inputs"* && $1 == *"nope: not a check of verify"* ]]' _ "$(rc_drift "$T/rc-drift.conf")"
+  [[ $1 == *"test-desktop: apps/site/src/* is not one of its inputs"* && $1 == *"nope: not a check of verify"* ]]' _ "$(rc_drift "$T/rc-drift.conf")"
 : > "$VS/calls"; : > "$VS/fail"
 ok 'run-check.sh test-unit：在 checkout 上跑 verify 的同一条命令（npm run test:unit），退出码是它的' env PATH="$VS/bin:$PATH" VS="$VS" bash "$FRK/lib/run-check.sh" test-unit
 ok 'run-check.sh：只跑了那一项' bash -c '[[ $(cat "$1") == "npm run test:unit @ $2/apps/client" ]]' _ "$VS/calls" "$FR"
@@ -2373,22 +2344,22 @@ eq 'run-check.sh：那一项红 → 退出码 1' 1 bash -c 'env PATH="$1/bin:$PA
 eq 'run-check.sh：未知的子项 → 退出码 2' 2 bash -c 'bash "$1" nope > /dev/null 2>&1; echo $?' _ "$FRK/lib/run-check.sh"
 # a judgement that fails runs every check, never keeps one: verify_plan beside a verify-items.sh with a fault appended
 FR_SEGFETCH=$(fr_commit apps/site/segfetch.sh '# x')
-eq 'verify_plan：某项的输入表读不出（引用了没设的变量）→ 11 项都跑，那一项不会因此被复用' 11 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
+eq 'verify_plan：某项的输入表读不出（引用了没设的变量）→ 10 项都跑，那一项不会因此被复用' 10 bash -c 'grep -o ":run" <<< "$1" | wc -l' _ "$(PATH="$VS/bin:$PATH" bash -c '
   set -u; . "$1"; . "$2"; eval "orig_$(declare -f verify_inputs)"; verify_inputs() { [[ $1 != segfetch-test ]] || : "$NOPE_UNSET"; orig_verify_inputs "$@"; }
   verify_plan "$3" "$4" "$5" 2> /dev/null && cut -f1,2 "$5" | tr "\t\n" ": "' _ "$FRK/lib/common.sh" "$FRK/lib/verify-items.sh" "$FR_SEGFETCH" "$FW/w/source" "$T/vp.tsv")"
 rec_write "$REC"
 : > "$VS/calls"
 VRF_OUT=$(vrf 2>&1)
-ok 'verify：同一提交的门禁记录 11 项全 0 → 按项全部复用，只跑 build:web' bash -c '[[ $2 == *"复用自 ${3:0:12}"* && $(cat "$1") == "npm run build:web"* && $(wc -l < "$1") == 1 ]]' _ "$VS/calls" "$VRF_OUT" "$FR_C2"
-ok 'verify：复用时 exit-codes 的 11 项来自记录，reused-from.txt 每项一行（名字、提交、记录）' bash -c '
-  [[ $(grep -c "	$2\$" "$1/exit-codes.tsv") == 11 && $(wc -l < "$1/reused-from.txt") == 11 && $(cut -f2,3 "$1/reused-from.txt" | sort -u) == "$3	$2" ]]' \
+ok 'verify：同一提交的门禁记录 10 项全 0 → 按项全部复用，只跑 build:web' bash -c '[[ $2 == *"复用自 ${3:0:12}"* && $(cat "$1") == "npm run build:web"* && $(wc -l < "$1") == 1 ]]' _ "$VS/calls" "$VRF_OUT" "$FR_C2"
+ok 'verify：复用时 exit-codes 的 10 项来自记录，reused-from.txt 每项一行（名字、提交、记录）' bash -c '
+  [[ $(grep -c "	$2\$" "$1/exit-codes.tsv") == 10 && $(wc -l < "$1/reused-from.txt") == 10 && $(cut -f2,3 "$1/reused-from.txt" | sort -u) == "$3	$2" ]]' \
   _ "$FW/l/verify" "$REC" "$FR_C2"
 cp "$T/rec-fail.txt" "$REC"
 : > "$VS/calls"
 VRF_OUT=$(vrf 2>&1)
-ok 'verify：门禁记录里 test-local 是 1 → 只重跑 test-local，其余 10 项复用' bash -c '
-  [[ $2 == *"test-local"*"要跑"*"退出码是 1"* && $(grep -c "local-workstation\|test:local" "$1") -ge 1 && $(grep -c "test:browser\|test:unit" "$1") == 0 &&
-     $(wc -l < "$3/reused-from.txt") == 10 ]]' _ "$VS/calls" "$VRF_OUT" "$FW/l/verify"
+ok 'verify：门禁记录里 test-desktop 是 1 → 只重跑 test-desktop，其余 9 项复用' bash -c '
+  [[ $2 == *"test-desktop"*"要跑"*"退出码是 1"* && $(grep -c "test:desktop" "$1") -ge 1 && $(grep -c "test:browser\|test:unit" "$1") == 0 &&
+     $(wc -l < "$3/reused-from.txt") == 9 ]]' _ "$VS/calls" "$VRF_OUT" "$FW/l/verify"
 # handoff on FW: the commit in BUILD-INFO and handoff.md, releases.tsv's commit column, LAST_COMMIT for the next freeze
 printf '# step\trc\tstarted\tended\tlog\n' > "$FW/w/steps.tsv"
 for s in $(plan_for host); do [[ $s == handoff ]] || steps_record "$FW/w/steps.tsv" "$s" 0 2026-12-04T00:00:00Z 2026-12-04T00:00:01Z "$FW/l/x.log"; done
@@ -2397,7 +2368,7 @@ rec_write "$REC" && vrf > /dev/null 2>&1
   CREATED=2026-12-04T00:00:00Z PUBLISHED=2026-12-04T00:00:00Z LAST_VERSION=0.3.0-dev.28 LAST_COMMIT="$FR_C1" bash "$FRK/lib/steps/handoff.sh") > "$T/ho.out" 2>&1
 ok 'handoff：BUILD-INFO 与 handoff.md 写出提交、主题与相对上次提交的改动，核心验证写明复用的记录' bash -c '
   grep -qx "commit=$2" "$1/BUILD-INFO" && grep -q "提交 \`$2\`（second）" "$1/handoff.md" && grep -q "提交 $3）：1 个文件（M 1" "$1/handoff.md" &&
-  grep -q "11 项：11 项复用自 \`${2:0:12}\`" "$1/handoff.md"' _ "$FW/w" "$FR_C2" "$FR_C1"
+  grep -q "10 项：10 项复用自 \`${2:0:12}\`" "$1/handoff.md"' _ "$FW/w" "$FR_C2" "$FR_C1"
 ok 'handoff：releases.tsv 第 6 列是提交，last-release.env 记 LAST_COMMIT（不再记 pf 制品）' bash -c '
   [[ $(tail -n 1 "$1/releases.tsv" | cut -f6) == "$2" ]] && grep -qx "LAST_COMMIT=$2" "$1/last-release.env" && ! grep -q LAST_PF "$1/last-release.env"' _ "$T/ho-state" "$FR_C2"
 ok 'handoff：BUILD-INFO 的 channel 是分发频道，三个平台的 Bundle 行与 minClient；没有镜像与安装包' bash -c '

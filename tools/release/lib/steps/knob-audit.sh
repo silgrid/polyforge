@@ -6,11 +6,10 @@
 #     android-smoke, else apps/android): every knob the product reads is registered
 #     (name, class bypass/trust/test/debug/build, reach, files). A new knob stops the release until it is audited.
 #  2. images: Config.Env, Entrypoint and Cmd of the shared AIHub's image tars (W/aihub, aihub/<arch>) set no knob.
-#  3. launch files: the Mac package's kiri/start.mjs (its docker run arguments) neither sets nor passes a knob.
-#  4. shipped JS: each native host tar as bundle-check unpacked it (W/bundle-check/<platform>: bin/pf.mjs, web/,
+#  3. shipped JS: each native host tar as bundle-check unpacked it (W/bundle-check/<platform>: bin/pf.mjs, web/,
 #     station/, hostop/) and the Mac app's out/ (W/mac-verify-asar) hold no test file, no harness hook name and no
 #     unregistered knob name.
-#  5. the release APK (ARTIFACTS/android/<v>, when this release has one): prints its debug status (today a debug build:
+#  4. the release APK (ARTIFACTS/android/<v>, when this release has one): prints its debug status (today a debug build:
 #     debuggable, debug-signed, BuildConfig.DEBUG hooks present) and fails only when a knob that bypasses a signature,
 #     sha256 or TLS-trust check is reachable by another app (class bypass, reach intent), or the APK trusts extra CAs
 #     or is not the arm64 build. Debug hooks other apps can trigger are WARN lines (AND4's list in the TESTA handoff).
@@ -54,14 +53,7 @@ if stages_kind "$MODE" aihub; then
   done
 fi
 
-note '3. 启动文件：Mac 的 start.mjs（docker run 参数）'
-mac_zip=$W/delivery/Polyforge-$VERSION-arm64.zip
-if need "$mac_zip" 'Mac 包'; then
-  run_to "$out/mac-start.log" unzip -o -j "$mac_zip" Polyforge.app/Contents/Resources/kiri/start.mjs -d "$out/mac"
-  audit launch --label 'Mac 包 kiri/start.mjs' "$out/mac/start.mjs"
-fi
-
-note '4. 发布的 JS：每个平台原生主机 tar 的 pf、web、station、hostop（bundle-check 的解包），Mac 应用的 out/'
+note '3. 发布的 JS：每个平台原生主机 tar 的 pf、web、station、hostop（bundle-check 的解包），Mac 应用的 out/'
 if stages_kind "$MODE" native-host; then
   for platform in "${PLATFORMS[@]}"; do
     x=$W/bundle-check/$platform
@@ -76,7 +68,7 @@ if need "$W/mac-verify-asar/out" 'Mac 应用 app.asar 解包（mac 步骤的 ver
   audit bundle --label 'Mac 应用 app.asar out/' "$W/mac-verify-asar/out"
 fi
 
-note "5. 发布 APK（ARTIFACTS/android/$VERSION/android.json 存在时）"
+note "4. 发布 APK（ARTIFACTS/android/$VERSION/android.json 存在时）"
 item=$(android_item "$VERSION") || die "android：$VERSION 的存档记录无效"
 if [[ -n $item ]]; then
   audit apk "$(jq -r .file <<< "$item")"

@@ -5,8 +5,7 @@ private key involved).
   python3 -I trust-chain.py --pubkey PEM --key-id ID --channel CH --version V [--mac-zip ZIP] [--install-mac SH ...]
                             [--upload FILES_DIR]
 
-- the Mac app's app.asar: every embedded PEM public key = PEM, key ids only ID; the app carries no host image (no
-  Resources/kiri/base/);
+- the Mac app's app.asar: every embedded PEM public key = PEM, key ids only ID;
 - each install script (--install-mac, repeated: install-mac.sh and install-mac-<channel>.sh): exactly one embedded PEM
   public key = PEM, PF_KEY_ID = ID;
 - the shared AIHub (--upload: the upload's files/ directory, stage.mjs's layout), for each aihub/<arch>/manifest-V.json
@@ -87,14 +86,12 @@ def zstd_stream(label, src, consume):
 
 if a.mac_zip:
     mac = zipfile.ZipFile(a.mac_zip)
-    bundled = [n for n in mac.namelist() if n.startswith('Polyforge.app/Contents/Resources/kiri/base/')]
-    res(not bundled, f'mac app carries no host image (Resources/kiri/base/): {bundled[:3]}')
     asar = mac.read('Polyforge.app/Contents/Resources/app.asar')
     keys = [norm(k) for k in PUBRX.findall(asar)]
     res(bool(keys) and all(k == KEY_B64 for k in keys), f'mac app.asar: {len(keys)} embedded PEM public key(s), all = --pubkey: {all(k == KEY_B64 for k in keys)}')
     ids = sorted({k.decode() for k in KEYID_RX.findall(asar)})
     res(ids == [a.key_id], f'mac app.asar key ids: {ids}')
-    for n in (n for n in mac.namelist() if n.endswith('kiri/release.json')):
+    for n in (n for n in mac.namelist() if n == 'Polyforge.app/Contents/Resources/release.json'):
         print(f'INFO  {n}: {mac.read(n).decode().strip()[:300]}')
 
 for script in a.install_mac:
