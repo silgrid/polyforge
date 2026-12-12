@@ -13,7 +13,7 @@ export type ComposerAttachment = { name: string; size: number } & (
 
 const maxAttachments = 8;
 const maxAttachmentBytes = 20 * 1024 * 1024;
-// The workstation accepts at most these inline images per prompt (workstation/service/images.ts).
+// The workstation accepts at most these inline images per prompt (packages/files/src/images.ts).
 const maxImages = 4;
 const maxImageBytes = 2 * 1024 * 1024;
 const maxImageTotalBytes = 4 * 1024 * 1024;

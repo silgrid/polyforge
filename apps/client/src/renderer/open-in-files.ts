@@ -47,7 +47,7 @@ export function useOpenInFiles(): OpenInFiles | undefined {
  */
 export type FileReveal = { place: string; path: string; kind: 'file' | 'directory'; line?: number; serial: number };
 
-// The host's path rules (workstation/service/files.ts requestPath).
+// The host's path rules (packages/files/src/files.ts requestPath).
 const maxPathBytes = 4096;
 const maxPathDepth = 64;
 const validName = (name: string) => Boolean(name) && new TextEncoder().encode(name).byteLength <= 255 &&

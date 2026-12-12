@@ -1,6 +1,6 @@
 // The files panel's editor (FileView, FileEditor): which text file it may edit, the open files' edits per session — kept
 // in the page while a tab, the session or the panel changes, so leaving one loses nothing — and the save
-// (PUT file-text, workstation/service/files.ts) with its conflict check.
+// (PUT file-text, packages/files/src/files.ts) with its conflict check.
 import { useSyncExternalStore } from 'react';
 import { errorText } from '../../../../packages/contract/src/index.ts';
 import { fetchWithLogin } from './host-login.ts';

@@ -1,5 +1,5 @@
 // The host pages' downloads (Electron's will-download on their sessions, index.ts). A host page may download its own
-// host's session files — the files panel's 「下载」, GET /api/sessions/<id>/file-download (workstation/service/files.ts) —
+// host's session files — the files panel's 「下载」, GET /api/sessions/<id>/file-download (packages/files/src/files.ts) —
 // and a file it made itself as a blob of its own origin, of an image type — the image zoom's 「下载」
 // (renderer/ImageZoom.tsx) and a session diagram's 「SVG」 (renderer/MarkdownDiagram.tsx) — and nothing else: every
 // other download stays refused. An allowed one goes through the system's save panel, opened in the Downloads folder,

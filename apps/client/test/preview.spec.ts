@@ -1,7 +1,7 @@
-// carries: apps/client/src/renderer/PreviewDialog.tsx, apps/client/src/renderer/preview-dialog.css, apps/client/src/renderer/preview-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/WebTab.tsx, apps/client/src/renderer/web-tab.css, apps/client/src/renderer/web-tab-context.ts, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/index.html, apps/workstation/service/preview-frame.ts
+// carries: apps/client/src/renderer/PreviewDialog.tsx, apps/client/src/renderer/preview-dialog.css, apps/client/src/renderer/preview-link.ts, apps/client/src/renderer/SafeSessionMarkdown.tsx, apps/client/src/renderer/App.tsx, apps/client/src/renderer/WebTab.tsx, apps/client/src/renderer/web-tab.css, apps/client/src/renderer/web-tab-context.ts, apps/client/src/renderer/SessionPanes.tsx, apps/client/src/renderer/index.html, packages/files/src/preview-frame.ts
 // 端口: the rail's 「端口 N」 lists the ports a dev server listens on inside the host — command, folder and who started it — in a popover above it; a row
 // opens the port in a 网页 tab of the selected pane, 新窗口 in a new tab. The tab's iframe is the host's preview origin
-// (its name on another port): the frame page there (workstation/service/preview-frame.ts, served here as the host serves
+// (its name on another port): the frame page there (packages/files/src/preview-frame.ts, served here as the host serves
 // it) holds the dev page, so the dev page is of another origin than the host page and reaches neither its window (the
 // Mac app's bridges) nor the host's API with the owner's login. A reply's /preview/<port>/ — in its text, its inline
 // code, a link, and the dev server's own local address under it — opens a 网页 tab too (a new tab with ⌘/Ctrl). A port
@@ -16,7 +16,7 @@ import type { Server } from 'node:http';
 import { join } from 'node:path';
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Frame, FrameLocator, Page } from '@playwright/test';
-import { serveFrame } from '../../workstation/service/preview-frame.ts';
+import { serveFrame } from '../../../packages/files/src/index.ts';
 
 const ports = [
   { port: 5173, process: 'node vite --base /preview/5173/', cwd: 'work/app', owner: { kind: 'session', id: 'seed-pi' } },

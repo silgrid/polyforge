@@ -1,5 +1,5 @@
 // 「端口」 (polyforge#286 dev.31 PREVIEW, named 预览 until rc.1; PORTS polyforge#308): the ports a dev server listens on
-// inside the host (workstation/service/preview.ts, GET /api/preview/ports), each with its command, folder and who
+// inside the host (packages/files/src/preview.ts, GET /api/preview/ports), each with its command, folder and who
 // started it. On a desktop the rail's 「端口 N」 at its foot, beside 「设置」 (polyforge#313), opens a small popover above
 // it: a row opens the port in a 网页 tab of the selected pane (WebTab.tsx), 新窗口 in a page of its own, 复制地址 copies
 // the address — the host's preview origin's when it names one; without one a row opens a page of its own.
