@@ -730,7 +730,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
         await runtime.initialize(stateDir);
         return runtime;
       }
-      // The point's dev.30 path: 全部放行 → the native Pi; this host starts no hard point.
+      // 全部放行 → the native Pi; this host starts no hard point.
       if (input.access === undefined || sameAccess(input.access, allowAll)) {
         const native = async (launch?: PiExtensionLaunch) => {
           const runtime = new PiRuntime(input, stateDir, binary, launch, undefined, variables());

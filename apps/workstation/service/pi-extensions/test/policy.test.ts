@@ -52,7 +52,7 @@ test('parsePolicy reads every soft point harness compiles, presets and the singl
     assert.ok(compiled.policy, JSON.stringify(point));
     assert.deepEqual(parsePolicy(JSON.stringify(compiled.policy)), compiled.policy, JSON.stringify(point));
   }
-  // allow-all loads no policy at all (its argv stays dev.30's); a hard point compiles none either (it never starts)
+  // allow-all loads no policy at all; a hard point compiles none either (it never starts)
   assert.equal(compilePiSession(presets['allow-all'], { cwd }).policy, undefined);
   assert.equal(compilePiSession(presets.workspace, { cwd }).policy, undefined);
 });
