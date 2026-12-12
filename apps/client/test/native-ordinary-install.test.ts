@@ -198,8 +198,8 @@ test('desktop composition cannot offer ordinary setup through its existing SSH e
   assert.ok(disabled);
   await assert.rejects(disabled.start(packageInput), /批准/);
   assert.equal(await disabled.poll(), null);
-  const options = { channel, live: () => false,
-    async prompt(): Promise<never> { throw new Error('not used'); }, async open(): Promise<never> { throw new Error('not used'); } };
+  const options = { channel, live: () => false, allowInput: () => false,
+    async prompt(): Promise<never> { throw new Error('not used'); } };
   const composed = nativeUIFlow({ ...base, ordinaryApproval: options });
   assert.equal(await composed.ordinary?.poll(), null);
   await assert.rejects(composed.ordinary?.start(packageInput) ?? Promise.resolve(), /批准/);

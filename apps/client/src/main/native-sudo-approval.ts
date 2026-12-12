@@ -18,9 +18,11 @@ export type SetupChannel = (request: NativeSetupRequest, argv: readonly string[]
     close(): void;
   }>;
 
+export class NativeSetupNotDispatched extends Error {}
+
 const dispatched = new WeakSet<RootFetchPlan>();
 
-/** No generic SSH exec fallback: an ordinary exec request cannot attest to its server-side input path. */
+/** No generic SSH exec fallback: the authorized composition must supply a trusted channel. */
 export async function approveNativeRootSetup(request: NativeSetupRequest, live: () => boolean, prompt: PromptNativeSetup,
   open: SetupChannel, deadline = 360_000): Promise<OrdinaryApproval> {
   const { setup } = request;
@@ -55,7 +57,11 @@ export async function approveNativeRootSetup(request: NativeSetupRequest, live: 
         if (!clean || stop.signal.aborted || !chunk.length) return;
         if (stream !== 'stdout' || chunk.length > receipt.length - count) { clean = false; return; }
         for (const byte of chunk) if (byte !== receipt[count++]) { clean = false; return; }
-      }, stop.signal);
+      }, stop.signal).catch(error => {
+        if (error instanceof NativeSetupNotDispatched) return undefined;
+        throw error;
+      });
+      if (!channel) return 'declined';
       const done = channel.done.catch(() => null);
       if (stop.signal.aborted || !live()) { channel.close(); channel = undefined; return 'unknown'; }
       try { await channel.end(line); } finally { line?.fill(0); }
