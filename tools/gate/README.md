@@ -23,7 +23,7 @@ node tools/gate/result.mjs verify --public-key tools/gate/release-public.pem --c
 | 组 | 跑什么 | 复用 |
 |---|---|---|
 | prep | 根 `npm ci`、webui 构建、构建 pf / aihub / fakepi | 每次 |
-| Q | 快检：ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、mypy（3.12）、门禁自己的测试 | 每次 |
+| Q | 快检：[模块边界与测试名](../archlint/README.md)及搬迁工具自测、ui-literals、knob-audit、发布工具脚本语法与扫描器自测、发版测试盘点（`release-suites.py` 对 `release-suites.tsv`）、comment-lint、loc-report（只记录）、文档钉值、`git diff --check`、mypy（3.12）、门禁自己的测试 | 每次 |
 | G0 | `make build vet fmt xrefs`、Go 单元包（conf 的第一条 `full_command=`）、fragments-composed、步骤脚本单测（Python 3.12） | 整棵树相同 |
 | AU | govulncheck 版本对钉值、依赖审计（要联网，结果随公告变） | 每次 |
 | G1 | CLI 金样回放（`packages/pf-cli/test/replay/run.ts`）、Go `TestConformance*`（跑到 0 个算失败） | 每次 |

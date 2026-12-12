@@ -192,6 +192,12 @@ never conflict on the notes.
   that commit before the freeze; the release kit's preflight and freeze
   refuse a commit whose fragments still wait.
 
+## Module boundaries
+
+Run `node tools/archlint/archlint.mjs` after staging new files. The [architecture
+check](../tools/archlint/README.md) in Q checks dependencies, duplicate sources
+and test names. Name tests after behavior rather than work items or lanes.
+
 ## Comment provenance lint
 
 `go run ./tools/commentlint <base> <head>` judges the comment lines a

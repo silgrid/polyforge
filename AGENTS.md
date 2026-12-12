@@ -66,6 +66,12 @@ below as a blocking finding.
   checks. A maintainer's direct push, which the branch rules let
   through, names a work item in its subject in a form
   `.polyforge/landings.conf` reads.
+- **Module boundaries.** Follow `.polyforge/arch.tsv`. Use another package's
+  index, not its internals. Keep models independent of Node, stores and
+  services; no service imports in stores, no apps or HTTP in packages.
+  Do not duplicate source files. Remove resolved architecture debt; never
+  add a pending row.
+- **Test names.** Describe behavior, not work item or lane numbers.
 - **Comments.** A comment says why (a reason the code does not show) and
   the constraints (compatibility, what must agree across files, a security
   boundary, a format), briefly; a constraint that can be a test, a lint or
@@ -162,6 +168,8 @@ keeps one row per rule and every path and test a row names real.
 | No backward-compatibility code | review | — |
 | doctor and workspace layout | test, review | some checks' rows in `skills/polyforge/verbs/doctor.md` are pinned (`packages/pf-cli/test/verbs-doctor/host.test.ts`); the rest: review |
 | Release and deploy | test, release kit, branch rules | `test/deploy_sql_test.go`; the kit's preflight refuses an edited shipped `deploy/sql` directory (`tools/release/lib/common.sh`, sql_frozen), as `.polyforge/deploy.sh` does; the default branch's rules require `.github/workflows/pf-ticket-ref.yml`'s check (`TestPF344TicketRefCIJob` pins its name); a maintainer's direct push: review |
+| Module boundaries | lint, test | `tools/archlint/archlint.mjs` checks `.polyforge/arch.tsv` and the file map `tools/archmove/files.tsv` in `Q.arch-lint`; `tools/archlint/arch.test.mjs` exercises the checks and the move tool |
+| Test names | lint, review | `tools/archlint/archlint.mjs` checks IDs; behavior: review |
 | Comments | lint, review | `tools/commentlint` with `.polyforge/comment-lint.conf`, the local gate's `Q.comment-lint` item (`tools/gate/groups.tsv`): a work item number or ruling date fails, a version warns |
 | Hand-kept lists | test | `TestSuiteListsNameExistingTests` (`test/suites/`); `tools/release/test/inputs-reach.mjs` (the per-check inputs); `tools/release/test/run-tests.sh` (the `release_check=` lines of `.polyforge/verify-scope.conf` against the release verify's checks and their inputs); `internal/contracttest/gate_ci_coverage_contract_test.go` (`tools/gate/ci-coverage.tsv` against the gate's items and the CI); `tools/gate/release-suites.py` (`tools/gate/release-suites.tsv` against the release kit's suites); `apps/client/test/health-rows.test.ts` (健康检查's doctor table against `packages/pf-cli/src/verbs/doctor/report.ts`'s check names, and every row's block); `apps/client/test/host-page-bridge.test.ts` (the functions a supported host page calls against the Mac app's page bridge) |
 | Second occurrence | the wrap step, review | an item the follow-up ledger already holds, reported again by a lane's wrap step, files a work item to encode it as a check (`packages/pf-station/src/step/stepfollowup.ts`, its test `packages/pf-station/test/step/followup.test.ts`); turning a review finding into a check: review |
