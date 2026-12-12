@@ -141,7 +141,7 @@ export async function composerLineBesideHistory(page: Page, request: APIRequestC
   await page.route(/\/api\/agent\/seed-pi$/, route => route.request().postDataJSON()?.type === 'get_harness_options'
     ? route.fulfill({ json: { requested: { model: { id: 'pi-standard', provider: 'fixture' } }, runtime: {}, locked: false } })
     : route.fallback());
-  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'workspace' }) }));
+  await page.route('**/api/sessions/seed-pi/permissions', route => route.fulfill({ json: permissionView({ requested: 'guard' }) }));
   const sent: string[] = [];
   const asked: { history?: number; lease?: number } = {};
   page.on('request', item => {

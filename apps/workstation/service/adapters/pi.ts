@@ -20,7 +20,6 @@ import { POLICY_ENV, POLICY_NONCE_ENV, bundleReadOnlyTools } from '../pi-extensi
 import type { PiExtensions } from '../pi-extensions.ts';
 import { piCatalog, piProjectCompaction, piReserveTokens, piRuntimeOptions } from './pi-options.ts';
 import { HttpError, record } from '../http.ts';
-import { hardIsolationUnavailable } from '../permissions.ts';
 import { withUserBin } from '../user-bin.ts';
 import { nodeCompileCacheEnv } from '../compile-cache.ts';
 import { SESSION_RULES } from './session-rules.ts';
@@ -698,11 +697,10 @@ class PiRuntime implements Runtime {
 export function createPiAdapter(select = executable as () => string | undefined, extensions: PiExtensions = bundledExtensions,
   policyExtension = bundledPolicy, variables: () => Readonly<Record<string, string>> = () => ({})): Adapter {
   return {
-    // A soft point (全部放行 natively, any other under the policy extension) once Pi is installed; no hard one.
+    // Any point (全部放行 natively, any other under the policy extension) once Pi is installed.
     async accessCapability() {
       const installed = Boolean(select());
-      return { refusal: access => access.enforce === 'hard' ? hardIsolationUnavailable
-        : installed || sameAccess(access, allowAll) ? undefined : piMissing };
+      return { refusal: access => installed || sameAccess(access, allowAll) ? undefined : piMissing };
     },
     async extensionStatus() {
       const binary = select();
@@ -730,7 +728,7 @@ export function createPiAdapter(select = executable as () => string | undefined,
         await runtime.initialize(stateDir);
         return runtime;
       }
-      // 全部放行 → the native Pi; this host starts no hard point.
+      // 全部放行 → the native Pi.
       if (input.access === undefined || sameAccess(input.access, allowAll)) {
         const native = async (launch?: PiExtensionLaunch) => {
           const runtime = new PiRuntime(input, stateDir, binary, launch, undefined, variables());
@@ -747,15 +745,14 @@ export function createPiAdapter(select = executable as () => string | undefined,
           return native();
         }
       }
-      if (input.access.enforce === 'hard') throw new HttpError(409, hardIsolationUnavailable);
-      // A soft point: the native Pi under the policy extension. Its startup proof is required, and a start that dies
+      // Any other point: the native Pi under the policy extension. Its startup proof is required, and a start that dies
       // (the policy failing to load among them) is the session's failure — never a start without the policy.
       input.authorizePermissionApplication?.();
       const launch = await extensions.launch(binary);
       const compiled = compilePiSession(input.access, {
         cwd: input.cwd, readOnlyTools: (launch?.tools ?? []).filter(tool => bundleReadOnlyTools.includes(tool)),
       });
-      if (compiled.restricted || !compiled.policy) throw new Error('Unsupported Pi permission point');
+      if (!compiled.policy) throw new Error('Unsupported Pi permission point');
       const builtins = compiled.tools;
       const policy: PolicyLaunch = { extension: policyExtension, text: JSON.stringify(compiled.policy), nonce: randomUUID(),
         builtins, tools: [...builtins, ...(launch?.tools ?? [])] };

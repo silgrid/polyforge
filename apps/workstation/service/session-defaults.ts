@@ -4,10 +4,9 @@ import type { Catalog, HarnessPicks, ModelRef } from '@polyforge/shared';
 import type { AccessCapability, Adapter } from './adapters/types.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
-import { allowAll, normalize, sameAccess } from '@polyforge/harness/access';
+import { allowAll, sameAccess } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
-import { isPermissionProfile, permissionChoice, permissionPresets, permissionRefusal, postedAccess, rollbackProfile, storedAccess } from './permissions.ts';
-import type { PermissionProfile } from './permissions.ts';
+import { permissionChoice, permissionPresets, permissionRefusal, postedAccess, storedAccess } from './permissions.ts';
 import { moveAside, readSmallFile, writeFileAtomic } from './state-file.ts';
 import { isHarness } from './store.ts';
 import type { Harness, SessionInitialOptions } from './store.ts';
@@ -32,22 +31,9 @@ function modelValue(model: ModelRef): string {
   return model.provider === undefined ? model.id : JSON.stringify([model.provider, model.id]);
 }
 
-/** A stored point: undefined when absent, null when it does not read. */
-function readAccess(value: unknown): Access | undefined | null {
-  if (value === undefined) return undefined;
-  try { return normalize(value); }
-  catch { return null; }
-}
-
-/**
- * The file's bytes: each harness's row with its point and, beside it, the dev.30 profile that rolls back to the same
- * or stricter (permissions.ts T2). Transitional: the `permissionProfile` key goes when v0.3.0 (the release) ships.
- */
+/** The file's bytes: each harness's row. */
 function defaultsFile(saved: SavedDefaults): string {
-  const rows = Object.fromEntries(harnesses.flatMap(harness => {
-    const row = saved[harness];
-    return row ? [[harness, { ...row, permissionProfile: rollbackProfile(harness, row.access) }]] : [];
-  }));
+  const rows = Object.fromEntries(harnesses.flatMap(harness => saved[harness] ? [[harness, saved[harness]]] : []));
   return `${JSON.stringify(rows, null, 2)}\n`;
 }
 
@@ -69,12 +55,9 @@ function load(path: string): Stored {
     if (!Object.hasOwn(data, harness)) continue;
     const row = record(data[harness]);
     const requested = row?.requested === undefined ? undefined : readPicks(row.requested, harness === 'pi');
-    const access = readAccess(row?.access);
-    if (!row || (row.requested !== undefined && !requested) || access === null ||
-        (row.permissionProfile !== undefined && !isPermissionProfile(row.permissionProfile))) damaged = true;
+    if (!row || (row.requested !== undefined && !requested)) damaged = true;
     else {
-      // The point, or the one a dev.30 rollback left in the profile (permissions.ts T3).
-      const point = storedAccess(harness, access, row.permissionProfile as PermissionProfile | undefined);
+      const point = storedAccess(row.access);
       saved[harness] = { requested, ...(point && !sameAccess(point, allowAll) ? { access: point } : {}) };
     }
   }
@@ -163,7 +146,7 @@ function project(harness: Harness, defaults: Defaults | undefined, { catalog, ac
   if (effortOptions.length) effortOptions.unshift(nativeChoice);
   // The same preset table as a session's chip (host.ts), for the point a new session of this harness requests.
   const requested = defaults?.access ?? allowAll;
-  const refusal = permissionRefusal(harness, requested, access);
+  const refusal = permissionRefusal(requested, access);
   return {
     harness, model, modelOptions, effort: effort ?? '', effortOptions,
     permission: {
@@ -259,7 +242,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
         const index = harnesses.indexOf(harness);
         let next: Defaults;
         if (point) {
-          const refusal = permissionRefusal(harness, point, caps[index].access);
+          const refusal = permissionRefusal(point, caps[index].access);
           if (refusal) throw new HttpError(409, refusal);
           const { access: _old, ...rest } = saved[harness] ?? {};
           next = { ...rest, ...(sameAccess(point, allowAll) ? {} : { access: point }) };
@@ -269,7 +252,7 @@ export function createSessionDefaults({ state, cwd, adapters, readPiGatewayNames
         if (field === 'model' && next.access && adapters[harness].accessCapability) {
           const access = await permissionFor(harness, next.requested);
           verify();
-          const refusal = permissionRefusal(harness, next.access, access);
+          const refusal = permissionRefusal(next.access, access);
           if (refusal) throw new HttpError(409, refusal);
           caps[index] = { ...caps[index], access };
         }

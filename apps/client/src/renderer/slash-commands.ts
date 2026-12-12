@@ -19,8 +19,8 @@ const collator = new Intl.Collator('en', { numeric: true, sensitivity: 'base' })
 
 /**
  * The page's commands, then the session's; a session command named like one of the page's is the page's. `canCompact`
- * false: the host offers the session none of the Harness's commands (its `unavailable`: a restricted permission profile,
- * the workflow-author session), whose runtime refuses /compact too (SLASHFIX B1).
+ * false: the host offers the session none of the Harness's commands (its `unavailable`: a workflow-author or butler
+ * session), whose runtime refuses /compact too.
  */
 export function paletteCommands(session: readonly SessionCommand[], { canCreate, canCompact = true }: { canCreate: boolean; canCompact?: boolean }): PaletteCommand[] {
   const own = builtinCommands.filter(command => (command.name !== 'new' || canCreate) && (command.name !== 'compact' || canCompact));

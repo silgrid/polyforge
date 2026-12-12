@@ -231,8 +231,8 @@ test('parity (Claude): the confirm profile\'s mode echo, a refused mode, and an 
   const log: Log = [];
   const confirm = await claudeSession(t, env, 'confirm');
   assert.ok('runtime' in confirm.started);
-  // The golden keeps dev.30's word for the point Claude confirmed: 按需确认 (confirm).
-  note(log, confirm.events, 'start confirm', { permissionProfile: confirm.runtime().access!() === presets.ask ? 'confirm' : 'other' });
+  // The golden keeps the point Claude confirmed: 按需确认.
+  note(log, confirm.events, 'start confirm', { access: confirm.runtime().access!() === presets.ask ? 'ask' : 'other' });
   await step(log, confirm.events, 'prompt exit', () => confirm.runtime().prompt('exit'), () => count(confirm.events, 'agent_start') >= 1);
   await step(log, confirm.events, 'exit', async () => (await confirm.exit)?.message);
 

@@ -30,13 +30,6 @@ function AddressHint() {
   </p>;
 }
 
-/** Pi's restricted permission profiles run only Chat Completions connections (adapters/pi-restricted.ts): said where the protocol is picked. */
-function RestrictedNote() {
-  const { draft } = useInlineGroup<{ protocol: ConnectionProtocol }>();
-  return draft.protocol === 'openai-completions' ? null : <p className="pf-settings-muted pf-settings-connection-hint" role="note">
-    隔离权限（项目内隔离、只读隔离）只支持 Chat Completions 协议。</p>;
-}
-
 /** A row in a group that only reads: Claude Code's gateway speaks Anthropic Messages, nothing else. */
 function FixedRow({ label, children }: { label: string; children: ReactNode }) {
   return <div className="pf-settings-row pf-inline-row"><span className="pf-inline-label">{label}</span><span className="pf-inline-cell">{children}</span></div>;
@@ -90,7 +83,7 @@ export function ConnectionCard({ connection, harness, disabled, onEdit, onRemove
       onSave={onEdit && !disabled ? draft => onEdit({ id, version, name: draft.name, protocol: draft.protocol, address: draft.address,
         ...(draft.apiKey ? { apiKey: draft.apiKey } : {}) }) : undefined}>
       <GroupField name="name" label="显示名称" layout="row" maxLength={60} validate={nameCheck} />
-      {harness === 'pi' ? <><GroupSelect name="protocol" label="接口协议" layout="row" options={protocolOptions} /><RestrictedNote /></>
+      {harness === 'pi' ? <GroupSelect name="protocol" label="接口协议" layout="row" options={protocolOptions} />
         : <FixedRow label="接口协议">{protocolLabels['anthropic-messages']}</FixedRow>}
       <GroupField name="address" label="接口地址" layout="row" mono maxLength={1024} validate={addressCheck} />
       <GroupSecret name="apiKey" label="API Key" layout="row" configured={hasApiKey} validate={keyCheck}
@@ -166,7 +159,7 @@ function AddFields({ harness, onProbe, probed }: {
   const pi = harness === 'pi';
   return <div className="pf-settings-connection-fields">
     <GroupField name="name" label="显示名称" placeholder="例如 团队网关" maxLength={60} validate={nameCheck} />
-    {pi ? <><GroupSelect name="protocol" label="接口协议" options={protocolOptions} /><RestrictedNote /></>
+    {pi ? <GroupSelect name="protocol" label="接口协议" options={protocolOptions} />
       : <p className="pf-settings-muted">协议 {protocolLabels['anthropic-messages']}；对之后新建的会话生效。</p>}
     <GroupField name="address" label="接口地址" mono maxLength={1024} placeholder={addressPlaceholder(draft.protocol)} validate={addressCheck} />
     <AddressHint />

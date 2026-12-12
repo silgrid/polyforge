@@ -7,7 +7,7 @@ import { toast } from './ui/index.ts';
 import './session-permissions.css';
 
 // The host words every point for the session's harness (apps/workstation/service permissions.ts): the preset's name,
-// the strength tag (软约束 / 隔离), what it lets the session do there, and why a preset cannot start on this host. The
+// the strength tag (软约束), what it lets the session do there, and why a preset cannot start on this host. The
 // page keeps no text of its own about what a point allows.
 
 /** The chip's and the menu's name of a point: its label, then its strength tag. */
