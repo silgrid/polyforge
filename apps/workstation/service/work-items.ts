@@ -1,8 +1,8 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { isAbsolute } from 'node:path';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
-import { candidateString, contextUsage as readContextUsage, isCandidateParts } from '@polyforge/shared';
-import type { ContextUsage } from '@polyforge/shared';
+import { candidateString, contextUsage as readContextUsage, isCandidateParts } from '../../../packages/contract/src/index.ts';
+import type { ContextUsage } from '../../../packages/contract/src/index.ts';
 import { count } from './cells.ts';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
   workspaceParam } from './data-scope.ts';
@@ -12,7 +12,7 @@ import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
-import { api, protocol, wistatus } from '@polyforge/pf-core/contract';
+import { api, protocol, wistatus } from '../../../packages/contract/index.ts';
 import { parkedPredecessors, parsePrepReport, releasePlanOf, renderGateSection } from '@polyforge/pf-core/workflow';
 import { PfError } from '@polyforge/kernel';
 import { opsStatus, override as overrideOp, taskList, taskShow } from '@polyforge/pf-cli/verbs/exec';
@@ -193,7 +193,7 @@ export function workNotes(value: unknown) {
 
 /**
  * pf's protocol.ContextUsage ({tokens, window, percent, model, as_of}) in the page's one shape of context use
- * (@polyforge/shared ContextUsage): the count, the window and the model. The percent follows from the two; the
+ * (@polyforge/contract ContextUsage): the count, the window and the model. The percent follows from the two; the
  * timestamp is not shown. An unknown value stays absent.
  */
 function contextUsage(value: unknown): ContextUsage | undefined {

@@ -9,7 +9,7 @@
 // theirs from record.raw: the lifecycle of their message ids and the turn boundary (system/init … result) behind
 // turnRunning.
 
-import type { Delivery } from '@polyforge/pf-engine/spawn';
+import { DispositionStarted, DispositionQueued, type Delivery } from './index.ts';
 import { decodeClaude, type ClaudeRecord, type Frame } from '../parse/index.ts';
 import { attachRecords, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 import { abortText } from './wait.ts';
@@ -21,11 +21,6 @@ export const ClaudeStreamInputArgs: readonly string[] = ['--input-format', 'stre
 
 /** The command_lifecycle state that ends a message's life in claude (the other two are the Disposition words). */
 export const ClaudeLifecycleCompleted = 'completed';
-
-// spawn.DispositionStarted / DispositionQueued, spelled here: harness takes only types from pf-engine (pf-engine
-// depends on harness at run time). The type ties them to the frozen constants.
-const DispositionStarted: typeof import('@polyforge/pf-engine/spawn').DispositionStarted = 'started';
-const DispositionQueued: typeof import('@polyforge/pf-engine/spawn').DispositionQueued = 'queued';
 
 /**
  * One stream-json user message line (no newline): `{"type":"user","uuid":<id>,"message":{"role":"user",

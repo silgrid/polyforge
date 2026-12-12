@@ -2,7 +2,7 @@
 // The sidebar's session list: its time line (pi-web's relative time) and the transport's rename, archive, seen and delete.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Connection } from '../src/shared/contract.ts';
+import type { Connection } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 import { absoluteTime, relativeTime } from '../src/renderer/session-time.ts';

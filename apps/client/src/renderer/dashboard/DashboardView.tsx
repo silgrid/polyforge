@@ -3,8 +3,8 @@
 // 模型与 harness, seen 运维视角 or 只看我的. It only reads (GET
 // /api/dashboard*); every change is a jump — 「去设置 ›」, 「在「工单」中打开 ›」 (v2 §15 B2).
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { CellRef } from '@polyforge/shared';
-import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
+import type { CellRef } from '../../../../../packages/contract/src/index.ts';
+import type { DashboardLens, DashboardOverview, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
 import { aihubName, cellLabel } from '../aihub-label.ts';
 import type { ClientState } from '../client-state.ts';
 import { menuClosing } from '../details-menu.ts';

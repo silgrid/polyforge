@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { usePhone } from '../mobile-shell.ts';
 import { githubDeviceUrl } from '../../shared/client-app-bridge.ts';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { copyText } from '../clipboard.ts';
 import { countdown, formatDuration } from '../format.ts';
 import { ConfirmDialog, toast } from '../ui/index.ts';

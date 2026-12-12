@@ -16,7 +16,7 @@
 
 import { loadavg } from 'node:os';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars } from '@polyforge/pf-core/config';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { rankOf } from './modes.ts';
 

@@ -3,9 +3,26 @@
 // refusal travels in. ApiError (config) and AihubError (aihub) extend it under their own names. asPfError finds
 // one down a chain of `cause` links — WrappedError's included.
 
-import type * as api from '../../../pf-core/src/contract/gen/api.ts';
-import { GoRawJSON } from '../../../pf-core/src/contract/gotype.ts';
-import { httpStatusOf } from '../../../pf-core/src/contract/envelope.ts';
+/**
+ * A JSON text kept as written, like json.RawMessage: encoded compacted (and
+ * HTML-escaped when the encoder escapes HTML), never re-ordered.
+ */
+export class GoRawJSON {
+  readonly text: string;
+  constructor(text: string) {
+    this.text = text;
+  }
+}
+
+
+/** api.Error.HTTPStatus: the code's numeric suffix when it is 400–599, else 500. */
+export function httpStatusOf(code: string): number {
+  if (code.length < 4 || code[code.length - 4] !== '-') return 500;
+  const digits = code.slice(-3);
+  if (!/^[0-9]{3}$/.test(digits)) return 500;
+  const n = Number(digits);
+  return n < 400 || n > 599 ? 500 : n;
+}
 
 /** A typed refusal: api.Error's code/detail/extra. */
 export class PfError extends Error {
@@ -27,8 +44,8 @@ export class PfError extends Error {
   }
 
   /** The api.Error envelope (detail and extra omitted when empty, as Go's omitempty does). */
-  toAPIError(): api.Error {
-    const e: api.Error = { code: this.code };
+  toAPIError() {
+    const e: { code: string; detail?: string; extra?: GoRawJSON } = { code: this.code };
     if (this.detail !== '') e.detail = this.detail;
     if (this.extra !== undefined) e.extra = this.extra;
     return e;

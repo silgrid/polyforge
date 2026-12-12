@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { encodeLine, go } from '@polyforge/pf-core/contract';
+import { encodeLine, go } from '../../../contract/index.ts';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import { auto, ResultT, run, type Result } from '../../src/simulate/index.ts';
 

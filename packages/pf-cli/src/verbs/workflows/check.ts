@@ -13,7 +13,7 @@
 
 import { basename, join } from 'node:path';
 import { isPlaceholder, loadFileConfig, loadWorkspaceYAML, resolveSteps, type Catalog, type WorkspaceConfig } from '@polyforge/pf-core/config';
-import { go, GoTyped, type GoType } from '@polyforge/pf-core/contract';
+import { go, GoTyped, type GoType } from '../../../../contract/index.ts';
 import {
   acceptanceCriteria, contractErrorText, ContractVersion, mappingNode, SkillsDir, SourceWorkspace, WorkflowFile,
   type Lane, type Step,

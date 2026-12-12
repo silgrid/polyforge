@@ -1,7 +1,7 @@
 // carries: apps/workstation/service/tool-projection.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { backgroundTask as pageTask } from '../../../client/src/shared/wire.ts';
+import { backgroundTask as pageTask } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { argumentDiff, backgroundTask, toolDiff } from '../tool-projection.ts';
 
 const counts = (patch: string) => {

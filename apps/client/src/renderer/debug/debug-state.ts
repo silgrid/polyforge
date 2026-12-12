@@ -2,13 +2,13 @@
 // the poll's state, the issues and the verdict, the connection table and the copy. No DOM, no clock of its own: the
 // panel (DebugPanel.tsx) passes what it read and when. The page's own times are on the browser's clock; the host's are
 // read on the host's clock (its `now` plus the time since the answer came), never compared with the browser's.
-import { debugSnapshotVersion, hostHolds } from '@polyforge/shared';
-import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '@polyforge/shared';
+import { debugSnapshotVersion, hostHolds } from '../../../../../packages/contract/src/index.ts';
+import type { DebugHolds, DebugSessionRow, DebugSnapshot, DebugStream } from '../../../../../packages/contract/src/index.ts';
 import type { ConnectionSource } from '../../shared/connection-status.ts';
 import { http1Connections, showAfterMs } from '../connection-bar-state.ts';
 import type { PageDebug } from '../../shared/page-debug.ts';
 import { hostHeartbeatMs, idleTimeoutMs } from '../../shared/page-stream.ts';
-import { epochMs, isCount, isRecord } from '../../shared/wire.ts';
+import { epochMs, isCount, isRecord } from '../../../../../packages/contract/src/index.ts';
 import { formatBytes, formatDuration } from '../format.ts';
 
 export const debugTickMs = 1_000;

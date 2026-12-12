@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { connectionLost, HostError, writeRefused } from './host-login.ts';
 import { onHostNotice } from '../shared/page-stream.ts';
 import { dateMinute } from './format.ts';

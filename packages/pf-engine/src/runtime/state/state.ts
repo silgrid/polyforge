@@ -9,7 +9,7 @@
 // reaches nothing else (no log line, event or other file).
 
 import { readFile } from 'node:fs/promises';
-import { decode, formatTime, marshalIndent } from '@polyforge/pf-core/contract';
+import { decode, formatTime, marshalIndent } from '../../../../contract/index.ts';
 import { writeAsync, WrappedError } from '@polyforge/kernel';
 import { CarrierAlerts } from '@polyforge/pf-engine/gitops';
 import {

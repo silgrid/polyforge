@@ -1,6 +1,6 @@
 // The AIHub 大盘's pure parts (design v2, polyforge#286 dev.30): its sub-pages, the lens it opens on, the numbers it
 // cannot have yet and when they come, and how a page of rows is counted, sorted and grouped. No React, no request.
-import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '@polyforge/shared';
+import type { AttentionReason, DashboardLens, DashboardLiveJob, DashboardStatus, Row, RowLive } from '../../../../../packages/contract/src/index.ts';
 
 /**
  * The sub-pages shown (v2 §18-Q1: only those with data): dev.30's four, and 模型与 harness from dev.31 (its 现在在跑, from

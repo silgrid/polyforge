@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { ContextReader, newContextReader, tail, timeline, type Context, type Record as SessionRecord } from '@polyforge/pf-engine/sessionjsonl';
 
 const T = { timeout: 60_000 };

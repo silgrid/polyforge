@@ -11,7 +11,7 @@ import { appendFile, mkdir, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { marshal, protocol } from '@polyforge/pf-core/contract';
+import { marshal, protocol } from '../../../contract/index.ts';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import {
   TranscriptDefaultLimit,

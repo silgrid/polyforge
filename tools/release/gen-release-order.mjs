@@ -238,7 +238,7 @@ const vmParts = vmText.split(begin);
 const tail = vmParts[1]?.split(end);
 if (vmParts.length !== 2 || tail?.length !== 2) throw new Error(`${vm}: expected one generated region`);
 const artifacts = new Map([
-  ['packages/shared/src/release-order.mjs', js],
+  ['packages/contract/src/release-order.mjs', js],
   [vm, vmParts[0] + begin + py + end + tail[1]],
   ['internal/docfrag/releaseorder.go', go],
 ]);

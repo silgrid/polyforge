@@ -8,7 +8,7 @@ import { join, normalize } from 'node:path';
 import type { StepAccess } from '@polyforge/harness/access';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as workflow from '@polyforge/pf-core/workflow';
-import { decode, go } from '@polyforge/pf-core/contract';
+import { decode, go } from '../../../../contract/index.ts';
 import { rewindArchive } from './driver.ts';
 
 /** OnFail is the gate FAIL policy: the rewind target the gate's FAIL verdict rewinds to (workflow.go:172). */

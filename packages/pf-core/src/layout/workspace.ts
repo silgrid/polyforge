@@ -34,7 +34,7 @@ import * as fs from 'node:fs';
 import * as fsp from 'node:fs/promises';
 import { decodeGoString, encodeGoString, goToLower, fsPath } from '../gostd/text.ts';
 import { GoOSError, errnoCode, isNotExist, pathError, pathErrorText } from '../gostd/oserr.ts';
-import { go, type GoType } from '../contract/gotype.ts';
+import { go, type GoType } from '../../../contract/index.ts';
 import { ErrDirSync, write as atomicWrite } from '@polyforge/kernel';
 import { evalSymlinks, mkdir, mkdirAsync, readDir, readFile, sameFile, stat, type DirEntry } from '../gostd/fs.ts';
 import { ext, join } from '../gostd/filepath.ts';

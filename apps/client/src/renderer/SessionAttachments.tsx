@@ -1,5 +1,5 @@
 import { useId, useRef, type ReactNode } from 'react';
-import type { ImageAttachment } from '../shared/contract.ts';
+import type { ImageAttachment } from '../../../../packages/contract/src/index.ts';
 import { formatBytes } from './format.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { SessionIcon } from './SessionIcon.tsx';

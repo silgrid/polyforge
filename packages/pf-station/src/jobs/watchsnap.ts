@@ -3,7 +3,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode, type api } from '@polyforge/pf-core/contract';
+import { decode, type api } from '../../../contract/index.ts';
 import { Execution, ExecutionJSON } from '@polyforge/pf-core/capsule';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import type { JobsCell } from './deps.ts';

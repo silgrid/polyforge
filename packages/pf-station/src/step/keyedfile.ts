@@ -8,7 +8,7 @@
 // AIHub key and no machine key).
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, type GoType, type api } from '@polyforge/pf-core/contract';
+import { decode, go, type GoType, type api } from '../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { AihubClient, Relation } from '@polyforge/pf-core/aihub';
 

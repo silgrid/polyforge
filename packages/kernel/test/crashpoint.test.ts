@@ -3,8 +3,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { CRASH_ENV } from '../../pf-core/src/contract/index.ts';
-import { EnvVar } from '../src/crashpoint/index.ts';
 
 const mod = new URL('../src/crashpoint/index.ts', import.meta.url).href;
 
@@ -15,10 +13,6 @@ function run(env: string | undefined, body: string) {
   const script = `import { at } from ${JSON.stringify(mod)};\n${body}\nprocess.stdout.write('survived');`;
   return spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: childEnv, encoding: 'utf8', timeout: 20_000 });
 }
-
-test('EnvVar is the contract switch', { timeout: 5_000 }, () => {
-  assert.equal(EnvVar, CRASH_ENV);
-});
 
 test('PF_CRASH_AT=x: at("x") is a SIGKILL, nothing after it runs', { timeout: 30_000 }, () => {
   const r = run('x', `process.stdout.write('before;'); at('x');`);

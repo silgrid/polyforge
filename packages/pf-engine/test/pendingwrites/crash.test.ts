@@ -20,7 +20,8 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { GoRawJSON, go, marshal } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { go, marshal } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import {
   ExecDone, HubAttrs, HubFile, KindCall, KindExec, KindResult, Line, OutcomeOK, append, endedWith, executions, handoffOf, read, writesUnfinished,

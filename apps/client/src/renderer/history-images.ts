@@ -1,6 +1,6 @@
 // The history's pictures (owner 2026-12-04): a sent message's and a tool result's images as the host keeps them
 // (workstation/service/history-images.ts), read from the session's image route and zoomed by HistoryImages.tsx.
-import type { HistoryImage } from '../shared/contract.ts';
+import type { HistoryImage } from '../../../../packages/contract/src/index.ts';
 
 export type KeptImage = Extract<HistoryImage, { sha256: string }>;
 

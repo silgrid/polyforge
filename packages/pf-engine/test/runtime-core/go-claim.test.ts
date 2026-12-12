@@ -4,7 +4,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import { dropJob, hubUnavailable, retry, start } from '@polyforge/pf-engine/runtime/core';
 import {

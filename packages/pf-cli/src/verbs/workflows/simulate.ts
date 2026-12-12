@@ -10,7 +10,7 @@
 // (stepctx), and it adds no station or aihub route.
 
 import { statSync } from 'node:fs';
-import { go, type GoType } from '@polyforge/pf-core/contract';
+import { go, type GoType } from '../../../../contract/index.ts';
 import { fsError } from '@polyforge/pf-core/gostd';
 import { asLoadError, ContractVersion } from '@polyforge/pf-core/workflow';
 import * as simulate from '@polyforge/pf-engine/simulate';

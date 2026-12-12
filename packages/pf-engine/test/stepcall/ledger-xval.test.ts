@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { decode, go, marshal } from '@polyforge/pf-core/contract';
+import { decode, go, marshal } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import {
   Line, LedgerReadError, MaxLineBytes, append, endedWith, executions, handoffOf, lastHandoff, path, pendingOps, read, stepHandoffs,

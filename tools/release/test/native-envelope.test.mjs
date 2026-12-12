@@ -7,7 +7,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createEnvelope, keyIdFor } from '../lib/envelope.mjs';
-import { openEnvelope } from '../../../packages/shared/src/envelope.ts';
+import { openEnvelope } from '../../../packages/contract/src/envelope.ts';
 
 const cli = fileURLToPath(new URL('../native-envelope.mjs', import.meta.url));
 const stage = fileURLToPath(new URL('../vm/lib/stage.mjs', import.meta.url));

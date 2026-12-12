@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import type { SubagentWorktree } from '@polyforge/shared';
-import { CommandOutcomeUnknown, errorText, WriteRefused } from '../shared/contract.ts';
-import type { SubagentWorktreeState } from '../shared/contract.ts';
+import type { SubagentWorktree } from '../../../../packages/contract/src/index.ts';
+import { CommandOutcomeUnknown, errorText, WriteRefused } from '../../../../packages/contract/src/index.ts';
+import type { SubagentWorktreeState } from '../../../../packages/contract/src/index.ts';
 import { changesText, removedText } from './subagent-worktree.ts';
 import './subagent-worktree.css';
 import { connectionLost } from './host-login.ts';

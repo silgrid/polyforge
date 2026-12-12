@@ -9,7 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import { ExecutionJSON } from '@polyforge/pf-core/capsule';
 import { ContractVersion } from '@polyforge/pf-core/workflow';
 import {

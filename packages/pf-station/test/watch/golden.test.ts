@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { cp, readFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
-import { decode, api } from '@polyforge/pf-core/contract';
+import { decode, api } from '../../../contract/index.ts';
 import { T, dec, fakeCell, fakeHub, fakeRT, station, tempDir } from './fixtures.ts';
 import type { WatchObserve } from '../../src/watch/index.ts';
 

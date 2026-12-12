@@ -3,14 +3,14 @@
 // (app-update.ts), native host bundles (native-host-catalogue.ts) and shared AIHubs (aihub-source.ts) read signed
 // envelopes from it:
 //   {"key":"<name>-<first 16 hex of sha256(SPKI DER)>","payload":"<base64(payload bytes)>","signature":"<base64(Ed25519)>"}
-// The signature covers the payload's raw bytes; the payload is read only after it verifies (@polyforge/shared
+// The signature covers the payload's raw bytes; the payload is read only after it verifies (@polyforge/contract
 // envelope.ts reads it, with Node's Ed25519 here).
 import { createPublicKey, verify } from 'node:crypto';
 import * as fsPromises from 'node:fs/promises';
 import { lstatSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { maxEnvelopeBytes, newerRelease, openEnvelope as openSignedEnvelope, releaseVersion } from '@polyforge/shared';
-import type { ChannelPayload } from '@polyforge/shared';
+import { maxEnvelopeBytes, newerRelease, openEnvelope as openSignedEnvelope, releaseVersion } from '../../../../packages/contract/src/index.ts';
+import type { ChannelPayload } from '../../../../packages/contract/src/index.ts';
 import { DEFAULT_UPDATE_CHANNEL, isUpdateChannel } from '../shared/client-app-bridge.ts';
 import type { UpdateChannel } from '../shared/client-app-bridge.ts';
 import { writePrivateAtomic } from './private-file.ts';

@@ -1,4 +1,4 @@
-import { record } from '../shared/wire.ts';
+import { record } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from './host-login.ts';
 
 // The host's /api/workflow-analyses (service lane-analysis.ts): the station's analysis record of one lane, as the page

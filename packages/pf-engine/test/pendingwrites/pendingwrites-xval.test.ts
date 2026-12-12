@@ -19,7 +19,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { go, marshal } from '@polyforge/pf-core/contract';
+import { go, marshal } from '../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { Line, path, read } from '@polyforge/pf-engine/stepcall';
 import { ExecuteError, drop, execute, type Outcome } from '@polyforge/pf-engine/pendingwrites';

@@ -1,6 +1,6 @@
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, openSync, readdirSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { git, lines, read, rules } from '../../archmove/map.mjs';
 
@@ -54,8 +54,6 @@ function fingerprint(workspace) {
 }
 
 const hashes = new Map(workspaces.map(ws => [item(ws), fingerprint(ws)]));
-const standalone = hasReach && !existsSync(`${contract}/package.json`);
-if (standalone) hashes.set(item(contract), fingerprint(contract));
 const results = new Map();
 if (GATE_REUSE === '1' && existsSync(GATE_RECORDS)) {
   const records = readdirSync(GATE_RECORDS).filter(file => file.endsWith('.txt')).map(file => {
@@ -85,13 +83,6 @@ if (todo.length) {
     results.set(item(ws), [rc, join(out, `${ws.replaceAll('/', '_')}.log`), 'run']);
   }
   if (run.status !== 0 && !(run.status === 1 && todo.some(ws => results.get(item(ws))?.[0] !== '0'))) process.exitCode = 1;
-}
-if (standalone && !results.has(item(contract))) {
-  const log = join(GATE_OUT, 'G8.unit-contract.log');
-  const fd = openSync(log, 'w');
-  const { status } = spawnSync(process.execPath, ['--test', reach], { stdio: ['ignore', fd, fd] });
-  closeSync(fd);
-  results.set(item(contract), [String(status ?? 1), log, 'run']);
 }
 const rows = [...hashes].map(([name, hash]) => {
   const result = results.get(name);

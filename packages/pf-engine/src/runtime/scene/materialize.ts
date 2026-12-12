@@ -22,12 +22,12 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { writeAsync, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { DirWorkflows } from '@polyforge/pf-core/capsule';
-import { ERROR_CODES, decode, go, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, go, marshalIndent, type GoType } from '../../../../contract/index.ts';
 import {
   CodeUnknownKey, ContractVersion, SharedDir, asLoadError, contentHash, foreignSnapshot, laneDirHash,
   lanePresent, load, loadLane, renderDefinition, type ForeignSnapshot, type Step,
 } from '@polyforge/pf-core/workflow';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../../contract/index.ts';
 import { nowStamp, type JobCore, type RuntimeCore, type laneStage } from '../state/index.ts';
 import { logf, removeAll, SkipDir, walk } from './goutil.ts';
 import { compareGo, mkdirAllAsync, readFileAsync } from '@polyforge/pf-core/gostd';

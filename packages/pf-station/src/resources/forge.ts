@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join, posix } from 'node:path';
 import { AihubClient } from '@polyforge/pf-core/aihub';
 import { CapsuleJSON, Identity } from '@polyforge/pf-core/capsule';
-import { decode } from '@polyforge/pf-core/contract';
+import { decode } from '../../../contract/index.ts';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { command } from '@polyforge/pf-engine/taskrepo';
 import type { LeaseHub, Leases } from './landing.ts';

@@ -13,7 +13,7 @@
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DefaultProfile } from '@polyforge/pf-core/config';
-import { cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { cli, go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../jobs/body.ts';
 import { answerJSON, type RouteHandler, type RouteRequest } from '../routes/index.ts';
 import type { CellsDeps } from './index.ts';

@@ -12,7 +12,7 @@
 // nothing. A step agent cannot run any of it: `pf file` is a data verb the step
 // token is refused.
 
-import { api, cli as clic } from '@polyforge/pf-core/contract';
+import { api, cli as clic } from '../../../../contract/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import { checkVersionTicket, openVersionTickets, type VersionCheck } from '@polyforge/pf-core/release';
 import { releasePlanOf, releaseTicketDraft, renderGateSection, ReleaseBundle, setPlanEntries, stampOf } from '@polyforge/pf-core/workflow';

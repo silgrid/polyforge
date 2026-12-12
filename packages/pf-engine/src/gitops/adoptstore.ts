@@ -7,7 +7,7 @@
 // so the claim restores the task repos from the hub as any re-claim does.
 
 import { PfError, errorText } from '@polyforge/kernel';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 
 import { seams } from './seams.ts';
 import { carrierProtocolFlags, carrierTmpFlags, credentialEnv, hubEnv, lock, type Opts } from './gitops.ts';

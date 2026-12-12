@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { dateMinute } from '../format.ts';
 import { openQuestions, readButlers, restartButler, saveHandoverThreshold } from '../butler-client.ts';
 import type { ButlerRow, ButlerState, ButlerView } from '../butler-client.ts';

@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { connect } from 'node:net';
 import { join } from 'node:path';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { listenStation } from '../../src/server/index.ts';
 import { T, bench, benchCell, jobInfo, tempDir } from './fakes.ts';
 

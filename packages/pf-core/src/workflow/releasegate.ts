@@ -14,7 +14,7 @@
 
 import { acceptanceCriteria } from './acceptance.ts';
 import { trimSpace } from '../gostd/text.ts';
-import * as wistatus from '../contract/wistatus.ts';
+import { wistatus } from '../../../contract/index.ts';
 
 /** The shipped release lane: the one bundle a version ticket is bound to, at the maintainer's confirmation only. */
 export const ReleaseBundle = 'release';

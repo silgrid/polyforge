@@ -7,8 +7,8 @@
 // own list).
 import { Component, useCallback, useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
-import { hostHolds } from '@polyforge/shared';
-import type { DebugSessionRow, DebugSnapshot } from '@polyforge/shared';
+import { hostHolds } from '../../../../../packages/contract/src/index.ts';
+import type { DebugSessionRow, DebugSnapshot } from '../../../../../packages/contract/src/index.ts';
 import { connectionSnapshot } from '../../shared/connection-status.ts';
 import { hostHoldLabels, sessionHoldLabels } from '../../shared/maintenance-holds.ts';
 import { readPageDebug, startVisibilityTracking } from '../../shared/page-debug.ts';

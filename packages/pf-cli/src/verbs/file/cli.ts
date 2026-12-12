@@ -5,7 +5,7 @@
 // project its reference names before the first Cell-scoped request and asks
 // for the OpContext where Go first asks for a client.
 
-import { api, cli as clic, decode, go, wistatus } from '@polyforge/pf-core/contract';
+import { api, cli as clic, decode, go, wistatus } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';

@@ -6,7 +6,7 @@
 // section says. RE2 classes are spelled out as in acceptance.ts; the `s`
 // of "analysis" folds to ſ (U+017F) as Go's (?i) folds it.
 
-import type { ContentFacts } from '../contract/gen/api.ts';
+import type { ContentFacts } from '../../../contract/index.ts';
 import { hasAcceptance } from './acceptance.ts';
 import { trimRightASCII, trimSpace } from '../gostd/text.ts';
 

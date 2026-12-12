@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/*.ts apps/client/src/shared/pi-web.ts apps/client/src/shared/wire.ts
+// carries: apps/workstation/service/*.ts apps/client/src/shared/pi-web.ts packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -15,9 +15,9 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { gunzipSync } from 'node:zlib';
-import { TurnRefused, WriteRefused } from '../../../client/src/shared/contract.ts';
+import { TurnRefused, WriteRefused } from '../../../../packages/contract/src/wire/client/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
-import { agentEvent, sse } from '../../../client/src/shared/wire.ts';
+import { agentEvent, sse } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
 import { DeliveryRefused } from '../adapters/types.ts';

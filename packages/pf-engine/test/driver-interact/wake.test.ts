@@ -9,7 +9,8 @@ import { cp, mkdir, readFile, rm, writeFile, appendFile } from 'node:fs/promises
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as workflow from '@polyforge/pf-core/workflow';
-import { GoRawJSON, marshal } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { marshal } from '../../../contract/index.ts';
 import { append, type Op } from '../../src/stepcall/index.ts';
 import { contractBlocked, contractReasonPrefix } from '../../src/driver/prompt/index.ts';
 import { NoUsableModelBlockPrefix, StatusBlocked } from '../../src/driver/state/index.ts';

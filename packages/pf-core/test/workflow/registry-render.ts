@@ -3,8 +3,8 @@
 // laneSchema is workflows/_schema/workflow-<ContractVersion>.schema.json (port of internal/common/workflow/schema.go,
 // whose generator is tools/laneschema) — an editor's aid; the loader alone judges a lane.
 
-import { encodeLine } from '../../src/contract/gojson.ts';
-import { go } from '../../src/contract/gotype.ts';
+import { encodeLine } from '../../../contract/index.ts';
+import { go } from '../../../contract/index.ts';
 import { Codes, ContractVersion } from '../../src/workflow/contract.ts';
 import { sortedGo } from '../../src/gostd/text.ts';
 import {

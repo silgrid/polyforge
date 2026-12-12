@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import { matchWorkspace } from '@polyforge/shared';
-import type { Workspace, WorkspaceIndex } from '@polyforge/shared';
-import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability } from '../shared/contract.ts';
-import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport } from '../shared/contract.ts';
+import { matchWorkspace } from '../../../../packages/contract/src/index.ts';
+import type { Workspace, WorkspaceIndex } from '../../../../packages/contract/src/index.ts';
+import { CommandOutcomeUnknown, effectiveClaude, errorText, harnessLabel, harnessUsable, HostUnavailable, runtimeCapability } from '../../../../packages/contract/src/index.ts';
+import type { Connection, Harness, Session, SessionList, SubagentWorktreeState, TaskRow, Transport } from '../../../../packages/contract/src/index.ts';
 import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import type { BrowserTransport } from './browser-transport.ts';

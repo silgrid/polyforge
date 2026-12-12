@@ -1,9 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent } from 'react';
-import { backgroundId } from '@polyforge/shared';
-import type { BackgroundTask, ToolArgs } from '@polyforge/shared';
-import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import type { BackgroundOutput, BackgroundTranscript, Transport } from '../shared/contract.ts';
+import { backgroundId } from '../../../../packages/contract/src/index.ts';
+import type { BackgroundTask, ToolArgs } from '../../../../packages/contract/src/index.ts';
+import { CommandOutcomeUnknown, errorText } from '../../../../packages/contract/src/index.ts';
+import type { BackgroundOutput, BackgroundTranscript, Transport } from '../../../../packages/contract/src/index.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { SessionIcon } from './SessionIcon.tsx';
 import { agentLabel, ToolCard } from './SessionTools.tsx';

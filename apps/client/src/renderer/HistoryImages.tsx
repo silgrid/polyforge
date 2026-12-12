@@ -1,7 +1,7 @@
 // The history's pictures (owner 2026-12-04): a sent message's or a tool result's images as thumbnails that zoom on a
 // click (ImageZoom.tsx); an image the host left out over a limit names why, one that no longer loads is 「[图片]」.
 import { createContext, useContext, useState } from 'react';
-import type { HistoryImage } from '../shared/contract.ts';
+import type { HistoryImage } from '../../../../packages/contract/src/index.ts';
 import { ImageZoom } from './ImageZoom.tsx';
 import { historyImageLabel, historyImageName, historyImageUrl } from './history-images.ts';
 import type { KeptImage } from './history-images.ts';

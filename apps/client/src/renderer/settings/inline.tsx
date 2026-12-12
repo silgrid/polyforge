@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { FocusEvent, HTMLAttributes, KeyboardEvent, ReactNode } from 'react';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import type { SettingsChoice } from './types.ts';
 import { Icon } from './ui.tsx';
 import './inline.css';

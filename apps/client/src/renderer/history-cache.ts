@@ -1,4 +1,4 @@
-import type { History } from '../shared/contract.ts';
+import type { History } from '../../../../packages/contract/src/index.ts';
 
 // The page's memory of the sessions it showed, so that a return to one shows it at once while a read brings it up to
 // date. Memory only, and a few sessions: a reload starts empty.

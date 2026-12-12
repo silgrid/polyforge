@@ -8,7 +8,7 @@
 // over RuntimeCore (@polyforge/pf-engine/runtime/state). Mapping as in seams/driver.ts; a method that reads files
 // or the hub is async, one that only reads the in-memory tables is not.
 
-import type { api, protocol } from '@polyforge/pf-core/contract';
+import type { api, protocol } from '../../../contract/index.ts';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import type * as config from '@polyforge/pf-core/config';
 import type { Opts as GitOpts } from '../gitops/index.ts';

@@ -22,7 +22,7 @@ import { mkdtempSync, readFileSync, rmSync, existsSync, writeFileSync } from 'no
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { AihubClient } from '../src/aihub/index.ts';
 import { privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { invoke, type Call, type Result } from './aihub-invoke.ts';

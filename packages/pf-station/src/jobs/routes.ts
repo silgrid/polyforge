@@ -9,7 +9,7 @@ import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { ERROR_CODES, api, cli, decode, go, marshal, type GoType, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, api, cli, decode, go, marshal, type GoType, wistatus } from '../../../contract/index.ts';
 import { normalizeModels } from '@polyforge/pf-core/config';
 import { asPfError, errorText, PfError } from '@polyforge/kernel';
 import { ErrClaimClosed, FinishFailed, FinishPaused, FinishWrapped } from '@polyforge/pf-engine/runtime/core';

@@ -28,3 +28,4 @@ export { supportsUsage, StreamParser, newStreamParser } from './usage.ts';
 export { type ContextFold, contextFoldHarness, contextEntry, ContextTracker, newContextTracker } from './context.ts';
 
 export { GranularityToken, GranularityMessage, OutputThinking, OutputText, OutputToolCall, PiSubagentTool } from './supervise.ts';
+export type { Granularity, OutputKind, ExitInfo, Sink, Translator } from './supervise.ts';

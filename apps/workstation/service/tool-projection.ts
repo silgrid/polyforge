@@ -1,9 +1,9 @@
-import { backgroundId, subagentWorktree, waitingTaskLimit } from '@polyforge/shared';
-import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff, WaitingTask } from '@polyforge/shared';
+import { backgroundId, subagentWorktree, waitingTaskLimit } from '../../../packages/contract/src/index.ts';
+import type { BackgroundTask, SubagentRun, SubagentTool, ToolArgs, ToolDiff, WaitingTask } from '../../../packages/contract/src/index.ts';
 import { record } from './http.ts';
 import type { Data } from './http.ts';
 
-// Display-only projections of tool calls (their shapes: @polyforge/shared session-tools.ts). Each field has a byte
+// Display-only projections of tool calls (their shapes: @polyforge/contract session-tools.ts). Each field has a byte
 // budget for its JSON encoding, in the style of toolResultText; the native transcript keeps the rest.
 
 export const argsBudget = 3_072;

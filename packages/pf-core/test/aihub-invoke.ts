@@ -4,7 +4,8 @@
 // the vector replay (aihub-client.test.ts) and the live AIHub comparison
 // (aihub-live.test.ts).
 
-import { decode, go, GoRawJSON, marshal, api, type GoType } from '../src/contract/index.ts';
+import { GoRawJSON } from '../../kernel/src/index.ts';
+import { decode, go, marshal, api, type GoType } from '../../contract/index.ts';
 import { AihubError, AihubClient, CreateWorkItemRequest, WorkItemEvent, type WorkItemFilter } from '../src/aihub/index.ts';
 
 /** Go client calls the TS client does not carry (dev.30 D7: the message face's delivery cursor); the replays skip their vectors. */

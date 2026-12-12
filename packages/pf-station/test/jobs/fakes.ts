@@ -10,7 +10,7 @@ import { readStepOverrides } from '@polyforge/pf-core/capsule';
 import * as wfLane from '@polyforge/pf-core/workflow';
 import { applyAspectAt, mutateOverlay } from '@polyforge/pf-engine/runtime/state';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import type { api, protocol } from '@polyforge/pf-core/contract';
+import type { api, protocol } from '../../../contract/index.ts';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import { appendAsk } from '@polyforge/pf-core/capsule';
 import { PfError, asPfError } from '@polyforge/kernel';

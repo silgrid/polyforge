@@ -14,7 +14,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import type { Connection, EventPacket, Session } from '../../../client/src/shared/contract.ts';
+import type { Connection, EventPacket, Session } from '../../../../packages/contract/src/wire/client/contract.ts';
 import { PiWeb } from '../../../client/src/shared/pi-web.ts';
 import { Workstation } from '../../../client/src/shared/workstation.ts';
 import { createPiAdapter } from '../adapters/pi.ts';

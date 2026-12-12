@@ -372,7 +372,7 @@ aihub_items() {
 }
 
 # ---------------------------------------------------------------- versions
-# Admission and order are the product's (lib/release-version.mjs reads packages/shared/src/release-order.mjs): X.Y.Z,
+# Admission and order are the product's (lib/release-version.mjs reads packages/contract/src/release-order.mjs): X.Y.Z,
 # X.Y.Z-rc.N, the older X.Y.Z-dev.N, a development build X.dev.N of a release or RC X (before X), the one bridge
 # version. pf-channel admits any SemVer version; the VM's Caddy serves files by name.
 version_valid() { node "$LIB/release-version.mjs" core "$1" > /dev/null 2>&1; }

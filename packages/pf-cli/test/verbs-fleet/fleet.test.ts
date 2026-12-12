@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { envelopeLine } from '@polyforge/pf-core/contract';
+import { envelopeLine } from '../../../contract/index.ts';
 import { noIndex, runPf, scratch, startStation, type Seen } from '../verbs-file/helpers.ts';
 import { shortAge } from '../../src/verbs/fleet/index.ts';
 

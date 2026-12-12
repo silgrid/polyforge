@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useReducer, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import type { PermissionChoice, PermissionPreset, SessionPermissions } from '../shared/contract.ts';
+import type { PermissionChoice, PermissionPreset, SessionPermissions } from '../../../../packages/contract/src/index.ts';
 import { HostError, hostJson } from './host-login.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { toast } from './ui/index.ts';

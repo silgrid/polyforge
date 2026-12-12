@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '@polyforge/shared';
+import { newProjectName, repoDescriptionProblem, repoNameProblem, repoUrlProblem } from '../../../../../packages/contract/src/index.ts';
 import type {
   ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsList, ProjectUser, ProjectWrite,
-} from '@polyforge/shared';
-import { errorText } from '../../shared/contract.ts';
+} from '../../../../../packages/contract/src/index.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.ts';
 import { connectionLost, HostError } from '../host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';

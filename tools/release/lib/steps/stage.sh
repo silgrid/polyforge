@@ -25,7 +25,7 @@
 #
 # stage.sh --site-only (dev-release.sh site; replaces PUBREL's site-only.sh): only the home page, nothing signed, the
 # private key never read. VERSION is the mirror's live index version (dev-release.sh reads it).
-#  1. W/source/{apps/site/, tools/release/lib/envelope.mjs, packages/shared/src/} ← the commit (HEAD of this checkout, clean, detached,
+#  1. W/source/{apps/site/, tools/release/lib/envelope.mjs, packages/contract/src/} ← the commit (HEAD of this checkout, clean, detached,
 #     = --commit, with the local gate's valid signed result, common.sh gate_result_check; git archive of those paths,
 #     W/source-commit.txt; the pipeline test gives a checkout-shaped tree in SITE_V instead) and its fingerprint
 #     (W/source-files.sha256); rehearse/publish-vm verify with that envelope.mjs.
@@ -64,12 +64,12 @@ if [[ ${1:-} == --site-only ]]; then
   }
   # site_snapshot DIR: DIR/{the SITE_FILES} from the commit (git archive of HEAD, those paths only) or, set by the
   # pipeline test, from the checkout-shaped tree SITE_V; prints the commit (or SITE_V=…).
-  SITE_FILES=(apps/site tools/release/lib/envelope.mjs packages/shared/src)
+  SITE_FILES=(apps/site tools/release/lib/envelope.mjs packages/contract/src)
   site_snapshot() {
     local dir=$1 f commit
     local -a excludes=()
     if [[ -n ${SITE_V:-} ]]; then
-      for f in apps/site/build.mjs tools/release/lib/envelope.mjs packages/shared/src/envelope.ts; do
+      for f in apps/site/build.mjs tools/release/lib/envelope.mjs packages/contract/src/envelope.ts; do
         [[ -f $SITE_V/$f ]] || { echo "只发主页：没有 $SITE_V/$f" >&2; return 1; }
       done
       mkdir -p "$dir" || return 1

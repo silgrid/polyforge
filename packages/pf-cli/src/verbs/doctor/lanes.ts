@@ -8,7 +8,7 @@
 // station does not answer. missingLanes, missingLanesText and
 // projectLaneSets are src/shared/lanes.ts.
 
-import { cli, decode, go, type GoType, wistatus } from '@polyforge/pf-core/contract';
+import { cli, decode, go, type GoType, wistatus } from '../../../../contract/index.ts';
 import { ContractVersion, contractErrorText, LaneSet } from '@polyforge/pf-core/workflow';
 import { missingLanes, missingLanesText, projectLaneSets } from '../../shared/lanes.ts';
 import { proxyClient, type DoctorRun } from './ladder.ts';

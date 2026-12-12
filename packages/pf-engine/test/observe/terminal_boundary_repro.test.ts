@@ -23,7 +23,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, w
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { decode, marshal, type protocol } from '@polyforge/pf-core/contract';
+import { decode, marshal, type protocol } from '../../../contract/index.ts';
 import { commitPush, type Opts } from '../../src/gitops/index.ts';
 import { Link, OutcomeResult, Queue } from '../../src/supervise/index.ts';
 import { EvPublished, newEventLog } from '../../src/observe/events.ts';

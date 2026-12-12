@@ -7,7 +7,7 @@
 // goes to the sink first (decodePi; a blank line is skipped), then the frames read what is theirs from record.raw:
 // the response to one of their ids, and the run boundary (agent_start … agent_settled) behind turnRunning.
 
-import type { Delivery } from '@polyforge/pf-engine/spawn';
+import type { Delivery } from './index.ts';
 import { decodePi, type Frame, type PiRecord } from '../parse/index.ts';
 import { attachRecords, stderrLog, type HarnessProcess, type Stdio, type StdioOptions } from './process.ts';
 import { abortText, object } from './wait.ts';

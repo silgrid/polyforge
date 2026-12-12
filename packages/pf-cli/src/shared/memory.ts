@@ -5,7 +5,7 @@
 // memoryJSONWithContent, the memory show header). `pf step` loads this on
 // every step's hot path: it imports only what the kernel already loaded.
 
-import { decode, go, quote, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, quote, type GoType } from '../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { CliContext } from '../kernel/context.ts';
 import { FlagSet, parseCommandArgs, type Writer } from '../kernel/flag.ts';

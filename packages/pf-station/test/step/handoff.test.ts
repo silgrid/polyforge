@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
 import * as pendingwrites from '@polyforge/pf-engine/pendingwrites';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { DEFAULT_PROFILE } from '../../src/routes/index.ts';

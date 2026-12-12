@@ -9,7 +9,7 @@ import type { ImageAttachment } from './adapters/types.ts';
 import { authorizedCwd } from './config.ts';
 import { HttpError, json, readJson } from './http.ts';
 import { matchesMime } from './images.ts';
-import { matchWorkspace } from '@polyforge/shared';
+import { matchWorkspace } from '../../../packages/contract/src/index.ts';
 import type { RouteHandler } from './workspace-index.ts';
 
 const maxEntries = 200;

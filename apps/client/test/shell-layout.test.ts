@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
-import type { Session } from '../src/shared/contract.ts';
+import type { Session } from '../../../packages/contract/src/index.ts';
 import { initialPaneLayout, listPanes, reducePanes, restorePaneLayout, savePaneLayout } from '../src/renderer/pane-layout.ts';
 import { decodeClientState } from '../src/renderer/client-state.ts';
 import { defaultPreferences, fontStackProblem, mergePreferences, rangePreferences, scrollbackProblem, terminalFontFamily, uiScale } from '../src/renderer/shell-preferences.ts';

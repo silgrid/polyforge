@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, apps/client/src/shared/wire.ts, apps/client/src/shared/pi-web.ts
+// carries: apps/client/src/renderer/session-turns.ts, apps/client/src/renderer/SessionTools.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/session-view.css, packages/contract/src/wire/client/wire.ts, apps/client/src/shared/pi-web.ts
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
 

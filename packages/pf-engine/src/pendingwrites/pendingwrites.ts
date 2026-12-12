@@ -29,7 +29,7 @@
 // hands off done, and drops the round's writes on any other status); no step
 // reaches it — a step only records writes, through the station.
 
-import type { GoRawJSON } from '@polyforge/pf-core/contract';
+import type { GoRawJSON } from '../../../kernel/src/index.ts';
 import type { GoInt } from '@polyforge/pf-core/capsule';
 import {
   ExecDone, ExecDropped, ExecFailed, HubAttrs, HubFile, HubWrapAttrs, KindExec, KindResult, OutcomeOK, VerbHubPrefix,

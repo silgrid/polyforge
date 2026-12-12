@@ -15,7 +15,7 @@
 // --fix-install-layout (plan-arch: doctor_layout goes with the bare-metal
 // install); their rows are gone with them.
 
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../../contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';
 import { type FlagSet } from '../../kernel/flag.ts';

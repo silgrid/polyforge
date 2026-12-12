@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionDialog.tsx, apps/client/src/renderer/session-view.css, apps/client/src/shared/wire.ts
+// carries: apps/client/src/renderer/SessionDialog.tsx, apps/client/src/renderer/session-view.css, packages/contract/src/wire/client/wire.ts
 // Who asks, over an approval (session-dialog-source.spec.ts on a desktop, mobile-dialog-source.spec.ts on a phone): the
 // session's name, and the sub-agent's when one of its sub-agents asks.
 import { expect } from '@playwright/test';

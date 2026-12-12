@@ -11,11 +11,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  ERROR_CODE_TABLE, GoJSONError, GoRawJSON, GoTyped, OrderedObject, api, compact, decode, encodeLine, envelopeLine,
-  formatTime, go, httpStatusOf, indent, marshal, marshalIndent, parseOrdered, quote, type GoType,
-} from '../src/contract/index.ts';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { GoRawJSON, httpStatusOf } from '../../kernel/src/index.ts';
+import { ERROR_CODE_TABLE, GoJSONError, GoTyped, OrderedObject, api, compact, decode, encodeLine, envelopeLine, formatTime, go, indent, marshal, marshalIndent, parseOrdered, quote, type GoType } from '../../contract/index.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
 const vectors = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'gojson-vectors.json'), 'utf8'));
 

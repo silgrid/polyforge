@@ -1,7 +1,7 @@
 // render.ts — `pf fleet live`'s human face (polyforge#286 dev.31 FLEET): a header naming the AIHub's stamp and
 // view, the machine table (admin view only: slots, drain, age), then one row per job the key may see.
 
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../../contract/index.ts';
 import type { Writer } from '../../kernel/flag.ts';
 import { orDash, printTable, truncate } from '../../render/index.ts';
 

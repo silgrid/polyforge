@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/SessionDialog.tsx, apps/client/src/renderer/session-view.css, apps/client/src/shared/wire.ts
+// carries: apps/client/src/renderer/SessionDialog.tsx, apps/client/src/renderer/session-view.css, packages/contract/src/wire/client/wire.ts
 // An approval names who asks, on a desktop (dialog-source.ts); mobile-dialog-source.spec.ts runs the same on a phone.
 import { test } from '@playwright/test';
 import { approvalNamesItsSource } from './dialog-source.ts';

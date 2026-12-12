@@ -378,7 +378,7 @@ func ReleasedHead(head, released []byte, frags []string) error {
 }
 
 // LatestTag answers the latest release tag of tags in the release order
-// (packages/shared/src/release-order.mjs; "" when none is one).
+// (packages/contract/src/release-order.mjs; "" when none is one).
 func LatestTag(tags []string) string {
 	best, bestKey := "", releaseKey{}
 	for _, t := range tags {

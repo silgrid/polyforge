@@ -1,15 +1,15 @@
 import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, FormEvent } from 'react';
-import type { BackgroundTask, ContextUsage, ModelRef } from '@polyforge/shared';
+import type { BackgroundTask, ContextUsage, ModelRef } from '../../../../packages/contract/src/index.ts';
 import { hostBackground, onHostBackground } from '../shared/background-store.ts';
 import { connectionSnapshot, subscribeConnection } from '../shared/connection-status.ts';
-import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '../shared/contract.ts';
+import { AnswerLost, CommandOutcomeUnknown, errorText, harnessLabel, HostUnavailable, runtimeCapability, TurnRefused } from '../../../../packages/contract/src/index.ts';
 import type {
   Answer, Connection, DeliveryMode, EventPacket, History, ImageAttachment, Lease, Message, ReplyStamp, Session, Transport,
-} from '../shared/contract.ts';
+} from '../../../../packages/contract/src/index.ts';
 import { connectionLink } from '../shared/connection-status.ts';
 import type { ConnectionLink } from '../shared/connection-status.ts';
-import { randomUuid } from '../shared/wire.ts';
+import { randomUuid } from '../../../../packages/contract/src/index.ts';
 import { usePullRefresh, usePullUpRefresh } from './pull-refresh.ts';
 import { connectionLost } from './host-login.ts';
 import { checkAttachmentLimits, pastedFiles, prepareAttachments, SessionAttachments } from './SessionAttachments.tsx';

@@ -17,7 +17,7 @@ import * as fsp from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { CapsuleJSON, DirRepos, Identity } from '@polyforge/pf-core/capsule';
-import { ERROR_CODES, decode, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, decode, type api } from '../../../../contract/index.ts';
 import { PfError, WrappedError, errorText, abortableSleep } from '@polyforge/kernel';
 import {
   CarrierAlerts, EventTaskWIPNotApplied, eventDetail, fetchTaskRef, fetchTaskWIP, isTransientRemoteFailure,

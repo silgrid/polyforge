@@ -23,7 +23,7 @@ workflow contracts it loads (`max` the one it implements, `min` the oldest
 its adapters read). A release build's line omits `commit` entirely (the tag already names
 the commit), and the version string itself never carries the commit —
 a pre-release version (`vX.Y.Z-rc.N`, a development build `vX.Y.Z-rc.N.dev.M`) compares by the one
-release order everywhere (`packages/shared/src/release-order.mjs`), so the downgrade guard
+release order everywhere (`packages/contract/src/release-order.mjs`), so the downgrade guard
 holds; the commit rides its own field. The verb registers no local
 flags, so there is no `pf version --json` spelling (that hits the
 flag-parse error, exit 2). The

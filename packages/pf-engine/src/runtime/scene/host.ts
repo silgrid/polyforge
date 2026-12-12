@@ -3,7 +3,7 @@
 // claim-time writes → D1a). The runtime core (D1d) builds one SceneHost per Runtime and passes it in, so this
 // package imports neither lane.
 
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../../contract/index.ts';
 import type { Lane, LaneSet } from '@polyforge/pf-core/workflow';
 import type { JobCore } from '../state/index.ts';
 

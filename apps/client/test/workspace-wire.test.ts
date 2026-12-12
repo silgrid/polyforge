@@ -1,11 +1,11 @@
-// carries: apps/client/src/shared/workspace-wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/transport.ts
+// carries: packages/contract/src/wire/client/workspace-wire.ts, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/transport.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { HostUnavailable } from '../src/shared/contract.ts';
-import type { Connection } from '../src/shared/contract.ts';
+import { HostUnavailable } from '../../../packages/contract/src/index.ts';
+import type { Connection } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { call, workstationTransport } from '../src/renderer/transport.ts';
-import { bindingResult, initResult, projectCandidates, workspaceIndex } from '../src/shared/workspace-wire.ts';
+import { bindingResult, initResult, projectCandidates, workspaceIndex } from '../../../packages/contract/src/index.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
 const index = {

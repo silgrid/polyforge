@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
-import { effortLabel, sameModel } from '@polyforge/shared';
-import type { CatalogModel, HarnessOptions, HarnessPicks, ModelRef } from '@polyforge/shared';
-import type { Harness } from '../shared/contract.ts';
+import { effortLabel, sameModel } from '../../../../packages/contract/src/index.ts';
+import type { CatalogModel, HarnessOptions, HarnessPicks, ModelRef } from '../../../../packages/contract/src/index.ts';
+import type { Harness } from '../../../../packages/contract/src/index.ts';
 import './session-model-controls.css';
 
 const effortName = (value?: string) => value ? effortLabel(value) : '未报告';

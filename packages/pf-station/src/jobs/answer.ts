@@ -8,7 +8,8 @@
 
 import { join } from 'node:path';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { ERROR_CODES, GoRawJSON, go, marshal, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, go, marshal, protocol, type GoType, type api } from '../../../contract/index.ts';
 import { ExecutionJSON, WorkflowStatusBlocked, WorkflowStatusRunning, appendAsk } from '@polyforge/pf-core/capsule';
 import { formatRFC3339NanoUTC } from '@polyforge/pf-core/gostd';
 import type * as capsule from '@polyforge/pf-core/capsule';

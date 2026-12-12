@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { appendFile, mkdir, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import type { driver } from '../../src/seams/index.ts';
 import { append } from '../../src/stepcall/index.ts';
 import { claimRepos, newDriver, resumeCurrent, run } from '../../src/driver/loop/index.ts';
@@ -28,7 +28,7 @@ import {
   wakeOf,
 } from '../../src/driver/interact/index.ts';
 import { confirmedUser } from '../../src/driver/prompt/index.ts';
-import { DispositionQueued, DispositionStarted } from '../../src/spawn/index.ts';
+import { DispositionQueued, DispositionStarted } from '../../../harness/src/index.ts';
 import { Link } from '../../src/supervise/index.ts';
 import * as workflow from '@polyforge/pf-core/workflow';
 import { EventLog, FixedClock, asks, gateSpec, needs, readExec, rfc, spec, tempDir, testLane, waitUntil } from './helpers.ts';

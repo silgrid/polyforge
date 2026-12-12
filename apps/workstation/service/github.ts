@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
-import { compareVersions } from '@polyforge/shared';
+import { compareVersions } from '../../../packages/contract/src/index.ts';
 import { contains } from './config.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import {

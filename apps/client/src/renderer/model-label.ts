@@ -1,5 +1,5 @@
-import { effortLabel, isEffort } from '@polyforge/shared';
-import type { CatalogModel, ModelRef } from '@polyforge/shared';
+import { effortLabel, isEffort } from '../../../../packages/contract/src/index.ts';
+import type { CatalogModel, ModelRef } from '../../../../packages/contract/src/index.ts';
 import type { SettingsHarnessCatalogs } from './settings/types.ts';
 
 const claudeFamilies: Record<string, string> = { opus: 'Opus', sonnet: 'Sonnet', haiku: 'Haiku' };

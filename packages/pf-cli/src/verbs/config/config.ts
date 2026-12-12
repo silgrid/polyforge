@@ -9,7 +9,7 @@
 // (cut-list M5) and `config migrate` (D6); --expect-state (K-3).
 
 import { statSync } from 'node:fs';
-import { cli as wire, decode, go, GoTyped } from '@polyforge/pf-core/contract';
+import { cli as wire, decode, go, GoTyped } from '../../../../contract/index.ts';
 import { WrappedError, StepTiersSection } from '@polyforge/kernel';
 import {
   ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, DefaultKey,

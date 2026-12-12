@@ -11,7 +11,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import {
   AttrsRemovedHint, DefaultKey, FileName, IntegrateRemovedHint, TaskKey, WorkspaceError, loadWorkspaceYAML, projectKeys, staleKeys,
   type WorkspaceConfig,

@@ -19,7 +19,7 @@ import {
   publicKeyRaw,
   sign,
 } from '../src/machinesign/index.ts';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import { machinesignTSVectors, tsVectorPath } from '../scripts/gen-b3-vectors.ts';
 
 const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'machinesign-vectors.json'), 'utf8'));

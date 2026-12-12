@@ -6,7 +6,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { test } from 'node:test';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import { OBNeedsRecovery, RTFinished, applyOB, close, drain, errStopped, post, retry } from '@polyforge/pf-engine/runtime/core';
 import { RTRecovered, reconcile, resumePaused, revalidatePaused } from '@polyforge/pf-engine/runtime/recover';

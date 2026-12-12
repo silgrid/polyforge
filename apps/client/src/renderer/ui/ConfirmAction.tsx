@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '../../shared/contract.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { ConfirmDialog } from './Dialog.tsx';
 import { ErrorDetail, failureDetail } from './ErrorDetail.tsx';
 import { toast } from './toast.tsx';

@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import ts from 'typescript';
-import type { DashboardLiveJob, Row, RowLive } from '@polyforge/shared';
+import type { DashboardLiveJob, Row, RowLive } from '../../../packages/contract/src/index.ts';
 import {
   byModel, countText, dashboardTabs, filtered, groupPage, groupValue, itemNumber, later, laterLine, laterText, modelText, rangeText, sinceText, sortPage, spanText,
   stepOverdue, stepOverdueMinutes, stepStartOf, stepText, tagged, unreportedText,

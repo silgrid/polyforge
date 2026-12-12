@@ -1060,7 +1060,7 @@ auto_rollback() {
 }
 
 # vord(a, b) -> -1 / 0 / 1 orders two release versions by the product's
-# release order (packages/shared/src/release-order.mjs; docs/reference/release.md,
+# release order (packages/contract/src/release-order.mjs; docs/reference/release.md,
 # "Polyforge release version order"), ported here because the server has
 # python3 and awk but no node: SemVer precedence (build metadata +...
 # ignored, numbers compared as exact integers, numeric identifiers below

@@ -2,7 +2,7 @@
 // repository root. A release with no earlier native release tag reachable from HEAD has nothing to check against, so
 // it is not applicable and exits 0; the cross-version matrix is not written yet, so a release that has one exits 78.
 import { execFileSync } from 'node:child_process';
-import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../packages/shared/src/release-order.mjs';
+import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../packages/contract/src/release-order.mjs';
 
 const firstNative = '0.3.0-rc.5';
 

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import type { TestContext } from 'node:test';
 import { AihubClient } from '@polyforge/pf-core/aihub';
 import { LiveState, Plan, parseConfigText, type CellConfig, type Config } from '@polyforge/pf-core/config';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { ContractVersion, load as loadLane } from '@polyforge/pf-core/workflow';
 import type { Cell } from '../../src/routes/index.ts';
 import {

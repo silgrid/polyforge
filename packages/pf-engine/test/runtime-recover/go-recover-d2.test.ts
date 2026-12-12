@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { CancelIntent } from '@polyforge/pf-core/capsule';
-import { ERROR_CODES, type api, type protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, type api, type protocol } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import {
   FinishBlocked, FinishWrapped, RTFinished, abandonClaim, call, close, coreSeams, start, stop, verifySealedHead,

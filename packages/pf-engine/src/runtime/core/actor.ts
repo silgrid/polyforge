@@ -12,7 +12,7 @@
 // claimMu, manualMu, pendingMu, persistMu) are SerialLocks, none nested in another. An invariant never spans an
 // await outside a turn of the work item's own queue.
 
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../../contract/index.ts';
 import { PfError, errorText } from '@polyforge/kernel';
 import { canonicalID, type JobCore, type mailbox } from '../state/index.ts';
 import { EventRetryExhausted } from './lifecycle.ts';

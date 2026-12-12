@@ -8,7 +8,7 @@
 
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { decode, go, marshalIndent, type GoType } from '../contract/index.ts';
+import { decode, go, marshalIndent, type GoType } from '../../../contract/index.ts';
 import { compareGo } from '../gostd/text.ts';
 import { WrappedError, writeAsync as atomicWrite } from '@polyforge/kernel';
 

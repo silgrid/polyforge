@@ -1,11 +1,11 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
-import { isRecord, record } from '../shared/wire.ts';
+import { isRecord, record } from '../../../../packages/contract/src/index.ts';
 import { defaultPreferences, mergePreferences } from './shell-preferences.ts';
 import type { ShellPreferences } from './shell-preferences.ts';
 import { defaultRecentDays, hideRules, recentDays } from './session-filter.ts';
 import { isThemeChoice } from './ui/theme.ts';
 import type { ThemeChoice } from './ui/theme.ts';
-import type { DashboardLens } from '@polyforge/shared';
+import type { DashboardLens } from '../../../../packages/contract/src/index.ts';
 import { isDashboardLens, isDashboardTab } from './dashboard/model.ts';
 import type { DashboardTab } from './dashboard/model.ts';
 

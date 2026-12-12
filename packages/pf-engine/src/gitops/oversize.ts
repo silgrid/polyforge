@@ -23,7 +23,7 @@ import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { createHash } from 'node:crypto';
 import { pipeline } from 'node:stream/promises';
-import { go, decode, marshalIndent, type GoType } from '@polyforge/pf-core/contract';
+import { go, decode, marshalIndent, type GoType } from '../../../contract/index.ts';
 import { writeAsync, errorText } from '@polyforge/kernel';
 import { DirDownloads, MaxBlobBytes, OversizeManifest } from '@polyforge/pf-core/capsule';
 import { fields, compareGo, formatRFC3339NanoUTC, isNotExist } from '@polyforge/pf-core/gostd';

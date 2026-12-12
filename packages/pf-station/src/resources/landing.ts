@@ -16,7 +16,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { LeaseJournal, type AihubClient } from '@polyforge/pf-core/aihub';
 import { CapsuleJSON, Identity } from '@polyforge/pf-core/capsule';
 import { compareGo, goQuote, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import { decode, go, type api } from '@polyforge/pf-core/contract';
+import { decode, go, type api } from '../../../contract/index.ts';
 import { asPfError, WrappedError, errorText } from '@polyforge/kernel';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { command } from '@polyforge/pf-engine/taskrepo';

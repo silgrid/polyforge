@@ -12,7 +12,7 @@ import assert from 'node:assert/strict';
 import { cp, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { api, decode } from '@polyforge/pf-core/contract';
+import { api, decode } from '../../../contract/index.ts';
 import { execFile } from 'node:child_process';
 import { Router, answerJSON, type Cell } from '../../src/routes/index.ts';
 import { listenStation } from '../../src/server/index.ts';

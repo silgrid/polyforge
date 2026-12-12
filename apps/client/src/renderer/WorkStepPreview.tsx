@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useId, useMemo, useState } from 'react';
 import type { CSSProperties } from 'react';
-import { errorText } from '../shared/contract.ts';
-import { effortLabel, harnessEfforts, isCandidateParts, terminalWorkItemStatuses, workItemStatuses } from '@polyforge/shared';
-import type { ContextUsage } from '@polyforge/shared';
-import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../shared/contract.ts';
-import { parseCandidate, workflowSteps } from '../shared/jobs-wire.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import { effortLabel, harnessEfforts, isCandidateParts, terminalWorkItemStatuses, workItemStatuses } from '../../../../packages/contract/src/index.ts';
+import type { ContextUsage } from '../../../../packages/contract/src/index.ts';
+import type { JobCandidate, JobDetail, JobDispatchChange, JobDispatchResult, JobDispatchStep, JobDispatchView } from '../../../../packages/contract/src/index.ts';
+import { parseCandidate, workflowSteps } from '../../../../packages/contract/src/index.ts';
 import { dateMinute } from './format.ts';
 import { candidateName, candidateText, connectionName } from './model-label.ts';
 import type { SettingsHarnessCatalogs } from './settings/types.ts';
@@ -24,7 +24,7 @@ const stepLabels = new Map([
 ]);
 export const stepLabel = (name: string) => stepLabels.get(name) ?? name;
 
-// The one label of every status the pages show: a work item's (@polyforge/shared's table), a step's and a workflow's
+// The one label of every status the pages show: a work item's (@polyforge/contract's table), a step's and a workflow's
 // (pf and the AIHub; a workflow parked on its owner shows as the work item does, 搁置) and a task's (pf's running,
 // completed, capped, failed, interrupted). A job waiting on this host's queue is 排队中.
 const statuses = new Map<string, string>([

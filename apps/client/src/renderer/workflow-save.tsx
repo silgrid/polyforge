@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { connectionLost, HostError, writeRefused } from './host-login.ts';
 import { Button, Dialog, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { findings as readFindings, readSavePreview, saveDraft, savePreviewOf } from './workflow-client.ts';

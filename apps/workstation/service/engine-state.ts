@@ -7,7 +7,7 @@
 // page calls one.
 
 import { HostSet, indexOf } from '@polyforge/pf-core/config';
-import { cli as wire, marshal } from '@polyforge/pf-core/contract';
+import { cli as wire, marshal } from '../../../packages/contract/index.ts';
 
 /** The first retry after a refused start, its doubling cap, and the retry right after a configuration write. */
 export const engineRetryFirstMs = 30_000;

@@ -5,7 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { mask, PATTERNS } from '../src/secretpat/index.ts';
 
 /** The first matching pattern's name, or null for clean text (Go's Scan; no production caller). */
@@ -13,7 +13,7 @@ function scan(text: string): string | null {
   for (const p of PATTERNS) if (p.re.test(text)) return p.name;
   return null;
 }
-import { repoRoot } from '../../pf-core/scripts/gen-contract.ts';
+const repoRoot = resolve(import.meta.dirname, '../../..');
 
 interface Vec {
   in: string;

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import type { EventPacket } from '../src/shared/contract.ts';
+import type { EventPacket } from '../../../packages/contract/src/index.ts';
 import { connectionSnapshot, retryConnections } from '../src/shared/connection-status.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';

@@ -2,9 +2,9 @@
 // dev.29 B3; Go: internal/polyforge/aihubclient): the ones common/api does
 // not carry, with Go type descriptors (field order and omitempty as Go
 // declares them). The request bodies the client shares with AIHub are
-// @polyforge/pf-core/contract's api types.
+// @polyforge/contract/host's api types.
 
-import { api, go, type GoType } from '../contract/index.ts';
+import { api, go, type GoType } from '../../../contract/index.ts';
 
 /** The work-item create body. */
 export interface CreateWorkItemRequest {

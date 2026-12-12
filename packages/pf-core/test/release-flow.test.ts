@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubError } from '../src/aihub/client.ts';
-import type { api } from '../src/contract/index.ts';
+import type { api } from '../../contract/index.ts';
 import { checkVersionTicket, milestoneAfterCutoff, type ReleaseHub } from '../src/release/index.ts';
 
 type WI = api.WorkItem;

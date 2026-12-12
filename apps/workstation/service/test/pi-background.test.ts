@@ -9,7 +9,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { historyNotice } from '../../../client/src/shared/wire.ts';
+import { historyNotice } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { piBackgroundOutput, piBackgroundTranscript, removePiBackground, stopPiBackground } from '../pi-background.ts';
 import { projectNotice, SessionStore } from '../store.ts';
 

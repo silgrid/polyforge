@@ -16,7 +16,7 @@
 import * as capsule from '@polyforge/pf-core/capsule';
 import type * as config from '@polyforge/pf-core/config';
 import { stepParamSources } from '@polyforge/pf-core/config';
-import { marshal, protocol, type api } from '@polyforge/pf-core/contract';
+import { marshal, protocol, type api } from '../../../contract/index.ts';
 import { OverridePosturePreparation, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
 import { answerJSON, type RouteHandler } from '../routes/index.ts';
 import { overrideSource, type OverrideScene } from '../jobs/index.ts';

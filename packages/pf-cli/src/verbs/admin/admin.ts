@@ -8,7 +8,7 @@
 
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { api, go, type GoType } from '@polyforge/pf-core/contract';
+import { api, go, type GoType } from '../../../../contract/index.ts';
 import { dataDir } from '@polyforge/pf-core/config';
 import { privateKeyFromSeed, publicKeyRaw } from '@polyforge/pf-core/machinesign';
 import { parseCommandArgs, subFlags, type Verb } from '../../kernel/index.ts';

@@ -1,7 +1,7 @@
 // carries: apps/client/src/renderer/session-history.ts
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { History, HistoryNotice, HistoryTool, Message } from '../src/shared/contract.ts';
+import type { History, HistoryNotice, HistoryTool, Message } from '../../../packages/contract/src/index.ts';
 import { historyBefore, keepLoadedHistory } from '../src/renderer/session-history.ts';
 
 const message = (entryId: string | undefined, text = entryId ?? 'live'): Message =>

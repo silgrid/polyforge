@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { jobDispatchResult, jobDispatchView, jobTranscript } from '../shared/jobs-wire.ts';
+import { jobDispatchResult, jobDispatchView, jobTranscript } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from './host-login.ts';
 import { prepFailure, prepRequest, ReadyButton } from './PrepReady.tsx';
 import type { TranscriptSource } from './StepTranscript.tsx';

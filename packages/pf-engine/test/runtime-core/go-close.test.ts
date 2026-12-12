@@ -10,7 +10,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { AskKindMessage, StepCallsJSONL, appendAsk } from '@polyforge/pf-core/capsule';
-import { ERROR_CODES, GoRawJSON, GoTyped, marshal, type api } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, GoTyped, marshal, type api } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import {
   FinishPaused, FinishSuperseded, FinishWrapped, OBNeedsRecovery, OBSuperseded, RTFinished, applyOB, call, close, start,
@@ -109,7 +110,7 @@ test('TestWrapAttrsCarryTheMadeWrapAttrs', { timeout: 20_000 }, async () => {
     await mkdir(join(dir, 'runtime-state'), { recursive: true });
     await writeFile(join(dir, 'runtime-state', 'execution.json'), '{"workflow_status":"completed","integration":{"state":"landed","repos":[],"merge_commits":{"old":["x"]}},"integration_batch":{"result":"red"}}');
     const a = await wrapAttrs(dir);
-    const { go } = await import('@polyforge/pf-core/contract');
+    const { go } = await import('../../../contract/index.ts');
     const got = marshal(go.map(go.any), a);
     assert.ok(got.includes('"integration":' + landing), got);
     assert.ok(got.includes('"integration_batch":{"result":"green"}'), got);

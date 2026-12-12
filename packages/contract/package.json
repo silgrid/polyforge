@@ -1,0 +1,22 @@
+{
+  "name": "@polyforge/contract",
+  "version": "0.0.0",
+  "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
+  "description": "Browser wire contracts and host protocol types, codecs and constants",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./host": "./index.ts"
+  },
+  "scripts": {
+    "test": "npm run test:unit",
+    "test:unit": "node --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc -p tsconfig.json && tsc -p test/tsconfig.json",
+    "gen:contract": "node scripts/gen-contract.ts",
+    "check:contract": "node scripts/gen-contract.ts --check"
+  },
+  "dependencies": {
+    "@polyforge/kernel": "0.0.0"
+  }
+}

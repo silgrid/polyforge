@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { newClaude, newPi } from '@polyforge/harness/parse';
-import { DispositionStarted, type ExitInfo } from '../../src/spawn/index.ts';
+import { DispositionStarted, type ExitInfo } from '../../../harness/src/index.ts';
 import { Link } from '../../src/supervise/index.ts';
 import { defaultSpawner } from '../../src/runtime/spawn/index.ts';
 import { claudeHome, cleanup, fakepiWrapper, tempDir, testSession, tokenOpts, until } from './helpers.ts';

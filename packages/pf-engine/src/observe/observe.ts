@@ -5,7 +5,7 @@
 // lifecycle messages in, OB messages out); the agent handle a monitor watches is resolved when its lifecycle
 // message is consumed (Config.agent).
 
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { commitPush } from '../gitops/index.ts';
 import { DefaultModelErrorGrace, Link, type Defaults, type Queue, type Registry } from '../supervise/index.ts';
 import type { observe } from '../seams/index.ts';

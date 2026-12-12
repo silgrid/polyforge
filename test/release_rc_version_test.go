@@ -1,9 +1,9 @@
-// carries: .polyforge/release.sh, .polyforge/deploy.sh, packages/shared/src/release-order.mjs, conformance/tables/release-versions.json, test/release_rc_version_test.go
+// carries: .polyforge/release.sh, .polyforge/deploy.sh, packages/contract/src/release-order.mjs, conformance/tables/release-versions.json, test/release_rc_version_test.go
 
 package test
 
 // release.sh and deploy.sh order versions by the product's release order
-// (packages/shared/src/release-order.mjs): release.sh calls it with node,
+// (packages/contract/src/release-order.mjs): release.sh calls it with node,
 // deploy.sh carries an awk port of it (the server has no node). Both are
 // held to the shared vectors, conformance/tables/release-versions.json,
 // every pair compared by position.
@@ -105,7 +105,7 @@ func TestDeployVordFollowsTheReleaseOrder(t *testing.T) {
 // development versions only.
 func TestReleaseOrderRanksLikeTheSharedVectors(t *testing.T) {
 	tags := releaseOrder(t)
-	mjs, err := filepath.Abs(filepath.Join("..", "packages", "shared", "src", "release-order.mjs"))
+	mjs, err := filepath.Abs(filepath.Join("..", "packages", "contract", "src", "release-order.mjs"))
 	if err != nil {
 		t.Fatal(err)
 	}

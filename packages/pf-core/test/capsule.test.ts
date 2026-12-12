@@ -9,9 +9,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { decode, marshal, marshalIndent, go, type GoType } from '../src/contract/index.ts';
+import { decode, marshal, marshalIndent, go, type GoType } from '../../contract/index.ts';
 import * as capsule from '../src/capsule/index.ts';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
 const file = JSON.parse(readFileSync(join(repoRoot, 'conformance', 'tables', 'capsule-vectors.json'), 'utf8'));
 const b64 = (s: string) => Buffer.from(s, 'base64');

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { connectionLost } from './host-login.ts';
 import { Button, Dialog, ErrorDetail, Field } from './ui/index.ts';
 import { listAnalyses, readAnalysis, startAnalysis } from './lane-analysis-client.ts';

@@ -1,4 +1,4 @@
-// carries: packages/pf-engine/stepagentassets/extensions/guard/index*
+// carries: packages/harness/stepagentassets/extensions/guard/index*
 //
 // index.test.ts: the extension's handlers over a fake pi object — the
 // tool_result notes for a file just written or edited (AC2), the bash
@@ -12,7 +12,7 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import { createStepGuard } from "../../stepagentassets/extensions/guard/index.ts";
+import { createStepGuard } from "../../../harness/stepagentassets/extensions/guard/index.ts";
 
 interface Handlers {
 	[name: string]: ((event: unknown, ctx: unknown) => Promise<unknown> | unknown) | undefined;

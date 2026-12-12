@@ -1,4 +1,4 @@
-import type { Session } from '../shared/contract.ts';
+import type { Session } from '../../../../packages/contract/src/index.ts';
 
 export const maxPanes = 4;
 export const dividerSize = 10;

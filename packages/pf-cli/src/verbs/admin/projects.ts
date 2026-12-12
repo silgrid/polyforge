@@ -9,7 +9,7 @@
 // with each repo's description; `--repos` keeps Go's spelling and drops
 // descriptions, as Go does.
 
-import { api } from '@polyforge/pf-core/contract';
+import { api } from '../../../../contract/index.ts';
 import { parseCommandArgs, readOneLine, StringList, subFlags, termiosOK, type CliContext, type OpContext, type Reader, type Verb } from '../../kernel/index.ts';
 import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';
 import { finish, finishAs, finishLine, itemList, printJSON } from '../../render/index.ts';

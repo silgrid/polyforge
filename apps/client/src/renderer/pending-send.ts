@@ -1,4 +1,4 @@
-import type { ImageAttachment } from '../shared/contract.ts';
+import type { ImageAttachment } from '../../../../packages/contract/src/index.ts';
 import type { ComposerAttachment } from './SessionAttachments.tsx';
 import type { QueuedMessage, SendKind } from './send-queue.ts';
 import type { MemoryReference } from './SessionView.tsx';

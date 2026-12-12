@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { dateMinute } from './format.ts';
 import { readHandbook, restoreHandbook, saveHandbook } from './butler-client.ts';
 import type { Handbook } from './butler-client.ts';

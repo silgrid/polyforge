@@ -1,8 +1,8 @@
 // identity.ts — the submit family's origin (polyforge#286 dev.29 E2). Go: internal/polyforge/daemon/identity.go
 // reqOrigin (:97) and runtime/state.go OriginChat.
 
-import type { protocol } from '@polyforge/pf-core/contract';
-import { go, type GoType } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
+import { go, type GoType } from '../../../contract/index.ts';
 
 /** Go runtime.OriginChat: an interactive submit (the kind's name predates; no chat is recorded). */
 export const OriginChat = 'chat';

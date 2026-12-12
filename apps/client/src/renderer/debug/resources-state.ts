@@ -2,11 +2,11 @@
 // GET /api/workstation/resources read field by field, the host's history for the chosen window, the rates two reads
 // make after it, and the words. No DOM, no clock of its own: the card (HostResources.tsx) passes what it read. Times and
 // rates are on the host's clock (its `now`).
-import { hostDisksMax, hostFineSamples, hostMinuteSamples, hostResourcesVersion, hostResourceWindowMs, hostResourceWindows } from '@polyforge/shared';
+import { hostDisksMax, hostFineSamples, hostMinuteSamples, hostResourcesVersion, hostResourceWindowMs, hostResourceWindows } from '../../../../../packages/contract/src/index.ts';
 import type {
   HostCpu, HostDisk, HostIo, HostLimitSource, HostMemory, HostNetwork, HostResourceHistory, HostResourcePoint, HostResources, HostResourceWindow,
-} from '@polyforge/shared';
-import { epochMs, isCount, isRecord } from '../../shared/wire.ts';
+} from '../../../../../packages/contract/src/index.ts';
+import { epochMs, isCount, isRecord } from '../../../../../packages/contract/src/index.ts';
 import { formatBytes } from '../format.ts';
 
 /** Owner 12-06: one read every 5 s while the panel shows on a desktop and the page is visible. */

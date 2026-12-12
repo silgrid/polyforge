@@ -16,7 +16,7 @@ import { join } from 'node:path';
 import { AsksJSONL, DirSession, StepCallsJSONL, appendAsk, readAsks } from '@polyforge/pf-core/capsule';
 import { loadWorkspaceYAML, loadWorkspaceYAMLBytes, pathFor as workspaceYAMLPath, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, GoTyped, go, api, protocol, runnotes, wistatus } from '../../../../contract/index.ts';
 import { at, PfError, WrappedError, asPfError, errorText } from '@polyforge/kernel';
 import {
   CodeLaneMissing, LaneSet, SharedDir, SourceBuiltinPin, SourceInstalled, SourcePublicPin, SourceWorkspace, WorkflowFile, asLoadError,

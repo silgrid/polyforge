@@ -14,7 +14,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import type { Plan } from '@polyforge/pf-core/config';
-import { encodeLine, go, type GoType } from '@polyforge/pf-core/contract';
+import { encodeLine, go, type GoType } from '../../../../contract/index.ts';
 import { base, clean, compareGo, fsError, readFile } from '@polyforge/pf-core/gostd';
 import {
   CodeLaneFile, LaneSet, loadUser, load, SharedDir, SkillsDir, SourceWorkspace, userLanesRoot, WorkflowFile,

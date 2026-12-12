@@ -19,7 +19,7 @@
 
 import type * as capsule from '@polyforge/pf-core/capsule';
 import type { driver } from '../../seams/index.ts';
-import type { Delivery } from '../../spawn/index.ts';
+import type { Delivery } from '../../../../harness/src/index.ts';
 import { Queue } from '../../supervise/index.ts';
 import type { Workflow } from './workflow.ts';
 

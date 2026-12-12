@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { HostResourcePoint, HostResources } from '@polyforge/shared';
+import type { HostResourcePoint, HostResources } from '../../../packages/contract/src/index.ts';
 import {
   addHistory, addReading, emptySeries, formatClock, limitNote, linePath, parseHostResources, readFailed, resourcesCopy, sinceNote,
 } from '../src/renderer/debug/resources-state.ts';

@@ -12,7 +12,7 @@
 import { dirname, join } from 'node:path';
 import { AihubClient, type ReadyItem } from '@polyforge/pf-core/aihub';
 import { DefaultProfile, LiveState, Plan, normalizeServer, type Config as FileConfig } from '@polyforge/pf-core/config';
-import { ERROR_CODES, protocol, wistatus, type api, type cli } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, protocol, wistatus, type api, type cli } from '../../../contract/index.ts';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import { PfError } from '@polyforge/kernel';
 import type { PullResult } from './pull.ts';

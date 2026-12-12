@@ -6,7 +6,8 @@
 // declaration order once the dispatch hands off done. The checks here are
 // shape only — what is written is the step's.
 
-import { go, marshal, GoRawJSON, type GoType, api, wistatus } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { go, marshal, type GoType, api, wistatus } from '../../../contract/index.ts';
 import { Relation } from '@polyforge/pf-core/aihub';
 import { WrappedError } from '@polyforge/kernel';
 import { jsonValid, unmarshalAny } from '../sessionjsonl/goio.ts';

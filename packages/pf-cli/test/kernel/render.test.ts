@@ -6,7 +6,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { decode, go } from '@polyforge/pf-core/contract';
+import { decode, go } from '../../../contract/index.ts';
 import { emit, finish, finishAs, finishOrRaw, itemList, MemorySearchHit, printJSON, printTable, renderMemories, truncate } from '../../src/render/index.ts';
 import { Sink } from './helpers.ts';
 

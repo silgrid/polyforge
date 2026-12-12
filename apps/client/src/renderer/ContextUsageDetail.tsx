@@ -1,7 +1,7 @@
 import type { CSSProperties } from 'react';
-import type { ContextUsage, UsageCategory } from '@polyforge/shared';
-import { harnessLabel } from '../shared/contract.ts';
-import type { Session } from '../shared/contract.ts';
+import type { ContextUsage, UsageCategory } from '../../../../packages/contract/src/index.ts';
+import { harnessLabel } from '../../../../packages/contract/src/index.ts';
+import type { Session } from '../../../../packages/contract/src/index.ts';
 import { contextLevel } from './context-level.ts';
 
 const tokenCount = new Intl.NumberFormat('zh-CN');

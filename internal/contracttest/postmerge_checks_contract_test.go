@@ -40,7 +40,7 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 		glob, cmd, _ := strings.Cut(s, "|")
 		if strings.Contains(cmd, "go run ./tools/affected-specs -run") {
 			found = true
-			if !confGlob(glob).MatchString("apps/client/src/renderer/App.tsx") || !confGlob(glob).MatchString("packages/shared/src/index.ts") {
+			if !confGlob(glob).MatchString("apps/client/src/renderer/App.tsx") || !confGlob(glob).MatchString("packages/contract/src/index.ts") {
 				t.Errorf("the affected-specs scoped_command must be selected by page and shared-package changes, its glob is %q", glob)
 			}
 		}

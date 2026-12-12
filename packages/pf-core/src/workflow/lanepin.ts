@@ -8,7 +8,7 @@
 // That reading goes once no unclaimed work item can carry such a pin (the store refuses to write one).
 
 import * as fs from 'node:fs';
-import type { LanePin } from '../contract/gen/api.ts';
+import type { LanePin } from '../../../contract/index.ts';
 import { join } from '../gostd/filepath.ts';
 import { contentHash, SourceInstalled } from './snapshot.ts';
 import { SourceWorkspace, loadLane, type LaneSet } from './laneset.ts';

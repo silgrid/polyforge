@@ -4,7 +4,7 @@
 // recently active sessions (pi-web's `modified`: the last history write or metadata update).
 // A filter never hides what it cannot judge (a session without a last-activity time) nor a
 // session the operator is using (open in a pane, running, or waiting for an answer).
-import type { Session } from '../shared/contract.ts';
+import type { Session } from '../../../../packages/contract/src/index.ts';
 
 export const defaultRecentDays = 15;
 export const maxRecentDays = 365;

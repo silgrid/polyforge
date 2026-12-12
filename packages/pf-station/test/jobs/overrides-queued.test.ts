@@ -5,7 +5,7 @@
 // by the re-read; the queued view composes the key as the overlay layer over the model sources.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { loadWorkspaceYAMLBytes } from '@polyforge/pf-core/config';
 import { T, bench, benchCell, json, landOverrides, tempDir, tickingClock, w79Lane, writeLane, type BenchCell } from './fakes.ts';
 

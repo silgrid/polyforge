@@ -7,7 +7,8 @@
 // pf-core gostd's.
 
 import type { FileHandle } from 'node:fs/promises';
-import { decode, go, GoJSONError, GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { decode, go, GoJSONError } from '../../../contract/index.ts';
 import { pathError } from '@polyforge/pf-core/gostd';
 
 // ---- Go strings -------------------------------------------------------------

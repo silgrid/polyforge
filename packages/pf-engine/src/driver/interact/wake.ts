@@ -6,7 +6,7 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { decode } from '@polyforge/pf-core/contract';
+import { decode } from '../../../../contract/index.ts';
 import { StatusBlocked as HandoffBlocked, isPass, endedWith, lastHandoff, read as readLedger, writesUnfinished } from '../../stepcall/index.ts';
 import type { Line } from '../../stepcall/index.ts';
 import { contractBlocked, snapshotContractMismatch } from '../prompt/index.ts';

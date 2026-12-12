@@ -14,7 +14,7 @@ import { chmod, mkdir, readFile, readdir, symlink, writeFile } from 'node:fs/pro
 import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseCandidate } from '@polyforge/pf-core/harness';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 import { procEnviron } from '../../src/runtime/proc/procinfo_linux.ts';
 import { daemonEnvAllowed } from '../../src/runtime/proc/env.ts';
 import { isStepEnvPfName } from '../../src/runtime/proc/stepenv.ts';

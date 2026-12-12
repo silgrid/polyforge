@@ -6,7 +6,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { CauseModelHung, CauseToolHung, type Sink, type Tracker } from '../../src/supervise/index.ts';
+import type { Sink } from '../../../harness/src/index.ts';
+import { CauseModelHung, CauseToolHung, type Tracker } from '../../src/supervise/index.ts';
 import { summarizeTool } from '../../src/supervise/tracker.ts';
 import { FixClock, HOUR, MIN, SEC, feedSignals, judgeAt, judgeNow, newTrackerAt, recordedStream, unix } from './helpers.ts';
 

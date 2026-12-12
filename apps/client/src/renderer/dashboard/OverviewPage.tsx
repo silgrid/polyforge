@@ -2,7 +2,7 @@
 // one small line under a block naming those it cannot yet (no dashed cell each), 异常汇总, 需要关注 (one row per work item, the host's order) and 项目分布 — or, 只看我的,
 // my numbers and 我的执行.
 import type { ReactNode } from 'react';
-import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '@polyforge/shared';
+import type { AttentionRow, DashboardOverview, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { countText, later, laterLine, machineLabel, reasonLabels, sinceText, spanText, stepText } from './model.ts';
 import type { ActiveTag, Later } from './model.ts';

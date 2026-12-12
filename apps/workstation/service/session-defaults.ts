@@ -1,6 +1,6 @@
 import { join } from 'node:path';
-import { claudeEfforts, piEfforts, providerLabel, readPicks, sameModel } from '@polyforge/shared';
-import type { Catalog, HarnessPicks, ModelRef } from '@polyforge/shared';
+import { claudeEfforts, piEfforts, providerLabel, readPicks, sameModel } from '../../../packages/contract/src/index.ts';
+import type { Catalog, HarnessPicks, ModelRef } from '../../../packages/contract/src/index.ts';
 import type { AccessCapability, Adapter } from './adapters/types.ts';
 import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';

@@ -4,7 +4,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import { EvPushFailed, EvPushPoisonedLocal } from '../../src/observe/events.ts';
 import type { PushFunc } from '../../src/observe/monitor.ts';

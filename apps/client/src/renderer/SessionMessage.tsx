@@ -1,7 +1,7 @@
 import { createContext, memo, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { MouseEvent, ReactNode } from 'react';
-import { errorText } from '../shared/contract.ts';
-import type { ImageAttachment, Message, ReplyStamp } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { ImageAttachment, Message, ReplyStamp } from '../../../../packages/contract/src/index.ts';
 import type { PendingPhase } from './pending-send.ts';
 import { dateMinute, formatDuration } from './format.ts';
 import { CopyButton } from './CopyButton.tsx';

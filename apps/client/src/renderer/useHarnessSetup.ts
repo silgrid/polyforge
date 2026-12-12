@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
-import type { Harness, HarnessInstallation, HarnessInstallations, HarnessNodeState, HarnessRegistry, PiExtensionsState, Transport } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { Harness, HarnessInstallation, HarnessInstallations, HarnessNodeState, HarnessRegistry, PiExtensionsState, Transport } from '../../../../packages/contract/src/index.ts';
 import { whenShown } from './poll.ts';
 import { invalidateSessionOptions } from './useSessionOptions.ts';
 

@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import {
   DefaultStepPark, KindResult, OutcomeOK, ParkKinds, ParkNotePrefix, StepParkKinds, VerbHandoff, append, parkKindOf, parkNote,
 } from '../../src/stepcall/index.ts';

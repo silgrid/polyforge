@@ -2,7 +2,7 @@
 // (polyforge#286 dev.29 E2). Go: internal/polyforge/daemon/paramsview.go queuedOverrideView (:94), queuedLaneOf
 // (:122) and queuedOverlayOf (:139). The params view itself (paramsViewRoute, queuedParamsView, paramsRow) is E3's.
 
-import { ERROR_CODES, protocol, type api } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, protocol, type api } from '../../../contract/index.ts';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import type * as config from '@polyforge/pf-core/config';
 import { stepModelSources } from '@polyforge/pf-core/config';

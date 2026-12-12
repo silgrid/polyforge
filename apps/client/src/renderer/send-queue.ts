@@ -1,5 +1,5 @@
 import { setPendingMessages } from '../shared/connection-status.ts';
-import type { ImageAttachment } from '../shared/contract.ts';
+import type { ImageAttachment } from '../../../../packages/contract/src/index.ts';
 
 /**
  * A session's messages waiting to be taken in, in the order the user sent them (SessionView.tsx sends them one at a

@@ -7,7 +7,7 @@ import type { Data } from './http.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
 import { msgAck, msgContacts, msgConversations, msgGroupCreate, msgGroupDelete, msgMessages, msgSend, projectsGet,
   whoami } from '@polyforge/pf-cli/verbs/admin';
-import { api } from '@polyforge/pf-core/contract';
+import { api } from '../../../packages/contract/index.ts';
 import { whoamiOf, whoamiUnsupported } from './projects.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled, wire } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';

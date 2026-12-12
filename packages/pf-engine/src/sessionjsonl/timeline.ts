@@ -14,7 +14,8 @@
 // or unknown line is skipped, and only an I/O failure is an error.
 
 import { open } from 'node:fs/promises';
-import { decode, go, GO_ZERO_TIME, type GoRawJSON, type protocol } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { decode, go, GO_ZERO_TIME, type protocol } from '../../../contract/index.ts';
 import { decodeGoString, goLen, parseRFC3339Nano, trimSpace, pathError } from '@polyforge/pf-core/gostd';
 import { fixDecoded, rawOf } from './goio.ts';
 import { blockList, bool, compactJSON, obj, recordOf, str, textBlock, type RawMap } from './contextusage.ts';

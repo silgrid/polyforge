@@ -6,7 +6,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ERROR_CODES, type protocol } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, type protocol } from '../../../contract/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import {
   EventRetryExhausted, FinishFailed, dropJob, FinishPaused, FinishWrapped, OBNeedsRecovery, busy, claim, close, hubUnavailable,

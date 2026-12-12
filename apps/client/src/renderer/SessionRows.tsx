@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { harnessLabel } from '../shared/contract.ts';
-import type { Session } from '../shared/contract.ts';
+import { harnessLabel } from '../../../../packages/contract/src/index.ts';
+import type { Session } from '../../../../packages/contract/src/index.ts';
 import { menuClosing } from './details-menu.ts';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';

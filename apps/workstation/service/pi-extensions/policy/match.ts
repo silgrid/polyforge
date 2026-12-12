@@ -9,7 +9,7 @@ export interface SegmentWords {
   readonly argv: readonly string[];
 }
 
-/** The segmenter: the step guard's parseCommandSegments (packages/pf-engine/stepagentassets/extensions/guard/rules.ts). */
+/** The matcher and the embedded guard must use the same parseCommandSegments. */
 export type Segmenter = (command: string, startDir: string) => readonly SegmentWords[];
 
 /** An action with its globs (structurally the package's ExpandedAction). */

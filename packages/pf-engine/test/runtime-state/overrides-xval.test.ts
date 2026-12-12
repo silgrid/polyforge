@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import { StepOverride, StepOverrides, writeStepOverrides } from '@polyforge/pf-core/capsule';
 import {
   applyStepOverrideTurn, mergedStepOverrides, newRuntimeCore, pendingOverridesFile, pendingStepOverrides, readPendingOverrides,

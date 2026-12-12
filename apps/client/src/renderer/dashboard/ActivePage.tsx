@@ -7,7 +7,7 @@
 // current step — when its live summary names its start — has run longer than stepOverdueMinutes. A row without a live
 // summary says why: its machine's version sends none, or the AIHub predates the view.
 import { useEffect } from 'react';
-import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '@polyforge/shared';
+import type { DashboardActive, DashboardLens, DashboardOverview, DashboardProject, DashboardStatus, Row } from '../../../../../packages/contract/src/index.ts';
 import { statusLabel, stepLabel } from '../WorkStepPreview.tsx';
 import { Button } from '../ui/index.ts';
 import { ItemDetail } from './ItemDetail.tsx';

@@ -3,7 +3,7 @@
 // its first sentence), the search, the latest used first and a deleted workspace's history last.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Session } from '../src/shared/contract.ts';
+import type { Session } from '../../../packages/contract/src/index.ts';
 import { pickerRows, readableTitle } from '../src/renderer/pane-picker.ts';
 
 test('a first message reads as its first sentence without Markdown, links or paths', { timeout: 5_000 }, () => {

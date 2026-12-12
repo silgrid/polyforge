@@ -8,7 +8,7 @@
 
 import { join } from 'node:path';
 import { RecalledMemoriesJSON } from '@polyforge/pf-core/capsule';
-import { go, marshalIndent, type GoType, type api } from '@polyforge/pf-core/contract';
+import { go, marshalIndent, type GoType, type api } from '../../../../contract/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { writeAsync, errorText } from '@polyforge/kernel';
 import { RecalledMemory, type JobCore, type RuntimeCore } from './core.ts';

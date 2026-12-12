@@ -5,7 +5,7 @@
 // per-ticket overlay, the workspace yaml, or the lane default). Read-only;
 // the write is `pf override --step <id> --param`.
 
-import { protocol } from '@polyforge/pf-core/contract';
+import { protocol } from '../../../../contract/index.ts';
 import type { Verb } from '../../kernel/command.ts';
 import { type Writer } from '../../kernel/flag.ts';
 import { goQuote, padRunes } from '@polyforge/pf-core/gostd';

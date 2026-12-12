@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { useAfterOutage } from './after-outage.ts';
 import { connectionLost } from './host-login.ts';
 import './paged-list.css';

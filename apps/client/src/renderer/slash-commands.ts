@@ -1,6 +1,6 @@
 // The composer's 「/」 palette (owner 2026-12-03, polyforge#286 dev.30): the page's own commands, the session's commands
 // the host lists (get_commands), and the palette's filter, ported from pi-web (components/ChatInput.tsx).
-import type { SessionCommand } from '@polyforge/shared';
+import type { SessionCommand } from '../../../../packages/contract/src/index.ts';
 
 /** A command the page runs itself: /compact through the message (the host compacts), /model and /new in the page. */
 export type BuiltinCommand = { name: 'compact' | 'model' | 'new'; description: string; source: 'builtin' };

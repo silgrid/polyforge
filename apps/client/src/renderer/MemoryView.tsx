@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType } from 'react';
-import { errorText } from '../shared/contract.ts';
-import { record } from '../shared/wire.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import { record } from '../../../../packages/contract/src/index.ts';
 import { ListEnd, usePagedRead } from './PagedList.tsx';
 import { ListNote } from './ReadFailure.tsx';
 import type { ListNoteProps } from './ReadFailure.tsx';

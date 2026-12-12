@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
-import type { Catalog, CatalogModel, HarnessPicks } from '@polyforge/shared';
+import type { Catalog, CatalogModel, HarnessPicks } from '../../../../packages/contract/src/index.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { pi } from '../adapters/pi.ts';
 import { readConfig } from '../config.ts';

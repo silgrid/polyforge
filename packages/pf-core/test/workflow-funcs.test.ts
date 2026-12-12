@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { api } from '../src/contract/index.ts';
-import { decode, encodeLine } from '../src/contract/gojson.ts';
-import { go, GoTyped, type GoType } from '../src/contract/gotype.ts';
+import { api } from '../../contract/index.ts';
+import { decode, encodeLine } from '../../contract/index.ts';
+import { go, GoTyped, type GoType } from '../../contract/index.ts';
 import {
   acceptanceCriteria, acceptanceItems, acceptanceSection, hasAcceptance, isAcceptanceHeading,
 } from '../src/workflow/acceptance.ts';

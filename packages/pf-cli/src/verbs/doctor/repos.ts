@@ -10,7 +10,7 @@
 // one remediation sentence, and a unit whose cover cannot be read is a skip
 // note — never a faked green. Warn-only; never writes, never fetches.
 
-import { wistatus } from '@polyforge/pf-core/contract';
+import { wistatus } from '../../../../contract/index.ts';
 import { join } from 'node:path';
 import { isRepoClone } from '@polyforge/pf-core/layout';
 import { asPfError, errorText } from '@polyforge/kernel';

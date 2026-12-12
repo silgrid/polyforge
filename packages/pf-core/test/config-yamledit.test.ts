@@ -12,7 +12,7 @@ import { test, type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import {
   StepLeafModels, StepLeafParams, editStepsYAML, isWorkspaceKey, leafName, parseModelList, parseStepKey, quotedList,
   stepLeafValue, stepValue, type StepKey,

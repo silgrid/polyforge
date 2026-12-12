@@ -1,5 +1,5 @@
 // What holds a host off maintenance, in the page's words: the 调试 panel's host holds and session rows (renderer/debug/).
-import type { HostHold, SessionHold } from '@polyforge/shared';
+import type { HostHold, SessionHold } from '../../../../packages/contract/src/index.ts';
 
 export const hostHoldLabels: Record<HostHold, string> = {
   writes: '有请求正在写入', harnesses: 'Harness 正在安装或更新', terminals: '终端在运行', claudeAccount: 'Claude 登录在进行',

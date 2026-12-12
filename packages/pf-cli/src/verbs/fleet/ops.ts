@@ -7,7 +7,7 @@
 // Reach: a data-plane read — refused inside a workflow step or a task agent (stepctx, before any request), and the
 // station's /aihub proxy refuses a step or task token; a step agent holds no AIHub key.
 
-import { api, decode, ERROR_CODES } from '@polyforge/pf-core/contract';
+import { api, decode, ERROR_CODES } from '../../../../contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { Op, RawJSON } from '../../kernel/op.ts';

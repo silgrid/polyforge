@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { delimiter, dirname, join } from 'node:path';
 import { setTimeout as pause } from 'node:timers/promises';
 import { after, test } from 'node:test';
-import type { Catalog } from '@polyforge/shared';
+import type { Catalog } from '../../../../packages/contract/src/index.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '../adapters/claude-subagents.ts';
 import { claudeCandidate, resolveClaudeModel } from '../claude-subagent-settings.ts';

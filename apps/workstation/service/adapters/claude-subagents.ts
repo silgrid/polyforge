@@ -1,6 +1,6 @@
 import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { claudeEfforts } from '@polyforge/shared';
+import { claudeEfforts } from '../../../../packages/contract/src/index.ts';
 import { polyforgeDataRoot } from '../pi-extensions/common.ts';
 
 /**

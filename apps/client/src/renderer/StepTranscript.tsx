@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { errorText } from '../shared/contract.ts';
-import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../shared/jobs-wire.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
+import type { TranscriptEntry, TranscriptPage, TranscriptRead } from '../../../../packages/contract/src/index.ts';
 import { whenShown } from './poll.ts';
 import { SafeSessionMarkdown } from './SafeSessionMarkdown.tsx';
 import { Button, ErrorDetail } from './ui/index.ts';

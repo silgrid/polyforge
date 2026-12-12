@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react';
-import type { InitResult, WorkspaceIndex } from '@polyforge/shared';
+import type { InitResult, WorkspaceIndex } from '../../../../../packages/contract/src/index.ts';
 import type { AccessPoint, BindingResult, Harness, ListFailure, PermissionChoice, PermissionPreset, ProjectCandidates, WorkspaceBinding,
-  WorkspaceDeregistered } from '../../shared/contract.ts';
+  WorkspaceDeregistered } from '../../../../../packages/contract/src/index.ts';
 import type { HarnessSetup } from '../useHarnessSetup.ts';
 import type { ThemeChoice } from '../ui/theme.ts';
 import type { ConnectionDraft, ConnectionEdit, ConnectionRef, ModelProbe, ModelProbeResult, SetModelsInput } from './connection-types.ts';

@@ -14,9 +14,8 @@ import * as fsp from 'node:fs/promises';
 import * as path from 'node:path';
 import { writeAsync, at, PfError, WrappedError, errorText } from '@polyforge/kernel';
 import { CapsuleJSON, DirWorkflows, Execution, ExecutionJSON, Identity, StepDone } from '@polyforge/pf-core/capsule';
-import {
-  ERROR_CODES, GoRawJSON, decode, go, marshal, marshalIndent, wistatus, type GoType, type api,
-} from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../../kernel/src/index.ts';
+import { ERROR_CODES, decode, go, marshal, marshalIndent, wistatus, type GoType, type api } from '../../../../contract/index.ts';
 import { ContractVersion, WorkflowFile, type ForeignSnapshot, type Lane } from '@polyforge/pf-core/workflow';
 import {
   TaskCarrierNamespace, TaskWIPNamespace, adoptCommit, commitPush, hasCommit, head, pushStoreRefs, taskRefName,

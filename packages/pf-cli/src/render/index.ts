@@ -4,7 +4,7 @@
 // is a per-verb renderer, falling back to pretty-printed JSON; errors are
 // the kernel's (run.ts renderError).
 
-import { decode, go, indent, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, indent, type GoType } from '../../../contract/index.ts';
 import { trimSpace } from '@polyforge/pf-core/gostd';
 import type { Writer } from '../kernel/flag.ts';
 import type { RawJSON } from '../kernel/op.ts';

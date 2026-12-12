@@ -6,8 +6,8 @@
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { marshal } from '../../src/contract/gojson.ts';
-import { go, type GoType } from '../../src/contract/gotype.ts';
+import { marshal } from '../../../contract/index.ts';
+import { go, type GoType } from '../../../contract/index.ts';
 import { asLoadError, ContractErrorType, type ContractError } from '../../src/workflow/contract.ts';
 import { bytesOf, type GoStr } from '../../src/workflow/gofs.ts';
 import { base, dir as goDir } from '../../src/gostd/filepath.ts';

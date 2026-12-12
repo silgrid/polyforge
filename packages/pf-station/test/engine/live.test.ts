@@ -3,7 +3,7 @@
 // execution file, the harness, model and effort from the dispatch's candidate, throttled from a rate-limit backoff.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import type { cli } from '@polyforge/pf-core/contract';
+import type { cli } from '../../../contract/index.ts';
 import type { Activity } from '@polyforge/pf-engine/observe';
 import { liveJob, type LiveRow } from '../../src/engine/live.ts';
 import type { ExecFace } from '../../src/watch/index.ts';

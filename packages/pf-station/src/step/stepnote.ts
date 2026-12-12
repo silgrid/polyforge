@@ -15,7 +15,8 @@
 import { createHash } from 'node:crypto';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
-import { ERROR_CODES, api, go, marshal, runnotes, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, api, go, marshal, runnotes, type GoType } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerJSON } from '../routes/index.ts';

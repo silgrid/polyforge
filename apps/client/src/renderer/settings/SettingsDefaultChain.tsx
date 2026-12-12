@@ -1,7 +1,7 @@
 import { useId, useRef, useState } from 'react';
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { effortLabel } from '@polyforge/shared';
-import { errorText } from '../../shared/contract.ts';
+import { effortLabel } from '../../../../../packages/contract/src/index.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
 import { ConfirmDialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';
 import { InlineAdd, useInlineGroup } from './inline.tsx';
 import { candidateEffort, candidateName, candidateText, connectedModels } from '../model-label.ts';

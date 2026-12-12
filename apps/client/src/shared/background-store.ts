@@ -1,6 +1,6 @@
-import type { BackgroundTask } from '@polyforge/shared';
+import type { BackgroundTask } from '../../../../packages/contract/src/index.ts';
 import { onHostNotice } from './page-stream.ts';
-import { backgroundTask } from './wire.ts';
+import { backgroundTask } from '../../../../packages/contract/src/index.ts';
 import { validId } from './pi-web.ts';
 
 /**

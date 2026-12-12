@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Signs the self-hosted distribution channels' single-file envelopes and computes key ids; reading one is
-// packages/shared/src/envelope.ts (its header holds the format), which verifyEnvelope wraps with Node's Ed25519. A
+// packages/contract/src/envelope.ts (its header holds the format), which verifyEnvelope wraps with Node's Ed25519. A
 // tree that runs this file carries that module and what it imports (versions.ts, release-order.mjs) beside it.
 //
 // CLI (exit 0 = ok, 1 = refused / invalid, 2 = usage):
@@ -13,7 +13,7 @@
 import { createHash, createPrivateKey, createPublicKey, sign, verify } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { checkPayload, EnvelopeError, maxEnvelopeBytes, readEnvelope } from '../../../packages/shared/src/envelope.ts';
+import { checkPayload, EnvelopeError, maxEnvelopeBytes, readEnvelope } from '../../../packages/contract/src/envelope.ts';
 
 const MAX_KEY_INPUT = 8192;
 const namePattern = /^[a-z][a-z0-9]{0,15}$/;

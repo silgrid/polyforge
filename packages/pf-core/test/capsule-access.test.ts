@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { marshal } from '../src/contract/index.ts';
+import { marshal } from '../../contract/index.ts';
 import { DirRuntimeState, SpawnJournalEntry, SpawnJournalFile, dispatchAccess, readSpawnJournal } from '../src/capsule/index.ts';
 
 const T = { timeout: 5_000 };

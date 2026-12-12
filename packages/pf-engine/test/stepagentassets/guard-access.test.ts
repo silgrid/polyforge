@@ -1,4 +1,4 @@
-// carries: packages/pf-engine/stepagentassets/extensions/guard/access.ts, packages/pf-engine/stepagentassets/extensions/guard/match.ts, packages/pf-engine/stepagentassets/extensions/guard/index.ts
+// carries: packages/harness/stepagentassets/extensions/guard/access.ts, packages/harness/stepagentassets/extensions/guard/match.ts, packages/harness/stepagentassets/extensions/guard/index.ts
 //
 // guard-access.test.ts: the step's access as the guard enforces it on a pi step (polyforge#286 dev.31
 // AUTH-STEP-RUN; auth-model §2.3). PF_STEP_ACCESS is the engine's compiled policy (@polyforge/harness/access
@@ -14,10 +14,10 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath } from "node:url";
 import { compileStep, matchCommand, expandActions, type Action } from "@polyforge/harness/access";
-import { createStepGuard } from "../../stepagentassets/extensions/guard/index.ts";
-import { ACCESS_BLOCKED, readAccessPolicy } from "../../stepagentassets/extensions/guard/access.ts";
-import { matchWith } from "../../stepagentassets/extensions/guard/match.ts";
-import { parseCommandSegments } from "../../stepagentassets/extensions/guard/rules.ts";
+import { createStepGuard } from "../../../harness/stepagentassets/extensions/guard/index.ts";
+import { ACCESS_BLOCKED, readAccessPolicy } from "../../../harness/stepagentassets/extensions/guard/access.ts";
+import { matchWith } from "../../../harness/stepagentassets/extensions/guard/match.ts";
+import { parseCommandSegments } from "../../../harness/stepagentassets/extensions/guard/rules.ts";
 import { PiSpawner } from "../../src/runtime/spawn/index.ts";
 import { cleanup, fakepiWrapper, procEnviron, tempDir, tokenOpts } from "../runtime-spawn/helpers.ts";
 import { gateCapsule, journalTo } from "../runtime-spawn/gates.ts";
@@ -144,10 +144,10 @@ test("an unreadable PF_STEP_ACCESS fails closed: every write and command is refu
 });
 
 test("match.ts is harness/src/access/match.ts byte for byte, and the guard matches the station's fixture as the station does", T, () => {
-	const copy = path.join(repoRoot, "packages/pf-engine/stepagentassets/extensions/guard/match.ts");
+	const copy = path.join(repoRoot, "packages/harness/stepagentassets/extensions/guard/match.ts");
 	const source = path.join(repoRoot, "packages/harness/src/access/match.ts");
 	assert.equal(fs.readFileSync(copy, "utf8"), fs.readFileSync(source, "utf8"),
-		"the guard's match.ts drifted: cp packages/harness/src/access/match.ts packages/pf-engine/stepagentassets/extensions/guard/match.ts");
+		"the guard's match.ts drifted: cp packages/harness/src/access/match.ts packages/harness/stepagentassets/extensions/guard/match.ts");
 	const fixture = JSON.parse(fs.readFileSync(path.join(repoRoot, "packages/harness/test/fixtures/access-commands.json"), "utf8")) as {
 		cases: { command: string; hits: string[] }[];
 	};

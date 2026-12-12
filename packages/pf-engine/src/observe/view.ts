@@ -2,7 +2,7 @@
 // projections for the status and watch faces (activity, live progress). Observe.activities / Observe.progress
 // (observe.ts) answer them.
 
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../contract/index.ts';
 
 /**
  * Go: Activity — one work item's owner-facing liveness reading (the ops status face): when its current dispatch

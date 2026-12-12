@@ -11,7 +11,7 @@
 // AnalyzeMessage/PromptMessage (D2), TaskSpawn (D10).
 
 import { pathEscape } from '@polyforge/pf-core/gostd';
-import { cli, decode, go, GoTyped, protocol, type GoType } from '@polyforge/pf-core/contract';
+import { cli, decode, go, GoTyped, protocol, type GoType } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../../kernel/op.ts';
 import { callEngine } from '../../transport/index.ts';

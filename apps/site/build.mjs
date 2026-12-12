@@ -11,7 +11,7 @@
 //        --public-key dev.pem --out DIR [--primary rc] [--dl-origin https://dl.polyforge.silgrid.ai]
 //        [--site-origin https://polyforge.silgrid.ai]
 // Every envelope ({key, payload, signature}) is verified with the public key under the one key name (dev; a test-channel
-// page: test) (tools/release/lib/envelope.mjs with packages/shared/src, in every tree that builds the page) before
+// page: test) (tools/release/lib/envelope.mjs with packages/contract/src, in every tree that builds the page) before
 // anything is read from it; the version, size, sha256 and file names on the pages and the values pinned in the install
 // scripts all come from the payloads. Download buttons use the fixed URL <dl>/channels/<channel>/<series>/latest
 // (series mac, android, linux-client/linux-amd64), and the Mac DMG's <dl>/channels/<channel>/mac/latest.dmg when the
@@ -24,7 +24,7 @@ import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from '
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { parseReleasePayloadVersion } from '../../packages/shared/src/release-order.mjs';
+import { parseReleasePayloadVersion } from '../../packages/contract/src/release-order.mjs';
 import { EnvelopeError, keyIdFor, verifyEnvelope } from '../../tools/release/lib/envelope.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));

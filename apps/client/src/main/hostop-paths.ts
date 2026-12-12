@@ -1,5 +1,5 @@
 import { posix } from 'node:path';
-import { releaseVersion } from '@polyforge/shared';
+import { releaseVersion } from '../../../../packages/contract/src/index.ts';
 
 export function hostOpPath(path: string, label: string): string {
   if (typeof path !== 'string' || !path.startsWith('/') || /[\x00-\x1f\x7f]/.test(path) || path.split('/').includes('..')) {

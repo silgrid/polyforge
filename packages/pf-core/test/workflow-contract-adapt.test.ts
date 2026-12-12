@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
-import { marshal } from '../src/contract/gojson.ts';
+import { marshal } from '../../contract/index.ts';
 import { ContractAdapters } from '../src/workflow/contract-adapt.ts';
 import { CodeContractRetired, CodeContractVersion, ContractVersion, MinContractVersion } from '../src/workflow/contract.ts';
 import { foreignSnapshot, load, type LoadResult } from '../src/workflow/load.ts';

@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/**, apps/client/src/renderer/settings-view.css, apps/workstation/service/settings-service.ts, apps/client/src/shared/workspace-wire.ts, apps/workstation/service/test/settings-station.ts
+// carries: apps/client/src/renderer/App.tsx, apps/client/src/renderer/SettingsView.tsx, apps/client/src/renderer/settings/**, apps/client/src/renderer/settings-view.css, apps/workstation/service/settings-service.ts, packages/contract/src/wire/client/workspace-wire.ts, apps/workstation/service/test/settings-station.ts
 import { execFileSync } from 'node:child_process';
 import { once } from 'node:events';
 import { chmodSync, copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';

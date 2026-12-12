@@ -1,6 +1,6 @@
-// carries: apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/useSessionOptions.ts, apps/client/src/renderer/session-model-controls.css, packages/shared/src/harness-options.ts
+// carries: apps/client/src/renderer/SessionModelControls.tsx, apps/client/src/renderer/SessionView.tsx, apps/client/src/renderer/useSessionOptions.ts, apps/client/src/renderer/session-model-controls.css, packages/contract/src/harness-options.ts
 import { test, expect } from '@playwright/test';
-import type { HarnessOptions, HarnessPicks } from '@polyforge/shared';
+import type { HarnessOptions, HarnessPicks } from '../../../packages/contract/src/index.ts';
 
 for (const size of [{ width: 1440, height: 980 }, { width: 390, height: 844 }]) {
   test(`Composer model and Effort at ${size.width}px`, async ({ page, request }, info) => {

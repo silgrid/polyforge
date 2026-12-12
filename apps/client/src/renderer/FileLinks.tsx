@@ -1,6 +1,6 @@
 import { createContext, useContext, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { fileLinkName, ownWwwAddress, resolveFileLink } from './file-link.ts';
 import type { FileLinkTarget, FileMatch, FileSearchResult, WorkspaceSearchResult } from './file-link.ts';
 import { useOpenInFiles } from './open-in-files.ts';

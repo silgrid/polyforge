@@ -2,8 +2,8 @@ import { createHash, randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync,
   truncateSync, writeFileSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
-import { contextUsage, readPicks, usageStats } from '@polyforge/shared';
-import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '@polyforge/shared';
+import { contextUsage, readPicks, usageStats } from '../../../packages/contract/src/index.ts';
+import type { ContextUsage, HarnessPicks, SubagentRun, SubagentWorktree, ToolArgs, ToolDiff, UsageStats } from '../../../packages/contract/src/index.ts';
 import { HttpError, record } from './http.ts';
 import { isProfile, isProject } from './data-scope.ts';
 import type { Data } from './http.ts';

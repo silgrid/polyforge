@@ -12,10 +12,10 @@
 
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
-import type { protocol } from '@polyforge/pf-core/contract';
+import type { protocol } from '../../../../contract/index.ts';
 import { at as crashAt, WrappedError } from '@polyforge/kernel';
 import type { driver } from '../../seams/index.ts';
-import type { Delivery } from '../../spawn/index.ts';
+import type { Delivery } from '../../../../harness/src/index.ts';
 import type { WakeUp } from '../../supervise/index.ts';
 import { ownerMessageText, type RelayRun } from '../prompt/index.ts';
 import {

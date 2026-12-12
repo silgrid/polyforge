@@ -4,17 +4,8 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  CauseToolHung,
-  type Sink,
-  Tracker,
-  WaitFormSleep,
-  WaitFormWait,
-  defaultSilence,
-  fillDefaults,
-  judge,
-  type Snapshot,
-} from '../../src/supervise/index.ts';
+import type { Sink } from '../../../harness/src/index.ts';
+import { CauseToolHung, Tracker, WaitFormSleep, WaitFormWait, defaultSilence, fillDefaults, judge, type Snapshot } from '../../src/supervise/index.ts';
 import { summarizeTool } from '../../src/supervise/tracker.ts';
 import {
   detectWaitBuiltinCall,

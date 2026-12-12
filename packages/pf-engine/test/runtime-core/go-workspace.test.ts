@@ -9,7 +9,7 @@ import { stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import {
   FinishPaused, FinishWrapped, checkBundle, claim, coreSeams, loadWorkspace, refusedBundles, start, stop,

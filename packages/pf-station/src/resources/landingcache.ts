@@ -9,7 +9,7 @@
 
 import { performance } from 'node:perf_hooks';
 import { parseRFC3339Nano } from '@polyforge/pf-core/gostd';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 
 /** Go: a copy of the projection — its keys slice copied (nil when empty, as append(nil, keys...) answers). */
 function copyOf(lock: api.LeaseProjection): api.LeaseProjection {

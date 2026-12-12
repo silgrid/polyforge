@@ -11,7 +11,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { decode, GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { decode } from '../../../contract/index.ts';
 import {
   CauseGateFailRewind,
   CauseGateFailVerdict,

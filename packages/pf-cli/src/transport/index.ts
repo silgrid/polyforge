@@ -8,7 +8,8 @@
 // interface.md §2.
 
 import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/pf-core/aihub';
-import { api, decode, go, GoRawJSON, marshal } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { api, decode, go, marshal } from '../../../contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';
 import type { EngineTransport, RawJSON } from '../kernel/op.ts';
 import { goQuote, trimSpace } from '@polyforge/pf-core/gostd';

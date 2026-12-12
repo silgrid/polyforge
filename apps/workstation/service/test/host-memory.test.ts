@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { sse } from '../../../client/src/shared/wire.ts';
+import { sse } from '../../../../packages/contract/src/wire/client/wire.ts';
 import { createEventStreams } from '../event-stream.ts';
 import { memoryLimitMiB, oomKillCount, watchHostMemory } from '../host-memory.ts';
 import type { HostMemoryFrame } from '../host-memory.ts';

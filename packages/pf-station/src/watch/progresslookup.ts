@@ -14,7 +14,7 @@
 // Reach: GET /jobs/{wi}/artifact refuses a step token DAEMON-403 (Go stepOriginRefusal); a task token and the user
 // face read. The relay runs on the Cell's own signed machine face: no credential leaves the station.
 
-import { ERROR_CODES, api, decode, marshal, protocol, wistatus } from '@polyforge/pf-core/contract';
+import { ERROR_CODES, api, decode, marshal, protocol, wistatus } from '../../../contract/index.ts';
 import { asPfError, PfError, errorText } from '@polyforge/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { stepOriginRefusal } from '../guard/index.ts';

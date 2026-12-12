@@ -23,7 +23,7 @@ import assert from 'node:assert/strict';
 import { chmodSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { repoRoot } from '../scripts/gen-contract.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 import {
   bundles, composeCandidates, composeStepParams, composeStepParamsWithOverlay, isPlaceholder,
   missingTaskModelsError, normalizeModels, resolveSteps, stepModelSources, stepParamSources, stepResolutionHarnesses,
@@ -32,7 +32,7 @@ import {
 import { loadWorkspaceYAML, type WorkspaceConfig } from '../src/config/wsyaml.ts';
 import { LaneSet, load, type Lane, type LoadResult } from '../src/workflow/index.ts';
 import { StepOverrides } from '../src/capsule/overrides.ts';
-import { decode } from '../src/contract/index.ts';
+import { decode } from '../../contract/index.ts';
 
 type Obj<T> = Record<string, T>;
 type Answer = Obj<unknown>;

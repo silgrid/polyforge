@@ -6,7 +6,7 @@
 // Reach: station code only; no route serves it and no step agent reaches it.
 
 import * as gostd from '@polyforge/pf-core/gostd';
-import { decode, go, type GoType } from '@polyforge/pf-core/contract';
+import { decode, go, type GoType } from '../../../contract/index.ts';
 import type { RecalledMemory } from '@polyforge/pf-engine/runtime/state';
 import type { StepHub } from './types.ts';
 

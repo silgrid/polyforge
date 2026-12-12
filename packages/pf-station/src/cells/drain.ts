@@ -28,7 +28,7 @@ import { createHash } from 'node:crypto';
 import { DefaultProfile, normalizeServer } from '@polyforge/pf-core/config';
 import { at as crashAt, PfError, asPfError, errorText } from '@polyforge/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import type { CellCore } from './core.ts';
 import { readEffective, readIdentity, writeEffective, writeIdentity } from './files.ts';
 import { heartbeatRequest } from './heartbeat.ts';

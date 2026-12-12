@@ -1,5 +1,5 @@
 {
-  "comment": "The work-item main statuses and every legal transition (polyforge#346 STATE-MODEL). The one source the Go hub (internal/aihub/core/wistatus.go, internal/common/api) and the TS contract (packages/pf-core/src/contract/wistatus.ts, packages/shared/src/wi-status.ts) are tested against. from \"\" is a create. A pair not listed is refused CORE-409 ILLEGAL_TRANSITION.",
+  "comment": "The work-item main statuses and every legal transition (polyforge#346 STATE-MODEL). The one source the Go hub (internal/aihub/core/wistatus.go, internal/common/api) and the TS contract (packages/contract/src/contract/wistatus.ts, packages/contract/src/wi-status.ts) are tested against. from \"\" is a create. A pair not listed is refused CORE-409 ILLEGAL_TRANSITION.",
   "statuses": [
     {
       "value": "draft",

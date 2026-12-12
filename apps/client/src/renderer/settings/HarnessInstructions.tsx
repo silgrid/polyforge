@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
-import { errorText, harnessLabel } from '../../shared/contract.ts';
-import type { Harness } from '../../shared/contract.ts';
-import { object } from '../../shared/wire.ts';
+import { errorText, harnessLabel } from '../../../../../packages/contract/src/index.ts';
+import type { Harness } from '../../../../../packages/contract/src/index.ts';
+import { object } from '../../../../../packages/contract/src/index.ts';
 import { connectionLost, HostError, hostJson } from '../host-login.ts';
 import { usePhone } from '../mobile-shell.ts';
 import { Button, Help, ReadState, Section } from './ui.tsx';

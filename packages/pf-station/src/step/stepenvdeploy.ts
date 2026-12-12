@@ -10,7 +10,8 @@
 
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { ERROR_CODES, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, go, marshal, type GoType } from '../../../contract/index.ts';
 import { command, env as gitEnv } from '@polyforge/pf-engine/taskrepo';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import type { StepDeployAnswer } from '../envs/index.ts';

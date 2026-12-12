@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/HistoryImages.tsx, apps/client/src/renderer/history-images.ts, apps/client/src/renderer/history-images.css, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/SessionTools.tsx, apps/client/src/shared/wire.ts, apps/client/src/shared/contract.ts
+// carries: apps/client/src/renderer/HistoryImages.tsx, apps/client/src/renderer/history-images.ts, apps/client/src/renderer/history-images.css, apps/client/src/renderer/SessionMessage.tsx, apps/client/src/renderer/SessionTools.tsx, packages/contract/src/wire/client/wire.ts, packages/contract/src/wire/client/contract.ts
 // The history's pictures (owner 2026-12-04), on a desktop at 1280: an image sent with a message shows in the history
 // after a reload and zooms (ImageZoom.tsx); a tool result's picture shows in its card and zooms; a row an older host
 // wrote keeps 「[图片]」, and an image left out over a limit says why. Screenshots go to PF_HISTIMG_SHOTS when it is set

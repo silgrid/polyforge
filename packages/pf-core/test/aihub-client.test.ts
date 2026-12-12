@@ -15,8 +15,9 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync, mkdirSync, existsSync
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { repoRoot } from '../scripts/gen-contract.ts';
-import { decode, go, GoRawJSON, marshal } from '../src/contract/index.ts';
+import { repoRoot } from '../../contract/scripts/gen-contract.ts';
+import { GoRawJSON } from '../../kernel/src/index.ts';
+import { decode, go, marshal } from '../../contract/index.ts';
 import { AihubClient, AihubTransportError, LeaseJournal, LeaseJournalEntry } from '../src/aihub/index.ts';
 import { canonical, privateKeyFromSeed, publicKeyRaw } from '../src/machinesign/index.ts';
 import { createPublicKey, verify as edVerify } from 'node:crypto';

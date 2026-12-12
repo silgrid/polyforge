@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { envelopeLine } from '@polyforge/pf-core/contract';
+import { envelopeLine } from '../../../contract/index.ts';
 import { noIndex, runPf, scratch, startStation, type Seen } from '../verbs-file/helpers.ts';
 
 const T = { timeout: 20_000 };

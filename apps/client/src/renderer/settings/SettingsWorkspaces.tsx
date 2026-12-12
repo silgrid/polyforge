@@ -4,11 +4,11 @@
 // whose directory the workstation has not registered. 「＋ 添加工作空间」 at the list's end opens the sidebar's dialog
 // over 设置. A workspace reads as its host path.
 import { useEffect, useRef, useState } from 'react';
-import { newProjectName, takenProjects } from '@polyforge/shared';
-import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceIndex } from '@polyforge/shared';
-import type { BindingResult, ProjectCandidates } from '../../shared/contract.ts';
-import { errorText } from '../../shared/contract.ts';
-import { validProjectName } from '../../shared/workspace-wire.ts';
+import { newProjectName, takenProjects } from '../../../../../packages/contract/src/index.ts';
+import type { BindingConflict, BuiltinState, CellRef, InitResult, Workspace, WorkspaceIndex } from '../../../../../packages/contract/src/index.ts';
+import type { BindingResult, ProjectCandidates } from '../../../../../packages/contract/src/index.ts';
+import { errorText } from '../../../../../packages/contract/src/index.ts';
+import { validProjectName } from '../../../../../packages/contract/src/index.ts';
 import { aihubName, mappedProjects } from '../aihub-label.ts';
 import { InitResults, takenText } from '../WorkspaceAdd.tsx';
 import { Dialog, ErrorDetail, toast, useClosed } from '../ui/index.ts';

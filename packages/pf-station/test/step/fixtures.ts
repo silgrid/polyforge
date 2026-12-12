@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
-import { marshal } from '@polyforge/pf-core/contract';
+import { marshal } from '../../../contract/index.ts';
 import { ContractVersion, load } from '@polyforge/pf-core/workflow';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
 import { TokenRegistry, type Claims } from '@polyforge/pf-engine/token';

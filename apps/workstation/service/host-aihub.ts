@@ -1,6 +1,6 @@
 import { constants, fstatSync, openSync, readFileSync, closeSync } from 'node:fs';
 import { join } from 'node:path';
-import type { AihubAdmin, AihubState, DefaultCellIdentity } from '@polyforge/shared';
+import type { AihubAdmin, AihubState, DefaultCellIdentity } from '../../../packages/contract/src/index.ts';
 import { readCellConfig } from './cells.ts';
 import { record } from './http.ts';
 import type { Data } from './http.ts';

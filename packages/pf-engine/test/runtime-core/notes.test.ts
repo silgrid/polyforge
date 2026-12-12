@@ -3,7 +3,7 @@
 
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { api } from '@polyforge/pf-core/contract';
+import type { api } from '../../../contract/index.ts';
 import { FinishBlocked, FinishWrapped, markOpenNotes, start, stop } from '@polyforge/pf-engine/runtime/core';
 import { FakeHub, newTestRuntime } from './helpers.ts';
 

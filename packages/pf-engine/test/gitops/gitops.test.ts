@@ -29,7 +29,7 @@ import * as path from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { spawn } from 'node:child_process';
 import { PfError } from '@polyforge/kernel';
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../contract/index.ts';
 import {
   ErrEmptyHistory,
   clone,

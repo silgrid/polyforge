@@ -32,7 +32,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { decode, marshal, type protocol } from '@polyforge/pf-core/contract';
+import { decode, marshal, type protocol } from '../../../contract/index.ts';
 import { commitPush, type Opts } from '../../src/gitops/index.ts';
 import { Link, Queue } from '../../src/supervise/index.ts';
 import { EvPublished, EvPushFailed, newEventLog } from '../../src/observe/events.ts';

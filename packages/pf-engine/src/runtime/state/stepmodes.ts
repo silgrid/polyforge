@@ -10,7 +10,7 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { DirWorkflows, StepModesJSON } from '@polyforge/pf-core/capsule';
-import { go, marshal } from '@polyforge/pf-core/contract';
+import { go, marshal } from '../../../../contract/index.ts';
 import { humanMergeSteps, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { writeAsync, WrappedError } from '@polyforge/kernel';
 import { lanePresent, load as loadLane } from '@polyforge/pf-core/workflow';

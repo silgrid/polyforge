@@ -10,7 +10,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, test } from 'node:test';
-import type { Catalog } from '@polyforge/shared';
+import type { Catalog } from '../../../../packages/contract/src/index.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { readConfig } from '../config.ts';
 import type { Adapter } from '../adapters/types.ts';

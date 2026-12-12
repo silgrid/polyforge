@@ -17,8 +17,27 @@
 
 import { constants } from 'node:os';
 import type { Readable, Writable } from 'node:stream';
-import type { ExitInfo } from '@polyforge/pf-engine/spawn';
 import { LineReader, MaxLineBytes } from './lines.ts';
+
+/** ExitInfo describes how a derived process ended. */
+export interface ExitInfo {
+  /** the exit status (-1 when the process was killed by a signal) */
+  code: number;
+  /** names the terminating signal, "" when it exited normally */
+  signal: string;
+  /** the tail of the process's stderr (bounded), as it stands when the ExitInfo is read */
+  stderrTail: string;
+  /**
+   * When the ExitInfo was read, the copy of the process's stderr had not yet caught up with what the process left
+   * in its pipe (its drain bound passed first), so stderrTail may lack the process's last words.
+   */
+  stderrIncomplete: boolean;
+  /**
+   * When the ExitInfo was read, the stdout reader had not yet caught up with what the process left in its pipe
+   * (its drain bound passed first), so the process's last records may not have reached onRecord yet.
+   */
+  stdoutIncomplete: boolean;
+}
 
 /** Go stdoutDrainBound: how long the exit report waits, after the reap, for the stdout reader to catch up. */
 export const StdoutDrainMs = 5000;

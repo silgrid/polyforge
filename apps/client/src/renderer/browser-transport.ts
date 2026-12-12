@@ -1,4 +1,4 @@
-import type { Connection, Transport } from '../shared/contract.ts';
+import type { Connection, Transport } from '../../../../packages/contract/src/index.ts';
 import { PiWeb } from '../shared/pi-web.ts';
 import { clientApp } from './client-workstations.ts';
 import { loginRenewal, setPageRelogin } from './host-login.ts';

@@ -8,7 +8,8 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import * as capsule from '@polyforge/pf-core/capsule';
-import { ERROR_CODES, decode, go, marshal, type GoRawJSON, type GoType } from '@polyforge/pf-core/contract';
+import { type GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { HeavyLeaseGone, type HeavyAnswer, type HeavyDispatch } from '../resources/index.ts';
 import { answerError, answerJSON } from '../routes/index.ts';

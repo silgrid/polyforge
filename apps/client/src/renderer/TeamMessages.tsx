@@ -1,8 +1,8 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, CSSProperties, FormEvent, ReactNode } from 'react';
 import { createPortal } from 'react-dom';
-import { CommandOutcomeUnknown, errorText } from '../shared/contract.ts';
-import { isCount, randomUuid, record } from '../shared/wire.ts';
+import { CommandOutcomeUnknown, errorText } from '../../../../packages/contract/src/index.ts';
+import { isCount, randomUuid, record } from '../../../../packages/contract/src/index.ts';
 import { dateMinute } from './format.ts';
 import { ScopePicker, useScope } from './ScopePicker.tsx';
 import type { DataScope } from './ScopePicker.tsx';

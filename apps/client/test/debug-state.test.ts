@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import type { DebugSessionRow, DebugSnapshot } from '@polyforge/shared';
+import type { DebugSessionRow, DebugSnapshot } from '../../../packages/contract/src/index.ts';
 import {
   copyJson, debugIssues, debugVerdict, emptyServerReading, hostNow, parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed,
   pollStarted, streamState,

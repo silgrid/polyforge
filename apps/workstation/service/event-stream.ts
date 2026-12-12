@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
-import type { BackgroundTask, DebugStreams } from '@polyforge/shared';
+import type { BackgroundTask, DebugStreams } from '../../../packages/contract/src/index.ts';
 import type { SessionHost } from './host.ts';
 import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';

@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/host.ts apps/workstation/service/store.ts apps/workstation/service/tool-projection.ts apps/client/src/shared/wire.ts
+// carries: apps/workstation/service/host.ts apps/workstation/service/store.ts apps/workstation/service/tool-projection.ts packages/contract/src/wire/client/wire.ts
 import assert from 'node:assert/strict';
 import { mkdir, mkdtemp, readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate, setTimeout as delay } from 'node:timers/promises';
-import { agentEvent, historyTool, message } from '../../../client/src/shared/wire.ts';
+import { agentEvent, historyTool, message } from '../../../../packages/contract/src/wire/client/wire.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { coalesceMs, SessionHost } from '../host.ts';
 import { SessionStore } from '../store.ts';

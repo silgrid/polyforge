@@ -22,7 +22,7 @@
 // TS write lands are Go's.
 
 import { join } from 'node:path';
-import { go, protocol, type GoType, type api } from '@polyforge/pf-core/contract';
+import { go, protocol, type GoType, type api } from '../../../../contract/index.ts';
 import type { CancelIntent } from '@polyforge/pf-core/capsule';
 import type { LiveState, Plan } from '@polyforge/pf-core/config';
 import { Queue } from '@polyforge/pf-engine/supervise';

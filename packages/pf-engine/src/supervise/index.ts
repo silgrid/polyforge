@@ -34,16 +34,11 @@ export {
 } from './contract.ts';
 
 export {
-  type Granularity,
   GranularityToken,
   GranularityMessage,
-  type OutputKind,
   OutputThinking,
   OutputText,
   OutputToolCall,
-  type ExitInfo,
-  type Sink,
-  type Translator,
   defaultSilence,
 } from './translator.ts';
 

@@ -13,7 +13,8 @@
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as gostd from '@polyforge/pf-core/gostd';
 import * as stepmem from '@polyforge/pf-core/stepmem';
-import { ERROR_CODES, GoRawJSON, decode, go, marshal, type GoType } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
+import { ERROR_CODES, decode, go, marshal, type GoType } from '../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { answerError, answerErrorOf, answerJSON, type RouteRequest } from '../routes/index.ts';

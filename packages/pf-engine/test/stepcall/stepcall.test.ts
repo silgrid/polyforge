@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { appendFileSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { GoRawJSON } from '@polyforge/pf-core/contract';
+import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { AskKindMessage, type AskLine } from '@polyforge/pf-core/capsule';
 import {
   DefaultLanguage, HubAttrs, HubFile, HubGet, HubWrapAttrs, KindCall, KindResult, LangEN, LangZhCN, OutcomeOK, StatusDone, StatusRewind,

@@ -1,6 +1,6 @@
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
-import { claudeEfforts, readCandidate } from '@polyforge/shared';
-import type { Catalog } from '@polyforge/shared';
+import { claudeEfforts, readCandidate } from '../../../packages/contract/src/index.ts';
+import type { Catalog } from '../../../packages/contract/src/index.ts';
 import { CLAUDE_SUBAGENT_LIMIT, claudeSubagentsFile, isClaudeModelId, isClaudeSubagentLimit } from './adapters/claude-subagents.ts';
 import type { ClaudeSubagentSettings } from './adapters/claude-subagents.ts';
 import type { Data } from './http.ts';

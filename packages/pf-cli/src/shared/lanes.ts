@@ -7,7 +7,7 @@
 // is those lanes and the user lanes of the workspace the mapping maps it to.
 
 import type { Plan } from '@polyforge/pf-core/config';
-import { decode, go, type api, type cli as wire, type GoType, wistatus } from '@polyforge/pf-core/contract';
+import { decode, go, type api, type cli as wire, type GoType, wistatus } from '../../../contract/index.ts';
 import { CodeLaneMissing, LaneSet, pinnedLane, type Lane } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../kernel/context.ts';
 import type { EngineTransport } from '../kernel/op.ts';

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useState } from 'react';
-import type { Event } from '../shared/contract.ts';
+import type { Event } from '../../../../packages/contract/src/index.ts';
 
 /** A part of the reply that shows no text while the model writes it (contract.ts `activity`). */
 export type ActivityItem = { kind: 'thinking'; since: number } | { kind: 'toolcall'; toolName: string; id?: string; bytes: number };

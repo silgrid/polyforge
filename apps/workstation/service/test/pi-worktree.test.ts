@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/pi-worktree.ts apps/workstation/service/station.ts apps/workstation/service/pi-extensions.ts apps/workstation/service/tool-projection.ts apps/workstation/service/host.ts apps/workstation/service/adapters/pi.ts apps/client/src/shared/wire.ts
+// carries: apps/workstation/service/pi-worktree.ts apps/workstation/service/station.ts apps/workstation/service/pi-extensions.ts apps/workstation/service/tool-projection.ts apps/workstation/service/host.ts apps/workstation/service/adapters/pi.ts packages/contract/src/wire/client/wire.ts
 // SA4: an isolated Pi sub-agent's worktree on the host — its state and the owner's removal (temporary git repositories,
 // the record as the extension writes it), the checks before anything is touched, the route behind the session's auth,
 // and the worktree on the host's background_task and on the Agent call's tool row (saved in the history).
@@ -13,8 +13,8 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setImmediate } from 'node:timers/promises';
-import { subagentWorktree } from '@polyforge/shared';
-import { agentEvent, backgroundTask as pageTask, historyTool, subagentWorktreeState } from '../../../client/src/shared/wire.ts';
+import { subagentWorktree } from '../../../../packages/contract/src/index.ts';
+import { agentEvent, backgroundTask as pageTask, historyTool, subagentWorktreeState } from '../../../../packages/contract/src/wire/client/wire.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
 import { createPiAdapter } from '../adapters/pi.ts';
 import { SessionHost } from '../host.ts';

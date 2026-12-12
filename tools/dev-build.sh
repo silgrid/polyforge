@@ -57,7 +57,7 @@ if [[ -z $base ]]; then
   base=${tag#v}
 fi
 version=$(node --input-type=module -e '
-  import { localHostVersion, parseReleasePayloadVersion } from "./packages/shared/src/versions.ts";
+  import { localHostVersion, parseReleasePayloadVersion } from "./packages/contract/src/versions.ts";
   if (!parseReleasePayloadVersion(process.argv[2])) throw new Error("Invalid --min-client version");
   console.log(localHostVersion(process.argv[1], new Date()));
 ' "$base" "$min_client")

@@ -1,5 +1,5 @@
 {
- "comment": "Go values of the common/protocol constants and api.SessionFingerprint that @polyforge/pf-core/contract carries (polyforge#286 dev.29 CDEDUP). Written by PF_WRITE_CDEDUP_CONSTS=1 GOWORK=off go test ./conformance/go/cdedupxval.",
+ "comment": "Go values of the common/protocol constants and api.SessionFingerprint that @polyforge/contract/host carries (polyforge#286 dev.29 CDEDUP). Written by PF_WRITE_CDEDUP_CONSTS=1 GOWORK=off go test ./conformance/go/cdedupxval.",
  "protocol": {
   "FinishBlocked": "blocked",
   "FinishFailed": "failed",

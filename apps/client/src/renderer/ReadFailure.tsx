@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ListFailure } from '../shared/contract.ts';
+import type { ListFailure } from '../../../../packages/contract/src/index.ts';
 import { copyText } from './clipboard.ts';
 import { Button, ErrorDetail } from './ui/index.ts';
 import './read-failure.css';

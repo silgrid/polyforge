@@ -11,7 +11,7 @@
 // :989 EventRetryExhausted). D1e imports them from here instead of porting them again (the D1a precedent:
 // isTerminalStopReason lives in runtime/state's info.ts).
 
-import { ERROR_CODES } from '@polyforge/pf-core/contract';
+import { ERROR_CODES } from '../../../../contract/index.ts';
 import { PfError, asPfError } from '@polyforge/kernel';
 import type { token, runtime as seams } from '../../seams/index.ts';
 import { StatePaused, isTerminalStopReason, type JobCore, type JobState, type jobRecord } from '../state/index.ts';

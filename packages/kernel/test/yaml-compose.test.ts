@@ -8,12 +8,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import {
   AliasNode, Decoder, DoubleQuotedStyle, FlowStyle, FoldedStyle, LiteralStyle, MappingNode, ScalarNode, SequenceNode,
   SingleQuotedStyle, TaggedStyle, YAMLError, YAMLPanic, unmarshal, unmarshalNode, y, type Node,
 } from '../src/yaml/index.ts';
-import { repoRoot } from '../../pf-core/scripts/gen-contract.ts';
+const repoRoot = resolve(import.meta.dirname, '../../..');
 
 const bytes = (s: string) => new TextEncoder().encode(s);
 const root = (s: string): Node => unmarshalNode(bytes(s)).content[0]!;

@@ -1,9 +1,9 @@
 // The host's 管家 routes and a running work item's run view, read and written by the 运行态 panel and 设置 › AIHub.
 // Every route sits behind the host login like the other /api/polyforge routes: a step agent holds no host login, so it
 // reaches none of them.
-import { cellNamePattern, projectNamePattern } from '@polyforge/shared';
-import { record } from '../shared/wire.ts';
-import { isoTime, validStep } from '../shared/jobs-wire.ts';
+import { cellNamePattern, projectNamePattern } from '../../../../packages/contract/src/index.ts';
+import { record } from '../../../../packages/contract/src/index.ts';
+import { isoTime, validStep } from '../../../../packages/contract/src/index.ts';
 import { hostJson } from './host-login.ts';
 import type { DagStep } from './workflow-dag.tsx';
 

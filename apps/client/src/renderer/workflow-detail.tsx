@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { usePhone } from './mobile-shell.ts';
 import { BackIcon } from './ui/icons.tsx';
-import { errorText } from '../shared/contract.ts';
+import { errorText } from '../../../../packages/contract/src/index.ts';
 import { connectionLost, writeRefused } from './host-login.ts';
 import { Button, Dialog, EmptyState, ErrorDetail, toast, useClosed } from './ui/index.ts';
 import { changeInstalled, readFactoryDiff, readWorkflow } from './workflow-client.ts';

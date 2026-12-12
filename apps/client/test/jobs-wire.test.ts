@@ -4,8 +4,8 @@ import test from 'node:test';
 import {
   jobDetail, jobDispatchChange, jobDispatchResult, jobDispatchView, jobExecution, jobList, jobTranscript, listFailure, parseCandidate,
   runningTask, taskElapsed, taskList, workflowSteps, workListing, workRow,
-} from '../src/shared/jobs-wire.ts';
-import { isCandidateParts } from '@polyforge/shared';
+} from '../../../packages/contract/src/index.ts';
+import { isCandidateParts } from '../../../packages/contract/src/index.ts';
 import { PiWeb } from '../src/shared/pi-web.ts';
 import { Workstation } from '../src/shared/workstation.ts';
 
@@ -134,7 +134,7 @@ test('detail pins the Cell and projects the real watch shape', async t => {
 });
 
 test('cards and watch carry the running step, in-flight model and context usage', () => {
-  // A step's context use in the session's shape (@polyforge/shared ContextUsage).
+  // A step's context use in the session's shape (@polyforge/contract ContextUsage).
   const context = { usedTokens: 68_600, contextWindow: 272_000, stats: { model: 'gpt-6.1-sol' } };
   assert.deepEqual(jobList({ pfPresent: true, cards: [{ ...card('lab'), model: 'pi:gpt-6.1-sol:high',
     context: { ...context, asOf: 'ignored' } }] }).jobs, [

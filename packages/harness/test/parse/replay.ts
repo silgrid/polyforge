@@ -3,7 +3,7 @@
 // The D15 replay's mapping of a real pi session's storage records (the session JSONL, not the RPC stream) to the
 // standard signals. Go keeps it test-only, and so does this port (no test seam enters product code, cut-list E-8).
 
-import type { Sink } from '@polyforge/pf-engine/supervise';
+import type { Sink } from '@polyforge/harness/parse';
 import { OutputText } from '@polyforge/pf-engine/supervise';
 import { goShapeFits, rawElements, rawMember } from '../../src/parse/gojson.ts';
 

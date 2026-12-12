@@ -214,10 +214,10 @@ ok 'retain：普通 RC 和开发号均按预期保留，且与 Python promoter �
   jq -e '\''.retained.mac == ["0.3.0-rc.10","0.3.0-rc.4","0.3.0-rc.4.dev.10","0.3.0-rc.4.dev.2","0.3.0-rc.4.dev.1"]'\'' "$root/retain.json"
   [[ $(jq -S .retained "$root/retain.json") == "$(jq -S .retained "$root/prune.json")" ]]' _ "$T/rc-retain" "$STAGE_MJS" "$ENV" "$T/key.pem" "$PF_CHANNEL"
 SV=$T/sv/apps
-mkdir -p "$SV" "$T/sv/tools/release/lib" "$T/sv/packages/shared"
+mkdir -p "$SV" "$T/sv/tools/release/lib" "$T/sv/packages/contract"
 cp -a "$APPS/site" "$SV/site"
 cp "$LIB/envelope.mjs" "$T/sv/tools/release/lib/"
-cp -a "$REPO/packages/shared/src" "$T/sv/packages/shared/"
+cp -a "$REPO/packages/contract/src" "$T/sv/packages/contract/"
 site_only() {   # site_only OUT [MIRROR]: stage.mjs site with SV's builder, stdin closed (no key can be read)
   node "$STAGE_MJS" site --mirror "${2:-$M}" --channel test --out "$1" --run 20261202T000001Z-test-site-0-3-0-dev-26 \
     --site-builder "$SV/site/build.mjs" --public-key "$T/pub.pem" < /dev/null

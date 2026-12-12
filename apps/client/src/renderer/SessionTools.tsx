@@ -1,11 +1,11 @@
 import { createContext, Fragment, memo, useContext, useId, useLayoutEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { ModelRef, SubagentRun, ToolArgs } from '@polyforge/shared';
-import type { History, HistoryNotice, Message } from '../shared/contract.ts';
+import type { ModelRef, SubagentRun, ToolArgs } from '../../../../packages/contract/src/index.ts';
+import type { History, HistoryNotice, Message } from '../../../../packages/contract/src/index.ts';
 import { CopyButton } from './CopyButton.tsx';
 import { HistoryImages } from './HistoryImages.tsx';
 import { noticeState, noticeTime, parseNotice } from './notice-card.ts';
-import { isRecord } from '../shared/wire.ts';
+import { isRecord } from '../../../../packages/contract/src/index.ts';
 import { SessionIcon } from './SessionIcon.tsx';
 import { WorkingLine } from './TurnActivity.tsx';
 import type { TurnActivity } from './TurnActivity.tsx';
