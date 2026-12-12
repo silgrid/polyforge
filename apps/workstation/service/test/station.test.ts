@@ -2756,40 +2756,6 @@ test('the station links the Bundle skill for the harness sessions at start and n
   assert.equal((await fs.lstat(join(home, '.claude', 'skills', 'polyforge'))).isDirectory(), true);
 });
 
-test('an outdated Mac app or image is reported in settings and the session list, and blocks harness installs and skill links', { timeout: 10_000 }, async t => {
-  const { root, config } = await setup(t);
-  const home = join(root, 'home');
-  const skill = join(root, 'components', 'releases', '11111111-1111-4111-8111-111111111111', 'station', 'skills', 'polyforge');
-  await mkdir(skill, { recursive: true });
-  await writeFile(join(skill, 'SKILL.md'), '---\nname: polyforge\n---\n');
-  await mkdir(home);
-  const previousHome = process.env.HOME;
-  process.env.HOME = home;
-  t.after(() => {
-    if (previousHome === undefined) delete process.env.HOME;
-    else process.env.HOME = previousHome;
-  });
-  const stationIssue = '需要更新 Mac 应用/主机镜像：fixture reason。';
-  const { raw } = await serve(t, { ...config, skill, stationIssue }, fakeAdapter().adapter);
-  const cookie = await stationCookie(raw);
-  const settings = await jsonOf(await raw('/api/settings', { headers: { cookie } }));
-  assert.equal(settings.issues.station, stationIssue);
-  assert.equal(settings.issues.skill, undefined);
-  assert.equal((await jsonOf(await raw('/api/sessions', { headers: { cookie } }))).stationIssue, stationIssue);
-  for (const body of [{ harness: 'pi' }, { harness: 'claude' }, { harness: 'pi', action: 'update' }]) {
-    const refused = await raw('/api/harnesses', { method: 'POST', headers: { cookie, 'content-type': 'application/json' },
-      body: JSON.stringify(body) });
-    assert.equal(refused.status, 409);
-    assert.deepEqual(await refused.json(), { error: stationIssue });
-  }
-  const { harnesses } = await jsonOf(await raw('/api/harnesses', { headers: { cookie } }));
-  assert.ok(harnesses.every((row: { state: string; updateStatus?: string }) => row.state !== 'installing' && row.updateStatus === undefined));
-  await assert.rejects(fs.lstat(join(home, '.local')), { code: 'ENOENT' });
-  for (const target of [join(home, '.claude', 'skills', 'polyforge'), join(home, '.pi', 'agent', 'skills', 'polyforge')]) {
-    await assert.rejects(fs.lstat(target), { code: 'ENOENT' });
-  }
-});
-
 test('session rows report their last activity as modified: the later of the history and metadata times', { timeout: 10_000 }, async t => {
   const { config, state, workspace } = await setup(t);
   const { api, raw } = await serve(t, config, fakeAdapter().adapter);

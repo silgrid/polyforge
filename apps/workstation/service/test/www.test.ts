@@ -65,7 +65,6 @@ async function station(t: TestContext, env: Record<string, string> = { PF_STATIO
     { path: demo, name: '演示', addedAt: '2026-12-08T00:00:00.000Z' }, { path: other, name: 'other', addedAt: '2026-12-08T00:00:00.000Z' }] }));
   const config = readConfig({ PF_STATION_PASSWORD: password, PF_STATION_ORIGIN: primary, PF_STATION_PORT: '30152',
     PF_STATION_STATE: state, PF_STATION_WORKSPACE: workspace, PF_STATION_PF: join(root, 'absent-pf'), ...env });
-  config.bootstrap = join(root, 'absent-bundle.mjs');
   const served = createStation(config, { pi: adapter, claude: adapter });
   served.server.listen(0, '127.0.0.1');
   later(t, () => served.close());

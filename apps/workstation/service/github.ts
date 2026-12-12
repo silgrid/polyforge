@@ -103,8 +103,6 @@ export type GitHubOptions = {
   state: string;
   /** The workstation root: ~/.local must lie outside it (session tools write there). */
   workspace: string;
-  /** An outdated Mac app or image (station-preflight.ts): HOME is off the data volume, so nothing is installed or stored. */
-  stationIssue?: string;
   home?: string;
   /** The environment gh's lookup and proxy variables come from. */
   env?: NodeJS.ProcessEnv;
@@ -114,7 +112,7 @@ export type GitHubOptions = {
   arch?: string;
 };
 
-export function createGitHub({ state, workspace, stationIssue, home = homedir(), env: baseEnv = process.env, request = fetch,
+export function createGitHub({ state, workspace, home = homedir(), env: baseEnv = process.env, request = fetch,
   timeouts: overrides = {}, platform = process.platform, arch: nodeArch = process.arch }: GitHubOptions) {
   const timeouts = { ...defaultTimeouts, ...overrides };
   const prefix = join(home, '.local');
@@ -137,7 +135,6 @@ export function createGitHub({ state, workspace, stationIssue, home = homedir(),
 
   /** Why this host cannot install gh or log in, if it cannot. */
   function issue(): string | undefined {
-    if (stationIssue) return stationIssue;
     if (!arch) return `此主机平台（${platform}/${nodeArch}）没有可安装的 gh。`;
     if (!isAbsolute(home) || contains(workspace, prefix) || contains(prefix, workspace)) return 'gh 的安装目录 ~/.local 必须在工作空间之外。';
   }

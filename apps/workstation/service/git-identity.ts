@@ -42,13 +42,9 @@ export type GitIdentityStatus = {
   default: { name?: string; email?: string };
   rules: GitIdentityRule[];
   manual: GitIdentityManual[];
-  /** Why this host takes no writes (an outdated Mac app or image keeps HOME off the data volume). */
-  issue?: string;
 };
 
 export type GitIdentityOptions = {
-  /** station-preflight.ts: HOME is off the data volume, so nothing is written under it. */
-  stationIssue?: string;
   home?: string;
   /** PATH's source (git is looked up on it). */
   env?: NodeJS.ProcessEnv;
@@ -178,7 +174,7 @@ export function withUserSection(text: string): string {
   return /^\s*\[\s*user\s*\]/im.test(text) ? text : `[user]\n${text}`;
 }
 
-export function createGitIdentity({ stationIssue, home = homedir(), env: baseEnv = process.env }: GitIdentityOptions = {}) {
+export function createGitIdentity({ home = homedir(), env: baseEnv = process.env }: GitIdentityOptions = {}) {
   const path = baseEnv.PATH?.split(':').filter(isAbsolute).join(':') || '/usr/local/bin:/usr/bin:/bin';
   // A fixed environment: no inherited GIT_*, no system config (it is not ours to show), no prompt.
   const env = { HOME: home, PATH: path, LC_ALL: 'C', GIT_CONFIG_NOSYSTEM: '1', GIT_TERMINAL_PROMPT: '0' };
@@ -258,7 +254,6 @@ export function createGitIdentity({ stationIssue, home = homedir(), env: baseEnv
     return {
       git: await gitState(), file: '~/.gitconfig', managedDir: `~/${managedDir}/`,
       default: { ...(name && { name }), ...(email && { email }) }, rules: ruleList, manual: manualList,
-      ...(stationIssue && { issue: stationIssue }),
     };
   }
 
@@ -339,7 +334,6 @@ export function createGitIdentity({ stationIssue, home = homedir(), env: baseEnv
   }
 
   async function act(input: Data, verify: () => void): Promise<GitIdentityStatus> {
-    if (stationIssue) throw new HttpError(409, stationIssue);
     const { action } = input;
     const current = await status();
     if (current.git.state !== 'ready') throw new HttpError(409, `此主机的 git 无法运行：${current.git.error}`);

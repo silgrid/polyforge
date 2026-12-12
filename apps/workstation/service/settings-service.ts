@@ -1,4 +1,4 @@
-import { execFile, spawn } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import { constants } from 'node:fs';
 import { access, lstat, open, realpath, stat } from 'node:fs/promises';
 import { isIP } from 'node:net';
@@ -6,7 +6,7 @@ import { homedir } from 'node:os';
 import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, hostResources } from '@polyforge/pf-core/config';
-import { releaseVersion, nameProviders, piEfforts } from '@polyforge/shared';
+import { nameProviders, piEfforts } from '@polyforge/shared';
 import type { Catalog } from '@polyforge/shared';
 import { piCatalog } from './adapters/pi-options.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
@@ -20,8 +20,6 @@ import { HttpError, record } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfEnv, PfRefusal, pfStatus, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
-import { updateChannels } from './host-info.ts';
-import { bundleBootstrap } from './supervisor.ts';
 
 const maxBytes = 4 * 1024 * 1024;
 const tierPattern = /^step_tiers\.([a-z][a-z0-9-]{0,39})$/;
@@ -43,7 +41,6 @@ const durationUnits: Record<string, number> = { ns: 1, us: 1e3, 'µs': 1e3, ms: 
 const candidatePattern = /^(pi|claude|codex):\S+$/;
 const registryUnavailable = '无法连接 Polyforge 服务，AIHub 列表不可用。';
 const cellConfigUnavailable = 'Polyforge 服务与主机须共享可写的 AIHub 配置目录。';
-const bundleIDPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 function text(value: unknown, max = 256): value is string {
   return typeof value === 'string' && value.length > 0 && value.length <= max && value.isWellFormed() && !/[\x00-\x1f\x7f]/.test(value);
@@ -398,49 +395,20 @@ async function readPiAuthorizations(): Promise<PiAuthorization[] | undefined> {
   }
 }
 
-function bundleVersion(value: unknown): value is string {
-  return text(value, 80) && releaseVersion.test(value);
-}
-
-async function installedBundle(state: string | undefined, bin: string) {
-  if (!state) return;
-  const root = join(state, 'components');
-  try {
-    const file = await open(join(root, 'selection.json'), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    try {
-      const info = await file.stat();
-      if (!info.isFile() || info.size > 8192) return;
-      const selection = parseJson(await file.readFile());
-      const current = record(selection?.current);
-      if (!bundleVersion(current?.version) || typeof current.id !== 'string' || !bundleIDPattern.test(current.id) ||
-          bin !== join(root, 'releases', current.id, 'bin/pf')) return;
-      const previous = record(selection?.previous)?.version;
-      return { current: current.version, previous: selection?.previous === null ? null : bundleVersion(previous) ? previous : undefined };
-    } finally { await file.close(); }
-  } catch { return; }
-}
-
 /** Only the authenticated workstation operator can read these management projections. */
-export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalogClaude, piConnectionNames, state, skillIssue,
-  stationIssue, engineIssue, onCellsChanged, bootstrap = bundleBootstrap }: {
-  /**
-   * `pf`: the station's pf; `bin`: the Bundle's pf path, which tells the installed Bundle (installedBundle); `selectPi`:
-   * the Pi to probe (harnesses.ts), undefined when there is none.
-   */
-  pf: Pf; bin: string; cwd: string; selectPi: () => string | undefined;
+export function createSettingsService({ pf: pfCalls, cwd, selectPi, catalogClaude, piConnectionNames, state, skillIssue,
+  engineIssue, onCellsChanged }: {
+  /** `pf`: the station's pf; `selectPi`: the Pi to probe (harnesses.ts), undefined when there is none. */
+  pf: Pf; cwd: string; selectPi: () => string | undefined;
   catalogClaude?: (cwd: string) => Promise<Catalog | null> | undefined; state?: string;
   /** Each managed Pi connection's name by its provider key (polyforge-<uuid>), so the Pi catalog names it. */
   piConnectionNames?: () => ReadonlyMap<string, string>;
   /** Why the Bundle's polyforge skill is not linked for the harness sessions (session-skills.ts), if it is not. */
   skillIssue?: () => Promise<string | undefined>;
-  /** The station's failed start precondition (an outdated Mac app or workstation image), shown as issues.station. */
-  stationIssue?: string;
   /** While the engine does not run, why (engine-state.ts), shown as issues.engine. */
   engineIssue?: () => string | undefined;
   /** Called after pf added a Cell, replaced its token or removed it, so the workspace index reads pf's Cells again. */
   onCellsChanged?: () => void;
-  /** The Bundle bootstrap whose `check` the update check runs; tests point it at a fake. */
-  bootstrap?: string;
 }) {
   const configured = isAbsolute(cwd) && !cwd.includes('\0');
   const env = pfEnv();
@@ -497,10 +465,10 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   }
 
   async function read() {
-    const [cellRead, tierRead, workflowRead, versionRead, piResult, claudeResult, piAuthorizations, bundle, skill] = await Promise.all([
+    const [cellRead, tierRead, workflowRead, versionRead, piResult, claudeResult, piAuthorizations, skill] = await Promise.all([
       settled(registry()), settled(hostConfig()), settled(lanes()), settled(pfVersion()), readPi(cwd, selectPi()),
       Promise.resolve().then(() => catalogClaude?.(cwd) ?? null).catch(() => null),
-      readPiAuthorizations(), installedBundle(state, bin), skillIssue?.(),
+      readPiAuthorizations(), skillIssue?.(),
     ]);
     const [cellDoc, tierDoc, workflowDoc, versionDoc] = [cellRead, tierRead, workflowRead, versionRead].map(docOf);
     const listed = cellsFrom(cellDoc);
@@ -526,7 +494,6 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       ...(piModels && { pi: piModels }), ...(claudeModels && { claude: claudeModels }),
     } : undefined;
     const issues = {
-      station: stationIssue,
       engine: engineIssue?.(),
       cells: cells ? undefined : '无法读取 AIHub 列表。',
       cellAdd: cellAdd.issue,
@@ -546,7 +513,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       ...(!tiers && { tiers: failure('主机默认回退链', tierRead, 'config list', registryTimeoutMs, '可读的主机默认回退链（items）') }),
       ...(!version && { version: failure('Polyforge 版本', versionRead, 'version', readTimeoutMs, '版本号（version）') }),
     };
-    return { cells, tiers, capacity, version, ...(bundle && { bundleVersion: bundle.current, bundlePreviousVersion: bundle.previous }), issues,
+    return { cells, tiers, capacity, version, issues,
       ...(Object.keys(failures).length && { failures }),
       canWriteTiers: Boolean(tiers && fileHash(tierDoc)), canWriteCapacity: Boolean(capacity && fileHash(tierDoc)), canWriteCells: Boolean(cells), canAddCells: Boolean(cellAdd.dir),
       ...native, harnessCatalogs, piAuthorizations };
@@ -555,48 +522,7 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
   // Concurrent view refreshes share bounded probes. Logout/request authorization
   // is checked per caller after the shared subprocesses finish.
   let reading: ReturnType<typeof read> | undefined;
-  let checking: ReturnType<typeof readComponents> | undefined;
-  let checkingNow: ReturnType<typeof readComponents> | undefined;
 
-  /**
-   * The Bundle channel's newest version (`bootloader check`); undefined on a host the Bundle does not run. From M stage 1
-   * answers it (launcher/README.md, M-design I4) and may refuse the newest release with `blocked`: `base-required` when
-   * it needs a newer base image than this one (`requiredBase`, its level), which no Bundle update brings: the image
-   * layer does (host-image.ts; the Mac's new app, a Linux host's installer --upgrade). `blockedMessage` says where.
-   */
-  const roomOf = (value: unknown) => {
-    const room = record(value);
-    return room && Number.isSafeInteger(room.needBytes) && Number.isSafeInteger(room.availableBytes) && (room.needBytes as number) > 0 &&
-      (room.availableBytes as number) >= 0 ? { needBytes: room.needBytes as number, availableBytes: room.availableBytes as number } : undefined;
-  };
-
-  async function readComponents(now: boolean) {
-    const bundle = await installedBundle(state, bin);
-    if (!bundle || !state) return;
-    const result = await new Promise<ReturnType<typeof record>>(resolveResult => {
-      execFile(bootstrap, now ? ['check', '--now'] : ['check'], {
-        cwd, env: { ...env, PF_STATION_STATE: state }, timeout: 42_000, maxBuffer: 8192, killSignal: 'SIGKILL', encoding: 'buffer',
-      }, (error, stdout) => resolveResult(error ? undefined : parseJson(stdout)));
-    });
-    if (result?.current !== bundle.current || !bundleVersion(result.latest) || typeof result.upgradable !== 'boolean') return;
-    // `channel`: the one `latest` is on; `staged`: stage 1's download of it (going on, or installed); `space`: the state
-    // volume had no room for it, so it is not downloaded (the health check says so too).
-    const answer = { ...bundle, latest: result.latest, upgradable: result.upgradable, kind: 'bundle' as const,
-      ...(typeof result.channel === 'string' && (updateChannels as readonly string[]).includes(result.channel) && { channel: result.channel }),
-      ...(result.upgradable === true && (result.staged === 'downloading' || result.staged === 'ready') && { staged: result.staged }),
-      ...(result.upgradable === true && roomOf(result.space) && { space: roomOf(result.space) }) };
-    // Stage 1 always names `blocked` (null when the release fits) and `requiredBase`; the dev.22–25 launcher neither.
-    const { blocked, requiredBase } = result;
-    if (blocked === undefined || blocked === null) return answer;
-    if (result.upgradable || typeof blocked !== 'string' || !/^[a-z][a-z0-9-]{0,63}$/.test(blocked)) return;
-    if (blocked !== 'base-required') {
-      return { ...answer, blocked, blockedMessage: `${result.latest} 暂时不能在应用内更新（${blocked}）。` };
-    }
-    if (typeof requiredBase !== 'number' || !Number.isSafeInteger(requiredBase) || requiredBase < 1) return;
-    // The image layer (host-image.ts, 设置 › 主机 › 此主机 ›「镜像版本」) brings a newer base; the page links there.
-    return { ...answer, blocked, requiredBase,
-      blockedMessage: `${result.latest} 需要 base level ${requiredBase} 的主机镜像，请先在 设置 › 主机 › 此主机 ›「镜像版本」更新镜像。` };
-  }
   /**
    * Writes the host default chain's whole candidate list (`[step_tiers]` `default`, the only row pf reads since
    * polyforge#316) against the list last read (`expected`, null for no row). pf stores no empty row: an empty list
@@ -875,20 +801,6 @@ export function createSettingsService({ pf: pfCalls, bin, cwd, selectPi, catalog
       reading ??= read().finally(() => { reading = undefined; });
       const result = await reading;
       verify();
-      return result;
-    },
-    /** `now`: stage 1 checks the channels now instead of answering its last check (the page's 「检查更新」, a changed channel). */
-    async checkComponents(verify: () => void, { now = false }: { now?: boolean } = {}) {
-      let result;
-      if (now) {
-        checkingNow ??= readComponents(true).finally(() => { checkingNow = undefined; });
-        result = await checkingNow;
-      } else {
-        checking ??= readComponents(false).finally(() => { checking = undefined; });
-        result = await checking;
-      }
-      verify();
-      if (!result) throw new HttpError(502, '无法读取主机版本或频道。');
       return result;
     },
     /**

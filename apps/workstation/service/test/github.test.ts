@@ -23,7 +23,7 @@ import { ghRelease } from './github-fixture.ts';
 const fakeGh = fileURLToPath(new URL('./fixtures/gh-fake.sh', import.meta.url));
 type Status = Awaited<ReturnType<ReturnType<typeof createGitHub>['status']>>;
 
-async function fixture(t: TestContext, { timeouts = {}, stationIssue }: { timeouts?: Partial<GitHubTimeouts>; stationIssue?: string } = {}) {
+async function fixture(t: TestContext, { timeouts = {} }: { timeouts?: Partial<GitHubTimeouts> } = {}) {
   const root = await mkdtemp(join(tmpdir(), 'pf-github-'));
   const home = join(root, 'home');
   const state = join(root, 'state');
@@ -31,7 +31,7 @@ async function fixture(t: TestContext, { timeouts = {}, stationIssue }: { timeou
   await Promise.all([mkdir(home), mkdir(state), mkdir(workspace)]);
   const release = ghRelease(fakeGh);
   const make = () => createGitHub({ state, workspace, home, env: {}, request: release.request, platform: 'linux', arch: 'x64',
-    stationIssue, timeouts: { stallMs: 1000, codeWaitMs: 5000, ...timeouts } });
+    timeouts: { stallMs: 1000, codeWaitMs: 5000, ...timeouts } });
   const github = make();
   later(t, () => rm(root, { recursive: true, force: true }));
   later(t, () => github.close());
@@ -282,18 +282,11 @@ test('logs out, and offers a local logout when GitHub cannot revoke the token', 
   await assert.rejects(github.act({ action: 'logout', revoke: true }, verify), (error: HttpError) => error.status === 400);
 });
 
-test('an outdated gh is reported, and an outdated image refuses installs and logins', async t => {
+test('an outdated gh is reported', async t => {
   const outdated = await fixture(t);
   await preinstall(outdated.home);
   await outdated.ctl('version', '2.80.0');
   assert.deepEqual((await outdated.github.status()).gh, { state: 'outdated', version: '2.80.0', minimum: '2.81.0' });
-
-  const image = await fixture(t, { stationIssue: '需要更新 Mac 应用/主机镜像：HOME（/home/node）不在主机状态目录 /var/lib/polyforge/station 内。' });
-  assert.equal((await image.github.status()).issue, '需要更新 Mac 应用/主机镜像：HOME（/home/node）不在主机状态目录 /var/lib/polyforge/station 内。');
-  for (const action of ['install', 'login']) {
-    await assert.rejects(image.github.act({ action }, verify), (error: HttpError) => error.status === 409 && error.message.startsWith('需要更新'));
-  }
-  assert.deepEqual(image.release.calls, []);
 });
 
 test('the station serves the GitHub routes to a signed-in page only', async t => {

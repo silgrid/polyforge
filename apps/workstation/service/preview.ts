@@ -464,11 +464,10 @@ const headerLines = (pairs: string[]) => {
 };
 
 /** A plain-text answer on an upgrade's socket, which then closes. */
-export function rawReply(socket: Duplex, status: number, message: string, headers: Record<string, string> = {}): void {
+export function rawReply(socket: Duplex, status: number, message: string): void {
   if (socket.destroyed) return;
   const body = Buffer.from(`${message}\n`);
-  const extra = Object.entries(headers).map(([name, value]) => `${name}: ${value}\r\n`).join('');
-  socket.end(`HTTP/1.1 ${status} ${statusText[status] ?? 'Error'}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.length}\r\n${extra}connection: close\r\n\r\n${body}`);
+  socket.end(`HTTP/1.1 ${status} ${statusText[status] ?? 'Error'}\r\ncontent-type: text/plain; charset=utf-8\r\ncontent-length: ${body.length}\r\nconnection: close\r\n\r\n${body}`);
 }
 
 const statusText: Record<number, string> = { 400: 'Bad Request', 401: 'Unauthorized', 403: 'Forbidden', 404: 'Not Found', 502: 'Bad Gateway', 503: 'Service Unavailable' };
