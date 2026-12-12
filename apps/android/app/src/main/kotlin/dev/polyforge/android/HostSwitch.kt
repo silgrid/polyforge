@@ -52,7 +52,7 @@ object HostSwitch {
 
     /** A device login that failed (the credential kept): the reason code; `message` is the sentence the app shows. */
     fun code(f: HostApi.Failure): String = when (f) {
-        is HostApi.Failure.Unreachable, is HostApi.Failure.Reconnecting -> "unreachable"
+        is HostApi.Failure.Unreachable -> "unreachable"
         is HostApi.Failure.Refused -> "refused"
         else -> "failed"
     }

@@ -67,7 +67,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
     private val stepMs = HashMap<Step, Long>()
     private var stepSince = 0L
     private var begun = 0L
-    private var note: String? = null
     private var gen = 0
     private var docGen = -1
     private var pagePhase = false
@@ -91,7 +90,6 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         current = 0
         stepMs.clear()
         begun = now(); stepSince = begun
-        note = null
         docGen = -1
         pagePhase = false
         pageFgMs = 0; fgSince = begun
@@ -107,12 +105,9 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
         if (outcome != Outcome.Loading || i < 0 || i == current) return
         val t = now()
         if (i > current) for (k in current until i) stepMs[steps[k]] = if (k == current) t - stepSince else 0L
-        current = i; stepSince = t; note = null
+        current = i; stepSince = t
         record("step ${s.key}")
     }
-
-    /** What the active step waits for (a 503 retry), null to clear. */
-    fun note(text: String?) { note = text }
 
     /** WebShell issued navigation `gen` for the page (load, reload): the page phase; a shown page loads again. */
     fun navigation(gen: Int) {
@@ -207,7 +202,7 @@ class PageLoad(private val now: () -> Long, val cfg: Config = Config()) {
             when {
                 i < current -> Row(s, Mark.DONE, stepMs[s], null)
                 i > current -> Row(s, Mark.PENDING, null, null)
-                else -> Row(s, Mark.ACTIVE, null, note ?: if (s == Step.DOWNLOAD) received?.let { "已收到 ${size(it)}${speed()?.let { v -> " · $v" } ?: ""}" } else null)
+                else -> Row(s, Mark.ACTIVE, null, if (s == Step.DOWNLOAD) received?.let { "已收到 ${size(it)}${speed()?.let { v -> " · $v" } ?: ""}" } else null)
             }
         }
         val pageMs = if (pagePhase) pageFgMs + (if (fg) t - fgSince else 0) else 0

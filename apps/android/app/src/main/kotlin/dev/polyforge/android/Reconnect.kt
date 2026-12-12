@@ -284,27 +284,6 @@ class ConnectionWatch(private val now: () -> Long, val cfg: Config = Config()) {
     }
 }
 
-/**
- * 503 remote-reconnecting (V station.ts: 对外访问 reconnecting while tailscaled restarts during a version switch, Retry-After
- * 2 s): retried under the same bar, honouring Retry-After (clamped 1–10 s), at most `capMs` in total; then the host's own
- * sentence is shown. One instance per wait; `reset` when a request got through.
- */
-class UnavailableRetry(private val now: () -> Long, private val capMs: Long = 60_000) {
-    private var since = 0L
-
-    /** The delay before the next attempt, or null when the total would pass the cap. */
-    fun next(retryAfterSec: Int?): Long? {
-        val t = now()
-        if (since == 0L) since = t
-        val delay = ((retryAfterSec ?: 2).coerceIn(1, 10)) * 1000L
-        return if (t + delay - since > capMs) null else delay
-    }
-
-    val waiting get() = since != 0L
-    val elapsedMs get() = if (since == 0L) 0L else now() - since
-    fun reset() { since = 0L }
-}
-
 /** ② background close delay (owner: 10 min by default, 1–60 min in 设置) and ③ 「后台保持连接」 (default off). */
 object BackgroundPolicy {
     const val DEFAULT_MINUTES = 10

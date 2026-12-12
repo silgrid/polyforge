@@ -12,10 +12,8 @@ class HostApiTest {
     private fun <T> ok(r: HostApi.Result<T>): T = (r as? HostApi.Result.Ok)?.value ?: throw AssertionError("expected Ok, got $r: ${(r as HostApi.Result.Err).failure.message}")
     private fun err(r: HostApi.Result<*>): HostApi.Failure = (r as? HostApi.Result.Err)?.failure ?: throw AssertionError("expected Err, got $r")
 
-    @Test fun aDirectHostsTlsRefusalNamesWhereToAddThePhone() {
-        val m = HostApi.Failure.Tls("https://203.0.113.10:8443").message
-        assertTrue(m, m.contains("「设置 › 主机 › 对外访问 › 手机」点「添加手机」")) // the host's settings since polyforge#314
-        assertEquals("主机的 HTTPS 证书无法验证，已拒绝连接。", HostApi.Failure.Tls("https://pf.tail1.ts.net").message)
+    @Test fun aTlsRefusalPointsToNoPairingWorkaround() {
+        assertEquals("主机的 HTTPS 证书无法验证，已拒绝连接。", HostApi.Failure.Tls().message)
     }
 
     @Test fun theManualScreenSaysWhereTheHostKeyShows() {
@@ -93,22 +91,6 @@ class HostApiTest {
         assertEquals("the key session ends", 1, h.sessions.size)
         assertTrue(api.removeSelf(c.credential.deviceId, c.session))
         assertTrue(h.devices.isEmpty())
-    }
-
-    @Test fun hostCaIsKeptOnlyWhenItsHashIsThePin() = FakeHost().use { h ->
-        val api = HostApi(h.origin)
-        assertTrue("a host without a CA of its own", err(api.hostCa(PinnedCa.pin(TestPki.caA))) is HostApi.Failure.NoHostCa)
-        h.caPem = TestPki.caPemA
-        assertEquals(TestPki.caA, ok(api.hostCa(PinnedCa.pin(TestPki.caA))))
-        assertTrue("another CA than the QR code's", err(api.hostCa(PinnedCa.pin(TestPki.caB))) is HostApi.Failure.CaMismatch)
-        h.caPem = "not a certificate"
-        assertTrue(err(api.hostCa(PinnedCa.pin(TestPki.caA))) is HostApi.Failure.Invalid)
-        val asked = h.seen.filter { it.path == "/api/devices/ca" }
-        assertTrue(asked.all { it.method == "GET" && !it.headers.containsKey("cookie") })
-    }
-
-    @Test fun olderHostHasNoCaRoute() = FakeHost(legacy = true).use { h ->
-        assertTrue(err(HostApi(h.origin).hostCa(PinnedCa.pin(TestPki.caA))) is HostApi.Failure.NoHostCa)
     }
 
     @Test fun unreachableAndNotPolyforge() {

@@ -343,7 +343,7 @@ object Bridge {
 }
 
 /**
- * CONN-BAR: the shell recovering the way to the host (ConnectionWatch's recovery, a 503 wait), as the page's connection
+ * CONN-BAR: the shell recovering the way to the host (ConnectionWatch's recovery), as the page's connection
  * bar hears it: each change once, and a new document (hello) the current value. `post` sends to the page's bridge.
  */
 class PageConnection(private val post: (String) -> Unit) {

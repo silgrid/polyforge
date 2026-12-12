@@ -186,14 +186,6 @@ class PageLoadTest {
         assertFalse(load.view()!!.slow)
     }
 
-    @Test fun aNoteTellsWhatTheStepWaitsFor() {
-        load.begin(listOf(PageLoad.Step.LOGIN, PageLoad.Step.DOWNLOAD, PageLoad.Step.START))
-        load.note("主机正在重新连接，稍后自动重试")
-        assertEquals("主机正在重新连接，稍后自动重试", load.view()!!.rows.first().detail)
-        load.navigation(1)
-        assertNull(load.view()!!.rows.first { it.step == PageLoad.Step.DOWNLOAD }.detail)
-    }
-
     @Test fun aReloadOfAShownPageShowsTheLoadingScreenAgain() {
         openTailnet(); load.marker(1, ready)
         load.navigation(2)
