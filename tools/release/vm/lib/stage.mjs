@@ -27,6 +27,8 @@
 //        uploaded byte for byte, never re-signed (the seed's .release.json is the same bytes); verified here with the
 //        public key (kind bundle, channel, version, platform linux/<arch>, the run's published), its components
 //        <dir>/<name>.zip must have the payload's sha256 and size and go to blobs/sha256/<sha256>
+//   {"kind":"native-host","platform":"linux/amd64","minClient":"…","file":"/abs/host.tar","envelope":"/abs/manifest.json"}
+//        a pre-signed native host: verify the tar and preserve both files under bundle/<platform-slug> on release or rc
 //   {"kind":"deps","file":"/abs/path","name"?:…}            (deps/amd64, pinned by an installer; no manifest)
 //   {"kind":"site","file":"/abs/path","path":"install-mac.sh"}   (home page file, replaced last)
 //   {"kind":"key","file":"/abs/public.pem","name":"dev.pem"}      (dl/keys/dev.pem, the one key of release, rc, dev; immutable)
@@ -55,6 +57,7 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { compareReleaseVersions, parseReleasePayloadVersion } from '../../../../packages/shared/src/release-order.mjs';
+import { nativeFilename, verifyNativeTar } from '../../../../apps/workstation/bundle/native-layout.mjs';
 
 export const KEEP_VERSIONS = 5;
 // The channels a release may publish: the public ones and the kit's rehearsal channel (pf-channel CHANNELS agrees).
@@ -63,7 +66,10 @@ export const CHANNELS = ['release', 'rc', 'dev', 'test'];
 // the first that has a mac envelope, so a page still builds while the preview channel has no Mac app yet.
 export const SITE_CHANNELS = ['release', 'rc', 'dev'];
 export const SITE_PRIMARY_ORDER = ['rc', 'release', 'dev'];
-export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base', 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk' };
+const NATIVE_PLATFORMS = { 'bundle/linux-amd64': 'linux/amd64', 'bundle/linux-arm64': 'linux/arm64' };
+export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base',
+  'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk',
+  ...Object.fromEntries(Object.keys(NATIVE_PLATFORMS).map(series => [series, 'native-host'])) };
 const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/', aihub: 'aihub/', installer: 'installer' };
 const ARCH_KINDS = new Set(['base', 'aihub']);   // one series per arch: <kind>/<arch>, payload platform linux/<arch>
 const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'file', 'size', 'sha256', 'components', 'platform', 'dmg', 'deploy']);
@@ -174,11 +180,30 @@ export function channelState(root, channel) {
   return { manifests, live, indexVersion: existsSync(index) ? decodePayload(readFileSync(index)).version : null };
 }
 
-/** Root-relative files a manifest payload needs: its file, a bundle's blobs, an installer's base and caddy pins, a mac DMG. */
+function nativeRef(channel, series, payload) {
+  const { schema, kind, version, platform, minClient, sha256 } = payload;
+  if (!['release', 'rc'].includes(channel) || payload.channel !== channel) fail('native-host channel mismatch');
+  if (schema !== 1 || kind !== 'native-host' ||
+      Object.keys(payload).sort().join() !== 'channel,kind,minClient,platform,published,schema,sha256,version') fail('invalid native-host schema');
+  if (!Object.hasOwn(NATIVE_PLATFORMS, series) || platform !== NATIVE_PLATFORMS[series]) fail('native-host platform mismatch');
+  if (!['stable', 'rc'].includes(parseReleasePayloadVersion(version)?.kind) || !parseReleasePayloadVersion(minClient)) fail('invalid native-host version or minClient');
+  if (typeof sha256 !== 'string' || sha256.length !== 64 || !/^[a-f0-9]+$/.test(sha256)) fail('invalid native-host SHA-256');
+  return `dl/channels/${channel}/${series}/${version}/${nativeFilename(version, platform.split('/')[1])}`;
+}
+
+function verifyNativeArtifact(path, payload) {
+  const { release } = verifyNativeTar(path, payload.sha256);
+  if (release.version !== payload.version || release.platform !== payload.platform || release.minClient !== payload.minClient) {
+    fail('native tar metadata mismatch (version, platform or minClient)');
+  }
+}
+
+/** Root-relative files a manifest needs; native-host signs only the digest, not a size. */
 export function refsOf(channel, series, payload) {
   const refs = {};
   const c = `dl/channels/${channel}`;
-  if (series.startsWith('bundle/')) for (const comp of payload.components) refs[`${c}/blobs/sha256/${comp.sha256}`] = [comp.sha256, comp.size];
+  if (Object.hasOwn(NATIVE_PLATFORMS, series)) refs[nativeRef(channel, series, payload)] = [payload.sha256];
+  else if (series.startsWith('bundle/')) for (const comp of payload.components) refs[`${c}/blobs/sha256/${comp.sha256}`] = [comp.sha256, comp.size];
   else refs[`${c}/${series}/${payload.file}`] = [payload.sha256, payload.size];
   if (series === 'mac' && payload.dmg) refs[`${c}/mac/${payload.dmg.file}`] = [payload.dmg.sha256, payload.dmg.size];
   if (series.startsWith('aihub/')) refs[`${c}/${series}/${payload.deploy.file}`] = [payload.deploy.sha256, payload.deploy.size];
@@ -273,10 +298,10 @@ async function build(args) {
   const state = channelState(o.mirror, channel);
   const c = `dl/channels/${channel}`;
   const upload = {};   // root-relative path -> {source?: path, bytes?: Buffer, sha256, size}
-  const addFile = (rel, source) => {
+  const addFile = (rel, source, verifiedSha256) => {
     const st = statSync(source);
     if (!st.isFile()) fail(`${source} is not a regular file`);
-    const entry = { source, sha256: sha256File(source), size: st.size };
+    const entry = { source, sha256: verifiedSha256 ?? sha256File(source), size: st.size, verifiedSha256 };
     const published_ = ledgerSha(rel);
     if (published_ === entry.sha256) return entry;          // already on the channel: not uploaded again
     if (published_ || everOther(rel, entry.sha256)) fail(`${rel}: the channel already has other bytes under this name`);
@@ -290,11 +315,24 @@ async function build(args) {
   };
 
   const payloads = {};   // series -> payload object
-  const signed = {};     // series -> envelope bytes signed elsewhere (bundle-envelope), uploaded as they are
+  const signed = {};     // series -> envelope bytes signed elsewhere, uploaded as they are
   const siteFiles = [];
   for (const item of input.items) {
     const name = item.name ?? (item.file ? basename(item.file) : null);
-    if (item.kind === 'bundle') {
+    if (item.kind === 'native-host') {
+      const series = Object.keys(NATIVE_PLATFORMS).find(s => NATIVE_PLATFORMS[s] === item.platform);
+      if (!series) fail('expected a supported native-host platform');
+      if (payloads[series]) fail(`two ${series} items`);
+      if (o['key-name'] !== 'dev') fail('native-host requires the channel key name dev');
+      const bytes = readFileSync(item.envelope);
+      const { payload, payloadBytes: raw } = verifyEnvelope(bytes, publicPem, { keyId, channel, version, kind: 'native-host' });
+      if (payload.minClient !== item.minClient || payload.published !== published) fail('native-host minClient or published mismatch');
+      const ref = nativeRef(channel, series, payload);
+      verifyNativeArtifact(item.file, payload);
+      addFile(ref, item.file, payload.sha256);
+      payloads[series] = payload;
+      signed[series] = { bytes, raw };
+    } else if (item.kind === 'bundle') {
       if (!['arm64', 'amd64'].includes(item.arch)) fail('bundle arch must be arm64 or amd64');
       const series = `bundle/${item.arch}`;
       if (payloads[series]) fail(`two ${series} items`);
@@ -442,7 +480,9 @@ async function build(args) {
     if (entry.bytes) writeFileSync(dest, entry.bytes, { flag: 'wx', mode: 0o644 });
     else copyFileSync(entry.source, dest);
     const bytes = readFileSync(dest);
-    items.push({ path: rel, sha256: sha256(bytes), size: bytes.length });
+    const digest = sha256(bytes);
+    if (entry.verifiedSha256 && digest !== entry.verifiedSha256) fail(`${rel}: staged native tar SHA-256 mismatch`);
+    items.push({ path: rel, sha256: digest, size: bytes.length });
   }
   // payloads/<series with / as ->-<file>: bundle-amd64-manifest-<v>.json and base-amd64-… must not share a name.
   for (const [rel, bytes] of Object.entries(payloadBytes)) {
@@ -546,7 +586,7 @@ async function site(args) {
 async function verifyTree(args) {
   const o = options(args, ['root', 'channel', 'envelope', 'public-key']);
   for (const name of ['root', 'channel', 'envelope', 'public-key']) if (!o[name]) fail(`--${name} is required`);
-  const { verifyEnvelope } = await import(pathToFileURL(o.envelope).href);
+  const { verifyEnvelope, keyIdFor } = await import(pathToFileURL(o.envelope).href);
   const pub = readFileSync(o['public-key']);
   const base = join(o.root, 'dl', 'channels', o.channel);
   let count = 0;
@@ -555,9 +595,12 @@ async function verifyTree(args) {
     if (lstatSync(full).isSymbolicLink()) fail(`${rel} is a symlink`);
     const m = /\/((manifest(?:-(.+))?|index)\.json)$/.exec(rel);
     if (!m || rel.includes('/blobs/')) continue;
-    const { payload } = verifyEnvelope(readFileSync(full), pub, { channel: o.channel, ...(m[3] ? { version: m[3] } : {}) });
-    count++;
     const s = relative(base, dirname(full));
+    const native = Object.hasOwn(NATIVE_PLATFORMS, s);
+    const { payload } = verifyEnvelope(readFileSync(full), pub, { channel: o.channel, ...(m[3] ? { version: m[3] } : {}),
+      ...(native ? { keyId: keyIdFor(pub, 'dev') } : {}) });
+    if (payload.kind === 'native-host' && !native) fail(`${rel}: not a supported native-host series`);
+    count++;
     if (m[2] === 'index') {
       if (payload.kind !== 'channel-index' || s !== '') fail(`${rel}: not a channel index`);
     } else if (SERIES[s]) {
@@ -567,7 +610,8 @@ async function verifyTree(args) {
       }
       for (const [ref, [sha, size]] of Object.entries(refsOf(o.channel, s, payload))) {
         const path = join(o.root, ref);
-        if (!existsSync(path) || statSync(path).size !== size || sha256File(path) !== sha) fail(`${rel}: ${ref} missing or wrong bytes`);
+        if (native) verifyNativeArtifact(path, payload);
+        else if (!existsSync(path) || statSync(path).size !== size || sha256File(path) !== sha) fail(`${rel}: ${ref} missing or wrong bytes`);
       }
     }
   }

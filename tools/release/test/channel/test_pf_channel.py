@@ -178,6 +178,37 @@ class Promote(unittest.TestCase):
         # Pointers are kept in pointers/ for revert.
         self.assertTrue(os.path.exists(r.path(f'pointers/{sha(files["dl/channels/test/mac/manifest.json"])}')))
 
+    def test_native_tar_reference_and_prune(self):
+        r = self.r
+        base = 'dl/channels/rc/bundle/linux-arm64'
+
+        def files(version):
+            tar = version.encode()
+            rel = f'{base}/{version}/polyforge-host-{version}-linux-arm64.tar'
+            record = envelope(dict(schema=1, kind='native-host', channel='rc', version=version,
+                                   published=T0, platform='linux/arm64', minClient='0.3.0-rc.5', sha256=sha(tar)))
+            return rel, {rel: tar, f'{base}/manifest-{version}.json': record, f'{base}/manifest.json': record}
+
+        version = '0.3.0-rc.5'
+        rel, upload = files(version)
+        for name, data in [(f'{base}/polyforge-host-{version}-linux-arm64.tar', upload[rel]),
+                           (rel, b'other bytes')]:
+            wrong = {path: body for path, body in upload.items() if path != rel}
+            wrong[name] = data
+            rc, _, err = call('promote', r.run(version, wrong, 'rc'), '--confirm', version)
+            self.assertEqual(rc, 1, err)
+            self.assertEqual(r.tree(), {})
+
+        for n in range(5, 12):
+            v = f'0.3.0-rc.{n}'
+            _rel, upload = files(v)
+            promote(r, r.run(v, upload, 'rc'), v)
+        rc, out, err = call('prune', 'rc', '--dry-run')
+        self.assertEqual(rc, 0, err)
+        self.assertEqual(set(json.loads(out)['delete']), {
+            path for n in (5, 6) for path in files(f'0.3.0-rc.{n}')[1] if not path.endswith('/manifest.json')
+        })
+
     def test_refuses_overwrite_of_any_published_file(self):
         r = self.r
         promote(r, r.run('0.0.1-dev.1', r.mac('0.0.1-dev.1')), '0.0.1-dev.1')
