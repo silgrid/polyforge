@@ -9,9 +9,10 @@ import { parseReleasePayloadVersion } from '../../packages/shared/src/release-or
 
 const kind = 'native-host';
 const keyName = 'dev';
+const platforms = ['linux/amd64', 'linux/arm64', 'darwin/arm64'];
 const selection = ['tar', 'channel', 'version', 'platform', 'min-client', 'public-key'];
 const usage = 'Usage: node tools/release/native-envelope.mjs sign|verify --tar TAR --channel release|rc --version V\n'
-  + '  --platform linux/amd64|linux/arm64 --min-client V --public-key PEM\n'
+  + `  --platform ${platforms.join('|')} --min-client V --public-key PEM\n`
   + '  sign: --sha256 HEX --published UTC --out FILE (private PEM on stdin)\n'
   + '  verify: --envelope FILE';
 
@@ -75,7 +76,7 @@ async function main([command, ...args]) {
   const { tar, version, platform, channel } = o;
   const minClient = o['min-client'];
   if (channel !== 'release' && channel !== 'rc') throw new Error('Expected channel release or rc');
-  if (platform !== 'linux/amd64' && platform !== 'linux/arm64') throw new Error('Expected a supported Linux platform');
+  if (!platforms.includes(platform)) throw new Error('Expected a supported native host platform');
   if (!['stable', 'rc'].includes(parseReleasePayloadVersion(version)?.kind) || !parseReleasePayloadVersion(minClient)) {
     throw new Error('Expected a stable or RC host version and a valid minClient version');
   }

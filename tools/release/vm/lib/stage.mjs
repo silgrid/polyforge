@@ -66,7 +66,7 @@ export const CHANNELS = ['release', 'rc', 'dev', 'test'];
 // the first that has a mac envelope, so a page still builds while the preview channel has no Mac app yet.
 export const SITE_CHANNELS = ['release', 'rc', 'dev'];
 export const SITE_PRIMARY_ORDER = ['rc', 'release', 'dev'];
-const NATIVE_PLATFORMS = { 'bundle/linux-amd64': 'linux/amd64', 'bundle/linux-arm64': 'linux/arm64' };
+const NATIVE_PLATFORMS = { 'bundle/linux-amd64': 'linux/amd64', 'bundle/linux-arm64': 'linux/arm64', 'bundle/darwin-arm64': 'darwin/arm64' };
 export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base',
   'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk',
   ...Object.fromEntries(Object.keys(NATIVE_PLATFORMS).map(series => [series, 'native-host'])) };
@@ -188,7 +188,8 @@ function nativeRef(channel, series, payload) {
   if (!Object.hasOwn(NATIVE_PLATFORMS, series) || platform !== NATIVE_PLATFORMS[series]) fail('native-host platform mismatch');
   if (!['stable', 'rc'].includes(parseReleasePayloadVersion(version)?.kind) || !parseReleasePayloadVersion(minClient)) fail('invalid native-host version or minClient');
   if (typeof sha256 !== 'string' || sha256.length !== 64 || !/^[a-f0-9]+$/.test(sha256)) fail('invalid native-host SHA-256');
-  return `dl/channels/${channel}/${series}/${version}/${nativeFilename(version, platform.split('/')[1])}`;
+  const [os, arch] = platform.split('/');
+  return `dl/channels/${channel}/${series}/${version}/${nativeFilename(version, arch, os)}`;
 }
 
 function verifyNativeArtifact(path, payload) {
