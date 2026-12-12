@@ -30,7 +30,7 @@ unit 的 `ExecStart` 固定走 `current/`；两者都在 `<状态>/host/hold` �
 
 开发版先准备 AIHub 嵌入页面（`make webui-build`），再运行 `tools/dev-build.sh host --min-client <版本>`；可指定 `--arch amd64|arm64`、`--base-version <版本>`（默认 HEAD 最近的版本 tag）、`--hostop <文件>`（默认调用仓库里的 hostop 构建）和 `--runtime-tarball <文件>`（省去下载，仍核对 `runtime.json` 的 SHA256）。它在当前 checkout 构建，不安装服务；提交字段是 HEAD，`workflows/` 与 skills 取自该提交。产物写入 `~/.polyforge/dev-builds/host/`，版本后缀为 `-local.YYYYMMDDTHHMM`（UTC）。先原子发布校验文件，再发布 tar；发现端只认同时有 tar 与 sidecar 的产物。同名构建失败，不覆盖；每个目标系统只留最新三对开发版。阶段 A 不提供 `dev-build.sh client`。
 
-在 Linux 构建机上给上述开发版命令加 `--os darwin --arch arm64 --pf-pty <文件> --runtime-tarball <文件>`：AIHub 以 `GOOS=darwin CGO_ENABLED=0` 交叉编译，PTY 由调用方提供，Node 使用本地 `node-v<版本>-darwin-arm64.tar.gz`。当前缓存没有真实 Darwin PTY 及经验证的 Node 官方摘要/归档，`runtime.json` 的 `sha256.darwin-arm64` 暂为 `null`；填入经验证的上游摘要前，开发入口会拒绝构建，不自动下载。测试的 Mach-O 头部桩不用于交付；Mac 安装和签名发版不由此入口提供。
+在 Linux 构建机上给上述开发版命令加 `--os darwin --arch arm64 --pf-pty <文件> --runtime-tarball <文件>`：AIHub 以 `GOOS=darwin CGO_ENABLED=0` 交叉编译，PTY 由调用方提供，Node 使用本地 `node-v<版本>-darwin-arm64.tar.gz`。开发入口按 `runtime.json` 的 `sha256.darwin-arm64` 校验官方归档，不自动下载。完整构建还需真实 Darwin PTY 助手。测试的 Mach-O 头部桩不用于交付；Mac 安装和签名发版不由此入口提供。
 
 本地测试：`node --test apps/workstation/bundle/native-package.test.mjs`。
 
