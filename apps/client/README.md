@@ -130,6 +130,12 @@ SSH 指纹和固定参数不能证明服务端登录 shell、命令钩子或 sud
 - 分块和主脚本一样放在 `assets/` 下、按内容哈希命名，主机的静态服务同样压缩并长期缓存；service worker 安装时只预缓存首屏文件，分块在第一次使用时缓存。
 - 测试：`test/lazy-views.spec.ts`（桌面：每个入口、占位、404、文件栏焦点、Mac 应用的添加远程主机）和 `test/mobile-lazy-views.spec.ts`（手机三档）。
 
+### Darwin 原生主机监督（仅主进程，未接入）
+
+`src/main/darwin-supervisor.ts` 由 Electron 主进程创建；不提供 preload、IPC、renderer 或步骤 agent 入口。接线方提供 `<状态>/host/hold` 路径，以及每次启动时从 `current` 取得的 AIHub、station 命令参数和环境。内核先拉起 AIHub，等回环 `/api/v1/me` 就绪再拉起 station。脚本只需创建或删除原有的 `hold`；创建后等待 station 退出再停 AIHub，删除后按原顺序启动。非预期退出按组件从 1 秒起倍增、最多 30 秒；5 分钟内累计第 3 次非预期退出调用 `onCrashLoop`，通知与菜单表现由接线方处理。
+
+接线方从既有主机操作流程提供同步 `hostOpActive`；`quit()` 在操作进行中返回 `false`，否则永久停止本实例，并在子进程按序退出后返回 `true`。它不读取或续跑操作记录，也不负责窗口、登录项或防睡眠。Linux 夹具见 `test/darwin-supervisor.test.ts`；当前应用仍按原方式启动本机主机，未进行 Mac 真机验证。
+
 ### macOS Apple Silicon（macOS 13+）
 
 在 `client/` 用 Node.js 22.12+ 构建本地测试 ZIP。在 Mac 上执行 `npm ci --include=dev` 和 `npm run package:mac`。打包脚本在 `.cache/` 中生成 ARM64 bundle，完成 ad-hoc 签名后再归档，输出 `release/polyforge-client_0.3.0_mac_arm64-adhoc.zip` 和对应的 blockmap，以及同一个 bundle 的 `release/polyforge-client_0.3.0_mac_arm64-adhoc.dmg` 和 `….dmg.sha256`（`sha256sum` 格式）。DMG 给浏览器下载用：卷名 Polyforge，里面是 `Polyforge.app` 和指向 `/Applications` 的链接，打开后把应用拖进「应用程序」；没有 `.DS_Store`（窗口大小、图标位置、背景图），Finder 按默认视图显示。zip 继续给 `install-mac.sh` 和应用内更新用。DMG 本身不签名，也不改变 Gatekeeper：ad-hoc 签名的应用从 DMG 拖装后，首次打开的拦截与 zip 版相同。打包最后把 zip 和 DMG 各自解开，与签名后的 bundle 逐项比对路径、权限、符号链接和内容，不一致就失败（`scripts/mac-dmg.mjs`）。macOS 上 DMG 由 `hdiutil` 生成（UDZO）。任一输出已存在时打包会退出。需要重建时，请使用单独的构建副本。

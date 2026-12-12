@@ -1,0 +1,197 @@
+import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test, type TestContext } from 'node:test';
+import { superviseDarwinHost } from '../src/main/darwin-supervisor.ts';
+
+type Service = 'aihub' | 'station';
+
+function fixture(t: TestContext, initiallyHeld = false, invalidCommand = false) {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval'] });
+  const dir = mkdtempSync(join(tmpdir(), 'darwin-supervisor-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const holdPath = join(dir, 'hold');
+  const hold = (enabled: boolean) => enabled ? writeFileSync(holdPath, '') : rmSync(holdPath, { force: true });
+  hold(initiallyHeld);
+  const calls: string[] = [];
+  const children = new Map<Service, EventEmitter>();
+  const probes: { resolve: (ready: boolean) => void; reject: (error: Error) => void }[] = [];
+  const alerts: string[] = [];
+  let activeOp = false;
+  const host = superviseDarwinHost({
+    holdPath,
+    command(service) {
+      if (invalidCommand) throw new TypeError('invalid argv');
+      return { file: service, args: [] };
+    },
+    hostOpActive: () => activeOp,
+    onCrashLoop: service => alerts.push(service),
+  }, {
+    spawn({ file }) {
+      const service = file as Service;
+      calls.push(`start:${service}`);
+      const child = Object.assign(new EventEmitter(), {
+        pid: 1,
+        kill(signal: string) { assert.equal(signal, 'SIGTERM'); calls.push(`stop:${service}`); return true; },
+      });
+      children.set(service, child);
+      return child;
+    },
+    probeHub: () => new Promise((resolve, reject) => { probes.push({ resolve, reject }); }),
+  });
+  function exit(service: Service) { assert.equal(children.get(service)?.emit('exit', 1), true); }
+  async function ready(value: boolean | Error = true) {
+    const answer = probes.shift();
+    assert.ok(answer, 'a readiness probe is pending');
+    if (value instanceof Error) answer.reject(value);
+    else answer.resolve(value);
+    await Promise.resolve();
+  }
+  return { calls, hold, exit, ready, alerts, host, tick: (ms = 200) => t.mock.timers.tick(ms),
+    activeOp: (active: boolean) => { activeOp = active; }, validCommand: () => { invalidCommand = false; } };
+}
+
+test('hold gates initial start, drains station before hub, and release restarts in readiness order', async t => {
+  const f = fixture(t, true);
+  f.tick();
+  assert.deepEqual(f.calls, []);
+  f.hold(false);
+  f.tick();
+  assert.deepEqual(f.calls, ['start:aihub']);
+  await f.ready(new Error('loopback disconnected'));
+  f.tick();
+  await f.ready(false);
+  assert.deepEqual(f.calls, ['start:aihub']);
+  f.tick();
+  await f.ready();
+  assert.deepEqual(f.calls, ['start:aihub', 'start:station']);
+
+  f.hold(true);
+  f.tick();
+  f.hold(true);
+  f.tick(30_000);
+  assert.deepEqual(f.calls.slice(2), ['stop:station']);
+  f.exit('station');
+  assert.deepEqual(f.calls.slice(2), ['stop:station', 'stop:aihub']);
+  f.exit('aihub');
+  f.tick(60_000);
+  assert.equal(f.calls.length, 4);
+  assert.deepEqual(f.alerts, []);
+  f.hold(false);
+  f.tick();
+  assert.deepEqual(f.calls.slice(4), ['start:aihub']);
+  await f.ready();
+  assert.deepEqual(f.calls.slice(4), ['start:aihub', 'start:station']);
+});
+
+test('hold applied before a probe completes prevents station startup', async t => {
+  const f = fixture(t);
+  f.hold(true);
+  await f.ready();
+  assert.deepEqual(f.calls, ['start:aihub', 'stop:aihub']);
+  f.hold(false);
+  f.tick();
+  assert.deepEqual(f.calls, ['start:aihub', 'stop:aihub']);
+  f.exit('aihub');
+  await f.ready();
+  assert.deepEqual(f.calls, ['start:aihub', 'stop:aihub', 'start:aihub', 'start:station']);
+});
+
+test('unexpected exits retry at 1, 2, 4, 8, 16, 30, 30 seconds and notify at the third', async t => {
+  const f = fixture(t);
+  await f.ready();
+  for (const [index, seconds] of [1, 2, 4, 8, 16, 30, 30].entries()) {
+    f.exit('station');
+    const before = f.calls.length;
+    assert.deepEqual(f.alerts, index >= 2 ? ['station'] : []);
+    f.tick(seconds * 1_000 - 1);
+    assert.equal(f.calls.length, before);
+    f.tick(1);
+    assert.deepEqual(f.calls.slice(before), ['start:station']);
+  }
+  f.tick(300_200);
+  f.exit('station');
+  const before = f.calls.length;
+  f.tick(999);
+  assert.equal(f.calls.length, before);
+  f.tick(1);
+  assert.deepEqual(f.calls.slice(before), ['start:station']);
+  assert.deepEqual(f.alerts, ['station']);
+});
+
+test('hub crash discards stale readiness and drains any station before restarting the pair', async t => {
+  const f = fixture(t);
+  f.exit('aihub');
+  await f.ready();
+  assert.deepEqual(f.calls, ['start:aihub']);
+  f.tick(1_000);
+  await f.ready();
+  assert.deepEqual(f.calls, ['start:aihub', 'start:aihub', 'start:station']);
+  f.exit('aihub');
+  f.tick(2_000);
+  assert.deepEqual(f.calls.slice(3), ['stop:station']);
+  f.exit('station');
+  assert.deepEqual(f.calls.slice(3), ['stop:station', 'start:aihub']);
+  await f.ready();
+  assert.deepEqual(f.calls.slice(3), ['stop:station', 'start:aihub', 'start:station']);
+  assert.deepEqual(f.alerts, []);
+  f.exit('station');
+  assert.deepEqual(f.alerts, ['station']);
+});
+
+test('invalid launch input never starts station and retries after correction', async t => {
+  const f = fixture(t, false, true);
+  f.validCommand();
+  f.tick(999);
+  assert.deepEqual(f.calls, []);
+  f.tick(1);
+  assert.deepEqual(f.calls, ['start:aihub']);
+  await f.ready();
+  assert.deepEqual(f.calls, ['start:aihub', 'start:station']);
+  assert.deepEqual(f.alerts, []);
+});
+
+test('a hold during backoff waits for release without a delayed duplicate start', async t => {
+  const f = fixture(t);
+  f.exit('aihub');
+  f.hold(true);
+  f.tick(2_000);
+  assert.deepEqual(f.calls, ['start:aihub']);
+  f.hold(false);
+  f.tick();
+  assert.deepEqual(f.calls, ['start:aihub', 'start:aihub']);
+  await f.ready();
+  await f.ready();
+  f.tick(2_000);
+  assert.deepEqual(f.calls, ['start:aihub', 'start:aihub', 'start:station']);
+});
+
+test('active hostop vetoes quit; accepted quit cannot relaunch from a pending readiness probe', async t => {
+  const f = fixture(t);
+  f.activeOp(true);
+  assert.equal(await f.host.quit(), false);
+  f.exit('aihub');
+  f.tick(1_000);
+  f.activeOp(false);
+  const done = f.host.quit();
+  await f.ready();
+  await f.ready();
+  f.exit('aihub');
+  assert.equal(await done, true);
+  assert.equal(await f.host.quit(), true);
+  f.tick(300_000);
+  assert.deepEqual(f.calls, ['start:aihub', 'start:aihub', 'stop:aihub']);
+});
+
+test('quit during backoff stops the surviving hub and cannot relaunch station', async t => {
+  const f = fixture(t);
+  await f.ready();
+  f.exit('station');
+  const done = f.host.quit();
+  f.exit('aihub');
+  assert.equal(await done, true);
+  f.tick(30_000);
+  assert.deepEqual(f.calls, ['start:aihub', 'start:station', 'stop:aihub']);
+});
