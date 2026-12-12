@@ -75,7 +75,6 @@ VERSION = r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z-]+(\.[
 VERSION_RE = re.compile('^' + VERSION + '$')
 SHA_RE = re.compile(r'^[0-9a-f]{64}$')
 SERIES_PAT = '(' + '|'.join(SERIES) + ')'
-NATIVE_VERSION = re.compile(r'(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-rc\.(?:0|[1-9][0-9]*))?')
 PATH_RES = [
     ('native-tar', re.compile(r'^dl/channels/(release|rc)/(' + '|'.join(NATIVE_SERIES) + r')/([^/]+)/([^/]+)\Z')),
     ('blob', re.compile(r'^dl/channels/' + CH_PAT + r'/blobs/sha256/([0-9a-f]{64})$')),
@@ -164,8 +163,6 @@ def version_cmp(a, b):
 
 # ------------------------------------------------------------------ paths
 def native_tar_name(series, version):
-    if len(version) > MAX_PRODUCT_LENGTH or not NATIVE_VERSION.fullmatch(version):
-        raise Refused('invalid native-host version')
     return f'polyforge-host-{version}-{series.split("/")[1]}.tar'
 
 
@@ -189,8 +186,6 @@ def classify(path):
             raise Refused(f'native-host channel not allowed: {channel}')
         if role == 'native-tar':
             version, name = m.group(3, 4)
-            if name != native_tar_name(series, version):
-                raise Refused(f'{path}: not the canonical native tar name')
             return ('artifact', channel, series, name, version)
         if role == 'pointer':
             return ('pointer', channel, series, 'manifest.json', None)

@@ -62,11 +62,6 @@ version=$(node --input-type=module -e '
   console.log(localHostVersion(process.argv[1], new Date()));
 ' "$base" "$min_client")
 out=$HOME/.polyforge/dev-builds/host
-archive=$out/polyforge-host-$version-$os-$arch.tar
-if [[ -e $archive || -L $archive ]]; then
-  printf 'Native archive already exists: %s\n' "$archive" >&2
-  exit 1
-fi
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -95,9 +90,8 @@ tar --extract "$compression" --file "$runtime_tarball" -C "$runtime" --strip-com
 
 node packages/pf-cli/scripts/build.mjs --outfile "$artifact/pf" --version "$version" --commit "$commit"
 GOWORK=off CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -o "$artifact/aihub" ./cmd/aihub
-aihub_sha=$(sha256sum < "$artifact/aihub")
 git archive "$commit" workflows skills/polyforge skills/output-format | tar -x -C "$artifact"
 npm run build:web -w polyforge-client -- --outDir "$work/web"
 node apps/workstation/bundle/native-package.mjs --unsigned --os "$os" --arch "$arch" --version "$version" --min-client "$min_client" \
-  --pf-artifact "$artifact" --aihub-sha256 "${aihub_sha%% *}" --runtime "$runtime" --web "$work/web" \
+  --pf-artifact "$artifact" --runtime "$runtime" --web "$work/web" \
   --hostop "$hostop" --out "$out" --prune-dev
