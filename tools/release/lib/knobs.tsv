@@ -16,7 +16,6 @@
 # knob set in a host image, compose file or the Mac's start arguments, and on a bypass knob reachable in the APK.
 SEGFETCH_BACKOFF	env	test	env	site/segfetch.sh	retry backoff seconds; SIZE and SHA256 stay mandatory
 SEGFETCH_STALL_SECONDS	env	test	env	site/segfetch.sh	stall timeout; SIZE and SHA256 stay mandatory
-PF_STATION_TAILSCALE_SERVE	env	trust	env	workstation/service/config.ts	=http: the remote origin is http://<name>, no TLS (the e2e)
 PF_TSBRIDGE_VERBOSE	env	test	none	android/tsbridge/tsbridge.go	=1 keeps tsnet's backend log (Go tests; an Android app process has no settable environment)
 fetchRoots	marker	test	none	android/tsbridge/fetch.go	Go tests replace the native fetch's root pool (nil = system roots)
 directDial	marker	test	none	ios/tsbridge-ios/fetch_direct.go	Go tests replace the iOS direct dialer
@@ -28,7 +27,6 @@ pf.control	android-extra	trust	run-as	android/app/src/redroid/kotlin/dev/polyfor
 pf.tsMode	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: embedded / phone-app Tailscale mode
 pf.bgCloseSec	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: background close delay of the node in seconds (overrides the 1–60 min setting)
 pf.keepAlive	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: keep-alive service on/off
-pf.relogin	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: reopens the shown host with a fresh device login (AND4 e2e of the 503 retry)
 pf.preview	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt,android/app/src/redroid/kotlin/dev/polyforge/android/Previews.kt	redroid build type only: canned screen states for screenshots
 pf.theme	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: theme source
 pf.tsLogin	android-extra	debug	run-as	android/app/src/redroid/kotlin/dev/polyforge/android/TestHookActivity.kt	redroid build type only: starts the Tailscale login (Custom Tab)

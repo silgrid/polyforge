@@ -20,7 +20,7 @@ node apps/workstation/bundle/native-package.mjs --unsigned --arch amd64 \
 | 路径 | 消费方 |
 |---|---|
 | `bin/pf`、`bin/pf.mjs`、`runtime/bin/node` | 安装后的 pf 入口用绝对路径调用包的 pf wrapper，wrapper 始终用同包 Node；`pf aihub` 找 `station/aihub/aihub` |
-| `station/station.mjs`、`hub-key.mjs`、`package.json`、`aihub/`、`adapters/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
+| `station/station.mjs`、`package.json`、`aihub/`、`adapters/`、`pi-extensions/`、`skills/` | station 直接用包内 Node 启动；适配器、Pi 扩展与 skill 保持相对路径，不依赖 `node_modules` |
 | `hostop/hostop.mjs` | 客户端用版本目录的 `runtime/bin/node` 运行，不能从 station 拉起 |
 | `web/`、`workflows/` | station 的页面资源和内置工作流；`workflows/_official.json` 可用 `--official-history` 延续旧记录 |
 | `bin/pf-pty`（仅 Darwin） | 原生站点网页终端的 Go PTY 助手，随站点源码一同构建（须支持 `--cwd-fd=3`） |
@@ -55,7 +55,7 @@ Node 的版本和各平台归档的 sha256 钉在 `runtime.json`。
 
 - `pf`：不能是 ELF，必须通过 `node --check`；打包器运行一次 `pf --json version`，取它的 version 和 commit 给 station 盖戳。`bin/pf` 不来自制品：打包器写入固定的 sh 包装（`PF_WRAPPER`），按 `$0` 找到版本目录，用同包的 `runtime/bin/node` 运行旁边的 `pf.mjs`；`$0` 不是以 `/bin/pf` 结尾的绝对路径时退出 70。
 - `workflows/_official.json`：打包器按本次的 lanes 写出官方集合（制品自带的会被拒绝），`--official-history` 给上一版的集合时延续它的历史。
-- station 由打包器当场构建（`build-station.mjs`）：esbuild 把 `service/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，把 `service/hub-key.ts` 打成 `station/hub-key.mjs`，两者都只依赖 `node:` 内置模块。也可以单独构建：`node apps/workstation/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。产物与在哪个目录构建无关：esbuild 以仓库根为工作目录，模块注释只写相对仓库根的路径。
+- station 由打包器当场构建（`build-station.mjs`）：esbuild 把 `service/src.ts` 连同引擎和全部 `@polyforge/*` 包打成 `station/station.mjs`，只依赖 `node:` 内置模块。也可以单独构建：`node apps/workstation/bundle/build-station.mjs --out DIR [--version V] [--commit C]`。产物与在哪个目录构建无关：esbuild 以仓库根为工作目录，模块注释只写相对仓库根的路径。
 - station 旁的文件（`stationEntries`）：`station/package.json`（取自 `service/package.json`，`type: module` 给 Pi 扩展的 TypeScript 用）；`service/adapters/*.{mjs,py}`（station 按路径交给 node 或 pi 加载，只能 import `node:` 模块或彼此）；`station/pi-extensions/`：`service/pi-extensions/` 整棵树，去掉 `test/` 目录和 `*.test.ts`/`*.spec.ts`，其余文件只能是 `.ts` 或 `.md`。`station.mjs` 里每个 service 模块的 `import.meta.url` 仍指向它在 `station/` 下原来的位置，所以这些按路径打开的文件留在原处。
 - 页面：`web/index.html` 和 `web/assets/` 下的 Vite 资源（扩展名白名单，必须有 JavaScript）。
 

@@ -1,8 +1,6 @@
 // Command e2e-forward is the Redroid end-to-end test's stand-in for `tailscale serve` in front of a real V station
 // (S9 E2E, e2e/run_e2e_ts.py): a tsnet node on the private Headscale tailnet that forwards http on :80 to the station,
-// keeping the Host header (the station's primary origin is then the tailnet name). With -allow-login it applies the
-// station's D2 rule itself (V/workstation/service/origins.ts remoteRefusal): a caller whose Tailscale login (WhoIs) is
-// not that login gets the station's 403 and its sentence, as `tailscale serve` + D2 do for the remote origin.
+// keeping the Host header (the station's primary origin is then the tailnet name).
 // With -tls-cert/-tls-key it serves https on :443 instead (as `tailscale serve` does for a ts.net name: the WebView then
 // reaches it through the app's CONNECT tunnels), and -rate-file makes it a slow phone link (ANDLOAD, e2e/run_e2e_slow.py).
 // Test tooling only: never used against a real tailnet.
@@ -11,7 +9,6 @@ package main
 import (
 	"context"
 	"crypto/tls"
-	"encoding/json"
 	"flag"
 	"log"
 	"net"
@@ -27,15 +24,11 @@ import (
 	"tailscale.com/tsnet"
 )
 
-// remoteRefused is V/workstation/service/origins.ts remoteRefused, verbatim.
-const remoteRefused = "对外访问只放行此主机登录的 Tailscale 账号。请用该账号的设备打开，或在主机的「设置 → 主机 → 对外访问」中放宽为 tailnet 所有成员。"
-
 func main() {
 	dir := flag.String("dir", "/tmp/e2e-forward", "tsnet state dir")
 	hostname := flag.String("hostname", "station", "tailnet hostname")
 	control := flag.String("control", "", "control URL (Headscale)")
 	target := flag.String("to", "", "station base URL, e.g. http://172.31.226.1:30192")
-	allow := flag.String("allow-login", "", "D2: only this Tailscale login passes (empty = no check)")
 	// ANDLOAD: the owner's phone loaded the host page at 12–25 KB/s. While this file holds N > 0, every response body
 	// goes out at N bytes/s in total (all connections share one budget, like one radio link); N = 0 holds every body
 	// (a stalled link); no file or an empty one: full speed. Read again every 250 ms, so a test changes it mid-load.
@@ -87,13 +80,6 @@ func main() {
 		login := "?"
 		if who, err := lc.WhoIs(r.Context(), r.RemoteAddr); err == nil && who.UserProfile != nil {
 			login = who.UserProfile.LoginName
-		}
-		if *allow != "" && login != *allow {
-			log.Printf("D2 refused %s %s login=%s", r.Method, r.URL.Path, login)
-			w.Header().Set("Content-Type", "application/json; charset=utf-8")
-			w.WriteHeader(http.StatusForbidden)
-			json.NewEncoder(w).Encode(map[string]string{"error": remoteRefused})
-			return
 		}
 		log.Printf("%s %s host=%s login=%s", r.Method, r.URL.Path, r.Host, login)
 		rp.ServeHTTP(w, r)

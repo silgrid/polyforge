@@ -16,18 +16,13 @@ export type Config = {
     installRoot: string;
     release: { version: string; minClient: string };
   };
-  /** PF_STATION_ORIGIN, the primary origin; the remote one (对外访问) is set at run time (origins.ts). */
+  /** PF_STATION_ORIGIN, the primary origin (origins.ts). */
   origin: URL;
   /**
    * PF_STATION_PREVIEW_ORIGIN: the primary's preview origin (origins.ts), its scheme and host name on another port, which
    * the installer or the Mac app publishes to the same ingress. Unset: the primary has none, and the page opens no 网页 tab.
    */
   previewOrigin?: URL;
-  /**
-   * Test only (the Headscale e2e), from the environment alone: PF_STATION_TAILSCALE_SERVE=http makes the remote origin
-   * `http://<name>` instead of `https://<name>`. Nothing in the UI sets it.
-   */
-  remoteHttp?: boolean;
   web?: string;
   /** The Bundle's pf (`<release>/bin/pf`, PF_STATION_PF): which installed Bundle this station is (settings-service.ts). */
   pf: string;
@@ -48,11 +43,6 @@ export type Config = {
   factoryWorkflows?: string;
   /** The workflow-author session's Pi extension (pi-extensions/workflow-author/index.ts; src.ts sets it, workflows.ts). */
   workflowAuthorExtension?: string;
-  /**
-   * Where the workspace root lives on the machine that runs the container (PF_STATION_WORKSPACE_HOST, set by the
-   * installer); shown to the owner, never opened. null when unset or malformed (an older image or the Mac app).
-   */
-  workspaceHost?: string | null;
 };
 
 export function contains(root: string, path: string): boolean {
@@ -113,8 +103,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   }
   const pf = env.PF_STATION_PF ?? '/usr/local/bin/pf';
   if (!isAbsolute(pf) || pf.includes('\0')) throw new Error('PF_STATION_PF must be an absolute path.');
-  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, previewOrigin, web, pf,
-    remoteHttp: env.PF_STATION_TAILSCALE_SERVE === 'http', workspaceHost: hostPath(env.PF_STATION_WORKSPACE_HOST) };
+  return { password, state, workspace, host: host === '[::1]' ? '::1' : host, port, origin, previewOrigin, web, pf };
 }
 
 function readHostKey(state: string): string {
@@ -153,11 +142,6 @@ function readPreviewOrigin(raw: string, origin: URL): URL {
     throw new Error('PF_STATION_PREVIEW_ORIGIN must be PF_STATION_ORIGIN\'s scheme and host name on another, explicit port.');
   }
   return new URL(url.origin);
-}
-
-/** An absolute path of at most 4096 characters without control characters; anything else is no path at all. */
-function hostPath(value: string | undefined): string | null {
-  return value && value.length <= 4096 && isAbsolute(value) && !/[\x00-\x1f\x7f]/.test(value) ? value : null;
 }
 
 export function authorizedCwd(root: string, input: unknown): string | undefined {

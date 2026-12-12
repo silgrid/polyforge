@@ -91,9 +91,9 @@ Other third-party material
 
 - The npm package yaml 2.9.1 (https://github.com/eemeli/yaml) is a
   dependency of packages/pf-core and is bundled into the built pf
-  (packages/pf-cli/scripts/build.mjs) and the station's station.mjs and
-  hub-key.mjs (apps/workstation/bundle/build-station.mjs); each of those
-  files opens with its license notice (packages/pf-cli/scripts/
+  (packages/pf-cli/scripts/build.mjs) and the station's station.mjs
+  (apps/workstation/bundle/build-station.mjs); each of those files opens
+  with its license notice (packages/pf-cli/scripts/
   third-party.mjs). It is licensed under the ISC License; that notice is
   reproduced here:
 
