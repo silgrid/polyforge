@@ -1,8 +1,6 @@
 // host.ts — the engine host: createEngine assembles the whole station engine (every Cell's runtime, driver, observe,
 // gitops, token registry and routes behind one Router) and EngineHost starts, drains, reports and stops it
 // (polyforge#286 dev.29 E6, frozen point F20).
-// Go: internal/polyforge/daemon/{main.go (Main's assembly), cells.go (NewHost, Run, startCell, Shutdown,
-// statusRoute, opsConfigRoute), daemon.go (New, Run), upgradedrain.go, shutdown.go}.
 //
 // One EngineHost per station process (E0 listenStation refuses a second one on the same socket). Every Cell is one
 // AIHub identity domain with its own engine; the default Cell is the baseline (its failure refuses the start), a

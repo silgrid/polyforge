@@ -790,7 +790,7 @@ async function hubWrapNoBundle(cli: CliContext, id: string, note: string): Promi
 }
 
 // ---------------------------------------------------------------------------
-// ops — the station ops face: status / pull / max / drain; end-session.
+// ops — the station ops face: status / pull / max / envs; end-session.
 // ---------------------------------------------------------------------------
 
 /** The opsStatus op: GET /status on ctx.engine (the CLI routes it to the Host aggregate, or --profile's Cell). */
@@ -800,17 +800,13 @@ export const opsVerb: Verb = {
   usage: 'pf ops status\n' +
     'pf ops pull [--project P]  # pull the ready queue onto this host once now (the butler runs it every few seconds; nothing else pulls): what was enqueued and what waits for another host\n' +
     'pf ops max [N]          # max concurrent jobs on this machine, N >= 1; lasts until the daemon restarts, and a `pf config set` that changes [daemon] max_concurrent_jobs overrides it (last action wins); bare = show\n' +
-    'pf ops drain --upgrade [--force]  # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and task spawns are refused (DAEMON-409) while running work goes on; an idle Host answers and it is safe to upgrade, a busy one refuses until --force (in-flight sessions are interrupted and resume after the restart); the refusal ends with the daemon restart — Host-level, takes no --profile\n' +
     'pf ops end-session <wi> --reason <text>  # admin/maintainer, or a project writer operating the holder\'s machine: force-end a stuck holder\'s session (WI -> ready; then `pf submit <wi>` anywhere)\n' +
     envsUsage,
   setup() {},
   async run(cli, _fs, args) {
-    if (args.length === 0) throw new Error('ops: expected status|pull|max|drain|end-session|envs');
+    if (args.length === 0) throw new Error('ops: expected status|pull|max|end-session|envs');
     if (args[0] === 'end-session') return opsEndSession(cli, args.slice(1));
-    // Host-scoped: status/max/drain address the Host aggregate unless --profile names a Cell; pull is the Cell's
-    if (args[0] === 'drain' && cli.flagProfile !== '') {
-      throw new Error(`ops drain: the upgrade drain is Host-level — it stops every Cell of this Host from taking new work and takes no --profile (got ${goQuote(cli.flagProfile)}); run \`pf ops drain --upgrade\` alone`);
-    }
+    // Host-scoped: status/max address the Host aggregate unless --profile names a Cell; pull is the Cell's
     // Go ctx.daemon(): the client resolves the Cell (GET /profiles) like every Cell-scoped one, then --profile alone routes
     const ctx: OpContext = { ...(await cli.opContext()), engine: cli.engineFor(cli.flagProfile), profile: cli.flagProfile };
     switch (args[0]) {
@@ -826,8 +822,6 @@ export const opsVerb: Verb = {
         return opsPull(cli, ctx.engine, args.slice(1));
       case 'max':
         return opsMax(cli, ctx.engine, args.slice(1));
-      case 'drain':
-        return opsDrain(cli, ctx.engine, args.slice(1));
       case 'envs':
         return opsEnvs(cli, ctx.engine, args.slice(1));
       default:
@@ -886,21 +880,6 @@ async function opsMax(cli: CliContext, engine: EngineTransport, args: string[]):
     return opsApply(cli, engine, { max: Number(r.v) });
   }
   throw new Error('ops max: expected a single N');
-}
-
-/** Go opsDrain: `pf ops drain --upgrade [--force]` (polyforge#160). */
-async function opsDrain(cli: CliContext, engine: EngineTransport, args: string[]): Promise<void> {
-  let force = false;
-  const rest: string[] = [];
-  for (const a of args) {
-    if (a === '--force') force = true;
-    else rest.push(a);
-  }
-  if (rest.length !== 1 || rest[0] !== '--upgrade') {
-    throw new Error('ops drain: expected --upgrade [--force] — the upgrade drain is the one drain it sets (a bare `pf ops drain` sets nothing); it is Host-level and refuses new work on every Cell until the daemon restarts');
-  }
-  const resp = await d.drain(engine, { upgrade: true, force });
-  finishAs(cli, resp, cliT.DrainResponse, (r) => cli.stdout.write((r.detail ?? '') + '\n'));
 }
 
 /**

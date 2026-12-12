@@ -1,13 +1,12 @@
-# ops — daemon operations: status, pull, max jobs, the upgrade drain, environments; end-session recovery
+# ops — daemon operations: status, pull, max jobs, environments; end-session recovery
 
 Execution-plane verb: routed to the local daemon (status / ops-config /
-drain routes) — the station's engine, which the workstation launcher keeps
+pull routes) — the station's engine, which the workstation launcher keeps
 running. The daemon is one Host serving one or more Cells (one
 per AIHub profile): `status` and `max` address the Host aggregate
 — the Host ceiling, every Cell's jobs and a block per Cell — unless an
 explicit `pf --profile <name> ops …` targets one Cell (`PF_PROFILE` and
-the cwd never change their scope); `drain --upgrade [--force]` is Host-level — the upgrade
-refusal of new work covers every Cell and takes no `--profile`. Each Cell has its own machine id and heartbeat:
+the cwd never change their scope). Each Cell has its own machine id and heartbeat:
 the aggregate's `cells[]` rows carry `machine_id` and `heartbeat`. `max`
 is the Host ceiling over the SUM of every Cell's running jobs and one-off
 jobs (a Cell's optional `cell_max_concurrent_jobs` lowers its own share;
@@ -40,15 +39,13 @@ runs it.
 
 ## Command
 
-On a native host use [`pf pause --host`](pause.md) and
-[`pf resume --host`](resume.md) for maintenance. The upgrade drain below
-is for launcher-managed Kiri.
+For host maintenance (an upgrade included) use [`pf pause --host`](pause.md)
+and [`pf resume --host`](resume.md).
 
 ```
 pf ops status                                        # local jobs + auto/max + queue counters (never reads aihub); auto: on = a pull arrived in the last minute
 pf ops pull [--project <p>]                          # pull the routed Cell's ready queue once now: one line per work item enqueued or left to another host
 pf ops max [N]                                       # bare: show; N >= 1: the cap until the station restarts or a pf config set changes [daemon] max_concurrent_jobs (last action wins)
-pf ops drain --upgrade [--force]                      # the Host-level upgrade drain (polyforge#160): from here on new submits, automatic claims and one-off tasks are refused (DAEMON-409) while running work goes on; an idle Host (settled pauses at most) answers and it is safe to upgrade, a busy one refuses (409, the drain stays set) until --force; the refusal ends with the station restart
 pf ops end-session <wi> --reason <text>              # force-end a stuck holder's session (aihub-direct)
 pf ops envs [list] [--project <p>]                   # the environments the project's repositories declare; each variable and credential set or MISSING on this host
 pf ops envs show <env>                               # one environment: its commands, its values (set or missing, never shown), the last deploy here
@@ -104,8 +101,7 @@ Host-wide `pf ops max` never lifts a Cell above it.
 A pull's entries (`origin=auto`) wait in the queue like an explicit
 submit's and replay after a restart the same way. To stop pulling, stop
 whatever runs `pf ops pull` (the butler); there is no `pf ops auto` any
-more, and the station has no `--auto` launch flag. The butler (`PF_ACTOR=butler`) is refused `pf ops drain`
-— a person's act.
+more, and the station has no `--auto` launch flag.
 
 On a lane that requires acceptance (its `workflow.yaml` key `acceptance`,
 default `required`; a lane that cannot be read counts as requiring it), a
@@ -145,7 +141,6 @@ end), `CORE-410` (terminal).
 
 ## Success
 
-- `drain --upgrade`: the daemon's one-line answer — either `the upgrade drain is set and the Host is idle: … upgrade now` (nothing holds work: proceed with the upgrade; new work is refused from now on until the daemon restarts) or, with `--force` over in-flight work, the same naming the busy Cells it accepted. `--json` re-emits the POST /ops/drain answer.
 - `status`: `daemon: <id>  auto: on|off  max: N`,
   the queue counters (`pending / running`), one line naming the
   mapped workspace SET (`workspaces: <path>, <path>` — sorted; every
@@ -186,8 +181,6 @@ end), `CORE-410` (terminal).
 
 ## Failure branches
 
-- `drain` (no `--upgrade`), `--force` without `--upgrade`, a stray argument or `--profile`: refused locally, exit 1, naming the shape (`pf ops drain --upgrade [--force]`).
-- `drain --upgrade` while any Cell holds work (a job other than a settled pause — a paused job stops counting as work once `pf ops status --json` shows it `pause_settled`, i.e. its `pf pause` finished —, queued submits, in-flight admissions, held one-off tasks): `DAEMON-409` naming the busy Cell(s) — the drain IS set (new work is refused from now on); wait for the work to end and re-run, or re-run with `--force` to accept the in-flight sessions (they are interrupted by the shutdown that follows and resume after the restart). A paused job whose `pf pause` reported `session-end(paused) failed` never becomes `pause_settled` in the running daemon (a repeated `pf pause` changes nothing; the restart's reconcile replays the pause): tell the user to restart the station (the workstation launcher runs it) and drain again, or drain with `--force`. The refusal of new work ends only with the station restart; an upgrade called off is unwound by restarting the station.
 | Code | When | What to tell the user |
 |---|---|---|
 | `DAEMON-410` (`SHUTTING_DOWN`) | Any external submit while the station is stopping | Wait until the station is back (the workstation launcher restarts it), then retry once. |

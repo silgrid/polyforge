@@ -109,17 +109,17 @@ test('a repository\'s .polyforge/butler.conf names the lanes the butler files re
   }
 });
 
-test('the butler is refused what a person runs: the hub\'s administration, config writes, the drain, the release, keys and users', T, async () => {
+test('the butler is refused what a person runs: the hub\'s administration, config writes, the release, keys and users', T, async () => {
   const sc = scratch();
   try {
     const env = { ...sc.env, PF_ACTOR: 'butler', PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') };
-    for (const argv of [['aihub', 'migrate'], ['config', 'set', 'x', 'y'], ['config', 'unset', 'x'], ['ops', 'drain', '--upgrade'], ['file', 'release', 'check'], ['api-keys', 'list'], ['users', 'list']]) {
+    for (const argv of [['aihub', 'migrate'], ['config', 'set', 'x', 'y'], ['config', 'unset', 'x'], ['file', 'release', 'check'], ['api-keys', 'list'], ['users', 'list']]) {
       const r = await runPf(argv, env);
       assert.notEqual(r.code, 0, argv.join(' '));
       assert.match(r.stderr, /refused to the butler \(PF_ACTOR=butler\)/, `${argv.join(' ')}: ${r.stderr}`);
     }
-    // not the butler: the same verb goes on (and here meets no station)
-    const r = await runPf(['ops', 'drain', '--upgrade'], { ...sc.env, PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') });
+    // not the butler: the same verb goes on
+    const r = await runPf(['config', 'unset', 'x'], { ...sc.env, PF_DAEMON_SOCKET: join(sc.dir, 'none.sock') });
     assert.doesNotMatch(r.stderr, /refused to the butler/);
   } finally {
     sc.cleanup();
