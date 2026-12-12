@@ -5,6 +5,7 @@ import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { open } from 'node:fs/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { record } from './http.ts';
+import { procStat } from './pi-extensions/common.ts';
 import { errorText } from '@polyforge/pf-core/errors';
 
 // What the host's on-demand tool installs and long checks share (gh in github.ts, Pi and Claude Code in harnesses.ts,
@@ -210,15 +211,6 @@ export function runFile(file: string, args: string[], { timeoutMs, signal, env, 
   });
 }
 
-/** A process's state and start time (fields 3 and 22 of /proc/<pid>/stat); a reused pid has another start time. */
-export function processStat(pid: number): { state: string; start: string } | undefined {
-  try {
-    const stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
-    const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-    return { state: fields[0], start: fields[19] };
-  } catch { return; }
-}
-
 /**
  * Signals the child's process group (its own: spawned detached), else the child alone, while `open`: by default while the
  * child runs. Nothing after (its pid may be reused); a group outlives its leader only while a member is alive, which keeps the id.
@@ -269,7 +261,7 @@ export function reapRecorded(pidFile: string): number | undefined {
   rmSync(pidFile, { force: true });
   const pid = saved?.pid;
   if (typeof pid !== 'number' || !Number.isSafeInteger(pid) || pid <= 1 || typeof saved?.start !== 'string' ||
-      processStat(pid)?.start !== saved.start) return;
+      procStat(pid)?.start !== saved.start) return;
   try { process.kill(-pid, 'SIGKILL'); }
   catch {
     try { process.kill(pid, 'SIGKILL'); } catch { /* gone meanwhile */ }
@@ -310,7 +302,7 @@ export async function runLong(file: string, args: string[], { env, signal, timeo
     child.once('error', error => resolve({ code: null, error: messageOf(error) }));
     child.once('close', (code, end) => resolve({ code, signal: end }));
   });
-  const start = child.pid ? processStat(child.pid)?.start : undefined;
+  const start = child.pid ? procStat(child.pid)?.start : undefined;
   if (start) {
     try { writeFileSync(pidFile, `${JSON.stringify({ pid: child.pid, start })}\n`, { mode: 0o600 }); }
     catch (error) { console.warn(`${pidFileError}：${messageOf(error)}`); }

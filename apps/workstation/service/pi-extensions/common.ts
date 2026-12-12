@@ -112,22 +112,29 @@ export function pathUnder(root: string, ...parts: string[]): string {
 // ---- Process identity ------------------------------------------------------------------------------------------------
 
 /**
- * A process's start time (field 22 of `/proc/<pid>/stat`, clock ticks after
- * boot), or null when the process is gone or /proc is unavailable. A pid plus
- * its start time names one process: a recycled pid has a different start time.
+ * Fields 3 (state) and 22 (start time, clock ticks after boot) of a `/proc/<pid>/stat` text, or null when field 22 is
+ * no decimal number. A pid plus its start time names one process: a recycled pid has a different start time.
  */
-export function procStartTime(pid: number): number | null {
+export function parseProcStat(stat: string): { state: string; start: string } | null {
+  // The command name (field 2) may hold spaces, newlines and parentheses: count from its closing one.
+  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
+  return /^\d+$/.test(fields[19] ?? '') ? { state: fields[0], start: fields[19] } : null;
+}
+
+/** `parseProcStat` of a live process, or null when the process is gone or /proc is unavailable. */
+export function procStat(pid: number): { state: string; start: string } | null {
   if (!Number.isSafeInteger(pid) || pid <= 0) return null;
-  let stat: string;
   try {
-    stat = readFileSync(`/proc/${pid}/stat`, 'utf8');
+    return parseProcStat(readFileSync(`/proc/${pid}/stat`, 'utf8'));
   } catch {
     return null;
   }
-  // The command name (field 2) may hold spaces and parentheses: count from its closing one.
-  const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
-  const start = Number(fields[19]);
-  return Number.isSafeInteger(start) && start >= 0 ? start : null;
+}
+
+/** A process's start time as a number (see `procStat`), or null. */
+export function procStartTime(pid: number): number | null {
+  const start = Number(procStat(pid)?.start);
+  return Number.isSafeInteger(start) ? start : null;
 }
 
 /** True when `pid` still runs and is the process whose start time was recorded. */
