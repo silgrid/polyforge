@@ -151,12 +151,6 @@ export async function acquireStepResources(d: DriverCore, signal: AbortSignal, s
   return acquireResources(d, signal, stepID, req);
 }
 
-/** Go: stepDeclaresResources — whether a dispatch of stepID holds declared resources (it keeps no warm window). */
-export function stepDeclaresResources(d: DriverCore, stepID: string): boolean {
-  const s = d.workflow.step(stepID);
-  return s !== null && declares(s.resources);
-}
-
 /**
  * Go: blockOnResources — parks the workflow when a step's declared resources cannot be taken. Resolves Go's stop
  * (false once the park is written); rejects when the park write failed (Go: true, err).

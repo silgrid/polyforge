@@ -134,12 +134,6 @@ function checkPolicyList(items: readonly string[]): Checked<string[]> {
 /** The lane tier grammar a catalog tier name follows. */
 export const stepTierName = /^[a-z][a-z0-9-]{0,39}$/;
 
-/** Why name is not a legal catalog tier name ("" = legal). */
-export function stepTierNameProblem(name: string): string {
-  if (!stepTierName.test(name)) return `${goQuote(name)} is not a tier name (^[a-z][a-z0-9-]{0,39}$, the lane tier grammar)`;
-  return '';
-}
-
 /** parseStepTiersTable: null = absent; a table with no rows = an empty catalog. */
 export function parseStepTiersTable(file: string, t: TableBlock | null): Map<string, string[]> | null {
   if (t === null) return null;

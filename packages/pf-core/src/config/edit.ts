@@ -26,7 +26,7 @@ import { decodeGoString, encodeGoString, fsPath, goQuote, trimSpace, containsAny
 import { isNotExist, readFileError } from '../gostd/oserr.ts';
 import { parseSectionHeader, parseTableHeader, stripTOMLComment, arrayClosed, isBareName, StepTiersSection } from './toml.ts';
 import { normalizeCandidateList } from './tables.ts';
-import { parseConfigKey, RetiredModelSourceReason, type ConfigKey } from './keys.ts';
+import { RetiredModelSourceReason, type ConfigKey } from './keys.ts';
 import { DefaultKey, defaultMemoryPolicy, type PolicyEntry } from './memorypolicy.ts';
 import { mappingWriteConflict, parseConfigText, projectTakenError, validateConfigForDaemon, type Config } from './load.ts';
 import type { Plan } from './mapping.ts';
@@ -455,58 +455,36 @@ export function configSetValue(k: ConfigKey, args: readonly string[], apiKey?: s
   return { value: val, items: [] };
 }
 
-/** One `pf config set|unset` of a cli.toml key, as a pure text edit. */
-export interface ConfigEdit {
-  op: 'set' | 'unset';
-  /** The key argument as given (`server`, `[daemon] step_timeout`, `[workspace."/w"]`, `memory_policy.default.record`, …). */
-  key: string;
-  /** set: the one value argument (none for api_key). */
-  value?: string;
-  /** set api_key: the key read from stdin. */
-  apiKey?: string;
-  /** memory_policy keys: the resolved workspace path whose entry is written. */
-  workspace?: string;
-}
-
-/** The parsed key plus the function that applies the edit to a file's text. */
-export function planConfigEdit(e: ConfigEdit): { key: ConfigKey; apply: (text: string) => string } {
-  const k = parseConfigKey(e.key);
-  if (k.kind === 'policy' && (e.workspace === undefined || e.workspace === '')) {
-    throw new Error(`config ${e.op} ${k.raw}: --workspace <path> or --cwd <dir> is required (a memory_policy entry belongs to one mapped workspace path)`);
-  }
-  const ws = e.workspace ?? '';
-  if (e.op === 'unset') {
-    return {
-      key: k,
-      apply: (text) => {
-        const c = new ConfigLines(text);
-        switch (k.kind) {
-          case 'workspace': c.unsetWorkspace(k.name); break;
-          case 'daemon': c.unsetDaemon(k.name); break;
-          case 'model': c.unsetModel(k.name.slice('model.'.length)); break;
-          case 'step_tiers': c.unsetStepTiers(k.name); break;
-          case 'policy': c.unsetPolicyList(ws, k.name, k.list); break;
-          default: c.unsetFlat(k.name);
-        }
-        return c.toString();
-      },
-    };
-  }
-  const args = e.value === undefined ? [] : [e.value];
-  const { value, items } = configSetValue(k, args, e.apiKey);
-  return {
-    key: k,
-    apply: (text) => {
+/**
+ * One `pf config set|unset` of a parsed key as a text edit; ws is the workspace path a memory_policy entry belongs to.
+ * A set's value is checked here, before any file is read.
+ */
+export function configEdit(k: ConfigKey, set: boolean, values: readonly string[], apiKey: string | undefined, ws: string): (text: string) => string {
+  if (!set) {
+    return (text) => {
       const c = new ConfigLines(text);
       switch (k.kind) {
-        case 'workspace': c.setWorkspace(k.name, items); break;
-        case 'daemon': c.setDaemon(k.name, value); break;
-        case 'step_tiers': c.setStepTiers(k.name, value); break;
-        case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
-        default: c.setFlat(k.name, value);
+        case 'workspace': c.unsetWorkspace(k.name); break;
+        case 'daemon': c.unsetDaemon(k.name); break;
+        case 'model': c.unsetModel(k.name.slice('model.'.length)); break;
+        case 'step_tiers': c.unsetStepTiers(k.name); break;
+        case 'policy': c.unsetPolicyList(ws, k.name, k.list); break;
+        default: c.unsetFlat(k.name);
       }
       return c.toString();
-    },
+    };
+  }
+  const { value, items } = configSetValue(k, values, apiKey);
+  return (text) => {
+    const c = new ConfigLines(text);
+    switch (k.kind) {
+      case 'workspace': c.setWorkspace(k.name, items); break;
+      case 'daemon': c.setDaemon(k.name, value); break;
+      case 'step_tiers': c.setStepTiers(k.name, value); break;
+      case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
+      default: c.setFlat(k.name, value);
+    }
+    return c.toString();
   };
 }
 

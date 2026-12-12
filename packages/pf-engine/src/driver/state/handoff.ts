@@ -47,11 +47,6 @@ export function reworkExhaustedReason(gate: string, target: string, spent: strin
   return `${reworkExhaustedPrefix}${spent}; ${gate}'s FAIL${why} sent the work back to ${target} — a person decides: one more round, a new plan, or cancel`;
 }
 
-/** Whether a blocked reason is a park on a spent rework budget. */
-export function reworkExhausted(reason: string): boolean {
-  return reason.startsWith(reworkExhaustedPrefix);
-}
-
 /** The charged rework a round must check its premises after: the second, and every one after it. */
 export const PremisesFromRework = 2;
 
