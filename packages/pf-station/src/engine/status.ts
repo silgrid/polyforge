@@ -1,10 +1,9 @@
-// The status read is available to agents; the Host's write routes are not. The Kiri launcher still uses /ops/drain
-// and its wire shape. Remove that route when Kiri no longer starts this station.
+// The status read is available to agents; the Host's write routes are not.
 
 import { contractRange, version } from '@polyforge/pf-cli/kernel';
 import { formatDuration } from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, cli, go, marshal, type GoType } from '@polyforge/pf-core/contract';
-import { PfError, asPfError } from '@polyforge/pf-core/errors';
+import { PfError } from '@polyforge/pf-core/errors';
 import { environ } from '@polyforge/pf-core/exec';
 import { DefaultDriverStall } from '@polyforge/pf-engine/observe';
 import { envNames } from '@polyforge/pf-engine/runtime/proc';
@@ -37,25 +36,6 @@ interface OpsConfigResponse {
 const OpsConfigResponse: GoType<OpsConfigResponse> = go.struct('daemon.opsConfigResponse', () => [
   go.field('auto', go.bool),
   go.field('max', go.int),
-]);
-
-/** POST /ops/drain's body (Go: struct { Upgrade, Force bool }). */
-interface DrainBody {
-  upgrade?: boolean;
-  force?: boolean;
-}
-const DrainBody: GoType<DrainBody> = go.struct('daemon.drainRequest', () => [go.field('upgrade', go.bool), go.field('force', go.bool)]);
-
-/** The drain's 200 answer (Go map[string]any → keys sorted: detail, forced, upgrading). */
-interface DrainAnswerWire {
-  detail: string;
-  forced: boolean;
-  upgrading: boolean;
-}
-const DrainAnswerWire: GoType<DrainAnswerWire> = go.struct('daemon.drainAnswer', () => [
-  go.field('detail', go.string),
-  go.field('forced', go.bool),
-  go.field('upgrading', go.bool),
 ]);
 
 /** Go supervisionStatus: the EFFECTIVE bounds (an unset T reads its default; an unset N the default, negative = off). */
@@ -136,7 +116,7 @@ export interface HostView {
   cellOf(cell: unknown): CellEngine;
   hostSlots: { max(): number; setMax(n: number): void };
   taskSlots: { max(): number; running(): number };
-  drain: UpgradeDrain;
+  pause: HostPause;
   harnesses: HarnessProvider;
 }
 
@@ -227,87 +207,48 @@ export function opsConfigRoute(h: HostView): RouteHandler {
   };
 }
 
-export class UpgradeDrain {
-  #mode: 'open' | 'upgrade' | 'paused' | 'startup' = 'open';
+/** The Host pause (`pf pause --host`): in memory, or held from the start until `pf resume --host`. */
+export class HostPause {
+  #mode: 'open' | 'paused' | 'startup' = 'open';
   #startup?: Promise<void>;
   #resumeRecovery?: () => void;
-  setUpgrade(): void {
-    if (this.#mode === 'open') this.#mode = 'upgrade';
-  }
-  pause(): boolean {
-    if (this.#mode === 'upgrade') return false;
+  pause(): void {
     if (this.#mode === 'open') this.#mode = 'paused';
-    return true;
   }
   pauseOnStart(): void {
     this.#mode = 'startup';
     this.#startup = new Promise(resolve => { this.#resumeRecovery = resolve; });
   }
-  resume(): boolean {
-    if (this.#mode === 'upgrade') return false;
+  resume(): void {
     this.#mode = 'open';
     this.#startup = undefined;
     this.#resumeRecovery?.();
     this.#resumeRecovery = undefined;
-    return true;
   }
   // Live pauses drain admitted work; validation holds both queued claims and crash recovery.
   startupHold(): Promise<void> | undefined { return this.#startup; }
-  hostPauseRefusal(): Error | null {
+  refusal(): Error | null {
     return this.#mode === 'paused' || this.#mode === 'startup' ?
       new PfError(ERROR_CODES.ErrDaemonConflict, 'this Host is paused: new work is refused until `pf resume --host`') : null;
   }
-  refusal(): Error | null {
-    if (this.#mode !== 'upgrade') return this.hostPauseRefusal();
-    return new PfError(ERROR_CODES.ErrDaemonConflict, 'this Host is draining for an upgrade (`pf ops drain --upgrade`): new submits, automatic claims and task spawns are refused and nothing is queued — running work goes on; the refusal ends with the station restart (an upgrade called off: run the update again from Settings → 主机 → 「检查更新」, or restart the host container)');
-  }
 }
 
-/** Go upgradeIdle: every job left is a settled pause, nothing admitting, queued or held (one synchronous read). */
-export function upgradeIdle(c: CellEngine): boolean {
+/** Every job left is a settled pause, nothing admitting, queued or held (one synchronous read). */
+function cellIdle(c: CellEngine): boolean {
   if (c.core.admitting !== 0) return false;
   for (const ji of c.facade.list()) if (!ji.pauseSettled) return false;
   return c.q.idle() && c.analysis.tasksHeld() === 0;
 }
 
-/** Go busyCells: the serving Cells that hold work. */
-export function busyCells(h: Pick<HostView, 'registry' | 'cellOf'>, countSessions = false): string[] {
+/** The serving Cells that hold work or an unpaused session claim. */
+function busyCells(h: Pick<HostView, 'registry' | 'cellOf'>): string[] {
   const busy: string[] = [];
   for (const e of h.registry.sorted()) {
     if (e.cell === null) continue;
     const cell = h.cellOf(e.cell);
-    if (!upgradeIdle(cell) || (countSessions && cell.sessions.list().some(c => c.state !== ClaimPaused))) busy.push(e.profile);
+    if (!cellIdle(cell) || cell.sessions.list().some(c => c.state !== ClaimPaused)) busy.push(e.profile);
   }
   return busy;
-}
-
-/** Go opsDrainRoute's judgement (EngineHost.drain): sets the drain first, then judges the Host. */
-export function drainHost(h: Pick<HostView, 'registry' | 'cellOf' | 'drain'>, upgrade: boolean, force: boolean): { upgrading: true; forced: boolean; detail: string } {
-  if (!upgrade) throw new PfError(ERROR_CODES.ErrDaemonBadInput, 'ops drain requires --upgrade (`pf ops drain --upgrade [--force]`): the upgrade drain is the one drain it sets');
-  h.drain.setUpgrade();
-  const busy = busyCells(h);
-  if (busy.length > 0 && !force) {
-    throw new PfError(ERROR_CODES.ErrDaemonConflict, `the upgrade drain is set, but Cell(s) ${busy.join(', ')} still hold work (a job other than a settled pause, queued submits or in-flight admissions) — new work is refused from now on; wait for them to end and re-run \`pf ops drain --upgrade\`, or re-run with --force to upgrade anyway (their sessions are interrupted and resume after the restart). A pause that reported its session-end(paused) failed never settles in this station: restart the host container and drain again, or use --force`);
-  }
-  let detail = 'the upgrade drain is set and the Host is idle: no Cell holds work (a settled pause stays paused and is reconciled at the next start), new work is refused from now on — the refusal ends with the daemon restart; upgrade now';
-  if (busy.length > 0) detail = `the upgrade drain is set and --force accepts the in-flight work of Cell(s) ${busy.join(', ')} (their sessions are interrupted by the shutdown and resume after the restart); new work is refused from now on`;
-  return { upgrading: true, forced: force, detail };
-}
-
-/** Host POST /ops/drain. */
-export function opsDrainRoute(h: HostView): RouteHandler {
-  return async (req) => {
-    if (req.identity.kind === 'user' && req.identity.profile !== '') {
-      return answerError(ERROR_CODES.ErrDaemonBadInput, `drain is Host-level: it stops every Cell of this Host from taking new work and takes no profile (got ${JSON.stringify(req.identity.profile)}) — run \`pf ops drain --upgrade\` alone`);
-    }
-    try {
-      const body = decodeBody(DrainBody, req.body);
-      const a = drainHost(h, body.upgrade ?? false, body.force ?? false);
-      return answerJSON(200, marshal(DrainAnswerWire, a));
-    } catch (err) {
-      return answerErrorOf(asPfError(err) ?? err);
-    }
-  };
 }
 
 function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
@@ -316,11 +257,12 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
       return answerError(ERROR_CODES.ErrDaemonBadInput, 'Host pause and resume take no profile');
     }
     if (req.body.length > 0) return answerError(ERROR_CODES.ErrDaemonBadInput, 'Host pause and resume take no request body');
-    if (!(paused ? h.drain.pause() : h.drain.resume())) {
-      return answerError(ERROR_CODES.ErrDaemonConflict, 'the launcher owns the upgrade drain');
+    if (!paused) {
+      h.pause.resume();
+      return answerJSON(200, JSON.stringify({ paused }));
     }
-    if (!paused) return answerJSON(200, JSON.stringify({ paused }));
-    const busy = busyCells(h, true);
+    h.pause.pause();
+    const busy = busyCells(h);
     return answerJSON(200, JSON.stringify({ paused, idle: busy.length === 0, busyCells: busy }));
   };
 }
@@ -329,7 +271,6 @@ function hostPauseRoute(paused: boolean): (h: HostView) => RouteHandler {
 export const ENGINE_ROUTES: readonly Route<HostView>[] = Object.freeze([
   { scope: 'host', method: 'GET', path: '/status', handler: statusRoute },
   { scope: 'host', method: 'POST', path: '/ops/config', handler: opsConfigRoute },
-  { scope: 'host', method: 'POST', path: '/ops/drain', handler: opsDrainRoute },
   { scope: 'host', method: 'POST', path: '/ops/pause', userOnly: true, handler: hostPauseRoute(true) },
   { scope: 'host', method: 'POST', path: '/ops/resume', userOnly: true, handler: hostPauseRoute(false) },
 ]);

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # test-station.sh (npm run test:station): the station-side suites of the release kit's core verification
-# (tools/release/lib/steps/verify.sh: kiri-bundle, segfetch, site), the same commands from apps/, the local-HTTP ones in
-# a loopback-only network namespace (tools/netns-run.sh). They import node: built-ins only, but for kiri-bundle:
+# (tools/release/lib/steps/verify.sh: bundle, segfetch, site), the same commands from apps/, the local-HTTP ones in
+# a loopback-only network namespace (tools/netns-run.sh). They import node: built-ins only, but for bundle:
 # bundle/package.mjs builds the station with esbuild from the workspaces, so it needs the root's npm ci.
-# test-station.sh [SUITE...]: the suites named (kiri-bundle segfetch site), or all three; an unknown name exits 2 before
+# test-station.sh [SUITE...]: the suites named (bundle segfetch site), or all three; an unknown name exits 2 before
 # any runs. Two lanes: segfetch (the longest) in one, the other two in order in the second; each suite's output goes to
 # its own log as it runs (the directory is printed first) and is printed whole when the suite ends, headed by its name.
 # TEST_STATION_SERIAL=1, a machine with fewer than 8 CPUs, or only one lane with anything to run, runs them one after
@@ -22,14 +22,14 @@ set -uo pipefail
 tools=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 cd "$tools/../apps" || exit
 netns=("$tools/netns-run.sh")
-all=(kiri-bundle segfetch site)
+all=(bundle segfetch site)
 for name; do
   [[ " ${all[*]} " == *" $name "* ]] || { echo "test-station.sh: unknown suite $name (${all[*]})" >&2; exit 2; }
 done
 wanted=" ${*:-${all[*]}} "
 busy=0
 [[ $wanted == *' segfetch '* ]] && busy=$((busy + 1))
-[[ $wanted =~ \ (kiri-bundle|site)\  ]] && busy=$((busy + 1))
+[[ $wanted =~ \ (bundle|site)\  ]] && busy=$((busy + 1))
 together=0
 [[ ${TEST_STATION_SERIAL:-0} != 1 && $(getconf _NPROCESSORS_ONLN) -ge 8 ]] && (( busy > 1 )) && together=1
 out=$(mktemp -d "${TMPDIR:-/tmp}/test-station-XXXXXX") || exit
@@ -78,7 +78,7 @@ suite() {   # suite NAME CMD...: CMD when NAME is asked for; "NAME RC SECONDS" i
   echo "$name $rc $((SECONDS - began))" >> "$out/results"
 }
 before() {
-  suite kiri-bundle "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs'
+  suite bundle "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs'
 }
 segfetch() {
   suite segfetch "${netns[@]}" bash -c 'site/test/segfetch.test.sh'

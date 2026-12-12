@@ -293,7 +293,7 @@ test('POST /api/sessions makes a draft\'s one workflow-author session, left out 
   assert.deepEqual(list.body.sessions.map((row: { id: string }) => row.id), [ordinary.body.sessionId]);
   assert.equal((await s.call(`/api/workflow-drafts/${draftId}`)).body.sessionId, sessionId);
   const meta = JSON.parse(await readFile(join(s.state, 'sessions', sessionId, 'meta.json'), 'utf8'));
-  assert.deepEqual([meta.kind, meta.draftId, meta.harness, meta.permissionProfile], ['workflow-author', draftId, 'pi', undefined]);
+  assert.deepEqual([meta.kind, meta.draftId, meta.harness, meta.access], ['workflow-author', draftId, 'pi', undefined]);
 
   // Its first prompt starts Pi through the author adapter: only the wf_* tools, no permission profile.
   assert.equal((await s.call(`/api/agent/${sessionId}`, { method: 'POST', body: { type: 'prompt', message: '加一个评审步骤' } })).status, 200);

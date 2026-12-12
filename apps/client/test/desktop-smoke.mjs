@@ -343,7 +343,7 @@ try {
   }
   // What the host answers, mapped for the page; none of these saves anything or opens a window.
   for (const [origin, code, message] of [
-    [invalidTls, 'tls', '无法验证 坏证书 的 HTTPS 证书：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，在已有主机里选「直接连接」，会经 SSH 取回证书（不重装）；或在这台 Mac 的系统中信任它的证书。'],
+    [invalidTls, 'tls', '无法验证 坏证书 的 HTTPS 证书。'],
     [closed, 'unreachable', '坏证书 当前离线。'],
     [redirects, 'not-workstation', '这个地址不是 Polyforge 主机。'],
     [mismatched.origin, 'host-mismatch', '地址与主机安装时的地址不一致（主机名或端口不同）。'],
@@ -479,10 +479,11 @@ try {
   assert.equal(otherWindowCalls[0], 'dark');
   assert.match(otherWindowCalls[1], /此页面无权管理主机/);
   assert.equal(await themeSource(), 'light');
-  // The page bridge: the theme hook, the hosts, the SSH login, 设置, the app's newer release
-  // (the rail's mark reads it; installing stays the app menu's 「检查更新…」) and the update channel.
+  // The page bridge: Linux's sandbox check, the theme hook, the hosts, the SSH login, the native host's actions, 设置,
+  // the app's newer release (the rail's mark reads it; installing stays the app menu's 「检查更新…」) and the update channel.
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient)),
-    ['setThemeSource', 'workstations', 'remoteInstall', 'onSettingsRequest', 'appUpdate', 'updateChannel']);
+    ['linuxSandbox', 'setThemeSource', 'workstations', 'remoteInstall', 'nativeRemote', 'onSettingsRequest', 'appUpdate', 'updateChannel']);
+  assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.nativeRemote).sort()), ['action', 'available', 'update']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.appUpdate).sort()), ['check', 'onChange', 'state']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.updateChannel).sort()), ['get', 'set']);
   assert.deepEqual(await remote.evaluate(() => Object.keys(window.polyforgeClient.remoteInstall).sort()), ['aihubTargets', 'aihubUpgradeJob',
@@ -898,7 +899,7 @@ try {
   const plainProxied = () => proxied.filter(target => target === `127.0.0.1:${plain.port}`).length;
   assert.ok(plainProxied() > 0, proxied.join(' '));
   const [plainRow] = await client(plainPage, 'list()');
-  assert.deepEqual([plainRow.name, plainRow.proxy, plainRow.ca], ['直连测试', 'system', undefined]);
+  assert.deepEqual([plainRow.name, plainRow.proxy], ['直连测试', 'system']);
   const pageFetch = target => target.evaluate(() => fetch('/api/web-auth', { cache: 'no-store' }).then(response => response.status, error => String(error)));
   // 直连: saved, and the page's next request goes around the proxy at once; back to the system proxy the same way.
   assert.deepEqual(await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'direct' })`), { ok: true });

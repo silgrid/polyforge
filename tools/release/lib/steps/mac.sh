@@ -1,8 +1,7 @@
 #!/usr/bin/env bash
-# mac (client, full): the ad-hoc signed Mac package from the snapshot client. Resources/kiri is start.mjs, the Kiri
-# runtime and release.json (PF_APP_RELEASE = this release, the version the app compares). No Developer ID, then
-#  verify-mac.py (Info.plist, Resources/kiri = start.mjs + runtime + release.json, app.asar = the snapshot build, the
-#  wording, blockmap, signature);
+# mac (client, full): the ad-hoc signed Mac app from the snapshot client, nothing bundled beside it but
+# Resources/release.json (PF_APP_RELEASE = this release, the version the app compares). No Developer ID, then
+#  verify-mac.py (Info.plist, Resources/release.json, app.asar = the snapshot build, the wording, blockmap, signature);
 #  test:desktop on the out/ package:mac built;
 #  W/delivery: Polyforge-<v>-arm64.zip (hard link; the channel's mac/ file and install-mac.sh's download),
 #  Polyforge-<v>-arm64.dmg (hard link; the same signed app for the home page's browser download: package:mac builds it
@@ -16,7 +15,7 @@ need_context
 
 client=$P/client
 client_version=$(jq -r .version "$client/package.json" 2> /dev/null || jq -r .version "$APPS/client/package.json")
-built_zip=polyforge-client_${client_version}_mac_arm64-kiri-bundled-adhoc.zip
+built_zip=polyforge-client_${client_version}_mac_arm64-adhoc.zip
 delivered_zip=Polyforge-$VERSION-arm64.zip
 built_dmg=${built_zip%.zip}.dmg
 delivered_dmg=Polyforge-$VERSION-arm64.dmg
@@ -25,9 +24,9 @@ delivered_dmg=Polyforge-$VERSION-arm64.dmg
 check '产品名 Polyforge' test "$(jq -r .build.productName "$client/package.json" 2> /dev/null || echo Polyforge)" = Polyforge
 run rm -rf "$client/release" "$client/out"
 mac_env=(env -u PF_CLIENT_SIGN_IDENTITY -u APPLE_KEYCHAIN_PROFILE
-  "PF_APP_RELEASE=$VERSION" "PF_APP_DEV=0" "PF_KIRI_RUNTIME_ARCHIVE=$KIRI_RUNTIME_ARCHIVE" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
-# Under the kit's umask 022 (dev-release.sh): a shell's 077 gave the ZIP 0700 directories and 0600 files (app.asar,
-# CodeResources, Resources/kiri; dev.31's are 0755/0644). verify-mac.py checks every entry.
+  "PF_APP_RELEASE=$VERSION" "RCODESIGN=$RCODESIGN" "PF_DMG_TOOLS=$DMG_TOOLS")
+# Under the kit's umask 022 (dev-release.sh): a shell's 077 gives the ZIP 0700 directories and 0600 files (app.asar,
+# CodeResources). verify-mac.py checks every entry.
 run_in "$client" "$L/mac-preflight.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac -- --preflight
 run_in "$client" "$L/mac-package.log" flock "$HEAVY_LOCK" "${mac_env[@]}" npm run package:mac
 check "$built_zip 已生成" test -s "$client/release/$built_zip"
@@ -36,7 +35,7 @@ check "$built_dmg 已生成，sha256 与 .sha256 一致" bash -c 'cd "$1" && sha
 
 # 3. Checks on the package.
 run rm -rf "$W/mac-verify" "$W/mac-verify-asar"
-run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION" 0
+run_to "$L/mac-verify.log" env RCODESIGN="$RCODESIGN" python3 -I "$LIB/smoke/verify-mac.py" "$W" "$built_zip" "$VERSION"
 run_to "$L/mac-test-desktop.log" flock "$HEAVY_LOCK" bash "$LIB/run-desktop-smoke.sh" packaged "$client" "$W/desktop-mac"
 
 # 4. The delivery directory.

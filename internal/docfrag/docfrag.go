@@ -25,7 +25,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 )
 
@@ -378,58 +377,19 @@ func ReleasedHead(head, released []byte, frags []string) error {
 	return fmt.Errorf("the file has bytes past its latest release while %d fragment(s) wait: a section was appended to it directly; run `go run ./tools/fragments adopt` to move it into a fragment", len(frags))
 }
 
-var tagRe = regexp.MustCompile(`^v([0-9]+)\.([0-9]+)\.([0-9]+)(?:-([0-9A-Za-z.-]+))?$`)
-
-// LatestTag answers the highest SemVer tag of tags ("" when none is one).
+// LatestTag answers the latest release tag of tags in the release order
+// (packages/shared/src/release-order.mjs; "" when none is one).
 func LatestTag(tags []string) string {
-	best := ""
+	best, bestKey := "", releaseKey{}
 	for _, t := range tags {
-		if tagRe.MatchString(t) && (best == "" || semverLess(best, t)) {
-			best = t
+		if key, ok := parseReleaseTag(t); ok && (best == "" || key.compare(bestKey) > 0) {
+			best, bestKey = t, key
 		}
 	}
 	return best
 }
 
-func semverLess(a, b string) bool {
-	ma, mb := tagRe.FindStringSubmatch(a), tagRe.FindStringSubmatch(b)
-	for i := 1; i <= 3; i++ {
-		x, _ := strconv.Atoi(ma[i])
-		y, _ := strconv.Atoi(mb[i])
-		if x != y {
-			return x < y
-		}
-	}
-	pa, pb := ma[4], mb[4]
-	switch {
-	case pa == pb:
-		return false
-	case pa == "":
-		return false
-	case pb == "":
-		return true
-	}
-	ia, ib := strings.Split(pa, "."), strings.Split(pb, ".")
-	for i := 0; i < len(ia) && i < len(ib); i++ {
-		if ia[i] == ib[i] {
-			continue
-		}
-		x, ex := strconv.Atoi(ia[i])
-		y, ey := strconv.Atoi(ib[i])
-		switch {
-		case ex == nil && ey == nil:
-			return x < y
-		case ex == nil:
-			return true
-		case ey == nil:
-			return false
-		}
-		return ia[i] < ib[i]
-	}
-	return len(ia) < len(ib)
-}
-
-// LatestRelease answers the highest SemVer tag in HEAD's history and rel's
+// LatestRelease answers the latest release tag in HEAD's history and rel's
 // bytes in it; a checkout without such a tag is an error, never a guess.
 func LatestRelease(root, rel string) (string, []byte, error) {
 	out, err := git(root, "tag", "--merged", "HEAD")
@@ -438,7 +398,7 @@ func LatestRelease(root, rel string) (string, []byte, error) {
 	}
 	tag := LatestTag(strings.Fields(string(out)))
 	if tag == "" {
-		return "", nil, fmt.Errorf("no vX.Y.Z tag in HEAD's history: the released bytes of %s cannot be known", rel)
+		return "", nil, fmt.Errorf("no release tag in HEAD's history: the released bytes of %s cannot be known", rel)
 	}
 	b, err := git(root, "show", tag+":"+rel)
 	if err != nil {

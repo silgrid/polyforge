@@ -26,13 +26,13 @@ test('run: the station socket missing → the DAEMON-410 envelope under --json, 
     r.stderr,
     envelopeLine({
       code: 'DAEMON-410',
-      detail: `the Host's effective workspace index could not be read (GET /profiles: Get "http://daemon/profiles": dial unix /nonexistent/polyforge.sock: connect: no such file or directory), so this command's Cell is unknown and nothing was sent — start or repair the station (the workstation launcher runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it`,
+      detail: `the Host's effective workspace index could not be read (GET /profiles: Get "http://daemon/profiles": dial unix /nonexistent/polyforge.sock: connect: no such file or directory), so this command's Cell is unknown and nothing was sent — start or repair the station (the host's service manager runs it) and retry, or name the Cell with --profile; local commands (pf config, pf doctor, pf init) work without it`,
     }),
   );
   // --profile skips the index: the /aihub proxy's own dial failure is the DAEMON-410
   const p = await runPf(['--profile', 'alpha', 'cancel', 'wi_x'], { PF_DAEMON_SOCKET: '/nonexistent/polyforge.sock' }, { table: probeTable });
   assert.equal(p.code, 1);
-  assert.equal(p.stderr, "pf: DAEMON-410: the daemon does not answer (dial unix /nonexistent/polyforge.sock: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the workstation launcher runs it); local commands (pf config, pf doctor, pf init) work without it\n");
+  assert.equal(p.stderr, "pf: DAEMON-410: the daemon does not answer (dial unix /nonexistent/polyforge.sock: connect: no such file or directory): AIHub business goes through the daemon's Cell connection and never dials a Hub directly — start the station (the host's service manager runs it); local commands (pf config, pf doctor, pf init) work without it\n");
 });
 
 test('run: inside a step every data/management verb, doctor, and --profile are refused before any wire call', { timeout: 10_000 }, async () => {

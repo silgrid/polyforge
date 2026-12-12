@@ -2,7 +2,7 @@
 // plus the rest of Go's DefineDaemonFlags, parsed with Go flag syntax; durations are Go duration strings.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { EngineUsageError, defaultLaunch, parseEngineArgs, parseGoDuration } from '../../src/engine/launch.ts';
+import { EngineUsageError, defaultLaunch, parseEngineArgs } from '../../src/engine/launch.ts';
 
 const T = { timeout: 5_000 };
 
@@ -51,12 +51,13 @@ test('refusals: unknown flag (the retired --auto included), missing value, bad d
 });
 
 test('Go durations', T, () => {
-  assert.equal(parseGoDuration('0'), 0);
-  assert.equal(parseGoDuration('1h2m3s'), 3_723_000);
-  assert.equal(parseGoDuration('1.5s'), 1500);
-  assert.equal(parseGoDuration('250us'), 0.25);
-  assert.equal(parseGoDuration('-90m'), -5_400_000);
-  for (const bad of ['', '1', 'h', '1x', '1.s.', '--1s']) assert.throws(() => parseGoDuration(bad), EngineUsageError, bad);
+  const d = (v: string) => parseEngineArgs(['--step-timeout', v]).stepTimeoutMs;
+  assert.equal(d('0'), 0);
+  assert.equal(d('1h2m3s'), 3_723_000);
+  assert.equal(d('1.5s'), 1500);
+  assert.equal(d('250us'), 0.25);
+  assert.equal(d('-90m'), -5_400_000);
+  for (const bad of ['', '1', 'h', '1x', '1.s.', '--1s']) assert.throws(() => d(bad), EngineUsageError, bad);
 });
 
 test('the default launch', T, () => {

@@ -40,12 +40,6 @@ export interface SessionClaim {
   claimed_at: string;
 }
 
-/** What a route may show of a claim. */
-export function publicClaim(c: SessionClaim): Omit<SessionClaim, 'session_id'> {
-  const { session_id: _secret, ...rest } = c;
-  return rest;
-}
-
 export type SessionHub = Pick<
   AihubClient,
   'getWorkItem' | 'transitionWorkItem' | 'patchWorkItem' | 'sessionClaim' | 'sessionAttach' | 'sessionEnd' | 'sessionVerify' | 'writeAttrs' | 'addNote' | 'workItemNotes' | 'markNote'

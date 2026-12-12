@@ -85,6 +85,9 @@ const ADDED_ROWS = [
 /** The Cell copies dev.30 merged into their Host rows: only the Host's forward reached them. */
 const MERGED_ROWS = ['cell GET /status', 'cell POST /ops/config', 'cell POST /config/reload'];
 
+/** The rows deleted since that table: each meets the router's 404, as any unknown route. */
+const REMOVED_ROWS = ['host POST /ops/drain'];
+
 /** The rows dev.29 cut (its CUT_ROUTES): each one meets the router's 404, as any unknown route. */
 const CUT_ROWS: [string, string][] = [
   ['GET', '/ops/unclassified'], ['POST', '/ops/restart'], ['POST', '/shutdown'], ['GET', '/decisions'], ['POST', '/decisions/dismiss'],
@@ -142,8 +145,8 @@ test('the station serves exactly STATION_ROUTES: dev.29\'s rows less the three m
     const served = w.engine.router.routes().map(key);
     assert.equal(new Set(served).size, served.length, 'no row twice');
     assert.deepEqual([...served].sort(), STATION_ROUTES.map(key).sort(), 'every table row registered, nothing else');
-    assert.deepEqual([...served].sort(), [...DEV29_ROWS.filter((k) => !MERGED_ROWS.includes(k)), ...ADDED_ROWS].sort(), 'dev.29\'s rows but the merged ones, and the added ones');
-    assert.deepEqual([...new Set(served.map(methodPath))].sort(), [...new Set([...DEV29_ROWS, ...ADDED_ROWS].map(methodPath))].sort(), 'every method+path dev.29 served, and the added ones');
+    assert.deepEqual([...served].sort(), [...DEV29_ROWS.filter((k) => !MERGED_ROWS.includes(k) && !REMOVED_ROWS.includes(k)), ...ADDED_ROWS].sort(), 'dev.29\'s rows but the merged and removed ones, and the added ones');
+    assert.deepEqual([...new Set(served.map(methodPath))].sort(), [...new Set([...DEV29_ROWS.filter((k) => !REMOVED_ROWS.includes(k)), ...ADDED_ROWS].map(methodPath))].sort(), 'every method+path dev.29 served, and the added ones');
   } finally {
     await dispose(w);
   }
@@ -290,7 +293,7 @@ test('another method on the three paths is ServeMux\'s 405 with Allow; an unknow
     const ghost = await w.call('POST', '/status', user('ghost'));
     assert.equal(ghost.status, 404);
     assert.equal(ghost.json().code, 'DAEMON-404');
-    for (const [method, path] of CUT_ROWS) {
+    for (const [method, path] of [...CUT_ROWS, ...REMOVED_ROWS.map((k) => methodPath(k).split(' ') as [string, string])]) {
       const r = await w.call(method, path, user());
       assert.equal(r.status, 404, `${method} ${path}: ${r.text}`);
       assert.equal(r.text, '404 page not found\n');

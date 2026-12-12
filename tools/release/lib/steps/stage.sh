@@ -25,7 +25,7 @@
 #
 # stage.sh --site-only (dev-release.sh site; replaces PUBREL's site-only.sh): only the home page, nothing signed, the
 # private key never read. VERSION is the mirror's live index version (dev-release.sh reads it).
-#  1. W/source/{apps/site/, tools/release/lib/envelope.mjs} ← the commit (HEAD of this checkout, clean, detached,
+#  1. W/source/{apps/site/, tools/release/lib/envelope.mjs, packages/shared/src/} ← the commit (HEAD of this checkout, clean, detached,
 #     = --commit, with the local gate's valid signed result, common.sh gate_result_check; git archive of those paths,
 #     W/source-commit.txt; the pipeline test gives a checkout-shaped tree in SITE_V instead) and its fingerprint
 #     (W/source-files.sha256); rehearse/publish-vm verify with that envelope.mjs.
@@ -64,12 +64,12 @@ if [[ ${1:-} == --site-only ]]; then
   }
   # site_snapshot DIR: DIR/{the SITE_FILES} from the commit (git archive of HEAD, those paths only) or, set by the
   # pipeline test, from the checkout-shaped tree SITE_V; prints the commit (or SITE_V=…).
-  SITE_FILES=(apps/site tools/release/lib/envelope.mjs)
+  SITE_FILES=(apps/site tools/release/lib/envelope.mjs packages/shared/src)
   site_snapshot() {
     local dir=$1 f commit
     local -a excludes=()
     if [[ -n ${SITE_V:-} ]]; then
-      for f in apps/site/build.mjs tools/release/lib/envelope.mjs; do
+      for f in apps/site/build.mjs tools/release/lib/envelope.mjs packages/shared/src/envelope.ts; do
         [[ -f $SITE_V/$f ]] || { echo "只发主页：没有 $SITE_V/$f" >&2; return 1; }
       done
       mkdir -p "$dir" || return 1
@@ -114,7 +114,7 @@ if [[ ${1:-} == --site-only ]]; then
   mkdir -p "$MIRROR/snapshots"
   from=$(site_snapshot "$W/source") || die '只发主页：取不到主页源码'
   [[ $from == SITE_V=* ]] || printf '%s\n' "$from" > "$W/source-commit.txt"
-  say "快照 W/source（$from 的 site + envelope.mjs）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
+  say "快照 W/source（$from 的 site + envelope.mjs + shared/src）：指纹 $(fingerprint_snapshot "$W/source" "$W")"
   # The VM's page must be the mirror's: the diff below is against the mirror, publish-vm compares channels only.
   pub_ssh status --json > "$L/site-vm-status.json" || die '只发主页：取不到 VM 状态'
   pfc_at "$MIRROR_ROOT" status --json > "$L/site-mirror-status.json"

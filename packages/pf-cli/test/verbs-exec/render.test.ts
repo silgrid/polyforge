@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runPf } from '../kernel/helpers.ts';
 import { renderStatus } from '../../src/verbs/exec/index.ts';
-import { formatRFC3339, goV, sortStrings } from '../../src/verbs/exec/shared.ts';
+import { formatRFC3339, sortStrings } from '../../src/verbs/exec/shared.ts';
 
 class Sink {
   chunks: Buffer[] = [];
@@ -136,12 +136,11 @@ test('renderStatus: CANDIDATE, RETRY, VERIFY and ORIGIN appear only while some j
     'wi_2       queued   -        -      -          -         -          -          retry in 7s            -                -\n');
 });
 
-test('formatRFC3339, goV, sortStrings: Go time.Format(RFC3339), fmt %v, sort.Strings', { timeout: 10_000 }, () => {
+test('formatRFC3339, sortStrings: Go time.Format(RFC3339), sort.Strings', { timeout: 10_000 }, () => {
   assert.equal(formatRFC3339('2026-01-01T00:00:00.999999999Z'), '2026-01-01T00:00:00Z');
   assert.equal(formatRFC3339('2026-01-01T03:00:00-00:00'), '2026-01-01T03:00:00Z');
   assert.equal(formatRFC3339('2026-01-01T03:00:00+05:30'), '2026-01-01T03:00:00+05:30');
   assert.equal(formatRFC3339(undefined), '0001-01-01T00:00:00Z');
-  assert.deepEqual([goV('m-a'), goV(undefined), goV(null), goV(3), goV(1e21), goV(true)], ['m-a', '<nil>', '<nil>', '3', '1e+21', 'true']);
   assert.deepEqual(sortStrings(['b', 'é', 'a', '\u{1F600}', 'ｚ']), ['a', 'b', 'é', 'ｚ', '\u{1F600}']);
 });
 

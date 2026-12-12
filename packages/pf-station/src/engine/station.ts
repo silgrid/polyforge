@@ -40,7 +40,7 @@ import { acquireDataDirLock, type DataDirLock } from './datalock.ts';
 import { InstalledLanesDir, isFactorySource, syncInstalled } from '@polyforge/pf-core/workflow';
 import { ENGINE_EXIT, EngineRefusal, type EngineHost, type EngineOptions } from './host.ts';
 import type { EngineLaunch } from './launch.ts';
-import { ENGINE_ROUTES, UpgradeDrain, type HarnessProvider, type HostView } from './status.ts';
+import { ENGINE_ROUTES, HostPause, type HarnessProvider, type HostView } from './status.ts';
 import { PULL_ROUTES } from './pull.ts';
 
 /**
@@ -137,7 +137,7 @@ class Station implements EngineHost {
   readonly #hostSlots: HostSlots;
   readonly #taskSlots = new Slots();
   readonly #admission: VerifyQueue;
-  readonly #drain = new UpgradeDrain();
+  readonly #pause = new HostPause();
   readonly #harnesses: HarnessProvider;
   readonly #build: (profile: string, file: FileConfig) => Promise<CellConfig>;
   readonly #python: string;
@@ -228,7 +228,7 @@ class Station implements EngineHost {
       cellOf: (c) => engineOf(c),
       hostSlots: this.#hostSlots,
       taskSlots: this.#taskSlots,
-      drain: this.#drain,
+      pause: this.#pause,
       harnesses: this.#harnesses,
     };
   }
@@ -246,9 +246,8 @@ class Station implements EngineHost {
       hostSlots: this.#hostSlots,
       taskSlots: this.#taskSlots,
       admission: this.#admission,
-      upgradeDrainRefusal: () => this.#drain.refusal(),
-      hostPauseRefusal: () => this.#drain.hostPauseRefusal(),
-      hostStartupHold: () => this.#drain.startupHold(),
+      hostPauseRefusal: () => this.#pause.refusal(),
+      hostStartupHold: () => this.#pause.startupHold(),
       defaultLive: () => {
         const e = this.#registry.entry(DefaultProfile);
         return e === undefined || e.cell === null ? null : engineOf(e.cell).live;
@@ -354,7 +353,7 @@ class Station implements EngineHost {
     await recoverDeploys(this.dataDir, this.#now(), log).catch((err: unknown) => log(`station: the interrupted environment deploys were not recovered: ${(err as Error).message}`));
     try {
       await stampServedLayout(this.dataDir, this.#now());
-      if (this.#opts.hostPausedOnStart?.()) this.#drain.pauseOnStart();
+      if (this.#opts.hostPausedOnStart?.()) this.#pause.pauseOnStart();
       for (const e of this.#registry.sorted()) {
         if (e.cell === null) continue;
         const c = engineOf(e.cell);

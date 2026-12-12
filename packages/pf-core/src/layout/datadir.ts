@@ -17,9 +17,10 @@
 
 import * as fs from 'node:fs';
 import { goQuote, trimSpace, decodeGoString, fsPath } from '../gostd/text.ts';
-import { isNotExist, pathError } from '../gostd/oserr.ts';
-import { base, dir, join } from '../gostd/filepath.ts';
-import { closeQuiet, createTemp, mkdirAll, readFile, removeQuiet, rename, writeAll } from '../gostd/fs.ts';
+import { isNotExist } from '../gostd/oserr.ts';
+import { join } from '../gostd/filepath.ts';
+import { mkdirAll, readFile } from '../gostd/fs.ts';
+import { write } from '../atomicfile/index.ts';
 
 export const LayoutVersionFile = 'layout-version';
 export const CurrentLayout = 'cells-v1';
@@ -105,43 +106,5 @@ export function checkLayout(dataDir: string): { fresh: boolean } {
 /** initLayout writes the current layout version into a fresh data dir (creating it and cells/). */
 export function initLayout(dataDir: string): void {
   mkdirAll(join(dataDir, CellsDirName), 0o755);
-  writeAtomic(join(dataDir, LayoutVersionFile), Buffer.from(CurrentLayout + '\n'), 0o644);
-}
-
-/**
- * writeAtomic is layout.go's own writer: a `.<base>.tmp-<decimal uint32>`
- * temp beside path, written, chmodded, fsynced, closed and renamed; the
- * temp is removed on every path (a no-op after the rename). No parent
- * directory fsync — unlike atomicfile.write.
- */
-function writeAtomic(path: string, data: Uint8Array, mode: number): void {
-  const { fd, name } = createTemp(dir(path), '.' + base(path) + '.tmp-*');
-  try {
-    try {
-      writeAll(fd, name, data);
-    } catch (err) {
-      closeQuiet(fd);
-      throw err;
-    }
-    try {
-      fs.fchmodSync(fd, mode);
-    } catch (err) {
-      closeQuiet(fd);
-      throw pathError('chmod', name, err);
-    }
-    try {
-      fs.fsyncSync(fd);
-    } catch (err) {
-      closeQuiet(fd);
-      throw pathError('sync', name, err);
-    }
-    try {
-      fs.closeSync(fd);
-    } catch (err) {
-      throw pathError('close', name, err);
-    }
-    rename(name, path);
-  } finally {
-    removeQuiet(name);
-  }
+  write(join(dataDir, LayoutVersionFile), Buffer.from(CurrentLayout + '\n'), 0o644);
 }

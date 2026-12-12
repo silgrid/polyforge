@@ -55,7 +55,6 @@ RCODESIGN=$DEPS/rcodesign/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodes
 # `hfsplus` built from mozilla/libdmg-hfsplus e18579b3 (V/client/README.md has the build) and hfsprogs' mkfs.hfsplus
 # (copied from /usr/sbin; needs the system libcrypto.so.3).
 DMG_TOOLS=$DEPS/dmg-tools/bin
-KIRI_RUNTIME_ARCHIVE=$DEPS/kiri/Kiri-0.3.0-arm64.tar.gz
 CERTUTIL=$DEPS/trust-tools/usr/bin/certutil
 # Build outputs and dependencies, never part of the snapshot's fingerprint: these names anywhere, and PRUNE_PATHS (the
 # client's electron-builder output; a tracked directory may be called release, tools/release and workflows/release are).
@@ -188,7 +187,7 @@ step_title() {   # step_title STEP [MODE]
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
-    verify) echo '核心全量各项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/channel/site 测试；门禁记录指纹一致且全 0 则复用）+ build:web' ;;
+    verify) echo '核心全量各项（typecheck、unit、browser、e2e:workstation、desktop、service、bundle/segfetch/site 测试；门禁记录指纹一致且全 0 则复用）+ build:web' ;;
     pf) echo 'pf 制品：TS pf（快照的 build.mjs，各平台同一份字节）、每个平台的 AIHub（W/source.tar 的 make dev-build：linux-amd64、linux-arm64、darwin-arm64）与 darwin 的 pf-pty，workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
     aihub) echo '共享 AIHub 的频道文件（两个架构）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
     package) echo 'native-package.mjs：三个平台的原生主机 tar（含 runtime.json 钉住的 Node 与 hostop）+ native-envelope.mjs 签信封（私钥只走 stdin）' ;;

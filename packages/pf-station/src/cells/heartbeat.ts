@@ -95,10 +95,10 @@ export function liveKey(jobs: readonly api.MachineLiveJob[]): string {
     .join('\n');
 }
 
-/** The Cell's drain as the live summary names it: "connection" (a key rotation drains), "upgrade" (the Host's), "". */
+/** The Cell's drain as the live summary names it: "connection" (a key rotation drains), "upgrade" (the Host is paused, as an upgrade pauses it), "". */
 export function liveDrain(core: CellCore): string {
   if (pendingChange(core) !== '') return 'connection';
-  if (core.ports.upgradeDrainRefusal() !== null) return 'upgrade';
+  if (core.ports.hostPauseRefusal() !== null) return 'upgrade';
   return '';
 }
 

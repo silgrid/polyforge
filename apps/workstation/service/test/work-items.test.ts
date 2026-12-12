@@ -1,5 +1,6 @@
 // carries: apps/workstation/service/work-items.ts apps/workstation/service/station-pf.ts apps/workstation/service/test/work-items-station.ts
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -810,6 +811,21 @@ test('dispatch writes pass one validated pf override action and report pf refusa
   const unknown = await write({ step: 'merge', action: 'skip' });
   assert.equal(unknown.status, 502);
   assert.equal(unknown.body.outcome, 'unknown');
+});
+
+test('a dispatch write takes the candidate parts the page validates (the shared cases), in pf\'s spelling', async t => {
+  const f = await fixture(t);
+  const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {
+    parts: { value: { harness: string; model: string; effort?: string }; valid: boolean }[];
+  };
+  const calls: string[][] = [];
+  for (const { value, valid } of doc.parts) {
+    const answer = await f.raw(`${prefix}/override`, { method: 'POST', body: { wi, profile: 'fixture-cell', step: 'review', action: 'models', models: [value] } });
+    assert.equal(answer.status, valid ? 200 : 400, JSON.stringify(value));
+    if (valid) calls.push(['file', 'show', wi], ['override', wi, '--step=review', `--models=${value.harness}:${value.model}${value.effort ? `:${value.effort}` : ''}`]);
+  }
+  assert.ok(calls.length > 0);
+  assert.deepEqual(await f.calls(), calls);
 });
 
 test('creating a work item names its workspace Pair, passes the title as one flag and the goal text on stdin, and never submits', async t => {

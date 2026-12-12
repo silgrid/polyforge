@@ -68,9 +68,9 @@ export function isButler(env: Env): boolean {
 }
 
 /** The verbs, and the verb actions, the butler leaves to a person: the hub's own administration, the config, the
- * upgrade drain, the release, keys and users. A guard against a slip of the butler, not a security boundary. */
+ * release, keys and users. A guard against a slip of the butler, not a security boundary. */
 const butlerRefusedVerbs = new Set(['aihub', 'api-keys', 'users']);
-const butlerRefusedActions: Readonly<Record<string, readonly string[]>> = { config: ['set', 'unset'], ops: ['drain'], file: ['release'] };
+const butlerRefusedActions: Readonly<Record<string, readonly string[]>> = { config: ['set', 'unset'], file: ['release'] };
 
 /** DAEMON-403 for what the butler leaves to a person; null = allowed. args = the verb's tail. */
 export function butlerRefusal(cmd: Command, args: readonly string[], env: Env): PfError | null {

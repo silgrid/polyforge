@@ -1,9 +1,12 @@
 package docfrag
 
 import (
+	"cmp"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -242,7 +245,76 @@ func TestLatestTag(t *testing.T) {
 	if got := LatestTag([]string{"v0.3.0-dev.9", "v0.3.0-dev.31"}); got != "v0.3.0-dev.31" {
 		t.Fatalf("numeric identifiers compare as numbers: %q", got)
 	}
+	if got := LatestTag([]string{"v0.3.0-rc.4", "v0.3.0-rc.4.dev.5", "v0.3.0-rc.3.1"}); got != "v0.3.0-rc.4" {
+		t.Fatalf("an RC ranks above its development builds: %q", got)
+	}
+	if got := LatestTag([]string{"v0.3.0-beta.1", "v0.3.0-rc.04", "v0.2.4"}); got != "v0.2.4" {
+		t.Fatalf("only release spellings count: %q", got)
+	}
 	if got := LatestTag(nil); got != "" {
 		t.Fatalf("no tag: %q", got)
+	}
+}
+
+// TestReleaseOrderFollowsTheSharedVectors: the release order LatestTag uses
+// is the one conformance/tables/release-versions.json pins for every runtime.
+func TestReleaseOrderFollowsTheSharedVectors(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "conformance", "tables", "release-versions.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var table struct {
+		Ordered         [][2]string
+		InvalidPayloads []any
+		InvalidTags     []any
+		LengthBound     struct {
+			Prefix, Digit    string
+			MaxPayloadLength int
+		}
+	}
+	if err := json.Unmarshal(b, &table); err != nil {
+		t.Fatal(err)
+	}
+	tags := make([]string, len(table.Ordered))
+	for i, pair := range table.Ordered {
+		tags[i] = pair[1]
+	}
+	for i, a := range tags {
+		x, ok := parseReleaseTag(a)
+		if !ok {
+			t.Fatalf("%s is a release tag", a)
+		}
+		for j, b := range tags {
+			y, _ := parseReleaseTag(b)
+			if got, want := x.compare(y), cmp.Compare(i, j); got != want {
+				t.Fatalf("%s vs %s: %d, want %d", a, b, got, want)
+			}
+		}
+	}
+	reversed := slices.Clone(tags)
+	slices.Reverse(reversed)
+	if got := LatestTag(reversed); got != tags[len(tags)-1] {
+		t.Fatalf("latest of the vectors: %q", got)
+	}
+	for _, v := range table.InvalidPayloads {
+		if s, ok := v.(string); ok {
+			if _, ok := parseReleaseTag("v" + s); ok {
+				t.Fatalf("v%q is no release tag", s)
+			}
+		}
+	}
+	for _, v := range table.InvalidTags {
+		if s, ok := v.(string); ok {
+			if _, ok := parseReleaseTag(s); ok {
+				t.Fatalf("%q is no release tag", s)
+			}
+		}
+	}
+	edge := table.LengthBound.Prefix + strings.Repeat(table.LengthBound.Digit, table.LengthBound.MaxPayloadLength-len(table.LengthBound.Prefix))
+	if _, ok := parseReleaseTag("v" + edge); !ok {
+		t.Fatalf("v%s is at the length limit", edge)
+	}
+	if _, ok := parseReleaseTag("v" + edge + table.LengthBound.Digit); ok {
+		t.Fatalf("one digit past the length limit")
 	}
 }

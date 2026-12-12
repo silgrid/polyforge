@@ -21,6 +21,7 @@ import { cli, formatTime } from '@polyforge/pf-core/contract';
 import { PfError, errorText } from '@polyforge/pf-core/errors';
 import { conciseRule, of as harnessOf, parseCandidate, taskProhibitedActions } from '@polyforge/pf-core/harness';
 import { EnvScratchDir, EnvScratchRawDir, taskScratch } from '@polyforge/pf-core/layout';
+import { abortableSleep } from '@polyforge/pf-core/wait';
 import { supportsUsage } from '@polyforge/harness/parse';
 import { failover, transientBackoff, transientCause, type Defaults } from '../supervise/index.ts';
 import { RunFailure, StuckError, type Runner, type RunOutcome } from './dispatch.ts';
@@ -139,22 +140,6 @@ export interface Config {
   promptFor?: ((t: Task) => Promise<string>) | null;
   /** waits the transient backoff (ms), ending early when signal aborts; null = the clock (tests inject one) */
   sleep?: ((ms: number, signal: AbortSignal) => Promise<void>) | null;
-}
-
-/** The transient backoff's wait on the clock, ended early by the task's signal. */
-function sleepUntil(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise<void>((resolve) => {
-    if (signal.aborted) return resolve();
-    const timer = setTimeout(() => {
-      signal.removeEventListener('abort', stop);
-      resolve();
-    }, ms);
-    const stop = (): void => {
-      clearTimeout(timer);
-      resolve();
-    };
-    signal.addEventListener('abort', stop, { once: true });
-  });
 }
 
 /** s cut to at most n code points. */
@@ -377,7 +362,7 @@ export class Manager {
     let transientOnly = true;
     let lastRunTokens = 0;
     const limits = (): Defaults => this.cfg.limits?.() ?? {};
-    const sleep = this.cfg.sleep ?? sleepUntil;
+    const sleep = this.cfg.sleep ?? ((ms: number, s: AbortSignal) => abortableSleep(ms, s).catch(() => {}));
     // the prompt of ONE candidate: the spec's own behind the prohibited actions, or the analysis hook's re-read —
     // consulted before EVERY dispatch — closed by the # Scratch section
     const promptOf = async (): Promise<string> => {

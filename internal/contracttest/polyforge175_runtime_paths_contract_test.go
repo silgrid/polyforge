@@ -12,7 +12,7 @@ package test
 // (polyforge#286 dev.31 dropped the list of sections beside the upgrade.md
 // pin it was also checked in). polyforge#286 dev.29 deletes `pf supervise`,
 // the doctor's install-layout rows and `--fix-install-layout` (the
-// workstation launcher keeps the station running; cut-list D7), so the
+// host's service manager keeps the station running; cut-list D7), so the
 // routing skill's supervise fragment and doctor layout rows are no longer
 // pinned here.
 

@@ -172,7 +172,7 @@ answer or retry on your own.
 | `DAEMON-400` `the working directory … is a workspace of N Cells …` | in a shared directory (one directory several Cells map, each with its own projects): `show <id>` / `cancel <id>` (a task id names no project) without `--profile` — local refusal, exit 1, nothing sent | Nothing was canceled. Take `--profile` with the Cell the owner names (`pf task list` shows each task's CELL there) — if the owner did not say which Cell, ask, never pick a `--profile` yourself. |
 | `DAEMON-409` `task is not running` / `DAEMON-404` `no such task` | cancel of an already-terminal or unknown task | Read `pf task show <id>` — it already ended (or check the id). |
 | `DAEMON-403` | a write verb from inside a task or a step (cancel, and inside a task every verb but its reads) | The caller is a task/step process: the human session runs the verb; code work routes into a ticket. |
-| `dial unix …` | the station is not answering | Nothing is running here — tell the owner to start the station (the workstation launcher runs it) and suggest `pf doctor` (or check the socket path). |
+| `dial unix …` | the station is not answering | Nothing is running here — tell the owner to start the station (the host's service manager runs it) and suggest `pf doctor` (or check the socket path). |
 
 A local `pf: task …` line (exit 1, no typed code) means a local refusal before
 any wire call — an unknown action, a missing id.

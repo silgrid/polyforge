@@ -71,24 +71,6 @@ export function formatRFC3339(v: string | Date | null | undefined): string {
   return m[1]! + zone;
 }
 
-/** fmt's %v of an interface value from JSON (string, number, bool, nil); a number in Go's %v (strconv 'g' shortest). */
-export function goV(v: unknown): string {
-  if (v === undefined || v === null) return '<nil>';
-  if (typeof v === 'string') return v;
-  if (typeof v === 'boolean') return v ? 'true' : 'false';
-  if (typeof v === 'number') {
-    // %v of a float64 is %g with the shortest precision: an exponent below -4 or at 21 and above
-    const exp = v === 0 ? 0 : Math.floor(Math.log10(Math.abs(v)));
-    if (v !== 0 && (exp < -4 || exp >= 21)) {
-      const [mant, e] = v.toExponential().split('e') as [string, string];
-      const n = Number(e);
-      return `${mant}e${n < 0 ? '-' : '+'}${String(Math.abs(n)).padStart(2, '0')}`;
-    }
-    return String(v);
-  }
-  return JSON.stringify(v);
-}
-
 /** sort.Strings: byte-wise (UTF-8) order. */
 export function sortStrings(list: readonly string[]): string[] {
   return [...list].sort((a, b) => Buffer.compare(Buffer.from(a, 'utf8'), Buffer.from(b, 'utf8')));

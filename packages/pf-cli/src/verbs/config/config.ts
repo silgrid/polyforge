@@ -12,7 +12,7 @@ import { statSync } from 'node:fs';
 import { cli as wire, decode, go, GoTyped } from '@polyforge/pf-core/contract';
 import { WrappedError } from '@polyforge/pf-core/errors';
 import {
-  ConfigCLIOnly, ConfigLines, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, configSetValue, DefaultKey,
+  ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, DefaultKey,
   DefaultLanguage, DefaultProfile, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
   parseConfigText, projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel, StepTiersSection, validateConfigForDaemon,
   type Config, type ConfigClass, type ConfigKey, type Plan,
@@ -343,38 +343,10 @@ async function writeConfig(cli: CliContext, sc: ConfigScope, set: boolean, pos: 
   const k = parseConfigKey(pos[0]!);
   checkKeyScope(cli, sc, verb, k);
   const ws = configWritePath(cli, sc, verb, k, wsFlag, cwdFlag);
-  let apply: (text: string) => string;
-  if (set) {
-    const values = pos.slice(1);
-    // api_key never comes from argv: stdin only
-    const apiKey = k.kind === 'flat' && k.name === 'api_key' && values.length === 0 ? readAPIKey(cli.stdin, cli.stderr) : undefined;
-    const { value, items } = configSetValue(k, values, apiKey);
-    apply = (text) => {
-      const c = new ConfigLines(text);
-      switch (k.kind) {
-        case 'workspace': c.setWorkspace(k.name, items); break;
-        case 'daemon': c.setDaemon(k.name, value); break;
-        case 'step_tiers': c.setStepTiers(k.name, value); break;
-        case 'policy': c.setPolicyList(ws, k.name, k.list, items); break;
-        default: c.setFlat(k.name, value);
-      }
-      return c.toString();
-    };
-  } else {
-    apply = (text) => {
-      const c = new ConfigLines(text);
-      switch (k.kind) {
-        case 'workspace': c.unsetWorkspace(k.name); break;
-        case 'daemon': c.unsetDaemon(k.name); break;
-        case 'model': c.unsetModel(k.name.slice('model.'.length)); break;
-        case 'step_tiers': c.unsetStepTiers(k.name); break;
-        case 'policy': c.unsetPolicyList(ws, k.name, k.list); break;
-        default: c.unsetFlat(k.name);
-      }
-      return c.toString();
-    };
-  }
-  return applyConfigEdit(cli, sc, k, apply, exp);
+  const values = pos.slice(1);
+  // api_key never comes from argv: stdin only
+  const apiKey = set && k.kind === 'flat' && k.name === 'api_key' && values.length === 0 ? readAPIKey(cli.stdin, cli.stderr) : undefined;
+  return applyConfigEdit(cli, sc, k, configEdit(k, set, values, apiKey, ws), exp);
 }
 
 /**

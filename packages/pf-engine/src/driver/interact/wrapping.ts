@@ -6,7 +6,7 @@
 import { asPfError, errorText } from '@polyforge/pf-core/errors';
 import { currentSpawnN } from '../loop/index.ts';
 import { TransBlocked, emit, transition, type DriverCore } from '../state/index.ts';
-import { sleepFor } from './internal.ts';
+import { abortableSleep } from '@polyforge/pf-core/wait';
 
 /** Attempts of a transient failure before the wrap parks (a typed refusal parks at once). */
 const WrappingAttempts = 3;
@@ -32,7 +32,11 @@ export async function enterWrapping(d: DriverCore, signal: AbortSignal, stepID: 
       if (/^[A-Z]+-4\d\d$/.test(code)) break;
       if (i === WrappingAttempts - 1) break;
       if (d.cfg.sleep) await d.cfg.sleep(signal, WrappingRetryMs);
-      else if (!(await sleepFor(WrappingRetryMs, signal))) throw err;
+      else {
+        await abortableSleep(WrappingRetryMs, signal).catch(() => {
+          throw err;
+        });
+      }
     }
   }
   const reason = `step ${stepID} could not mark the work item wrapping up: ${errorText(last)}; fix the cause, then resume the work item (\`pf answer ${d.wi.id}\`)`;

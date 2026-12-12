@@ -15,7 +15,6 @@ import { createPiAdapter } from '../adapters/pi.ts';
 import { readConfig } from '../config.ts';
 import { createHarnesses } from '../harnesses.ts';
 import { createStation } from '../station.ts';
-import { SessionStore } from '../store.ts';
 import { presets } from '@polyforge/harness/access';
 
 const origin = 'http://127.0.0.1:30143';
@@ -329,8 +328,6 @@ if (args.includes('--version')) {
   const capability = await app.ok(permissions);
   const startable = (snapshot: Record<string, any>) => (snapshot.presets as { id: string; available: boolean }[]).filter(row => row.available).map(row => row.id);
   assert.deepEqual(startable(capability), ['allow-all', 'ask', 'guard']);
-  assert.equal(capability.presets[3].reason, '此主机不提供隔离权限，请换一种权限。');
-  assert.equal((await app.send(permissions, { access: presets.workspace })).status, 409);
   await app.ok(permissions, { access: presets.ask });
   await app.ok(`/api/agent/${sessionId}`, { type: 'prompt', message: 'fixture run' });
   await app.waitFor(permissions, row => row.active?.id === 'ask');
@@ -402,22 +399,15 @@ if (args.includes('--version')) {
   const resumed = (await readFile(cliLog, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
   assert.ok(resumed.some(row => row.args.includes(piSession) && row.bin === join(prefix, 'lib', 'node_modules', piPackage, 'dist/bundle/cli.js')));
   assert.ok(resumed.some(row => row.args.includes('--resume') && row.args.includes(sessionId) && row.bin === native.bin));
-  // Pi's soft points run under the policy extension; a hard one never starts on this host.
+  // Pi's points other than 全部放行 run under the policy extension.
   assert.deepEqual(startable(await restarted.ok(`/api/sessions/${piSession}/permissions`)), ['allow-all', 'ask', 'guard']);
-  assert.equal((await restarted.send(`/api/sessions/${piSession}/permissions`, { access: presets['read-only'] })).status, 409);
-  assert.equal((await restarted.send(permissions, { access: presets.workspace })).status, 409);
   await restarted.station.close();
 
-  // A session saved with a hard point does not hold an update back.
-  const sessions = new SessionStore(state);
-  sessions.update(sessions.sessions.get(piSession)!, { access: presets['read-only'] });
-  const guarded = await serve();
-  await guarded.auth();
+  const updated = await serve();
+  await updated.auth();
   piTag = '1.9.0';
-  await guarded.send(harnessPath, piUpdate);
-  assert.deepEqual((await settle(guarded)).harnesses[0], { id: 'pi', state: 'ready', version: '1.9.0', updateStatus: 'updated' });
-  // The service's own refusal keeps its status (409) rather than reading as a failed start (host.ts).
-  assert.equal((await guarded.send(`/api/agent/${piSession}`, { type: 'resume' })).status, 409);
+  await updated.send(harnessPath, piUpdate);
+  assert.deepEqual((await settle(updated)).harnesses[0], { id: 'pi', state: 'ready', version: '1.9.0', updateStatus: 'updated' });
   assert.equal(calls.length, 9);
 });
 

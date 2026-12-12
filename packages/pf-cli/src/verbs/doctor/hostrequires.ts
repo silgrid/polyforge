@@ -28,7 +28,7 @@ export const hostRequiresSeams = { timeoutMs: 30_000 };
 /** Go hostRequiresCheck: the skip judgement and the row's arguments from the station's status. */
 export async function hostRequiresCheck(r: DoctorRun): Promise<Row> {
   if (!r.sockOK) {
-    return ['skip', 'not run: the daemon is unreachable, so the scope engine its lane set ships and the PATH its steps run under are unknown (start the station — the workstation launcher runs it — then re-run the doctor)'];
+    return ['skip', 'not run: the daemon is unreachable, so the scope engine its lane set ships and the PATH its steps run under are unknown (start the station — the host\'s service manager runs it — then re-run the doctor)'];
   }
   if (r.status.workflows_dir === '') return ['skip', 'not run: the daemon reports no workflows dir, so its scope engine is unknown'];
   if (r.status.step_path === '') return ['skip', 'not run: the daemon reports no step PATH, so the PATH a probe must run under is unknown'];

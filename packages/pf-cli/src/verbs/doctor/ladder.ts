@@ -236,7 +236,7 @@ export function reloadCheck(r: DoctorRun): Row {
   if ((rel.pending ?? []).length > 0) parts.push('pending restart: ' + rel.pending!.join(', '));
   if ((rel.overridden ?? []).length > 0) parts.push('overridden by flag: ' + rel.overridden!.join(', '));
   if (parts.length === 0) return ['pass', 'no restart-only key is pending'];
-  return ['warn', parts.join('; ') + ' — apply a pending change by restarting the station (the workstation launcher runs it)'];
+  return ['warn', parts.join('; ') + ' — apply a pending change by restarting the station (the host\'s service manager runs it)'];
 }
 
 /**
@@ -316,7 +316,7 @@ export async function projectsCheck(r: DoctorRun): Promise<Row> {
  */
 export async function probeServerReach(r: DoctorRun): Promise<[boolean, string]> {
   const name = r.profile === '' ? DefaultProfile : r.profile;
-  if (!r.sockOK) return [false, `the daemon does not answer — the Hub-dependent checks go through it (start the station: the workstation launcher runs it)`];
+  if (!r.sockOK) return [false, `the daemon does not answer — the Hub-dependent checks go through it (start the station: the host's service manager runs it)`];
   try {
     await proxyClient(r, 5_000).listProjects(false);
     return [true, `the ${name} Cell's aihub answered through the daemon`];

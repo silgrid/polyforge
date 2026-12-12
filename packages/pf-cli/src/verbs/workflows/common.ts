@@ -99,7 +99,7 @@ export function nonNil<T>(list: readonly T[] | null | undefined): T[] {
 export async function builtinLanesRoot(cli: CliContext): Promise<string> {
   const f = await readHostFacts(cli);
   if (f.reachable && f.workflowsDir !== '') return f.workflowsDir;
-  throw new Error('no lane set — the station does not answer or names no workflows dir; start the station (the workstation launcher runs it)');
+  throw new Error('no lane set — the station does not answer or names no workflows dir; start the station (the host\'s service manager runs it)');
 }
 
 /** What laneSetRoot answers: the built-in lanes root, the routed Cell's mapping, the Cells of a shared directory (null otherwise). */

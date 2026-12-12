@@ -1,14 +1,10 @@
 """Verify the Mac package of a full release (lib/smoke/verify-mac.py; from dev.22's verify-mac.py, itself from dev.16's):
-one top-level Polyforge.app; Kiri resources (kiri_checks: no host image in the app, only start.mjs, the pinned Kiri
-runtime and release.json = this release and the app's lowest base level); app.asar carries W/source's build (package.json name polyforge-client, no top-level
-productName: userData stays polyforge-client); Info.plist names Polyforge (Dock); blockmap against the ZIP bytes;
-ad-hoc signature. Feature needles are dev.24's: update them here when a feature changes.
-Usage: verify-mac.py W ZIP_NAME VERSION DEV   (W: the run directory; it writes W/mac-verify and W/mac-verify-asar; DEV is
-1 for a 开发版 package, else 0)
+one top-level Polyforge.app; Resources/release.json = this release; app.asar carries W/source's build (package.json
+name polyforge-client, no top-level productName: userData stays polyforge-client); Info.plist names Polyforge (Dock);
+blockmap against the ZIP bytes; ad-hoc signature. Feature needles: update them here when a feature changes.
+Usage: verify-mac.py W ZIP_NAME VERSION   (W: the run directory; it writes W/mac-verify and W/mac-verify-asar)
        verify-mac.py --static CLIENT_OUT PACKAGE_JSON   (RELFLOW C, INTEG before the freeze: only the checks of the client
-build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)
-       verify-mac.py --kiri KIRI_DIR APPS VERSION DEV   (kiri_checks alone, on a package's Resources/kiri;
-every failure listed, exit 1 on any)"""
+build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)"""
 import base64, gzip, hashlib, json, os, plistlib, re, stat, subprocess, zipfile, zlib
 import sys
 
@@ -26,25 +22,19 @@ def client_build_checks(out_dir, package_json):
     need(pkg.get('name') == 'polyforge-client' and 'productName' not in pkg and pkg.get('version') == '0.3.0',
          f'package.json name polyforge-client, no productName, version 0.3.0: {pkg.get("name")} {pkg.get("version")}')
     main = open(f'{out_dir}/main/index.js', encoding='utf8').read()
-    # The menu update's terminal confirmation with the host's refusal in words (dev.24: one table for 本机 and 主机,
-    # shared/bundle-update-reasons.ts). M (MCL): 检查更新… reads the channel's signed mac envelope (dev key built in), the
-    # installer source is the channel's installer envelope, the local host records host-image.json, quitting stops it with a
-    # 90 s grace (CLOSE-QUIT, rc.1: the red button, ⌘W and ⌘Q are one quit whose box 「正在保存本机现场…」 offers
-    # 「强制退出」 over the launcher's launcher:force-quit); the Squirrel feed is gone. MACSPLIT (dev.31): no image in the app; the local host runs
-    # the channel's base/arm64 the app downloaded into userData/host-base, its release is kiri/release.json, and Settings
-    # →「升级镜像」 reaches the main process (local-workstation:upgrade-image).
-    for needle in ('use-mock-keychain', 'hiddenInset', '关于 ', '检查更新…', '本机更新结果无法确认', '检查本机更新',
-                   '关闭终端并更新', '/api/workstation/terminals', '未更新：', '主机正忙（有终端或会话在运行，或正在安装）',
-                   'mac/manifest.json', 'installer/manifest-', 'dev-1a312310322d2bf5', 'host-image.json', 'base/arm64',
-                   'host-base', 'release.json', 'local-workstation:upgrade-image', 'launcher:force-quit'):
+    # 检查更新… reads the channel's signed mac envelope (dev key built in) and compares Resources/release.json; quitting
+    # is one quit whose box offers 「强制退出」 over the launcher's launcher:force-quit; neither the Squirrel feed nor a
+    # container host's image paths (installer envelope, host-image.json, host-base) may appear.
+    for needle in ('use-mock-keychain', 'hiddenInset', '关于 ', '检查更新…', 'mac/manifest.json', 'dev-1a312310322d2bf5',
+                   'release.json', 'launcher:force-quit'):
         need(needle in main, f'main has {needle!r}')
-    for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar', 'base/base.json'):
+    for gone in ('autoUpdater', 'PF_CLIENT_UPDATE_FEED_URL', 'seed-manifest.json', 'seed.tar', 'base/base.json',
+                 'installer/manifest-', 'host-image.json', 'host-base'):
         need(gone not in main, f'main has no {gone!r}')
-    for gone in ('工作站', '客户端', '签名 Bundle'):
+    for gone in ('工作站', '签名 Bundle'):
         need(gone not in main, f'main has no {gone!r}')
-    # dev.24 (D24-single-window): one BaseWindow, the launcher and every host a WebContentsView, no BrowserWindow; ⌘⇧U
-    # 「检查主机更新…」 (update-workstation) also for a remote host's page that subscribed (the preload's onHostUpdateRequest).
-    for needle in ('BaseWindow(', 'WebContentsView(', '检查主机更新…', '"update-workstation"', 'CLIENT_HOST_UPDATE'):
+    # One BaseWindow, the launcher and every host a WebContentsView, no BrowserWindow.
+    for needle in ('BaseWindow(', 'WebContentsView('):
         need(needle in main, f'main has {needle!r}')
     # No app window is a BrowserWindow. Two windows of their own are: dev.29 IMGZOOM's 「打开原图」, a page's blob image
     # opened through window.open with overrideBrowserWindowOptions, scriptless (javascript: false) and locked by
@@ -124,9 +114,6 @@ def client_build_checks(out_dir, package_json):
         need('url.username || url.password' in ext_rule and 'url.protocol !== "https:" && url.protocol !== "http:"' in ext_rule
              and 'url.origin !== origin' in ext_rule,
              'preview window: isExternalWebPage accepts only another origin\'s http(s) without credentials')
-    local_preload = open(f'{out_dir}/preload/local-workstation.js', encoding='utf8').read()
-    for needle in ('onHostUpdateRequest', 'upgradeImage'):
-        need(needle in local_preload, f'preload/local-workstation.js has {needle}')
     # dev.24 (D24-brand): the traffic lights centred in the 48px brand row: x 12, y (48 - 16) / 2 = 16.
     row = re.search(r'TRAFFIC_LIGHT_ROW_HEIGHT = (\d+);', main)
     button = re.search(r'const BUTTON = \{ width: (\d+), height: (\d+), gap: (\d+) \};', main)
@@ -153,10 +140,9 @@ def client_build_checks(out_dir, package_json):
     # channel's signed manifest.
     for gone in ('stageUpdate', 'update-config.json', 'kiri-deployment', '已恢复原镜像与卷'):
         need(gone not in main, f'main has no {gone!r}')
-    # dev.22 (SS, SR): the SSH installer's main-process code (ssh2 in its own lazily loaded chunk, cpu-features left external
-    # and both native requires inside try), this Mac's Kiri limits.
-    for needle in ('client-remote-install:', 'KIRI_MEMORY_MIB', 'KIRI_CPUS', 'local-resources.json'):
-        need(needle in main, f'main has {needle!r}')
+    # The SSH installer's main-process code: ssh2 in its own lazily loaded chunk, cpu-features left external and both
+    # native requires inside try.
+    need('client-remote-install:' in main, "main has 'client-remote-install:'")
     chunks = [name for name in os.listdir(f'{out_dir}/main') if name.startswith('ssh-session-') and name.endswith('.js')]
     if need(len(chunks) == 1, f'one ssh-session-*.js chunk: {chunks}'):
         ssh = open(f'{out_dir}/main/{chunks[0]}', encoding='utf8').read()
@@ -166,39 +152,7 @@ def client_build_checks(out_dir, package_json):
 # --- end client build checks
 
 
-def kiri_checks(kiri, apps, version, dev):
-    """The package's Resources/kiri: start.mjs = APPS', runtime.json and its archive, release.json = {version,
-    minBaseLevel = kiri-pin.mjs MIN_BASE_LEVEL, dev}, no host image. Returns (passed lines, failures)."""
-    passed, failures = [], []
-
-    def need(cond, what):
-        (passed if cond else failures).append(what)
-        return cond
-    names = sorted(os.listdir(kiri))
-    need('base' not in names, f'Resources/kiri has no host image (base/): {names}')
-    runtime = json.load(open(f'{kiri}/runtime.json')) if 'runtime.json' in names else {}
-    need(names == sorted(['start.mjs', 'runtime.json', 'release.json', runtime.get('archive', '?')]),
-         f'Resources/kiri = start.mjs, runtime.json, release.json and the runtime archive: {names}')
-    if 'start.mjs' in names:
-        need(sha(f'{kiri}/start.mjs') == sha(f'{apps}/workstation/kiri/start.mjs'), 'start.mjs = W/source')
-    pin = re.search(r'^export const MIN_BASE_LEVEL = (\d+);$', open(f'{apps}/client/src/main/kiri-pin.mjs', encoding='utf8').read(), re.M)
-    minimum = int(pin.group(1)) if pin else None
-    need(minimum is not None, f'kiri-pin.mjs names MIN_BASE_LEVEL: {minimum}')
-    release = json.load(open(f'{kiri}/release.json')) if 'release.json' in names else None
-    need(release == {'version': version, 'minBaseLevel': minimum, 'dev': dev},
-         f'release.json = version {version}, minBaseLevel {minimum}, dev {dev}: {release}')
-    return passed, failures
-
-
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
-
-if sys.argv[1:2] == ['--kiri']:
-    ok_lines, bad = kiri_checks(sys.argv[2], sys.argv[3], sys.argv[4], {'0': False, '1': True}[sys.argv[5]])
-    for line in ok_lines:
-        print(f'PASS {line}')
-    for line in bad:
-        print(f'FAIL {line}')
-    sys.exit(1 if bad else 0)
 
 if sys.argv[1:2] == ['--static']:
     ok_lines, bad = client_build_checks(sys.argv[2], sys.argv[3])
@@ -209,7 +163,7 @@ if sys.argv[1:2] == ['--static']:
     print(f'verify-mac static: {len(ok_lines)} PASS, {len(bad)} FAIL')
     sys.exit(1 if bad else 0)
 
-W, ZIP_NAME, VERSION, DEV = sys.argv[1:5]
+W, ZIP_NAME, VERSION = sys.argv[1:4]
 APPS = f'{W}/source/apps'  # the frozen commit's product tree (W/source is the whole checkout, its install at the root)
 rel = f'{APPS}/client/release'
 zip_path = f'{rel}/{ZIP_NAME}'
@@ -227,17 +181,9 @@ assert info['CFBundleIdentifier'] == 'dev.polyforge.client' and info['CFBundleSh
 assert info['LSMinimumSystemVersion'] == '14', info['LSMinimumSystemVersion']  # as in the dev.14 package
 print(f'PASS one top-level Polyforge.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
-kiri = f'{app}/Contents/Resources/kiri'
-ok_lines, bad = kiri_checks(kiri, APPS, VERSION, {'0': False, '1': True}[DEV])
-for line in bad:
-    print(f'FAIL {line}')
-assert not bad, f'{len(bad)} Resources/kiri check(s) failed (FAIL lines above)'
-runtime = json.load(open(f'{kiri}/runtime.json'))
-assert runtime == {'version': '0.3.0', 'archive': 'Kiri-0.3.0-arm64.tar.gz',
-                   'sha256': '932badac44bbfa879f0260ccabff5c28314916e2b87ff7d2fab304363ba5a8c1'}, runtime
-assert sha(f'{kiri}/Kiri-0.3.0-arm64.tar.gz') == runtime['sha256']
-print(f'PASS Resources/kiri = {sorted(os.listdir(kiri))}, no host image; start.mjs = W/source; runtime.json pinned '
-      f'Kiri 0.3.0; release.json {open(f"{kiri}/release.json").read().strip()}')
+release = json.load(open(f'{app}/Contents/Resources/release.json'))
+assert release == {'version': VERSION}, release
+print(f'PASS Resources/release.json = {release}')
 unpacked = f'{out}-asar'
 subprocess.run([asar, 'extract', f'{app}/Contents/Resources/app.asar', unpacked], check=True)
 for part in ('main/index.js', 'preload/index.js', 'preload/local-workstation.js', 'renderer/index.html'):
@@ -250,9 +196,8 @@ main = open(f'{unpacked}/out/main/index.js', encoding='utf8').read()
 lights = (12, 16)
 chunks = [name for name in os.listdir(f'{unpacked}/out/main') if name.startswith('ssh-session-') and name.endswith('.js')]
 ssh = open(f'{unpacked}/out/main/{chunks[0]}', encoding='utf8').read()
-print(f'PASS dev.24 in main: one BaseWindow with WebContentsViews (no BrowserWindow), 检查主机更新… (update-workstation, '
-      f'onHostUpdateRequest in the host preload), traffic lights at {lights}, clipboard for the host page\'s own origin, '
-      f'GitHub device page, release notes and (dev.25) https://login.tailscale.com pages in the system browser')
+print(f'PASS main: one BaseWindow with WebContentsViews (no BrowserWindow), traffic lights at {lights}, clipboard for the '
+      f'host page\'s own origin, GitHub device page, release notes and https://login.tailscale.com pages in the system browser')
 print('PASS dev.25 in main: no Mac image switch (stageUpdate, update-config.json, kiri-deployment, 已恢复原镜像与卷 gone)')
 # No .node anywhere in the package (dev.22: ssh2's native parts stay external).
 native = []
@@ -263,7 +208,7 @@ for root, _, files in os.walk(unpacked):
 assert native == [], native
 zipped = subprocess.run(['unzip', '-Z1', zip_path], capture_output=True, text=True, check=True).stdout.splitlines()
 assert not [name for name in zipped if name.endswith('.node')]
-print(f'PASS SSH install and Kiri limits in main; ssh2 in {chunks[0]} ({len(ssh)} bytes) with cpu-features external; '
+print(f'PASS SSH install in main; ssh2 in {chunks[0]} ({len(ssh)} bytes) with cpu-features external; '
       f'no .node file in the app, its asar or the ZIP ({len(zipped)} entries)')
 # Every entry other users may read, a directory also enter (as dev.31's): mac.sh packages under umask 022, a release
 # shell's 077 gave 0700 directories and 0600 files. Links are left out (their mode is not a permission).

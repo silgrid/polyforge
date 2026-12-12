@@ -1,9 +1,8 @@
-// claude.ts — the Claude Code compilers (polyforge#286 dev.31 AUTH-CORE; auth-model §2.1, §2.3).
+// claude.ts — the Claude Code compilers (auth-model §2.1, §2.3).
 //
 // A session: the permission mode, the host prompt flags dev.30 passes on every mode (an explicit ask rule prompts
 // even under bypassPermissions, so 防误操作 needs them on full too), and one inline `--settings` JSON carrying the
-// rules — only when there is a rule, so allow-all's argv is dev.30's byte for byte. A hard point compiles no rule: it
-// keeps the existing restricted profile (claude-restricted.ts), whose mode is default. The rules join the user's own
+// rules — only when there is a rule, so allow-all's argv carries no rule at all. The rules join the user's own
 // ~/.claude rules at the CLI layer: polyforge only adds (a deny anywhere beats an allow anywhere).
 //
 // A step: rules merged into the step's own `--settings` (claudespawn.ts claudeIsolationSettings) and tools appended
@@ -11,8 +10,7 @@
 
 import { posix } from 'node:path';
 import { expandActions } from './actions.ts';
-import { AccessError, absoluteDir } from './normalize.ts';
-import { validate } from './order.ts';
+import { absoluteDir } from './normalize.ts';
 import type {
   Access, Action, ClaudeEcho, ClaudePermissionMode, ClaudePermissionRules, ClaudeSessionCompiled, ClaudeStepCompiled,
   Degradation, StepAccess, StepContext,
@@ -38,22 +36,8 @@ function rules(block: boolean, deny: readonly string[], ask: readonly string[]):
   };
 }
 
-function refuseInvalid(access: Access): void {
-  const problems = validate(access);
-  if (problems.length > 0) throw new AccessError('bad-value', 'enforce', `access cannot be compiled: ${problems.join(', ')}`);
-}
-
 /** A session point → the Claude argv's permission part, its rules and what the init frame must echo. */
 export function compileClaudeSession(access: Access): ClaudeSessionCompiled {
-  refuseInvalid(access);
-  if (access.enforce === 'hard') {
-    return {
-      restricted: access.files === 'read-only' ? 'read-only' : 'workspace',
-      permissionMode: 'default',
-      args: ['--permission-mode', 'default', ...promptArgs],
-      expect: { permissionMode: 'default', absentTools: [] },
-    };
-  }
   const permissionMode = modes[access.autonomy];
   const removed = [...(access.files === 'read-only' ? fileWriteTools : []), ...(access.network === 'off' ? networkTools : [])];
   const permissions = rules(access.files === 'workspace', [...removed, ...bashRules(access.deny)],

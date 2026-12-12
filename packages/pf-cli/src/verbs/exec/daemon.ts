@@ -54,13 +54,6 @@ const OpsConfigRequest: GoType<OpsConfigRequest> = go.struct<OpsConfigRequest>('
   go.field('max', go.ptr(go.int), 'omitempty'),
 ]);
 
-/** Go DrainRequest: the POST /ops/drain body. */
-export interface DrainRequest {
-  upgrade: boolean;
-  force: boolean;
-}
-const DrainRequest: GoType<DrainRequest> = go.struct<DrainRequest>('cli.DrainRequest', () => [go.field('upgrade', go.bool), go.field('force', go.bool)]);
-
 /** Go ClaimWithModels: the interactive claim; priority "" = normal; models null/empty = the default chain. */
 export function claim(engine: EngineTransport, wi: string, priority: string, models: readonly string[] | null, user: string): Promise<RawJSON> {
   const body: Record<string, unknown> = { priority: priority === '' ? 'normal' : priority };
@@ -148,11 +141,6 @@ export function opsConfig(engine: EngineTransport, req: OpsConfigRequest): Promi
 /** One pull of the ready queue onto this host now (POST /ops/pull); project '' = every project the Cell maps. */
 export function pull(engine: EngineTransport, project: string): Promise<RawJSON> {
   return callEngine(engine, 'POST', '/ops/pull', { body: project === '' ? {} : { project } });
-}
-
-/** Go Drain: the Host-level upgrade drain (POST /ops/drain). */
-export function drain(engine: EngineTransport, req: DrainRequest): Promise<RawJSON> {
-  return callEngine(engine, 'POST', '/ops/drain', { body: new GoTyped(DrainRequest, req) });
 }
 
 export function hostPause(engine: EngineTransport, paused: boolean): Promise<RawJSON> {

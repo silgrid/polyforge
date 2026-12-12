@@ -35,7 +35,9 @@ version admission and order (`tools/release/lib/release-version.mjs`: which
 `--version` a run accepts, and the preflight's "newer than everything live on
 the channel") use the same module. The distribution VM's standalone
 `pf-channel` uses a separate Python runtime key generated from the same rule
-source as JS (`tools/release/gen-release-order.mjs`). The shared vectors
+source as JS (`tools/release/gen-release-order.mjs`), which also generates
+the Go copy that picks the latest release tag for the upgrade notes
+(`internal/docfrag/releaseorder.go`). The shared vectors
 verify versions its existing grammar already admits; they do not generate
 the rule. `.polyforge/release.sh --channel dev` admits and ranks its
 `--version` by calling this module with node; `.polyforge/deploy.sh`, which
@@ -553,9 +555,9 @@ throwaway worktree, after assembling the upgrade-note fragments there as a
 release does, and reports the commit and every check (exit 0 green, 1 red,
 2 error).
 Its `release_paths` are the release tooling and the product surface the
-release smokes run (the installer and compose files, the host service and
-`test-host.mjs`, the Kiri launcher, the migration, the client's main,
-preload and local page interface, the Android app): a landing on one fires
+release smokes run (the host service, the native host's packer and
+operation script, the client's main, preload and local page interface,
+the home page, the Android app): a landing on one fires
 a rehearsal at once, other landings once a day. A version ticket's gate
 passes only once the latest finished rehearsal of its branch is green and
 covers the commit the release batch pins — it ran at that commit, or at a

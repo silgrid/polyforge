@@ -85,5 +85,3 @@ export const PfEnv = {
   PF_USER_ID: "PF_USER_ID",
   PF_WI_ID: "PF_WI_ID",
 } as const;
-
-export type PfEnvName = keyof typeof PfEnv;

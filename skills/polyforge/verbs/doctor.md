@@ -15,8 +15,8 @@ which slims or removes the entries the `capsule retention` row calls
 reclaimable or retired and lists them, and `--prune-rebuildables`,
 which removes the declared directories the `rebuildable artifacts` row
 counted and lists them with the declaration each was read from. The
-daemon-down case names its remedy in the detail: start the station (the
-workstation launcher runs it; on native Linux check the systemd service),
+daemon-down case names its remedy in the detail: start the station (the host's service
+manager runs it; on native Linux check the systemd service),
 then `pf doctor` again.
 
 The native Linux host's signed-in 健康检查 page also reports systemd,
@@ -142,7 +142,7 @@ are saved, restored and removed on the host page (`verbs/workflow.md`).
 | `environment declarations` | every environment a mapped repository declares — `.polyforge/envs/<name>.json` (format `pf-env/1`, docs/reference/config.md) in the working tree of a mapped workspace's `.repo/<name>` clone — reads as a declaration the hand-off gate would accept: no key or value `pf-env/1` does not know, no secret-shaped literal anywhere in it, a file name `^[a-z][a-z0-9-]{0,39}$`; `pass` lists the sound ones, or says no mapped repository declares one; `warn` names each field carrying an address-shaped literal (an IP, a URL's host, a `user@host`, a home path; loopback never counts) — never the literal itself; reads files only, runs no declared command | `fail` naming, per refused declaration, the repository (and its workspace), the file and every reason (the field and the secret shape, or the first shape defect) — fix the file; nothing deploys an environment whose declaration is refused |
 | `git identity` | the station HOME's git identity — the one every commit on this host takes (Host-level: one row for the machine): `~/.gitconfig` (with its includes) names a default `user.name` and `user.email` — the capsule's own commits (their remote is the AIHub) and the seal pushes take it; every `.repo/<name>` clone of every Cell's mapped workspaces (each directory once) resolves a committer identity from its remote (`git var GIT_COMMITTER_IDENT`, as a commit would: the per-remote `includeIf "hasconfig:remote.*.url:…"` rules count); and, when `~/.gitconfig` has such rules, git is 2.36 or newer (an older git ignores them). The probes run with the invocation's HOME and the system config, every inherited `GIT_*` stripped; `warn` at most — never `fail`, never moves `ok` or the exit code; `skip` when HOME is unset | each gap named: the missing default key(s), the git version, each clone with git's own last line — set the default identity or a rule for the remote in 设置 › 主机 › Git 与 GitHub (or `git config --global user.name` / `user.email`) |
 | `server reach` | the Cell's aihub answers at all (any HTTP answer counts; the row runs once per Cell, its read carrying the Cell's `X-PF-Profile`) | the dial failure |
-| `daemon socket` | the local daemon answers GET /status over its unix socket (Host-level: one row for the machine) | the socket path and the dial error — the daemon is not running: start the station (the workstation launcher runs it), then re-run the doctor |
+| `daemon socket` | the local daemon answers GET /status over its unix socket (Host-level: one row for the machine) | the socket path and the dial error — the daemon is not running: start the station (the host's service manager runs it), then re-run the doctor |
 | `auth` | the api key gets past aihub's auth boundary (the same signed read the projects check uses; per Cell) | the typed 401/403 answer — fix the Cell's `api_key` (its own config file) |
 
 Checks that cannot be proven (config unloadable, aihub unreachable) are
@@ -298,12 +298,12 @@ per check with its status and detail; `--json` prints the document only.
 | exit 1, `workspace dirs` fail | a mapped directory is missing | Create it (the daemon never does) or fix the `[workspace]` key. |
 | exit 1, `aihub projects` fail | a mapped project is unknown to aihub, the key's user is not a member of it (aihub answers 404 for both), or the project read fails | File/register the project on aihub, add the key's user to the project (`pf projects members add`), or fix the mapping; the detail names the project and its workspace. |
 | exit 1, `server reach` fail | aihub unreachable through the daemon | Check the Cell's configured `server` (`pf config get server`; a different server is a new profile, never an in-place edit) and whether the aihub host is up. |
-| exit 1, `daemon socket` fail | no live daemon | Start the station (the workstation launcher runs it), then re-run `pf doctor`. |
+| exit 1, `daemon socket` fail | no live daemon | Start the station (the host's service manager runs it), then re-run `pf doctor`. |
 | exit 1, `auth` fail | the credential is rejected | Fix the api key (the Cell's config `api_key`). |
 | exit 2 | usage error (unknown flag) | Fix the invocation. |
 
 A `dial unix …` inside the daemon-socket check's detail means the daemon
 is not running on this machine — it is a finding, not a crash of the
 doctor itself. The same holds for every execution-plane verb: on
-`dial unix …` start the station (the workstation launcher runs it), then
+`dial unix …` start the station (the host's service manager runs it), then
 retry the verb once.
