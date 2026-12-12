@@ -10,9 +10,11 @@ const read = file => readFileSync(file, 'utf8');
 const unit = groupsTsv.split('\n').find(line => line.startsWith('item\tG8\tunit-packages\t')).split('\t');
 
 test('package selection includes every workspace with units and stays in loopback isolation', () => {
-  const packages = readdirSync('packages').map(name => `packages/${name}`)
-    .filter(path => readdirSync(path).includes('package.json') && JSON.parse(read(`${path}/package.json`)).scripts?.['test:unit']);
-  assert.deepEqual(unit[5].split('bash tools/test-unit.sh ')[1].split(' ').sort(), packages.sort());
+  const hasUnits = path => readdirSync(path).includes('package.json') && JSON.parse(read(`${path}/package.json`)).scripts?.['test:unit'];
+  const packages = readdirSync('packages').map(name => `packages/${name}`).filter(hasUnits);
+  const selected = unit[5].split('bash tools/test-unit.sh ')[1].split(' ');
+  assert.deepEqual(selected.sort(), [...new Set([...packages, 'packages/pf-cli'])].sort());
+  for (const path of selected) assert.ok(hasUnits(path), path);
   assert.deepEqual(unit.slice(3, 5), ['items', 'netns']);
   assert.match(groupsTsv, /^item\tQ\tarch-lint\tcmd\thost\tnode tools\/archlint\/archlint.mjs$/m);
   assert.match(groupsTsv, /^item\tQ\tarch-test\t.*arch.test.mjs$/m);
