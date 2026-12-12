@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsComponentsCheck, SettingsHarnessChange, SettingsHarnessDefaults,
+import type { SettingsCapacity, SettingsCatalogModel, SettingsCell, SettingsCellInput, SettingsHarnessChange, SettingsHarnessDefaults,
   SettingsFailures, SettingsHarnessCatalogs, SettingsPiAuthorization, SettingsRotateResult, SettingsRotateStatus, SettingsServerStatus, SettingsSnapshot, SettingsTier,
-  SettingsHostInfo, SettingsViewProps } from './types.ts';
+  SettingsViewProps } from './types.ts';
 import { connectionLost, HostError, hostJson, hostText } from '../host-login.ts';
 import { useReadAgain } from '../after-outage.ts';
 import type { Method } from '../../shared/pi-web.ts';
 import type { PermissionChoice, PermissionPreset } from '../../shared/contract.ts';
 import { object } from '../../shared/wire.ts';
-import { recordBundleCheck, storageKey } from '../update-watch.ts';
 
 /**
  * A refusal is a HostError; its body's `source` is 'pf' when the workstation passes a pf refusal on as is. A refusal worded
@@ -205,81 +204,6 @@ async function removeCell({ id }: { id: string }): Promise<void> {
   if (result.kind !== 'cell-remove' || result.id !== id) throw new Error('无法确认 AIHub 是否已移除，请刷新列表核对。');
 }
 
-let channelRevision = 0;
-
-const roomOf = (value: unknown) => {
-  const { needBytes, availableBytes } = object(value) ?? {};
-  return Number.isSafeInteger(needBytes) && Number.isSafeInteger(availableBytes) && (needBytes as number) > 0 && (availableBytes as number) >= 0
-    ? { needBytes: needBytes as number, availableBytes: availableBytes as number } : undefined;
-};
-
-/**
- * The host's Bundle against its channels: GET /api/settings/components answers the host's last check (the background
- * read, update-watch.ts; the popover opening), POST has it check now (`now`, the popover's 「检查更新」).
- */
-export async function checkComponents(signal: AbortSignal, now = false): Promise<SettingsComponentsCheck> {
-  const revision = channelRevision;
-  const { current, latest, previous, kind, upgradable, blocked, requiredBase, blockedMessage, channel, staged, space } =
-    await request('/api/settings/components', signal, now ? 'POST' : 'GET', now ? {} : undefined);
-  if (revision !== channelRevision) throw new Error('更新频道已变更，请重新检查。');
-  if (typeof current !== 'string' || typeof latest !== 'string' || !current || !latest ||
-      (previous !== undefined && previous !== null && typeof previous !== 'string')) {
-    throw new Error('主机未返回有效的组件版本。');
-  }
-  if (kind !== 'bundle' || typeof upgradable !== 'boolean') throw new Error('主机未返回有效的组件更新状态。');
-  // A host before M names none of these; a blocked release is never upgradable.
-  const refused = !upgradable && typeof blocked === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(blocked) ? {
-    blocked,
-    ...(Number.isSafeInteger(requiredBase) && (requiredBase as number) > 0 && { requiredBase: requiredBase as number }),
-    ...(typeof blockedMessage === 'string' && blockedMessage && blockedMessage.length <= 2000 && { blockedMessage }),
-  } : {};
-  return { current, latest, previous, kind, upgradable, ...refused,
-    ...(typeof channel === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(channel) && { channel }),
-    ...(upgradable && (staged === 'downloading' || staged === 'ready') && { staged }),
-    ...(upgradable && roomOf(space) && { space: roomOf(space) }) };
-}
-
-function hostInfoFrom(value: unknown): SettingsHostInfo {
-  const { dev, channel, choices } = object(value) ?? {};
-  const name = (item: unknown) => typeof item === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(item);
-  if (!(dev === null || typeof dev === 'boolean') || !(channel === null || name(channel)) || !Array.isArray(choices) || !choices.every(name)) {
-    throw new Error('主机返回了无效的更新频道。');
-  }
-  return { dev: dev as boolean | null, channel: channel as string | null, choices: choices as string[] };
-}
-
-/** The host's 开发版 and update channel (设置 › 主机 › 此主机). */
-export async function readHostInfo(signal?: AbortSignal): Promise<SettingsHostInfo> {
-  return hostInfoFrom(await request('/api/settings/host-info', signal));
-}
-
-/** Changes 开发版 or the channel the host's checks start from; it installs nothing, the host checks again at once. */
-export async function saveHostInfo(change: { dev?: boolean; channel?: string }): Promise<SettingsHostInfo> {
-  const saved = hostInfoFrom(await request('/api/settings/host-info', undefined, 'POST', change));
-  // A successful change makes the old channel's background answer stale in this tab and its sibling tabs.
-  channelRevision++;
-  try { localStorage.removeItem(storageKey); } catch { /* storage may be unavailable */ }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new StorageEvent('storage', { key: storageKey }));
-    window.dispatchEvent(new CustomEvent('pf-host-update-channel-changed', { detail: saved.channel }));
-  }
-  return saved;
-}
-
-const terminalsPath = '/api/workstation/terminals';
-
-/** The terminals running on this page's workstation, every login's: an update closes them. */
-export async function runningTerminals(): Promise<number> {
-  const { running } = await request(terminalsPath);
-  if (typeof running !== 'number' || !Number.isSafeInteger(running) || running < 0) throw new Error('主机未返回有效的终端数量。');
-  return running;
-}
-
-/** Closes every terminal on this page's workstation, once its user confirmed an update; resolves when they are gone. */
-export async function closeTerminals(): Promise<void> {
-  await request(terminalsPath, undefined, 'DELETE');
-}
-
 const sessionDefaultsPath = '/api/settings/session-defaults';
 const defaultFields = ['model', 'effort'] as const;
 
@@ -471,18 +395,6 @@ export function useWorkstationSettings(scope: string | undefined, active: boolea
   const snapshot = current?.snapshot;
   return {
     ...snapshot,
-    // The whole settings are read again after a check only when it found other installed versions than the snapshot's
-    // (or failed, so it found none): that read spawns 5+N pf processes, and the popover waits for it.
-    checkComponents: active && (snapshot?.bundleVersion || snapshot?.version) ? async (signal: AbortSignal, now?: boolean) => {
-      let report: SettingsComponentsCheck | undefined;
-      // The brand's newer-version mark follows each answer (update-watch.ts).
-      try { return report = recordBundleCheck(await checkComponents(signal, now)); }
-      finally {
-        const same = report && report.current === snapshot.bundleVersion &&
-          (report.previous === undefined || report.previous === snapshot.bundlePreviousVersion);
-        if (!signal.aborted && !same) refresh();
-      }
-    } : undefined,
     polyforgeSettingsRead: { loading, error, status: loading ? undefined : current?.status },
     settingsLoading: loading,
     settingsError: error,

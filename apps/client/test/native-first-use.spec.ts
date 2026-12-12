@@ -81,16 +81,14 @@ test('the signed-in host menu opens the native management dialog; deleting data 
     const calls: unknown[] = [];
     const actions: unknown[] = [];
     const noop = () => {};
-    const nullResult = async () => null;
     const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture-host' };
     Object.assign(window, { setupCalls: calls, nativeActions: actions, polyforgeClient: {
       workstations: {
         list: async () => [], refresh: async () => [], onChange: noop, generateKey: noop, test: noop,
-        add: noop, open: noop, update: noop, remove: noop, signInAgain: noop, installerSource: nullResult,
+        add: noop, open: noop, update: noop, remove: noop, signInAgain: noop,
       },
       remoteInstall: {
-        identity: noop, targets: noop, precheck: noop, hosts: noop, installDocker: noop, connectExisting: noop,
-        startExisting: noop, install: noop, cancel: noop, updateResources: noop, onEvent: noop,
+        identity: noop, targets: noop,
         connect: async (input: unknown) => { calls.push(input); return { ok: true, session: 'host-session', hostKey, keyAdded: false }; },
         close: async (id: string) => { calls.push(id); },
       },

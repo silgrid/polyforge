@@ -1,9 +1,9 @@
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ComponentType, Dispatch, ReactNode, RefObject } from 'react';
 import type { Session } from '../shared/contract.ts';
 import { menuClosing } from './details-menu.ts';
-import { isPageTab, isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
-import type { Pane, PaneAction, PaneLayout, PageTab, Split, Tab } from './pane-layout.ts';
+import { isSessionTab, isWebTab, listPanes, maxPanes, minSize, placePanes } from './pane-layout.ts';
+import type { Pane, PaneAction, PaneLayout, Split, Tab } from './pane-layout.ts';
 import { activityText } from './session-activity.ts';
 import type { SessionActivity } from './session-activity.ts';
 import { ActivityMark } from './SessionRows.tsx';
@@ -27,11 +27,6 @@ type Props = {
   /** A session's status mark by id, the sidebar row's own (App.tsx, session-activity.ts). */
   activity: (id: string) => SessionActivity | undefined;
   renderContent: (pane: Pane, session?: Session) => ReactNode;
-  /**
-   * A page tab's page (数据迁移, 重建环境), rendered for every page tab of the pane, so it stays mounted behind another
-   * tab; `shown`: it is the pane's active tab and the pane is on screen.
-   */
-  renderPage: (pane: Pane, tab: PageTab, shown: boolean) => ReactNode;
   onOpen: (session: Session, pane: number) => void;
   onAdd: (pane: number) => void;
 };
@@ -52,7 +47,7 @@ function paneLabel(pane: Pane, index: number) {
   return pane.tabs.find(row => row.id === pane.active)?.title ?? `窗格 ${index + 1}`;
 }
 
-function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, phone, icon: Icon, activity, renderContent, renderPage, onOpen, onAdd, focusAfter }: Props & {
+function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, phone, icon: Icon, activity, renderContent, onOpen, onAdd, focusAfter }: Props & {
   pane: Pane; panes: Pane[]; focusAfter: RefObject<{ pane: number; target: string } | undefined>;
 }) {
   const strip = useRef<HTMLDivElement>(null);
@@ -117,7 +112,7 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
           // The sidebar row's mark before the title (owner 2026-12-05), its words the tab's description and in its tooltip.
           const mark = isSessionTab(row) ? activity(row.id) : undefined;
           const status = `${tabId(index)}-status`;
-          return <div className="pane-tab" data-active={row.id === pane.active} data-kind={isWebTab(row) ? 'web' : isPageTab(row) ? 'page' : undefined} role="presentation" key={row.id}>
+          return <div className="pane-tab" data-active={row.id === pane.active} data-kind={isWebTab(row) ? 'web' : undefined} role="presentation" key={row.id}>
             <button type="button" id={tabId(index)} className="pane-tab-select" role="tab" title={mark ? `${row.title} · ${activityText[mark]}` : row.title}
               aria-describedby={mark ? status : undefined} aria-controls={content}
               aria-selected={row.id === pane.active} tabIndex={row.id === pane.active ? 0 : -1} aria-keyshortcuts="Delete" onClick={() => show(row)}
@@ -160,7 +155,6 @@ function ConversationPane({ pane, panes, layout, dispatch, connected, narrow, ph
       {(!active || isSessionTab(active)) && renderContent(pane, activeSession)}
       {/* Every 网页 tab of the pane stays mounted, hidden behind another tab, so its page is not reloaded. */}
       {pane.tabs.map(row => isWebTab(row) && <WebTabView key={row.id} tab={row} active={row.id === pane.active} dispatch={dispatch} />)}
-      {pane.tabs.map(row => isPageTab(row) && <Fragment key={row.id}>{renderPage(pane, row, row.id === pane.active && visible)}</Fragment>)}
     </div>
   </section>;
 }

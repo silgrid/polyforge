@@ -12,7 +12,7 @@ export const settingsNav = (page: Page) => settingsDialog(page).getByRole('navig
 /** The desktop's first-level rows that list pages, and their pages (nav.tsx groups with a `list` category). */
 export const settingsLists: Readonly<Record<'界面' | '主机', readonly string[]>> = {
   界面: ['外观', '使用偏好', '终端'],
-  主机: ['此主机', '健康检查', 'Git 与 GitHub', '对外访问', '开发环境'],
+  主机: ['此主机', '健康检查', 'Git 与 GitHub', '对外访问'],
 };
 /** AIHub's pages as the tabs of its page (nav.tsx's `tabs` category): page name → tab name. */
 export const aihubTabNames: Readonly<Record<'连接' | '项目' | '用户', string>> = { 连接: '详情', 项目: '项目', 用户: '用户' };
@@ -71,7 +71,7 @@ export async function expectSettingsPage(page: Page, name: string) {
  * and shows every section already, a page without that tab stays as it is. The tabs come with the page's first render
  * (the app's host bridge is there at once).
  */
-export async function showHostTab(page: Page, name: '连接' | '资源与安装' | '数据') {
+export async function showHostTab(page: Page, name: '连接' | '资源与安装') {
   await settingsDialog(page).getByRole('heading', { name: /^此主机/, level: 2 }).waitFor();
   const tab = settingsDialog(page).getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab', { name, exact: true });
   // A tab with nothing in it is left out (a remote host keeps no data on this Mac: no 数据).
@@ -79,7 +79,7 @@ export async function showHostTab(page: Page, name: '连接' | '资源与安装'
 }
 
 /** A host page's tab (the Mac app's 此主机 or a saved host's page), clicked: it must be there. */
-export const hostTab = (page: Page, name: '连接' | '资源与安装' | '数据') =>
+export const hostTab = (page: Page, name: '连接' | '资源与安装') =>
   settingsDialog(page).getByRole('tablist', { name: '主机页签', exact: true }).getByRole('tab', { name, exact: true });
 
 /** The AIHub list's AIHubs (a desktop's: each row beside its fold, not the fold nor its projects). */

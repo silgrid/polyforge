@@ -9,7 +9,6 @@ import { ConfirmActionDialog, ErrorDetail, useConfirmAction } from '../ui/index.
 import { connectionLost, HostError } from '../host-login.ts';
 import { GroupField, GroupSelect, InlineAdd, InlineField, InlineRefusal, InlineSelect, useInlineGroup } from './inline.tsx';
 import { readProject, readProjects, searchUsers, writeProject } from './projects-client.ts';
-import type { HostAihubRead } from './aihub-client.ts';
 import type { SettingsPage, SettingsTarget, SettingsViewProps } from './types.ts';
 import { Button, Empty, failureDetail, Help, Icon, LearnMore, PageHead, ReadState, Row, Section, useDetailLevel, useSettingsAction } from './ui.tsx';
 import './settings-projects.css';
@@ -52,10 +51,10 @@ function myRoleText(row: ProjectRow, cell: ProjectsCell | undefined) {
 /** A project's line in a list: my role and its member count. */
 export const projectMeta = (row: ProjectRow, cell: ProjectsCell | undefined) => `${myRoleText(row, cell)} · ${row.memberCount} 名成员`;
 
-/** Every AIHub's projects I can see (GET /api/settings/projects), read again once the built-in AIHub starts or stops. */
+/** Every AIHub's projects I can see (GET /api/settings/projects). */
 export type ProjectList = { list: Read<ProjectsList>; loadList: (quiet?: boolean) => Promise<void> };
 
-export function useProjectList(connected: boolean, aihub?: HostAihubRead): ProjectList {
+export function useProjectList(connected: boolean): ProjectList {
   const [list, setList] = useState<Read<ProjectsList>>({ loading: connected });
   const listAbort = useRef<AbortController>(undefined);
   // No answer is the connection bar's to say: the read stays under way and goes again once the connection is back.
@@ -78,28 +77,18 @@ export function useProjectList(connected: boolean, aihub?: HostAihubRead): Proje
     if (connected) void loadList();
     return () => listAbort.current?.abort();
   }, [connected, loadList]);
-  // The built-in AIHub started or stopped: its group is read again.
-  const hubState = aihub?.data?.pending ? 'pending' : aihub?.data?.state;
-  const seenHub = useRef(hubState);
-  useEffect(() => {
-    if (seenHub.current !== undefined && hubState !== undefined && seenHub.current !== hubState && hubState !== 'pending' && connected) {
-      void loadList(true);
-    }
-    seenHub.current = hubState;
-  }, [hubState, connected, loadList]);
   return { list, loadList };
 }
 
 /**
  * 项目 as a page of its own (a phone's AIHub › 项目): every AIHub's projects on the left, one project on the right.
- * `aihub`: the host's built-in AIHub (aihub-client.ts): its group offers 「启动」 while it is stopped. `target`: the
- * project (of the AIHub `cell`) it opens on.
+ * `target`: the project (of the AIHub `cell`) it opens on.
  */
-export function SettingsProjects({ props, aihub, target = {}, navigate }: {
-  props: SettingsViewProps; aihub?: HostAihubRead; target?: SettingsTarget; navigate?: Navigate;
+export function SettingsProjects({ props, target = {}, navigate }: {
+  props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate;
 }) {
-  const projects = useProjectList(Boolean(props.workstation?.connected), aihub);
-  return <ProjectsView props={props} aihub={aihub} target={target} navigate={navigate} projects={projects} />;
+  const projects = useProjectList(Boolean(props.workstation?.connected));
+  return <ProjectsView props={props} target={target} navigate={navigate} projects={projects} />;
 }
 
 /**
@@ -110,8 +99,8 @@ export type ProjectsPane = { profile: string; project?: string; onSelect: (proje
   /** Counts the AIHub page's 「刷新」: the project shown is read again on each. */
   revision: number };
 
-export function ProjectsView({ props, aihub, target = {}, navigate, projects, pane }: {
-  props: SettingsViewProps; aihub?: HostAihubRead; target?: SettingsTarget; navigate?: Navigate; projects: ProjectList; pane?: ProjectsPane;
+export function ProjectsView({ props, target = {}, navigate, projects, pane }: {
+  props: SettingsViewProps; target?: SettingsTarget; navigate?: Navigate; projects: ProjectList; pane?: ProjectsPane;
 }) {
   const connected = Boolean(props.workstation?.connected);
   const { list, loadList } = projects;
@@ -187,7 +176,7 @@ export function ProjectsView({ props, aihub, target = {}, navigate, projects, pa
     if (!connected) return <Empty>未连接主机。</Empty>;
     if (!list.data) return <ReadState loading={list.loading} error={list.error?.message} detail={list.error?.detail} what="项目" />;
     return shown ? <ProjectPanel key={shownKey} cell={selectedCell} read={detail} onRetry={() => void loadDetail(shown)} navigate={navigate}
-      onWrite={onWrite} /> : cell ? <ProjectGroup cell={cell} aihub={cell.builtin ? aihub : undefined} navigate={navigate}
+      onWrite={onWrite} /> : cell ? <ProjectGroup cell={cell} navigate={navigate}
       onSelect={pane.onSelect} onCreate={draft => create(cell, draft)} /> : <Empty>{list.data.unavailable ?? '此 AIHub 暂无项目信息。'}</Empty>;
   }
   return <>
@@ -201,7 +190,7 @@ export function ProjectsView({ props, aihub, target = {}, navigate, projects, pa
       error={list.error?.message ?? list.data?.unavailable} detail={list.error?.detail} what="项目" />}
     {list.data && <div className="pf-settings-split pf-projects-split">
       <nav className="pf-projects-nav" aria-label="项目列表" hidden={level.detail}>
-        {cells.map(cell => <ProjectGroup key={cell.profile} cell={cell} selected={shown} aihub={cell.builtin ? aihub : undefined} navigate={navigate}
+        {cells.map(cell => <ProjectGroup key={cell.profile} cell={cell} selected={shown} navigate={navigate}
           onSelect={name => { setSelection({ profile: cell.profile, name }); level.open(); }} onCreate={draft => create(cell, draft)} />)}
         {cells.length === 0 && !list.data.unavailable && <Empty>此主机还没有 AIHub。</Empty>}
         {cells.length === 0 && !list.data.unavailable && navigate &&
@@ -215,20 +204,14 @@ export function ProjectsView({ props, aihub, target = {}, navigate, projects, pa
   </>;
 }
 
-function ProjectGroup({ cell, selected, onSelect, onCreate, aihub, navigate }: {
+function ProjectGroup({ cell, selected, onSelect, onCreate, navigate }: {
   cell: ProjectsCell; selected?: Selection; onSelect: (name: string) => void;
   onCreate: (draft: { name: string; description: string }) => Promise<void>;
-  /** The built-in AIHub's group: while it is stopped, 「启动内置 AIHub」 starts it here. */
-  aihub?: HostAihubRead;
   navigate?: Navigate;
 }) {
   const projects = cell.projects ?? [];
   const block = cell.createBlock && cell.createBlock !== cell.issue?.error ? cell.createBlock : undefined;
   const stopped = cell.builtin && cell.issue?.reason === 'stopped';
-  const hub = aihub?.data;
-  const startable = Boolean(stopped && hub?.supported && !hub.pending && (hub.state === 'stopped' || hub.state === 'disabled') &&
-    hub.identity !== 'foreign');
-  const start = useSettingsAction();
   return <section className="pf-projects-group" aria-label={cellName(cell)}>
     <h3 className="pf-projects-group-head">
       <span className="pf-settings-grow">{cellName(cell)}
@@ -244,9 +227,6 @@ function ProjectGroup({ cell, selected, onSelect, onCreate, aihub, navigate }: {
     {cell.projects && projects.length === 0 && <Empty>{cell.builtin ? '还没有项目' : '暂无项目'}</Empty>}
     {cell.builtin && cell.projects && projects.length === 0 && cell.canCreate && <p className="pf-settings-muted pf-projects-builtin-hint">
       也可以在「工作空间」里一键「新建项目并绑定」。</p>}
-    {startable && aihub && <Button className="pf-projects-builtin-start" size="small" disabled={start.pending}
-      onClick={() => void start.run(() => aihub.change('start'))}>{start.pending ? '正在启动…' : '启动内置 AIHub'}</Button>}
-    {start.error && <ErrorDetail className="pf-settings-error" detail={start.detail}>{start.error}</ErrorDetail>}
     {!stopped && <InlineAdd label="新建项目" groupLabel={`在 ${cellName(cell)} 新建项目`} disabled={!cell.canCreate}
       values={{ name: '', description: '' }} hint="Enter 新建 · Esc 取消" onSave={onCreate}>
       <GroupField name="name" label="项目名" mono maxLength={40} placeholder="例如 my-project"

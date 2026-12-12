@@ -14,7 +14,6 @@ import { validFolderName, validNativeWorkspacePath } from '../shared/workspace-w
 import { aihubName, projectLabel } from './aihub-label.ts';
 import type { HostDirectories, SshResult, WorkstationId } from '../shared/client-app-bridge.ts';
 import { remoteInstallBridge, settleRemote, workstationsBridge } from './client-workstations.ts';
-import { localBridge } from './LocalUpdateStatus.tsx';
 import { call } from './transport.ts';
 import { settingsPath } from './settings/terms.ts';
 import { Button, Dialog, ErrorDetail, Field, toast, useClosed } from './ui/index.ts';
@@ -47,22 +46,6 @@ export function hostLocation(index: Pick<WorkspaceIndex, 'root' | 'hostRoot'>, p
   if (path === index.root) return base;
   const prefix = childPrefix(index.root);
   return path.startsWith(prefix) ? `${childPrefix(base)}${path.slice(prefix.length)}` : path;
-}
-
-/**
- * 「在访达中显示」: the Mac app's own workstation shows a workspace folder (a first-level name, or the whole
- * workspace directory for null) in Finder. Absent everywhere else, so nothing renders.
- */
-export function RevealInFinder({ name }: { name: string | null }) {
-  const bridge = localBridge();
-  const [pending, setPending] = useState(false);
-  if (typeof bridge?.revealWorkspace !== 'function') return null;
-  return <Button kind="plain" size="small" className="workspace-reveal" disabled={pending} onClick={() => {
-    setPending(true);
-    bridge.revealWorkspace!(name).then(shown => shown, () => false).then(shown => {
-      if (!shown) toast('访达里暂时看不到这个文件夹，请确认本机正在运行。', { tone: 'error' });
-    }).finally(() => setPending(false));
-  }}>在访达中显示</Button>;
 }
 
 function RetryButton({ retry }: { retry: () => Promise<void> }) {
@@ -295,11 +278,8 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
   root: string;
   /** A directory to add, e.g. one the sidebar lists under 未初始化目录: a first-level folder opens selected. */
   initialPath?: string;
-  /**
-   * `closed`: the dialog closed before the add finished; a toast has said how it ended. `importData`: 「从旧环境导入数据」
-   * was checked (the caller opens the new workspace's 数据迁移; a toast says how the add ended).
-   */
-  onAdded: (workspace: WorkspaceAdded['workspace'], closed: boolean, importData: boolean) => void;
+  /** `closed`: the dialog closed before the add finished; a toast has said how it ended. */
+  onAdded: (workspace: WorkspaceAdded['workspace'], closed: boolean) => void;
   onClose: () => void;
 }) {
   const initialFolder = initialPath ? topFolder(root, initialPath) : undefined;
@@ -311,7 +291,6 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
   const [loadError, setLoadError] = useState('');
   const [linking, setLinking] = useState(false);
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set());
-  const [importData, setImportData] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [added, setAdded] = useState<WorkspaceAdded>();
@@ -378,12 +357,12 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
     setError('');
     try {
       const result = await call(transport, 'addWorkspace', { key: connectionKey, name, create: mode === 'create', bindings });
-      if (closed.current || importData) {
+      if (closed.current) {
         const partial = result.init.some(item => !item.ok) || Boolean(result.bindingErrors?.length);
         toast(addedText(result), { tone: partial ? 'error' : 'info' });
       }
       setAdded(result);
-      onAdded(result.workspace, closed.current, importData);
+      onAdded(result.workspace, closed.current);
     } catch (failure) {
       if (closed.current) toast(`添加工作空间 ${name} 出错：${errorText(failure)}`, { tone: 'error' });
       else {
@@ -436,14 +415,9 @@ export function WorkspaceAdd({ transport, connectionKey, root, initialPath, onAd
           return next;
         })} />}
     </div>
-    <label className="workspace-add-option workspace-add-import">
-      <input type="checkbox" checked={importData} disabled={busy} onChange={event => setImportData(event.target.checked)} />
-      <span>从旧环境导入数据</span><small>添加后打开「数据迁移」</small>
-    </label>
     {error && <p className="desktop-form-error" role="alert">{error}</p>}
     <p className="workspace-add-location">
       <span>主机位置：<code>{`${childPrefix(place.hostRoot ?? place.root)}${validFolderName(name) ? name : ''}`}</code></span>
-      <RevealInFinder name={mode === 'existing' ? selected ?? null : null} />
     </p>
   </Dialog>;
 }

@@ -1,4 +1,4 @@
-// carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsVersionPopover.tsx apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts apps/client/src/renderer/terminal-themes.ts apps/client/src/renderer/app-shell.css
+// carries: apps/client/src/renderer/WorkspaceShell.tsx apps/client/src/renderer/workspace-shell.css apps/workstation/service/workspace-shell.ts apps/workstation/service/event-stream.ts apps/client/src/shared/page-stream.ts apps/client/src/renderer/settings/SettingsInterface.tsx apps/client/src/renderer/shell-preferences.ts apps/client/src/renderer/clipboard.ts apps/workstation/service/client-state.ts apps/client/src/renderer/terminal-themes.ts apps/client/src/renderer/app-shell.css
 import { expect, test } from '@playwright/test';
 import type { Page } from '@playwright/test';
 import { goToSettings } from './settings-nav.ts';
@@ -150,52 +150,12 @@ test('a dropped stream: the terminal shows it is reconnecting, comes back with i
   }
 });
 
-test('an update asks before it closes the running terminals; closing the last tab leaves 「新建终端」', async ({ page }, info) => {
+test('closing the last tab leaves 「新建终端」', async ({ page }) => {
   test.skip(!supported, 'Requires the Linux PTY runtime.');
-  // The desktop client's bridge: each update notes how many terminals still ran when it started.
-  await page.addInitScript(() => {
-    const updates: number[] = [];
-    Object.assign(window, { fixtureUpdates: updates, polyforgeLocalWorkstation: { async update() {
-      const response = await fetch('/api/workstation/terminals');
-      updates.push((await response.json()).running);
-    } } });
-  });
   const f = await station(page);
-  const updates = () => page.evaluate(() => (window as unknown as { fixtureUpdates: number[] }).fixtureUpdates);
   try {
     await page.getByRole('button', { name: '连接' }).click();
     await expect(f.status).toHaveText('已连接');
-    await page.locator('nav button[aria-haspopup="dialog"]').click();
-    const version = page.getByRole('dialog', { name: 'Bundle 版本' });
-    await expect(version.getByRole('status')).toHaveText('可更新到 0.3.0-dev.20');
-    // 「更新到 X」 asks first (K6), then the running terminals are named.
-    const update = async () => {
-      await version.getByRole('button', { name: '更新到 0.3.0-dev.20', exact: true }).click();
-      await version.getByRole('button', { name: '确认更新', exact: true }).click();
-    };
-    await update();
-    await expect(version.getByRole('alert')).toHaveText('有 1 个终端在运行，更新会关闭它们。');
-    await page.screenshot({ path: info.outputPath('update-confirm.png') });
-    // 取消 leaves them running and starts nothing.
-    await version.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(version.getByRole('alert')).toHaveCount(0);
-    expect(await updates()).toEqual([]);
-    expect(f.requests.filter(([action]) => action === 'DELETE')).toEqual([]);
-    await expect(f.status).toHaveText('已连接');
-
-    await update();
-    await version.getByRole('button', { name: '关闭终端并更新', exact: true }).click();
-    // The host closed them before the update began.
-    await expect.poll(updates).toEqual([0]);
-    expect(f.requests.filter(([action]) => action === 'GET' || action === 'DELETE').map(([action]) => action)).toEqual(['GET', 'GET', 'DELETE', 'GET']);
-    await expect(f.status).toHaveText('主机更新前已关闭终端。');
-    await expect(f.tab(1).locator('.workspace-shell-dot')).toHaveAttribute('data-status', 'exited');
-    // Nothing runs any more: the next update starts once confirmed.
-    await update();
-    await expect.poll(updates).toEqual([0, 0]);
-    await expect(version.getByRole('alert')).toHaveCount(0);
-    await page.keyboard.press('Escape');
-
     // The last tab closed: no terminal starts by itself, even when the panel is shown again.
     await f.shell.getByRole('button', { name: '关闭终端 1（结束其中的进程）' }).click();
     await expect(f.shell.getByRole('tab')).toHaveCount(0);

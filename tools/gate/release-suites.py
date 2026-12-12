@@ -10,7 +10,7 @@ skipped. An entry is
   tools/release/lib/<path>       a $LIB/smoke/…, $LIB/gates/… reference, or $LIB/<name> whose name is test-ish
   apps/<path>                    a $P/<path> (the frozen product tree) whose name is test-ish
   <path>                         any other token that names a test-ish script (relative to where the step runs it:
-                                 workstation/kiri/*.test.mjs in apps/)
+                                 workstation/bundle/*.test.mjs in apps/)
   npm:<script>                   an `npm run test…` / `npm test` invocation
 Test-ish: the path (directories included) holds test, smoke, e2e, check, verify, audit, scan, literals or envelopes, or
 is run.sh / browser.sh / real.ts / docker-install.ts under an e2e, smoke or ssh directory.

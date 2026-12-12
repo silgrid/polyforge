@@ -1,7 +1,6 @@
-// carries: apps/client/src/renderer/host-login.ts, apps/client/src/renderer/browser-transport.ts, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/settings/aihub-client.ts, apps/client/src/renderer/settings/workstation-settings-client.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/RunPane.tsx, apps/client/src/renderer/WorkItemParts.tsx
+// carries: apps/client/src/renderer/host-login.ts, apps/client/src/renderer/browser-transport.ts, apps/client/src/renderer/WorkItemsView.tsx, apps/client/src/renderer/MemoryView.tsx, apps/client/src/renderer/ScopePicker.tsx, apps/client/src/renderer/settings/workstation-settings-client.ts, apps/client/src/renderer/SessionView.tsx, apps/client/src/shared/pi-web.ts, apps/client/src/shared/workstation.ts, apps/client/src/renderer/RunPane.tsx, apps/client/src/renderer/WorkItemParts.tsx
 import { expect, test } from '@playwright/test';
 import type { APIRequestContext, Page } from '@playwright/test';
-import { goToSettings } from './settings-nav.ts';
 
 // The pages that fetch on their own (work items, memory and the scope picker, settings) meet a lost login the way the
 // transport does (login-renewal.spec.ts): the page signs in again — in a browser by asking for the key once — and the
@@ -10,7 +9,6 @@ import { goToSettings } from './settings-nav.ts';
 const prompt = (page: Page) => page.getByRole('dialog', { name: '登录已过期，请重新输入主机密钥' });
 const rail = (page: Page) => page.getByRole('complementary', { name: '会话导航' });
 const notice = (page: Page) => page.getByRole('alert').filter({ hasText: '登录已过期' }).filter({ has: page.getByRole('button', { name: '重新登录' }) });
-const settings = (page: Page) => page.getByRole('dialog', { name: '设置', exact: true });
 /** The station's 401 from its login check, for a write (station.ts; fixture.mjs answers the same). */
 const refusedAtLogin = { error: '主机登录已失效，请重新登录。', accepted: false, ok: false, outcome: 'refused' };
 
@@ -110,48 +108,6 @@ test('work items: a new work item the host refused at its login check is sent ag
   expect(created).toEqual([{ workspace: '/fixture/work', profile: 'default', project: 'polyforge', goal: '只建一次', content: '核对升级章节。' }]);
 });
 
-const builtinHub = {
-  settings: { cells: [{ id: 'default', name: 'default', state: 'serving', limit: 0, effectiveLimit: 8, stepTimeout: null, stallWindow: null,
-    workspaces: [], identity: 'builtin', server: 'http://localhost:8420/' }], canAddCells: true, canWriteCells: true },
-  aihub: { view: { supported: true, identity: 'builtin', enabled: true, state: 'running', dataPath: '/srv/polyforge/station/aihub/data', snapshots: [],
-    admin: { userId: 'usr_owner', displayName: '张三', login: 'zhang' } } },
-};
-async function openHub(page: Page) {
-  await page.getByRole('button', { name: '设置', exact: true }).click();
-  // AIHub › 连接 reads the host's AIHub.
-  await goToSettings(page, '连接');
-  return settings(page).getByRole('region', { name: 'AIHub 详情', exact: true });
-}
-
-test('settings: the AIHub read that meets an expired login waits for the key, then shows', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: builtinHub })).ok()).toBe(true);
-  await signIn(page);
-  await expireAt(page, '**/api/host/aihub');
-  const detail = await openHub(page);
-  await enterKey(page);
-  await expect(detail.getByRole('button', { name: '停止', exact: true })).toBeVisible();
-  await expect(detail.getByRole('alert')).toHaveCount(0);
-  expect(await logins(request)).toHaveLength(2);
-});
-
-test('settings: a stop the host refused at its login check goes again once after the key, and stops once', async ({ page, request }) => {
-  expect((await request.post('/__fixture/reset', { data: builtinHub })).ok()).toBe(true);
-  await signIn(page);
-  const detail = await openHub(page);
-  let refused = 0;
-  await page.route('**/api/host/aihub', async route => {
-    if (route.request().method() !== 'POST' || refused++) return route.fallback();
-    await page.context().clearCookies();
-    return route.fulfill({ status: 401, json: refusedAtLogin });
-  });
-  await detail.getByRole('button', { name: '停止', exact: true }).click();
-  await page.getByRole('dialog', { name: '停止内置 AIHub？' }).getByRole('button', { name: '停止', exact: true }).click();
-  await enterKey(page);
-  await expect.poll(async () => (await trace(request)).filter(entry => entry.pathname === '/api/host/aihub' && entry.method === 'POST')
-    .map(entry => entry.action)).toEqual(['stop']);
-  expect(refused).toBe(2);
-});
-
 test('a session dialog answer refused at the login check: 「稍后」 refuses it with the reason, keeps the text, and it can be sent again once', async ({ page, request }) => {
   await signIn(page);
   await rail(page).getByRole('button', { name: 'Claude 历史' }).click();
@@ -212,7 +168,7 @@ async function macAppRefusing(page: Page, message: string) {
     (window as unknown as Record<string, unknown>).polyforgeClient = { setThemeSource() {}, workstations: {
       list: async () => [row], refresh: async () => [row], onChange: () => () => undefined, generateKey: async () => 'k',
       test: async () => ({ ok: true }), add: async () => ({ ok: true, id: row.id }), open: async () => ({ ok: true }),
-      update: async () => ({ ok: true }), remove: async () => ({ ok: true }), installerSource: async () => null,
+      update: async () => ({ ok: true }), remove: async () => ({ ok: true }),
       signInAgain: async () => ({ ok: false, message: refusal }),
     } };
   }, message);

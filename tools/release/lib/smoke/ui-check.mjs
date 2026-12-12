@@ -1,16 +1,13 @@
 // Web UI part of the release kit's online-upgrade smoke (lib/smoke/ui-check.mjs; from dev.22's ui-check22.mjs), on a host
 // just upgraded online: sign in with the saved dark theme; the brand's version and its popover; the brand row 48px beside
-// the 42px toolbar; the sidebar's 工作空间/对话 level and fold; the seeded session and 复制; a file as a tab; terminals
-// and the confirmation before an update (the Mac app's bridge); a page without that bridge updating its host through the
-// host's route (POST /api/host/update, to a version the channel does not serve: the host keeps its version and the
-// popover says why); the add-workspace dialog; one event stream; without an AIHub · 项目 linked the 工单 panel's neutral
-// empty state; Settings → Harness: Pi ready with 「子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）」, the npm registry npmmirror in the
+// the 42px toolbar; the sidebar's 工作空间/对话 level and fold; the seeded session and 复制; a file as a tab; terminals;
+// the add-workspace dialog; one event stream; without an AIHub · 项目 linked the 工单 panel's neutral empty state; Settings → Harness: Pi ready with 「子代理、后台任务 · 尚未检测（第一个 Pi 会话启动时检测）」, the npm registry npmmirror in the
 // install line (its address in the tooltip).
 // Feature checks are dev.24's (the brand's names dev.27's, IMGUPD): update them here when a feature changes.
 // Keep-going (RELFLOW C): every check section runs through section() (keepgoing.mjs); with SMOKE_KEEP_GOING=1 a failed
 // section leaves failed-<N>.png (an INFO line names it) and the next sections still run; the run then fails once, naming them.
 // Usage: SMOKE_CLIENT_DIR=<client dir with node_modules> node ui-check.mjs <origin> <screenshot dir> <session id>
-//        <bundle version> < password. Last stdout line: JSON (hostUpdate: the version the route was asked for).
+//        <bundle version> < password. Last stdout line: JSON.
 import { createRequire } from 'node:module';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -33,21 +30,11 @@ const evidence = smokeEvidence('ui-check', { root: shots });
 const password = readFileSync(0, 'utf8').trim();
 // The image's workspace root (PF_STATION_WORKSPACE, kiri/base/Containerfile), where a terminal without a session starts.
 const WORKSPACE = '/workspace';
-// The route update's target: newer than any release, never served by the staging channel (the bootstrap refuses it).
-const hostUpdateTo = '0.3.0-dev.9999';
 
 const browser = await chromium.launch();
 try {
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
-  // The Mac app's preload bridge, reduced to update(): it notes how many terminals still ran when the update began.
-  await context.addInitScript(() => {
-    const updates = [];
-    Object.assign(window, { smokeUpdates: updates, polyforgeLocalWorkstation: { async update() {
-      const response = await fetch('/api/workstation/terminals');
-      updates.push((await response.json()).running);
-    } } });
-  });
   const page = evidence.watchPage(await context.newPage(), 'host');
   page.setDefaultTimeout(60_000);
   const streams = [];
@@ -67,7 +54,7 @@ try {
   const rail = page.getByRole('complementary', { name: '会话导航' });
   const brand = rail.locator('.shell-brand');
   const brandButton = brand.getByRole('button', { name: `Bundle 版本 ${bundleVersion}`, exact: true });
-  const panel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
+  const panel = page.getByRole('dialog', { name: 'Polyforge', exact: true });
   const tools = page.getByRole('group', { name: '工作区工具' });
   // dev.30 (M-TERM): the Shell tool and panel are called 终端.
   const shell = page.getByRole('complementary', { name: '终端', exact: true });
@@ -100,14 +87,11 @@ try {
   }, { required: true });
 
   await section('品牌与 Bundle 版本弹层', async () => {
-    // The brand and its popover against the staging channel. dev.27 (IMGUPD, the two-layer update): the brand names the
-    // host's Bundle, 「Bundle 版本 X」, and its popover is titled 「Bundle 版本」 (client/src/renderer/App.tsx, the brand's
-    // trigger label; settings/SettingsVersionPopover.tsx, the panel's <h2>).
+    // The brand names the host's Bundle, 「Bundle 版本 X」 (client/src/renderer/App.tsx, the brand's trigger label), and
+    // its popover is titled 「Polyforge」 (settings/SettingsVersionPopover.tsx, the panel's <h2>).
     await brand.locator('small').filter({ hasText: bundleVersion }).waitFor();
-    const checked = response('/api/settings/components', 'GET');
     await brandButton.click();
-    assert.equal((await checked).status(), 200);
-    await panel.getByRole('status').filter({ hasText: '已是最新版本' }).waitFor();
+    await panel.getByRole('link', { name: '查看发布', exact: true }).waitFor();
     await page.screenshot({ path: join(shots, 'brand-version.png') });
     await page.keyboard.press('Escape');
     await panel.waitFor({ state: 'hidden' });
@@ -115,7 +99,7 @@ try {
     const height = selector => page.locator(selector).first().evaluate(node => node.getBoundingClientRect().height);
     assert.equal(await height('.shell-brand'), 48);
     assert.equal(await height('.shell-topbar'), 42);
-    console.log(`PASS brand shows ${bundleVersion}; its popover checked the channel: 已是最新版本; brand row 48px, toolbar 42px`);
+    console.log(`PASS brand shows ${bundleVersion}; its popover opens with 查看发布; brand row 48px, toolbar 42px`);
   });
 
   await section('侧栏 工作空间 / 对话', async () => {
@@ -188,78 +172,6 @@ try {
     console.log(`PASS 终端 panel: 终端 1 started by itself in ${WORKSPACE}; 终端 2 added with 「新建终端」, both 已连接`);
   });
 
-  await section('更新前确认运行中的终端', async () => {
-    // The update in the version popover asks about the running terminals first (the page path of the Mac app).
-    await page.route(`${origin}/api/settings/components`, route => route.fulfill({ json: {
-      kind: 'bundle', current: bundleVersion, latest: '0.3.0-dev.99', previous: '0.3.0-dev.20', upgradable: true } }));
-    await brandButton.click();
-    await panel.getByRole('status').filter({ hasText: '可更新到 0.3.0-dev.99' }).waitFor();
-    await panel.getByRole('button', { name: '更新', exact: true }).click();
-    await panel.getByRole('alert').filter({ hasText: '有 2 个终端在运行，更新会关闭它们。' }).waitFor();
-    await page.screenshot({ path: join(shots, 'update-confirm.png') });
-    await panel.getByRole('button', { name: '取消', exact: true }).click();
-    assert.equal(await panel.getByRole('alert').count(), 0);
-    assert.deepEqual(await page.evaluate(() => window.smokeUpdates), []);
-    assert.ok(!terminalRequests.includes('DELETE'), JSON.stringify(terminalRequests));
-    await current.getByRole('status').filter({ hasText: '已连接' }).waitFor();
-    await panel.getByRole('button', { name: '更新', exact: true }).click();
-    await panel.getByRole('button', { name: '关闭终端并更新', exact: true }).click();
-    for (let i = 0; i < 100 && !(await page.evaluate(() => window.smokeUpdates.length)); i++) await page.waitForTimeout(200);
-    assert.deepEqual(await page.evaluate(() => window.smokeUpdates), [0]);
-    assert.ok(terminalRequests.includes('DELETE'), JSON.stringify(terminalRequests));
-    await current.getByRole('status').filter({ hasText: '主机更新前已关闭终端。' }).waitFor();
-    await page.keyboard.press('Escape');
-    await page.unroute(`${origin}/api/settings/components`);
-    await shell.getByRole('button', { name: '关闭终端栏', exact: true }).click();
-    console.log(`PASS 更新 asked 「有 2 个终端在运行，更新会关闭它们。」; 取消 kept them; 「关闭终端并更新」 closed them (requests ${terminalRequests.join(',')}) before the bridge update began with 0 running`);
-  });
-
-  await section('无桥页面经主机路由更新', async () => {
-    // dev.24 (D24-N7): a page without the Mac app's bridge (a browser, or a remote host in the app) updates its host through
-    // the host's own route. Asked for a version the channel does not serve, the host's bootstrap runs for real, keeps the
-    // version, and the popover says why in one line. A context of its own: no bridge, its own login.
-    const plain = await browser.newContext({ viewport: { width: 1440, height: 900 } });
-    try {
-      const other = evidence.watchPage(await plain.newPage(), 'bridgeless');
-      other.setDefaultTimeout(60_000);
-      await other.goto(`${origin}/app/`);
-      await other.getByRole('button', { name: '设置主机', exact: true }).click();
-      await other.getByLabel('主机密码').fill(password);
-      await other.getByRole('button', { name: '连接', exact: true }).click();
-      const otherBrand = other.getByRole('complementary', { name: '会话导航' }).locator('.shell-brand')
-        .getByRole('button', { name: `Bundle 版本 ${bundleVersion}`, exact: true });
-      await otherBrand.waitFor();
-      assert.equal(await other.evaluate(() => typeof window.polyforgeLocalWorkstation), 'undefined');
-      await other.route(`${origin}/api/settings/components`, route => route.fulfill({ json: {
-        kind: 'bundle', current: bundleVersion, latest: hostUpdateTo, previous: '0.3.0-dev.20', upgradable: true } }));
-      await otherBrand.click();
-      const otherPanel = other.getByRole('dialog', { name: 'Bundle 版本', exact: true });
-      await otherPanel.getByRole('status').filter({ hasText: `可更新到 ${hostUpdateTo}` }).waitFor();
-      assert.equal(await otherPanel.getByRole('button', { name: '复制命令', exact: true }).count(), 0);
-      // This page may have started a terminal of its own (the saved layout reopens 终端): the host then asks first (409 with
-      // their count) and 「关闭终端并更新」 sends closeTerminals; without one the update starts at once. Either way: 202.
-      const started = other.waitForResponse(r => new URL(r.url()).pathname === '/api/host/update' && r.request().method() === 'POST' &&
-        r.status() === 202, { timeout: 120_000 });
-      const closeAndUpdate = otherPanel.getByRole('button', { name: '关闭终端并更新', exact: true });
-      await otherPanel.getByRole('button', { name: '更新', exact: true }).click();
-      // Both racers settle (the loser's timeout is no unhandled rejection); `await started` below reports a failed start.
-      const path = await Promise.race([started.then(() => 'direct', () => 'failed'),
-        closeAndUpdate.waitFor({ timeout: 120_000 }).then(() => 'confirm', () => 'failed')]);
-      if (path === 'confirm') {
-        await otherPanel.getByRole('alert').filter({ hasText: /^有 \d+ 个终端在运行，更新会关闭它们。$/ }).waitFor();
-        await closeAndUpdate.click();
-      }
-      const post = await started;
-      assert.deepEqual(post.request().postDataJSON(), path === 'confirm' ? { version: hostUpdateTo, closeTerminals: true } : { version: hostUpdateTo });
-      await otherPanel.getByRole('alert').filter({ hasText: '主机未更新：更新频道的版本刚刚变化，请重新检查更新。' })
-        .waitFor({ timeout: 180_000 });
-      await other.screenshot({ path: join(shots, 'host-update-route.png') });
-      console.log(`PASS a page without the bridge: 更新 to ${hostUpdateTo} POSTed /api/host/update (202, ${path === 'confirm' ? 'after 「关闭终端并更新」 for its running terminals' : 'no terminal running'}); the host kept ${bundleVersion} and the popover said 「主机未更新：更新频道的版本刚刚变化，请重新检查更新。」`);
-    } finally {
-      await plain.close();
-    }
-  });
-
   await section('工单栏与 设置 → Harness', async () => {
     // dev.22: the 工单 panel without an AIHub · 项目 linked: a neutral empty state, its button opens Settings → AIHub.
     const jobs = page.getByRole('complementary', { name: '工单', exact: true });
@@ -321,8 +233,7 @@ try {
   });
 
   finish();
-  console.log(JSON.stringify({ session, bundleVersion, streams: streams.length, legacyEvents: legacy.length, terminals: terminalRequests,
-    hostUpdate: hostUpdateTo }));
+  console.log(JSON.stringify({ session, bundleVersion, streams: streams.length, legacyEvents: legacy.length, terminals: terminalRequests }));
 } catch (error) {
   await evidence.fail(error);
   throw error;

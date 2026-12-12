@@ -63,11 +63,6 @@ export function browserTransport(): BrowserTransport & {
       if (result.kind === 'expired') renewal.standDown();
       return result;
     },
-    async installHarnessNode(...args) {
-      const result = await transport.installHarnessNode(...args);
-      if (result.kind === 'expired') renewal.standDown();
-      return result;
-    },
     origin,
     renewal,
     async resume() {

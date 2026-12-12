@@ -8,7 +8,6 @@ verify:test-unit	step	verify,gate G8.verify	G8：units apps/client；G8.verify�
 verify:test-browser	step	verify,gate G8.verify	G8：browser（Playwright 并行）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:test-e2e-workstation	step	verify,gate G8.verify	G8：e2e（npm run test:e2e）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:test-desktop	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	要发布依赖目录的 GTK、linux-libs 与 xvfb（release 配置的 deps/）：门禁主机就是发版主机
-verify:test-local	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）；Q.local-literals 查它断言的中文字样	同 test-desktop：Electron＋发布依赖
 verify:service-typecheck	step	verify,gate G8.verify	G8：根 typecheck 含 service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:service-test	step	verify,gate G8.verify	G8：units apps/workstation/service；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 verify:kiri-bundle-test	step	verify,gate G8.verify	G8.verify；G8.verify	—
@@ -18,16 +17,13 @@ npm:test	step	verify-items.sh（service-test）	G8：units apps/workstation/serv
 npm:test:unit	step	verify-items.sh（test-unit）	G8：units apps/client	—
 npm:test:browser	step	verify-items.sh（test-browser）	G8：browser	—
 npm:test:e2e:workstation	step	verify-items.sh（test-e2e-workstation）	G8：e2e	—
-workstation/kiri/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
 workstation/bundle/*.test.mjs	step	verify-items.sh（kiri-bundle-test）	G8.verify（kiri-bundle）	—
 site/test/segfetch.test.sh	step	verify-items.sh（segfetch-test）	G8.verify（segfetch）	—
 site/test/build.test.mjs	step	verify-items.sh（site-test）	G8.verify（site）	—
 site/test/install-mac.test.sh	step	verify-items.sh（site-test）	G8.verify（site）	—
 tools/release/lib/verify-items.sh	step	verify,gate G8.verify	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）；G8.release-selftest 覆盖其纯逻辑	—
-tools/release/lib/run-desktop-smoke.sh	step	verify-items.sh（test-desktop、test-local），mac（packaged 模式）	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）（source 模式）	packaged 模式要本次发版 package:mac 打出的应用：只在发版跑
+tools/release/lib/run-desktop-smoke.sh	step	verify-items.sh（test-desktop），mac（packaged 模式）	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）（source 模式）	packaged 模式要本次发版 package:mac 打出的应用：只在发版跑
 apps/client/test/desktop-smoke.mjs	nested	run-desktop-smoke.sh → test:desktop	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	同 verify:test-desktop
-apps/client/test/local-workstation-smoke.mjs	nested	run-desktop-smoke.sh → test:local	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）；Q.local-literals	同 verify:test-local
-apps/client/test/local-workstation-update-smoke.mjs	nested	run-desktop-smoke.sh → test:local	G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）；Q.local-literals	同 verify:test-local
 apps/client/test/workstation-e2e.mjs	nested	npm run test:e2e:workstation	G8：e2e	—
 tools/release/lib/smoke/ui-literals.py	step	precheck（第 2 项）	Q.ui-literals；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	—
 tools/release/lib/smoke/verify-mac.py	step	precheck（第 1 项 --static），mac	G8.precheck（第 1 项，快照里的客户端构建）；G8.verify（tools/gate/lib/g8.sh，verify 的同一命令，归档快照上）	mac 步的完整检查要本次发版签好的 Mac ZIP 和 app.asar：只在发版跑

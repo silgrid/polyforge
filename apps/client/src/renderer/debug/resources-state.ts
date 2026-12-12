@@ -187,10 +187,6 @@ export const resourcesCopy = {
   windows: {
     '5m': '最近 5 分钟', '10m': '最近 10 分钟', '15m': '最近 15 分钟', '1h': '最近 60 分钟', '6h': '最近 6 小时', '24h': '最近 24 小时',
   } satisfies Record<HostResourceWindow, string>,
-  /** Owner 12-06: the card shows what the host's container may use, not the machine under it. */
-  notHost: '不代表宿主机的资源，如要调整可去设置里调整',
-  notHostBrowser: '不代表宿主机的资源，如要调整可在 Mac 应用的设置里调整，或在服务器上执行：',
-  adjust: '去设置',
   waiting: '等待主机…',
   failure: {
     login: '主机登录已失效', missing: '此主机版本不提供资源数据', http: '无法读取主机资源', network: '无法读取主机资源',
@@ -216,24 +212,11 @@ export function sinceNote(series: ResourceSeries, window: HostResourceWindow): s
   return `自主机启动起记录（${formatClock(series.since, now)}），更早的部分留空`;
 }
 
-/** What a limit is: the container's own, the Mac's virtual machine's, or (no limit, a Linux host) the whole server's. */
-export function limitNote(limitSource: HostLimitSource | null, local: boolean): string | undefined {
-  if (limitSource !== 'kernel') return;
-  return local ? '虚拟机上限' : '未设上限，按整台服务器';
+/** What a limit is: the host's own, or (no limit) the whole machine's. */
+export function limitNote(limitSource: HostLimitSource | null): string | undefined {
+  return limitSource === 'kernel' ? '未设上限，按整台服务器' : undefined;
 }
 
 const fixed = (value: number) => Number(value.toFixed(value >= 10 ? 0 : value >= 1 ? 1 : 2));
 export const formatCores = (value: number) => `${fixed(value)} 核`;
 export const formatRate = (value: number | null) => value === null ? '—' : `${formatBytes(value)}/s`;
-
-/**
- * The browser's command: docker update on the server, the limits it shows now (or an example) to edit, the project
- * name from the install's output (workstation README「资源上限」).
- */
-export function updateCommand(read: HostResources | null): string {
-  const cpus = read?.cpu.limitSource === 'cgroup' && read.cpu.limitCores ? fixed(read.cpu.limitCores) : 4;
-  const mib = read?.memory.limitSource === 'cgroup' && read.memory.limitBytes ? Math.floor(read.memory.limitBytes / 1024 / 1024) : 8192;
-  return ['project=pf-station-替换为安装输出的项目名',
-    'station=$(docker ps -q --filter "label=com.docker.compose.project=$project" --filter label=com.docker.compose.service=station)',
-    `docker update --cpus ${cpus} --memory ${mib}m --memory-swap ${mib}m "$station"`].join('\n');
-}

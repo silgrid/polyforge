@@ -22,7 +22,6 @@
     "test:browser": "playwright test",
     "test:e2e:workstation": "node test/workstation-e2e.mjs",
     "test:desktop": "node test/desktop-smoke.mjs",
-    "test:local": "node test/local-workstation-smoke.mjs && node test/local-workstation-update-smoke.mjs",
     "test": "npm run typecheck && npm run test:unit && npm run test:browser"
   },
   "devDependencies": {

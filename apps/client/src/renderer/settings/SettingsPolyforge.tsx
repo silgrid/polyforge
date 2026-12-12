@@ -13,10 +13,7 @@ import { ProjectsView, projectMeta, SettingsProjects, useProjectList } from './S
 import type { ProjectList } from './SettingsProjects.tsx';
 import { adminCells, SettingsUsers } from './SettingsUsers.tsx';
 import { usePhone } from '../mobile-shell.ts';
-import { useHostAihub } from './aihub-client.ts';
-import type { HostAihubRead } from './aihub-client.ts';
 import { AihubEmpty, BuiltinDetails, BuiltinRow, builtinName, builtinRowId } from './SettingsAihub.tsx';
-import { AihubIntro } from './AihubIntro.tsx';
 import { AihubVersionSection } from './AihubUpgrade.tsx';
 import { ConfirmActionDialog, useConfirmAction } from '../ui/index.ts';
 import { hostLocation } from '../WorkspaceAdd.tsx';
@@ -40,22 +37,13 @@ export function SettingsPolyforge({ props, tab, target, navigate }: {
   // A desktop shows 连接, 项目 and 用户 as one page, the tabs of the AIHub picked (owner 12-05); a phone as three pages.
   const phone = usePhone();
   const merged = !phone && tab !== 'workspaces';
-  // The built-in AIHub, read once for the pages that show it; once a start or stop settles, the Cells and the
-  // workspace bindings are read again (the default Cell's state follows the hub).
-  const aihub = useHostAihub(Boolean(props.workstation?.connected), () => {
-    void props.onRefreshSettings?.();
-    props.onRefreshWorkspaces?.();
-  });
-  const projects = useProjectList(Boolean(props.workstation?.connected) && merged, aihub);
+  const projects = useProjectList(Boolean(props.workstation?.connected) && merged);
   return <>
-    {/* The built-in AIHub's first use (§7.5), on 连接 only (K16). */}
-    {tab === 'cells' && <AihubIntro hub={aihub.data} index={props.workspaces} connected={Boolean(props.workstation?.connected)}
-      local={Boolean(props.workstation?.local)} onLoadProjects={props.onLoadProjects} onNext={phone ? undefined : () => navigate('workspaces', { section: 'bindings' })} />}
-    {tab === 'projects' && !merged ? <SettingsProjects props={props} aihub={aihub} target={target} navigate={navigate} />
+    {tab === 'projects' && !merged ? <SettingsProjects props={props} target={target} navigate={navigate} />
       : tab === 'users' && !merged ? <SettingsUsers props={props} target={target} />
-      : tab === 'workspaces' ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} aihub={aihub.data} navigate={navigate}
+      : tab === 'workspaces' ? <WorkspacesTab props={props} selected={workspace} onSelect={selectWorkspace} navigate={navigate}
         section={target.section} />
-      : <Cells props={props} id={cell} select={selectCell} aihub={aihub} navigate={navigate}
+      : <Cells props={props} id={cell} select={selectCell} navigate={navigate}
         merged={merged ? { tab, project, selectProject, projects, target } : undefined} />}
   </>;
 }
@@ -106,8 +94,8 @@ function cellMappings(index: WorkspaceIndex | undefined, profile: string) {
 type Merged = { tab: PolyforgeTab; project?: string; selectProject: (project?: string) => void; projects: ProjectList; target: SettingsTarget };
 const aihubTabs: readonly PageTab<PolyforgeTab>[] = [{ id: 'cells', label: '详情' }, { id: 'projects', label: '项目' }, { id: 'users', label: '用户' }];
 
-function Cells({ props, id, select, aihub, navigate, merged }: {
-  props: SettingsViewProps; id?: string; select: (id?: string) => void; aihub: HostAihubRead; navigate: Navigate; merged?: Merged;
+function Cells({ props, id, select, navigate, merged }: {
+  props: SettingsViewProps; id?: string; select: (id?: string) => void; navigate: Navigate; merged?: Merged;
 }) {
   const [added, setAdded] = useState<string>();
   const [adding, setAdding] = useState(false);
@@ -122,16 +110,15 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
     : props.canAddCells !== true || !onAddCell ? '当前连接不支持添加 AIHub。' : undefined;
   const blocked = !connected ? '未连接主机。' : read?.loading ? '正在读取 AIHub…' : read?.error ? '读不到 AIHub 配置，暂不能添加。' : reason;
   // The built-in AIHub takes the default Cell's place (it is pf's default Cell); pf's unset placeholder is never shown.
-  const hub = aihub.data;
   const defaultCell = cells?.find(cell => cell.id === 'default');
-  const builtinShown = Boolean(hub?.supported || defaultCell?.identity === 'builtin');
+  const builtinShown = defaultCell?.identity === 'builtin';
+  const builtinState = props.workspaces?.cells.find(cell => cell.profile === 'default')?.builtin;
   const listed = cells?.filter(cell => !(cell.id === 'default' && cell.identity)) ?? [];
   const builtinSelected = builtinShown && (id === builtinRowId || !listed.some(cell => cell.id === id));
   const selected = builtinSelected ? undefined : listed.find(cell => cell.id === id) ?? listed[0];
   const writable = connected && (selected?.state === 'serving' || selected?.state === 'degraded');
-  // §7.2: no other AIHub and the built-in one never started (or not on this host).
-  const empty = Boolean(connected && cells && !read?.loading && !read?.error && !listed.length &&
-    defaultCell?.identity !== 'builtin' && !aihub.loading && (!hub || !hub.supported || (hub.state === 'disabled' && !hub.pending)));
+  // No AIHub at all: no other one and no built-in one.
+  const empty = Boolean(connected && cells && !read?.loading && !read?.error && !listed.length && !builtinShown);
   // On a phone the AIHubs are a list; the one picked shows a level deeper under its details' title (ui.tsx useDetailLevel).
   const level = useDetailLevel(empty ? undefined : builtinSelected ? builtinName : selected && cellTitle(selected));
   const builtinMappings = cellMappings(props.workspaces, 'default');
@@ -199,7 +186,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
   </>;
   if (empty) return <>
     {head}
-    <AihubEmpty read={aihub} connected={connected} addBlocked={reason} onAdd={phone ? undefined : () => setAdding(true)} />
+    <AihubEmpty connected={connected} addBlocked={reason} onAdd={phone ? undefined : () => setAdding(true)} />
     {adding && cellAdd(true)}
   </>;
   return <>
@@ -207,7 +194,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
     <div className="pf-settings-split">
       <div hidden={level.detail}>
         <nav className="pf-settings-cell-list" aria-label="AIHub 列表">
-          {builtinShown && folded(builtinRowId, 'default', builtinName, <BuiltinRow hub={hub} current={builtinSelected}
+          {builtinShown && folded(builtinRowId, 'default', builtinName, <BuiltinRow state={builtinState} current={builtinSelected}
             projects={builtinMappings && new Set([...builtinMappings.values()].flat()).size} onSelect={() => pick(builtinRowId)} />)}
           {listed.map(cell => {
             const current = selected?.id === cell.id;
@@ -222,7 +209,7 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
               {current && <Icon name="check" />}
             </button>);
           })}
-          {cells && !listed.length && !builtinShown && !aihub.loading && <Empty>暂无 AIHub</Empty>}
+          {cells && !listed.length && !builtinShown && <Empty>暂无 AIHub</Empty>}
         </nav>
         {cellAdd()}
         {added && <p className="pf-settings-muted" role="status">已添加 AIHub {added}。</p>}
@@ -230,13 +217,11 @@ function Cells({ props, id, select, aihub, navigate, merged }: {
       </div>
       <section className="pf-settings-detail" aria-label="AIHub 详情" hidden={level.list}>
         {merged && profile && <PageTabs label="AIHub 页签" tabs={tabs} value={tab} onChange={next => navigate(next)} />}
-        {merged && profile && tab === 'projects' ? <ProjectsView props={props} aihub={aihub} navigate={navigate} projects={merged.projects}
+        {merged && profile && tab === 'projects' ? <ProjectsView props={props} navigate={navigate} projects={merged.projects}
           pane={{ profile, project: merged.project, onSelect: name => merged.selectProject(name), revision }} />
         : merged && profile && tab === 'users' ? <SettingsUsers props={props} target={merged.target} only={profile} />
         : builtinSelected
-        ? <BuiltinDetails read={aihub} connected={connected} local={Boolean(workstation?.local)}
-          hostName={workstation?.name || (workstation?.local ? '本机' : '主机')} seen={props.aihubQuarantineSeen}
-          onSeen={props.onSeeAihubQuarantine}
+        ? <BuiltinDetails state={builtinState}
           config={defaultCell?.identity === 'builtin' && <CellConfig cell={defaultCell}
             readOnly={builtinWritable ? undefined : readOnlyReason(connected, defaultCell)}
             onSave={builtinWritable ? onSetCellLimit : undefined} onSaveTimeout={builtinWritable ? props.onSetCellTimeout : undefined} />} />

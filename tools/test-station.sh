@@ -78,7 +78,7 @@ suite() {   # suite NAME CMD...: CMD when NAME is asked for; "NAME RC SECONDS" i
   echo "$name $rc $((SECONDS - began))" >> "$out/results"
 }
 before() {
-  suite kiri-bundle "${netns[@]}" bash -c 'node --test workstation/kiri/*.test.mjs workstation/bundle/*.test.mjs'
+  suite kiri-bundle "${netns[@]}" bash -c 'node --test workstation/bundle/*.test.mjs'
 }
 segfetch() {
   suite segfetch "${netns[@]}" bash -c 'site/test/segfetch.test.sh'

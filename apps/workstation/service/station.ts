@@ -310,7 +310,6 @@ export function createStation(config: Config, nativeAdapters: Record<Harness, Ad
     return {
       writes: { count: writes.size, oldest: oldest && { ...oldest } },
       harnesses: harnesses.busy, terminals: workspaceShell.busy, claudeAccount: claudeAccount.busy, github: github.busy,
-      remote: false, containers: false, systemPackages: false, rebuild: false,
     };
   }
 

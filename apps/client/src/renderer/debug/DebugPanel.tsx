@@ -20,7 +20,6 @@ import { phoneShell } from '../mobile-shell.ts';
 import { usePoll } from '../poll.ts';
 import { Button } from '../ui/index.ts';
 import { HostResources } from './HostResources.tsx';
-import type { HostResourcesProps } from './HostResources.tsx';
 import {
   copyJson, debugIssues, debugPollMs, debugPollTimeoutMs, debugTickMs, debugVerdict, emptyServerReading, hostNow, loopbackHost,
   parseDebugSnapshot, pollAnswered, pollCancelled, pollFailed, pollStarted, poolCount, roundTrips, routeLabel, sourceLabels, streamChannels,
@@ -40,7 +39,7 @@ export type DebugPanelProps = {
   versions: { client?: string; host?: string };
   onClose?: () => void;
   /** The side panel's 主机资源 card (a desktop's only). */
-  resources?: Omit<HostResourcesProps, 'active'>;
+  resources?: boolean;
 };
 
 const failedText = '调试面板无法显示，请关闭后重新打开。';
@@ -169,7 +168,7 @@ function Panel({ variant, active, titleOf, versions, onClose, resources }: Debug
       </span>
     </header>
     <div className="debug-body">
-      {resources && <HostResources active={active} {...resources} />}
+      {resources && <HostResources active={active} />}
       {issues.length > 0 && <ul className="debug-issues" aria-label="问题">
         {issues.map(issue => <li key={issue.id} data-tone={issue.tone} data-issue={issue.id}>{issue.text}</li>)}
       </ul>}

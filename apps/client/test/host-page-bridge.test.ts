@@ -11,18 +11,13 @@ const PAGE_CALLS: Record<string, readonly string[]> = {
   windowChrome: ['onFullScreenChange'],
   linuxSandbox: [],
   setThemeSource: [],
-  workstations: ['abort', 'add', 'generateKey', 'installerSource', 'list', 'onChange', 'open', 'refresh', 'remove', 'removeCurrent',
-    'signInAgain', 'test', 'update'],
-  remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'cancel', 'checkAihubUpgrade', 'close', 'connect', 'connectExisting',
-    'dismissAihubUpgrade', 'dismissImageUpgrade', 'fetchHostCa', 'forgetAihubTarget', 'hosts', 'identity', 'imageUpgradeJob', 'install',
-    'installDocker', 'listDirectories', 'onAihubUpgrade', 'onEvent', 'onImageUpgrade', 'precheck', 'saveAihubTarget', 'startAihubUpgrade', 'startExisting',
-    'startImageUpgrade', 'targets', 'updateResources'],
+  workstations: ['abort', 'add', 'generateKey', 'list', 'onChange', 'open', 'refresh', 'remove', 'signInAgain', 'test', 'update'],
+  remoteInstall: ['aihubTargets', 'aihubUpgradeJob', 'checkAihubUpgrade', 'close', 'connect', 'dismissAihubUpgrade', 'forgetAihubTarget',
+    'identity', 'listDirectories', 'onAihubUpgrade', 'saveAihubTarget', 'startAihubUpgrade', 'targets'],
   nativeRemote: ['action', 'available', 'update'],
-  onHostUpdateRequest: [],
   onSettingsRequest: [],
   appUpdate: ['check', 'onChange', 'state'],
-  // eligible: older Bundles' pages call it on every dev channel check, unguarded.
-  updateChannel: ['eligible', 'get', 'set'],
+  updateChannel: ['get', 'set'],
 };
 
 function fakeIpc() {
@@ -47,13 +42,4 @@ test('the host page bridge keeps every function a supported host page calls, old
   // The inset title bar is macOS's, the AppArmor state Linux's; everything else is the same.
   assert.deepEqual(calls(hostPageBridge('darwin', ipc)), { windowChrome: PAGE_CALLS.windowChrome, ...rest });
   assert.deepEqual(calls(hostPageBridge('linux', ipc)), { linuxSandbox: PAGE_CALLS.linuxSandbox, ...rest });
-});
-
-test("an older page's dev eligibility report is accepted and goes nowhere", () => {
-  // An older Bundle's page (app-channel-eligibility.ts publish): clientApp()?.updateChannel?.eligible(value).
-  const { ipc, sent } = fakeIpc();
-  const bridge = hostPageBridge('linux', ipc) as { updateChannel?: { eligible(value: boolean): void } };
-  sent.length = 0;
-  assert.doesNotThrow(() => { bridge.updateChannel?.eligible(true); bridge.updateChannel?.eligible(false); });
-  assert.deepEqual(sent, []);
 });

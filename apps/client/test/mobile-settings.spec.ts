@@ -172,21 +172,6 @@ test.describe('in the page, a phone browser', () => {
     expect(await content.evaluate(element => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0);
   });
 
-  test('此主机 shows a separate host channel selector on a phone, not inside the Bundle popover', async ({ page }) => {
-    await page.route('**/api/settings/host-info', route => route.fulfill({ json: {
-      dev: false, channel: 'rc', choices: ['release', 'rc'],
-    } }));
-    await signIn(page);
-    await open(page);
-    await go(page, '此主机');
-    const select = settings(page).getByRole('combobox', { name: '更新频道' });
-    await expect(select).toHaveValue('rc');
-    expect((await box(select)).height).toBeGreaterThanOrEqual(44);
-    await settings(page).getByRole('button', { name: '检查 Bundle 更新' }).click();
-    await expect(page.getByRole('dialog', { name: 'Bundle 版本' }).getByRole('combobox')).toHaveCount(0);
-    await fitsWidth(page);
-  });
-
   test('外观\'s 紧凑列表 says what it does on a phone: the drawer\'s workspace and session rows 36 px @phone-390-only', async ({ page }) => {
     await signIn(page);
     await open(page);
@@ -328,73 +313,22 @@ test.describe('in the page, a phone browser', () => {
     await fitsWidth(page);
   });
 
-  test('关闭对外访问 and 退出 Tailscale first say 「这台手机会断开」 in a sheet at the screen\'s foot; a browser keeps 「退出此浏览器」', async ({ page, baseURL }) => {
-    test.setTimeout(90_000);
-    // The fixture's own origin stands in for the ts.net address the phone opened the page on (settings-remote.spec.ts D7).
-    await signIn(page, { remote: { view: { state: 'connected', enabled: true, hostname: 'polyforge-gcp', allowTailnet: false,
-      address: new URL(baseURL!).origin, login: 'owner@example.com', keyExpiry: new Date(Date.now() + 170 * 86_400_000).toISOString(),
-      installed: '1.104.7', latest: '1.104.7' } } });
-    await open(page);
-    await go(page, '对外访问');
-    const { width, height } = page.viewportSize()!;
-    await settings(page).getByRole('switch', { name: '开启对外访问', exact: true }).click();
-    const off = page.getByRole('dialog', { name: '关闭对外访问？' });
-    await expect(off).toContainText('这台手机会断开。');
-    await expect(off).not.toContainText('此页经 Tailscale 打开');
-    // A sheet across the foot of the screen, its two keys side by side, each a finger's size.
-    const sheet = await box(off);
-    expect([sheet.x, sheet.width, Math.round(sheet.y + sheet.height)]).toEqual([0, width, height]);
-    const [cancel, confirm] = await Promise.all([box(off.getByRole('button', { name: '取消', exact: true })),
-      box(off.getByRole('button', { name: '关闭对外访问', exact: true }))]);
-    expect(Math.abs(cancel.y - confirm.y)).toBeLessThanOrEqual(1);
-    expect(Math.abs(cancel.width - confirm.width)).toBeLessThanOrEqual(1);
-    expect(Math.min(cancel.height, confirm.height)).toBeGreaterThanOrEqual(44);
-    await off.getByRole('button', { name: '取消', exact: true }).click();
-    await expect(off).toHaveCount(0);
-
-    await settings(page).getByText('高级', { exact: true }).click();
-    await settings(page).getByRole('button', { name: '退出 Tailscale', exact: true }).click();
-    const logout = page.getByRole('dialog', { name: /退出 Tailscale 账号/ });
-    await expect(logout).toContainText('这台手机会断开。');
-    await logout.getByRole('button', { name: '取消', exact: true }).click();
-
-    // A phone browser signed in with the host key itself: its 此主机 keeps 「退出此浏览器」 (only the app hides it).
-    await head(page).getByRole('button', { name: '返回设置列表', exact: true }).click();
-    await go(page, '此主机');
-    await expect(settings(page).getByRole('button', { name: '退出此浏览器', exact: true })).toBeVisible();
-  });
-
-  test('对外访问 on a phone: Tailscale and the paired phones, each removable; adding a phone is a desktop\'s', async ({ page }) => {
+  test('对外访问 on a phone: the paired phones, each removable; adding a phone is a desktop\'s', async ({ page }) => {
     test.setTimeout(90_000);
     const at = Date.parse('2026-12-02T09:30:00');
     await page.route(url => url.pathname === '/api/devices', route => route.fulfill({ json: { max: 32, canPair: true, devices: [
       { id: '0011223344556677', name: 'Pixel 7', platform: 'android', createdAt: at, lastSeenAt: at, origin: 'https://polyforge.tail1234.ts.net', current: false },
     ] } }));
-    await signIn(page, { remote: { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', installed: '1.104.7', latest: '1.104.7' } } });
+    await signIn(page);
     await open(page);
     await go(page, '对外访问');
     await level(page, '对外访问', '设置 › 主机', '返回设置列表');
-    await expect(settings(page).getByRole('heading', { level: 3 })).toHaveText(['连接状态', '手机']);
+    await expect(settings(page).getByRole('heading', { level: 3 })).toHaveText(['手机']);
     const phones = settings(page).getByRole('region', { name: '手机', exact: true });
     await expect(phones).toContainText('添加手机请在电脑上操作');
     await expect(phones.getByRole('listitem', { name: 'Pixel 7' }).getByRole('button', { name: '移除', exact: true })).toBeVisible();
     await expect(settings(page).getByRole('button', { name: '添加手机' })).toHaveCount(0);
     await expect(settings(page).getByRole('link', { name: '下载安卓 App' })).toHaveCount(0);
-    await fitsWidth(page);
-  });
-
-  test('对外访问 off with a kept login offers 退出 Tailscale too, and its hint says every tailnet member may open it once allowed; all within the width', async ({ page }) => {
-    await signIn(page, { remote: { view: { state: 'off', enabled: false, hostname: 'polyforge-gcp', allowTailnet: true,
-      address: 'https://polyforge-gcp.tail1234.ts.net', login: 'owner@example.com', installed: '1.104.7', latest: '1.104.7' } } });
-    await open(page);
-    await go(page, '对外访问');
-    await expect(settings(page).getByText('已关闭，登录保留；再打开时直接连接。')).toBeVisible();
-    await settings(page).getByRole('region', { name: '连接状态', exact: true }).getByText('了解更多', { exact: true }).click();
-    await expect(settings(page).getByText('同一 tailnet 所有成员的设备都可访问，仍需主机密钥。', { exact: true })).toBeVisible();
-    const logout = settings(page).getByRole('button', { name: '退出 Tailscale', exact: true });
-    await expect(logout).toBeHidden();
-    await settings(page).getByText('高级', { exact: true }).click();
-    await expect(logout).toBeVisible();
     await fitsWidth(page);
   });
 });
@@ -492,12 +426,11 @@ test.describe('opened at a place, the phone app', () => {
   });
 
   // The places the app's entries open (App.tsx openSettings, M-NAV batch 3; a workspace's 「⋯」 below, the drawer's 设置
-  // above): 「设置 Polyforge」 and the work items' AIHub link, 「前往镜像设置」, 「管理连接」, 「+」 with no Harness. Each
+  // above): 「设置 Polyforge」 and the work items' AIHub link, 「管理连接」, 「+」 with no Harness. Each
   // shows its page with its place in view, fits the width with 44px targets, and goes back up. A place naming a Harness
   // shows that Harness a level deeper (dev.31 PHONESET): back goes to Harness's list first; with none named, the list.
   for (const [entry, place, title, path, shown] of [
     ['「设置 Polyforge」、工单栏 AIHub', { page: 'cells' }, '连接', '设置 › AIHub', undefined],
-    ['「前往镜像设置」', { page: 'workstation', section: 'image' }, '此主机', '设置 › 主机', '[data-settings-section="image"]'],
     ['「管理连接」', { page: 'models', harness: 'claude', section: 'auth' }, 'Claude Code', '设置 › Harness', '[data-settings-section="auth"]'],
     ['无 Harness 时「+」', { page: 'models', section: 'install' }, 'Harness', '设置', '.pf-settings-harness-list'],
   ] as const) {

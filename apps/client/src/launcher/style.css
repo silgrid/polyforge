@@ -79,11 +79,10 @@ h1 { font-size: 15px; font-weight: 600; line-height: 1.35; }
 .hint { margin-top: 6px; color: var(--muted); font-size: 12px; }
 .step { margin-top: 4px; color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
 
-/* A thin bar in four steps: done steps filled, the current one sweeping. Without a step it is one sweeping track. */
+/* A thin sweeping track. */
 .progress { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 3px; height: 3px; margin-top: 14px; }
 .progress i { position: relative; overflow: hidden; border-radius: 2px; background: var(--hover); }
-.progress i.done { background: var(--blue); }
-.progress i.current::after, .progress.indeterminate i:first-child::after {
+.progress.indeterminate i:first-child::after {
   content: '';
   position: absolute;
   inset: 0 auto 0 0;
@@ -97,10 +96,8 @@ h1 { font-size: 15px; font-weight: 600; line-height: 1.35; }
 .progress.indeterminate i:first-child::after { width: 30%; }
 @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(240%); } }
 @media (prefers-reduced-motion: reduce) {
-  .progress i.current::after, .progress.indeterminate i:first-child::after { animation: none; width: 50%; }
+  .progress.indeterminate i:first-child::after { animation: none; width: 50%; }
 }
-#startup .hint { margin-top: 12px; }
-#startup-cancel { margin-top: 14px; }
 /* The quit's box (main/app-quit.ts): the same title, step line and sweeping bar; the status line (index.ts moves it
    under the step line) says why 「强制退出」 shows. */
 #quitting .hint { margin-top: 10px; }
@@ -185,7 +182,6 @@ summary { color: var(--dim); font-size: 12px; font-weight: 650; cursor: default;
 details label { margin-top: 10px; }
 details input { width: 100%; }
 details .button { width: 100%; margin-top: 12px; }
-#cancel { margin-top: 8px; padding-inline: 8px; }
 #native-setup { width: 100%; margin-top: 14px; }
 .desktop-dialog { user-select: text; overflow-wrap: anywhere; }
 .desktop-dialog-body > p { margin-block: 6px; }

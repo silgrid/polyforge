@@ -4,33 +4,29 @@ import {
 } from 'electron';
 import type { IpcMainEvent, IpcMainInvokeEvent, WebContents } from 'electron';
 import { createHash, randomBytes } from 'node:crypto';
-import { existsSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { basename, dirname, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import {
-  ADD_WORKSTATION, CANCEL, FORCE_QUIT, LOCAL_AVAILABILITY, LOCAL_LAUNCHER_SEARCH, LOCAL_STARTING, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH,
-  QUIT_STATUS, START_LOCAL, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
+  ADD_WORKSTATION, FORCE_QUIT, OPEN_WORKSTATION, QUIT_LAUNCHER_SEARCH, QUIT_STATUS, STATUS, THEME, WORKSTATIONS, WORKSTATIONS_CHANGED,
 } from '../launcher/bridge.ts';
-import type { ConnectResult, LauncherWorkstation, LocalStartStep, QuitView } from '../launcher/bridge.ts';
-import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_HOST_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS, DEFAULT_UPDATE_CHANNEL,
-  githubDeviceUrl, isUpdateChannel, releasesUrl } from '../shared/client-app-bridge.ts';
+import type { LauncherWorkstation, QuitView } from '../launcher/bridge.ts';
+import { androidDownloadUrl, CLIENT_APP_UPDATE, CLIENT_SETTINGS, CLIENT_UPDATE_CHANNEL, CLIENT_WORKSTATIONS, DEFAULT_UPDATE_CHANNEL,
+  githubDeviceUrl, isUpdateChannel, releasesUrl, UPDATE_CHANNELS } from '../shared/client-app-bridge.ts';
 import type {
   ClientWorkstation, WorkstationChange, WorkstationDraft, WorkstationFailure, WorkstationId, WorkstationResult, WorkstationStatus,
 } from '../shared/client-app-bridge.ts';
-import { isLocalWorkstationEntry, LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
+import { LOCAL_ORIGIN } from '../shared/local-workstation-bridge.ts';
 import { TERM, WORKSTATION_COPY } from '../shared/workstation-copy.ts';
 import { draftIssue, issueFailure, keyIssue } from '../shared/workstation-install.ts';
 import { APP_NAME, applicationMenu, nameApp } from './app-menu.ts';
 import { quitFlow } from './app-quit.ts';
 import type { HostMode } from './app-quit.ts';
-import { readHostMode, readLoginItem } from './host-mode.ts';
-import { menuBar, menuBarIcon } from './menu-bar.ts';
-import type { MenuBarTray } from './menu-bar.ts';
+import { readLoginItem } from './host-mode.ts';
+import { menuBarIcon } from './menu-bar.ts';
 import { createAppUpdate, watchAppUpdate } from './app-update.ts';
-import { appRelease, channelChoices, channelOf, channelsFrom, effectiveChannel, readAppEdition, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
+import { appRelease, channelOf, channelsFrom, effectiveChannel, readChannelChoice, saveChannelChoice, webFetch } from './channel.ts';
 import { allowsHostDownload, createHostDownloads } from './host-downloads.ts';
-import { HostBase } from './host-base.ts';
 import { darwinHostPaths } from './darwin-host.ts';
 import { darwinLocalHost } from './darwin-host-app.ts';
 import { readNativeHostCatalogue } from './native-host-catalogue.ts';
@@ -40,13 +36,6 @@ import { hostCa, HostPartitions } from './host-trust.ts';
 import type { HostNetwork, ProxyMode } from './host-trust.ts';
 import type { Stage } from './host-stage.ts';
 import { aihubSource } from './aihub-source.ts';
-import { installerSource, latestInstallerSource } from './installer-source.ts';
-import type { InstallerSource } from './installer-source.ts';
-import { finishUpdate, LOCAL_UPDATE_PENDING, LOCAL_UPDATE_PHASE, LOCAL_UPDATE_RESULT } from './local-update.ts';
-import type { LocalUpdatePhase, LocalUpdateResult } from '../shared/local-workstation-bridge.ts';
-import { confirmLocalUpdate, TERMINALS_PATH } from './local-terminals.ts';
-import { LocalWorkstation } from './local-workstation.ts';
-import { registerLocalIpc, reloadSignedIn, signInLocal } from './local-ipc.ts';
 import { REFUSED, registerRemoteInstall } from './remote-install.ts';
 import { registerLinuxSandbox } from './linux-sandbox.ts';
 import { authFailure, failureStatus, netCall, netRequest, probe, signIn, tlsMessage } from './remote-auth.ts';
@@ -70,8 +59,8 @@ if (process.platform === 'darwin') {
   // keychain Chromium uses a fixed key and never opens the keychain. Set before ready.
   app.commandLine.appendSwitch('use-mock-keychain');
   // macOS names the app after app.name in the app menu and the About panel; package.json's name is "polyforge-client".
-  // userData was derived from that name before this script ran, and it holds the local host password, the theme
-  // cache, the installed Kiri runtime with its limits and the remote hosts: pin it so the new name never moves them.
+  // userData was derived from that name before this script ran, and it holds the theme cache and the remote hosts: pin
+  // it so the new name never moves them.
   nameApp(app);
 }
 
@@ -134,29 +123,17 @@ function openPreview(origin: string, profile: Electron.Session, url: string, sho
   void window.loadURL(url);
 }
 const supportsLocal = app.isPackaged && process.platform === 'darwin' && process.arch === 'arm64';
-const kiriBundled = supportsLocal && existsSync(join(process.resourcesPath, 'kiri'));
 const darwinPaths = darwinHostPaths(app.getPath('home'));
-// The native local host replaces Kiri once installed; a package without Kiri always runs it.
-const darwinNative = supportsLocal && (!kiriBundled || existsSync(darwinPaths.current));
-const bundledLocal = kiriBundled && !darwinNative;
-const localLauncherUrl = `${launcherUrl}${LOCAL_LAUNCHER_SEARCH}`;
 const quitLauncherUrl = `${launcherUrl}${QUIT_LAUNCHER_SEARCH}`;
-const startupLauncherUrl = bundledLocal ? localLauncherUrl : launcherUrl;
 const userData = app.getPath('userData');
-/** This package's release (Resources/kiri/release.json): the version 「检查更新…」 compares and the installer it offers. */
-const release = kiriBundled ? appRelease(process.resourcesPath) : undefined;
+/** This package's release (Resources/release.json): the version 「检查更新…」 compares. */
+const release = appRelease(process.resourcesPath);
 const channelFetch = webFetch((url, init) => net.fetch(url, init));
-/** Whether this is a 开发版 app (channel.ts readAppEdition): it may pick 开发版, and the hosts it creates are 开发版 hosts. */
-const appDev = kiriBundled && readAppEdition(userData, process.resourcesPath);
 /** The user's 「更新频道」: every channel read below takes it at the moment it reads (effectiveChannel). */
 let updateChannel = readChannelChoice(userData);
-const currentChannel = () => channelOf(effectiveChannel(updateChannel, appDev));
-/** The chosen channel and every steadier one: the app's own update and its release's installer are looked for there. */
-const currentChannels = () => channelsFrom(effectiveChannel(updateChannel, appDev)).map(channelOf);
-// This Mac's host image, downloaded from the channel (MACSPLIT, dev.31) through the system proxy like every channel read.
-const hostBase = new HostBase({ dir: join(userData, 'host-base'), envelopeFetch: channelFetch, rangeFetch: (url, init) => net.fetch(url, init),
-  channel: currentChannel });
-const local = new LocalWorkstation(process.resourcesPath, userData, app.getPath('home'), supportsLocal, hostBase, appDev);
+const currentChannel = () => channelOf(effectiveChannel(updateChannel));
+/** The chosen channel and every steadier one: the app's own update is looked for there. */
+const currentChannels = () => channelsFrom(effectiveChannel(updateChannel)).map(channelOf);
 const remotes = new RemoteWorkstations(userData);
 // Read once; a damaged list is set aside and the launcher says so.
 const remotesLoaded = remotes.load().catch(error => {
@@ -210,8 +187,6 @@ type HostView = {
   loading?: (message: string) => void;
   /** The main process closes it: its page's end is not a failure. */
   dropping?: boolean;
-  /** The page can run its host's update itself (it has an onHostUpdateRequest listener): 「检查主机更新…」 for a remote host. */
-  updates?: boolean;
   /** The page opens its own 设置 on the menu's 「设置…」 (it has an onSettingsRequest listener). */
   settings?: boolean;
   /** Its partition (partitionName): a remote host whose CA changed has another one now. */
@@ -231,16 +206,7 @@ const statuses = new Map<WorkstationId, { status: WorkstationStatus; checkedAt: 
 const probes = new Map<WorkstationId, Promise<void>>();
 /** One switch at a time: concurrent opens and adds are busy. */
 let switching = false;
-/**
- * Removing the shown remote host (removeShown) waits here for this Mac's host to show: settled by present, or with a
- * failure by whatever takes the window instead (another host, the launcher's reset or list, a failed local start, the
- * window closing, quitting). Undefined when no removal waits.
- */
-let localSwitch: ((result: WorkstationResult) => void) | undefined;
-let installer: { channel: string; source: Promise<InstallerSource | null> } | undefined;
 let launcherPage: { url: string; ready: Promise<void> } | undefined;
-// The outcome of the update that reloaded the local page; its next page load takes it (LOCAL_UPDATE_PENDING).
-let pendingUpdate: { contents: WebContents; result: LocalUpdateResult } | undefined;
 let quitting = false;
 
 /** The app-supervised native local host (darwin-host-app.ts), on a Mac whose local host is native. */
@@ -248,8 +214,6 @@ let darwinLocal: ReturnType<typeof darwinLocalHost> | undefined;
 
 /** The background mode's close left the app in the menu bar: the window's end does not stop this Mac's host. */
 let keptInMenuBar = false;
-
-// ---- The menu bar (background mode) ----
 
 /** The menu bar's 16 pt template image, drawn at 2× (menu-bar.ts). */
 function menuBarImage() {
@@ -259,43 +223,13 @@ function menuBarImage() {
   return image;
 }
 
-const bar = menuBar({
-  createTray(): MenuBarTray {
-    try {
-      const tray = new Tray(menuBarImage());
-      return {
-        setMenu: items => tray.setContextMenu(Menu.buildFromTemplate(items)),
-        setToolTip: text => tray.setToolTip(text),
-        destroy: () => tray.destroy(),
-      };
-    } catch (error) {
-      // No status area (a desktop without one): the window and the Dock still reach the host.
-      console.error('Cannot show the menu bar item:', error);
-      return { setMenu() {}, setToolTip() {}, destroy() {} };
-    }
-  },
-  phase: () => local.phase,
-  probe: () => local.probe(),
-  open: () => openWindow(),
-  stopAndQuit: () => appQuit.stopAndQuit(),
-  quit: () => app.quit(),
-});
-
-function settleLocalSwitch(result: WorkstationResult) {
-  const settle = localSwitch;
-  localSwitch = undefined;
-  settle?.(result);
-}
-
-/** The local switch failed: `message` says why, or the general sentence when the launcher shows the reason itself. */
+/** A failed switch: `message` says why, or the general sentence when the launcher shows the reason itself. */
 function switchFailure(message = ''): WorkstationFailure {
   return { ok: false, code: 'load-failed', message: message || failText.switchFailed };
 }
 
 const alive = <W extends { isDestroyed(): boolean }>(window: W | undefined): window is W => !!window && !window.isDestroyed();
 const currentHost = () => currentId === undefined ? undefined : hosts.get(currentId);
-/** The local host's loaded page, shown or detached. */
-const ownedHost = () => hosts.get(LOCAL_ID);
 
 const allHosts = () => [...hosts.values(), ...opening.values()];
 
@@ -305,21 +239,11 @@ function untrack(host: HostView) {
     hosts.delete(host.id);
     if (currentId === host.id) currentId = undefined;
   }
-  if (pendingUpdate?.contents === host.contents) pendingUpdate = undefined;
 }
 
 function appUpdateDialog(options: Electron.MessageBoxOptions) {
   const parent = stage?.window;
   return alive(parent) && parent.isVisible() ? dialog.showMessageBox(parent, options) : dialog.showMessageBox(options);
-}
-
-/** Quitting while an image upgrade runs (remote-install.ts): 「镜像升级进行中，退出会中断升级」. */
-async function confirmQuitDuringImageUpgrade(): Promise<boolean> {
-  const text = WORKSTATION_COPY.image.quitRunning;
-  const { response } = await appUpdateDialog({
-    type: 'warning', message: text.message, detail: text.detail, buttons: [text.cancel, text.confirm], defaultId: 0, cancelId: 0,
-  });
-  return response === 1;
 }
 
 // The app's 「检查更新…」 (app-update.ts): the channel's signed mac manifest against this package's release.
@@ -329,8 +253,7 @@ const appUpdate = createAppUpdate(release, dirname(dirname(dirname(dirname(app.g
     if (quitting) return 'later';
     const { response } = await appUpdateDialog({
       type: 'question', message: `Polyforge ${version} 可以安装了`,
-      detail: `当前是 ${current}。安装会在终端里运行主页的安装命令：下载并核对新版本，退出 Polyforge（${quitMode() === 'background'
-        ? `${TERM.local}继续在后台运行，新版本打开后接管它` : `${TERM.local}会先停止`}）后替换应用并重新打开。\n\n${command}`,
+      detail: `当前是 ${current}。安装会在终端里运行主页的安装命令：下载并核对新版本，退出 Polyforge 后替换应用并重新打开。\n\n${command}`,
       buttons: ['稍后', '打开主页', '复制安装命令', '在终端中安装'], defaultId: 3, cancelId: 0,
     });
     return quitting ? 'later' : (['later', 'home', 'copy', 'install'] as const)[response] ?? 'later';
@@ -365,16 +288,15 @@ async function checkApp() {
 
 // ---- The host list ----
 
-/** Every host as `viewer`'s page sees it: this Mac's (if bundled) first, then the remote ones in the order added. */
+/** Every host as `viewer`'s page sees it: this Mac's (while it runs) first, then the remote ones in the order added. */
 function workstationRows(viewer?: WorkstationId): ClientWorkstation[] {
-  const rows: ClientWorkstation[] = bundledLocal || darwinLocal?.running ? [{
-    id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID,
-    status: local.running || darwinLocal?.running ? 'online' : 'unchecked',
+  const rows: ClientWorkstation[] = darwinLocal?.running ? [{
+    id: LOCAL_ID, local: true, name: TERM.local, origin: LOCAL_ORIGIN, current: viewer === LOCAL_ID, status: 'online',
   }] : [];
   for (const row of remotes.list()) {
     rows.push({
       id: row.id, local: false, name: row.name, origin: row.origin, current: viewer === row.id,
-      status: statuses.get(row.id)?.status ?? 'unchecked', ...(row.install && { install: row.install }),
+      status: statuses.get(row.id)?.status ?? 'unchecked',
       proxy: row.proxy ?? 'system', ...(row.ca && { ca: { fingerprint: caFingerprint(row.ca) } }),
     });
   }
@@ -500,21 +422,11 @@ async function tlsFailureMessage(origin: string, name: string) {
 
 function refreshUpdateMenu() {
   const menu = Menu.getApplicationMenu();
-  const check = menu?.getMenuItemById('update-workstation');
-  const cancel = menu?.getMenuItemById('cancel-local-update');
   const client = menu?.getMenuItemById('update-mac-client');
-  // The local host's update while its page is the one shown: that page shows the progress and outcome.
-  const owned = currentId === LOCAL_ID && !!ownedHost() && local.running && !quitting;
-  // A remote host's page updates its host itself (renderer host-update.ts), once it has said it can.
-  const shown = currentHost();
-  const remote = !!shown && shown.id !== LOCAL_ID && shown.updates === true && !quitting;
-  if (check) check.enabled = (owned && !local.updating) || remote;
-  if (cancel) cancel.enabled = owned && local.canCancelUpdate;
   if (client) {
     client.enabled = !quitting && !appUpdate.busy;
     client.label = appUpdate.busy ? '正在检查更新…' : '检查更新…';
   }
-  syncMenuBar();
 }
 
 /** The shown host page's canvas: the window's background instead of the scheme's; none on the launcher. */
@@ -550,7 +462,7 @@ function dropHost(host: HostView) {
 /** Closes every host page (the app resets to the launcher, the window closes, the app quits). */
 function closeHosts() {
   for (const host of allHosts()) dropHost(host);
-  currentId = pendingUpdate = undefined;
+  currentId = undefined;
   refreshUpdateMenu();
 }
 
@@ -592,21 +504,15 @@ function mainStage(): Stage {
   // window closes (app-quit.ts).
   window.on('close', event => appQuit.closeWindow(event));
   window.on('closed', () => {
-    settleLocalSwitch(switchFailure());
     closeHosts();
     current.close(view);
     if (stage === current) stage = launcher = launcherPage = undefined;
-    if (keptInMenuBar) {
-      app.dock?.hide();
-      syncMenuBar();
-      return;
-    }
-    void local.close()?.catch(error => console.error(error.message));
+    if (keptInMenuBar) app.dock?.hide();
   });
   return current;
 }
 
-/** The launcher's page on screen in place of the host page: the host pages stay (detached), the local host runs on. */
+/** The launcher's page on screen in place of the host page: the host pages stay (detached). */
 function showLauncherPage() {
   currentId = undefined;
   if (windowCanvas !== undefined) {
@@ -628,7 +534,6 @@ function present(host: HostView) {
     hosts.set(host.id, host);
   }
   currentId = host.id;
-  settleLocalSwitch(host.id === LOCAL_ID ? { ok: true } : switchFailure(failText.switchInterrupted));
   if (host.theme && (host.theme !== nativeTheme.themeSource || host.canvas !== windowCanvas)) applyTheme(host.theme, host.canvas);
   const current = mainStage();
   current.show(host.view);
@@ -640,18 +545,10 @@ function present(host: HostView) {
   void remotes.saveLast(host.id).catch(error => console.error('Cannot record the last host:', error));
 }
 
-/**
- * A page failed after it had loaded. The local host's page on screen resets to the launcher and stops the local host;
- * any other page only closes (the launcher shows when it was on screen). A detached local page's host keeps running:
- * 「本机」 opens a new page on it (openLocal).
- */
+/** A page failed after it had loaded: it closes, and the launcher shows when it was on screen. */
 function hostFailed(host: HostView, message: string) {
   if (hosts.get(host.id) !== host || quitting) return;
   const shown = currentId === host.id;
-  if (host.id === LOCAL_ID && shown) {
-    showSettings(message);
-    return;
-  }
   dropHost(host);
   if (shown) showLauncher(message);
 }
@@ -660,7 +557,7 @@ function hostFailed(host: HostView, message: string) {
 function createHostView(id: WorkstationId, origin: string): HostView {
   const current = mainStage();
   const view = new WebContentsView({
-    // Every host page gets the Client App bridge; only the local entry gets the local update bridge.
+    // Every host page gets the Client App bridge.
     webPreferences: {
       ...isolatedPreferences, session: workstationSession(origin, id === LOCAL_ID), preload: join(__dirname, '../preload/local-workstation.js'),
     },
@@ -676,7 +573,7 @@ function createHostView(id: WorkstationId, origin: string): HostView {
   };
   /** This host's page at the front of the app window (a preview window's 「打开主机页面」): shown, else switched to. */
   const showHost = () => {
-    if (currentId !== id) return void openHost(id, 'page');
+    if (currentId !== id) return void openHost(id);
     const stage = mainStage();
     stage.window.show();
     stage.window.focus();
@@ -722,11 +619,6 @@ function createHostView(id: WorkstationId, origin: string): HostView {
     if (isMainFrame && !allowsAppNavigation(origin, url)) fail('主机导航到了不允许的地址。');
   });
   contents.on('did-navigate', (_event, url, status) => {
-    // A new document: the old page's update listener went with it; the new page says so again.
-    if (host.updates) {
-      host.updates = false;
-      refreshUpdateMenu();
-    }
     if (!allowsAppNavigation(origin, url)) fail('主机导航到了不允许的地址。');
     else if (status >= 400) fail(`主机界面加载失败（HTTP ${status}）。`);
   });
@@ -771,11 +663,6 @@ function busyFailure(message: string = failText.busy): WorkstationFailure {
 
 const notFound = (): WorkstationFailure => ({ ok: false, code: 'not-found', message: failText.notFound });
 
-/** The local host blocks remote opens only while it starts, stops or updates. */
-function localBlocks() {
-  return local.busy && (!local.running || local.updating);
-}
-
 async function withSwitch<T extends object>(task: () => Promise<WorkstationResult<T>>): Promise<WorkstationResult<T>> {
   if (quitting || switching) return busyFailure(failText.switching);
   switching = true;
@@ -785,7 +672,6 @@ async function withSwitch<T extends object>(task: () => Promise<WorkstationResul
 
 /** Signs in with the saved key, loads a new page hidden and shows it; a failure leaves the shown page. */
 async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
-  if (localBlocks()) return busyFailure();
   const cached = hosts.get(row.id);
   // A page from before the host's CA changed lives in another partition: a new page replaces it (present).
   if (cached && cached.origin === row.origin && !cached.contents.isDestroyed() && cached.partition === partitionName(row.origin, false)) {
@@ -808,8 +694,8 @@ async function openRemote(row: RemoteRecord): Promise<WorkstationResult> {
   return { ok: true };
 }
 
-function openHost(id: WorkstationId, from: 'page' | 'launcher'): Promise<WorkstationResult> {
-  if (id === LOCAL_ID) return openLocal(from);
+function openHost(id: WorkstationId): Promise<WorkstationResult> {
+  if (id === LOCAL_ID) return openNativeLocal();
   return withSwitch(async () => {
     const row = isRemoteId(id) ? remotes.get(id) : undefined;
     return row ? openRemote(row) : notFound();
@@ -818,102 +704,10 @@ function openHost(id: WorkstationId, from: 'page' | 'launcher'): Promise<Worksta
 
 // ---- The local host ----
 
-function localStep(step: LocalStartStep, detail?: string) {
-  if (onLauncherPage()) launcher!.webContents.send(STATUS, LOCAL_STARTING, true, step, detail);
-}
-
-/**
- * A start found a stored host image below this app's lowest base level (kiri-pin.mjs MIN_BASE_LEVEL): ask before it
- * downloads the channel's and restarts on it (the same points as the page's 「升级镜像」).
- */
-async function askImageUpgrade(current: number, lowest: number): Promise<boolean> {
-  const answer = await appUpdateDialog({
-    type: 'question', message: '本机镜像需要升级',
-    detail: `本机镜像是 base level ${current}，这个版本的 Polyforge 需要 base level ${lowest} 或更高。升级会从分发频道下载新镜像并用它启动本机：` +
-      '数据保留，失败会自动回到当前镜像；容器里自行用 apt 装的软件会丢失。',
-    buttons: ['取消', '升级镜像'], defaultId: 1, cancelId: 0,
-  });
-  return answer.response === 1 && !quitting;
-}
-
-/** Opens a new page on the running local host; it signs in, loads and shows itself. Returns the page at once. */
-function openLocalView(): HostView {
-  const host = createHostView(LOCAL_ID, LOCAL_ORIGIN);
-  const profile = host.contents.session;
-  const wanted = () => !quitting && opening.get(LOCAL_ID) === host;
-  void (async () => {
-    await profile.setProxy({ mode: 'direct' });
-    if (!wanted() || !await signInLocal(local, profile, wanted)) return;
-    const loaded = await loadHost(host);
-    if (!wanted()) return;
-    if (loaded.ok) present(host);
-    else showSettings(loaded.message);
-  })().catch(() => { if (wanted()) showSettings('无法打开本机界面。'); });
-  return host;
-}
-
-let imageNoticeShown = false;
-
-/**
- * The local host runs the previous host image: this app's new one did not start and was rolled back ('reverted'), or it
- * failed before and stays held back ('held', host-image.json's rejected; workstation/kiri/start.mjs). Said once per run.
- */
-function noteImageOutcome() {
-  const outcome = local.imageOutcome;
-  if ((outcome !== 'reverted' && outcome !== 'held') || imageNoticeShown || quitting) return;
-  imageNoticeShown = true;
-  void appUpdateDialog({ type: 'warning', ...WORKSTATION_COPY.localImage[outcome] }).catch(() => {});
-}
-
-async function startLocal(): Promise<ConnectResult> {
-  try {
-    if (!await local.start(localStep, askImageUpgrade)) return { error: '' };
-    noteImageOutcome();
-    localStep('interface');
-    try {
-      openLocalView();
-    } catch {
-      showSettings('无法打开本机界面。');
-      return { error: '' };
-    }
-    announce();
-    return {};
-  } catch (error) {
-    return { error: error instanceof Error ? error.message : '无法启动本机。' };
-  }
-}
-
-/**
- * open('local'): the running local host's page at once; otherwise a start. From a page the remote pages stay
- * detached and the launcher shows the start's progress (showLocalStart); from the launcher the start runs in place.
- */
-async function openLocal(from: 'page' | 'launcher'): Promise<WorkstationResult> {
-  if (darwinLocal?.running) return openNativeLocal();
-  if (!bundledLocal) return notFound();
-  if (switching || quitting) return busyFailure(failText.switching);
-  const cached = hosts.get(LOCAL_ID);
-  if (cached && !cached.contents.isDestroyed() && local.running && !local.updating) {
-    present(cached);
-    return { ok: true };
-  }
-  // Running without a page (its detached page failed, hostFailed): a new page, which shows itself once loaded.
-  if (!cached && local.running && !local.updating) {
-    if (!opening.has(LOCAL_ID)) openLocalView();
-    return { ok: true };
-  }
-  if (local.busy) return busyFailure();
-  if (from === 'page') {
-    showLocalStart();
-    return { ok: true };
-  }
-  const result = await startLocal();
-  // An empty error has been shown already (the launcher's status) or needs none (the start was cancelled).
-  return result.error ? { ok: false, code: 'load-failed', message: result.error } : { ok: true };
-}
-
 /** The native local host's page: signed in with its host key, the same login a remote host's page takes. */
 async function openNativeLocal(): Promise<WorkstationResult> {
-  if (switching || quitting || !darwinLocal) return busyFailure(failText.switching);
+  if (!darwinLocal?.running) return notFound();
+  if (switching || quitting) return busyFailure(failText.switching);
   const cached = hosts.get(LOCAL_ID);
   if (cached && !cached.contents.isDestroyed()) {
     present(cached);
@@ -943,31 +737,8 @@ function loadLauncherPage(url: string) {
   return launcherPage = { url, ready: launcher!.webContents.loadURL(url) };
 }
 
-/** The launcher with `message`, in place of the host page, after closing every host page and stopping the local host. */
-function showSettings(message = '', url = launcherPage?.url ?? startupLauncherUrl) {
-  settleLocalSwitch(switchFailure(message));
-  if (quitting) return;
-  const page = loadLauncherPage(url);
-  // First the launcher on top, then the host pages close: no frame without a page.
-  showLauncherPage();
-  closeHosts();
-  const notify = (text: string, busy = false) => {
-    if (!quitting && launcherPage === page && launcher!.webContents.getURL() === page.url) launcher!.webContents.send(STATUS, text, busy);
-  };
-  const cleanup = local.close();
-  const result = cleanup ? cleanup.then(() => message, (error: Error) => error.message).finally(syncMenuBar) : message;
-  void page.ready.then(async () => {
-    if (quitting || launcherPage !== page) return;
-    if (cleanup) notify('正在等待本机清理…', true);
-    stage!.window.show();
-    notify(await result);
-    announce();
-  }).catch(error => console.error('Cannot load the launcher:', error));
-}
-
-/** The launcher's host list (menu 「切换主机」, a remote page that failed): host pages stay, the local host keeps running. */
+/** The launcher's host list (menu 「切换主机」, a page that failed): host pages stay. */
 function showLauncher(message = '') {
-  settleLocalSwitch(switchFailure(message));
   if (quitting) return;
   const page = loadLauncherPage(launcherUrl);
   showLauncherPage();
@@ -979,78 +750,29 @@ function showLauncher(message = '') {
   }).catch(error => console.error('Cannot load the launcher:', error));
 }
 
-/** Starts the local host from a remote page: its page stays detached while the launcher shows the progress. */
-function showLocalStart() {
-  const page = loadLauncherPage(localLauncherUrl);
+/** The window with the launcher's page, shown once the page has loaded unless `show` is false. */
+function openLauncher(show: boolean) {
+  const page = loadLauncherPage(launcherUrl);
   showLauncherPage();
   void page.ready.then(() => {
     if (quitting || launcherPage !== page) return;
-    stage!.window.show();
-    void runLocalStart(page);
-  }).catch(error => console.error('Cannot load the launcher:', error));
-}
-
-/** The launcher's local start: wait for an earlier local host to stop, then start it and open its page. */
-async function runLocalStart(page: NonNullable<typeof launcherPage>) {
-  const active = () => !quitting && launcherPage === page;
-  const contents = launcher!.webContents;
-  const cleanup = local.close();
-  if (cleanup) {
-    contents.send(STATUS, '正在等待本机清理…', true);
-    try { await cleanup; }
-    catch (error) {
-      settleLocalSwitch(switchFailure((error as Error).message));
-      if (active()) contents.send(STATUS, (error as Error).message, false);
-      return;
-    }
-  }
-  if (!active()) return;
-  contents.send(STATUS, LOCAL_STARTING, true);
-  const result = await startLocal();
-  // Started: its page shows itself (present settles a waiting removal). An empty error was shown already or cancelled.
-  if (result.error !== undefined) settleLocalSwitch(switchFailure(result.error));
-  if (result.error && active() && !ownedHost() && !local.busy) {
-    contents.send(STATUS, result.error, false);
-  }
-}
-
-/** The window with the launcher's page at `url`, shown once the page has loaded unless `show` is false. */
-function openLauncher(autoStart: boolean, url = startupLauncherUrl, show = true) {
-  settleLocalSwitch(switchFailure());
-  const page = loadLauncherPage(url);
-  showLauncherPage();
-  void page.ready.then(async () => {
-    if (quitting || launcherPage !== page) return;
     if (show) stage!.window.show();
-    if (autoStart && bundledLocal) await runLocalStart(page);
   }).catch(error => console.error('Cannot load the launcher:', error));
   return page;
 }
 
 /**
- * The window of a start, with the launcher's page in it. Only this Mac's host: start it. Several hosts: open the one
- * shown last; the window shows only once that page is on screen, or with the launcher when it takes a while or fails.
- * No host, or none recorded among several: the launcher's list.
+ * The window of a start, with the launcher's page in it. Several hosts: open the one shown last; the window shows only
+ * once that page is on screen, or with the launcher when it takes a while or fails. No host, or none recorded among
+ * several: the launcher's list.
  */
 async function startUp() {
   const { invalid } = await remotesLoaded;
   const last = await remotes.readLast();
   if (quitting || stage) return;
-  // This Mac's host ran on without a window (the background mode): its page again, never a new start.
-  if (bundledLocal && local.busy) {
-    const page = openLauncher(false, launcherUrl, false);
-    await page.ready.catch(() => {});
-    const result = await openLocal('launcher');
-    if (!result.ok && !quitting && launcherPage === page) showLauncher(result.message);
-    return;
-  }
-  const ids = [...(bundledLocal ? [LOCAL_ID] : []), ...remotes.list().map(row => row.id)];
+  const ids = remotes.list().map(row => row.id);
   const target = last && ids.includes(last) ? last : ids.length === 1 ? ids[0] : undefined;
-  if (target === LOCAL_ID) {
-    openLauncher(true, localLauncherUrl);
-    return;
-  }
-  const page = openLauncher(false, launcherUrl, !target);
+  const page = openLauncher(!target);
   const { window } = stage!;
   const contents = launcher!.webContents;
   const active = () => !quitting && launcherPage === page;
@@ -1065,7 +787,7 @@ async function startUp() {
     window.show();
     tell(WORKSTATION_COPY.menu.opening(row.name), true);
   }, quietOpen);
-  const result = await openHost(target, 'launcher');
+  const result = await openHost(target);
   done = true;
   clearTimeout(reveal);
   if (!active()) return;
@@ -1107,18 +829,9 @@ function showQuit(view: QuitView) {
   }).catch(error => console.error('Cannot load the quit view:', error));
 }
 
-/**
- * The run mode that applies to closing and quitting now (app-quit.ts): 'background' while this Mac's host runs, settled,
- * having started in the background mode; anything else quits as in the foreground.
- */
+/** The run mode that applies to closing and quitting now (app-quit.ts): the native local host runs on in the menu bar. */
 function quitMode(): HostMode {
-  if (darwinLocal?.running) return 'background';
-  return local.idle && local.mode === 'background' ? 'background' : 'foreground';
-}
-
-/** The menu bar item shows while this Mac's host (running, starting, updating, restarting) is in the background mode. */
-function syncMenuBar() {
-  bar.sync(!quitting && local.busy && local.mode === 'background');
+  return darwinLocal?.running ? 'background' : 'foreground';
 }
 
 /** The window again: shown when there is one, else a start that opens the running host's page (startUp). */
@@ -1133,46 +846,23 @@ function openWindow() {
 }
 
 /**
- * Opened at login in the background mode: this Mac's host starts with no window, the app in the menu bar. A start that
- * fails shows the launcher with the reason; a host that is not in the background mode after all opens its window.
- */
-async function startQuietly() {
-  app.dock?.hide();
-  try {
-    if (!await local.start(() => syncMenuBar(), askImageUpgrade)) return;
-  } catch (error) {
-    if (!quitting) showSettings(error instanceof Error ? error.message : '无法启动本机。', localLauncherUrl);
-    return;
-  }
-  noteImageOutcome();
-  refreshUpdateMenu();
-  if (local.mode !== 'background') openWindow();
-}
-
-/**
- * The red button, ⌘W and ⌘Q (app-quit.ts): this Mac's host stops (kept, local.close()) behind 「正在保存本机现场…」, a
- * remote host's page only disconnects, then the app quits; in the background mode the red button and ⌘W leave the app in
- * the menu bar and ⌘Q quits leaving the host running. remote-install.ts's image upgrade question holds it first.
+ * The red button, ⌘W and ⌘Q (app-quit.ts): a remote host's page only disconnects, then the app quits; the native local
+ * host stops with the app (the window's close only hides it).
  */
 const appQuit = quitFlow({
   mode: quitMode,
-  held: () => remoteInstall.quitHeld(),
-  begin(keep) {
+  begin() {
     quitting = true;
     appNews?.stop();
-    settleLocalSwitch(switchFailure());
-    syncMenuBar();
     const remote = allHosts().some(host => host.id !== LOCAL_ID);
-    // The native host stops with the app (the window's close only hides it); it refuses while a host operation runs.
-    const native = darwinLocal?.quit().then(stopped => { if (!stopped) throw new Error('主机操作进行中，请等它完成后再退出。'); });
-    return { stop: native ?? (keep ? undefined : local.close()), remote };
+    // A host operation in progress refuses the stop.
+    const stop = darwinLocal?.quit().then(stopped => { if (!stopped) throw new Error('主机操作进行中，请等它完成后再退出。'); });
+    return { stop, remote };
   },
   hide() { keptInMenuBar = true; },
   show: showQuit,
   quit: () => app.quit(),
   exit: () => app.exit(0),
-  // app.exit() skips will-quit, whose cleanup is the copied host key leaving the clipboard (local-ipc.ts).
-  cleanup: () => localIpc.clearHostKey(),
 });
 
 // ---- IPC: the launcher ----
@@ -1183,10 +873,6 @@ function fromLauncher(event: IpcMainInvokeEvent) {
   return !!contents && !contents.isDestroyed() && event.sender === contents && !!frame && frame === contents.mainFrame && frame.url === launcherPage?.url;
 }
 
-ipcMain.handle(LOCAL_AVAILABILITY, event => fromLauncher(event) ? local.unavailable() : '此页面无权启动本机。');
-ipcMain.handle(START_LOCAL, event => quitting || !fromLauncher(event)
-  ? { error: '此页面无权启动本机。' } : startLocal());
-ipcMain.handle(CANCEL, event => { if (fromLauncher(event)) showSettings(); });
 // The quit view's 「强制退出」: taken only while the box offers it (app-quit.ts forceQuit).
 ipcMain.handle(FORCE_QUIT, event => { if (fromLauncher(event)) appQuit.forceQuit(); });
 ipcMain.handle(WORKSTATIONS, async event => {
@@ -1198,7 +884,7 @@ ipcMain.handle(WORKSTATIONS, async event => {
 ipcMain.handle(OPEN_WORKSTATION, async (event, id: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
   await remotesLoaded;
-  return typeof id === 'string' ? openHost(id, 'launcher') : notFound();
+  return typeof id === 'string' ? openHost(id) : notFound();
 });
 ipcMain.handle(ADD_WORKSTATION, (event, input: unknown) => {
   if (quitting || !fromLauncher(event)) throw new Error(REFUSED);
@@ -1235,56 +921,32 @@ const text = (value: unknown) => typeof value === 'string' ? value : undefined;
 /** A network setting the main process refuses (never from a page of this version). */
 const networkFailure = (): WorkstationFailure => ({ ok: false, code: 'invalid', field: 'origin', message: WORKSTATION_COPY.err.network });
 
-/**
- * Checks, signs in, saves and opens a new remote host; nothing stays saved when any step fails. `open: false` (the SSH
- * install whose built-in AIHub failed to start, remote-install.ts) saves it without switching to it. `ca` (the SSH
- * install or connect only, never a page): an HTTPS host's internal CA; the sign-in, the record and the page are those of
- * that origin and CA's partition, the only one that trusts it.
- */
-function addHost(input: { name: unknown; origin: unknown; key: unknown; install?: unknown; ca?: unknown }, options?: { open?: boolean },
-  signal?: AbortSignal) {
+/** Checks, signs in, saves and opens a new remote host; nothing stays saved when any step fails. */
+function addHost(input: { name: unknown; origin: unknown; key: unknown }, signal?: AbortSignal) {
   return withSwitch<{ id: WorkstationId }>(async () => {
     await remotesLoaded;
     // The page may be another version: check everything again with the page's own rules.
-    const draft = {
-      name: text(input.name) ?? '', origin: text(input.origin) ?? '', key: text(input.key) ?? '',
-      ...(input.install !== undefined && { install: input.install }),
-    } as WorkstationDraft;
+    const draft: WorkstationDraft = { name: text(input.name) ?? '', origin: text(input.origin) ?? '', key: text(input.key) ?? '' };
     const saved = remotes.list();
     const issue = draftIssue(draft, { names: saved.map(row => row.name), origins: saved.map(row => row.origin) });
     if (issue) return issueFailure(issue);
-    if (localBlocks()) return busyFailure();
     const origin = workstationOrigin(draft.origin);
     const name = draft.name.trim();
-    const ca = input.ca === undefined ? undefined : hostCa(input.ca)?.pem;
-    if (input.ca !== undefined && (!ca || !origin.startsWith('https://'))) return networkFailure();
-    // Signed in, then saved, in the partition of this origin and CA (workstationSession).
-    if (ca) pendingNetwork.set(origin, { proxy: 'system', ca });
-    try {
-      // Always checks the key: a test before may have signed in with another one.
-      const signedIn = await signInRemote(origin, name, draft.key, false, signal);
-      // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
-      if (signal?.aborted) return cancelled();
-      if (!signedIn.ok) return signedIn;
-      const added = await remotes.add({ name, origin, key: draft.key, ...(draft.install && { install: draft.install }), ...(ca && { ca }) });
-      if (!added.ok) return issueFailure(added);
-      if (options?.open === false) {
-        // Signed in just now; a new id has no status yet, so this announces the new row.
-        setStatus(added.record.id, 'online');
-        return { ok: true, id: added.record.id };
-      }
-      const opened = await openRemote(added.record);
-      if (!opened.ok) {
-        await remotes.remove(added.record.id).catch(error => console.error('Cannot undo an added host:', error));
-        statuses.delete(added.record.id);
-        announce();
-        return opened;
-      }
-      return { ok: true, id: added.record.id };
-    } finally {
-      // Saved, the record holds the CA; else no page of this origin uses that partition unless the same CA comes again.
-      if (ca) pendingNetwork.delete(origin);
+    // Always checks the key: a test before may have signed in with another one.
+    const signedIn = await signInRemote(origin, name, draft.key, false, signal);
+    // Abandoned by the page (abortAttempt): nothing is saved; once saving, it goes on.
+    if (signal?.aborted) return cancelled();
+    if (!signedIn.ok) return signedIn;
+    const added = await remotes.add({ name, origin, key: draft.key });
+    if (!added.ok) return issueFailure(added);
+    const opened = await openRemote(added.record);
+    if (!opened.ok) {
+      await remotes.remove(added.record.id).catch(error => console.error('Cannot undo an added host:', error));
+      statuses.delete(added.record.id);
+      announce();
+      return opened;
     }
+    return { ok: true, id: added.record.id };
   });
 }
 
@@ -1299,25 +961,10 @@ function forget(row: RemoteRecord) {
 }
 
 /**
- * A saved host whose CA changed has its partition elsewhere now (partitionName): its page from the old one goes, and
- * the shown one opens again in the new one first (a failure leaves it as it is, and says why).
+ * A saved remote host's new name, address, key or proxy mode (a page's WorkstationChange). A new proxy mode applies to
+ * the host's partition at once: its page reconnects; a new address opens the shown page there.
  */
-async function movePage(id: WorkstationId): Promise<WorkstationResult> {
-  const row = remotes.get(id);
-  const page = hosts.get(id);
-  if (!row || !page || page.contents.isDestroyed() || page.partition === partitionName(row.origin, false)) return { ok: true };
-  if (currentId === id) return openRemote(row);
-  dropHost(page);
-  return { ok: true };
-}
-
-/**
- * A saved remote host's new name, address, key or proxy mode (a page's WorkstationChange). `trusted.ca` (the SSH
- * install or connect giving a saved HTTPS host a new key, or moving a saved HTTP host to the HTTPS address the installer
- * gave it; never a page): its internal CA for the address it will have, trusted from the sign-in check on. A new proxy
- * mode or CA applies to the host's partition at once: its page reconnects; a new address opens the shown page there.
- */
-function updateHost(id: unknown, change: unknown, options: unknown, trusted?: { ca?: string }): Promise<WorkstationResult> {
+function updateHost(id: unknown, change: unknown, options: unknown): Promise<WorkstationResult> {
   return withSwitch(async () => {
     const row = typeof id === 'string' ? remotes.get(id) : undefined;
     if (!row) return notFound();
@@ -1333,17 +980,14 @@ function updateHost(id: unknown, change: unknown, options: unknown, trusted?: { 
       try { origin = workstationOrigin(address); }
       catch (error) { return { ok: false, code: 'invalid', field: 'origin', message: (error as Error).message }; }
     }
-    const ca = trusted?.ca === undefined ? undefined : hostCa(trusted.ca)?.pem;
-    if (trusted?.ca !== undefined && (!ca || !origin.startsWith('https://'))) return networkFailure();
     const moved = origin !== row.origin;
     if (wanted.key) {
       const issue = keyIssue(wanted.key);
       if (issue) return issueFailure(issue);
     }
     // The network settings the address will have once saved: during the check below they apply already.
-    const network = { proxy: wanted.proxy ?? row.proxy ?? 'system', ...(ca ? { ca } : !moved && row.ca ? { ca: row.ca } : {}) };
-    const checking = moved || Boolean(ca);
-    if (checking) pendingNetwork.set(origin, network);
+    const network = { proxy: wanted.proxy ?? row.proxy ?? 'system', ...(!moved && row.ca && { ca: row.ca }) };
+    if (moved) pendingNetwork.set(origin, network);
     try {
       if (moved || wanted.key) {
         // A new address or key counts only once the host accepts it.
@@ -1353,16 +997,12 @@ function updateHost(id: unknown, change: unknown, options: unknown, trusted?: { 
         if (!checked.ok) return checked;
       }
     } finally {
-      if (checking) pendingNetwork.delete(origin);
+      if (moved) pendingNetwork.delete(origin);
     }
-    const updated = await remotes.update(row.id, { ...wanted, ...(moved && { origin }), ...(ca && { ca }) });
+    const updated = await remotes.update(row.id, { ...wanted, ...(moved && { origin }) });
     if (!updated.ok) return issueFailure(updated);
-    // A new proxy mode: the host's page reconnects under it at once. A new CA: the page moves to its partition.
+    // A new proxy mode: the host's page reconnects under it at once.
     if (!moved && wanted.proxy !== undefined && wanted.proxy !== (row.proxy ?? 'system')) await applyProxy(origin);
-    if (!moved && ca) {
-      const shifted = await movePage(row.id);
-      if (!shifted.ok) return shifted;
-    }
     if (moved) {
       const old = hosts.get(row.id);
       // The shown host moved: open it at its new address first, then the old page goes.
@@ -1379,45 +1019,15 @@ function updateHost(id: unknown, change: unknown, options: unknown, trusted?: { 
   });
 }
 
-/**
- * A saved HTTPS host's internal CA read again over SSH (RemoteInstall.fetchHostCa): saved, and the host moves to the
- * partition of that CA (movePage: the page shown opens again there); the old CA's partition is used no more.
- */
-async function trustCa(id: WorkstationId, pem: string): Promise<WorkstationResult> {
-  await remotesLoaded;
-  const row = remotes.get(id);
-  if (!row) return notFound();
-  const ca = hostCa(pem)?.pem;
-  if (!ca || !row.origin.startsWith('https://')) return networkFailure();
-  const updated = await remotes.update(row.id, { ca });
-  if (!updated.ok) return issueFailure(updated);
-  announce();
-  // After the answer has reached the page, which may be the one that goes (as signInAgain's reload).
-  setTimeout(() => {
-    void withSwitch(() => movePage(row.id)).then(moved => {
-      if (!moved.ok) console.error(`Cannot open ${row.name} under its new CA: ${moved.message}`);
-    });
-  }, 100);
-  return { ok: true };
-}
-
 async function signInAgain(host: HostView, options: unknown): Promise<WorkstationResult> {
   const { contents } = host;
-  if (host.id === LOCAL_ID) {
-    try {
-      if (!local.running || !await signInLocal(local, contents.session, () => allHosts().includes(host))) return busyFailure();
-    } catch {
-      return { ok: false, code: 'unreachable', message: failText.offline(TERM.local) };
-    }
-  } else {
-    const row = remotes.get(host.id);
-    if (!row || row.origin !== host.origin) return notFound();
-    const key = await remotes.readKey(row.id).catch(() => undefined);
-    if (key === undefined) return authFailure('key-rejected', row.name);
-    const result = await signInRemote(row.origin, row.name, key, true);
-    noteResult(row.id, result);
-    if (!result.ok) return result;
-  }
+  const row = remotes.get(host.id);
+  if (!row || row.origin !== host.origin) return notFound();
+  const key = await remotes.readKey(row.id).catch(() => undefined);
+  if (key === undefined) return authFailure('key-rejected', row.name);
+  const result = await signInRemote(row.origin, row.name, key, true);
+  noteResult(row.id, result);
+  if (!result.ok) return result;
   // `reload: false`: the page sends its request again with the new login itself.
   if ((options as { reload?: unknown } | undefined)?.reload === false) return { ok: true };
   // After the answer has reached the page: it learns the result, then reloads with the new login.
@@ -1425,72 +1035,18 @@ async function signInAgain(host: HostView, options: unknown): Promise<Workstatio
   return { ok: true };
 }
 
-/**
- * The installer of this package's release, from the channel's signed installer manifest (installer-source.ts); read
- * once, again after a failure.
- */
-function installerSourceOnce(): Promise<InstallerSource | null> {
-  const channels = currentChannels();
-  const key = channels.map(channel => channel.name).join();
-  if (installer?.channel === key) return installer.source;
-  const entry = {
-    channel: key,
-    source: installerSource(channelFetch, release, channels).then(found => found && { ...found, ...(appDev && { dev: true as const }) }, error => {
-      console.error('Cannot read the installer source:', error);
-      if (installer === entry) installer = undefined;
-      return null;
-    }),
-  };
-  installer = entry;
-  return entry.source;
-}
-
-/**
- * Shows this Mac's host in the window as 「本机」 in the host menu does (openLocal from a page) and settles once its page
- * is on screen; a failure leaves the window to whatever took it (see localSwitch).
- */
-async function switchToLocal(): Promise<WorkstationResult> {
-  if (localSwitch) return busyFailure(failText.switching);
-  const shown = new Promise<WorkstationResult>(resolve => { localSwitch = resolve; });
-  const started = await openLocal('page');
-  if (!started.ok) settleLocalSwitch(started);
-  return shown;
-}
-
-/**
- * 「移除」 on the shown remote host's own card: the window shows this Mac's host first, then the record, key and SSH
- * target go. Nothing is deleted unless this Mac's host is on screen. The removed host's page answers first, then closes
- * (forget): its one page in the one window (D24), so no other page of that host is left.
- */
-async function removeShown(host: HostView, id: unknown): Promise<WorkstationResult> {
-  const row = typeof id === 'string' && id === host.id ? remotes.get(id) : undefined;
-  if (!row || row.origin !== host.origin) return notFound();
-  // Nowhere to switch to first: another host is opened, and this one removed from 所有主机.
-  if (!bundledLocal) return { ok: false, code: 'busy', message: failText.removeCurrent };
-  const switched = await switchToLocal();
-  if (!switched.ok) return { ...switched, message: failText.removeNoSwitch(row.name, switched.message) };
-  if (remotes.get(row.id)?.origin !== row.origin || !await remotes.remove(row.id)) return notFound();
-  statuses.delete(row.id);
-  void remoteInstall.forget(row.id);
-  announce();
-  // After the answer has reached the page, as signInAgain's reload.
-  setTimeout(() => forget(row), 100);
-  return { ok: true };
-}
-
-// The SSH install (remote-install.ts) adds and re-keys hosts through addHost and updateHost, and moves a saved HTTP host
-// to the HTTPS address the installer gave it (updateHost with its new origin and CA).
-const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting, confirmQuit: confirmQuitDuringImageUpgrade,
+// The native SSH setup (remote-install.ts) adds the hosts it installs or connects through addHost.
+const remoteInstall = registerRemoteInstall({ ipc: ipcMain, app, userData, ready: remotesLoaded, quitting: () => quitting,
   sender: event => { const host = senderHost(event); return host && { shown: currentHost() === host, id: host.id }; },
   launcherSender: event => {
-    if (!fromLauncher(event) || (launcherPage?.url !== launcherUrl && launcherPage?.url !== localLauncherUrl)) return;
+    if (!fromLauncher(event) || launcherPage?.url !== launcherUrl) return;
     const window = stage?.window;
     return { shown: !!window && window.isVisible() && currentId === undefined && window.contentView.children.at(-1) === launcher };
   },
-  installerSource: installerSourceOnce, latestInstallerSource: () => latestInstallerSource(channelFetch, currentChannel()), aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, updateHost: (id, change, options) => updateHost(id, { key: change.key, origin: change.origin }, options, { ca: change.ca }), trustCa, native: {
+  aihubSource: arch => aihubSource(channelFetch, arch, currentChannel()), saved: () => remotes.list(), addHost, native: {
   clientVersion: (release ?? app.getVersion()).replace(/^v/, ''),
   catalogue: platform => readNativeHostCatalogue((url, init) => net.fetch(url, init), {
-    channel: effectiveChannel(updateChannel, appDev) === 'release' ? 'release' : 'rc', platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
+    channel: effectiveChannel(updateChannel), platform, clientVersion: (release ?? app.getVersion()).replace(/^v/, '') }),
   async version(origin) {
     if (hostNetwork(origin).ca) throw new NativeClientError('该地址保存了自定义 CA；原生主机只使用系统信任，请先移除旧记录。');
     const answer = await netCall(net, session.fromPartition('native-version-probe'), origin, '/api/version', {
@@ -1589,10 +1145,10 @@ async function testHost(input: unknown, signal?: AbortSignal): Promise<Workstati
   return result;
 }
 handlePage(CLIENT_WORKSTATIONS.add, true, (host, draft) => {
-  const { name, origin, key, install, attempt } = (draft ?? {}) as Record<string, unknown>;
-  return withAttempt(host, attempt, signal => addHost({ name, origin, key, install }, undefined, signal));
+  const { name, origin, key, attempt } = (draft ?? {}) as Record<string, unknown>;
+  return withAttempt(host, attempt, signal => addHost({ name, origin, key }, signal));
 });
-handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id, 'page') : notFound());
+handlePage(CLIENT_WORKSTATIONS.open, true, (_host, id) => typeof id === 'string' ? openHost(id) : notFound());
 handlePage(CLIENT_WORKSTATIONS.update, true, (_host, id, change, options) => updateHost(id, change, options));
 handlePage(CLIENT_WORKSTATIONS.remove, true, async (_host, id): Promise<WorkstationResult> => {
   const row = typeof id === 'string' ? remotes.get(id) : undefined;
@@ -1604,10 +1160,8 @@ handlePage(CLIENT_WORKSTATIONS.remove, true, async (_host, id): Promise<Workstat
   announce();
   return { ok: true };
 });
-handlePage(CLIENT_WORKSTATIONS.removeCurrent, true, (host, id) => removeShown(host, id));
 // Any host page may sign its own host in again (a detached page can meet the expiry too); it reloads after unless asked not to.
 handlePage(CLIENT_WORKSTATIONS.signInAgain, false, (host, options) => signInAgain(host, options));
-handlePage(CLIENT_WORKSTATIONS.installerSource, false, () => installerSourceOnce());
 
 ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown, canvas: unknown) => {
   const host = senderHost(event);
@@ -1617,13 +1171,6 @@ ipcMain.on(WINDOW_THEME_SOURCE, (event, theme: unknown, canvas: unknown) => {
   host.theme = theme;
   host.canvas = isWindowCanvas(canvas) ? canvas : undefined;
   if (currentHost() === host) applyTheme(theme, host.canvas);
-});
-// A host page has a 「检查主机更新…」 listener now, or none any more.
-ipcMain.on(CLIENT_HOST_UPDATE.ready, (event, ready: unknown) => {
-  const host = senderHost(event);
-  if (!host) return;
-  host.updates = ready === true;
-  refreshUpdateMenu();
 });
 // A host page has a 「设置…」 listener now, or none any more.
 ipcMain.on(CLIENT_SETTINGS.ready, (event, ready: unknown) => {
@@ -1637,10 +1184,6 @@ ipcMain.on(WINDOW_FULL_SCREEN, event => {
   const window = stage?.window;
   event.returnValue = allHosts().some(host => host.contents === event.sender) && alive(window) && window.isFullScreen();
 });
-const localIpc = registerLocalIpc(local, () => {
-  const owned = ownedHost();
-  return quitting || currentId !== LOCAL_ID || !owned || !stage ? undefined : { contents: owned.contents, window: stage.window };
-}, () => updateLocalWorkstation(), () => checkApp(), () => upgradeLocalImage(), () => refreshUpdateMenu());
 // polyforgeClient.appUpdate (polyforge#313): any host page — a remote host's too, it is this Mac's app — reads the watch's
 // answer and may run the menu's 「检查更新…」 (its own native dialog asks before anything is installed). Electron IPC of
 // the Mac app, not a host or AIHub route: a step agent cannot reach it.
@@ -1651,16 +1194,14 @@ ipcMain.handle(CLIENT_APP_UPDATE.check, async event => {
 });
 // polyforgeClient.updateChannel: any host page of this app reads and saves the app's channel. A new choice applies to the
 // next read; the app's newer-version mark looks again at once.
-// 开发版 is offered only in a 开发版 app.
 const lookAgain = () => { if (appNews) void appUpdate.peek().then(version => appNews?.set(version ?? null)); };
-ipcMain.handle(CLIENT_UPDATE_CHANNEL.get, event => senderHost(event)
-  ? { channel: effectiveChannel(updateChannel, appDev), choices: channelChoices(appDev) }
-  : { channel: DEFAULT_UPDATE_CHANNEL, choices: channelChoices(false) });
+ipcMain.handle(CLIENT_UPDATE_CHANNEL.get, event => ({
+  channel: senderHost(event) ? effectiveChannel(updateChannel) : DEFAULT_UPDATE_CHANNEL, choices: [...UPDATE_CHANNELS],
+}));
 ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
   const host = senderHost(event);
   if (!host || quitting) return { ok: false, message: '无法保存更新频道。' };
   if (!isUpdateChannel(value)) return { ok: false, message: '更新频道的格式不对。' };
-  if (!channelChoices(appDev).includes(value)) return { ok: false, message: '开发版频道只在开发版应用里提供。' };
   try { await saveChannelChoice(userData, value); }
   catch { return { ok: false, message: '无法保存更新频道，请检查磁盘空间后重试。' }; }
   updateChannel = value;
@@ -1668,103 +1209,9 @@ ipcMain.handle(CLIENT_UPDATE_CHANNEL.set, async (event, value: unknown) => {
   return { ok: true };
 });
 registerLinuxSandbox(ipcMain);
-// Synchronous, from the local page's preload on each load: the update outcome waiting for that page, once.
-ipcMain.on(LOCAL_UPDATE_PENDING, event => {
-  const pending = pendingUpdate;
-  const contents = pending && !pending.contents.isDestroyed() ? pending.contents : undefined;
-  const frame = event.senderFrame;
-  const forLocal = !!pending && pending.contents === ownedHost()?.contents;
-  const taken = !quitting && !!contents && forLocal && event.sender === contents && !!frame &&
-    frame === contents.mainFrame && isLocalWorkstationEntry(frame.url);
-  if (taken) pendingUpdate = undefined;
-  event.returnValue = taken ? pending!.result : null;
-});
-
-async function updateLocalWorkstation() {
-  const current = ownedHost();
-  if (!current || !stage || currentId !== LOCAL_ID || quitting || !local.running || local.updating) return;
-  const { contents } = current;
-  const parent = stage.window;
-  const tell = (channel: string, value: LocalUpdatePhase | LocalUpdateResult) => {
-    if (!quitting && ownedHost() === current && !contents.isDestroyed()) contents.send(channel, value);
-  };
-  const result = await local.update((version, signal) => confirmLocalUpdate({
-    version, signal,
-    // The local page's partition holds its login (signInLocal).
-    request: netRequest(net, contents.session, LOCAL_ORIGIN, TERMINALS_PATH),
-    ask: async ({ message, detail, confirm }) => {
-      const answer = await dialog.showMessageBox(parent, {
-        type: 'question', message, detail, buttons: ['取消', confirm], defaultId: 0, cancelId: 0, signal,
-      });
-      return answer.response === 1 && current === ownedHost() && !quitting;
-    },
-    warn: message => console.error(message),
-  }), phase => {
-    refreshUpdateMenu();
-    tell(LOCAL_UPDATE_PHASE, phase);
-  });
-  refreshUpdateMenu();
-  if (quitting || current !== ownedHost()) return;
-  const finish = finishUpdate(result);
-  if (finish.action === 'recover') {
-    showSettings(finish.message);
-  } else if (finish.action === 'notify') {
-    tell(LOCAL_UPDATE_RESULT, finish.result);
-  } else {
-    tell(LOCAL_UPDATE_PHASE, { step: 'reloading', text: '正在刷新主机界面…' });
-    // The page keeps its view, partition and URL. Sign in again first: the restarted service may not keep the old
-    // login, and its login answers only once the service is ready.
-    try {
-      await reloadSignedIn(local, contents, () => quitting || ownedHost() !== current || !local.running,
-        () => { pendingUpdate = { contents, result: finish.result }; });
-    } catch { showSettings('本机服务重启后无法登录。请重试。'); }
-  }
-}
-
-/**
- * Settings → 主机 →「升级镜像」 on this Mac's own host (MACSPLIT; the page asked first): local.upgradeImage's steps and
- * outcome reach the page as an update's; a restart on the new image (or back on the previous one) signs the page in again
- * and reloads it with the outcome, as an update that switched does.
- */
-async function upgradeLocalImage() {
-  const current = ownedHost();
-  if (!current || !stage || currentId !== LOCAL_ID || quitting || !local.running || local.updating) return;
-  const { contents } = current;
-  const tell = (channel: string, value: LocalUpdatePhase | LocalUpdateResult) => {
-    if (!quitting && ownedHost() === current && !contents.isDestroyed()) contents.send(channel, value);
-  };
-  const result = await local.upgradeImage(phase => {
-    refreshUpdateMenu();
-    tell(LOCAL_UPDATE_PHASE, phase);
-  });
-  refreshUpdateMenu();
-  if (quitting || current !== ownedHost()) return;
-  const finish = finishUpdate(result);
-  if (finish.action === 'recover') {
-    showSettings(finish.message);
-  } else if (finish.action === 'notify') {
-    tell(LOCAL_UPDATE_RESULT, finish.result);
-  } else {
-    tell(LOCAL_UPDATE_PHASE, { step: 'reloading', text: '正在刷新主机界面…' });
-    try {
-      await reloadSignedIn(local, contents, () => quitting || ownedHost() !== current || !local.running,
-        () => { pendingUpdate = { contents, result: finish.result }; });
-    } catch { showSettings('本机重启后无法登录。请重试。'); }
-  }
-}
-
 void app.whenReady().then(() => {
   if (supportsLocal && !app.requestSingleInstanceLock()) { app.quit(); return; }
   app.on('second-instance', () => openWindow());
-  // Shutting down or logging out stops this Mac's host in either mode, so its services end cleanly.
-  powerMonitor.on('shutdown', (event?: { preventDefault(): void }) => {
-    if (!local.busy) return;
-    event?.preventDefault();
-    appQuit.stopAndQuit();
-  });
-  powerMonitor.on('suspend', () => { local.cancelUpdate(); refreshUpdateMenu(); });
-  // The Kiri VM slept with the Mac: the menu bar checks the host at once.
-  powerMonitor.on('resume', () => bar.wake());
   if (appUpdate.available) {
     appNews = watchAppUpdate(() => appUpdate.peek(), version => {
       for (const host of allHosts()) if (!host.contents.isDestroyed()) host.contents.send(CLIENT_APP_UPDATE.changed, version);
@@ -1792,24 +1239,14 @@ void app.whenReady().then(() => {
       if (shown?.settings && !shown.contents.isDestroyed() && stage?.window.isVisible()) shown.contents.send(CLIENT_SETTINGS.request);
       else showLauncher();
     },
-    // Back to the host list: the host pages stay and the local host keeps running.
+    // Back to the host list: the host pages stay.
     connectionSettings: () => showLauncher(),
     reloadWorkstation: () => {
       const shown = currentHost();
       if (shown && stage?.window.isVisible()) shown.contents.reloadIgnoringCache();
     },
-    updateWorkstation: () => {
-      const shown = currentHost();
-      if (!shown || quitting) return;
-      if (shown.id === LOCAL_ID) void updateLocalWorkstation().catch(() => {});
-      else if (shown.updates && !shown.contents.isDestroyed()) shown.contents.send(CLIENT_HOST_UPDATE.request);
-    },
-    cancelLocalUpdate: () => {
-      local.cancelUpdate();
-      refreshUpdateMenu();
-    },
   })));
-  if (darwinNative) {
+  if (supportsLocal) {
     let tray: Tray | undefined;
     try { tray = new Tray(menuBarImage()); } catch (error) { console.error('Cannot show the menu bar item:', error); }
     darwinLocal = darwinLocalHost({
@@ -1824,27 +1261,22 @@ void app.whenReady().then(() => {
         });
         return response === 1 ? { deleteData: checkboxChecked } : undefined;
       },
-      open: () => { if (darwinLocal?.running) void openLocal('launcher'); else openWindow(); },
+      open: () => { if (darwinLocal?.running) void openHost(LOCAL_ID); else openWindow(); },
       quitApp: () => app.quit(),
       login: app,
       blocker: powerSaveBlocker,
       fetch: url => net.fetch(url),
       async channel() {
         const found = await readNativeHostCatalogue((url, init) => net.fetch(url, init), {
-          channel: effectiveChannel(updateChannel, appDev) === 'rc' ? 'rc' : 'release', platform: 'darwin/arm64', clientVersion: app.getVersion(),
+          channel: effectiveChannel(updateChannel), platform: 'darwin/arm64', clientVersion: app.getVersion(),
         });
         return found ? { version: found.selection.version, sha256: found.sha256, source: { type: 'channel', url: found.url } } : undefined;
       },
     });
     void darwinLocal.boot().then(announce, error => console.error('Cannot start the local host:', error));
   }
-  void (async () => {
-    // Opened at login (macOS login item, offered only with the background mode): into the menu bar, no window. Without
-    // that signal the start is the usual one.
-    if (bundledLocal && readLoginItem(app)?.wasOpenedAtLogin && await readHostMode(userData) === 'background') await startQuietly();
-    // Opened at login with the native host: it runs from the menu bar, no window.
-    else if (!(darwinNative && readLoginItem(app)?.wasOpenedAtLogin)) await startUp();
-  })();
+  // Opened at login with the native host: it runs from the menu bar, no window.
+  if (!(supportsLocal && readLoginItem(app)?.wasOpenedAtLogin)) void startUp();
   // The Dock with the window closed: a start again. A start's own window may still be hidden (quietOpen): left alone.
   app.on('activate', () => { if (!stage) void startUp(); });
 });

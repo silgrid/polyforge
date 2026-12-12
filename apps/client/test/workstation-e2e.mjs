@@ -1056,25 +1056,6 @@ async function run() {
     await check(composer).toBeVisible();
     console.log('PASS settings returns the engine\'s Cells, and the 工作流 page lists the lane set pf judges');
 
-    // 设置 › 主机 › 此主机 has two layers (IMGUPD, dev.27): 「镜像版本」 (this host runs from a source tree, no image) and
-    // 「Bundle 版本」, whose popover checks as it opens. This host is not run by the Bundle (no
-    // components/selection.json): it has no update check (owner Q8 #16, dev.25) and answers 502 (that it asks pf
-    // nothing: settings-service.test.ts「a host the Bundle does not run has no update check」).
-    await page.getByRole('button', { name: '设置', exact: true }).first().click();
-    const stationSettings = page.getByRole('dialog', { name: '设置', exact: true });
-    // 此主机 is a page of 主机's list (dev.31 SETLAYOUT: dev.29's layout).
-    await stationSettings.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: '主机', exact: true }).click();
-    await stationSettings.getByRole('navigation', { name: '主机分类', exact: true }).getByRole('button', { name: '此主机', exact: true }).click();
-    await check(stationSettings).toContainText('源码运行（无主机镜像）');
-    await stationSettings.locator('button[aria-haspopup="dialog"]', { hasText: '检查 Bundle 更新' }).click();
-    const versionPanel = page.getByRole('dialog', { name: 'Bundle 版本', exact: true });
-    await check(versionPanel.getByRole('alert')).toHaveText('无法读取主机版本或频道。');
-    await check(versionPanel.getByRole('button', { name: /^更新/ })).toHaveCount(0);
-    await page.keyboard.press('Escape');
-    await check(versionPanel).toBeHidden();
-    await stationSettings.getByRole('button', { name: '关闭设置', exact: true }).click();
-    console.log('PASS the version popover of a host not run by the Bundle says it cannot check');
-
     await page.getByRole('button', { name: '设置', exact: true }).first().click();
     const settingsDialog = page.getByRole('dialog', { name: '设置', exact: true });
     await settingsDialog.getByRole('navigation', { name: '设置分类', exact: true }).getByRole('button', { name: 'Harness', exact: true }).click();

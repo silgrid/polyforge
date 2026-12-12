@@ -58,9 +58,6 @@ async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub 
       identity: async () => ({ publicKey: 'ssh-ed25519 AAAA polyforge-mac', fingerprint: 'SHA256:mac', appendCommand: 'echo key >> /root/.ssh/authorized_keys' }),
       targets: async () => { record('targets'); return hostTargets; },
       connect: async (input: unknown) => { record('connect', input); return next('connect', { ok: true, session: 's-1', hostKey: {}, keyAdded: false }); },
-      hosts: async () => ({ ok: false }), precheck: async () => ({ ok: false }), installDocker: async () => ({ ok: false }),
-      connectExisting: async () => ({ ok: false }), startExisting: async () => ({ ok: false }), install: async () => ({ ok: false }),
-      cancel: async () => {}, updateResources: async () => ({ ok: false }), onEvent: () => () => {},
       close: async (session: string) => { record('close', session); },
       ...(aihub && {
         aihubTargets: async () => { record('aihubTargets'); return { ...saved }; },
@@ -89,7 +86,7 @@ async function fakeApp(page: Page, { hostTargets = {}, aihubTargets = {}, aihub 
       workstations: {
         list: async () => [office], refresh: async () => [office], onChange: () => () => {}, generateKey: async () => 'k',
         test: async () => ({ ok: true }), add: async () => ({ ok: true }), open: async () => ({ ok: true }), update: async () => ({ ok: true }),
-        remove: async () => ({ ok: true }), signInAgain: async () => ({ ok: true }), installerSource: async () => null,
+        remove: async () => ({ ok: true }), signInAgain: async () => ({ ok: true }),
       },
       remoteInstall,
     };

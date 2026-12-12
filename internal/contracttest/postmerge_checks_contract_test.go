@@ -1,8 +1,8 @@
 package test
 
 // The verification bar reaches the checks a merge used to skip: the page's
-// affected Playwright specs, the local host smoke for every file it runs,
-// and the tests that pin the upgrade notes on the assembled tree.
+// affected Playwright specs, the desktop smoke for every file it runs, and
+// the tests that pin the upgrade notes on the assembled tree.
 
 import (
 	"os"
@@ -23,13 +23,13 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var scoped, local, composed []string
+	var scoped, desktop, composed []string
 	for _, line := range strings.Split(string(b), "\n") {
 		switch {
 		case strings.HasPrefix(line, "scoped_command="):
 			scoped = append(scoped, strings.TrimPrefix(line, "scoped_command="))
-		case strings.HasPrefix(line, "release_check=test-local|"):
-			local = strings.Split(strings.SplitN(line, "|", 3)[1], ",")
+		case strings.HasPrefix(line, "release_check=test-desktop|"):
+			desktop = strings.Split(strings.SplitN(line, "|", 3)[1], ",")
 		case strings.HasPrefix(line, "check=fragments-composed|"):
 			composed = append(composed, line)
 		}
@@ -50,24 +50,20 @@ func TestVerifyScopeDeclaresThePostMergeChecks(t *testing.T) {
 	}
 
 	for _, p := range []string{
-		"apps/workstation/kiri/start.mjs",
-		"apps/workstation/service/http.ts",
+		"apps/client/src/main/index.ts",
 		"apps/client/src/preload/index.ts",
 		"apps/client/src/preload/local-workstation.ts",
-		"apps/client/src/main/local-workstation.ts",
-		"apps/client/src/main/local-data.ts",
-		"apps/client/src/shared/local-workstation-bridge.ts",
 	} {
 		if _, err := os.Stat(filepath.Join(root, p)); err != nil {
-			t.Errorf("%s: %v (the list names files the local host smoke runs)", p, err)
+			t.Errorf("%s: %v (the list names files the desktop smoke runs)", p, err)
 			continue
 		}
 		hit := false
-		for _, g := range local {
+		for _, g := range desktop {
 			hit = hit || confGlob(g).MatchString(p)
 		}
 		if !hit {
-			t.Errorf("release_check=test-local must be selected by %s, its globs are %v", p, local)
+			t.Errorf("release_check=test-desktop must be selected by %s, its globs are %v", p, desktop)
 		}
 	}
 

@@ -13,7 +13,7 @@ import type { UsersAccessRead } from './users-client.ts';
  */
 export type SettingsPage =
   | 'appearance' | 'preferences' | 'terminal'
-  | 'workstation' | 'health' | 'github' | 'remote' | 'environment'
+  | 'workstation' | 'health' | 'github' | 'remote'
   | 'models'
   | 'cells' | 'projects' | 'users'
   | 'workspaces'
@@ -188,27 +188,6 @@ export type SettingsCapacity = {
 export type SettingsIssues = Partial<Record<'cells' | 'cellAdd' | 'tiers' | 'capacity' | 'version' | 'models' | 'claudeModels' | 'skill' | 'station' | 'engine', string>>;
 /** A settings area pf did not answer: pf's cause on one line and what 「复制详情」 copies, as a list read's failure. */
 export type SettingsFailures = Partial<Record<'cells' | 'tiers' | 'version', ListFailure>>;
-type SettingsComponentVersions = { current: string; latest: string; previous?: string | null };
-/**
- * The host's 开发版 and update channel (GET/POST /api/settings/host-info): the channel its checks start from and what may
- * be picked here — 开发版 only on a 开发版 host; all null and none on a host the Bundle does not run.
- */
-export type SettingsHostInfo = { dev: boolean | null; channel: string | null; choices: string[] };
-/** The host's Bundle against its channel (GET /api/settings/components); a host not run by the Bundle has no check. */
-export type SettingsComponentsCheck = SettingsComponentVersions & {
-  kind: 'bundle'; upgradable: boolean;
-  /**
-   * From M's stage 1: why the newest release cannot be installed in the app (`base-required`: it needs a newer base
-   * image, level `requiredBase`), and the host's sentence saying how to get it (a new Mac app or the installer's --upgrade).
-   */
-  blocked?: string; requiredBase?: number; blockedMessage?: string;
-  /** The channel `latest` is on (the host checks its channel and every steadier one). */
-  channel?: string;
-  /** The host's download of `latest`: going on, or installed and waiting for 「更新到 X」. */
-  staged?: 'downloading' | 'ready';
-  /** The state volume had no room for `latest`'s install, so the host did not download it. */
-  space?: { needBytes: number; availableBytes: number };
-};
 export type SettingsSnapshot = Pick<SettingsViewProps, 'cells' | 'canAddCells' | 'tiers' | 'capacity' |
   'harnessDefaults' | 'harnessCatalogs' | 'piAuthorizations' | 'failures'> & {
   version?: string;
@@ -235,10 +214,6 @@ export type SettingsViewProps = {
   /** 设置 › 主机 › 调试 on a phone: App's 调试 panel, `active` while the page shows (debug/DebugPanel.tsx). */
   debugPanel?: (active: boolean) => ReactNode;
   workstation?: SettingsWorkstation;
-  /** 设置 › AIHub › 内置: the quarantine entry the owner has seen (client-state's aihubQuarantineSeen). */
-  aihubQuarantineSeen?: string;
-  /** Records it (「知道了」, or after the owner's own restore or delete); rejects when the host did not store it. */
-  onSeeAihubQuarantine?: (name: string) => Promise<void>;
   claudeLoginEnabled?: boolean;
   preferences?: SettingsPreferences;
   onChangePreferences?: SettingsAction<Partial<SettingsPreferences>>;
@@ -281,9 +256,6 @@ export type SettingsViewProps = {
   bundleVersion?: string;
   /** The installed Bundle's previous version; null when it has none. */
   bundlePreviousVersion?: string | null;
-  /** Asks the workstation's channel for its newest version (此主机's 「检查 Bundle 更新」). */
-  /** `now`: the host checks its channels now instead of answering its last check. */
-  checkComponents?: (signal: AbortSignal, now?: boolean) => Promise<SettingsComponentsCheck>;
   /** 「退出此浏览器」 at the end of 此主机; App gives it to a browser only: the Mac app signs each host in by itself. */
   onSignOut?: SettingsAction;
   onAddCell?: SettingsAction<SettingsCellInput>;

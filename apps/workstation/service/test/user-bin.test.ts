@@ -1,8 +1,6 @@
 // carries: apps/workstation/service/user-bin.ts
 // The owner's ~/.local/bin leads the PATH the station hands its engine (steps), its session agents and its terminals:
-// a tool installed there is the one that runs, ahead of a same-named one elsewhere, and it lives in HOME, which the
-// hosts keep on the state volume — a new container over the same volume finds it again (kiri/start.test.mjs and
-// test-install-workstation.sh pin that HOME binding).
+// a tool installed there is the one that runs, ahead of a same-named one elsewhere, and it lives in HOME.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';

@@ -80,149 +80,13 @@ const projectText = {
 // pf trims a name and an address and refuses a blank one: such a list is shown read-only (reposBlock).
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
-// The host's built-in AIHub (workstation/service/host-aihub.ts, GET/POST /api/host/aihub). `reset({ aihub })` takes
-// `{ view, refuse?, slow?, settings? }`: `view` the route's answer as it starts (supported, identity, enabled, state, …);
-// `refuse` `{ <action>? }` each `{ code, running?, pending? }` answered 409 once; dev.31's restore, delete and purge
-// (their keys matched as the route matches them) move the store into quarantine (an aside answered with the view),
-// empty the snapshots, or drop the named quarantine entries; `slow` a start answers 202 and runs
-// until /__fixture/aihub `{ settle: true }`. Without `aihub` the route answers 404, as a host before it. `settings` (any
-// reset) answers GET /api/settings as the station's settings read (cells, canAddCells, issues); without it, a host with
-// no AIHub yet (`{ cells: [] }`).
-const aihubAdmin = { userId: 'usr_owner', displayName: '张三', login: 'zhang' };
-const aihubText = {
-  'aihub-busy': (body) => `内置 AIHub 还有 ${body.running ?? 0} 个运行中、${body.pending ?? 0} 个待办的工单，停止会打断它们。请等它们结束后再停止。`,
-  'aihub-default-cell-taken': () => '默认连接已指向另一个 AIHub，请先把它改成命名 AIHub，再启动内置 AIHub。',
-};
-function createAihub(options, settings) {
-  const view = options && { snapshots: [], dataPath: null, enabled: false, state: 'disabled', supported: true, ...structuredClone(options.view ?? {}) };
-  const refuse = structuredClone(options?.refuse ?? {});
-  const send = (response, value, status = 200) => {
-    response.writeHead(status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(value));
-    return true;
-  };
-  // The default Cell follows the hub: it becomes the built-in AIHub at its first start, serving while it runs.
-  const follow = () => {
-    const cell = settings?.cells?.find(row => row.id === 'default');
-    if (!cell || !view) return;
-    if (view.state === 'running' || view.state === 'starting' || view.state === 'stopped') cell.identity = 'builtin';
-    cell.state = view.state === 'running' ? 'serving' : 'degraded';
-  };
-  function settle() {
-    if (!view) return;
-    delete view.pending;
-    Object.assign(view, { enabled: true, state: 'running', identity: 'builtin', admin: view.admin ?? aihubAdmin });
-    follow();
-  }
-  function route(request, response, method, input) {
-    if (!view) return send(response, { error: 'Not found.' }, 404);
-    if (method === 'GET') return send(response, view);
-    if (method !== 'POST') return send(response, { error: 'Method not allowed.' }, 405);
-    const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
-    if (request.headers.origin !== own) return send(response, { error: 'Workstation Origin required.', ok: false, outcome: 'refused' }, 403);
-    const action = input?.action;
-    const keys = Object.keys(input ?? {}).sort().join(',');
-    const valid = (['start', 'stop', 'delete'].includes(action) && keys === 'action') ||
-      (action === 'restore' && keys === 'action,snapshot' && typeof input.snapshot === 'string') ||
-      (action === 'purge' && keys === 'action,names' && Array.isArray(input.names) && input.names.length > 0);
-    if (!valid) return send(response, { error: 'Expected action start, stop, delete, restore or purge.', ok: false, outcome: 'refused' }, 400);
-    if (view.pending) return send(response, { error: '内置 AIHub 正在启动，请等它结束。', code: 'operation-in-progress' }, 409);
-    if (action === 'start' && view.identity === 'foreign') refuse.start ??= { code: 'aihub-default-cell-taken' };
-    const refusal = refuse[action];
-    if (refusal) {
-      delete refuse[action];
-      return send(response, { error: aihubText[refusal.code]?.(refusal) ?? `内置 AIHub 未能${action === 'start' ? '启动' : '停止'}（${refusal.code}）。`,
-        ...refusal }, 409);
-    }
-    delete view.refused;
-    if (action === 'restore' || action === 'delete') {
-      const aside = action === 'restore' ? `20261205T010203Z-before-${input.snapshot}` : '20261205T010204Z-deleted';
-      view.quarantine = [...view.quarantine ?? [], { name: aside, createdAt: '2026-12-05T01:02:03Z' }];
-      if (action === 'delete') view.snapshots = [];
-      return send(response, { ...view, aside });
-    }
-    if (action === 'purge') {
-      view.quarantine = (view.quarantine ?? []).filter(item => !input.names.includes(item.name));
-      if (!view.quarantine.length) delete view.quarantine;
-      return send(response, view);
-    }
-    if (action === 'stop') {
-      Object.assign(view, { enabled: false, state: 'stopped' });
-      follow();
-      return send(response, view);
-    }
-    if (options.slow) {
-      Object.assign(view, { pending: 'start', enabled: true, state: 'starting' });
-      return send(response, view, 202);
-    }
-    settle();
-    return send(response, view);
-  }
-  return { route, settle, running: () => view?.state === 'running' && !view.pending, view: () => view };
-}
-
-// 设置 → 常规 → 对外访问 (the station's GET/POST /api/host/remote). `reset({ remote })` takes `{ view, refuse? }`: `view` the
-// route's answer as it starts (state, enabled, hostname, allowTailnet, …); `refuse` `{ <action>: { code, error?, detail? } }`
-// each answered 409 once. A POST moves the view one step, as the route does: enable installs (no `installed`), starts
-// (a kept login) or waits for the login; cancel and disable turn it off keeping the login, logout also forgets it;
-// relogin waits for a login; update installs the latest; access sets allowTailnet. POST /__fixture/remote `{ view }`
-// merges into the view (null drops a field), as the host's own progress would; GET answers `{ view, posts }`. Without
-// `remote` the route answers 404, as a host before it.
-const remoteLoginUrl = 'https://login.tailscale.com/a/1f2e3d4c5b6a';
-const remoteActions = new Set(['enable', 'disable', 'logout', 'relogin', 'cancel', 'update', 'access']);
-const remoteHostname = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
-function createRemote(options) {
-  const view = options && { state: 'off', enabled: false, hostname: 'polyforge', allowTailnet: false, ...structuredClone(options.view ?? {}) };
-  const refuse = structuredClone(options?.refuse ?? {});
-  const posts = [];
-  const send = (response, value, status = 200) => {
-    response.writeHead(status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(value));
-    return true;
-  };
-  const drop = (...fields) => { for (const field of fields) delete view[field]; };
-  const downloading = kind => ({ kind, step: 'download', version: view.latest ?? '1.104.7', download: { received: 12_582_912, total: 41_386_551 }, elapsedMs: 2000 });
-  function route(request, response, method, input) {
-    if (!view) return send(response, { error: 'Not found.' }, 404);
-    if (method === 'GET') return send(response, view);
-    if (method !== 'POST') return send(response, { error: 'Method not allowed.' }, 405);
-    const own = `${request.socket.encrypted ? 'https' : 'http'}://${request.headers.host}`;
-    if (request.headers.origin !== own) return send(response, { error: 'Workstation Origin required.', ok: false, outcome: 'refused' }, 403);
-    const action = input?.action;
-    if (!remoteActions.has(action)) return send(response, { error: 'Expected a 对外访问 action.' }, 400);
-    posts.push(structuredClone(input));
-    const refusal = refuse[action];
-    if (refusal) {
-      delete refuse[action];
-      return send(response, { error: `对外访问未能完成（${refusal.code}）。`, ...refusal }, 409);
-    }
-    if (view.state === 'unsupported') return send(response, { error: 'Not supervised.', code: view.reason ?? 'not-supervised' }, 409);
-    if (action === 'enable') {
-      if (!remoteHostname.test(input.hostname ?? '')) return send(response, { error: 'Invalid hostname.', code: 'tailscale-hostname-invalid' }, 400);
-      drop('job', 'authUrl', 'reason', 'detail');
-      Object.assign(view, { enabled: true, hostname: input.hostname });
-      if (!view.installed) Object.assign(view, { state: 'installing', job: downloading('install') });
-      else if (view.login) view.state = 'starting';
-      else Object.assign(view, { state: 'waiting-login', authUrl: remoteLoginUrl });
-    } else if (action === 'disable' || action === 'cancel' || action === 'logout') {
-      drop('job', 'authUrl', 'adminUrl', 'reason', 'detail');
-      if (action === 'logout') drop('login', 'address', 'keyExpiry');
-      Object.assign(view, { enabled: false, state: 'off' });
-    } else if (action === 'relogin') {
-      drop('reason', 'detail');
-      Object.assign(view, { state: 'waiting-login', authUrl: remoteLoginUrl });
-    } else if (action === 'update') {
-      Object.assign(view, { state: 'installing', job: downloading('update') });
-    } else view.allowTailnet = input.allowTailnet === true;
-    return send(response, view);
-  }
-  function patch(input) {
-    for (const [field, value] of Object.entries(input?.view ?? {})) {
-      if (value === null) delete view[field];
-      else view[field] = structuredClone(value);
-    }
-  }
-  return { route, patch, read: () => ({ view, posts }) };
+// The host's built-in AIHub as the station's reads see it (workstation/service/host-aihub.ts): `reset({ aihub })` takes
+// `{ view }`, its state (state, pending?) the workspace index and the projects read carry. `settings` (any reset) answers
+// GET /api/settings as the station's settings read (cells, canAddCells, issues); without it, a host with no AIHub yet
+// (`{ cells: [] }`).
+function createAihub(options) {
+  const view = options && { state: 'disabled', ...structuredClone(options.view ?? {}) };
+  return { running: () => view?.state === 'running' && !view.pending, view: () => view };
 }
 
 // `created(profile, name)`: a project created in the built-in AIHub's Cell, so the workspace routes (another fake of
@@ -450,54 +314,6 @@ function createProjectsHub(options = {}, aihub, created) {
   return { route, usersRoute, mutate };
 }
 
-// 数据迁移 (workstation/service/import-v02-upload.ts): `reset({ migration })` takes `{ kit?: null | {url, sha256, size},
-// dropped?: { <workspace path>: [package names] }, noHarness? }`. GET /api/import-v02/kit answers the published export
-// skill (null: none) and the contract; POST /api/import-v02/import takes the one package dropped into the workspace's
-// v02-import/ (none or several refused with the service's codes and sentences) and opens the import conversation as the
-// host does. POST /__fixture/migration `{ dropped }` replaces what lies in the workspaces' v02-import/ (the owner copied a
-// package there); GET answers the requests the routes took.
-const migrationSha = '3e43dcb3'.repeat(8);
-function createMigration(options = {}, spaces, startSession) {
-  const kit = options.kit === null ? null
-    : { url: `https://polyforge.silgrid.ai/export-v02/${migrationSha}.tar`, sha256: migrationSha, size: 107_520, ...(options.kit ?? {}) };
-  let dropped = structuredClone(options.dropped ?? {});
-  const requests = [];
-  const send = (response, value, status = 200) => {
-    response.writeHead(status, { 'content-type': 'application/json' });
-    response.end(JSON.stringify(value));
-    return true;
-  };
-  function route(response, method, pathname, input) {
-    if (pathname !== '/api/import-v02/kit' && pathname !== '/api/import-v02/import') return false;
-    requests.push({ method, path: pathname, body: input ?? null });
-    if (pathname === '/api/import-v02/kit') {
-      if (method !== 'GET') return send(response, { error: 'Method not allowed.' }, 405);
-      return send(response, { contract: 'pf-v02-export/2', kit });
-    }
-    if (method !== 'POST') return send(response, { error: 'Method not allowed.' }, 405);
-    const workspace = spaces.list.find(item => item.path === input?.workspace);
-    if (!workspace) return send(response, { error: '工作空间未登记。', code: 'workspace-missing' }, 404);
-    const names = dropped[workspace.path] ?? [];
-    if (!names.length) return send(response, { error: 'v02-import/ 里没有数据包：请把导出的 .tar.gz 放进去再点「导入」。', code: 'no-package' }, 409);
-    if (names.length > 1) {
-      return send(response, { error: `v02-import/ 里有 ${names.length} 个数据包（${names.join('、')}），请只留要导入的那一个。`, code: 'several-packages',
-        packages: names }, 409);
-    }
-    const importId = createHash('sha256').update(names[0]).digest('hex');
-    const pkg8 = importId.slice(0, 8);
-    dropped[workspace.path] = [];
-    const landed = { importId, dir: `v02-import/${pkg8}`, importJson: `v02-import/${pkg8}/import.json`,
-      package: { path: `v02-import/${pkg8}/package/${names[0]}`, name: names[0], size: 2_048, sha256: importId } };
-    if (options.noHarness) return send(response, { import: landed, duplicate: false, session: { error: '主机上没有可用的 Harness（Pi 或 Claude Code），未能新建对话。' } });
-    const title = `导入 v0.2 数据 · ${pkg8}`;
-    return send(response, { import: landed, duplicate: false, session: { id: startSession(workspace.path, title, pkg8), title, harness: 'pi' } });
-  }
-  function control(input) {
-    if (input?.dropped) dropped = structuredClone(input.dropped);
-  }
-  return { route, control, read: () => ({ requests: structuredClone(requests) }) };
-}
-
 /**
  * The renderer as the Playwright web server built it (playwright.config.ts CLIENT_FIXTURE_ASSETS), for a spec's own
  * fixture server: built once per run, before any spec, so no spec's hook builds it again.
@@ -512,8 +328,6 @@ export function createFixture({ tls, assets } = {}) {
   const makeServer = tls ? listener => httpsServer(tls, listener) : httpServer;
   let projectsHub; // 设置 → 项目 (createProjectsHub)
   let aihub, settingsRead; // the built-in AIHub (createAihub, when a test gives it) and GET /api/settings
-  let remote; // 设置 → 常规 → 对外访问 (createRemote)
-  let migration; // 数据迁移 (createMigration)
   let rows, streams, calls, next, reject, eventFailures, offline, losePrompt, loseAnswer, startFails, lagEcho;
   let butler, job, jobMode, harnesses, harnessRegistry, clientState, spaces, stationIssue, deleteRefusals, background, detachable;
   let workItemPage; // rows a page of the work-item list (`workItemPage`, default 50)
@@ -570,16 +384,7 @@ export function createFixture({ tls, assets } = {}) {
     }
     spaces = fixtureWorkspaces(options.workspaces);
     settingsRead = structuredClone(options.settings ?? { cells: [] });
-    aihub = createAihub(options.aihub, settingsRead);
-    remote = createRemote(options.remote);
-    // An import starts its conversation as the host does: a session in the workspace, listed with its first message.
-    migration = createMigration(options.migration, spaces, (cwd, title, pkg8) => {
-      const id = `fixture-${++next}`;
-      const now = Date.now();
-      rows.set(id, { id, harness: 'pi', name: title, cwd, context: [user(`用 import-v02 skill 导入 v02-import/${pkg8}/import.json`)], running: false,
-        lastMessageAt: now, counted: 1, seenAt: now, archived: false });
-      return id;
-    });
+    aihub = createAihub(options.aihub);
     projectsHub = createProjectsHub(options.projects, aihub, (profile, name) => {
       spaces.known.add(name);
       if (Array.isArray(spaces.candidates[profile])) spaces.candidates[profile].push({ name });
@@ -735,8 +540,7 @@ export function createFixture({ tls, assets } = {}) {
         lastEvent: null, lastExit: null }));
     const { writes = { count: 0 }, ...flags } = debugOptions.holds ?? {};
     const holds = { writes: { count: writes.count, oldest: writes.oldestAgeMs === undefined ? null : { route: '/api/agent/:id', since: now - writes.oldestAgeMs } },
-      harnesses: false, terminals: running > 0, claudeAccount: false, github: false, remote: false, containers: false,
-      systemPackages: false, rebuild: false, ...flags };
+      harnesses: false, terminals: running > 0, claudeAccount: false, github: false, ...flags };
     return { version: 2, now, service: { startedAt: now - 3_600_000, maintenance: false }, holds,
       streams: { max: 64, heartbeatMs: 2_000, maxQueuedBytes: 4 * 1024 * 1024, total: mine.length, others: 0, opened: pageSerial, refused: 0, cut: 0, mine },
       terminals: { running, detached: 0, max: 8 }, sessions: { rows: sessions, omitted: 0 } };
@@ -1182,23 +986,10 @@ export function createFixture({ tls, assets } = {}) {
         emit(input.id, { type: 'background_task', ...input.task });
         return json(response, { ok: true });
       }
-      // A slow start of the built-in AIHub ends (`{ settle: true }`).
-      // The host's own progress on 对外访问 (`{ view }` merged), and what the page asked of it.
-      if (pathname === '/__fixture/remote' && method === 'POST') {
-        remote?.patch(input);
-        return json(response, { ok: true });
-      }
-      if (pathname === '/__fixture/remote' && method === 'GET') return json(response, remote?.read() ?? null);
-      if (pathname === '/__fixture/aihub' && method === 'POST') {
-        if (input?.settle) aihub.settle();
-        return json(response, { ok: true });
-      }
       if (pathname === '/__fixture/projects' && method === 'POST') {
         projectsHub.mutate(input ?? {});
         return json(response, { ok: true });
       }
-      if (pathname === '/__fixture/migration' && method === 'POST') { migration.control(input); return json(response, { ok: true }); }
-      if (pathname === '/__fixture/migration' && method === 'GET') return json(response, migration.read());
       if (pathname === '/__fixture/outage' && method === 'POST') {
         offline = input.offline;
         if (input.missedText) rows.get(input.id).context.push(assistant(input.missedText));
@@ -1207,8 +998,6 @@ export function createFixture({ tls, assets } = {}) {
       if (pathname.startsWith('/api/')) {
         // The call trace records the workstation commands; saving UI state is not one of them.
         if (pathname !== '/api/client-state') calls.push({ method, pathname, type: input?.type, harness: input?.harness, action: input?.action,
-          ...(pathname === '/api/host/aihub' && input?.snapshot !== undefined ? { snapshot: input.snapshot } : {}),
-          ...(pathname === '/api/host/aihub' && input?.names !== undefined ? { names: input.names } : {}),
           ...(input?.editOf !== undefined ? { editOf: input.editOf } : {}),
           ...(pathname.startsWith('/api/stream/') ? { session: input?.session, channel: input?.channel } : {}),
           ...(input?.type === 'extension_ui_response' ? { answer: input } : {}) });
@@ -1310,20 +1099,6 @@ export function createFixture({ tls, assets } = {}) {
             steps: [{ name: 'build', status: 'in_progress' }, { name: 'review', status: 'queued' }],
           } });
         }
-        if (migration.route(response, method, pathname, input)) return;
-        // 「⋯ → 导出」 (workstation/service/import-v02-upload.ts): the host opens the export conversation in the workspace.
-        if (pathname === '/api/import-v02/export' && method === 'POST') {
-          const workspace = spaces.list.find(item => item.path === input?.workspace);
-          if (!workspace) return json(response, { ok: false, error: 'Workspace not found.' }, 404);
-          const id = `fixture-${++next}`;
-          const now = Date.now();
-          const title = `导出数据 · ${workspace.name}`;
-          rows.set(id, { id, harness: 'pi', name: title, cwd: workspace.path, context: [user(`用 export-v02 skill 导出当前工作空间 ${workspace.path}`)], running: false,
-            lastMessageAt: now, counted: 1, seenAt: now, archived: false });
-          return json(response, { session: { id, title, harness: 'pi' } });
-        }
-        if (pathname === '/api/host/aihub') return aihub.route(request, response, method, input);
-        if (pathname === '/api/host/remote') return remote.route(request, response, method, input);
         if (pathname === '/api/settings' && method === 'GET') return json(response, settingsRead);
         if (pathname === '/api/settings/projects' || pathname.startsWith('/api/settings/projects/')) {
           return projectsHub.route(request, response, method, pathname, searchParams, input);

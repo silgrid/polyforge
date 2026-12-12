@@ -5,12 +5,8 @@ import type {
   ClientAppBridge, ClientWorkstation, ClientWorkstations, RemoteInstall, SshFailure, WorkstationFailure, WorkstationResult,
 } from '../shared/client-app-bridge.ts';
 
-type InstallerSource = Awaited<ReturnType<ClientWorkstations['installerSource']>>;
-
-const members = ['list', 'refresh', 'onChange', 'generateKey', 'test', 'add', 'open', 'update', 'remove', 'signInAgain',
-  'installerSource'] as const satisfies readonly (keyof ClientWorkstations)[];
-const remoteMembers = ['identity', 'targets', 'connect', 'precheck', 'hosts', 'installDocker', 'connectExisting', 'startExisting',
-  'install', 'cancel', 'updateResources', 'onEvent', 'close'] as const satisfies readonly (keyof RemoteInstall)[];
+const members = ['list', 'refresh', 'onChange', 'generateKey', 'test', 'add', 'open', 'update', 'remove', 'signInAgain'] as const satisfies readonly (keyof ClientWorkstations)[];
+const remoteMembers = ['identity', 'targets', 'connect', 'close'] as const satisfies readonly (keyof RemoteInstall)[];
 
 /**
  * The app's bridge on this page, any version: the Mac app's, or a phone app's (Android, iPhone: platform, onBack, reauth,
@@ -26,11 +22,7 @@ export function workstationsBridge(): ClientWorkstations | undefined {
   return bridge && members.every(name => typeof bridge[name] === 'function') ? bridge : undefined;
 }
 
-/**
- * Installing a remote host over SSH, when the Mac app offers all of it; undefined in an older app and a browser, where
- * 「新建 Docker 主机」 keeps the copied install command only. The older app (0.3.0 dev builds before the SSH wizard) is a
- * transition: 删除条件：v0.3.0 正式版发布时删除（owner 2026-12-02，Q1）.
- */
+/** Logging in to a server over SSH, when the Mac app offers it; undefined in a browser. */
 export function remoteInstallBridge(): RemoteInstall | undefined {
   const bridge = clientApp()?.remoteInstall;
   return bridge && remoteMembers.every(name => typeof bridge[name] === 'function') ? bridge : undefined;
@@ -47,7 +39,7 @@ export async function settle<T extends object>(run: () => Promise<WorkstationRes
   try { return await run(); } catch (error) { return bridgeFailure(error); }
 }
 
-/** An SSH install call whose rejection comes back as a failure with the sentence only ('remote-failed'). */
+/** An SSH call whose rejection comes back as a failure with the sentence only ('remote-failed'). */
 export async function settleRemote<T>(run: () => Promise<T>): Promise<T | SshFailure> {
   try { return await run(); } catch (error) { return { ok: false, code: 'remote-failed', message: bridgeFailure(error).message }; }
 }
@@ -58,8 +50,6 @@ export type ClientHosts = {
   rows?: readonly ClientWorkstation[];
   /** The host this window shows. */
   current?: ClientWorkstation;
-  /** Where 「新建 Docker 主机」 downloads the installer; null hides that mode, undefined while it is read. */
-  installer?: InstallerSource;
   /** The host being opened; the other rows wait meanwhile. */
   opening?: ClientWorkstation;
   /** True while the shown host signs in again. */
@@ -72,12 +62,6 @@ export type ClientHosts = {
   open(row: ClientWorkstation): Promise<WorkstationResult | undefined>;
   /** Signs this window's host in again with its saved key; on success the main process reloads the page. */
   signInAgain(): Promise<WorkstationResult | undefined>;
-  /**
-   * Removes the shown remote host after the window has switched to 本机 (ClientWorkstations.removeCurrent), as the
-   * page's one switch: the menu says 本机 is opening meanwhile. Undefined in an app without it (dev.25 and older) or
-   * without 本机; the function answers undefined while another switch or sign-in runs.
-   */
-  removeCurrent?: () => Promise<WorkstationResult | undefined>;
 };
 
 /**
@@ -99,22 +83,10 @@ function subscribePending(listener: () => void) {
   return () => { pendingListeners.delete(listener); };
 }
 
-/**
- * An installer this page can install with: from dev.26 on the app names its sha256 (the install command checks it and
- * the installer takes no --version). A Mac app before dev.26 names none: its installer pulled from ghcr.io, which this
- * page's commands no longer support, so 「新建 Docker 主机」 is hidden there (the 「更新 Mac 应用」 path).
- */
-export function usableInstaller(source: unknown): InstallerSource {
-  const value = source as Partial<NonNullable<InstallerSource>> | null;
-  return value && typeof value.url === 'string' && typeof value.version === 'string' && typeof value.sha256 === 'string' &&
-    /^[0-9a-f]{64}$/.test(value.sha256) ? value as NonNullable<InstallerSource> : null;
-}
-
 /** The host list, kept current through onChange; undefined without the bridge. */
 export function useClientWorkstations(): ClientHosts | undefined {
   const [bridge] = useState(workstationsBridge);
   const [rows, setRows] = useState<readonly ClientWorkstation[]>();
-  const [installer, setInstaller] = useState<InstallerSource>();
   const { opening, signingIn } = useSyncExternalStore(subscribePending, () => pending);
 
   useEffect(() => {
@@ -127,7 +99,6 @@ export function useClientWorkstations(): ClientHosts | undefined {
     });
     // A change pushed while the first list was on its way is newer than that list.
     bridge.list().then(next => { if (active && !changed) setRows(next); }, error => console.error('Cannot list the hosts:', error));
-    bridge.installerSource().then(source => { if (active) setInstaller(usableInstaller(source)); }, () => { if (active) setInstaller(null); });
     return () => { active = false; stop(); };
   }, [bridge]);
 
@@ -152,15 +123,6 @@ export function useClientWorkstations(): ClientHosts | undefined {
   }, [bridge]);
 
   const current = rows?.find(row => row.current);
-  const local = rows?.find(row => row.local);
-  const removeCurrent = useCallback(async () => {
-    if (!bridge?.removeCurrent || !current || current.local || !local || busy()) return undefined;
-    setPending({ opening: local, signingIn: false });
-    try { return await settle(() => bridge.removeCurrent!(current.id)); }
-    finally { setPending({ signingIn: false }); }
-  }, [bridge, current, local]);
-
   if (!bridge) return undefined;
-  const removable = typeof bridge.removeCurrent === 'function' && current && !current.local && local;
-  return { bridge, rows, current, installer, opening, signingIn, refresh, open, signInAgain, ...(removable && { removeCurrent }) };
+  return { bridge, rows, current, opening, signingIn, refresh, open, signInAgain };
 }

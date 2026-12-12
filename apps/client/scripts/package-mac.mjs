@@ -1,9 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
-import { accessSync, constants, copyFileSync, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { KIRI_ARCHIVE, KIRI_VERSION, MIN_BASE_LEVEL } from '../src/main/kiri-pin.mjs';
+import { accessSync, constants, linkSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { buildDmg, dmgContents, dmgTools, fileSha256, sameTree, treeOf } from './mac-dmg.mjs';
 
 const run = (command, args) => execFileSync(command, args, { stdio: 'inherit' });
@@ -38,46 +35,17 @@ if (!macOS) accessSync(resolve(rcodesign), constants.X_OK);
 // The DMG beside the zip (mac-dmg.mjs): hdiutil on macOS, PF_DMG_TOOLS on Linux.
 const dmgTool = dmgTools(process.env, process.platform);
 
-// The local host's files: start.mjs and the Kiri runtime, with release.json naming this release (the version the menu's
-// 「检查更新…」 compares, src/main/channel.ts appRelease) and the lowest base level the app runs (kiri-pin.mjs). No host
-// image (MACSPLIT, dev.31): the app downloads the channel's base/arm64 on its first start and on 「升级镜像」
-// (src/main/host-base.ts), and the seedless image downloads the channel's Bundle in turn, so the first launch needs the
-// network. Without PF_KIRI_RUNTIME_ARCHIVE and PF_APP_RELEASE the package has no local host.
-const runtimeArchive = process.env.PF_KIRI_RUNTIME_ARCHIVE;
+// release.json names this release: the version the menu's 「检查更新…」 compares (src/main/channel.ts appRelease).
+// Without PF_APP_RELEASE the package has no update check.
 const appRelease = process.env.PF_APP_RELEASE;
-if (!appRelease !== !runtimeArchive) throw new Error('PF_APP_RELEASE and PF_KIRI_RUNTIME_ARCHIVE go together.');
 if (appRelease !== undefined && !/^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(-[0-9A-Za-z-]+(\.[0-9A-Za-z-]+)*)?$/.test(appRelease)) {
-  throw new Error('PF_APP_RELEASE must be a release version such as 0.3.0-dev.31.');
-}
-// PF_APP_DEV=1 makes a 开发版 app (the dev channel's package): release.json `dev`, which the app keeps from its first
-// start on (src/main/channel.ts readAppEdition). Required with PF_APP_RELEASE so no package is one by accident.
-const appDev = process.env.PF_APP_DEV;
-if (appRelease !== undefined && appDev !== '0' && appDev !== '1') throw new Error('PF_APP_DEV must be 0 or 1 with PF_APP_RELEASE.');
-const kiriFiles = runtimeArchive ? [[fileURLToPath(new URL('../../workstation/kiri/start.mjs', import.meta.url)), 'start.mjs']] : [];
-const runtime = runtimeArchive ? {
-  version: KIRI_VERSION,
-  archive: KIRI_ARCHIVE,
-  sha256: '932badac44bbfa879f0260ccabff5c28314916e2b87ff7d2fab304363ba5a8c1',
-} : undefined;
-if (runtime && runtimeArchive) {
-  const archive = resolve(runtimeArchive);
-  if (!lstatSync(archive, { throwIfNoEntry: false })?.isFile() ||
-      createHash('sha256').update(readFileSync(archive)).digest('hex') !== runtime.sha256) {
-    throw new Error('Kiri ARM64 archive must match the pinned upstream SHA-256.');
-  }
-  // Keep the signed upstream bundle in its original archive. The outer
-  // application signature seals the archive without re-signing Kiri itself.
-  kiriFiles.push([archive, runtime.archive]);
-}
-for (const [source] of kiriFiles) {
-  if (!lstatSync(source, { throwIfNoEntry: false })?.isFile()) throw new Error(`Missing Kiri file: ${source}`);
+  throw new Error('PF_APP_RELEASE must be a release version such as 0.3.0-rc.5.');
 }
 
 const { version, build: { productName } } = JSON.parse(readFileSync('package.json', 'utf8'));
 // electron-builder names the bundle after build.productName (also the Dock name and CFBundleName).
 const appName = `${productName}.app`;
-const variant = runtime ? '-kiri-bundled' : '';
-const stem = `polyforge-client_${version}_mac_arm64${variant}-${identity ? 'signed' : 'adhoc'}`;
+const stem = `polyforge-client_${version}_mac_arm64-${identity ? 'signed' : 'adhoc'}`;
 const artifact = `${stem}.zip`;
 const dmgArtifact = `${stem}.dmg`;
 const files = [artifact, `${artifact}.blockmap`, dmgArtifact, `${dmgArtifact}.sha256`];
@@ -97,22 +65,11 @@ const stage = mkdtempSync(join(realpathSync('.cache'), 'mac-package-'));
 const app = join(stage, 'mac-arm64', appName);
 const resources = join(app, 'Contents', 'Resources');
 const builderArgs = ['--arm64', '--publish', 'never', `--config.directories.output=${stage}`, `--config.mac.artifactName=${artifact}`];
-if (runtime) builderArgs.push('--config.mac.minimumSystemVersion=14.0');
 
 try {
   run('npm', ['run', 'build']);
   run('electron-builder', ['--mac', 'dir', ...builderArgs]);
-  if (kiriFiles.length) {
-    const kiri = join(resources, 'kiri');
-    mkdirSync(kiri);
-    for (const [source, name] of kiriFiles) {
-      mkdirSync(dirname(join(kiri, name)), { recursive: true });
-      copyFileSync(source, join(kiri, name), constants.COPYFILE_FICLONE);
-    }
-    if (runtime) writeFileSync(join(kiri, 'runtime.json'), JSON.stringify(runtime) + '\n', { flag: 'wx' });
-    writeFileSync(join(kiri, 'release.json'), JSON.stringify({ version: appRelease, minBaseLevel: MIN_BASE_LEVEL, dev: appDev === '1' }) + '\n',
-      { flag: 'wx' });
-  }
+  if (appRelease) writeFileSync(join(resources, 'release.json'), JSON.stringify({ version: appRelease }) + '\n', { flag: 'wx' });
 
   // Sign the finished bundle after electron-builder has applied all packaging changes.
   if (identity) {
