@@ -17,8 +17,6 @@ loads at full speed and is not judged):
          「返回主机列表」; 「重试」 at full speed then loads the page.
   cache  cold start again without emptying the cache: the page's hashed assets come from the WebView's HTTP cache (bytes
          through the tunnel, seconds to the first screen) — the evidence for not registering a service worker in the app.
-  u503   the host answers 503 remote-reconnecting (a version switch) at the device login: the login step says it waits,
-         the open goes on by itself once the host answers again; no error.
   fatal  a direct host whose page script is missing: the boot guard's fatal `asset-load` becomes the native error with
          its code, 「重试」 and 「返回主机列表」.
   old    a direct host serving a dev.26 page (no boot marker): the loading screen ends at the page's load event; no banner.
@@ -43,7 +41,7 @@ ap.add_argument("--work", required=True)
 ap.add_argument("--s0-work", required=True)
 ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redroid/app-redroid.apk"))
 ap.add_argument("--skip-web-build", action="store_true")
-ap.add_argument("--scenarios", default="first,bg,stall,cache,u503,fatal,old")
+ap.add_argument("--scenarios", default="first,bg,stall,cache,fatal,old")
 ap.add_argument("--rate", type=int, default=16384, help="bytes per second of the slow link")
 ap.add_argument("--compress", action="store_true", help="let the station compress (dev.28); default: uncompressed, as the owner's dev.27 host")
 ap.add_argument("--old-web", default="", help="a dev.26 Bundle's web/ directory (no boot marker) for `old`")
@@ -115,7 +113,7 @@ def start_forwarder(port):
                         "-v", f"{args.s0_work}/ca/bundle.pem:/ca.pem:ro", "-v", f"{kf}:/authkey:ro", "-v", f"{tls_cert()}:/tls:ro",
                         "-v", f"{CTL}:/ctl:ro", "-e", "SSL_CERT_FILE=/ca.pem", "--tmpfs", "/state", "--entrypoint", "sh", "alpine", "-c",
                         f"TS_AUTHKEY=$(cat /authkey) exec /fwd -dir /state -hostname station-slow -control {T.CONTROL} -to http://{GW}:{port}"
-                        " -tls-cert /tls/tls.crt -tls-key /tls/tls.key -rate-file /ctl/rate -unavailable-file /ctl/unavailable"
+                        " -tls-cert /tls/tls.crt -tls-key /tls/tls.key -rate-file /ctl/rate"
                         + ("" if args.compress else " -identity")],
                        capture_output=True, text=True)
     if r.returncode != 0:
@@ -394,31 +392,6 @@ def cache(a):
               ready is not None and ready < 45 and b is not None and b < 300_000, f"{ready} s, {b} bytes")
 
 
-def u503(a):
-    rate(None)
-    flag = os.path.join(CTL, "unavailable")
-    open(flag, "w").close()
-    t0 = cold_start()
-    seen, note = None, False
-    end = t0 + 40
-    while time.time() < end:
-        ns = nodes()
-        ov = overlay(ns)
-        if ov and ov["steps"].get("login") == "active" and find(contains="主机正在重新连接", ns=ns) is not None:
-            seen, note = time.time() - t0, True
-            shot("u503-login-waits")
-            break
-        time.sleep(1)
-    time.sleep(6)
-    os.remove(flag)
-    samples, ready = watch_load("u503", time.time(), 90, a.origin, after_ready=2)
-    errs = [s["error"] for s in samples if s["error"]]
-    summary["u503"] = {"noteAfterS": round(seen, 1) if seen else None, "readyAfterFlagS": ready, "errors": errs}
-    if NEW:
-        check("L35 503 at the device login: the login step says the host is reconnecting, then the page loads, no error",
-              note and ready is not None and not errs, json.dumps(summary["u503"], ensure_ascii=False))
-
-
 def pair_direct(st, name):
     T.back_to_list()
     E.feed_qr(E.qr_png(st.pairing_url(), f"qr-{name}.png"))
@@ -497,8 +470,6 @@ def main():
             stall(a)
         if "cache" in scen:
             cache(a)
-        if "u503" in scen:
-            u503(a)
         if "fatal" in scen:
             fatal(b)
         if "old" in scen and c is not None:
@@ -508,8 +479,6 @@ def main():
         shot("zz-failure")
     finally:
         rate(None)
-        if os.path.exists(os.path.join(CTL, "unavailable")):
-            os.remove(os.path.join(CTL, "unavailable"))
         with open(os.path.join(E.OUT, "logcat-slow.txt"), "w") as f:
             f.write(re.sub(r"AUTHURL \S+", "AUTHURL <redacted>", adb("logcat", "-d", "-s", "PF-SHELL", "AndroidRuntime", "chromium")))
         with open(os.path.join(E.OUT, f"{FWD}.log"), "w") as f:

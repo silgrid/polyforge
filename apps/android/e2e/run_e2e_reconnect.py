@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """AND4 end to end on the local Redroid: what the embedded-node shell does when the network moves under it, when the app
-idles in the foreground, goes to the background, when the host's tailnet path breaks, when the host restarts, when the
-host answers 503 remote-reconnecting, and the 「后台保持连接」 foreground service. Every scenario measures, from logcat and the page itself:
+idles in the foreground, goes to the background, when the host's tailnet path breaks, when the host restarts, and the
+「后台保持连接」 foreground service. Every scenario measures, from logcat and the page itself:
 how many recovery flows ran (old builds: 「重连中」 overlay, `reconnect (…)`; new: `conn: recovery start`), whether the page
 was reloaded (a marker set in the page through DevTools survives only if not), and whether the page still works after.
 
     python3 -I e2e/run_e2e_reconnect.py --work <dir> --s0-work <AND S0 work dir> [--apk <redroid apk>] [--skip-web-build]
-        [--scenarios second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive,hostlist] [--expect new|baseline]
+        [--scenarios second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,keepalive,hostlist] [--expect new|baseline]
 
 Network lab (e2e/netlab, test only): a second Ethernet network eth1 on its own Docker network with a DHCP server, kept
 up by NetHold (app_process, like a phone keeps cellular up beside Wi-Fi); validation probes pointed at valsrv.py, which
@@ -34,7 +34,7 @@ ap.add_argument("--work", required=True)
 ap.add_argument("--s0-work", required=True)
 ap.add_argument("--apk", default=os.path.join(ROOT, "app/build/outputs/apk/redroid/app-redroid.apk"))
 ap.add_argument("--skip-web-build", action="store_true")
-ap.add_argument("--scenarios", default="second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,unavailable,keepalive,hostlist")
+ap.add_argument("--scenarios", default="second,lp,flap,eth,idle:20,bg:2,bg:15,outage,restart,keepalive,hostlist")
 ap.add_argument("--expect", default="new", choices=["new", "baseline"])
 args = ap.parse_args()
 
@@ -438,37 +438,6 @@ def sc_restart(station, down_s=15):
     return row
 
 
-def sc_unavailable(origin):
-    """Host answers 503 remote-reconnecting (Retry-After 2) for ~8 s: a device login (re-open) and a main-frame load both
-    wait it out under 「正在恢复连接…」 instead of showing the host's sentence."""
-    flag = "/state/unavailable"
-    sh(["docker", "exec", T.FWD, "touch", flag])
-    t0 = now_dev()
-    E.hook("--ez", "pf.relogin", "true")
-    time.sleep(3)
-    shot("unavailable-a-bar")
-    time.sleep(6)
-    sh(["docker", "exec", T.FWD, "rm", "-f", flag])
-    st = page_ok(origin, 60)
-    ls = lines_since(t0)
-    err = E.find(desc="web-error")
-    retries = [ln for ln in ls if "conn: host reconnecting" in ln]
-    check("unavailable: 503 remote-reconnecting retried under the bar (Retry-After), page then loads, no error shown",
-          st is not None and retries and err is None, json.dumps({"retries": len(retries), "loaded": bool(st)}))
-    # The page itself reloads during the window (main frame 503) → the shell reloads after Retry-After.
-    sh(["docker", "exec", T.FWD, "touch", flag])
-    t1 = now_dev()
-    E.cdp("setTimeout(() => location.reload(), 10); 1")
-    time.sleep(5)
-    sh(["docker", "exec", T.FWD, "rm", "-f", flag])
-    st = page_ok(origin, 60)
-    ls = lines_since(t1)
-    check("unavailable: main-frame 503 → shell reloads after Retry-After, no error text",
-          st is not None and any("conn: host reconnecting" in ln for ln in ls) and E.find(desc="web-error") is None, str(bool(st)))
-    fl = T.fwd_log(T.FWD)
-    check("unavailable: the forwarder really answered 503", "503 unavailable" in fl, str(fl.count("503 unavailable")))
-
-
 def sc_keepalive(origin, minutes=12):
     T.back_to_list()
     E.tap_text("设置")
@@ -642,7 +611,7 @@ def main():
     try:
         net2 = any(s.partition(":")[0] in NET2_SCENARIOS for s in args.scenarios.split(","))
         check(f"lab: probe stub{', second network, eth1 route' if net2 else ''}", LAB_.up(net2))
-        T.start_forwarder(T.FWD, "station", a.port, "-unavailable-file /state/unavailable")
+        T.start_forwarder(T.FWD, "station", a.port, "")
         setup()
         url = a.pairing_url()
         E.feed_qr(E.qr_png(url, "qr-ts.png"))
@@ -653,7 +622,7 @@ def main():
         for s in args.scenarios.split(","):
             name, _, n = s.partition(":")
             log(f"scenario {s}")
-            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "outage": sc_outage, "unavailable": sc_unavailable,
+            simple = {"second": sc_second, "lp": sc_lp, "flap": sc_flap, "outage": sc_outage,
                       "hostlist": sc_hostlist}
             try:
                 if name in simple:

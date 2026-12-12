@@ -15,7 +15,7 @@ import java.io.File
  * app itself or root can start it: the scripts use `adb shell su 0 am start -n dev.polyforge.android/.TestHookActivity`).
  * It queues the command for MainActivity and brings MainActivity up. Extras:
  *   pf.control <url>   private Headscale instead of Tailscale (EmbeddedTs.changeControl, clears the node state)
- *   pf.tsMode, pf.bgCloseSec, pf.keepAlive, pf.relogin, pf.preview, pf.theme, pf.tsLogin, pf.diag, pf.qrImage
+ *   pf.tsMode, pf.bgCloseSec, pf.keepAlive, pf.preview, pf.theme, pf.tsLogin, pf.diag, pf.qrImage
  */
 class TestHookActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,8 +34,6 @@ object TestHooks {
         i.getStringExtra("pf.tsMode")?.let { k -> AppSettings.TsMode.entries.firstOrNull { it.key == k }?.let { a.setTsMode(it) } }
         if (i.hasExtra("pf.bgCloseSec")) { TsLifecycle.closeAfterSec = i.getIntExtra("pf.bgCloseSec", 0); TsLifecycle.rearm() }
         if (i.hasExtra("pf.keepAlive")) a.setKeepAlive(i.getBooleanExtra("pf.keepAlive", false))
-        // open the shown host again with a fresh device login (the 503 remote-reconnecting retry on the native path)
-        if (i.getBooleanExtra("pf.relogin", false)) a.m.webHost?.let { app.auth.forget(it.id); a.open(app.hosts.get(it.id) ?: it) }
         i.getStringExtra("pf.preview")?.let { a.previewing = true; Previews.apply(a.m, it); if (it == "licenses") a.licenses(); return }
         i.getStringExtra("pf.theme")?.let { a.m.themeSource = it }
         if (i.getBooleanExtra("pf.tsLogin", false)) a.tsLogin()
