@@ -212,7 +212,7 @@ async function macAppRefusing(page: Page, message: string) {
     (window as unknown as Record<string, unknown>).polyforgeClient = { setThemeSource() {}, workstations: {
       list: async () => [row], refresh: async () => [row], onChange: () => () => undefined, generateKey: async () => 'k',
       test: async () => ({ ok: true }), add: async () => ({ ok: true, id: row.id }), open: async () => ({ ok: true }),
-      update: async () => ({ ok: true }), remove: async () => ({ ok: true }), installerSource: async () => null,
+      update: async () => ({ ok: true }), remove: async () => ({ ok: true }),
       signInAgain: async () => ({ ok: false, message: refusal }),
     } };
   }, message);

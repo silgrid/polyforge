@@ -65,8 +65,8 @@ export type ClientWorkstation = {
    */
   proxy?: 'system' | 'direct';
   /**
-   * An HTTPS host installed or connected over SSH: the SHA-256 fingerprint ('AB:CD:…') of its internal CA, which only
-   * this host's page trusts (RemoteInstall.fetchHostCa reads it again). Absent when none is saved.
+   * An HTTPS host with a saved internal CA: its SHA-256 fingerprint ('AB:CD:…'), which only this host's page trusts.
+   * Absent when none is saved.
    */
   ca?: { fingerprint: string };
 };

@@ -175,7 +175,7 @@ async function macApp(page: Page) {
     const done = async () => ({ ok: true });
     (window as unknown as Record<string, unknown>).polyforgeClient = { setThemeSource() {}, workstations: {
       list: async () => rows, refresh: async () => rows, onChange: () => () => undefined, generateKey: async () => 'a'.repeat(43),
-      test: done, add: done, open: done, update: done, remove: done, signInAgain: done, installerSource: async () => null,
+      test: done, add: done, open: done, update: done, remove: done, signInAgain: done,
     } };
   });
 }

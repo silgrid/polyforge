@@ -1,7 +1,7 @@
 // carries: apps/client/src/main/**, apps/client/src/preload/**, apps/client/src/launcher/**, apps/client/src/shared/{client-app-bridge,workstation-install,workstation-copy}.ts, apps/client/electron.vite.config.ts, apps/client/package.json, apps/client/scripts/package-linux.mjs
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash, randomBytes, X509Certificate } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { once } from 'node:events';
 import { mkdir, mkdtemp, readdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { createServer as createHttpServer, request as httpRequest } from 'node:http';
@@ -43,13 +43,13 @@ openssl('x509', '-req', '-in', csr, '-CA', ca, '-CAkey', caKey, '-CAcreateserial
 const untrusted = join(scratch, 'untrusted.pem');
 openssl('req', '-x509', '-key', key, '-days', '1', '-subj', '/CN=127.0.0.1',
   '-addext', 'subjectAltName=IP:127.0.0.1', '-out', untrusted);
-// An HTTPS host's own internal CA as Caddy makes it (CONN-MAC): a root and an intermediate the system does not trust, the
-// server's certificate for 127.0.0.1 under the intermediate; and another root with a server certificate of its own.
+// An HTTPS host's own internal CA as Caddy makes it: a root and an intermediate the system does not trust, the server's
+// certificate for 127.0.0.1 under the intermediate.
 const own = name => join(scratch, `own-${name}`);
 await writeFile(own('ca.cnf'), 'basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n');
 await writeFile(own('leaf.cnf'), 'basicConstraints=critical,CA:FALSE\nsubjectAltName=IP:127.0.0.1\nextendedKeyUsage=serverAuth\n');
 for (const [name, subject, signer, ext] of [['root', 'Smoke Local Authority - Root', '', 'ca'], ['int', 'Smoke Local Authority - Intermediate', 'root', 'ca'],
-  ['leaf', '127.0.0.1', 'int', 'leaf'], ['other', 'Smoke Other Authority', '', 'ca'], ['otherleaf', '127.0.0.1', 'other', 'leaf']]) {
+  ['leaf', '127.0.0.1', 'int', 'leaf']]) {
   openssl('ecparam', '-name', 'prime256v1', '-genkey', '-noout', '-out', own(`${name}.key`));
   openssl('req', '-new', '-key', own(`${name}.key`), '-subj', `/CN=${subject}`, '-out', own(`${name}.csr`));
   openssl('x509', '-req', '-in', own(`${name}.csr`), '-days', '1', '-extfile', own(`${ext}.cnf`), '-out', own(`${name}.pem`),
@@ -214,10 +214,8 @@ async function inWindow(app, url, script) {
 const cookies = (app, origin) => app.evaluate(async ({ session }, [name, url]) =>
   (await session.fromPartition(name).cookies.get({ url })).map(cookie => [cookie.name, cookie.secure, cookie.sameSite]), [partition(origin), origin]);
 /**
- * An ssh2 server on 127.0.0.1 for the SSH install bridge: it takes `publicKey` only and answers the host report with a
- * fixed one (root, Debian, Docker, the Polyforge hosts `server.stations` lists: [origin, key] each, running), a station's
- * key read with its key, and the read of a front's internal CA with `server.ca` (PEM); anything else fails. Its Ed25519
- * host key is a well-formed one: ssh2's keygen now and then drops a leading zero byte.
+ * An ssh2 server on 127.0.0.1 for the SSH login: it takes `publicKey` only and fails every command. Its Ed25519 host key
+ * is a well-formed one: ssh2's keygen now and then drops a leading zero byte.
  */
 async function sshServer(publicKey) {
   let hostKey;
@@ -227,15 +225,6 @@ async function sshServer(publicKey) {
     if (!(parsed instanceof Error) && parsed.getPublicSSH().length === 51) hostKey = { text, blob: parsed.getPublicSSH() };
   } while (!hostKey);
   const allowed = ssh2.utils.parseKey(publicKey);
-  const report = ['uid\t0', 'uname\tLinux x86_64', `os\t${Buffer.from('PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nID=debian\n').toString('base64')}`,
-    'cpus\t2', 'memory\t4096000', 'docker\t/usr/bin/docker', 'info\tlinux|x86_64|29.1.0|/var/lib/docker|[]|2', 'compose\t2.40.3']
-    .map(line => `@pf\t${line}\n`).join('');
-  const commands = [];
-  const state = { stations: [], ca: '' };
-  /** The 10 fields of the report's line for station `index` (remote-install.ts reportHosts). */
-  const stationLine = ([origin], index) => [String(index).repeat(64), `pf-station-${String(index).repeat(24)}`, `/srv/${index}/.pf-station`,
-    `sha256:${'1'.repeat(64)}`, 'running', 'healthy', [{ Type: 'bind', Source: `/srv/${index}/station`, Destination: '/var/lib/polyforge/station' },
-      { Type: 'bind', Source: `/srv/${index}-ws`, Destination: '/workspace' }], 0, 0, `PF_STATION_ORIGIN=${origin}`].map(item => JSON.stringify(item)).join('\t');
   const server = new ssh2.Server({ hostKeys: [hostKey.text] }, client => {
     client.on('error', () => {});
     client.on('authentication', ctx => {
@@ -243,24 +232,15 @@ async function sshServer(publicKey) {
       if (!ctx.signature) return ctx.accept();
       return allowed.verify(ctx.blob, ctx.signature, ctx.hashAlgo) ? ctx.accept() : ctx.reject(['publickey']);
     });
-    client.on('ready', () => client.on('session', accept => accept().on('exec', (acceptExec, _reject, info) => {
+    client.on('ready', () => client.on('session', accept => accept().on('exec', acceptExec => {
       const stream = acceptExec();
-      commands.push(info.command);
-      const script = Buffer.from(/^sh -c 'eval "\$\(printf %s ([A-Za-z0-9+/=]+) \| base64 -d\)"'$/.exec(info.command)?.[1] ?? '', 'base64').toString();
-      let answer;
-      if (script.includes('PF_STATION_ORIGIN')) answer = report + state.stations.map((station, index) => `@pf\thost\t${stationLine(station, index + 1)}\n`).join('');
-      else if (script.includes('PF_STATION_PASSWORD')) {
-        const station = state.stations.find((_station, index) => script.includes(String(index + 1).repeat(64)));
-        if (station) answer = `PF_STATION_PASSWORD=${station[1]}\n`;
-      } else if (script.includes('/data/caddy/pki/authorities/local/root.crt') && state.ca) answer = state.ca;
-      if (answer) stream.write(answer);
-      stream.exit(answer ? 0 : 1);
+      stream.exit(1);
       stream.end();
     })));
   }).listen(0, '127.0.0.1');
   await once(server, 'listening');
   return {
-    port: server.address().port, commands, state,
+    port: server.address().port,
     fingerprint: `SHA256:${createHash('sha256').update(hostKey.blob).digest('base64').replace(/=+$/, '')}`,
     close: () => server.close(),
   };
@@ -572,12 +552,9 @@ try {
     assert.deepEqual([connected.ok, connected.keyAdded, connected.hostKey.fingerprint], [true, false, sshd.fingerprint]);
     assert.equal((await stat(join(userData, 'ssh', 'known_hosts'))).mode & 0o777, 0o600);
     assert.match(await readFile(join(userData, 'ssh', 'known_hosts'), 'utf8'), new RegExp(`^\\[127\\.0\\.0\\.1\\]:${sshd.port} ssh-ed25519 `));
-    assert.deepEqual(await remoteInstall(`hosts(${JSON.stringify(connected.session)})`), {
-      ok: true, facts: { system: 'Debian GNU/Linux 12 (bookworm)', cpus: 2, memoryMiB: 4000, docker: '29.1.0', compose: '2.40.3' }, hosts: [],
-    });
-    assert.match(sshd.commands.at(-1), /^sh -c 'eval "\$\(printf %s [A-Za-z0-9+/=]+ \| base64 -d\)"'$/);
     await remoteInstall(`close(${JSON.stringify(connected.session)})`);
-    assert.equal((await remoteInstall(`hosts(${JSON.stringify(connected.session)})`)).code, 'not-found');
+    assert.equal((await remote.evaluate(`window.polyforgeClient.nativeRemote.action(${JSON.stringify(connected.session)}, { action: 'check' })`)).code,
+      'not-found');
   } finally { sshd.close(); }
   // test() saves nothing; with an id and no key it uses the saved key. Over trusted HTTPS the Secure cookie lands too.
   const test = input => client(remote, `test(${JSON.stringify(input)})`);
@@ -888,8 +865,8 @@ try {
   await expect(launcher.getByRole('status')).toHaveText('办公室 当前离线。', { timeout: 15_000 });
   await quit(app);
   // Each remote host's network (CONN-MAC), in an app of its own whose system proxy (http(s)_proxy, loopback included)
-  // is a forwarding proxy that records what it carries. 直连 per host, applied at once; an HTTPS host signed by its own
-  // internal CA, connected over SSH: the CA read over the same SSH is trusted in that host's partition only.
+  // is a forwarding proxy that records what it carries. 直连 per host, applied at once; an HTTPS host this Mac does not
+  // trust is refused.
   const proxied = [];
   const tunnels = new Set();
   const proxy = createHttpServer((req, res) => {
@@ -923,8 +900,6 @@ try {
   const ownKey = await readFile(own('leaf.key'));
   const plain = await fakeHost('直连测试', 'plain-key');
   const vault = await fakeHost('保险库', 'vault-key', { tls: true, certificate: chain, key: ownKey });
-  const copy = await fakeHost('副本', 'copy-key', { tls: true, certificate: chain, key: ownKey });
-  const [ownRoot, otherRoot] = [await readFile(own('root.pem'), 'utf8'), await readFile(own('other.pem'), 'utf8')];
   const { DESKTOP_SESSION: _session, XDG_CURRENT_DESKTOP: _desktop, ...plainEnv } = launchOptions.env;
   const netData = join(scratch, 'userdata-net');
   app = await electron.launch({
@@ -963,112 +938,9 @@ try {
   assert.equal((await client(plainPage, `update(${JSON.stringify(plainRow.id)}, { proxy: 'pac' })`)).code, 'invalid');
   // Not trusted by this Mac: added by address and key, the HTTPS host is refused.
   assert.equal((await client(plainPage, `test(${JSON.stringify({ origin: vault.origin, key: vault.key })})`)).code, 'tls');
-  // Connected over SSH: the key and the front's CA read on the server, the host added and opened, its CA saved.
-  const netInstall = call => plainPage.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
-  const netIdentity = await netInstall('identity()');
-  const caddy = await sshServer(netIdentity.publicKey);
-  try {
-    caddy.state.stations = [[vault.origin, vault.key]];
-    caddy.state.ca = ownRoot;
-    const login = { host: '127.0.0.1', port: caddy.port, user: 'root', auth: { method: 'key' }, trust: caddy.fingerprint };
-    const connected = await netInstall(`connect(${JSON.stringify(login)})`);
-    assert.equal(connected.ok, true, JSON.stringify(connected));
-    const listed = await netInstall(`hosts(${JSON.stringify(connected.session)})`);
-    assert.deepEqual(listed.hosts?.map(host => host.origin), [vault.origin], JSON.stringify(listed));
-    const vaultApp = `${vault.origin}/app/`;
-    const vaultOpening = app.waitForEvent('window');
-    const joined = await netInstall(`connectExisting(${JSON.stringify(connected.session)}, ${JSON.stringify({ container: listed.hosts[0].container, name: '保险库' })})`);
-    assert.equal(joined.ok, true, JSON.stringify(joined));
-    const vaultPage = await vaultOpening;
-    await expect(vaultPage.getByText('已登录')).toBeVisible();
-    await expect.poll(() => visible(app)).toEqual([vaultApp]);
-    assert.ok(caddy.commands.length >= 3);
-    const fingerprint = new X509Certificate(ownRoot).fingerprint256;
-    const vaultRow = (await client(vaultPage, 'list()')).find(row => row.id === joined.id);
-    assert.deepEqual([vaultRow.origin, vaultRow.proxy, vaultRow.ca], [vault.origin, 'system', { fingerprint }]);
-    const savedRows = JSON.parse(await readFile(join(netData, 'remote-workstations.json'), 'utf8')).workstations;
-    assert.equal(new X509Certificate(savedRows.find(row => row.id === joined.id).ca).fingerprint256, fingerprint);
-    // Its partition only: the same certificate at another address, the CA saved for none, is refused; nothing saved.
-    assert.equal((await client(vaultPage, `test(${JSON.stringify({ origin: copy.origin, key: copy.key })})`)).code, 'tls');
-    const copyAdded = await client(vaultPage, `add(${JSON.stringify({ name: '副本', origin: copy.origin, key: copy.key })})`);
-    assert.deepEqual([copyAdded.code, copyAdded.message], ['tls', '无法验证 副本 的 HTTPS 证书：用「添加远程主机 › 新建 Docker 主机」登录这台服务器，' +
-      '在已有主机里选「直接连接」，会经 SSH 取回证书（不重装）；或在这台 Mac 的系统中信任它的证书。']);
-    assert.equal((await client(vaultPage, 'list()')).length, 2);
-    // 重新取回证书: the CA read again replaces the saved one, and the host moves to a partition of that CA (Electron keeps
-    // each partition's verdicts). Another CA than the one its certificate is under: the host is refused from then on,
-    // while the page on screen stays as it was.
-    const vaultInstall = call => vaultPage.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
-    const vaultTest = () => client(vaultPage, `test(${JSON.stringify({ origin: vault.origin, id: joined.id })})`);
-    const otherFingerprint = new X509Certificate(otherRoot).fingerprint256;
-    caddy.state.ca = otherRoot;
-    assert.deepEqual(await vaultInstall(`fetchHostCa(${JSON.stringify(joined.id)})`), { ok: true, fingerprint: otherFingerprint });
-    assert.deepEqual((await client(vaultPage, 'list()')).find(row => row.id === joined.id).ca, { fingerprint: otherFingerprint });
-    // Its refusal names the way back: the host has a saved SSH target, so 「重新取回证书」 on its card.
-    const refused = await vaultTest();
-    assert.deepEqual([refused.code, refused.message], ['tls', '无法验证 保险库 的 HTTPS 证书：点顶栏主机菜单「保险库」一行的「管理…」，在「网络」点「重新取回证书」。']);
-    await delay(500);
-    assert.deepEqual(await visible(app), [vaultApp]);
-    assert.equal(await pageFetch(vaultPage), 200);
-    // The host's CA was made anew (its Caddy data volume, say): it serves a certificate under the new CA, which the app
-    // reads again; the host opens in that CA's partition, a new page in place of the old one.
-    vault.server.setSecureContext({ key: await readFile(own('otherleaf.key')), cert: await readFile(own('otherleaf.pem')) });
-    const vaultContents = (await windowState(app)).find(window => window.url === vaultApp).id;
-    const reopening = app.waitForEvent('window');
-    assert.deepEqual(await vaultInstall(`fetchHostCa(${JSON.stringify(joined.id)})`), { ok: true, fingerprint: otherFingerprint });
-    const rotatedPage = await reopening;
-    await expect(rotatedPage.getByText('已登录')).toBeVisible();
-    await expect.poll(async () => (await windowState(app)).filter(window => window.url === vaultApp).map(window => window.id)).toEqual(
-      [expect.any(Number)]);
-    assert.notEqual((await windowState(app)).find(window => window.url === vaultApp).id, vaultContents);
-    assert.deepEqual(await visible(app), [vaultApp]);
-    assert.deepEqual(await client(rotatedPage, `test(${JSON.stringify({ origin: vault.origin, id: joined.id })})`), { ok: true });
-    // A host without a saved SSH target has nothing to read it from; a hidden page may not ask.
-    const rotatedInstall = call => rotatedPage.evaluate(`window.polyforgeClient.remoteInstall.${call}`);
-    assert.equal((await rotatedInstall(`fetchHostCa(${JSON.stringify(plainRow.id)})`)).code, 'not-found');
-    assert.match((await inWindow(app, plainApp, `window.polyforgeClient.remoteInstall.fetchHostCa(${JSON.stringify(joined.id)})`)).error, /此页面无权管理主机/);
-    // The app's own session (the launcher's) trusts none of it.
-    assert.match(await app.evaluate(({ net }, url) => net.fetch(url).then(response => String(response.status), error => String(error)), `${vault.origin}/api/web-auth`),
-      /ERR_CERT|certificate|net::/i);
-    // An HTTP host the installer moved to HTTPS on the same host and port (dev.31): connected over SSH once, the saved
-    // HTTP row (same id, no new row) moves to the HTTPS address with the front's CA and opens there.
-    const moving = await fakeHost('迁移', 'move-key');
-    const movingOpening = app.waitForEvent('window');
-    assert.equal((await client(rotatedPage, `add(${JSON.stringify({ name: '迁移', origin: moving.origin, key: moving.key })})`)).ok, true);
-    const movingPage = await movingOpening;
-    await expect(movingPage.getByText('已登录')).toBeVisible();
-    const movingId = (await client(movingPage, 'list()')).find(row => row.name === '迁移').id;
-    assert.deepEqual(await client(movingPage, `open(${JSON.stringify(joined.id)})`), { ok: true });
-    await expect.poll(() => visible(app)).toEqual([vaultApp]);
-    moving.server.closeAllConnections();
-    moving.server.close();
-    await once(moving.server, 'close');
-    servers.splice(servers.indexOf(moving.server), 1);
-    const moved = await fakeHost('迁移', 'move-key', { tls: true, certificate: chain, key: ownKey, port: moving.port });
-    assert.equal(moved.origin, moving.origin.replace('http://', 'https://'));
-    caddy.state.stations = [[moved.origin, moved.key]];
-    caddy.state.ca = ownRoot;
-    const moveLogin = await rotatedInstall(`connect(${JSON.stringify(login)})`);
-    assert.equal(moveLogin.ok, true, JSON.stringify(moveLogin));
-    const moveHosts = await rotatedInstall(`hosts(${JSON.stringify(moveLogin.session)})`);
-    assert.deepEqual(moveHosts.hosts?.map(host => [host.origin, host.savedId]), [[moved.origin, movingId]], JSON.stringify(moveHosts));
-    const movedOpening = app.waitForEvent('window');
-    assert.deepEqual(await rotatedInstall(`connectExisting(${JSON.stringify(moveLogin.session)}, ${JSON.stringify({ container: moveHosts.hosts[0].container, name: '' })})`),
-      { ok: true, id: movingId });
-    const movedPage = await movedOpening;
-    await expect(movedPage.getByText('已登录')).toBeVisible();
-    await expect.poll(() => visible(app)).toEqual([`${moved.origin}/app/`]);
-    const movedRows = await client(movedPage, 'list()');
-    assert.deepEqual(movedRows.filter(row => row.name === '迁移').map(row => [row.id, row.origin, row.ca]), [[movingId, moved.origin, { fingerprint }]]);
-    assert.equal(movedRows.length, 3);
-    const savedMoved = JSON.parse(await readFile(join(netData, 'remote-workstations.json'), 'utf8')).workstations.find(row => row.id === movingId);
-    assert.equal(savedMoved.origin, moved.origin);
-    assert.equal(new X509Certificate(savedMoved.ca).fingerprint256, fingerprint);
-  } finally {
-    caddy.close();
-  }
   await quit(app);
   for (const end of tunnels) end.destroy();
-  console.log('PASS: SSH install bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a command over SSH, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an HTTPS host internal CA read over SSH and trusted in its partition only, an HTTP host the installer moved to HTTPS followed over SSH (same id, its CA), window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site, Android app download) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
+  console.log('PASS: SSH login bridge (pure-JS ssh2 in the bundle, app key and known_hosts files, host key confirmation, a closed session refused, hidden window refused), Electron launcher host list, no address migration, checked adds (HTTP and trusted HTTPS, TLS, offline, redirect, timeout, Host mismatch, rate limit), main-process login past the Origin check, private key files, per-host system proxy or direct, an untrusted HTTPS host refused, window switch and reuse, per-window theme, removal with partition cleanup, automatic sign-in again, navigation limits, external links (GitHub device page, release notes, Tailscale login site, Android app download) only, host page clipboard granted and other permissions refused, 「连接设置」, start into the last host, offline at start, system title bar and the first-paint theme cache');
 } catch (error) {
   await evidence.fail(error);
   throw error;

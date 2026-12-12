@@ -38,7 +38,7 @@ async function macApp(page: Page, refusal?: Record<string, unknown>) {
     win.polyforgeClient = { setThemeSource() {}, workstations: {
       list: async () => [row], refresh: async () => [row], onChange: () => () => undefined, generateKey: async () => 'k',
       test: async () => ({ ok: true }), add: async () => ({ ok: true, id: row.id }), open: async () => ({ ok: true }),
-      update: async () => ({ ok: true }), remove: async () => ({ ok: true }), installerSource: async () => null,
+      update: async () => ({ ok: true }), remove: async () => ({ ok: true }),
       signInAgain: async (options?: { reload?: boolean }) => {
         calls.push(options ?? null);
         if (refused) return refused;

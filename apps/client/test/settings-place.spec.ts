@@ -175,7 +175,7 @@ test.describe('in the Mac app with another host saved', () => {
       const done = async () => ({ ok: true });
       (window as unknown as { polyforgeClient: unknown }).polyforgeClient = { setThemeSource() {}, workstations: {
         list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: async () => 'key', test: done, add: done,
-        open: done, update: done, remove: done, signInAgain: done, installerSource: async () => null, removeCurrent: done,
+        open: done, update: done, remove: done, signInAgain: done,
       } };
     });
   });
@@ -205,16 +205,16 @@ test.describe('in the Mac app', () => {
       const done = async () => ({ ok: true });
       (window as unknown as { polyforgeClient: unknown }).polyforgeClient = { setThemeSource() {}, workstations: {
         list: async () => rows, refresh: async () => rows, onChange: () => () => {}, generateKey: async () => 'key', test: done, add: done,
-        open: done, update: done, remove: done, signInAgain: done, installerSource: async () => null, removeCurrent: done,
+        open: done, update: done, remove: done, signInAgain: done,
       } };
     });
   });
 
-  test('{ page: workstation, section: image } opens 此主机\'s 资源与安装 tab, its versions shown', async ({ page }) => {
+  test('{ page: workstation, section: versions } opens 此主机\'s 资源与安装 tab, its versions shown', async ({ page }) => {
     test.setTimeout(90_000);
-    await openAt(page, { page: 'workstation', section: 'image' });
+    await openAt(page, { page: 'workstation', section: 'versions' });
     const tabs = settings(page).getByRole('tablist', { name: '主机页签', exact: true });
-    await expect(tabs.getByRole('tab')).toHaveText(['连接', '资源与安装', '数据']);
+    await expect(tabs.getByRole('tab')).toHaveText(['连接', '资源与安装']);
     await expect(tabs.getByRole('tab', { name: '资源与安装' })).toHaveAttribute('aria-selected', 'true');
     await expect(settings(page).getByRole('heading', { name: '版本', level: 3, exact: true })).toBeVisible();
     await expect(settings(page).getByRole('heading', { name: '连接', level: 3, exact: true })).toBeHidden();
