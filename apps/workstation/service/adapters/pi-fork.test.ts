@@ -167,9 +167,9 @@ test('rejects incompatible headers, malformed records and broken ancestry withou
   }
 });
 
-test('the shared session parser checks the header and ancestry only; the restricted start reads what the fork refuses', () => {
+test('the session parser checks the header and ancestry only', () => {
   const header = JSON.stringify({ type: 'session', version: 3, id: fixtureId });
-  // The restricted start (pi-restricted.ts) needs no entry timestamps, Pi-shaped ids or message roles.
+  // No entry timestamps, Pi-shaped ids or message roles are needed.
   const lenient = [header, '', JSON.stringify({ type: 'custom', id: 'root entry', parentId: null }),
     JSON.stringify({ type: '', id: 'b', parentId: 'root entry', message: 'not a record' }),
     JSON.stringify({ type: 'message', id: 'off', parentId: null }), JSON.stringify({ type: 'x', id: 'leaf', parentId: 'b' })].join('\n');

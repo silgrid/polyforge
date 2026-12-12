@@ -150,7 +150,7 @@ export function HarnessEnv({ harness, active, disabled }: { harness: Harness; ac
       ? '写在 Claude Code 自己的 ~/.claude/settings.json 的 env 里，在终端里直接运行 claude 也生效。'
       : 'Pi 没有自己的环境变量配置：由主机启动 Pi 时带上，在终端里直接运行 pi 不带这些变量。'}
       新开的会话和新派发的步骤生效，运行中的会话重开后生效。</Help>
-    <p className="pf-settings-muted" role="note">这些值对 {label} 的所有会话和步骤可见，包括密钥。项目内隔离和只读隔离的会话不带这些变量。</p>
+    <p className="pf-settings-muted" role="note">这些值对 {label} 的所有会话和步骤可见，包括密钥。</p>
     {!load ? <ReadState loading what="环境变量" />
       : load.unsupported ? <Help>此主机版本没有环境变量设置，请先升级主机。</Help> : <>
         <ReadState error={load.error && '无法读取环境变量。'} detail={load.error} onRetry={() => setRevision(value => value + 1)} />

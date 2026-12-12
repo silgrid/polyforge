@@ -185,11 +185,9 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   const { harnessDefaults: [piDefaults, claudeDefaults] } = await app.ok(defaultsPath);
   const startable = (row: { permission: { presets: { id: string; available: boolean }[] } }) =>
     row.permission.presets.filter(preset => preset.available).map(preset => preset.id);
-  // Pi's soft points run under the policy extension; its hard ones need the restricted Pi's prerequisites, unmet here.
+  // Pi's points other than 全部放行 run under the policy extension.
   assert.deepEqual(startable(piDefaults), ['allow-all', 'ask', 'guard']);
   assert.deepEqual(startable(claudeDefaults), ['allow-all', 'ask', 'guard']);
-  assert.equal((await app.send(defaultsPath, { harness: 'pi', access: { ...presets.workspace, autonomy: 'ask' } })).status, 409);
-  assert.equal((await app.send(defaultsPath, { harness: 'claude', access: presets.workspace })).status, 409);
   assert.equal((await app.send(defaultsPath, { harness: 'claude', field: 'permission', value: 'confirm' })).status, 400);
   const piValue = JSON.stringify(['fixture', 'pi-standard']);
   assert.deepEqual(piDefaults.modelOptions[0], { value: '', label: '沿用原生默认值 · Pi Standard · fixture' });
@@ -248,8 +246,8 @@ test('fixture HTTP defaults persist and reach both runtimes only through new ses
   assert.equal(runtime.runtime.effort, undefined);
   assert.equal((await permissions()).active.id, 'ask');
   const log = (await readFile(env.PF_STATION_CLAUDE_FIXTURE_LOG, 'utf8')).trim().split('\n').map(line => JSON.parse(line));
-  // The sub-agent nesting limit every non-restricted Claude start carries (adapters/claude-subagents.ts, owner 12-02) and
-  // the host's session rules (adapters/session-rules.ts, FILELINK2) sit in between.
+  // The sub-agent nesting limit every Claude start carries (adapters/claude-subagents.ts) and the host's session
+  // rules (adapters/session-rules.ts) sit in between.
   assert.deepEqual(log.find(row => row.kind === 'launch').args.slice(7, 17), ['--model', 'opus', '--effort', 'max',
     '--settings', '{"env":{"CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH":"1"}}', '--append-system-prompt', SESSION_RULES, '--permission-mode', 'default']);
 
@@ -273,10 +271,10 @@ test('concurrent field saves compose, authorization is checked before commit and
   const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
   const service = createSessionDefaults({ state, cwd: state, adapters: {
     pi: { ...unstarted, catalog: async () => ({ models: [model, unsupported] }),
-      // the isolated profiles but its asking one, on the supported model only
+      // the points that do not ask, on the supported model only
       accessCapability: async (_cwd, requested) => ({ refusal: access => sameAccess(access, allowAll) ? undefined
         : requested?.model?.id !== model.id ? 'Select a supported model' : access.autonomy === 'ask' ? 'Not here' : undefined }) },
-    claude: { ...unstarted, accessCapability: async () => ({ refusal: access => access.enforce === 'hard' ? 'Not here' : undefined }) },
+    claude: { ...unstarted, accessCapability: async () => ({ refusal: () => undefined }) },
   } });
   const selectPi = { harness: 'pi', field: 'model', value: JSON.stringify(['fixture', 'native-model']) };
   let checks = 0;
@@ -285,10 +283,10 @@ test('concurrent field saves compose, authorization is checked before commit and
   await Promise.all([service.write(selectPi, noop), service.write({ harness: 'claude', access: presets.ask }, noop)]);
   assert.deepEqual(service.initialOptions('pi')?.requested, { model: { id: 'native-model', provider: 'fixture' } });
   assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
-  const withPiPermission = await service.write({ harness: 'pi', access: presets['read-only'] }, noop);
-  assert.equal(withPiPermission.harnessDefaults[0].permission.requested.id, 'read-only');
-  assert.deepEqual(service.initialOptions('pi')?.access, presets['read-only']);
-  await assert.rejects(service.write({ harness: 'pi', access: { ...presets.workspace, autonomy: 'ask' } }, noop), { status: 409 });
+  const withPiPermission = await service.write({ harness: 'pi', access: presets.guard }, noop);
+  assert.equal(withPiPermission.harnessDefaults[0].permission.requested.id, 'guard');
+  assert.deepEqual(service.initialOptions('pi')?.access, presets.guard);
+  await assert.rejects(service.write({ harness: 'pi', access: presets.ask }, noop), { status: 409 });
   await assert.rejects(service.write({ harness: 'pi', field: 'model', value: JSON.stringify([unsupported.provider, unsupported.id]) }, noop),
     { status: 409, message: 'Select a supported model' });
   assert.equal(service.initialOptions('pi')?.requested?.model?.id, model.id);
@@ -305,7 +303,7 @@ function damagedDefaults(t: TestContext, state: string) {
   const unstarted = { start: async () => assert.fail('defaults must not start a session'), available: async () => true };
   const service = createSessionDefaults({ state, cwd: state, adapters: {
     pi: { ...unstarted, catalog: async () => ({ models: [model] }) },
-    claude: { ...unstarted, accessCapability: async () => ({ refusal: access => access.enforce === 'hard' ? 'Not here' : undefined }) },
+    claude: { ...unstarted, accessCapability: async () => ({ refusal: () => undefined }) },
   } });
   const stderr = t.mock.method(process.stderr, 'write', () => true);
   return {
@@ -331,7 +329,7 @@ test('a defaults file that is not JSON is reported once, leaves new sessions wit
   await service.write({ harness: 'claude', access: presets.ask }, noop);
   const [moved] = await aside();
   assert.equal(await readFile(join(state, moved), 'utf8'), '{"pi":');
-  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.ask, permissionProfile: 'confirm' } });
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.ask } });
   assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
 
   // Something that is not a regular file is left alone and stays unreadable.
@@ -348,7 +346,7 @@ test('a defaults row a newer version wrote counts as absent; the other row still
   t.after(() => rm(state, { recursive: true, force: true }));
   const { service, path, aside, reports } = damagedDefaults(t, state);
   const model = { id: 'native-model', provider: 'fixture' };
-  const newer = JSON.stringify({ pi: { requested: { model } }, claude: { requested: { effort: 'ultra' }, permissionProfile: 'future' } }, null, 2);
+  const newer = JSON.stringify({ pi: { requested: { model } }, claude: { requested: { effort: 'ultra' } } }, null, 2);
   await writeFile(path, newer);
   assert.deepEqual(service.initialOptions('pi')?.requested, { model });
   assert.equal(service.initialOptions('claude'), undefined);
@@ -446,35 +444,23 @@ test('Claude rechecks saved Effort against the catalog in the session directory 
   assert.deepEqual(launched, [{ model: { id: model.id }, effort: 'high' }]);
 });
 
-test('the defaults file: dev.30 profiles read as their points, dev.31 writes the point with a projection dev.30 reads, a rollback\'s change wins', async t => {
+test('the defaults file keeps each row\'s point alone; a point this version cannot read reads as 按需确认 and keeps its row', async t => {
   const state = await mkdtemp(join(tmpdir(), 'station-defaults-access-'));
   t.after(() => rm(state, { recursive: true, force: true }));
   const { service, path, aside } = damagedDefaults(t, state);
-  const piConfirm = { ...presets.workspace, autonomy: 'ask' };
-  // dev.30's file: the profile only
-  for (const [profile, pi, claude] of [
-    [undefined, undefined, undefined], ['confirm', piConfirm, presets.ask], ['workspace', presets.workspace, presets.workspace],
-    ['read-only', presets['read-only'], presets['read-only']],
-  ] as const) {
-    const row = profile ? { permissionProfile: profile } : {};
-    await writeFile(path, JSON.stringify({ pi: row, claude: row }));
-    assert.deepEqual([service.initialOptions('pi')?.access, service.initialOptions('claude')?.access], [pi, claude], String(profile));
-  }
-  // dev.31 writes the point and its projection; dev.30 (REL30 session-defaults.ts load) reads only the profile.
-  await writeFile(path, JSON.stringify({ pi: { permissionProfile: 'confirm' }, claude: { access: presets.guard, permissionProfile: 'confirm' } }));
-  await service.write({ harness: 'pi', field: 'effort', value: '' }, noop);
+  await service.write({ harness: 'claude', access: presets.guard }, noop);
+  assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), { claude: { access: presets.guard } });
+  // An earlier version's 项目内隔离 and a point with a key this version does not know: each row stays, asking first.
+  const model = { id: 'native-model', provider: 'fixture' };
+  await writeFile(path, JSON.stringify({
+    pi: { requested: { model }, access: { autonomy: 'full', files: 'workspace', network: 'off', confirm: [], deny: [], enforce: 'hard' } },
+    claude: { access: { ...presets.guard, enforce: 'soft' }, permissionProfile: 'confirm' },
+  }));
+  assert.deepEqual(service.initialOptions('pi'), { requested: { model }, access: presets.ask });
+  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
+  await service.write({ harness: 'pi', field: 'effort', value: 'high' }, noop);
   assert.deepEqual(await aside(), []);
   assert.deepEqual(JSON.parse(await readFile(path, 'utf8')), {
-    pi: { access: piConfirm, permissionProfile: 'confirm' }, claude: { access: presets.guard, permissionProfile: 'confirm' },
+    pi: { requested: { model, effort: 'high' }, access: presets.ask }, claude: { access: presets.ask },
   });
-  assert.deepEqual(service.initialOptions('claude')?.access, presets.guard);
-  // A rollback's dev.30 rewrites the file from what it reads: the point is dropped, the stricter profile stays.
-  await writeFile(path, JSON.stringify({ claude: { permissionProfile: 'confirm' } }));
-  assert.deepEqual(service.initialOptions('claude')?.access, presets.ask);
-  // A profile dev.30 changed beside a point it kept: the profile wins.
-  await writeFile(path, JSON.stringify({ claude: { access: presets.guard, permissionProfile: 'read-only' } }));
-  assert.deepEqual(service.initialOptions('claude')?.access, presets['read-only']);
-  // A point this version does not read makes the row unreadable (absent, moved aside on the next save).
-  await writeFile(path, JSON.stringify({ claude: { access: { autonomy: 'auto' }, permissionProfile: 'confirm' } }));
-  assert.equal(service.initialOptions('claude'), undefined);
 });

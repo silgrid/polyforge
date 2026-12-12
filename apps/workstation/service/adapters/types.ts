@@ -103,7 +103,7 @@ export interface Runtime {
 
 /**
  * What this host can start for a session in `cwd` with `requested` (a new-session default has no `stateDir`):
- * `refusal(access)` words why the point cannot start here (a hard point, Pi not installed),
+ * `refusal(access)` words why the point cannot start here (Pi not installed, say),
  * undefined when it can. The host asks it for each preset and for the saved point (host.ts, session-defaults.ts).
  */
 export type AccessCapability = { refusal(access: Access): string | undefined };

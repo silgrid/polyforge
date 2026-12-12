@@ -3,7 +3,7 @@
 // the same checks in mobile-composer-menus.spec.ts.
 import { test } from '@playwright/test';
 import {
-  checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkRestrictedPalette, checkSlashPalette,
+  checkCompactGuards, checkComposingKeys, checkEditedDraft, checkFileMenu, checkPaletteWithoutHostList, checkCommandlessPalette, checkSlashPalette,
   checkTruncatedIndex,
 } from './composer-menus.ts';
 
@@ -11,8 +11,8 @@ test('typing / opens the command palette: it filters, a skill completes into the
   await checkSlashPalette(page, request, 'keys', info);
 });
 
-test('a session under a restricted permission profile lists /model and /new, says why, and stops /compact in the page', async ({ page, request }) => {
-  await checkRestrictedPalette(page, request, 'keys');
+test('a session that offers no Harness commands lists /model and /new, says why, and stops /compact in the page', async ({ page, request }) => {
+  await checkCommandlessPalette(page, request, 'keys');
 });
 
 test('when the host cannot list the session\'s commands the palette still offers the page\'s own', async ({ page, request }) => {
