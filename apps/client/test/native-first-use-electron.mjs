@@ -72,7 +72,7 @@ try {
   await expect(trust).toBeDisabled();
   await dialog.getByRole('checkbox', { name: '我已在服务器上核对指纹' }).check();
   await trust.click();
-  await expect(dialog.getByRole('button', { name: '预检并列出开发版' })).toBeEnabled();
+  await expect(dialog.getByRole('button', { name: '预检并列出版本' })).toBeEnabled();
   await dialog.getByRole('button', { name: '关闭' }).click();
 
   const session = await launcher.evaluate(port => window.polyforgeLauncher.nativeSetup.connect({

@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	// Only the native service opts in; the launcher still owns its own marker.
+	// Only the native service opts in.
 	builtInEnv      = "PF_AIHUB_BUILTIN"
 	runningFile     = "running.json"
 	startupCheckMax = 10 * time.Minute

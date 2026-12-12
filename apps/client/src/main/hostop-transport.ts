@@ -10,7 +10,6 @@ export interface HostOpTransport {
 }
 
 export const rootInstall = '/opt/polyforge';
-export const rootHostDir = '/var/lib/polyforge/station/host';
 type HostOpKind = 'install' | 'upgrade' | 'rollback' | 'uninstall';
 export type HostOpRequest = Readonly<{
   id: string; releaseDir: string; releaseSource: HostOpSource; client: string;
@@ -77,50 +76,26 @@ export function buildHostOpLaunch(mode: RemoteMode | 'local', argv: readonly str
     'hostop', ...argv] };
 }
 
-type ExpectedReleaseFields = Readonly<{ platform: string; minClient: string }>;
-
 export async function startHostOp(transport: HostOpTransport, mode: RemoteMode, op: HostOpRequest): Promise<void> {
   const dir = hostOpPath(op.releaseDir, 'release directory');
   const invocation = buildHostOpLaunch(mode, buildHostOpArgv(op));
-  await verifyRelease(transport, mode, dir, posix.basename(dir), op.releaseSource);
-  if (op.kind === 'rollback') await verifyRelease(transport, mode, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
+  await verifyRelease(transport, dir, posix.basename(dir), op.releaseSource);
+  if (op.kind === 'rollback') await verifyRelease(transport, posix.join(posix.dirname(dir), op.to), op.to, op.targetSource);
   const result = await transport.exec(invocation.argv, null);
   if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
 }
 
-const checkRelease = `set -eu
-for file in "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
-  [ -e "$file" ] && [ ! -L "$file" ] || exit 1
-done
-[ -f "$1/runtime/bin/node" ] && [ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && [ -f "$1/.release.json" ] || exit 1
-[ "$(realpath -e -- "$1")" = "$1" ] || exit 1
-if [ "$2" = linux-root ]; then
-  # Node starts before the host-op CLI can enforce root-controlled ancestry.
-  for path in / /opt "\${1%/releases/*}" "\${1%/*}" "$1" "$1/runtime" "$1/runtime/bin" "$1/runtime/bin/node" "$1/hostop" "$1/hostop/hostop.mjs" "$1/.release.json"; do
-    [ "$(stat -c %u -- "$path")" = 0 ] || exit 1
-    mode=$(stat -c %a -- "$path") || exit 1
-    [ "$((0$mode & 022))" -eq 0 ] || exit 1
-  done
-fi
-exec cat -- "$1/.release.json"`;
+const checkRelease = `[ -x "$1/runtime/bin/node" ] && [ -f "$1/hostop/hostop.mjs" ] && exec cat -- "$1/.release.json"
+exit 1`;
 
-function sameSource(actual: unknown, expected: HostOpSource): boolean {
-  return isHostOpSource(actual) && actual.type === expected.type && actual.sha256 === expected.sha256;
-}
-
-export async function readHostOpReleaseSource(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string,
-  expected?: ExpectedReleaseFields): Promise<HostOpSource> {
-  const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir, mode], null);
-  if (r.code !== 0 || r.stderr) throw new Error('could not verify host-op release');
+/** The release must be unpacked and record the source the operation was started for. */
+export async function verifyRelease(transport: HostOpTransport, dir: string, version: string, source: HostOpSource): Promise<void> {
+  const r = await transport.exec(['/bin/sh', '-c', checkRelease, 'hostop-release', dir], null);
+  if (r.code !== 0) throw new Error('could not verify host-op release');
   const meta = record(r.stdout, 'release metadata');
-  if (meta.version !== version || !isHostOpSource(meta.source) ||
-      (expected && (meta.platform !== expected.platform || meta.minClient !== expected.minClient))) throw new Error('host-op release provenance mismatch');
-  return { type: meta.source.type, sha256: meta.source.sha256 };
-}
-
-export async function verifyRelease(transport: HostOpTransport, mode: RemoteMode, dir: string, version: string, source: HostOpSource,
-  expected?: ExpectedReleaseFields): Promise<void> {
-  if (!sameSource(await readHostOpReleaseSource(transport, mode, dir, version, expected), source)) throw new Error('host-op release provenance mismatch');
+  if (meta.version !== version || !isHostOpSource(meta.source) || meta.source.type !== source.type || meta.source.sha256 !== source.sha256) {
+    throw new Error('host-op release provenance mismatch');
+  }
 }
 
 export interface HostOpState {
@@ -185,61 +160,14 @@ export type HostOpInspection =
   | { status: 'busy' | 'stuck' | 'running' | 'pid-unknown' | 'needs-sudo' | 'retry-limit'; state: HostOpState; events: HostOpEvent[] }
   | HostOpResume;
 
-const readOptional = `if [ ! -e "$1" ] && [ ! -L "$1" ]; then exit 44; fi
-[ ! -L "$1" ] && [ -f "$1" ] || exit 1
-if [ "\${2-}" = root ]; then
-  [ "$(stat -c %u -- "$1")" = 0 ] || exit 1
-  mode=$(stat -c %a -- "$1") || exit 1
-  [ "$((0$mode & 022))" -eq 0 ] || exit 1
-fi
+const readOptional = `[ -e "$1" ] || exit 44
 exec cat -- "$1"`;
 
-async function readHostOpFile(transport: HostOpTransport, path: string, owner?: 'root'): Promise<string | null> {
-  const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path, ...(owner ? [owner] : [])], null);
-  if (r.code === 44 && r.stdout === '' && r.stderr === '') return null;
-  if (r.code !== 0 || r.stderr !== '') throw new Error('could not read host-op files');
+async function readHostOpFile(transport: HostOpTransport, path: string): Promise<string | null> {
+  const r = await transport.exec(['sh', '-c', readOptional, 'hostop-read', path], null);
+  if (r.code === 44) return null;
+  if (r.code !== 0) throw new Error('could not read host-op files');
   return r.stdout;
-}
-
-const idleRootState = `set -eu
-path=$1
-while :; do
-  [ ! -L "$path" ] && [ -d "$path" ] && [ "$(stat -c %u -- "$path")" = 0 ] || exit 1
-  mode=$(stat -c %a -- "$path") || exit 1
-  [ "$((0$mode & 022))" -eq 0 ] || exit 1
-  [ "$path" != / ] || break
-  path=\${path%/*}; path=\${path:-/}
-done
-for marker in hold host-op.json; do
-  [ ! -e "$1/$marker" ] && [ ! -L "$1/$marker" ] || exit 1
-done
-if [ -e "$1/ops" ] || [ -L "$1/ops" ]; then
-  [ ! -L "$1/ops" ] && [ -d "$1/ops" ] && [ "$(stat -c %u -- "$1/ops")" = 0 ] || exit 1
-  mode=$(stat -c %a -- "$1/ops") || exit 1
-  [ "$((0$mode & 022))" -eq 0 ] || exit 1
-fi`;
-
-/** Read-only snapshot, not a reservation. A terminal event does not make an active record idle. */
-export async function readIdleRootHistory(transport: HostOpTransport, candidate?: { version: string; source: HostOpSource }): Promise<string> {
-  const requireIdle = async () => {
-    const r = await transport.exec(['/bin/sh', '-c', idleRootState, 'hostop-idle-root', rootHostDir], null);
-    if (r.code !== 0 || r.stdout || r.stderr) throw new Error('native host operation state is busy or uncertain');
-  };
-  await requireIdle();
-  const path = posix.join(rootHostDir, 'host-op.last.json');
-  const history = await readHostOpFile(transport, path, 'root');
-  if (history !== null) {
-    const last = parseHostOpState(history);
-    const events = await readHostOpFile(transport, posix.join(rootHostDir, 'ops', `${last.id}.jsonl`), 'root');
-    const outcome = events?.endsWith('\n') ? parseHostOpEvents(events).at(-1) : undefined;
-    if (!outcome || !terminal(outcome) || outcome.attempt !== last.attempt) throw new Error('native host operation outcome is uncertain');
-    if (candidate && last.kind === 'upgrade' && outcome.ev === 'rolled-back' && last.to === candidate.version && sameSource(last.source, candidate.source)) {
-      throw new Error('this native release was rolled back; use the manual upgrade flow');
-    }
-  }
-  if (await readHostOpFile(transport, path, 'root') !== history) throw new Error('native host operation history changed');
-  await requireIdle();
-  return history ?? '';
 }
 
 export async function readHostOpFiles(transport: HostOpTransport, hostDir: string, id: string): Promise<HostOpFiles> {
@@ -251,17 +179,7 @@ export async function readHostOpFiles(transport: HostOpTransport, hostDir: strin
 }
 
 const procIdentity = `cat /proc/sys/kernel/random/boot_id || exit 1
-if stat=$(cat -- "/proc/$1/stat" 2>/dev/null); then
-  printf '%s\\n' "$stat"
-else
-  # A hidden proc entry can still belong to a live owner.
-  error=$(LC_ALL=C /usr/bin/kill -0 "$1" 2>&1) && exit 1
-  case "$error" in
-    *": ($1): No such process") ;;
-    *) exit 1 ;;
-  esac
-  printf 'absent\\n'
-fi`;
+cat -- "/proc/$1/stat" 2>/dev/null || printf 'absent\\n'`;
 
 async function probe(transport: HostOpTransport, state: HostOpState): Promise<'alive' | 'dead' | 'unknown'> {
   const r = await transport.exec(['sh', '-c', procIdentity, 'hostop-pid', String(state.pid)], null);
@@ -345,23 +263,4 @@ export async function resumeHostOp(transport: HostOpTransport, mode: RemoteMode,
   }
   const result = await transport.exec(buildHostOpLaunch(mode, argv).argv, null);
   if (result.code !== 0) throw new Error(`Detached host-op launch exited with ${result.code}; check the operation log.`);
-}
-
-export async function isRootHostOpAccount(transport: HostOpTransport): Promise<boolean> {
-  const r = await transport.exec(['id', '-u'], null);
-  return r.code === 0 && !r.stderr && r.stdout.trim() === '0';
-}
-
-type Request = 'force' | 'cancel';
-export interface HostOpRequestWriter {
-  request(hostDir: string, id: string, attempt: number, request: Request): Promise<boolean>;
-}
-
-export async function requestHostOp(writer: HostOpRequestWriter, hostDir: string,
-  owner: Pick<HostOpState, 'id' | 'attempt'>, request: Request): Promise<boolean> {
-  const dir = hostOpPath(hostDir, 'host state directory');
-  checkHostOpId(owner.id);
-  if (!integer(owner.attempt, 1) || (request !== 'force' && request !== 'cancel')) throw new Error('invalid host-op request');
-  // This must be the host's atomic request API, not a read/modify/rename of the owner file.
-  return writer.request(dir, owner.id, owner.attempt, request);
 }

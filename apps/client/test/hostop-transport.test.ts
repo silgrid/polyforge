@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
 import {
   buildHostOpArgv, buildHostOpLaunch, inspectHostOp, parseHostOpEvents, parseHostOpState,
-  pollHostOp, requestHostOp, resumeHostOp, startHostOp,
+  pollHostOp, resumeHostOp, startHostOp,
   type ExecResult, type HostOpRequest, type HostOpSource, type HostOpTransport,
 } from '../src/main/hostop-transport.ts';
 
@@ -396,13 +396,4 @@ test('an uninstall whose bundle is gone is finished by the client: rm -rf, commi
   for (const gone of [install, entry, join(hostDir, 'host-op.json')]) assert.throws(() => readFileSync(gone), /ENOENT|EISDIR/);
   assert.equal(JSON.parse(readFileSync(join(hostDir, 'host-op.last.json'), 'utf8')).id, op.id);
   assert.equal(parseHostOpEvents(readFileSync(join(hostDir, 'ops', `${op.id}.jsonl`), 'utf8')).at(-1)?.ev, 'committed');
-});
-
-test('request delegates the observed attempt to the owner API and propagates its stale refusal', async () => {
-  const calls: unknown[][] = [];
-  const writer = { async request(...args: [string, string, number, 'force' | 'cancel']) { calls.push(args); return false; } };
-  assert.equal(await requestHostOp(writer, '/var/lib/station/host/', { id: op.id, attempt: 2 }, 'cancel'), false);
-  assert.deepEqual(calls, [['/var/lib/station/host', op.id, 2, 'cancel']]);
-  await assert.rejects(requestHostOp(writer, '/var/lib/station/host', { id: op.id, attempt: 0 }, 'force'), /invalid host-op request/);
-  assert.equal(calls.length, 1);
 });

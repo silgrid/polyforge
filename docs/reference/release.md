@@ -30,9 +30,6 @@ an `-rc.N` or stable version. For example:
 
 The dependency-free implementation is `packages/shared/src/release-order.mjs`.
 Other runtimes can test against `conformance/tables/release-versions.json`.
-The host image and the Bundle each ship a byte-identical copy next to their
-launcher. When both operands are bare product versions, the launcher uses
-this order; compatibility spellings keep their previous SemVer order.
 Local staging directly imports this comparator, and the release kit's
 version admission and order (`tools/release/lib/release-version.mjs`: which
 `--version` a run accepts, and the preflight's "newer than everything live on
@@ -888,15 +885,14 @@ printed whole when it ends and a summary of each one's exit code and
 seconds; `TEST_UNIT_SERIAL=1`, or fewer than 8 CPUs, runs them one after
 another. `npm run test:station` runs the station-side suites
 (`tools/test-station.sh`, the same commands as the release kit's verify
-step; `tools/test-station.sh launcher channel` runs
+step; `tools/test-station.sh channel site` runs
 only the suites named, and its summary gives each suite's exit code and
-seconds). On 8 CPUs or more it runs launcher (its test files six at a
-time) and channel (segfetch.sh under dash and bash at once) each beside
-the other suites; each suite's output goes to a log as it
+seconds). On 8 CPUs or more it runs channel (segfetch.sh under dash and
+bash at once) beside the other suites; each suite's output goes to a log as it
 runs and is printed whole when that suite ends, and an interrupt or a
 timeout prints what the unfinished suites said so far and ends every
 process they started. `TEST_STATION_SERIAL=1`, or fewer than 8 CPUs, runs
-them one after another with live output (launcher one file at a time).
+them one after another with live output.
 `tools/netns-run.sh` needs root; `PF_NETNS=0`
 runs without the namespace, where the channel and site suites refuse to
 run beside a default route. `npm run build:pf` bundles the TypeScript
