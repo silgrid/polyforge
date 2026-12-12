@@ -24,6 +24,7 @@ import {
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, decode, wistatus } from '@polyforge/pf-core/contract';
 import { PfError, WrappedError, errorText } from '@polyforge/pf-core/errors';
+import { abortableSleep } from '@polyforge/pf-core/wait';
 import { WorkflowFile, asLoadError, isReplanBlock, load as loadLane, paramValueProblem, type Lane } from '@polyforge/pf-core/workflow';
 import { clearIndexLocks, commitPush, head, push, pushTaskWIP, type Opts as GitOpts } from '../../gitops/index.ts';
 import type { runtime as seams } from '../../seams/index.ts';
@@ -738,7 +739,7 @@ export async function waitHandleDone(signal: AbortSignal, h: AgentHandle): Promi
   for (;;) {
     if (h.done()) return true;
     if (signal.aborted) return false;
-    await abortableSleep(recoverSeams.waitPollMs, signal);
+    await abortableSleep(recoverSeams.waitPollMs, signal).catch(() => {});
   }
 }
 
@@ -840,18 +841,6 @@ export function asErr(err: unknown): Error {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function abortableSleep(ms: number, signal: AbortSignal): Promise<void> {
-  return new Promise((resolve) => {
-    const t = setTimeout(done, ms);
-    function done(): void {
-      clearTimeout(t);
-      signal.removeEventListener('abort', done);
-      resolve();
-    }
-    signal.addEventListener('abort', done, { once: true });
-  });
 }
 
 /** p, or settles once signal aborts first (the caller is released; p keeps running). */

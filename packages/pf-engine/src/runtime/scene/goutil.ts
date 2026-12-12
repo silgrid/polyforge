@@ -87,19 +87,3 @@ async function walkIn(p: string, info: Stats, fn: WalkFunc): Promise<void> {
 export function logf(line: string): void {
   process.stderr.write(line.endsWith('\n') ? line : line + '\n');
 }
-
-/** time.After within a select on ctx.Done(): true when the wait ran out, false when signal ended first. */
-export function sleep(ms: number, signal: AbortSignal | null): Promise<boolean> {
-  if (signal?.aborted) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const t = setTimeout(() => {
-      signal?.removeEventListener('abort', onAbort);
-      resolve(true);
-    }, ms);
-    const onAbort = (): void => {
-      clearTimeout(t);
-      resolve(false);
-    };
-    signal?.addEventListener('abort', onAbort, { once: true });
-  });
-}
