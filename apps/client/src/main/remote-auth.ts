@@ -1,5 +1,5 @@
 // Probing and signing in to a remote host with its saved key, from the main process, by the rules of the host's
-// /api/web-auth (workstation/service/auth.ts, station.ts): GET is open and reports { enabled, authenticated }; POST
+// /api/web-auth (packages/identity/src/auth.ts, station.ts): GET is open and reports { enabled, authenticated }; POST
 // { password } sets the pi_web_session cookie (12 h) or answers 401, and 429 with retry-after after 8 failures a
 // minute; a Host that is not the installed origin's gets 403 before any route. The request function is injected:
 // index.ts passes netRequest, bound to the host's own partition, so the cookie lands where its page reads it.
