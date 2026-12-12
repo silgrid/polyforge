@@ -6,9 +6,10 @@
 import { dirname, join } from 'node:path';
 import { StepTiersSection } from '@polyforge/kernel';
 import {
-  cellFileName, defaultConfigPath, DefaultKey, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
-  parseStepKey, type ConfigKey,
-} from '@polyforge/pf-core/config';
+  cellFileName, defaultConfigPath, DefaultProfile, HostFileName, hostOnly, hostOnlyKeyNames, parseConfigKey,
+  type ConfigKey,
+} from '../../../../settings/src/index.ts';
+import { DefaultKey, parseStepKey } from '../../../../workspace/src/index.ts';
 import { goQuote } from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import type { EngineTransport } from '../../kernel/op.ts';

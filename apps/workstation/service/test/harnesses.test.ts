@@ -12,7 +12,7 @@ import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createClaudeAdapter } from '../adapters/claude.ts';
 import { createPiAdapter } from '../adapters/pi.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { createHarnesses } from '../harnesses.ts';
 import { createStation } from '../station.ts';
 import { presets } from '@polyforge/harness/access';

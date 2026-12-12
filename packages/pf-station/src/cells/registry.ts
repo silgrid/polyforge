@@ -4,11 +4,11 @@
 // hands in CellLifecycle for the runtime add/repair the lifecycle routes do.
 
 import { join } from 'node:path';
-import { DefaultProfile, cellFileName, conflicts, mappedWorkspaces, unknownProfileDetail, type CellConfig, type Plan } from '@polyforge/pf-core/config';
+import { DefaultProfile, cellFileName, conflicts, mappedWorkspaces, unknownProfileDetail, type CellConfig, type Plan } from '../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES, type cli } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
-import { cellDir } from '@polyforge/pf-core/layout';
+import { cellDir } from '../../../workspace/src/layout/index.ts';
 import type { Cell, CellResolver } from '../routes/index.ts';
 import type { CellCore } from './core.ts';
 import { AsyncLock } from './lock.ts';

@@ -37,7 +37,7 @@ import {
 } from '@polyforge/pf-core/workflow';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { repoCloneDir } from '@polyforge/pf-core/layout';
+import { repoCloneDir } from '../../../workspace/src/index.ts';
 import { reportTail, type Task } from '@polyforge/pf-engine/task';
 import type { AnalysisFace } from './face.ts';
 import { roundLost } from './rounds.ts';

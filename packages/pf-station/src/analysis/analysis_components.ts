@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process';
 import { lstat, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { api } from '../../../contract/index.ts';
-import { repoCloneDir } from '@polyforge/pf-core/layout';
+import { repoCloneDir } from '../../../workspace/src/index.ts';
 import type { AnalysisFace } from './face.ts';
 
 /** Go analysisComponentsTimeout: one components.py run's bound (AnalysisPorts.componentsTimeoutMs overrides it). */

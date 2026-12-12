@@ -5,8 +5,8 @@ import { candidateString, contextUsage as readContextUsage, isCandidateParts } f
 import type { ContextUsage } from '../../../packages/contract/src/index.ts';
 import { count } from './cells.ts';
 import { cellOutOfScope, cellsOf, isProfile, isProject, mapLimited, noPairs, pairOutOfScope, scopePairs, scopeUnavailable,
-  workspaceParam } from './data-scope.ts';
-import type { Cell } from './data-scope.ts';
+  workspaceParam } from '../../../packages/workspace/src/index.ts';
+import { type Cell, type Pair, type RouteHandler, type WorkspaceScope } from '../../../packages/workspace/src/index.ts';
 import { HttpError, json, readJson, record, refused, requestAborted, writeError } from './http.ts';
 import type { Data } from './http.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
@@ -22,7 +22,6 @@ import { queue } from '@polyforge/pf-cli/verbs/queue';
 import { watchOnce, watchTranscript } from '@polyforge/pf-cli/verbs/watch';
 import { ShowDocT, workflowsShowFor } from '@polyforge/pf-cli/verbs/workflows';
 import { runView } from './run-view.ts';
-import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 const workItemId = /^wi_[A-Za-z0-9]{1,64}$/;
 const taskId = /^task_[0-9a-f]{16}$/;

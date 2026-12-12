@@ -9,7 +9,7 @@ import { lookPathSync, errorText } from '@polyforge/kernel';
 import type { cli } from '../../../packages/contract/index.ts';
 import { claudeConfigDir, claudeStepEnv, readClaudeSettingsEnv } from '@polyforge/pf-engine/runtime/spawn';
 import { compareVersions, satisfiesRange } from '../../../packages/contract/src/index.ts';
-import { contains } from './config.ts';
+import { contains } from '../../../packages/settings/src/config.ts';
 import { record } from './http.ts';
 import type { Harness } from './store.ts';
 import { messageOf, readCapped, redactedTail as redact, runFile, StepFailure, urlCredentials } from './tool-install.ts';

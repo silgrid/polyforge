@@ -1,6 +1,6 @@
 package test
 
-// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/init.md, skills/polyforge/verbs/task.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/remember.md, skills/polyforge/verbs/followup.md, docs/concepts.md, docs/reference/commands.md, docs/upgrade.md, packages/pf-core/src/layout/workspace.ts, packages/pf-core/src/layout/scratch.ts
+// carries: skills/polyforge/SKILL.md, skills/polyforge/verbs/doctor.md, skills/polyforge/verbs/init.md, skills/polyforge/verbs/task.md, skills/polyforge/verbs/file.md, skills/polyforge/verbs/remember.md, skills/polyforge/verbs/followup.md, docs/concepts.md, docs/reference/commands.md, docs/upgrade.md, packages/workspace/src/layout/workspace.ts, packages/workspace/src/layout/scratch.ts
 
 // w121_scratch_layout_texts_contract_test.go (polyforge#121, AC3/AC4):
 // the shipped texts teach the scratch layout — the fixed categories
@@ -175,7 +175,7 @@ func TestW121ScratchLayoutTextsContract(t *testing.T) {
 // w121LayoutSource is the one source of the layout block, its category
 // retentions and env names: the shared TS library's layout module (the Go
 // workspace package's until polyforge#286 dev.29).
-const w121LayoutSource = "packages/pf-core/src/layout/workspace.ts"
+const w121LayoutSource = "packages/workspace/src/layout/workspace.ts"
 
 // w121LayoutBlock answers the layout block as w121LayoutSource writes it:
 // the single-quoted lines of its LAYOUT_BLOCK array, joined by newlines
@@ -233,10 +233,10 @@ func TestW121ScratchLayoutSourceDrift(t *testing.T) {
 			t.Errorf("%s must declare %q (raw 3 days, tasks and sessions 14 days each)", w121LayoutSource, w)
 		}
 	}
-	scratch := w121Read(t, "packages/pf-core/src/layout/scratch.ts")
+	scratch := w121Read(t, "packages/workspace/src/layout/scratch.ts")
 	for _, w := range []string{"EnvScratchDir = 'PF_SCRATCH_DIR'", "EnvScratchRawDir = 'PF_SCRATCH_RAW_DIR'"} {
 		if !strings.Contains(scratch, w) {
-			t.Errorf("the scratch env names moved: packages/pf-core/src/layout/scratch.ts lacks %q", w)
+			t.Errorf("the scratch env names moved: packages/workspace/src/layout/scratch.ts lacks %q", w)
 		}
 	}
 }

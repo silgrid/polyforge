@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/claude-subagent-settings.ts, apps/workstation/service/adapters/claude-subagents.ts, apps/workstation/service/adapters/claude.ts, apps/workstation/service/subagent-settings.ts
+// carries: packages/settings/src/claude-subagent-settings.ts, apps/workstation/service/adapters/claude-subagents.ts, apps/workstation/service/adapters/claude.ts, packages/settings/src/subagent-settings.ts
 // 设置 → Harness → 子代理 → Claude Code on the host: the `claude` row of subagent-settings.json, its publication to
 // <data root>/claude-subagents.json, the host default chain's resolution and its fallback, and what a native Claude start passes for it
 // (the fixture CLI logs its arguments). What each argument does in Claude Code itself is measured in
@@ -13,9 +13,9 @@ import { after, test } from 'node:test';
 import type { Catalog } from '../../../../packages/contract/src/index.ts';
 import { claude } from '../adapters/fixtures/claude-adapter.ts';
 import { claudeSubagentArgs, claudeSubagentsFile, readClaudeSubagents } from '../adapters/claude-subagents.ts';
-import { claudeCandidate, resolveClaudeModel } from '../claude-subagent-settings.ts';
-import { createSubagentSettings } from '../subagent-settings.ts';
-import { settingsStation } from './settings-station.ts';
+import { claudeCandidate, resolveClaudeModel } from '../../../../packages/settings/src/claude-subagent-settings.ts';
+import { createSubagentSettings } from '../../../../packages/settings/src/subagent-settings.ts';
+import { settingsStation } from '../../../../packages/settings/test/settings-station.ts';
 
 const noop = () => {};
 const configHome = await mkdtemp(join(tmpdir(), 'station-claude-subagents-config-'));

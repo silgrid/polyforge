@@ -8,7 +8,8 @@
 // contract errors still prints (ok false); a lane that cannot be read at
 // all is an error. Pi Web renders a lane from it.
 
-import { loadFileConfig, loadWorkspaceYAML, resolveSteps, type Catalog, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { loadFileConfig, resolveSteps, type Catalog } from '../../../../settings/src/index.ts';
+import { loadWorkspaceYAML, type WorkspaceConfig } from '../../../../workspace/src/index.ts';
 import { go, type GoType } from '../../../../contract/index.ts';
 import {
   AcceptanceNone, AcceptanceRequired, ContractErrorType, ContractVersion, Lane, LaneSet, loadLane, loadUser, SharedDir, siblingShared, SourceWorkspace,

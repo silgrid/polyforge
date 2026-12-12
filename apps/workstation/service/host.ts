@@ -5,7 +5,7 @@ import { allowAll, compileClaudeSession, sameAccess } from '@polyforge/harness/a
 import type { Access } from '@polyforge/harness/access';
 import { DeliveryRefused } from './adapters/types.ts';
 import type { AccessCapability, Adapter, ImageAttachment, Runtime } from './adapters/types.ts';
-import { authorizedCwd } from './config.ts';
+import { authorizedCwd } from '../../../packages/settings/src/config.ts';
 import { toolImages } from './history-images.ts';
 import { HttpError, record, refused } from './http.ts';
 import type { Data } from './http.ts';

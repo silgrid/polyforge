@@ -20,8 +20,9 @@ import { basename, dirname, join } from 'node:path';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import {
   AmbiguousCwdError, candidates, cellFileName, defaultConfigPath, DefaultProfile, HostFileName, HostSet, loadCellFile,
-  loadFileConfig, matchCwd, unknownProfileDetail, validName, type Config, type CwdCandidate, type IndexEntry, type Plan,
-} from '@polyforge/pf-core/config';
+  loadFileConfig, matchCwd, unknownProfileDetail, validName, type Config, type CwdCandidate, type IndexEntry,
+} from '../../../settings/src/index.ts';
+import { type Plan } from '../../../workspace/src/index.ts';
 import { cli, decode, ERROR_CODES } from '../../../contract/index.ts';
 import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import { callEngine, INDEX_TIMEOUT_MS, newProxyClient, udsTransport } from '../transport/index.ts';

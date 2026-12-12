@@ -7,10 +7,11 @@ import { dirname, join } from 'node:path';
 import { GoTyped, go } from '../../../../contract/index.ts';
 import { type WorkspaceSection, type KV, parseConfigTOML } from '@polyforge/kernel';
 import {
-  cellFileName, defaultDaemonSocket, DefaultKey, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, DefaultProfile, defaultBarLoadThreshold,
-  defaultMemoryPolicy, defaultServer, loadFileConfig, parseConfigText,
-  readConfigText, resolveContainerEngine, type Config, type DaemonSettings,
-} from '@polyforge/pf-core/config';
+  cellFileName, defaultDaemonSocket, DefaultLanguage, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, DefaultProfile,
+  defaultBarLoadThreshold, defaultMemoryPolicy, defaultServer, loadFileConfig, parseConfigText, readConfigText,
+  resolveContainerEngine, type Config, type DaemonSettings,
+} from '../../../../settings/src/index.ts';
+import { DefaultKey } from '../../../../workspace/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { CliContext } from '../../kernel/context.ts';
 import { sha256Hex } from './common.ts';

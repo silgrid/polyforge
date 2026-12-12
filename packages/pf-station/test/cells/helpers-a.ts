@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { TestContext } from 'node:test';
-import { loadCellFile, loadFileConfig, type Config } from '@polyforge/pf-core/config';
+import { loadCellFile, loadFileConfig, type Config } from '../../../settings/src/index.ts';
 import { loadOrCreateMachineKey, setMachineKey, writeIdentity, type ProxyRequest } from '../../src/cells/index.ts';
 import { configOf, keyUserHub, realHub, tempDir, testCell, type FakeRuntime, type TestCell, type TestCellOptions } from './harness.ts';
 

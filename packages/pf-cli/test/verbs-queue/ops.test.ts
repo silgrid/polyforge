@@ -6,7 +6,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
-import { Plan } from '@polyforge/pf-core/config';
+import { Plan } from '../../../workspace/src/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import type { EngineRequest, EngineResponse, OpContext } from '../../src/kernel/op.ts';
 import { decodeMemoryMeta, memoryJSONWithContent, queue, queueItems, readMemory, recall } from '../../src/verbs/queue/index.ts';

@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { hostResourcesVersion } from '../../../../packages/contract/src/index.ts';
 import type { HostResources } from '../../../../packages/contract/src/index.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { cpusetCount, mountPoints, networkTotals, readHostResources } from '../host-resources.ts';
 import { createStation } from '../station.ts';
 import { offlinePf } from '../station-pf.ts';

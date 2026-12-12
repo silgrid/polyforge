@@ -15,7 +15,7 @@
 
 import { resolve } from 'node:path';
 import { type AihubClient } from '@polyforge/pf-core/aihub';
-import { normalizeModels } from '@polyforge/pf-core/config';
+import { normalizeModels } from '../../../../settings/src/index.ts';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { api, cli as cliT, decode, ERROR_CODES, go, marshal, protocol, wistatus, type GoType } from '../../../../contract/index.ts';
 import { asPfError, errorText, PfError, WrappedError } from '@polyforge/kernel';

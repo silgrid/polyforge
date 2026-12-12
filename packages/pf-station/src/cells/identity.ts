@@ -4,7 +4,7 @@
 
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
-import { DefaultProfile, normalizeServer } from '@polyforge/pf-core/config';
+import { DefaultProfile, normalizeServer } from '../../../settings/src/index.ts';
 import type { CellCore } from './core.ts';
 import { adoptFileKey } from './drain.ts';
 import { IdentityFile, identityMismatch, readEffective, readIdentity, removeEffective, resolveDaemonID, writeEffective, writeIdentity } from './files.ts';

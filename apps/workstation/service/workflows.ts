@@ -13,10 +13,10 @@ import {
   checkReportJSON, diffFiles as fileDiffs, ShowDocT, ValidateReportT, workflowsCheckFor, workflowsList, WorkflowsDocT, workflowsShowFor,
   workflowsSimulateDoc, workflowsValidateFor,
 } from '@polyforge/pf-cli/verbs/workflows';
-import { writeFileAtomic } from './state-file.ts';
+import { writeFileAtomic } from '../../../packages/settings/src/index.ts';
 import { PfRefusal, settled, wire, wireDoc } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
-import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
+import type { RouteHandler, WorkspaceScope } from '../../../packages/workspace/src/index.ts';
 
 // 主机页「工作流」(lanes/D26-dist/WF/design.md; contract: lanes/D26-dist/WFS/interface.md). The host's installed lanes
 // (<data-dir>/workflows/, the tree the engine runs) and a workspace's local lanes are read through pf; a workflow is

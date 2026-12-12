@@ -1,6 +1,6 @@
 import { homedir } from 'node:os';
-import { DefaultProfile, dataDir } from '@polyforge/pf-core/config';
-import { cellDir } from '@polyforge/pf-core/layout';
+import { DefaultProfile, dataDir } from '../../../packages/settings/src/index.ts';
+import { cellDir } from '../../../packages/workspace/src/index.ts';
 import { EnvNodeCompileCache, nodeCompileCacheDir } from '@polyforge/pf-engine/runtime/spawn';
 
 // Node's compile cache for what a native session or a browser terminal starts (polyforge#286 G7, plan a): `pf` is a

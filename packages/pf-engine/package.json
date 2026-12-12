@@ -23,6 +23,8 @@
     "@polyforge/harness": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
-    "@polyforge/contract": "0.0.0"
+    "@polyforge/contract": "0.0.0",
+    "@polyforge/settings": "0.0.0",
+    "@polyforge/workspace": "0.0.0"
   }
 }

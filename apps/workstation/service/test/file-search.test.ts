@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { indexSessionFiles, searchSessionFiles, searchWorkspaces, workspacePlaceId } from '../files.ts';
 import type { WorkspacePlace } from '../files.ts';
 import { createStation } from '../station.ts';

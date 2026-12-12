@@ -12,7 +12,7 @@
 // on the Cell's own client inside the station.
 
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
-import { DefaultProfile } from '@polyforge/pf-core/config';
+import { DefaultProfile } from '../../../settings/src/index.ts';
 import { cli, go, marshal, type GoType } from '../../../contract/index.ts';
 import { decodeBody } from '../jobs/body.ts';
 import { answerJSON, type RouteHandler, type RouteRequest } from '../routes/index.ts';

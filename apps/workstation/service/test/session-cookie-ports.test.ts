@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { createStation } from '../station.ts';
 
 // Several hosts on one server (dev.31): a browser keeps cookies by host name, not port, so a login at an origin with an

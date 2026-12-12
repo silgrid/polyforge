@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/devices.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts apps/workstation/service/config.ts
+// carries: apps/workstation/service/devices.ts apps/workstation/service/auth.ts apps/workstation/service/station.ts apps/workstation/service/origins.ts packages/settings/src/config.ts
 import assert from 'node:assert/strict';
 import { createHash, randomBytes, scryptSync } from 'node:crypto';
 import { once } from 'node:events';
@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { createStation } from '../station.ts';
 
 // Phone pairing (plan-android §3, S1): a one-time ticket from a host-key session, a device credential the host keeps as

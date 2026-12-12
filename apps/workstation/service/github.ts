@@ -6,14 +6,14 @@ import { isAbsolute, join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { stripVTControlCharacters } from 'node:util';
 import { compareVersions } from '../../../packages/contract/src/index.ts';
-import { contains } from './config.ts';
+import { contains } from '../../../packages/settings/src/config.ts';
 import { HttpError, json, readJson, record } from './http.ts';
 import {
   download, fetchBytes, linuxArch, messageOf, networkReason, passEnv, proxyKeys, reapRecorded, redactedTail, runFile, runLong, seconds,
   StepFailure, urlCredentials,
 } from './tool-install.ts';
 import type { Long, Origin, Ran } from './tool-install.ts';
-import type { RouteHandler } from './workspace-index.ts';
+import type { RouteHandler } from '../../../packages/workspace/src/index.ts';
 
 // Settings → 主机 → Git 与 GitHub (sections account and gh): the host's gh and its github.com login. gh is installed on demand as the one file
 // ~/.local/bin/gh (on the image's PATH, so the browser terminal, the pf daemon and the work-item steps find the same

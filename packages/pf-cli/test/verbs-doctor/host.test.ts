@@ -3,14 +3,14 @@
 // doctor_audit_tools_test.go, doctor_light_fallbacks_test.go,
 // doctor_host_requires_test.go, w386_doctor_command_path_test.go and
 // w473_python_test.go, same names). TestDaemonPythonKey tests the config
-// key, not the doctor: C4's (pf-core config) — not applicable here.
+// key, not the doctor: handled by settings.
 
 import { test, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { probePython } from '@polyforge/pf-core/config';
+import { probePython } from '../../../settings/src/index.ts';
 import { auditToolsCheck, devNullCheck, pythonCheck, type LookPath } from '../../src/verbs/doctor/host.ts';
 import { capsuleBytes, diskCheck, diskSeams, statfsDisk, usedPct, type DiskFS } from '../../src/verbs/doctor/disk.ts';
 import { lightFallbackKind, lightFallbacksCheck } from '../../src/verbs/doctor/lightfallbacks.ts';
@@ -391,7 +391,7 @@ const lookIn = (dir: string): LookPath => (name) => {
 };
 const probe = probePython(process.env);
 
-// TestResolvePythonRule: the rule is pf-core's (config/python.ts), tested in kernel/test/exec.test.ts.
+// Python resolution belongs to settings (config/python.ts), tested in kernel/test/exec.test.ts.
 
 test('TestDoctorPythonRow', T, async () => {
   const dir = t.dir();

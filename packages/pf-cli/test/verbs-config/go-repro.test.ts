@@ -17,7 +17,7 @@ import { join } from 'node:path';
 import { writeLockDir, asPfError } from '@polyforge/kernel';
 import {
   defaultBarLoadThreshold, defaultMaxConcurrentBars, defaultMaxConcurrentJobs, loadFileConfig,
-} from '@polyforge/pf-core/config';
+} from '../../../settings/src/index.ts';
 import type { AihubClient } from '@polyforge/pf-core/aihub';
 import { cellAdd, cellList, cellRemove, cellRotateKey, checkFileExpectation, expectsAbsent, parseConfigWriteArgs } from '../../src/verbs/config/index.ts';
 import { udsTransport } from '../../src/transport/index.ts';

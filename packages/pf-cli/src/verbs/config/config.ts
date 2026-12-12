@@ -12,11 +12,12 @@ import { statSync } from 'node:fs';
 import { cli as wire, decode, go, GoTyped } from '../../../../contract/index.ts';
 import { WrappedError, StepTiersSection } from '@polyforge/kernel';
 import {
-  ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, DefaultKey,
-  DefaultLanguage, DefaultProfile, editConfigFile, HostSet, isWorkspaceKey, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey,
-  parseConfigText, projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel, validateConfigForDaemon,
-  type Config, type ConfigClass, type ConfigKey, type Plan,
-} from '@polyforge/pf-core/config';
+  ConfigCLIOnly, configEdit, configKeyDefs, configSchema, ConfigSectionClass, classOfKey, configClassOf, DefaultLanguage,
+  DefaultProfile, editConfigFile, HostSet, MemoryPolicyClass, MemoryPolicyLabel, parseConfigKey, parseConfigText,
+  projectTakenError, quoteList, readConfigText, RetiredModelSourceReason, StepTiersClass, StepTiersLabel,
+  validateConfigForDaemon, type Config, type ConfigClass, type ConfigKey,
+} from '../../../../settings/src/index.ts';
+import { DefaultKey, isWorkspaceKey, type Plan } from '../../../../workspace/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import type { CliContext } from '../../kernel/context.ts';

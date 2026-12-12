@@ -2,7 +2,7 @@ import { lstat, open, realpath } from 'node:fs/promises';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { basename, extname, join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
-import { contains } from './config.ts';
+import { contains } from '../../../packages/settings/src/config.ts';
 import { page } from './preview.ts';
 
 // 静态文件: `/files/<workspace>/<path>` serves a file of that workspace's www/ folder, where a session puts the pages it

@@ -9,9 +9,9 @@
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolvePath } from '@polyforge/pf-core/config';
+import { resolvePath } from '../../../../settings/src/index.ts';
 import { environ } from '@polyforge/kernel';
-import { isRepoClone } from '@polyforge/pf-core/layout';
+import { isRepoClone } from '../../../../workspace/src/index.ts';
 import { readDir } from './gofs.ts';
 import type { DoctorRun } from './ladder.ts';
 import { gitTimeoutMs, hardening, runProc, type ProcResult } from './proc.ts';

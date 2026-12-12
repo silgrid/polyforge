@@ -3,7 +3,7 @@ import { HttpError, json, readJson } from './http.ts';
 import type { Data } from './http.ts';
 import { jsonOf, pfHttpError, PfRefusal } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
-import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
+import type { RouteHandler, WorkspaceScope } from '../../../packages/workspace/src/index.ts';
 
 // 主机页「工作流」的车道分析: the page asks the station of the workspace's AIHub (its Cell) to analyze a lane, then reads
 // the record back until it settles. The station counts and checks everything; this module only routes.

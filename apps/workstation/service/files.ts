@@ -6,11 +6,11 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { extname, join, relative, sep } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import type { ImageAttachment } from './adapters/types.ts';
-import { authorizedCwd } from './config.ts';
+import { authorizedCwd } from '../../../packages/settings/src/config.ts';
 import { HttpError, json, readJson } from './http.ts';
 import { matchesMime } from './images.ts';
 import { matchWorkspace } from '../../../packages/contract/src/index.ts';
-import type { RouteHandler } from './workspace-index.ts';
+import type { RouteHandler } from '../../../packages/workspace/src/index.ts';
 
 const maxEntries = 200;
 const maxScannedEntries = 1_000;

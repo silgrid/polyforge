@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { createStation } from '../station.ts';
 
 // A phone browser pairs as a device of its own (platform "web", the PWA lane, dev.27): the pairing QR opened in Safari or

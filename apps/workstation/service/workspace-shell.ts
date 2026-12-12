@@ -5,7 +5,7 @@ import { closeSync, constants, existsSync, openSync, readlinkSync } from 'node:f
 import { homedir } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { Readable, Writable } from 'node:stream';
-import { authorizedCwd } from './config.ts';
+import { authorizedCwd } from '../../../packages/settings/src/config.ts';
 import { relativeNames } from './files.ts';
 import { HttpError } from './http.ts';
 import type { Data } from './http.ts';

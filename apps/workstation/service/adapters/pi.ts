@@ -13,7 +13,7 @@ import type { HarnessPicks, RuntimeOptions, SessionCommand } from '../../../../p
 import { CallProgress } from './call-progress.ts';
 import { compactionNotice, DeliveryRefused } from './types.ts';
 import type { Adapter, HostToolsLaunch, ImageAttachment, Runtime, RuntimeInput } from './types.ts';
-import { readPi } from '../settings-service.ts';
+import { readPi } from '../../../../packages/settings/src/settings-service.ts';
 import { createPiExtensions, piAgentWorktree, piBackgroundTask, piForegroundAgent } from '../pi-extensions.ts';
 import { POLICY_EXTENSION, policyDigest } from '../pi-extensions/policy/index.ts';
 import { POLICY_ENV, POLICY_NONCE_ENV, bundleReadOnlyTools } from '../pi-extensions/policy/policy.ts';

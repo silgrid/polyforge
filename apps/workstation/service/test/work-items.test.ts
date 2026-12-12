@@ -11,7 +11,7 @@ import { deflateRawSync } from 'node:zlib';
 import { offlinePf, pfConcurrency } from '../station-pf.ts';
 import type { Pf } from '../station-pf.ts';
 import { createWorkItemsRoute, workRow } from '../work-items.ts';
-import type { Pair } from '../workspace-index.ts';
+import type { Pair } from '../../../../packages/workspace/src/index.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
 import { workItemsStation } from './work-items-station.ts';
 import type { WorkReply } from './work-items-station.ts';

@@ -4,9 +4,9 @@
 // Production code reads them through this one object; a test overrides a
 // member and restores it.
 
-import { dataDir, probePython, type PythonProbe } from '@polyforge/pf-core/config';
+import { dataDir, probePython, type PythonProbe } from '../../../../settings/src/index.ts';
 import { lookPathSync } from '@polyforge/kernel';
-import { cellDir } from '@polyforge/pf-core/layout';
+import { cellDir } from '../../../../workspace/src/index.ts';
 import type { LookPath } from './host.ts';
 import type { Env } from './ladder.ts';
 

@@ -15,7 +15,7 @@
 // step face's heavy verbs through HeavyLeases; the status and watch faces read statusFace/waiting.
 
 import { loadavg } from 'node:os';
-import { defaultBarLoadThreshold, defaultMaxConcurrentBars } from '@polyforge/pf-core/config';
+import { defaultBarLoadThreshold, defaultMaxConcurrentBars } from '../../../settings/src/index.ts';
 import type { protocol } from '../../../contract/index.ts';
 import type { driver } from '@polyforge/pf-engine/seams';
 import { rankOf } from './modes.ts';

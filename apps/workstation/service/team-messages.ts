@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute } from 'node:path';
 import { count } from './cells.ts';
-import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
+import { cellOutOfScope, isProfile, scopePairs, scopeUnavailable, workspaceParam } from '../../../packages/workspace/src/data-scope.ts';
 import { HttpError, json, readJson, record, requestAborted } from './http.ts';
 import type { Data } from './http.ts';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
@@ -11,7 +11,7 @@ import { api } from '../../../packages/contract/index.ts';
 import { whoamiOf, whoamiUnsupported } from './projects.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled, wire } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
-import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
+import type { RouteHandler, WorkspaceScope } from '../../../packages/workspace/src/workspace-index.ts';
 
 const textMaxBytes = 4096; // internal/common/api/messaging.go
 const sendRequestBytes = 32 * 1024;

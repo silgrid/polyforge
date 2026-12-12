@@ -3,12 +3,14 @@ import type { IssueResult, PreviewInput } from '@polyforge/pf-cli/verbs/feedback
 import type { Draft } from '@polyforge/pf-core/feedback';
 import { item as draftItem } from '@polyforge/pf-core/feedback';
 import type { CliContext, OpContext } from '@polyforge/pf-cli/kernel';
-import { cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
+import {
+  cellOutOfScope, cellsOf, isProfile, scopePairs, scopeUnavailable, workspaceParam, type RouteHandler,
+  type WorkspaceScope,
+} from '../../../packages/workspace/src/index.ts';
 import { HttpError, json, readJson, record, refused, writeError } from './http.ts';
 import type { Data } from './http.ts';
 import { pfHttpError, PfRefusal, settled } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
-import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // 反馈 (the page's FeedbackDialog): POST /api/feedback/preview builds the draft the user reviews, POST
 // /api/feedback/issue answers the reviewed one's prefilled GitHub issue link, which the page opens; the user submits

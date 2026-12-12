@@ -1,5 +1,8 @@
 import { isAbsolute } from 'node:path';
-import { pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam } from './data-scope.ts';
+import {
+  pairOutOfScope, profileName, projectName, scopePairs, scopeUnavailable, workspaceParam, type RouteHandler,
+  type WorkspaceScope,
+} from '../../../packages/workspace/src/index.ts';
 import { HttpError, json, record, requestAborted } from './http.ts';
 import type { OpContext } from '@polyforge/pf-cli/kernel';
 import { projectsGet } from '@polyforge/pf-cli/verbs/admin';
@@ -8,7 +11,6 @@ import { memoryJSONWithContent, readMemory, recall } from '@polyforge/pf-cli/ver
 import { jsonOf } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
 import type { CliContext } from '@polyforge/pf-cli/kernel';
-import type { RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // Keep the source fields and body cap aligned with pi-web/lib/polyforge-memory*.ts.
 // The workstation image packages this service independently of pi-web.

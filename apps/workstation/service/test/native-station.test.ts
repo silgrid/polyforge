@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/src.ts apps/workstation/service/config.ts apps/workstation/service/station.ts apps/workstation/service/workspaces.ts apps/workstation/service/files.ts packages/pf-station/src/engine/** packages/pf-cli/src/verbs/exec/**
+// carries: apps/workstation/service/src.ts packages/settings/src/config.ts apps/workstation/service/station.ts packages/workspace/src/workspaces.ts apps/workstation/service/files.ts packages/pf-station/src/engine/** packages/pf-cli/src/verbs/exec/**
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';

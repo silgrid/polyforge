@@ -12,7 +12,7 @@
 import type { Route, Router } from '../routes/index.ts';
 import { answerRoute } from './answer.ts';
 import type { JobsDeps } from './deps.ts';
-import { overrideViewRoute, overrideWriteRoute } from './overrides.ts';
+import { overrideViewRoute, overrideWriteRoute } from '../../../workspace/index.ts';
 import { adoptRoute, claimRoute, pauseRoute, resumePausedRoute, sessionClaimRoute, sessionNoteRoute, sessionNotesRoute, wrapRoute } from './routes.ts';
 
 export {
@@ -50,27 +50,6 @@ export { OriginChat, ReqOrigin, originOf } from './identity.ts';
 export { decodeBody, decodeStrict } from './body.ts';
 export { type SubmitPlacement, placementFor, claimRepoNames, warnMissingClones } from './placement.ts';
 export { type RejectedEntry, announceRestart, recordSubmitRejected } from './restartsignal.ts';
-export { queuedLaneOf, queuedOverlayOf, queuedOverrideView } from './paramsview.ts';
-export {
-  overrideSource,
-  overrideSourcePend,
-  modelEffectNextDispatch,
-  type OverrideScene,
-  type SceneCell,
-  resolveOverrideScene,
-  capsuleIdentityOf,
-  execOf,
-  laneGraph,
-  statusOf,
-  laneSnapshotOf,
-  laneProject,
-  fillRow,
-  overrideView,
-  modelOverlayFace,
-  piModelsAcceptable,
-  overrideViewRoute,
-  overrideWriteRoute,
-} from './overrides.ts';
 export {
   ParkParked,
   ParkPaused,

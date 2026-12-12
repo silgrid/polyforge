@@ -25,7 +25,7 @@
 // AIHub is the same one: running capsules hold `<server>/git` remotes written at their claim.
 
 import { createHash } from 'node:crypto';
-import { DefaultProfile, normalizeServer } from '@polyforge/pf-core/config';
+import { DefaultProfile, normalizeServer } from '../../../settings/src/index.ts';
 import { at as crashAt, PfError, asPfError, errorText } from '@polyforge/kernel';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { ERROR_CODES } from '../../../contract/index.ts';

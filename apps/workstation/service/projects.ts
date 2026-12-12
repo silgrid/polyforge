@@ -6,13 +6,13 @@ import type {
   AihubState, ProjectDetail, ProjectMemberRow, ProjectRepoRow, ProjectRole, ProjectRow, ProjectsCell, ProjectsIssue, ProjectsMe,
 } from '../../../packages/contract/src/index.ts';
 import { cellRows, readRegistry, serverUrl } from './cells.ts';
-import { isProfile, isProject } from './data-scope.ts';
+import { isProfile, isProject } from '../../../packages/workspace/src/data-scope.ts';
 import type { DefaultCell } from './host-aihub.ts';
 import { HttpError, json, readJson, record, writeError } from './http.ts';
 import type { Data } from './http.ts';
 import { jsonOf, pfHttpError, PfRefusal, settled } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
-import type { RouteHandler } from './workspace-index.ts';
+import type { RouteHandler } from '../../../packages/workspace/src/workspace-index.ts';
 
 // 设置 → Polyforge → 项目 (polyforge#286): the AIHub projects, members and repos each of the host's Cells can see, read and
 // changed through pf only (`whoami`, `projects list|get|create`, `projects members add|set-role|remove`, `projects

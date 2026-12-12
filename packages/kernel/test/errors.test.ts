@@ -5,7 +5,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GoRawJSON } from '../src/index.ts';
 import { PfError, WrappedError, asError, asPfError } from '../src/errors/index.ts';
-import * as config from '../../pf-core/src/config/index.ts';
+import * as config from '../../settings/src/config/index.ts';
 import * as kernel from '@polyforge/kernel';
 import { AihubError } from '../../pf-core/src/aihub/index.ts';
 

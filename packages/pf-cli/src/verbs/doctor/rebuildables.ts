@@ -13,7 +13,7 @@
 
 import { dirname, join } from 'node:path';
 import { DirRepos } from '@polyforge/pf-core/capsule';
-import { isRepoClone, repoCloneDir } from '@polyforge/pf-core/layout';
+import { isRepoClone, repoCloneDir } from '../../../../workspace/src/index.ts';
 import { probe, readCommitted, remove, type Declaration } from './capsulegc.ts';
 import { readDir } from './gofs.ts';
 import { isNotExist } from '@polyforge/pf-core/gostd';

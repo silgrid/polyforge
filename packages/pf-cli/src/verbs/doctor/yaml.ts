@@ -20,9 +20,12 @@
 
 import { statSync } from 'node:fs';
 import {
-  bundles, DefaultTierName, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolvePath, resolveSteps,
-  staleKeys, StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
-} from '@polyforge/pf-core/config';
+  bundles, DefaultTierName, isPlaceholder, PlaceholderPrefix, resolvePath, resolveSteps, stepResolutionHarnesses,
+  type Catalog,
+} from '../../../../settings/src/index.ts';
+import {
+  type Plan, FileName, loadWorkspaceYAML, pathFor, projectKeys, staleKeys, StaleKeyHint, type WorkspaceConfig,
+} from '../../../../workspace/src/index.ts';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import { extensionsPointer } from '../../kernel/command.ts';
 import { compareGo } from '@polyforge/pf-core/gostd';

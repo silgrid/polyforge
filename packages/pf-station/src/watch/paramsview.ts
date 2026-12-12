@@ -14,12 +14,11 @@
 // this Cell's answer — the machine that claims it may compose the project layer differently.
 
 import * as capsule from '@polyforge/pf-core/capsule';
-import type * as config from '@polyforge/pf-core/config';
-import { stepParamSources } from '@polyforge/pf-core/config';
+import type * as config from '../../../settings/src/index.ts';
+import { stepParamSources } from '../../../settings/src/index.ts';
 import { marshal, protocol, type api } from '../../../contract/index.ts';
-import { OverridePosturePreparation, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
+import { OverridePosturePreparation, mergedStepOverrides, overrideSource, type OverrideScene } from '../../../workspace/index.ts';
 import { answerJSON, type RouteHandler } from '../routes/index.ts';
-import { overrideSource, type OverrideScene } from '../jobs/index.ts';
 import { contextOf, type WatchCtx, type WatchDeps } from './deps.ts';
 
 type Below = Map<string, Map<string, config.StepParamSource>> | null;

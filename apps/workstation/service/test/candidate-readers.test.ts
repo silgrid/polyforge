@@ -8,9 +8,9 @@ import { test } from 'node:test';
 import { claudeEfforts, piEfforts } from '../../../../packages/contract/src/index.ts';
 import { isClaudeModelId } from '../adapters/claude-subagents.ts';
 import { candidatePicks } from '../butler.ts';
-import { claudeCandidate } from '../claude-subagent-settings.ts';
+import { claudeCandidate } from '../../../../packages/settings/src/claude-subagent-settings.ts';
 import { PI_THINKING_LEVELS } from '../pi-extensions/subagents/agent-files.ts';
-import { piCandidate } from '../subagent-settings.ts';
+import { piCandidate } from '../../../../packages/settings/src/subagent-settings.ts';
 
 type Parts = { harness: string; model: string; effort: string } | null;
 const doc = JSON.parse(readFileSync(new URL('../../../../conformance/tables/candidate-vectors.json', import.meta.url), 'utf8')) as {

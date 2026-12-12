@@ -3,13 +3,10 @@
 // w501_agent_language_inheritance_test) and workspace/memorypolicy_test.go. TestStateConcurrent has no TS
 // counterpart: the station's live state lives on one event loop.
 
-import { tempDir } from './config-helpers.ts';
+import { tempDir } from '../../settings/test/config-helpers.ts';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import {
-  DefaultKey, LiveState, Plan, defaultMemoryPolicy, memoryPolicyFor,
-  type PolicyEntry,
-} from '../src/config/index.ts';
+import { DefaultKey, LiveState, Plan, defaultMemoryPolicy, memoryPolicyFor, type PolicyEntry } from '../../settings/src/index.ts';
 
 const MIN = 60_000_000_000n;
 

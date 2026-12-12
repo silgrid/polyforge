@@ -12,9 +12,10 @@ import { resolve } from 'node:path';
 import { ERROR_CODES } from '../../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
 import {
-  bundlelessKey, editStepsYAML, editWorkspaceYAMLFile, HostSet, loadWorkspaceYAMLBytes, parseStepKey, pathFor, resolvePath,
-  StaleKeyHint, StepLeafBy, StepLeafParams, StepLeafSkip, stepLeafValue,
-} from '@polyforge/pf-core/config';
+  bundlelessKey, editStepsYAML, loadWorkspaceYAMLBytes, parseStepKey, pathFor, StaleKeyHint, StepLeafBy, StepLeafParams,
+  StepLeafSkip, stepLeafValue,
+} from '../../../../workspace/src/index.ts';
+import { editWorkspaceYAMLFile, HostSet, resolvePath } from '../../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import type { CliContext } from '../../kernel/context.ts';

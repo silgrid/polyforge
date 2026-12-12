@@ -3,7 +3,7 @@ import { cellRows, readRegistry } from './cells.ts';
 import { HttpError, json } from './http.ts';
 import { PfRefusal, settled } from './station-pf.ts';
 import type { Pf } from './station-pf.ts';
-import type { RouteHandler } from './workspace-index.ts';
+import type { RouteHandler } from '../../../packages/workspace/src/workspace-index.ts';
 
 // GET /api/alerts: the open alert records of every serving Cell's AIHub, read through the station's pf in process in
 // the workstation root — what a paired phone polls to raise its notifications. Read only. Reach: the host login (a

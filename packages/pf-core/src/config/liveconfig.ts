@@ -8,8 +8,8 @@
 // Zero values mean "unset": the reader resolves the documented default.
 // Durations are nanoseconds as bigint (time.Duration).
 
-import { Plan } from './mapping.ts';
-import { DefaultLanguage } from './daemon.ts';
+import { Plan } from '../../../workspace/src/config/mapping.ts';
+import { DefaultLanguage } from '../../../settings/src/config/daemon.ts';
 import type { PolicyEntry } from './memorypolicy.ts';
 
 const cloneList = (l: readonly string[] | null): string[] | null => (l === null ? null : [...l]);

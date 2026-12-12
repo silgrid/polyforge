@@ -11,7 +11,7 @@
 
 import type { KeyObject } from 'node:crypto';
 import type { CallOptions, Forwarded } from '@polyforge/pf-core/aihub';
-import type { Config, LiveState, Plan } from '@polyforge/pf-core/config';
+import type { Config, LiveState, Plan } from '../../../settings/src/index.ts';
 import type { api, cli } from '../../../contract/index.ts';
 import type * as workflow from '@polyforge/pf-core/workflow';
 import type { MachineKey } from './files.ts';

@@ -19,7 +19,7 @@ import { asPfError, PfError, WrappedError } from '@polyforge/kernel';
 import {
   cellFileName, ConfigLines, defaultConfigPath, DefaultProfile, editConfigFile, mappingWriteConflict, normalizeServer, parseConfigText, renderCellFile,
   unknownProfileDetail, validName, validNamedProfile, withConfigWriter, writeConfigAtomic,
-} from '@polyforge/pf-core/config';
+} from '../../../../settings/src/index.ts';
 import * as gostd from '@polyforge/pf-core/gostd';
 import type { Verb } from '../../kernel/command.ts';
 import type { Op, OpContext, RawJSON } from '../../kernel/op.ts';

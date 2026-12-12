@@ -15,7 +15,7 @@ import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import type { Adapter } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/src/config.ts';
 import { createHostHealth, diskHolding, processUmask } from '../host-health.ts';
 import type { HealthRunView, HostHealthOptions } from '../host-health.ts';
 import { HttpError } from '../http.ts';

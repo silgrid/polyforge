@@ -84,7 +84,7 @@ export interface RunResult {
 /**
  * One in-process pf run (Go's runPf): env is the whole environment over a
  * fresh HOME and XDG_CONFIG_HOME (no real cli.toml is ever read);
- * process.env is swapped for the run because pf-core's config reads it.
+ * process.env is swapped for the run because settings config reads it.
  */
 export async function runPf(argv: string[], env: Record<string, string>, opts: { stdin?: string | Buffer; cwd?: string; table?: readonly Command[]; now?: () => Date } = {}): Promise<RunResult> {
   const home = mkdtempSync(join(tmpdir(), 'c6-home-'));

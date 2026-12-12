@@ -14,7 +14,8 @@
 
 import type { CreateWorkItemRequest } from '@polyforge/pf-core/aihub';
 import { CreateWorkItemRequest as CreateWorkItemRequestType } from '@polyforge/pf-core/aihub';
-import { bundles, candidates, HostFileName, type CwdCandidate, type Plan } from '@polyforge/pf-core/config';
+import { bundles, candidates, HostFileName, type CwdCandidate } from '../../../../settings/src/config/index.ts';
+import { type Plan } from '../../../../workspace/src/index.ts';
 import { GoRawJSON } from '../../../../kernel/src/index.ts';
 import { cli as clic, decode, go, marshal, type GoType, wistatus } from '../../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';

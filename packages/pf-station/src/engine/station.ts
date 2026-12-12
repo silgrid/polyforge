@@ -9,18 +9,11 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import { hostname } from 'node:os';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import {
-  DefaultProfile,
-  HostSet,
-  deployEnvFileName,
-  loadCellFile,
-  loadFileConfig,
-  resolveContainerEngine,
-  validateMappingForDaemon,
-  type CellConfig as FileCellConfig,
-  type Config as FileConfig,
-  type Plan,
-} from '@polyforge/pf-core/config';
-import { AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout } from '@polyforge/pf-core/layout';
+  DefaultProfile, HostSet, deployEnvFileName, loadCellFile, loadFileConfig, resolveContainerEngine,
+  validateMappingForDaemon, type CellConfig as FileCellConfig, type Config as FileConfig, defaultMaxConcurrentJobs,
+  probePython, resolvePython,
+} from '../../../settings/src/index.ts';
+import { type Plan, AcceptedWorkMarker, MigrationDirName, cellDir, checkLayout, initLayout } from '../../../workspace/src/index.ts';
 import { CELLS_ROUTES, CellRegistry, cellStarted, machineIDConflict, registerCells, reinstallCell } from '../cells/index.ts';
 import { ANALYSIS_ROUTES, registerAnalysis } from '../analysis/index.ts';
 import { JOBS_ROUTES, registerJobs } from '../jobs/index.ts';
@@ -32,7 +25,6 @@ import { STEP_ROUTES, registerStep } from '../step/index.ts';
 import { WATCH_ROUTES, registerWatch } from '../watch/index.ts';
 import { Slots } from '@polyforge/pf-engine/task';
 import { TokenRegistry } from '@polyforge/pf-engine/token';
-import { defaultMaxConcurrentJobs, probePython, resolvePython } from '@polyforge/pf-core/config';
 import { lookPath } from '@polyforge/kernel';
 import { CellEngine, NeedsOperatorError, wipLimitMs, type HostServices } from './cell.ts';
 import { cellConfig, flagPinned, type CellBase, type CellConfig } from './cellconfig.ts';

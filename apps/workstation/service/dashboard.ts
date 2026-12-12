@@ -12,7 +12,7 @@ import type {
   DashboardLiveMachine, DashboardMachine, DashboardMachines, DashboardOverview, DashboardProject, DashboardProjectCounts, DashboardProjectDetail,
   DashboardSlots, DashboardStatus, ProjectsMe, Row, RowLive,
 } from '../../../packages/contract/src/index.ts';
-import { isProfile, isProject, scopePairs } from './data-scope.ts';
+import { isProfile, isProject, scopePairs, type Pair, type RouteHandler, type WorkspaceScope } from '../../../packages/workspace/src/index.ts';
 import type { DefaultCell } from './host-aihub.ts';
 import { HttpError, json, record } from './http.ts';
 import type { Data } from './http.ts';
@@ -20,7 +20,6 @@ import { projectOf, readWhoami, whoamiOf } from './projects.ts';
 import { failureReport, jsonOf, pfHttpError, PfRefusal, readFailure, settled, wire } from './station-pf.ts';
 import type { Pf, ReadFailure } from './station-pf.ts';
 import { cappedText, line, moment, slugProject, watchElsewhere, watchNote, watchStatus, workRow } from './work-items.ts';
-import type { Pair, RouteHandler, WorkspaceScope } from './workspace-index.ts';
 
 // The left rail's AIHub page (AIHub 大盘, polyforge#286 dev.30, design v2 §13; README「AIHub 大盘」; shapes in
 // @polyforge/contract dashboard.ts): one AIHub — a Cell of the host's registry — and every project the host's key for it may read,

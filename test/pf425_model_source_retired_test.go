@@ -1,4 +1,4 @@
-// carries: packages/pf-station/src/engine/cellconfig.ts, packages/pf-core/src/config/*, packages/pf-cli/src/verbs/doctor/ladder.ts
+// carries: packages/pf-station/src/engine/cellconfig.ts, packages/pf-core/src/config/*, packages/settings/src/config/*, packages/workspace/src/config/*, packages/pf-cli/src/verbs/doctor/ladder.ts
 package test
 
 // pf425_model_source_retired_test.go: every Cell runs on the default Cell's

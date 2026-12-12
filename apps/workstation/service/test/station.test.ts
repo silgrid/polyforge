@@ -22,12 +22,12 @@ import { allowAll, presets, sameAccess } from '@polyforge/harness/access';
 import type { Access } from '@polyforge/harness/access';
 import { DeliveryRefused } from '../adapters/types.ts';
 import type { Adapter, RuntimeInput } from '../adapters/types.ts';
-import { readConfig } from '../config.ts';
+import { readConfig } from '../../../../packages/settings/index.ts';
 import { createStation } from '../station.ts';
 import { SessionStore } from '../store.ts';
 import { maxUploadBytes } from '../uploads.ts';
 import { versionJSON } from '@polyforge/pf-cli/kernel';
-import { settingsStation } from './settings-station.ts';
+import { settingsStation } from '../../../../packages/settings/test/settings-station.ts';
 import { fakeStation } from './station-fake.ts';
 
 const password = 'fixture only';

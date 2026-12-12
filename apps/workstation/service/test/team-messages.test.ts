@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/team-messages.ts apps/workstation/service/data-scope.ts apps/workstation/service/test/station-fake.ts
+// carries: apps/workstation/service/team-messages.ts packages/workspace/src/data-scope.ts apps/workstation/service/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
@@ -10,7 +10,7 @@ import type { TestContext } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { pfConcurrency } from '../station-pf.ts';
 import { createTeamMessagesRoute } from '../team-messages.ts';
-import type { Pair } from '../workspace-index.ts';
+import type { Pair } from '../../../../packages/workspace/src/workspace-index.ts';
 import { serveRoute, stubScope, unregistered } from './data-routes.ts';
 import { fakeStation, ok, refuse as refusal } from './station-fake.ts';
 import type { FakeReply, FakeRequest } from './station-fake.ts';

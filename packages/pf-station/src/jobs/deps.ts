@@ -32,7 +32,7 @@ import type { SessionClaims } from './sessionclaim.ts';
 /** The AIHub calls the job routes make on the Cell's machine key (pf-core AihubClient satisfies it). */
 export type JobsHub = Pick<AihubClient, 'getWorkItem' | 'writeAttrs' | 'doRaw'>;
 
-/** The Cell's workspace mapping (pf-core config.Plan satisfies it): workspaceFor throws for an unmapped project. */
+/** The Cell's workspace mapping (workspace.Plan satisfies it): workspaceFor throws for an unmapped project. */
 export interface JobsPlan {
   workspaceFor(project: string): string;
 }
