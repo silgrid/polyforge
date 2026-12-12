@@ -3,7 +3,7 @@ import { expect, test } from '@playwright/test';
 import type { Page, Request, TestInfo } from '@playwright/test';
 
 // A phone browser signs in with the pairing QR code and installs the host page (PWA lane, dev.27), against a stand-in
-// for POST /api/devices/claim (workstation/service/devices.ts and its tests own the rules): the landing page claims for
+// for POST /api/devices/claim (packages/identity/src/devices.ts and its tests own the rules): the landing page claims for
 // a "web" device on 登录此浏览器 and opens the page, which shows 「添加到主屏幕」 for Safari's share sheet or Chrome's
 // install prompt; on an iPhone it can instead copy the link for the Home Screen app; the installed app opened without a
 // login offers the pairing link or the host key.

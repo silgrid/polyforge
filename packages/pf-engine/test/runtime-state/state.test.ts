@@ -12,6 +12,7 @@ import {
   jobFromRecord, jobRecord, loadState, newRuntimeCore, persist, persistLog, persistSeams, record, transition,
   type JobCore,
 } from '../../src/runtime/state/index.ts';
+import { writeMemoryPolicy } from '../../../memory/index.ts';
 import { goRun } from './goxval.ts';
 import { seedText } from './fixtures.ts';
 import { fakeHub } from './hub.ts';
@@ -187,7 +188,7 @@ test('the session secret reaches runtime-state.json (0600) only: no event body, 
   process.stderr.write = ((chunk: string | Uint8Array) => (stderr.push(String(chunk)), true)) as typeof process.stderr.write;
   try {
     await persist(r);
-    const { applyStepOverrideTurn, writeMemoryPolicy } = await import('../../src/runtime/state/index.ts');
+    const { applyStepOverrideTurn } = await import('../../src/runtime/state/index.ts');
     await applyStepOverrideTurn(r, j.wi, { step: 'fix', operator: 'o', models: ['pi:m'] }, null, async () => ({ sha: '', pushed: false, timings: { commitMs: 0, pushMs: 0 }, err: new Error('refused') }));
     await writeMemoryPolicy(r, j);
     const orig = persistSeams.writeState;

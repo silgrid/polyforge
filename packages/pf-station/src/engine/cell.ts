@@ -39,7 +39,7 @@ import type { driver, runtime } from '@polyforge/pf-engine/seams';
 import type { CellTarget } from '../../../session/src/runtime/proc/index.ts';
 import { Queue, Registry, type Defaults } from '../../../session/src/supervise/index.ts';
 import { ExecRunner, Store, type Manager, type Slots } from '../../../session/src/task/index.ts';
-import type { TokenRegistry } from '@polyforge/pf-engine/token';
+import type { TokenRegistry } from '../../../identity/src/index.ts';
 import { AnalysisFace, newTaskManager } from '../analysis/index.ts';
 import {
   CellCore,

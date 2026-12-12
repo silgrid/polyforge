@@ -42,7 +42,7 @@ const filesPath = (url: URL) => /^\/files\/[^/]+\//.test(url.pathname) && !/%(?:
  * Whether `address` is a preview of the host at `origin` (workstation/service/preview.ts),
  * or a workspace's static page there (/files/, which needs the same login):
  * the /preview/<port>/ pages of its scheme and host name on any port — its own origin's, or its preview origin's (the
- * same name on another port, workstation/service/origins.ts). The Mac app opens one in a window of its own with the
+ * same name on another port, packages/identity/src/origins.ts). The Mac app opens one in a window of its own with the
  * host page's login (index.ts openPreview).
  */
 export function isPreviewPage(origin: string, address: string): boolean {

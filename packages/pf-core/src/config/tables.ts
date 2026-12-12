@@ -9,8 +9,8 @@ import { goQuote, trimSpace } from '../gostd/text.ts';
 import { normalizeCandidate } from './candidate.ts';
 import { HostFileName, hostOnly, hostOnlyKeyNames, profileOfFile, validNamedProfile } from './cellcfg.ts';
 import type { Plan } from './mapping.ts';
-import { DefaultKey, type PolicyEntry } from './memorypolicy.ts';
-import { coreFlatKeys, parseQuotedArray, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from '@polyforge/kernel';
+import type { PolicyEntry } from '../../../memory/src/config/memorypolicy.ts';
+import { DefaultKey, coreFlatKeys, parseQuotedArray, StepTiersSection, type ParsedConfig, type TableBlock, type WorkspaceSection } from '@polyforge/kernel';
 
 const policyEntryKeys = ['record', 'skip'];
 

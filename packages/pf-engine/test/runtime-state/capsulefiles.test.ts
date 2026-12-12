@@ -9,12 +9,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { LiveState, Plan, defaultMemoryPolicy, loadWorkspaceYAML, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { LiveState, Plan, loadWorkspaceYAML, type WorkspaceConfig } from '@polyforge/pf-core/config';
 import { LaneSet, type Lane } from '@polyforge/pf-core/workflow';
+import { defaultMemoryPolicy } from '../../../memory/src/index.ts';
+import { recallQuery, recallTopK as recallTopKOf, writeMemoryPolicy, writeRecalledMemories } from '../../../memory/index.ts';
 import { asPfError } from '@polyforge/kernel';
 import type { api } from '../../../contract/index.ts';
 import {
-  StateRunning, fixTargetBranch, jobFromRecord, newRuntimeCore, recallQuery, recallTopK as recallTopKOf, writeMemoryPolicy, writeRecalledMemories,
+  StateRunning, fixTargetBranch, jobFromRecord, newRuntimeCore,
   writeSkippedSteps, writeStepModes,
   type JobCore, type LaneReads, type RecalledMemory, type RuntimeCore,
 } from '../../src/runtime/state/index.ts';

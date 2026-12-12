@@ -69,7 +69,7 @@ test('TS writes, Go reads: the Go store lists the same values; Go prunes a TS st
 test('w72 analysis task on a fake claude: the TS task-reports record has the shape the Go manager writes', opts, async (t) => {
   const { chmod, writeFile } = await import('node:fs/promises');
   const { Manager, ExecRunner } = await import('../../src/task/index.ts');
-  const { TokenRegistry } = await import('../../../pf-engine/src/token/index.ts');
+  const { TokenRegistry } = await import('../../../identity/src/index.ts');
   const root = await mkdtemp(join(tmpdir(), 'E8-w72-'));
   t.after(() => rm(root, { recursive: true, force: true }));
   const bin = join(root, 'claude');

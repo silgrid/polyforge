@@ -9,7 +9,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { reapOrphans } from '../../src/runtime/proc/index.ts';
-import { TokenRegistry } from '../../../pf-engine/src/token/index.ts';
+import { TokenRegistry } from '../../../identity/src/index.ts';
 import { alive, fakepiWrapper, killGroupAfter, procEnviron, tempDir, until, waitGone } from './helpers.ts';
 import { gateCapsule } from './gates.ts';
 

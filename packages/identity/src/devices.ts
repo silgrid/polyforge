@@ -3,9 +3,9 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { fingerprint, readKeyBound } from './auth.ts';
 import type { Auth } from './auth.ts';
-import { HttpError, json, readJson } from './http.ts';
-import { writeFileAtomic } from './state-file.ts';
-import type { RouteHandler } from './workspace-index.ts';
+import { HttpError, json, readJson } from '../../../apps/workstation/service/http.ts';
+import { writeFileAtomic } from '../../../apps/workstation/service/state-file.ts';
+import type { RouteHandler } from '../../../apps/workstation/service/workspace-index.ts';
 
 // Paired phones (plan-android §3, the Android app's S1; the iPhone app, plan-ios, pairs the same way with platform
 // 'ios'; a phone browser, the PWA lane of dev.27, with platform 'web'). A host-key session asks for a one-time ticket

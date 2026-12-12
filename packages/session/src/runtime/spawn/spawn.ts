@@ -23,7 +23,7 @@ import { PfError, WrappedError, asError, errorText } from '@polyforge/kernel';
 import * as harness from '../../harness/index.ts';
 import type { Delivery, ExitInfo } from '../../index.ts';
 import { StderrIncompleteNote, messageText, piSubagents, type Capability, type ExitReporter, type Handle, type Message, type Messenger, type Params, type Spawner, type TurnReporter } from '../../spawn/index.ts';
-import { EnvStepToken, type TokenIssuer } from '../../../../pf-engine/src/token/index.ts';
+import { EnvStepToken, type TokenIssuer } from '../../../../identity/src/index.ts';
 import {
   groupProvableOurs, killGroup, linkStepTMP, ownerEnv, processStartStamp, rootIdentityHolds, stepEnv, stepEnvAdditions, stepTMPDir,
   stepTMPLink, stepToolWindowMs, type StepEnvParams,

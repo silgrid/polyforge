@@ -20,9 +20,11 @@
     "typecheck": "tsc -p tsconfig.json"
   },
   "dependencies": {
+    "@polyforge/identity": "0.0.0",
     "@polyforge/kernel": "0.0.0",
     "@polyforge/pf-core": "0.0.0",
     "@polyforge/session": "0.0.0",
-    "@polyforge/contract": "0.0.0"
+    "@polyforge/contract": "0.0.0",
+    "@polyforge/memory": "0.0.0"
   }
 }

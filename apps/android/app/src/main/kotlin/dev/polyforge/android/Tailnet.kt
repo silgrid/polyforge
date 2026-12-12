@@ -96,7 +96,7 @@ object Tailnet {
     }
 
     /**
-     * D2 (owner decision; V/workstation/service/origins.ts): a tailnet host answers 403 when the phone's Tailscale
+     * A tailnet host (packages/identity/src/origins.ts) answers 403 when the phone's Tailscale
      * account is not the host's. `hostSays` is the host's own sentence; the hint names the account the app is logged in
      * with and the way out.
      */

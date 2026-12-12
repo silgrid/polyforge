@@ -30,7 +30,7 @@ import {
   type Task,
 } from '../../../session/src/task/index.ts';
 import { parseCandidate } from '../../../session/src/harness/index.ts';
-import type { Claims } from '@polyforge/pf-engine/token';
+import type { Claims } from '../../../identity/src/index.ts';
 import type { Defaults } from '../../../session/src/supervise/index.ts';
 import type { EngineResponse } from '@polyforge/pf-cli/kernel';
 import { DEFAULT_PROFILE, Router, type Identity } from '../../src/routes/index.ts';

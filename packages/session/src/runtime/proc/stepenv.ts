@@ -27,7 +27,7 @@ import {
   EnvCapsule, EnvCell, EnvCellServer, EnvCellTargets, EnvCommitTrailer, EnvContainerEngine, EnvDeployEnv, EnvLaneDir, EnvParamPrefix,
   EnvPython, EnvRound, EnvSharedDir, EnvSpawn, EnvStep, EnvStepAccess, EnvToolWindow, envParamName,
 } from '../../spawn/index.ts';
-import { EnvStepToken, EnvTaskToken } from '@polyforge/pf-engine/token';
+import { EnvStepToken, EnvTaskToken } from '../../../../identity/src/index.ts';
 import { daemonEnvAllowed, envNameRe } from './env.ts';
 
 /**

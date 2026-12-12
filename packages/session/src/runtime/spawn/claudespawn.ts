@@ -31,7 +31,7 @@ import { PfError, WrappedError } from '@polyforge/kernel';
 import * as harness from '../../harness/index.ts';
 import type { Params, Spawner } from '../../spawn/index.ts';
 import { fillDefaults } from '../../supervise/index.ts';
-import { EnvStepToken } from '../../../../pf-engine/src/token/index.ts';
+import { EnvStepToken } from '../../../../identity/src/index.ts';
 import { fill, liveClaudeBin } from '../../../../pf-engine/src/runtime/core/index.ts';
 import { stepEnv, stepEnvAdditions, stepToolWindowMs } from '../proc/index.ts';
 import type { Config } from '../../../../pf-engine/src/runtime/state/index.ts';

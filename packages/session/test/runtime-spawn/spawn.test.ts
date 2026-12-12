@@ -10,7 +10,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile, realpath, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { TokenRegistry } from '../../../pf-engine/src/token/index.ts';
+import { TokenRegistry } from '../../../identity/src/index.ts';
 import type { ExitInfo } from '../../src/index.ts';
 import {
   PiDispatchError, PiSpawner, StepAgentDirName, StepProc, defaultSpawner, messageCommandID, piIsolationFlags, startHarness,
