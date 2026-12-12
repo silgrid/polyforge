@@ -16,9 +16,6 @@ note "docker_inventory → W/final-*.txt；与 W/baseline-*.txt 比：容器名�
 if dry; then exit 0; fi
 cleanup_prefix "$PFX"
 docker buildx rm "$(builder_name)" > /dev/null 2>&1 || true
-if [[ $REHEARSAL == 1 ]]; then
-  for arch in "${ARCHES[@]}"; do docker image rm "$(host_tag "$arch")" > /dev/null 2>&1 || true; done
-fi
 while read -r ref; do
   if [[ $ref == "$PFX"* ]]; then docker image rm "$ref" > /dev/null; fi
 done < <(docker image ls --format '{{.Repository}}:{{.Tag}}')

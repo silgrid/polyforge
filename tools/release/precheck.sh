@@ -21,9 +21,6 @@
 #  6. 页面禁用字样     npm run build:web of ROOT/client into WORK/web (the checkout's dependencies: npm ci at the
 #                       repository root first), then bundle-check's scan of the page JS (common.sh page_text_scan:
 #                       PAGE_FORBIDDEN, 工作站 / 客户端 / randomUUID)
-#  7. 迁移导出器登记   bundle-check's exporter check (common.sh exporter_registered) against the last release recorded in
-#                       STATE_DIR/last-release.env: a changed export-v02.mjs must list the released one's sha in
-#                       import-v02.mjs's KNOWN_EXPORTER_SHAS
 # Usage: precheck.sh [--product-root DIR] [--client-out DIR] [--work DIR]
 #                    [--ui-host ORIGIN --ui-session ID --ui-version VERSION < password]
 #   --product-root  default this checkout's apps/ (lib/common.sh APPS)
@@ -115,12 +112,6 @@ page() {
   page_text_scan "$work/web" && echo "页面 JS 没有 ${PAGE_FORBIDDEN[*]}"
 }
 item 6 '页面禁用字样（build:web 后扫页面 JS，与 bundle-check 同一扫描）' page
-exporter() {
-  LAST_RUN=''
-  env_load "$STATE_DIR/last-release.env" || true
-  exporter_registered "$root/workstation/migrate-v02" "$LAST_RUN"
-}
-item 7 '迁移导出器登记（与 bundle-check 同一检查，对上次发布）' exporter
 {
   printf '# precheck %s（产品树 %s，提交 %s）\n' "$(utc)" "$root" "$(release_head 2> /dev/null || echo '?')"
   printf '%s\n' "${lines[@]}"

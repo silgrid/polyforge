@@ -27,48 +27,30 @@ checked by preflight.
 
 ## Channels
 
-Three public channels, `release`, `rc` and `dev`, plus the kit's rehearsal channel `test`, all served from
+Two public channels, `release` and `rc`, plus the kit's rehearsal channel `test`, all served from
 `/srv/polyforge/dl/channels/<channel>/` at `https://dl.polyforge.silgrid.ai/channels/<channel>/` by the same Caddy
 `dl` block (`files/dl-block.caddy`). One signing key (public half `dl/keys/dev.pem`, key id `dev-1a312310322d2bf5`)
-signs every channel's envelopes; the envelope's `channel` field names the directory. pf-channel's `CHANNELS` and
-pf-channel-ssh's `is_channel` list the four; `test` has no `latest` aliases.
+signs every channel's envelopes; the envelope's `channel` field names the directory. pf-channel's `CHANNELS` lists the
+three; `test` has no `latest` aliases. Series: `bundle/{linux-amd64,linux-arm64,darwin-arm64}` (native host tars in
+their version directory), `aihub/{amd64,arm64}`, `mac`, `linux-client/linux-amd64`, `android`; each keeps its newest
+five versions plus the live and the previous live one. Readers take the newest of the channel they follow and the more
+stable ones (release is more stable than rc); a series a channel does not have (404) is skipped.
 
 Provisioning renders the whole Caddyfile from `files/Caddyfile.tmpl` and `files/dl-block.caddy`: a route added by hand
-on the VM is replaced. The hand-added `handle_path /channels/rc/*` route serving `/srv/polyforge-public-rc/current`
-(a one-off bridge for the first `rc` host) goes with the first provision of this kit, after which `/channels/rc` is
-served from `/srv/polyforge/dl/channels/rc` like the other channels: provision only after the channel's content has
-been published there through pf-channel, or the `rc` hosts see 404 until it is.
+on the VM is replaced.
 
-## Developer list (the site's dev entry)
+### One-time cleanup when moving to the native channels
 
-The home page shows the dev channel's entry only to a visitor whose `#key=<AIHub key>` hashes (SHA-256, lowercase hex)
-to a line of `/etc/polyforge/site/dev-channel-hashes` (apps/site/README.md). Caddy serves that file only at the exact
-same-origin GET/HEAD path `/dev-channel-hashes`, `text/plain`, `Cache-Control: no-store`, read on each request (no
-reload, no republish); a missing file answers 404 and hides the entry. The list is anonymously readable metadata,
-**not authorization**: downloads on `dl` stay public.
-
-- **Source.** The members of the `polyforge` project on the public AIHub: the `key_hash` of every unrevoked api key of
-  every member (`GET /api/v1/projects/polyforge/key-hashes`, admin only; the AIHub stores only these hashes, so no key
-  is ever asked for or handled). Adding a member, removing one or revoking a key changes the list at the next refresh.
-- **Refresh.** `vm/refresh-dev-list.sh` exports the list with the admin key of the release config and writes it through
-  `pf-dev-hashes` (below). `publish-vm` runs it once at the end of every publish to `release`, `rc` or `dev` (site-only
-  runs included, never `test`); run it by hand right after a membership change or a revocation. A failed refresh fails
-  `publish-vm` loudly but does not undo the publish: fix the cause, then `--resume publish-vm` retries only the refresh
-  (`W/channel/published` marks the finished publish), or run the script by hand. Release config:
-  `PF_RELEASE_AIHUB_ORIGIN`, `PF_RELEASE_AIHUB_ADMIN_KEY` (a 0600 file holding an admin's api key, sent only as the
-  Authorization header on curl's stdin, never printed), `PF_RELEASE_VM_DEVLIST_KEY`; `DEVLIST_PROJECT` overrides the
-  project (default `polyforge`). It prints the line count and the list's sha256 prefix, never the list or a key.
-- **Writer.** `/usr/local/bin/pf-dev-hashes` (root-owned 0755, the kit's bytes) is the forced command of the
-  developer-list key in root's `authorized_keys`: `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,
-  command="/usr/local/bin/pf-dev-hashes"`. The key can do nothing else: the one accepted command is `write`; stdin is
-  the list, every line exactly 64 lowercase hex digits ending in a newline, at most 262144 bytes (empty = no
-  developers). It writes a temp file in `/etc/polyforge/site/`, makes it root:root 0644, syncs it and renames it over
-  the list, then answers `ok <lines> <sha256>`, which the refresh compares with what it sent. Any other command and any
-  format or size violation exits 2; every failure leaves the installed list as it was.
-- **Boundaries.** The publishing account cannot write `/etc/polyforge/site/` (root-owned 0755, outside
-  `/srv/polyforge/{site,dl}`); site staging, promote, revert and prune never touch it; provisioning creates the
-  directory and installs the writer and its key line, never the list. No key plaintext or hash list belongs in a repo,
-  a release upload, `/srv/polyforge/site`, `/srv/polyforge/dl` or a log.
+The VM (and the mirror, `$PF_RELEASE_MIRROR/root`) still hold the retired series and channel: `dl/channels/dev/`, and
+in `release` and `rc` the `base/`, `installer/`, `deps/`, `blobs/`, `bundle/amd64/` and `bundle/arm64/` directories.
+The new pf-channel does not know them, so `status` lists them as unknown and publish-vm stops. Before the first release
+of this kit, as root on the VM and then on the mirror, move them aside (not into `dl/`), e.g.
+`mkdir -p /srv/polyforge-retired && mv /srv/polyforge/dl/channels/dev /srv/polyforge-retired/` and the same for each
+retired directory of `release` and `rc`; then remove the developer list's leftovers: `/usr/local/bin/pf-dev-hashes`,
+`/etc/polyforge/site/` and the `command="/usr/local/bin/pf-dev-hashes"` line of root's `authorized_keys`; run
+`vm/provision.sh` (new pf-channel, Caddyfile without the dev routes and `/dev-channel-hashes`), then
+`pub_ssh refresh-aliases` and `vm/vm-check.sh`. The ledger keeps its rows (append-only); nothing reads them for the
+moved paths.
 
 ## Owner steps (console)
 
@@ -86,16 +68,13 @@ reload, no republish); a missing file answers 404 and hides the entry. The list 
 vm/provision.sh            # idempotent; rerun after any change in vm/files or vm/site; prints and checks helper sha256s
 vm/vm-check.sh             # read-only; exit 0 = no FAIL (WARN allowed)
 vm/channel-e2e.sh          # the S1 proof on the real VM, channel `test` only (see below)
-vm/restore-from-mirror.sh  # a new VM's channel from the mirror (dev.31, below: Rebuild from the mirror)
-vm/refresh-dev-list.sh     # the site's developer list from the public AIHub (above: Developer list); --dry-run prints
+vm/restore-from-mirror.sh  # a new VM's channel from the mirror (below: Rebuild from the mirror)
 ```
 
 All of them read the VM, its host key, the hosts, the publishing account and the keys from the release config outside the
 kit (`lib/config.sh`, template `config/release.env.example`: `PF_RELEASE_VM_HOST`, `PF_RELEASE_VM_HOSTKEY`,
 `PF_RELEASE_VM_PUB_USER`, `PF_RELEASE_VM_PUB_KEY`, `PF_RELEASE_VM_ROOT_KEY`, `PF_RELEASE_VM_SSH_ALLOW_FROM`,
-`PF_RELEASE_VM_DEVLIST_KEY`, the origins; the refresh also `PF_RELEASE_AIHUB_ORIGIN`, `PF_RELEASE_AIHUB_ADMIN_KEY`);
-`provision.sh` passes the account name to `remote-provision.sh` (`PUB_USER`) and the developer-list key's public half
-(`DEVLIST_KEY`), generating that key first when its file is missing. Root's ssh in `provision.sh` and
+the origins); `provision.sh` passes the account name to `remote-provision.sh` (`PUB_USER`). Root's ssh in `provision.sh` and
 `restore-from-mirror.sh` (`vm/lib/root-ssh.sh`, dev.31) trusts only the pinned host key: ssh-keyscan's key must have
 `PF_RELEASE_VM_HOSTKEY`'s fingerprint and goes into a known_hosts file of that run; no user ssh config, no agent identity
 (the user's ~/.ssh is not read or written).
@@ -110,11 +89,7 @@ out (`dl enabled: 0`). It then refuses a changed host key, then on the VM:
   restricted to `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,command=/usr/local/bin/pf-channel-ssh`;
 - channel tooling: `/usr/local/bin/pf-channel` and `/usr/local/bin/pf-channel-ssh` (root-owned 0755, the kit's bytes:
   provision compares the installed sha256 with `files/`), `/usr/bin/rrsync` (from the rsync package);
-- the developer list's writer (above): `/usr/local/bin/pf-dev-hashes` (the kit's bytes, compared like the helpers) and one
-  line in root's `authorized_keys`, `from=<PF_RELEASE_VM_SSH_ALLOW_FROM>,restrict,command="/usr/local/bin/pf-dev-hashes"`
-  with the public half of `<PF_RELEASE_VM_DEVLIST_KEY>`; the file is rewritten through a temp file and a rename, every
-  other line (the provisioning key's among them) kept byte for byte, an earlier line with that command replaced;
-- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by the publishing account, read-only for Caddy; `/etc/polyforge/site/` root-owned 0755 for the developer list; `incoming/` 0700; published files 0444;
+- `/srv/polyforge/{site,dl,dl/channels,pointers,latest}` owned by the publishing account, read-only for Caddy; `incoming/` 0700; published files 0444;
 - `/srv/polyforge/ledger.tsv` created once (header line) and made append-only with `chattr +a`: the publishing account can only append,
   not truncate, rewrite or delete it; only root can lift the flag;
 - the placeholder `site/index.html` only when the site has none (a site published through pf-channel is never overwritten);
@@ -139,7 +114,7 @@ immutability and order.
 
 ```
 /srv/polyforge/
-  dl/channels/<release|rc|dev|test>/ served by Caddy (layout: plan v2 §4.1)
+  dl/channels/<release|rc|test>/ served by Caddy (layout: plan v2 §4.1)
   site/                            served by Caddy (home page)
   incoming/<run>/                  uploads: PROMOTE.json + files/<root-relative path>
   ledger.tsv                       append-only: path sha256 kind version published pruned run
@@ -180,7 +155,7 @@ reverts), 75 locked. Every writing verb holds the flock.
   kind/version, a pointer is byte-identical to its `manifest-<v>.json`, every file a manifest references is in this run
   or already published with that sha256/size, a pointer only moves to a strictly newer version. An immutable name that
   exists (or ever existed, per the ledger) with other bytes refuses the whole run; the same bytes are skipped (resume).
-  Then, in plan v2 §4.4 order (blobs → deps → base → bundle → installer → mac → android → index → site): immutables are
+  Then, in rename order (aihub → bundle → linux-client → mac → android → index → site): immutables are
   hard-linked into place (`link(2)` never replaces a name) and made 0444; pointers and site files are written to a temp
   name and renamed over (old and new content kept in `pointers/`). One ledger row per change, fsynced.
   dev.31 (b8): PROMOTE.json may also name `remove`, site paths a page build no longer writes; each is deleted last,
@@ -188,29 +163,28 @@ reverts), 75 locked. Every writing verb holds the flock.
   placeholder or a hand-placed file is refused), its content kept in `pointers/` (revert --snapshot restores it), one
   ledger row each (`pruned` = the time). A run may only remove (no items). An older pf-channel ignores `remove`: the
   helper sha256 check stops a dev.31 kit before it reaches one.
-- **prune**: per (channel, series) keep the newest 5 versions ∪ live ∪ previous live; plus files the kept installers
-  pin (base, deps) and blobs any kept bundle references (across arches). Never: `manifest.json`, `index.json`, files
-  outside `dl/channels`, unknown names. Deletes manifests, then artifacts, then blobs; one ledger row each.
+- **prune**: per (channel, series) keep the newest 5 versions ∪ live ∪ previous live, with every file their manifests
+  reference. Never: `manifest.json`, `index.json`, files outside `dl/channels`, unknown names. Deletes manifests, then
+  artifacts; one ledger row each.
 - **revert --snapshot**: every pointer of the channel back to the snapshot's bytes (from `pointers/`; a pointer the
   snapshot did not have is removed), plus the site files pf-channel itself wrote. A pointer is restored only while its
   `manifest-<v>.json` and referenced files are still published.
 
-On local mirror copies, the native host series are `bundle/linux-amd64`, `bundle/linux-arm64`, and `bundle/darwin-arm64`, on `release` and `rc` only. For a `schema: 1`, `kind: native-host` manifest the helper derives `<version>/polyforge-host-<version>-<platform-slug>.tar` under that series. Promote and revert check the digest; prune retains the tar with its manifest. Stage and `verify-tree` do the signature checks, not this helper. No `latest` alias is added. The Darwin bundle is for use on the local Mac, not a remotely managed host or the `mac/` client artifact. Production publishing, rehearsal, and VM routing are unchanged.
+The native host series are `bundle/linux-amd64`, `bundle/linux-arm64`, and `bundle/darwin-arm64`, on `release` and `rc` only. For a `schema: 1`, `kind: native-host` manifest the helper derives `<version>/polyforge-host-<version>-<platform-slug>.tar` under that series. Promote and revert check the digest; prune retains the tar with its manifest. Stage and `verify-tree` do the signature checks, not this helper. No `latest` alias is added. The Darwin bundle is for use on the local Mac, not a remotely managed host or the `mac/` client artifact.
 
 ### Stable "latest" URLs (owner 2026-12-03, lane LATEST)
 
-`https://dl.polyforge.silgrid.ai/channels/<release|rc|dev>/<mac|android|installer|base/amd64>/latest` answers **302**
+`https://dl.polyforge.silgrid.ai/channels/<release|rc>/<mac|android|linux-client/linux-amd64>/latest` answers **302**
 (`Cache-Control: no-cache`, absolute `Location`) to the versioned, immutable file the channel's signed live pointer
-(`manifest.json`) names; **404** while that series has no live pointer; 405 for anything but GET/HEAD. Bundles have no
-alias (their manifests name blobs, not one file), nor has base/arm64 (dev.31, MACSPLIT: the Mac's host image, which
-only the Mac app downloads through its signed pointer). For people and browsers only: programs keep reading the signed
-manifests and are unaffected.
+(`manifest.json`) names; **404** while that series has no live pointer; 405 for anything but GET/HEAD. Host Bundles and
+the shared AIHub have no alias: the client and the Mac app read their signed pointers. For people and browsers only:
+programs keep reading the signed manifests and are unaffected.
 
 The Mac DMG (owner 2026-12-03): a mac manifest may name, besides its zip `file`, the DMG of the same app as
 `dmg: {file, size, sha256}` (`<name>.dmg` in the same `mac/` directory). pf-channel references it like the zip
 (`refs_of`: promote needs it in the run or published with those bytes, prune keeps and deletes it with its manifest) and
 derives `latest/<ch>/mac.dmg` from the live mac pointer's `dmg` (no `dmg` → no alias); Caddy (`dl-block.caddy`, snippet
-`latest-dmg`) answers `/channels/<release|rc|dev>/mac/latest.dmg` with 302 to it, else 404; `.dmg` files are served as
+`latest-dmg`) answers `/channels/<release|rc>/mac/latest.dmg` with 302 to it, else 404; `.dmg` files are served as
 `application/x-apple-diskimage`. vm-check checks it as the other aliases (or 404 and no VM alias while the live mac
 pointer has no `dmg`). Order: provision this pf-channel and Caddyfile before the first release whose mac manifest has a
 `dmg` (an older pf-channel accepts the upload but references only the zip, so prune would delete the DMG, and an older

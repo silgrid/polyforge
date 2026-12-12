@@ -1,24 +1,24 @@
-// Build the static home page (plan-distribution v2 §3.1, §5.3; v1 §2.2) from the channels' signed mac envelopes and,
-// when given, their android envelopes. The page has one download section per channel (release, rc, dev); the primary
-// channel's section carries the full platform grid and the hero's buttons, the others a compact Mac/Android card, or a
-// "not released yet" note when that channel has no mac envelope.
-// A channel given its Linux installer envelope also gets install-linux-<channel>.sh and a one-line Linux host command
-// under its grid: with --dev in the dev section (the 开发版 entry), without it elsewhere.
+// Build the static home page (plan-distribution v2 §3.1, §5.3; v1 §2.2) from the channels' signed client envelopes:
+// the Mac app's (mac-app), and when given the Linux client's (linux-client) and the Android app's (android-apk). The page
+// has one download section per channel (release, rc); the primary channel's section carries the full platform grid and
+// the hero's buttons, the others a compact card per client, or a "not released yet" note when that channel has no mac
+// envelope. A section shows its channel's newest client or a more stable channel's newer one (the stage picks them,
+// vm/lib/stage.mjs siteBuilderArgv): an envelope may name its channel or a more stable one, and its download links go
+// to the channel it names.
 // Node 24 stdlib only. Usage:
 //   node site/build.mjs --mac-envelope CH=manifest-<v>.json ... [--android-envelope CH=android-manifest-<v>.json ...]
-//        [--installer-envelope CH=installer-manifest-<v>.json ...]
+//        [--linux-client-envelope CH=linux-client-manifest-<v>.json ...]
 //        --public-key dev.pem --out DIR [--primary rc] [--dl-origin https://dl.polyforge.silgrid.ai]
 //        [--site-origin https://polyforge.silgrid.ai]
 // Every envelope ({key, payload, signature}) is verified with the public key under the one key name (dev; a test-channel
 // page: test) (../workstation/channel/envelope.mjs, beside this file in every tree that builds the page) before
-// anything is read from it, and its payload must name the channel it is given for; the version, size, sha256 and file
-// names on the pages and the values pinned in the install scripts all come from the payloads. Download buttons use the
-// fixed URL <dl>/channels/<channel>/<mac|android>/latest, and the Mac DMG's <dl>/channels/<channel>/mac/latest.dmg when
-// the mac envelope names one (the VM answers 302 to the versioned file the live signed pointer names, R/vm/PROVISION.md);
+// anything is read from it; the version, size, sha256 and file names on the pages and the values pinned in the install
+// scripts all come from the payloads. Download buttons use the fixed URL <dl>/channels/<channel>/<series>/latest
+// (series mac, android, linux-client/linux-amd64), and the Mac DMG's <dl>/channels/<channel>/mac/latest.dmg when the
+// mac envelope names one (the VM answers 302 to the versioned file the live signed pointer names, R/vm/PROVISION.md);
 // /verify/ links the primary channel's versioned files. Nothing is fetched at build time. Writes DIR/{index.html,
 // verify/index.html, 404.html, style.css, copy.js, favicon.svg, install-mac.sh (the primary channel's),
-// install-mac-<channel>.sh (one per channel with a mac envelope), install-linux-<channel>.sh (one per channel with an
-// installer envelope), SHA256SUMS}; DIR must not exist or be empty.
+// install-mac-<channel>.sh (one per channel with a mac envelope), SHA256SUMS}; DIR must not exist or be empty.
 import { createHash, createPublicKey } from 'node:crypto';
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -38,11 +38,11 @@ const GITHUB_MARK = 'M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.
 export class BuildError extends Error {}
 const fail = message => { throw new BuildError(message); };
 
-// The page's channels in the order of its switch; the primary one's section has the full grid and the hero's buttons.
-export const CHANNELS = ['release', 'rc', 'dev'];
+// The page's channels in the order of its switch, most stable first; the primary one's section has the full grid and
+// the hero's buttons.
+export const CHANNELS = ['release', 'rc'];
 export const PRIMARY = 'rc';
-const LABELS = { release: '正式版', rc: '预览版', dev: '开发版', test: '演练' };
-const BADGES = { dev: '更新快，可能不稳定' };
+const LABELS = { release: '正式版', rc: '预览版', test: '演练' };
 // Every public channel is signed by one key under the name dev; the kit's rehearsal channel test by a throwaway key named test.
 export const keyNameFor = primary => primary === 'test' ? 'test' : 'dev';
 // Release versions (packages/shared/src/release-order.mjs spells them; not importable from every tree that builds the page).
@@ -66,13 +66,16 @@ function readEnvelope(text, { key, keyId }, label = '') {
   }
 }
 
+// The channels whose envelopes a section of CHANNEL may show: CHANNEL and the more stable ones.
+const servedBy = channel => CHANNELS.includes(channel) ? CHANNELS.slice(0, CHANNELS.indexOf(channel) + 1) : [channel];
+
 /** Verify a signed envelope and return its parsed mac-app payload. */
 export function readMacEnvelope(text, keys, channel) {
   const p = readEnvelope(text, keys);
   const want = (cond, field) => { if (!cond) fail(`payload: bad ${field}`); };
   want(p.schema === 2, 'schema');
   want(p.kind === 'mac-app', 'kind');
-  want(p.channel === channel, 'channel');
+  want(servedBy(channel).includes(p.channel), 'channel');
   want(typeof p.version === 'string' && VERSION.test(p.version), 'version');
   want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
   want(p.arch === 'arm64', 'arch');
@@ -98,7 +101,7 @@ export function readAndroidEnvelope(text, keys, channel) {
   const want = (cond, field) => { if (!cond) fail(`android payload: bad ${field}`); };
   want(p.schema === 2, 'schema');
   want(p.kind === 'android-apk', 'kind');
-  want(p.channel === channel, 'channel');
+  want(servedBy(channel).includes(p.channel), 'channel');
   want(typeof p.version === 'string' && (VERSION.test(p.version) || /^\d+\.\d+\.\d+-[a-z]+\.\d+\.[a-z0-9]+$/.test(p.version)), 'version');
   want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
   want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.apk$/.test(p.file), 'file');
@@ -113,16 +116,18 @@ export function readAndroidEnvelope(text, keys, channel) {
   return p;
 }
 
-/** Verify a signed envelope and return its parsed installer payload (the Linux host installer package). */
-export function readInstallerEnvelope(text, keys, channel) {
-  const p = readEnvelope(text, keys, 'installer ');
-  const want = (cond, field) => { if (!cond) fail(`installer payload: bad ${field}`); };
+/** Verify a signed envelope and return its parsed linux-client payload (the Linux desktop client's user-local tarball). */
+export function readLinuxClientEnvelope(text, keys, channel) {
+  const p = readEnvelope(text, keys, 'linux-client ');
+  const want = (cond, field) => { if (!cond) fail(`linux-client payload: bad ${field}`); };
   want(p.schema === 2, 'schema');
-  want(p.kind === 'installer', 'kind');
-  want(p.channel === channel, 'channel');
+  want(p.kind === 'linux-client', 'kind');
+  want(servedBy(channel).includes(p.channel), 'channel');
   want(typeof p.version === 'string' && VERSION.test(p.version), 'version');
-  want(p.file === `polyforge-host-installer-v${p.version}.tar.gz`, 'file');
-  want(Number.isSafeInteger(p.size) && p.size > 0 && p.size <= 64 * 1024 ** 2, 'size');
+  want(typeof p.published === 'string' && !Number.isNaN(Date.parse(p.published)), 'published');
+  want(p.platform === 'linux/amd64', 'platform');
+  want(typeof p.file === 'string' && /^[A-Za-z0-9][A-Za-z0-9._+-]*\.tar\.gz$/.test(p.file), 'file');
+  want(Number.isSafeInteger(p.size) && p.size > 0 && p.size <= GiB, 'size');
   want(typeof p.sha256 === 'string' && /^[0-9a-f]{64}$/.test(p.sha256), 'sha256');
   return p;
 }
@@ -147,33 +152,26 @@ export function renderInstaller({ mac, keys, dl, channel }) {
   return out;
 }
 
-/** install-linux.sh with the installer package of `channel` pinned. */
-export function renderLinuxInstaller({ installer, dl, channel }) {
-  const pins = { VERSION: installer.version, FILE: installer.file, SIZE: String(installer.size), SHA256: installer.sha256, DL: dl, CHANNEL: channel };
-  const out = readFileSync(join(here, 'install-linux.sh'), 'utf8').replace(/@@([A-Z0-9_]+)@@/g, (_, name) => pins[name] ?? fail(`install-linux.sh: unknown pin ${name}`));
-  if (out.includes('@@')) fail('install-linux.sh: unreplaced marker');
-  return out;
-}
-
-/**
- * The one-line Linux host command of a channel's section; the dev section's makes a 开发版 host (--dev), which the
- * host reads on its first start only.
- */
-export const linuxCommand = (site, ch) => `curl -fsSL ${site}/install-linux-${ch}.sh | sudo bash -s --${ch === 'dev' ? ' --dev' : ''} ` +
-  '--scheme https --host HOST --port 443 --data-dir /srv/polyforge/data --workspace-dir /srv/polyforge/workspace';
-
-function linuxBlock(ch, installer, site) {
-  if (!installer) return '';
-  const id = `install-cmd-linux-${ch}`;
-  return `
-        <div class="host-cmd" id="${ch}-linux-host">
-          <p class="step-label">在 Linux 服务器上装主机</p>
-          <div class="cmd">
-            <code id="${id}">${esc(linuxCommand(site, ch))}</code>
-            <button type="button" class="copy" data-copy="${id}" aria-live="polite">复制</button>
-          </div>
-          <p class="note">把 HOST 换成服务器的域名或 IP，运行时输入主机密钥</p>
-        </div>`;
+/** The Linux client's card: its download, or a not-released note. */
+function linuxBlock(client, dl, id = 'linux') {
+  const head = sub => `<header class="p-head">
+              <svg class="p-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3.5" width="19" height="13" rx="2"/><path d="M8 20.5h8M12 16.5v4M6.5 7.5l2.5 2-2.5 2M11 11.5h4"/></svg>
+              <div><h4>Linux</h4><p class="p-sub">${sub}</p></div>
+            </header>`;
+  if (!client) return `<article id="${id}" class="platform">
+            ${head('桌面应用')}
+            <p class="placeholder">Linux 版尚未发布。</p>
+          </article>`;
+  const base = `${dl}/channels/${client.channel}/linux-client/linux-amd64`;
+  return `<article id="${id}" class="platform">
+            ${head(`版本 <strong>${esc(client.version)}</strong> · x86-64 · ${mb(client.size)} MB`)}
+            <p><a class="button primary" href="${esc(`${base}/latest`)}" download>下载 Linux 版</a></p>
+            <p class="note">解压到 <code>~/.local/lib/polyforge-client/</code>，把其中的 .desktop 放进 <code>~/.local/share/applications/</code></p>
+            <dl class="facts">
+              <dt>文件</dt><dd><code>${esc(client.file)}</code></dd>
+              <dt>sha256</dt><dd><code>${client.sha256}</code></dd>
+            </dl>
+          </article>`;
 }
 
 const mb = size => (size / 1e6).toFixed(1);
@@ -192,7 +190,6 @@ const macHead = sub => `<header class="p-head">
             </header>`;
 const androidMin = apk => ANDROID_RELEASE[apk.minSdk] ? `Android ${ANDROID_RELEASE[apk.minSdk]} 或更新` : `Android API ${apk.minSdk} 或更新`;
 const channelLabel = ch => `${LABELS[ch] ?? ch}（${ch} 频道）`;
-const channelBadge = ch => BADGES[ch] ? `<span class="badge">${BADGES[ch]}</span>` : '';
 
 /** The Android card of the primary section and its /verify/ section (both empty-state when there is no APK yet). */
 function androidBlocks(apk, base) {
@@ -251,11 +248,9 @@ function androidBlocks(apk, base) {
 /** The section of a channel other than the primary one: its Mac (and Android) download, or a not-released note. */
 function channelPanel(ch, entry, { dl, site, primary }) {
   const open = `      <section id="${ch}" class="panel panel-${ch}" aria-labelledby="${ch}-title">
-        <h3 id="${ch}-title" class="panel-title">${esc(channelLabel(ch))}${channelBadge(ch)}</h3>
+        <h3 id="${ch}-title" class="panel-title">${esc(channelLabel(ch))}</h3>
 `;
   if (!entry) {
-    if (primary === 'dev') return `${open}        <div class="empty"><p><strong>${LABELS[ch]}尚未发布。</strong></p></div>
-      </section>`;
     return `${open}        <div class="empty">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg>
           <p><strong>${LABELS[ch]}尚未发布，可先使用${LABELS[primary]}。</strong></p>
@@ -264,7 +259,7 @@ function channelPanel(ch, entry, { dl, site, primary }) {
       </section>`;
   }
   const { mac, android } = entry;
-  const macBase = `${dl}/channels/${ch}/mac`;
+  const macBase = `${dl}/channels/${mac.channel}/mac`;
   const cmdId = `install-cmd-${ch}`;
   const macCard = `          <article id="${ch}-mac" class="platform platform-mac">
             ${macHead(`版本 <strong>${esc(mac.version)}</strong> · Apple 芯片 · macOS ${esc(mac.minMacOS)} 或更新 · ${mb(mac.dmg ? mac.dmg.size : mac.size)} MB`)}
@@ -278,11 +273,12 @@ function channelPanel(ch, entry, { dl, site, primary }) {
   const androidCard = android ? `
           <article id="${ch}-android" class="platform">
             ${androidHead(`版本 <strong>${esc(android.versionName ?? android.version)}</strong> · arm64 · ${androidMin(android)} · ${mb(android.size)} MB`)}
-            <p><a class="button primary" href="${esc(`${dl}/channels/${ch}/android/latest`)}" download>下载 Android 版（APK）</a></p>
+            <p><a class="button primary" href="${esc(`${dl}/channels/${android.channel}/android/latest`)}" download>下载 Android 版（APK）</a></p>
           </article>` : '';
   return `${open}        <div class="platforms">
-${macCard}${androidCard}
-        </div>${linuxBlock(ch, entry.installer, site)}
+${macCard}
+          ${linuxBlock(entry.linux, dl, `${ch}-linux`)}${androidCard}
+        </div>
       </section>`;
 }
 
@@ -304,7 +300,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
   const read = Object.fromEntries(Object.entries(channels).map(([ch, given]) => [ch, {
     mac: readMacEnvelope(given.envelopeText, keys, ch),
     android: given.androidEnvelopeText === undefined ? null : readAndroidEnvelope(given.androidEnvelopeText, keys, ch),
-    installer: given.installerEnvelopeText === undefined ? null : readInstallerEnvelope(given.installerEnvelopeText, keys, ch),
+    linux: given.linuxClientEnvelopeText === undefined ? null : readLinuxClientEnvelope(given.linuxClientEnvelopeText, keys, ch),
   }]));
   const channel = primary;
   const { mac, android } = read[primary];
@@ -312,32 +308,28 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
   try { existing = readdirSync(out); } catch { /* created below */ }
   if (existing.length) fail(`out: ${out} is not empty`);
 
-  const installers = Object.fromEntries(Object.entries(read).map(([ch, r]) => [ch, renderInstaller({ mac: r.mac, keys, dl, channel: ch })]));
+  const installers = Object.fromEntries(Object.entries(read).map(([ch, r]) => [ch, renderInstaller({ mac: r.mac, keys, dl, channel: r.mac.channel })]));
   const installerShas = Object.fromEntries(Object.entries(installers).map(([ch, body]) => [ch, createHash('sha256').update(body).digest('hex')]));
-  const linuxInstallers = Object.fromEntries(Object.entries(read).filter(([, r]) => r.installer)
-    .map(([ch, r]) => [ch, renderLinuxInstaller({ installer: r.installer, dl, channel: ch })]));
   const installer = installers[primary];
   const installerSha = installerShas[primary];
-  const macBase = `${dl}/channels/${channel}/mac`;
+  const macBase = `${dl}/channels/${mac.channel}/mac`;
   const adhoc = mac.signing === 'adhoc';
   // With a DMG (owner 12-03) the browser download is the DMG (open, drag onto Applications) at its own stable URL
   // <mac>/latest.dmg; the zip (install-mac.sh, the in-app update) stays one link away.
   const dmg = mac.dmg;
   const copySha = (id, sha) => `<code id="${id}">${sha}</code> <button type="button" class="copy" data-copy="${id}" aria-live="polite">复制</button>`;
   const latestFact = url => `<dt>固定地址</dt><dd><code>${esc(url)}</code> <span class="note">总指向本频道当前版本</span></dd>`;
-  const blocks = androidBlocks(android, `${dl}/channels/${channel}/android`);
+  const blocks = androidBlocks(android, `${dl}/channels/${android?.channel}/android`);
   const src = name => readFileSync(join(here, 'src', name), 'utf8');
   const values = {
     workflowSvg: src('workflow.html').trimEnd(),
     version: esc(mac.version),
     channel: esc(channel),
-    primaryGate: primary === 'dev' ? ' data-dev-channel hidden' : '',
-    heroChannel: primary === 'dev' ? '选择频道查看下载' : `<span class="dot" aria-hidden="true"></span>${esc(channelLabel(channel))} ${esc(mac.version)}<span class="eb-date"> · ${esc(mac.published.slice(0, 10))}</span>`,
-    footerChannel: primary === 'dev' ? 'Polyforge' : `${esc(channelLabel(channel))} ${esc(mac.version)}`,
+    heroChannel: `<span class="dot" aria-hidden="true"></span>${esc(channelLabel(channel))} ${esc(mac.version)}<span class="eb-date"> · ${esc(mac.published.slice(0, 10))}</span>`,
+    footerChannel: `${esc(channelLabel(channel))} ${esc(mac.version)}`,
     channelLabel: esc(channelLabel(channel)),
-    channelBadge: channelBadge(channel),
-    channelTabs: sections.map(ch => `        <label class="ch-tab"${ch === 'dev' ? ' data-dev-channel hidden' : ''}><input type="radio" name="channel" id="ch-${ch}" value="${ch}"${ch === (primary === 'dev' ? 'rc' : primary) ? ' checked' : ''}><span>${LABELS[ch] ?? ch}<small>${ch}</small></span></label>`).join('\n'),
-    otherPanels: sections.filter(ch => ch !== primary).map(ch => channelPanel(ch, read[ch], { dl, site, primary }).replace(`id="${ch}" class="panel`, `id="${ch}"${ch === 'dev' ? ' data-dev-channel hidden' : ''} class="panel`)).join('\n'),
+    channelTabs: sections.map(ch => `        <label class="ch-tab"><input type="radio" name="channel" id="ch-${ch}" value="${ch}"${ch === primary ? ' checked' : ''}><span>${LABELS[ch] ?? ch}<small>${ch}</small></span></label>`).join('\n'),
+    otherPanels: sections.filter(ch => ch !== primary).map(ch => channelPanel(ch, read[ch], { dl, site, primary })).join('\n'),
     channelInstallerRows: Object.keys(read).filter(ch => sections.includes(ch)).sort((a, b) => sections.indexOf(a) - sections.indexOf(b))
       .map(ch => `\n  <tr><th>${esc(channelLabel(ch))}</th><td><a href="/install-mac-${ch}.sh">${esc(`${site}/install-mac-${ch}.sh`)}</a><br><code class="fp">${installerShas[ch]}</code></td></tr>`).join(''),
     published: esc(mac.published.slice(0, 10)),
@@ -376,7 +368,7 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     githubLink: `<a class="gh" href="${GITHUB}" target="_blank" rel="noopener noreferrer" aria-label="GitHub 上的 Polyforge 源码" title="GitHub 上的 Polyforge 源码"><svg viewBox="0 0 16 16" width="20" height="20" aria-hidden="true" focusable="false"><path fill="currentColor" d="${GITHUB_MARK}"/></svg></a>`,
     docs: DOCS,
     androidBlock: blocks.index,
-    linuxHost: linuxBlock(primary, read[primary].installer, site),
+    linuxBlock: linuxBlock(read[primary].linux, dl),
     androidVerifyBlock: blocks.verify,
     // Browser downloads carry the quarantine flag: an ad-hoc app is blocked on first open, so say how right here.
     browserHint: dmg ? `<p class="note">打开后拖进「应用程序」${adhoc ? '；首次被拦：按住 Control 点按 → 「打开」' : ''}</p>`
@@ -398,11 +390,9 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
     '404.html': page('404.html'),
     'style.css': src('style.css'),
     'copy.js': src('copy.js'),
-    'dev-channel.js': src('dev-channel.js'),
     'favicon.svg': src('favicon.svg'),
     'install-mac.sh': installer,
     ...Object.fromEntries(Object.entries(installers).map(([ch, body]) => [`install-mac-${ch}.sh`, body])),
-    ...Object.fromEntries(Object.entries(linuxInstallers).map(([ch, body]) => [`install-linux-${ch}.sh`, body])),
   };
   mkdirSync(out, { recursive: true });
   const sums = [];
@@ -417,11 +407,11 @@ export function build({ channels, primary = PRIMARY, publicKeyPem, out, dl = 'ht
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
-  const usage = 'Usage: node site/build.mjs --mac-envelope CH=FILE ... [--android-envelope CH=FILE ...] [--installer-envelope CH=FILE ...] --public-key PEM --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]';
+  const usage = 'Usage: node site/build.mjs --mac-envelope CH=FILE ... [--android-envelope CH=FILE ...] [--linux-client-envelope CH=FILE ...] --public-key PEM --out DIR [--primary rc] [--dl-origin URL] [--site-origin URL]';
   let values;
   try {
     ({ values } = parseArgs({ options: { 'mac-envelope': { type: 'string', multiple: true }, 'android-envelope': { type: 'string', multiple: true },
-      'installer-envelope': { type: 'string', multiple: true },
+      'linux-client-envelope': { type: 'string', multiple: true },
       'public-key': { type: 'string' }, out: { type: 'string' }, primary: { type: 'string', default: PRIMARY },
       'dl-origin': { type: 'string', default: 'https://dl.polyforge.silgrid.ai' },
       'site-origin': { type: 'string', default: 'https://polyforge.silgrid.ai' } } }));
@@ -439,11 +429,11 @@ if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   };
   try {
     const macs = pairs(values['mac-envelope'], 'mac'), androids = pairs(values['android-envelope'], 'android');
-    const linuxes = pairs(values['installer-envelope'], 'installer');
+    const linuxes = pairs(values['linux-client-envelope'], 'linux-client');
     for (const ch of Object.keys(androids)) if (!(ch in macs)) throw new BuildError(`android envelope of ${ch} without its mac envelope`);
-    for (const ch of Object.keys(linuxes)) if (!(ch in macs)) throw new BuildError(`installer envelope of ${ch} without its mac envelope`);
+    for (const ch of Object.keys(linuxes)) if (!(ch in macs)) throw new BuildError(`linux-client envelope of ${ch} without its mac envelope`);
     const channels = Object.fromEntries(Object.entries(macs).map(([ch, envelopeText]) => [ch,
-      { envelopeText, androidEnvelopeText: androids[ch], installerEnvelopeText: linuxes[ch] }]));
+      { envelopeText, androidEnvelopeText: androids[ch], linuxClientEnvelopeText: linuxes[ch] }]));
     const result = build({ channels, primary: values.primary, publicKeyPem: readFileSync(values['public-key'], 'utf8'),
       out: values.out, dl: values['dl-origin'], site: values['site-origin'] });
     console.log(JSON.stringify({ version: result.mac.version, file: result.mac.file, android: result.android?.file ?? null, keyId: result.keyId,

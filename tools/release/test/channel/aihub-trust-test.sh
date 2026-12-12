@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# Gate 2's shared AIHub check (lib/gates/trust-chain.py --upload, polyforge#302) on synthetic uploads: every
-# aihub/<arch> manifest of the upload names an image archive and a deploy package the upload carries with those bytes;
-# the archive's index.json and manifest.json are the payload's manifestDigest and imageId; the image's aihub executable
-# and the same upload's Bundle of that arch (station/aihub/aihub in its station component) are both the payload's
-# aihub.sha256 — the shared AIHub and the hosts' built-in one are the same bytes. Envelopes carry a dummy signature:
+# Gate 2's shared AIHub check (lib/gates/trust-chain.py --upload) on synthetic uploads: every aihub/<arch> manifest of
+# the upload names an image archive and a deploy package the upload carries with those bytes; the archive's index.json
+# and manifest.json are the payload's manifestDigest and imageId; the image's aihub executable and the same upload's
+# native Bundle of that arch (station/aihub/aihub in bundle/linux-<arch>'s tar) are both the payload's aihub.sha256 —
+# the shared AIHub and the hosts' built-in one are the same bytes. Envelopes carry a dummy signature:
 # envelopes.mjs verifies signatures, this gate checks what they say. No network, no Docker.
 set -uo pipefail
 HERE=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
@@ -18,7 +18,7 @@ KID=test-$(openssl pkey -pubin -in "$T/pub.pem" -outform DER | sha256sum | cut -
 checks() {
   local name=$1 want=$2 text=$3 dir=$4 rc
   python3 -I "$LIB/gates/trust-chain.py" --pubkey "$T/pub.pem" --key-id "$KID" --channel test --version 0.0.1-dev.1 \
-    --stage0 2 --upload "$dir" > "$T/out" 2>&1
+    --upload "$dir" > "$T/out" 2>&1
   rc=$?
   if [[ $rc == "$want" ]] && { [[ $want == 0 ]] || grep -q "^FAIL .*$text" "$T/out"; }; then
     pass=$((pass + 1)); printf 'ok   %s\n' "$name"
@@ -26,11 +26,11 @@ checks() {
     fail=$((fail + 1)); printf 'FAIL %s（退出码 %s，要 %s）\n' "$name" "$rc" "$want"; sed 's/^/     /' "$T/out" | tail -n 8
   fi
 }
-# upload DIR [CASE]: an upload with bundle/amd64 + aihub/amd64 (and an arm64 pair), as stage.mjs lays it out; CASE
+# upload DIR [CASE]: an upload with bundle/linux-amd64 + aihub/amd64 (and an arm64 pair), as stage.mjs lays it out; CASE
 # tampers with one thing
 upload() {
   python3 -I - "$@" <<'PY'
-import base64, hashlib, io, json, os, subprocess, sys, tarfile, zipfile
+import base64, hashlib, io, json, os, subprocess, sys, tarfile
 out, case = sys.argv[1], (sys.argv[2] if len(sys.argv) > 2 else '')
 V, C = '0.0.1-dev.1', f'{sys.argv[1]}/dl/channels/test'
 sha = lambda b: hashlib.sha256(b).hexdigest()
@@ -46,21 +46,13 @@ def tar_add(t, name, data):
 for arch in ('amd64', 'arm64'):
     aihub = f'aihub executable {arch} {V}'.encode()
     built_in = b'another build' if case == 'bundle-differs' and arch == 'arm64' else aihub
-    station = io.BytesIO()
-    with zipfile.ZipFile(station, 'w') as z:
-        z.writestr('station/aihub/aihub', built_in)
-        z.writestr('station/station.mjs', b'')
-    station = station.getvalue()
-    comps = [{'name': n, 'sha256': sha(b), 'size': len(b), 'expanded': 1}
-             for n, b in (('pf', b'pf'), ('station', station), ('web', b'web'), ('workflows', b'wf'))]
-    for comp, b in zip(comps, (b'pf', station, b'web', b'wf')):
-        if not (case == 'no-station-blob' and comp['name'] == 'station'):
-            put(f'blobs/sha256/{comp["sha256"]}', b)
+    host = io.BytesIO()
+    with tarfile.open(fileobj=host, mode='w') as h:
+        if case != 'no-built-in':
+            tar_add(h, 'station/aihub/aihub', built_in)
+        tar_add(h, 'station/station.mjs', b'')
     if not (case == 'no-bundle' and arch == 'amd64'):
-        m = envelope({'schema': 2, 'kind': 'bundle', 'channel': 'test', 'version': V, 'platform': f'linux/{arch}',
-                      'published': '2026-12-02T00:00:00Z', 'components': comps})
-        put(f'bundle/{arch}/manifest-{V}.json', m)
-        put(f'bundle/{arch}/manifest.json', m)
+        put(f'bundle/linux-{arch}/{V}/polyforge-host-{V}-linux-{arch}.tar', host.getvalue())
     layer = io.BytesIO()
     with tarfile.open(fileobj=layer, mode='w') as l:
         tar_add(l, 'usr/bin/git', b'git')
@@ -105,9 +97,9 @@ checks 'aihub：Bundle 里内置的 aihub 是另一份字节 → 失败（不同
 upload "$T/image-differs" image-differs
 checks 'aihub：镜像里的 /aihub 不是信封说的那份 → 失败' 1 'aihub/amd64.*image /aihub' "$T/image-differs"
 upload "$T/no-bundle" no-bundle
-checks 'aihub：同一次上传没有同架构的 Bundle → 失败' 1 'aihub/amd64.*no bundle/amd64' "$T/no-bundle"
-upload "$T/no-station-blob" no-station-blob
-checks 'aihub：Bundle 的 station 组件不在上传里 → 失败' 1 'station component' "$T/no-station-blob"
+checks 'aihub：同一次上传没有同架构的 Bundle → 失败' 1 'aihub/amd64.*no bundle/linux-amd64' "$T/no-bundle"
+upload "$T/no-built-in" no-built-in
+checks 'aihub：Bundle 的 tar 里没有内置 AIHub → 失败' 1 'station/aihub/aihub sha256 None' "$T/no-built-in"
 upload "$T/no-kit" no-kit
 checks 'aihub：部署包不在上传里 → 失败' 1 'aihub/arm64.*deploy package' "$T/no-kit"
 upload "$T/image-id" image-id

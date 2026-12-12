@@ -47,11 +47,11 @@ CLIENT_E2E=(apps/client/test/workstation-e2e.mjs)
 CLIENT_DESKTOP=(apps/client/test/desktop-smoke.mjs)
 CLIENT_LOCAL=(apps/client/test/local-workstation-smoke.mjs apps/client/test/local-workstation-update-smoke.mjs)
 # what the client's tests read outside apps/client (test/inputs-reach.mjs keeps these lists whole): the unit tests the
-# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the installer (workstation-install),
-# the Mac start (package-mac via its test); the
+# brand icons, the Android launcher icon and the home page's favicon (brand-icon), the Mac start (package-mac via its
+# test), the native host packer, its layout and what it packs (native-local-build, native-ordinary-uninstall); the
 # browser specs the Android and iOS shells' sources their shims mirror (android-shim, ios-shim) and the brand mark
 CLIENT_UNIT_READS=('apps/brand/*' apps/android/app/src/main/res/values/ic_launcher.xml apps/site/src/favicon.svg
-  apps/workstation/install-workstation.sh apps/workstation/kiri/start.mjs)
+  apps/workstation/kiri/start.mjs 'apps/workstation/bundle/*' 'apps/workstation/hostop/*' apps/workstation/channel/envelope.mjs)
 CLIENT_BROWSER_READS=('apps/brand/*' apps/android/app/src/main/kotlin/dev/polyforge/android/ShellPolicy.kt
   apps/ios/PolyforgeCore/Sources/PolyforgeCore/Bridge.swift)
 # the host checks' own test files (the globs their commands run)
@@ -136,6 +136,7 @@ verify_item() {
     # segfetch.sh in dash and bash), the home page and install-mac.sh (site/).
     # bundle/ packages the service, pf (packages/), workflows/ and the skills: all of apps/workstation
     kiri-bundle-test) inputs 'apps/workstation/*' 'packages/*' 'workflows/*' 'skills/*' \
+        deploy/Dockerfile deploy/docker-compose.yml \
         "${GATE_STATION[@]}" "${GATE_NETNS[@]}" --not "${WS_SERVICE_TESTS[@]}" "${WS_CHANNEL_TESTS[@]}" &&
       sub kiri-bundle-test "$apps" "${netns[@]}" bash -c 'node --test workstation/kiri/*.test.mjs workstation/bundle/*.test.mjs' ;;
     channel-test) inputs 'apps/workstation/channel/*' "${GATE_STATION[@]}" "${GATE_NETNS[@]}" &&
@@ -145,7 +146,7 @@ verify_item() {
     site-test) inputs 'apps/site/*' 'apps/workstation/channel/*' 'apps/brand/*' 'docs/*' \
         tools/release/vm/lib/stage.mjs tools/release/vm/files/Caddyfile.tmpl "${GATE_STATION[@]}" "${GATE_NETNS[@]}" \
         --not "${WS_CHANNEL_TESTS[@]}" &&
-      sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && site/test/install-linux.test.sh' ;;
+      sub site-test "$apps" "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh' ;;
     *) echo "未知的核心验证子项：$name（${VERIFY_ITEMS[*]}）" >&2; return 2 ;;
   esac
 }

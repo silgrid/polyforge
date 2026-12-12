@@ -5,7 +5,6 @@
 //   PLAYWRIGHT_BROWSERS_PATH=<…>/playwright unshare -n sh -c 'ip link set lo up && exec "$@"' netns node site/test/smoke.mjs
 // SMOKE_SHOTS=DIR saves screenshots. Exit 0 when every check passes.
 import { strict as assert } from 'node:assert';
-import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { createRequire } from 'node:module';
@@ -13,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from '../build.mjs';
-import { androidPayload, envelope, installerPayload, macPayload, makeKey } from './fixture.mjs';
+import { androidPayload, envelope, linuxClientPayload, macPayload, makeKey } from './fixture.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const { chromium } = createRequire(join(here, '..', '..', 'client', 'package.json'))('playwright');
@@ -44,28 +43,21 @@ check('CSP equals the Caddyfile site block', () => {
 const work = mkdtempSync(join(tmpdir(), 'pf-site-smoke-'));
 const key = makeKey();
 // The production shape from dev.28 on (owner 12-03): the mac envelope names the DMG beside the zip.
-// The rc channel is the primary one; dev has its own release, release has none yet.
+// The rc channel is the primary one; release has none yet.
 const mac = macPayload({ channel: 'rc', dmg: { file: 'Polyforge-0.3.0-dev.25-arm64.dmg', size: 320355699, sha256: 'd3'.repeat(32) } });
 const out = join(work, 'out');
 const result = build({ channels: {
   rc: { envelopeText: envelope(key, mac), androidEnvelopeText: envelope(key, androidPayload({ channel: 'rc', minHost: '0.3.0-dev.26' })),
-    installerEnvelopeText: envelope(key, installerPayload()) },
-  dev: { envelopeText: envelope(key, macPayload({ version: '0.3.0-rc.5.dev.1', file: 'Polyforge-0.3.0-rc.5.dev.1-arm64.zip' })),
-    installerEnvelopeText: envelope(key, installerPayload({ channel: 'dev', version: '0.3.0-rc.5.dev.1' })) },
+    linuxClientEnvelopeText: envelope(key, linuxClientPayload()) },
 }, publicKeyPem: key.publicPem, out, dl: DL, site: SITE });
 
 const types = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8',
   '.svg': 'image/svg+xml', '.sh': 'text/plain; charset=utf-8' };
-let hashes = '';
 const server = createServer((req, res) => {
   const headers = { 'content-security-policy': CSP, 'x-content-type-options': 'nosniff', 'referrer-policy': 'no-referrer' };
   let path = normalize(decodeURIComponent(new URL(req.url, 'http://x').pathname));
   if (path.endsWith('/')) path += 'index.html';
   const file = join(out, path);
-  if (path === '/dev-channel-hashes') {
-    res.writeHead(200, { ...headers, 'cache-control': 'no-store', 'content-type': 'text/plain; charset=utf-8' }).end(hashes);
-    return;
-  }
   if (!file.startsWith(out) || !existsSync(file) || !statSync(file).isFile()) {
     res.writeHead(404, { ...headers, 'content-type': types['.html'] }).end(readFileSync(join(out, '404.html')));
     return;
@@ -174,27 +166,20 @@ try {
           check(`${label}: workflow diagram shows the ${device === 'mobile' ? 'tall' : 'wide'} variant only`, () => {
             assert.deepEqual(diagram, device === 'mobile' ? ['none', 'block'] : ['block', 'none']);
           });
-          const visible = () => page.evaluate(() => ['release', 'rc', 'dev'].map(id => getComputedStyle(document.getElementById(id)).display !== 'none'));
+          const visible = () => page.evaluate(() => ['release', 'rc'].map(id => getComputedStyle(document.getElementById(id)).display !== 'none'));
           const before = await visible();
-          const devHidden = await page.locator('label.ch-tab:has(#ch-dev)').isHidden();
           await page.click('label.ch-tab:has(#ch-release)');
           const afterRelease = await visible();
           await page.keyboard.press('ArrowRight');
           const afterKey = await visible();
-          await page.evaluate(() => document.getElementById('ch-dev').checked = true);
-          const afterDev = await visible();
-          const devLinks = await page.$$eval('#dev a[download]', links => links.map(a => a.getAttribute('href')));
           await page.click('label.ch-tab:has(#ch-rc)');
-          check(`${label}: channel switch defaults to rc; hidden dev is not displayed even if selected programmatically`, () => {
-            assert.deepEqual(before, [false, true, false]);
-            assert.equal(devHidden, true, 'dev must be hidden without a key');
-            assert.deepEqual(afterRelease, [true, false, false]);
-            assert.deepEqual(afterKey, [false, true, false]);
-            assert.deepEqual(afterDev, [false, false, false]);
-            assert.deepEqual(devLinks, [`${DL}/channels/dev/mac/latest`]);
+          check(`${label}: channel switch defaults to rc`, () => {
+            assert.deepEqual(before, [false, true]);
+            assert.deepEqual(afterRelease, [true, false]);
+            assert.deepEqual(afterKey, [false, true]);
           });
-          // Owner 12-03 (SITE5): client downloads only — five cards; Windows and Linux desktop are muted 「即将推出」 cards
-          // without any link or button; remote hosts get one hint line under the grid.
+          // Client downloads only — five cards; Windows is a muted 「即将推出」 card without any link or button; remote
+          // hosts get one hint line under the grid.
           const clients = await page.evaluate(() => {
             const cards = [...document.querySelectorAll('#rc .platforms > article.platform')];
             return { ids: cards.map(c => c.id), soon: cards.filter(c => c.classList.contains('platform-soon')).map(c => {
@@ -204,18 +189,17 @@ try {
             }), fg: getComputedStyle(document.body).color,
             hint: [...document.querySelectorAll('#rc .hosts-note')].map(e => e.checkVisibility() && e.textContent),
             hostSteps: /新建 Docker 主机|添加远程主机/.test(document.getElementById('download').textContent),
-            linux: [...document.querySelectorAll('#rc .host-cmd code')].map(e => e.checkVisibility() && e.textContent) };
+            linux: [...document.querySelectorAll('#rc #linux a[download]')].map(a => a.checkVisibility() && a.getAttribute('href')) };
           });
-          check(`${label}: five client cards; Windows/Linux muted 「即将推出」 with no link or button; one remote-host hint and one Linux host command`, () => {
+          check(`${label}: five client cards; Windows muted 「即将推出」 with no link or button; one remote-host hint and the Linux download`, () => {
             assert.deepEqual(clients.ids, ['mac', 'windows', 'linux', 'android', 'iphone']);
-            assert.deepEqual(clients.soon.map(s => [s.id, s.heading]), [['windows', 'Windows 即将推出'], ['linux', 'Linux 即将推出']]);
+            assert.deepEqual(clients.soon.map(s => [s.id, s.heading]), [['windows', 'Windows 即将推出']]);
             for (const s of clients.soon) {
               assert.ok(s.tagVisible && s.interactive === 0 && s.dashed === 'dashed' && s.headColour !== clients.fg && s.height < 140, JSON.stringify(s));
             }
             assert.deepEqual(clients.hint, ['Linux 服务器可在应用里用向导添加为远程主机。']);
             assert.equal(clients.hostSteps, false);
-            assert.deepEqual(clients.linux, [`curl -fsSL ${SITE}/install-linux-rc.sh | sudo bash -s -- --scheme https --host HOST --port 443 ` +
-              '--data-dir /srv/polyforge/data --workspace-dir /srv/polyforge/workspace']);
+            assert.deepEqual(clients.linux, [`${DL}/channels/rc/linux-client/linux-amd64/latest`]);
           });
           // Owner 12-05: 「三种用法」 — three mode cards shown whole (no clipped text), side by side on desktop, stacked on a
           // phone; every 「怎么开始」 page link lands on an element of the page.
@@ -302,44 +286,6 @@ try {
       }
       await context.close();
     }
-  }
-  {
-    const context = await browser.newContext();
-    const page = await context.newPage();
-    const keyText = 'fixture-only-not-a-real-key';
-    const digest = createHash('sha256').update(keyText, 'utf8').digest('hex');
-    const listRequests = [];
-    page.on('request', req => { if (req.url().includes('/dev-channel-hashes')) listRequests.push(req.url()); });
-    await page.goto(`${origin}/#key=${encodeURIComponent(keyText)}`);
-    const dev = page.locator('label.ch-tab:has(#ch-dev)');
-    const missing = await dev.isHidden();
-    check('empty list hides dev', () => assert.ok(missing));
-    hashes = `${digest}\n`;
-    await page.reload();
-    await dev.waitFor({ state: 'visible' });
-    check('matching SHA256 shows dev; fragment is never sent', () => {
-      assert.equal(listRequests.length >= 2, true);
-      assert.ok(listRequests.every(url => !url.includes(keyText) && !url.includes('#')));
-    });
-    await page.click('label.ch-tab:has(#ch-dev)');
-    const devEntry = await page.evaluate(() => ({
-      links: [...document.querySelectorAll('#dev a[download]')].filter(a => a.checkVisibility()).map(a => a.getAttribute('href')),
-      linux: [...document.querySelectorAll('#dev .host-cmd code')].filter(e => e.checkVisibility()).map(e => e.textContent) }));
-    check('the 开发版 entry: the dev channel\'s Mac app and the Linux host command with --dev', () => {
-      assert.deepEqual(devEntry.links, [`${DL}/channels/dev/mac/latest`]);
-      assert.deepEqual(devEntry.linux, [`curl -fsSL ${SITE}/install-linux-dev.sh | sudo bash -s -- --dev --scheme https --host HOST --port 443 ` +
-        '--data-dir /srv/polyforge/data --workspace-dir /srv/polyforge/workspace']);
-    });
-    hashes = 'bad-format';
-    await page.reload();
-    const malformed = await dev.isHidden();
-    check('malformed list hides dev', () => assert.ok(malformed));
-    hashes = `${digest}\n`;
-    await page.evaluate(() => { location.hash = '#key=another'; });
-    await page.waitForFunction(() => document.querySelector('[data-dev-channel]').hidden);
-    const changed = await dev.isHidden();
-    check('changed key hides dev immediately', () => assert.ok(changed));
-    await context.close();
   }
   {
     const context = await browser.newContext({ viewport: { width: 820, height: 1000 } });

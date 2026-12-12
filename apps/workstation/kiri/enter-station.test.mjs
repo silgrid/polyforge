@@ -12,21 +12,18 @@ import { needRoot } from '../test-host.mjs';
 const script = fileURLToPath(new URL('./enter-station.sh', import.meta.url));
 const read = name => readFile(new URL(name, import.meta.url), 'utf8');
 
-// The image's own user is node. Its two long-running starts enter it as root with PF_STATION_USER=0:0, the host user
-// (the host runs as root only): the Linux installer's override (`user: "0:0"`) and the Mac's start.mjs (`--user 0:0`).
+// The image's own user is node. Its long-running start enters it as root with PF_STATION_USER=0:0, the host user
+// (the host runs as root only): the Mac's start.mjs (`--user 0:0`).
 // A `docker exec` into either is root's: the Mac app's `docker exec ID bootloader check|upgrade`
 // (client/src/main/local-workstation.ts), its migration pump (--user 0:0). start.mjs's one-shot stage 0 runs
 // (`docker run --user 0:0`, PF_STATION_USER=0:0) are root as well.
-test('the image runs as node; the Linux installer and the Mac start enter it as root with PF_STATION_USER', async () => {
+test('the image runs as node; the Mac start enters it as root with PF_STATION_USER', async () => {
   const lines = (await read('./Containerfile')).split('\n').filter(line => /^(USER|ENTRYPOINT|CMD) /.test(line));
   assert.deepEqual(lines.slice(-3), ['USER node', 'ENTRYPOINT ["/opt/polyforge/bootstrap/enter-station.sh"]',
     'CMD ["/opt/polyforge/bootstrap/bootloader", "boot"]']);
-  assert.doesNotMatch(await read('../compose.linux.yaml'), /^\s*user:/m);
-  assert.match(await read('../install-workstation.sh'), /printf '%s\\n' '    user: "0:0"'/);
   const start = await read('./start.mjs');
   assert.match(start, /'--privileged', '--user', stationUser,/);
   assert.match(start, /const stationUser = '0:0';/);
-  assert.match(await read('../install-workstation.sh'), /^target=0:0$/m);
 });
 
 // The host runs as root only: as root, any PF_STATION_USER but 0:0 stops the entrypoint before it changes anything

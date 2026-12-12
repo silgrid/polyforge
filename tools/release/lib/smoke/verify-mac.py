@@ -1,14 +1,13 @@
 """Verify the Mac package of a full release (lib/smoke/verify-mac.py; from dev.22's verify-mac.py, itself from dev.16's):
-one top-level Polyforge.app; Kiri resources (kiri_checks; MACSPLIT, dev.31: no host image in the app, only start.mjs,
-the pinned Kiri runtime and release.json = this release and the app's lowest base level, which the arm64 base the app
-pairs with, W/mac-base.json, meets); app.asar carries W/source's build (package.json name polyforge-client, no top-level
+one top-level Polyforge.app; Kiri resources (kiri_checks: no host image in the app, only start.mjs, the pinned Kiri
+runtime and release.json = this release and the app's lowest base level); app.asar carries W/source's build (package.json name polyforge-client, no top-level
 productName: userData stays polyforge-client); Info.plist names Polyforge (Dock); blockmap against the ZIP bytes;
 ad-hoc signature. Feature needles are dev.24's: update them here when a feature changes.
-Usage: verify-mac.py W ZIP_NAME VERSION DEV   (W: the run directory with W/mac-base.json; it writes W/mac-verify and
-W/mac-verify-asar; DEV is 1 for the dev channel's 开发版 package, else 0)
+Usage: verify-mac.py W ZIP_NAME VERSION DEV   (W: the run directory; it writes W/mac-verify and W/mac-verify-asar; DEV is
+1 for a 开发版 package, else 0)
        verify-mac.py --static CLIENT_OUT PACKAGE_JSON   (RELFLOW C, INTEG before the freeze: only the checks of the client
 build, client_build_checks, on V/client/out and V/client/package.json; every failure listed, exit 1 on any)
-       verify-mac.py --kiri KIRI_DIR APPS VERSION MAC_BASE_JSON DEV   (kiri_checks alone, on a package's Resources/kiri;
+       verify-mac.py --kiri KIRI_DIR APPS VERSION DEV   (kiri_checks alone, on a package's Resources/kiri;
 every failure listed, exit 1 on any)"""
 import base64, gzip, hashlib, json, os, plistlib, re, stat, subprocess, zipfile, zlib
 import sys
@@ -167,10 +166,9 @@ def client_build_checks(out_dir, package_json):
 # --- end client build checks
 
 
-def kiri_checks(kiri, apps, version, pair, dev):
-    """The package's Resources/kiri (MACSPLIT): start.mjs = APPS', runtime.json and its archive, release.json = {version,
-    minBaseLevel = kiri-pin.mjs MIN_BASE_LEVEL, dev}, no host image; the paired arm64 base (PAIR, W/mac-base.json) reaches
-    that level. Returns (passed lines, failures)."""
+def kiri_checks(kiri, apps, version, dev):
+    """The package's Resources/kiri: start.mjs = APPS', runtime.json and its archive, release.json = {version,
+    minBaseLevel = kiri-pin.mjs MIN_BASE_LEVEL, dev}, no host image. Returns (passed lines, failures)."""
     passed, failures = [], []
 
     def need(cond, what):
@@ -189,16 +187,13 @@ def kiri_checks(kiri, apps, version, pair, dev):
     release = json.load(open(f'{kiri}/release.json')) if 'release.json' in names else None
     need(release == {'version': version, 'minBaseLevel': minimum, 'dev': dev},
          f'release.json = version {version}, minBaseLevel {minimum}, dev {dev}: {release}')
-    level = pair.get('level')
-    need(isinstance(level, int) and minimum is not None and level >= minimum,
-         f'the paired arm64 base {pair.get("version")} (level {level}) reaches the app\'s lowest base level {minimum}')
     return passed, failures
 
 
 sha = lambda p: hashlib.sha256(open(p, 'rb').read()).hexdigest()
 
 if sys.argv[1:2] == ['--kiri']:
-    ok_lines, bad = kiri_checks(sys.argv[2], sys.argv[3], sys.argv[4], json.load(open(sys.argv[5])), {'0': False, '1': True}[sys.argv[6]])
+    ok_lines, bad = kiri_checks(sys.argv[2], sys.argv[3], sys.argv[4], {'0': False, '1': True}[sys.argv[5]])
     for line in ok_lines:
         print(f'PASS {line}')
     for line in bad:
@@ -233,8 +228,7 @@ assert info['LSMinimumSystemVersion'] == '14', info['LSMinimumSystemVersion']  #
 print(f'PASS one top-level Polyforge.app; Info.plist CFBundleName {info["CFBundleName"]}, executable {info["CFBundleExecutable"]}, '
       f'id {info["CFBundleIdentifier"]}, version {info["CFBundleShortVersionString"]}, macOS >= {info["LSMinimumSystemVersion"]}')
 kiri = f'{app}/Contents/Resources/kiri'
-pair = json.load(open(f'{W}/mac-base.json'))
-ok_lines, bad = kiri_checks(kiri, APPS, VERSION, pair, {'0': False, '1': True}[DEV])
+ok_lines, bad = kiri_checks(kiri, APPS, VERSION, {'0': False, '1': True}[DEV])
 for line in bad:
     print(f'FAIL {line}')
 assert not bad, f'{len(bad)} Resources/kiri check(s) failed (FAIL lines above)'
@@ -242,8 +236,8 @@ runtime = json.load(open(f'{kiri}/runtime.json'))
 assert runtime == {'version': '0.3.0', 'archive': 'Kiri-0.3.0-arm64.tar.gz',
                    'sha256': '932badac44bbfa879f0260ccabff5c28314916e2b87ff7d2fab304363ba5a8c1'}, runtime
 assert sha(f'{kiri}/Kiri-0.3.0-arm64.tar.gz') == runtime['sha256']
-print(f'PASS Resources/kiri = {sorted(os.listdir(kiri))}, no host image (MACSPLIT); start.mjs = W/source; runtime.json pinned '
-      f'Kiri 0.3.0; release.json {open(f"{kiri}/release.json").read().strip()}; paired arm64 base {pair}')
+print(f'PASS Resources/kiri = {sorted(os.listdir(kiri))}, no host image; start.mjs = W/source; runtime.json pinned '
+      f'Kiri 0.3.0; release.json {open(f"{kiri}/release.json").read().strip()}')
 unpacked = f'{out}-asar'
 subprocess.run([asar, 'extract', f'{app}/Contents/Resources/app.asar', unpacked], check=True)
 for part in ('main/index.js', 'preload/index.js', 'preload/local-workstation.js', 'renderer/index.html'):

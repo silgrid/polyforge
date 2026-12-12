@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# aihub (bundle, full; polyforge#302): the shared AIHub's channel files, which the Mac app's 「升级…」 downloads onto the
+# aihub (host, full): the shared AIHub's channel files, which the Mac app's 「升级…」 downloads onto the
 # AIHub's server (aihub/<arch>/ series; vm/lib/stage.mjs). Per arch, an image from the snapshot's deploy/Dockerfile
-# (debian + git + curl, COPY aihub, entrypoint /aihub) with pf's own W/pf-artifact/<arch>/aihub as its aihub: the same
+# (debian + git + curl, COPY aihub, entrypoint /aihub) with pf's own W/pf-artifact/linux-<arch>/aihub as its aihub: the same
 # bytes as the Bundle's built-in AIHub (station/aihub/aihub; gate ② checks that against the upload). Built by this
 # run's docker-container builder, loaded into Docker as PFX aihub:<arch> and, from the same build, written by BuildKit
-# as the image's archive W/aihub/image-<arch>.tar (`--output type=docker,dest=…`, layers uncompressed), as images.sh
-# does: the channel file is made from that archive, never from `docker save`. Then, per arch:
+# as the image's archive W/aihub/image-<arch>.tar (`--output type=docker,dest=…`, layers uncompressed): the channel
+# file is made from that archive, never from `docker save`. Then, per arch:
 #  - the loaded image is linux/<arch> and starts /aihub (Entrypoint[0], no Cmd; its inspect kept as
 #    W/aihub/inspect-<arch>.json);
 #  - the archive's index.json names one manifest (its digest is the payload's manifestDigest), manifest.json's Config is
@@ -60,15 +60,15 @@ for arch in "${ARCHES[@]}"; do
   file=polyforge-aihub-$VERSION-$arch.tar.zst
   run mkdir -p "$ctx"
   # Modes set, not inherited: the Dockerfile's COPY keeps the context's, and a release shell's umask 077 built aihub 0700.
-  run install -m 0755 "$W/pf-artifact/$arch/aihub" "$ctx/aihub"
+  run install -m 0755 "$W/pf-artifact/linux-$arch/aihub" "$ctx/aihub"
   run install -m 0644 "$src/deploy/Dockerfile" "$ctx/Dockerfile"
   run_in "$ctx" "$L/aihub-image-$arch.log" flock "$HEAVY_LOCK" docker buildx build --builder "$builder" \
     --platform "linux/$arch" --provenance=false --progress plain \
     --output type=docker --output "type=docker,dest=$out/image-$arch.tar,compression=uncompressed,force-compression=true" \
     -t "$tag" . ||
     die "AIHub 镜像 $arch 构建失败（见 $L/aihub-image-$arch.log；arm64 在 QEMU 下构建，binfmt 丢了就 docker run --privileged --rm tonistiigi/binfmt --install arm64）"
-  want=$(dryval '<pf 的 aihub sha256>' awk -v f="$arch/aihub" '$2 == f { print $1 }' "$W/pf-artifact/SHA256SUMS")
-  note "核对 $tag（aihub_image_ok）：平台 linux/$arch，入口是 /aihub、没有 Cmd；存档 index.json 一个镜像、manifest.json 的 Config = 镜像 ID；镜像里 /aihub 的 sha256 = W/pf-artifact/SHA256SUMS 的 $arch/aihub；/aihub --version = v$VERSION；无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 有 HTTP 应答"
+  want=$(dryval '<pf 的 aihub sha256>' awk -v f="linux-$arch/aihub" '$2 == f { print $1 }' "$W/pf-artifact/SHA256SUMS")
+  note "核对 $tag（aihub_image_ok）：平台 linux/$arch，入口是 /aihub、没有 Cmd；存档 index.json 一个镜像、manifest.json 的 Config = 镜像 ID；镜像里 /aihub 的 sha256 = W/pf-artifact/SHA256SUMS 的 linux-$arch/aihub；/aihub --version = v$VERSION；无网络、空 /data 起容器，120 秒内 127.0.0.1:8080 有 HTTP 应答"
   note "W/aihub/image-$arch.tar | zstd -19 -T0 → W/aihub/$file；W/aihub/${file%.tar.zst}.json ← platform、imageId、manifestDigest、aihub.sha256"
   dry && continue
   docker image inspect "$tag" > "$out/inspect-$arch.json" || die "读不到 $tag 的 inspect"
@@ -92,7 +92,7 @@ for arch in "${ARCHES[@]}"; do
   (cd "$out" && sha256sum "$file" > "$file.sha256")
   jq -n --arg p "linux/$arch" --arg i "$id" --arg d "$digest" --arg a "$want" \
     '{platform: $p, imageId: $i, manifestDigest: $d, aihub: {sha256: $a}}' > "$out/${file%.tar.zst}.json"
-  say "aihub $tag $id（manifest $digest；/aihub = pf 的 $arch/aihub，$version，HTTP $answered）→ $file $(stat -c %s "$out/$file") B"
+  say "aihub $tag $id（manifest $digest；/aihub = pf 的 linux-$arch/aihub，$version，HTTP $answered）→ $file $(stat -c %s "$out/$file") B"
 done
 # the channel files hold the archives now (zstd): the uncompressed ones and the build contexts go
 run rm -f "$out/image-amd64.tar" "$out/image-arm64.tar"

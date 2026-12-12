@@ -420,17 +420,6 @@ test('validAihubOwner takes what install-workstation.sh takes as --aihub-owner',
   for (const [name, valid] of names) assert.equal(validAihubOwner(name), valid, JSON.stringify(name));
   // Refused here and by the installer as a missing value; stricter here: C1 controls and Unicode-only blanks.
   for (const name of ['--x', 'a\u0085b', '　', undefined, 3]) assert.equal(validAihubOwner(name), false, JSON.stringify(name));
-  // The installer itself, stopped right after its argument checks by a uname that is not Linux.
-  const dir = scratch('aihub-owner');
-  const bin = binDir(join(dir, 'bin'), [], { uname: 'echo Stub stub' });
-  const installer = new URL('../../workstation/install-workstation.sh', import.meta.url).pathname;
-  for (const [name, valid] of names) {
-    const run = spawnSync('bash', [installer, '--scheme', 'http', '--host', 'localhost', '--port', '80', '--data-dir', join(dir, 'd'),
-      '--workspace-dir', join(dir, 'w'), '--key', 'k', '--aihub', '--aihub-owner', name], { env: { PATH: `${bin}:${process.env.PATH}` } });
-    const said = run.stderr.toString();
-    assert.equal(run.status, 1, said);
-    assert.equal(said.includes('the installer supports Linux amd64'), valid, `${JSON.stringify(name)}: ${said}`);
-  }
 });
 
 test('the installer\'s AIHub line: running, failed with a code, or none; only a finished install counts as finished', () => {
@@ -443,10 +432,6 @@ test('the installer\'s AIHub line: running, failed with a code, or none; only a 
   for (const line of ['AIHub: failed', 'AIHub: failed Not A Code', 'AIHub: stopped', 'echo AIHub: running', 'AIHub: failed a b']) {
     assert.equal(installerOutcome([line]).aihub, undefined, line);
   }
-  // The lines the installer prints, word for word.
-  const script = readFileSync(new URL('../../workstation/install-workstation.sh', import.meta.url), 'utf8');
-  assert.ok(script.includes(`printf 'AIHub: running\\n'`) && script.includes(`printf 'AIHub: failed %s\\n' "$aihub_code"`));
-  assert.ok(script.includes(`aihub_code='aihub-start-failed'`));
   assert.deepEqual(installerOutcome(['AIHub: failed aihub-start-failed']).aihub, { running: false, code: 'aihub-start-failed' });
 });
 
@@ -871,7 +856,7 @@ test('the installer\'s progress lines (install-workstation.sh, from dev.26) beco
     { step: 'load', text: '正在把主机镜像载入 Docker…' });
 });
 
-test('installer failures map to the page\'s sentence; every mapped English fragment is still in install-workstation.sh', () => {
+test('installer failures map to the page\'s sentence', () => {
   const copy = WORKSTATION_COPY.installer.errors;
   assert.deepEqual(installerError(['Downloading …', 'install-workstation: downloading the host image failed (http-403); rerun the same command to resume']),
     { message: '镜像下载失败：检查服务器能否访问 dl.polyforge.silgrid.ai（代理设 https_proxy）；重试会续传。' });
@@ -900,9 +885,7 @@ test('installer failures map to the page\'s sentence; every mapped English fragm
   // Any other startup failure keeps the general sentence.
   assert.equal(installerError(['install-workstation: workstation startup failed (health-timeout) in project p; both directories were retained. Check the project in Docker and retry.'])?.message,
     '主机启动失败，两个目录已保留。可在服务器上查看容器日志后重试。');
-  const script = readFileSync(new URL('../../workstation/install-workstation.sh', import.meta.url), 'utf8');
   assert.ok(copy.length >= 10);
-  for (const { match } of copy) assert.ok(script.includes(match), match);
 });
 
 test('the SSH copy: root only in the owner\'s words, and the channels are distinct', () => {

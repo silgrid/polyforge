@@ -11,38 +11,31 @@
 //
 // ROOT is a pf-channel root (the mirror R/../mirror/root, a rehearsal copy): dl/channels/<ch>/…, ledger.tsv.
 // ITEMS.json: {"channel","version","items":[…]} where an item is one of
-//   {"kind":"mac-app"|"android-apk"|"base"|"installer","file":"/abs/path","name"?:…,"payload"?:{extra fields}}
-//        a base item names its "arch":"amd64"|"arm64" (base/<arch>, payload platform linux/<arch>): amd64 is the Linux host
-//        image the installer pins, arm64 the Mac's, which the Mac app downloads (MACSPLIT, dev.31)
-//        a mac-app item may add "dmg":"/abs/<name>.dmg" (owner 2026-12-03): uploaded to mac/ beside the zip and named
-//        in the payload as dmg {file, size, sha256} (pf-channel references it like the zip: promote, prune, latest.dmg)
+//   {"kind":"mac-app"|"android-apk","file":"/abs/path","name"?:…,"payload"?:{extra fields}}
+//        a mac-app item may add "dmg":"/abs/<name>.dmg": uploaded to mac/ beside the zip and named in the payload as
+//        dmg {file, size, sha256} (pf-channel references it like the zip: promote, prune, latest.dmg)
+//   {"kind":"linux-client","arch":"amd64","file":"/abs/<name>.tar.gz","payload"?:{…}}
+//        the Linux client (linux-client/linux-<arch>, payload platform linux/<arch>)
 //   {"kind":"aihub","arch":"amd64"|"arm64","file":"/abs/polyforge-aihub-<v>-<arch>.tar.zst","deploy":"/abs/polyforge-aihub-deploy-<v>.tar.gz",
 //    "payload":{"imageId":"sha256:…","manifestDigest":"sha256:…","aihub":{"sha256":…}}}
-//        a shared AIHub (polyforge#302): its image archive (aihub/<arch>, payload platform linux/<arch>) and its deploy
-//        package beside it, named in the payload as deploy {file, size, sha256}; aihub.sha256 is the image's aihub
-//        executable, the same bytes as the Bundle's built-in AIHub (the trust-chain gate compares them)
-//   {"kind":"bundle","arch":"arm64"|"amd64","components":[{"name","file","expanded"}],"payload"?:{"requires":{"base":1}}}
-//   {"kind":"bundle-envelope","arch","envelope":"/abs/manifest-<v>.json","components":"/abs/dir"}
-//        a Bundle envelope signed by package.mjs (M on: its payload carries requires.base and every component's tree),
-//        uploaded byte for byte, never re-signed (the seed's .release.json is the same bytes); verified here with the
-//        public key (kind bundle, channel, version, platform linux/<arch>, the run's published), its components
-//        <dir>/<name>.zip must have the payload's sha256 and size and go to blobs/sha256/<sha256>
+//        a shared AIHub: its image archive (aihub/<arch>, payload platform linux/<arch>) and its deploy package beside
+//        it, named in the payload as deploy {file, size, sha256}; aihub.sha256 is the image's aihub executable, the
+//        same bytes as the Bundle's built-in AIHub (the trust-chain gate compares them)
 //   {"kind":"native-host","platform":"linux/amd64","minClient":"…","file":"/abs/host.tar","envelope":"/abs/manifest.json"}
-//        a pre-signed native host: check the tar against the signed digest and preserve both files under bundle/<platform-slug> on release or rc
-//   {"kind":"deps","file":"/abs/path","name"?:…}            (deps/amd64, pinned by an installer; no manifest)
+//        a pre-signed native host (native-envelope.mjs): the tar checked against the signed digest, both preserved
+//        under bundle/<platform-slug>/
 //   {"kind":"site","file":"/abs/path","path":"install-mac.sh"}   (home page file, replaced last)
-//   {"kind":"key","file":"/abs/public.pem","name":"dev.pem"}      (dl/keys/dev.pem, the one key of release, rc, dev; immutable)
 // --site-builder: after every envelope is signed (and before anything is written), the home page is built from them by
-// V/site/build.mjs (siteBuilderArgv: for each of release, rc and dev its mac, android and installer envelope, this upload's for
-// the channel it publishes, else the mirror's live one, when there is one; the test channel's page shows only test) and
-// every file it writes but SHA256SUMS joins the upload as site/<path> (replaced last). One
-// process, one signing: the page and install-mac.sh pin the very envelope that goes up with them (PUB's two passes).
+// V/site/build.mjs (siteBuilderArgv: for each page channel and client, the newest envelope of that channel and the more
+// stable ones, this upload's or the mirror's live one; the test channel's page shows only test) and every file it
+// writes but SHA256SUMS joins the upload as site/<path> (replaced last). One process, one signing: the page and
+// install-mac.sh pin the very envelope that goes up with them.
 // A site file pf-channel published (the mirror's ledger) that this build no longer writes is removed: PROMOTE.json
-// remove [site/<path>], plan.json site.remove [<path>] (b8, dev.31; managedSite below).
+// remove [site/<path>], plan.json site.remove [<path>] (managedSite below).
 // Output DIR: upload/PROMOTE.json + upload/files/<root-relative path>, payloads/, plan.json.
 //
-// site (home page only; replaces PUBREL's site-only.sh): no key, no signing, no envelope, no index. The page is built
-// by BUILD_MJS from the mirror's live mac, android and installer envelopes (siteBuilderArgv), which BUILD_MJS verifies with PEM;
+// site (home page only): no key, no signing, no envelope, no index. The page is built by BUILD_MJS from the mirror's
+// live client envelopes (siteBuilderArgv), which BUILD_MJS verifies with PEM;
 // every built file is compared with the mirror's live site/<path> and only the changed and new ones are uploaded. The
 // run's version is the live index's (pf-channel needs one; site files carry none and promote checks no version for
 // them). plan.json: {run, channel, version, siteOnly: true, noop, pointers: {site/<path>: sha256}, files: {},
@@ -61,17 +54,18 @@ import { nativeFilename } from '../../../../apps/workstation/bundle/native-layou
 
 export const KEEP_VERSIONS = 5;
 // The channels a release may publish: the public ones and the kit's rehearsal channel (pf-channel CHANNELS agrees).
-export const CHANNELS = ['release', 'rc', 'dev', 'test'];
-// The home page's download sections, and the order in which one becomes its primary (hero buttons, install-mac.sh):
-// the first that has a mac envelope, so a page still builds while the preview channel has no Mac app yet.
-export const SITE_CHANNELS = ['release', 'rc', 'dev'];
-export const SITE_PRIMARY_ORDER = ['rc', 'release', 'dev'];
+export const CHANNELS = ['release', 'rc', 'test'];
+// The home page's download sections, most stable first: a section shows the newest client of its channel and the more
+// stable ones (the one reading rule). The primary (hero buttons, install-mac.sh) is the first of SITE_PRIMARY_ORDER
+// with a mac envelope.
+export const SITE_CHANNELS = ['release', 'rc'];
+export const SITE_PRIMARY_ORDER = ['rc', 'release'];
 const NATIVE_PLATFORMS = { 'bundle/linux-amd64': 'linux/amd64', 'bundle/linux-arm64': 'linux/arm64', 'bundle/darwin-arm64': 'darwin/arm64' };
-export const SERIES = { 'bundle/arm64': 'bundle', 'bundle/amd64': 'bundle', 'base/amd64': 'base', 'base/arm64': 'base',
-  'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', installer: 'installer', mac: 'mac-app', android: 'android-apk',
+export const SERIES = { 'aihub/amd64': 'aihub', 'aihub/arm64': 'aihub', mac: 'mac-app', android: 'android-apk',
+  'linux-client/linux-amd64': 'linux-client',
   ...Object.fromEntries(Object.keys(NATIVE_PLATFORMS).map(series => [series, 'native-host'])) };
-const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', base: 'base/', aihub: 'aihub/', installer: 'installer' };
-const ARCH_KINDS = new Set(['base', 'aihub']);   // one series per arch: <kind>/<arch>, payload platform linux/<arch>
+const SERIES_OF_KIND = { 'mac-app': 'mac', 'android-apk': 'android', aihub: 'aihub/', 'linux-client': 'linux-client/linux-' };
+const ARCH_KINDS = new Set(['aihub', 'linux-client']);   // one series per arch, payload platform linux/<arch>
 const RESERVED = new Set(['schema', 'kind', 'channel', 'version', 'published', 'file', 'size', 'sha256', 'components', 'platform', 'dmg', 'deploy']);
 const imageDigest = /^sha256:[0-9a-f]{64}$/;
 const namePattern = /^[A-Za-z0-9][A-Za-z0-9._+-]{0,127}$/;
@@ -190,21 +184,16 @@ export function refsOf(channel, series, payload) {
   const refs = {};
   const c = `dl/channels/${channel}`;
   if (Object.hasOwn(NATIVE_PLATFORMS, series)) refs[nativeRef(channel, series, payload.version)] = [payload.sha256];
-  else if (series.startsWith('bundle/')) for (const comp of payload.components) refs[`${c}/blobs/sha256/${comp.sha256}`] = [comp.sha256, comp.size];
   else refs[`${c}/${series}/${payload.file}`] = [payload.sha256, payload.size];
   if (series === 'mac' && payload.dmg) refs[`${c}/mac/${payload.dmg.file}`] = [payload.dmg.sha256, payload.dmg.size];
   if (series.startsWith('aihub/')) refs[`${c}/${series}/${payload.deploy.file}`] = [payload.deploy.sha256, payload.deploy.size];
-  if (series === 'installer') {
-    if (payload.base) refs[`${c}/base/amd64/${payload.base.file}`] = [payload.base.sha256, payload.base.size];
-    if (payload.caddy) refs[`${c}/deps/amd64/${payload.caddy.file}`] = [payload.caddy.sha256, payload.caddy.size];
-  }
   return refs;
 }
 
 /**
  * The retained set (plan v2 §4.3), computed from MANIFESTS ({series: {version: payload}}), LIVE ({series: version})
  * and HISTORY ({series: [pointer versions in ledger order]}): per series the newest 5 ∪ live ∪ previous live; plus
- * every file those manifests reference (blobs across arches, installer pins). Returns {retained, keep:Set}.
+ * every file those manifests reference. Returns {retained, keep:Set}.
  */
 export function retainedSet(channel, manifests, live, history) {
   const retained = {}, keep = new Set();
@@ -317,38 +306,10 @@ async function build(args) {
       if (addFile(nativeRef(channel, series, version), item.file).sha256 !== payload.sha256) fail('native tar SHA-256 mismatch');
       payloads[series] = payload;
       signed[series] = { bytes, raw };
-    } else if (item.kind === 'bundle') {
-      if (!['arm64', 'amd64'].includes(item.arch)) fail('bundle arch must be arm64 or amd64');
-      const series = `bundle/${item.arch}`;
-      if (payloads[series]) fail(`two ${series} items`);
-      if (!Array.isArray(item.components) || !item.components.length) fail('bundle without components');
-      const components = item.components.map(comp => {
-        if (!/^[a-z][a-z0-9-]{0,31}$/.test(comp.name ?? '') || !Number.isSafeInteger(comp.expanded)) fail('component needs name and expanded');
-        const sha = sha256File(comp.file);
-        const entry = addFile(`${c}/blobs/sha256/${sha}`, comp.file);
-        return { name: comp.name, sha256: entry.sha256, size: entry.size, expanded: comp.expanded };
-      });
-      payloads[series] = { schema: 2, kind: 'bundle', channel, version, platform: `linux/${item.arch}`, published, ...extras(item.payload), components };
-    } else if (item.kind === 'bundle-envelope') {
-      if (!['arm64', 'amd64'].includes(item.arch)) fail('bundle arch must be arm64 or amd64');
-      const series = `bundle/${item.arch}`;
-      if (payloads[series]) fail(`two ${series} items`);
-      const bytes = readFileSync(item.envelope);
-      const { payload, payloadBytes: raw } = verifyEnvelope(bytes, publicPem, { keyId, channel, version });
-      if (payload.kind !== 'bundle' || payload.platform !== `linux/${item.arch}` || payload.published !== published) {
-        fail(`${item.envelope}: kind ${payload.kind}, platform ${payload.platform}, published ${payload.published} (want bundle, linux/${item.arch}, ${published})`);
-      }
-      if (!Array.isArray(payload.components) || payload.components.map(x => x.name).join() !== 'pf,runtime,station,web,workflows') fail(`${item.envelope}: components`);
-      for (const comp of payload.components) {
-        const entry = addFile(`${c}/blobs/sha256/${comp.sha256}`, join(item.components, `${comp.name}.zip`));
-        if (entry.sha256 !== comp.sha256 || entry.size !== comp.size) fail(`${item.components}/${comp.name}.zip is not the signed component`);
-      }
-      payloads[series] = payload;
-      signed[series] = { bytes, raw };
     } else if (SERIES_OF_KIND[item.kind]) {
       const perArch = ARCH_KINDS.has(item.kind);
       if (perArch ? !['amd64', 'arm64'].includes(item.arch) : item.arch !== undefined) fail(`${item.kind}: arch ${item.arch}`);
-      const series = perArch ? `${item.kind}/${item.arch}` : SERIES_OF_KIND[item.kind];
+      const series = perArch ? `${SERIES_OF_KIND[item.kind]}${item.arch}` : SERIES_OF_KIND[item.kind];
       if (payloads[series]) fail(`two ${series} items`);
       if (!namePattern.test(name ?? '') || name.startsWith('manifest')) fail(`invalid file name ${name}`);
       if (item.kind === 'aihub' && name !== `polyforge-aihub-${version}-${item.arch}.tar.zst`) fail(`aihub: file name ${name} (want polyforge-aihub-${version}-${item.arch}.tar.zst)`);
@@ -376,12 +337,6 @@ async function build(args) {
         dmg = { dmg: { file: dmgName, size: dmgEntry.size, sha256: dmgEntry.sha256 } };
       }
       payloads[series] = { schema: 2, kind: item.kind, channel, version, published, ...platform, ...extras(item.payload), file: name, size: entry.size, sha256: entry.sha256, ...dmg, ...deploy };
-    } else if (item.kind === 'deps') {
-      if (!namePattern.test(name ?? '')) fail(`invalid deps file name ${name}`);
-      addFile(`${c}/deps/amd64/${name}`, item.file);
-    } else if (item.kind === 'key') {
-      if (name !== 'dev.pem') fail(`invalid key file name ${name}`);
-      addFile(`dl/keys/${name}`, item.file);
     } else if (item.kind === 'site') {
       if (!sitePattern.test(item.path ?? '')) fail(`invalid site path ${item.path}`);
       siteFiles.push(item);
@@ -468,7 +423,7 @@ async function build(args) {
     const digest = sha256(bytes);
     items.push({ path: rel, sha256: digest, size: bytes.length });
   }
-  // payloads/<series with / as ->-<file>: bundle-amd64-manifest-<v>.json and base-amd64-… must not share a name.
+  // payloads/<series with / as ->-<file>: bundle-linux-amd64-manifest-<v>.json and aihub-amd64-… must not share a name.
   for (const [rel, bytes] of Object.entries(payloadBytes)) {
     const series = relative(c, dirname(rel)).replaceAll('/', '-') || channel;
     writeFileSync(join(o.out, 'payloads', `${series}-${basename(rel)}`), bytes, { flag: 'wx' });
@@ -483,27 +438,37 @@ async function build(args) {
 }
 
 // ------------------------------------------------------------------ site (home page only)
-// siteBuilderArgv(BUILD_MJS, PEM, MIRROR, CHANNEL, TEMP, OWN): build.mjs's arguments, its output TEMP/site. Each page
-// channel's mac, android and installer envelope is OWN(channel, series) (this upload's) or the mirror's live pointer; envelopes are
-// copied into TEMP; the primary is the first of SITE_PRIMARY_ORDER with a mac envelope. A test-channel run builds a page
-// of the test channel only (its throwaway key verifies nothing else).
+// siteBuilderArgv(BUILD_MJS, PEM, MIRROR, CHANNEL, TEMP, OWN): build.mjs's arguments, its output TEMP/site. The one
+// reading rule: a page channel's client is the newest of that channel's and the more stable channels' envelopes, each
+// OWN(channel, series) (this upload's) or the mirror's live pointer; a missing one is skipped. Envelopes are copied
+// into TEMP; the primary is the first of SITE_PRIMARY_ORDER with a mac envelope. A test-channel run builds a page of
+// the test channel only (its throwaway key verifies nothing else).
+const SITE_SERIES = { mac: 'mac', android: 'android', 'linux-client/linux-amd64': 'linux-client' };
 export function siteBuilderArgv(builder, pem, mirror, channel, temp, own) {
   const channels = channel === 'test' ? ['test'] : SITE_CHANNELS;
   const argv = [builder, '--public-key', pem, '--out', join(temp, 'site')];
   const withMac = [];
-  for (const ch of channels) {
-    // A channel without a mac envelope has no section to show its APK or its Linux host command in.
-    for (const series of ['mac', 'android', 'installer']) {
-      const path = join(mirror, 'dl', 'channels', ch, series, 'manifest.json');
-      const bytes = own(ch, series) ?? (existsSync(path) ? readFileSync(path) : null);
+  const envelope = (ch, series) => {
+    const path = join(mirror, 'dl', 'channels', ch, series, 'manifest.json');
+    return own(ch, series) ?? (existsSync(path) ? readFileSync(path) : null);
+  };
+  for (const [i, ch] of channels.entries()) {
+    // A channel without a mac envelope has no section to show its other clients in.
+    for (const [series, flag] of Object.entries(SITE_SERIES)) {
+      let bytes = null, version = null;
+      for (const from of channels.slice(0, i + 1)) {
+        const found = envelope(from, series);
+        const v = found && decodePayload(found).version;
+        if (found && (!version || versionCmp(v, version) > 0)) [bytes, version] = [found, v];
+      }
       if (!bytes) {
         if (series === 'mac') break;
         continue;
       }
       if (series === 'mac') withMac.push(ch);
-      const file = join(temp, `${ch}-${series}.json`);
+      const file = join(temp, `${ch}-${flag}.json`);
       writeFileSync(file, bytes);
-      argv.push(`--${series}-envelope`, `${ch}=${file}`);
+      argv.push(`--${flag}-envelope`, `${ch}=${file}`);
     }
   }
   const primary = channel === 'test' ? 'test' : SITE_PRIMARY_ORDER.find(ch => withMac.includes(ch)) ?? SITE_PRIMARY_ORDER[0];

@@ -84,7 +84,7 @@ channel() {
   suite channel "${netns[@]}" bash -c 'node --test workstation/channel/envelope.test.mjs && workstation/channel/test/run-tests.sh'
 }
 after() {
-  suite site "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh && site/test/install-linux.test.sh'
+  suite site "${netns[@]}" bash -c 'node --test site/test/build.test.mjs && site/test/install-mac.test.sh'
 }
 # the lanes run in the background and this script waits: a signal is handled at once, not after the suite running
 if (( together )); then

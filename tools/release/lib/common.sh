@@ -7,7 +7,7 @@
 #  - constants: the names this release line uses (one place to change them);
 #  - pure helpers (unit-tested in test/run-tests.sh): version compare, channel reads and assertions, steps.tsv, run-dir lookup;
 #  - dry-run aware runners: in a dry run (DRY=1) they print the command and its arguments instead of running it;
-#  - the only reader of the signing key that signs: sign_bundle (stdin of package.mjs).
+#  - the only readers of the signing key that sign: sign_native (stdin of native-envelope.mjs), sign_channel (stage.mjs).
 
 KIT=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)   # this kit (R)
 # The builds and tests never inherit the caller's NODE_ENV: with NODE_ENV=production `npm ci` leaves out devDependencies
@@ -25,7 +25,7 @@ LIB=$KIT/lib
 release_config_load || exit 1
 SCRATCH=$PF_RELEASE_SCRATCH                      # sessions/ (run dirs W) and raw/ (logs L) under it
 CH=$PF_RELEASE_DATA_DIR                          # local release data: artifacts/, deps/, gate-records/
-KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever stdin (sign_bundle, sign_channel, scan_with_key)
+KEY=$PF_RELEASE_SIGNING_KEY                      # signing key: only ever stdin (sign_native, sign_channel, scan_with_key)
 PUBKEY=$PF_RELEASE_PUBLIC_KEY
 # A release ships one commit: the HEAD of the checkout this kit lives in (its tools/release/; plan-repo §3 10, §4).
 # The source, pf (and the AIHub inside it) and the page all come from that commit; dev-release.sh runs in a dedicated,
@@ -33,38 +33,17 @@ PUBKEY=$PF_RELEASE_PUBLIC_KEY
 REPO=$(cd -- "$KIT/../.." && pwd -P)              # the checkout: its HEAD is what a release ships (read only)
 APPS=$REPO/apps                                  # its product tree: the self-tests, preflight and precheck read it
 # P, the frozen snapshot's product tree ($W/source/apps), is set by need_context: every release step reads only that.
-STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, last-full-<channel>.env, releases.tsv, scan-cache/
-# last_full_file CHANNEL: the last full release of CHANNEL (the images that channel's hosts run: the smokes' start)
-last_full_file() { printf '%s/last-full-%s.env\n' "$STATE_DIR" "$1"; }
+STATE_DIR=${RELEASE_STATE_DIR:-$PF_RELEASE_STATE_DIR}   # last-release.env, releases.tsv, scan-cache/
 SESSIONS=${RELEASE_SESSIONS:-$SCRATCH/sessions}   # run dirs W (tests point both elsewhere)
 RAW=${RELEASE_RAW:-$SCRATCH/raw}                 # run logs L
-# The old /bundle/dev and /bundle/dev2 channel is retired (polyforge#337): no step reads, checks or writes it; a release
-# goes to the distribution channel only (DL_ORIGIN, the VM, the mirror).
-BUNDLE_HTTP=pf286-dev-bundle-http                # the retired old channel's server: cleanup_prefix never removes it, should it still run
-# Caddy for the Linux HTTPS front: pinned by image ID and source digest (plan-v2 §4.2 installer.caddy), shipped as a
-# zstd docker save under deps/amd64/ and kept for good in ARTIFACTS/caddy (one file, its name never takes other bytes).
-CADDY_IMAGE=caddy:2.10.2-alpine
-CADDY_SOURCE=docker.io/library/caddy:2.10.2-alpine@sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d
-CADDY_IMAGE_ID=sha256:aac61abc4024c323602ccb9ee38bd68b147601f518626b2a055e06944e01c510
-KIRI_REPO=polyforge-workstation-kiri             # local tags of the host images: KIRI_REPO:286-devN-<arch> (286-rcN-<arch>)
-SSHD_IMAGE=ss-lane-sshd:286
-DIND_IMAGE=pf286-sshd-dind:e2e
-# The local test channel of smoke-local's installer modes and ssh-e2e (msmoke.py local-channel, INTEG2 dev.27): a
-# seedless image's first boot downloads its Bundle from channel.json, so those stations get an image whose channel.json
-# names a Caddy (host network) on the gateway address of a network of this subnet: a host address every container
-# reaches, the DinD's inner ones too (their own pools are 172.17+/192.168), never the live channel.
-LOCAL_CHANNEL_SUBNET=10.213.57.0/24
 RUN_LOCK=${RELEASE_RUN_LOCK:-/tmp/pf286-dev-release.lock}   # one release at a time (tests use their own)
 HEAVY_LOCK=${RELEASE_HEAVY_LOCK:-/tmp/pf286-release-heavy.lock}   # heavy tasks (tests, builds, smokes) one at a time
-ARCHES=(arm64 amd64)
-# Base image B (kiri/base/Containerfile; plan-v2 §6, M-design §6 R row): built once per level and reused by ID.
-# ARTIFACTS/base/L<level>/<arch>/{oci/ (OCI layout: the build context the host image is built FROM), base.json}.
+ARCHES=(arm64 amd64)                             # the shared AIHub's image architectures
+# The host Bundle's platforms (<os>-<arch>): one native tar each, channel series bundle/<platform>.
+PLATFORMS=(linux-amd64 linux-arm64 darwin-arm64)
+LINUX_CLIENT_PLATFORMS=(linux-amd64)              # the Linux client's platforms: series linux-client/<platform>
 ARTIFACTS=${RELEASE_ARTIFACTS:-$CH/artifacts}
-BASE_LEVEL=5                                     # the host image's level, the Go bootloader's (internal/bootloader Level; CONTRACT 附录 I); B's archive key
-BUNDLE_REQUIRES_BASE=$BASE_LEVEL                 # requires.base of every Bundle: the stage 0 level that runs a release's own Node
-STAGE0=3                                         # the host image's stage 0 version (base.json stage0; boot/CONTRACT.md 附录 I)
-IMAGE_GATES=9                                    # test-in-image.sh --host's gates (images: all must pass, QEMU too)
-DEV_KEY_ID=dev-1a312310322d2bf5                # the one key id of release, rc and dev (envelope.mjs key-id --name dev)
+DEV_KEY_ID=dev-1a312310322d2bf5                # the one key id of release and rc (envelope.mjs key-id --name dev)
 # Test and packaging fixtures, copied (cp -a, sha256 checked; originals kept) into the channel task's deps/:
 # deps/SHA256SUMS + SYMLINKS.txt cover them, deps/SOURCES.tsv names where each came from. preflight checks the sums.
 DEPS=$CH/deps
@@ -78,10 +57,6 @@ RCODESIGN=$DEPS/rcodesign/apple-codesign-0.29.0-x86_64-unknown-linux-musl/rcodes
 DMG_TOOLS=$DEPS/dmg-tools/bin
 KIRI_RUNTIME_ARCHIVE=$DEPS/kiri/Kiri-0.3.0-arm64.tar.gz
 CERTUTIL=$DEPS/trust-tools/usr/bin/certutil
-# 对外访问's Headscale e2e (lib/smoke/tailscale-e2e.py, smoke-local): a pkgs.tailscale.com mirror of 1.104.7 (its real
-# signatures, checked by the station against Tailscale's pinned roots) and Headscale 0.29.8 (sha256 pinned in the e2e).
-TS_E2E_MIRROR=$DEPS/tailscale-e2e/mirror
-TS_E2E_HEADSCALE=$DEPS/tailscale-e2e/headscale/headscale_0.29.8_linux_amd64
 # Build outputs and dependencies, never part of the snapshot's fingerprint: these names anywhere, and PRUNE_PATHS (the
 # client's electron-builder output; a tracked directory may be called release, tools/release and workflows/release are).
 PRUNE_NAMES=(node_modules out .cache test-results .build .swiftpm)
@@ -110,11 +85,11 @@ MIRROR=${MIRROR:-$PF_RELEASE_MIRROR}             # root/ (pf-channel root = VM /
 MIRROR_ROOT=$MIRROR/root                         # the mirror's pf-channel root (the VM's /srv/polyforge)
 PF_CHANNEL=$VM_KIT/files/pf-channel             # the same program runs on the VM, the mirror and the rehearsal
 STAGE_MJS=$VM_KIT/lib/stage.mjs
-DEVLIST_REFRESH=${DEVLIST_REFRESH:-$VM_KIT/refresh-dev-list.sh}   # publish-vm's last action on a public channel
+NATIVE_ENVELOPE=$KIT/native-envelope.mjs         # signs and verifies the native host envelopes (private key on stdin)
 # The channel steps publish DIST_CHANNEL (no default: dev-release.sh --channel or the caller names it), signed with
-# DIST_KEY under key name DIST_KEY_NAME and checked with DIST_PUBKEY. release, rc and dev share the one key, named dev
-# (DEV_KEY_ID: every host image's channel.json pins it); test signs with a throwaway key named test.
-PUBLIC_CHANNELS=(release rc dev)
+# DIST_KEY under key name DIST_KEY_NAME and checked with DIST_PUBKEY. release and rc share the one key, named dev
+# (DEV_KEY_ID: the clients pin it); test signs with a throwaway key named test.
+PUBLIC_CHANNELS=(release rc)
 dist_key_name() { if [[ $1 == test ]]; then echo test; else echo dev; fi; }   # dist_key_name CHANNEL
 DIST_CHANNEL=${DIST_CHANNEL:-}
 DIST_KEY=${DIST_KEY:-$KEY}
@@ -130,49 +105,39 @@ say() { printf '%s\n' "$*"; }
 utc() { date -u +%Y-%m-%dT%H:%M:%SZ; }
 
 # ---------------------------------------------------------------- the step plan
-# Every check that can fail a release runs before publish-vm: the smokes take this release's signed Bundle from a local
-# copy of the channel, so a failed smoke stops the run with the VM and the mirror untouched.
+# Every check that can fail a release runs before publish-vm: a failed check stops the run with the VM and the mirror
+# untouched.
 # site: only the home page (SITEONLY): stage --site-only builds it from the channel's live envelopes, then the same
 # rehearse and publish-vm; no build, no signing, no envelope, no index, no handoff state.
-# Release types (SEEDLESS, owner 12-03): images carry no Bundle, so the three artefacts go out on their own rhythm:
-#   bundle  frequent: the signed Bundles only. Smoked against the image hosts run: smoke-bundle (the last image
-#           release's image takes this release's real envelope from a local copy of the channel). Never publishes a
-#           client app or an APK.
-#   app     the Mac app (on the last image release's image) and the Android APK, each behind its gate (mac's checks,
-#           android-smoke, knob-audit). No Bundle, no image.
-#   image   rare (level bump, stage 0 fix, security): B, both host images, Caddy, the installer, the Mac app with the new
-#           image; every image smoke. The Bundle is packaged as the smokes' input (signed, never staged).
-#   full    image + bundle + app at once (dev.27, the first seedless release).
+# Release types: the host and the clients go out on their own rhythm, a full release ships both with one version.
+#   host    frequent: the native host Bundles (linux-amd64, linux-arm64, darwin-arm64) and the shared AIHub
+#           (server before client), smoked on a systemd host (host-smoke).
+#   client  rare: the Mac app, the Linux client and the Android APK, each behind its gate.
+#   full    host + client in one run.
 plan_for() {   # plan_for MODE: the steps in order
   case $1 in
     site) echo stage rehearse publish-vm ;;
-    bundle) echo preflight baseline freeze deps verify pf aihub package bundle-check smoke-bundle knob-audit stage \
-                 gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
-    app) echo preflight baseline freeze deps verify mac android-smoke knob-audit stage gates rehearse publish-vm prune-vm \
-              docker-restore secret-scan handoff ;;
-    image) echo preflight baseline freeze deps verify verify-installer pf package bundle-check base images caddy installer \
-                mac smoke-local ssh-e2e drill smoke-bundle knob-audit stage gates rehearse publish-vm prune-vm \
-                docker-restore secret-scan handoff ;;
-    full) echo preflight baseline freeze deps verify verify-installer pf aihub package bundle-check base images caddy \
-               installer mac smoke-local ssh-e2e drill smoke-bundle android-smoke knob-audit stage \
+    host) echo preflight baseline freeze deps verify pf aihub package bundle-check host-smoke knob-audit stage \
                gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
+    client) echo preflight baseline freeze deps verify mac linux-client android-smoke knob-audit stage gates rehearse \
+                 publish-vm prune-vm docker-restore secret-scan handoff ;;
+    full) echo preflight baseline freeze deps verify pf aihub package bundle-check host-smoke mac linux-client \
+               android-smoke knob-audit stage gates rehearse publish-vm prune-vm docker-restore secret-scan handoff ;;
     *) return 1 ;;
   esac
 }
-# stage_kinds MODE: the channel items a release type stages (stage.sh): bundle-envelope, aihub (the shared AIHub's
-# image archive and deploy package per arch, polyforge#302: with every Bundle, server before client), image (base,
-# deps, installer, key), mac (mac-app), android (android-apk, when this version has a pinned APK).
+# stage_kinds MODE: the channel items a release type stages (stage.sh): native-host (one per platform), aihub (the
+# shared AIHub's image archive and deploy package per arch: with every host release, server before client), mac
+# (mac-app), linux-client, android (android-apk, when this version has a pinned APK).
 stage_kinds() {
   case $1 in
-    bundle) echo bundle-envelope aihub ;;
-    app) echo mac android ;;
-    image) echo image mac ;;
-    full) echo bundle-envelope aihub image mac android ;;
+    host) echo native-host aihub ;;
+    client) echo mac linux-client android ;;
+    full) echo native-host aihub mac linux-client android ;;
     *) return 1 ;;
   esac
 }
 stages_kind() { [[ " $(stage_kinds "$1") " == *" $2 "* ]]; }   # stages_kind MODE KIND
-builds_images() { [[ $1 == image || $1 == full ]]; }              # B, host images, Caddy, installer: last-full-<channel>.env
 in_plan() { [[ " $(plan_for "$1") " == *" $2 "* ]]; }              # in_plan MODE STEP
 # rehearsal_plan MODE: a rehearsal's steps: MODE's plan through rehearse (nothing reaches the VM), then Docker back to
 # the baseline and the run's logs scanned. Never handoff: a rehearsal is no release and leaves the release state alone.
@@ -182,42 +147,30 @@ rehearsal_plan() {
   [[ ${out[*]: -1} == rehearse ]] || return 1
   echo "${out[*]} docker-restore secret-scan"
 }
-# builds_with_qemu MODE: the plan builds with buildx and runs arm64 containers under QEMU (images, or the aihub step):
-# preflight checks docker buildx and the arm64 run probe for it.
-builds_with_qemu() { builds_images "$1" || in_plan "$1" aihub; }
-# live_mac_base ROOT CHANNEL: the arm64 host image an app run's Mac app pairs with (MACSPLIT: the image is the channel's
-# base/arm64, which the app downloads): the live base/arm64 pointer of a pf-channel root (the mirror), verified with
-# PUBKEY (key id DEV_KEY_ID, channel, kind base, platform linux/arm64); prints {version, level, imageId, stage0}
-# (stage0 absent = 1) as one JSON line, the shape of W/mac-base.json. Callers: the mac step (app) and preflight (app,
-# with P = the checkout's apps/).
-live_mac_base() {
-  local pointer=$1/dl/channels/$2/base/arm64/manifest.json payload
-  [[ -f $pointer ]] || { echo "$pointer 不存在：频道 $2 还没有 arm64 base（先发一次 image 或 full）" >&2; return 1; }
-  payload=$(node "$P/workstation/channel/envelope.mjs" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$2" \
-    --kind base "$pointer") || { echo "$pointer 验签失败" >&2; return 1; }
-  jq -ce 'select(.platform == "linux/arm64" and (.level | type == "number") and (.imageId | type == "string"))
-    | {version, level, imageId, stage0: (.stage0 // 1)}' <<< "$payload" || { echo "$pointer 不是 linux/arm64 的 base" >&2; return 1; }
+# builds_with_qemu MODE: the plan builds the shared AIHub's arm64 image with buildx and runs it under QEMU (the aihub
+# step): preflight checks docker buildx and the arm64 run probe for it.
+builds_with_qemu() { in_plan "$1" aihub; }
+# live_native ROOT CHANNEL PLATFORM: the path of the live native host tar of PLATFORM in a pf-channel root (the mirror):
+# bundle/<platform>/manifest.json verified with PUBKEY (native-envelope.mjs: key id, channel, platform, the tar's
+# sha256); nothing when the channel has no live Bundle of that platform. package reads its official lane set, host-smoke
+# installs it as N-1.
+live_native() {
+  local root=$1 ch=$2 platform=$3 pointer payload tar
+  pointer=$root/dl/channels/$ch/bundle/$platform/manifest.json
+  [[ -f $pointer ]] || return 0
+  payload=$(jq -r .payload "$pointer" | base64 -d) || { echo "$pointer 读不了" >&2; return 1; }
+  tar=$root/dl/channels/$ch/bundle/$platform/$(jq -r .version <<< "$payload")/polyforge-host-$(jq -r .version <<< "$payload")-$platform.tar
+  node "$NATIVE_ENVELOPE" verify --tar "$tar" --channel "$ch" --version "$(jq -r .version <<< "$payload")" \
+    --platform "${platform/-//}" --min-client "$(jq -r .minClient <<< "$payload")" --public-key "$PUBKEY" --envelope "$pointer" \
+    > /dev/null || { echo "$pointer 验签失败或 tar 不符" >&2; return 1; }
+  printf '%s\n' "$tar"
 }
-# bundle_component ROOT CHANNEL ARCH NAME: the path of component NAME's ZIP in a pf-channel root (the mirror): the live
-# bundle/<arch>/manifest.json verified with PUBKEY (key id, channel), the blob's sha256 checked. An app run (no package
-# step) smokes its clients against the channel's live Bundle this way.
-bundle_component() {
-  local root=$1 ch=$2 arch=$3 name=$4 pointer sha blob
-  pointer=$root/dl/channels/$ch/bundle/$arch/manifest.json
-  node "$P/workstation/channel/envelope.mjs" verify --public-key "$PUBKEY" --key-id "$DEV_KEY_ID" --channel "$ch" "$pointer" > /dev/null ||
-    { echo "$pointer 验签失败" >&2; return 1; }
-  sha=$(jq -r .payload "$pointer" | base64 -d | jq -r --arg n "$name" '.components[] | select(.name == $n) | .sha256')
-  [[ $sha =~ ^[0-9a-f]{64}$ ]] || { echo "$pointer 没有组件 $name" >&2; return 1; }
-  blob=$root/dl/channels/$ch/blobs/sha256/$sha
-  [[ $(sha256sum "$blob" 2> /dev/null | cut -d ' ' -f1) == "$sha" ]] || { echo "$blob 缺失或 sha256 不符" >&2; return 1; }
-  printf '%s\n' "$blob"
-}
-# latest_alias REL FILE: the fixed "latest" URL a pointer's series gets (LATEST: mac, android, installer, base/amd64 of
-# the release, rc and dev channels, the ones dl-block.caddy routes; a Bundle has none, the test channel answers 404) and
+# latest_alias REL FILE: the fixed "latest" URL a pointer's series gets (LATEST: mac, android and linux-client/<platform>
+# of the release and rc channels, the ones dl-block.caddy routes; a Bundle has none, the test channel answers 404) and
 # where it must redirect: "<url> <target>"; nothing for a pointer without an alias.
 latest_alias() {
   local rel=$1 file=$2 ch series
-  [[ $rel =~ ^dl/channels/(release|rc|dev)/(mac|android|installer|base/amd64)/manifest\.json$ ]] || return 0
+  [[ $rel =~ ^dl/channels/(release|rc)/(mac|android|linux-client/linux-amd64)/manifest\.json$ ]] || return 0
   ch=${BASH_REMATCH[1]} series=${BASH_REMATCH[2]}
   [[ $file =~ ^[A-Za-z0-9][A-Za-z0-9._+-]*$ ]] || return 1
   printf '%s/channels/%s/%s/latest %s/channels/%s/%s/%s\n' "$DL_ORIGIN" "$ch" "$series" "$DL_ORIGIN" "$ch" "$series" "$file"
@@ -231,32 +184,25 @@ step_script() {   # step_script STEP [MODE]: the script (and its argument) under
 step_title() {   # step_title STEP [MODE]
   [[ ${2:-} != site || $1 != stage ]] || { echo '只发主页：用镜像目录里线上签好的 mac/android 信封 build 主页，与线上逐个比较，只上传变了的 site/ 文件（不签名、不读私钥）'; return 0; }
   case $1 in
-    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、频道镜像目录与 VM、caddy 钉值、上次发布状态" ;;
+    preflight) echo "前置检查：发布 worktree（干净、detached、HEAD = --commit）、工具、密钥权限与 key id、频道镜像目录与 VM、上次发布状态" ;;
     baseline) echo '记录 Docker 基线（容器、卷、网络、镜像、在用容器启动时间）' ;;
     freeze) echo '冻结发布提交：git archive HEAD（整仓）→ W/source，记 W/source-commit.txt，算指纹，git diff --name-status 对比上次发布的提交' ;;
     deps) echo '快照依赖：仓库根 npm ci（workspaces 的唯一锁文件，不跑安装脚本）+ Electron 二进制' ;;
-    verify) echo '核心全量 14 项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/boot/launcher/channel/migrate/site 测试；INTEG 门禁记录指纹一致且全 0 则复用）+ build:web' ;;
-    verify-installer) echo '安装器测试 WORKSTATION_TEST_REAL_COMPOSE=1' ;;
-    pf) echo 'pf 制品：TS pf（快照的 build.mjs，两架构同一份字节）、每架构的 AIHub（W/source.tar 的 make dev-build）与 stage 0（make bootloader-build，静态 ELF），workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
-    aihub) echo '共享 AIHub 的频道文件（两个架构，polyforge#302）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
-    package) echo "package.mjs：每架构 5 个组件（含 runtime：apps/workstation/bundle/runtime.json 钉住的 Node）+ 签名 Bundle 信封（requires.base $BUNDLE_REQUIRES_BASE、stage0 $STAGE0、security；私钥只走 stdin）" ;;
-    bundle-check) echo 'Bundle 核对：信封验签、组件 sha/size/tree、pf、station（含 launcher、迁移工具）与快照逐字节、web、禁用文案、导出脚本登记' ;;
-    base) echo "基础镜像 B（level $BASE_LEVEL）：已存档就核对复用，没有才构建（ARTIFACTS/base/L$BASE_LEVEL/<arch>/oci）" ;;
-    images) echo '无种子主机镜像（两个架构）：FROM B + stage 0（Go bootloader，stage0 3），门禁 test-in-image.sh --host（真 dev key，9 道含本地测试频道首启与本次 Bundle 的原生冒烟；QEMU 下只跑门禁），Env 对比，两架构导出 zstd -19 -T0' ;;
-    caddy) echo 'Caddy 镜像：zstd docker save 存档（不可变），核对镜像 ID 与来源 digest' ;;
-    installer) echo 'Linux 主机安装包：package-installer.sh --base --caddy --caddy-source --channel' ;;
-    mac) echo 'Mac 包（不带主机镜像：首次启动从频道下载 base/arm64，再联网下载 Bundle）：配对的 arm64 base 在 image/full 是本次 images 的导出，在 app 是频道上线的 base/arm64（验签）；package:mac、verify-mac、test:desktop、交付目录' ;;
-    smoke-local) echo 'smoke-local：安装包里的 http/https/http-remote、aihub（本地频道装本版本 Bundle）、upgrade、rollback-broken、revert，对外访问 e2e（amd64，本地测试频道）' ;;
-    ssh-e2e) echo 'SSH e2e：DinD 真装主机（本次安装器与镜像，本地频道装本版本 Bundle）与自动安装 Docker' ;;
-    drill) echo 'arm64 演练（QEMU）：本版本镜像从本地测试频道首启，在线升级与在线、离线 revert（Mac 的路径）' ;;
-    smoke-bundle) echo "Bundle 冒烟：本次真实签名信封放进本地频道副本；主机镜像（image/full 为本次的，bundle 为上次镜像发布的，stage0 $STAGE0）空卷首启直接装本版本（amd64）" ;;
-    stage) echo '分发频道：items.json → 签信封（私钥只走 stdin）→ 用签好的 mac 信封 build 主页 → 一次上传（PROMOTE.json + 文件）' ;;
-    gates) echo "安全门（上传的字节）：密钥扫描（签名私钥只走 stdin、嵌套压缩包、按 sha256 缓存）、信任链与信封、knob-audit、APK、vm-check（只读）、无种子镜像（stage0 $STAGE0）" ;;
+    verify) echo '核心全量各项（typecheck、unit、browser、e2e:workstation、desktop、local、service、kiri/bundle/channel/site 测试；门禁记录指纹一致且全 0 则复用）+ build:web' ;;
+    pf) echo 'pf 制品：TS pf（快照的 build.mjs，各平台同一份字节）、每个平台的 AIHub（W/source.tar 的 make dev-build：linux-amd64、linux-arm64、darwin-arm64）与 darwin 的 pf-pty，workflows、skills/polyforge 与 skills/output-format 取自同一提交' ;;
+    aihub) echo '共享 AIHub 的频道文件（两个架构）：pf 的 aihub + 快照的 deploy/Dockerfile 经 BuildKit 构建（载入并在同一次构建里导出存档），核对 index.json、镜像 ID、/aihub 的 sha256、--version、HTTP 应答；zstd 存档与部署包（deploy.sh、sql、compose 示例）' ;;
+    package) echo 'native-package.mjs：三个平台的原生主机 tar（含 runtime.json 钉住的 Node 与 hostop）+ native-envelope.mjs 签信封（私钥只走 stdin）' ;;
+    bundle-check) echo 'Bundle 核对：信封验签、tar 的 .release.json、pf、aihub、runtime、workflows、web 与输入逐字节，禁用文案' ;;
+    host-smoke) echo 'host-smoke：一次性 systemd Ubuntu 容器里，root 与 sudo 账户各跑一遍首装 N-1 → 升级 N → 坏候选自动回滚 → 断开/kill -9 后重跑 → 并发只一个 → 手动回滚 → 保留数据卸载重装 → 内置 AIHub 数据' ;;
+    mac) echo 'Mac 包：package:mac、verify-mac、test:desktop、交付目录' ;;
+    linux-client) echo 'Linux 客户端：package:linux（用户目录 tar.gz 与 .desktop），核对归档内容，交付目录' ;;
+    stage) echo '分发频道：items.json → 签信封（私钥只走 stdin）→ 用签好的客户端信封 build 主页 → 一次上传（PROMOTE.json + 文件）' ;;
+    gates) echo '安全门（上传的字节）：密钥扫描（签名私钥只走 stdin、嵌套压缩包、按 sha256 缓存）、信任链与信封、knob-audit、APK、vm-check（只读）' ;;
     rehearse) echo '分发频道：在镜像目录的一次性副本上用同一个 pf-channel 完整 promote、验签、修剪 dry-run、回退演练' ;;
     publish-vm) echo '分发频道：VM 快照 → rsync 到 incoming → promote → 公网 HTTPS 后检查（含 latest 别名 302，失败即 revert，exit 10）→ 镜像目录同步' ;;
     prune-vm) echo '分发频道：VM 与镜像目录 dry-run 删除清单一致、与独立算出的保留集合不相交，再按清单 sha256 确认修剪' ;;
     android-smoke) echo '安卓冷启动冒烟（有 APK 时）：同一源码重建核对发布 APK，x86_64 构建装进全新 Redroid，冷启动、主机列表、手动填写进主机页、撤销清凭据、logcat 无崩溃（≤10 分钟）' ;;
-    knob-audit) echo '测试开关审计：产品源码的开关全部登记（lib/knobs.tsv），镜像 Env、compose、Mac 启动参数、发布的 JS 不设也不含，APK 的调试状态与可绕过校验的挂钩' ;;
+    knob-audit) echo '测试开关审计：产品源码的开关全部登记（lib/knobs.tsv），Mac 启动参数、发布的 JS 不设也不含，APK 的调试状态与可绕过校验的挂钩' ;;
     docker-restore) echo '清理本次 Docker 资源与 builder，核对容器、卷、网络回到基线' ;;
     secret-scan) echo 'secret-scan：签名私钥、PEM 私钥、GitHub token、密码' ;;
     handoff) echo '生成 BUILD-INFO 与 handoff.md，更新发布状态' ;;
@@ -268,34 +214,31 @@ step_title() {   # step_title STEP [MODE]
 # and end-to-end runs, which only read what earlier steps built. The run then stops before the next other step, with
 # every failed check listed at once.
 keep_going_step() {
-  case $1 in smoke-local|ssh-e2e|drill|smoke-bundle|android-smoke) return 0 ;; *) return 1 ;; esac
+  case $1 in host-smoke|android-smoke) return 0 ;; *) return 1 ;; esac
 }
-# live_official ROOT CHANNEL ARCH OUT: the official lane set (workflows/_official.json) of the channel's live Bundle for
-# ARCH, written to OUT; nothing written when the channel has no live Bundle or its Bundle carries no set (an earlier
-# release). A live Bundle that does not verify fails. package passes OUT on as --official-history.
+# live_official ROOT CHANNEL PLATFORM OUT: the official lane set (workflows/_official.json) of the channel's live
+# native Bundle for PLATFORM, written to OUT; nothing written when the channel has no live Bundle of it. A live Bundle
+# that does not verify fails. package passes OUT on as --official-history.
 live_official() {
-  local root=$1 ch=$2 arch=$3 out=$4 zip rc=0
-  rm -f "$out"
-  [[ -f $root/dl/channels/$ch/bundle/$arch/manifest.json ]] || return 0
-  zip=$(bundle_component "$root" "$ch" "$arch" workflows) || return 1
-  unzip -p "$zip" workflows/_official.json > "$out.tmp" 2> /dev/null || rc=$?
-  if (( rc == 11 )); then rm -f "$out.tmp"; return 0; fi   # unzip: no such member
-  (( rc == 0 )) || { rm -f "$out.tmp"; echo "读不出 $zip 的 workflows/_official.json（unzip $rc）" >&2; return 1; }
-  mv "$out.tmp" "$out"
+  local root=$1 ch=$2 platform=$3 dest=$4 tar
+  rm -f "$dest"
+  tar=$(live_native "$root" "$ch" "$platform") || return 1
+  [[ -n $tar ]] || return 0
+  tar -xOf "$tar" workflows/_official.json > "$dest.tmp" || { rm -f "$dest.tmp"; echo "读不出 $tar 的 workflows/_official.json" >&2; return 1; }
+  mv "$dest.tmp" "$dest"
 }
 # step_limits STEP: "<timeout> <stall>" seconds for dev-release.sh's watchdog (run_watched): the timeout about 3× the
-# step's longest passing run so far (dev.27 steps.tsv, test/fixtures/dev27-steps.tsv; first builds of B or the v0.2.4
-# image included), the stall above the quietest legitimate phase (QEMU tests, docker builds, the VM's re-hash).
+# step's longest passing run so far (test/fixtures/dev27-steps.tsv), the stall above the quietest legitimate phase
+# (QEMU, docker builds, the VM's re-hash).
 step_limits() {
   case $1 in
     verify) echo 5400 900 ;;
-    base|images|smoke-local) echo 3600 900 ;;
-    gates) echo 3600 300 ;;
+    gates|host-smoke) echo 3600 300 ;;
     publish-vm) echo 3600 600 ;;
-    drill|mac|aihub) echo 2400 900 ;;
-    deps|verify-installer|pf|ssh-e2e) echo 1800 600 ;;
-    smoke-bundle|android-smoke|secret-scan) echo 1200 600 ;;
-    preflight|freeze|package|bundle-check|caddy|installer|knob-audit|stage|rehearse|prune-vm|docker-restore) echo 900 300 ;;
+    mac|aihub) echo 2400 900 ;;
+    deps|pf|linux-client) echo 1800 600 ;;
+    android-smoke|secret-scan) echo 1200 600 ;;
+    preflight|freeze|package|bundle-check|knob-audit|stage|rehearse|prune-vm|docker-restore) echo 900 300 ;;
     baseline|handoff) echo 300 120 ;;
     *) return 1 ;;
   esac
@@ -455,14 +398,6 @@ rehearsal_version() {
 version_cmp() { node "$LIB/release-version.mjs" cmp "$1" "$2" 2> /dev/null; }
 
 # ---------------------------------------------------------------- channel (local files under a public root)
-manifest_version() {   # manifest_version DIR: the version in DIR/manifest.json
-  local v
-  v=$(jq -er .version "$1/manifest.json" 2> /dev/null) || { echo "读不到 $1/manifest.json 的 version" >&2; return 1; }
-  printf '%s\n' "$v"
-}
-manifest_verified() {   # manifest_verified PUBKEY DIR: DIR/manifest.sig is PUBKEY's Ed25519 signature of DIR/manifest.json
-  openssl pkeyutl -verify -pubin -inkey "$1" -rawin -in "$2/manifest.json" -sigfile "$2/manifest.sig" > /dev/null 2>&1
-}
 
 # ---------------------------------------------------------------- the Mac package's UPGRADE.md
 # upgrade_template DIR VERSION: DIR/UPGRADE-<VERSION>.md when this release has its own notes, else DIR/UPGRADE.md.
@@ -655,15 +590,15 @@ run_watched() {
   if [[ $reason == 超时* ]]; then return 124; else return 125; fi
 }
 
-# sign_bundle LOG PACKAGE_MJS ARGS...: package.mjs with the channel's signing key DIST_KEY (dev: KEY) on its stdin, output
+# sign_native LOG ARGS...: native-envelope.mjs with the channel's signing key DIST_KEY (dev: KEY) on its stdin, output
 # appended to LOG. The key never goes into argv, the environment, a copy or a log; xtrace is refused so no shell trace
 # shows the call.
-sign_bundle() {
+sign_native() {
   local log=$1
   shift
   [[ $- != *x* ]] || die 'xtrace 开着，拒绝签名'
-  if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$@")" "$DIST_KEY" "$log"; return 0; fi
-  node "$@" < "$DIST_KEY" >> "$log" 2>&1
+  if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$NATIVE_ENVELOPE" "$@")" "$DIST_KEY" "$log"; return 0; fi
+  node "$NATIVE_ENVELOPE" "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
 
 # scan_with_key LOG ARGS...: lib/gates/secret-scan.py with the channel's signing key DIST_KEY (dev: the bundle key KEY)
@@ -684,7 +619,7 @@ android_build_tools() {
 }
 
 # ---------------------------------------------------------------- distribution channel helpers (vm/, steps stage …)
-# sign_channel LOG ARGS...: stage.mjs build with DIST_KEY on its stdin, output appended to LOG (as sign_bundle).
+# sign_channel LOG ARGS...: stage.mjs build with DIST_KEY on its stdin, output appended to LOG (as sign_native).
 sign_channel() {
   local log=$1
   shift
@@ -692,20 +627,20 @@ sign_channel() {
   if dry; then printf '    $ node %s < %s >> %s 2>&1\n' "$(shq "$STAGE_MJS" "$@")" "$DIST_KEY" "$log"; return 0; fi
   node "$STAGE_MJS" "$@" < "$DIST_KEY" >> "$log" 2>&1
 }
-# dist_check CHANNEL KEY_NAME PUBKEY: the channel may be signed this way. release, rc, dev: key name dev; test: never
+# dist_check CHANNEL KEY_NAME PUBKEY: the channel may be signed this way. release, rc: key name dev; test: never
 # the real key (its public key must differ from PUBKEY, and stage verifies every envelope with the given public key).
 dist_check() {
   local channel=$1 name=$2 pub=$3
   case $channel in
-    release|rc|dev) [[ $name == dev ]] || { echo "频道 $channel 的密钥名必须是 dev（得到 '$name'）" >&2; return 1; } ;;
+    release|rc) [[ $name == dev ]] || { echo "频道 $channel 的密钥名必须是 dev（得到 '$name'）" >&2; return 1; } ;;
     test) [[ $name == test ]] || { echo "test 频道的密钥名必须是 test" >&2; return 1; }
           # A rehearsal's dry run lists its steps before dev-release.sh has made the run's key.
           [[ -f $pub ]] || { [[ $REHEARSAL == 1 ]] && dry && return 0; echo "没有公钥 $pub" >&2; return 1; }
           if cmp -s "$pub" "$PUBKEY"; then echo 'test 频道不得使用正式签名密钥' >&2; return 1; fi ;;
-    *) echo "未知频道：'$channel'（release、rc、dev、test）" >&2; return 1 ;;
+    *) echo "未知频道：'$channel'（release、rc、test）" >&2; return 1 ;;
   esac
 }
-# dist_key_id: the key id this run's envelopes and host images carry. release, rc, dev: the pinned DEV_KEY_ID (preflight checks
+# dist_key_id: the key id this run's envelopes carry. release, rc: the pinned DEV_KEY_ID (preflight checks
 # the public key has it); test: the throwaway public key's own.
 dist_key_id() {
   if [[ $DIST_KEY_NAME == test ]]; then dryval 'test-<一次性公钥的 key id>' key_id "$DIST_PUBKEY" test
@@ -785,14 +720,14 @@ site_only_guard() {
 }
 # vm_helpers_current STATUS_JSON: the VM's pf-channel, pf-channel-ssh and pf-vm-selfcheck (a `pf-channel status --json`) are the kit's
 # bytes (preflight's vm_ready, publish-vm). Otherwise names the ones that differ and the remedy: an older pf-channel
-# refuses what this kit stages (dev.31: the base/arm64 series; rc.1: aihub/amd64 and aihub/arm64), so the first release after a kit change reinstalls them.
+# refuses the series this kit stages, so the first release after a kit change reinstalls them.
 vm_helpers_current() {
   local h vm kit bad=''
   for h in pf-channel pf-channel-ssh pf-vm-selfcheck; do
     vm=$(jq -r --arg h "$h" '.helpers[$h] // "无"' "$1" 2> /dev/null) kit=$(sha256sum "$VM_KIT/files/$h" | cut -d ' ' -f1)
     [[ $vm == "$kit" ]] || bad+="${bad:+、}$h（VM ${vm:0:12}，kit ${kit:0:12}）"
   done
-  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；dev.31 起 kit 发 base/arm64 系列、rc.1 起发 aihub/amd64 与 aihub/arm64 系列，旧的 pf-channel 拒收），再重跑这一步" >&2; return 1; }
+  [[ -z $bad ]] || { echo "VM 上的 $bad 与 kit 不同：先用 vm/provision.sh 重装 VM 上的 pf-channel、pf-channel-ssh 与 pf-vm-selfcheck（只装 kit 的字节，不动频道内容；旧的 pf-channel 拒收 kit 新发的系列），再重跑这一步" >&2; return 1; }
 }
 # vm_room STATUS_JSON UPLOAD_DIR: the VM (a `pf-channel status --json`) has room for UPLOAD_DIR: disk_free_bytes >= 2 x
 # its bytes + 1 GiB (plan v1 §4.2: the upload lands in incoming/, promote links it into place; the margin keeps the
@@ -812,40 +747,30 @@ status_problems() {
     | .key), (.unknown // [])[])' "$1"
 }
 
-# ---------------------------------------------------------------- M: host images, base image B, channel.json
-host_tag() { printf '%s:286-%s-%s\n' "$KIRI_REPO" "$TAG" "$1"; }    # host_tag ARCH: this run's host image tag
-base_dir() { printf '%s/base/L%s/%s\n' "$ARTIFACTS" "$BASE_LEVEL" "$1"; }   # base_dir ARCH: B's archive directory
-# static_elf FILE ARCH: FILE is a 64-bit Linux ELF executable for ARCH with no program interpreter (PT_INTERP): it
-# runs where no dynamic loader or library is (the host image's stage 0).
-static_elf() {
-  python3 -I -c '
-import struct, sys
-b = open(sys.argv[1], "rb").read()
-machine = {"amd64": 62, "arm64": 183}[sys.argv[2]]
-ok = b[:7] == b"\x7fELF\x02\x01\x01" and struct.unpack_from("<HH", b, 16) == (2, machine)
-phoff, (size, count) = struct.unpack_from("<Q", b, 32)[0], struct.unpack_from("<HH", b, 54)
-sys.exit(0 if ok and all(struct.unpack_from("<I", b, phoff + i * size)[0] != 3 for i in range(count)) else 1)' "$1" "$2"
-}
-# runtime_dir ARCH: the Bundle's runtime component for ARCH (bin/node and LICENSE of the nodejs.org release that
+# ---------------------------------------------------------------- the Bundle runtime, the APK, keys
+# runtime_dir PLATFORM: the Bundle's runtime for PLATFORM (<os>-<arch>: bin/node and LICENSE of the nodejs.org release
 # apps/workstation/bundle/runtime.json pins, from the snapshot), prepared once under ARTIFACTS/node/<version>/ and
-# reused: the tarball is checked against the pinned sha256 before anything is taken from it. Prints the directory.
+# reused: the archive is checked against the pinned sha256 (key <arch> on Linux, <platform> else) before anything is
+# taken from it. Prints the directory.
 runtime_dir() {
-  local arch=$1 pins=$P/workstation/bundle/runtime.json version sha node_arch dir tarball
-  version=$(jq -r .version "$pins") sha=$(jq -r --arg a "$arch" '.sha256[$a]' "$pins")
-  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]] || { echo "runtime.json 没有 $arch 的 Node 钉值" >&2; return 1; }
+  local platform=$1 pins=$P/workstation/bundle/runtime.json os arch pin version sha node_arch dir tarball name ext=xz
+  os=${platform%-*} arch=${platform#*-} pin=$arch
+  [[ $os == linux ]] || pin=$platform ext=gz
+  version=$(jq -r .version "$pins") sha=$(jq -r --arg a "$pin" '.sha256[$a]' "$pins")
+  [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ && $sha =~ ^[0-9a-f]{64}$ ]] || { echo "runtime.json 没有 $pin 的 Node 钉值" >&2; return 1; }
   node_arch=$(case $arch in amd64) echo x64 ;; *) echo "$arch" ;; esac)
-  dir=$ARTIFACTS/node/$version/$arch
+  name=node-v$version-$os-$node_arch
+  dir=$ARTIFACTS/node/$version/$platform
   if [[ ! -x $dir/bin/node || ! -s $dir/LICENSE ]]; then
-    tarball=$ARTIFACTS/node/$version/node-v$version-linux-$node_arch.tar.xz
+    tarball=$ARTIFACTS/node/$version/$name.tar.$ext
     mkdir -p "$ARTIFACTS/node/$version" || return 1
     if [[ $(sha256sum "$tarball" 2> /dev/null | cut -d ' ' -f1) != "$sha" ]]; then
-      curl -fsSL -o "$tarball.part" "https://nodejs.org/dist/v$version/node-v$version-linux-$node_arch.tar.xz" || return 1
-      [[ $(sha256sum "$tarball.part" | cut -d ' ' -f1) == "$sha" ]] || { echo "Node $version $arch 的 sha256 不是钉值" >&2; rm -f "$tarball.part"; return 1; }
+      curl -fsSL -o "$tarball.part" "https://nodejs.org/dist/v$version/$name.tar.$ext" || return 1
+      [[ $(sha256sum "$tarball.part" | cut -d ' ' -f1) == "$sha" ]] || { echo "Node $version $platform 的 sha256 不是钉值" >&2; rm -f "$tarball.part"; return 1; }
       mv -f "$tarball.part" "$tarball" || return 1
     fi
     rm -rf "$dir.part" && mkdir -p "$dir.part/bin" || return 1
-    tar -xJf "$tarball" -C "$dir.part" --strip-components=1 --no-same-owner "node-v$version-linux-$node_arch/bin/node" \
-      "node-v$version-linux-$node_arch/LICENSE" || return 1
+    tar -xaf "$tarball" -C "$dir.part" --strip-components=1 --no-same-owner "$name/bin/node" "$name/LICENSE" || return 1
     chmod 0755 "$dir.part/bin/node" && chmod 0644 "$dir.part/LICENSE" && rm -rf "$dir" && mv "$dir.part" "$dir" || return 1
   fi
   printf '%s\n' "$dir"
@@ -915,43 +840,22 @@ builder_name() { printf 'pf286-%s-builder\n' "$TAG"; }   # this run's docker-con
 key_id() {
   openssl pkey -pubin -in "$1" -outform DER 2> /dev/null | sha256sum | cut -c1-16 | sed "s/^/$2-/"
 }
-# write_channel_json OUT CHANNEL PUBKEY ORIGIN...: the host image's channel.json, the new format (CONTRACT §I6.2):
-# exactly {channel, origins, root, keyId, publicKeyPem}, one line. root is /channels/<channel>; the key id is under the
-# channel's key name (dist_key_name: dev for release, rc and dev).
-write_channel_json() {
-  local out=$1 channel=$2 pub=$3
-  shift 3
-  jq -cn --arg c "$channel" --arg k "$(key_id "$pub" "$(dist_key_name "$channel")")" --rawfile p "$pub" '$ARGS.positional as $o |
-    {channel: $c, origins: $o, root: ("/channels/" + $c), keyId: $k, publicKeyPem: $p}' --args "$@" > "$out"
-}
-# oci_digest DIR: the single manifest digest of an OCI layout directory (index.json), empty when there is not exactly one.
-oci_digest() { jq -er '.manifests | if length == 1 then .[0].digest else empty end' "$1/index.json" 2> /dev/null; }
-# oci_blobs_ok DIR: every blob of the OCI layout is the bytes its name says.
-oci_blobs_ok() {
-  local f
-  for f in "$1"/blobs/sha256/*; do
-    [[ $(sha256sum "$f" | cut -d ' ' -f1) == "${f##*/}" ]] || { echo "$f 的字节与文件名不符" >&2; return 1; }
-  done
-}
 
 # ---------------------------------------------------------------- run context (exported by dev-release.sh)
-# SECURITY (true|false; dev-release.sh --security): this release's envelopes mark a security update (IMGUPD).
-# FULL_*: the last release to this channel that built images (image or full; README 发布状态); app and bundle runs
-# smoke and ship them. LAST_*: the last release to any channel (LAST_CHANNEL its channel).
+# SECURITY (true|false; dev-release.sh --security): this release's envelopes mark a security update.
+# LAST_*: the last release to any channel (LAST_CHANNEL its channel; README 发布状态).
+# MIN_CLIENT: dev-release.sh --min-client (host, full): the oldest client the host Bundles accept (.release.json).
 # WANT_COMMIT: dev-release.sh --commit (full sha; empty: whatever HEAD is). LAST_COMMIT: the commit the last release
 # shipped (empty for dev.28 and earlier: they shipped a product-tree snapshot, not a commit).
 # REHEARSAL: 1 for dev-release.sh --rehearsal (rehearsal_context), else 0.
-CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL
-  LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL
-  FULL_VERSION FULL_RUN FULL_IMAGE_arm64 FULL_IMAGE_ID_arm64 FULL_IMAGE_amd64 FULL_IMAGE_ID_amd64 FULL_INSTALLER)
+CONTEXT_VARS=(MODE VERSION TAG PFX W L CREATED PUBLISHED DIST_CHANNEL SECURITY WANT_COMMIT REHEARSAL MIN_CLIENT
+  LAST_VERSION LAST_MODE LAST_RUN LAST_COMMIT LAST_CHANNEL)
 need_context() {
   local name
   # From the environment (dev-release.sh exports them); unset means empty.
   : "${MODE:=}" "${VERSION:=}" "${TAG:=}" "${PFX:=}" "${W:=}" "${L:=}" "${CREATED:=}"
-  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}"
+  : "${PUBLISHED:=}" "${DIST_CHANNEL:=}" "${SECURITY:=false}" "${WANT_COMMIT:=}" "${REHEARSAL:=0}" "${MIN_CLIENT:=}"
   : "${LAST_VERSION:=}" "${LAST_MODE:=}" "${LAST_RUN:=}" "${LAST_COMMIT:=}" "${LAST_CHANNEL:=}"
-  : "${FULL_VERSION:=}" "${FULL_RUN:=}" "${FULL_IMAGE_arm64:=}" "${FULL_IMAGE_ID_arm64:=}" "${FULL_IMAGE_amd64:=}"
-  : "${FULL_IMAGE_ID_amd64:=}" "${FULL_INSTALLER:=}"
   for name in "${CONTEXT_VARS[@]}"; do [[ -v $name ]] || die "CONTEXT_VARS 与 need_context 不一致：$name"; done
   for name in MODE VERSION TAG PFX W L; do [[ -n ${!name:-} ]] || die "缺少运行上下文 $name（请用 dev-release.sh 运行）"; done
   P=$W/source/apps   # the frozen commit's product tree (freeze.sh)
@@ -1083,20 +987,6 @@ page_text_scan() {
     elif (( rc != 1 )); then echo "页面 JS 扫描失败（grep 退出码 $rc）"; return 1; fi
   done
   return "$bad"
-}
-# exporter_registered MIGRATE LAST_RUN: a kit users took from the last release still imports (MIG-IMP): the last
-# release's export-v02.mjs (as LAST_RUN's snapshot list recorded it) is MIGRATE/export-v02.mjs or one of
-# MIGRATE/import-v02.mjs's KNOWN_EXPORTER_SHAS. Nothing to compare without a last release.
-exporter_registered() {
-  local migrate=$1 last_run=$2 last now
-  [[ -n $last_run && -f $last_run/source-files.sha256 ]] || { echo '没有上次发布的快照清单可比'; return 0; }
-  last=$(awk '$2 ~ /(^|\/)workstation\/migrate-v02\/export-v02\.mjs$/ { print $1 }' "$last_run/source-files.sha256")
-  now=$(sha256sum "$migrate/export-v02.mjs" | cut -d ' ' -f1) || return 1
-  if [[ -n $last && $last != "$now" ]] && ! grep -qF "'$last'" "$migrate/import-v02.mjs"; then
-    echo "export-v02.mjs 改了：上次发布的 $last（$last_run）要追加进 import-v02.mjs 的 KNOWN_EXPORTER_SHAS"
-    return 1
-  fi
-  echo "export-v02.mjs：上次 ${last:-（没有）}，本次 $now（相同或已登记）"
 }
 # ---------------------------------------------------------------- the gate record and its signed result
 # gate_fingerprint COMMIT SRC: what a gate result holds for, one "key<TAB>value" line each: the commit, then the
