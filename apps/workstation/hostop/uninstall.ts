@@ -2,25 +2,23 @@ import type { HostOpRun } from './state.ts';
 import { OpError, type Outcome } from './operations.ts';
 
 export interface UninstallPlatform {
-  preflight(): Promise<void>;
   pause(): Promise<boolean>;
   resume(): Promise<void>;
   sleep(ms: number): Promise<void>;
   stop(): Promise<void>;
-  removeUnits(): Promise<void>;
+  /** False while an ordinary account's system files remain: only the root uninstall program can remove them. */
+  removeSystem(): Promise<boolean>;
   removeServe(note: (code: string) => void): Promise<void>;
-  removeEntry(): Promise<void>;
-  retireInstallation(): Promise<void>;
+  removeFiles(): Promise<void>;
 }
 
-export const retireStep = 'retire-installation';
-export const residual = 'hostop-installation-retained';
+export const needsSudo = 'needs-sudo';
 
-export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promise<Outcome> {
+/** 'needs-sudo' leaves the operation open without a terminal; the client runs the root program and resumes it. */
+export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promise<Outcome | typeof needsSudo> {
   const initial = run.read();
   if (initial.kind !== 'uninstall' || !initial.from) throw new OpError('hostop-invalid-operation');
   const steps = [
-    ['uninstall-preflight', () => p.preflight()],
     ['uninstall-pause', async () => {
       for (;;) {
         const state = run.read();
@@ -36,10 +34,11 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promis
       }
     }],
     ['uninstall-stop', () => p.stop()],
-    ['uninstall-units', () => p.removeUnits()],
+    ['uninstall-system', async () => {
+      if (!await p.removeSystem()) throw new OpError(needsSudo);
+    }],
     ['uninstall-serve', () => p.removeServe(code => run.append({ ev: 'skip', code }))],
-    ['uninstall-entry', () => p.removeEntry()],
-    [retireStep, () => p.retireInstallation()],
+    ['uninstall-files', () => p.removeFiles()],
   ] as const;
   const cursor = initial.step === 'claim' ? 0 : steps.findIndex(([name]) => name === initial.step);
   if (cursor < 0 && initial.step !== 'uninstall-cancel') throw new OpError('hostop-invalid-step');
@@ -49,8 +48,7 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promis
       run.update({ step: name, phase: 'running' });
       run.append({ ev: 'start' });
       await action();
-      const after = run.read();
-      if (name === 'uninstall-pause' && after.request === 'cancel') {
+      if (name === 'uninstall-pause' && run.read().request === 'cancel') {
         run.update({ step: 'uninstall-cancel', phase: 'rolling-back' });
         cancelled = true;
         break;
@@ -59,9 +57,13 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promis
     }
     if (cancelled) { run.read(); await p.resume(); }
   } catch (error) {
-    const state = run.read();
     const code = error instanceof OpError ? error.message : 'hostop-uninstall-io';
-    if (state.step !== 'uninstall-preflight') run.update({ phase: 'stuck' });
+    if (code === needsSudo) {
+      run.append({ ev: 'wait', code });
+      return needsSudo;
+    }
+    // Nothing has changed before the services stop, so a failed pause stays retryable as a new operation.
+    if (run.read().step !== 'uninstall-pause') run.update({ phase: 'stuck' });
     run.finish({ ev: 'failed', code });
     return 'failed';
   }
@@ -69,7 +71,6 @@ export async function runUninstall(run: HostOpRun, p: UninstallPlatform): Promis
     run.finish({ ev: 'rolled-back', code: 'cancelled' });
     return 'rolled-back';
   }
-  // The renamed bundle is the replay entry until the terminal is durable.
-  run.finish({ ev: 'committed', code: residual, detail: 'inactive installation retained; no data removed' });
+  run.finish({ ev: 'committed' });
   return 'committed';
 }

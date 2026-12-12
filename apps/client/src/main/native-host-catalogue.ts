@@ -1,15 +1,15 @@
 import { compareReleaseVersions, parseReleasePayloadVersion } from '@polyforge/shared';
 import { channelOf, channelsFrom, channelUrl, openEnvelope, webFetch, type Channel } from './channel.ts';
-import type { RootSetupSelection } from './root-setup-staging.ts';
 
-type Platform = RootSetupSelection['platform'] | 'darwin/arm64';
+export type NativeHostSelection = Readonly<{ version: string; platform: 'linux/amd64' | 'linux/arm64'; minClient: string }>;
+type Platform = NativeHostSelection['platform'] | 'darwin/arm64';
 type CatalogueSelection<P extends Platform> = Readonly<{
   channel: 'release' | 'rc';
   platform: P;
   clientVersion: string;
 }>;
 
-export type NativeHostCandidate<P extends Platform = RootSetupSelection['platform']> = Readonly<{
+export type NativeHostCandidate<P extends Platform = NativeHostSelection['platform']> = Readonly<{
   channel: Readonly<Channel>;
   selection: Readonly<{ version: string; platform: P; minClient: string }>;
   sha256: string;

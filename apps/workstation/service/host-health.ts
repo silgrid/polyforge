@@ -34,17 +34,15 @@ export type HealthOrigin = { id: OriginId; host: string; ok: boolean; message?: 
 export type PruneTarget = 'scratch' | 'capsules' | 'rebuildables';
 const pruneTargets = new Set<string>(['scratch', 'capsules', 'rebuildables']);
 /** The state volume's filesystem: the mount point holding the state directory and its sizes (host-resources.ts HostDisk). */
-type DiskUsage = { totalBytes: number; usedBytes: number; availableBytes: number };
-export type HealthDisk = DiskUsage & { path: string };
-const diskUsage = ({ totalBytes, usedBytes, availableBytes }: DiskUsage): DiskUsage => ({ totalBytes, usedBytes, availableBytes });
+export type HealthDisk = { path: string; totalBytes: number; usedBytes: number; availableBytes: number };
 /** The container network's one try (container-network.ts): the row's status, its sentence, a command to copy, the engine's words. */
 export type ContainerNetworkView = { status: 'pass' | 'warn' | 'fail'; summary: string; command?: string; detail?: string };
 export type HealthRunView = {
   id: string; state: 'running' | 'done' | 'failed' | 'cancelled'; startedAt: string; elapsedMs: number;
   /** 清理: the doctor prune this check ran. */
   prune?: PruneTarget;
-  doctor?: HealthReport; origins?: HealthOrigin[]; disk?: DiskUsage & { path?: string }; containerNetwork?: ContainerNetworkView;
-  native?: true; services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: DiskUsage;
+  doctor?: HealthReport; origins?: HealthOrigin[]; disk?: HealthDisk; containerNetwork?: ContainerNetworkView;
+  native?: true; services?: NativeServices; tailscale?: TailscaleHealth; installDisk?: HealthDisk;
   /** The station process's umask, four octal digits ("0022"). */
   umask?: string;
   /** The harnesses' Node (harnesses.ts nodeView): PATH's node and npm, what the installed harnesses ask for. */
@@ -201,7 +199,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     signal.throwIfAborted();
     const detail = () => [`命令：pf ${args.join(' ')}`, `退出码：${ended.code ?? '无'}${ended.signal ? `（信号 ${ended.signal}）` : ''}` +
       `${ended.error ? `；${ended.error}` : ''}`, '--- 输出末尾 ---', redactedTail(ended.output, [urlCredentials])].join('\n');
-    const fail = (error: string) => Object.assign(new Error(error), nativeLinux ? {} : { detail: detail() });
+    const fail = (error: string) => Object.assign(new Error(error), { detail: detail() });
     if (ended.timedOut) throw fail(`检查超过 ${seconds(timeouts.doctorMs)}没有完成，已中止。`);
     if (ended.overflow) throw fail('检查没能完成：pf doctor 的报告过大。');
     if (ended.code !== 0 && ended.code !== 1) throw fail(`检查没能完成：pf doctor ${ended.code === null ? '没有正常退出' : `退出码 ${ended.code}`}。`);
@@ -226,10 +224,10 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     })();
     const disk = resources().then(read => {
       const found = diskHolding(read.disks, state);
-      if (found) current.disk = nativeLinux ? diskUsage(found) : found;
+      if (found) current.disk = found;
       if (nativeLinux) {
         const installed = diskHolding(read.disks, pf);
-        if (installed) current.installDisk = diskUsage(installed);
+        if (installed) current.installDisk = installed;
       }
     }, error => console.warn(`[health] 读不到磁盘用量：${messageOf(error)}`));
     const native = (async () => {
@@ -245,10 +243,7 @@ export function createHostHealth({ state, pf, env, nativeLinux, request = fetch,
     const node = (async () => {
       if (!harnessNode) return;
       const found = await harnessNode();
-      if (signal.aborted) return;
-      current.harnessNode = nativeLinux ? { requirements: found.requirements,
-        ...(found.node ? { node: 'node' } : {}), ...(found.npm ? { npm: 'npm' } : {}),
-        ...(found.version ? { version: found.version } : {}) } : found;
+      if (!signal.aborted) current.harnessNode = found;
     })().catch(error => { if (!signal.aborted) console.warn(`[health] 读不到 Harness 用的 Node：${messageOf(error)}`); });
     // All end before the check does: a doctor that fails still leaves the origins' answers.
     current.done = Promise.allSettled([doctor(current, signal), probes, disk, network, node, native]).then(([checked, probed, , , , nativeResult]) => {

@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync, mkdtempSync, readFileSync, readlinkSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import test from 'node:test';
-import { darwinServices } from '../darwin.ts';
-import { linuxPlatform } from '../linux.ts';
+import { darwinServices, darwinUninstallPlatform } from '../darwin.ts';
+import { accountPaths, linuxPlatform } from '../linux.ts';
+import { runUninstall } from '../uninstall.ts';
 import { runLifecycle } from '../operations.ts';
 
 const A = '0.3.0-rc.5', B = '0.3.0-rc.6';
@@ -86,4 +87,30 @@ test('a Mac install writes the host files without systemd units and with the Mac
   assert.match(env, /^PF_STATION_ORIGIN=http:\/\/127\.0\.0\.1:30143$/m);
   assert.match(env, /^LANG=en_US\.UTF-8$/m);
   assert.equal(readFileSync(join(home, '.local/bin/pf'), 'utf8'), `#!/bin/sh\nexec ${home}/.local/lib/polyforge/current/bin/pf "$@"\n`);
+});
+
+test('a Mac uninstall stops the app\'s services through the hold file and removes the install and pf entry, never the state', async t => {
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'hostop-darwin-')));
+  t.after(() => rmSync(home, { recursive: true, force: true }));
+  const account = { name: 'fixture', uid: 1000, home };
+  const layout = accountPaths(account);
+  mkdirSync(join(layout.install, 'releases', A), { recursive: true });
+  mkdirSync(join(layout.state, 'host'), { recursive: true });
+  mkdirSync(join(home, '.local/bin'), { recursive: true });
+  writeFileSync(layout.entry, '#!/bin/sh\n');
+  const calls = [];
+  const cmd = async (file, args) => {
+    calls.push([file.split('/').pop(), ...args.slice(0, 2)]);
+    if (file === '/usr/sbin/lsof') return existsSync(join(layout.state, 'host/hold')) ? { code: 1, stdout: '', stderr: '' } : { code: 0, stdout: '9\n', stderr: '' };
+    return { code: 0, stdout: '{"paused":true,"idle":true}', stderr: '' };
+  };
+  const state = { kind: 'uninstall', from: A, step: 'claim' };
+  const run = { read: () => ({ ...state }), update: patch => Object.assign(state, patch), append() {}, closeRequests: () => { state.requestsClosed = true; return true; },
+    finish: event => { state.terminal = event.ev; } };
+  assert.equal(await runUninstall(run, darwinUninstallPlatform(account, layout, A, cmd, darwinServices(home, cmd, async () => {}))), 'committed');
+  assert.equal(state.terminal, 'committed');
+  assert(calls.some(([file, a, b]) => file === 'pf' && a === '--json' && b === 'pause'));
+  assert.equal(existsSync(layout.install), false);
+  assert.equal(existsSync(layout.entry), false);
+  assert.equal(existsSync(join(layout.state, 'host/hold')), true);
 });

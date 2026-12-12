@@ -41,8 +41,8 @@ ordinary `HOME` for `~/.config/polyforge/cli.toml` and
 | `PF_STATION_ORIGIN` | Origin served on the page listener in addition to its loopback origin; defaults to the loopback origin. For system Tailscale Serve, set the HTTPS origin with no path. |
 | `PF_STATION_PREVIEW_ORIGIN` | Preview origin for that page, with the same scheme and host but a different port. Defaults to the loopback preview origin for a loopback page, or port 8443 of the configured page origin. |
 
-Native station reads the host login key from `<state>/host/host-key`, a
-private file owned by the service account, not an environment variable.
+Native station reads the host login key from the first line of
+`<state>/host/host-key`, not from an environment variable.
 The existence of `<state>/host/host-op.json` starts the engine paused;
 `pf resume --host` changes only the running engine. See the
 [service README](../../apps/workstation/service/README.md) for readiness probes.
@@ -61,18 +61,14 @@ files, or anything in the workspace directory. Its existing `[workspace]`
 mappings and memory policies stay until changed separately. Kiri retains
 its first-level workspace picker and existing workspace management.
 
-On a first install of a new built-in AIHub store, the native station can
-initialize the default Cell before its socket serves. It verifies the
-service-account-owned `0600` file `<state>/aihub/hostop-init.key` with the
-built-in AIHub on IPv4 loopback, without redirects. It fills the existing
-`api_key` and `user_id` settings in the ordinary `cli.toml`, choosing the
-numerical loopback address of the built-in AIHub for `server` if unset.
-The config file is private; the key is never supplied as a process argument
-or environment variable. This does not replace an existing `api_key`,
-`user_id`, another `server`, an existing default Cell's state, or a named Cell
-already using the built-in Hub. It does not bind on upgrade, rollback or a
-reinstall over retained data. The initialization file remains private in
-host state for install replay; this path never reissues the key.
+On a first install of a new built-in AIHub store, `hostop install` runs
+`pf aihub init` and then writes `server` (the built-in AIHub's numerical
+loopback address), `api_key` and `user_id` into the install account's `cli.toml` with
+`pf config set`, before the services start. The key goes to `pf config`
+on standard input only, never as a process argument or environment
+variable, and the private init key file is deleted once it is written.
+These three keys are set even when `cli.toml` already has them. Nothing
+is written on upgrade, rollback or a reinstall over retained data.
 
 ## cli.toml
 

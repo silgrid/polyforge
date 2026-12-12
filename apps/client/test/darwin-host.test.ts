@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test, type TestContext } from 'node:test';
@@ -72,14 +72,14 @@ test('an operation whose process is gone runs again with --resume; a live or stu
 test('the menu offers open, pause or resume, install or update, login at startup and quit', () => {
   const calls: string[] = [];
   const actions = { open: () => calls.push('open'), pause: (p: boolean) => calls.push(`pause:${p}`), openAtLogin: (on: boolean) => calls.push(`login:${on}`),
-    install: () => calls.push('install'), rollback: () => calls.push('rollback'), quit: () => calls.push('quit') };
+    install: () => calls.push('install'), rollback: () => calls.push('rollback'), uninstall: () => calls.push('uninstall'), quit: () => calls.push('quit') };
   const absent = darwinMenuItems({ phase: 'absent', paused: false, openAtLogin: false }, actions);
   assert.deepEqual(labels(absent), ['本机主机未安装', '打开 Polyforge', '-', '安装本机主机', '开机自启', '-', '退出（停止本机主机）']);
   const running = darwinMenuItems({ phase: 'running', paused: true, openAtLogin: true, offer: B, previous: A }, actions);
-  assert.deepEqual(labels(running), ['本机主机已暂停接活', '打开 Polyforge', '-', '恢复接活', `更新本机主机到 ${B}`, `回到上一版本 ${A}`, '开机自启', '-', '退出（停止本机主机）']);
+  assert.deepEqual(labels(running), ['本机主机已暂停接活', '打开 Polyforge', '-', '恢复接活', `更新本机主机到 ${B}`, `回到上一版本 ${A}`, '卸载本机主机…', '开机自启', '-', '退出（停止本机主机）']);
   assert.equal(running.find(item => item.label === '开机自启')!.checked, true);
   for (const item of running) (item.click as (() => void) | undefined)?.();
-  assert.deepEqual(calls, ['open', 'pause:false', 'install', 'rollback', 'login:false', 'quit']);
+  assert.deepEqual(calls, ['open', 'pause:false', 'install', 'rollback', 'uninstall', 'login:false', 'quit']);
   const busy = darwinMenuItems({ phase: 'operating', paused: false, openAtLogin: false, step: 'migrate', offer: B }, actions);
   assert.deepEqual(labels(busy), ['主机操作进行中：migrate', '打开 Polyforge', '-', '开机自启', '-', '退出（停止本机主机）']);
 });
@@ -100,7 +100,7 @@ test('the power blocker holds app suspension only while work runs', async () => 
   assert.deepEqual(blocker.stopped, [7]);
 });
 
-function app(t: TestContext, terminal: 'committed' | 'rolled-back') {
+function app(t: TestContext, terminal: 'committed' | 'rolled-back', answers: boolean[] = [], deleteData = false) {
   const paths = home(t);
   release(paths, A, 'a');
   release(paths, B, 'b');
@@ -113,7 +113,7 @@ function app(t: TestContext, terminal: 'committed' | 'rolled-back') {
   const host = darwinLocalHost({
     paths, platform: 'darwin', login,
     tray: { setMenu: items => menus.push(items), setToolTip() {} },
-    notify: text => notified(text), confirm: async () => true, open() {}, quitApp() {},
+    notify: text => notified(text), confirm: async () => answers.shift() ?? true, confirmUninstall: async () => ({ deleteData }), open() {}, quitApp() {},
     blocker: { start: () => 1, stop() {} },
     fetch: async () => { throw new Error('no download expected'); },
     channel: async () => ({ version: B, sha256: sha('b'), source: { type: 'channel', url: 'https://dl.example/x.tar' } }),
@@ -179,4 +179,36 @@ test('an archive that fails its digest is never unpacked or published', async t 
     /校验失败/);
   assert.equal(existsSync(join(paths.releases, B)), false);
   assert.deepEqual(readdirSync(join(paths.releases, '.dl')), []);
+});
+
+test('a Mac uninstall runs hostop uninstall, then drops the login item and deletes the state only when ticked', async t => {
+  for (const deleteData of [false, true]) {
+    const f = app(t, 'committed', [], deleteData);
+    await f.host.boot();
+    f.host.actions.openAtLogin(true);
+    f.host.actions.uninstall();
+    assert.equal(await f.message, '本机主机已卸载，工作空间保留。');
+    assert.deepEqual(f.launched[0].slice(5), ['--from', A, '--client', 'mac-app']);
+    assert.equal(f.launched[0][2], 'uninstall');
+    assert.deepEqual(f.login.settings, { openAtLogin: false });
+    assert.equal(existsSync(f.paths.state), !deleteData);
+    assert.equal(f.host.running, false);
+  }
+});
+
+test('the app update first pauses the local host and refuses while a host operation runs', async t => {
+  const f = app(t, 'committed', [false, false]);
+  const pf = join(f.paths.releases, A, 'bin/pf');
+  mkdirSync(join(f.paths.releases, A, 'bin'));
+  const reply = (idle: boolean) => writeFileSync(pf, `#!/bin/sh\necho "$3 $*" >> "${f.paths.home}/pf.log"\necho '{"paused":true,"idle":${idle}}'\n`, { mode: 0o755 });
+  await f.host.boot();
+  reply(true);
+  assert.equal(await f.host.pauseForUpdate(), true);
+  reply(false);
+  // Not idle: the user neither forces nor waits, so the update is dropped and the host takes work again.
+  assert.equal(await f.host.pauseForUpdate(), false);
+  assert.deepEqual(readFileSync(join(f.paths.home, 'pf.log'), 'utf8').trim().split('\n').map(line => line.split(' ').slice(1, 3).join(' ')),
+    ['--json pause', '--json pause', '--json resume']);
+  writeFileSync(f.paths.hostOp, opState({}));
+  assert.equal(await f.host.pauseForUpdate(), false);
 });

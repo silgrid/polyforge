@@ -24,7 +24,8 @@ export const runFile: Run = (file, args) => new Promise(resolve => {
     resolve({ code: error ? typeof error.code === 'number' ? error.code : -1 : 0, stdout }));
 });
 export const spawnDetached = (argv: readonly string[]) =>
-  spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', env: { HOME: homedir(), PATH: systemPath } }).unref();
+  // A missing release (an uninstall that already removed it) is reported by the operation log, not by a crash here.
+  spawn(argv[0], argv.slice(1), { detached: true, stdio: 'ignore', env: { HOME: homedir(), PATH: systemPath } }).on('error', () => {}).unref();
 
 /** A previous app run's children: listeners on the host's ports whose executable lies under the install directory. */
 export async function clearStaleChildren(paths: DarwinHostPaths, port: number, run: Run = runFile,
@@ -107,7 +108,7 @@ export type DarwinMenuState = {
   paused: boolean; openAtLogin: boolean; step?: string; offer?: string; previous?: string;
 };
 export type DarwinMenuActions = {
-  open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; quit(): void;
+  open(): void; pause(paused: boolean): void; openAtLogin(on: boolean): void; install(): void; rollback(): void; uninstall(): void; quit(): void;
 };
 
 const phaseText = { absent: '本机主机未安装', running: '本机主机运行中', crashing: '本机主机反复崩溃，正在重启', operating: '主机操作进行中' };
@@ -123,14 +124,16 @@ export function darwinMenuItems(s: DarwinMenuState, a: DarwinMenuActions): MenuI
     ...(s.phase === 'absent' ? [{ label: '安装本机主机', click: () => a.install() }] :
       s.offer && idle ? [{ label: `更新本机主机到 ${s.offer}`, click: () => a.install() }] : []),
     ...(s.previous && idle ? [{ label: `回到上一版本 ${s.previous}`, click: () => a.rollback() }] : []),
+    ...(idle ? [{ label: '卸载本机主机…', click: () => a.uninstall() }] : []),
     { label: '开机自启', type: 'checkbox', checked: s.openAtLogin, click: () => a.openAtLogin(!s.openAtLogin) },
     { type: 'separator' },
     { label: '退出（停止本机主机）', click: () => a.quit() },
   ];
 }
 
-/** `pf pause --host` / `pf resume --host` on the running release. */
-export async function setHostPaused(paths: DarwinHostPaths, paused: boolean, run: Run = runFile) {
+/** `pf pause --host` / `pf resume --host` on the running release; resolves whether the host is idle. */
+export async function setHostPaused(paths: DarwinHostPaths, paused: boolean, run: Run = runFile): Promise<boolean> {
   const r = await run(join(paths.current, 'bin/pf'), ['--json', paused ? 'pause' : 'resume', '--host']);
   if (r.code !== 0) throw new Error(paused ? '无法暂停本机主机。' : '无法恢复本机主机。');
+  try { return JSON.parse(r.stdout).idle === true; } catch { return false; }
 }

@@ -2,7 +2,8 @@
 // `pf --json doctor`) with a Chinese title, one of 2 blocks (主机 or 工作空间, by what the check reads), one sentence and
 // the fix a row offers, and the states other settings pages already read from their own routes (system packages, the
 // host image, the built-in AIHub, the container engine, remote access, the download origins) plus what the check read
-// itself (the state volume's disk, the container network, the host's umask). Nothing is judged again here: a row's
+// itself (the state volume's disk, the container network, the host's umask), and the Linux app's own computer (the
+// AppArmor profile its Chromium sandbox needs where user namespaces are restricted). Nothing is judged again here: a row's
 // status is the one doctor or that route gave (the disk's 70% and 95% are this page's). A doctor row with items (its
 // tools) lists them as parts, each with its own fix: a language toolchain → 开发环境's 开发工具, a command its hint names →
 // 复制命令, a tool Ubuntu's packages bring → 系统软件包 where this host installs them, any other its hint in the
@@ -12,6 +13,8 @@
 import { aihubReason } from '../../shared/bundle-update-reasons.ts';
 import type { HostAihub } from '@polyforge/shared';
 import { formatBytes } from '../format.ts';
+import { linuxSandboxCommand } from '../../shared/linux-sandbox.ts';
+import type { LinuxSandbox } from '../../shared/linux-sandbox.ts';
 import type { ContainerNetwork, DoctorItem, DoctorStatus, HarnessNodeHealth, HealthDisk, HealthOrigin, HealthReport, NativeServices, PruneTarget, SystemPackagesView, TailscaleHealth, UnitHealth } from './health-client.ts';
 import type { HostImageCheck } from './host-image-client.ts';
 import type { SettingsComponentsCheck, SettingsPage, SettingsTarget } from './types.ts';
@@ -66,6 +69,8 @@ export type HealthInputs = {
   connections?: ReadonlyMap<string, string>;
   /** The harnesses' Node (host-health.ts). */
   harnessNode?: HarnessNodeHealth;
+  /** The Linux app's own computer (polyforgeClient.linuxSandbox), whichever host the page belongs to. */
+  linuxSandbox?: LinuxSandbox;
 };
 
 type Entry = {
@@ -404,6 +409,16 @@ function umaskRow(umask: string, native?: true): HealthRow {
       : `${modes}，别的用户和容器读得到（umask ${umask}）。` };
 }
 
+/** The computer running the Linux app: without the profile on a restricting system the app's next start fails. */
+function linuxSandboxRow({ restricted, profile, template }: LinuxSandbox): HealthRow {
+  const row = { id: 'linux-sandbox', group: 'host', title: '此电脑的应用沙盒' } as const;
+  if (!restricted) return { ...row, status: 'pass', summary: '此电脑没有限制用户命名空间，Polyforge 应用的沙盒不需要额外配置。' };
+  if (profile) return { ...row, status: 'pass', summary: '此电脑限制了用户命名空间，Polyforge 应用的 AppArmor 配置已安装。' };
+  const command = linuxSandboxCommand(template);
+  return { ...row, status: 'warn', detail: command, action: copy(command),
+    summary: '此电脑限制了用户命名空间，缺少 Polyforge 应用的 AppArmor 配置，应用下次会启动不了。请在终端执行复制的命令（需要 sudo）。' };
+}
+
 function componentRows(input: HealthInputs): HealthRow[] {
   const rows: HealthRow[] = [];
   if (input.image) {
@@ -467,6 +482,7 @@ export function healthRows(input: HealthInputs): HealthRow[] {
         '清理磁盘后，主机下次检查时会下载。' });
   }
   if (input.umask) rows.push(umaskRow(input.umask, input.native));
+  if (input.linuxSandbox) rows.push(linuxSandboxRow(input.linuxSandbox));
   for (const origin of input.origins ?? []) {
     if (input.native && origin.id !== 'npm' && origin.id !== 'github') continue;
     rows.push({ id: `origin:${origin.id}`, group: 'host', title: originTitles[origin.id], status: origin.ok ? 'pass' : 'warn',

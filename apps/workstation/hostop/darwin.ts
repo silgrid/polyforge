@@ -1,8 +1,10 @@
-import { realpathSync } from 'node:fs';
+import { readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { userInfo } from 'node:os';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { OpError } from './operations.ts';
-import { accountPaths, command, node, type Account, type AppServices, type Command } from './linux.ts';
+import { accountPaths, command, node, sync, type Account, type AppServices, type Command } from './linux.ts';
+import type { UninstallPlatform } from './uninstall.ts';
 
 export function darwinAccount(uid: number): Account {
   const { username: name, homedir: home } = userInfo();
@@ -39,6 +41,40 @@ export function darwinServices(home: string, cmd: Command = command, wait = slee
     async restartIdentity(port) {
       const [hub, station] = await listeners(port);
       return hub && station ? `${hub}/${station}` : null;
+    },
+  };
+}
+
+/** The Mac uninstall: no system files or Serve to remove; the state directory is the client's to delete, last. */
+export function darwinUninstallPlatform(account: Account, layout: ReturnType<typeof accountPaths>, version: string,
+  cmd: Command = command, services = darwinServices(account.home, cmd)): UninstallPlatform {
+  const host = join(layout.state, 'host');
+  const port = () => { try { return JSON.parse(readFileSync(join(host, 'host.json'), 'utf8')).port as number; } catch { return 30143; } };
+  const pf = async (action: 'pause' | 'resume') => {
+    const r = await cmd(join(layout.install, 'releases', version, 'bin/pf'), ['--json', action, '--host'], account.home);
+    const reply = (() => { try { return JSON.parse(r.stdout); } catch { return {}; } })();
+    if (r.code || reply?.paused !== (action === 'pause')) throw new OpError(`hostop-${action}-failed`);
+    return reply;
+  };
+  return {
+    sleep,
+    async pause() {
+      if (!await services.isActive(port())) return true;
+      const { idle } = await pf('pause');
+      if (typeof idle !== 'boolean') throw new OpError('hostop-pause-failed');
+      return idle;
+    },
+    async resume() { if (await services.isActive(port())) await pf('resume'); },
+    async stop() {
+      writeFileSync(join(host, 'hold'), '', { flag: 'a', mode: 0o600 });
+      sync(host);
+      await services.stop(port());
+    },
+    removeSystem: async () => true,
+    removeServe: async () => {},
+    async removeFiles() {
+      rmSync(layout.entry, { force: true });
+      rmSync(layout.install, { recursive: true, force: true });
     },
   };
 }

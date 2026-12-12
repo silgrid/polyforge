@@ -1,4 +1,4 @@
-import { mkdirSync, realpathSync, statSync } from 'node:fs';
+import { mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import { readSmallFile } from './state-file.ts';
@@ -108,9 +108,6 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
   }
   const previewOrigin = env.PF_STATION_PREVIEW_ORIGIN ? readPreviewOrigin(env.PF_STATION_PREVIEW_ORIGIN, origin) :
     releaseRoot ? (origin.origin === local.origin ? localPreview : new URL(`${origin.protocol}//${origin.hostname}:8443`)) : undefined;
-  if (releaseRoot && (origin.host === localPreview.host || (previewOrigin?.host === local.host))) {
-    throw new Error('Station and preview origins must not share a Host with the other loopback listener.');
-  }
   const statePath = env.PF_STATION_STATE ?? join(home, '.local', 'state', 'polyforge', 'station');
   const workPath = releaseRoot ? home : env.PF_STATION_WORKSPACE ?? '/workspace';
   let workspace: string;
@@ -146,11 +143,8 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env, releaseRoot?: s
 }
 
 function readHostKey(state: string): string {
-  const file = readSmallFile(join(state, 'host', 'host-key'), 4097);
-  if (file.kind !== 'file' || file.changed || (file.stat.mode & 0o077n) !== 0n || file.stat.uid !== BigInt(process.getuid!())) {
-    throw new Error('host/host-key must be a private regular file owned by the station account.');
-  }
-  const key = file.bytes.toString('utf8').replace(/\n$/, '');
+  let key: string | undefined;
+  try { key = readFileSync(join(state, 'host', 'host-key'), 'utf8').split('\n')[0]; } catch { /* reported below */ }
   if (!validKey(key)) throw new Error('host/host-key must contain a valid station key.');
   return key;
 }

@@ -27,6 +27,16 @@ workspace) are defined on the [concepts page](concepts.md).
   Docker and Compose. The preview expects a Linux amd64 or arm64 bundle
   matching the target architecture; that is not a claim of real-host
   acceptance on both architectures.
+- **The Linux desktop app** is an amd64 archive unpacked to
+  `~/.local/lib/polyforge-client/<version>/`
+  ([client README](../apps/client/README.md), 「Linux amd64 桌面客户端」). On a
+  system with `kernel.apparmor_restrict_unprivileged_userns=1` (the Ubuntu
+  24.04 default) its Chromium sandbox needs the AppArmor profile shipped in
+  the archive: the app's `launch.sh` does not start until
+  `/etc/apparmor.d/polyforge-client` exists and shows the one command to
+  install it, `sudo install -m 644 <version dir>/polyforge-client.apparmor
+  /etc/apparmor.d/polyforge-client && sudo apparmor_parser -r
+  /etc/apparmor.d/polyforge-client`; the health check repeats it.
 - **Container hosts:** Since 0.3.0-dev.29 there is no host-installed `pf` any more
   on this path; run `pf` inside the host's terminal. The Linux native bundle
   supplies a `pf` entry point on Linux. Phase A does not add a native macOS
@@ -81,7 +91,7 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
    who built the package. Use only a build you trust to run as root.
 4. From an open host page in the desktop app, choose **远程 Linux 原生主机…**
    from the host menu. Use the client's SSH public key, already authorized
-   for root on the target. Confirm the server fingerprint against a
+   for the install account (root or an ordinary account) on the target. Confirm the server fingerprint against a
    trusted source, then run **预检并列出开发版** (preflight and list builds).
    Select the trusted development bundle and choose **安装或修复** (install
    or repair). Wait for `committed`, then use **通过 HTTPS 保存并打开** (save
@@ -90,16 +100,23 @@ follow the [manual cutover](#moving-from-a-linux-container-host).
    an SSH tunnel or a container's private CA. Resolve a version or
    certificate error before signing in.
 
-On a fresh install with no existing identity, the station connects the
-unconfigured default Cell to the new built-in AIHub. There is no key to
-copy by hand. This does not rebind existing configuration or import an
-old AIHub store.
+On a fresh install with no built-in AIHub store, the install operation
+creates it and signs the default Cell in to it (`server`, `api_key` and
+`user_id` in `cli.toml`). There is no key to copy by hand. This does not
+import an old AIHub store.
 
-**Account boundary.** This desktop flow requires root and does not elevate
-an ordinary SSH user. Work is not isolated by a container and runs with
-root privileges in this preview. Ordinary-account installation and
-uninstall are not available from the desktop. Never use `sudo` to run
-Node or `hostop` from a release tree writable by an ordinary account.
+**Account boundary.** Install as root or as an ordinary account with sudo
+rights. For an ordinary account the dialog shows a **sudo 密码** (sudo
+password) field; leave it empty when sudo needs no password. Install and
+uninstall each use it once, passing it to `sudo` on standard input; it is
+not stored. With that one sudo, root copies the chosen bundle into a
+root-only directory, checks its SHA-256 and runs its `hostop root-setup`:
+it writes the two units, a sudoers rule that lets the account only start,
+stop, restart and check those two units, and the fixed root uninstall
+program `/var/lib/polyforge/host-admin/uninstall`, and makes the account
+the Tailscale operator. Work is not isolated by a container. Never use
+`sudo` to run Node or `hostop` from a release tree writable by an
+ordinary account.
 
 ### Register or deregister a workspace
 
@@ -154,29 +171,19 @@ an installed native bundle that supports uninstall. Reopen
 watch the operation over SSH. A page going offline does not mean the
 operation has finished.
 
-On `committed`, the two product units and `pf` entry point are removed.
-Only this host's matching Tailscale Serve mappings are removed; check the
-result for mappings left untouched. Host state, the built-in AIHub store,
-workspaces and the desktop list entry are kept. For a root installation,
-files are retained at `/opt/polyforge.uninstalled`; an occupied archive
-blocks another root uninstall. For an ordinary-account installation, the
-desktop prompts once to run the installed system uninstall helper, then
-cleans up the installation as the original account. If interrupted,
-reconnect as that account and choose **重试原操作** (retry the original
-operation). The system helper disables both units before removing their
-files and reloading systemd. Updating the host bundle does not replace
-an earlier dev-installed system helper; if that helper stalls at disable,
-ask the host administrator to repair it before retrying the same operation.
-Once only file cleanup remains, no password is needed.
-Deleting data and managing the root archive are not offered by this flow. Removing a host from the desktop list is a separate
+On `committed`, the two product units, the sudoers rule, the `pf` entry
+point and the installation directory (`/opt/polyforge` or
+`~/.local/lib/polyforge`) are removed. Only Tailscale Serve mappings that
+point at this host's ports are turned off; if turning one off fails, the
+result says so and the uninstall still completes. Host state, the
+built-in AIHub store, workspaces and the desktop list entry are kept. For
+an ordinary-account installation, the operation stops once the services
+are stopped and asks for the sudo password: choose **用 sudo 密码继续卸载**
+(continue the uninstall with the sudo password) to run the root uninstall
+program and resume the same operation. If the connection drops, reconnect;
+the desktop resumes the same operation by itself. Deleting data is not
+offered by this flow. Removing a host from the desktop list is a separate
 operation and leaves the host unchanged.
-
-If the ordinary-account installer creates `~/.local/bin`, it uses `0755`
-or more restrictive permissions, depending on the umask. It leaves an
-existing directory's permissions alone. A group- or other-writable
-`~/.local/bin` blocks uninstall before the approval prompt. If it is a
-real directory owned by the install account and is not meant to be
-shared, run `chmod go-w "$HOME/.local/bin"` as that account, then retry.
 
 ### Health and interrupted operations
 
@@ -199,9 +206,11 @@ logs. If a stop or restart is required for maintenance, do it from
 outside the station; stopping it can end its web terminals.
 
 If SSH drops, reconnect and check the **same** operation before starting
-another. `hostop` runs outside the SSH session and the station. The client
-can resume an interrupted operation when the saved invocation matches its
-original intent and the old process is confirmed dead. On a root install,
+another. `hostop` runs outside the SSH session and the station. Once the
+old process is confirmed dead, the client resumes an interrupted operation
+by running its recorded command again with `--resume`; the host decides
+whether that run proceeds. If an uninstall's installation directory is
+already gone, the client finishes it by removing what is left. On a root install,
 operation state is `/var/lib/polyforge/station/host/host-op.json`; the event
 log is `ops/<id>.jsonl` relative to that same `host/` directory. Check the
 last event for `committed`, `rolled-back` or `failed`. A `hold` in that
@@ -209,7 +218,7 @@ directory can intentionally prevent either unit from starting during a
 stopped phase. If the desktop offers **强制继续** (force) or **取消主机操作**
 (cancel) while waiting for idle, an accepted request is not a completed
 operation. Do not remove `hold`, edit the operation record, move `current`
-or the uninstall archive by hand, or send signals to force or cancel.
+by hand, or send signals to force or cancel.
 If the client cannot confirm the operation's identity or safe recovery
 path, leave the files in place and inspect the result. Redact private
 paths, hostnames and secrets before sharing diagnostics.

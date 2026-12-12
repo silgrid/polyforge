@@ -8,7 +8,7 @@ import { pipeline } from 'node:stream/promises';
 import { promisify } from 'node:util';
 import { compareHostVersions, parseHostVersion } from '@polyforge/shared';
 // @ts-expect-error -- The packer's JavaScript verifier has no declarations.
-import { verifyNativeTar } from '../../../workstation/bundle/native-layout.mjs';
+import { readNativeRelease } from '../../../workstation/bundle/native-layout.mjs';
 import { spawnDetached, MAC_HOST_PORT, type DarwinHostPaths } from './darwin-host.ts';
 import { buildHostOpArgv, buildHostOpLaunch, parseHostOpEvents, parseHostOpState, type HostOpSource } from './hostop-transport.ts';
 
@@ -66,7 +66,7 @@ export async function prepareDarwinRelease(paths: DarwinHostPaths, artifact: Dar
       await pipeline(Readable.fromWeb(response.body as import('node:stream/web').ReadableStream), createWriteStream(partial, { mode: 0o600 }));
     }
     try {
-      const { release } = verifyNativeTar(partial, sha256) as { release: { version: string; platform: string } };
+      const release = readNativeRelease(partial, sha256) as { version: string; platform: string };
       if (release.version !== version || release.platform !== platform) throw new Error('mismatch');
     } catch {
       await rm(partial, { force: true });
@@ -86,14 +86,24 @@ export async function prepareDarwinRelease(paths: DarwinHostPaths, artifact: Dar
   return final;
 }
 
+/** A release another component already staged (its prepared.json); offered only once its directory is in place. */
+export async function preparedRelease(paths: DarwinHostPaths): Promise<DarwinArtifact | undefined> {
+  const prepared = await readFile(join(paths.hostDir, 'prepared.json'), 'utf8').then(JSON.parse, () => undefined);
+  const version = prepared?.version;
+  if (!parseHostVersion(version) || !await stat(join(paths.releases, version, '.release.json')).catch(() => undefined)) return undefined;
+  const { source } = JSON.parse(await readFile(join(paths.releases, version, '.release.json'), 'utf8'));
+  return { version, sha256: source?.sha256, source: { type: 'dev', path: join(paths.releases, version) } };
+}
+
 export type DarwinOp = Parameters<typeof buildHostOpArgv>[0];
 
 /** The operation for installing or upgrading to `version`, or rolling back to previous.json's version. */
-export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrade' | 'rollback', version: string): Promise<DarwinOp> {
+export async function darwinOp(paths: DarwinHostPaths, kind: 'install' | 'upgrade' | 'rollback' | 'uninstall', version: string): Promise<DarwinOp> {
   const id = `op_${new Date().toISOString().replace(/[-:]|\.\d+/g, '')}_${randomBytes(4).toString('hex')}`;
   const sourceOf = async (v: string): Promise<HostOpSource> =>
     JSON.parse(await readFile(join(paths.releases, v, '.release.json'), 'utf8')).source;
   const client = 'mac-app';
+  if (kind === 'uninstall') return { id, kind, from: version, releaseDir: join(paths.releases, version), releaseSource: await sourceOf(version), client };
   if (kind !== 'rollback') {
     const releaseDir = join(paths.releases, version);
     const releaseSource = await sourceOf(version);

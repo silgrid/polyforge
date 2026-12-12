@@ -2,17 +2,17 @@
 
 Linux 原生包由 systemd 直接启动 AIHub 和 station；运行目录、回环端口和就绪探针见 [station 服务说明](service/README.md#native-linux-bundle)。主机升级期间使用 `pf pause --host` 和 `pf resume --host` 管理接活，不改变工单暂停状态。
 
-Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../client/README.md)）；同一个 hostop 在 Mac 上只做本账户的安装、升级和回滚：停/起服务 = 建/删 `<状态>/host/hold` 并等应用停掉或起来，`station.env` 写 `LANG=en_US.UTF-8`，不写 systemd unit、不做 `root-setup` 和卸载。
+Mac 原生包由 Mac 应用拉起 AIHub 和 station（见 [客户端说明](../client/README.md)）；同一个 hostop 在 Mac 上做本账户的安装、升级、回滚和卸载：停/起服务 = 建/删 `<状态>/host/hold` 并等应用停掉或起来，`station.env` 写 `LANG=en_US.UTF-8`，不写 systemd unit、不做 `root-setup`；卸载只删 `pf` 入口和安装目录，`<状态>` 由应用在用户勾选时最后删除，工作空间永不删。
 
-原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库。只有退出码 3、标准输出逐行列出有效的 `pending v0.M.P` 且没有标准错误，才表示需要迁移；格式异常或混杂的输出不触发迁移。已是当前 schema、库比候选包更新、库锁占用分别处理。
+原生 hostop 在迁移前用候选包的 `pf aihub migrate --check` 检查数据库，只看退出码：0 已是当前 schema，3 需要迁移，1 且标准错误含 `aihub-schema-newer` 表示库比候选包更新；库锁占用时等待；其他结果一律失败、不触发迁移。
 
-普通账户保留数据卸载由配套桌面从已验证的普通登录启动 `hostop uninstall`。hostop 持有现有操作与 `hold`，只通过该次进程的标准输入接收固定系统卸载的退出结果，不接收密码。系统成功后，同一安装 UID 删除固定安装目录和匹配的 `pf` 入口。若原包已删，客户端用系统 Python 在原操作的清理步骤补跑并归档；不再运行系统半程，不留安装归档，也不动状态、`hold`、AIHub 或工作空间。
+保留数据卸载由配套桌面启动 `hostop uninstall`（root 经 `systemd-run`，普通账户脱离会话以本账户运行）：暂停、停服务后删系统文件——root 直接运行固定卸载程序 `/var/lib/polyforge/host-admin/uninstall`；普通账户的 hostop 记一条 `needs-sudo` 等待事件并以退出码 3 结束，桌面用一次 sudo 运行同一程序后对原操作 `--resume`——再只关闭指向本机端口的 Serve 映射，删 `pf` 入口和安装目录。若安装目录已删、脚本跑不起来，客户端直接 `rm -rf` 补完并归档操作记录。状态、AIHub 数据和工作空间都不动。
 
 以下容器路径仍适用于本机 Kiri 与旧容器主机，不是 Linux 原生包的安装方式。
 
 Mac 和 Linux 使用同一个主机镜像（本目录名仍为 `workstation/`）：先用 `workstation/kiri/base/Containerfile` 构建基础镜像 B（每个 level 构建一次），再用 `workstation/kiri/Containerfile` 在 B 上叠加 stage 0（Go 写的静态程序 `bootloader`，源码 `cmd/bootloader`、`internal/bootloader`）、入口脚本、`channel.json` 和 `base.json`。镜像不带 Bundle，也不带产品自己的 Node（[契约附录 B、I](boot/CONTRACT.md)）：空卷首启时 stage 0 从频道下载并验签最新 Bundle（含 `pf`、stage 1（`launcher/`）和它自己的 Node，`runtime` 组件），所以首次启动需要联网。Mac 由 Kiri 以 `linux/arm64` 运行（见 [Kiri 本机主机镜像](kiri/README.md)；dev.31 起镜像不随 Mac 应用，应用从分发频道的 `base/arm64` 下载），Linux 由本目录的 `install-workstation.sh` 以 `linux/amd64` 运行。构建参数和 `pf` 制品要求见 Kiri 说明，Linux 版本把平台换成 `linux/amd64`。
 
-**阶段 A：** 上文的镜像与下文的安装器仅适用于过渡期 Mac 本机 Kiri 和旧 Linux 容器主机。Linux 远程原生预览走另一条路径：从桌面经 root SSH 手选可信开发包，由系统服务直接运行，不经过引导程序或 launcher；旧主机需手工切换，不做原地转换。见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)；仅配套客户端和主机包都支持时才提供[保留数据卸载](../../docs/install.md#uninstall-and-keep-data)。
+**阶段 A：** 上文的镜像与下文的安装器仅适用于过渡期 Mac 本机 Kiri 和旧 Linux 容器主机。Linux 远程原生预览走另一条路径：从桌面经 root 或普通账户 SSH 手选可信开发包，由系统服务直接运行，不经过引导程序或 launcher；旧主机需手工切换，不做原地转换。见 [Linux 原生主机运维](../../docs/install.md#linux-native-host-operations)；仅配套客户端和主机包都支持时才提供[保留数据卸载](../../docs/install.md#uninstall-and-keep-data)。
 
 ## 持久化与 harness
 

@@ -7,7 +7,7 @@ import { settleRemote } from '../client-workstations.ts';
 import { Button, Dialog, Field } from '../ui/index.ts';
 import { HostKeyCard } from './RemoteInstallSteps.tsx';
 
-const terminal = (progress: NativeProgress | null) => progress && ['committed', 'failed', 'rolled-back', 'stuck', 'blocked'].includes(progress.status);
+const terminal = (progress: NativeProgress | null) => progress && (progress.needsSudo || ['committed', 'failed', 'rolled-back', 'stuck', 'blocked'].includes(progress.status));
 const statusText: Record<NativeProgress['status'], string> = {
   waiting: '等待主机写入操作记录', running: '主机操作进行中', committed: '操作已完成',
   'rolled-back': '操作已回退', failed: '操作失败', stuck: '操作停住，需检查日志', blocked: '暂不能继续查询操作',
@@ -19,7 +19,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const [host, setHost] = useState('');
   const [port, setPort] = useState('22');
   const [user, setUser] = useState('root');
-  const chooseAccount = !!ssh && (!installOnly || !!ssh.installOrdinary);
+  const chooseAccount = !!ssh;
   const ordinary = chooseAccount && user.trim() !== 'root';
   const [name, setName] = useState('');
   const [session, setSession] = useState<string>();
@@ -34,6 +34,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const [progress, setProgress] = useState<NativeProgress | null>(null);
   const [auto, setAuto] = useState(false);
   const [publicKey, setPublicKey] = useState('');
+  const [password, setPassword] = useState('');
   const attempt = useRef<string>(undefined);
   const active = useRef<string>(undefined);
   const locked = useRef(false);
@@ -99,22 +100,16 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
   const action = (input: NativeRemoteAction) => {
     if (session) void run(async () => { await request(session, input); });
   };
-  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' }> | { action: 'retry' }) {
+  function start(input: Extract<NativeRemoteAction, { action: 'start' | 'uninstall' | 'continue' }>) {
     if (!session) return;
+    // The password is sent once with the action that needs sudo and is not kept in the dialog afterwards.
+    const sudo = ordinary && input.action !== 'uninstall' && password ? { password } : {};
+    setPassword('');
     void run(async () => {
       setRequestNotice('');
       setUninstallVersion(undefined);
-      try { await request(session, input); }
+      try { await request(session, { ...input, ...sudo }); }
       finally { setAuto(true); }
-    });
-  }
-  function installOrdinary(retry: boolean) {
-    if (!session || !ssh?.installOrdinary) return;
-    void run(async () => {
-      try {
-        const result = await settleRemote(() => ssh.installOrdinary!(session, retry));
-        if (!result.ok) throw new Error(result.message);
-      } finally { await request(session, { action: 'poll' }).catch(() => {}); }
     });
   }
   function changeOperation(action: NativeRequestAction) {
@@ -132,7 +127,7 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       }
     });
   }
-  const allowed = check && !check.checks.some(row => row.status === 'fail') && !auto && !pending && !progress?.retryOperation;
+  const allowed = check && !check.checks.some(row => row.status === 'fail') && !auto && !pending;
   const hostKey = fingerprint?.hostKey;
   return <Dialog title="远程 Linux 原生主机" onClose={onClose} size="large">
     {!session ? <>
@@ -151,30 +146,30 @@ export function NativeRemoteDialog({ bridge, ssh, installOnly = false, onClose }
       <Button disabled={pending} onClick={() => void run(async () => { if (ssh) setPublicKey((await ssh.identity()).publicKey); })}>显示客户端公钥</Button>
       {publicKey && <p><code>{publicKey}</code></p>}
     </> : <>
-      <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>{ordinary ? '预检' : '预检并列出开发版'}</Button>{' '}
+      <Button disabled={pending || auto} onClick={() => action({ action: 'check' })}>预检并列出开发版</Button>{' '}
       <Button disabled={pending} onClick={() => action({ action: 'poll' })}>查询操作进度</Button>
-      {ordinary && installOnly && <p>请先把受信任的原始归档放在安装账户的 <code>~/.polyforge/dev-builds/host/</code> 下，再从本机选择同一个归档。</p>}
-      {ordinary && installOnly && (!progress || progress.retrySetup) && <Button disabled={pending || auto} onClick={() => installOrdinary(!!progress?.retrySetup)}>
-        {progress?.retrySetup ? '选择同一开发包重试' : '选择本机开发包并安装'}</Button>}
+      {ordinary && <Field label="sudo 密码（安装和卸载时用一次；免密 sudo 可留空）">
+        <input type="password" autoComplete="off" value={password} disabled={pending} onChange={event => setPassword(event.target.value)} />
+      </Field>}
       {check && <>
         <ul>{check.checks.map(row => <li key={row.id}>{row.status === 'pass' ? '通过' : row.status === 'warn' ? '警告' : '失败'}：{row.message}</li>)}</ul>
-        {(!ordinary || !installOnly) && <>{check.versions.length ? <Field label="开发版"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
+        {check.versions.length ? <Field label="开发版"><select value={candidate} onChange={event => setCandidate(event.target.value)}>
           {check.versions.map(version => <option key={version}>{version}</option>)}
         </select></Field> : <p>未发现适用于此机器的原生开发包。</p>}
-        {!ordinary && <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate } })}>安装或修复</Button>}{' '}
+        <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'install', version: candidate } })}>安装或修复</Button>{' '}
         {!installOnly && <>
           <Button disabled={!allowed || !candidate} onClick={() => start({ action: 'start', start: { kind: 'upgrade', version: candidate } })}>升级</Button>{' '}
-          {check.previous && <Button disabled={pending || auto || !!progress?.retryOperation || (ordinary && !allowed)} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
-        </>}</>}
+          {check.previous && <Button disabled={pending || auto || (ordinary && !allowed)} onClick={() => start({ action: 'start', start: { kind: 'rollback', previous: check.previous! } })}>回到 {check.previous.version}</Button>}
+        </>}
       </>}
-      {!installOnly && <p><Button disabled={pending || auto || (ordinary && !!progress?.retryOperation)} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
-        {uninstallVersion && <Button kind="danger" disabled={pending || auto || (ordinary && !!progress?.retryOperation)}
+      {!installOnly && <p><Button disabled={pending || auto} onClick={() => action({ action: 'check-uninstall' })}>检查是否可卸载</Button>{' '}
+        {uninstallVersion && <Button kind="danger" disabled={pending || auto}
           onClick={() => start({ action: 'uninstall', version: uninstallVersion })}>卸载并保留数据（{uninstallVersion}）</Button>}
-        {uninstallVersion === null && <span>{ordinary ? '未发现支持卸载的当前普通账户安装。' : '未发现支持卸载的当前 root 原生安装，或固定留档位置已占用。'}</span>}
+        {uninstallVersion === null && <span>未发现可卸载的当前原生安装。</span>}
       </p>}
       {progress && <><p role="status">{progress.reason ?? statusText[progress.status]}</p><ol>{progress.events.map((event, i) =>
         <li key={i}>{event.step} · {event.ev}{event.code ? ` · ${event.code}` : ''}{event.detail ? `：${event.detail}` : ''}</li>)}</ol></>}
-      {ordinary && progress?.retryOperation && <Button disabled={pending} onClick={() => start({ action: 'retry' })}>重试原操作</Button>}
+      {progress?.needsSudo && <Button disabled={pending} onClick={() => start({ action: 'continue' })}>用 sudo 密码继续卸载</Button>}
       {!installOnly && progress?.requestTarget && <p>
         <Button disabled={pending} onClick={() => changeOperation('force')}>强制继续</Button>{' '}
         <Button disabled={pending} onClick={() => changeOperation('cancel')}>取消主机操作</Button>

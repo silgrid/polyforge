@@ -1,12 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { buildHostOpArgv, readIdleRootHistory, type HostOpResume, type HostOpState } from '../src/main/hostop-transport.ts';
+import { readIdleRootHistory, type HostOpResume, type HostOpState } from '../src/main/hostop-transport.ts';
 import * as desktopNative from '../src/main/remote-install-native.ts';
 import { nativeProgress, nativeUIFlow } from '../src/main/remote-install-native.ts';
-import { RemoteInstaller } from '../src/main/remote-install.ts';
 import type { SshConnection } from '../src/main/ssh-session.ts';
 import { NativeRemote, type NativeDeps, type NativeIntent } from '../src/shared/native-remote.ts';
 
@@ -159,77 +155,69 @@ test('ordinary manual operations reuse account paths and require the selected ar
   assert.deepEqual(f.order, ['prepare', 'persist', 'start', 'persist', 'start']);
 });
 
-test('ordinary desktop transport retries a persisted dead rollback only on request', async t => {
-  const userData = await mkdtemp(join(tmpdir(), 'ordinary-upgrade-'));
-  t.after(() => rm(userData, { recursive: true, force: true }));
-  const target = { host: 'fixture.invalid', user: 'fixture', port: 22 };
-  const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'SHA256:fixture' };
-  const base = '/home/fixture/.local/lib/polyforge/releases';
-  const targetSource = { type: 'dev', sha256 } as const;
-  const op = { id: 'fixture', client: 'desktop', kind: 'rollback', releaseDir: `${base}/${previous.current}`,
-    to: previous.version, snapshot: previous.snapshot, releaseSource: targetSource, targetSource } as const;
-  const cmd = buildHostOpArgv(op);
-  const bootId = '10000000-2000-3000-4000-500000000000';
-  const interrupted = { v: 1, id: op.id, client: op.client, kind: op.kind, from: previous.current, to: op.to, source: targetSource, cmd,
-    pid: 42, pidStart: '100', bootId, attempt: 1, phase: 'stuck', step: 'undo-start' };
-  let active: typeof interrupted | null = interrupted;
-  let snapshot = true;
-  const launches: string[][] = [];
-  const connection = { matchesRememberedLogin: () => true, async execArgv(argv: readonly string[], stdin: string | null) {
-    assert.equal(stdin, null);
-    const result = (stdout: string, code = 0) => ({ code, stdout, stderr: '' });
-    if (argv[0] === '/usr/bin/id') return result('1000');
-    if (argv[0] === '/usr/bin/getent') return result('fixture:x:1000:1000::/home/fixture:/bin/sh');
-    if (argv[3] === 'hostop-read') return active && argv[4]?.endsWith('/host-op.json') ? result(JSON.stringify(active)) : result('', 44);
-    if (argv[0] === 'readlink') return result(`releases/${previous.current}\n`);
-    if (argv[0] === 'cat' && argv.at(-1)?.endsWith('/previous.json')) return result(JSON.stringify(previous));
-    if (argv[0] === 'test') return result('', snapshot ? 0 : 1);
-    if (argv[3] === 'hostop-pid') return result(`${bootId}\nabsent\n`);
-    if (argv[3] === 'hostop-release') { assert.equal(argv[5], 'linux-user'); return result(JSON.stringify({ version: argv[4]?.split('/').at(-1), source: targetSource })); }
-    assert.equal(argv[3], 'hostop');
-    launches.push([...argv]);
-    return result('');
-  } } as unknown as SshConnection;
-  let confirmed = false;
-  const desktop = { clientVersion: version, async version() {}, async confirm() { return confirmed; }, async confirmRequest() { return false; } };
-  const flow = () => nativeUIFlow({ desktop, userData, target, hostKey, connection, async open() {} }).ordinaryManagement();
-  const { privateDirectory, writePrivateAtomic } = await import('../src/main/private-file.ts');
-  const { nativeIntentKey } = await import('../src/main/native-ordinary-install.ts');
-  const fs = await import('node:fs/promises');
-  const dir = join(userData, 'native-operations');
-  await privateDirectory(fs, dir, true);
-  await writePrivateAtomic(fs, join(dir, `${nativeIntentKey(target, hostKey)}.json`), Buffer.from(JSON.stringify({ op })));
-  const installer = new RemoteInstaller({ native: desktop, userData, async installerSource() { return null; }, saved: () => [],
-    async addHost() { assert.fail('unexpected host save'); }, async updateHost() { assert.fail('unexpected host update'); }, emit() {} });
-  const session = { id: 'session', owner: 1, target, hostKey, busy: false };
-  Object.assign(installer, { sessions: new Map([[session.id, session]]),
-    withLogin: async (_session: unknown, task: (ssh: SshConnection) => unknown, pin: boolean) => { assert(pin); return task(connection); } });
-  const action = (input: unknown, launcher = false, owner = 1) => installer.nativeAction(owner, session.id, input, launcher);
-  assert.equal((await action({ action: 'start', start: { kind: 'install', version } })).ok, false);
-  assert.equal((await action({ action: 'start', start: { kind: 'rollback', previous } }, true)).ok, false);
-  assert.equal((await action({ action: 'retry' }, false, 2)).ok, false);
-  const progress = await action({ action: 'poll' }, true);
-  assert.equal(progress.ok && progress.progress?.retryOperation, true);
-  assert.equal((await action({ action: 'retry' })).ok, false);
-  assert.equal(launches.length, 0);
-  confirmed = true;
-  assert.equal((await action({ action: 'retry' })).ok, true);
-  assert.equal(launches.length, 1);
-  const argv = launches[0]!;
-  assert.match(argv[2]!, /id -ru/);
-  assert.match(argv[2]!, /setsid/);
-  assert.deepEqual(argv.slice(4), ['1000', ...cmd, '--resume']);
-  active = { ...interrupted, cmd: ['wrong fixture'] };
-  assert.equal((await (await flow()).poll())?.retryOperation, undefined);
-  assert.equal(launches.length, 1);
-  active = null;
-  const missing = await flow();
-  assert.equal((await missing.poll())?.retryOperation, true);
-  snapshot = false;
-  assert.equal(await missing.retry(async () => true), false);
-  snapshot = true;
-  assert.equal(await missing.retry(async () => true), true);
-  assert.deepEqual(launches[1]?.slice(4), ['1000', ...cmd]);
+test('an ordinary first install takes the package, then runs root setup with sudo, then starts the operation', async () => {
+  const f = fixture();
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const install = `${account.home}/.local/lib/polyforge`;
+  const exec = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => {
+    if (argv[0] === 'id') return { code: 0, stdout: '1000', stderr: '' };
+    if (argv[0] === 'df') return exec(['df', '-Pk', '--', '/opt', '/var/lib'], stdin);
+    if (argv[0] === '/usr/bin/busctl') return { code: 0, stdout: 'b false', stderr: '' };
+    return exec(argv.map(arg => arg.replace(install, '/opt/polyforge').replace('/home/fixture/', '/root/')), stdin);
+  };
+  f.deps.prepare = async (dir, artifact) => { assert.equal(dir, `${install}/releases`); f.order.push('prepare'); return `${dir}/${artifact.version}`; };
+  const setups: string[][] = [];
+  f.deps.setup = async (path, digest) => { setups.push([path, digest]); f.order.push('setup'); };
+  const flow = new NativeRemote(f.deps, account);
+  assert.equal((await flow.preflight()).checks.some(row => row.status === 'fail'), false);
+  await flow.start({ kind: 'install', version });
+  assert.deepEqual(f.order, ['prepare', 'setup', 'persist', 'start']);
+  assert.deepEqual(setups, [[`${account.home}/.polyforge/dev-builds/host/${archive}`, sha256]]);
+  assert.equal(f.intent?.op.releaseDir, `${install}/releases/${version}`);
+});
+
+test('a failed sudo leaves no operation, and a repeated install reuses the staged package', async () => {
+  const f = fixture();
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  const exec = f.deps.exec;
+  f.deps.exec = async (argv, stdin) => argv[0] === 'id' ? { code: 0, stdout: '1000', stderr: '' } : argv[0] === '/usr/bin/busctl' ?
+    { code: 0, stdout: 'b false', stderr: '' } : exec(argv.map(arg => arg.replace('/home/fixture/.local/lib/polyforge', '/opt/polyforge')
+      .replace('/home/fixture/', '/root/').replace(/^\/home\/fixture$/, '/opt')), stdin);
+  f.deps.prepare = async (dir, artifact) => { f.order.push('prepare'); return `${dir}/${artifact.version}`; };
+  let denied = true;
+  f.deps.setup = async () => { f.order.push('setup'); if (denied) throw new Error('sudo 密码错误，请重新输入。'); };
+  const flow = new NativeRemote(f.deps, account);
+  await assert.rejects(flow.start({ kind: 'install', version }), /密码错误/);
+  assert.equal(f.intent, null);
+  denied = false;
+  await flow.start({ kind: 'install', version });
+  assert.deepEqual(f.order, ['prepare', 'setup', 'prepare', 'setup', 'persist', 'start']);
+});
+
+test('both accounts resume a dead operation automatically; an uninstall waiting for sudo continues only on request', async () => {
+  for (const account of [undefined, { user: 'fixture', uid: '1000', home: '/home/fixture' }]) {
+    const f = fixture();
+    const recovery = { id: 'op_20261211T093000Z_ab12', attempt: 1, step: 'migrate', attempts: 1 };
+    const op = { id: recovery.id, kind: 'upgrade', to: version, client: 'desktop', releaseDir: `${releases}/${version}`,
+      releaseSource: { type: 'dev', sha256 } } as const;
+    await f.deps.writeIntent({ op });
+    f.deps.poll = async () => ({ status: 'running', events: [], resume: { recovery, async run() { f.order.push('resume'); } } });
+    await new NativeRemote(f.deps, account).poll();
+    assert.deepEqual(f.order.slice(-2), ['persist', 'resume']);
+    assert.deepEqual(f.intent?.recovery, recovery);
+  }
+  const f = fixture();
+  const account = { user: 'fixture', uid: '1000', home: '/home/fixture' };
+  await f.deps.writeIntent({ op: { id: 'op_u', kind: 'uninstall', from: version, client: 'desktop', releaseDir: `${releases}/${version}`,
+    releaseSource: { type: 'dev', sha256 } } });
+  f.deps.poll = async () => ({ status: 'waiting', events: [], needsSudo: true, async afterSudo() { f.order.push('resume'); } });
+  f.deps.removeSystem = async () => { f.order.push('sudo'); };
+  f.order.length = 0;
+  assert.equal((await new NativeRemote(f.deps, account).poll())?.needsSudo, true);
+  assert.deepEqual(f.order, []);
+  assert.equal(await new NativeRemote(f.deps, account).continueUninstall(), true);
+  assert.deepEqual(f.order, ['sudo', 'resume']);
 });
 
 function preparedFixture() {
@@ -488,32 +476,24 @@ test('a pending local operation is observed without writing a recovery intent or
   assert.deepEqual(f.order, []);
 });
 
-test('the root preparation adapter refuses unpinned or replaced scope before any host activity', async () => {
-  let pinned = false;
+test('the root preparation adapter refuses a closed or revoked scope before any host activity', async () => {
+  let alive = false;
   let allowed = true;
   const target = { host: 'fixture.invalid', port: 22, user: 'root' };
   const hostKey = { algorithm: 'ssh-ed25519', fingerprint: 'fixture fingerprint' };
   const f = fixture();
-  let check = 0;
   const connection = {
-    matchesPinnedRootLogin(gotTarget: unknown, gotKey: unknown) {
-      assert.deepEqual(gotTarget, { ...target, host: 'fixture.invalid' });
-      assert.deepEqual(gotKey, hostKey);
-      check++;
-      return pinned;
-    },
+    get alive() { return alive; },
     execArgv: () => assert.fail('unscoped preparation cannot contact the host'),
   } as unknown as SshConnection;
-  const { prepareRootUpgrade } = nativeUIFlow({ target, hostKey, connection, userData: '/fixture-unused',
+  const { prepareRootUpgrade } = await nativeUIFlow({ target, hostKey, connection, userData: '/fixture-unused',
     desktop: { clientVersion: f.deps.clientVersion, version: f.deps.version,
       confirm: async () => assert.fail('prepare cannot prompt'), confirmRequest: async () => assert.fail('prepare cannot prompt') }, open: f.deps.open });
-  target.host = 'different.invalid';
   const scope = new AbortController();
   await assert.rejects(prepareRootUpgrade(version, () => allowed, scope.signal), /会话/);
-  pinned = true;
+  alive = true;
   allowed = false;
   await assert.rejects(prepareRootUpgrade(version, () => allowed, scope.signal), /会话/);
-  assert.equal(check, 2);
 });
 
 test('host-wide idle guard rejects locks, uncertain or changing history and identical rolled-back targets', async () => {
@@ -607,17 +587,17 @@ test('a container-era version response without minClient directs the user to man
   assert.deepEqual(f.order, []);
 });
 
-test('the desktop adapter preserves transport recovery decisions and does not retry a mismatch', async () => {
+test('the desktop adapter preserves transport recovery decisions', async () => {
   const recovery = { id: 'fixture', attempt: 1, step: 'migrate', attempts: 2 };
   const state: HostOpState = { v: 1, id: recovery.id, kind: 'upgrade', cmd: ['fixture'], pid: 42, pidStart: '10',
     bootId: '10000000-2000-3000-4000-500000000000', attempt: recovery.attempt, phase: 'running', step: recovery.step, client: 'desktop' };
   const decision: HostOpResume = { status: 'resume', state, events: [], recovery, argv: ['fixture', '--resume'] };
-  const calls: HostOpResume[] = [];
-  const resume = async (input: HostOpResume) => { calls.push(input); };
+  const calls: Pick<HostOpResume, 'state'>[] = [];
+  const resume = async (input: Pick<HostOpResume, 'state'>) => { calls.push(input); };
   const progress = nativeProgress(decision, resume);
-  const mismatch = nativeProgress({ status: 'command-mismatch', state, events: [] }, resume);
-  assert.match(mismatch.reason ?? '', /没有重跑/);
-  assert.equal(mismatch.resume, undefined);
+  const waiting = nativeProgress({ status: 'needs-sudo', state, events: [] }, resume);
+  assert.equal(waiting.needsSudo, true);
+  assert.equal(waiting.resume, undefined);
   assert.equal(progress.status, 'running');
   assert.equal(progress.resume?.recovery, recovery);
   assert.deepEqual(calls, []);
@@ -633,16 +613,12 @@ test('a compatible native station opens over its canonical HTTPS origin, retaini
   assert.deepEqual(f.order, ['open']);
 });
 
-test('ordinary save uses the installed version and its own host directory, never the root key', async () => {
+test('ordinary save reads its own host directory, never the root key', async () => {
   const f = fixture();
-  const install = { hostDir: '/home/fixture/.local/state/polyforge/station/host', version };
+  const hostKeyPath = '/home/fixture/.local/state/polyforge/station/host/host-key';
   const exec = f.deps.exec;
-  f.deps.exec = async (argv, stdin) => argv.at(-1) === `${install.hostDir}/host-key` ?
-    { code: 0, stderr: '', stdout: 'a-fixture-value\n' } : exec(argv, stdin);
-  const flow = new NativeRemote(f.deps);
-  await assert.rejects(flow.connect('fixture', { ...install, version: previous.current }), /版本声明/);
-  assert.deepEqual(f.order, []);
-  assert.deepEqual(await flow.connect('fixture', install), { origin, version });
+  f.deps.exec = async (argv, stdin) => argv.at(-1) === hostKeyPath ? { code: 0, stderr: '', stdout: 'a-fixture-value\n' } : exec(argv, stdin);
+  assert.deepEqual(await new NativeRemote(f.deps, { user: 'fixture', uid: '1000', home: '/home/fixture' }).connect('fixture'), { origin, version });
   assert.deepEqual(f.order, ['open']);
   assert(!f.calls.some(argv => argv.at(-1) === `${hostDir}/host-key`));
 });
