@@ -43,7 +43,14 @@ test('the host contract resolves to the workspace entry', async () => {
   assert.equal(typeof mod.marshal, 'function');
 });
 
-for (const sub of ['config', 'layout', 'workflow', 'aihub', 'capsule', 'machinesign']) {
+test('the hub entry exposes the AIHub client and machine signing', async () => {
+  assert.equal(import.meta.resolve('@polyforge/hub'), new URL('hub/src/index.ts', packages).href);
+  const mod = await import('@polyforge/hub');
+  assert.equal(typeof mod.AihubClient, 'function');
+  assert.equal(typeof mod.sign, 'function');
+});
+
+for (const sub of ['config', 'layout', 'workflow', 'capsule']) {
   test(`@polyforge/pf-core/${sub} resolves to its source`, { timeout: 30_000 }, async () => {
     const url = import.meta.resolve(`@polyforge/pf-core/${sub}`);
     assert.equal(fileURLToPath(url), fileURLToPath(new URL(`pf-core/src/${sub}/index.ts`, packages)));

@@ -29,7 +29,7 @@ import {
   Line, LedgerReadError, MaxLineBytes, append, endedWith, executions, handoffOf, lastHandoff, path, pendingOps, read, stepHandoffs,
   writesUnfinished, Op,
 } from '@polyforge/pf-engine/stepcall';
-import { wrapAttrs } from '@polyforge/pf-engine/pendingwrites';
+import { wrapAttrs } from '@polyforge/hub';
 import { checkAny, normalizeDecoded } from '../../../session/src/sessionjsonl/goio.ts';
 import { Gen, INTS, INVALID, RAWS, STEPS, STRINGS, b64, bytes, genHandoff, genOp, goTable, js, member, unb64 } from './xvalkit.ts';
 

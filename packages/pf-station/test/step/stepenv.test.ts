@@ -8,13 +8,13 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { EnvCellTargets, EnvPython } from '../../../session/src/spawn/index.ts';
-import { stepEnvVars, stepPath, type CellTarget } from '../../../session/src/runtime/proc/index.ts';
-import { cellStepEnv, commandEnv, commandPathNow, stepPathNow, type CellEnvSource } from '../../src/step/index.ts';
+import { stepEnvVars, stepPath, type HubTarget } from '../../../session/src/runtime/proc/index.ts';
+import { hubStepEnv, commandEnv, commandPathNow, stepPathNow, type HubEnvSource } from '../../src/step/index.ts';
 
 const T = { timeout: 30_000 };
 
-function source(over: Partial<CellEnvSource> = {}): CellEnvSource & { path: string } {
-  const s: CellEnvSource & { path: string } = {
+function source(over: Partial<HubEnvSource> = {}): HubEnvSource & { path: string } {
+  const s: HubEnvSource & { path: string } = {
     path: '',
     commandPath(): string {
       return s.path;
@@ -24,7 +24,7 @@ function source(over: Partial<CellEnvSource> = {}): CellEnvSource & { path: stri
     profile: '',
     server: '',
     configPath: '',
-    cellTargets: null,
+    hubTargets: null,
     containerEngine: '',
     apiKey: () => 'hub-key',
     env: process.env,
@@ -53,7 +53,7 @@ test('TestStepEnvIsTheCommandPathSource: the step env and the command env read t
   await withEnv({ XDG_CONFIG_HOME: xdg }, async () => {
     const s = source({ python: '/usr/bin/python3.12' });
     s.path = '/opt/pf/bin:/usr/bin';
-    const env = cellStepEnv(s);
+    const env = hubStepEnv(s);
     assert.equal(env.commandPath, '/opt/pf/bin:/usr/bin');
     assert.equal(env.pfDir, '/station/bin');
     assert.equal(env.python, '/usr/bin/python3.12');
@@ -63,7 +63,7 @@ test('TestStepEnvIsTheCommandPathSource: the step env and the command env read t
     assert.equal(await stepPathNow(s), '/station/bin:/opt/pf/bin:/usr/bin');
     assert.equal(commandEnv(s).PATH, '/opt/pf/bin:/usr/bin');
     s.path = '/moved/bin';
-    assert.equal(cellStepEnv(s).commandPath, '/moved/bin');
+    assert.equal(hubStepEnv(s).commandPath, '/moved/bin');
     assert.equal(commandEnv(s).PATH, '/moved/bin');
     assert.ok(!Object.values(commandEnv({ ...s, env: { ...process.env, LEAK: 'hub-key' } })).includes('hub-key'), 'the command env carries no secret value');
   });
@@ -76,7 +76,7 @@ test("command_path unset: the commands and a step run under the PATH of the envi
     const s = source({ env: engineEnv });
     assert.equal(commandPathNow(s), engineEnv.PATH);
     assert.equal(commandEnv(s).PATH, engineEnv.PATH);
-    const env = cellStepEnv(s);
+    const env = hubStepEnv(s);
     assert.equal(env.commandPath, '');
     assert.equal(await stepPath(env, 'pi'), '');
     assert.equal(await stepPathNow(s), engineEnv.PATH);
@@ -84,19 +84,19 @@ test("command_path unset: the commands and a step run under the PATH of the envi
 });
 
 test('TestStepEnvAsksTheLiveCellTargetsSource: the all-Cells targets come from the live source, one line per Cell', T, () => {
-  const rows: CellTarget[] = [
+  const rows: HubTarget[] = [
     { profile: 'default', server: 'http://in.example:8080', deployEnv: '/cfg/deploy.env' },
     { profile: 'public', server: 'http://pub.example:8080', deployEnv: '/cfg/deploy-public.env' },
   ];
   let next = rows;
-  const s = source({ cellTargets: () => next });
-  const env = cellStepEnv(s);
-  assert.deepEqual(env.cellTargets, rows);
+  const s = source({ hubTargets: () => next });
+  const env = hubStepEnv(s);
+  assert.deepEqual(env.hubTargets, rows);
   assert.equal(stepEnvVars(env)[EnvCellTargets], 'default\thttp://in.example:8080\t/cfg/deploy.env\npublic\thttp://pub.example:8080\t/cfg/deploy-public.env');
   next = rows.slice(0, 1);
-  assert.deepEqual(cellStepEnv(s).cellTargets, rows.slice(0, 1));
-  const bare = cellStepEnv(source());
-  assert.equal(bare.cellTargets?.length ?? 0, 0);
+  assert.deepEqual(hubStepEnv(s).hubTargets, rows.slice(0, 1));
+  const bare = hubStepEnv(source());
+  assert.equal(bare.hubTargets?.length ?? 0, 0);
   assert.equal(stepEnvVars(bare)[EnvCellTargets], '');
 });
 
@@ -109,11 +109,11 @@ test('TestStepEnvCarriesCellFacts: PF_CELL, PF_CELL_SERVER and PF_DEPLOY_ENV bes
     ['no config path: the documented default', '', '', 'default', join(dir, 'polyforge', 'deploy.env')],
   ];
   await withEnv({ XDG_CONFIG_HOME: dir }, () => {
-    for (const [name, profile, configPath, wantCell, wantEnv] of cases) {
-      const env = cellStepEnv(source({ profile, server: 'http://hub.example:8080', configPath }));
-      assert.deepEqual([env.cell, env.cellServer, env.deployEnv], [wantCell, 'http://hub.example:8080', wantEnv], name);
+    for (const [name, profile, configPath, wantHub, wantEnv] of cases) {
+      const env = hubStepEnv(source({ profile, server: 'http://hub.example:8080', configPath }));
+      assert.deepEqual([env.hub, env.hubServer, env.deployEnv], [wantHub, 'http://hub.example:8080', wantEnv], name);
       const vars = stepEnvVars(env);
-      assert.deepEqual([vars.PF_CELL, vars.PF_CELL_SERVER, vars.PF_DEPLOY_ENV], [wantCell, 'http://hub.example:8080', wantEnv], name);
+      assert.deepEqual([vars.PF_CELL, vars.PF_CELL_SERVER, vars.PF_DEPLOY_ENV], [wantHub, 'http://hub.example:8080', wantEnv], name);
     }
   });
 });

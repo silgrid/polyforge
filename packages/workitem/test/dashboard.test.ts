@@ -1,4 +1,4 @@
-// carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/workstation/service/station-pf.ts packages/pf-cli/src/verbs/fleet/ops.ts
+// carries: packages/workitem/src/dashboard.ts packages/contract/src/dashboard.ts apps/workstation/service/station-pf.ts packages/hub/src/verbs/fleet/ops.ts
 // The AIHub 大盘's host routes (design v2 §13/§15) on the in-process station (test/station-fake.ts) and a fake AIHub
 // that pages its work items the way AIHub does: created_at DESC, id DESC, past `after`, at most `limit`, summary rows
 // without the full row's body; `mine=` filters by the key's user and is echoed (dev.31), an `oldHub` ignores it.
@@ -11,7 +11,7 @@ import type { AttentionRow, DashboardStatus, Row, RowLive } from '../../contract
 import { serveRoute, stubScope } from '../../../apps/workstation/service/test/data-routes.ts';
 import { builtinLanes, fakeStation, ok, refuse } from '../../../apps/workstation/service/test/station-fake.ts';
 import type { FakeReply } from '../../../apps/workstation/service/test/station-fake.ts';
-import type { DefaultCell } from '../../../apps/workstation/service/host-aihub.ts';
+import type { DefaultHub } from '@polyforge/hub/host';
 
 const now = Date.parse('2026-12-05T12:00:00Z');
 const ago = (seconds: number) => new Date(now - seconds * 1000).toISOString().replace('.000Z', 'Z');
@@ -50,7 +50,7 @@ type World = {
 };
 
 async function fixture(t: TestContext, world: World,
-  options: { pairs?: { workspace: string; profile: string; project: string }[]; builtin?: () => Promise<DefaultCell> } = {}) {
+  options: { pairs?: { workspace: string; profile: string; project: string }[]; builtin?: () => Promise<DefaultHub> } = {}) {
   const s = fakeStation({ cells: { default: {}, public: { server: 'http://public-hub.invalid:1' } } });
   t.after(() => s.close());
   const fault = (op: string) => world.faults?.[op];

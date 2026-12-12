@@ -3,11 +3,11 @@
 // package's exported readings; the station hands them in once, at registerStep, per Cell where Go has one Daemon
 // per Cell.
 
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient } from '@polyforge/hub';
 import type * as capsule from '@polyforge/pf-core/capsule';
 import type { token } from '@polyforge/pf-engine/seams';
 import type { Workflow } from '@polyforge/pf-engine/driver/state';
-import type { Cell } from '../routes/index.ts';
+import type { Hub } from '../routes/index.ts';
 import type { HeavyLeases } from '../resources/index.ts';
 import type { StepDeployAnswer, StepDeployRequest } from '../envs/index.ts';
 
@@ -40,7 +40,7 @@ export type StepHub = Pick<
 >;
 
 /** One Cell's services, as Go's one Daemon holds them. */
-export interface StepCell {
+export interface StepHubContext {
   /** Go d.rt.Info: the live job of a work item (null = none on this Cell) */
   info(wi: string): StepJobInfo | null;
   /** Go d.hub: the Cell's own AIHub client (a step holds no AIHub credential); null = none configured */
@@ -80,7 +80,7 @@ export type ResolvedStepDeps = Omit<StepDeps, 'driver'> & { driver: DriverReadin
 /** registerStep's dependencies. */
 export interface StepDeps {
   /** the step face's services of a routed Cell (the Cell the caller's token names) */
-  cell(c: Cell): StepCell;
+  cell(c: Hub): StepHubContext;
   /** the station's token registry: an accepted hand-off ends its dispatch's tokens */
   tokens: Pick<token.TokenIssuer, 'revokeDispatch'>;
   /** the driver's readings; absent ones are the production ones (D2a, D2d: driver.ts) */

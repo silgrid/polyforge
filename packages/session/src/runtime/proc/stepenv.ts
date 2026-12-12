@@ -132,7 +132,7 @@ function equalsASecret(value: string, secrets: readonly Buffer[]): boolean {
 // The daemon-owned step env (stepenv.go:164-343)
 
 /** One serving Cell's target facts (stepenv.go:170 CellTarget). */
-export interface CellTarget {
+export interface HubTarget {
   profile: string;
   server: string;
   deployEnv: string;
@@ -147,13 +147,13 @@ export interface StepEnv {
   /** The interpreter a step's scripts run under (PF_PYTHON). */
   python: string;
   /** The Cell the step's work item belongs to (PF_CELL). */
-  cell: string;
+  hub: string;
   /** That Cell's AIHub base URL as configured (PF_CELL_SERVER). */
-  cellServer: string;
+  hubServer: string;
   /** That Cell's deploy configuration file (PF_DEPLOY_ENV). */
   deployEnv: string;
   /** Every serving Cell's target facts, default first (PF_CELL_TARGETS); null = none. */
-  cellTargets: readonly CellTarget[] | null;
+  hubTargets: readonly HubTarget[] | null;
   /** The resolved [daemon] container_engine ("" = unstated: PF_CONTAINER_ENGINE stays unset). */
   containerEngine: string;
 }
@@ -164,11 +164,11 @@ export interface StepEnv {
  * only when stated.
  */
 export function stepEnvVars(e: StepEnv): Record<string, string> {
-  const lines = (e.cellTargets ?? []).map((t) => `${t.profile}\t${t.server}\t${t.deployEnv}`);
+  const lines = (e.hubTargets ?? []).map((t) => `${t.profile}\t${t.server}\t${t.deployEnv}`);
   const vars: Record<string, string> = {
     [EnvPython]: e.python,
-    [EnvCell]: e.cell,
-    [EnvCellServer]: e.cellServer,
+    [EnvCell]: e.hub,
+    [EnvCellServer]: e.hubServer,
     [EnvDeployEnv]: e.deployEnv,
     [EnvCellTargets]: lines.join('\n'),
   };

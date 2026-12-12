@@ -17,7 +17,7 @@ const PATH = '/aihub/api/v1/fleet/live';
 
 test('GET /aihub/api/v1/fleet/live: a step or task token is refused on the proxy row; the user face passes', T, () => {
   const rows: StationRoute[] = (() => {
-    const r = new Router({ cells: { resolve: (profile) => ({ profile }) } });
+    const r = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
     for (const row of STATION_ROUTES) r.registerRoute(row.method, row.path, row.scope, async () => answerJSON(200, '{}'));
     return r.routes();
   })();

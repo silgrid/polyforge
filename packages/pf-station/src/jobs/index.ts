@@ -18,7 +18,7 @@ import { adoptRoute, claimRoute, pauseRoute, resumePausedRoute, sessionClaimRout
 export {
   engineFunctions,
   type JobsDeps,
-  type JobsCell,
+  type JobsHubContext,
   type JobsCtx,
   type JobsEngine,
   type JobsHub,

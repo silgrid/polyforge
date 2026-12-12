@@ -27,7 +27,7 @@ const handoffBody = (body = c4Body()) => Buffer.from(JSON.stringify({ args: { st
 
 /** The station's router over the fixture's Cell, the step face registered (E6 assembles it so). */
 function stationRouter(f: Fixture): Router {
-  const router = new Router({ cells: { resolve: (profile: string) => ({ profile }) } });
+  const router = new Router({ hubs: { resolve: (profile: string) => ({ profile }) } });
   registerStep(router, f.deps);
   return router;
 }

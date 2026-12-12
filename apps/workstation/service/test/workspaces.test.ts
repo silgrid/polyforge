@@ -1,4 +1,4 @@
-// carries: apps/workstation/service/workspaces.ts apps/workstation/service/cells.ts apps/workstation/service/station-pf.ts apps/workstation/service/workspace-index.ts packages/contract/src/workspaces.ts apps/workstation/service/test/station-fake.ts
+// carries: apps/workstation/service/workspaces.ts packages/hub/src/cells.ts apps/workstation/service/station-pf.ts apps/workstation/service/workspace-index.ts packages/contract/src/workspaces.ts apps/workstation/service/test/station-fake.ts
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -93,7 +93,7 @@ async function fixture(t: TestContext, cells: Record<string, CellSpec> = { defau
   /** The Cell's configuration as pf parses its file. */
   const config = (profile: string) => {
     const set = withEnv(station.env, () => HostSet.load(''));
-    const cfg = profile === 'default' ? set.host : set.cells.find(cell => cell.profile === profile)?.cfg;
+    const cfg = profile === 'default' ? set.host : set.hubs.find(cell => cell.profile === profile)?.cfg;
     assert.ok(cfg, `Cell ${profile} has a valid file`);
     return cfg;
   };

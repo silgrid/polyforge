@@ -19,10 +19,8 @@
 // whose harness does not parse is still this row's fail.
 
 import { statSync } from 'node:fs';
-import {
-  bundles, DefaultTierName, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolvePath, resolveSteps,
-  staleKeys, StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig,
-} from '@polyforge/pf-core/config';
+import { bundles, DefaultTierName, FileName, isPlaceholder, loadWorkspaceYAML, pathFor, PlaceholderPrefix, projectKeys, resolveSteps, staleKeys, StaleKeyHint, stepResolutionHarnesses, type Catalog, type Plan, type WorkspaceConfig } from '@polyforge/pf-core/config';
+import { resolvePath } from '@polyforge/hub';
 import { LaneSet, UserLanesError } from '@polyforge/pf-core/workflow';
 import { extensionsPointer } from '../../kernel/command.ts';
 import { compareGo } from '@polyforge/pf-core/gostd';

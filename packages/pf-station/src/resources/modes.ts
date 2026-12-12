@@ -404,7 +404,7 @@ export interface QueueEvents {
 }
 
 /** One Cell's view the queue file and the replay use (Go: the *Daemon fields modes.go reads). */
-export interface ModesCell {
+export interface ModesHub {
   /** Go d.cfg.DataDir */
   dataDir: string;
   q: JobQueue;
@@ -435,7 +435,7 @@ export async function persistQueue(dataDir: string, entries: readonly QEntry[]):
  * Go loadPersistedQueue: the previous run's entries (missing = none); an unparsable file is set aside as
  * submit-queue.json.corrupt and reported, never fatal.
  */
-export async function loadPersistedQueue(c: Pick<ModesCell, 'dataDir' | 'log'>): Promise<QEntry[]> {
+export async function loadPersistedQueue(c: Pick<ModesHub, 'dataDir' | 'log'>): Promise<QEntry[]> {
   const path = queuePath(c.dataDir);
   let raw: Buffer;
   try {
@@ -456,13 +456,13 @@ export async function loadPersistedQueue(c: Pick<ModesCell, 'dataDir' | 'log'>):
 }
 
 /** Go dropReplay: one stderr line and a submit_dropped event (reason, submitted_at in UTC, origin when set). */
-export async function dropReplay(c: Pick<ModesCell, 'obs' | 'log'>, e: QEntry, reason: string): Promise<void> {
+export async function dropReplay(c: Pick<ModesHub, 'obs' | 'log'>, e: QEntry, reason: string): Promise<void> {
   logOf(c)(`daemon: submit replay: ${e.workItemID} dropped: ${reason}`);
   await droppedEvent(c, e, reason);
 }
 
 /** The submit_dropped event of a replay (Go: the map body of dropReplay). */
-async function droppedEvent(c: Pick<ModesCell, 'obs'>, e: QEntry, reason: string): Promise<void> {
+async function droppedEvent(c: Pick<ModesHub, 'obs'>, e: QEntry, reason: string): Promise<void> {
   if (c.obs === null) return;
   const body: Record<string, unknown> = { reason, submitted_at: formatRFC3339NanoUTC(instant(e.submittedAt)) };
   if (e.origin.kind !== '') body['origin'] = new GoTyped(protocol.Origin, e.origin);
@@ -478,7 +478,7 @@ async function droppedEvent(c: Pick<ModesCell, 'obs'>, e: QEntry, reason: string
  * claiming) is dropped; a pulled entry replays like an explicit one (it was asked for); crash point `queue.replay:<i>` before each kept
  * entry; one write after the filter.
  */
-export async function replaySubmitQueue(c: ModesCell): Promise<void> {
+export async function replaySubmitQueue(c: ModesHub): Promise<void> {
   const entries = await loadPersistedQueue(c);
   const keep: QEntry[] = [];
   for (let i = 0; i < entries.length; i++) {

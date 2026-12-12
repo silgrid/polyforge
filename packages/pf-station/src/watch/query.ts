@@ -11,7 +11,7 @@ import * as gostd from '@polyforge/pf-core/gostd';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, marshal, protocol, type api } from '../../../contract/index.ts';
 import { asPfError, PfError, errorText, abortableSleep } from '@polyforge/kernel';
-import { watchFunctions, type WatchCell, type WatchCtx, type WatchDeps } from './deps.ts';
+import { watchFunctions, type WatchHubContext, type WatchCtx, type WatchDeps } from './deps.ts';
 import { holdsWI } from './util.ts';
 import { watchSnapshot } from './watchsnap.ts';
 
@@ -30,7 +30,7 @@ const goQuote = gostd.goQuote;
  * of a streak is written to stderr). An abort ends the loop at once: the long poll in flight settles unobserved
  * (Go's inbox call takes no context either).
  */
-export async function queryLoop(cell: WatchCell, signal: AbortSignal, deps: Pick<WatchDeps, 'fns' | 'now'> = {}): Promise<void> {
+export async function queryLoop(cell: WatchHubContext, signal: AbortSignal, deps: Pick<WatchDeps, 'fns' | 'now'> = {}): Promise<void> {
   const client = cell.face();
   if (client === null) return;
   const ctx: WatchCtx = { cell, fns: deps.fns ?? watchFunctions, now: deps.now ?? (() => new Date()) };

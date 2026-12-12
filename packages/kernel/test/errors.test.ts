@@ -7,7 +7,7 @@ import { GoRawJSON } from '../src/index.ts';
 import { PfError, WrappedError, asError, asPfError } from '../src/errors/index.ts';
 import * as config from '../../pf-core/src/config/index.ts';
 import * as kernel from '@polyforge/kernel';
-import { AihubError } from '../../pf-core/src/aihub/index.ts';
+import { AihubError } from '../../hub/src/aihub/index.ts';
 
 test('asPfError finds an AihubError (CORE-409)', { timeout: 5_000 }, () => {
   const e = asPfError(new AihubError('CORE-409', 'x'));

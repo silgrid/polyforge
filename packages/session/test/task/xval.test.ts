@@ -92,7 +92,7 @@ JSON
     store: new Store(join(root, 'ts-data')),
     runner: new ExecRunner({
       piBin: '', claudeBin: () => bin, claudeConfigDir: join(root, 'ts-ws', '.no-claude-config'), piAgentDir: '',
-      daemonID: 'd-xval', socketPath: '', cell: 'default', tokens: new TokenRegistry(),
+      daemonID: 'd-xval', socketPath: '', hub: 'default', tokens: new TokenRegistry(),
       baseEnv: () => ({ PATH: process.env.PATH ?? '/usr/bin:/bin', HOME: root }),
     }),
     resolve: async () => ['claude:m'],

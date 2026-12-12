@@ -6,7 +6,7 @@ import { ERROR_CODES, wistatus, type api } from '../../../contract/index.ts';
 import type * as workflow from '@polyforge/pf-core/workflow';
 import { LaneSet, pinnedLane } from '@polyforge/pf-core/workflow';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';
-import type { JobsCell } from './deps.ts';
+import type { JobsHubContext } from './deps.ts';
 
 /** The work-item statuses the job routes compare. */
 export const { StatusReady, StatusRunning, StatusPaused, StatusParked, StatusDone, StatusFailed, StatusCanceled } = wistatus;
@@ -16,7 +16,7 @@ export const { StatusReady, StatusRunning, StatusPaused, StatusParked, StatusDon
  * id-or-slug read. item is aihub's record when aihub answered (null when the alias table did); "" only when both
  * failed (callers degrade to the input spelling).
  */
-export async function resolveWI(cell: Pick<JobsCell, 'rt' | 'hub'>, wi: string): Promise<[id: string, item: api.WorkItem | null]> {
+export async function resolveWI(cell: Pick<JobsHubContext, 'rt' | 'hub'>, wi: string): Promise<[id: string, item: api.WorkItem | null]> {
   const c = cell.rt.resolve(wi);
   if (c !== '') return [c, null];
   let item: api.WorkItem | null;
@@ -30,7 +30,7 @@ export async function resolveWI(cell: Pick<JobsCell, 'rt' | 'hub'>, wi: string):
 }
 
 /** Go canonWI: resolveWI with the pass-through fallback (an unresolvable spelling keeps its input form). */
-export async function canonWI(cell: Pick<JobsCell, 'rt' | 'hub'>, wi: string): Promise<string> {
+export async function canonWI(cell: Pick<JobsHubContext, 'rt' | 'hub'>, wi: string): Promise<string> {
   const [c] = await resolveWI(cell, wi);
   return c !== '' ? c : wi;
 }
@@ -57,7 +57,7 @@ export function mapCloseErr(err: unknown): { graceful: boolean; ae: PfError | nu
  * and the user lanes of the workspace the project maps to); null when there is no workflows dir or the lane does not
  * load.
  */
-export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: string, bundle: string, pin: api.LanePin | null = null): workflow.Lane | null {
+export function laneOf(cell: Pick<JobsHubContext, 'workflowsDir' | 'plan'>, project: string, bundle: string, pin: api.LanePin | null = null): workflow.Lane | null {
   if (cell.workflowsDir === '') return null;
   let ws = '';
   try {
@@ -75,7 +75,7 @@ export function laneOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: s
  * lanesOf: the lanes a work item of project may be bound to — the host's installed lanes and the user lanes of the
  * workspace the project maps to, each that loads and is not shadowed ([] without a workflows dir).
  */
-export function lanesOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: string): workflow.Lane[] {
+export function lanesOf(cell: Pick<JobsHubContext, 'workflowsDir' | 'plan'>, project: string): workflow.Lane[] {
   if (cell.workflowsDir === '') return [];
   let ws = '';
   try {
@@ -87,7 +87,7 @@ export function lanesOf(cell: Pick<JobsCell, 'workflowsDir' | 'plan'>, project: 
 }
 
 /** Go tapRuntimeEvent: one event into the observe lane's durable log (a failed append is dropped, as Go's `_ =`). */
-export async function tapRuntimeEvent(cell: Pick<JobsCell, 'obs'>, wi: string, kind: string, body: Record<string, unknown>): Promise<void> {
+export async function tapRuntimeEvent(cell: Pick<JobsHubContext, 'obs'>, wi: string, kind: string, body: Record<string, unknown>): Promise<void> {
   if (cell.obs === null) return;
   try {
     await cell.obs.events().append(wi, kind, body);

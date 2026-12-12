@@ -22,7 +22,7 @@ import {
   queuePath,
   replaySubmitQueue,
   submitQueueFile,
-  type ModesCell,
+  type ModesHub,
   type QEntry,
 } from '@polyforge/pf-station/resources';
 
@@ -40,7 +40,7 @@ const none = (): ReadonlySet<string> => new Set();
 type Event = { wi: string; kind: string; body: unknown };
 
 /** A Cell over dataDir: the queue persists there, the runtime answers held for the given states. */
-function cellOf(dataDir: string, held: Record<string, string> = {}, max = 4): ModesCell & { events: Event[]; lines: string[] } {
+function hubOf(dataDir: string, held: Record<string, string> = {}, max = 4): ModesHub & { events: Event[]; lines: string[] } {
   const events: Event[] = [];
   const lines: string[] = [];
   const q = new JobQueue(max, none);
@@ -70,7 +70,7 @@ function takeAll(q: JobQueue): string[] {
 test('replay: a Go-written submit-queue.json replays in place, rewritten byte for byte', T, async (t) => {
   const dir = tempDir(t);
   copyFileSync(FIXTURE, queuePath(dir));
-  const c = cellOf(dir);
+  const c = hubOf(dir);
   await replaySubmitQueue(c);
   assert.deepEqual(c.events, [], 'a pulled entry replays like an explicit one');
   assert.equal(c.q.lenPending(), 4);
@@ -98,7 +98,7 @@ test('replay: the persisted fields ride the replayed entry (models, origin, subm
 test('replay: a work item the runtime holds is dropped, one still claiming is kept', T, async (t) => {
   const dir = tempDir(t);
   copyFileSync(FIXTURE, queuePath(dir));
-  const c = cellOf(dir, { wi_chat: 'running', wi_low: 'claiming' });
+  const c = hubOf(dir, { wi_chat: 'running', wi_low: 'claiming' });
   await replaySubmitQueue(c);
   assert.deepEqual(takeAll(c.q), ['wi_urgent', 'wi_auto', 'wi_low']);
   assert.deepEqual(
@@ -110,7 +110,7 @@ test('replay: a work item the runtime holds is dropped, one still claiming is ke
 test('replay: an unparsable queue file is set aside as .corrupt, never fatal', T, async (t) => {
   const dir = tempDir(t);
   writeFileSync(queuePath(dir), '{"version":1,"entries":[{"work_item_id":');
-  const c = cellOf(dir);
+  const c = hubOf(dir);
   await replaySubmitQueue(c);
   assert.equal(c.q.lenPending(), 0);
   assert.ok(existsSync(queuePath(dir) + '.corrupt'));
@@ -121,7 +121,7 @@ test('replay: an unparsable queue file is set aside as .corrupt, never fatal', T
 
 test('replay: a missing queue file is a first start (no line, an empty queue written)', T, async (t) => {
   const dir = tempDir(t);
-  const c = cellOf(dir);
+  const c = hubOf(dir);
   await replaySubmitQueue(c);
   assert.deepEqual(c.lines, []);
   assert.equal(readFileSync(queuePath(dir), 'utf8'), '{\n  "version": 1,\n  "entries": []\n}');
@@ -313,14 +313,14 @@ test('setMaxConcurrent refuses a cap below 1', T, () => {
 
 test('TestSubmitQueueSurvivesRestartAndReplays', T, async (t) => {
   const dir = tempDir(t);
-  const before = cellOf(dir, {}, 1);
+  const before = hubOf(dir, {}, 1);
   await before.q.enqueue({ workItemID: 'wi_q_replay', priority: 'high', origin: { kind: 'chat', owner: 'usr_1' } });
   const ents = await loadPersistedQueue({ dataDir: dir });
   assert.equal(ents.length, 1);
   assert.notEqual(ents[0]!.submittedAt, '0001-01-01T00:00:00Z');
   assert.deepEqual(ents[0]!.origin, { kind: 'chat', owner: 'usr_1' });
   // the restart: a new Cell over the same data dir replays it, origin and priority intact
-  const after = cellOf(dir);
+  const after = hubOf(dir);
   await replaySubmitQueue(after);
   const e = after.q.take()!;
   assert.equal(e.workItemID, 'wi_q_replay');
@@ -333,10 +333,10 @@ test('TestSubmitQueueSurvivesRestartAndReplays', T, async (t) => {
 
 test('TestSubmitModelsPersistedAndValidated', T, async (t) => {
   const dir = tempDir(t);
-  const c = cellOf(dir);
+  const c = hubOf(dir);
   await c.q.enqueue({ workItemID: 'wi_models', models: ['anthropic/claude-x', 'openai/gpt-y'], origin: { kind: 'chat' } });
   assert.match(readFileSync(queuePath(dir), 'utf8'), /"models": \[\n\s+"anthropic\/claude-x",\n\s+"openai\/gpt-y"\n\s+\]/);
-  const after = cellOf(dir);
+  const after = hubOf(dir);
   await replaySubmitQueue(after);
   assert.deepEqual(after.q.take()!.models, ['anthropic/claude-x', 'openai/gpt-y']);
 });
@@ -351,7 +351,7 @@ test('TestSubmitReplayNeverRunsClaimedElsewhere', T, async (t) => {
     `{"version":1,"entries":[{"work_item_id":"wi_r_old_intent_key","intent":"claim","submitted_at":"${now}","enqueued_at":"${now}"},` +
       `{"work_item_id":"wi_r_ok","submitted_at":"${now}","enqueued_at":"${now}","origin":{"kind":""}}]}`,
   );
-  const c = cellOf(dir);
+  const c = hubOf(dir);
   await replaySubmitQueue(c);
   assert.deepEqual(takeAll(c.q), ['wi_r_old_intent_key', 'wi_r_ok']);
   assert.ok(!readFileSync(queuePath(dir), 'utf8').includes('"intent"'), 'the rewrite carries only the shape');

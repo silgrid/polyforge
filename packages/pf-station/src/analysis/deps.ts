@@ -7,7 +7,7 @@
 import type * as workflow from '@polyforge/pf-core/workflow';
 import type { api } from '../../../contract/index.ts';
 import type { Config, Manager, Slots } from '../../../session/src/task/index.ts';
-import type { Cell } from '../routes/index.ts';
+import type { Hub } from '../routes/index.ts';
 import type { StepHub } from '../step/index.ts';
 import type { AnalysisFace } from './face.ts';
 import type { RoundHub } from './rounds.ts';
@@ -75,5 +75,5 @@ export type TaskManagerBase = Omit<Config, keyof TaskHooks | 'slots'>;
 /** registerAnalysis's dependencies. */
 export interface AnalysisDeps {
   /** the analysis face of a routed Cell (the Cell the caller's token names, or the user face's profile) */
-  face(c: Cell): AnalysisFace;
+  face(c: Hub): AnalysisFace;
 }

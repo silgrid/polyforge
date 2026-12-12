@@ -60,8 +60,8 @@ function faceRoute(method: string, path: string, h: Handler): Route<AnalysisDeps
     method,
     path,
     handler: (deps) => (req) => {
-      if (req.cell === null) throw new Error(`${method} ${path}: a Cell route reached without its Cell`);
-      return h(deps.face(req.cell), req);
+      if (req.hub === null) throw new Error(`${method} ${path}: a Cell route reached without its Cell`);
+      return h(deps.face(req.hub), req);
     },
   };
 }

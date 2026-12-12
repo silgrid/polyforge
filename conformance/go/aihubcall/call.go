@@ -10,7 +10,7 @@
 //     result it made of the answer:
 //     conformance/tables/aihubclient-vectors.json, written by
 //     `PF_WRITE_B3_VECTORS=1 go test ./conformance/go/aihubcall`; packages/
-//     pf-core's test/aihub-client.test.ts replays it through the TS client.
+//     packages/hub/test/aihub-client.test.ts replays it through the TS client.
 //   - runner/ is a command that runs a call list against a live AIHub; the
 //     pf-core live test runs the same list through the TS client against a
 //     second AIHub started the same way and compares the two.

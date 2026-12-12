@@ -2,7 +2,7 @@
 // vectors (polyforge#286 dev.29 B3): the TS port signs a fixed, generated
 // set of requests and writes conformance/tables/machinesign-ts-vectors.json;
 // conformance/go/machinesignvec verifies every entry with Go's machinesign
-// (TestTSSignedVectorsVerifyInGo), and test/machinesign.test.ts pins the
+// (TestTSSignedVectorsVerifyInGo), and packages/hub/test/machinesign.test.ts pins the
 // file to what this generator answers.
 //
 //   node packages/pf-core/scripts/gen-b3-vectors.ts          write the file
@@ -12,7 +12,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { canonical, privateKeyFromSeed, publicKeyRaw, sign } from '../src/machinesign/index.ts';
+import { canonical, privateKeyFromSeed, publicKeyRaw, sign } from '../../hub/src/machinesign/index.ts';
 import { repoRoot } from '../../contract/scripts/gen-contract.ts';
 
 export const tsVectorPath = join(repoRoot, 'conformance', 'tables', 'machinesign-ts-vectors.json');

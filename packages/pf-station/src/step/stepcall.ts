@@ -36,7 +36,7 @@ import { followupVerb } from './stepfollowup.ts';
 import { noteVerb } from './stepnote.ts';
 import { forwardMemoryRead, forwardMemorySearchQuery, stepCaller, stepRememberAs, StepRememberRequest } from './stepmem.ts';
 import { defaultDriverReadings } from './driver.ts';
-import type { ResolvedStepDeps, StepCell, StepDeps, StepJob } from './types.ts';
+import type { ResolvedStepDeps, StepHubContext, StepDeps, StepJob } from './types.ts';
 
 const VerbEnvPrefix = 'env.';
 
@@ -59,7 +59,7 @@ const StepCallRequest: GoType<StepCallRequest> = go.struct('daemon.stepCallReque
  */
 export class StepCall {
   readonly deps: ResolvedStepDeps;
-  readonly cell: StepCell;
+  readonly cell: StepHubContext;
   readonly j: StepJob;
   readonly call: stepcall.Line;
   readonly ex: capsule.Execution | null;
@@ -69,7 +69,7 @@ export class StepCall {
   /** the hub writes recorded pending */
   pending: stepcall.Op[] | null = null;
 
-  constructor(deps: ResolvedStepDeps, cell: StepCell, j: StepJob, call: stepcall.Line, ex: capsule.Execution | null, signal: AbortSignal) {
+  constructor(deps: ResolvedStepDeps, cell: StepHubContext, j: StepJob, call: stepcall.Line, ex: capsule.Execution | null, signal: AbortSignal) {
     this.deps = deps;
     this.cell = cell;
     this.j = j;
@@ -135,7 +135,7 @@ export function stepCallHandler(given: StepDeps): RouteHandler {
   const deps: ResolvedStepDeps = { ...given, driver: { ...defaultDriverReadings(), ...given.driver } };
   const locks = new CapsuleLocks();
   return async (req: RouteRequest): Promise<EngineResponse> => {
-    const cell = req.cell === null ? null : deps.cell(req.cell);
+    const cell = req.hub === null ? null : deps.cell(req.hub);
     const caller = stepCaller(STEP_CALL_PATH, req, cell);
     if ('answer' in caller) return caller.answer;
     const { j } = caller;

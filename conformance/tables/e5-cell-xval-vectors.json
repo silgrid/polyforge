@@ -1,7 +1,7 @@
 {
  "source": "conformance/go/e5xval: the dev.28 Go daemon's own Cell state-dir writers, readers and refusals (writeIdentity, writeEffective, ResolveDaemonID, loadOrCreateMachineKey, readChosenRole, identityMismatch, exclusiveCreate, verifyCandidateKey) overlaid into internal/polyforge/daemon (deleted with the Go pf, polyforge#286 dev.29 GS)",
  "frozen_from": "9931840900a5f83ba4fe25fd063fb1825d4b2319",
- "method": "the request of packages/pf-station/test/cells/xval.test.ts run once through `go test -tags e5xval -overlay … ./internal/polyforge/daemon -run ^TestE5Xval$` (GOWORK=off); the TS port wrote <dir>/ts/{identity,effective}-<i> first and Go read them back; files are base64, null when absent; verify-key ran against Go's own key-to-user hub (k-old, k-new → usr_1, k-other → usr_2)",
+ "method": "the request of packages/hub/test/cells/xval.test.ts run once through `go test -tags e5xval -overlay … ./internal/polyforge/daemon -run ^TestE5Xval$` (GOWORK=off); the TS port wrote <dir>/ts/{identity,effective}-<i> first and Go read them back; files are base64, null when absent; verify-key ran against Go's own key-to-user hub (k-old, k-new → usr_1, k-other → usr_2)",
  "placeholders": {
   "<dir>": "the per-case state dir (Go replaced it in every text)"
  },

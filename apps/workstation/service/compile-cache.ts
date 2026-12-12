@@ -1,6 +1,7 @@
 import { homedir } from 'node:os';
-import { DefaultProfile, dataDir } from '@polyforge/pf-core/config';
-import { cellDir } from '@polyforge/pf-core/layout';
+import { DefaultProfile } from '@polyforge/hub';
+import { dataDir } from '@polyforge/pf-core/config';
+import { hubDir } from '@polyforge/pf-core/layout';
 import { EnvNodeCompileCache, nodeCompileCacheDir } from '../../../packages/session/src/runtime/spawn/index.ts';
 
 // Node's compile cache for what a native session or a browser terminal starts (polyforge#286 G7, plan a): `pf` is a
@@ -11,5 +12,5 @@ import { EnvNodeCompileCache, nodeCompileCacheDir } from '../../../packages/sess
 
 /** `NODE_COMPILE_CACHE` for a session's or terminal's environment. */
 export function nodeCompileCacheEnv(): Record<typeof EnvNodeCompileCache, string> {
-  return { [EnvNodeCompileCache]: nodeCompileCacheDir(cellDir(dataDir(homedir()), DefaultProfile)) };
+  return { [EnvNodeCompileCache]: nodeCompileCacheDir(hubDir(dataDir(homedir()), DefaultProfile)) };
 }

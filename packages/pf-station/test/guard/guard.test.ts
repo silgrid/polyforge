@@ -16,7 +16,7 @@ const T = { timeout: 5_000 };
 
 /** The station's rows as its Router serves them (userOnly included). */
 const ROWS: readonly StationRoute[] = (() => {
-  const r = new Router({ cells: { resolve: (profile) => ({ profile }) } });
+  const r = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
   for (const row of STATION_ROUTES) r.registerRoute(row.method, row.path, row.scope, async () => answerJSON(200, '{}'));
   return r.routes();
 })();

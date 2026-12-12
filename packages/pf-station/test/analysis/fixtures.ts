@@ -9,7 +9,7 @@ import { generateKeyPairSync, randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/pf-core/aihub';
+import { AihubClient, type HubAnswer, type HubExchange } from '@polyforge/hub';
 import { LaneSet, ContractVersion, load, type Lane } from '@polyforge/pf-core/workflow';
 import { formatTime } from '../../../contract/index.ts';
 import { PfError } from '@polyforge/kernel';
@@ -800,7 +800,7 @@ export class World {
       this.tasks = this.fake;
     }
     if (kind !== 'production') this.face.bindTasks(this.tasks);
-    this.router = new Router({ cells: { resolve: (profile) => ({ profile }) } });
+    this.router = new Router({ hubs: { resolve: (profile) => ({ profile }) } });
     registerAnalysis(this.router, { face: () => this.face });
   }
 

@@ -46,7 +46,7 @@ function fixtureWorkspaces(options = {}) {
 }
 const insideOf = (path, parent) => path === parent || path.startsWith(`${parent}/`);
 
-// 设置 → Polyforge → 项目 (workstation/service/projects.ts): each Cell's AIHub as the host answers it after pf's
+// 设置 → Polyforge → 项目 (packages/hub/src/projects.ts): each Cell's AIHub as the host answers it after pf's
 // `whoami`, `projects list|get|create|patch --repos-json`, `projects members add|set-role|remove` and `users search`. AIHub's
 // rules hold: an admin or the project's maintainer manages members and repos, only humans are searched, a human with an
 // unscoped key creates and becomes maintainer, and no write leaves a project that had a maintainer without one.
@@ -74,7 +74,7 @@ const projectText = {
 // pf trims a name and an address and refuses a blank one: such a list is shown read-only (reposBlock).
 const reposUnwritable = repos => repos.some(({ name, url }) => !name.trim() || !url.trim() || name !== name.trim() || url !== url.trim());
 
-// The host's built-in AIHub as the station's reads see it (workstation/service/host-aihub.ts): `reset({ aihub })` takes
+// The host's built-in AIHub as the station's reads see it (packages/hub/src/host-aihub.ts): `reset({ aihub })` takes
 // `{ view }`, its state (state, pending?) the workspace index and the projects read carry. `settings` (any reset) answers
 // GET /api/settings as the station's settings read (cells, canAddCells, issues); without it, a host with no AIHub yet
 // (`{ cells: [] }`).
@@ -246,7 +246,7 @@ function createProjectsHub(options = {}, aihub, created) {
   }
 
   /**
-   * 设置 › AIHub › 用户 (workstation/service/users.ts): who each Cell's key is (`pf whoami`), an admin's list of the
+   * 设置 › AIHub › 用户 (packages/hub/src/users.ts): who each Cell's key is (`pf whoami`), an admin's list of the
    * AIHub's users (`pf users list`), a new user (`pf users create`) and a key issued to one (`pf api-keys create`).
    * The users are this hub's, shared by every Cell; a key is counted on its user and its plaintext answered once.
    */
