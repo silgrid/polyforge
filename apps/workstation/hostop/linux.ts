@@ -1,6 +1,6 @@
 import { execFile, spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
-import { chmodSync, closeSync, constants, createReadStream, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
+import { accessSync, chmodSync, closeSync, constants, createReadStream, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statfsSync, symlinkSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { dirname, join, posix } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -111,6 +111,73 @@ export function requireRootControlled(path: string) {
   }
 }
 
+const setupPython = '/usr/bin/python3';
+const setupFlock = '/usr/bin/flock';
+const visudo = '/usr/sbin/visudo';
+
+const homeMetadata = String.raw`
+# Fail before setup if the installed helper's standard library is incomplete.
+import fcntl, json, os, pwd, re, stat, subprocess, sys, tempfile
+
+if sys.version_info < (3, 9):
+    sys.exit(3)
+
+# O_PATH pins directory metadata without opening account files or following links.
+flags = os.O_PATH | os.O_DIRECTORY | os.O_NOFOLLOW
+fd = os.open('/', flags)
+try:
+    for part in sys.argv[1][1:].split('/'):
+        child = os.open(part, flags, dir_fd=fd)
+        os.close(fd)
+        fd = child
+    st = os.fstat(fd)
+    if not stat.S_ISDIR(st.st_mode) or st.st_uid != int(sys.argv[2]) or st.st_mode & 0o022:
+        sys.exit(4)
+except OSError:
+    sys.exit(4)
+finally:
+    os.close(fd)
+`;
+
+function requireSetupExecutable(file: string) {
+  try {
+    requireRootControlled(dirname(file));
+    let target = file;
+    const atPath = node(file);
+    if (file === setupPython && atPath?.isSymbolicLink()) {
+      const link = readlinkSync(file);
+      if (atPath.uid !== 0 || !/^(?:\/usr\/bin\/)?python3\.[0-9]+$/.test(link)) denied('hostop-admin-prerequisite-unavailable');
+      target = join('/usr/bin', posix.basename(link));
+    }
+    if (!node(target)?.isFile()) denied('hostop-admin-prerequisite-unavailable');
+    requireRootControlled(target);
+    accessSync(target, constants.X_OK);
+  } catch { denied('hostop-admin-prerequisite-unavailable'); }
+}
+
+async function verifySetupAccount(account: Account, lookup: typeof nssAccount) {
+  for (const key of [account.name, String(account.uid)]) {
+    const actual = await lookup(key);
+    if (actual.name !== account.name || actual.uid !== account.uid || actual.home !== account.home) denied('hostop-root-account-mismatch');
+  }
+}
+
+async function verifySetupHome(account: Account, run: Command) {
+  const r = await run(setupPython, ['-I', '-S', '-c', homeMetadata, account.home, String(account.uid)], '/');
+  if (r.code === 4) denied('hostop-home-invalid');
+  if (r.code !== 0 || r.stdout || r.stderr) denied('hostop-admin-python-unavailable');
+}
+
+export async function preflightAdminSetup(account: Account, remote: boolean,
+  { lookup, executable, run } = { lookup: nssAccount, executable: requireSetupExecutable, run: command }) {
+  accountPaths(account);
+  if (!Number.isInteger(account.uid) || account.uid < 1 || account.uid >= 4294967295) denied('hostop-root-account-mismatch');
+  await verifySetupAccount(account, lookup);
+  for (const file of [setupPython, setupFlock, visudo, systemctl, ...(remote ? [tailscale] : [])]) executable(file);
+  await verifySetupHome(account, run);
+  await verifySetupAccount(account, lookup);
+}
+
 const unitPath = (unit: string) => join('/etc/systemd/system', unit);
 export const sudoersPath = '/etc/sudoers.d/polyforge';
 export const pfWrapper = (install: string) => `#!/bin/sh\nexec ${install}/current/bin/pf "$@"\n`;
@@ -130,12 +197,12 @@ async function withAdminSetup<T>(turn: () => Promise<T>): Promise<T> {
     if (!st?.isDirectory() || (dir === adminDir && (st.mode & 0o7777) !== mode)) denied('hostop-admin-directory-invalid');
     sync(dirname(dir));
   }
-  requireRootControlled('/usr/bin/flock');
+  requireSetupExecutable(setupFlock);
   const fd = openSync(adminLock, constants.O_CREAT | constants.O_NOFOLLOW | constants.O_NONBLOCK | constants.O_RDWR, 0o600);
   try {
     const st = fstatSync(fd);
     if (!st.isFile() || st.uid !== 0 || st.nlink !== 1 || (st.mode & 0o7777) !== 0o600) denied('hostop-admin-lock-invalid');
-    const lock = spawnSync('/usr/bin/flock', ['-nx', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
+    const lock = spawnSync(setupFlock, ['-nx', '3'], { stdio: ['ignore', 'ignore', 'ignore', fd] });
     if (lock.status !== 0) denied('hostop-admin-lock-unavailable');
     fsyncSync(fd);
     sync(adminDir);
@@ -147,25 +214,15 @@ export async function rootSetup(account: Account, remote: boolean) {
   if (account.uid === 0) return setupUnits(account, remote);
   if (process.getuid?.() !== 0 || process.geteuid?.() !== 0) denied('hostop-root-required');
   if (process.env.SUDO_UID !== String(account.uid)) denied('hostop-root-account-mismatch');
-  requireRootControlled(dirname('/usr/bin/python3'));
-  const python = realpathSync('/usr/bin/python3');
-  requireRootControlled(python);
-  if (!node(python)?.isFile()) denied('hostop-admin-python-invalid');
   return withAdminSetup(async () => {
     if (node(adminJournal)) denied('hostop-admin-uninstall-record-present');
-    const verifyAccount = async () => {
-      for (const key of [account.name, String(account.uid)]) {
-        const actual = await nssAccount(key, command);
-        if (actual.name !== account.name || actual.uid !== account.uid || actual.home !== account.home) denied('hostop-root-account-mismatch');
-      }
-    };
-    await verifyAccount();
-    await setupUnits(account, remote);
-    await verifyAccount();
+    await preflightAdminSetup(account, remote);
+    await setupUnits(account, remote, () => preflightAdminSetup(account, remote));
+    await verifySetupAccount(account, nssAccount);
   });
 }
 
-async function setupUnits(account: Account, remote: boolean) {
+async function setupUnits(account: Account, remote: boolean, beforeUnits?: () => Promise<void>) {
   if (process.getuid?.() !== 0) denied('hostop-root-required');
   const spec = renderRootSetup(account);
   const files = [[unitPath(units[1]), spec.station, 0o644], [unitPath(units[0]), spec.hub, 0o644]] as const;
@@ -173,7 +230,6 @@ async function setupUnits(account: Account, remote: boolean) {
   if (account.uid !== 0) requireRootControlled('/etc/sudoers.d');
   const existingUnits = files.map(([path, content, mode]) => installed(path, content, mode));
   if (account.uid !== 0) {
-    requireRootControlled('/usr/sbin/visudo');
     const existingGrant = installed(sudoersPath, spec.sudoers, 0o440);
     const present = node(adminHelper);
     if (present && present.nlink !== 1) denied('hostop-admin-helper-invalid');
@@ -191,17 +247,15 @@ async function setupUnits(account: Account, remote: boolean) {
     catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST' || !installed(path, text, mode)) throw error; }
   };
   const writeUnits = async () => {
+    if (beforeUnits) await beforeUnits();
     for (const [path, content, mode] of files) await put(path, content, mode);
   };
-  if (account.uid !== 0) {
-    if (!installed(sudoersPath, spec.sudoers, 0o440)) {
-      await put(sudoersPath, spec.sudoers, 0o440, async file => {
-        if ((await command('/usr/sbin/visudo', ['-cf', file], '/')).code) denied('hostop-visudo-failed');
-        await writeUnits();
-      });
-    }
-  }
-  await writeUnits();
+  if (account.uid !== 0 && !installed(sudoersPath, spec.sudoers, 0o440)) {
+    await put(sudoersPath, spec.sudoers, 0o440, async file => {
+      if ((await command(visudo, ['-cf', file], '/')).code) denied('hostop-visudo-failed');
+      await writeUnits();
+    });
+  } else await writeUnits();
   if ((await command(systemctl, ['daemon-reload'], '/')).code || (await command(systemctl, ['enable', ...units], '/')).code) denied('hostop-systemctl-setup-failed');
   if (remote && account.uid !== 0 && (await command(tailscale, ['set', `--operator=${account.name}`], '/')).code) denied('hostop-tailscale-operator-failed');
 }
