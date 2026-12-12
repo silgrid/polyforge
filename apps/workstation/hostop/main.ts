@@ -1,7 +1,7 @@
 import { lstatSync, mkdirSync, readFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { parseCli } from './cli.ts';
-import { accountPaths, linuxPlatform, lookupAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
+import { accountPaths, linuxPlatform, lookupAccount, nssAccount, requireRootControlled, rootSetup, versionName } from './linux.ts';
 import { OpError, runLifecycle } from './operations.ts';
 import { claimHostOp, readHostOp, requestHostOp } from './state.ts';
 import { retireStep, runUninstall } from './uninstall.ts';
@@ -15,7 +15,7 @@ async function main(argv: string[]) {
     if (uid !== 0) throw new OpError('hostop-root-required');
     requireRootControlled(process.execPath);
     requireRootControlled(process.argv[1]);
-    const account = await lookupAccount(args.account);
+    const account = await nssAccount(args.account);
     if (account.uid === 0 || (process.env.SUDO_UID !== undefined && process.env.SUDO_UID !== String(account.uid))) throw new OpError('hostop-root-account-mismatch');
     await rootSetup(account, args.remote);
     return 0;
