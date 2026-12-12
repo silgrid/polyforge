@@ -24,7 +24,7 @@ import { write } from '@polyforge/kernel';
 
 export const LayoutVersionFile = 'layout-version';
 export const CurrentLayout = 'cells-v1';
-export const CellsDirName = 'cells';
+export const HubsDirName = 'cells';
 /**
  * AcceptedWorkMarker is stamped in cells/default by the Host when it first
  * serves a migrated data dir, before any Cell writes state on the new
@@ -47,8 +47,8 @@ export const CellMembers: readonly string[] = Object.freeze([
 ]);
 
 /** cellDir answers a Cell's state directory. */
-export function cellDir(dataDir: string, profile: string): string {
-  return join(dataDir, CellsDirName, profile);
+export function hubDir(dataDir: string, profile: string): string {
+  return join(dataDir, HubsDirName, profile);
 }
 
 /** readLayoutVersion answers the data dir's layout version ("" = none); a read failure throws Go's PathError text. */
@@ -105,6 +105,6 @@ export function checkLayout(dataDir: string): { fresh: boolean } {
 
 /** initLayout writes the current layout version into a fresh data dir (creating it and cells/). */
 export function initLayout(dataDir: string): void {
-  mkdirAll(join(dataDir, CellsDirName), 0o755);
+  mkdirAll(join(dataDir, HubsDirName), 0o755);
   write(join(dataDir, LayoutVersionFile), Buffer.from(CurrentLayout + '\n'), 0o644);
 }

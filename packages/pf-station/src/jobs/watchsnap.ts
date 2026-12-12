@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { decode, type api } from '../../../contract/index.ts';
 import { Execution, ExecutionJSON } from '@polyforge/pf-core/capsule';
 import type * as capsule from '@polyforge/pf-core/capsule';
-import type { JobsCell } from './deps.ts';
+import type { JobsHubContext } from './deps.ts';
 
 /**
  * Go readExecutionFile: one execution.json parsed; null when absent, unreadable or torn. The one copy: the step
@@ -33,7 +33,7 @@ export async function readExecutionFile(path: string): Promise<capsule.Execution
  * capsule dir it read it from too ("" with a null execution).
  */
 export async function loadExecution(
-  cell: Pick<JobsCell, 'rt' | 'plan'>,
+  cell: Pick<JobsHubContext, 'rt' | 'plan'>,
   wi: string,
   item: api.WorkItem | null,
   pathName: (slug: string, id: string) => string,

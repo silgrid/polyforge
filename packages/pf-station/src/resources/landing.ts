@@ -13,7 +13,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { LeaseJournal, type AihubClient } from '@polyforge/pf-core/aihub';
+import { LeaseJournal, type AihubClient } from '@polyforge/hub';
 import { CapsuleJSON, Identity } from '@polyforge/pf-core/capsule';
 import { compareGo, goQuote, parseRFC3339Nano } from '@polyforge/pf-core/gostd';
 import { decode, go, type api } from '../../../contract/index.ts';

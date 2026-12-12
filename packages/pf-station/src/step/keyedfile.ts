@@ -10,7 +10,7 @@
 import * as gostd from '@polyforge/pf-core/gostd';
 import { decode, go, type GoType, type api } from '../../../contract/index.ts';
 import { WrappedError } from '@polyforge/kernel';
-import type { AihubClient, Relation } from '@polyforge/pf-core/aihub';
+import type { AihubClient, Relation } from '@polyforge/hub';
 
 /**
  * Go ticketKeyLine: the line a filed ticket's body carries its key in. A stored marker, not a lane concept: a data

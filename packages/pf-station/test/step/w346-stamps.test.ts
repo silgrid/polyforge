@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import * as capsule from '@polyforge/pf-core/capsule';
 import * as stepcall from '@polyforge/pf-engine/stepcall';
-import { stampCreateSource } from '../../src/cells/proxy.ts';
+import { stampCreateSource } from '@polyforge/hub/host';
 import { stepFileSource, stepHubSink } from '../../src/step/index.ts';
 import { FakeHub, Fixture, T } from './fixtures.ts';
 

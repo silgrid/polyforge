@@ -14,7 +14,7 @@
 // client; a step or task agent holds neither key.
 
 import { randomBytes } from 'node:crypto';
-import { LeaseJournal, type AihubClient } from '@polyforge/pf-core/aihub';
+import { LeaseJournal, type AihubClient } from '@polyforge/hub';
 import { type GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES } from '../../../contract/index.ts';
 import { PfError, asPfError, errorText } from '@polyforge/kernel';

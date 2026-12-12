@@ -12,7 +12,7 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient } from '@polyforge/hub';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { ERROR_CODES, go, marshal, runnotes, wistatus, type api } from '../../../contract/index.ts';
 import { at as crashAt, asPfError, errorText, PfError } from '@polyforge/kernel';

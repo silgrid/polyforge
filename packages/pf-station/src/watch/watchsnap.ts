@@ -40,8 +40,8 @@ import type { LiveProgress } from '@polyforge/pf-engine/observe';
 import { StatePaused, StateRunning, mergedStepOverrides } from '@polyforge/pf-engine/runtime/state';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { stepOriginRefusal } from '../guard/index.ts';
-import { answerError, answerJSON, type Cell, type RouteHandler } from '../routes/index.ts';
-import { contextOf, watchFunctions, type WatchCell, type WatchCtx, type WatchDeps, type WatchFns } from './deps.ts';
+import { answerError, answerJSON, type Hub, type RouteHandler } from '../routes/index.ts';
+import { contextOf, watchFunctions, type WatchHubContext, type WatchCtx, type WatchDeps, type WatchFns } from './deps.ts';
 import { maybeRemoteSnapshot, wouldRemote, type RemoteSnapCache } from './progresslookup.ts';
 import { own, queryGet, queryValues } from './util.ts';
 
@@ -49,7 +49,7 @@ import { own, queryGet, queryValues } from './util.ts';
 // GET /jobs/{wi}/watch?after=<seq>
 
 /** Go watchSnapshotRoute. snapsOf answers the routed Cell's relayed-snapshot cache (Go d.remoteSnaps). */
-export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Cell) => RemoteSnapCache): RouteHandler {
+export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Hub) => RemoteSnapCache): RouteHandler {
   return async (req) => {
     const q = queryValues(req.rawQuery);
     let after = 0;
@@ -60,7 +60,7 @@ export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Cell) => Remote
       // a cursor past every seq answers no events either way (seqs stay far below 2^53)
       after = Number(n);
     }
-    const ctx = contextOf(deps, req.cell);
+    const ctx = contextOf(deps, req.hub);
     const wi = req.params.wi!;
     let [canonical, item] = await ctx.fns.resolveWI(ctx.cell, wi);
     // the resolution already read aihub (record or failure): the snapshot does not read it again
@@ -79,7 +79,7 @@ export function watchSnapshotRoute(deps: WatchDeps, snapsOf: (c: Cell) => Remote
       const reason = stepOriginRefusal(req.method, `/jobs/${wi}/watch`, req.identity);
       if (reason !== '') return answerError(ERROR_CODES.ErrDaemonForbidden, reason);
     }
-    snap = await maybeRemoteSnapshot(ctx, snapsOf(req.cell!), item, snap);
+    snap = await maybeRemoteSnapshot(ctx, snapsOf(req.hub!), item, snap);
     return answerJSON(200, marshal(protocol.WatchSnapshot, snap));
   };
 }
@@ -234,7 +234,7 @@ export function declaredSteps(wf: Workflow | null): protocol.WatchDeclaredStep[]
  * pending record of a work item this Cell holds no job of merged on top by the claim's own rule; a step whose aspect
  * came from pending is marked pending. null when nothing carries an aspect.
  */
-export async function watchOverrides(cell: Pick<WatchCell, 'rt'>, wi: string, capsuleDir: string): Promise<Record<string, protocol.WatchOverride> | null> {
+export async function watchOverrides(cell: Pick<WatchHubContext, 'rt'>, wi: string, capsuleDir: string): Promise<Record<string, protocol.WatchOverride> | null> {
   let ov: capsule.StepOverrides;
   try {
     ov = await capsule.readStepOverrides(capsuleDir);
@@ -367,7 +367,7 @@ function compareBytes(a: string, b: string): number {
 }
 
 /** Go lastSeq: the highest retained event seq of a work item (0 = none). */
-async function lastSeq(cell: Pick<WatchCell, 'obs'>, wi: string): Promise<number> {
+async function lastSeq(cell: Pick<WatchHubContext, 'obs'>, wi: string): Promise<number> {
   if (cell.obs === null) return 0;
   return cell.obs.events().lastSeq(wi);
 }

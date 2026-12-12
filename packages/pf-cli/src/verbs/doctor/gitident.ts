@@ -9,7 +9,7 @@
 
 import { statSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolvePath } from '@polyforge/pf-core/config';
+import { resolvePath } from '@polyforge/hub';
 import { environ } from '@polyforge/kernel';
 import { isRepoClone } from '@polyforge/pf-core/layout';
 import { readDir } from './gofs.ts';

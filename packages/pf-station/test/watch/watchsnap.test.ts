@@ -23,7 +23,7 @@ import { StatusBlocked, StatusRunning, stepBlockedReason } from '@polyforge/pf-e
 import type { LiveProgress } from '@polyforge/pf-engine/observe';
 import { pathName } from '@polyforge/pf-engine/runtime/core';
 import type { runtime } from '@polyforge/pf-engine/seams';
-import type { WatchCell, WatchCtx, WatchObserve } from '../../src/watch/index.ts';
+import type { WatchHubContext, WatchCtx, WatchObserve } from '../../src/watch/index.ts';
 import {
   LeaseNone,
   LeaseStale,
@@ -76,7 +76,7 @@ function observeWith(progress: Record<string, LiveProgress> = {}): WatchObserve 
 }
 
 /** fakeHub with Go's probeFails: the next `fails` reads fail as a transport error. */
-function flakyHub(items: api.WorkItem[]): { hub: WatchCell['hub']; fail(n: number): void } {
+function flakyHub(items: api.WorkItem[]): { hub: WatchHubContext['hub']; fail(n: number): void } {
   const inner = fakeHub(items);
   let fails = 0;
   const hub = {
@@ -88,11 +88,11 @@ function flakyHub(items: api.WorkItem[]): { hub: WatchCell['hub']; fail(n: numbe
       }
       return inner.getWorkItem(id);
     },
-  } as WatchCell['hub'];
+  } as WatchHubContext['hub'];
   return { hub, fail: (n) => (fails = n) };
 }
 
-const ctxOf = (cell: WatchCell, now: () => Date = () => new Date()): WatchCtx => ({ cell, fns: testFns(), now });
+const ctxOf = (cell: WatchHubContext, now: () => Date = () => new Date()): WatchCtx => ({ cell, fns: testFns(), now });
 
 /** The snapshot's execution block, failing when absent. */
 function execOf(snap: unknown): protocol.WatchExecution {
@@ -121,7 +121,7 @@ steps:
 interface OvFixture {
   wi: string;
   capDir: string;
-  cell: WatchCell;
+  cell: WatchHubContext;
   /** the Cell's pending overlay records (Go rt.PendingStepOverrides), keyed by work item */
   pending: Record<string, Record<string, capsule.StepOverride>>;
   /** Go rt.Stop(FinishBlocked) once the job dropped: no job, no /status row, aihub's record blocked */
@@ -179,7 +179,7 @@ async function writeOverlay(f: OvFixture, ov: capsule.StepOverrides): Promise<vo
 }
 
 /** GET /jobs/{wi}/watch (Go ovWatchGet: td.client.WatchSnapshot(wi, 0, false)), the decoded 200 body. */
-async function watchGet(cell: WatchCell, wi: string): Promise<protocol.WatchSnapshot> {
+async function watchGet(cell: WatchHubContext, wi: string): Promise<protocol.WatchSnapshot> {
   const res = await station(cell).get(`/jobs/${wi}/watch`);
   assert.equal(res.status, 200, JSON.stringify(json(res)));
   return json(res) as protocol.WatchSnapshot;
@@ -372,7 +372,7 @@ test('TestWatchSnapshotCarriesTheUncountedTally', T, async (t) => {
 // landing_cache_test.go, landing_lock_projection_test.go
 
 /** Go cacheFixture: aihub's record of wi_cache carrying a fresh-none projection (one stamp for both fields). */
-function cacheFixture(lock: api.LeaseProjection): { cell: WatchCell; fail(n: number): void; clock: { at: number } } {
+function cacheFixture(lock: api.LeaseProjection): { cell: WatchHubContext; fail(n: number): void; clock: { at: number } } {
   const clock = { at: Date.now() };
   const { hub, fail } = flakyHub([workItem({ id: 'wi_cache', slug: 'alpha#1', status: 'running', landing_lock: lock })]);
   return { cell: fakeCell({ hub, leaseSnaps: fakeLeaseSnaps(() => new Date(clock.at)) }), fail, clock };

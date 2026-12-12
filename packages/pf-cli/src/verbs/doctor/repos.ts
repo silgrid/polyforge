@@ -14,7 +14,7 @@ import { wistatus } from '../../../../contract/index.ts';
 import { join } from 'node:path';
 import { isRepoClone } from '@polyforge/pf-core/layout';
 import { asPfError, errorText } from '@polyforge/kernel';
-import type { AihubClient } from '@polyforge/pf-core/aihub';
+import type { AihubClient } from '@polyforge/hub';
 import { readDir } from './gofs.ts';
 import { clean, isNotExist } from '@polyforge/pf-core/gostd';
 import { proxyClient, type DoctorRun, type Env } from './ladder.ts';

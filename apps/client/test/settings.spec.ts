@@ -42,7 +42,7 @@ const hostFile = () => readFileSync(join(station.configDir, 'cli.toml'), 'utf8')
 const stored = () => {
   const { host } = withEnv(station.env, () => HostSet.load(''));
   const minutes = (ns: bigint) => Number(ns / 60_000_000_000n);
-  return { limit: host.daemon.cellMaxConcurrentJobs, stepTimeout: minutes(host.daemon.stepTimeout), stallWindow: minutes(host.daemon.stallWindow),
+  return { limit: host.daemon.hubMaxConcurrentJobs, stepTimeout: minutes(host.daemon.stepTimeout), stallWindow: minutes(host.daemon.stallWindow),
     tiers: Object.fromEntries(host.stepTiers ?? []) };
 };
 const harnessList = (page: Page) => harnessPanel(page).getByRole('navigation', { name: 'Harness 列表', exact: true });

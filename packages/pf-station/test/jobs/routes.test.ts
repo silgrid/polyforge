@@ -8,7 +8,7 @@ import assert from 'node:assert/strict';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { PfError } from '@polyforge/kernel';
-import { AihubError, AihubTransportError } from '@polyforge/pf-core/aihub';
+import { AihubError, AihubTransportError } from '@polyforge/hub';
 import { ErrClaimClosed } from '@polyforge/pf-engine/runtime/core';
 import type { runtime } from '@polyforge/pf-engine/seams';
 import { JOBS_ROUTES, recordSubmitRejected, announceRestart, warnMissingClones } from '../../src/jobs/index.ts';

@@ -7,7 +7,7 @@
 // by Content-Length, chunked, or the server's close. The wire is
 // interface.md §2.
 
-import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/pf-core/aihub';
+import { AihubClient, decodeAnswer, type HubTransport } from '@polyforge/hub';
 import { GoRawJSON } from '../../../kernel/src/index.ts';
 import { api, decode, go, marshal } from '../../../contract/index.ts';
 import { asPfError, PfError } from '@polyforge/kernel';

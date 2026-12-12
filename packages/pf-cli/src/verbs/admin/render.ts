@@ -9,7 +9,7 @@ import { api, go, type GoType } from '../../../../contract/index.ts';
 import { type Writer } from '../../kernel/index.ts';
 import { goQuote, padRunes } from '@polyforge/pf-core/gostd';
 import { nullable, orDash, printJSON, printTable } from '../../render/index.ts';
-import { decodeStruct, type Raw } from './ops.ts';
+import { decodeStruct, type Raw } from '@polyforge/hub';
 
 /** fmt "%v" of a []string: "[a b c]" ("[]" for nil). */
 function list(v: readonly string[] | null | undefined): string {

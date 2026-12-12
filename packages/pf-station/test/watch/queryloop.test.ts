@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { decode, protocol, type api } from '../../../contract/index.ts';
-import { AihubError } from '@polyforge/pf-core/aihub';
+import { AihubError } from '@polyforge/hub';
 import { queryLoop, type WatchFace } from '../../src/watch/index.ts';
 import { T, fakeCell, fakeHub, fakeRT, jobInfo, tempDir, testFns, workItem } from './fixtures.ts';
 

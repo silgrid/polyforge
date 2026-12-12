@@ -77,8 +77,8 @@ export async function claudeHome(t: TestContext): Promise<string> {
 }
 
 /** A fresh token registry and the spawner options over it. */
-export function tokenOpts(cell = 'default'): { tokens: TokenRegistry; cell: string } {
-  return { tokens: new TokenRegistry(), cell };
+export function tokenOpts(hub = 'default'): { tokens: TokenRegistry; hub: string } {
+  return { tokens: new TokenRegistry(), hub };
 }
 
 /** Go standIn: an executable /bin/sh script in dir. */

@@ -8,12 +8,12 @@ import assert from 'node:assert/strict';
 import { mkdir, realpath, symlink, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { WatchCell, WatchCtx } from '../../src/watch/index.ts';
+import type { WatchHubContext, WatchCtx } from '../../src/watch/index.ts';
 import { artifactMaxBytes, progressSnapshot, readArtifact, safeArtifactPath } from '../../src/watch/query.ts';
 import { T, fakeCell, fakeHub, fakeRT, jobInfo, tempDir, testFns, workItem } from './fixtures.ts';
 
 /** The request context of a direct call (Go td.Daemon.<fn>); the Cell is Go's testDaemon machine m-test. */
-function ctxOf(over: Partial<WatchCell> = {}): WatchCtx {
+function ctxOf(over: Partial<WatchHubContext> = {}): WatchCtx {
   return { cell: fakeCell({ machineID: 'm-test', ...over }), fns: testFns(), now: () => new Date() };
 }
 

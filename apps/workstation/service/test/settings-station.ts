@@ -16,8 +16,8 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
-import { HostSet, normalizeServer, withEnv } from '@polyforge/pf-core/config';
-import { fakeStation, ok, refuse } from './station-fake.ts';
+import { HostSet, withEnv } from '@polyforge/pf-core/config';
+import { fakeStation, ok, prepareServer, refuse } from './station-fake.ts';
 import type { FakeStation } from './station-fake.ts';
 
 /** The default Cell's file: the AIHub, the concurrency limit (0 = unset), the step timeouts, the tiers, its workspaces. */
@@ -63,13 +63,13 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
   s.route('GET', '/profiles', () => {
     if (knob('no-daemon') || knob('denied')) return refuse('DAEMON-503', 'fixture-daemon-diagnostic');
     const set = cells();
-    const limit = set.host.daemon.cellMaxConcurrentJobs;
+    const limit = set.host.daemon.hubMaxConcurrentJobs;
     const rows: Record<string, unknown>[] = [{
       profile: 'default', file: set.hostPath, state: 'serving', valid: true, server: set.host.server, workspaces: set.host.mapping.workspaces(),
       running: 1, pending: 2, machine_id: 'fixture-id', heartbeat: 'ok', cell_max_concurrent_jobs: limit, max_concurrent: limit || 8,
       api_key: 'fixture-secret',
     }];
-    for (const cell of set.cells) {
+    for (const cell of set.hubs) {
       known.add(cell.profile);
       const key = cell.cfg?.apiKey ?? '';
       const invalid = key.startsWith('fixture-invalid');
@@ -100,7 +100,7 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
       return refuse('DAEMON-500', 'fixture: the Cell could not be applied');
     }
     if (existsSync(file)) {
-      const server = cells().cells.find(cell => cell.profile === profile)?.cfg?.server ?? '';
+      const server = cells().hubs.find(cell => cell.profile === profile)?.cfg?.server ?? '';
       const before = served.get(profile);
       served.set(profile, server);
       if (known.has(profile) && before !== undefined && before !== server) {
@@ -116,13 +116,7 @@ export function settingsStation(dir: string, configHome: string, initial: Settin
     removed.set(profile, file);
     return ok({ outcomes: [{ key: `cell ${profile}`, class: '', status: 'removed', detail: 'its file is gone; the state dir is kept' }] });
   }, 'host');
-  s.route('POST', '/profiles/{profile}/prepare-server', req => {
-    const server = String(req.json()?.server ?? '');
-    if (server.startsWith('https://other.example.test')) {
-      return refuse('DAEMON-409', 'prepare-server: https://other.example.test:443 answers this Cell\'s api_key for another Hub user — nothing was applied');
-    }
-    return ok({ profile: req.params.profile, server: normalizeServer(server), user: 'usr_root' });
-  }, 'host');
+  s.route('POST', '/profiles/{profile}/prepare-server', prepareServer, 'host');
   s.route('POST', '/profiles/{profile}/verify-key', req => {
     const key = String(req.json()?.api_key ?? '');
     writeFileSync(join(dir, 'rotate-stdin.log'), `${existsSync(join(dir, 'rotate-stdin.log')) ? readFileSync(join(dir, 'rotate-stdin.log'), 'utf8') : ''}${key}\n`);

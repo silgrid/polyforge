@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { api, decode } from '../../../contract/index.ts';
 import { execFile } from 'node:child_process';
-import { Router, answerJSON, type Cell } from '../../src/routes/index.ts';
+import { Router, answerJSON, type Hub } from '../../src/routes/index.ts';
 import { listenStation } from '../../src/server/index.ts';
 import { registerWatch, type WatchObserve } from '../../src/watch/index.ts';
 import { T, fakeCell, fakeHub, fakeRT, tempDir, testFns } from './fixtures.ts';
@@ -51,8 +51,8 @@ test('TS pf watch --once / --transcript --json against the TS station print the 
   await cp(join(FIXTURE, 'capsule'), join(ws, 'capsules', 'proj-7'), { recursive: true });
   const item = decode(api.WorkItem, await readFile(join(FIXTURE, 'item.json'), 'utf8'));
   const goldens = new Map((JSON.parse(await readFile(join(FIXTURE, 'goldens.json'), 'utf8')) as Golden[]).map((g) => [g.path, g]));
-  const cell: Cell = { profile: 'default' };
-  const router = new Router({ cells: { resolve: () => cell } });
+  const cell: Hub = { profile: 'default' };
+  const router = new Router({ hubs: { resolve: () => cell } });
   router.registerRoute('GET', '/profiles', 'host', async () => answerJSON(200, '{"profiles":[],"index":[]}'));
   const watchCell = fakeCell({
     rt: fakeRT(),

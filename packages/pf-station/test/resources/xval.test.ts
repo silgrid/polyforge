@@ -22,7 +22,7 @@ import {
   persistQueue,
   queuePath,
   replaySubmitQueue,
-  type ModesCell,
+  type ModesHub,
   type QEntry,
 } from '@polyforge/pf-station/resources';
 
@@ -71,7 +71,7 @@ function withQueue(bytes: string): string {
   return d;
 }
 
-function cell(dir: string): ModesCell {
+function cell(dir: string): ModesHub {
   const q = new JobQueue(64, () => new Set());
   q.persist = (es) => persistQueue(dir, es);
   return { dataDir: dir, q, rt: { info: () => null }, obs: null, log: () => {} };
